@@ -29,7 +29,7 @@ namespace DeadlyJenga.CastlePrototype
         public IReadOnlyList<Rigidbody> Blocks=>bodies;
         public Transform Root=>transform;
         public int Revision {get;private set;}
-        public Vector3 Center=>kind==SparseStructureKind.FestivalCity?transform.position:transform.TransformPoint(authoredBounds.center.x,0,authoredBounds.center.z);
+        public Vector3 Center=>SparseStructureLayout.IsCity(kind)?transform.position:transform.TransformPoint(authoredBounds.center.x,0,authoredBounds.center.z);
         public float TopHeight=>transform.TransformPoint(Vector3.up*authoredBounds.max.y).y;
         public float Radius=>Mathf.Max(authoredBounds.extents.x,authoredBounds.extents.z)*Mathf.Max(transform.lossyScale.x,transform.lossyScale.z);
         public float StepHeight=>2;
@@ -73,7 +73,7 @@ namespace DeadlyJenga.CastlePrototype
                     var rb=section.AddComponent<Rigidbody>();rb.mass=40;rb.solverIterations=solverIterations;rb.solverVelocityIterations=solverVelocityIterations;rb.useGravity=true;rb.isKinematic=replica;
                     rb.interpolation=replica?RigidbodyInterpolation.None:RigidbodyInterpolation.Interpolate;
                     rb.collisionDetectionMode=CollisionDetectionMode.Discrete;
-                    section.AddComponent<CityStructuralMember>().Build(piece.Parts,CityMaterials(),blockPrefab.GetComponent<BoxCollider>().sharedMaterial);
+                    section.AddComponent<CityStructuralMember>().Build(piece.Parts,CityMaterials(),blockPrefab.GetComponent<BoxCollider>().sharedMaterial,kind==SparseStructureKind.FestivalCityPacked||kind==SparseStructureKind.FestivalCitySurfaceMesh,kind==SparseStructureKind.FestivalCitySurfaceMesh);
                     rb.position=section.transform.position;rb.rotation=section.transform.rotation;
                     bodies.Add(rb);continue;
                 }

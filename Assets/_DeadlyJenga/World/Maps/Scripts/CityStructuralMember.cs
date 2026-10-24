@@ -16,12 +16,13 @@ namespace DeadlyJenga.CastlePrototype
         readonly List<Collider> shapes=new(),copies=new();
         Group group;
         Rigidbody body;
-        Transform visual;
+        Transform visual,packedSurface;
         Vector3 lastPosition;
         Quaternion lastRotation;
         bool synced;
         float sweepRadius;
         public IReadOnlyList<Collider> Shapes=>shapes;
+        public IReadOnlyList<Collider> SurvivorShapes=>copies;
         public bool CanClimb=>isActiveAndEnabled;
         public float Grip=>1;
         public Transform Anchor=>transform;
@@ -33,8 +34,9 @@ namespace DeadlyJenga.CastlePrototype
         {get{var bounds=shapes[0].bounds;for(int i=1;i<shapes.Count;i++)bounds.Encapsulate(shapes[i].bounds);return bounds;}}
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics(){groups.Clear();foreach(var m in meshes.Values)if(m)Destroy(m);meshes.Clear();}
-        public void Build(CityPart[] parts,Material[] materials,PhysicsMaterial friction)
+        public void Build(CityPart[] parts,Material[] materials,PhysicsMaterial friction,bool packed=false,bool meshSurface=false)
         {
+            packed=packed||meshSurface;
             body=GetComponent<Rigidbody>();gameObject.layer=Layers.Block;
             Physics.IgnoreLayerCollision(Layers.Survivor,Layers.Block,true);
             for(int layer=0;layer<32;layer++)Physics.IgnoreLayerCollision(Layers.Surface,layer,layer!=Layers.Survivor);
@@ -42,7 +44,7 @@ namespace DeadlyJenga.CastlePrototype
             foreach(var part in parts)
             {
                 if(!part.Solid)continue;
-                var child=shapes.Count==0?gameObject:new GameObject("Solid member surface");child.layer=Layers.Block;
+                var child=packed&&!part.Ramp||shapes.Count==0?gameObject:new GameObject("Solid member surface");child.layer=Layers.Block;
                 if(child!=gameObject){child.transform.SetParent(transform,false);child.transform.localPosition=part.Position;}
                 Collider source;
                 if(part.Ramp){var mesh=child.AddComponent<MeshCollider>();mesh.sharedMesh=RampMesh(part.Size);mesh.convex=true;source=mesh;}
@@ -58,9 +60,15 @@ namespace DeadlyJenga.CastlePrototype
             if(Application.isPlaying)
             {
                 group=Acquire(gameObject.scene);
-                foreach(var source in shapes)
+                if(packed){packedSurface=new GameObject(gameObject.name+" packed survivor surface").transform;packedSurface.gameObject.layer=Layers.Surface;packedSurface.SetParent(group.root,false);}
+                if(meshSurface&&shapes.Count>1)
                 {
-                    var go=new GameObject(gameObject.name+" surface "+copies.Count);go.layer=Layers.Surface;go.transform.SetParent(group.root,false);
+                    var mesh=packedSurface.gameObject.AddComponent<MeshCollider>();mesh.sharedMesh=SurfaceMesh(parts);mesh.convex=false;
+                    mesh.excludeLayers=~(1<<Layers.Survivor);mesh.layerOverridePriority=10;Climbables.Register(mesh,this);copies.Add(mesh);
+                }
+                else foreach(var source in shapes)
+                {
+                    var go=packed?packedSurface.gameObject:new GameObject(gameObject.name+" surface "+copies.Count);go.layer=Layers.Surface;if(!packed)go.transform.SetParent(group.root,false);
                     Collider copy;
                     if(source is BoxCollider box){var target=go.AddComponent<BoxCollider>();target.size=box.size;target.center=box.center;copy=target;}
                     else{var target=go.AddComponent<MeshCollider>();target.sharedMesh=((MeshCollider)source).sharedMesh;target.convex=true;copy=target;}
@@ -80,7 +88,8 @@ namespace DeadlyJenga.CastlePrototype
         public void SyncSurfaces()
         {
             if(synced&&lastPosition==transform.position&&lastRotation==transform.rotation)return;
-            for(int i=0;i<copies.Count;i++)if(copies[i])
+            if(packedSurface){packedSurface.SetPositionAndRotation(transform.position,transform.rotation);packedSurface.localScale=transform.lossyScale;}
+            else for(int i=0;i<copies.Count;i++)if(copies[i])
             {copies[i].transform.SetPositionAndRotation(shapes[i].transform.position,shapes[i].transform.rotation);copies[i].transform.localScale=shapes[i].transform.lossyScale;}
             lastPosition=transform.position;lastRotation=transform.rotation;synced=true;CitySurfaceSync.Changed();
         }
@@ -95,7 +104,8 @@ namespace DeadlyJenga.CastlePrototype
         void OnDisable(){foreach(var c in copies)if(c)c.gameObject.SetActive(false);}
         void OnDestroy()
         {
-            foreach(var c in copies)if(c){Climbables.Unregister(c);Destroy(c.gameObject);}
+            foreach(var c in copies)if(c){Climbables.Unregister(c);if(!packedSurface)Destroy(c.gameObject);}
+            if(packedSurface)Destroy(packedSurface.gameObject);
             if(group!=null&&--group.members==0&&group.root){if(groups.TryGetValue(gameObject.scene.handle,out var list))list.Remove(group);Destroy(group.root.gameObject);}
         }
         public static Mesh RampMesh(Vector3 size)
@@ -104,6 +114,25 @@ namespace DeadlyJenga.CastlePrototype
             var vertices=new[]{new Vector3(-size.x/2,0,-size.z/2),new Vector3(size.x/2,0,-size.z/2),new Vector3(size.x/2,size.y,size.z/2),new Vector3(-size.x/2,size.y,size.z/2),new Vector3(-size.x/2,-.3f,-size.z/2),new Vector3(size.x/2,-.3f,-size.z/2),new Vector3(size.x/2,size.y-.3f,size.z/2),new Vector3(-size.x/2,size.y-.3f,size.z/2)};
             var mesh=new Mesh{name="Solid seated flight"};mesh.vertices=vertices;
             mesh.triangles=new[]{0,3,2,0,2,1,4,5,6,4,6,7,0,1,5,0,5,4,3,7,6,3,6,2,0,4,7,0,7,3,1,2,6,1,6,5};mesh.RecalculateNormals();mesh.RecalculateBounds();meshes[key]=mesh;return mesh;
+        }
+        static Mesh SurfaceMesh(CityPart[] parts)
+        {
+            var key=new StringBuilder("collision");foreach(var p in parts)if(p.Solid)key.Append(p.Position.ToString("R")).Append(p.Size.ToString("R")).Append(p.Ramp);
+            string id=key.ToString();if(meshes.TryGetValue(id,out var existing)&&existing)return existing;
+            var vertices=new List<Vector3>();var triangles=new List<int>();
+            int[] cube={0,1,2,0,2,3,4,7,6,4,6,5,0,4,5,0,5,1,3,2,6,3,6,7,0,3,7,0,7,4,1,5,6,1,6,2};
+            foreach(var p in parts)
+            {
+                if(!p.Solid)continue;int offset=vertices.Count;
+                if(p.Ramp){var m=RampMesh(p.Size);foreach(var v in m.vertices)vertices.Add(p.Position+v);foreach(int t in m.triangles)triangles.Add(offset+t);}
+                else
+                {
+                    var h=p.Size*.5f;
+                    foreach(var v in new[]{new Vector3(-h.x,-h.y,-h.z),new Vector3(h.x,-h.y,-h.z),new Vector3(h.x,-h.y,h.z),new Vector3(-h.x,-h.y,h.z),new Vector3(-h.x,h.y,-h.z),new Vector3(h.x,h.y,-h.z),new Vector3(h.x,h.y,h.z),new Vector3(-h.x,h.y,h.z)})vertices.Add(p.Position+v);
+                    foreach(int t in cube)triangles.Add(offset+t);
+                }
+            }
+            var mesh=new Mesh{name="Exact room survivor collision"};mesh.SetVertices(vertices);mesh.SetTriangles(triangles,0);mesh.RecalculateBounds();meshes[id]=mesh;return mesh;
         }
         static Mesh Model(CityPart[] parts)
         {

@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace DeadlyJenga.CastlePrototype
 {
-    public enum SparseStructureKind { Crown, Terraces, Viaduct, Keeps, CrownGrand, TerracesGrand, ViaductGrand, KeepsGrand, Festival, FestivalCity }
+    public enum SparseStructureKind { Crown, Terraces, Viaduct, Keeps, CrownGrand, TerracesGrand, ViaductGrand, KeepsGrand, Festival, FestivalCity, FestivalCityPacked, FestivalCitySurfaceMesh }
 
     public readonly struct SparseMember
     {
@@ -38,8 +38,9 @@ namespace DeadlyJenga.CastlePrototype
     // All members are separate loose boxes. Bearings, not anchors or joints, support them.
     public static class SparseStructureLayout
     {
-        public static readonly string[] Ids={"crown-study","terrace-study","viaduct-study","keep-study","crown-grand","terrace-grand","viaduct-grand","keep-grand","festival-megastructure","festival-city"};
-        public static readonly string[] Titles={"Crown of Giants · Study","Terrace City · Study","Falling Viaduct · Study","Hollow Megakeeps · Study","Crown Archipelago · Grand","Terrace Mountain · Grand","Ribbon Skyways · Grand","Megakeep District · Grand","Festival of Giants · Hybrid","Festival of Giants - City"};
+        public static readonly string[] Ids={"crown-study","terrace-study","viaduct-study","keep-study","crown-grand","terrace-grand","viaduct-grand","keep-grand","festival-megastructure","festival-city","festival-city-packed","festival-city-surface-mesh"};
+        public static readonly string[] Titles={"Crown of Giants · Study","Terrace City · Study","Falling Viaduct · Study","Hollow Megakeeps · Study","Crown Archipelago · Grand","Terrace Mountain · Grand","Ribbon Skyways · Grand","Megakeep District · Grand","Festival of Giants · Hybrid","Festival of Giants - City","Festival City - Packed Shapes","Festival City - Surface Mesh"};
+        public static bool IsCity(SparseStructureKind kind)=>kind==SparseStructureKind.FestivalCity||kind==SparseStructureKind.FestivalCityPacked||kind==SparseStructureKind.FestivalCitySurfaceMesh;
         public static string Id(SparseStructureKind kind)=>Ids[(int)kind];
         public static string Title(SparseStructureKind kind)=>Titles[(int)kind];
         public static List<SparseMember> Build(SparseStructureKind kind)
@@ -58,9 +59,9 @@ namespace DeadlyJenga.CastlePrototype
                 case SparseStructureKind.KeepsGrand: Keeps(b,3,3,5);break;
                 default: Festival(b);break;
             }
-            if(kind==SparseStructureKind.Festival||kind==SparseStructureKind.FestivalCity)
+            if(kind==SparseStructureKind.Festival||IsCity(kind))
                 for(int i=0;i<b.Members.Count;i++){var p=b.Members[i];b.Members[i]=new SparseMember(p.Position*1.25f,p.Size*1.25f,p.Rotation,p.Section,p.Role);}
-            if(kind==SparseStructureKind.FestivalCity)FestivalCityLayout.AddTo(b.Members);
+            if(IsCity(kind))FestivalCityLayout.AddTo(b.Members);
             return b.Members;
         }
         public static Bounds Bounds(IReadOnlyList<SparseMember> members)
