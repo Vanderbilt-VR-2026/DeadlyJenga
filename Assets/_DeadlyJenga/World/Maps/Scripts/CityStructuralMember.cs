@@ -21,20 +21,23 @@ namespace DeadlyJenga.CastlePrototype
         Quaternion lastRotation;
         bool synced;
         float sweepRadius;
+        CityDebrisCleanup cityDebris;
+        public void RegisterCityDebris(CityDebrisCleanup value){cityDebris=value;}
+        void OnCollisionEnter(Collision collision){cityDebris?.Impact(body,collision);}
         public IReadOnlyList<Collider> Shapes=>shapes;
         public IReadOnlyList<Collider> SurvivorShapes=>copies;
-        public bool CanClimb=>isActiveAndEnabled;
+        public bool CanClimb=>isActiveAndEnabled&&!(cityDebris&&cityDebris.IsVisual(body));
         public float Grip=>1;
         public Transform Anchor=>transform;
         public Rigidbody Body=>body;
         public Transform Visual=>visual;
-        public Vector3 HazardVelocity=>body.linearVelocity;
-        public void Push(Vector3 force,GameObject source){if(!body.isKinematic){if(force.sqrMagnitude>36)body.collisionDetectionMode=CollisionDetectionMode.ContinuousDynamic;body.AddForce(force,ForceMode.VelocityChange);}GameEvents.RaisePushed(gameObject,force);}
+        public Vector3 HazardVelocity=>cityDebris&&cityDebris.IsVisual(body)?cityDebris.Velocity(body):body.linearVelocity;
+        public void Push(Vector3 force,GameObject source){if(cityDebris&&cityDebris.TryPush(body,force)){GameEvents.RaisePushed(gameObject,force);return;}if(!body.isKinematic){if(force.sqrMagnitude>36)body.collisionDetectionMode=CollisionDetectionMode.ContinuousDynamic;body.AddForce(force,ForceMode.VelocityChange);}GameEvents.RaisePushed(gameObject,force);}
         public Bounds CollisionBounds
         {get{var bounds=shapes[0].bounds;for(int i=1;i<shapes.Count;i++)bounds.Encapsulate(shapes[i].bounds);return bounds;}}
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics(){groups.Clear();foreach(var m in meshes.Values)if(m)Destroy(m);meshes.Clear();}
-        public void Build(CityPart[] parts,Material[] materials,PhysicsMaterial friction,bool packed=false,bool meshSurface=false)
+        public void Build(CityPart[] parts,Material[] materials,PhysicsMaterial friction,bool packed=false,bool meshSurface=false,bool originalCollision=false)
         {
             packed=packed||meshSurface;
             body=GetComponent<Rigidbody>();gameObject.layer=Layers.Block;
@@ -49,7 +52,8 @@ namespace DeadlyJenga.CastlePrototype
                 Collider source;
                 if(part.Ramp){var mesh=child.AddComponent<MeshCollider>();mesh.sharedMesh=RampMesh(part.Size);mesh.convex=true;source=mesh;}
                 else{var box=child.AddComponent<BoxCollider>();box.size=part.Size;if(child==gameObject)box.center=part.Position;source=box;}
-                source.sharedMaterial=friction;source.excludeLayers=(1<<Layers.Survivor)|(1<<Layers.Surface);shapes.Add(source);
+                source.sharedMaterial=friction;source.excludeLayers=(originalCollision?0:1<<Layers.Survivor)|(1<<Layers.Surface);shapes.Add(source);
+                if(originalCollision)Climbables.Register(source,this);
                 volume+=part.Size.x*(part.Ramp?.3f:part.Size.y)*part.Size.z;
             }
             sweepRadius=CollisionBounds.extents.magnitude;
@@ -57,7 +61,7 @@ namespace DeadlyJenga.CastlePrototype
             visual=new GameObject("Visual").transform;visual.SetParent(transform,false);
             var filter=visual.gameObject.AddComponent<MeshFilter>();filter.sharedMesh=Model(parts);
             visual.gameObject.AddComponent<MeshRenderer>().sharedMaterials=materials;
-            if(Application.isPlaying)
+            if(Application.isPlaying&&!originalCollision)
             {
                 group=Acquire(gameObject.scene);
                 if(packed){packedSurface=new GameObject(gameObject.name+" packed survivor surface").transform;packedSurface.gameObject.layer=Layers.Surface;packedSurface.SetParent(group.root,false);}
@@ -87,6 +91,7 @@ namespace DeadlyJenga.CastlePrototype
         }
         public void SyncSurfaces()
         {
+            if(copies.Count==0)return;
             if(synced&&lastPosition==transform.position&&lastRotation==transform.rotation)return;
             if(packedSurface){packedSurface.SetPositionAndRotation(transform.position,transform.rotation);packedSurface.localScale=transform.lossyScale;}
             else for(int i=0;i<copies.Count;i++)if(copies[i])
@@ -104,6 +109,7 @@ namespace DeadlyJenga.CastlePrototype
         void OnDisable(){foreach(var c in copies)if(c)c.gameObject.SetActive(false);}
         void OnDestroy()
         {
+            foreach(var source in shapes)if(source)Climbables.Unregister(source);
             foreach(var c in copies)if(c){Climbables.Unregister(c);if(!packedSurface)Destroy(c.gameObject);}
             if(packedSurface)Destroy(packedSurface.gameObject);
             if(group!=null&&--group.members==0&&group.root){if(groups.TryGetValue(gameObject.scene.handle,out var list))list.Remove(group);Destroy(group.root.gameObject);}

@@ -60,7 +60,7 @@ namespace DeadlyJenga.CastlePrototype
         {
             Capsule = GetComponent<CharacterController>();
             gameObject.layer = Layers.Survivor;
-            Capsule.excludeLayers = 1 << Layers.Block;
+            Capsule.excludeLayers = TraversalCollision.Unified?0:1<<Layers.Block;
             tracker = viewCamera.GetComponent<TrackedPoseDriver>();
             headActions=ConfigureHeadTracking(tracker);
             move = new InputAction("Walk", InputActionType.Value, "<XRController>{LeftHand}/primary2DAxis");
@@ -103,6 +103,7 @@ namespace DeadlyJenga.CastlePrototype
         }
         void Update()
         {
+            Capsule.excludeLayers=TraversalCollision.Unified?0:1<<Layers.Block;
             RefreshMode();
             if (IsVR)
             {
@@ -170,6 +171,8 @@ namespace DeadlyJenga.CastlePrototype
         public void Simulate(Vector2 input, bool jumpPressed, float dt,bool climbHeld=false)
         {
             if (dt <= 0 || !Capsule.enabled) return;
+            Capsule.excludeLayers=TraversalCollision.Unified?0:1<<Layers.Block;
+            RecoverUnifiedOverlap();
             Physics.SyncTransforms();
             if(UpdateClimb(Vector2.ClampMagnitude(input,1),climbHeld&&!InputSuspended,dt))return;
             if (Vaulting) { AdvanceVault(dt); return; }
@@ -234,7 +237,7 @@ namespace DeadlyJenga.CastlePrototype
         {
             Vector3 feet = Feet;
             bool wasGrounded = Grounded;
-            int mask=~((1 << gameObject.layer) | (1 << Layers.Block));
+            int mask=TraversalCollision.Mask;
             bool contact=Physics.SphereCast(feet+Vector3.up*(Capsule.radius+.14f*playerScale),Capsule.radius*.9f,
                 Vector3.down,out var hit,.24f*playerScale,mask,QueryTriggerInteraction.Ignore);
             // Sphere normals can interpolate across box edges. Recover the actual face
@@ -272,10 +275,10 @@ namespace DeadlyJenga.CastlePrototype
             for (float probeHeight = .12f; probeHeight <= 1.15f; probeHeight += .25f)
             {
                 if (!Physics.Raycast(feet + offset + Vector3.up * probeHeight, forward, out var face,
-                    vaultReach, ~((1 << gameObject.layer) | (1 << Layers.Block)), QueryTriggerInteraction.Ignore) || Mathf.Abs(face.normal.y) > .35f) continue;
+                    vaultReach, TraversalCollision.Mask, QueryTriggerInteraction.Ignore) || Mathf.Abs(face.normal.y) > .35f) continue;
                 Vector3 inside = face.point + forward * (Capsule.radius + Mathf.Clamp(vaultLandingDepth, .04f, .6f));
                 Vector3 above = new Vector3(inside.x, feet.y + vaultMaxRise + .15f, inside.z);
-                if (!Physics.Raycast(above, Vector3.down, out top, vaultMaxRise + .3f, ~((1 << gameObject.layer) | (1 << Layers.Block)), QueryTriggerInteraction.Ignore)
+                if (!Physics.Raycast(above, Vector3.down, out top, vaultMaxRise + .3f, TraversalCollision.Mask, QueryTriggerInteraction.Ignore)
                     || top.collider != face.collider || top.normal.y < .85f) continue;
                 float rise = top.point.y - feet.y;
                 if (rise < .08f || rise > vaultMaxRise) continue;
@@ -306,14 +309,14 @@ namespace DeadlyJenga.CastlePrototype
         {
             float r = Capsule.radius * .95f;
             return !Physics.CheckCapsule(feet + Vector3.up * (r + .03f), feet + Vector3.up * (Capsule.height - r),
-                r, ~((1 << gameObject.layer) | (1 << Layers.Block)), QueryTriggerInteraction.Ignore);
+                r, TraversalCollision.Mask, QueryTriggerInteraction.Ignore);
         }
         bool ClearPath(Vector3 start, Vector3 end)
         {
             Vector3 delta = end - start; float r = Capsule.radius * .95f;
             return delta.magnitude < .001f || !Physics.CapsuleCast(start + Vector3.up * (r + .03f),
                 start + Vector3.up * (Capsule.height - r), r, delta.normalized, delta.magnitude,
-                ~((1 << gameObject.layer) | (1 << Layers.Block)), QueryTriggerInteraction.Ignore);
+                TraversalCollision.Mask, QueryTriggerInteraction.Ignore);
         }
         public bool TryStartVault()
         {

@@ -241,7 +241,7 @@ namespace DeadlyJenga.CastleBots
                 // that point and mistake the intended gap for an unsafe approach.
                 float lookAhead=Mathf.Min(distance,Mathf.Max(.15f,motor.walkSpeed*.15f));
                 safeAhead=CastleBotNavigation.Ground(transform.position+direction*lookAhead+Vector3.up*.25f,.65f,out _);
-                obstacle=Physics.Raycast(transform.position+Vector3.up*.3f,direction,Mathf.Max(.4f,motor.vaultReach),CastleBotNavigation.Mask,QueryTriggerInteraction.Ignore);
+                obstacle=Physics.Raycast(transform.position+Vector3.up*.3f,direction,Mathf.Max(.4f,motor.vaultReach),CastleBotNavigation.QueryMask,QueryTriggerInteraction.Ignore);
             }
             float pace=Mathf.Min(1,Personality.pace*variation);
             if(diagnostics)DebugState+=" route="+goal.route+" distance="+distance+" rise="+(destination.y-transform.position.y)+" ahead="+safeAhead+" obstacle="+obstacle+" angle="+Vector3.Angle(transform.forward,direction);

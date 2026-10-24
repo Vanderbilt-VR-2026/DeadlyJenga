@@ -12,6 +12,8 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using Object=UnityEngine.Object;
+using Unity.Profiling;
+using Unity.Profiling.LowLevel.Unsafe;
 using Debug=UnityEngine.Debug;
 
 namespace DeadlyJenga.DevTools.Editor
@@ -21,6 +23,27 @@ namespace DeadlyJenga.DevTools.Editor
         const string Key="SparseStructures";
         static IEnumerator runtime;
         static int runtimeErrors;
+        static bool profileCleanup=true;
+        static readonly List<(string name,ProfilerRecorder recorder)> counters=new();
+        static void BeginCounters()
+        {
+            var available=new List<ProfilerRecorderHandle>();ProfilerRecorderHandle.GetAvailable(available);
+            foreach(var handle in available)
+            {
+                var d=ProfilerRecorderHandle.GetDescription(handle);
+                if(d.Name=="Physics.Simulate"||d.Name=="Physics.SyncTransforms"||d.Name=="Main Thread"||d.Name=="Render Thread"||d.Name=="GC Allocated In Frame"||d.Name.StartsWith("DJ."))counters.Add((d.Name,ProfilerRecorder.StartNew(d.Category,d.Name,1024)));
+            }
+        }
+        static void EndCounters(StringBuilder report)
+        {
+            foreach(var c in counters)
+            {
+                var samples=new List<ProfilerRecorderSample>();c.recorder.CopyTo(samples);
+                if(samples.Count>0)report.AppendLine("CPU "+c.name+" mean="+(samples.Average(x=>(double)x.Value)/(c.name=="GC Allocated In Frame"?1:1000000)).ToString("F3")+(c.name=="GC Allocated In Frame"?" bytes":" ms/frame (nested)") );
+                c.recorder.Dispose();
+            }
+            counters.Clear();
+        }
         [Serializable] sealed class SavedScenes {public SceneSetup[] scenes;}
         static SparseStructureTools()
         {
@@ -44,7 +67,7 @@ namespace DeadlyJenga.DevTools.Editor
             try{if(!runtime.MoveNext()){runtime=null;EditorApplication.update-=Tick;EditorApplication.ExitPlaymode();}}
             catch(Exception e){File.AppendAllText(ProjectPath.Report("SparseStructures-"+SessionState.GetString(Key+"Phase","")+".txt"),"RUNTIME FAIL "+e+"\n");runtime=null;EditorApplication.update-=Tick;EditorApplication.ExitPlaymode();}
         }
-        static IEnumerable<SparseStructureKind> Kinds(string phase)=>Enumerable.Range(0,12).Select(i=>(SparseStructureKind)i).Where(k=>phase=="all"||phase=="moderate"&&(int)k<4||phase=="grand"&&(int)k>=4&&(int)k<8||phase=="hybrid"&&k==SparseStructureKind.Festival||phase=="city"&&k==SparseStructureKind.FestivalCity||phase=="city-shapes"&&(k==SparseStructureKind.FestivalCityPacked||k==SparseStructureKind.FestivalCitySurfaceMesh));
+        static IEnumerable<SparseStructureKind> Kinds(string phase)=>Enumerable.Range(0,13).Select(i=>(SparseStructureKind)i).Where(k=>phase=="all"||phase=="moderate"&&(int)k<4||phase=="grand"&&(int)k>=4&&(int)k<8||phase=="hybrid"&&k==SparseStructureKind.Festival||phase=="city"&&k==SparseStructureKind.FestivalCity||phase=="city-shapes"&&(k==SparseStructureKind.FestivalCityPacked||k==SparseStructureKind.FestivalCitySurfaceMesh)||(phase.StartsWith("city-profile")||phase=="city-final-bench")&&k==SparseStructureKind.FestivalCityOptimized||phase=="city-runtime"&&k==SparseStructureKind.FestivalCityOptimized);
         static void Poll()
         {
             string navigation=ProjectPath.Report("CityNavigation.request");
@@ -65,6 +88,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void BuildCity()=>BuildAndCheck("city");
         [MenuItem("Tools/Deadly Jenga/Maps/Build and Compare City Shape Copies")]
         public static void BuildCityShapes()=>BuildAndCheck("city-shapes");
+        [MenuItem("Tools/Deadly Jenga/Maps/Build and Validate Optimized City")]
+        public static void BuildOptimizedCity()=>BuildAndCheck("city-runtime");
         public static void BuildAndCheck(string phase)
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Exit Play Mode before authoring maps.");
@@ -119,7 +144,7 @@ namespace DeadlyJenga.DevTools.Editor
                 File.WriteAllText(ProjectPath.Report("SparseStructures-"+phase+".txt"),report.ToString());
             }
             if(failures==0)RegisterMaps(kinds,output,report);
-            if((phase=="hybrid"||phase=="city"||phase=="city-shapes")&&failures==0)EditorApplication.ExecuteMenuItem("Tools/Deadly Jenga/Validate Disaster Setup");
+            if((phase=="hybrid"||phase=="city"||phase=="city-shapes"||phase=="city-runtime")&&failures==0)EditorApplication.ExecuteMenuItem("Tools/Deadly Jenga/Validate Disaster Setup");
             AssetDatabase.SaveAssets();Services.World=previous;
             report.AppendLine("AUTHORING COMPLETE failures="+failures+". Runtime validation pending. No team scene was saved.");
             File.WriteAllText(ProjectPath.Report("SparseStructures-"+phase+".txt"),report.ToString());Debug.Log(report.ToString());
@@ -135,15 +160,33 @@ namespace DeadlyJenga.DevTools.Editor
         {
             yield return null;yield return null;
             string phase=SessionState.GetString(Key+"Phase","");string reportPath=ProjectPath.Report("SparseStructures-"+phase+".txt");var report=new StringBuilder(File.ReadAllText(reportPath));int failures=0;
+            if(phase.StartsWith("city-profile")||phase=="city-final-bench")
+            {
+                var variants=phase=="city-final-bench"?new[]{"packed","final"}:new[]{"packed","direct","batch","cleanup","no-recovery"};
+                try
+                {
+                    foreach(string variant in variants)
+                    {
+                        profileCleanup=variant=="cleanup"||variant=="final";DeadlyJenga.CandyArt.StructuralMeshBatches.BatchingEnabled=variant=="batch"||variant=="final";CastleSurvivor.UnifiedRecoveryEnabled=variant!="no-recovery";
+                        report.AppendLine("PROFILE "+variant+"; recovery disabled is diagnostic only, not a release configuration.");
+                        var run=ActualGame(variant=="packed"?SparseStructureKind.FestivalCityPacked:SparseStructureKind.FestivalCityOptimized,report,_=>{});
+                        try{while(run.MoveNext()){File.WriteAllText(reportPath,report.ToString());yield return run.Current;}}
+                        finally{(run as IDisposable)?.Dispose();}
+                    }
+                }
+                finally{profileCleanup=true;DeadlyJenga.CandyArt.StructuralMeshBatches.BatchingEnabled=true;CastleSurvivor.UnifiedRecoveryEnabled=true;}
+                report.AppendLine("PROFILE RESTORE unified="+TraversalCollision.Unified+" blockIgnored="+Physics.GetIgnoreLayerCollision(Layers.Survivor,Layers.Block));
+                report.AppendLine("PROFILE COMPLETE runtime errors="+runtimeErrors);File.WriteAllText(reportPath,report.ToString());yield break;
+            }
             foreach(var kind in Kinds(phase))
             {
                 void Check(bool pass,string text){report.AppendLine((pass?"PASS ":"FAIL ")+SparseStructureLayout.Id(kind)+": "+text);if(!pass)failures++;}
                 try{PhysicsCheck(kind,ProjectPath.Find("Mode_sparse-"+SparseStructureLayout.Id(kind)+".prefab"),SparseStructureLayout.Build(kind),report,Check);}catch(Exception e){Check(false,e.ToString());}
                 File.WriteAllText(reportPath,report.ToString());yield return null;
             }
-            if(failures==0&&(phase=="city"||phase=="city-shapes"))
+            if(failures==0&&(phase=="city"||phase=="city-shapes"||phase=="city-runtime"))
             {
-                var baseline=ActualGame(phase=="city-shapes"?SparseStructureKind.FestivalCity:SparseStructureKind.Festival,report,pass=>{if(!pass)failures++;});
+                var baseline=ActualGame(phase=="city-runtime"?SparseStructureKind.FestivalCityPacked:phase=="city-shapes"?SparseStructureKind.FestivalCity:SparseStructureKind.Festival,report,pass=>{if(!pass)failures++;});
                 try{while(baseline.MoveNext()){File.WriteAllText(reportPath,report.ToString());yield return baseline.Current;}}
                 finally{(baseline as IDisposable)?.Dispose();}
             }
@@ -154,6 +197,11 @@ namespace DeadlyJenga.DevTools.Editor
                     try{while(actual.MoveNext()){File.WriteAllText(reportPath,report.ToString());yield return actual.Current;}}
                     finally{(actual as IDisposable)?.Dispose();}
                 }
+            if(phase=="city-runtime")
+            {
+                bool restored=!TraversalCollision.Unified&&Physics.GetIgnoreLayerCollision(Layers.Survivor,Layers.Block);
+                report.AppendLine((restored?"PASS ":"FAIL ")+"CITY CONTRACT returning to original map restores collision policy and matrix");if(!restored)failures++;
+            }
             report.AppendLine("RUNTIME COMPLETE failures="+failures+"; Unity runtime errors="+runtimeErrors+". Actual Game.unity entered Play Mode; no live headset/network peers tested.");File.WriteAllText(reportPath,report.ToString());
         }
         static IEnumerator ActualGame(SparseStructureKind kind,StringBuilder report,Action<bool> outcome)
@@ -170,7 +218,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(session.Social!=null)session.Social.VoiceEnabled=false;
                 if(old)old.gameObject.SetActive(false);
                 root=Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(ProjectPath.Find("Mode_sparse-"+SparseStructureLayout.Id(kind)+".prefab")));
-                var map=root.GetComponent<SparseStructureMap>();map.generateOnStart=false;map.Rebuild();session.SurvivorBots.MapRebuilt();
+                var map=root.GetComponent<SparseStructureMap>();map.generateOnStart=false;map.Rebuild();if(map.Debris&&!profileCleanup)map.Debris.enabled=false;session.SurvivorBots.MapRebuilt();
                 session.SetRole(true);session.SetMenu(true);var bounds=map.PlayableBounds;var camera=session.ActiveCamera;
                 if(camera){camera.transform.position=bounds.center+new Vector3(bounds.size.x*.7f,bounds.size.y*.7f,-bounds.size.z);camera.transform.LookAt(bounds.center);}
                 float until=Time.realtimeSinceStartup+3;while(Time.realtimeSinceStartup<until)yield return null;
@@ -182,7 +230,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Capture(map,root.scene,old,"intact");Services.World=map;
                 if(SparseStructureLayout.IsCity(kind))
                     foreach(string detail in new[]{"hall-intact","house-intact","gate-intact"}){Capture(map,root.scene,old,detail);Services.World=map;}
-                if(SparseStructureLayout.IsCity(kind)&&(kind!=SparseStructureKind.FestivalCity||SessionState.GetString(Key+"Phase","")!="city-shapes"))
+                if(!SessionState.GetString(Key+"Phase","").StartsWith("city-profile")&&SessionState.GetString(Key+"Phase","")!="city-final-bench"&&SparseStructureLayout.IsCity(kind)&&!(SessionState.GetString(Key+"Phase","")=="city-shapes"&&kind==SparseStructureKind.FestivalCity)&&!(SessionState.GetString(Key+"Phase","")=="city-runtime"&&kind==SparseStructureKind.FestivalCityPacked))
                 {
                     var traversal=CityWalkChecks(map,session,report,outcome);
                     try{while(traversal.MoveNext()){File.WriteAllText(ProjectPath.Report("SparseStructures-"+SessionState.GetString(Key+"Phase","")+".txt"),report.ToString());yield return traversal.Current;}}
@@ -204,15 +252,17 @@ namespace DeadlyJenga.DevTools.Editor
                     UnityEngine.Random.InitState(71293);waveObject=Object.Instantiate(prefab);var hazard=waveObject.GetComponent<IHazard>();var component=hazard as Component;
                     Set(component,"randomDirection",false);Set(component,"approachHeading",0f);Set(component,"warningTime",0f);Set(component,"offshoreDistance",0f);Set(component,"riseTime",.1f);
                     hazard.Begin();until=Time.realtimeSinceStartup+2;while(Time.realtimeSinceStartup<until)yield return null;
-                    frames.Clear();until=Time.realtimeSinceStartup+(SessionState.GetString(Key+"Phase","").StartsWith("city")?25:5);while(Time.realtimeSinceStartup<until){yield return null;frames.Add(Time.unscaledDeltaTime*1000);}
-                    Frames(report,kind,"bots + actual tsunami",frames,map,session.SurvivorBots.Count);hazard.End();
+                    BeginCounters();frames.Clear();until=Time.realtimeSinceStartup+(SessionState.GetString(Key+"Phase","").StartsWith("city")?25:5);while(Time.realtimeSinceStartup<until){yield return null;frames.Add(Time.unscaledDeltaTime*1000);}
+                    Frames(report,kind,"bots + actual tsunami",frames,map,session.SurvivorBots.Count);EndCounters(report);hazard.End();
                     report.AppendLine($"WAVE DISPLACEMENT {SparseStructureLayout.Id(kind)}: {map.Blocks.Where((b,i)=>b&&Vector3.Distance(b.position,beforeWave[i])>.5f).Count()}/{map.Blocks.Count} members moved >.5m during the early wave sample. Default wave force/height retained; route coverage differs by footprint.");
                 }
                 else{outcome(false);report.AppendLine("FAIL actual tsunami prefab unavailable");}
+                if(map.Debris)report.AppendLine($"CITY CLEANUP converted={map.Debris.ConvertedCount}; restored={map.Debris.RestoredCount}; shattered={map.Debris.ShatteredCount}; sunk={map.Debris.SunkCount}; structural draws={DeadlyJenga.CandyArt.StructuralMeshBatches.DrawCalls}.");
                 Capture(map,root.scene,old,"wave");
             }
             finally
             {
+                if(counters.Count>0)EndCounters(report);
                 if(waveObject){waveObject.GetComponent<IHazard>()?.End();Object.Destroy(waveObject);}session.SurvivorBots.Clear();if(root){root.SetActive(false);Object.Destroy(root);}if(old)old.gameObject.SetActive(oldActive);Services.World=old as IWorldQuery;
                 QualitySettings.vSyncCount=oldVsync;Application.targetFrameRate=oldRate;Application.runInBackground=background;Time.timeScale=scale;UnityEngine.Random.state=random;if(session.Social!=null)session.Social.VoiceEnabled=voice;
             }
@@ -370,6 +420,12 @@ namespace DeadlyJenga.DevTools.Editor
                         var touched=Physics.OverlapCapsule(motor.transform.position+Vector3.up*.13f,motor.transform.position+Vector3.up*.72f,.115f,1<<Layers.Surface,QueryTriggerInteraction.Ignore);
                         report.AppendLine("CITY WALK touching "+string.Join("; ",touched.Select(c=>c.name)));
                     }
+                }
+                if(map.UsesOriginalColliders)
+                {
+                    var contracts=CityRuntimeContracts.Run(map,motor,report,outcome);
+                    try{while(contracts.MoveNext()){File.WriteAllText(ProjectPath.Report("SparseStructures-"+SessionState.GetString(Key+"Phase","")+".txt"),report.ToString());yield return contracts.Current;}}
+                    finally{(contracts as IDisposable)?.Dispose();}
                 }
                 var samples=new List<Vector3>();int flightSamples=0;
                 foreach(var body in map.Blocks.Where(b=>b.name.Contains("flight"))){DeadlyJenga.CastleBots.BotGeometrySamples.Fill(body,samples);flightSamples+=samples.Count;}

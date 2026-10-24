@@ -18,12 +18,13 @@ namespace DeadlyJenga.CastleBots
     public static class CastleBotNavigation
     {
         public const int Mask=~((1<<Layers.Survivor)|(1<<Layers.Block));
+        public static int QueryMask=>TraversalCollision.Mask;
         public static bool Ground(Vector3 point,float distance,out RaycastHit hit)
-            =>Physics.Raycast(point,Vector3.down,out hit,distance,Mask,QueryTriggerInteraction.Ignore)&&hit.normal.y>.85f;
+            =>Physics.Raycast(point,Vector3.down,out hit,distance,QueryMask,QueryTriggerInteraction.Ignore)&&hit.normal.y>.85f;
         public static bool Room(CastleSurvivor motor,Vector3 feet)
         {
             float r=motor.Capsule.radius*.95f;
-            return !Physics.CheckCapsule(feet+Vector3.up*(r+.045f),feet+Vector3.up*(motor.StandingHeight-r+.025f),r,Mask,QueryTriggerInteraction.Ignore);
+            return !Physics.CheckCapsule(feet+Vector3.up*(r+.045f),feet+Vector3.up*(motor.StandingHeight-r+.025f),r,QueryMask,QueryTriggerInteraction.Ignore);
         }
         public static Vector3 TopPoint(Rigidbody rb,BoxCollider box,float fraction)
         {
@@ -49,7 +50,7 @@ namespace DeadlyJenga.CastleBots
         public static bool ClearSegment(CastleSurvivor motor,Vector3 start,Vector3 end)
         {
             var d=end-start;float r=motor.Capsule.radius*.9f;
-            return d.sqrMagnitude<.00001f||!Physics.CapsuleCast(start+Vector3.up*(r+.025f),start+Vector3.up*(motor.StandingHeight-r),r,d.normalized,d.magnitude,Mask,QueryTriggerInteraction.Ignore);
+            return d.sqrMagnitude<.00001f||!Physics.CapsuleCast(start+Vector3.up*(r+.025f),start+Vector3.up*(motor.StandingHeight-r),r,d.normalized,d.magnitude,QueryMask,QueryTriggerInteraction.Ignore);
         }
         public static bool Route(CastleSurvivor motor,Vector3 end,ICastleBotTraversalAbility[] abilities,out CastleBotRoute route)
         {
@@ -98,7 +99,7 @@ namespace DeadlyJenga.CastleBots
             var flat=Vector3.ProjectOnPlane(end-start,Vector3.up);var direction=flat.normalized;
             if(!Ground(end+Vector3.up*.18f,.4f,out var top))return false;
             var faceStart=new Vector3(start.x,top.point.y-.1f,start.z);
-            if(!Physics.Raycast(faceStart,direction,out var face,flat.magnitude+.05f,Mask,QueryTriggerInteraction.Ignore)||face.collider!=top.collider||Mathf.Abs(face.normal.y)>.35f)return false;
+            if(!Physics.Raycast(faceStart,direction,out var face,flat.magnitude+.05f,QueryMask,QueryTriggerInteraction.Ignore)||face.collider!=top.collider||Mathf.Abs(face.normal.y)>.35f)return false;
             float faceDistance=Vector3.Dot(face.point-start,direction);
             float standOff=motor.Capsule.radius+.06f;
             if(faceDistance<standOff)return false;
@@ -149,7 +150,7 @@ namespace DeadlyJenga.CastleBots
             speed=0;var flat=Vector3.ProjectOnPlane(end-start,Vector3.up);var dir=flat.normalized;
             if(!Ground(end+Vector3.up*.18f,.4f,out var top))return false;
             var faceStart=new Vector3(start.x,top.point.y-.1f,start.z);
-            if(!Physics.Raycast(faceStart,dir,out var face,flat.magnitude+.05f,Mask,QueryTriggerInteraction.Ignore)||face.collider!=top.collider||Mathf.Abs(face.normal.y)>.35f)return false;
+            if(!Physics.Raycast(faceStart,dir,out var face,flat.magnitude+.05f,QueryMask,QueryTriggerInteraction.Ignore)||face.collider!=top.collider||Mathf.Abs(face.normal.y)>.35f)return false;
             float exit=-1;
             for(float d=.1f;d<flat.magnitude;d+=.12f)
                 if(!Ground(start+dir*d+Vector3.up*.2f,.42f,out var hit)||Mathf.Abs(hit.point.y-start.y)>.2f){exit=Mathf.Max(0,d-.12f)+motor.Capsule.radius+.04f;break;}

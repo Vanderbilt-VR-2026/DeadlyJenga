@@ -54,9 +54,9 @@ namespace DeadlyJenga.CastlePrototype
         }
         void OnEnable() { if (surface) surface.gameObject.SetActive(true); }
         void OnDisable() { if (surface) surface.gameObject.SetActive(false); }
-        void OnDestroy() { if (surface) {Climbables.Unregister(surface);Destroy(surface.gameObject);} }
+        void OnDestroy() { if(sourceBox)Climbables.Unregister(sourceBox); if (surface) {Climbables.Unregister(surface);Destroy(surface.gameObject);} }
         // IClimbable
-        public bool CanClimb => isActiveAndEnabled;
+        public bool CanClimb =>( isActiveAndEnabled)&&!(cityDebris&&cityDebris.IsVisual(Body));
         public float Grip => 1;
         public Transform Anchor => transform;
         public Rigidbody Body => body ? body : body = GetComponent<Rigidbody>();
@@ -65,10 +65,20 @@ namespace DeadlyJenga.CastlePrototype
         // IPushable
         public void Push(Vector3 force, GameObject source)
         {
+            if(cityDebris&&cityDebris.TryPush(Body,force)){GameEvents.RaisePushed(gameObject,force);return;}
             Body.AddForce(force, ForceMode.VelocityChange);
             GameEvents.RaisePushed(gameObject, force);
         }
 
+        CityDebrisCleanup cityDebris;
+        public void RegisterCityDebris(CityDebrisCleanup value){cityDebris=value;}
+        public void UseOriginalTraversal()
+        {
+            if(!sourceBox)sourceBox=GetComponent<BoxCollider>();
+            sourceBox.excludeLayers&=~(1<<Layers.Survivor);
+            Climbables.Register(sourceBox,this);
+            if(surface){surface.gameObject.SetActive(false);Climbables.Unregister(surface);Destroy(surface.gameObject);surface=null;}
+        }
         public void SyncSurface()
         {
             if (!surface) return;
@@ -88,6 +98,7 @@ namespace DeadlyJenga.CastlePrototype
             transform.hasChanged = false;
         }
         void FixedUpdate() { if (transform.hasChanged) SyncSurface(); }
+        void OnCollisionEnter(Collision collision){cityDebris?.Impact(Body,collision);}
         void Update() { SyncSurface(); RefreshAppearance(); }
         public void RefreshAppearance()
         {

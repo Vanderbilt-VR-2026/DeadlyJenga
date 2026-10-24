@@ -37,22 +37,23 @@ namespace DeadlyJenga.CastleBots
             foreach(var shape in shapes)
             {
                 if(!shape||!shape.enabled||shape.isTrigger||shape.attachedRigidbody!=body)continue;
-                var anchor=shape.transform;
+                var anchor=shape.transform;var matrix=anchor.localToWorldMatrix;var rotation=anchor.rotation;
                 if(shape is BoxCollider box)
                 {
+                    var size=box.size;var center=box.center;var scale=anchor.lossyScale;
                     for(int axis=0;axis<3;axis++)for(int sign=-1;sign<=1;sign+=2)
                     {
-                        var normal=Vector3.zero;normal[axis]=sign;if(anchor.TransformDirection(normal).y<.4f)continue;
+                        var normal=Vector3.zero;normal[axis]=sign;if((rotation*normal).y<.4f)continue;
                         int a=(axis+1)%3,b=(axis+2)%3;
                         for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++)
-                        {var p=box.center;p[axis]+=box.size[axis]*.5f*sign;p[a]+=box.size[a]*x*.37f;p[b]+=box.size[b]*z*.37f;points.Add(anchor.TransformPoint(p));}
-                        var scale=anchor.lossyScale;int longAxis=box.size[a]*scale[a]>=box.size[b]*scale[b]?a:b;
+                        {var p=center;p[axis]+=size[axis]*.5f*sign;p[a]+=size[a]*x*.37f;p[b]+=size[b]*z*.37f;points.Add(matrix.MultiplyPoint3x4(p));}
+                        int longAxis=size[a]*scale[a]>=size[b]*scale[b]?a:b;
                         int shortAxis=longAxis==a?b:a;
-                        if(box.size[longAxis]*scale[longAxis]>box.size[shortAxis]*scale[shortAxis]*1.5f)
+                        if(size[longAxis]*scale[longAxis]>size[shortAxis]*scale[shortAxis]*1.5f)
                         {
-                            int steps=Mathf.Clamp(Mathf.CeilToInt(box.size[longAxis]*scale[longAxis]*.8f/4.5f),2,24);
+                            int steps=Mathf.Clamp(Mathf.CeilToInt(size[longAxis]*scale[longAxis]*.8f/4.5f),2,24);
                             for(int step=0;step<=steps;step++)
-                            {var p=box.center;p[axis]+=box.size[axis]*.5f*sign;p[longAxis]+=box.size[longAxis]*Mathf.Lerp(-.4f,.4f,step/(float)steps);points.Add(anchor.TransformPoint(p));}
+                            {var p=center;p[axis]+=size[axis]*.5f*sign;p[longAxis]+=size[longAxis]*Mathf.Lerp(-.4f,.4f,step/(float)steps);points.Add(matrix.MultiplyPoint3x4(p));}
                         }
 
                     }
@@ -62,7 +63,7 @@ namespace DeadlyJenga.CastleBots
                     if(!meshData.TryGetValue(mesh.sharedMesh,out var data))meshData[mesh.sharedMesh]=data=(mesh.sharedMesh.vertices,mesh.sharedMesh.triangles);
                     for(int i=0;i<data.triangles.Length;i+=3)
                     {
-                        var a=anchor.TransformPoint(data.vertices[data.triangles[i]]);var b=anchor.TransformPoint(data.vertices[data.triangles[i+1]]);var c=anchor.TransformPoint(data.vertices[data.triangles[i+2]]);
+                        var a=matrix.MultiplyPoint3x4(data.vertices[data.triangles[i]]);var b=matrix.MultiplyPoint3x4(data.vertices[data.triangles[i+1]]);var c=matrix.MultiplyPoint3x4(data.vertices[data.triangles[i+2]]);
                         if(Vector3.Cross(b-a,c-a).normalized.y<.4f)continue;
                         points.Add((a+b+c)/3);points.Add(a*.6f+b*.2f+c*.2f);points.Add(a*.2f+b*.6f+c*.2f);points.Add(a*.2f+b*.2f+c*.6f);
                     }

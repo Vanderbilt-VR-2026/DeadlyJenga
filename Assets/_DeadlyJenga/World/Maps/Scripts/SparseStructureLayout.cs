@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace DeadlyJenga.CastlePrototype
 {
-    public enum SparseStructureKind { Crown, Terraces, Viaduct, Keeps, CrownGrand, TerracesGrand, ViaductGrand, KeepsGrand, Festival, FestivalCity, FestivalCityPacked, FestivalCitySurfaceMesh }
+    public enum SparseStructureKind { Crown, Terraces, Viaduct, Keeps, CrownGrand, TerracesGrand, ViaductGrand, KeepsGrand, Festival, FestivalCity, FestivalCityPacked, FestivalCitySurfaceMesh, FestivalCityOptimized }
 
     public readonly struct SparseMember
     {
@@ -38,9 +38,9 @@ namespace DeadlyJenga.CastlePrototype
     // All members are separate loose boxes. Bearings, not anchors or joints, support them.
     public static class SparseStructureLayout
     {
-        public static readonly string[] Ids={"crown-study","terrace-study","viaduct-study","keep-study","crown-grand","terrace-grand","viaduct-grand","keep-grand","festival-megastructure","festival-city","festival-city-packed","festival-city-surface-mesh"};
-        public static readonly string[] Titles={"Crown of Giants · Study","Terrace City · Study","Falling Viaduct · Study","Hollow Megakeeps · Study","Crown Archipelago · Grand","Terrace Mountain · Grand","Ribbon Skyways · Grand","Megakeep District · Grand","Festival of Giants · Hybrid","Festival of Giants - City","Festival City - Packed Shapes","Festival City - Surface Mesh"};
-        public static bool IsCity(SparseStructureKind kind)=>kind==SparseStructureKind.FestivalCity||kind==SparseStructureKind.FestivalCityPacked||kind==SparseStructureKind.FestivalCitySurfaceMesh;
+        public static readonly string[] Ids={"crown-study","terrace-study","viaduct-study","keep-study","crown-grand","terrace-grand","viaduct-grand","keep-grand","festival-megastructure","festival-city","festival-city-packed","festival-city-surface-mesh","festival-city-optimized"};
+        public static readonly string[] Titles={"Crown of Giants · Study","Terrace City · Study","Falling Viaduct · Study","Hollow Megakeeps · Study","Crown Archipelago · Grand","Terrace Mountain · Grand","Ribbon Skyways · Grand","Megakeep District · Grand","Festival of Giants · Hybrid","Festival of Giants - City","Festival City - Packed Shapes","Festival City - Surface Mesh","Festival City - Optimized"};
+        public static bool IsCity(SparseStructureKind kind)=>kind==SparseStructureKind.FestivalCity||kind==SparseStructureKind.FestivalCityPacked||kind==SparseStructureKind.FestivalCitySurfaceMesh||kind==SparseStructureKind.FestivalCityOptimized;
         public static string Id(SparseStructureKind kind)=>Ids[(int)kind];
         public static string Title(SparseStructureKind kind)=>Titles[(int)kind];
         public static List<SparseMember> Build(SparseStructureKind kind)

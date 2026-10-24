@@ -6,7 +6,7 @@ using UnityEngine.SceneManagement;
 
 namespace DeadlyJenga.CastlePrototype
 {
-    public sealed class SparseStructureMap : MonoBehaviour, IWorldQuery, ISyncedWorld, IMapFootprint, IRebuildable
+    public sealed class SparseStructureMap : MonoBehaviour, IWorldQuery, ISyncedWorld, IMapFootprint, IRebuildable, ITraversalCollisionWorld
     {
         public SparseStructureKind kind;
         public GameObject blockPrefab;
@@ -24,7 +24,10 @@ namespace DeadlyJenga.CastlePrototype
         Material[] cityMaterials;
         Material grayMaterial;
         Bounds authoredBounds;
-        bool replica;
+        bool replica,collisionOwned,oldCollisionIgnored;
+        CityDebrisCleanup debris;
+        public bool UsesOriginalColliders=>kind==SparseStructureKind.FestivalCityOptimized;
+        public CityDebrisCleanup Debris=>debris;
         float nextCleanup;
         public IReadOnlyList<Rigidbody> Blocks=>bodies;
         public Transform Root=>transform;
@@ -48,8 +51,8 @@ namespace DeadlyJenga.CastlePrototype
                 return world;
             }
         }
-        void OnEnable(){authoredBounds=LayoutBounds;Services.World=this;}
-        void OnDisable(){if(ReferenceEquals(Services.World,this))Services.World=null;}
+        void OnEnable(){authoredBounds=LayoutBounds;Services.World=this;if(Application.isPlaying&&UsesOriginalColliders&&bodies.Count>0)ConfigureOriginalCollision();}
+        void OnDisable(){if(collisionOwned){Physics.IgnoreLayerCollision(Layers.Survivor,Layers.Block,oldCollisionIgnored);collisionOwned=false;}if(ReferenceEquals(Services.World,this))Services.World=null;}
         void Start(){if(generateOnStart&&bodies.Count==0)Rebuild();}
         public float WaterHeight(Vector3 position)=>waterHeight;
         public bool IsSheltered(Vector3 position)=>Physics.Raycast(position+Vector3.up*.1f,Vector3.up,500,1<<Layers.Block,QueryTriggerInteraction.Ignore);
@@ -73,7 +76,7 @@ namespace DeadlyJenga.CastlePrototype
                     var rb=section.AddComponent<Rigidbody>();rb.mass=40;rb.solverIterations=solverIterations;rb.solverVelocityIterations=solverVelocityIterations;rb.useGravity=true;rb.isKinematic=replica;
                     rb.interpolation=replica?RigidbodyInterpolation.None:RigidbodyInterpolation.Interpolate;
                     rb.collisionDetectionMode=CollisionDetectionMode.Discrete;
-                    section.AddComponent<CityStructuralMember>().Build(piece.Parts,CityMaterials(),blockPrefab.GetComponent<BoxCollider>().sharedMaterial,kind==SparseStructureKind.FestivalCityPacked||kind==SparseStructureKind.FestivalCitySurfaceMesh,kind==SparseStructureKind.FestivalCitySurfaceMesh);
+                    section.AddComponent<CityStructuralMember>().Build(piece.Parts,CityMaterials(),blockPrefab.GetComponent<BoxCollider>().sharedMaterial,kind==SparseStructureKind.FestivalCityPacked||kind==SparseStructureKind.FestivalCitySurfaceMesh||UsesOriginalColliders,kind==SparseStructureKind.FestivalCitySurfaceMesh,UsesOriginalColliders);
                     rb.position=section.transform.position;rb.rotation=section.transform.rotation;
                     bodies.Add(rb);continue;
                 }
@@ -94,7 +97,17 @@ namespace DeadlyJenga.CastlePrototype
                 foundation.localPosition=new Vector3(authoredBounds.center.x,-.5f,authoredBounds.center.z);
                 foundation.localScale=new Vector3(authoredBounds.size.x+8,1,authoredBounds.size.z+8);
             }
+            if(Application.isPlaying&&UsesOriginalColliders)
+            {
+                ConfigureOriginalCollision();debris=generated.gameObject.AddComponent<CityDebrisCleanup>();debris.Initialize(bodies);debris.SetReplica(replica);
+            }
             Physics.SyncTransforms();Revision++;
+        }
+        void ConfigureOriginalCollision()
+        {
+            if(!collisionOwned){oldCollisionIgnored=Physics.GetIgnoreLayerCollision(Layers.Survivor,Layers.Block);collisionOwned=true;}
+            foreach(var body in bodies)body.GetComponent<CastleBlock>()?.UseOriginalTraversal();
+            Physics.IgnoreLayerCollision(Layers.Survivor,Layers.Block,false);
         }
         public Vector3 SafeSpawnPoint()
         {
@@ -143,7 +156,7 @@ namespace DeadlyJenga.CastlePrototype
         static bool Finite(Vector3 v)=>!float.IsNaN(v.x)&&!float.IsNaN(v.y)&&!float.IsNaN(v.z)&&!float.IsInfinity(v.x)&&!float.IsInfinity(v.y)&&!float.IsInfinity(v.z);
         public void SetReplica(bool value)
         {
-            replica=value;var original=blockPrefab?blockPrefab.GetComponent<Rigidbody>():null;
+            replica=value;debris?.SetReplica(value);var original=blockPrefab?blockPrefab.GetComponent<Rigidbody>():null;
             foreach(var body in bodies)if(body)
             {
                 if(value)body.collisionDetectionMode=CollisionDetectionMode.Discrete;
