@@ -58,13 +58,13 @@ namespace DeadlyJenga.CastleBots
         public bool Place(CastleBotBrain bot)
         {
             spawnSites.Clear();Physics.SyncTransforms();
+            var samples=new List<Vector3>();
             foreach(var rb in Session.world.Blocks)
             {
                 if(!rb||!rb.gameObject.activeInHierarchy||Vector3.Dot(rb.rotation*Vector3.up,Vector3.up)<.97f||rb.linearVelocity.magnitude>1)continue;
-                var box=rb.GetComponent<BoxCollider>();if(!box)continue;
-                for(int i=-1;i<=1;i++)
+                BotGeometrySamples.Fill(rb,samples);
+                foreach(var p in samples)
                 {
-                    var p=CastleBotNavigation.TopPoint(rb,box,i*.28f);
                     spawnSites.Add(new CastleBotLanding{surface=rb.transform,local=rb.transform.InverseTransformPoint(p),score=p.y});
                 }
             }

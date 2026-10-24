@@ -179,14 +179,15 @@ namespace DeadlyJenga.CastleBots
         public static void Nearby(CastleBotBrain bot,List<CastleBotLanding> candidates)
         {
             candidates.Clear();var motor=bot.Motor;var feet=motor.transform.position;
+            var samples=new List<Vector3>();
             foreach(var rb in bot.Population.Session.world.Blocks)
             {
                 if(!rb||!rb.gameObject.activeInHierarchy||Vector3.Dot(rb.rotation*Vector3.up,Vector3.up)<.93f)continue;
-                if(Mathf.Abs(rb.position.y-feet.y)>6||Vector3.ProjectOnPlane(rb.position-feet,Vector3.up).sqrMagnitude>81)continue;
-                var box=rb.GetComponent<BoxCollider>();if(!box)continue;
-                for(int i=-1;i<=1;i++)
+                if(!BotGeometrySamples.Near(rb,feet,6,6,9))continue;
+                BotGeometrySamples.Fill(rb,samples);
+                foreach(var p in samples)
                 {
-                    var p=TopPoint(rb,box,i*.28f);float distance=Vector3.ProjectOnPlane(p-feet,Vector3.up).magnitude,rise=p.y-feet.y;
+                    float distance=Vector3.ProjectOnPlane(p-feet,Vector3.up).magnitude,rise=p.y-feet.y;
                     if(distance<.6f||distance>7||rise>motor.jumpHeight+motor.vaultMaxRise-.15f||rise<-(motor.jumpHeight+motor.StandingHeight*2))continue;
                     var personality=bot.Personality;
                     float danger=rb.linearVelocity.magnitude*.8f+rb.angularVelocity.magnitude*2;

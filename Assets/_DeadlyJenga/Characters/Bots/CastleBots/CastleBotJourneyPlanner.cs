@@ -24,15 +24,14 @@ namespace DeadlyJenga.CastleBots
             var first=generator.Blocks.Count>0?generator.Blocks[0]:null;
             if(shared!=null&&shared.generator==generator&&shared.first==first&&Time.time-shared.at<1)return shared;
             var graph=new Snapshot{generator=generator,first=first,at=Time.time};
+            var samples=new List<Vector3>();
             foreach(var rb in generator.Blocks)
             {
                 if(!rb||!rb.gameObject.activeInHierarchy||Vector3.Dot(rb.rotation*Vector3.up,Vector3.up)<.93f||rb.linearVelocity.magnitude>1.2f)continue;
-                var box=rb.GetComponent<BoxCollider>();if(!box)continue;
-                for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++)
+                BotGeometrySamples.Fill(rb,samples);
+                foreach(var p in samples)
                 {
-                    bool longX=box.size.x*rb.transform.lossyScale.x>=box.size.z*rb.transform.lossyScale.z;
-                    var local=box.center+new Vector3(box.size.x*x*(longX?.43f:.34f),box.size.y*.5f,box.size.z*z*(longX?.34f:.43f));
-                    var p=rb.position+rb.rotation*Vector3.Scale(local,rb.transform.lossyScale);
+                    var local=rb.transform.InverseTransformPoint(p);
                     int id=graph.nodes.Count;graph.nodes.Add(new CastleBotLanding{surface=rb.transform,body=rb,local=local});
                     var cell=Cell(p);if(!graph.cells.TryGetValue(cell,out var list))graph.cells[cell]=list=new List<int>();list.Add(id);
                     graph.minY=Mathf.Min(graph.minY,p.y);graph.maxY=Mathf.Max(graph.maxY,p.y);

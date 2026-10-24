@@ -4,22 +4,31 @@ using UnityEngine;
 
 namespace DeadlyJenga.CastlePrototype
 {
-    public enum SparseStructureKind { Crown, Terraces, Viaduct, Keeps, CrownGrand, TerracesGrand, ViaductGrand, KeepsGrand, Festival }
+    public enum SparseStructureKind { Crown, Terraces, Viaduct, Keeps, CrownGrand, TerracesGrand, ViaductGrand, KeepsGrand, Festival, FestivalCity }
 
     public readonly struct SparseMember
     {
         public readonly Vector3 Position, Size;
         public readonly Quaternion Rotation;
+        public readonly CityPart[] Parts;
         public readonly CastleSection Section;
         public readonly string Role;
         public SparseMember(Vector3 position, Vector3 size, CastleSection section, string role)
-        { Position=position; Size=size; Section=section; Role=role; Rotation=Quaternion.identity; }
+        { Position=position; Size=size; Section=section; Role=role; Rotation=Quaternion.identity; Parts=null; }
         public SparseMember(Vector3 position,Vector3 size,Quaternion rotation,CastleSection section,string role)
-        { Position=position; Size=size; Rotation=rotation; Section=section; Role=role; }
+        { Position=position; Size=size; Rotation=rotation; Section=section; Role=role; Parts=null; }
+        public SparseMember(Vector3 position,Quaternion rotation,CityPart[] parts,string role)
+        {Position=position;Rotation=rotation;Parts=parts;Section=CastleSection.Corner;Role=role;Size=Vector3.one;}
         public Bounds Bounds
         {
             get
             {
+                if(Parts!=null)
+                {
+                    var b=new Bounds(Position+Rotation*Parts[0].Bounds.center,Vector3.zero);
+                    foreach(var part in Parts){var pb=part.Bounds;for(int x0=0;x0<2;x0++)for(int y0=0;y0<2;y0++)for(int z0=0;z0<2;z0++)b.Encapsulate(Position+Rotation*new Vector3(x0==0?pb.min.x:pb.max.x,y0==0?pb.min.y:pb.max.y,z0==0?pb.min.z:pb.max.z));}
+                    return b;
+                }
                 var x=Rotation*Vector3.right*Size.x;var y=Rotation*Vector3.up*Size.y;var z=Rotation*Vector3.forward*Size.z;
                 return new Bounds(Position,new Vector3(Mathf.Abs(x.x)+Mathf.Abs(y.x)+Mathf.Abs(z.x),Mathf.Abs(x.y)+Mathf.Abs(y.y)+Mathf.Abs(z.y),Mathf.Abs(x.z)+Mathf.Abs(y.z)+Mathf.Abs(z.z)));
             }
@@ -29,8 +38,8 @@ namespace DeadlyJenga.CastlePrototype
     // All members are separate loose boxes. Bearings, not anchors or joints, support them.
     public static class SparseStructureLayout
     {
-        public static readonly string[] Ids={"crown-study","terrace-study","viaduct-study","keep-study","crown-grand","terrace-grand","viaduct-grand","keep-grand","festival-megastructure"};
-        public static readonly string[] Titles={"Crown of Giants · Study","Terrace City · Study","Falling Viaduct · Study","Hollow Megakeeps · Study","Crown Archipelago · Grand","Terrace Mountain · Grand","Ribbon Skyways · Grand","Megakeep District · Grand","Festival of Giants · Hybrid"};
+        public static readonly string[] Ids={"crown-study","terrace-study","viaduct-study","keep-study","crown-grand","terrace-grand","viaduct-grand","keep-grand","festival-megastructure","festival-city"};
+        public static readonly string[] Titles={"Crown of Giants · Study","Terrace City · Study","Falling Viaduct · Study","Hollow Megakeeps · Study","Crown Archipelago · Grand","Terrace Mountain · Grand","Ribbon Skyways · Grand","Megakeep District · Grand","Festival of Giants · Hybrid","Festival of Giants - City"};
         public static string Id(SparseStructureKind kind)=>Ids[(int)kind];
         public static string Title(SparseStructureKind kind)=>Titles[(int)kind];
         public static List<SparseMember> Build(SparseStructureKind kind)
@@ -49,8 +58,9 @@ namespace DeadlyJenga.CastlePrototype
                 case SparseStructureKind.KeepsGrand: Keeps(b,3,3,5);break;
                 default: Festival(b);break;
             }
-            if(kind==SparseStructureKind.Festival)
+            if(kind==SparseStructureKind.Festival||kind==SparseStructureKind.FestivalCity)
                 for(int i=0;i<b.Members.Count;i++){var p=b.Members[i];b.Members[i]=new SparseMember(p.Position*1.25f,p.Size*1.25f,p.Rotation,p.Section,p.Role);}
+            if(kind==SparseStructureKind.FestivalCity)FestivalCityLayout.AddTo(b.Members);
             return b.Members;
         }
         public static Bounds Bounds(IReadOnlyList<SparseMember> members)

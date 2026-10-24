@@ -21,13 +21,15 @@ namespace DeadlyJenga.CastlePrototype
         readonly Dictionary<int,float> submerged=new Dictionary<int,float>();
         static readonly Vector3[] SpawnOffsets={Vector3.zero,Vector3.right*.75f,Vector3.left*.75f,Vector3.forward*.75f,Vector3.back*.75f};
         Transform generated;
+        Material[] cityMaterials;
+        Material grayMaterial;
         Bounds authoredBounds;
         bool replica;
         float nextCleanup;
         public IReadOnlyList<Rigidbody> Blocks=>bodies;
         public Transform Root=>transform;
         public int Revision {get;private set;}
-        public Vector3 Center=>transform.TransformPoint(authoredBounds.center.x,0,authoredBounds.center.z);
+        public Vector3 Center=>kind==SparseStructureKind.FestivalCity?transform.position:transform.TransformPoint(authoredBounds.center.x,0,authoredBounds.center.z);
         public float TopHeight=>transform.TransformPoint(Vector3.up*authoredBounds.max.y).y;
         public float Radius=>Mathf.Max(authoredBounds.extents.x,authoredBounds.extents.z)*Mathf.Max(transform.lossyScale.x,transform.lossyScale.z);
         public float StepHeight=>2;
@@ -54,7 +56,7 @@ namespace DeadlyJenga.CastlePrototype
         public void GetGroundFootprints(List<Footprint> into)
         {
             foreach(var piece in SparseStructureLayout.Build(kind))if(piece.Bounds.min.y<.01f)
-                into.Add(new Footprint{center=new Vector2(piece.Position.x,piece.Position.z),halfSize=new Vector2(piece.Bounds.size.x,piece.Bounds.size.z)*.5f,rotation=Quaternion.identity});
+                into.Add(new Footprint{center=new Vector2(piece.Bounds.center.x,piece.Bounds.center.z),halfSize=new Vector2(piece.Bounds.size.x,piece.Bounds.size.z)*.5f,rotation=Quaternion.identity});
         }
         public void Rebuild()
         {
@@ -65,6 +67,16 @@ namespace DeadlyJenga.CastlePrototype
             generated=new GameObject("Loose structural members").transform;generated.SetParent(transform,false);
             foreach(var piece in layout)
             {
+                if(piece.Parts!=null)
+                {
+                    var section=new GameObject(bodies.Count+" - "+piece.Role);section.transform.SetParent(generated,false);section.transform.localPosition=piece.Position;section.transform.localRotation=piece.Rotation;
+                    var rb=section.AddComponent<Rigidbody>();rb.mass=40;rb.solverIterations=solverIterations;rb.solverVelocityIterations=solverVelocityIterations;rb.useGravity=true;rb.isKinematic=replica;
+                    rb.interpolation=replica?RigidbodyInterpolation.None:RigidbodyInterpolation.Interpolate;
+                    rb.collisionDetectionMode=CollisionDetectionMode.Discrete;
+                    section.AddComponent<CityStructuralMember>().Build(piece.Parts,CityMaterials(),blockPrefab.GetComponent<BoxCollider>().sharedMaterial);
+                    rb.position=section.transform.position;rb.rotation=section.transform.rotation;
+                    bodies.Add(rb);continue;
+                }
                 var go=Instantiate(blockPrefab,generated);go.name=bodies.Count+" · "+piece.Role;
                 go.transform.localPosition=piece.Position;go.transform.localRotation=piece.Rotation;go.transform.localScale=piece.Size;
                 var block=go.GetComponent<CastleBlock>();
@@ -91,7 +103,10 @@ namespace DeadlyJenga.CastlePrototype
             foreach(var body in bodies)
             {
                 if(!body||!body.gameObject.activeInHierarchy||Vector3.Dot(body.transform.up,Vector3.up)<.95f)continue;
-                var bounds=body.GetComponent<BoxCollider>().bounds;
+                var city=body.GetComponent<CityStructuralMember>();
+                foreach(var shape in city!=null?city.Shapes:new Collider[]{body.GetComponent<BoxCollider>()})
+                {
+                var bounds=shape.bounds;
                 foreach(var offset in SpawnOffsets)
                 {
                     Vector3 p=new Vector3(bounds.center.x,bounds.max.y+.04f,bounds.center.z)+offset;
@@ -100,8 +115,18 @@ namespace DeadlyJenga.CastlePrototype
                     best=p;bestHeight=p.y;
                 }
             }
+            }
             return best;
         }
+        Material[] CityMaterials()
+        {
+            if(cityMaterials!=null)return cityMaterials;
+            var source=cornerMaterial;if(!source){grayMaterial=new Material(Shader.Find("Universal Render Pipeline/Lit")??Shader.Find("Standard"));source=grayMaterial;}
+            var glass=new Material(source){name="City glazed panels",color=new Color(.015f,.18f,.32f)};glass.SetFloat("_Smoothness",.9f);
+            var glow=new Material(wallMaterial?wallMaterial:source){name="City lantern",color=new Color(1,.75f,.12f)};glow.EnableKeyword("_EMISSION");glow.SetColor("_EmissionColor",new Color(1,.55f,.06f)*1.5f);
+            cityMaterials=new[]{cornerMaterial?cornerMaterial:source,wallMaterial?wallMaterial:source,keepMaterial?keepMaterial:source,glass,glow};return cityMaterials;
+        }
+        void OnDestroy(){if(grayMaterial)Destroy(grayMaterial);if(cityMaterials!=null){Destroy(cityMaterials[3]);Destroy(cityMaterials[4]);}}
         [Serializable] sealed class LayoutState {public int version=1;public int kind;}
         const string Prefix="sparse-structures-v1:";
         public string SaveLayout()=>Prefix+JsonUtility.ToJson(new LayoutState{kind=(int)kind});
@@ -123,7 +148,7 @@ namespace DeadlyJenga.CastlePrototype
             {
                 if(value)body.collisionDetectionMode=CollisionDetectionMode.Discrete;
                 body.isKinematic=value;
-                if(!value&&original)body.collisionDetectionMode=original.collisionDetectionMode;
+                if(!value&&original)body.collisionDetectionMode=body.GetComponent<CityStructuralMember>()?CollisionDetectionMode.Discrete:original.collisionDetectionMode;
                 body.interpolation=value?RigidbodyInterpolation.None:RigidbodyInterpolation.Interpolate;
             }
         }
@@ -132,8 +157,8 @@ namespace DeadlyJenga.CastlePrototype
             if(replica||Time.time<nextCleanup)return;nextCleanup=Time.time+.25f;
             foreach(var body in bodies)
             {
-                if(!body||!body.gameObject.activeSelf)continue;var box=body.GetComponent<BoxCollider>();
-                if(box.bounds.max.y>waterHeight-.15f){submerged.Remove(body.GetInstanceID());continue;}
+                if(!body||!body.gameObject.activeSelf)continue;var city=body.GetComponent<CityStructuralMember>();var bounds=city?city.CollisionBounds:body.GetComponent<BoxCollider>().bounds;
+                if(bounds.max.y>waterHeight-.15f){submerged.Remove(body.GetInstanceID());continue;}
                 int id=body.GetInstanceID();if(!submerged.TryGetValue(id,out var began)){submerged[id]=Time.time;continue;}
                 if(Time.time-began>=2)body.gameObject.SetActive(false);
             }
