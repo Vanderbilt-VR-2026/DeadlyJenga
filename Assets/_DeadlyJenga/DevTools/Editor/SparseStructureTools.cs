@@ -70,6 +70,9 @@ namespace DeadlyJenga.DevTools.Editor
         static IEnumerable<SparseStructureKind> Kinds(string phase)=>Enumerable.Range(0,13).Select(i=>(SparseStructureKind)i).Where(k=>phase=="all"||phase=="moderate"&&(int)k<4||phase=="grand"&&(int)k>=4&&(int)k<8||phase=="hybrid"&&k==SparseStructureKind.Festival||phase=="city"&&k==SparseStructureKind.FestivalCity||phase=="city-shapes"&&(k==SparseStructureKind.FestivalCityPacked||k==SparseStructureKind.FestivalCitySurfaceMesh)||(phase.StartsWith("city-profile")||phase=="city-final-bench")&&k==SparseStructureKind.FestivalCityOptimized||phase=="city-runtime"&&k==SparseStructureKind.FestivalCityOptimized);
         static void Poll()
         {
+            string integration=ProjectPath.Report("SparseMapIntegration.request");
+            if(File.Exists(integration)&&!EditorApplication.isCompiling&&!EditorApplication.isUpdating&&!EditorApplication.isPlayingOrWillChangePlaymode)
+            {File.Delete(integration);CheckInstalledMaps();}
             string navigation=ProjectPath.Report("CityNavigation.request");
             if(File.Exists(navigation)&&!EditorApplication.isCompiling&&!EditorApplication.isUpdating&&!EditorApplication.isPlayingOrWillChangePlaymode)
             {File.Delete(navigation);CheckCityNavigation();}
@@ -80,6 +83,33 @@ namespace DeadlyJenga.DevTools.Editor
         }
         [MenuItem("Tools/Deadly Jenga/Maps/Build and Check Sparse Structure Studies")]
         public static void BuildStudies()=>BuildAndCheck("moderate");
+        [MenuItem("Tools/Deadly Jenga/Maps/Verify Installed Structure Maps")]
+        public static void CheckInstalledMaps()
+        {
+            var report=new StringBuilder("Installed structure map integration: actual Unity asset/catalog loading.\n");
+            int failures=0;
+            void Check(bool pass,string label){report.AppendLine((pass?"PASS ":"FAIL ")+label);if(!pass)failures++;}
+            try
+            {
+                var catalog=Resources.Load<IslandLobbyCatalog>("IslandLobby/Catalog");
+                Check(catalog,"lobby catalog loads from runtime Resources");
+                for(int i=0;i<13;i++)
+                {
+                    var kind=(SparseStructureKind)i;string family="sparse-"+SparseStructureLayout.Id(kind);
+                    var prefab=Resources.Load<GameObject>("ModeMaps/Mode_"+family);
+                    var entry=catalog?Array.Find(catalog.maps,m=>m!=null&&m.id==family):null;
+                    var map=prefab?prefab.GetComponent<SparseStructureMap>():null;
+                    Check(prefab&&map&&map.kind==kind&&map.blockPrefab&&map.generateOnStart,family+" prefab and generator dependencies load");
+                    Check(entry!=null&&entry.mapPrefab==prefab&&AssetDatabase.LoadAssetAtPath<SceneAsset>(entry.scenePath),family+" selectable catalog entry targets this prefab and a valid game scene");
+                    Check(entry!=null&&entry.SupportsMode("demo"),family+" available in Sandbox / Demo");
+                }
+                string lobby=ProjectPath.Find("Lobby.unity");
+                Check(catalog&&File.ReadAllText(lobby).Contains(AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(catalog))),"Lobby scene references the verified catalog");
+            }
+            catch(Exception e){failures++;report.AppendLine("FAIL "+e);}
+            report.AppendLine("COMPLETE failures="+failures+". No scenes or prefabs modified.");
+            File.WriteAllText(ProjectPath.Report("SparseMapIntegration.txt"),report.ToString());Debug.Log(report.ToString());
+        }
         [MenuItem("Tools/Deadly Jenga/Maps/Build and Check Grand Sparse Structures")]
         public static void BuildGrand()=>BuildAndCheck("grand");
         [MenuItem("Tools/Deadly Jenga/Maps/Build and Check Festival Hybrid")]
