@@ -1,0 +1,321 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using DeadlyJenga.CastlePrototype;
+using DeadlyJenga.Core;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace DeadlyJenga.DevTools.Editor
+{
+    // Normal match flow with the Blender physics import of Gingerbread Kingdom switched on:
+    // Lobby.unity -> lobby match settings (Gingerbread, demo) -> Launch -> a real round in Game.unity.
+    // Checks spawn, a fall onto the lethal snow floor, respawn, collapse through gameplay forces, materials,
+    // and that the round keeps playing. Every wait counts game time, with a real-time cap.
+    // Run: DeadlyJenga.DevTools.Editor.GingerbreadMatchFlowChecks.Run
+    [InitializeOnLoad]
+    public static class GingerbreadMatchFlowChecks
+    {
+        const string Key = "GingerbreadMatchFlowChecks", MapId = "mode-gingerbread-kingdom", Folder = "Logs/Captures/GingerbreadMatchFlow";
+        const int ExpectedBodies = 457;
+        static int errors; static bool failed;
+        static Camera camera;
+        static string Report => Folder + "/matchflow.txt";
+
+        static GingerbreadMatchFlowChecks() { EditorApplication.playModeStateChanged += State; }
+
+        public static void Run()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Start in Edit Mode");
+            Directory.CreateDirectory(Folder);
+            File.WriteAllText(Report, "Gingerbread Kingdom (Blender physics import) normal match flow: Lobby.unity -> match settings -> Game.unity round\n");
+            SessionState.SetBool(Key, true);
+            SessionState.SetBool(Key + "FromLobby", MatchSetup.FromLobby);
+            SessionState.SetBool(Key + "Local", MatchSetup.StartLocalSession);
+            MatchSetup.StartLocalSession = false;
+            EditorSceneManager.OpenScene(ProjectPath.Find("Lobby.unity"));
+            EditorApplication.EnterPlaymode();
+        }
+
+        static void State(PlayModeStateChange state)
+        {
+            if (!SessionState.GetBool(Key, false)) return;
+            if (state == PlayModeStateChange.EnteredPlayMode)
+            {
+                errors = 0; failed = false; Application.logMessageReceived += Log;
+                // The test switch: Game.unity builds Gingerbread from the Blender physics files instead of the authored town.
+                GingerbreadKingdom.UseBlenderPhysicsTown = true;
+                var go = new GameObject("Gingerbread match flow driver"); Object.DontDestroyOnLoad(go);
+                go.AddComponent<GingerbreadMatchFlowDriver>().StartCoroutine(Guard());
+            }
+            if (state != PlayModeStateChange.EnteredEditMode) return;
+            GingerbreadKingdom.UseBlenderPhysicsTown = false;
+            SessionState.SetBool(Key, false); Application.logMessageReceived -= Log;
+            MatchSetup.FromLobby = SessionState.GetBool(Key + "FromLobby", false);
+            MatchSetup.StartLocalSession = SessionState.GetBool(Key + "Local", false);
+            int code = errors == 0 && !failed ? 0 : 2;
+            if (SessionState.GetString("DJWarm.id", "") != "") { Directory.CreateDirectory("Logs/Warm"); File.WriteAllText("Logs/Warm/exit.txt", code.ToString()); }
+            else EditorApplication.Exit(code);
+        }
+
+        static void Log(string value, string stack, LogType type)
+        {
+            if (type != LogType.Error && type != LogType.Exception && type != LogType.Assert) return;
+            if (value.StartsWith("FAIL ")) return;
+            errors++; File.AppendAllText(Report, "ERROR " + value + "\n" + stack + "\n");
+        }
+
+        static IEnumerator Guard()
+        {
+            var stack = new Stack<IEnumerator>(); stack.Push(MatchFlow());
+            while (stack.Count > 0)
+            {
+                bool next = false; object value = null;
+                try { next = stack.Peek().MoveNext(); if (next) value = stack.Peek().Current; }
+                catch (Exception e) { failed = true; Line("FAIL " + e.Message); File.AppendAllText(Report, e + "\n"); break; }
+                if (!next) { stack.Pop(); continue; }
+                if (value is IEnumerator child) { stack.Push(child); continue; }
+                yield return value;
+            }
+            if (errors > 0) failed = true;
+            Line($"COMPLETE failed={failed} runtimeErrors={errors}");
+            EditorApplication.ExitPlaymode();
+        }
+
+        static void Line(string text)
+        {
+            File.AppendAllText(Report, text + "\n");
+            if (text.StartsWith("FAIL")) Debug.LogError(text); else Debug.Log(text);
+        }
+        static void Check(bool value, string message)
+        {
+            if (!value) throw new InvalidOperationException(message);
+            Line("PASS " + message);
+        }
+
+        // Game-time wait with a real-time cap (20x the window, at least 60 s); hitting the cap fails.
+        static IEnumerator Wait(float seconds)
+        {
+            float end = Time.time + seconds, cap = Time.realtimeSinceStartup + Mathf.Max(60, seconds * 20);
+            while (Time.time < end && Time.realtimeSinceStartup < cap) yield return null;
+            if (Time.time < end) throw new InvalidOperationException($"{seconds} s of game time did not pass within {Mathf.Max(60, seconds * 20):F0} s of real time");
+        }
+        static float phaseGame, phaseReal;
+        static void Begin() { phaseGame = Time.time; phaseReal = Time.realtimeSinceStartup; }
+        static void Timed(string label)
+        {
+            float g = Time.time - phaseGame, r = Time.realtimeSinceStartup - phaseReal;
+            Line($"TIME {label} game={g:F1}s real={r:F1}s speed={(r > 0 ? g / r : 0):F2}x");
+        }
+
+        static GingerbreadKingdom Map() { var m = Services.World as GingerbreadKingdom; return m && m.BuiltFromBlender && m.Blocks.Count > 0 ? m : null; }
+        // Alive = present, active and (when it has health) above zero health.
+        static bool AliveNow(IPlayableCharacter p) => NetworkActors.Alive(p) && p.gameObject.activeInHierarchy && (!(p.gameObject.GetComponent<IDamageable>() is IDamageable d) || d.Health > 0);
+        static IEnumerable<GingerbreadPiece> Pieces(GingerbreadKingdom map) => map.Blocks.Where(b => b).Select(b => b.GetComponent<GingerbreadPiece>()).Where(p => p);
+
+        static IEnumerator MatchFlow()
+        {
+            Application.runInBackground = true; AudioListener.volume = 0;
+            // 1. Lobby: choose the demo mode, then Gingerbread Kingdom, through the room's match settings.
+            IslandLobby lobby = null;
+            float until = Time.realtimeSinceStartup + 60;
+            while (!((lobby = IslandLobby.Current) && lobby.Player != null && lobby.Room && lobby.Room.Catalog) && Time.realtimeSinceStartup < until) yield return null;
+            Check(lobby && lobby.Room && lobby.Room.Catalog, "Lobby.unity loads with its match room");
+            var room = lobby.Room;
+            int mode = Array.FindIndex(room.Catalog.modes, m => m.id == "demo");
+            int mapIndex = Array.FindIndex(room.Catalog.maps, m => m.id == MapId);
+            Check(mode >= 0 && mapIndex >= 0, "Gingerbread Kingdom and the demo mode are in the lobby's match settings");
+            room.SelectMode(mode);
+            for (until = Time.realtimeSinceStartup + 5; room.ModeIndex != mode && Time.realtimeSinceStartup < until;) yield return null;
+            room.SelectMap(mapIndex);
+            for (until = Time.realtimeSinceStartup + 5; room.MapIndex != mapIndex && Time.realtimeSinceStartup < until;) yield return null;
+            var setup = room.Setup; setup.population = 1; setup.hands = 0;
+            setup.rules.countdownSeconds = 0; setup.rules.automaticDisasters = false;   // the Earthquake is started from the menu below
+            room.ConfigureSetup(setup);
+            yield return Wait(1);
+            Check(room.MapIndex == mapIndex && room.ModeIndex == mode && room.CanLaunch, "Lobby match settings select Gingerbread Kingdom (demo) and can launch");
+            Begin();
+            room.Launch();
+
+            // 2. Game.unity builds Gingerbread from the lobby choice with the Blender physics import.
+            CastlePlaySession session = null;
+            for (until = Time.realtimeSinceStartup + 120; Time.realtimeSinceStartup < until;)
+            {
+                session = Services.Session as CastlePlaySession;
+                if (session && session.Modes && session.Player != null) break;
+                yield return null;
+            }
+            Check(session && session.Modes && session.Player != null, "Launching from the lobby loads Game.unity with a match session");
+            GingerbreadKingdom map = null;
+            for (until = Time.realtimeSinceStartup + 120; !(map = Map()) && Time.realtimeSinceStartup < until;) yield return null;
+            Timed("launch to built map");
+            Line($"IMPORT UseBlenderPhysicsTown={GingerbreadKingdom.UseBlenderPhysicsTown} BuiltFromBlender={(map ? map.BuiltFromBlender : false)} bodies={(map ? map.Blocks.Count : 0)} map={MatchSetup.MapId} layout={(map ? map.SaveLayout() : "none")}");
+            Check(map && map.Blocks.Count == ExpectedBodies, $"Game.unity builds Gingerbread from the lobby choice with the Blender import ({ExpectedBodies} bodies)");
+            for (until = Time.realtimeSinceStartup + 60; session.Modes.Frame.phase != RoundPhase.Playing && Time.realtimeSinceStartup < until;) yield return null;
+            Check(session.Modes.Frame.phase == RoundPhase.Playing, $"A real {session.Modes.Rules.mode} round is playing");
+            session.SetMenu(false); if (session.Social != null) session.Social.VoiceEnabled = false;
+            camera = new GameObject("Gingerbread match camera").AddComponent<Camera>();
+            camera.enabled = false; camera.farClipPlane = 500; camera.nearClipPlane = .05f;
+            int jointsStart = map.GetComponentsInChildren<FixedJoint>().Length;
+            Line($"MATCH mode={session.Modes.Rules.mode} bodies={map.Blocks.Count} joints={jointsStart} starting overlaps ignored={map.StartingOverlapCount} bots={session.SurvivorBots?.Members?.Count() ?? 0}");
+            Begin(); yield return Wait(5); Timed("round start settle (glue calibrates after 2.5 s)");
+            Materials(map);
+            Overview("01-round-start-overview"); Street("02-round-start-street");
+
+            // 3. Spawn where the round put the survivor, then a fall onto the lethal snow floor and the respawn.
+            float water = map.WaterHeight(map.Center);
+            var player = session.Player;
+            Vector3 spawned = player.transform.position;
+            bool spawnOnFloor = OnFloor(spawned, out var spawnFloor);
+            Check(AliveNow(player) && spawned.y > water + .2f && spawnOnFloor,
+                $"Survivor spawns alive on a floor ({spawned} on {spawnFloor})");
+            Begin(); yield return FallAndRespawn(session, map, water); Timed("elimination and respawn");
+
+            // 4. Collapse through gameplay forces: hand pulls on Big Ben's supports, blaster volleys up both towers,
+            // then the round's own Earthquake from the disasters menu.
+            var ben = Pieces(map).Where(p => p.name.StartsWith("Big Ben")).ToList();
+            var keep = Pieces(map).Where(p => p.name.StartsWith("Great keep")).ToList();
+            Check(ben.Count > 0 && keep.Count > 0, $"Big Ben ({ben.Count}) and castle keep ({keep.Count}) pieces present");
+            var benTop = ben.OrderByDescending(p => p.Body.position.y).First().Body; float benTopY = benTop.position.y;
+            var keepTop = keep.OrderByDescending(p => p.Body.position.y).First().Body; float keepTopY = keepTop.position.y;
+            var before = map.Blocks.Select(b => b.position).ToArray();
+            int jointsBefore = map.GetComponentsInChildren<FixedJoint>().Length;
+            var hand = session.Hand != null ? session.Hand.gameObject : camera.gameObject;
+            Begin();
+            foreach (var piece in ben.OrderBy(p => p.Body.worldCenterOfMass.y).Take(4))
+            {
+                var grab = piece.Body.worldCenterOfMass;
+                Check(piece.TryStartGrab(hand, grab), "hand grabs Big Ben support " + piece.name);
+                for (float start = Time.time, cap = Time.realtimeSinceStartup + 60; Time.time - start < 1.5f && Time.realtimeSinceStartup < cap;)
+                { piece.Hold(grab + Vector3.back * Mathf.Min(6, (Time.time - start) * 4)); yield return null; }
+                piece.Release();
+                Line($"  pulled {piece.name} moved {Vector3.Distance(grab, piece.Body.worldCenterOfMass):F2} m");
+            }
+            Timed("hand pulls");
+            var benBase = ben.OrderBy(p => p.Body.worldCenterOfMass.y).First().Body.worldCenterOfMass; benBase.y = 1.2f; benBase += Vector3.back * 2.5f;
+            var keepBase = keep.OrderBy(p => p.Body.worldCenterOfMass.y).First().Body.worldCenterOfMass + Vector3.back * 2.5f;
+            Begin();
+            for (int shot = 0; shot < 6; shot++)
+            {
+                Blast(map, benBase, hand); Blast(map, keepBase, hand);
+                Blast(map, new Vector3(benBase.x, 12, benBase.z), hand); Blast(map, new Vector3(benBase.x, 22, benBase.z), hand);
+                Blast(map, keepBase + Vector3.up * 10, hand); Blast(map, keepBase + Vector3.up * 20, hand);
+                yield return Wait(.5f);
+            }
+            Timed("blaster volleys");
+
+            var demo = Services.Session.Demo;
+            Check(demo != null && demo.DemoMode && demo.CanCommand, "The round's disaster controls are available");
+            int quake = -1;
+            for (int i = 0; i < demo.DisasterCount; i++) if (demo.DisasterLabel(i).IndexOf("quake", StringComparison.OrdinalIgnoreCase) >= 0) { quake = i; break; }
+            Check(quake >= 0, "The disasters menu lists the Earthquake");
+            float started = -1, ended = -1;
+            void OnStart(HazardType type, Vector3 at) { if (started < 0 && type && type.name.IndexOf("quake", StringComparison.OrdinalIgnoreCase) >= 0) started = Time.time; }
+            void OnEnd(HazardType type, Vector3 at) { if (ended < 0 && type && type.name.IndexOf("quake", StringComparison.OrdinalIgnoreCase) >= 0) ended = Time.time; }
+            GameEvents.HazardStarted += OnStart; GameEvents.HazardEnded += OnEnd;
+            Begin();
+            try
+            {
+                Line("EARTHQUAKE launch: " + demo.LaunchDisaster(quake));
+                for (until = Time.realtimeSinceStartup + 60; started < 0 && Time.realtimeSinceStartup < until;) yield return null;
+                Check(started >= 0, "The Earthquake starts in the round (" + demo.Status + ")");
+                for (until = Time.realtimeSinceStartup + 600; ended < 0 && Time.realtimeSinceStartup < until;) yield return null;
+            }
+            finally { GameEvents.HazardStarted -= OnStart; GameEvents.HazardEnded -= OnEnd; }
+            Timed("match earthquake");
+            if (ended < 0) demo.Run(DemoCommand.StopDisasters);
+            Check(ended >= 0, "The Earthquake ends on its own in game time");
+            yield return Wait(3);
+
+            int fell = map.Blocks.Select((b, i) => b && Vector3.Distance(b.position, before[i]) > 1 ? 1 : 0).Sum();
+            int broken = jointsBefore - map.GetComponentsInChildren<FixedJoint>().Length;
+            float benDrop = benTopY - benTop.position.y, keepDrop = keepTopY - keepTop.position.y;
+            Line($"COLLAPSE fell>1m={fell} of {before.Length} jointsBroken={broken} of {jointsBefore} bigBenTopDrop={benDrop:F2}m keepTopDrop={keepDrop:F2}m");
+            Overview("03-collapse-overview"); BigBen("04-collapse-bigben"); Castle("05-collapse-castle");
+            Check(fell >= 20 && broken >= 20, "Gameplay forces collapse the town (20+ bodies fall over 1 m, 20+ glue joints break)");
+            Check(benDrop > 1 && keepDrop > 1, "Big Ben and the castle keep both come down (top drop over 1 m)");
+            Check(session.Modes.Frame.phase == RoundPhase.Playing, $"The round is still Playing after the collapse ({session.Modes.Frame.phase})");
+            Check(errors == 0, "No runtime errors during the lobby-to-match run");
+            Line("Desktop editor only; two-player and Quest not verified.");
+        }
+
+        // Drop the survivor onto the lethal snow floor beside the town: eliminated, then respawned alive on a floor for 3 s.
+        static IEnumerator FallAndRespawn(CastlePlaySession session, GingerbreadKingdom map, float water)
+        {
+            var player = session.Player;
+            bool died = false;
+            void OnDeath(GameObject who, GameObject source) { if (who == player.gameObject) died = true; }
+            GameEvents.Eliminated += OnDeath;
+            try
+            {
+                var drop = map.transform.TransformPoint(new Vector3(95, -7, 0));
+                player.Place(drop, Quaternion.identity);
+                for (float end = Time.time + 8, cap = Time.realtimeSinceStartup + 120; Time.time < end && Time.realtimeSinceStartup < cap && !died;) yield return null;
+                Check(died, $"Falling onto the snow floor below the town eliminates the survivor (water {water:F2})");
+                float waited = 0;
+                for (float end = Time.time + 20, cap = Time.realtimeSinceStartup + 240; Time.time < end && Time.realtimeSinceStartup < cap; waited += Time.deltaTime)
+                {
+                    var p = session.Player;
+                    if (AliveNow(p) && p.transform.position.y > water + .2f &&
+                        Vector3.ProjectOnPlane(p.transform.position - drop, Vector3.up).magnitude > 5) break;
+                    yield return null;
+                }
+                yield return Wait(.5f);
+                var back = session.Player; Vector3 landed = back.transform.position;
+                Line($"RESPAWN after {waited:F1} game s at {landed}");
+                died = false;
+                yield return Wait(3);
+                bool alive = AliveNow(back);
+                bool floor = OnFloor(back.transform.position, out var under);
+                Line($"RESPAWN alive={alive} now={back.transform.position} floor={under} eliminatedAgain={died}");
+                Check(alive && !died && floor && landed.y > water + .2f, "Survivor respawns alive on a floor and stays alive for 3 s");
+            }
+            finally { GameEvents.Eliminated -= OnDeath; }
+        }
+
+        static bool OnFloor(Vector3 feet, out string name)
+        {
+            bool hit = Physics.SphereCast(feet + Vector3.up * .6f, .2f, Vector3.down, out var info, 1.5f, ~(1 << Layers.Survivor), QueryTriggerInteraction.Ignore) && info.normal.y > .7f;
+            name = hit ? info.collider.name : "nothing";
+            return hit;
+        }
+
+        // One blaster shot: the same push and falloff MatchModeRuntime.Blaster gives every block in range.
+        static void Blast(GingerbreadKingdom map, Vector3 point, GameObject source)
+        {
+            const float radius = 6;
+            foreach (var p in Pieces(map))
+            {
+                var delta = p.Body.worldCenterOfMass - point; float distance = delta.magnitude;
+                if (distance > radius) continue;
+                p.Push((delta.normalized + Vector3.up * .2f) * Mathf.Lerp(4, 1, distance / radius), source);
+            }
+        }
+
+        static void Materials(GingerbreadKingdom map)
+        {
+            var renderers = map.GetComponentsInChildren<MeshRenderer>();
+            int bad = renderers.Count(r => r.sharedMaterials.Any(m => !m || !m.shader || !m.shader.isSupported || m.shader.name.Contains("Error")));
+            int empty = map.GetComponentsInChildren<MeshFilter>().Count(f => !f.sharedMesh || f.sharedMesh.vertexCount == 0);
+            Check(renderers.Length > 900 && bad == 0 && empty == 0, $"rendered materials in the match: {renderers.Length} renderers, {bad} bad materials, {empty} empty meshes");
+        }
+
+        static void Shot(string name, Vector3 eye, Vector3 look, float fov)
+        {
+            camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(look - eye)); camera.fieldOfView = fov;
+            string path = Path.GetFullPath(Folder + "/" + name + ".png");
+            MapLiveCapture.RenderNow(camera, 1440, 960, path);
+            Debug.Log("CAPTURE FILE " + path);
+        }
+        static void Street(string name) => Shot(name, new Vector3(-4.8f, 1.6f, -33.2f), new Vector3(-6, 6, -5), 70);
+        static void BigBen(string name) => Shot(name, new Vector3(-3, 9, -44), new Vector3(-9, 22, -14), 62);
+        static void Castle(string name) => Shot(name, new Vector3(8.6f, 9, -2), new Vector3(8.6f, 14, 33), 60);
+        static void Overview(string name) => Shot(name, new Vector3(22, 30, -78), new Vector3(2, 8, 0), 55);
+    }
+
+    public sealed class GingerbreadMatchFlowDriver : MonoBehaviour { }
+}
