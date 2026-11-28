@@ -122,10 +122,21 @@ namespace DeadlyJenga.DevTools.Editor
             if (!value) throw new InvalidOperationException(message);
             Line("PASS " + message);
         }
+        // Waits in game time, so a slow editor still simulates the whole window (heavy physics can run far below real time).
+        // Safety cap in real time: 20x the window, at least 60 s; hitting it fails the check.
         static IEnumerator Wait(float seconds)
         {
-            float end = Time.realtimeSinceStartup + seconds;
-            while (Time.realtimeSinceStartup < end) yield return null;
+            float end = Time.time + seconds, cap = Time.realtimeSinceStartup + Mathf.Max(60, seconds * 20);
+            while (Time.time < end && Time.realtimeSinceStartup < cap) yield return null;
+            if (Time.time < end) throw new InvalidOperationException($"{seconds} s of game time did not pass within {Mathf.Max(60, seconds * 20):F0} s of real time");
+        }
+        // Waits a game-time window and logs how long it took in real time (the simulation speed).
+        static IEnumerator Timed(string label, float seconds)
+        {
+            float game = Time.time, real = Time.realtimeSinceStartup;
+            yield return Wait(seconds);
+            float g = Time.time - game, r = Time.realtimeSinceStartup - real;
+            Line($"TIME {label} game={g:F1}s real={r:F1}s speed={(r > 0 ? g / r : 0):F2}x");
         }
 
         static IEnumerator LoadMap()
@@ -160,7 +171,7 @@ namespace DeadlyJenga.DevTools.Editor
             var start = map.Bodies.Select(b => b.position).ToArray();
             int standJoints = map.GetComponentsInChildren<FixedJoint>().Length;
             Capture(map, "ShrineCity-Stand-Start.png");
-            yield return Wait(20);
+            yield return Timed("stand", 20);
             var moved = map.Bodies.Select((b, i) => b ? Vector3.Distance(b.position, start[i]) : 999f).ToArray();
             int fell = moved.Count(m => m > 1), shifted = moved.Count(m => m > .1f);
             int worst = Array.IndexOf(moved, moved.Max());
@@ -178,7 +189,7 @@ namespace DeadlyJenga.DevTools.Editor
                 { { "force", 8 }, { "frequency", 2 }, { "vertical", .25f }, { "warning", 0 }, { "duration", 30 } });
             quake.Begin();
             Check(quake.Active, "The earthquake disaster begins on Shrine City through normal map validation");
-            yield return Wait(30.5f);
+            yield return Timed("earthquake", 30.5f);
             quake.End(); Object.Destroy(quake.gameObject);
             yield return Wait(3);
             int quakeFell = map.Bodies.Select((b, i) => b && Vector3.Distance(b.position, quakeStart[i]) > 1 ? 1 : 0).Sum();
@@ -210,7 +221,7 @@ namespace DeadlyJenga.DevTools.Editor
             int jointsBefore = map.GetComponentsInChildren<FixedJoint>().Length;
             foreach (int i in removed) map.Bodies[i].gameObject.SetActive(false);
             foreach (var b in map.Bodies) if (b && b.gameObject.activeInHierarchy) b.WakeUp();
-            yield return Wait(6);
+            yield return Timed("collapse", 6);
             int collapsed = 0;
             for (int i = 0; i < map.Bodies.Count; i++)
                 if (!removed.Contains(i) && map.Bodies[i] && Vector3.Distance(map.Bodies[i].position, before[i]) > 1) collapsed++;
@@ -337,27 +348,28 @@ namespace DeadlyJenga.DevTools.Editor
             int jointsBefore = map.GetComponentsInChildren<FixedJoint>().Length;
             // Time the hazard itself with the game's own HazardStarted/HazardEnded events (the menu status can list other things).
             float started = -1, ended = -1;
-            void OnStart(HazardType type, Vector3 at) { if (started < 0 && type && type.name.IndexOf("quake", StringComparison.OrdinalIgnoreCase) >= 0) started = Time.realtimeSinceStartup; }
-            void OnEnd(HazardType type, Vector3 at) { if (ended < 0 && type && type.name.IndexOf("quake", StringComparison.OrdinalIgnoreCase) >= 0) ended = Time.realtimeSinceStartup; }
+            void OnStart(HazardType type, Vector3 at) { if (started < 0 && type && type.name.IndexOf("quake", StringComparison.OrdinalIgnoreCase) >= 0) started = Time.time; }
+            void OnEnd(HazardType type, Vector3 at) { if (ended < 0 && type && type.name.IndexOf("quake", StringComparison.OrdinalIgnoreCase) >= 0) ended = Time.time; }
             GameEvents.HazardStarted += OnStart; GameEvents.HazardEnded += OnEnd;
-            float launched = Time.realtimeSinceStartup;
+            float launched = Time.time, launchedReal = Time.realtimeSinceStartup;
             try
             {
                 Line("EARTHQUAKE launch: " + demo.LaunchDisaster(quake));
-                for (until = launched + 10; started < 0 && Time.realtimeSinceStartup < until;) yield return null;
+                for (until = launchedReal + 60; started < 0 && Time.realtimeSinceStartup < until;) yield return null;
                 Check(started >= 0, "The Earthquake starts in the round (" + demo.Status + ")");
-                for (until = launched + 75; ended < 0 && Time.realtimeSinceStartup < until;) yield return null;
+                for (until = launchedReal + 600; ended < 0 && Time.realtimeSinceStartup < until;) yield return null;
                 Line($"EARTHQUAKE status when the hazard ended: \"{demo.Status}\"");
             }
             finally { GameEvents.HazardStarted -= OnStart; GameEvents.HazardEnded -= OnEnd; }
             bool endedItself = ended >= 0;
-            float ran = (endedItself ? ended : Time.realtimeSinceStartup) - launched;
+            float ran = (endedItself ? ended : Time.time) - launched, ranReal = Time.realtimeSinceStartup - launchedReal;
+            Line($"TIME match earthquake game={ran:F1}s real={ranReal:F1}s speed={(ranReal > 0 ? ran / ranReal : 0):F2}x");
             if (!endedItself) demo.Run(DemoCommand.StopDisasters);
             yield return Wait(3);
             int fell = map.Bodies.Select((b, i) => b && Vector3.Distance(b.position, before[i]) > 1 ? 1 : 0).Sum();
             int broken = jointsBefore - map.GetComponentsInChildren<FixedJoint>().Length;
-            Line($"EARTHQUAKE in round: hazard {(endedItself ? "ended itself" : "still running at the 75 s cap, stopped")} {ran:F0} s after launch; fell>1m={fell} jointsBroken={broken}");
-            Check(endedItself, "The Earthquake ends on its own (HazardEnded raised before the 75 s cap)");
+            Line($"EARTHQUAKE in round: hazard {(endedItself ? "ended itself" : "still running at the 600 s real-time cap, stopped")} {ran:F1} game s after launch; fell>1m={fell} jointsBroken={broken}");
+            Check(endedItself, "The Earthquake ends on its own (HazardEnded raised at warning + duration in game time)");
             Capture(map, "ShrineCity-Match-Earthquake.png");
             Check(fell >= 5 && broken >= 10, "The match Earthquake breaks the town (5+ bodies fall, 10+ joints snap)");
             Check(session.Modes.Frame.phase == RoundPhase.Playing || session.Modes.Frame.phase == RoundPhase.Victory || session.Modes.Frame.phase == RoundPhase.Results,
@@ -388,7 +400,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var quake = BreakwaterVillageChecks.MakeHazard("Earthquake", new Dictionary<string, float>
                     { { "force", 8 }, { "frequency", 2 }, { "vertical", .25f }, { "warning", 0 }, { "duration", 30 } });   // in-match defaults
                 quake.Begin();
-                for (float end = Time.realtimeSinceStartup + 30.5f; Time.realtimeSinceStartup < end;)
+                for (float end = Time.time + 30.5f, cap = Time.realtimeSinceStartup + 600; Time.time < end && Time.realtimeSinceStartup < cap;)
                 {
                     foreach (var b in map.Bodies) if (b && b.gameObject.activeInHierarchy) peak = Mathf.Max(peak, b.linearVelocity.magnitude);
                     yield return Wait(.25f);
