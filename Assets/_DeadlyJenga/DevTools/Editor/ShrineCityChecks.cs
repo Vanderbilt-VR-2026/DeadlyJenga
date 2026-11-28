@@ -335,18 +335,29 @@ namespace DeadlyJenga.DevTools.Editor
             Line("EARTHQUAKE settings " + string.Join(", ", names.Select((n, i) => $"{n.id}={(values != null && i < values.Length ? values[i] : n.initial)}{n.unit}")));
             var before = map.Bodies.Select(b => b.position).ToArray();
             int jointsBefore = map.GetComponentsInChildren<FixedJoint>().Length;
-            Line("EARTHQUAKE launch: " + demo.LaunchDisaster(quake));
-            for (until = Time.realtimeSinceStartup + 10; string.IsNullOrEmpty(demo.Status) && Time.realtimeSinceStartup < until;) yield return null;
-            Check(!string.IsNullOrEmpty(demo.Status), "The Earthquake starts in the round (" + demo.Status + ")");
-            float began = Time.realtimeSinceStartup;
-            for (until = began + 75; !string.IsNullOrEmpty(demo.Status) && Time.realtimeSinceStartup < until;) yield return null;
-            float ran = Time.realtimeSinceStartup - began;
-            bool stopped = !string.IsNullOrEmpty(demo.Status);
-            if (stopped) demo.Run(DemoCommand.StopDisasters);
+            // Time the hazard itself with the game's own HazardStarted/HazardEnded events (the menu status can list other things).
+            float started = -1, ended = -1;
+            void OnStart(HazardType type, Vector3 at) { if (started < 0 && type && type.name.IndexOf("quake", StringComparison.OrdinalIgnoreCase) >= 0) started = Time.realtimeSinceStartup; }
+            void OnEnd(HazardType type, Vector3 at) { if (ended < 0 && type && type.name.IndexOf("quake", StringComparison.OrdinalIgnoreCase) >= 0) ended = Time.realtimeSinceStartup; }
+            GameEvents.HazardStarted += OnStart; GameEvents.HazardEnded += OnEnd;
+            float launched = Time.realtimeSinceStartup;
+            try
+            {
+                Line("EARTHQUAKE launch: " + demo.LaunchDisaster(quake));
+                for (until = launched + 10; started < 0 && Time.realtimeSinceStartup < until;) yield return null;
+                Check(started >= 0, "The Earthquake starts in the round (" + demo.Status + ")");
+                for (until = launched + 75; ended < 0 && Time.realtimeSinceStartup < until;) yield return null;
+                Line($"EARTHQUAKE status when the hazard ended: \"{demo.Status}\"");
+            }
+            finally { GameEvents.HazardStarted -= OnStart; GameEvents.HazardEnded -= OnEnd; }
+            bool endedItself = ended >= 0;
+            float ran = (endedItself ? ended : Time.realtimeSinceStartup) - launched;
+            if (!endedItself) demo.Run(DemoCommand.StopDisasters);
             yield return Wait(3);
             int fell = map.Bodies.Select((b, i) => b && Vector3.Distance(b.position, before[i]) > 1 ? 1 : 0).Sum();
             int broken = jointsBefore - map.GetComponentsInChildren<FixedJoint>().Length;
-            Line($"EARTHQUAKE in round ran {ran:F0} s{(stopped ? " (stopped at the 75 s cap)" : "")} fell>1m={fell} jointsBroken={broken}");
+            Line($"EARTHQUAKE in round: hazard {(endedItself ? "ended itself" : "still running at the 75 s cap, stopped")} {ran:F0} s after launch; fell>1m={fell} jointsBroken={broken}");
+            Check(endedItself, "The Earthquake ends on its own (HazardEnded raised before the 75 s cap)");
             Capture(map, "ShrineCity-Match-Earthquake.png");
             Check(fell >= 5 && broken >= 10, "The match Earthquake breaks the town (5+ bodies fall, 10+ joints snap)");
             Check(session.Modes.Frame.phase == RoundPhase.Playing || session.Modes.Frame.phase == RoundPhase.Victory || session.Modes.Frame.phase == RoundPhase.Results,
