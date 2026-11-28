@@ -123,6 +123,9 @@ namespace DeadlyJenga.CastlePrototype
             }
             if (block && walk) block.RegisterTraversalShapes(walk);
             body.mass = Mathf.Max(1, data.mass);
+            // Jointed pieces may overlap slightly (joined bodies do not collide). When a joint breaks, push them apart gently
+            // instead of launching them.
+            body.maxDepenetrationVelocity = 2;
             if (data.@fixed) body.isKinematic = true;
         }
 
@@ -153,7 +156,7 @@ namespace DeadlyJenga.CastlePrototype
                 joint.enablePreprocessing = false;
                 // Unbreakable while the town settles; afterwards 3x the load it carried, at least twice the lighter body's weight.
                 float floor = 2 * Mathf.Min(a.mass, b.mass) * 9.81f;
-                tracker.Track(joint, floor, floor * lever);
+                tracker.Track(joint, floor, floor * lever, $"{BodyId(j.a)} + {BodyId(j.b)}");
             }
         }
 

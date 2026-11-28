@@ -9,26 +9,28 @@ namespace DeadlyJenga.CastlePrototype
     // that hold the town up stay strong and lightly loaded ones give way to disasters.
     public sealed class ShrineCityJoints : MonoBehaviour
     {
-        struct Entry { public FixedJoint joint; public float peakForce, peakTorque, floorForce, floorTorque; }
+        struct Entry { public FixedJoint joint; public float peakForce, peakTorque, floorForce, floorTorque, limitForce; public string name; public bool logged; }
         readonly List<Entry> entries = new List<Entry>();
         float settleUntil;
         public float SettleSeconds = 4;
         public float Multiplier = 3;
         public bool Calibrated { get; private set; }
         public int Count => entries.Count;
+        // One line per joint that broke after calibration: time, the two bodies, and its break force.
+        public readonly List<string> BreakLog = new List<string>();
 
-        public void Track(FixedJoint joint, float floorForce, float floorTorque)
+        public void Track(FixedJoint joint, float floorForce, float floorTorque, string name = "")
         {
             joint.breakForce = Mathf.Infinity;
             joint.breakTorque = Mathf.Infinity;
-            entries.Add(new Entry { joint = joint, floorForce = floorForce, floorTorque = floorTorque });
+            entries.Add(new Entry { joint = joint, floorForce = floorForce, floorTorque = floorTorque, name = name });
         }
 
         void OnEnable() { settleUntil = Time.time + SettleSeconds; Calibrated = false; }
 
         void FixedUpdate()
         {
-            if (Calibrated) return;
+            if (Calibrated) { LogBreaks(); return; }
             for (int i = 0; i < entries.Count; i++)
             {
                 var e = entries[i];
@@ -39,13 +41,26 @@ namespace DeadlyJenga.CastlePrototype
             }
             if (Time.time < settleUntil) return;
             float scale = ShrineCityLayout.JointScale;
-            foreach (var e in entries)
+            for (int i = 0; i < entries.Count; i++)
             {
+                var e = entries[i];
                 if (!e.joint) continue;
-                e.joint.breakForce = Mathf.Max(Multiplier * e.peakForce, e.floorForce) * scale;
+                e.joint.breakForce = e.limitForce = Mathf.Max(Multiplier * e.peakForce, e.floorForce) * scale;
                 e.joint.breakTorque = Mathf.Max(Multiplier * e.peakTorque, e.floorTorque) * scale;
+                entries[i] = e;
             }
             Calibrated = true;
+        }
+
+        void LogBreaks()
+        {
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var e = entries[i];
+                if (e.joint || e.logged) continue;
+                e.logged = true; entries[i] = e;
+                BreakLog.Add($"t={Time.time - settleUntil + SettleSeconds:F1}s {e.name} limit={e.limitForce:F0}N peak={e.peakForce:F0}N");
+            }
         }
     }
 }
