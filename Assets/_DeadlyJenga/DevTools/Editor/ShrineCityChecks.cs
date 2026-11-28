@@ -33,10 +33,17 @@ namespace DeadlyJenga.DevTools.Editor
             Run();
         }
 
-        public static void Run()
+        // Physics only: stand, earthquake, collapse on a freshly built town.
+        public static void RunPhysics() { SessionState.SetString(Key + "Part", "physics"); Start("Shrine City physics (stand, quake, collapse) in Game.unity"); }
+        // Spawn, lake, respawn, then the layout transfer and a 10 s stand of the transferred town.
+        public static void RunSpawn() { SessionState.SetString(Key + "Part", "spawn"); Start("Shrine City spawn, respawn and transfer in Game.unity"); }
+
+        public static void Run() { SessionState.SetString(Key + "Part", ""); Start("Shrine City physics preview in Game.unity"); }
+
+        static void Start(string title)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Report));
-            File.WriteAllText(Report, "Shrine City physics preview in Game.unity\n");
+            File.WriteAllText(Report, title + "\n");
             SessionState.SetBool(Key, true);
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
             EditorApplication.EnterPlaymode();
@@ -98,7 +105,8 @@ namespace DeadlyJenga.DevTools.Editor
             var stack = new Stack<IEnumerator>();
             bool sweep = SessionState.GetBool(Key + "Sweep", false); SessionState.SetBool(Key + "Sweep", false);
             bool flow = SessionState.GetBool(Key + "Flow", false);
-            stack.Push(flow ? MatchFlow() : sweep ? SweepRuns() : Checks());
+            string part = SessionState.GetString(Key + "Part", ""); SessionState.SetString(Key + "Part", "");
+            stack.Push(flow ? MatchFlow() : sweep ? SweepRuns() : Checks(part));
             while (stack.Count > 0)
             {
                 bool next = false; object value = null;
@@ -149,8 +157,9 @@ namespace DeadlyJenga.DevTools.Editor
         static CastleGenerator Map() => Object.FindObjectsByType<CastleGenerator>(FindObjectsSortMode.None)
             .FirstOrDefault(g => g.settings.layoutPreset == ShrineCityLayout.Preset && g.Bodies.Count > 0);
 
-        static IEnumerator Checks()
+        static IEnumerator Checks(string part)
         {
+            bool physics = part != "spawn", spawning = part != "physics";
             Application.runInBackground = true; AudioListener.volume = 0;
             float until = Time.realtimeSinceStartup + 45; CastlePlaySession session;
             while (!(session = Object.FindFirstObjectByType<CastlePlaySession>()) && Time.realtimeSinceStartup < until) yield return null;
@@ -166,6 +175,8 @@ namespace DeadlyJenga.DevTools.Editor
             int joints = map.GetComponentsInChildren<FixedJoint>().Length;
             Check(joints > 1000, $"Timber joints built ({joints})");
 
+            if (spawning)
+            {
             // 2. Spawn, drown and respawn, then the layout transfer (cheap checks first: the physics phases are slow in real time)
             var player = session.Player;
             float water = Services.World.WaterHeight(map.transform.position);
@@ -181,10 +192,23 @@ namespace DeadlyJenga.DevTools.Editor
             bool loaded = map.LoadLayout(saved, map.Bodies.Count, new Pose(map.transform.position, map.transform.rotation), map.transform.lossyScale);
             yield return Wait(1);
             Check(loaded && map.Bodies.Count == ShrineCityLayout.BodyCount, "Layout transfer: SaveLayout/LoadLayout rebuilds the same bodies");
+            // A transferred town (what a joining player gets) must stand too.
+            map = Map();
+            var copied = map.Bodies.Select(b => b ? b.position : Vector3.zero).ToArray();
+            int copiedJoints = map.GetComponentsInChildren<FixedJoint>().Length;
+            Line($"TRANSFER trackers={map.GetComponentsInChildren<ShrineCityJoints>().Length} joints={copiedJoints}");
+            yield return Timed("transferred stand", 10);
+            int copiedFell = map.Bodies.Select((b, i) => b && Vector3.Distance(b.position, copied[i]) > 1 ? 1 : 0).Sum();
+            int copiedBroken = copiedJoints - map.GetComponentsInChildren<FixedJoint>().Length;
+            Line($"TRANSFER STAND fell>1m={copiedFell} jointsBroken={copiedBroken}");
+            var copyTracker = map.GetComponentInChildren<ShrineCityJoints>();
+            if (copyTracker) foreach (var b in copyTracker.BreakLog.Take(10)) Line("  broke " + b);
+            Check(copiedFell == 0, "The transferred town stands 10 s (no body falls more than 1 m)");
+            }
+            if (!physics) yield break;
 
             // Fresh town for the stand
-            yield return LoadMap();
-            map = Map();
+            if (spawning) { yield return LoadMap(); map = Map(); }
 
             // 3. Stand untouched (20 s at the tuned joint strength)
             Line($"JOINT SCALE {ShrineCityLayout.JointScale}");
