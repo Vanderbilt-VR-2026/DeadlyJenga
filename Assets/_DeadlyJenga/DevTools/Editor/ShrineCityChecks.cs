@@ -42,6 +42,22 @@ namespace DeadlyJenga.DevTools.Editor
             EditorApplication.EnterPlaymode();
         }
 
+        // Normal match flow: start in Lobby.unity, choose Shrine City and the demo mode in the lobby's match settings,
+        // launch, and check the real round in Game.unity (spawn, lake, respawn, the menu's Earthquake).
+        // Demo is used because it respawns; survival turns an eliminated solo player into a spectator.
+        public static void RunMatchFlow()
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Report));
+            File.WriteAllText(Report, "Shrine City normal match flow: Lobby.unity -> match settings -> Game.unity round\n");
+            SessionState.SetBool(Key + "Flow", true);
+            SessionState.SetBool(Key + "FromLobby", MatchSetup.FromLobby);
+            SessionState.SetBool(Key + "Local", MatchSetup.StartLocalSession);
+            SessionState.SetBool(Key, true);
+            MatchSetup.StartLocalSession = false;
+            EditorSceneManager.OpenScene(ProjectPath.Find("Lobby.unity"));
+            EditorApplication.EnterPlaymode();
+        }
+
         static void State(PlayModeStateChange state)
         {
             if (!SessionState.GetBool(Key, false)) return;
@@ -54,6 +70,12 @@ namespace DeadlyJenga.DevTools.Editor
             if (state == PlayModeStateChange.EnteredEditMode)
             {
                 SessionState.SetBool(Key, false); Application.logMessageReceived -= Log;
+                if (SessionState.GetBool(Key + "Flow", false))
+                {
+                    SessionState.SetBool(Key + "Flow", false);
+                    MatchSetup.FromLobby = SessionState.GetBool(Key + "FromLobby", false);
+                    MatchSetup.StartLocalSession = SessionState.GetBool(Key + "Local", false);
+                }
                 int exitCode = errors == 0 && !failed ? 0 : 2;
                 if (SessionState.GetString("DJWarm.id", "") != "")
                 {
@@ -75,7 +97,8 @@ namespace DeadlyJenga.DevTools.Editor
         {
             var stack = new Stack<IEnumerator>();
             bool sweep = SessionState.GetBool(Key + "Sweep", false); SessionState.SetBool(Key + "Sweep", false);
-            stack.Push(sweep ? SweepRuns() : Checks());
+            bool flow = SessionState.GetBool(Key + "Flow", false);
+            stack.Push(flow ? MatchFlow() : sweep ? SweepRuns() : Checks());
             while (stack.Count > 0)
             {
                 bool next = false; object value = null;
@@ -207,6 +230,19 @@ namespace DeadlyJenga.DevTools.Editor
             yield return Wait(2);
             Check(NetworkActors.Alive(player) && player.transform.position.y > water + .2f,
                 $"Survivor spawns alive and dry at the match spawn ({spawn})");
+            yield return LakeAndRespawn(session, map, water);
+
+            // 5. Transfer: the layout round-trips through the multiplayer save and rebuild
+            string saved = map.SaveLayout();
+            bool loaded = map.LoadLayout(saved, map.Bodies.Count, new Pose(map.transform.position, map.transform.rotation), map.transform.lossyScale);
+            yield return Wait(1);
+            Check(loaded && map.Bodies.Count == ShrineCityLayout.BodyCount, "Layout transfer: SaveLayout/LoadLayout rebuilds the same bodies");
+        }
+
+        // Drop the survivor in the open lake: it must be eliminated, then respawn alive above the water and stay alive 3 s.
+        static IEnumerator LakeAndRespawn(CastlePlaySession session, CastleGenerator map, float water)
+        {
+            var player = session.Player;
             bool died = false;
             void OnDeath(GameObject who, GameObject source) { if (who == player.gameObject) died = true; }
             GameEvents.Eliminated += OnDeath;
@@ -237,12 +273,84 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(alive && !died && landed.y > water + .05f, "Survivor respawns alive above the water and stays alive for 3 s");
             }
             finally { GameEvents.Eliminated -= OnDeath; }
+        }
 
-            // 5. Transfer: the layout round-trips through the multiplayer save and rebuild
-            string saved = map.SaveLayout();
-            bool loaded = map.LoadLayout(saved, map.Bodies.Count, new Pose(map.transform.position, map.transform.rotation), map.transform.lossyScale);
+        static IEnumerator MatchFlow()
+        {
+            Application.runInBackground = true; AudioListener.volume = 0;
+            // 1. Lobby: choose the demo mode, then Shrine City, through the room's match settings
+            IslandLobby lobby = null;
+            float until = Time.realtimeSinceStartup + 60;
+            while (!((lobby = IslandLobby.Current) && lobby.Player != null && lobby.Room && lobby.Room.Catalog) && Time.realtimeSinceStartup < until) yield return null;
+            Check(lobby && lobby.Room && lobby.Room.Catalog, "Lobby.unity loads with its match room");
+            var room = lobby.Room;
+            int mode = Array.FindIndex(room.Catalog.modes, m => m.id == "demo");
+            int mapIndex = Array.FindIndex(room.Catalog.maps, m => m.id == "mode-shrine-city");
+            Check(mode >= 0 && mapIndex >= 0, "Shrine City and the demo mode are in the lobby's match settings");
+            room.SelectMode(mode);
+            for (until = Time.realtimeSinceStartup + 5; room.ModeIndex != mode && Time.realtimeSinceStartup < until;) yield return null;
+            room.SelectMap(mapIndex);
+            for (until = Time.realtimeSinceStartup + 5; room.MapIndex != mapIndex && Time.realtimeSinceStartup < until;) yield return null;
+            var setup = room.Setup; setup.population = 1; setup.hands = 0;
+            setup.rules.countdownSeconds = 0; setup.rules.automaticDisasters = false;   // the Earthquake is started from the menu below
+            room.ConfigureSetup(setup);
             yield return Wait(1);
-            Check(loaded && map.Bodies.Count == ShrineCityLayout.BodyCount, "Layout transfer: SaveLayout/LoadLayout rebuilds the same bodies");
+            Check(room.MapIndex == mapIndex && room.ModeIndex == mode && room.CanLaunch, "Lobby match settings select Shrine City (demo) and can launch");
+            room.Launch();
+
+            // 2. Game.unity: the real round on Shrine City
+            CastlePlaySession session = null;
+            for (until = Time.realtimeSinceStartup + 90; Time.realtimeSinceStartup < until; )
+            {
+                session = Services.Session as CastlePlaySession;
+                if (session && session.Modes && session.Player != null) break;
+                yield return null;
+            }
+            Check(session && session.Modes && session.Player != null, "Launching from the lobby loads Game.unity with a match session");
+            CastleGenerator map = null;
+            for (until = Time.realtimeSinceStartup + 60; !(map = Map()) && Time.realtimeSinceStartup < until;) yield return null;
+            Check(map && map.Bodies.Count == ShrineCityLayout.BodyCount, $"Game.unity builds Shrine City from the lobby choice ({ShrineCityLayout.BodyCount} bodies)");
+            for (until = Time.realtimeSinceStartup + 30; session.Modes.Frame.phase != RoundPhase.Playing && Time.realtimeSinceStartup < until;) yield return null;
+            Check(session.Modes.Frame.phase == RoundPhase.Playing, $"A real {session.Modes.Rules.mode} round is playing");
+            session.SetMenu(false); if (session.Social != null) session.Social.VoiceEnabled = false;
+            int joints = map.GetComponentsInChildren<FixedJoint>().Length;
+            Line($"MATCH map={MatchSetup.MapId} mode={session.Modes.Rules.mode} bodies={map.Bodies.Count} joints={joints} bots={session.SurvivorBots?.Members?.Count() ?? 0}");
+            yield return Wait(5);                                // joints calibrate after 4 s
+            Capture(map, "ShrineCity-Match-RoundStart.png");
+
+            // 3. Spawn where the round put the survivor, then the lake and the respawn
+            var player = session.Player;
+            float water = Services.World.WaterHeight(map.transform.position);
+            Vector3 spawned = player.transform.position;
+            Check(NetworkActors.Alive(player) && spawned.y > water + .2f, $"Survivor spawns alive and dry at the round's spawn ({spawned})");
+            yield return LakeAndRespawn(session, map, water);
+
+            // 4. The match's own Earthquake, started from the in-game disasters menu at its default settings
+            var demo = Services.Session.Demo;
+            Check(demo != null && demo.DemoMode && demo.CanCommand, "The round's disaster controls are available");
+            int quake = -1;
+            for (int i = 0; i < demo.DisasterCount; i++) if (demo.DisasterLabel(i).IndexOf("quake", StringComparison.OrdinalIgnoreCase) >= 0) { quake = i; break; }
+            Check(quake >= 0, "The disasters menu lists the Earthquake");
+            var names = demo.DisasterParameters(quake); var values = demo.DisasterValues(quake);
+            Line("EARTHQUAKE settings " + string.Join(", ", names.Select((n, i) => $"{n.id}={(values != null && i < values.Length ? values[i] : n.initial)}{n.unit}")));
+            var before = map.Bodies.Select(b => b.position).ToArray();
+            int jointsBefore = map.GetComponentsInChildren<FixedJoint>().Length;
+            Line("EARTHQUAKE launch: " + demo.LaunchDisaster(quake));
+            for (until = Time.realtimeSinceStartup + 10; string.IsNullOrEmpty(demo.Status) && Time.realtimeSinceStartup < until;) yield return null;
+            Check(!string.IsNullOrEmpty(demo.Status), "The Earthquake starts in the round (" + demo.Status + ")");
+            float began = Time.realtimeSinceStartup;
+            for (until = began + 75; !string.IsNullOrEmpty(demo.Status) && Time.realtimeSinceStartup < until;) yield return null;
+            float ran = Time.realtimeSinceStartup - began;
+            bool stopped = !string.IsNullOrEmpty(demo.Status);
+            if (stopped) demo.Run(DemoCommand.StopDisasters);
+            yield return Wait(3);
+            int fell = map.Bodies.Select((b, i) => b && Vector3.Distance(b.position, before[i]) > 1 ? 1 : 0).Sum();
+            int broken = jointsBefore - map.GetComponentsInChildren<FixedJoint>().Length;
+            Line($"EARTHQUAKE in round ran {ran:F0} s{(stopped ? " (stopped at the 75 s cap)" : "")} fell>1m={fell} jointsBroken={broken}");
+            Capture(map, "ShrineCity-Match-Earthquake.png");
+            Check(fell >= 5 && broken >= 10, "The match Earthquake breaks the town (5+ bodies fall, 10+ joints snap)");
+            Check(session.Modes.Frame.phase == RoundPhase.Playing || session.Modes.Frame.phase == RoundPhase.Victory || session.Modes.Frame.phase == RoundPhase.Results,
+                $"The round is still running normally after the Earthquake ({session.Modes.Frame.phase})");
         }
 
         static IEnumerator SweepRuns()
