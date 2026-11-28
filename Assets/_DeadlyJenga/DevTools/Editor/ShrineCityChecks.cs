@@ -166,7 +166,27 @@ namespace DeadlyJenga.DevTools.Editor
             int joints = map.GetComponentsInChildren<FixedJoint>().Length;
             Check(joints > 1000, $"Timber joints built ({joints})");
 
-            // 2. Stand untouched (20 s at the tuned joint strength)
+            // 2. Spawn, drown and respawn, then the layout transfer (cheap checks first: the physics phases are slow in real time)
+            var player = session.Player;
+            float water = Services.World.WaterHeight(map.transform.position);
+            var spawn = session.Modes.SpawnPoint(-1, 0, "survivor", session.Modes.LocalActorId);
+            player.Place(spawn, Quaternion.identity);
+            yield return Wait(2);
+            Check(NetworkActors.Alive(player) && player.transform.position.y > water + .2f,
+                $"Survivor spawns alive and dry at the match spawn ({spawn})");
+            yield return LakeAndRespawn(session, map, water);
+
+            // Transfer: the layout round-trips through the multiplayer save and rebuild
+            string saved = map.SaveLayout();
+            bool loaded = map.LoadLayout(saved, map.Bodies.Count, new Pose(map.transform.position, map.transform.rotation), map.transform.lossyScale);
+            yield return Wait(1);
+            Check(loaded && map.Bodies.Count == ShrineCityLayout.BodyCount, "Layout transfer: SaveLayout/LoadLayout rebuilds the same bodies");
+
+            // Fresh town for the stand
+            yield return LoadMap();
+            map = Map();
+
+            // 3. Stand untouched (20 s at the tuned joint strength)
             Line($"JOINT SCALE {ShrineCityLayout.JointScale}");
             var start = map.Bodies.Select(b => b.position).ToArray();
             int standJoints = map.GetComponentsInChildren<FixedJoint>().Length;
@@ -184,19 +204,19 @@ namespace DeadlyJenga.DevTools.Editor
             Capture(map, "ShrineCity-Stand-20s.png");
             Check(fell == 0, "The town stands untouched for 20 s (no body falls more than 1 m)");
 
-            // 3. Gameplay force: the game's own earthquake disaster at its in-match settings
+            // 4. Gameplay force: the game's own earthquake disaster at its in-match settings (25 s, the menu default)
             var quakeStart = map.Bodies.Select(b => b.position).ToArray();
             int quakeJoints = map.GetComponentsInChildren<FixedJoint>().Length;
             var quake = BreakwaterVillageChecks.MakeHazard("Earthquake", new Dictionary<string, float>
-                { { "force", 8 }, { "frequency", 2 }, { "vertical", .25f }, { "warning", 0 }, { "duration", 30 } });
+                { { "force", 8 }, { "frequency", 2 }, { "vertical", .25f }, { "warning", 0 }, { "duration", 25 } });
             quake.Begin();
             Check(quake.Active, "The earthquake disaster begins on Shrine City through normal map validation");
-            yield return Timed("earthquake", 30.5f);
+            yield return Timed("earthquake", 25.5f);
             quake.End(); Object.Destroy(quake.gameObject);
             yield return Wait(3);
             int quakeFell = map.Bodies.Select((b, i) => b && Vector3.Distance(b.position, quakeStart[i]) > 1 ? 1 : 0).Sum();
             int quakeBroken = quakeJoints - map.GetComponentsInChildren<FixedJoint>().Length;
-            Line($"EARTHQUAKE match settings (8 m/s2, 2 Hz, vertical .25) 30 s fell>1m={quakeFell} jointsBroken={quakeBroken}");
+            Line($"EARTHQUAKE match settings (8 m/s2, 2 Hz, vertical .25) 25 s fell>1m={quakeFell} jointsBroken={quakeBroken}");
             Capture(map, "ShrineCity-Earthquake.png");
             Check(quakeFell >= 5 && quakeBroken >= 10, "The in-match earthquake breaks the town (5+ bodies fall, 10+ joints snap)");
 
@@ -205,7 +225,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return Wait(4);
             map = Map();
 
-            // 4. Collapse: knock out each target building's ground floor (upright bodies taller than 1 m near its base)
+            // 5. Collapse: knock out each target building's ground floor (upright bodies taller than 1 m near its base)
             var bounds = map.Bodies.Select(b => BodyBounds(b)).ToArray();
             var baseOf = new Dictionary<string, float>();
             for (int i = 0; i < bounds.Length; i++)
@@ -232,24 +252,6 @@ namespace DeadlyJenga.DevTools.Editor
             Capture(map, "ShrineCity-Collapse-6s.png");
             Check(collapsed >= 50 && broken >= 30, "Knocking out the ground floors collapses the buildings (50+ bodies fall, 30+ joints snap)");
 
-            // 4. Spawn on a fresh town, then drown and respawn
-            yield return LoadMap();
-            yield return Wait(3);
-            map = Map();
-            var player = session.Player;
-            float water = Services.World.WaterHeight(map.transform.position);
-            var spawn = session.Modes.SpawnPoint(-1, 0, "survivor", session.Modes.LocalActorId);
-            player.Place(spawn, Quaternion.identity);
-            yield return Wait(2);
-            Check(NetworkActors.Alive(player) && player.transform.position.y > water + .2f,
-                $"Survivor spawns alive and dry at the match spawn ({spawn})");
-            yield return LakeAndRespawn(session, map, water);
-
-            // 5. Transfer: the layout round-trips through the multiplayer save and rebuild
-            string saved = map.SaveLayout();
-            bool loaded = map.LoadLayout(saved, map.Bodies.Count, new Pose(map.transform.position, map.transform.rotation), map.transform.lossyScale);
-            yield return Wait(1);
-            Check(loaded && map.Bodies.Count == ShrineCityLayout.BodyCount, "Layout transfer: SaveLayout/LoadLayout rebuilds the same bodies");
         }
 
         // Drop the survivor in the open lake: it must be eliminated, then respawn alive above the water and stay alive 3 s.
