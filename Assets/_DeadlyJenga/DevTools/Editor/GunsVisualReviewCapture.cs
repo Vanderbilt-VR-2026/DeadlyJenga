@@ -625,13 +625,16 @@ namespace DeadlyJenga.DevTools.Editor
                         $"({(canvas ? canvas.renderMode + ", parent " + (canvas.transform.parent ? canvas.transform.parent.name : "-") + ", layer " + canvas.gameObject.layer : "missing")})");
                 }
                 // Camera renders draw world-space canvases, so these are the actual VR layers (no overlay pasted on).
-                Shoot(view, "VR-speed-and-jump.jpg");
+                ShootFirstPerson("VR-speed-and-jump.jpg");
                 var feedback = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None).FirstOrDefault(c => c.name == "Body feedback - no bars");
                 var stamina = feedback ? feedback.GetComponentInChildren<UnityEngine.UI.Image>()?.material : null;
                 if (stamina)
                 {
+                    stamina.SetVector("_State", new Vector4(.85f, 0, 0, 0));
+                    ShootFirstPerson("VR-stamina-085-with-powerups.jpg");
+                    // Sprinting while exhausted: the VR comfort veil must not grey out the tunnel.
                     stamina.SetVector("_State", new Vector4(.85f, 0, 1, 0));
-                    Shoot(view, "VR-stamina-085-with-powerups.jpg");
+                    ShootFirstPerson("VR-stamina-085-sprinting.jpg");
                 }
                 receiver.Remove(speed);
                 receiver.Remove(jump);

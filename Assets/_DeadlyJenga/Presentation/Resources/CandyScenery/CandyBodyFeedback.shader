@@ -172,7 +172,8 @@ Shader "Candy Tropical/Body Feedback"
                     if (_State.z>.001)
                     {
                         // Sprint focus: the periphery goes pale and soft, and the view narrows.
-                        float s=_State.z;
+                        // The pale sprint veil fades as fatigue rises, so it never greys out the dark stamina tunnel.
+                        float s=_State.z*(1-.8*saturate(_State.x));
                         float shake=0; // no jitter: it is uncomfortable in VR
                         half narrow=smoothstep(.62-.2*s+shake,1.1,edge);
                         Layer(result,half3(.88,.97,1),narrow*s*.34);
