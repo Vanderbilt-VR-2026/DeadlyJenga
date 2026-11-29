@@ -172,6 +172,7 @@ namespace DeadlyJenga.DevTools.Editor
                 "Town stands untouched for 10 game s in the round (no body drops 0.5 m, max travel under 1 m, 97% of glue kept)");
             Materials(map);
             Views(map, "intact");
+            SpillCount(map, "intact");
 
             // 3. Spawn where the round put the survivor, then a fall onto the lethal snow floor and the respawn.
             float water = map.WaterHeight(map.Center);
@@ -244,7 +245,7 @@ namespace DeadlyJenga.DevTools.Editor
             int broken = jointsBefore - map.GetComponentsInChildren<FixedJoint>().Length;
             float benDrop = benTopY - benTop.position.y, keepDrop = keepTopY - keepTop.position.y;
             Line($"COLLAPSE fell>1m={fell} of {before.Length} jointsBroken={broken} of {jointsBefore} bigBenTopDrop={benDrop:F2}m keepTopDrop={keepDrop:F2}m");
-            Views(map, "post-collapse"); BigBen("34-post-collapse-bigben"); Castle("35-post-collapse-castle");
+            Views(map, "post-collapse"); SpillCount(map, "post-collapse"); BigBen("34-post-collapse-bigben"); Castle("35-post-collapse-castle");
             Check(fell >= 20 && broken >= 20, "Gameplay forces collapse the town (20+ bodies fall over 1 m, 20+ glue joints break)");
             Check(benDrop > 1 && keepDrop > 1, "Big Ben and the castle keep both come down (top drop over 1 m)");
             Check(session.Modes.Frame.phase == RoundPhase.Playing, $"The round is still Playing after the collapse ({session.Modes.Frame.phase})");
@@ -305,6 +306,13 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
+        // Realtime point lights are costly on Quest: log how many window-spill lights exist and how many are on.
+        static void SpillCount(GingerbreadKingdom map, string label)
+        {
+            var lights = map.GetComponentsInChildren<Light>(true).Where(l => l.type == LightType.Point).ToList();
+            Line($"SPILL {label}: point lights={lights.Count} enabled={lights.Count(l => l.enabled && l.gameObject.activeInHierarchy)} (desktop; VR cap is lower)");
+        }
+
         static void Materials(GingerbreadKingdom map)
         {
             var renderers = map.GetComponentsInChildren<MeshRenderer>();
@@ -323,6 +331,7 @@ namespace DeadlyJenga.DevTools.Editor
         // The approved Moonlit Sugar reference is painted over the Overview camera (1440x960, fov 55).
         static void Views(GingerbreadKingdom map, string label)
         {
+            (Services.Session as CastlePlaySession)?.SetMenu(false);
             string n = label == "intact" ? "1" : "3";
             Overview(n + "0-" + label + "-overview");
             Street(n + "1-" + label + "-street");

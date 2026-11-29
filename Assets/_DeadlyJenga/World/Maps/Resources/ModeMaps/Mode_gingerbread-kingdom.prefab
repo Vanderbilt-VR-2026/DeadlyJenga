@@ -73,17 +73,17 @@ MonoBehaviour:
   m_EditorClassIdentifier: DeadlyJenga.Presentation::DeadlyJenga.CandyArt.ChristmasTownAtmosphere
   winterSky: {fileID: 2100000, guid: 5184c5c354e34970b1741ad549db33a4, type: 2}
   localLights: []
-  fogColor: {r: 0.12, g: 0.17, b: 0.32, a: 1}
-  fogStart: 45
-  fogEnd: 230
-  ambientSky: {r: 0.22, g: 0.33, b: 0.68, a: 1}
-  ambientEquator: {r: 0.18, g: 0.24, b: 0.46, a: 1}
-  ambientGround: {r: 0.1, g: 0.11, b: 0.2, a: 1}
-  moonColor: {r: 0.55, g: 0.74, b: 1, a: 1}
-  moonIntensity: 1
-  moonAngles: {x: 30, y: 160, z: 0}
+  fogColor: {r: 0.1, g: 0.14, b: 0.26, a: 1}
+  fogStart: 60
+  fogEnd: 260
+  ambientSky: {r: 0.2, g: 0.26, b: 0.45, a: 1}
+  ambientEquator: {r: 0.2, g: 0.2, b: 0.3, a: 1}
+  ambientGround: {r: 0.14, g: 0.12, b: 0.14, a: 1}
+  moonColor: {r: 0.62, g: 0.76, b: 1, a: 1}
+  moonIntensity: 0.8
+  moonAngles: {x: 38, y: 30, z: 0}
   windowGlass: {fileID: 2100000, guid: c59ed7af29024625a4cba5e79cde806c, type: 2}
   spillColor: {r: 1, g: 0.62, b: 0.3, a: 1}
-  spillRange: 7
-  spillIntensity: 2
+  spillRange: 9
+  spillIntensity: 4
   spillLights: 48

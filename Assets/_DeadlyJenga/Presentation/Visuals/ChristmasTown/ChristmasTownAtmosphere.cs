@@ -26,6 +26,8 @@ namespace DeadlyJenga.CandyArt
         public Color spillColor=new Color(1,.62f,.3f);
         public float spillRange=7,spillIntensity=2;
         public int spillLights=48;
+        // Quest fallback: realtime point lights are costly in VR, so by default the lit glass alone carries the glow there.
+        public bool spillInVR;
         readonly List<Light> spill=new List<Light>();
         Light[] authoredLights;
         struct HiddenRenderer { public Renderer renderer; public bool enabled; }
@@ -59,7 +61,7 @@ namespace DeadlyJenga.CandyArt
         // Rebuilt when the map rebuilds (its pieces, and these lights, are destroyed).
         void RefreshSpill()
         {
-            if(!windowGlass)return;
+            if(!windowGlass||(!spillInVR&&(Services.Session?.IsVR??false)))return;
             if(spill.Count>0&&!spill.Exists(l=>!l))return;
             foreach(var light in spill)if(light)Destroy(light.gameObject);spill.Clear();
             var clusters=new Dictionary<Vector3Int,(Renderer first,Vector3 sum,int count)>();
@@ -67,7 +69,9 @@ namespace DeadlyJenga.CandyArt
             {
                 if(Array.IndexOf(renderer.sharedMaterials,windowGlass)<0)continue;
                 var b=renderer.bounds;var key=Vector3Int.FloorToInt(b.center/8);
-                var at=new Vector3(b.center.x,b.min.y+1.5f,b.center.z);
+                // Just outside the building on the side facing the town centre, at window height, so it lights the street.
+                var inward=Vector3.ProjectOnPlane(transform.position-b.center,Vector3.up);
+                var at=new Vector3(b.center.x,b.min.y+1.5f,b.center.z)+(inward.sqrMagnitude>.01f?inward.normalized*(Mathf.Max(b.extents.x,b.extents.z)+1):Vector3.zero);
                 clusters[key]=clusters.TryGetValue(key,out var c)?(c.first,c.sum+at,c.count+1):(renderer,at,1);
             }
             int made=0;
