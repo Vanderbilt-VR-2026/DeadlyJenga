@@ -410,8 +410,9 @@ namespace DeadlyJenga.DevTools.Editor
             int joints = map.GetComponentsInChildren<FixedJoint>().Length;
             Line($"MATCH map={MatchSetup.MapId} mode={session.Modes.Rules.mode} bodies={map.Bodies.Count} joints={joints} bots={session.SurvivorBots?.Members?.Count() ?? 0}");
             PhysicsFingerprint(map);
-            yield return Timed("round start", 5);              // joints calibrate after 4 s
-            int artBefore = ArtChecks(map, "intact");
+            yield return Timed("round start", intact ? 5 : 4.5f);   // joints calibrate after 4 s
+            // The quake part trusts RunMatchArt for the intact checks and spends its time on the quake.
+            int artBefore = intact ? ArtChecks(map, "intact") : ShrineCityArt.BodyCount;
             if (intact)
             {
             // Render cost: the same 3 game seconds with the art shown, then hidden.
@@ -464,7 +465,7 @@ namespace DeadlyJenga.DevTools.Editor
             float ran = (endedItself ? ended : Time.time) - launched, ranReal = Time.realtimeSinceStartup - launchedReal;
             Line($"TIME match earthquake game={ran:F1}s real={ranReal:F1}s speed={(ranReal > 0 ? ran / ranReal : 0):F2}x");
             if (!endedItself) demo.Run(DemoCommand.StopDisasters);
-            yield return Wait(3);
+            yield return Wait(1);
             int fell = map.Bodies.Select((b, i) => b && Vector3.Distance(b.position, before[i]) > 1 ? 1 : 0).Sum();
             int broken = jointsBefore - map.GetComponentsInChildren<FixedJoint>().Length;
             Line($"EARTHQUAKE in round: hazard {(endedItself ? "ended itself" : "still running at the 600 s real-time cap, stopped")} {ran:F1} game s after launch; fell>1m={fell} jointsBroken={broken}");
