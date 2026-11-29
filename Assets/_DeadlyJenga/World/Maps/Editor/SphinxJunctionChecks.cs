@@ -340,16 +340,16 @@ namespace DeadlyJenga.CastlePrototype.Editor
             return new Vector3((c*local.x-s*local.z)/1.103f,local.y/1.142f,s*local.x+c*local.z);
         }
         // The three Paintover Match render cameras (build_paintover_match.py), carried into map space, at the
-        // render's size and vertical field of view, for side-by-side comparison with the Blender images.
+        // render's size and vertical field of view (36 mm sensor fitted to the image width), for side-by-side comparison with the Blender images.
         static void BlenderViews(string state)
         {
             var camera=Services.Session?.Player?.ViewCamera;
             var data=camera?camera.GetComponent("UniversalAdditionalCameraData"):null;   // this assembly does not reference URP
             var post=data?data.GetType().GetProperty("renderPostProcessing")?.GetValue(data):null;
             Log("Blender-matched views ("+state+"): post-processing "+post+", HDR "+(camera&&camera.allowHDR));
-            Matched("B1-overview-"+state,new(.9066f,49.177f,-116),new(.9066f,9.772f,3),43.603f);
-            Matched("B2-main-street-"+state,new(-32.638f,3.9054f,-16),new(-34.905f,5.1313f,10),53.130f);
-            Matched("B3-pyramid-stair-"+state,new(11.786f,4.4308f,-23),new(25.540f,15.835f,-.635f),57.221f);
+            Matched("B1-overview-"+state,new(.9066f,49.177f,-116),new(.9066f,9.772f,3),33.398f);
+            Matched("B2-main-street-"+state,new(-32.638f,3.9054f,-16),new(-34.905f,5.1313f,10),41.112f);
+            Matched("B3-pyramid-stair-"+state,new(11.786f,4.4308f,-23),new(25.540f,15.835f,-.635f),44.479f);
         }
         static void Matched(string name,Vector3 eye,Vector3 target,float fov)
             =>UnderneathTreeLookdev.Shoot(Path.Combine(Folder,name+".png"),map.transform.TransformPoint(eye),map.transform.TransformPoint(target),fov,1774,887);

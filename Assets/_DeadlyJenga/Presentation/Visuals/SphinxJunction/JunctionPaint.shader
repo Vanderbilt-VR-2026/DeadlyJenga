@@ -4,6 +4,8 @@ Shader "DeadlyJenga/Sphinx Junction/Painted masonry"
  Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Opaque" }
  Pass {
  Tags { "LightMode"="UniversalForward" }
+ // Blender draws both sides; some exported pieces face inward, so draw both sides here too
+ Cull Off
  HLSLPROGRAM
  #pragma vertex vert
  #pragma fragment frag
@@ -22,11 +24,11 @@ Shader "DeadlyJenga/Sphinx Junction/Painted masonry"
  return lerp(lerp(lerp(hash31(c),hash31(c+float3(1,0,0)),f.x),lerp(hash31(c+float3(0,1,0)),hash31(c+float3(1,1,0)),f.x),f.y),
              lerp(lerp(hash31(c+float3(0,0,1)),hash31(c+float3(1,0,1)),f.x),lerp(hash31(c+float3(0,1,1)),hash31(c+1),f.x),f.y),f.z);
  }
- float4 frag(Vary i):SV_Target {
+ float4 frag(Vary i,bool front:SV_IsFrontFace):SV_Target {
  // vertex colours are the Blender material colours, stored as sRGB bytes
  float3 albedo=SRGBToLinear(i.c)*(.97+.06*grain(i.local*6.3));
  float luminous=step(.97,i.c.r)*step(.84,i.c.g);   // flames and lit glass
- float3 light=JunctionLight(albedo,normalize(i.n),i.w)+albedo*luminous*2.5;
+ float3 light=JunctionLight(albedo,normalize(i.n)*(front?1:-1),i.w)+albedo*luminous*2.5;
  return float4(JunctionAgx(light),1);
  }
  ENDHLSL
