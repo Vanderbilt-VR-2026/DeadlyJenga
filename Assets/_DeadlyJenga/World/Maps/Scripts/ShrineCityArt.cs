@@ -87,6 +87,8 @@ namespace DeadlyJenga.CastlePrototype
             art.gameObject.AddComponent<MeshFilter>().sharedMesh = meshes[index];
             var look = art.gameObject.AddComponent<MeshRenderer>();
             look.sharedMaterial = finish ? finish : block.sectionMaterial;
+            // Small pieces (rails, lanterns, planks) cast no shadow: 763 shadow casters cost more than they add.
+            look.shadowCastingMode = meshes[index].bounds.size.magnitude < 6 ? ShadowCastingMode.Off : ShadowCastingMode.On;
             look.lightProbeUsage = LightProbeUsage.Off;
             look.reflectionProbeUsage = ReflectionProbeUsage.Off;
         }

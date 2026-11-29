@@ -7,6 +7,7 @@ using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using UnityEditor;
 using UnityEditor.SceneManagement;
+using Unity.Profiling;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -52,8 +53,15 @@ namespace DeadlyJenga.DevTools.Editor
         // Normal match flow: start in Lobby.unity, choose Shrine City and the demo mode in the lobby's match settings,
         // launch, and check the real round in Game.unity (spawn, lake, respawn, the menu's Earthquake).
         // Demo is used because it respawns; survival turns an eliminated solo player into a spectator.
-        public static void RunMatchFlow()
+        public static void RunMatchFlow() => StartFlow("");
+        // Split for the 10-minute test cap: art, captures, spawn and respawn on the intact town ...
+        public static void RunMatchArt() => StartFlow("art");
+        // ... and the menu Earthquake with the post-quake checks and captures.
+        public static void RunMatchQuake() => StartFlow("quake");
+
+        static void StartFlow(string part)
         {
+            SessionState.SetString(Key + "FlowPart", part);
             Directory.CreateDirectory(Path.GetDirectoryName(Report));
             File.WriteAllText(Report, "Shrine City normal match flow: Lobby.unity -> match settings -> Game.unity round\n");
             SessionState.SetBool(Key + "Flow", true);
@@ -106,7 +114,8 @@ namespace DeadlyJenga.DevTools.Editor
             bool sweep = SessionState.GetBool(Key + "Sweep", false); SessionState.SetBool(Key + "Sweep", false);
             bool flow = SessionState.GetBool(Key + "Flow", false);
             string part = SessionState.GetString(Key + "Part", ""); SessionState.SetString(Key + "Part", "");
-            stack.Push(flow ? MatchFlow() : sweep ? SweepRuns() : Checks(part));
+            string flowPart = SessionState.GetString(Key + "FlowPart", ""); SessionState.SetString(Key + "FlowPart", "");
+            stack.Push(flow ? MatchFlow(flowPart) : sweep ? SweepRuns() : Checks(part));
             while (stack.Count > 0)
             {
                 bool next = false; object value = null;
@@ -132,17 +141,41 @@ namespace DeadlyJenga.DevTools.Editor
         }
         // Waits in game time, so a slow editor still simulates the whole window (heavy physics can run far below real time).
         // Safety cap in real time: 20x the window, at least 60 s; hitting it fails the check.
+        // Per-phase cost: frames, main-thread physics time and render time, so a slowdown can be traced.
+        sealed class PhaseCost
+        {
+            ProfilerRecorder physics = ProfilerRecorder.StartNew(ProfilerCategory.Physics, "Physics.Simulate");
+            ProfilerRecorder render = ProfilerRecorder.StartNew(ProfilerCategory.Render, "PostLateUpdate.FinishFrameRendering");
+            double physicsMs, renderMs; int frames, steps; float real = Time.realtimeSinceStartup, game = Time.time;
+            public void Sample()
+            {
+                frames++;
+                if (physics.Valid && physics.LastValue > 0) { physicsMs += physics.LastValue / 1e6; steps++; }
+                if (render.Valid) renderMs += render.LastValue / 1e6;
+            }
+            public string End(string label)
+            {
+                float r = Time.realtimeSinceStartup - real, g = Time.time - game;
+                physics.Dispose(); render.Dispose();
+                int n = Mathf.Max(1, frames);
+                return $"COST {label} frames={frames} frameMs={1000 * r / n:F1} physicsMs/frame={physicsMs / n:F1} renderMs/frame={renderMs / n:F1} physicsShare={(r > 0 ? physicsMs / 1000 / r : 0):P0} renderShare={(r > 0 ? renderMs / 1000 / r : 0):P0} game={g:F1}s real={r:F1}s";
+            }
+        }
+        static PhaseCost cost;
+
         static IEnumerator Wait(float seconds)
         {
             float end = Time.time + seconds, cap = Time.realtimeSinceStartup + Mathf.Max(60, seconds * 20);
-            while (Time.time < end && Time.realtimeSinceStartup < cap) yield return null;
+            while (Time.time < end && Time.realtimeSinceStartup < cap) { yield return null; cost?.Sample(); }
             if (Time.time < end) throw new InvalidOperationException($"{seconds} s of game time did not pass within {Mathf.Max(60, seconds * 20):F0} s of real time");
         }
         // Waits a game-time window and logs how long it took in real time (the simulation speed).
         static IEnumerator Timed(string label, float seconds)
         {
             float game = Time.time, real = Time.realtimeSinceStartup;
+            cost = new PhaseCost();
             yield return Wait(seconds);
+            Line(cost.End(label)); cost = null;
             float g = Time.time - game, r = Time.realtimeSinceStartup - real;
             Line($"TIME {label} game={g:F1}s real={r:F1}s speed={(r > 0 ? g / r : 0):F2}x");
         }
@@ -314,8 +347,9 @@ namespace DeadlyJenga.DevTools.Editor
             finally { GameEvents.Eliminated -= OnDeath; }
         }
 
-        static IEnumerator MatchFlow()
+        static IEnumerator MatchFlow(string part)
         {
+            bool intact = part != "quake", quaking = part != "art";
             Application.runInBackground = true; AudioListener.volume = 0;
             // 1. Lobby: choose the demo mode, then Shrine City, through the room's match settings
             IslandLobby lobby = null;
@@ -354,11 +388,14 @@ namespace DeadlyJenga.DevTools.Editor
             session.SetMenu(false); if (session.Social != null) session.Social.VoiceEnabled = false;
             int joints = map.GetComponentsInChildren<FixedJoint>().Length;
             Line($"MATCH map={MatchSetup.MapId} mode={session.Modes.Rules.mode} bodies={map.Bodies.Count} joints={joints} bots={session.SurvivorBots?.Members?.Count() ?? 0}");
-            yield return Wait(5);                                // joints calibrate after 4 s
-            Capture(map, "ShrineCity-Match-RoundStart.png");
+            PhysicsFingerprint(map);
+            yield return Timed("round start", 5);              // joints calibrate after 4 s
             int artBefore = ArtChecks(map, "intact");
-            CaptureStreet(map, "ShrineCity-Match-Street-Intact.png");
-            Capture(map, "ShrineCity-Match-Overview-Intact.png");
+            if (intact)
+            {
+            CheckLit(CaptureStreet(map, "ShrineCity-Match-Street-Intact.png"), "street, intact");
+            CheckLit(Capture(map, "ShrineCity-Match-Overview-Intact.png"), "overview, intact");
+            CheckLit(CaptureShore(map, "ShrineCity-Match-Shoreline-Intact.png"), "shoreline, intact");
 
             // 3. Spawn where the round put the survivor, then the lake and the respawn
             var player = session.Player;
@@ -366,6 +403,8 @@ namespace DeadlyJenga.DevTools.Editor
             Vector3 spawned = player.transform.position;
             Check(NetworkActors.Alive(player) && spawned.y > water + .2f, $"Survivor spawns alive and dry at the round's spawn ({spawned})");
             yield return LakeAndRespawn(session, map, water);
+            }
+            if (!quaking) yield break;
 
             // 4. The match's own Earthquake, started from the in-game disasters menu at its default settings
             var demo = Services.Session.Demo;
@@ -388,7 +427,9 @@ namespace DeadlyJenga.DevTools.Editor
                 Line("EARTHQUAKE launch: " + demo.LaunchDisaster(quake));
                 for (until = launchedReal + 60; started < 0 && Time.realtimeSinceStartup < until;) yield return null;
                 Check(started >= 0, "The Earthquake starts in the round (" + demo.Status + ")");
-                for (until = launchedReal + 600; ended < 0 && Time.realtimeSinceStartup < until;) yield return null;
+                var quakeCost = new PhaseCost();
+                for (until = launchedReal + 600; ended < 0 && Time.realtimeSinceStartup < until;) { yield return null; quakeCost.Sample(); }
+                Line(quakeCost.End("match earthquake"));
                 Line($"EARTHQUAKE status when the hazard ended: \"{demo.Status}\"");
             }
             finally { GameEvents.HazardStarted -= OnStart; GameEvents.HazardEnded -= OnEnd; }
@@ -401,10 +442,9 @@ namespace DeadlyJenga.DevTools.Editor
             int broken = jointsBefore - map.GetComponentsInChildren<FixedJoint>().Length;
             Line($"EARTHQUAKE in round: hazard {(endedItself ? "ended itself" : "still running at the 600 s real-time cap, stopped")} {ran:F1} game s after launch; fell>1m={fell} jointsBroken={broken}");
             Check(endedItself, "The Earthquake ends on its own (HazardEnded raised at warning + duration in game time)");
-            Capture(map, "ShrineCity-Match-Earthquake.png");
             Check(ArtChecks(map, "after the earthquake") == artBefore, "Every body keeps its art through the earthquake");
-            CaptureStreet(map, "ShrineCity-Match-Street-AfterQuake.png");
-            Capture(map, "ShrineCity-Match-Overview-AfterQuake.png");
+            CheckLit(CaptureStreet(map, "ShrineCity-Match-Street-AfterQuake.png"), "street, after the earthquake");
+            CheckLit(Capture(map, "ShrineCity-Match-Overview-AfterQuake.png"), "overview, after the earthquake");
             Check(fell >= 5 && broken >= 10, "The match Earthquake breaks the town (5+ bodies fall, 10+ joints snap)");
             Check(session.Modes.Frame.phase == RoundPhase.Playing || session.Modes.Frame.phase == RoundPhase.Victory || session.Modes.Frame.phase == RoundPhase.Results,
                 $"The round is still running normally after the Earthquake ({session.Modes.Frame.phase})");
@@ -456,6 +496,17 @@ namespace DeadlyJenga.DevTools.Editor
             var b = cs[0].bounds; foreach (var c in cs) b.Encapsulate(c.bounds); return b;
         }
 
+        // Physics identity of the built town: art must not change any of these numbers.
+        static void PhysicsFingerprint(CastleGenerator map)
+        {
+            var bodies = map.Bodies.Where(b => b).ToList();
+            int colliders = bodies.Sum(b => b.GetComponentsInChildren<Collider>(true).Count(c => c.enabled && !c.isTrigger));
+            int triggers = bodies.Sum(b => b.GetComponentsInChildren<Collider>(true).Count(c => c.enabled && c.isTrigger));
+            int artColliders = bodies.Sum(b => b.GetComponentsInChildren<MeshFilter>(true).Where(f => f.name == ShrineCityArt.ChildName).Sum(f => f.GetComponentsInChildren<Collider>(true).Length));
+            Line($"PHYSICS bodies={bodies.Count} mass={bodies.Sum(b => (double)b.mass):F1} kinematic={bodies.Count(b => b.isKinematic)} solidColliders={colliders} triggers={triggers} joints={map.GetComponentsInChildren<FixedJoint>().Length} artColliders={artColliders}");
+            Check(artColliders == 0, "The art adds no colliders");
+        }
+
         // Rendered art: every body's Visual carries baked art with a working material and a non-empty, non-black mesh.
         static int ArtChecks(CastleGenerator map, string when)
         {
@@ -481,20 +532,33 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         // Eye height in front of the town gate, looking up at the hall.
-        static void CaptureStreet(CastleGenerator map, string file)
+        // A capture is lit when it is not mostly black: less than 10% of pixels darker than 1% luminance.
+        static void CheckLit(Vector2 stats, string view) =>
+            Check(stats.y < .10f && stats.x > .03f, $"The {view} view is lit, not black (mean luminance {stats.x:F3}, black pixels {stats.y:P0})");
+
+        // From the open lake west of the town, looking at the shore and the training grounds.
+        static Vector2 CaptureShore(CastleGenerator map, string file)
+        {
+            float water = Services.World != null ? Services.World.WaterHeight(map.transform.position) : map.transform.position.y;
+            var o = map.transform.position;
+            return Capture(map, file, new Vector3(o.x - 95, water + 3, o.z - 60), o + new Vector3(-35, 5, -10), 60);
+        }
+
+        static Vector2 CaptureStreet(CastleGenerator map, string file)
         {
             float water = Services.World != null ? Services.World.WaterHeight(map.transform.position) : map.transform.position.y;
             var eye = new Vector3(map.transform.position.x + 6, water + 1.8f, map.transform.position.z - 98);
-            Capture(map, file, eye, map.transform.position + Vector3.up * 12, 70);
+            return Capture(map, file, eye, map.transform.position + Vector3.up * 12, 70);
         }
 
-        static void Capture(CastleGenerator map, string file)
+        static Vector2 Capture(CastleGenerator map, string file)
         {
             var centre = map.transform.position + Vector3.up * 10;
-            Capture(map, file, centre + new Vector3(110, 120, -190), centre, 50);
+            return Capture(map, file, centre + new Vector3(110, 120, -190), centre, 50);
         }
 
-        static void Capture(CastleGenerator map, string file, Vector3 eye, Vector3 target, float fov)
+        // Returns (mean luminance, share of near-black pixels).
+        static Vector2 Capture(CastleGenerator map, string file, Vector3 eye, Vector3 target, float fov)
         {
             var go = new GameObject("Shrine City capture"); var cam = go.AddComponent<Camera>();
             cam.fieldOfView = fov; cam.farClipPlane = 3000; cam.nearClipPlane = .1f;
@@ -503,9 +567,13 @@ namespace DeadlyJenga.DevTools.Editor
             var rt = new RenderTexture(1600, 900, 24); cam.targetTexture = rt; cam.Render();
             RenderTexture.active = rt; var tex = new Texture2D(1600, 900, TextureFormat.RGB24, false);
             tex.ReadPixels(new Rect(0, 0, 1600, 900), 0, 0); tex.Apply(); RenderTexture.active = null;
+            var pixels = tex.GetPixels32(); double sum = 0; int black = 0;
+            foreach (var c in pixels) { float l = (.2126f * c.r + .7152f * c.g + .0722f * c.b) / 255f; sum += l; if (l < .01f) black++; }
+            var stats = new Vector2((float)(sum / pixels.Length), black / (float)pixels.Length);
             File.WriteAllBytes(Path.Combine(Path.GetDirectoryName(Report), file), tex.EncodeToPNG());
             cam.targetTexture = null; Object.Destroy(rt); Object.Destroy(tex); Object.Destroy(go);
-            Line("CAPTURE " + file);
+            Line($"CAPTURE {file} meanLuminance={stats.x:F3} blackPixels={stats.y:P1}");
+            return stats;
         }
     }
 
