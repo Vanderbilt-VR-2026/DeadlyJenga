@@ -81,7 +81,7 @@ MonoBehaviour:
   ambientGround: {r: 0.14, g: 0.12, b: 0.14, a: 1}
   moonColor: {r: 0.55, g: 0.76, b: 1, a: 1}
   moonIntensity: 0.7
-  moonAngles: {x: 38, y: 30, z: 0}
+  moonAngles: {x: 38, y: -25, z: 0}
   windowGlass: {fileID: 2100000, guid: c59ed7af29024625a4cba5e79cde806c, type: 2}
   spillColor: {r: 1, g: 0.62, b: 0.3, a: 1}
   spillRange: 9

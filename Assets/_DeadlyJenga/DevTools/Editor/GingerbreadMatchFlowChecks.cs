@@ -328,7 +328,11 @@ namespace DeadlyJenga.DevTools.Editor
             // Menus (the in-world dev tablet) are hidden for the picture only.
             var canvases = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None).Where(c => c.enabled).ToList();
             // The tablet's frame is a mesh beside its canvas: hide renderers under each canvas's parent too.
-            var frames = canvases.Where(c => c.transform.parent).SelectMany(c => c.transform.parent.GetComponentsInChildren<Renderer>())
+            // The menu panel hangs off the player rig, so the rig is hidden as well.
+            var roots = canvases.Where(c => c.transform.parent).Select(c => c.transform.parent).ToList();
+            var rig = Services.Session?.Player?.transform; if (rig) roots.Add(rig.root);
+            var view = Services.Session?.ActiveCamera; if (view) roots.Add(view.transform.root);
+            var frames = roots.SelectMany(t => t.GetComponentsInChildren<Renderer>())
                 .Where(r => r.enabled && !r.GetComponentInParent<GingerbreadKingdom>()).Distinct().ToList();
             foreach (var c in canvases) c.enabled = false;
             foreach (var r in frames) r.enabled = false;
