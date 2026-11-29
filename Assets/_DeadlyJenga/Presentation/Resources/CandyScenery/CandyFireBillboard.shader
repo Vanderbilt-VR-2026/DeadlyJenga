@@ -20,12 +20,12 @@ Shader "Candy Tropical/Fire Billboard"
             float _Fps,_Glow,_Fade;
             CBUFFER_END
             struct A {float4 positionOS:POSITION;float2 uv:TEXCOORD0;UNITY_VERTEX_INPUT_INSTANCE_ID};
-            struct V {float4 positionCS:SV_POSITION;float2 uv:TEXCOORD0;float seed:TEXCOORD1;UNITY_VERTEX_OUTPUT_STEREO};
+            struct V {float4 positionCS:SV_POSITION;float2 uv:TEXCOORD0;float seed:TEXCOORD1;float eye:TEXCOORD2;UNITY_VERTEX_OUTPUT_STEREO};
             V vert(A i)
             {
                 V o;UNITY_SETUP_INSTANCE_ID(i);UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
                 float3 world=TransformObjectToWorld(i.positionOS.xyz);
-                o.positionCS=TransformWorldToHClip(world);o.uv=i.uv;
+                o.positionCS=TransformWorldToHClip(world);o.uv=i.uv;o.eye=-TransformWorldToView(world).z;
                 float3 origin=TransformObjectToWorld(float3(0,0,0));o.seed=frac(dot(origin.xz,float2(.173,.311)));
                 return o;
             }
@@ -36,9 +36,10 @@ Shader "Candy Tropical/Fire Billboard"
                 float phase=frac((_Time.y*_Fps)/16.0+i.seed)*16.0;
                 uint k0=min((uint)floor(phase),15u),k1=(k0+1u)&15u;
                 half4 fire=lerp(Cell(i.uv,k0),Cell(i.uv,k1),frac(phase));
-                // Soft base so the sheet blends into the blocks and ground. (A scene-depth soft edge hid the whole
-                // sheet in renders, and the depth texture is costly on Quest.)
-                float soft=smoothstep(0,.12,i.uv.y);
+                // Soft base and sides so the sheet blends into blocks and its neighbours, and it fades out when the
+                // viewer is right inside it. (A scene-depth soft edge hid the whole sheet, and costs a depth texture on Quest.)
+                float soft=smoothstep(0,.12,i.uv.y)*smoothstep(0,.18,i.uv.x)*smoothstep(1,.82,i.uv.x)*smoothstep(1,.9,i.uv.y);
+                soft*=saturate((i.eye-2.5)/6.0);
                 float hot=saturate(max(fire.r,fire.g)*1.2-fire.b);   // bright flame vs dark smoke
                 return half4(fire.rgb*lerp(1,_Glow,hot),fire.a*_Fade*soft);
             }
