@@ -26,20 +26,21 @@ namespace DeadlyJenga.CastlePrototype
             entries.Add(new Entry { joint = joint, floorForce = floorForce, floorTorque = floorTorque, name = name });
         }
 
-        static readonly float[] RestCheckTimes = { 1, 3 };
+        // Rest checks once a second after calibration, for up to RestChecks seconds.
+        const int RestChecks = 12;
         const float RestDistance = .005f;
         readonly Dictionary<Rigidbody, Vector3> lastRest = new Dictionary<Rigidbody, Vector3>();
-        int restChecks;
-        void OnEnable() { settleUntil = Time.time + SettleSeconds; Calibrated = false; restChecks = 0; lastRest.Clear(); }
+        int restChecks; float nextRestCheck;
+        // When the whole town was put to sleep (seconds since the build, as in the break log); -1 if it never was.
+        public float SleptAt { get; private set; } = -1;
+        void OnEnable() { settleUntil = Time.time + SettleSeconds; Calibrated = false; restChecks = 0; lastRest.Clear(); SleptAt = -1; }
 
         void FixedUpdate()
         {
             if (Calibrated)
             {
                 LogBreaks();
-                // Rest checks one and three seconds after calibration: a body that has not really moved since the last check
-                // goes to sleep (a marginal joint has had time to let go by the second one).
-                if (restChecks < RestCheckTimes.Length && Time.time >= settleUntil + RestCheckTimes[restChecks]) { restChecks++; SettleToSleep(); }
+                if (SleptAt < 0 && restChecks < RestChecks && Time.time >= nextRestCheck) { restChecks++; nextRestCheck = Time.time + 1; SettleToSleep(); }
                 return;
             }
             for (int i = 0; i < entries.Count; i++)
@@ -61,25 +62,30 @@ namespace DeadlyJenga.CastlePrototype
                 entries[i] = e;
             }
             Calibrated = true;
+            nextRestCheck = Time.time + 1;
             SettleToSleep();   // first pass only records where each body is
         }
 
         // Jointed timber keeps micro-moving and never reaches the sleep threshold on its own, and the joints make the town
-        // one solver island, so a few restless bodies keep all of it awake (about 24 ms per physics step instead of 1.6).
-        // Once the town has settled, put it to sleep once; pushes, hazards, impacts and broken joints wake bodies again.
-        // Put to sleep every body that has not moved more than RestDistance since the previous check. Jointed timber jitters
-        // in place (0.1-0.2 m/s but well under a millimetre of net movement), so speed alone cannot tell rest from settling;
-        // net movement can. A body still settling or falling keeps going and is checked again later.
+        // one solver island, so a few restless bodies keep all of it awake (about 24 ms per physics step instead of 1.1).
+        // Jitter in place moves well under a millimetre net while settling moves more, so net movement tells them apart.
+        // The town sleeps all at once, only when every dynamic body moved less than RestDistance since the previous check:
+        // putting part of a jointed group to sleep while its neighbours still move gives the joints between them a sudden
+        // velocity jump and breaks them. Pushes, hazards, impacts and broken joints wake bodies again.
         void SettleToSleep()
         {
-            foreach (var body in GetComponentsInChildren<Rigidbody>())
+            var bodies = GetComponentsInChildren<Rigidbody>();
+            bool still = lastRest.Count > 0;
+            foreach (var body in bodies)
             {
                 if (body.isKinematic) continue;
                 var at = body.position;
-                if (lastRest.TryGetValue(body, out var before) && (at - before).sqrMagnitude < RestDistance * RestDistance)
-                    body.Sleep();
+                if (!lastRest.TryGetValue(body, out var before) || (at - before).sqrMagnitude >= RestDistance * RestDistance) still = false;
                 lastRest[body] = at;
             }
+            if (!still) return;
+            foreach (var body in bodies) if (!body.isKinematic) body.Sleep();
+            SleptAt = Time.time - settleUntil + SettleSeconds;
         }
 
         void LogBreaks()
