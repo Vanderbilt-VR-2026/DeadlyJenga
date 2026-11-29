@@ -425,6 +425,9 @@ namespace DeadlyJenga.DevTools.Editor
                 $"Survivor spawns alive and dry at the match spawn ({spawn})");
             yield return LakeAndRespawn(session, map, water);
 
+            // Stand the survivor on the west respawn point (x < 0, next to the training grounds) for the transfer every time:
+            // the respawn point is random, and the west one is where a frozen-body release broke the copy (fee69e53).
+            { var at = player.transform.position; if (at.x > 0) { player.Place(new Vector3(-at.x, at.y, at.z), Quaternion.identity); yield return Wait(.5f); } }
             // Transfer: the layout round-trips through the multiplayer save and rebuild
             string saved = map.SaveLayout();
             bool loaded = map.LoadLayout(saved, map.Bodies.Count, new Pose(map.transform.position, map.transform.rotation), map.transform.lossyScale);
