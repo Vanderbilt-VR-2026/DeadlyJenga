@@ -484,7 +484,8 @@ namespace DeadlyJenga.DevTools.Editor
             if (bot)
             {
                 session.SurvivorBots.Running = false;
-                var spot = player.transform.position + player.transform.forward * 2.2f;
+                // Solid ground: a spot in front of the player is off the tower edge, and a falling bot smears its trails.
+                var spot = Services.World.SafeSpawnPoint();
                 bot.GetComponent<ITeleportable>()?.Teleport(spot, Quaternion.LookRotation(-player.transform.forward));
                 yield return new WaitForSeconds(.6f);
                 var botEffects = bot.GetComponent<IAffectable>();
