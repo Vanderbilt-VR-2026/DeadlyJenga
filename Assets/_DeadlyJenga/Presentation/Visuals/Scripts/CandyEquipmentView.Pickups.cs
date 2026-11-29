@@ -28,10 +28,10 @@ namespace DeadlyJenga.Presentation
 
         static readonly PowerupLook SpeedLook = new(
             new Color(.28f, 1f, .54f), new Color(.83f, 1f, .18f),
-            new Vector3(.88f, .36f, .46f), new Vector4(1, 0, .32f, 2.8f), .23f, .11f, 0);
+            new Vector3(.88f, .36f, .46f), new Vector4(1, 0, .32f, 2.8f), .44f, .30f, 0);
         static readonly PowerupLook JumpLook = new(
             new Color(.92f, .56f, 1f), new Color(.61f, .27f, 1f),
-            new Vector3(.49f, .84f, .49f), new Vector4(0, 1, 0, 1.48f), .42f, .29f, .82f);
+            new Vector3(.49f, .84f, .49f), new Vector4(0, 1, 0, 1.48f), .52f, .31f, .82f);
         static readonly PowerupLook HandLook = new(
             new Color(.48f, .95f, 1f), new Color(.10f, .59f, 1f),
             new Vector3(.70f, .58f, .70f), new Vector4(.54f, .39f, .72f, .95f), .35f, .19f, 0);
@@ -258,9 +258,14 @@ namespace DeadlyJenga.Presentation
                 }
             }
             var view=new PickupVisual{root=root,label=label,labelShadow=shadow,kind=kind,dropped=dropped};
-            if (EquipmentSpecifications.Get(kind).power)
+            bool power = EquipmentSpecifications.Get(kind).power;
+            if (kind == EquipmentKind.Speed) BuildSpeedPickup(view);
+            else if (kind == EquipmentKind.Jump) BuildJumpPickup(view);
+            if (power && view.look == PickupLook.Classic)
                 BuildPowerupOrb(view);
-            if(pickupMarkerMaterial)
+            // Weapons get a pad when their orb is built; only the classic looks keep the line ring.
+            bool classic = kind == EquipmentKind.None || power && view.look == PickupLook.Classic;
+            if(pickupMarkerMaterial&&classic)
             {
                 view.ring=PickupLine(root,"Pickup ground ring",32,true);
                 view.beam=PickupLine(root,"Pickup beacon",2,false);
@@ -318,6 +323,10 @@ namespace DeadlyJenga.Presentation
             var look = GetPowerupLook(view.kind);
             var tint = power ? (focused ? Color.Lerp(look.Upper, Color.white, .25f) : look.Lower) :
                 focused ? FocusColor : view.dropped ? DroppedColor : ReadyColor;
+            view.ready = ready;
+            view.expiresIn = pickup.expiresIn;
+            if (view.fx) view.fx.gameObject.SetActive(!resting && distance < 30 * 30);
+            if (view.look != PickupLook.Classic) StylePickup(view, focused);
             if(view.ring)
             {
                 view.ring.enabled=!resting&&distance<18*18;
@@ -351,7 +360,9 @@ namespace DeadlyJenga.Presentation
                     view.orb.gameObject.SetActive(!resting && distance < 24 * 24);
                     view.orb.localPosition = position;
                     float turn = time * 17 + pickup.id * 41;
-                    if (view.kind == EquipmentKind.Speed)
+                    if (view.look != PickupLook.Classic)
+                        AnimatePickup(view, pickup.id, time);
+                    else if (view.kind == EquipmentKind.Speed)
                     {
                         var horizontalView = eye ? Vector3.ProjectOnPlane(eye.transform.forward, Vector3.up) : Vector3.forward;
                         if (horizontalView.sqrMagnitude > .01f)
@@ -422,6 +433,7 @@ namespace DeadlyJenga.Presentation
 
         void BuildWeaponOrb(PickupVisual view, float modelRadius)
         {
+            if (BuildWeaponBubble(view, modelRadius)) return;
             if (!EnsureOrbAssets()) return;
             view.orbRadius = Mathf.Max(.42f, (modelRadius + .025f) / .82f);
             view.orb = new GameObject("Layered weapon pickup orb").transform;

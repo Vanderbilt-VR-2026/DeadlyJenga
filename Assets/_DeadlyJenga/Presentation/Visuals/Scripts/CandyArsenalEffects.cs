@@ -418,7 +418,9 @@ namespace DeadlyJenga.Presentation
                         Color.Lerp(new Color(.018f, .036f, .057f), new Color(.025f, .44f, 1), charge);
                     bar.GetPropertyBlock(chargePaint);
                     chargePaint.SetColor("_BaseColor", color);
-                    chargePaint.SetColor("_EmissionColor", color * (venting ? 2.4f : charge * 2.1f));
+                    // Spent lights keep a faint glow so they read as empty slots, not holes.
+                    chargePaint.SetColor("_EmissionColor", venting ? color * 2.4f :
+                        Color.Lerp(new Color(.02f, .06f, .12f), color * 2.1f, charge));
                     bar.SetPropertyBlock(chargePaint);
                 }
             }

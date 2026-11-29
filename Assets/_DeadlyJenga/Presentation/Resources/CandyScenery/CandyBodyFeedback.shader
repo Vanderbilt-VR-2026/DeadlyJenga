@@ -15,6 +15,8 @@ Shader "Candy Tropical/Body Feedback"
         _DeathKind ("Sand 1 / water 2", Float) = 0
         _Age ("Death age", Float) = 0
         _Wipe ("Return to play", Float) = 0
+        _StaminaStyle ("Stamina look: 0 original, 1 revised", Float) = 0
+        _StaminaRecover ("Stamina recovering", Float) = 0
     }
     SubShader
     {
@@ -32,7 +34,7 @@ Shader "Candy Tropical/Body Feedback"
             TEXTURE2D(_SandTex); SAMPLER(sampler_SandTex);
             CBUFFER_START(UnityPerMaterial)
             half4 _State, _Ink, _Bearing, _Powerups;
-            half _Recovery, _Impact, _DeathKind, _Wipe;
+            half _Recovery, _Impact, _DeathKind, _Wipe, _StaminaStyle, _StaminaRecover;
             float _Age, _FeedbackTime;
             CBUFFER_END
             struct Attributes { float4 positionOS:POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
@@ -57,6 +59,50 @@ Shader "Candy Tropical/Body Feedback"
                 float3 q=frac(float3(p.xyx)*.1031);
                 q+=dot(q,q.yzx+33.33);
                 return frac((q.x+q.y)*q.z);
+            }
+            float Smooth(float2 p)
+            {
+                float2 cell=floor(p);float2 f=frac(p);f=f*f*(3-2*f);
+                return lerp(lerp(Grain(cell),Grain(cell+float2(1,0)),f.x),lerp(Grain(cell+float2(0,1)),Grain(cell+1),f.x),f.y);
+            }
+            // Revised stamina look: same tunnel, haze and sweat, with softer layered falloff,
+            // a slow breathing edge, syrupy warm haze and glossy beaded sweat. Center stays clear.
+            void StaminaRevised(inout half4 result, float2 uv, float2 p, half edge, half fatigue)
+            {
+                float angle=atan2(p.y,p.x);
+                // Slow breathing (faster when tired) and a soft uneven edge; no jitter for VR comfort.
+                float breath=sin(_FeedbackTime*lerp(1.3,2.6,fatigue))*.018*fatigue;
+                float wobble=(Smooth(float2(angle*1.6+11,_FeedbackTime*.12))-.5)*.07;
+                half shaped=edge+wobble-breath;
+                half inner=lerp(1.04,.6,fatigue);
+                // Warm syrup haze first: a caramel band just inside the dark ring, slowly flowing.
+                float flow=Smooth(float2(angle*3+_FeedbackTime*.35,edge*4-_FeedbackTime*.5))*.6
+                    +Smooth(float2(angle*7-_FeedbackTime*.2,edge*9))*.4;
+                half band=smoothstep(inner-.3,inner,shaped)*(1-smoothstep(inner+.05,inner+.3,shaped));
+                Layer(result,half3(1,.6,.28),band*fatigue*(.08+.10*flow));
+                Layer(result,half3(.98,.86,.7),smoothstep(.5,1.1,edge)*fatigue*.03);
+                // Dark tunnel in two layers on top: a soft warm-dark penumbra, then a deep core at the frame.
+                half penumbra=smoothstep(inner-.04,inner+.42,shaped);
+                penumbra*=penumbra*(3-2*penumbra);
+                half core=smoothstep(inner+.14,inner+.52,shaped);
+                Layer(result,half3(.05,.02,.03),penumbra*(.32+.5*fatigue));
+                Layer(result,half3(.006,.003,.012),core*(.4+.55*fatigue));
+                // Sweat: beaded drops that slide at different speeds, darker rim and a bright glint.
+                half near=smoothstep(.5,1.05,edge);
+                float column=floor(uv.x*14);
+                float speed=.02+Grain(float2(column,4))*.035;
+                float2 suv=float2(uv.x,frac(uv.y+_FeedbackTime*speed));
+                half4 sweat=SAMPLE_TEXTURE2D(_Masks,sampler_Masks,suv);
+                half4 lower=SAMPLE_TEXTURE2D(_Masks,sampler_Masks,suv+float2(0,.006));
+                half body=sweat.a;
+                half rim=saturate(lower.a-sweat.a)*2;
+                Layer(result,half3(.08,.16,.2),(sweat.b*.24+rim*.35)*near*fatigue);
+                Layer(result,half3(.78,.93,1),body*near*fatigue*.55);
+                half glint=pow(saturate(body*1.25-.25),6);
+                Layer(result,half3(1,1,1),glint*near*fatigue*.9);
+                // Recovery: the ring loosens outward with a brief cool, clean exhale at the rim.
+                half exhale=smoothstep(.95,1.3,edge)*_StaminaRecover;
+                Layer(result,half3(.75,.95,1),exhale*.16);
             }
             void ImpactPaint(inout half4 result, float2 p)
             {
@@ -105,7 +151,9 @@ Shader "Candy Tropical/Body Feedback"
                     Layer(result, half3(.61,.27,1), (peripheral * .30 + rim * .22) * _Powerups.x);
                     Layer(result, half3(.66,1,.12), (peripheral * .28 + rim * .20) * _Powerups.y);
                     half fatigue=_State.x;
-                    if (fatigue>.001)
+                    if (_StaminaStyle>.5 && (fatigue>.001 || _StaminaRecover>.001))
+                        StaminaRevised(result,uv,p,edge,fatigue);
+                    else if (fatigue>.001)
                     {
                         // Tunnel vision: the dark ring moves in and gets darker as grip runs out.
                         half inner=lerp(1.04,.6,fatigue);
@@ -124,7 +172,8 @@ Shader "Candy Tropical/Body Feedback"
                     if (_State.z>.001)
                     {
                         // Sprint focus: the periphery goes pale and soft, and the view narrows.
-                        float s=_State.z;
+                        // The pale sprint veil fades as fatigue rises, so it never greys out the dark stamina tunnel.
+                        float s=_State.z*(1-.8*saturate(_State.x));
                         float shake=0; // no jitter: it is uncomfortable in VR
                         half narrow=smoothstep(.62-.2*s+shake,1.1,edge);
                         Layer(result,half3(.88,.97,1),narrow*s*.34);

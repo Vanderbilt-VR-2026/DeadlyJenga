@@ -64,7 +64,9 @@ namespace DeadlyJenga.CastlePrototype
 
             if (!triedBuild) Build();
             if (!canvas) return;
-            CandyScreenPlane.Configure(canvas, camera, view.IsVR || camera.stereoEnabled);
+            bool vr = view.IsVR || camera.stereoEnabled;
+            CandyScreenPlane.Attach(canvas, camera, transform, vr);
+            CandyScreenPlane.Configure(canvas, camera, vr);
             material.SetVector(Boosts, new Vector4(strength.x, strength.y, 0, 0));
             material.SetFloat(Phase, time);
             canvas.enabled = true;
