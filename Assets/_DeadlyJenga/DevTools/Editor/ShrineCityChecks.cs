@@ -8,6 +8,7 @@ using DeadlyJenga.Core;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using Unity.Profiling;
+using Unity.Profiling.LowLevel.Unsafe;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -142,32 +143,44 @@ namespace DeadlyJenga.DevTools.Editor
         }
         // Waits in game time, so a slow editor still simulates the whole window (heavy physics can run far below real time).
         // Safety cap in real time: 20x the window, at least 60 s; hitting it fails the check.
-        // Per-phase cost: frames, main-thread physics time and render time, so a slowdown can be traced.
+        // Per-phase cost: frames and the main-thread time of the player-loop stages, summed over every sample in a frame
+        // (several physics steps run per frame when the simulation is slow), so a slowdown can be traced.
         sealed class PhaseCost
         {
-            ProfilerRecorder physics = ProfilerRecorder.StartNew(ProfilerCategory.Physics, "Physics.Simulate");
-            ProfilerRecorder render = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Camera.Render");
-            ProfilerRecorder fixedScripts = ProfilerRecorder.StartNew(ProfilerCategory.Scripts, "FixedBehaviourUpdate");
-            ProfilerRecorder batches = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Batches Count");
-            ProfilerRecorder setPass = ProfilerRecorder.StartNew(ProfilerCategory.Render, "SetPass Calls Count");
-            ProfilerRecorder triangles = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Triangles Count");
-            double physicsMs, renderMs, scriptMs, batchSum, setPassSum, triSum; int frames, steps; float real = Time.realtimeSinceStartup, game = Time.time;
+            static readonly string[] Markers = { "PlayerLoop", "FixedUpdate.PhysicsFixedUpdate", "Physics.Simulate", "FixedUpdate.ScriptRunBehaviourFixedUpdate",
+                "Update.ScriptRunBehaviourUpdate", "PreLateUpdate.ScriptRunBehaviourLateUpdate", "PostLateUpdate.FinishFrameRendering", "Camera.Render" };
+            static readonly string[] Short = { "loop", "physicsStage", "simulate", "fixedScripts", "update", "lateUpdate", "rendering", "camera" };
+            static Dictionary<string, ProfilerRecorderHandle> handles;
+            readonly ProfilerRecorder[] recorders = new ProfilerRecorder[Markers.Length];
+            readonly double[] totals = new double[Markers.Length];
+            int frames; float real = Time.realtimeSinceStartup, game = Time.time;
+            public PhaseCost()
+            {
+                if (handles == null)
+                {
+                    handles = new Dictionary<string, ProfilerRecorderHandle>();
+                    var all = new List<ProfilerRecorderHandle>(); ProfilerRecorderHandle.GetAvailable(all);
+                    foreach (var h in all) { var name = ProfilerRecorderHandle.GetDescription(h).Name; if (Array.IndexOf(Markers, name) >= 0 && !handles.ContainsKey(name)) handles.Add(name, h); }
+                }
+                for (int i = 0; i < Markers.Length; i++)
+                    if (handles.TryGetValue(Markers[i], out var h))
+                        recorders[i] = new ProfilerRecorder(h, 1, ProfilerRecorderOptions.Default | ProfilerRecorderOptions.SumAllSamplesInFrame);
+            }
             public void Sample()
             {
                 frames++;
-                if (physics.Valid && physics.LastValue > 0) { physicsMs += physics.LastValue / 1e6; steps++; }
-                if (render.Valid) renderMs += render.LastValue / 1e6;
-                if (fixedScripts.Valid) scriptMs += fixedScripts.LastValue / 1e6;
-                if (batches.Valid) batchSum += batches.LastValue;
-                if (setPass.Valid) setPassSum += setPass.LastValue;
-                if (triangles.Valid) triSum += triangles.LastValue;
+                for (int i = 0; i < recorders.Length; i++) if (recorders[i].Valid) totals[i] += recorders[i].LastValue / 1e6;
             }
             public string End(string label)
             {
-                float r = Time.realtimeSinceStartup - real, g = Time.time - game;
-                physics.Dispose(); render.Dispose(); fixedScripts.Dispose(); batches.Dispose(); setPass.Dispose(); triangles.Dispose();
-                int n = Mathf.Max(1, frames);
-                return $"COST {label} frames={frames} frameMs={1000 * r / n:F1} physicsMs/frame={physicsMs / n:F1} fixedScriptsMs/frame={scriptMs / n:F1} cameraRenderMs/frame={renderMs / n:F1} physicsShare={(r > 0 ? physicsMs / 1000 / r : 0):P0} batches={batchSum / n:F0} setPass={setPassSum / n:F0} triangles={triSum / n:F0} game={g:F1}s real={r:F1}s";
+                float r = Time.realtimeSinceStartup - real, g = Time.time - game; int n = Mathf.Max(1, frames);
+                var parts = new List<string>();
+                for (int i = 0; i < recorders.Length; i++)
+                {
+                    parts.Add(recorders[i].Valid ? $"{Short[i]}={totals[i] / n:F1}" : $"{Short[i]}=n/a");
+                    recorders[i].Dispose();
+                }
+                return $"COST {label} frames={frames} frameMs={1000 * r / n:F1} msPerFrame[{string.Join(" ", parts)}] fixedStepsPerFrame={g / Time.fixedDeltaTime / n:F1} game={g:F1}s real={r:F1}s";
             }
         }
         static PhaseCost cost;
@@ -539,7 +552,7 @@ namespace DeadlyJenga.DevTools.Editor
         // Rendered art: every body's Visual carries baked art with a working material and a non-empty, non-black mesh.
         static int ArtChecks(CastleGenerator map, string when)
         {
-            int withArt = 0, proxies = 0, missing = 0, broken = 0, empty = 0, black = 0, vertices = 0;
+            int withArt = 0, proxies = 0, missing = 0, broken = 0, empty = 0, black = 0, vertices = 0, astray = 0;
             foreach (var body in map.Bodies)
             {
                 var art = body ? body.GetComponentsInChildren<MeshFilter>(true).FirstOrDefault(f => f.name == ShrineCityArt.ChildName) : null;
@@ -551,12 +564,17 @@ namespace DeadlyJenga.DevTools.Editor
                 if (!shader || !shader.isSupported || shader.name.Contains("InternalErrorShader") || shader.name.Contains("Hidden/")) broken++;
                 if (!mesh || mesh.vertexCount == 0 || mesh.GetIndexCount(0) == 0) { empty++; continue; }
                 vertices += mesh.vertexCount;
+                // The art must still sit on its body: its bounds overlap the body's colliders (grown by 1 m).
+                var shape = new Bounds(body.position, Vector3.zero); bool any = false;
+                foreach (var c in body.GetComponentsInChildren<Collider>()) { if (!c.enabled) continue; if (!any) { shape = c.bounds; any = true; } else shape.Encapsulate(c.bounds); }
+                shape.Expand(2); if (any && !shape.Intersects(look.bounds)) astray++;
                 if (look.sharedMaterial.HasProperty("_BaseColor") && look.sharedMaterial.GetColor("_BaseColor").maxColorComponent < .05f) black++;
             }
-            Line($"ART {when}: bodies={map.Bodies.Count} withArt={withArt} grayBoxProxies={proxies} missingMaterial={missing} badShader={broken} emptyMesh={empty} blackMaterial={black} vertices={vertices}");
+            Line($"ART {when}: bodies={map.Bodies.Count} withArt={withArt} grayBoxProxies={proxies} missingMaterial={missing} badShader={broken} emptyMesh={empty} blackMaterial={black} artAwayFromBody={astray} vertices={vertices}");
             Check(withArt == ShrineCityArt.BodyCount && proxies == 0, $"Every body carries its authored art ({when}: {withArt} of {map.Bodies.Count})");
             Check(missing == 0 && broken == 0 && black == 0, $"Art materials: 0 missing, 0 magenta/unsupported, 0 black ({when})");
             Check(empty == 0, $"Art meshes: 0 empty ({when})");
+            Check(astray == 0, $"Every body's art stays on its body ({when}: {astray} away)");
             return withArt;
         }
 
