@@ -340,6 +340,8 @@ namespace DeadlyJenga.DevTools.Editor
             var changed = dynamic.Where(b => b.transform.hasChanged).ToList();
             Line($"WAKE one frame after sleep: transforms changed={changed.Count} awake={dynamic.Count(b => !b.IsSleeping())} " +
                  string.Join(", ", changed.Take(5).Select(b => ShrineCityLayout.BodyId(map.Bodies.IndexOf(b)))));
+            Line("WAKE interpolation: " + string.Join(", ", dynamic.GroupBy(b => b.interpolation).Select(g => $"{g.Key}={g.Count()}")) +
+                 (map.Bodies.Count > 718 ? $"; storey 003 = {map.Bodies[718].interpolation}" : ""));
             if (map.Bodies.Count > 762) Line($"WAKE body 762 = {ShrineCityLayout.Building(762)}/{ShrineCityLayout.BodyId(762)}; body 718 = {ShrineCityLayout.BodyId(718)}");
         }
 
