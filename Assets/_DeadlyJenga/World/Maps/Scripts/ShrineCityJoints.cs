@@ -33,6 +33,8 @@ namespace DeadlyJenga.CastlePrototype
         int restChecks; float nextRestCheck;
         // When the whole town was put to sleep (seconds since the build, as in the break log); -1 if it never was.
         public float SleptAt { get; private set; } = -1;
+        // Bodies that still moved 5 mm or more at the last rest check (why the town has not slept yet).
+        public int StillMoving { get; private set; }
         void OnEnable() { settleUntil = Time.time + SettleSeconds; Calibrated = false; restChecks = 0; lastRest.Clear(); SleptAt = -1; }
 
         void FixedUpdate()
@@ -75,15 +77,16 @@ namespace DeadlyJenga.CastlePrototype
         void SettleToSleep()
         {
             var bodies = GetComponentsInChildren<Rigidbody>();
-            bool still = lastRest.Count > 0;
+            bool first = lastRest.Count == 0; int moving = 0;
             foreach (var body in bodies)
             {
                 if (body.isKinematic) continue;
                 var at = body.position;
-                if (!lastRest.TryGetValue(body, out var before) || (at - before).sqrMagnitude >= RestDistance * RestDistance) still = false;
+                if (!lastRest.TryGetValue(body, out var before) || (at - before).sqrMagnitude >= RestDistance * RestDistance) moving++;
                 lastRest[body] = at;
             }
-            if (!still) return;
+            StillMoving = moving;
+            if (first || moving > 0) return;
             foreach (var body in bodies) if (!body.isKinematic) body.Sleep();
             SleptAt = Time.time - settleUntil + SettleSeconds;
         }

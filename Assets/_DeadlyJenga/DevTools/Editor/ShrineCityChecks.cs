@@ -418,7 +418,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (copyTracker) foreach (var b in copyTracker.BreakLog.Take(40)) Line("  broke " + b);
             Check(copiedFell == 0, "The transferred town stands 10 s (no body falls more than 1 m)");
             // A joining player must get the same town: joints may not give way while the copy stands untouched.
-            Line($"REST joints broken during the transferred stand: {copiedBroken}; town slept at t={(copyTracker ? copyTracker.SleptAt : -1):F1}s");
+            Line($"REST joints broken during the transferred stand: {copiedBroken}; town slept at t={(copyTracker ? copyTracker.SleptAt : -1):F1}s (-1 = never; still moving at the last check: {(copyTracker ? copyTracker.StillMoving : -1)})");
             Check(copiedBroken <= 5, $"The transferred town keeps its joints while standing ({copiedBroken} broke; fresh stands break 0-2)");
             }
             if (!physics) yield break;
@@ -437,7 +437,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return Timed("stand", 20);
             Line($"SLEEP after the 20 s stand: awake={Awake(map)} of {map.Bodies.Count(b => b && !b.isKinematic)} dynamic");
             var restTracker = map.GetComponentInChildren<ShrineCityJoints>();
-            if (restTracker) { Line($"REST joints broken during the stand: {restTracker.BreakLog.Count}; town slept at t={restTracker.SleptAt:F1}s"); foreach (var b in restTracker.BreakLog) Line("  rest broke " + b); }
+            if (restTracker) { Line($"REST joints broken during the stand: {restTracker.BreakLog.Count}; town slept at t={restTracker.SleptAt:F1}s (-1 = never; still moving at the last check: {restTracker.StillMoving})"); foreach (var b in restTracker.BreakLog) Line("  rest broke " + b); }
             yield return WakeProbe(map);
             PhysicsStepProbe(25);
             if (parked) parked.SetActive(true);
