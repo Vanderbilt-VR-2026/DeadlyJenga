@@ -415,8 +415,11 @@ namespace DeadlyJenga.DevTools.Editor
             int copiedBroken = copiedJoints - map.GetComponentsInChildren<FixedJoint>().Length;
             Line($"TRANSFER STAND fell>1m={copiedFell} jointsBroken={copiedBroken}");
             var copyTracker = map.GetComponentInChildren<ShrineCityJoints>();
-            if (copyTracker) foreach (var b in copyTracker.BreakLog.Take(10)) Line("  broke " + b);
+            if (copyTracker) foreach (var b in copyTracker.BreakLog.Take(40)) Line("  broke " + b);
             Check(copiedFell == 0, "The transferred town stands 10 s (no body falls more than 1 m)");
+            // A joining player must get the same town: joints may not give way while the copy stands untouched.
+            Line($"REST joints broken during the transferred stand: {copiedBroken}");
+            Check(copiedBroken <= 5, $"The transferred town keeps its joints while standing ({copiedBroken} broke; fresh stands break 0-2)");
             }
             if (!physics) yield break;
 
