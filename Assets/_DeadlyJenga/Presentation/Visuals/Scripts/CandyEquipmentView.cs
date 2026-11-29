@@ -20,7 +20,16 @@ namespace DeadlyJenga.Presentation
             public LineRenderer ring, beam;
             public EquipmentKind kind;
             public bool dropped;
+            // Approved pickup look (weapon bubble, speed bolt, jump arrow). Classic = the old two-shell orb.
+            public PickupLook look;
+            public Transform fx, pad, core, spinA, spinB;
+            public Quaternion tiltA, tiltB;
+            public Renderer shell, padRenderer, coreRenderer;
+            public int style = -1;
+            public bool ready;
+            public float expiresIn;
         }
+        enum PickupLook { Classic, Weapon, Speed, Jump }
         readonly Dictionary<int,PickupVisual> pickups=new Dictionary<int,PickupVisual>();
         readonly HashSet<int> visible=new HashSet<int>();
         readonly List<int> removedPickups=new List<int>();
@@ -298,6 +307,7 @@ namespace DeadlyJenga.Presentation
             foreach(var pair in pickups)
                 if(!visible.Contains(pair.Key))
                 {
+                    if(match.Frame.phase==RoundPhase.Playing)PlayCollectBurst(pair.Value);
                     Destroy(pair.Value.root.gameObject);
                     removedPickups.Add(pair.Key);
                 }

@@ -192,6 +192,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 yield return AlienBlaster();
                 yield return Daggers();
+                yield return Pickups();
                 yield return Stamina();
                 yield return Auras();
                 yield return VrScreens();
@@ -376,6 +377,43 @@ namespace DeadlyJenga.DevTools.Editor
                 Shoot(close, name + "-3-pickup.jpg");
             }
             SetSwitch("DeadlyJenga.CandyPlayers.CandyWeaponVisual", "DaggerV2Preview", true);
+        }
+
+
+        // ---------------------------------------------------------------- pickup looks (approved 29 Nov)
+        static IEnumerator Pickups()
+        {
+            var front = player.transform.forward;
+            var side = player.transform.right;
+            int index = 0;
+            foreach (var kind in new[] { EquipmentKind.Speed, EquipmentKind.Jump, EquipmentKind.Chainsaw })
+            {
+                var spot = player.transform.position + side * (4.5f + index * 2.6f) + front * 1.5f + Vector3.up * .6f;
+                index++;
+                runtime.RegisterPickup(new PickupSource { Kind = kind, Position = spot });
+                yield return new WaitForSeconds(.8f);
+                var root = Object.FindObjectsByType<Transform>(FindObjectsSortMode.None)
+                    .Where(t => t.name.StartsWith("Visual - ") && t.name.EndsWith(" pickup"))
+                    .OrderBy(t => (t.position - spot).sqrMagnitude).FirstOrDefault();
+                Check(root, "Pickup visual exists: " + kind);
+                if (!root) continue;
+                var names = root.GetComponentsInChildren<Transform>(true).Select(t => t.name).ToList();
+                bool hasPad = names.Contains("Pickup pad");
+                bool hasCore = kind == EquipmentKind.Speed ? names.Contains("Speed bolt core") :
+                    kind == EquipmentKind.Jump ? names.Contains("Jump arrow core") && names.Contains("Pickup bubble shell") :
+                    names.Contains("Pickup bubble shell") && names.Contains("Pickup comet");
+                Check(hasPad && hasCore, $"{kind} pickup uses the approved look (pad {hasPad}, core/shell {hasCore})");
+                var renderers = root.GetComponentsInChildren<Renderer>(true);
+                var broken = renderers.Where(r => r.sharedMaterial && (!r.sharedMaterial.shader.isSupported ||
+                    ShaderUtil.ShaderHasError(r.sharedMaterial.shader))).Select(r => r.name + " (" + r.sharedMaterial.shader.name + ")").ToList();
+                Check(broken.Count == 0, $"{kind} pickup shaders compile ({string.Join(", ", broken)})");
+                close.transform.position = spot + (-side * .8f - front * 1.2f + Vector3.up * .55f).normalized * 2.4f;
+                close.transform.LookAt(spot + Vector3.up * .15f);
+                Shoot(close, $"Pickup-{kind}-close.jpg");
+                close.transform.position = spot + (-side * .6f - front * 1f + Vector3.up * .25f).normalized * 9f;
+                close.transform.LookAt(spot);
+                Shoot(close, $"Pickup-{kind}-far.jpg");
+            }
         }
 
         // ---------------------------------------------------------------- Stamina
