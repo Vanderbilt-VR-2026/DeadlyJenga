@@ -131,9 +131,6 @@ namespace DeadlyJenga.CastlePrototype
             // Settled timber must sleep. Under 1742 joints the default threshold (0.005) leaves most bodies awake forever,
             // which costs physics steps and re-syncs every survivor proxy each frame. Hazards and pushes wake bodies.
             body.sleepThreshold = SleepThreshold;
-            // The few huge compound bodies (hall roofs and storeys, up to 544 boxes on dozens of joints) never settle fully with
-            // the default solver passes, and their residual joint error keeps waking the town. They get more passes.
-            if (data.boxes.Length > 40) { body.solverIterations = Mathf.Max(body.solverIterations, 60); body.solverVelocityIterations = Mathf.Max(body.solverVelocityIterations, 20); }
             if (data.@fixed) body.isKinematic = true;
             // Authored building art in the Visual root (look only: the physics above does not depend on it).
             ShrineCityArt.Dress(index, block);
