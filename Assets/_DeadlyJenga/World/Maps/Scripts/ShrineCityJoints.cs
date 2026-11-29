@@ -50,6 +50,16 @@ namespace DeadlyJenga.CastlePrototype
                 entries[i] = e;
             }
             Calibrated = true;
+            SettleToSleep();
+        }
+
+        // Jointed timber keeps micro-moving and never reaches the sleep threshold on its own, and the joints make the town
+        // one solver island, so a few restless bodies keep all of it awake (about 24 ms per physics step instead of 1.6).
+        // Once the town has settled, put it to sleep once; pushes, hazards, impacts and broken joints wake bodies again.
+        void SettleToSleep()
+        {
+            foreach (var body in GetComponentsInChildren<Rigidbody>())
+                if (!body.isKinematic) { body.linearVelocity = Vector3.zero; body.angularVelocity = Vector3.zero; body.Sleep(); }
         }
 
         void LogBreaks()
