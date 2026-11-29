@@ -188,6 +188,27 @@ namespace DeadlyJenga.DevTools.Editor
         }
         static PhaseCost cost;
 
+        // Direct timing without profiler markers: run physics steps by hand and time each one with a stopwatch.
+        static void PhysicsStepProbe(int steps)
+        {
+            var mode = Physics.simulationMode;
+            Physics.simulationMode = SimulationMode.Script;
+            var watch = new System.Diagnostics.Stopwatch(); var each = new List<double>();
+            try
+            {
+                for (int i = 0; i < steps; i++)
+                {
+                    watch.Restart(); Physics.Simulate(Time.fixedDeltaTime); watch.Stop();
+                    each.Add(watch.Elapsed.TotalMilliseconds);
+                }
+            }
+            finally { Physics.simulationMode = mode; }
+            each.Sort();
+            double mean = each.Average(), median = each[each.Count / 2], worst = each[each.Count - 1];
+            Line($"COST physics step probe steps={steps} msPerStep mean={mean:F1} median={median:F1} worst={worst:F1} " +
+                 $"=> at 4 steps per frame {4 * mean:F0} ms of physics per frame; awake={Object.FindObjectsByType<Rigidbody>(FindObjectsSortMode.None).Count(b => !b.IsSleeping() && !b.isKinematic)}");
+        }
+
         static IEnumerator Wait(float seconds)
         {
             float end = Time.time + seconds, cap = Time.realtimeSinceStartup + Mathf.Max(60, seconds * 20);
@@ -437,6 +458,7 @@ namespace DeadlyJenga.DevTools.Editor
             foreach (var r in artLooks) r.enabled = false;
             yield return Timed("art hidden", 3);
             foreach (var r in artLooks) r.enabled = true;
+            PhysicsStepProbe(25);
             CheckLit(CaptureStreet(map, "ShrineCity-Match-Street-Intact.png"), "street, intact");
             CheckLit(Capture(map, "ShrineCity-Match-Overview-Intact.png"), "overview, intact");
             CheckLit(CaptureShore(map, "ShrineCity-Match-Shoreline-Intact.png"), "shoreline, intact");
