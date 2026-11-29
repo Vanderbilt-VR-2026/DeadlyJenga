@@ -394,6 +394,8 @@ namespace DeadlyJenga.DevTools.Editor
             Capture(map, "ShrineCity-Stand-Start.png");
             yield return Timed("stand", 20);
             Line($"SLEEP after the 20 s stand: awake={Awake(map)} of {map.Bodies.Count(b => b && !b.isKinematic)} dynamic");
+            var restTracker = map.GetComponentInChildren<ShrineCityJoints>();
+            if (restTracker) { Line($"REST joints broken during the stand: {restTracker.BreakLog.Count}"); foreach (var b in restTracker.BreakLog) Line("  rest broke " + b); }
             yield return WakeProbe(map);
             PhysicsStepProbe(25);
             if (part == "wake") yield break;
