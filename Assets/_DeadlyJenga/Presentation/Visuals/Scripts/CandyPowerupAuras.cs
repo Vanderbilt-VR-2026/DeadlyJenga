@@ -235,7 +235,8 @@ namespace DeadlyJenga.Presentation
             for (int i = 0; i < RingPoints; i++)
             {
                 float a = i * Mathf.PI * 2 / RingPoints;
-                ring.SetPosition(i, new Vector3(Mathf.Cos(a) * radius, .03f, Mathf.Sin(a) * radius));
+                // The ring object is turned to lie flat, so its circle is drawn in its own X/Y plane, 3 cm above the feet.
+                ring.SetPosition(i, new Vector3(Mathf.Cos(a) * radius, Mathf.Sin(a) * radius, -.03f));
             }
             ring.startColor = ring.endColor = new Color(color.r, color.g, color.b, alpha);
         }
