@@ -40,6 +40,9 @@ namespace DeadlyJenga.DevTools.Editor
         // Spawn, lake, respawn, then the layout transfer and a 10 s stand of the transferred town.
         public static void RunSpawn() { SessionState.SetString(Key + "Part", "spawn"); Start("Shrine City spawn, respawn and transfer in Game.unity"); }
 
+        // Diagnostic: the 20 s stand, then why bodies stay awake (wake probe) and the physics step cost; no quake or collapse.
+        public static void RunWake() { SessionState.SetString(Key + "Part", "wake"); Start("Shrine City wake diagnosis (stand, wake probe) in Game.unity"); }
+
         public static void Run() { SessionState.SetString(Key + "Part", ""); Start("Shrine City physics preview in Game.unity"); }
 
         static void Start(string title)
@@ -232,6 +235,29 @@ namespace DeadlyJenga.DevTools.Editor
                 Line($"  {pair.Value / Mathf.Max(1, counted),8:F1}  {pair.Key}");
         }
 
+        // Why bodies stay awake: put every body to sleep, then count who wakes after 1, 5 and 20 steps and how fast
+        // they really move. Bodies at the water line are counted separately (the map's water contact runs on them).
+        static IEnumerator WakeProbe(CastleGenerator map)
+        {
+            var dynamic = map.Bodies.Where(b => b && !b.isKinematic).ToList();
+            float water = Services.World != null ? Services.World.WaterHeight(map.transform.position) : 0;
+            bool Wet(Rigidbody b) { var c = b.GetComponent<Collider>(); return c && c.bounds.min.y < water + .05f; }
+            Line($"WAKE dynamic={dynamic.Count} atWaterLine={dynamic.Count(Wet)} joints={map.GetComponentsInChildren<FixedJoint>().Length}");
+            foreach (var b in dynamic) b.Sleep();
+            int steps = 0;
+            foreach (int target in new[] { 1, 5, 20 })
+            {
+                while (steps < target) { yield return new WaitForFixedUpdate(); steps++; }
+                var awake = dynamic.Where(b => !b.IsSleeping()).ToList();
+                var fastest = awake.OrderByDescending(b => b.linearVelocity.sqrMagnitude).FirstOrDefault();
+                Line($"WAKE after {target} steps: awake={awake.Count} (atWaterLine={awake.Count(Wet)}) " +
+                     $"meanSpeed={(awake.Count > 0 ? awake.Average(b => b.linearVelocity.magnitude) : 0):F4} m/s meanSpin={(awake.Count > 0 ? awake.Average(b => b.angularVelocity.magnitude) : 0):F4} rad/s" +
+                     (fastest ? $" fastest={fastest.name} v={fastest.linearVelocity.magnitude:F4} w={fastest.angularVelocity.magnitude:F4} energy/mass={0.5f * fastest.linearVelocity.sqrMagnitude:F5}" : ""));
+            }
+            var first = dynamic.Where(b => !b.IsSleeping()).Take(5).Select(b => { int i = map.Bodies.IndexOf(b); return $"{ShrineCityLayout.Building(i)}/{ShrineCityLayout.BodyId(i)} wet={Wet(b)}"; });
+            Line("WAKE sample awake bodies: " + string.Join("; ", first));
+        }
+
         static int Awake(CastleGenerator map) => map.Bodies.Count(b => b && !b.isKinematic && !b.IsSleeping());
 
         // Direct timing without profiler markers: run physics steps by hand and time each one with a stopwatch.
@@ -284,7 +310,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator Checks(string part)
         {
-            bool physics = part != "spawn", spawning = part != "physics";
+            bool physics = part != "spawn", spawning = part != "physics" && part != "wake";
             Application.runInBackground = true; AudioListener.volume = 0;
             float until = Time.realtimeSinceStartup + 45; CastlePlaySession session;
             while (!(session = Object.FindFirstObjectByType<CastlePlaySession>()) && Time.realtimeSinceStartup < until) yield return null;
@@ -343,7 +369,9 @@ namespace DeadlyJenga.DevTools.Editor
             Capture(map, "ShrineCity-Stand-Start.png");
             yield return Timed("stand", 20);
             Line($"SLEEP after the 20 s stand: awake={Awake(map)} of {map.Bodies.Count(b => b && !b.isKinematic)} dynamic");
+            yield return WakeProbe(map);
             PhysicsStepProbe(25);
+            if (part == "wake") yield break;
             var moved = map.Bodies.Select((b, i) => b ? Vector3.Distance(b.position, start[i]) : 999f).ToArray();
             int fell = moved.Count(m => m > 1), shifted = moved.Count(m => m > .1f);
             int worst = Array.IndexOf(moved, moved.Max());
