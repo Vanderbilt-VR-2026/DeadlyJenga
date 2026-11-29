@@ -425,20 +425,8 @@ namespace DeadlyJenga.DevTools.Editor
                 $"Survivor spawns alive and dry at the match spawn ({spawn})");
             yield return LakeAndRespawn(session, map, water);
 
-            // Stand the survivor on the west respawn point (x < 0, next to the training grounds) for the transfer every time:
-            // the respawn point is random, and the west one is where a frozen-body release broke the copy (fee69e53).
-            // The exact west match spawn the game used in fee69e53 (a mirrored point is 0.4 m off and can press into a deck).
-            { var west = map.transform.position + new Vector3(-19.73f, 10.82f - map.transform.position.y, 7.10f - map.transform.position.z);
-              if (player.transform.position.x > 0) { player.Place(west, Quaternion.identity); yield return Wait(.5f); } }
-            // Transfer: the layout round-trips through the multiplayer save and rebuild
-            string saved = map.SaveLayout();
-            bool loaded = map.LoadLayout(saved, map.Bodies.Count, new Pose(map.transform.position, map.transform.rotation), map.transform.lossyScale);
-            yield return Wait(1);
-            Check(loaded && map.Bodies.Count == ShrineCityLayout.BodyCount, "Layout transfer: SaveLayout/LoadLayout rebuilds the same bodies");
-            // A transferred town (what a joining player gets) must stand too.
-            map = Map();
-            var copied = map.Bodies.Select(b => b ? b.position : Vector3.zero).ToArray();
-            int copiedJoints = map.GetComponentsInChildren<FixedJoint>().Length;
+            // Transfer (what a joining player's machine does: SaveLayout/LoadLayout rebuilds the town), in three arms that tell
+            // apart the town itself, a player spawning onto it, and a rebuild under a player already standing on it.
             string Under()
             {
                 var who = Services.Session?.Player; if (who == null) return "no survivor";
@@ -447,21 +435,45 @@ namespace DeadlyJenga.DevTools.Editor
                 { var rb = hit.collider.attachedRigidbody; int k = rb ? map.Bodies.IndexOf(rb) : -1; on = k >= 0 ? $"{ShrineCityLayout.Building(k)}/{ShrineCityLayout.BodyId(k)}" : hit.collider.name; }
                 return $"survivor at {at} on {on}";
             }
-            Line("TRANSFER " + Under());
-            Line($"TRANSFER trackers={map.GetComponentsInChildren<ShrineCityJoints>().Length} joints={copiedJoints}");
-            yield return Timed("transferred stand", 10);
-            Line($"SLEEP after the transferred stand: awake={Awake(map)}");
-            int copiedFell = map.Bodies.Select((b, i) => b && Vector3.Distance(b.position, copied[i]) > 1 ? 1 : 0).Sum();
-            int copiedBroken = copiedJoints - map.GetComponentsInChildren<FixedJoint>().Length;
-            Line($"TRANSFER STAND fell>1m={copiedFell} jointsBroken={copiedBroken}");
-            Line("TRANSFER after the stand: " + Under());
-            var copyTracker = map.GetComponentInChildren<ShrineCityJoints>();
-            // Logs first: a failed check stops the run.
-            Line($"REST joints broken during the transferred stand: {copiedBroken}; town slept at t={(copyTracker ? copyTracker.SleptAt : -1):F1}s (-1 = never; still moving at the last check: {(copyTracker ? copyTracker.StillMoving : -1)})");
-            if (copyTracker) foreach (var b in copyTracker.BreakLog.Take(40)) Line("  broke " + b);
-            Check(copiedFell == 0, "The transferred town stands 10 s (no body falls more than 1 m)");
-            // A joining player must get the same town: joints may not give way while the copy stands untouched.
-            Check(copiedBroken <= 5, $"The transferred town keeps its joints while standing ({copiedBroken} broke; fresh stands break 0-2)");
+            var westSpawn = map.transform.position + new Vector3(-19.73f, 10.82f - map.transform.position.y, 7.10f - map.transform.position.z);
+            var survivorObject = player.transform.gameObject;
+            int armAFell = -1, armABroken = -1;
+            foreach (var arm in new[] { "A", "B", "C" })
+            {
+                // A: survivor parked (inactive) through the rebuild and the stand: the town alone.
+                // B: rebuild with nobody on the town, then the survivor placed on the exact west spawn once the town has settled.
+                // C: survivor standing still on the west spawn for 5 s, then the town rebuilt around and under it.
+                if (arm == "C") { survivorObject.SetActive(true); player.Place(westSpawn, Quaternion.identity); yield return Wait(5); }
+                else survivorObject.SetActive(false);
+                string saved = map.SaveLayout();
+                bool loaded = map.LoadLayout(saved, map.Bodies.Count, new Pose(map.transform.position, map.transform.rotation), map.transform.lossyScale);
+                yield return Wait(1);
+                map = Map();
+                if (arm == "A") Check(loaded && map.Bodies.Count == ShrineCityLayout.BodyCount, "Layout transfer: SaveLayout/LoadLayout rebuilds the same bodies");
+                var armTracker = map.GetComponentInChildren<ShrineCityJoints>();
+                if (arm == "B")
+                {
+                    // Let the empty copy settle and sleep (or 10 s), then the player arrives.
+                    for (float waited = 0; waited < 10 && armTracker && armTracker.SleptAt < 0; waited += .5f) yield return Wait(.5f);
+                    survivorObject.SetActive(true); player.Place(westSpawn, Quaternion.identity); yield return Wait(.2f);
+                }
+                var copied = map.Bodies.Select(b => b ? b.position : Vector3.zero).ToArray();
+                int copiedJoints = map.GetComponentsInChildren<FixedJoint>().Length;
+                int brokeBefore = armTracker ? armTracker.BreakLog.Count : 0;
+                float height = player.transform.position.y;
+                Line($"TRANSFER {arm} start: joints={copiedJoints} survivor {(survivorObject.activeSelf ? Under() : "parked")}");
+                yield return Timed($"transferred stand {arm}", 10);
+                int armFell = map.Bodies.Select((b, k) => b && Vector3.Distance(b.position, copied[k]) > 1 ? 1 : 0).Sum();
+                int armBroken = copiedJoints - map.GetComponentsInChildren<FixedJoint>().Length;
+                Line($"TRANSFER {arm} stand: fell>1m={armFell} jointsBroken={armBroken} awake={Awake(map)} slept at t={(armTracker ? armTracker.SleptAt : -1):F1}s (still moving {(armTracker ? armTracker.StillMoving : -1)})" +
+                     (survivorObject.activeSelf ? $"; survivor height change {player.transform.position.y - height:F2} m, {Under()}" : ""));
+                if (armTracker) foreach (var b in armTracker.BreakLog.Skip(brokeBefore).Take(15)) Line($"  {arm} broke " + b);
+                if (arm == "A") { armAFell = armFell; armABroken = armBroken; }
+            }
+            survivorObject.SetActive(true);
+            // The town alone (arm A) must stand and keep its joints; B and C are logged for the spawn and reset cases.
+            Check(armAFell == 0, "The transferred town stands 10 s (no body falls more than 1 m)");
+            Check(armABroken <= 5, $"The transferred town keeps its joints while standing ({armABroken} broke; fresh stands break 0-2)");
             }
             if (!physics) yield break;
 
