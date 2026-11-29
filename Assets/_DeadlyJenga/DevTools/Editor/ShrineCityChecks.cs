@@ -457,8 +457,6 @@ namespace DeadlyJenga.DevTools.Editor
             Line("TRANSFER after the stand: " + Under());
             var copyTracker = map.GetComponentInChildren<ShrineCityJoints>();
             // Logs first: a failed check stops the run.
-            if (copyTracker) Line($"FROZEN transferred town: frozen={copyTracker.FrozenCount} released={copyTracker.ReleasedCount} maxReleaseJump={copyTracker.MaxReleaseJump * 100:F1} cm");
-            if (copyTracker) foreach (var r in copyTracker.ReleaseLog.Take(25)) Line("  released " + r);
             Line($"REST joints broken during the transferred stand: {copiedBroken}; town slept at t={(copyTracker ? copyTracker.SleptAt : -1):F1}s (-1 = never; still moving at the last check: {(copyTracker ? copyTracker.StillMoving : -1)})");
             if (copyTracker) foreach (var b in copyTracker.BreakLog.Take(40)) Line("  broke " + b);
             Check(copiedFell == 0, "The transferred town stands 10 s (no body falls more than 1 m)");
@@ -485,7 +483,6 @@ namespace DeadlyJenga.DevTools.Editor
             yield return WakeProbe(map);
             PhysicsStepProbe(25);
             if (parked) parked.SetActive(true);
-            if (restTracker) Line($"FROZEN after the stand: frozen={restTracker.FrozenCount} released={restTracker.ReleasedCount} maxReleaseJump={restTracker.MaxReleaseJump * 100:F1} cm");
             if (part == "wake") yield break;
             var moved = map.Bodies.Select((b, i) => b ? Vector3.Distance(b.position, start[i]) : 999f).ToArray();
             int fell = moved.Count(m => m > 1), shifted = moved.Count(m => m > .1f);
@@ -498,39 +495,6 @@ namespace DeadlyJenga.DevTools.Editor
                 Line($"  moved {moved[i]:F2} m  {ShrineCityLayout.Building(i)} / {ShrineCityLayout.BodyId(i)}  y={start[i].y - map.transform.position.y:F1}");
             Capture(map, "ShrineCity-Stand-20s.png");
             Check(fell == 0, "The town stands untouched for 20 s (no body falls more than 1 m)");
-            // A frozen roof must still react to gameplay: a push releases it and it moves.
-            var frozenRoof = restTracker ? map.Bodies.FirstOrDefault(b => restTracker.IsFrozen(b)) : null;
-            if (frozenRoof)
-            {
-                var was = frozenRoof.position;
-                // Gameplay-scale push (a blaster hit is a velocity change of several m/s).
-                frozenRoof.GetComponent<IPushable>()?.Push(Vector3.up * 8, null);
-                float pushedSpeed = frozenRoof.linearVelocity.magnitude;
-                yield return new WaitForFixedUpdate();
-                float stepSpeed = frozenRoof.linearVelocity.magnitude;
-                for (int k = 0; k < 2; k++) yield return new WaitForFixedUpdate();
-                Line($"FROZEN push speed right after the push {pushedSpeed:F2} m/s, one step later {stepSpeed:F2} m/s; frozen left={restTracker.FrozenCount}");
-                // Its joints still hold it, so a small push barely moves it (as on an unfrozen roof); the test is that it is live again.
-                Line($"FROZEN push test on {ShrineCityLayout.BodyId(map.Bodies.IndexOf(frozenRoof))}: kinematic={frozenRoof.isKinematic} awake={!frozenRoof.IsSleeping()} moved={(frozenRoof.position - was).magnitude * 100:F1} cm; released total={restTracker.ReleasedCount}");
-                Check(!frozenRoof.isKinematic && restTracker.ReleasedCount > 0 && (pushedSpeed > .5f || (frozenRoof.position - was).magnitude > .001f),
-                    "A push on a frozen roof releases it and the push reaches it");
-                // Control: a second frozen roof, released without a push, settles 1 s, then gets the same first push with
-                // intact joints. Its move should match the frozen roof's first push (both held by their joints).
-                float frozenMove = (frozenRoof.position - was).magnitude;
-                var control = map.Bodies.FirstOrDefault(b => b != frozenRoof && restTracker.IsFrozen(b));
-                if (control)
-                {
-                    restTracker.Release(control, "control release (no push)");
-                    yield return Wait(1);
-                    var controlStart = control.position;
-                    control.GetComponent<IPushable>()?.Push(Vector3.up * 8, null);
-                    yield return new WaitForFixedUpdate();
-                    float controlStep = control.linearVelocity.magnitude;
-                    for (int k = 0; k < 2; k++) yield return new WaitForFixedUpdate();
-                    Line($"FROZEN push comparison (first 8 m/s push, 3 steps, intact joints): released by the push {ShrineCityLayout.BodyId(map.Bodies.IndexOf(frozenRoof))} moved {frozenMove * 100:F2} cm (speed after one step {stepSpeed:F2}); released first then pushed {ShrineCityLayout.BodyId(map.Bodies.IndexOf(control))} moved {(control.position - controlStart).magnitude * 100:F2} cm (speed after one step {controlStep:F2})");
-                }
-            }
-            else Line("FROZEN push test skipped: nothing frozen (the town did not sleep)");
 
             // 4. Gameplay force: the game's own earthquake disaster at its in-match settings (25 s, the menu default)
             var quakeStart = map.Bodies.Select(b => b.position).ToArray();

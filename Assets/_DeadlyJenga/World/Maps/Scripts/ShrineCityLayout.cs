@@ -168,11 +168,6 @@ namespace DeadlyJenga.CastlePrototype
                 if (BodyId(j.a).Contains("deck section") && BodyId(j.b).Contains("deck section")) floor *= 3;
                 tracker.Track(joint, floor, floor * lever, $"{BodyId(j.a)} + {BodyId(j.b)}");
             }
-            // The huge compound bodies (hall roofs and storeys, the training floor: over 40 boxes) are frozen once the town has
-            // settled; jointed timber this size never stays at rest by itself and wakes the whole town.
-            var d = Load();
-            for (int i = 0; i < bodies.Count && i < d.bodies.Length; i++)
-                if (bodies[i] && !bodies[i].isKinematic && d.bodies[i].boxes.Length > 40) tracker.AddFreezable(bodies[i], BodyId(i));
         }
 
         // Mud islands, islets and pavers: static ground with the exact authored shape.
