@@ -135,7 +135,8 @@ namespace DeadlyJenga.CastlePrototype
                     var fore = stones.OrderBy(item => item.p.z).First();
                     var lamp = fore.p + Vector3.up * (fore.size.y * .5f);
                     c.Box(lamp + Vector3.up * .09f, new Vector3(.28f,.18f,.28f), Timber, Flat, false);
-                    c.Box(lamp + Vector3.up * .24f, new Vector3(.15f,.21f,.15f), Brass, Flat, false);
+                    c.Box(lamp + Vector3.up * .33f, new Vector3(.2f,.3f,.2f), new Color32(255,216,122,255), Flat, false);
+                    c.Box(lamp + Vector3.up * .51f, new Vector3(.25f,.06f,.25f), Brass, Flat, false);
                 });
                 decks.Add(member);
                 faceoffDecks.Add(new FaceoffDeck { member = member, stones = stones });

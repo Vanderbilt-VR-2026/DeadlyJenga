@@ -111,7 +111,7 @@ namespace DeadlyJenga.DevTools.Editor
             BlenderShot("M14-overview"+suffix,new Vector3(-4.2f,24.5f,-73),new Vector3(-4.121f,21.456f,-53.233f),37.98f);
             BlenderShot("M05-camp-eye"+suffix,new Vector3(-3.9f,2.35f,-20.14f),new Vector3(-.573f,12.308f,-3.118f),55.14f);
             BlenderShot("M06-rib-eye"+suffix,new Vector3(-13.1f,21.65f,6.4f),new Vector3(6.77f,22.394f,8.55f),57.26f);
-            BlenderShot("M08-waterline"+suffix,new Vector3(1,2.2f,-12.2f),new Vector3(-27,4,28),66);
+            BlenderShot("M08-waterline"+suffix,new Vector3(-7,.7f,-34),new Vector3(-3,6,0),58);
         }
         static void StepFaceoff(float dt)
         {
