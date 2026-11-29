@@ -62,7 +62,8 @@ Shader "DeadlyJenga/Fossil Basin"
                 float3 n=normalize(i.normal);
                 float3 light=normalize(float3(-.62,.42,-.66));
                 float shadow=GetMainLight(TransformWorldToShadowCoord(i.world)).shadowAttenuation;
-                float key=saturate(dot(n,light))*(.22+.78*shadow);
+                float ndl=dot(n,light);
+                float key=saturate(ndl)*(.22+.78*shadow);
                 float skyward=.5+.5*n.y;
                 float3 c=i.color;
                 float2 grain=i.local.xz+float2(.36,.63)*i.local.y;
@@ -79,13 +80,17 @@ Shader "DeadlyJenga/Fossil Basin"
                 float glass=smoothstep(.95,.99,c.r)*smoothstep(.78,.82,c.g)*(1-smoothstep(.5,.58,c.b));
                 // Weathered cream bone: stained cavities, pores and darker undersides.
                 float under=saturate(-n.y);
-                c*=1-bone*(vein*.24+pore*.11+stain*.12+under*.22);
+                c*=1-bone*(vein*.16+pore*.07+stain*.06+under*.12);
+                // Cream-pink ivory like the Blender bone material.
+                c=lerp(c,saturate(c*float3(1.04,1.0,1.02)+.03),bone);
                 float3 pigment=c;
                 #if !defined(UNITY_COLORSPACE_GAMMA)
                 pigment=SRGBToLinear(pigment);
                 #endif
                 float3 ambient=float3(.40,.52,1)*.34*skyward+float3(1,.51,.28)*.24*(1.15-skyward);
-                float3 lit=pigment*(ambient+key*float3(1.15,.79,.49))*(.94+.09*patina);
+                // Bones wrap the light softly, so their shaded side stays cream.
+                float wrap=saturate((ndl+.5)/1.5)*(.35+.65*shadow);
+                float3 lit=pigment*(ambient+lerp(key,wrap,bone*.6)*float3(1.15,.79,.49)+bone*float3(.10,.08,.07))*(.94+.09*patina);
                 float glossy=lerp(.06,.14,bone)*pow(saturate(dot(n,normalize(light-ray))),24)*shadow;
                 return half4(lit+glossy*float3(1,.7,.45)+glass*pigment*1.8,1);
             }
