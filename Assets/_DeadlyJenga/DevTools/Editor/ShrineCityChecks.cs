@@ -164,7 +164,10 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 for (int i = 0; i < Markers.Length; i++)
                     if (handles.TryGetValue(Markers[i], out var h))
+                    {
                         recorders[i] = new ProfilerRecorder(h, 1, ProfilerRecorderOptions.Default | ProfilerRecorderOptions.SumAllSamplesInFrame);
+                        recorders[i].Start();   // the handle constructor does not start recording
+                    }
             }
             public void Sample()
             {
