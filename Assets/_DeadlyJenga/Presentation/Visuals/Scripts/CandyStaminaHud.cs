@@ -18,8 +18,10 @@ namespace DeadlyJenga.CastlePrototype
         EffectType jumpBoost, speedBoost;
         Camera sprintView;
         float desktopSprint, recovering;
-        // Comparison switch for the revised stamina look (off = the original look).
-        public static bool RevisedLook;
+        // The revised stamina look (approved 29 Nov) is the default; off shows the original for comparisons.
+        public static bool RevisedLook = true;
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetLook() => RevisedLook = true;
         public float Opacity => canvas && canvas.enabled ? state.x : 0;
         public static float TargetOpacity(bool climbing, float grip, bool hidden) =>
             hidden ? 0 : Mathf.SmoothStep(0, 1, 1 - Mathf.Clamp01(grip));
@@ -93,19 +95,10 @@ namespace DeadlyJenga.CastlePrototype
             { if (canvas) canvas.enabled = false; return; }
             if (!canvas) Build(); if (!canvas) return;
             var camera = view.ViewCamera;
-            var parent = view.IsVR ? camera.transform : transform;
-            if (canvas.transform.parent != parent) canvas.transform.SetParent(parent, false);
-            // Follow the camera's final tracked pose, including XR updates just before rendering.
-            if (view.IsVR)
-            {
-                var layer = (camera.cullingMask & (1 << gameObject.layer)) != 0 ? gameObject.layer : camera.gameObject.layer;
-                if ((camera.cullingMask & (1 << layer)) == 0)
-                    for (int i = 0; i < 32; i++)
-                        if ((camera.cullingMask & (1 << i)) != 0) { layer = i; break; }
-                canvas.gameObject.layer = layer;
-                canvas.transform.GetChild(0).gameObject.layer = layer;
-            }
-            CandyScreenPlane.Configure(canvas, camera, view.IsVR);
+            // In VR the plane rides on the head camera, on a layer that camera draws.
+            bool vr = view.IsVR || camera.stereoEnabled;
+            CandyScreenPlane.Attach(canvas, camera, transform, vr);
+            CandyScreenPlane.Configure(canvas, camera, vr);
             material.SetVector("_State", state);
             material.SetVector("_Powerups", new Vector4(powerupTint.x, powerupTint.y, 0, 0));
             material.SetColor("_Ink", player?.color ?? (body.GetComponent<IModeActor>()?.Color ?? Color.cyan));

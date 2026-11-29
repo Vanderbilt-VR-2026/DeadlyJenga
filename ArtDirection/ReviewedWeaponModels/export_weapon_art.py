@@ -191,6 +191,9 @@ def surface(material):
     emit = socket_color(values["Emission Color"]) or [0, 0, 0]
     luma = lambda rgb: .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2]
     strength = values["Emission Strength"].default_value * luma(emit) / max(.02, luma(color))
+    if mode == "alien" and material.name == "Side heat bars":
+        # The five side charge bars read as lit blue at rest (Evan, 29 Nov).
+        return 0, (.04, .5, 1, 1), (.12, .84, 1.4, 0)
     if "prismatic power cell" in material.name.lower():
         return 0, (.24, .46, .89, 1), (.12, .92, .72, 0)
     if "charged crystal" in material.name.lower():

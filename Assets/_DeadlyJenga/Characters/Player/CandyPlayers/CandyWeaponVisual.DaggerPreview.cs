@@ -6,12 +6,12 @@ using UnityEngine.Rendering;
 
 namespace DeadlyJenga.CandyPlayers
 {
-    // Comparison only: the PvP Dagger v2 Blender study (rock-candy blade) beside the accepted dagger.
-    // Off by default, so the accepted dagger stays what everyone plays.
+    // The PvP Dagger v2 (rock-candy blade), approved by Evan on 29 Nov. It is now the default dagger;
+    // turning DaggerV2Preview off shows the previous dagger for comparisons.
     public sealed partial class CandyWeaponVisual
     {
         static readonly string[] DaggerV2Parts = { "PvP Dagger v2" };
-        static bool daggerV2Preview, daggerV2Loaded;
+        static bool daggerV2Preview = true, daggerV2Loaded;
         static (Mesh mesh, byte part, bool glass)[] daggerV2;
         static Material daggerV2Candy, daggerV2Crystal;
 
@@ -25,6 +25,10 @@ namespace DeadlyJenga.CandyPlayers
                 prepared = false; // pickups made after this use the chosen dagger
             }
         }
+
+        // Play Mode can keep statics between runs; start every run on the approved dagger.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetDaggerChoice() => DaggerV2Preview = true;
 
         bool TryBuildDaggerV2(Transform root)
         {

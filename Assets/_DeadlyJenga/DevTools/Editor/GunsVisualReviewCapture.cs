@@ -194,11 +194,12 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return Daggers();
                 yield return Stamina();
                 yield return Auras();
+                yield return VrScreens();
             }
             finally
             {
-                SetSwitch("DeadlyJenga.CandyPlayers.CandyWeaponVisual", "DaggerV2Preview", false);
-                SetSwitch("DeadlyJenga.CastlePrototype.CandyStaminaHud", "RevisedLook", false);
+                SetSwitch("DeadlyJenga.CandyPlayers.CandyWeaponVisual", "DaggerV2Preview", true);
+                SetSwitch("DeadlyJenga.CastlePrototype.CandyStaminaHud", "RevisedLook", true);
                 rt.Release();
                 Object.Destroy(rt);
                 Object.Destroy(pixels);
@@ -374,7 +375,7 @@ namespace DeadlyJenga.DevTools.Editor
                 close.transform.LookAt(lying);
                 Shoot(close, name + "-3-pickup.jpg");
             }
-            SetSwitch("DeadlyJenga.CandyPlayers.CandyWeaponVisual", "DaggerV2Preview", false);
+            SetSwitch("DeadlyJenga.CandyPlayers.CandyWeaponVisual", "DaggerV2Preview", true);
         }
 
         // ---------------------------------------------------------------- Stamina
@@ -416,8 +417,8 @@ namespace DeadlyJenga.DevTools.Editor
                     ShootFirstPerson($"Stamina-{look}-recovering-050.jpg", material);
                 }
                 // The real view follows the switch too.
-                Check(!revisedExists || SetSwitch("DeadlyJenga.CastlePrototype.CandyStaminaHud", "RevisedLook", false),
-                    "The stamina comparison switch exists and defaults back to the original look");
+                Check(!revisedExists || SetSwitch("DeadlyJenga.CastlePrototype.CandyStaminaHud", "RevisedLook", true),
+                    "The stamina look switch exists and is left on the approved revised look");
             }
             finally { Object.Destroy(material); }
         }
@@ -545,12 +546,73 @@ namespace DeadlyJenga.DevTools.Editor
             if (bot) session.SurvivorBots.Clear();
         }
 
+
+        // ---------------------------------------------------------------- VR screen layers
+        // Runs the real headset path (player forced into VR mode, no stereo device): the stamina and
+        // powerup screen layers must ride on the head camera, on a layer that camera draws.
+        static IEnumerator VrScreens()
+        {
+            var field = player.GetType().GetField("controlMode");
+            var refresh = player.GetType().GetMethod("RefreshMode");
+            if (field == null || refresh == null) { Note("VR mode switch not found; VR screen check skipped"); yield break; }
+            const string Pref = "DeadlyJenga.PreferredControlMode";
+            int oldPref = PlayerPrefs.GetInt(Pref, 0);
+            var oldMode = field.GetValue(player);
+            var receiver = (IAffectable)player;
+            var speed = Resources.Load<EffectType>("Powerups/Speed2x");
+            var jump = Resources.Load<EffectType>("Powerups/Jump3x");
+            try
+            {
+                PlayerPrefs.SetInt(Pref, 0);
+                field.SetValue(player, Enum.ToObject(field.FieldType, 2));
+                refresh.Invoke(player, null);
+                yield return new WaitForSeconds(.5f);
+                Check(session.IsVR, "The player runs the VR path for the screen-layer check");
+                receiver.Apply(new Effect { type = speed, strength = 1, duration = 6 });
+                receiver.Apply(new Effect { type = jump, strength = 1, duration = 6 });
+                for (int frame = 0; frame < 20; frame++)
+                {
+                    Cursor.lockState = CursorLockMode.Locked;
+                    session.SetMenu(false);
+                    player.InputSuspended = false;
+                    yield return null;
+                }
+                view = session.ActiveCamera;
+                foreach (var name in new[] { "Body feedback - no bars", "Powerup screen effects" })
+                {
+                    var canvas = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None).FirstOrDefault(c => c.name == name);
+                    bool ok = canvas && canvas.enabled && canvas.renderMode == RenderMode.WorldSpace &&
+                        canvas.transform.parent == view.transform && (view.cullingMask & (1 << canvas.gameObject.layer)) != 0;
+                    Check(ok, $"VR: '{name}' is shown on the head camera, on a layer it draws " +
+                        $"({(canvas ? canvas.renderMode + ", parent " + (canvas.transform.parent ? canvas.transform.parent.name : "-") + ", layer " + canvas.gameObject.layer : "missing")})");
+                }
+                // Camera renders draw world-space canvases, so these are the actual VR layers (no overlay pasted on).
+                Shoot(view, "VR-speed-and-jump.jpg");
+                var feedback = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None).FirstOrDefault(c => c.name == "Body feedback - no bars");
+                var stamina = feedback ? feedback.GetComponentInChildren<UnityEngine.UI.Image>()?.material : null;
+                if (stamina)
+                {
+                    stamina.SetVector("_State", new Vector4(.85f, 0, 1, 0));
+                    Shoot(view, "VR-stamina-085-with-powerups.jpg");
+                }
+                receiver.Remove(speed);
+                receiver.Remove(jump);
+                player.InputSuspended = true;
+            }
+            finally
+            {
+                PlayerPrefs.SetInt(Pref, oldPref);
+                field.SetValue(player, oldMode);
+                refresh.Invoke(player, null);
+            }
+        }
+
         // ---------------------------------------------------------------- pictures
         static void ShootFirstPerson(string file, params Material[] overlays)
         {
             var hidden = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None)
                 .Where(c => c.isRootCanvas && c.renderMode == RenderMode.WorldSpace && c.gameObject.activeSelf &&
-                    (c.transform.position - view.transform.position).sqrMagnitude < 4)
+                    !ScreenLayer(c) && (c.transform.position - view.transform.position).sqrMagnitude < 4)
                 .Select(c => c.gameObject).ToList();
             // Weapons handed over earlier drop as pickups right in front of the player; keep them out of these views.
             hidden.AddRange(Object.FindObjectsByType<Transform>(FindObjectsSortMode.None)
@@ -568,7 +630,7 @@ namespace DeadlyJenga.DevTools.Editor
             var oldActive = RenderTexture.active;
             var tablets = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None)
                 .Where(c => c.isRootCanvas && c.renderMode == RenderMode.WorldSpace && c.gameObject.activeSelf &&
-                    (c.transform.position - camera.transform.position).sqrMagnitude < 36)
+                    !ScreenLayer(c) && (c.transform.position - camera.transform.position).sqrMagnitude < 36)
                 .Select(c => c.gameObject).ToList();
             foreach (var tablet in tablets) tablet.SetActive(false);
             try
@@ -593,6 +655,9 @@ namespace DeadlyJenga.DevTools.Editor
                 foreach (var tablet in tablets) if (tablet) tablet.SetActive(true);
             }
         }
+
+        // The VR stamina and powerup layers are world-space canvases on the head camera; keep them in pictures.
+        static bool ScreenLayer(Canvas canvas) => canvas.name == "Body feedback - no bars" || canvas.name == "Powerup screen effects";
 
         static Bounds BoundsOf(GameObject go)
         {
