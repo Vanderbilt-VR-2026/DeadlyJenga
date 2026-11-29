@@ -444,6 +444,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (copyTracker) foreach (var b in copyTracker.BreakLog.Take(40)) Line("  broke " + b);
             Check(copiedFell == 0, "The transferred town stands 10 s (no body falls more than 1 m)");
             // A joining player must get the same town: joints may not give way while the copy stands untouched.
+            if (copyTracker) Line($"FROZEN transferred town: frozen={copyTracker.FrozenCount} released={copyTracker.ReleasedCount} maxReleaseJump={copyTracker.MaxReleaseJump * 100:F1} cm; " + string.Join("; ", copyTracker.ReleaseLog.Take(6)));
             Line($"REST joints broken during the transferred stand: {copiedBroken}; town slept at t={(copyTracker ? copyTracker.SleptAt : -1):F1}s (-1 = never; still moving at the last check: {(copyTracker ? copyTracker.StillMoving : -1)})");
             Check(copiedBroken <= 5, $"The transferred town keeps its joints while standing ({copiedBroken} broke; fresh stands break 0-2)");
             }
@@ -467,7 +468,19 @@ namespace DeadlyJenga.DevTools.Editor
             yield return WakeProbe(map);
             PhysicsStepProbe(25);
             if (parked) parked.SetActive(true);
+            if (restTracker) Line($"FROZEN after the stand: frozen={restTracker.FrozenCount} released={restTracker.ReleasedCount} maxReleaseJump={restTracker.MaxReleaseJump * 100:F1} cm");
             if (part == "wake") yield break;
+            // A frozen roof must still react to gameplay: a push releases it and it moves.
+            var frozenRoof = restTracker ? map.Bodies.FirstOrDefault(b => restTracker.IsFrozen(b)) : null;
+            if (frozenRoof)
+            {
+                var was = frozenRoof.position;
+                frozenRoof.GetComponent<IPushable>()?.Push(Vector3.up * 2, null);
+                for (int k = 0; k < 3; k++) yield return new WaitForFixedUpdate();
+                Line($"FROZEN push test on {ShrineCityLayout.BodyId(map.Bodies.IndexOf(frozenRoof))}: kinematic={frozenRoof.isKinematic} moved={(frozenRoof.position - was).magnitude * 100:F1} cm");
+                Check(!frozenRoof.isKinematic && (frozenRoof.position - was).magnitude > .01f, "A push on a frozen roof releases it and moves it");
+            }
+            else Line("FROZEN push test skipped: nothing frozen (the town did not sleep)");
             var moved = map.Bodies.Select((b, i) => b ? Vector3.Distance(b.position, start[i]) : 999f).ToArray();
             int fell = moved.Count(m => m > 1), shifted = moved.Count(m => m > .1f);
             int worst = Array.IndexOf(moved, moved.Max());
