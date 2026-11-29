@@ -317,6 +317,30 @@ namespace DeadlyJenga.DevTools.Editor
             }
             finally { Physics.simulationMode = mode; }
             Line("WAKE physics only (no scripts), awake after steps: " + string.Join("; ", pure));
+            // Which per-frame operation wakes the sleeping town: each test sleeps everything, does one thing, then steps
+            // physics by hand (no scripts) and counts who is awake after 5 steps.
+            int Trial(string label, System.Action action)
+            {
+                foreach (var b in dynamic) b.Sleep();
+                var keep = Physics.simulationMode; Physics.simulationMode = SimulationMode.Script;
+                try { action?.Invoke(); for (int k = 0; k < 5; k++) Physics.Simulate(Time.fixedDeltaTime); }
+                finally { Physics.simulationMode = keep; }
+                var up = dynamic.Where(b => !b.IsSleeping()).ToList();
+                var first2 = string.Join(", ", up.Take(3).Select(b => ShrineCityLayout.BodyId(map.Bodies.IndexOf(b))));
+                Line($"WAKE trial {label}: awake={up.Count} {first2}");
+                return up.Count;
+            }
+            Trial("nothing", null);
+            Trial("Physics.SyncTransforms", Physics.SyncTransforms);
+            Trial("SyncSurface on every block + SyncTransforms", () => { foreach (var b in dynamic) b.GetComponent<CastleBlock>()?.SyncSurface(); Physics.SyncTransforms(); });
+            Trial("touch every Transform (hasChanged) + SyncTransforms", () => { foreach (var b in dynamic) b.transform.hasChanged = true; Physics.SyncTransforms(); });
+            // One real frame with all scripts after a sleep: which sleeping bodies get their Transform changed?
+            foreach (var b in dynamic) { b.Sleep(); b.transform.hasChanged = false; }
+            yield return null;
+            var changed = dynamic.Where(b => b.transform.hasChanged).ToList();
+            Line($"WAKE one frame after sleep: transforms changed={changed.Count} awake={dynamic.Count(b => !b.IsSleeping())} " +
+                 string.Join(", ", changed.Take(5).Select(b => ShrineCityLayout.BodyId(map.Bodies.IndexOf(b)))));
+            if (map.Bodies.Count > 762) Line($"WAKE body 762 = {ShrineCityLayout.Building(762)}/{ShrineCityLayout.BodyId(762)}; body 718 = {ShrineCityLayout.BodyId(718)}");
         }
 
         static int Awake(CastleGenerator map) => map.Bodies.Count(b => b && !b.isKinematic && !b.IsSleeping());
