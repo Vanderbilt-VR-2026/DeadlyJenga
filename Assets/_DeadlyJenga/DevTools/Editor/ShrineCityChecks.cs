@@ -243,6 +243,18 @@ namespace DeadlyJenga.DevTools.Editor
             float water = Services.World != null ? Services.World.WaterHeight(map.transform.position) : 0;
             bool Wet(Rigidbody b) { var c = b.GetComponent<Collider>(); return c && c.bounds.min.y < water + .05f; }
             Line($"WAKE dynamic={dynamic.Count} atWaterLine={dynamic.Count(Wet)} joints={map.GetComponentsInChildren<FixedJoint>().Length}");
+            // What stands on the town: the survivor (a player on a body keeps it awake), and any kinematic body that moves.
+            var who = Services.Session?.Player;
+            if (who != null)
+            {
+                var at = who.transform.position; string under = "nothing";
+                if (Physics.Raycast(at + Vector3.up * .5f, Vector3.down, out var hit, 4, ~0, QueryTriggerInteraction.Ignore))
+                { var rb = hit.collider.attachedRigidbody; int k = rb ? map.Bodies.IndexOf(rb) : -1; under = k >= 0 ? $"{ShrineCityLayout.Building(k)}/{ShrineCityLayout.BodyId(k)}" : hit.collider.name; }
+                Line($"WAKE survivor at {at} standing on {under}");
+            }
+            var movingKinematic = Object.FindObjectsByType<Rigidbody>(FindObjectsSortMode.None).Where(b => b.isKinematic && (b.linearVelocity.sqrMagnitude > 1e-6f || b.angularVelocity.sqrMagnitude > 1e-6f)).Select(b => b.name).Take(8).ToList();
+            Line($"WAKE kinematic bodies with velocity: {movingKinematic.Count} {string.Join(", ", movingKinematic)}");
+            var before = dynamic.ToDictionary(b => b, b => b.position);
             foreach (var b in dynamic) b.Sleep();
             int steps = 0;
             foreach (int target in new[] { 1, 5, 20 })
@@ -253,6 +265,13 @@ namespace DeadlyJenga.DevTools.Editor
                 Line($"WAKE after {target} steps: awake={awake.Count} (atWaterLine={awake.Count(Wet)}) " +
                      $"meanSpeed={(awake.Count > 0 ? awake.Average(b => b.linearVelocity.magnitude) : 0):F4} m/s meanSpin={(awake.Count > 0 ? awake.Average(b => b.angularVelocity.magnitude) : 0):F4} rad/s" +
                      (fastest ? $" fastest={fastest.name} v={fastest.linearVelocity.magnitude:F4} w={fastest.angularVelocity.magnitude:F4} energy/mass={0.5f * fastest.linearVelocity.sqrMagnitude:F5}" : ""));
+            }
+            // Real drift or jitter: net movement over the 20 steps against speed x time.
+            var moving = dynamic.Where(b => !b.IsSleeping()).ToList();
+            if (moving.Count > 0)
+            {
+                double net = moving.Average(b => (b.position - before[b]).magnitude), travel = moving.Average(b => b.linearVelocity.magnitude) * 20 * Time.fixedDeltaTime;
+                Line($"WAKE drift over 20 steps: mean net move {net * 1000:F1} mm vs speed x time {travel * 1000:F1} mm ({(travel > 0 ? net / travel : 0):P0}: near 0% = jitter in place)");
             }
             // Bodies whose colliders overlap a neighbour fight the depenetration push forever and keep their island awake.
             var index = new Dictionary<Rigidbody, int>(); for (int i = 0; i < map.Bodies.Count; i++) if (map.Bodies[i]) index[map.Bodies[i]] = i;
