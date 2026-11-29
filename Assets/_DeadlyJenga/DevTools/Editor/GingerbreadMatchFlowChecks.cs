@@ -327,9 +327,13 @@ namespace DeadlyJenga.DevTools.Editor
             string path = Path.GetFullPath(Folder + "/" + name + ".png");
             // Menus (the in-world dev tablet) are hidden for the picture only.
             var canvases = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None).Where(c => c.enabled).ToList();
+            // The tablet's frame is a mesh beside its canvas: hide renderers under each canvas's parent too.
+            var frames = canvases.Where(c => c.transform.parent).SelectMany(c => c.transform.parent.GetComponentsInChildren<Renderer>())
+                .Where(r => r.enabled && !r.GetComponentInParent<GingerbreadKingdom>()).Distinct().ToList();
             foreach (var c in canvases) c.enabled = false;
+            foreach (var r in frames) r.enabled = false;
             try { MapLiveCapture.RenderNow(camera, 1440, 960, path); }
-            finally { foreach (var c in canvases) if (c) c.enabled = true; }
+            finally { foreach (var c in canvases) if (c) c.enabled = true; foreach (var r in frames) if (r) r.enabled = true; }
             Debug.Log("CAPTURE FILE " + path);
         }
         // The approved Moonlit Sugar reference is painted over the Overview camera (1440x960, fov 55).

@@ -87,3 +87,4 @@ MonoBehaviour:
   spillRange: 9
   spillIntensity: 4
   spillLights: 48
+  desktopLightCap: 32

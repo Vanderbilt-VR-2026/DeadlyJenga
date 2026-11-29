@@ -28,6 +28,8 @@ namespace DeadlyJenga.CandyArt
         public int spillLights=48;
         // Quest fallback: realtime point lights are costly in VR, so by default the lit glass alone carries the glow there.
         public bool spillInVR;
+        // How many of the local lights nearest the viewer stay on (desktop / VR).
+        public int desktopLightCap=16,vrLightCap=6;
         readonly List<Light> spill=new List<Light>();
         Light[] authoredLights;
         struct HiddenRenderer { public Renderer renderer; public bool enabled; }
@@ -132,7 +134,7 @@ namespace DeadlyJenga.CandyArt
                 var view=Services.Session?.ActiveCamera;
                 var position=view?view.transform.position:transform.position;
                 Array.Sort(lightOrder,(a,b)=>Distance(localLights[a],position).CompareTo(Distance(localLights[b],position)));
-                for(int i=0;i<lightOrder.Length;i++)if(localLights[lightOrder[i]])localLights[lightOrder[i]].enabled=i<(vr?6:16)&&!lightingHazard;
+                for(int i=0;i<lightOrder.Length;i++)if(localLights[lightOrder[i]])localLights[lightOrder[i]].enabled=i<(vr?vrLightCap:desktopLightCap)&&!lightingHazard;
             }
             if(lightingHazard)foreach(var light in localLights)if(light)light.enabled=false;
             if(keyLight)keyLight.enabled=!environments.Exists(s=>s.sun);
