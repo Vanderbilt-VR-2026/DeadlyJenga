@@ -55,6 +55,9 @@ namespace DeadlyJenga.CastlePrototype
             public readonly List<Vector3> neighbourAt = new List<Vector3>();
             public float releasedAt = -1; public Vector3 releasePose;
         }
+        // Real break limits of joints held unbreakable while a body they touch is frozen: a frozen body is infinite mass, so a
+        // still-settling neighbour would load the joint far beyond anything the timber carries when both move.
+        readonly Dictionary<FixedJoint, (float force, float torque)> heldLimits = new Dictionary<FixedJoint, (float, float)>();
         readonly List<Frozen> freezable = new List<Frozen>();
         readonly Dictionary<Rigidbody, Frozen> byBody = new Dictionary<Rigidbody, Frozen>();
         const float NeighbourMove = .02f, HitSpeed = 1;
@@ -87,6 +90,11 @@ namespace DeadlyJenga.CastlePrototype
                     var n = owner == f.body ? other : owner;
                     if (n && !f.neighbours.Contains(n)) { f.neighbours.Add(n); f.neighbourAt.Add(n.position); }
                 }
+                foreach (var j in f.joints)
+                {
+                    if (!heldLimits.ContainsKey(j)) heldLimits.Add(j, (j.breakForce, j.breakTorque));
+                    j.breakForce = Mathf.Infinity; j.breakTorque = Mathf.Infinity;
+                }
                 f.at = f.body.position; f.turn = f.body.rotation;
                 f.body.isKinematic = true; f.frozen = true; FrozenCount++;
                 var contact = f.body.GetComponent<ShrineCityFrozenContact>();
@@ -101,6 +109,15 @@ namespace DeadlyJenga.CastlePrototype
         {
             if (!body || !byBody.TryGetValue(body, out var f) || !f.frozen) return;
             f.frozen = false; FrozenCount--; ReleasedCount++;
+            // Its joints get their real limits back (a joint shared with another still-frozen body stays held until that one goes).
+            foreach (var joint in f.joints)
+            {
+                if (!joint || !heldLimits.TryGetValue(joint, out var limit)) continue;
+                var owner = joint.GetComponent<Rigidbody>(); var other = joint.connectedBody;
+                var partner = owner == f.body ? other : owner;
+                if (IsFrozen(partner)) continue;
+                joint.breakForce = limit.force; joint.breakTorque = limit.torque; heldLimits.Remove(joint);
+            }
             f.body.isKinematic = false; f.body.WakeUp();
             f.releasedAt = Time.time; f.releasePose = f.body.position;
             ReleaseLog.Add($"t={Time.time - settleUntil + SettleSeconds:F1}s {f.name}: {reason}");
