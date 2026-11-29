@@ -24,11 +24,23 @@ Shader "DeadlyJenga/Sphinx Junction/Painted masonry"
  return lerp(lerp(lerp(hash31(c),hash31(c+float3(1,0,0)),f.x),lerp(hash31(c+float3(0,1,0)),hash31(c+float3(1,1,0)),f.x),f.y),
              lerp(lerp(hash31(c+float3(0,0,1)),hash31(c+float3(1,0,1)),f.x),lerp(hash31(c+float3(0,1,1)),hash31(c+1),f.x),f.y),f.z);
  }
+ // The Blender materials that glow, found by their exact colour: emission colour x strength.
+ float3 Glow(float3 c,float3 key,float3 emission){return all(abs(c*255-key)<1.5)?emission:0;}
+ float3 JunctionGlow(float3 c)
+ {
+ return Glow(c,float3(255,205,102),float3(5,3.05,.65))     // amber flame
+ +Glow(c,float3(255,191,89),float3(4,2.08,.4))              // amber lantern glass
+ +Glow(c,float3(255,223,115),float3(1.65,1.22,.28))         // gilded finish
+ +Glow(c,float3(255,194,122),float3(6,2.28,.36))            // west lamp glass
+ +Glow(c,float3(255,90,26),float3(12,.84,.12))              // glowing coals
+ +Glow(c,float3(242,181,60),float3(.4,.17,.012))            // heaped gold
+ +Glow(c,float3(54,183,176),float3(.018,.38,.32))           // sun-pool water
+ +Glow(c,float3(239,230,208),float3(.6,.41,.21));           // candle wax
+ }
  float4 frag(Vary i,bool front:SV_IsFrontFace):SV_Target {
  // vertex colours are the Blender material colours, stored as sRGB bytes
  float3 albedo=SRGBToLinear(i.c)*(.97+.06*grain(i.local*6.3));
- float luminous=step(.97,i.c.r)*step(.84,i.c.g);   // flames and lit glass
- float3 light=JunctionLight(albedo,normalize(i.n)*(front?1:-1),i.w)+albedo*luminous*2.5;
+ float3 light=JunctionLight(albedo,normalize(i.n)*(front?1:-1),i.w)+JunctionGlow(i.c);
  return float4(JunctionAgx(light),1);
  }
  ENDHLSL

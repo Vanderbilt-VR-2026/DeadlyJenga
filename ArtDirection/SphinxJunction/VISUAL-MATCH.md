@@ -18,9 +18,14 @@
 
 | View | Blender camera | Lens | Vertical FOV | Unity map-space eye -> target |
 |---|---|---|---|---|
-| Overview | (1,-116,56) looking at (1,3,11) | 30 mm | 43.60 | (0.91,49.18,-116) -> (0.91,9.77,3) |
-| Main street | (-36,-16,4.3) looking at (-38.5,10,5.7) | 24 mm | 53.13 | (-32.64,3.91,-16) -> (-34.91,5.13,10) |
-| Pyramid stair | (13,-23,4.9) toward the stair top | 22 mm | 57.22 | (11.79,4.43,-23) -> (25.54,15.84,-0.64) |
+| Overview | (1,-116,56) looking at (1,3,11) | 30 mm | 33.40 | (0.91,49.18,-116) -> (0.91,9.77,3) |
+| Main street | (-36,-16,4.3) looking at (-38.5,10,5.7) | 24 mm | 41.11 | (-32.64,3.91,-16) -> (-34.91,5.13,10) |
+| Pyramid stair | (13,-23,4.9) toward the stair top | 22 mm | 44.48 | (11.79,4.43,-23) -> (25.54,15.84,-0.64) |
+
+**FOV correction (1b4b2e38):** Blender's 36 mm sensor fits the 1774 px image width, so vertical FOV = 2 atan(18 / lens / 2).
+- The baseline (3777ef73) used Blender's `angle_y` instead: 43.60, 53.13 and 57.22 degrees. That value is for a 24 mm sensor height, so those captures are wider.
+- `compare.py <folder> <label> crop` takes their centre: 0.75, 0.75 and 0.7498 of the frame (the ratio of the tangents). That gives the same framing.
+- Rounds from 1b4b2e38 on are shot at the correct FOV and are not cropped.
 
 - **Frame conversion:** Unity map space = (Blender x / 1.103, (Blender z + 0.16) / 1.142, Blender y).
 - **Captures:** `SphinxJunctionChecks.BlenderViews` shoots these views intact and after the Planet Killer.
@@ -71,3 +76,21 @@ Each row lists what Blender shows and how Unity draws it at fa9bed8a.
 ## Rounds
 - **Baseline:** 3777ef73, capture only.
 - **Round 1:** sky projection, baked sand, Blender lighting values, AgX view transform. No procedural masonry courses.
+  - Job 1b4b2e38: 21 PASS, 0 FAIL.
+  - Sky, horizon and sun match. Sand hue and ripple scale match. Masonry colours are close (lit stair 233,179,114 against Blender 231,171,126).
+  - The sphinx is solid now that both sides of each face are drawn.
+  - Quicksand whorls are still readable on the sand.
+  - Left after round 1:
+    - Shaded faces and ground in shadow are too blue: Unity blue 74-82 where Blender has 31-44 (display values).
+    - Flames and lamp glass don't glow.
+    - Distant shadows (the long pyramid shadow) are missing because of the shadow distance limit.
+    - Lit windows, which come from the point lights.
+    - The town squash.
+- **Round 2:**
+  - Warmer, less blue sky light on shaded faces, to stand in for Cycles' multiple bounces between sandstone surfaces.
+  - Exact Blender emission for the 8 glowing materials (found by their exported colour).
+
+## Quest notes
+- **Shadows:** the Mobile URP asset has a 15 m shadow distance, hard shadows and a 1024 shadow map. The PC asset used in the editor has 50 m, soft shadows and 4 cascades.
+  - Blender's long soft sunset shadows (pyramid across the sand, buildings across the street) appear only near the player on Quest.
+  - Matching them needs a longer shadow distance or soft shadows for this map: a Quest performance decision for Evan.

@@ -36,7 +36,9 @@ float3 JunctionLight(float3 albedo, float3 normalWS, float3 positionWS)
     float up = normalize(mul((float3x3)_JunctionWorldToMap, normalWS)).y;
     Light sun = GetMainLight(TransformWorldToShadowCoord(positionWS));
     float3 direct = float3(1.162, .860, .593) * saturate(dot(normalWS, sun.direction)) * sun.shadowAttenuation;
-    float3 side = float3(.277, .072, .200), top = float3(.432, .200, .557);
+    // panorama sky light, warmed by light bounced between the sandstone surfaces (Cycles has
+    // many bounces; this is matched by eye against the round-1 captures)
+    float3 side = float3(.300, .095, .130), top = float3(.420, .165, .330);
     float3 sky = up >= 0 ? lerp(side, top, up) : side * (1 + up);
     float3 ground = float3(.381, .099, .036) * (1 - up) * .5;
     return albedo * (direct + sky + ground);
