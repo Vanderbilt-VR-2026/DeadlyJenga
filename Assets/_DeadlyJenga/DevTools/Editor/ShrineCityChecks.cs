@@ -188,6 +188,50 @@ namespace DeadlyJenga.DevTools.Editor
         }
         static PhaseCost cost;
 
+        // Which scripts cost the most: record a few frames with the editor Profiler and list the script methods
+        // (Update, LateUpdate, FixedUpdate, coroutines, physics callbacks) with the highest total time per frame.
+        static IEnumerator ProfileTop(int frames)
+        {
+            bool was = UnityEditorInternal.ProfilerDriver.enabled;
+            UnityEditorInternal.ProfilerDriver.ClearAllFrames();
+            UnityEditorInternal.ProfilerDriver.profileEditor = false;
+            UnityEditorInternal.ProfilerDriver.enabled = true;
+            UnityEngine.Profiling.Profiler.enabled = true;
+            for (int i = 0; i < frames + 2; i++) yield return null;
+            var totals = new Dictionary<string, double>(); int counted = 0;
+            int last = UnityEditorInternal.ProfilerDriver.lastFrameIndex, first = Mathf.Max(UnityEditorInternal.ProfilerDriver.firstFrameIndex, last - frames + 1);
+            var children = new List<int>();
+            for (int f = first; f <= last && f >= 0; f++)
+            {
+                using var view = UnityEditorInternal.ProfilerDriver.GetHierarchyFrameDataView(f, 0,
+                    UnityEditor.Profiling.HierarchyFrameDataView.ViewModes.MergeSamplesWithTheSameName,
+                    UnityEditor.Profiling.HierarchyFrameDataView.columnTotalTime, false);
+                if (view == null || !view.valid) continue;
+                counted++;
+                var stack = new Stack<(int id, int depth)>(); stack.Push((view.GetRootItemID(), 0));
+                while (stack.Count > 0)
+                {
+                    var (id, depth) = stack.Pop();
+                    string name = view.GetItemName(id);
+                    bool script = name.Contains("()") || name.StartsWith("Coroutine") || name.Contains("OnCollision") || name.Contains("OnTrigger");
+                    if (script && depth > 0)
+                    {
+                        totals.TryGetValue(name, out var t);
+                        totals[name] = t + view.GetItemColumnDataAsFloat(id, UnityEditor.Profiling.HierarchyFrameDataView.columnTotalTime);
+                        continue;   // count the outermost script method only
+                    }
+                    if (depth > 12) continue;
+                    children.Clear(); view.GetItemChildren(id, children);
+                    foreach (var c in children) stack.Push((c, depth + 1));
+                }
+            }
+            UnityEngine.Profiling.Profiler.enabled = false;
+            UnityEditorInternal.ProfilerDriver.enabled = was;
+            Line($"PROFILE frames={counted} (main thread, ms per frame, top script methods)");
+            foreach (var pair in totals.OrderByDescending(p => p.Value).Take(25))
+                Line($"  {pair.Value / Mathf.Max(1, counted),8:F1}  {pair.Key}");
+        }
+
         // Direct timing without profiler markers: run physics steps by hand and time each one with a stopwatch.
         static void PhysicsStepProbe(int steps)
         {
@@ -459,6 +503,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return Timed("art hidden", 3);
             foreach (var r in artLooks) r.enabled = true;
             PhysicsStepProbe(25);
+            yield return ProfileTop(20);
             CheckLit(CaptureStreet(map, "ShrineCity-Match-Street-Intact.png"), "street, intact");
             CheckLit(Capture(map, "ShrineCity-Match-Overview-Intact.png"), "overview, intact");
             CheckLit(CaptureShore(map, "ShrineCity-Match-Shoreline-Intact.png"), "shoreline, intact");
