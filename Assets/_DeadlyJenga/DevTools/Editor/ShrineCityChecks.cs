@@ -470,6 +470,17 @@ namespace DeadlyJenga.DevTools.Editor
             if (parked) parked.SetActive(true);
             if (restTracker) Line($"FROZEN after the stand: frozen={restTracker.FrozenCount} released={restTracker.ReleasedCount} maxReleaseJump={restTracker.MaxReleaseJump * 100:F1} cm");
             if (part == "wake") yield break;
+            var moved = map.Bodies.Select((b, i) => b ? Vector3.Distance(b.position, start[i]) : 999f).ToArray();
+            int fell = moved.Count(m => m > 1), shifted = moved.Count(m => m > .1f);
+            int worst = Array.IndexOf(moved, moved.Max());
+            Line($"STAND bodies={moved.Length} moved>0.1m={shifted} fell>1m={fell} worst={moved[worst]:F2}m ({ShrineCityLayout.Building(worst)} / {ShrineCityLayout.BodyId(worst)})");
+            Line($"STAND joints snapped while standing: {standJoints - map.GetComponentsInChildren<FixedJoint>().Length}");
+            var tracker = map.GetComponentInChildren<ShrineCityJoints>();
+            if (tracker) foreach (var b in tracker.BreakLog.Take(20)) Line("  broke " + b);
+            foreach (int i in Enumerable.Range(0, moved.Length).OrderByDescending(i => moved[i]).Take(10))
+                Line($"  moved {moved[i]:F2} m  {ShrineCityLayout.Building(i)} / {ShrineCityLayout.BodyId(i)}  y={start[i].y - map.transform.position.y:F1}");
+            Capture(map, "ShrineCity-Stand-20s.png");
+            Check(fell == 0, "The town stands untouched for 20 s (no body falls more than 1 m)");
             // A frozen roof must still react to gameplay: a push releases it and it moves.
             var frozenRoof = restTracker ? map.Bodies.FirstOrDefault(b => restTracker.IsFrozen(b)) : null;
             if (frozenRoof)
@@ -486,27 +497,23 @@ namespace DeadlyJenga.DevTools.Editor
                 Line($"FROZEN push test on {ShrineCityLayout.BodyId(map.Bodies.IndexOf(frozenRoof))}: kinematic={frozenRoof.isKinematic} awake={!frozenRoof.IsSleeping()} moved={(frozenRoof.position - was).magnitude * 100:F1} cm; released total={restTracker.ReleasedCount}");
                 Check(!frozenRoof.isKinematic && restTracker.ReleasedCount > 0 && (pushedSpeed > .5f || (frozenRoof.position - was).magnitude > .001f),
                     "A push on a frozen roof releases it and the push reaches it");
-                // Control: the same roof, now an ordinary dynamic body, pushed with the same force. Both moves should be alike.
+                // Control: a second frozen roof, released without a push, settles 1 s, then gets the same first push with
+                // intact joints. Its move should match the frozen roof's first push (both held by their joints).
                 float frozenMove = (frozenRoof.position - was).magnitude;
-                yield return Wait(1);
-                var again = frozenRoof.position;
-                frozenRoof.GetComponent<IPushable>()?.Push(Vector3.up * 8, null);
-                float againSpeed = frozenRoof.linearVelocity.magnitude;
-                for (int k = 0; k < 3; k++) yield return new WaitForFixedUpdate();
-                Line($"FROZEN push comparison (same roof, same 8 m/s push, 3 steps): released from frozen moved {frozenMove * 100:F2} cm (speed {pushedSpeed:F2}), already dynamic moved {(frozenRoof.position - again).magnitude * 100:F2} cm (speed {againSpeed:F2})");
+                var control = map.Bodies.FirstOrDefault(b => b != frozenRoof && restTracker.IsFrozen(b));
+                if (control)
+                {
+                    restTracker.Release(control, "control release (no push)");
+                    yield return Wait(1);
+                    var controlStart = control.position;
+                    control.GetComponent<IPushable>()?.Push(Vector3.up * 8, null);
+                    yield return new WaitForFixedUpdate();
+                    float controlStep = control.linearVelocity.magnitude;
+                    for (int k = 0; k < 2; k++) yield return new WaitForFixedUpdate();
+                    Line($"FROZEN push comparison (first 8 m/s push, 3 steps, intact joints): released by the push {ShrineCityLayout.BodyId(map.Bodies.IndexOf(frozenRoof))} moved {frozenMove * 100:F2} cm (speed after one step {stepSpeed:F2}); released first then pushed {ShrineCityLayout.BodyId(map.Bodies.IndexOf(control))} moved {(control.position - controlStart).magnitude * 100:F2} cm (speed after one step {controlStep:F2})");
+                }
             }
             else Line("FROZEN push test skipped: nothing frozen (the town did not sleep)");
-            var moved = map.Bodies.Select((b, i) => b ? Vector3.Distance(b.position, start[i]) : 999f).ToArray();
-            int fell = moved.Count(m => m > 1), shifted = moved.Count(m => m > .1f);
-            int worst = Array.IndexOf(moved, moved.Max());
-            Line($"STAND bodies={moved.Length} moved>0.1m={shifted} fell>1m={fell} worst={moved[worst]:F2}m ({ShrineCityLayout.Building(worst)} / {ShrineCityLayout.BodyId(worst)})");
-            Line($"STAND joints snapped while standing: {standJoints - map.GetComponentsInChildren<FixedJoint>().Length}");
-            var tracker = map.GetComponentInChildren<ShrineCityJoints>();
-            if (tracker) foreach (var b in tracker.BreakLog.Take(20)) Line("  broke " + b);
-            foreach (int i in Enumerable.Range(0, moved.Length).OrderByDescending(i => moved[i]).Take(10))
-                Line($"  moved {moved[i]:F2} m  {ShrineCityLayout.Building(i)} / {ShrineCityLayout.BodyId(i)}  y={start[i].y - map.transform.position.y:F1}");
-            Capture(map, "ShrineCity-Stand-20s.png");
-            Check(fell == 0, "The town stands untouched for 20 s (no body falls more than 1 m)");
 
             // 4. Gameplay force: the game's own earthquake disaster at its in-match settings (25 s, the menu default)
             var quakeStart = map.Bodies.Select(b => b.position).ToArray();
