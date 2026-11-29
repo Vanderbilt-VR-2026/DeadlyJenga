@@ -300,6 +300,23 @@ namespace DeadlyJenga.DevTools.Editor
                 Line($"  {p.Value * 100,5:F1} cm  {ShrineCityLayout.Building(p.Key.Item1)}/{ShrineCityLayout.BodyId(p.Key.Item1)}  <>  {ShrineCityLayout.Building(p.Key.Item2)}/{ShrineCityLayout.BodyId(p.Key.Item2)}");
             var first = dynamic.Where(b => !b.IsSleeping()).OrderByDescending(b => b.linearVelocity.sqrMagnitude).Take(8).Select(b => { int i = map.Bodies.IndexOf(b); return $"{ShrineCityLayout.Building(i)}/{ShrineCityLayout.BodyId(i)} v={b.linearVelocity.magnitude:F3}"; });
             Line("WAKE fastest awake bodies: " + string.Join("; ", first));
+            // Scripts or PhysX: sleep everything again and step physics by hand (no FixedUpdate scripts run). If bodies still
+            // wake, the waker is inside the simulation (joints, contacts), not a script.
+            foreach (var b in dynamic) b.Sleep();
+            var mode = Physics.simulationMode; Physics.simulationMode = SimulationMode.Script;
+            var pure = new List<string>();
+            try
+            {
+                foreach (int target in new[] { 1, 5, 20 })
+                {
+                    for (int k = target == 1 ? 0 : target == 5 ? 1 : 5; k < target; k++) Physics.Simulate(Time.fixedDeltaTime);
+                    var up = dynamic.Where(b => !b.IsSleeping()).ToList();
+                    var top = up.OrderByDescending(b => b.linearVelocity.sqrMagnitude).FirstOrDefault();
+                    pure.Add($"{target}:{up.Count}" + (top ? $" ({ShrineCityLayout.BodyId(map.Bodies.IndexOf(top))} v={top.linearVelocity.magnitude:F3})" : ""));
+                }
+            }
+            finally { Physics.simulationMode = mode; }
+            Line("WAKE physics only (no scripts), awake after steps: " + string.Join("; ", pure));
         }
 
         static int Awake(CastleGenerator map) => map.Bodies.Count(b => b && !b.isKinematic && !b.IsSleeping());
