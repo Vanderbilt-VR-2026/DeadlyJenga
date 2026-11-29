@@ -163,6 +163,9 @@ namespace DeadlyJenga.CastlePrototype
                 joint.enablePreprocessing = false;
                 // Unbreakable while the town settles; afterwards 3x the load it carried, at least twice the lighter body's weight.
                 float floor = 2 * Mathf.Min(a.mass, b.mass) * 9.81f;
+                // Deck planks joined to deck planks carry almost nothing at rest, so their measured limit is tiny and a little
+                // settling shake snapped them (training grounds 212+213 and 221+222 in most stands). Give them more margin.
+                if (BodyId(j.a).Contains("deck section") && BodyId(j.b).Contains("deck section")) floor *= 3;
                 tracker.Track(joint, floor, floor * lever, $"{BodyId(j.a)} + {BodyId(j.b)}");
             }
         }

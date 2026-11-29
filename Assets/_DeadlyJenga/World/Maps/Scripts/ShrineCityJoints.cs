@@ -26,11 +26,19 @@ namespace DeadlyJenga.CastlePrototype
             entries.Add(new Entry { joint = joint, floorForce = floorForce, floorTorque = floorTorque, name = name });
         }
 
-        void OnEnable() { settleUntil = Time.time + SettleSeconds; Calibrated = false; }
+        public float SecondSleepDelay = 3;
+        bool secondSleep;
+        void OnEnable() { settleUntil = Time.time + SettleSeconds; Calibrated = false; secondSleep = false; }
 
         void FixedUpdate()
         {
-            if (Calibrated) { LogBreaks(); return; }
+            if (Calibrated)
+            {
+                LogBreaks();
+                // A second rest, after any marginal joint has had time to let go.
+                if (!secondSleep && Time.time >= settleUntil + SecondSleepDelay) { secondSleep = true; SettleToSleep(); }
+                return;
+            }
             for (int i = 0; i < entries.Count; i++)
             {
                 var e = entries[i];
@@ -59,7 +67,9 @@ namespace DeadlyJenga.CastlePrototype
         void SettleToSleep()
         {
             foreach (var body in GetComponentsInChildren<Rigidbody>())
-                if (!body.isKinematic) { body.linearVelocity = Vector3.zero; body.angularVelocity = Vector3.zero; body.Sleep(); }
+                // Only resting bodies: a piece that is really falling (a joint let go) keeps falling.
+                if (!body.isKinematic && body.linearVelocity.sqrMagnitude < .01f && body.angularVelocity.sqrMagnitude < .01f)
+                { body.linearVelocity = Vector3.zero; body.angularVelocity = Vector3.zero; body.Sleep(); }
         }
 
         void LogBreaks()
