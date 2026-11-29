@@ -106,6 +106,26 @@ namespace DeadlyJenga.Presentation
                 aura.seen = true;
                 Present(aura, new Vector2(speed, jump), dt);
             }
+            // Characters outside the equipment list (for example survivor bots) still carry their own timers.
+            foreach (var mover in Tracked.Movers)
+            {
+                if (!(mover is Component body) || !body || !(mover is ITimedEffects timed)) continue;
+                string key = body.GetComponent<IModeActor>()?.ActorId;
+                if (string.IsNullOrEmpty(key)) key = "mover:" + body.GetInstanceID();
+                if (auras.TryGetValue(key, out var aura) && aura.seen) continue;
+                var remaining = new Vector2(timed.SecondsRemaining(speedType), timed.SecondsRemaining(jumpType));
+                if (aura == null)
+                {
+                    if (remaining == Vector2.zero) continue;
+                    bool covered = false;
+                    foreach (var other in auras.Values) covered |= other.owner == body.transform;
+                    if (covered) continue;
+                    aura = Build(body.transform, body.gameObject == Services.Session?.Player?.gameObject);
+                    auras[key] = aura;
+                }
+                aura.seen = true;
+                Present(aura, remaining, dt);
+            }
             stale.Clear();
             foreach (var pair in auras)
             {

@@ -263,10 +263,10 @@ namespace DeadlyJenga.DevTools.Editor
                 float release = Time.time + spec.charge + .1f;
                 while (Time.time < release) { held.RequestEquipmentTrigger(true, aim); yield return new WaitForSeconds(.05f); }
                 held.RequestEquipmentTrigger(false, aim);
-                yield return new WaitForSeconds(Mathf.Max(.1f, spec.cooldown + .05f));
+                // Picture the second shot straight away, before the heat cools again.
+                if (shot == 1) { yield return null; yield return Shots("2-spent"); }
+                else yield return new WaitForSeconds(Mathf.Max(.1f, spec.cooldown + .05f));
             }
-            yield return new WaitForSeconds(.4f);
-            yield return Shots("2-spent");
             // Overheat: keep firing until the authoritative vent starts.
             float deadline = Time.time + 8;
             while (runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining <= 0 && Time.time < deadline)
@@ -290,7 +290,7 @@ namespace DeadlyJenga.DevTools.Editor
             runtime.RegisterPickup(new PickupSource { Kind = EquipmentKind.Blaster, Position = lying });
             yield return new WaitForSeconds(.6f);
             var pickup = Object.FindObjectsByType<Transform>(FindObjectsSortMode.None)
-                .Where(t => t.name == "Live equipment model" && (t.position - lying).sqrMagnitude < 4).FirstOrDefault();
+                .Where(t => t.name == "Live equipment model").OrderBy(t => (t.position - lying).sqrMagnitude).FirstOrDefault();
             Check(pickup, "Alien Blaster world pickup model exists");
             if (pickup) { Note("Alien Blaster pickup renderers:"); DescribeRenderers(pickup); }
             close.transform.position = lying + (-player.transform.right * .9f + front * .9f + Vector3.up * .45f).normalized * 1.6f;
@@ -491,7 +491,11 @@ namespace DeadlyJenga.DevTools.Editor
                 var actor = bot.GetComponent<IModeActor>()?.ActorId;
                 IEnumerator Third(string file)
                 {
+                    bot.GetComponent<ITeleportable>()?.Teleport(spot, Quaternion.LookRotation(-player.transform.forward));
                     yield return new WaitForSeconds(.8f);
+                    bot.GetComponent<ITeleportable>()?.Teleport(spot, Quaternion.LookRotation(-player.transform.forward));
+                    yield return null;
+                    Note($"{file}: bot {Vector3.Distance(bot.transform.position, spot):F2} m from its spot, auras {AuraCount()}");
                     var bounds = BoundsOf(bot);
                     close.transform.position = bounds.center + (player.transform.right * .8f - player.transform.forward * .3f + Vector3.up * .35f).normalized *
                         (bounds.extents.magnitude / Mathf.Sin(close.fieldOfView * Mathf.Deg2Rad * .5f) * 1.25f);
@@ -531,6 +535,11 @@ namespace DeadlyJenga.DevTools.Editor
                 .Where(c => c.isRootCanvas && c.renderMode == RenderMode.WorldSpace && c.gameObject.activeSelf &&
                     (c.transform.position - view.transform.position).sqrMagnitude < 4)
                 .Select(c => c.gameObject).ToList();
+            // Weapons handed over earlier drop as pickups right in front of the player; keep them out of these views.
+            hidden.AddRange(Object.FindObjectsByType<Transform>(FindObjectsSortMode.None)
+                .Where(t => t.name == "Live equipment model" && t.parent && t.gameObject.activeInHierarchy &&
+                    (t.position - view.transform.position).sqrMagnitude < 16)
+                .Select(t => t.parent.gameObject));
             foreach (var item in hidden) item.SetActive(false);
             try { Shoot(view, file, overlays); }
             finally { foreach (var item in hidden) if (item) item.SetActive(true); }

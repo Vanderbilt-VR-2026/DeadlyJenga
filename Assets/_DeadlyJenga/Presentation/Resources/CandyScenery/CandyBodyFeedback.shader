@@ -74,19 +74,19 @@ Shader "Candy Tropical/Body Feedback"
                 float breath=sin(_FeedbackTime*lerp(1.3,2.6,fatigue))*.018*fatigue;
                 float wobble=(Smooth(float2(angle*1.6+11,_FeedbackTime*.12))-.5)*.07;
                 half shaped=edge+wobble-breath;
-                half inner=lerp(1.08,.62,fatigue);
-                // Two layers: a wide warm-dark penumbra, then a deeper core near the frame.
-                half penumbra=smoothstep(inner-.08,inner+.55,shaped);
-                half core=smoothstep(inner+.22,inner+.7,shaped);
-                penumbra*=penumbra*(3-2*penumbra);
-                Layer(result,half3(.06,.025,.035),penumbra*(.26+.42*fatigue));
-                Layer(result,half3(.008,.004,.014),core*(.35+.55*fatigue));
-                // Warm syrup haze: a caramel band just inside the dark ring, slowly flowing.
+                half inner=lerp(1.04,.6,fatigue);
+                // Warm syrup haze first: a caramel band just inside the dark ring, slowly flowing.
                 float flow=Smooth(float2(angle*3+_FeedbackTime*.35,edge*4-_FeedbackTime*.5))*.6
                     +Smooth(float2(angle*7-_FeedbackTime*.2,edge*9))*.4;
-                half band=smoothstep(inner-.25,inner+.05,shaped)*(1-smoothstep(inner+.1,inner+.45,shaped));
-                Layer(result,half3(1,.62,.3),band*fatigue*(.10+.12*flow));
-                Layer(result,half3(.98,.88,.72),smoothstep(.5,1.1,edge)*fatigue*(.05+.04*flow));
+                half band=smoothstep(inner-.3,inner,shaped)*(1-smoothstep(inner+.05,inner+.3,shaped));
+                Layer(result,half3(1,.6,.28),band*fatigue*(.08+.10*flow));
+                Layer(result,half3(.98,.86,.7),smoothstep(.5,1.1,edge)*fatigue*.03);
+                // Dark tunnel in two layers on top: a soft warm-dark penumbra, then a deep core at the frame.
+                half penumbra=smoothstep(inner-.04,inner+.42,shaped);
+                penumbra*=penumbra*(3-2*penumbra);
+                half core=smoothstep(inner+.14,inner+.52,shaped);
+                Layer(result,half3(.05,.02,.03),penumbra*(.32+.5*fatigue));
+                Layer(result,half3(.006,.003,.012),core*(.4+.55*fatigue));
                 // Sweat: beaded drops that slide at different speeds, darker rim and a bright glint.
                 half near=smoothstep(.5,1.05,edge);
                 float column=floor(uv.x*14);
