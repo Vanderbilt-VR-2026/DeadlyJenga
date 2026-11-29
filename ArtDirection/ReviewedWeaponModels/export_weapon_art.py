@@ -185,7 +185,12 @@ def surface(material):
     alpha = values["Alpha"].default_value
     metal = values["Metallic"].default_value
     smoothness = 1 - values["Roughness"].default_value
-    strength = values["Emission Strength"].default_value
+    # Unity's weapon shader glows as albedo * finish.z. A Blender strength with a black
+    # emission color gives no glow, so scale the strength by how bright the emission
+    # color is compared with the base color (black emission -> no glow).
+    emit = socket_color(values["Emission Color"]) or [0, 0, 0]
+    luma = lambda rgb: .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2]
+    strength = values["Emission Strength"].default_value * luma(emit) / max(.02, luma(color))
     if "prismatic power cell" in material.name.lower():
         return 0, (.24, .46, .89, 1), (.12, .92, .72, 0)
     if "charged crystal" in material.name.lower():

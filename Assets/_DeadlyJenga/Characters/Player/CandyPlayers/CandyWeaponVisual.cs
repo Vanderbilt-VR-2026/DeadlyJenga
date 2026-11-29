@@ -396,6 +396,7 @@ namespace DeadlyJenga.CandyPlayers
             foreach(var part in cosmeticParts)
             {
                 if(!part||!part.sharedMaterial)continue;
+                if(PaintTintSurface(part,light,dark))continue;
                 Color tint;
                 switch(part.sharedMaterial.name)
                 {

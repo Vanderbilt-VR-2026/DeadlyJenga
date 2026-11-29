@@ -27,6 +27,7 @@ namespace DeadlyJenga.CastlePrototype
             if (info.Player != null && !info.Player.gameObject.GetComponent<CandyStaminaHud>()) info.Player.gameObject.AddComponent<CandyStaminaHud>();
             if(info.Player!=null&&!info.Player.gameObject.GetComponent<PowerupHud>())info.Player.gameObject.AddComponent<PowerupHud>();
             if(info.Player!=null&&!info.Player.gameObject.GetComponent<DeadlyJenga.Presentation.CandyDesktopCameraMotion>())info.Player.gameObject.AddComponent<DeadlyJenga.Presentation.CandyDesktopCameraMotion>();
+            if (!sessionObject.GetComponent<DeadlyJenga.Presentation.CandyPowerupAuras>()) sessionObject.AddComponent<DeadlyJenga.Presentation.CandyPowerupAuras>();
             var driver = sessionObject.GetComponent<SessionPresentation>();
             if (!driver) driver = sessionObject.AddComponent<SessionPresentation>();
             driver.Init(info);

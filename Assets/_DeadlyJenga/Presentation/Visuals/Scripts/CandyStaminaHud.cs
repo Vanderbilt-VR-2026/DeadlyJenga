@@ -17,7 +17,9 @@ namespace DeadlyJenga.CastlePrototype
         Vector2 powerupTint;
         EffectType jumpBoost, speedBoost;
         Camera sprintView;
-        float desktopSprint;
+        float desktopSprint, recovering;
+        // Comparison switch for the revised stamina look (off = the original look).
+        public static bool RevisedLook;
         public float Opacity => canvas && canvas.enabled ? state.x : 0;
         public static float TargetOpacity(bool climbing, float grip, bool hidden) =>
             hidden ? 0 : Mathf.SmoothStep(0, 1, 1 - Mathf.Clamp01(grip));
@@ -74,7 +76,9 @@ namespace DeadlyJenga.CastlePrototype
             float sand = player?.sinking == true && !motor.Climbing && !motor.Vaulting
                 ? Mathf.Lerp(.08f, 1, Mathf.Clamp01(player.sinkProgress)) : 0;
             var target = new Vector4(TargetOpacity(motor.Climbing, motor.Stamina, false), health.Damage, comfortSprint ? 1 : 0, sand);
+            float before = state.x;
             state.x = Mathf.MoveTowards(state.x, target.x, Mathf.Max(0, dt) * (target.x > state.x ? 2.5f : .9f));
+            recovering = Mathf.MoveTowards(recovering, state.x < before - .0001f ? 1 : 0, Mathf.Max(0, dt) * 2);
             state.y = health.Damage;
             state.z = Mathf.MoveTowards(state.z, target.z, Mathf.Max(0, dt) * 5);
             state.w = Mathf.MoveTowards(state.w, target.w, Mathf.Max(0, dt) * 3);
@@ -108,6 +112,8 @@ namespace DeadlyJenga.CastlePrototype
             material.SetFloat("_Recovery", health.Healing); material.SetFloat("_Impact", health.Impact);
             material.SetVector("_Bearing", health.Bearing);
             material.SetFloat("_FeedbackTime", Time.unscaledTime % 120);
+            material.SetFloat("_StaminaStyle", RevisedLook ? 1 : 0);
+            material.SetFloat("_StaminaRecover", RevisedLook ? recovering * Mathf.Clamp01(state.x * 4) : 0);
             canvas.enabled = true;
         }
         void UpdateDesktopSprint(IPlayerView view, Component session, bool running, float dt)
@@ -144,6 +150,7 @@ namespace DeadlyJenga.CastlePrototype
             ClearDesktopSprint();
             if (canvas) canvas.enabled = false;
             state = Vector4.zero;
+            recovering = 0;
             powerupTint = Vector2.zero;
             if (health) health.ResetDisplay();
         }
