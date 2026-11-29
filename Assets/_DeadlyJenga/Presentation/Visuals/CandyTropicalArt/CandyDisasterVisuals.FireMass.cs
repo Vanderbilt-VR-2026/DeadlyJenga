@@ -58,7 +58,7 @@ namespace DeadlyJenga.CandyArt
                 fireMasses.Add(Matrix4x4.TRS(center, upright, new Vector3(width, height, 1)));
                 fireMassCentres.Add(bounds.center);
             }
-            if (fireMasses.Count > 0) DrawObjects(fireMasses, quad, fireMassMaterial);
+            if (fireMasses.Count > 0 && (FireLayers & 1) != 0) DrawObjects(fireMasses, quad, fireMassMaterial);
         }
 
         void DestroyFireMasses() { if (fireMassMaterial) Destroy(fireMassMaterial); }

@@ -97,8 +97,9 @@ namespace DeadlyJenga.CandyArt
             }
             if (impactDust.Count > 0 && dustMaterial) DrawObjects(impactDust, quad, dustMaterial);
             if (impactFlashes.Count > 0) { var look = blastMaterial ? blastMaterial : flashMaterial; if (look) DrawObjects(impactFlashes, quad, look); }
+            lastShardCount = 0;
             if (shardKit != null)
-                for (int k = 0; k < shardKit.Length; k++) { if (shardDraws[k].Count > 0) DrawObjects(shardDraws[k], shardKit[k], chipLook); shardDraws[k].Clear(); }
+                for (int k = 0; k < shardKit.Length; k++) { lastShardCount += shardDraws[k].Count; if (shardDraws[k].Count > 0) DrawObjects(shardDraws[k], shardKit[k], chipLook); shardDraws[k].Clear(); }
         }
 
         void DestroyImpacts()

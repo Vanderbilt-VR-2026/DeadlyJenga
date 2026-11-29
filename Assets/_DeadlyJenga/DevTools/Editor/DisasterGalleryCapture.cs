@@ -19,7 +19,7 @@ namespace DeadlyJenga.DevTools.Editor
     // Run in batch: -executeMethod DeadlyJenga.DevTools.Editor.DisasterGalleryCapture.RunBatch
     // Pictures go to Logs/Captures/<time>-Disaster-Gallery with a contact sheet. Changes nothing in the project.
     [InitializeOnLoad]
-    public static class DisasterGalleryCapture
+    public static partial class DisasterGalleryCapture
     {
         const string Key = "DisasterGalleryCapture";
         static IEnumerator run;
@@ -69,6 +69,11 @@ namespace DeadlyJenga.DevTools.Editor
         // and replay (triggered again), from an overview and a player-eye camera, with the pixel audit on each frame.
         [MenuItem("Tools/Deadly Jenga/Captures/Disaster Phases (Play Mode)")]
         public static void RunPhasesBatch() => Start("Phases");
+
+        // Diagnosis for the fire and meteor look: fire layers one at a time at the peak, then the meteor shower and
+        // Planet Killer from pre-impact through contact, shards and aftermath (near and overview), plus frame bursts.
+        [MenuItem("Tools/Deadly Jenga/Captures/Fire + Meteor Diagnosis (Play Mode)")]
+        public static void RunDiagnoseBatch() => Start("Diagnose");
 
         static void Start(string only)
         {
@@ -138,6 +143,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (only == "TsunamiSkins") { yield return SkinShots(session); DemoDisasters.StopAll(session); yield break; }
             if (only == "RainSkins") { yield return RainSkinShots(session); DemoDisasters.StopAll(session); yield break; }
             if (only == "Phases") { yield return PhaseShots(session); DemoDisasters.StopAll(session); yield break; }
+            if (only == "Diagnose") { yield return DiagnoseShots(session); DemoDisasters.StopAll(session); yield break; }
             if (only == "MeteorImpacts")
             {
                 foreach (var meteorName in new[] { "MeteorShower", "PlanetKillerMeteor" })
@@ -372,6 +378,12 @@ namespace DeadlyJenga.DevTools.Editor
         static void PhasePair(CastlePlaySession session, string kind, string phase, float r)
         {
             Shot(session, kind + "-" + phase + "-overview", false);
+            View(session, kind + "-" + phase + "-player-eye", PlayerEye(r, out var target), target, 75);
+        }
+
+        // A player standing on open ground outside the castle, looking at the disaster.
+        static Vector3 PlayerEye(float r, out Vector3 target)
+        {
             var world = Services.World; var focus = Focus(out bool found);
             // Stand on open ground (or the water line) outside the castle, not on top of blocks.
             // World.Radius can be smaller than the built castle, so measure the blocks along the view line.
@@ -382,7 +394,8 @@ namespace DeadlyJenga.DevTools.Editor
             if (Physics.Raycast(eye + Vector3.up * 50, Vector3.down, out var hit, 120, 1 << Layers.Surface)) eye = hit.point;
             else { float water = world.WaterHeight(eye); eye.y = float.IsFinite(water) ? water : world.Center.y; }
             eye += Vector3.up * 1.7f;
-            View(session, kind + "-" + phase + "-player-eye", eye, found ? Vector3.Lerp(world.Center + Vector3.up * world.TopHeight * .3f, focus, .5f) : world.Center + Vector3.up * world.TopHeight * .3f, 75);
+            target = found ? Vector3.Lerp(world.Center + Vector3.up * world.TopHeight * .3f, focus, .5f) : world.Center + Vector3.up * world.TopHeight * .3f;
+            return eye;
         }
 
         static IEnumerator RainSkinShots(CastlePlaySession session)

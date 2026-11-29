@@ -308,7 +308,9 @@ namespace DeadlyJenga.CandyArt
                 }
             }
             foreach(var renderer in oldCharred)charred.Remove(renderer);
-            DrawObjects(fireShells,fireCube,fireShell);DrawObjects(fireTips,fireTongueMesh,fireTongue);DrawObjects(fireLowTips,fireLowTongueMesh,fireTongue);DrawObjects(smoulders,quad,smoulderMaterial);DrawObjects(fireSmokePuffs,quad,fireSmoke);
+            if((FireLayers&2)!=0)DrawObjects(fireShells,fireCube,fireShell);
+            if((FireLayers&4)!=0){DrawObjects(fireTips,fireTongueMesh,fireTongue);DrawObjects(fireLowTips,fireLowTongueMesh,fireTongue);}
+            if((FireLayers&8)!=0){DrawObjects(smoulders,quad,smoulderMaterial);DrawObjects(fireSmokePuffs,quad,fireSmoke);}
         }
         void UpdateFireGlow()
         {

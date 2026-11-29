@@ -49,7 +49,7 @@ namespace DeadlyJenga.CandyArt
                 tailMaterial.SetColor("_TailTint", IcyMeteors() ? new Color(.62f, .85f, 1f, .85f) : Color.white);
                 DrawObjects(meteorTails, quad, tailMaterial);
             }
-            meteorTails.Clear();
+            lastTailCount = meteorTails.Count; meteorTails.Clear();
         }
 
         void DestroyMeteorTails() { if (tailMaterial) Destroy(tailMaterial); }
