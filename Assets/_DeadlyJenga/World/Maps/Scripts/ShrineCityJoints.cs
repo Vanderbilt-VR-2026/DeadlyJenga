@@ -121,7 +121,9 @@ namespace DeadlyJenga.CastlePrototype
             var body = who ? who.GetComponentInParent<Rigidbody>() : null;
             if (!IsFrozen(body)) return;
             Release(body, "pushed");
-            body.AddForce(force, ForceMode.VelocityChange);   // the push hit a kinematic body and did nothing; apply it now
+            // The push met a kinematic body and did nothing. Apply it as the velocity change it is, directly on the now-dynamic body,
+            // so it is not lost on the step the body stops being kinematic.
+            body.linearVelocity += force;
         }
 
         // Called by ShrineCityFrozenContact when something hits a frozen body.
