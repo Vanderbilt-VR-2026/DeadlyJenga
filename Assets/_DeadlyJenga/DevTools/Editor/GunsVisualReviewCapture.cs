@@ -511,6 +511,22 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return Third("Aura-3p-jump.jpg");
                 botEffects?.Apply(new Effect { type = speed, strength = 1, duration = 8 });
                 yield return Third("Aura-3p-both.jpg");
+                // The floor ring must lie flat under the feet (its normal near world up, all points level).
+                var floorRing = Object.FindObjectsByType<LineRenderer>(FindObjectsSortMode.None)
+                    .Where(l => l.name == "Jump floor ring" && l.enabled)
+                    .OrderBy(l => (l.transform.position - bot.transform.position).sqrMagnitude).FirstOrDefault();
+                if (floorRing)
+                {
+                    var points = new Vector3[floorRing.positionCount];
+                    floorRing.GetPositions(points);
+                    for (int i = 0; i < points.Length; i++) points[i] = floorRing.transform.TransformPoint(points[i]);
+                    float rise = points.Max(p => p.y) - points.Min(p => p.y);
+                    float upright = Mathf.Abs(Vector3.Dot(floorRing.transform.forward, Vector3.up));
+                    float width = points.Max(p => p.x) - points.Min(p => p.x);
+                    Check(upright > .95f && rise < .05f && width > .2f,
+                        $"The jump floor ring lies flat (normal·up {upright:F2}, height spread {rise:F3} m, width {width:F2} m)");
+                }
+                else Check(false, "The jump floor ring is shown under the bot");
                 if (auraType != null)
                 {
                     var args = new object[] { actor, null };
