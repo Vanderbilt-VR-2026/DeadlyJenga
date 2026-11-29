@@ -427,7 +427,9 @@ namespace DeadlyJenga.DevTools.Editor
 
             // Stand the survivor on the west respawn point (x < 0, next to the training grounds) for the transfer every time:
             // the respawn point is random, and the west one is where a frozen-body release broke the copy (fee69e53).
-            { var at = player.transform.position; if (at.x > 0) { player.Place(new Vector3(-at.x, at.y, at.z), Quaternion.identity); yield return Wait(.5f); } }
+            // The exact west match spawn the game used in fee69e53 (a mirrored point is 0.4 m off and can press into a deck).
+            { var west = map.transform.position + new Vector3(-19.73f, 10.82f - map.transform.position.y, 7.10f - map.transform.position.z);
+              if (player.transform.position.x > 0) { player.Place(west, Quaternion.identity); yield return Wait(.5f); } }
             // Transfer: the layout round-trips through the multiplayer save and rebuild
             string saved = map.SaveLayout();
             bool loaded = map.LoadLayout(saved, map.Bodies.Count, new Pose(map.transform.position, map.transform.rotation), map.transform.lossyScale);
@@ -437,13 +439,22 @@ namespace DeadlyJenga.DevTools.Editor
             map = Map();
             var copied = map.Bodies.Select(b => b ? b.position : Vector3.zero).ToArray();
             int copiedJoints = map.GetComponentsInChildren<FixedJoint>().Length;
-            { var who = Services.Session?.Player; if (who != null) Line($"TRANSFER survivor at {who.transform.position}"); }
+            string Under()
+            {
+                var who = Services.Session?.Player; if (who == null) return "no survivor";
+                var at = who.transform.position; string on = "nothing";
+                if (Physics.Raycast(at + Vector3.up * .5f, Vector3.down, out var hit, 4, ~0, QueryTriggerInteraction.Ignore))
+                { var rb = hit.collider.attachedRigidbody; int k = rb ? map.Bodies.IndexOf(rb) : -1; on = k >= 0 ? $"{ShrineCityLayout.Building(k)}/{ShrineCityLayout.BodyId(k)}" : hit.collider.name; }
+                return $"survivor at {at} on {on}";
+            }
+            Line("TRANSFER " + Under());
             Line($"TRANSFER trackers={map.GetComponentsInChildren<ShrineCityJoints>().Length} joints={copiedJoints}");
             yield return Timed("transferred stand", 10);
             Line($"SLEEP after the transferred stand: awake={Awake(map)}");
             int copiedFell = map.Bodies.Select((b, i) => b && Vector3.Distance(b.position, copied[i]) > 1 ? 1 : 0).Sum();
             int copiedBroken = copiedJoints - map.GetComponentsInChildren<FixedJoint>().Length;
             Line($"TRANSFER STAND fell>1m={copiedFell} jointsBroken={copiedBroken}");
+            Line("TRANSFER after the stand: " + Under());
             var copyTracker = map.GetComponentInChildren<ShrineCityJoints>();
             // Logs first: a failed check stops the run.
             if (copyTracker) Line($"FROZEN transferred town: frozen={copyTracker.FrozenCount} released={copyTracker.ReleasedCount} maxReleaseJump={copyTracker.MaxReleaseJump * 100:F1} cm");
