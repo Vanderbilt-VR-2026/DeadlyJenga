@@ -254,8 +254,33 @@ namespace DeadlyJenga.DevTools.Editor
                      $"meanSpeed={(awake.Count > 0 ? awake.Average(b => b.linearVelocity.magnitude) : 0):F4} m/s meanSpin={(awake.Count > 0 ? awake.Average(b => b.angularVelocity.magnitude) : 0):F4} rad/s" +
                      (fastest ? $" fastest={fastest.name} v={fastest.linearVelocity.magnitude:F4} w={fastest.angularVelocity.magnitude:F4} energy/mass={0.5f * fastest.linearVelocity.sqrMagnitude:F5}" : ""));
             }
-            var first = dynamic.Where(b => !b.IsSleeping()).Take(5).Select(b => { int i = map.Bodies.IndexOf(b); return $"{ShrineCityLayout.Building(i)}/{ShrineCityLayout.BodyId(i)} wet={Wet(b)}"; });
-            Line("WAKE sample awake bodies: " + string.Join("; ", first));
+            // Bodies whose colliders overlap a neighbour fight the depenetration push forever and keep their island awake.
+            var index = new Dictionary<Rigidbody, int>(); for (int i = 0; i < map.Bodies.Count; i++) if (map.Bodies[i]) index[map.Bodies[i]] = i;
+            var pairs = new Dictionary<(int, int), float>(); var near = new Collider[64];
+            var joined = new HashSet<(Rigidbody, Rigidbody)>();   // joined bodies do not collide with each other
+            foreach (var jt in map.GetComponentsInChildren<FixedJoint>()) if (jt.connectedBody && !jt.enableCollision) { var x = jt.GetComponent<Rigidbody>(); joined.Add((x, jt.connectedBody)); joined.Add((jt.connectedBody, x)); }
+            foreach (var body in map.Bodies)
+            {
+                if (!body) continue;
+                foreach (var a in body.GetComponentsInChildren<BoxCollider>())
+                {
+                    if (!a.enabled || a.isTrigger || a.attachedRigidbody != body) continue;
+                    int n = Physics.OverlapBoxNonAlloc(a.bounds.center, a.bounds.extents, near, Quaternion.identity, 1 << a.gameObject.layer, QueryTriggerInteraction.Ignore);
+                    for (int k = 0; k < n; k++)
+                    {
+                        var b = near[k]; var other = b.attachedRigidbody;
+                        if (!other || other == body || !index.TryGetValue(other, out int j) || (body.isKinematic && other.isKinematic) || joined.Contains((body, other))) continue;
+                        int i = index[body]; var key = i < j ? (i, j) : (j, i);
+                        if (Physics.ComputePenetration(a, a.transform.position, a.transform.rotation, b, b.transform.position, b.transform.rotation, out _, out float depth) && depth > .01f)
+                            pairs[key] = Mathf.Max(pairs.TryGetValue(key, out var d) ? d : 0, depth);
+                    }
+                }
+            }
+            Line($"OVERLAP body pairs penetrating more than 1 cm: {pairs.Count}");
+            foreach (var p in pairs.OrderByDescending(p => p.Value).Take(25))
+                Line($"  {p.Value * 100,5:F1} cm  {ShrineCityLayout.Building(p.Key.Item1)}/{ShrineCityLayout.BodyId(p.Key.Item1)}  <>  {ShrineCityLayout.Building(p.Key.Item2)}/{ShrineCityLayout.BodyId(p.Key.Item2)}");
+            var first = dynamic.Where(b => !b.IsSleeping()).OrderByDescending(b => b.linearVelocity.sqrMagnitude).Take(8).Select(b => { int i = map.Bodies.IndexOf(b); return $"{ShrineCityLayout.Building(i)}/{ShrineCityLayout.BodyId(i)} v={b.linearVelocity.magnitude:F3}"; });
+            Line("WAKE fastest awake bodies: " + string.Join("; ", first));
         }
 
         static int Awake(CastleGenerator map) => map.Bodies.Count(b => b && !b.isKinematic && !b.IsSleeping());
