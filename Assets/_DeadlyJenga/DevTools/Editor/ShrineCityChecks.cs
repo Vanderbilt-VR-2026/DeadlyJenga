@@ -437,8 +437,10 @@ namespace DeadlyJenga.DevTools.Editor
             }
             var westSpawn = map.transform.position + new Vector3(-19.73f, 10.82f - map.transform.position.y, 7.10f - map.transform.position.z);
             var survivorObject = player.transform.gameObject;
+            // A real spawn: the round's own spawn point for this survivor, computed against the town as it stands now.
+            Vector3 GameSpawn() => session.Modes.SpawnPoint(-1, 0, "survivor", session.Modes.LocalActorId);
             int armAFell = -1, armABroken = -1;
-            foreach (var arm in new[] { "A", "B", "C" })
+            foreach (var arm in new[] { "A", "A2", "B", "C" })
             {
                 // A: survivor parked (inactive) through the rebuild and the stand: the town alone.
                 // B: rebuild with nobody on the town, then the survivor placed on the exact west spawn once the town has settled.
@@ -447,12 +449,9 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     // Make sure the survivor really stands on the west spawn (a respawn can move it after a Place).
                     survivorObject.SetActive(true);
-                    for (int tries = 0; tries < 3; tries++)
-                    {
-                        player.Place(westSpawn, Quaternion.identity); yield return Wait(1);
-                        if (Vector3.Distance(player.transform.position, westSpawn) < .5f) break;
-                    }
-                    Line($"TRANSFER C placed: {Under()} ({Vector3.Distance(player.transform.position, westSpawn):F2} m from the west spawn)");
+                    var cSpawn = GameSpawn();
+                    player.Place(cSpawn, Quaternion.identity); yield return Wait(1);
+                    Line($"TRANSFER C spawned through the round's spawn point {cSpawn}: {Under()} ({Vector3.Distance(player.transform.position, cSpawn):F2} m from it)");
                     yield return Wait(4);
                 }
                 else survivorObject.SetActive(false);
@@ -461,6 +460,7 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return Wait(1);
                 map = Map();
                 if (arm == "A") Check(loaded && map.Bodies.Count == ShrineCityLayout.BodyCount, "Layout transfer: SaveLayout/LoadLayout rebuilds the same bodies");
+                // A2 repeats the empty rebuild: an empty copy once lost 459 joints by itself (79cf9756 arm B).
                 var armTracker = map.GetComponentInChildren<ShrineCityJoints>();
                 int rebuiltJoints = map.GetComponentsInChildren<FixedJoint>().Length;
                 bool placeB = true;
@@ -472,12 +472,25 @@ namespace DeadlyJenga.DevTools.Editor
                     Line($"TRANSFER B empty copy before the spawn: joints {rebuiltJoints} -> {nowJoints}, slept at t={(armTracker ? armTracker.SleptAt : -1):F1}s (still moving {(armTracker ? armTracker.StillMoving : -1)})");
                     if (armTracker) foreach (var b in armTracker.BreakLog.Take(15)) Line("  B empty broke " + b);
                     placeB = nowJoints >= rebuiltJoints - 5;
-                    if (placeB) { survivorObject.SetActive(true); player.Place(westSpawn, Quaternion.identity); yield return Wait(.2f); }
+                    if (placeB)
+                    {
+                        survivorObject.SetActive(true);
+                        var bSpawn = GameSpawn();
+                        player.Place(bSpawn, Quaternion.identity);
+                        // First steps after the spawn: how fast the survivor and the body under it move (a depenetration kick shows here).
+                        for (int k = 0; k < 3; k++)
+                        {
+                            yield return new WaitForFixedUpdate();
+                            var under = Physics.Raycast(player.transform.position + Vector3.up * .5f, Vector3.down, out var hitB, 4, ~0, QueryTriggerInteraction.Ignore) ? hitB.rigidbody : null;
+                            var mover = player.transform.GetComponentInParent<Rigidbody>();
+                            Line($"TRANSFER B step {k + 1} after spawning at {bSpawn}: survivor speed {(mover ? mover.linearVelocity.magnitude : -1):F2} m/s, body under {(under ? under.name : "none")} speed {(under ? under.linearVelocity.magnitude : 0):F2} m/s");
+                        }
+                    }
                     else Line("TRANSFER B skipped the spawn: the empty copy had already lost joints");
                 }
                 var copied = map.Bodies.Select(b => b ? b.position : Vector3.zero).ToArray();
                 int copiedJoints = map.GetComponentsInChildren<FixedJoint>().Length;
-                int brokeBefore = armTracker && arm != "B" ? 0 : armTracker ? armTracker.BreakLog.Count : 0;
+                int brokeBefore = arm == "B" && armTracker ? armTracker.BreakLog.Count : 0;
                 float height = player.transform.position.y;
                 Line($"TRANSFER {arm} start: joints={copiedJoints} survivor {(survivorObject.activeSelf ? Under() : "parked")}");
                 yield return Timed($"transferred stand {arm}", 10);
@@ -486,12 +499,12 @@ namespace DeadlyJenga.DevTools.Editor
                 Line($"TRANSFER {arm} stand: fell>1m={armFell} jointsBroken={armBroken} awake={Awake(map)} slept at t={(armTracker ? armTracker.SleptAt : -1):F1}s (still moving {(armTracker ? armTracker.StillMoving : -1)})" +
                      (survivorObject.activeSelf ? $"; survivor height change {player.transform.position.y - height:F2} m, {Under()}" : ""));
                 if (armTracker) foreach (var b in armTracker.BreakLog.Skip(brokeBefore).Take(15)) Line($"  {arm} broke " + b);
-                if (arm == "A") { armAFell = armFell; armABroken = armBroken; }
+                if (arm == "A" || arm == "A2") { armAFell = Mathf.Max(armAFell, armFell); armABroken = Mathf.Max(armABroken, armBroken); }
             }
             survivorObject.SetActive(true);
             // The town alone (arm A) must stand and keep its joints; B and C are logged for the spawn and reset cases.
-            Check(armAFell == 0, "The transferred town stands 10 s (no body falls more than 1 m)");
-            Check(armABroken <= 5, $"The transferred town keeps its joints while standing ({armABroken} broke; fresh stands break 0-2)");
+            Check(armAFell == 0, "The transferred town stands 10 s, twice (no body falls more than 1 m)");
+            Check(armABroken <= 5, $"The transferred town keeps its joints while standing, twice (worst {armABroken} broke; fresh stands break 0-2)");
             }
             if (!physics) yield break;
 
