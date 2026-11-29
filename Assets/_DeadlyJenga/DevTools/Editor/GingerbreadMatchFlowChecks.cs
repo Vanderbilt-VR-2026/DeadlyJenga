@@ -162,9 +162,16 @@ namespace DeadlyJenga.DevTools.Editor
             camera.enabled = false; camera.farClipPlane = 500; camera.nearClipPlane = .05f;
             int jointsStart = map.GetComponentsInChildren<FixedJoint>().Length;
             Line($"MATCH mode={session.Modes.Rules.mode} bodies={map.Blocks.Count} joints={jointsStart} starting overlaps ignored={map.StartingOverlapCount} bots={session.SurvivorBots?.Members?.Count() ?? 0}");
-            Begin(); yield return Wait(5); Timed("round start settle (glue calibrates after 2.5 s)");
+            // Stand: 10 s of game time untouched (glue calibrates after 2.5 s).
+            var standStart = map.Blocks.Select(b => b.position).ToArray();
+            Begin(); yield return Wait(10); Timed("untouched stand");
+            var standTravel = map.Blocks.Select((b, i) => (d: Vector3.Distance(b.position, standStart[i]), drop: standStart[i].y - b.position.y)).ToList();
+            int standJoints = map.GetComponentsInChildren<FixedJoint>().Length;
+            Line($"STAND dropped>0.5m={standTravel.Count(t => t.drop > .5f)} maxTravel={standTravel.Max(t => t.d):F3}m joints={standJoints} of {jointsStart}");
+            Check(standTravel.Count(t => t.drop > .5f) == 0 && standTravel.Max(t => t.d) < 1 && standJoints >= jointsStart * .97f,
+                "Town stands untouched for 10 game s in the round (no body drops 0.5 m, max travel under 1 m, 97% of glue kept)");
             Materials(map);
-            Overview("01-round-start-overview"); Street("02-round-start-street");
+            Views(map, "intact");
 
             // 3. Spawn where the round put the survivor, then a fall onto the lethal snow floor and the respawn.
             float water = map.WaterHeight(map.Center);
@@ -223,6 +230,8 @@ namespace DeadlyJenga.DevTools.Editor
                 Line("EARTHQUAKE launch: " + demo.LaunchDisaster(quake));
                 for (until = Time.realtimeSinceStartup + 60; started < 0 && Time.realtimeSinceStartup < until;) yield return null;
                 Check(started >= 0, "The Earthquake starts in the round (" + demo.Status + ")");
+                for (until = Time.realtimeSinceStartup + 300; ended < 0 && Time.time - started < 10 && Time.realtimeSinceStartup < until;) yield return null;
+                Overview("20-mid-collapse-overview"); Street("21-mid-collapse-street");
                 for (until = Time.realtimeSinceStartup + 600; ended < 0 && Time.realtimeSinceStartup < until;) yield return null;
             }
             finally { GameEvents.HazardStarted -= OnStart; GameEvents.HazardEnded -= OnEnd; }
@@ -235,7 +244,7 @@ namespace DeadlyJenga.DevTools.Editor
             int broken = jointsBefore - map.GetComponentsInChildren<FixedJoint>().Length;
             float benDrop = benTopY - benTop.position.y, keepDrop = keepTopY - keepTop.position.y;
             Line($"COLLAPSE fell>1m={fell} of {before.Length} jointsBroken={broken} of {jointsBefore} bigBenTopDrop={benDrop:F2}m keepTopDrop={keepDrop:F2}m");
-            Overview("03-collapse-overview"); BigBen("04-collapse-bigben"); Castle("05-collapse-castle");
+            Views(map, "post-collapse"); BigBen("34-post-collapse-bigben"); Castle("35-post-collapse-castle");
             Check(fell >= 20 && broken >= 20, "Gameplay forces collapse the town (20+ bodies fall over 1 m, 20+ glue joints break)");
             Check(benDrop > 1 && keepDrop > 1, "Big Ben and the castle keep both come down (top drop over 1 m)");
             Check(session.Modes.Frame.phase == RoundPhase.Playing, $"The round is still Playing after the collapse ({session.Modes.Frame.phase})");
@@ -310,6 +319,24 @@ namespace DeadlyJenga.DevTools.Editor
             string path = Path.GetFullPath(Folder + "/" + name + ".png");
             MapLiveCapture.RenderNow(camera, 1440, 960, path);
             Debug.Log("CAPTURE FILE " + path);
+        }
+        // The approved Moonlit Sugar reference is painted over the Overview camera (1440x960, fov 55).
+        static void Views(GingerbreadKingdom map, string label)
+        {
+            string n = label == "intact" ? "1" : "3";
+            Overview(n + "0-" + label + "-overview");
+            Street(n + "1-" + label + "-street");
+            Shot(n + "2-" + label + "-path-to-castle", new Vector3(2, 1.7f, -14), new Vector3(7, 5, 22), 70);
+            // A lit window at player height: the window piece nearest the street spawn, seen from 5 m.
+            var spawn = map.SafeSpawnPoint();
+            var window = map.GetComponentsInChildren<MeshRenderer>()
+                .Where(r => r.sharedMaterials.Any(m => m && m.name.Contains("amber")))
+                .OrderBy(r => Vector3.Distance(r.bounds.center, spawn)).FirstOrDefault();
+            if (!window) { Line("VIEW no window renderer found"); return; }
+            var c = window.bounds.center; var away = Vector3.ProjectOnPlane(spawn - c, Vector3.up).normalized;
+            if (away.sqrMagnitude < .1f) away = Vector3.back;
+            var eye = c + away * (window.bounds.extents.magnitude + 5); eye.y = Mathf.Max(1.7f, window.bounds.min.y + 1.7f);
+            Shot(n + "3-" + label + "-window", eye, new Vector3(c.x, eye.y + 1, c.z), 65);
         }
         static void Street(string name) => Shot(name, new Vector3(-4.8f, 1.6f, -33.2f), new Vector3(-6, 6, -5), 70);
         static void BigBen(string name) => Shot(name, new Vector3(-3, 9, -44), new Vector3(-9, 22, -14), 62);

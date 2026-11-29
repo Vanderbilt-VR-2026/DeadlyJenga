@@ -25,16 +25,16 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
-    - _AuroraStrength: 0.2
+    - _AuroraStrength: 0
     - _CloudCover: 0.18
-    - _Stars: 0.75
+    - _Stars: 1
     m_Colors:
     - _Aurora: {r: 0.1, g: 0.65, b: 0.46, a: 1}
     - _Cloud: {r: 0.22, g: 0.2, b: 0.34, a: 1}
-    - _Horizon: {r: 0.12, g: 0.22, b: 0.36, a: 1}
+    - _Horizon: {r: 0.2, g: 0.15, b: 0.38, a: 1}
     - _MoonDirection: {r: -0.19, g: 0.13, b: 1, a: 0}
     - _SunColor: {r: 0.75, g: 0.35, b: 0.2, a: 1}
     - _SunDirection: {r: -0.7, g: 0.08, b: -0.4, a: 0}
-    - _Zenith: {r: 0.018, g: 0.035, b: 0.12, a: 1}
+    - _Zenith: {r: 0.012, g: 0.028, b: 0.11, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
