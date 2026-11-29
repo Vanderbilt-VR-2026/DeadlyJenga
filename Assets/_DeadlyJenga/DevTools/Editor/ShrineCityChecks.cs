@@ -69,7 +69,8 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key + "Local", MatchSetup.StartLocalSession);
             SessionState.SetBool(Key, true);
             MatchSetup.StartLocalSession = false;
-            EditorSceneManager.OpenScene(ProjectPath.Find("Lobby.unity"));
+            // The quake part starts in Game.unity: the lobby path is covered by the art part, and the slow quake needs the time.
+            EditorSceneManager.OpenScene(ProjectPath.Find(part == "quake" ? "Game.unity" : "Lobby.unity"));
             EditorApplication.EnterPlaymode();
         }
 
@@ -145,20 +146,28 @@ namespace DeadlyJenga.DevTools.Editor
         sealed class PhaseCost
         {
             ProfilerRecorder physics = ProfilerRecorder.StartNew(ProfilerCategory.Physics, "Physics.Simulate");
-            ProfilerRecorder render = ProfilerRecorder.StartNew(ProfilerCategory.Render, "PostLateUpdate.FinishFrameRendering");
-            double physicsMs, renderMs; int frames, steps; float real = Time.realtimeSinceStartup, game = Time.time;
+            ProfilerRecorder render = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Camera.Render");
+            ProfilerRecorder fixedScripts = ProfilerRecorder.StartNew(ProfilerCategory.Scripts, "FixedBehaviourUpdate");
+            ProfilerRecorder batches = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Batches Count");
+            ProfilerRecorder setPass = ProfilerRecorder.StartNew(ProfilerCategory.Render, "SetPass Calls Count");
+            ProfilerRecorder triangles = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Triangles Count");
+            double physicsMs, renderMs, scriptMs, batchSum, setPassSum, triSum; int frames, steps; float real = Time.realtimeSinceStartup, game = Time.time;
             public void Sample()
             {
                 frames++;
                 if (physics.Valid && physics.LastValue > 0) { physicsMs += physics.LastValue / 1e6; steps++; }
                 if (render.Valid) renderMs += render.LastValue / 1e6;
+                if (fixedScripts.Valid) scriptMs += fixedScripts.LastValue / 1e6;
+                if (batches.Valid) batchSum += batches.LastValue;
+                if (setPass.Valid) setPassSum += setPass.LastValue;
+                if (triangles.Valid) triSum += triangles.LastValue;
             }
             public string End(string label)
             {
                 float r = Time.realtimeSinceStartup - real, g = Time.time - game;
-                physics.Dispose(); render.Dispose();
+                physics.Dispose(); render.Dispose(); fixedScripts.Dispose(); batches.Dispose(); setPass.Dispose(); triangles.Dispose();
                 int n = Mathf.Max(1, frames);
-                return $"COST {label} frames={frames} frameMs={1000 * r / n:F1} physicsMs/frame={physicsMs / n:F1} renderMs/frame={renderMs / n:F1} physicsShare={(r > 0 ? physicsMs / 1000 / r : 0):P0} renderShare={(r > 0 ? renderMs / 1000 / r : 0):P0} game={g:F1}s real={r:F1}s";
+                return $"COST {label} frames={frames} frameMs={1000 * r / n:F1} physicsMs/frame={physicsMs / n:F1} fixedScriptsMs/frame={scriptMs / n:F1} cameraRenderMs/frame={renderMs / n:F1} physicsShare={(r > 0 ? physicsMs / 1000 / r : 0):P0} batches={batchSum / n:F0} setPass={setPassSum / n:F0} triangles={triSum / n:F0} game={g:F1}s real={r:F1}s";
             }
         }
         static PhaseCost cost;
@@ -351,9 +360,20 @@ namespace DeadlyJenga.DevTools.Editor
         {
             bool intact = part != "quake", quaking = part != "art";
             Application.runInBackground = true; AudioListener.volume = 0;
+            float until;
+            if (!intact)
+            {
+                // Game.unity directly, then Shrine City in the demo mode (as the lobby would choose it)
+                for (until = Time.realtimeSinceStartup + 45; !Object.FindFirstObjectByType<CastlePlaySession>() && Time.realtimeSinceStartup < until;) yield return null;
+                yield return Wait(4);
+                if (Services.Session?.SurvivorBots != null) { Services.Session.SurvivorBots.AutoFill = false; Services.Session.SurvivorBots.Clear(); }
+                yield return LoadMap();
+            }
+            else
+            {
             // 1. Lobby: choose the demo mode, then Shrine City, through the room's match settings
             IslandLobby lobby = null;
-            float until = Time.realtimeSinceStartup + 60;
+            until = Time.realtimeSinceStartup + 60;
             while (!((lobby = IslandLobby.Current) && lobby.Player != null && lobby.Room && lobby.Room.Catalog) && Time.realtimeSinceStartup < until) yield return null;
             Check(lobby && lobby.Room && lobby.Room.Catalog, "Lobby.unity loads with its match room");
             var room = lobby.Room;
@@ -370,6 +390,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return Wait(1);
             Check(room.MapIndex == mapIndex && room.ModeIndex == mode && room.CanLaunch, "Lobby match settings select Shrine City (demo) and can launch");
             room.Launch();
+            }
 
             // 2. Game.unity: the real round on Shrine City
             CastlePlaySession session = null;
@@ -379,7 +400,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if (session && session.Modes && session.Player != null) break;
                 yield return null;
             }
-            Check(session && session.Modes && session.Player != null, "Launching from the lobby loads Game.unity with a match session");
+            Check(session && session.Modes && session.Player != null, intact ? "Launching from the lobby loads Game.unity with a match session" : "Game.unity has a match session");
             CastleGenerator map = null;
             for (until = Time.realtimeSinceStartup + 60; !(map = Map()) && Time.realtimeSinceStartup < until;) yield return null;
             Check(map && map.Bodies.Count == ShrineCityLayout.BodyCount, $"Game.unity builds Shrine City from the lobby choice ({ShrineCityLayout.BodyCount} bodies)");
@@ -393,6 +414,12 @@ namespace DeadlyJenga.DevTools.Editor
             int artBefore = ArtChecks(map, "intact");
             if (intact)
             {
+            // Render cost: the same 3 game seconds with the art shown, then hidden.
+            var artLooks = map.Bodies.Where(b => b).SelectMany(b => b.GetComponentsInChildren<MeshRenderer>(true)).Where(r => r.name == ShrineCityArt.ChildName).ToList();
+            yield return Timed("art shown", 3);
+            foreach (var r in artLooks) r.enabled = false;
+            yield return Timed("art hidden", 3);
+            foreach (var r in artLooks) r.enabled = true;
             CheckLit(CaptureStreet(map, "ShrineCity-Match-Street-Intact.png"), "street, intact");
             CheckLit(Capture(map, "ShrineCity-Match-Overview-Intact.png"), "overview, intact");
             CheckLit(CaptureShore(map, "ShrineCity-Match-Shoreline-Intact.png"), "shoreline, intact");
