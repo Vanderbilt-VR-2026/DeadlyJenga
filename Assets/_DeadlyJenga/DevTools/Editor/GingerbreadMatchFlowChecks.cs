@@ -215,6 +215,16 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return Wait(.5f);
             }
             Timed("blaster volleys");
+            // Players keep shooting the keep until it comes down: up to 12 more volleys up its height.
+            Begin(); int extra = 0;
+            while (keepTopY - keepTop.position.y < 1 && extra < 12)
+            {
+                Blast(map, keepBase, hand); Blast(map, keepBase + Vector3.up * 10, hand); Blast(map, keepBase + Vector3.up * 20, hand);
+                extra++; yield return Wait(.5f);
+            }
+            yield return Wait(2);
+            Line($"KEEP extra volleys until the keep top dropped 1 m: {extra} (drop {keepTopY - keepTop.position.y:F2} m)");
+            Timed("keep volleys");
 
             var demo = Services.Session.Demo;
             Check(demo != null && demo.DemoMode && demo.CanCommand, "The round's disaster controls are available");
@@ -332,7 +342,9 @@ namespace DeadlyJenga.DevTools.Editor
             var roots = canvases.Where(c => c.transform.parent).Select(c => c.transform.parent).ToList();
             var rig = Services.Session?.Player?.transform; if (rig) roots.Add(rig.root);
             var view = Services.Session?.ActiveCamera; if (view) roots.Add(view.transform.root);
-            var frames = roots.SelectMany(t => t.GetComponentsInChildren<Renderer>())
+            // Anything else right in front of the lens (the menu panel) is hidden too.
+            var near = Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None).Where(r => r.bounds.SqrDistance(eye) < 16);
+            var frames = roots.SelectMany(t => t.GetComponentsInChildren<Renderer>()).Concat(near)
                 .Where(r => r.enabled && !r.GetComponentInParent<GingerbreadKingdom>()).Distinct().ToList();
             foreach (var c in canvases) c.enabled = false;
             foreach (var r in frames) r.enabled = false;

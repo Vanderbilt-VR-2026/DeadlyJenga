@@ -77,7 +77,7 @@ MonoBehaviour:
   fogStart: 80
   fogEnd: 320
   ambientSky: {r: 0.16, g: 0.26, b: 0.52, a: 1}
-  ambientEquator: {r: 0.2, g: 0.2, b: 0.3, a: 1}
+  ambientEquator: {r: 0.32, g: 0.26, b: 0.28, a: 1}
   ambientGround: {r: 0.14, g: 0.12, b: 0.14, a: 1}
   moonColor: {r: 0.55, g: 0.76, b: 1, a: 1}
   moonIntensity: 0.7
