@@ -411,12 +411,16 @@ namespace DeadlyJenga.DevTools.Editor
             var start = map.Bodies.Select(b => b.position).ToArray();
             int standJoints = map.GetComponentsInChildren<FixedJoint>().Length;
             Capture(map, "ShrineCity-Stand-Start.png");
+            // The wake diagnosis measures the town alone: a survivor standing on a body keeps its island awake.
+            var parked = part == "wake" ? Services.Session?.Player?.transform.gameObject : null;
+            if (parked) { parked.SetActive(false); Line("WAKE survivor parked (inactive) for the stand and the wake probe"); }
             yield return Timed("stand", 20);
             Line($"SLEEP after the 20 s stand: awake={Awake(map)} of {map.Bodies.Count(b => b && !b.isKinematic)} dynamic");
             var restTracker = map.GetComponentInChildren<ShrineCityJoints>();
             if (restTracker) { Line($"REST joints broken during the stand: {restTracker.BreakLog.Count}"); foreach (var b in restTracker.BreakLog) Line("  rest broke " + b); }
             yield return WakeProbe(map);
             PhysicsStepProbe(25);
+            if (parked) parked.SetActive(true);
             if (part == "wake") yield break;
             var moved = map.Bodies.Select((b, i) => b ? Vector3.Distance(b.position, start[i]) : 999f).ToArray();
             int fell = moved.Count(m => m > 1), shifted = moved.Count(m => m > .1f);

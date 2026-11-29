@@ -67,8 +67,9 @@ namespace DeadlyJenga.CastlePrototype
         void SettleToSleep()
         {
             foreach (var body in GetComponentsInChildren<Rigidbody>())
-                // Only resting bodies: a piece that is really falling (a joint let go) keeps falling.
-                if (!body.isKinematic && body.linearVelocity.sqrMagnitude < .01f && body.angularVelocity.sqrMagnitude < .01f)
+                // Only resting bodies: a piece that is really falling (a joint let go) keeps falling. Settling jitter in the
+                // jointed hall runs at 0.1-0.2 m/s, so the cut-off sits well above it (0.5 m/s, 0.5 rad/s).
+                if (!body.isKinematic && body.linearVelocity.sqrMagnitude < .25f && body.angularVelocity.sqrMagnitude < .25f)
                 { body.linearVelocity = Vector3.zero; body.angularVelocity = Vector3.zero; body.Sleep(); }
         }
 
