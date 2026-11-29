@@ -7,6 +7,7 @@ namespace DeadlyJenga.CandyArt
         public static int FireLayers = 15;
         int lastTailCount, lastShardCount;
         public int ImpactCount => impacts.Count;
+        public int ImpactTotal { get; private set; }
         public UnityEngine.Vector3 LastImpact => impacts.Count > 0 ? impacts[impacts.Count - 1].position : default;
         public bool TryMeteor(out UnityEngine.Vector3 position)
         {

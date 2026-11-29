@@ -54,7 +54,7 @@ namespace DeadlyJenga.CandyArt
 
         void AddImpact(Vector3 position, float size, bool planet)
         {
-            LoadImpactKit();
+            LoadImpactKit(); ImpactTotal++;
             if (impacts.Count >= MaxImpacts) impacts.RemoveAt(0);
             impacts.Add(new Impact { position = position, born = Time.time, size = size, planet = planet, seed = impacts.Count * 31 + (int)(position.x * 7) });
         }
