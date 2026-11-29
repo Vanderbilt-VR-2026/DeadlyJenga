@@ -28,7 +28,7 @@ namespace DeadlyJenga.CastlePrototype
         }
 
         // Rest checks once a second after calibration, for up to RestChecks seconds.
-        const int RestChecks = 12;
+        const int RestChecks = 30;
         const float RestDistance = .005f;
         readonly Dictionary<Rigidbody, Vector3> lastRest = new Dictionary<Rigidbody, Vector3>();
         int restChecks; float nextRestCheck;
@@ -71,11 +71,12 @@ namespace DeadlyJenga.CastlePrototype
             freezable.Add(f); byBody.Add(body, f);
         }
 
-        void Freeze()
+        void Freeze() { foreach (var f in freezable) FreezeOne(f); }
+
+        void FreezeOne(Frozen f)
         {
-            foreach (var f in freezable)
             {
-                if (!f.body || f.body.isKinematic) continue;
+                if (!f.body || f.body.isKinematic || f.releasedAt >= 0) return;
                 f.joints.Clear(); f.neighbours.Clear(); f.neighbourAt.Clear();
                 foreach (var e in entries)
                 {
@@ -160,7 +161,8 @@ namespace DeadlyJenga.CastlePrototype
             if (Calibrated)
             {
                 LogBreaks();
-                if (SleptAt < 0 && restChecks < RestChecks && Time.time >= nextRestCheck) { restChecks++; nextRestCheck = Time.time + 1; SettleToSleep(); }
+                if ((SleptAt < 0 || FrozenCount + ReleasedCount < freezable.Count) && restChecks < RestChecks && Time.time >= nextRestCheck)
+                { restChecks++; nextRestCheck = Time.time + 1; SettleToSleep(); }
                 CheckFrozen();
                 return;
             }
@@ -197,15 +199,34 @@ namespace DeadlyJenga.CastlePrototype
         {
             var bodies = GetComponentsInChildren<Rigidbody>();
             bool first = lastRest.Count == 0; int moving = 0;
+            var moved = new HashSet<Rigidbody>();
             foreach (var body in bodies)
             {
                 if (body.isKinematic) continue;
                 var at = body.position;
-                if (!lastRest.TryGetValue(body, out var before) || (at - before).sqrMagnitude >= RestDistance * RestDistance) moving++;
+                if (!lastRest.TryGetValue(body, out var before) || (at - before).sqrMagnitude >= RestDistance * RestDistance) { moving++; moved.Add(body); }
                 lastRest[body] = at;
             }
             StillMoving = moving;
-            if (first || moving > 0) return;
+            if (first) return;
+            if (moving > 0)
+            {
+                // Part of the town keeps moving (a survivor standing on it, say): still freeze each huge body that, with all its
+                // jointed neighbours, has stopped. Bodies near the movement stay dynamic.
+                foreach (var f in freezable)
+                {
+                    if (f.frozen || f.releasedAt >= 0 || !f.body || moved.Contains(f.body)) continue;
+                    bool still = true;
+                    foreach (var e in entries)
+                    {
+                        if (!e.joint) continue;
+                        var owner = e.joint.GetComponent<Rigidbody>(); var other = e.joint.connectedBody;
+                        if ((owner == f.body && moved.Contains(other)) || (other == f.body && moved.Contains(owner))) { still = false; break; }
+                    }
+                    if (still) FreezeOne(f);
+                }
+                return;
+            }
             Freeze();
             foreach (var body in bodies) if (!body.isKinematic) body.Sleep();
             SleptAt = Time.time - settleUntil + SettleSeconds;
