@@ -325,7 +325,11 @@ namespace DeadlyJenga.DevTools.Editor
         {
             camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(look - eye)); camera.fieldOfView = fov;
             string path = Path.GetFullPath(Folder + "/" + name + ".png");
-            MapLiveCapture.RenderNow(camera, 1440, 960, path);
+            // Menus (the in-world dev tablet) are hidden for the picture only.
+            var canvases = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None).Where(c => c.enabled).ToList();
+            foreach (var c in canvases) c.enabled = false;
+            try { MapLiveCapture.RenderNow(camera, 1440, 960, path); }
+            finally { foreach (var c in canvases) if (c) c.enabled = true; }
             Debug.Log("CAPTURE FILE " + path);
         }
         // The approved Moonlit Sugar reference is painted over the Overview camera (1440x960, fov 55).
