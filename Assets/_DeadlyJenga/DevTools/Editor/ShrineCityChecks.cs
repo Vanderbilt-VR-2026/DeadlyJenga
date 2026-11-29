@@ -475,11 +475,17 @@ namespace DeadlyJenga.DevTools.Editor
             if (frozenRoof)
             {
                 var was = frozenRoof.position;
-                frozenRoof.GetComponent<IPushable>()?.Push(Vector3.up * 2, null);
-                for (int k = 0; k < 3; k++) yield return new WaitForFixedUpdate();
+                // Gameplay-scale push (a blaster hit is a velocity change of several m/s).
+                frozenRoof.GetComponent<IPushable>()?.Push(Vector3.up * 8, null);
+                float pushedSpeed = frozenRoof.linearVelocity.magnitude;
+                yield return new WaitForFixedUpdate();
+                float stepSpeed = frozenRoof.linearVelocity.magnitude;
+                for (int k = 0; k < 2; k++) yield return new WaitForFixedUpdate();
+                Line($"FROZEN push speed right after the push {pushedSpeed:F2} m/s, one step later {stepSpeed:F2} m/s; frozen left={restTracker.FrozenCount}");
                 // Its joints still hold it, so a small push barely moves it (as on an unfrozen roof); the test is that it is live again.
                 Line($"FROZEN push test on {ShrineCityLayout.BodyId(map.Bodies.IndexOf(frozenRoof))}: kinematic={frozenRoof.isKinematic} awake={!frozenRoof.IsSleeping()} moved={(frozenRoof.position - was).magnitude * 100:F1} cm; released total={restTracker.ReleasedCount}");
-                Check(!frozenRoof.isKinematic && restTracker.ReleasedCount > 0, "A push on a frozen roof releases it (dynamic again, held only by its joints)");
+                Check(!frozenRoof.isKinematic && restTracker.ReleasedCount > 0 && (pushedSpeed > .5f || (frozenRoof.position - was).magnitude > .001f),
+                    "A push on a frozen roof releases it and the push reaches it");
             }
             else Line("FROZEN push test skipped: nothing frozen (the town did not sleep)");
             var moved = map.Bodies.Select((b, i) => b ? Vector3.Distance(b.position, start[i]) : 999f).ToArray();

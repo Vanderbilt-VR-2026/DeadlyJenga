@@ -103,8 +103,13 @@ namespace DeadlyJenga.CastlePrototype
             f.body.isKinematic = false; f.body.WakeUp();
             f.releasedAt = Time.time; f.releasePose = f.body.position;
             ReleaseLog.Add($"t={Time.time - settleUntil + SettleSeconds:F1}s {f.name}: {reason}");
-            // Anything resting on or jointed to it must notice: wake its neighbours too.
-            foreach (var n in f.neighbours) if (n && !n.isKinematic) n.WakeUp();
+            // Anything resting on or jointed to it must notice: wake its neighbours, and release frozen ones, or they would pin it.
+            foreach (var n in f.neighbours)
+            {
+                if (!n) continue;
+                if (IsFrozen(n)) Release(n, "jointed to released " + f.name);
+                else if (!n.isKinematic) n.WakeUp();
+            }
         }
 
         public void ReleaseAll(string reason) { foreach (var f in freezable) if (f.frozen) Release(f.body, reason); }
