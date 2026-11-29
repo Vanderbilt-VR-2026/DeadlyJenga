@@ -635,6 +635,9 @@ namespace DeadlyJenga.DevTools.Editor
                     // Sprinting while exhausted: the VR comfort veil must not grey out the tunnel.
                     stamina.SetVector("_State", new Vector4(.85f, 0, 1, 0));
                     ShootFirstPerson("VR-stamina-085-sprinting.jpg");
+                    // Sprinting at full stamina: the VR comfort veil must still show.
+                    stamina.SetVector("_State", new Vector4(0, 0, 1, 0));
+                    ShootFirstPerson("VR-sprinting-full-stamina.jpg");
                 }
                 receiver.Remove(speed);
                 receiver.Remove(jump);
