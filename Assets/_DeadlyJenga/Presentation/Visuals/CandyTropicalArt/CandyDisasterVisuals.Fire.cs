@@ -250,6 +250,7 @@ namespace DeadlyJenga.CandyArt
             foreach(var subject in flameSubjects)
             {
                 var bounds=subject.bounds;int id=subject.id;
+                if(!subject.highDetail&&FireMassCovers(bounds.center))continue;   // the fire mass is the read here
                 float width=Mathf.Clamp(Mathf.Max(bounds.size.x,bounds.size.z)*.24f,.35f,1.8f);
                 float perimeter=2*(bounds.size.x+bounds.size.z);
                 int tips=subject.highDetail?8:6;
@@ -278,8 +279,8 @@ namespace DeadlyJenga.CandyArt
         }
         void RenderFire()
         {
-            BuildBudgetedFlames();
             BuildFireMasses();
+            BuildBudgetedFlames();
             UpdateFireGlow();
             var lighting=GetComponent<CandyHazardLighting>();
             oldCharred.Clear();
@@ -308,7 +309,7 @@ namespace DeadlyJenga.CandyArt
                 }
             }
             foreach(var renderer in oldCharred)charred.Remove(renderer);
-            if((FireLayers&2)!=0)DrawObjects(fireShells,fireCube,fireShell);
+            if((FireLayers&2)!=0)DrawObjects(VisibleFireShells(),fireCube,fireShell);
             if((FireLayers&4)!=0){DrawObjects(fireTips,fireTongueMesh,fireTongue);DrawObjects(fireLowTips,fireLowTongueMesh,fireTongue);}
             if((FireLayers&8)!=0){DrawObjects(smoulders,quad,smoulderMaterial);DrawObjects(fireSmokePuffs,quad,fireSmoke);}
         }

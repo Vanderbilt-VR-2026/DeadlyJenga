@@ -28,6 +28,16 @@ namespace DeadlyJenga.DevTools.Editor
             if (auditFailures > 0) failed = true;
         }
 
+        // Correction evidence: Fire phases (buildup, peak, sweeping peak, aftermath, replay), fire layer isolation and
+        // both meteor sequences, every shot in its own frame.
+        static IEnumerator CorrectionShots(CastlePlaySession session)
+        {
+            yield return PhaseShots(session, "Fire");
+            bool phasesFailed = failed;
+            yield return DiagnoseShots(session);
+            failed |= phasesFailed;
+        }
+
         static IEnumerator FireIsolation(CastlePlaySession session)
         {
             var prefab = DemoDisasters.Prefabs.FirstOrDefault(p => p.name == "Fire");
@@ -35,7 +45,7 @@ namespace DeadlyJenga.DevTools.Editor
             DemoDisasters.StopAll(session); session.ResetMap();
             yield return new WaitForSecondsRealtime(1.5f);
             File.AppendAllText(Report, "Fire isolation: started=" + Launch(session, prefab, 0) + "\n");
-            yield return new WaitForSecondsRealtime(7f);
+            yield return new WaitForSecondsRealtime(14f);   // let it spread across the castle
             float r = Mathf.Max(Services.World.Radius, 8);
             var layers = new (int mask, string label)[] { (15, "all"), (1, "masses"), (2, "shells"), (4, "tongues"), (8, "smoke") };
             try

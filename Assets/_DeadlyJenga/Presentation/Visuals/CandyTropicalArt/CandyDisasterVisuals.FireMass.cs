@@ -4,21 +4,33 @@ using DeadlyJenga.Core;
 
 namespace DeadlyJenga.CandyArt
 {
-    // Fire v2 engulfing look: one big upright billboard per burning cluster, playing the Blender fire-simulation
-    // flipbook (FireMassFlipbook: billowing flames + black smoke column). The small flame tongues stay as licking
-    // detail on top. Only the nearest clusters get a billboard (overdraw budget for Quest).
+    // Fire v2 engulfing look: the burning blocks are grouped into cells, and each cell gets one big upright billboard
+    // playing the Blender fire-simulation flipbook (FireMassFlipbook: billowing flames + black smoke column). The
+    // billboards are wider than their cell, so neighbours overlap into one continuous wall of fire. They are the main
+    // read; block shells and flame tongues only stay up close or where no fire mass covers them.
+    // Budgets: a fixed number of billboards (nearest first) within a draw distance, smaller on Quest.
     public sealed partial class CandyDisasterVisuals
     {
-        const int MaxFireMasses = 16, MobileMaxFireMasses = 6;
+        const int MaxFireMasses = 40, MobileMaxFireMasses = 14;
+        const float FireMassDistance = 160, MobileFireMassDistance = 80;
+        const float FireCell = 3.2f, FireCellHeight = 2.6f, FireDetailRange = 10;
+        struct FireCluster { public Vector3Int key; public Bounds bounds; public float distanceSquared; }
+        readonly Dictionary<Vector3Int, FireCluster> fireClusters = new Dictionary<Vector3Int, FireCluster>(128);
+        readonly List<FireCluster> fireClusterOrder = new List<FireCluster>(128);
+        readonly HashSet<Vector3Int> fireCovered = new HashSet<Vector3Int>();
         readonly List<Matrix4x4> fireMasses = new List<Matrix4x4>(MaxFireMasses);
-        readonly List<Vector3> fireMassCentres = new List<Vector3>(MaxFireMasses);
-        readonly List<FlameSubject> fireMassOrder = new List<FlameSubject>(MaxFlameSubjects);
+        readonly List<Matrix4x4> visibleShells = new List<Matrix4x4>(512);
+        static readonly System.Comparison<FireCluster> clusterDistanceOrder = (a, b) => a.distanceSquared.CompareTo(b.distanceSquared);
         Material fireMassMaterial;
         bool fireMassChecked;
+        Vector3 fireView;
 
+        static Vector3Int FireCellOf(Vector3 p) => new Vector3Int(Mathf.FloorToInt(p.x / FireCell), Mathf.FloorToInt(p.y / FireCellHeight), Mathf.FloorToInt(p.z / FireCell));
+
+        // Groups every burning block (fireShells holds one box per burning block, at any distance) into cells.
         void BuildFireMasses()
         {
-            fireMasses.Clear(); fireMassCentres.Clear();
+            fireMasses.Clear(); fireClusters.Clear(); fireClusterOrder.Clear(); fireCovered.Clear();
             if (!fireMassChecked)
             {
                 fireMassChecked = true;
@@ -30,35 +42,58 @@ namespace DeadlyJenga.CandyArt
                     fireMassMaterial.SetTexture("_FireAtlas", atlas);
                 }
             }
-            if (!fireMassMaterial || flameSubjects.Count == 0) return;
             var camera = Services.Session?.ActiveCamera;
-            if (!camera) return;
-            Vector3 facing = Vector3.ProjectOnPlane(camera.transform.forward, Vector3.up);
-            if (facing.sqrMagnitude < .001f) facing = Vector3.forward;
-            var upright = Quaternion.LookRotation(facing.normalized, Vector3.up);
-            fireMassOrder.Clear(); fireMassOrder.AddRange(flameSubjects); fireMassOrder.Sort(flameDistanceOrder);
-            int limit = Application.isMobilePlatform ? MobileMaxFireMasses : MaxFireMasses;
-            foreach (var subject in fireMassOrder)
+            if (!fireMassMaterial || !camera || fireShells.Count == 0) return;
+            fireView = camera.transform.position;
+            foreach (var shell in fireShells)
+            {
+                Vector3 centre = shell.GetColumn(3), size = shell.lossyScale;
+                var key = FireCellOf(centre);
+                var box = new Bounds(centre, size);
+                if (fireClusters.TryGetValue(key, out var cluster)) cluster.bounds.Encapsulate(box);
+                else { cluster.bounds = box; cluster.key = key; }
+                fireClusters[key] = cluster;
+            }
+            bool mobile = Application.isMobilePlatform;
+            float reach = mobile ? MobileFireMassDistance : FireMassDistance;
+            foreach (var pair in fireClusters)
+            {
+                var cluster = pair.Value;
+                cluster.distanceSquared = (cluster.bounds.center - fireView).sqrMagnitude;
+                if (cluster.distanceSquared > reach * reach) continue;
+                fireClusterOrder.Add(cluster);
+            }
+            fireClusterOrder.Sort(clusterDistanceOrder);
+            int limit = mobile ? MobileMaxFireMasses : MaxFireMasses;
+            foreach (var cluster in fireClusterOrder)
             {
                 if (fireMasses.Count >= limit) break;
-                var bounds = subject.bounds;
-                // One billboard per cluster: skip blocks right next to one that already has a fire mass.
-                bool covered = false;
-                foreach (var centre in fireMassCentres)
-                {
-                    var d = centre - bounds.center;
-                    if (new Vector2(d.x, d.z).sqrMagnitude < 2.6f * 2.6f && Mathf.Abs(d.y) < 1.4f) { covered = true; break; }
-                }
-                if (covered) continue;
-                float size = Mathf.Clamp(Mathf.Max(bounds.size.x, bounds.size.z), 1f, 6f);
-                float height = size * 3.4f, width = height * .5f;   // the flipbook cell is 1:2
-                var bottom = new Vector3(bounds.center.x, bounds.min.y - .1f, bounds.center.z);
-                // Nudge slightly toward the camera so the block's own front face doesn't depth-fade out the flame base.
-                var center = bottom + Vector3.up * height * .5f - facing.normalized * (size * .45f);
-                fireMasses.Add(Matrix4x4.TRS(center, upright, new Vector3(width, height, 1)));
-                fireMassCentres.Add(bounds.center);
+                var bounds = cluster.bounds;
+                fireCovered.Add(cluster.key);
+                Vector3 toCamera = Vector3.ProjectOnPlane(fireView - bounds.center, Vector3.up);
+                if (toCamera.sqrMagnitude < .01f) toCamera = Vector3.back;
+                toCamera.Normalize();
+                // Wider than the cell so neighbouring fires overlap; the flipbook cell is 1:2 (width:height).
+                float width = Mathf.Max(Mathf.Max(bounds.size.x, bounds.size.z), 2.2f) * 1.9f, height = width * 2f;
+                // Stand the sheet on the cluster's front edge (toward the viewer) so blocks don't hide its base.
+                float front = Mathf.Abs(toCamera.x) * bounds.extents.x + Mathf.Abs(toCamera.z) * bounds.extents.z;
+                var bottom = new Vector3(bounds.center.x, bounds.min.y - .25f, bounds.center.z) + toCamera * (front + .3f);
+                fireMasses.Add(Matrix4x4.TRS(bottom + Vector3.up * height * .5f, Quaternion.LookRotation(-toCamera, Vector3.up), new Vector3(width, height, 1)));
             }
             if (fireMasses.Count > 0 && (FireLayers & 1) != 0) DrawObjects(fireMasses, quad, fireMassMaterial);
+        }
+
+        // True when a fire mass covers this point and it is too far away for small flame detail to matter.
+        bool FireMassCovers(Vector3 position) =>
+            fireCovered.Count > 0 && (position - fireView).sqrMagnitude > FireDetailRange * FireDetailRange && fireCovered.Contains(FireCellOf(position));
+
+        // Block shells only where no fire mass covers them (or up close).
+        List<Matrix4x4> VisibleFireShells()
+        {
+            if (fireCovered.Count == 0) return fireShells;
+            visibleShells.Clear();
+            foreach (var shell in fireShells) if (!FireMassCovers(shell.GetColumn(3))) visibleShells.Add(shell);
+            return visibleShells;
         }
 
         void DestroyFireMasses() { if (fireMassMaterial) Destroy(fireMassMaterial); }

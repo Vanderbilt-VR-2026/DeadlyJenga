@@ -75,6 +75,11 @@ namespace DeadlyJenga.DevTools.Editor
         [MenuItem("Tools/Deadly Jenga/Captures/Fire + Meteor Diagnosis (Play Mode)")]
         public static void RunDiagnoseBatch() => Start("Diagnose");
 
+        // Fire + meteor correction evidence: Fire phases (with a later, sweeping peak), the fire layer isolation and
+        // the meteor pre-impact -> aftermath sequences, from the same cameras as the diagnosis.
+        [MenuItem("Tools/Deadly Jenga/Captures/Fire + Meteor Correction (Play Mode)")]
+        public static void RunCorrectionBatch() => Start("Correction");
+
         static void Start(string only)
         {
             SessionState.SetString(Key + "Only", only);
@@ -143,6 +148,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (only == "TsunamiSkins") { yield return SkinShots(session); DemoDisasters.StopAll(session); yield break; }
             if (only == "RainSkins") { yield return RainSkinShots(session); DemoDisasters.StopAll(session); yield break; }
             if (only == "Phases") { yield return PhaseShots(session); DemoDisasters.StopAll(session); yield break; }
+            if (only == "Correction") { yield return CorrectionShots(session); DemoDisasters.StopAll(session); yield break; }
             if (only == "Diagnose") { yield return DiagnoseShots(session); DemoDisasters.StopAll(session); yield break; }
             if (only == "MeteorImpacts")
             {
@@ -289,12 +295,13 @@ namespace DeadlyJenga.DevTools.Editor
             finally { CandyTsunamiVisuals.SkinOverride = null; }
         }
 
-        static IEnumerator PhaseShots(CastlePlaySession session)
+        static IEnumerator PhaseShots(CastlePlaySession session, params string[] only)
         {
             auditFailures = 0; int frames = 0;
             var world = Services.World; float r = Mathf.Max(world.Radius, 8);
             foreach (var kind in new[] { "Tsunami", "Tornado", "AcidRain", "Icey", "Earthquake", "Fire", "MeteorShower", "PlanetKillerMeteor" })
             {
+                if (only.Length > 0 && !only.Contains(kind)) continue;
                 var prefab = DemoDisasters.Prefabs.FirstOrDefault(p => p.name == kind);
                 if (!prefab) { File.AppendAllText(Report, "  FAIL missing prefab " + kind + "\n"); auditFailures++; continue; }
                 DemoDisasters.StopAll(session); session.ResetMap();
@@ -302,7 +309,7 @@ namespace DeadlyJenga.DevTools.Editor
                 // Buildup: a short warning so the approach / build-up state is visible.
                 File.AppendAllText(Report, kind + ": started=" + Launch(session, prefab, 3) + "\n");
                 yield return new WaitForSecondsRealtime(1.6f);
-                PhasePair(session, kind, "1-buildup", r); frames += 2;
+                yield return PhasePair(session, kind, "1-buildup", r); frames += 2;
                 // Peak: well into the active phase (the tsunami waits for a tall wave).
                 float until = Time.realtimeSinceStartup + (kind == "Tsunami" ? 20 : kind == "PlanetKillerMeteor" ? 15 : 0);
                 hazardEnded = false; GameEvents.HazardEnded += OnHazardEnded;
@@ -312,11 +319,13 @@ namespace DeadlyJenga.DevTools.Editor
                 // The Planet Killer ends on impact: shoot the blast just after it lands.
                 if (kind == "PlanetKillerMeteor") { File.AppendAllText(Report, "  impact seen=" + hazardEnded + "\n"); yield return new WaitForSecondsRealtime(.7f); }
                 if (kind == "Earthquake") LogQuakeState();
-                PhasePair(session, kind, "2-peak", r); frames += 2;
+                yield return PhasePair(session, kind, "2-peak", r); frames += 2;
+                // Fire keeps spreading: a later "sweeping" peak once much of the castle burns.
+                if (kind == "Fire" && only.Contains("Fire")) { yield return new WaitForSecondsRealtime(7f); yield return PhasePair(session, kind, "2b-sweep", r); frames += 2; }
                 // Aftermath: stopped; residue (charred blocks, puddles, smoke) and cleanup.
                 DemoDisasters.StopAll(session);
                 yield return new WaitForSecondsRealtime(2f);
-                PhasePair(session, kind, "3-aftermath", r); frames += 2;
+                yield return PhasePair(session, kind, "3-aftermath", r); frames += 2;
                 // Replay: the same disaster again with no warning, to prove it starts clean.
                 File.AppendAllText(Report, kind + " replay: started=" + Launch(session, prefab, 0) + "\n");
                 yield return new WaitForSecondsRealtime(kind == "Tsunami" ? 8 : 3.5f);
@@ -375,11 +384,17 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         // Overview (the existing wide framing) plus a player standing at the castle's foot looking at the danger.
-        static void PhasePair(CastlePlaySession session, string kind, string phase, float r)
+        // Each shot in its own frame (instanced draws stay queued for the whole frame).
+        static IEnumerator PhasePair(CastlePlaySession session, string kind, string phase, float r)
         {
+            yield return null;
             Shot(session, kind + "-" + phase + "-overview", false);
+            if (kind == "Fire") LogFire(phase + " overview");
+            yield return null;
             View(session, kind + "-" + phase + "-player-eye", PlayerEye(r, out var target), target, 75);
+            if (kind == "Fire") LogFire(phase + " player-eye");
         }
+        static void LogFire(string label) => LogArt("Fire " + label, true);
 
         // A player standing on open ground outside the castle, looking at the disaster.
         static Vector3 PlayerEye(float r, out Vector3 target)

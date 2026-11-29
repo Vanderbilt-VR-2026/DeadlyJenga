@@ -142,14 +142,14 @@ namespace DeadlyJenga.CandyArt
         }
         void Burst(Vector3 position,DisasterPoint point,bool planet)
         {
-            int count=planet?120:20;
+            int count=planet?120:32;   // shower shards were too few and too small to read as a breakup
             AddImpact(position,point.size,planet);
             for(int i=0;i<count;i++)
             {
                 float a=Hash(point.id*97+i)*Mathf.PI*2,y=.22f+Hash(i+point.id*21)*.85f;
                 Vector3 direction=new Vector3(Mathf.Cos(a),y,Mathf.Sin(a)).normalized;
-                float size=Mathf.Clamp(point.size*(planet?.075f:.12f),.09f,6)*( .45f+Hash(i+87));
-                AddFragment(new Fragment{position=position+direction*Mathf.Min(point.size*.3f,12),velocity=direction*(planet?17:8)*( .5f+Hash(i+202))+point.velocity*.08f,born=Time.time,life=planet?3:1.5f,size=size,seed=i*51+point.id});
+                float size=Mathf.Clamp(point.size*(planet?.075f:.22f),.16f,6)*( .45f+Hash(i+87));
+                AddFragment(new Fragment{position=position+direction*Mathf.Min(point.size*.3f,12),velocity=direction*(planet?17:8)*( .5f+Hash(i+202))+point.velocity*.08f,born=Time.time,life=planet?3:1.9f,size=size,seed=i*51+point.id});
             }
         }
         void RenderObjects()
