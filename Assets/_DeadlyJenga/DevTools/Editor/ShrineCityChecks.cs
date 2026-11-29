@@ -470,12 +470,13 @@ namespace DeadlyJenga.DevTools.Editor
             int broken = jointsBefore - map.GetComponentsInChildren<FixedJoint>().Length;
             Line($"EARTHQUAKE in round: hazard {(endedItself ? "ended itself" : "still running at the 600 s real-time cap, stopped")} {ran:F1} game s after launch; fell>1m={fell} jointsBroken={broken}");
             Check(endedItself, "The Earthquake ends on its own (HazardEnded raised at warning + duration in game time)");
-            Check(ArtChecks(map, "after the earthquake") == artBefore, "Every body keeps its art through the earthquake");
-            CheckLit(CaptureStreet(map, "ShrineCity-Match-Street-AfterQuake.png"), "street, after the earthquake");
-            CheckLit(Capture(map, "ShrineCity-Match-Overview-AfterQuake.png"), "overview, after the earthquake");
+            // Checks first, captures last: the PASS/FAIL lines land even if a capture is slow.
             Check(fell >= 5 && broken >= 10, "The match Earthquake breaks the town (5+ bodies fall, 10+ joints snap)");
             Check(session.Modes.Frame.phase == RoundPhase.Playing || session.Modes.Frame.phase == RoundPhase.Victory || session.Modes.Frame.phase == RoundPhase.Results,
                 $"The round is still running normally after the Earthquake ({session.Modes.Frame.phase})");
+            Check(ArtChecks(map, "after the earthquake") == artBefore, "Every body keeps its art through the earthquake");
+            CheckLit(CaptureStreet(map, "ShrineCity-Match-Street-AfterQuake.png"), "street, after the earthquake");
+            CheckLit(Capture(map, "ShrineCity-Match-Overview-AfterQuake.png"), "overview, after the earthquake");
         }
 
         static IEnumerator SweepRuns()
