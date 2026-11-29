@@ -232,6 +232,8 @@ namespace DeadlyJenga.DevTools.Editor
                 Line($"  {pair.Value / Mathf.Max(1, counted),8:F1}  {pair.Key}");
         }
 
+        static int Awake(CastleGenerator map) => map.Bodies.Count(b => b && !b.isKinematic && !b.IsSleeping());
+
         // Direct timing without profiler markers: run physics steps by hand and time each one with a stopwatch.
         static void PhysicsStepProbe(int steps)
         {
@@ -321,6 +323,7 @@ namespace DeadlyJenga.DevTools.Editor
             int copiedJoints = map.GetComponentsInChildren<FixedJoint>().Length;
             Line($"TRANSFER trackers={map.GetComponentsInChildren<ShrineCityJoints>().Length} joints={copiedJoints}");
             yield return Timed("transferred stand", 10);
+            Line($"SLEEP after the transferred stand: awake={Awake(map)}");
             int copiedFell = map.Bodies.Select((b, i) => b && Vector3.Distance(b.position, copied[i]) > 1 ? 1 : 0).Sum();
             int copiedBroken = copiedJoints - map.GetComponentsInChildren<FixedJoint>().Length;
             Line($"TRANSFER STAND fell>1m={copiedFell} jointsBroken={copiedBroken}");
@@ -339,6 +342,8 @@ namespace DeadlyJenga.DevTools.Editor
             int standJoints = map.GetComponentsInChildren<FixedJoint>().Length;
             Capture(map, "ShrineCity-Stand-Start.png");
             yield return Timed("stand", 20);
+            Line($"SLEEP after the 20 s stand: awake={Awake(map)} of {map.Bodies.Count(b => b && !b.isKinematic)} dynamic");
+            PhysicsStepProbe(25);
             var moved = map.Bodies.Select((b, i) => b ? Vector3.Distance(b.position, start[i]) : 999f).ToArray();
             int fell = moved.Count(m => m > 1), shifted = moved.Count(m => m > .1f);
             int worst = Array.IndexOf(moved, moved.Max());
@@ -492,6 +497,7 @@ namespace DeadlyJenga.DevTools.Editor
             Line($"MATCH map={MatchSetup.MapId} mode={session.Modes.Rules.mode} bodies={map.Bodies.Count} joints={joints} bots={session.SurvivorBots?.Members?.Count() ?? 0}");
             PhysicsFingerprint(map);
             yield return Timed("round start", intact ? 5 : 4.5f);   // joints calibrate after 4 s
+            Line($"SLEEP at round start: awake={Awake(map)} of {map.Bodies.Count(b => b && !b.isKinematic)} dynamic");
             // The quake part trusts RunMatchArt for the intact checks and spends its time on the quake.
             int artBefore = intact ? ArtChecks(map, "intact") : ShrineCityArt.BodyCount;
             if (intact)
@@ -615,7 +621,8 @@ namespace DeadlyJenga.DevTools.Editor
             int colliders = bodies.Sum(b => b.GetComponentsInChildren<Collider>(true).Count(c => c.enabled && !c.isTrigger));
             int triggers = bodies.Sum(b => b.GetComponentsInChildren<Collider>(true).Count(c => c.enabled && c.isTrigger));
             int artColliders = bodies.Sum(b => b.GetComponentsInChildren<MeshFilter>(true).Where(f => f.name == ShrineCityArt.ChildName).Sum(f => f.GetComponentsInChildren<Collider>(true).Length));
-            Line($"PHYSICS bodies={bodies.Count} mass={bodies.Sum(b => (double)b.mass):F1} kinematic={bodies.Count(b => b.isKinematic)} solidColliders={colliders} triggers={triggers} joints={map.GetComponentsInChildren<FixedJoint>().Length} artColliders={artColliders}");
+            var sleeps = string.Join("/", bodies.Where(b => !b.isKinematic).Select(b => b.sleepThreshold.ToString("0.###")).Distinct());
+            Line($"PHYSICS bodies={bodies.Count} mass={bodies.Sum(b => (double)b.mass):F1} kinematic={bodies.Count(b => b.isKinematic)} solidColliders={colliders} triggers={triggers} joints={map.GetComponentsInChildren<FixedJoint>().Length} artColliders={artColliders} sleepThreshold={sleeps}");
             Check(artColliders == 0, "The art adds no colliders");
         }
 

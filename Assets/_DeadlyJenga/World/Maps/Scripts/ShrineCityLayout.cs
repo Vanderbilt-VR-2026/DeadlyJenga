@@ -50,6 +50,8 @@ namespace DeadlyJenga.CastlePrototype
         // limits could not both stand and break under the match earthquake, so limits now come from Unity's own loads.
         public const float DefaultJointScale = 1;
         public static float JointScale = DefaultJointScale;
+        // Mass-normalised kinetic energy below which a settled body sleeps (Unity default 0.005).
+        public const float SleepThreshold = .05f;
         public static string Building(int index) => Load().bodies[index].building;
         public static string BodyId(int index) => Load().bodies[index].id;
 
@@ -126,6 +128,9 @@ namespace DeadlyJenga.CastlePrototype
             // Jointed pieces may overlap slightly (joined bodies do not collide). When a joint breaks, push them apart gently
             // instead of launching them.
             body.maxDepenetrationVelocity = 2;
+            // Settled timber must sleep. Under 1742 joints the default threshold (0.005) leaves most bodies awake forever,
+            // which costs physics steps and re-syncs every survivor proxy each frame. Hazards and pushes wake bodies.
+            body.sleepThreshold = SleepThreshold;
             if (data.@fixed) body.isKinematic = true;
             // Authored building art in the Visual root (look only: the physics above does not depend on it).
             ShrineCityArt.Dress(index, block);
