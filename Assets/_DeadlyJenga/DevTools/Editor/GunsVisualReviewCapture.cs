@@ -1,0 +1,581 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using DeadlyJenga.Core;
+using DeadlyJenga.CastlePrototype;
+using DeadlyJenga.Modes;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace DeadlyJenga.DevTools.Editor
+{
+    // Evidence for the Guns visual review (28 Nov): Alien Blaster surfaces and charge lights in each state,
+    // the accepted dagger beside the v2 study, the original and revised stamina look, and the
+    // speed and jump auras with the on-screen powerup animations. Desktop editor only; no headset.
+    // Comparison switches added by the candidate are found by name, so the same fixture also runs on the baseline.
+    [InitializeOnLoad]
+    public static class GunsVisualReviewCapture
+    {
+        sealed class PickupSource : IEquipmentPickupSource
+        { public EquipmentKind Kind { get; set; } public Vector3 Position { get; set; } public float Duration { get; set; } = 1; }
+        const string Key = "GunsVisualReviewCapture";
+        static int checks, errors;
+        static bool failed, completed;
+        static string Label => SessionState.GetString(Key + "Label", "candidate");
+        static string Report => ProjectPath.Report("GunsVisualReview.txt");
+        static string Output => Path.Combine(Path.GetDirectoryName(Application.dataPath), "ArtDirection", "GunsVisualReview", Label);
+
+        static GunsVisualReviewCapture()
+        {
+            EditorApplication.playModeStateChanged += state =>
+            {
+                if (!SessionState.GetBool(Key, false)) return;
+                if (state == PlayModeStateChange.EnteredPlayMode)
+                {
+                    checks = errors = 0;
+                    failed = completed = false;
+                    Application.logMessageReceived += Log;
+                    EditorApplication.delayCall += () =>
+                        Object.FindFirstObjectByType<CastlePlaySession>().StartCoroutine(Guard());
+                }
+                if (state == PlayModeStateChange.EnteredEditMode)
+                {
+                    Application.logMessageReceived -= Log;
+                    SessionState.SetBool(Key, false);
+                    MatchSetup.FromLobby = SessionState.GetBool(Key + "Lobby", false);
+                    MatchSetup.StartLocalSession = SessionState.GetBool(Key + "Local", false);
+                    failed |= !completed;
+                    File.AppendAllText(Report, $"COMPLETE checks={checks} runtimeErrors={errors} failed={failed}. Desktop editor; Quest not tested.\n");
+                    try { File.Copy(Report, Path.Combine(Output, "GunsVisualReview.txt"), true); } catch (IOException) { }
+                    int result = failed ? 1 : 0;
+                    if (!string.IsNullOrEmpty(SessionState.GetString("DJWarm.id", "")))
+                    {
+                        Directory.CreateDirectory("Logs/Warm");
+                        File.WriteAllText("Logs/Warm/exit.txt", result.ToString());
+                    }
+                    else if (Application.isBatchMode)
+                        EditorApplication.Exit(result);
+                }
+            };
+        }
+
+        public static void Run() => Start("candidate");
+        public static void RunBaseline() => Start("baseline");
+
+        static void Start(string label)
+        {
+            for (int i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++)
+                if (UnityEngine.SceneManagement.SceneManager.GetSceneAt(i).isDirty)
+                    throw new InvalidOperationException("Save edited scenes first.");
+            SessionState.SetString(Key + "Label", label);
+            Directory.CreateDirectory(Output);
+            File.WriteAllText(Report, $"Guns visual review capture ({label}). Desktop editor, actual Game.unity Play Mode.\n");
+            SessionState.SetBool(Key + "Lobby", MatchSetup.FromLobby);
+            SessionState.SetBool(Key + "Local", MatchSetup.StartLocalSession);
+            SessionState.SetBool(Key, true);
+            MatchSetup.FromLobby = false;
+            MatchSetup.StartLocalSession = false;
+            MatchSetup.MapId = "castle";
+            MatchSetup.ModeId = "demo";
+            MatchSetup.BotTarget = 0;
+            MatchSetup.HandCount = 0;
+            EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
+            EditorApplication.EnterPlaymode();
+        }
+
+        static void Log(string message, string trace, LogType kind)
+        {
+            if (kind == LogType.Error || kind == LogType.Exception || kind == LogType.Assert)
+            {
+                errors++;
+                File.AppendAllText(Report, "ERROR " + message + "\n");
+            }
+        }
+
+        static void Check(bool pass, string label)
+        {
+            File.AppendAllText(Report, (pass ? "PASS " : "FAIL ") + label + "\n");
+            checks++;
+            if (!pass) failed = true;
+        }
+
+        static void Note(string line) => File.AppendAllText(Report, "  " + line + "\n");
+
+        static IEnumerator Guard()
+        {
+            var run = Capture();
+            while (true)
+            {
+                bool more = false;
+                object value = null;
+                try
+                {
+                    more = run.MoveNext();
+                    if (more) value = run.Current;
+                }
+                catch (Exception error)
+                {
+                    failed = true;
+                    File.AppendAllText(Report, "FAIL " + error + "\n");
+                    break;
+                }
+                if (!more) break;
+                yield return value;
+            }
+            completed = !failed || checks > 0;
+            EditorApplication.ExitPlaymode();
+        }
+
+        // Optional switches the candidate adds; the baseline simply does not have them.
+        static Type FindType(string fullName) => AppDomain.CurrentDomain.GetAssemblies()
+            .Select(a => a.GetType(fullName)).FirstOrDefault(t => t != null);
+        static bool SetSwitch(string type, string member, bool value)
+        {
+            var t = FindType(type);
+            var property = t?.GetProperty(member, BindingFlags.Public | BindingFlags.Static);
+            if (property != null) { property.SetValue(null, value); return true; }
+            var field = t?.GetField(member, BindingFlags.Public | BindingFlags.Static);
+            if (field != null) { field.SetValue(null, value); return true; }
+            return false;
+        }
+
+        static CastlePlaySession session;
+        static MatchModeRuntime runtime;
+        static CastleSurvivor player;
+        static Camera view, close;
+        static RenderTexture rt;
+        static Texture2D pixels;
+
+        static IEnumerator Capture()
+        {
+            session = Object.FindFirstObjectByType<CastlePlaySession>();
+            float until = Time.realtimeSinceStartup + 40;
+            while ((session.Player == null || session.Modes == null || Services.World == null) && Time.realtimeSinceStartup < until)
+                yield return null;
+            Check(session.Player != null && session.Modes != null, "Actual Game initializes");
+            session.SetRole(false);
+            session.SetMenu(false);
+            session.SurvivorBots.AutoFill = false;
+            session.SurvivorBots.Clear();
+            session.HandBots?.Clear();
+            if (session.Social != null) session.Social.VoiceEnabled = false;
+            session.Demo.Run(DemoCommand.StopDisasters);
+            runtime = session.Modes;
+            player = session.Survivor();
+            var rules = ModeSimulation.Defaults(GameModeKind.Demo);
+            rules.countdownSeconds = 0;
+            rules.deathEnabled = false;
+            rules.fallDamage = false;
+            runtime.Configure(rules);
+            runtime.StartRound();
+            var top = Services.World.Blocks.Where(b => b && b.GetComponent<Collider>())
+                .Select(b => b.GetComponent<Collider>().bounds).OrderByDescending(b => b.max.y).First();
+            player.Place(new Vector3(top.center.x, top.max.y + .03f, top.center.z), Quaternion.Euler(0, 35, 0));
+            player.InputSuspended = true;
+            yield return new WaitForSeconds(1);
+
+            view = session.ActiveCamera;
+            rt = new RenderTexture(1280, 800, 24);
+            pixels = new Texture2D(1280, 800, TextureFormat.RGB24, false);
+            close = new GameObject("Guns review camera").AddComponent<Camera>();
+            close.enabled = false;
+            close.fieldOfView = 32;
+            close.nearClipPlane = .02f;
+            close.clearFlags = CameraClearFlags.SolidColor;
+            close.backgroundColor = new Color(.10f, .11f, .13f);
+            try
+            {
+                yield return AlienBlaster();
+                yield return Daggers();
+                yield return Stamina();
+                yield return Auras();
+            }
+            finally
+            {
+                SetSwitch("DeadlyJenga.CandyPlayers.CandyWeaponVisual", "DaggerV2Preview", false);
+                SetSwitch("DeadlyJenga.CastlePrototype.CandyStaminaHud", "RevisedLook", false);
+                rt.Release();
+                Object.Destroy(rt);
+                Object.Destroy(pixels);
+                Object.Destroy(close.gameObject);
+            }
+        }
+
+        // ---------------------------------------------------------------- Alien Blaster
+        static IEnumerator AlienBlaster()
+        {
+            Check(runtime.GiveEquipment(EquipmentKind.Blaster), "Alien Blaster equips from a normal developer grant");
+            session.SetMenu(false);
+            yield return new WaitForSeconds(1.1f);
+            session.SetMenu(false);
+            var model = player.transform.Find("Visual - Blaster");
+            Check(model, "Held Alien Blaster model exists");
+            if (!model) yield break;
+            bool reviewed = model.Find("Crimson Alien Blaster body opaque");
+            Check(reviewed, "The reviewed Blender Alien Blaster loads (not the code-built fallback)");
+            Note("Held Alien Blaster renderers (first person and third person draw this same model):");
+            DescribeRenderers(model);
+
+            // Charge lights: material, placement against the reviewed shell, and the rings.
+            var bars = Enumerable.Range(0, 5).Select(i => model.Find("Blaster charge segment " + i)?.GetComponent<Renderer>()).ToArray();
+            Check(bars.All(b => b), "Five charge segments exist");
+            if (bars.All(b => b))
+            {
+                foreach (var bar in bars)
+                    Note($"{bar.name}: local position {model.InverseTransformPoint(bar.bounds.center):F3}, size {bar.bounds.size:F3}, " +
+                        $"material {bar.sharedMaterial.name}, emission keyword {bar.sharedMaterial.IsKeywordEnabled("_EMISSION")}");
+                Check(bars.All(b => b.sharedMaterial.IsKeywordEnabled("_EMISSION")),
+                    "Charge segment material has emission switched on (a property block cannot switch it on)");
+                var rings = Enumerable.Range(0, 3).Select(i => model.Find("Blaster induction ring " + i)).Where(r => r).ToArray();
+                float nearestRing = rings.Length == 0 ? 1 : bars.Min(b => rings.Min(r => Mathf.Abs(model.InverseTransformPoint(b.bounds.center).z - r.localPosition.z)));
+                Check(nearestRing > .05f, $"Charge segments sit clear of the induction rings (nearest {nearestRing:F3} m)");
+            }
+
+            var spec = EquipmentSpecifications.Get(EquipmentKind.Blaster);
+            var held = (IHeldEquipmentRuntime)runtime;
+            var front = player.transform.forward;
+            var aim = new Pose(player.ViewPose.position + front * .4f, Quaternion.LookRotation(front + Vector3.down * .1f));
+            IEnumerator Shots(string state)
+            {
+                yield return null;
+                ReportBars(bars, state);
+                ShootFirstPerson("Blaster-" + state + "-first-person.jpg");
+                var bounds = BoundsOf(model.gameObject);
+                // From above and behind the sight, where the player looks along the gun.
+                close.transform.position = bounds.center + (-model.forward * .9f + Vector3.up * .55f + player.transform.right * .25f).normalized *
+                    Mathf.Max(.45f, bounds.extents.magnitude * 3.2f);
+                close.transform.LookAt(bounds.center);
+                Shoot(close, "Blaster-" + state + "-close.jpg");
+                close.transform.position = bounds.center + (player.transform.right + Vector3.up * .2f).normalized * Mathf.Max(.45f, bounds.extents.magnitude * 3.2f);
+                close.transform.LookAt(bounds.center);
+                Shoot(close, "Blaster-" + state + "-side.jpg");
+            }
+            yield return Shots("1-ready");
+            // Spent: two charged shots use up part of the charge.
+            for (int shot = 0; shot < 2; shot++)
+            {
+                held.RequestEquipmentTrigger(true, aim);
+                float release = Time.time + spec.charge + .1f;
+                while (Time.time < release) { held.RequestEquipmentTrigger(true, aim); yield return new WaitForSeconds(.05f); }
+                held.RequestEquipmentTrigger(false, aim);
+                yield return new WaitForSeconds(Mathf.Max(.1f, spec.cooldown + .05f));
+            }
+            yield return new WaitForSeconds(.4f);
+            yield return Shots("2-spent");
+            // Overheat: keep firing until the authoritative vent starts.
+            float deadline = Time.time + 8;
+            while (runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining <= 0 && Time.time < deadline)
+            {
+                held.RequestEquipmentTrigger(true, aim);
+                runtime.RequestEquipmentAttack(aim);
+                yield return new WaitForSeconds(Mathf.Max(.06f, spec.cooldown + .02f));
+            }
+            held.RequestEquipmentTrigger(false, aim);
+            bool venting = runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining > 0;
+            Check(venting, "The Alien Blaster reaches its overheat vent");
+            yield return new WaitForSeconds(.3f);
+            yield return Shots("3-overheat-vent");
+            deadline = Time.time + spec.reloadSeconds + 3;
+            while (runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining > 0 && Time.time < deadline) yield return null;
+            yield return new WaitForSeconds(1.2f);
+            yield return Shots("4-recovered");
+
+            // Pickup: the same model as the world pickup draws it.
+            var lying = player.transform.position + player.transform.right * 3 + Vector3.up * .6f;
+            runtime.RegisterPickup(new PickupSource { Kind = EquipmentKind.Blaster, Position = lying });
+            yield return new WaitForSeconds(.6f);
+            var pickup = Object.FindObjectsByType<Transform>(FindObjectsSortMode.None)
+                .Where(t => t.name == "Live equipment model" && (t.position - lying).sqrMagnitude < 4).FirstOrDefault();
+            Check(pickup, "Alien Blaster world pickup model exists");
+            if (pickup) { Note("Alien Blaster pickup renderers:"); DescribeRenderers(pickup); }
+            close.transform.position = lying + (-player.transform.right * .9f + front * .9f + Vector3.up * .45f).normalized * 1.6f;
+            close.transform.LookAt(lying);
+            Shoot(close, "Blaster-5-pickup.jpg");
+        }
+
+        static void ReportBars(Renderer[] bars, string state)
+        {
+            if (!bars.All(b => b)) return;
+            var block = new MaterialPropertyBlock();
+            var line = new List<string>();
+            foreach (var bar in bars)
+            {
+                bar.GetPropertyBlock(block);
+                var emission = block.GetColor("_EmissionColor");
+                line.Add($"{emission.maxColorComponent:F2}");
+            }
+            var state0 = runtime.EquipmentFor(runtime.LocalActorId);
+            Note($"Charge lights at {state}: emission peaks [{string.Join(", ", line)}], charge {state0.charge:F2}, vent {state0.reloadRemaining:F2}s");
+        }
+
+        // Exact renderer and material identity, plus how many surfaces would glow pale (the white patches).
+        static void DescribeRenderers(Transform root)
+        {
+            foreach (var renderer in root.GetComponentsInChildren<Renderer>(true))
+            {
+                if (renderer is ParticleSystemRenderer || renderer is TrailRenderer || renderer is LineRenderer) continue;
+                var material = renderer.sharedMaterial;
+                var mesh = renderer is SkinnedMeshRenderer skin ? skin.sharedMesh : renderer.GetComponent<MeshFilter>()?.sharedMesh;
+                string pale = "";
+                if (mesh && mesh.isReadable && material && material.shader.name.StartsWith("DeadlyJenga/"))
+                {
+                    var colors = mesh.colors; var finish = new List<Vector4>(); mesh.GetUVs(0, finish);
+                    int glowingPale = 0;
+                    for (int i = 0; i < colors.Length && i < finish.Count; i++)
+                        if (finish[i].z > .3f && colors[i].maxColorComponent > .55f && colors[i].grayscale > .45f) glowingPale++;
+                    pale = $", pale self-lit vertices {glowingPale}/{colors.Length}";
+                }
+                Note($"{renderer.name} [{renderer.GetType().Name}, {(renderer.enabled && renderer.gameObject.activeInHierarchy ? "shown" : "hidden")}] " +
+                    $"mesh {(mesh ? mesh.name : "-")}, material {(material ? material.name : "none")}, shader {(material ? material.shader.name : "-")}, " +
+                    $"queue {(material ? material.renderQueue : 0)}{pale}");
+            }
+        }
+
+        // ---------------------------------------------------------------- Daggers
+        static IEnumerator Daggers()
+        {
+            bool hasPreview = FindType("DeadlyJenga.CandyPlayers.CandyWeaponVisual")?.GetProperty("DaggerV2Preview") != null;
+            Note("Dagger v2 preview switch present: " + hasPreview);
+            var looks = hasPreview ? new[] { false, true } : new[] { false };
+            int spot = 0;
+            foreach (bool v2 in looks)
+            {
+                SetSwitch("DeadlyJenga.CandyPlayers.CandyWeaponVisual", "DaggerV2Preview", v2);
+                string name = v2 ? "Dagger-v2" : "Dagger-current";
+                // Hand over another weapon first so the dagger model is rebuilt with the chosen look.
+                runtime.GiveEquipment(EquipmentKind.CompactSidearm);
+                yield return new WaitForSeconds(.6f);
+                Check(runtime.GiveEquipment(EquipmentKind.Dagger), name + " equips");
+                session.SetMenu(false);
+                yield return new WaitForSeconds(1.1f);
+                session.SetMenu(false);
+                var model = player.transform.Find("Visual - Dagger");
+                Check(model, name + " held model exists");
+                if (!model) continue;
+                bool isV2 = model.GetComponentsInChildren<Renderer>().Any(r => r.sharedMaterial && r.sharedMaterial.name.StartsWith("Candy tint"));
+                Check(isV2 == v2, name + (v2 ? " shows the v2 rock-candy study" : " shows the accepted dagger"));
+                Note(name + " renderers:");
+                DescribeRenderers(model);
+                ShootFirstPerson(name + "-1-player-eye.jpg");
+                var bounds = BoundsOf(model.gameObject);
+                float distance = Mathf.Max(.35f, bounds.extents.magnitude / Mathf.Sin(close.fieldOfView * Mathf.Deg2Rad * .5f) * 1.1f);
+                close.transform.position = bounds.center + (player.transform.right + Vector3.up * .25f).normalized * distance;
+                close.transform.LookAt(bounds.center);
+                Shoot(close, name + "-2-side.jpg");
+                var lying = player.transform.position - player.transform.right * 3 + player.transform.forward * (spot++ * 2.4f - 1.2f) + Vector3.up * .6f;
+                runtime.RegisterPickup(new PickupSource { Kind = EquipmentKind.Dagger, Position = lying });
+                yield return new WaitForSeconds(.6f);
+                close.transform.position = lying + (player.transform.right * .9f + player.transform.forward * .9f + Vector3.up * .45f).normalized * 1.6f;
+                close.transform.LookAt(lying);
+                Shoot(close, name + "-3-pickup.jpg");
+            }
+            SetSwitch("DeadlyJenga.CandyPlayers.CandyWeaponVisual", "DaggerV2Preview", false);
+        }
+
+        // ---------------------------------------------------------------- Stamina
+        static IEnumerator Stamina()
+        {
+            runtime.GiveEquipment(EquipmentKind.CompactSidearm);
+            yield return new WaitForSeconds(.6f);
+            var shader = Resources.Load<Shader>("CandyScenery/CandyBodyFeedback");
+            Check(shader && shader.isSupported, "The real stamina screen shader loads");
+            if (!shader) yield break;
+            bool revisedExists = shader.FindPropertyIndex("_StaminaStyle") >= 0;
+            Note("Revised stamina look present: " + revisedExists);
+            // The same material the game's stamina view builds, set to matched stamina levels.
+            var material = new Material(shader) { name = "Stamina comparison" };
+            material.SetTexture("_Masks", Resources.Load<Texture2D>("CandyScenery/CandyBodyMasks"));
+            material.SetTexture("_SandTex", Resources.Load<Texture2D>("CandyScenery/CatwalksSandGrain"));
+            material.SetColor("_Ink", player.GetComponent<IModeActor>()?.Color ?? Color.cyan);
+            try
+            {
+                foreach (int style in revisedExists ? new[] { 0, 1 } : new[] { 0 })
+                {
+                    string look = style == 0 ? "original" : "revised";
+                    material.SetFloat("_StaminaStyle", style);
+                    foreach (float level in new[] { .25f, .5f, .75f, 1f })
+                    {
+                        material.SetVector("_State", new Vector4(level, 0, 0, 0));
+                        material.SetFloat("_StaminaRecover", 0);
+                        material.SetFloat("_FeedbackTime", 12.3f);
+                        yield return null;
+                        ShootFirstPerson($"Stamina-{look}-{Mathf.RoundToInt(level * 100):000}.jpg", material);
+                    }
+                    // Motion: the same level a moment later.
+                    material.SetVector("_State", new Vector4(.75f, 0, 0, 0));
+                    material.SetFloat("_FeedbackTime", 13.1f);
+                    ShootFirstPerson($"Stamina-{look}-075-later.jpg", material);
+                    // Recovery: stamina coming back at half.
+                    material.SetVector("_State", new Vector4(.5f, 0, 0, 0));
+                    material.SetFloat("_StaminaRecover", 1);
+                    ShootFirstPerson($"Stamina-{look}-recovering-050.jpg", material);
+                }
+                // The real view follows the switch too.
+                Check(!revisedExists || SetSwitch("DeadlyJenga.CastlePrototype.CandyStaminaHud", "RevisedLook", false),
+                    "The stamina comparison switch exists and defaults back to the original look");
+            }
+            finally { Object.Destroy(material); }
+        }
+
+        // ---------------------------------------------------------------- Speed and jump auras
+        static IEnumerator Auras()
+        {
+            var receiver = (IAffectable)player;
+            var speed = Resources.Load<EffectType>("Powerups/Speed2x");
+            var jump = Resources.Load<EffectType>("Powerups/Jump3x");
+            var auraType = FindType("DeadlyJenga.Presentation.CandyPowerupAuras");
+            Note("Speed and jump aura component present: " + (auraType != null));
+            int AuraCount() => auraType == null ? 0 : (int)auraType.GetProperty("ActiveCount").GetValue(null);
+
+            IEnumerator Phase(string file)
+            {
+                for (int frame = 0; frame < 6; frame++)
+                {
+                    Cursor.lockState = CursorLockMode.Locked;
+                    session.SetMenu(false);
+                    player.InputSuspended = false;
+                    yield return null;
+                }
+                var overlays = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None)
+                    .Where(c => c.enabled && (c.name == "Body feedback - no bars" || c.name == "Powerup screen effects"))
+                    .Select(c => c.GetComponentInChildren<UnityEngine.UI.Image>()?.materialForRendering).Where(m => m).ToArray();
+                var timed = player as ITimedEffects;
+                Note($"{file}: speed {timed?.SecondsRemaining(speed):F1}s jump {timed?.SecondsRemaining(jump):F1}s, screen layers {overlays.Length}, auras {AuraCount()}");
+                ShootFirstPerson(file, overlays);
+                player.InputSuspended = true;
+            }
+
+            // First person, one powerup at a time, through activation, active and expiry (short 5 s effects).
+            foreach (var (type, name) in new[] { (speed, "speed"), (jump, "jump") })
+            {
+                receiver.Apply(new Effect { type = type, strength = 1, duration = 5 });
+                yield return new WaitForSeconds(.12f);
+                yield return Phase($"Aura-fp-{name}-1-activation.jpg");
+                yield return new WaitForSeconds(1.2f);
+                yield return Phase($"Aura-fp-{name}-2-active.jpg");
+                yield return new WaitForSeconds(2.2f);
+                yield return Phase($"Aura-fp-{name}-3-ending-blink.jpg");
+                yield return new WaitForSeconds(1.8f);
+                yield return Phase($"Aura-fp-{name}-4-expired.jpg");
+                Check(!receiver.Has(type), $"{name} powerup expires on time");
+            }
+            receiver.Apply(new Effect { type = speed, strength = 1, duration = 6 });
+            receiver.Apply(new Effect { type = jump, strength = 1, duration = 6 });
+            yield return new WaitForSeconds(1);
+            yield return Phase("Aura-fp-both-active.jpg");
+            Check(receiver.Has(speed) && receiver.Has(jump), "Speed and jump active together");
+            // Retrigger while active: a fresh pickup pushes the timer back up.
+            yield return new WaitForSeconds(3.5f);
+            float before = ((ITimedEffects)player).SecondsRemaining(speed);
+            receiver.Apply(new Effect { type = speed, strength = 1, duration = 6 });
+            yield return new WaitForSeconds(.1f);
+            float after = ((ITimedEffects)player).SecondsRemaining(speed);
+            Check(after > before + 2, $"Retrigger while active resets the speed timer ({before:F1}s -> {after:F1}s)");
+            yield return Phase("Aura-fp-speed-retrigger.jpg");
+
+            // Third person on a survivor bot with both powerups.
+            var bot = session.SurvivorBots.SpawnOne();
+            Check(bot, "A survivor bot spawns for the third-person aura pictures");
+            if (bot)
+            {
+                session.SurvivorBots.Running = false;
+                var spot = player.transform.position + player.transform.forward * 2.2f;
+                bot.GetComponent<ITeleportable>()?.Teleport(spot, Quaternion.LookRotation(-player.transform.forward));
+                yield return new WaitForSeconds(.6f);
+                var botEffects = bot.GetComponent<IAffectable>();
+                var actor = bot.GetComponent<IModeActor>()?.ActorId;
+                IEnumerator Third(string file)
+                {
+                    yield return new WaitForSeconds(.8f);
+                    var bounds = BoundsOf(bot);
+                    close.transform.position = bounds.center + (player.transform.right * .8f - player.transform.forward * .3f + Vector3.up * .35f).normalized *
+                        (bounds.extents.magnitude / Mathf.Sin(close.fieldOfView * Mathf.Deg2Rad * .5f) * 1.25f);
+                    close.transform.LookAt(bounds.center);
+                    close.cullingMask = ~0;
+                    Shoot(close, file);
+                }
+                botEffects?.Apply(new Effect { type = speed, strength = 1, duration = 8 });
+                yield return Third("Aura-3p-speed.jpg");
+                botEffects?.Remove(speed);
+                botEffects?.Apply(new Effect { type = jump, strength = 1, duration = 8 });
+                yield return Third("Aura-3p-jump.jpg");
+                botEffects?.Apply(new Effect { type = speed, strength = 1, duration = 8 });
+                yield return Third("Aura-3p-both.jpg");
+                if (auraType != null)
+                {
+                    var args = new object[] { actor, null };
+                    bool found = (bool)auraType.GetMethod("TryGetStrength").Invoke(null, args);
+                    Check(found && ((Vector2)args[1]).x > .5f && ((Vector2)args[1]).y > .5f, "The bot shows both auras in third person");
+                }
+                botEffects?.Remove(speed);
+                botEffects?.Remove(jump);
+            }
+            receiver.Remove(speed);
+            receiver.Remove(jump);
+            yield return new WaitForSeconds(1.2f);
+            yield return Phase("Aura-fp-cleanup.jpg");
+            Check(auraType == null || AuraCount() == 0, $"Every aura cleans up after the powerups end ({AuraCount()} left)");
+            Check(GameObject.Find("Powerup aura") == null, "No aura objects remain");
+            if (bot) session.SurvivorBots.Clear();
+        }
+
+        // ---------------------------------------------------------------- pictures
+        static void ShootFirstPerson(string file, params Material[] overlays)
+        {
+            var hidden = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None)
+                .Where(c => c.isRootCanvas && c.renderMode == RenderMode.WorldSpace && c.gameObject.activeSelf &&
+                    (c.transform.position - view.transform.position).sqrMagnitude < 4)
+                .Select(c => c.gameObject).ToList();
+            foreach (var item in hidden) item.SetActive(false);
+            try { Shoot(view, file, overlays); }
+            finally { foreach (var item in hidden) if (item) item.SetActive(true); }
+        }
+
+        static void Shoot(Camera camera, string file, params Material[] overlays)
+        {
+            var oldTarget = camera.targetTexture;
+            var oldActive = RenderTexture.active;
+            var tablets = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None)
+                .Where(c => c.isRootCanvas && c.renderMode == RenderMode.WorldSpace && c.gameObject.activeSelf &&
+                    (c.transform.position - camera.transform.position).sqrMagnitude < 36)
+                .Select(c => c.gameObject).ToList();
+            foreach (var tablet in tablets) tablet.SetActive(false);
+            try
+            {
+                camera.targetTexture = rt;
+                camera.Render();
+                // Screen overlays are skipped by camera renders; draw their materials over the picture.
+                foreach (var overlay in overlays) if (overlay) Graphics.Blit(Texture2D.whiteTexture, rt, overlay);
+                RenderTexture.active = rt;
+                pixels.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+                pixels.Apply();
+                File.WriteAllBytes(Path.Combine(Output, file), pixels.EncodeToJPG(90));
+                var colors = pixels.GetPixels32();
+                int magenta = 0;
+                foreach (var c in colors) if (c.r > 245 && c.g < 12 && c.b > 245) magenta++;
+                Check(magenta < colors.Length / 500, $"No missing-shader magenta in {file} ({magenta} pixels)");
+            }
+            finally
+            {
+                camera.targetTexture = oldTarget;
+                RenderTexture.active = oldActive;
+                foreach (var tablet in tablets) if (tablet) tablet.SetActive(true);
+            }
+        }
+
+        static Bounds BoundsOf(GameObject go)
+        {
+            var renderers = go.GetComponentsInChildren<Renderer>()
+                .Where(r => r.enabled && r.gameObject.activeInHierarchy && !(r is ParticleSystemRenderer) && !(r is TrailRenderer) && !(r is LineRenderer)).ToArray();
+            if (renderers.Length == 0) return new Bounds(go.transform.position, Vector3.one * .3f);
+            var total = renderers[0].bounds;
+            foreach (var r in renderers) total.Encapsulate(r.bounds);
+            return total;
+        }
+    }
+}
