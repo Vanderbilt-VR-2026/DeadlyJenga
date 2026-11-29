@@ -443,7 +443,18 @@ namespace DeadlyJenga.DevTools.Editor
                 // A: survivor parked (inactive) through the rebuild and the stand: the town alone.
                 // B: rebuild with nobody on the town, then the survivor placed on the exact west spawn once the town has settled.
                 // C: survivor standing still on the west spawn for 5 s, then the town rebuilt around and under it.
-                if (arm == "C") { survivorObject.SetActive(true); player.Place(westSpawn, Quaternion.identity); yield return Wait(5); }
+                if (arm == "C")
+                {
+                    // Make sure the survivor really stands on the west spawn (a respawn can move it after a Place).
+                    survivorObject.SetActive(true);
+                    for (int tries = 0; tries < 3; tries++)
+                    {
+                        player.Place(westSpawn, Quaternion.identity); yield return Wait(1);
+                        if (Vector3.Distance(player.transform.position, westSpawn) < .5f) break;
+                    }
+                    Line($"TRANSFER C placed: {Under()} ({Vector3.Distance(player.transform.position, westSpawn):F2} m from the west spawn)");
+                    yield return Wait(4);
+                }
                 else survivorObject.SetActive(false);
                 string saved = map.SaveLayout();
                 bool loaded = map.LoadLayout(saved, map.Bodies.Count, new Pose(map.transform.position, map.transform.rotation), map.transform.lossyScale);
@@ -451,15 +462,22 @@ namespace DeadlyJenga.DevTools.Editor
                 map = Map();
                 if (arm == "A") Check(loaded && map.Bodies.Count == ShrineCityLayout.BodyCount, "Layout transfer: SaveLayout/LoadLayout rebuilds the same bodies");
                 var armTracker = map.GetComponentInChildren<ShrineCityJoints>();
+                int rebuiltJoints = map.GetComponentsInChildren<FixedJoint>().Length;
+                bool placeB = true;
                 if (arm == "B")
                 {
-                    // Let the empty copy settle and sleep (or 10 s), then the player arrives.
+                    // Let the empty copy settle and sleep (or 10 s), then the player arrives, but only onto an intact copy.
                     for (float waited = 0; waited < 10 && armTracker && armTracker.SleptAt < 0; waited += .5f) yield return Wait(.5f);
-                    survivorObject.SetActive(true); player.Place(westSpawn, Quaternion.identity); yield return Wait(.2f);
+                    int nowJoints = map.GetComponentsInChildren<FixedJoint>().Length;
+                    Line($"TRANSFER B empty copy before the spawn: joints {rebuiltJoints} -> {nowJoints}, slept at t={(armTracker ? armTracker.SleptAt : -1):F1}s (still moving {(armTracker ? armTracker.StillMoving : -1)})");
+                    if (armTracker) foreach (var b in armTracker.BreakLog.Take(15)) Line("  B empty broke " + b);
+                    placeB = nowJoints >= rebuiltJoints - 5;
+                    if (placeB) { survivorObject.SetActive(true); player.Place(westSpawn, Quaternion.identity); yield return Wait(.2f); }
+                    else Line("TRANSFER B skipped the spawn: the empty copy had already lost joints");
                 }
                 var copied = map.Bodies.Select(b => b ? b.position : Vector3.zero).ToArray();
                 int copiedJoints = map.GetComponentsInChildren<FixedJoint>().Length;
-                int brokeBefore = armTracker ? armTracker.BreakLog.Count : 0;
+                int brokeBefore = armTracker && arm != "B" ? 0 : armTracker ? armTracker.BreakLog.Count : 0;
                 float height = player.transform.position.y;
                 Line($"TRANSFER {arm} start: joints={copiedJoints} survivor {(survivorObject.activeSelf ? Under() : "parked")}");
                 yield return Timed($"transferred stand {arm}", 10);
