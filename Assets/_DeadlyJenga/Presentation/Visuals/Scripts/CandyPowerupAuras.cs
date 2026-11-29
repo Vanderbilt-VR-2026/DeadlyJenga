@@ -156,7 +156,10 @@ namespace DeadlyJenga.Presentation
                 aura.footOffset = bounds.min.y - aura.owner.position.y;
             }
             var feet = aura.owner.position + Vector3.up * aura.footOffset;
-            if (dt > 0)
+            // A teleport or respawn would otherwise draw the streams as long straight lines.
+            bool jumped = (feet - aura.lastPosition).sqrMagnitude > 1;
+            if (jumped) foreach (var trail in aura.streams) trail.Clear();
+            if (dt > 0 && !jumped)
             {
                 var move = (feet - aura.lastPosition) / dt;
                 aura.groundSpeed = Mathf.Lerp(aura.groundSpeed, new Vector2(move.x, move.z).magnitude, dt * 8);
@@ -241,9 +244,12 @@ namespace DeadlyJenga.Presentation
         {
             Bounds bounds = new Bounds(owner.position + Vector3.up * .55f, new Vector3(.4f, 1.1f, .4f));
             bool first = true;
-            foreach (var renderer in owner.GetComponentsInChildren<SkinnedMeshRenderer>())
+            // Every visible body part (skinned or not); weapon effects and trails are left out.
+            foreach (var renderer in owner.GetComponentsInChildren<Renderer>())
             {
-                if (!renderer.enabled) continue;
+                if (!renderer.enabled || !renderer.gameObject.activeInHierarchy || renderer is ParticleSystemRenderer ||
+                    renderer is TrailRenderer || renderer is LineRenderer) continue;
+                if (renderer.bounds.size.y > 4) continue;
                 if (first) { bounds = renderer.bounds; first = false; }
                 else bounds.Encapsulate(renderer.bounds);
             }
