@@ -82,7 +82,7 @@ Shader "DeadlyJenga/Fossil Basin"
                 float under=saturate(-n.y);
                 c*=1-bone*(vein*.16+pore*.07+stain*.06+under*.12);
                 // Cream-pink ivory like the Blender bone material.
-                c=lerp(c,saturate(c*float3(1.04,1.0,1.02)+.03),bone);
+                c=lerp(c,saturate(lerp(c,float3(.96,.85,.68),.55)*float3(1.04,1.0,1.02)+.03),bone);
                 float3 pigment=c;
                 #if !defined(UNITY_COLORSPACE_GAMMA)
                 pigment=SRGBToLinear(pigment);

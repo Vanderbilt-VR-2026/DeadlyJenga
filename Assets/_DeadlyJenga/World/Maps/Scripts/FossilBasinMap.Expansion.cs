@@ -48,6 +48,7 @@ namespace DeadlyJenga.CastlePrototype
                             ? Quaternion.LookRotation(box.forward, box.up)
                             : Quaternion.identity;
                         c.Proxy(box.p, rot, box.size);
+                        if (spec.kind == "deck" && box.size.z > .3f) AddExpansionLanterns(c, box, rot);
                     }
                 });
                 if (i < meshCount) ReadExpansionMesh(member, reader);
@@ -68,6 +69,19 @@ namespace DeadlyJenga.CastlePrototype
             }
         }
 
+        // Deck lanterns from the Blender expansion: one at each end of the deck's near edge. Decorative, no collider.
+        static void AddExpansionLanterns(FossilCarving c, ExpansionBox box, Quaternion rot)
+        {
+            var top = box.p + rot * Vector3.forward * (box.size.z * .5f);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var lamp = top + rot * new Vector3(side * (box.size.x * .5f - .45f), -(box.size.y * .5f - .45f), 0);
+                c.Box(lamp + Vector3.up * .09f, new Vector3(.28f, .18f, .28f), Timber, Flat, false);
+                c.Box(lamp + Vector3.up * .33f, new Vector3(.2f, .3f, .2f), new Color32(255, 216, 122, 255), Flat, false);
+                c.Box(lamp + Vector3.up * .51f, new Vector3(.25f, .06f, .25f), Brass, Flat, false);
+            }
+        }
+
         void ReadExpansionMesh(FossilMember member, BinaryReader reader)
         {
             int vc = reader.ReadInt32(), ic = reader.ReadInt32();
@@ -85,6 +99,19 @@ namespace DeadlyJenga.CastlePrototype
 
             var mesh = new Mesh { name = member.name + " expansion mesh" };
             if (vc > 65535) mesh.indexFormat = IndexFormat.UInt32;
+            // Keep the lanterns carved for this member alongside the imported Blender mesh.
+            var carved = member.mesh;
+            if (carved && carved.vertexCount > 0)
+            {
+                int start = verts.Length;
+                var allVerts = new List<Vector3>(verts); allVerts.AddRange(carved.vertices);
+                var allNorms = new List<Vector3>(norms); allNorms.AddRange(carved.normals);
+                var allCols = new List<Color32>(cols); allCols.AddRange(carved.colors32);
+                var allTris = new List<int>(tris);
+                foreach (int t in carved.triangles) allTris.Add(start + t);
+                verts = allVerts.ToArray(); norms = allNorms.ToArray(); cols = allCols.ToArray(); tris = allTris.ToArray();
+                if (verts.Length > 65535) mesh.indexFormat = IndexFormat.UInt32;
+            }
             mesh.vertices = verts;
             mesh.normals = norms;
             mesh.colors32 = cols;
