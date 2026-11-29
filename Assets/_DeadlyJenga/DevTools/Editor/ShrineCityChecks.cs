@@ -356,6 +356,9 @@ namespace DeadlyJenga.DevTools.Editor
             Line($"MATCH map={MatchSetup.MapId} mode={session.Modes.Rules.mode} bodies={map.Bodies.Count} joints={joints} bots={session.SurvivorBots?.Members?.Count() ?? 0}");
             yield return Wait(5);                                // joints calibrate after 4 s
             Capture(map, "ShrineCity-Match-RoundStart.png");
+            int artBefore = ArtChecks(map, "intact");
+            CaptureStreet(map, "ShrineCity-Match-Street-Intact.png");
+            Capture(map, "ShrineCity-Match-Overview-Intact.png");
 
             // 3. Spawn where the round put the survivor, then the lake and the respawn
             var player = session.Player;
@@ -399,6 +402,9 @@ namespace DeadlyJenga.DevTools.Editor
             Line($"EARTHQUAKE in round: hazard {(endedItself ? "ended itself" : "still running at the 600 s real-time cap, stopped")} {ran:F1} game s after launch; fell>1m={fell} jointsBroken={broken}");
             Check(endedItself, "The Earthquake ends on its own (HazardEnded raised at warning + duration in game time)");
             Capture(map, "ShrineCity-Match-Earthquake.png");
+            Check(ArtChecks(map, "after the earthquake") == artBefore, "Every body keeps its art through the earthquake");
+            CaptureStreet(map, "ShrineCity-Match-Street-AfterQuake.png");
+            Capture(map, "ShrineCity-Match-Overview-AfterQuake.png");
             Check(fell >= 5 && broken >= 10, "The match Earthquake breaks the town (5+ bodies fall, 10+ joints snap)");
             Check(session.Modes.Frame.phase == RoundPhase.Playing || session.Modes.Frame.phase == RoundPhase.Victory || session.Modes.Frame.phase == RoundPhase.Results,
                 $"The round is still running normally after the Earthquake ({session.Modes.Frame.phase})");
@@ -450,13 +456,50 @@ namespace DeadlyJenga.DevTools.Editor
             var b = cs[0].bounds; foreach (var c in cs) b.Encapsulate(c.bounds); return b;
         }
 
+        // Rendered art: every body's Visual carries baked art with a working material and a non-empty, non-black mesh.
+        static int ArtChecks(CastleGenerator map, string when)
+        {
+            int withArt = 0, proxies = 0, missing = 0, broken = 0, empty = 0, black = 0, vertices = 0;
+            foreach (var body in map.Bodies)
+            {
+                var art = body ? body.GetComponentsInChildren<MeshFilter>(true).FirstOrDefault(f => f.name == ShrineCityArt.ChildName) : null;
+                if (!art) { proxies++; continue; }
+                withArt++;
+                var look = art.GetComponent<MeshRenderer>(); var mesh = art.sharedMesh;
+                if (!look || !look.enabled || !look.sharedMaterial) { missing++; continue; }
+                var shader = look.sharedMaterial.shader;
+                if (!shader || !shader.isSupported || shader.name.Contains("InternalErrorShader") || shader.name.Contains("Hidden/")) broken++;
+                if (!mesh || mesh.vertexCount == 0 || mesh.GetIndexCount(0) == 0) { empty++; continue; }
+                vertices += mesh.vertexCount;
+                if (look.sharedMaterial.HasProperty("_BaseColor") && look.sharedMaterial.GetColor("_BaseColor").maxColorComponent < .05f) black++;
+            }
+            Line($"ART {when}: bodies={map.Bodies.Count} withArt={withArt} grayBoxProxies={proxies} missingMaterial={missing} badShader={broken} emptyMesh={empty} blackMaterial={black} vertices={vertices}");
+            Check(withArt == ShrineCityArt.BodyCount && proxies == 0, $"Every body carries its authored art ({when}: {withArt} of {map.Bodies.Count})");
+            Check(missing == 0 && broken == 0 && black == 0, $"Art materials: 0 missing, 0 magenta/unsupported, 0 black ({when})");
+            Check(empty == 0, $"Art meshes: 0 empty ({when})");
+            return withArt;
+        }
+
+        // Eye height in front of the town gate, looking up at the hall.
+        static void CaptureStreet(CastleGenerator map, string file)
+        {
+            float water = Services.World != null ? Services.World.WaterHeight(map.transform.position) : map.transform.position.y;
+            var eye = new Vector3(map.transform.position.x + 6, water + 1.8f, map.transform.position.z - 98);
+            Capture(map, file, eye, map.transform.position + Vector3.up * 12, 70);
+        }
+
         static void Capture(CastleGenerator map, string file)
         {
-            var go = new GameObject("Shrine City capture"); var cam = go.AddComponent<Camera>();
-            cam.fieldOfView = 50; cam.farClipPlane = 3000;
             var centre = map.transform.position + Vector3.up * 10;
-            go.transform.position = centre + new Vector3(110, 120, -190);
-            go.transform.LookAt(centre);
+            Capture(map, file, centre + new Vector3(110, 120, -190), centre, 50);
+        }
+
+        static void Capture(CastleGenerator map, string file, Vector3 eye, Vector3 target, float fov)
+        {
+            var go = new GameObject("Shrine City capture"); var cam = go.AddComponent<Camera>();
+            cam.fieldOfView = fov; cam.farClipPlane = 3000; cam.nearClipPlane = .1f;
+            go.transform.position = eye;
+            go.transform.LookAt(target);
             var rt = new RenderTexture(1600, 900, 24); cam.targetTexture = rt; cam.Render();
             RenderTexture.active = rt; var tex = new Texture2D(1600, 900, TextureFormat.RGB24, false);
             tex.ReadPixels(new Rect(0, 0, 1600, 900), 0, 0); tex.Apply(); RenderTexture.active = null;

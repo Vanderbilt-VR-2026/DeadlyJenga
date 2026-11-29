@@ -97,7 +97,7 @@ namespace DeadlyJenga.CastlePrototype
                 var collider = shape.gameObject.AddComponent<BoxCollider>();
                 collider.size = V(box.s);
                 if (rootCollider) { collider.excludeLayers = rootCollider.excludeLayers; collider.sharedMaterial = rootCollider.sharedMaterial; }
-                if (block && block.visualRoot)
+                if (block && block.visualRoot && !ShrineCityArt.Has(index))
                 {
                     // Gray-box look for the extra boxes, in the block's own material (art replaces this later).
                     if (!look)
@@ -127,6 +127,8 @@ namespace DeadlyJenga.CastlePrototype
             // instead of launching them.
             body.maxDepenetrationVelocity = 2;
             if (data.@fixed) body.isKinematic = true;
+            // Authored building art in the Visual root (look only: the physics above does not depend on it).
+            ShrineCityArt.Dress(index, block);
         }
 
         static Mesh cube;
