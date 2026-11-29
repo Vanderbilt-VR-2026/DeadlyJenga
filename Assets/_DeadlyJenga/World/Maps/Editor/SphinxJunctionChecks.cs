@@ -101,6 +101,7 @@ namespace DeadlyJenga.CastlePrototype.Editor
                     Shot("03-sphinx",new(0,3.48f,-11),new(0,9.4f,0),75);
                     Shot("04-pyramid",new(10,3.48f,-4),new(20,10,9),68);
                     Shot("05-train",new(-12,13.5f,-3),engine.transform.localPosition+Vector3.up*.85f,56);
+                    BlenderViews("intact");
                     var drifts=map.Blocks.Select((b,i)=>(b,d:Vector3.Distance(b.position,initial[i])))
                         .Where(v=>!v.b.isKinematic).OrderByDescending(v=>v.d).ToArray();
                     Log("Worst settle: "+string.Join(", ",drifts.Take(6).Select(v=>v.b.name+"="+v.d.ToString("F2"))));
@@ -228,6 +229,7 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 }
                 else if(phase==23 && elapsed>6)
                 {
+                    BlenderViews("after-planet-killer");
                     ShotAt("10-pyramid-planet-killer",stoneStart.Keys.OrderByDescending(b=>b.position.y).First(),new(-20,8,-34),60);
                     int fallen=stoneStart.Count(p=>Vector3.Distance(p.Key.position,p.Value)>.5f);
                     Log("Pyramid stones moved over 0.5 m after the Planet Killer: "+fallen+" of "+stoneStart.Count);
@@ -337,6 +339,20 @@ namespace DeadlyJenga.CastlePrototype.Editor
             float c=Mathf.Cos(-40*Mathf.Deg2Rad), s=Mathf.Sin(-40*Mathf.Deg2Rad);
             return new Vector3((c*local.x-s*local.z)/1.103f,local.y/1.142f,s*local.x+c*local.z);
         }
+        // The three Paintover Match render cameras (build_paintover_match.py), carried into map space, at the
+        // render's size and vertical field of view, for side-by-side comparison with the Blender images.
+        static void BlenderViews(string state)
+        {
+            var camera=Services.Session?.Player?.ViewCamera;
+            var data=camera?camera.GetComponent("UniversalAdditionalCameraData"):null;   // this assembly does not reference URP
+            var post=data?data.GetType().GetProperty("renderPostProcessing")?.GetValue(data):null;
+            Log("Blender-matched views ("+state+"): post-processing "+post+", HDR "+(camera&&camera.allowHDR));
+            Matched("B1-overview-"+state,new(.9066f,49.177f,-116),new(.9066f,9.772f,3),43.603f);
+            Matched("B2-main-street-"+state,new(-32.638f,3.9054f,-16),new(-34.905f,5.1313f,10),53.130f);
+            Matched("B3-pyramid-stair-"+state,new(11.786f,4.4308f,-23),new(25.540f,15.835f,-.635f),57.221f);
+        }
+        static void Matched(string name,Vector3 eye,Vector3 target,float fov)
+            =>UnderneathTreeLookdev.Shoot(Path.Combine(Folder,name+".png"),map.transform.TransformPoint(eye),map.transform.TransformPoint(target),fov,1774,887);
         static void ShotAt(string name,Rigidbody body,Vector3 offset,float fov)
         {
             var target=map.transform.InverseTransformPoint(body.position);
