@@ -103,6 +103,16 @@ namespace DeadlyJenga.DevTools.Editor
             MapLiveCapture.RenderNow(camera,1440,960,Folder+"/"+name+".png");
         }
         static void Wide(string name)=>Shot(name,new Vector3(-.5f,13.6f,-46),new Vector3(0,7.1f,0),34);
+        // Exact cameras of the Blender target renders (Concept Rebuild 14, 05 and 06), in map space.
+        static void BlenderShot(string name,Vector3 eye,Vector3 look,float fov)=>
+            Shot(name,map.transform.TransformPoint(eye),map.transform.TransformPoint(look),fov);
+        static void MatchedShots(string suffix)
+        {
+            BlenderShot("M14-overview"+suffix,new Vector3(-4.2f,24.5f,-73),new Vector3(-4.121f,21.456f,-53.233f),37.98f);
+            BlenderShot("M05-camp-eye"+suffix,new Vector3(-3.9f,2.35f,-20.14f),new Vector3(-.573f,12.308f,-3.118f),55.14f);
+            BlenderShot("M06-rib-eye"+suffix,new Vector3(-13.1f,21.65f,6.4f),new Vector3(6.77f,22.394f,8.55f),57.26f);
+            BlenderShot("M08-waterline"+suffix,new Vector3(1,2.2f,-12.2f),new Vector3(-27,4,28),66);
+        }
         static void StepFaceoff(float dt)
         {
             if(phase==1&&dt>3)
@@ -115,7 +125,7 @@ namespace DeadlyJenga.DevTools.Editor
                     report+=item.b.name+" travel "+item.travel+" at "+item.b.position+"\n";
                 report+="Joints remaining "+map.GetComponentsInChildren<Joint>().Length+"\n";
                 // Renders, bot spawn and the pull get their own time budget after the settle.
-                deadline=EditorApplication.timeSinceStartup+120;
+                deadline=EditorApplication.timeSinceStartup+200;
                 var spawn=map.SafeSpawnPoint();
                 // A foot-sized probe: deck centres can sit on the thin seam between two stones.
                 Check(Physics.SphereCast(spawn+Vector3.up*.4f,.15f,Vector3.down,out var bearing,.7f,1<<Layers.Block)&&bearing.normal.y>.86f,
@@ -142,6 +152,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Shot("22-faceoff-camp",new Vector3(1,2.38f,-20),new Vector3(-9,10,-6),64);
                 Shot("24-expansion-tower-east",new Vector3(72,20,-34),new Vector3(48,14,-4),56);
                 Shot("25-expansion-bronto-west",new Vector3(-28,22,-26),new Vector3(-53,10,7),56);
+                MatchedShots("");
                 float maxDrift=map.Blocks.Select((b,i)=>Vector3.Distance(b.position,initial[i])).Max();
                 Check(maxDrift<.7f,"unloaded maximum body travel "+maxDrift);
                 foreach(string expName in new[]{"Shark skull and upper teeth","Pterodactyl torso","Pterodactyl cradle","Brontosaurus skull","Egg nest"})
@@ -189,6 +200,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(footBefore.y-foot.position.y>.22f,"Triceratops foot drops after bearing pull: "+(footBefore.y-foot.position.y));
                 Check(westRefuge.gameObject.activeSelf&&Vector3.Distance(westRefuge.position,westBefore)<.3f,"west apron survives the east bearing pull");
                 Shot("23-faceoff-after-pull",new Vector3(-4,25,-84),new Vector3(-4,12,1),37);
+                BlenderShot("M14-overview-after-pull",new Vector3(-4.2f,24.5f,-73),new Vector3(-4.121f,21.456f,-53.233f),37.98f);
                 var eggNest=map.Blocks.First(b=>b.name=="Egg nest");
                 var brontoSkull=map.Blocks.First(b=>b.name=="Brontosaurus skull");
                 towerBefore=eggNest.position;brontoBefore=brontoSkull.position;
