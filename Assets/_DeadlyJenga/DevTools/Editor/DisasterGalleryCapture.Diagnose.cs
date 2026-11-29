@@ -134,8 +134,8 @@ namespace DeadlyJenga.DevTools.Editor
         // Near enough to read the breakup, and the overview for scale.
         static IEnumerator MeteorPair(CastlePlaySession session, string kind, string moment, Vector3 point, bool planet)
         {
-            float distance = planet ? 70 : 14;
-            var eye = point + new Vector3(.6f, .35f, -1).normalized * distance;
+            float distance = planet ? 70 : 24;
+            var eye = point + new Vector3(.6f, planet ? .35f : .75f, -1).normalized * distance;
             var world = Services.World;
             if (Physics.Raycast(eye + Vector3.up * 60, Vector3.down, out var ground, 160, 1 << Layers.Surface)) eye.y = Mathf.Max(eye.y, ground.point.y + 2);
             float water = world.WaterHeight(eye);
