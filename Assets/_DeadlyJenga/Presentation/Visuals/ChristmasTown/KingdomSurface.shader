@@ -35,6 +35,7 @@ Shader "DeadlyJenga/Gingerbread Kingdom/Surface"
             #pragma shader_feature_local_fragment _EMISSION
             #pragma shader_feature_local_fragment _METALLICSPECGLOSSMAP
             #pragma shader_feature_local_fragment _OCCLUSIONMAP
+            #pragma shader_feature_local_fragment _ _KINGDOM_SNOW _KINGDOM_ICING _KINGDOM_PINE
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
             #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
@@ -51,9 +52,44 @@ Shader "DeadlyJenga/Gingerbread Kingdom/Surface"
             float3 _KingdomWindowOrigin, _KingdomWindowInverseSize;
             float _KingdomWindowStrength;
 
+            half3 ScenicMoonlight(inout InputData input, inout SurfaceData surface)
+            {
+            #if defined(_KINGDOM_SNOW) || defined(_KINGDOM_ICING) || defined(_KINGDOM_PINE)
+                Light moon = GetMainLight(input.shadowCoord);
+                half3 n = input.normalWS;
+                half sky = saturate(n.y * .60 + .40);
+                half edge = Pow4(1 - saturate(dot(n, input.viewDirectionWS)));
+                half energy = saturate(max(moon.color.r, max(moon.color.g, moon.color.b)));
+                half lit = lerp(.25, 1, moon.shadowAttenuation) * energy;
+            #if defined(_KINGDOM_SNOW)
+                float2 p = input.positionWS.xz;
+                float broad = dot(p, float2(.36, .23)) + 1.25 * sin(dot(p, float2(-.19, .28)));
+                float wind = dot(p, float2(-.64, .43)) + .65 * sin(p.x * .37);
+                half mantle = saturate(.50 + sin(broad) * .34 + sin(wind) * .16);
+                half ground = smoothstep(.36, .91, n.y);
+                half2 slope = half2(cos(broad) * .17 + cos(wind) * .06, cos(broad) * .10 - cos(wind) * .05);
+                input.normalWS = normalize(n + half3(slope.x, 0, slope.y) * ground);
+                surface.albedo *= lerp(half3(.58, .76, .91), half3(.94, 1.02, 1.04), lerp(.63, mantle, ground));
+                surface.smoothness *= lerp(.60, 1.25, mantle);
+                return surface.albedo * half3(.027, .15, .28) * lit * (.28 + sky * .30 + edge * .28 + mantle * ground * .23);
+            #elif defined(_KINGDOM_ICING)
+                half sheen = saturate(dot(n, moon.direction) * .55 + .45);
+                surface.smoothness = saturate(surface.smoothness * 1.12 + sheen * .08);
+                return surface.albedo * half3(.023, .09, .16) * lit * (.20 + sheen * .38 + edge * .62);
+            #else
+                half branches = saturate(dot(n, moon.direction) * .63 + .37);
+                return half3(.004, .055, .086) * lit * sky * (.27 + branches * .49 + edge * .38);
+            #endif
+            #else
+                return 0;
+            #endif
+            }
+
             half4 KingdomSurfaceLighting(InputData input, SurfaceData surface)
             {
+                half3 moonlight = ScenicMoonlight(input, surface);
                 half4 color = UniversalFragmentPBR(input, surface);
+                half localWarmth = 0;
                 float3 uvw = (input.positionWS - _KingdomWindowOrigin) * _KingdomWindowInverseSize;
                 if (_KingdomWindowStrength > 0 && all(uvw > 0) && all(uvw < 1))
                 {
@@ -62,6 +98,10 @@ Shader "DeadlyJenga/Gingerbread Kingdom/Surface"
                     half coherence = saturate(length(direction));
                     half3 lightDir = SafeNormalize(direction + half3(0, .001, 0));
                     half intensity = field.a * _KingdomWindowStrength;
+                    localWarmth = intensity;
+                #if defined(_KINGDOM_PINE)
+                    intensity *= .20;
+                #endif
                     half3 warmth = half3(1, .64, .31);
 
                     BRDFData brdf;
@@ -70,6 +110,7 @@ Shader "DeadlyJenga/Gingerbread Kingdom/Surface"
                         input.normalWS, input.viewDirectionWS);
                     color.rgb += surface.albedo * warmth * intensity * .14;
                 }
+                color.rgb += moonlight * (1 - saturate(localWarmth));
                 return color;
             }
 

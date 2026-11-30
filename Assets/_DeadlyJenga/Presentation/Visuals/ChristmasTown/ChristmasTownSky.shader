@@ -9,6 +9,7 @@ Shader "DeadlyJenga/ChristmasTown/Winter Sky"
         _MoonDirection("Moon direction",Vector)=(-.6,.35,-.35,0)
         _Stars("Stars",Range(0,1))=.65
         _MoonDetail("Moon surface detail",Range(0,1))=0
+        _MoonHalo("Cyan moon halo",Range(0,1))=0
     }
     SubShader
     {
@@ -21,7 +22,7 @@ Shader "DeadlyJenga/ChristmasTown/Winter Sky"
             #pragma fragment frag
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-            float4 _Zenith,_Horizon,_Aurora,_MoonDirection;float _Stars,_AuroraStrength,_MoonDetail;
+            float4 _Zenith,_Horizon,_Aurora,_MoonDirection;float _Stars,_AuroraStrength,_MoonDetail,_MoonHalo;
             struct A {float4 positionOS:POSITION;UNITY_VERTEX_INPUT_INSTANCE_ID};
             struct V {float4 positionCS:SV_POSITION;float3 direction:TEXCOORD0;UNITY_VERTEX_OUTPUT_STEREO};
             V vert(A i){V o;UNITY_SETUP_INSTANCE_ID(i);UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);o.positionCS=TransformObjectToHClip(i.positionOS.xyz);o.direction=i.positionOS.xyz;return o;}
@@ -51,6 +52,7 @@ Shader "DeadlyJenga/ChristmasTown/Winter Sky"
                     lunarSurface=lerp(lunarSurface,lerp(.59,1.08,terrain),_MoonDetail);
                 }
                 color+=float3(.67,.8,1)*(disk*lunarSurface+pow(saturate(moon),100)*.065);
+                color+=float3(.095,.45,1)*_MoonHalo*exp2(-max(0,1-moon)*430);
                 float ribbon=d.y-(.31+.07*sin(d.x*5+d.z*3)+.025*sin(d.z*17));
                 float aurora=exp(-ribbon*ribbon*430)*(.5+.5*sin(d.x*33+d.z*23));
                 color+=_Aurora.rgb*aurora*_AuroraStrength*smoothstep(.1,.4,d.y);
