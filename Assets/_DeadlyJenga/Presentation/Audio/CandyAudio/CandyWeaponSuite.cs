@@ -6,7 +6,7 @@ namespace DeadlyJenga.CandyAudio
 {
     // Approved per-weapon sounds (24 Nov 2026): four recorded takes per cue, picked at random.
     // Clips live in Resources/CandyAudio/WeaponSuite as "<weapon>_<cue>_01..04".
-    public static class CandyWeaponSuite
+    public static partial class CandyWeaponSuite
     {
         const int Takes = 4;
         static readonly Dictionary<string, CandyAudioCue> cues = new Dictionary<string, CandyAudioCue>();
@@ -65,6 +65,7 @@ namespace DeadlyJenga.CandyAudio
                 return gun != null && Emit(engine, gun, "impact", action.position, owner);
             }
 
+            if (PlayHandling(action)) return true;
             if (action.action == EquipmentAction.Reload && action.kind == EquipmentKind.Blaster)
                 return Emit(engine, "alien-blaster", "vent", action.position, owner);
             // Approved 25 Nov 2026: bubble pop + clack on pickup, pop-and-clatter when a player dies holding a weapon.
@@ -190,12 +191,21 @@ namespace DeadlyJenga.CandyAudio
                 bus = CandyBus.Character,
                 volume = fire ? .85f : swing ? .6f : explosion ? .95f : .75f,
                 pitch = new Vector2(.98f, 1.02f),
+                loop = cue.EndsWith("-loop", System.StringComparison.Ordinal) || cue == "player-crackle",
                 cooldown = weapon == "chaingun" ? .045f : weapon == "wrist-laser" && cue == "impact" ? .3f : .03f,
                 maxVoices = weapon == "chaingun" ? 3 : 6,
                 priority = explosion ? 30 : fire ? 45 : 70,
                 minDistance = explosion ? 6 : fire ? 3 : swing ? 1.3f : 2,
                 maxDistance = explosion ? 160 : fire ? 90 : swing ? 24 : 70
             };
+            if (weapon == "pickup")
+            {
+                made.volume = cue == "idle-loop" ? .28f : .6f;
+                made.minDistance = 1.5f;
+                made.maxDistance = cue == "idle-loop" ? 10 : 18;
+                made.maxVoices = 3;
+                made.priority = cue == "idle-loop" ? 100 : 76;
+            }
             cues[key] = made;
             return made;
         }

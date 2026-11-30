@@ -418,6 +418,13 @@ namespace DeadlyJenga.DevTools.Editor
             Check(runtime.GiveEquipment(pistol),"Compact sidearm equips under its own weapon identity");
             yield return new WaitForSeconds(.26f);
             CheckPalette(player,pistol,"SidearmGlossLight");
+            var jawbreaker = player.transform.Find("Visual - " + pistol);
+            var feed = jawbreaker.Find("Animated ammunition assembly");
+            Check(feed && feed.Find("Jawbreaker magazine opaque"), "Jawbreaker magazine is mounted to the existing reload assembly");
+            Check(EquipmentModelData.Parts.TryGetValue(pistol, out var pickupParts) &&
+                pickupParts.Any(part => part.mesh.name == "Jawbreaker pistol opaque") &&
+                pickupParts.Any(part => part.mesh.name == "Jawbreaker magazine opaque"),
+                "World pickups include the approved Jawbreaker body and magazine");
             var rig=player.GetComponent<CandyPlayerAvatar>().Rig;
             var previous=rig.BaseAppearanceColor;
             try
@@ -475,7 +482,15 @@ namespace DeadlyJenga.DevTools.Editor
                 part.GetPropertyBlock(block);
                 return block.GetColor("_BaseColor");
             }
-            Color light=Read(lightFinish),dark=Read("CosmeticDark"),normal=Read(kind==EquipmentKind.CompactSidearm?"SidearmGlossBase":"CosmeticBase");
+            var tintPart = parts.FirstOrDefault(item => item.sharedMaterial &&
+                item.sharedMaterial.shader.name == "DeadlyJenga/CandyTintSurface");
+            if (kind == EquipmentKind.CompactSidearm)
+                Check(tintPart && tintPart.name == "Jawbreaker pistol opaque", "The approved Jawbreaker is the default PvP Pistol");
+            if (tintPart) tintPart.GetPropertyBlock(block);
+            Color light = tintPart ? block.GetColor("_ShadeLight") : Read(lightFinish);
+            Color dark = tintPart ? block.GetColor("_ShadeDark") : Read("CosmeticDark");
+            Color normal = tintPart ? block.GetColor("_ShadeBase") :
+                Read(kind == EquipmentKind.CompactSidearm ? "SidearmGlossBase" : "CosmeticBase");
             var expected=player.GetComponent<CandyPlayerAvatar>().Rig.BaseAppearanceColor;
             var shadeType=typeof(CandyWeaponVisual).Assembly.GetType("DeadlyJenga.CandyPlayers.CandyCosmeticShade");
             var palette=shadeType.GetMethod("PlayerShade");

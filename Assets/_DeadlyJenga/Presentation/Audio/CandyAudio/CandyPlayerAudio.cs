@@ -47,6 +47,13 @@ namespace DeadlyJenga.CandyAudio
             bool suite=CandyWeaponSuite.Held(transform,heldKind,held,triggerWasHeld&&heldKind==triggerKind,motor.IsLocal);
             if(triggerWasHeld&&heldKind!=triggerKind)CandyWeaponSuite.Held(transform,triggerKind,false,true,motor.IsLocal);
             triggerWasHeld=held;triggerKind=heldKind;
+            if(held&&heldKind==EquipmentKind.NeedleDrill)
+                suite=CandyWeaponSuite.TryHandlingLoop("needle-drill","spin-loop",transform,.55f,motor.IsLocal);
+            ObserveAxeAudio(actor,weapon,nearby);
+            bool venting=actor?.Alive==true&&weapon?.kind==EquipmentKind.Blaster&&weapon.reloadRemaining>0;
+            if(venting&&!blasterVenting&&nearby)
+                CandyWeaponSuite.TryHandlingSound("alien-blaster","reload",transform.position,GetInstanceID(),motor.IsLocal);
+            blasterVenting=venting;
             if(held&&!suite&&(heldKind==EquipmentKind.NeedleDrill||heldKind==EquipmentKind.Chainsaw))
                 engine.Loop(CandySound.WeaponTransform,transform,.35f,motor.IsLocal,Mathf.Lerp(.65f,1.4f,weapon.charge));
             // Local breathing uses the reserved voice pool and the Character/master mixer.
@@ -66,7 +73,7 @@ namespace DeadlyJenga.CandyAudio
                     else engine.Loop(breath.Value,transform,staminaBreathingVolume*Mathf.Lerp(.55f,1,1-motor.Stamina),true,voicePitch);
                 }
             }
-            ObserveStamina();
+            ObserveStamina(actor?.Alive != false);
             if(!grounded&&motor.Grounded&&airtime>.1f&&nearby)
             {
                 // Approved landing weights (25 Nov 2026): soft pat, hard thump, heavy drop with candy debris.
@@ -172,9 +179,22 @@ namespace DeadlyJenga.CandyAudio
             }
             grounded=motor.Grounded;climbing=motor.Climbing;previousGrip=motor.Stamina;
         }
-        void ObserveStamina()
+        bool axePowered,blasterVenting;
+        void ObserveAxeAudio(IModeActor actor, EquipmentState weapon, bool nearby)
         {
-            if(!motor.IsLocal||motor.InputPaused||playerView==null||!playerView.ControlledHere)
+            bool powered=actor?.Alive==true&&weapon?.kind==EquipmentKind.LaserAxe&&weapon.drawn&&weapon.shotgun;
+            if(powered&&!axePowered&&nearby)
+                CandyWeaponSuite.TryHandlingSound("storm-axe","charge",transform.position,GetInstanceID(),motor.IsLocal);
+            axePowered=powered;
+            if(!powered||!nearby)return;
+            CandyWeaponSuite.TryHandlingLoop("storm-axe","charged-loop",transform,.44f);
+            if(motor.IsLocal&&playerView?.ControlledHere==true)
+                CandyWeaponSuite.TryHandlingLoop("storm-axe","player-crackle",transform,.26f,true);
+        }
+
+        void ObserveStamina(bool alive)
+        {
+            if(!alive||!motor.IsLocal||motor.InputPaused||playerView==null||!playerView.ControlledHere)
             {
                 staminaObserved=false;
                 return;
@@ -182,7 +202,18 @@ namespace DeadlyJenga.CandyAudio
             bool empty=playerView.StaminaExhausted;
             if(staminaObserved)
             {
-                if(empty&&!staminaEmpty)CandySoundSuite.Local(CandySound.StaminaEmpty);
+                const float strainedGrip = .35f;
+                bool hanging = !empty && motor.Climbing && !motor.Vaulting && motor.Stamina < strainedGrip;
+                float strain = .52f * (1 - motor.Stamina / strainedGrip);
+                bool gripLoop = hanging &&
+                    CandyWeaponSuite.TryHandlingLoop("climb", "creak-loop", transform, strain, true);
+                if(!empty&&!gripLoop&&motor.Stamina<previousGrip-.0001f)
+                    CandyWeaponSuite.TryHandlingLoop("stamina","drain-loop",transform,.58f,true);
+                if(empty&&!staminaEmpty)
+                {
+                    if(!CandyWeaponSuite.TryHandlingSound("stamina","empty",transform.position,GetInstanceID(),true))
+                        CandySoundSuite.Local(CandySound.StaminaEmpty);
+                }
                 else if(!empty&&staminaEmpty&&!CandyWeaponSuite.PlayExtra("stamina","recover",transform.position+Vector3.up*motor.Height*.85f,GetInstanceID()))
                     CandySoundSuite.Local(CandySound.StaminaUsable);
                 else if(!empty&&motor.Stamina<.22f&&previousGrip>=.22f&&Time.unscaledTime>=nextGripWarning)

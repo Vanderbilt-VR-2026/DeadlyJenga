@@ -78,7 +78,8 @@ namespace DeadlyJenga.Presentation
                         jets.Add(state.actor, flames);
                     }
                     UpdateJets(actor, state.leftHanded, flames);
-                    CandyAudioEngine.Instance?.Loop(CandySound.SuitThruster,actor.transform,.8f,actor.IsLocal);
+                    if(!CandyWeaponSuite.TryHandlingLoop("iron-suit","thrust-loop",actor.transform,.8f,actor.IsLocal))
+                        CandyAudioEngine.Instance?.Loop(CandySound.SuitThruster,actor.transform,.8f,actor.IsLocal);
                 }
             }
             foreach (var pair in jets)
