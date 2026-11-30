@@ -396,6 +396,7 @@ namespace DeadlyJenga.CandyPlayers
             foreach(var part in cosmeticParts)
             {
                 if(!part||!part.sharedMaterial)continue;
+                if(PaintTintSurface(part,light,dark))continue;
                 Color tint;
                 switch(part.sharedMaterial.name)
                 {
@@ -448,6 +449,7 @@ namespace DeadlyJenga.CandyPlayers
                 chainBelt = null;
                 spikerPaletteApplied = false;
                 kind = state.kind;
+                if (!prepared) PreparePickupModels(); // the dagger comparison switch changed
                 root = Create(kind);
                 if (kind == EquipmentKind.Chainsaw && rotor) wheelSeat = rotor.localPosition;
                 indexedBit = kind == EquipmentKind.NeedleDrill && rotor ? rotor.Find("Indexed helical drill bit") : null;

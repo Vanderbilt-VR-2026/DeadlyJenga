@@ -924,13 +924,25 @@ namespace DeadlyJenga.CandyPlayers
             if (TryBuildReviewedWeapon(root, EquipmentKind.Blaster, "CrimsonAlienBlaster", AlienArtParts))
             {
                 AddReviewedOptic(root, "Blaster optic", new Vector3(0,.24f,.12f));
+                // Five charge lights sit along the top spine behind the sight, where the
+                // player sees them. Heights follow the reviewed shell's top surface.
+                float[] spine = { .2083f, .2109f, .2135f, .2160f, .2171f };
                 for (int segment = 0; segment < 5; segment++)
                 {
                     string name = "Blaster charge segment " + segment;
-                    Part(root, name, PrimitiveType.Cube,
-                        new Vector3(0, .222f, .280f + segment * .025f),
-                        new Vector3(.045f, .008f, .015f), new Color(.025f, .44f, 1), Quaternion.identity);
-                    root.Find(name).GetComponent<MeshRenderer>().sharedMaterial = DrillSurfaces()[5];
+                    float z = -.040f + segment * .020f;
+                    Part(root, name, PrimitiveType.Cube, new Vector3(0, spine[segment] + .0015f, z),
+                        new Vector3(.024f, .005f, .013f), new Color(.025f, .44f, 1),
+                        Quaternion.Euler(-6.5f, 0, 0));
+                    var renderer = root.Find(name).GetComponent<MeshRenderer>();
+                    renderer.sharedMaterial = AlienChargeGlow();
+                    renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    var block = new MaterialPropertyBlock();
+                    renderer.GetPropertyBlock(block);
+                    block.SetFloat("_Metallic", 0);
+                    block.SetFloat("_Smoothness", .75f);
+                    block.SetColor("_EmissionColor", AlienChargeReady);
+                    renderer.SetPropertyBlock(block);
                 }
                 for (int i = 0; i < 3; i++)
                 {
@@ -1049,6 +1061,22 @@ namespace DeadlyJenga.CandyPlayers
             var optic=new GameObject("Blaster optic").transform;optic.SetParent(root,false);optic.localPosition=new Vector3(0,.24f,.12f);
             var lens=new GameObject("Optic lens").transform;lens.SetParent(optic,false);lens.localPosition=Vector3.forward*.008f;
             for(int i=0;i<3;i++){var ring=new GameObject("Blaster induction ring "+i).transform;ring.SetParent(root,false);ring.localPosition=new Vector3(0,.125f,.320f+i*.070f);}
+        }
+        // Charge lights need the emission keyword on the material itself; a property
+        // block alone cannot switch it on, which left the old lights dark.
+        static readonly Color AlienChargeReady = new Color(.025f, .44f, 1) * 2.1f;
+        static Material alienChargeGlow;
+        static Material AlienChargeGlow()
+        {
+            if (alienChargeGlow) return alienChargeGlow;
+            alienChargeGlow = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = "Alien charge light glow", enableInstancing = true };
+            alienChargeGlow.SetColor("_BaseColor", new Color(.025f, .44f, 1));
+            alienChargeGlow.SetFloat("_Metallic", 0);
+            alienChargeGlow.SetFloat("_Smoothness", .75f);
+            alienChargeGlow.EnableKeyword("_EMISSION");
+            alienChargeGlow.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            alienChargeGlow.SetColor("_EmissionColor", AlienChargeReady);
+            return alienChargeGlow;
         }
         static Mesh AlienInductionRim(float radius,float thickness)
         {
