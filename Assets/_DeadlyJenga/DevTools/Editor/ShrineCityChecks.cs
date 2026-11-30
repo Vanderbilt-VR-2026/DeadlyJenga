@@ -739,8 +739,20 @@ namespace DeadlyJenga.DevTools.Editor
             Vector3 spawned = player.transform.position;
             Check(NetworkActors.Alive(player) && spawned.y > water + .2f, $"Survivor spawns alive and dry at the round's spawn ({spawned})");
             var eye = spawned + Vector3.up*.82f;
-            var focus = Vector3.MoveTowards(eye,map.transform.position+Vector3.up*8,20);
-            CheckLit(Capture(map,"ShrineCity-Match-PlayerEye-Intact.png",eye,focus,65),"walkable player eye");
+            var focus = Vector3.MoveTowards(eye,map.transform.position+Vector3.up*12,20);
+            // The lobby-driven fixture can leave the world-space developer tablet in front of the player.
+            // Hide its canvas during the art-only camera pass and restore it before testing respawn.
+            var overlays = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None)
+                .Where(canvas => canvas.enabled).ToArray();
+            try
+            {
+                foreach (var overlay in overlays) overlay.enabled = false;
+                CheckLit(Capture(map,"ShrineCity-Match-PlayerEye-Intact.png",eye,focus,65),"walkable player eye");
+            }
+            finally
+            {
+                foreach (var overlay in overlays) if (overlay) overlay.enabled = true;
+            }
             yield return LakeAndRespawn(session, map, water);
             }
             if (!quaking) yield break;

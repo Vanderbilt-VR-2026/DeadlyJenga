@@ -60,7 +60,7 @@ namespace DeadlyJenga.NinjaArt
             surfaces = new ShrineCitySurfaces(Resource<Shader>("LayeredSurfaces"),
                 Resource<Texture2D>("Ceramic"),Resource<Texture2D>("Timber"),Resource<Texture2D>("Mineral"));
             var lake = new Vector4(transform.position.x, transform.position.z, 260, waterLevel);
-            sky = new Material(NinjaFx.Find("MoonlitLakeSky")) { name = "Shrine City moon sky" }; owned.Add(sky);
+            sky = new Material(Resource<Shader>("MoonlitSky") ?? NinjaFx.Find("MoonlitLakeSky")) { name = "Shrine City moon sky" }; owned.Add(sky);
             sky.SetTexture("_Panorama", panorama);
             sky.SetVector("_Lake", lake);
 

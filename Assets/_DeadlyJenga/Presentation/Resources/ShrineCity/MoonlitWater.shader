@@ -18,7 +18,7 @@ Shader "DeadlyJenga/Shrine City/Moonlit Water"
             #pragma fragment Frag
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-            #include "../NinjaScenery/MoonlitLake.hlsl"
+            #include "LanternLake.hlsl"
             TEXTURE2D(_Panorama); SAMPLER(sampler_Panorama);
             TEXTURE2D(_Spectrum); SAMPLER(sampler_Spectrum);
             CBUFFER_START(UnityPerMaterial)
@@ -56,10 +56,11 @@ Shader "DeadlyJenga/Shrine City/Moonlit Water"
                 float3 reflection=reflect(-view,normal);
                 float3 sky=LakeSky(i.world,reflection,_Lake,TEXTURE2D_ARGS(_Panorama,sampler_Panorama));
                 float grazing=pow(1-saturate(dot(view,normal)),3);
-                float3 deep=float3(.022,.064,.089);
-                float3 shore=float3(.035,.092,.091);
-                float3 water=lerp(shore,deep,smoothstep(39,152,length(p)))*(1+(swell.b-.5)*.34);
-                float3 color=lerp(water,sky,.16+.69*grazing);
+                float3 deep=float3(.016,.048,.078);
+                float3 shore=float3(.027,.078,.081);
+                float3 water=lerp(shore,deep,smoothstep(39,152,length(p)))*(.83+.36*swell.b+.18*ripples.b);
+                float movingCrests=smoothstep(.66,.96,swell.b+.18*(ripples.b-.5));
+                float3 color=lerp(water,sky,.20+.60*grazing) + float3(.012,.024,.041)*movingCrests;
                 float3 moon=normalize(float3(_Lake.x-.65*_Lake.z,_Lake.w+18,_Lake.y+.76*_Lake.z)-i.world);
                 float glint=pow(saturate(dot(normal,normalize(moon+view))),350)*(.33+.72*ripples.a);
                 color+=float3(.74,.53,.30)*glint;

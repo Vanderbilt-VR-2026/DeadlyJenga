@@ -90,20 +90,26 @@ Shader "DeadlyJenga/Shrine City/Layered Surfaces"
                 float2 uv = a.y>.6 ? i.local.xz : vertical;
                 // Compute derivatives before selecting a family so broken pieces can use the same mip policy.
                 float2 sx = ddx(uv), sy = ddy(uv);
-                half3 ceramic = SAMPLE_TEXTURE2D_GRAD(_Ceramic,sampler_Ceramic,i.local.xz*.44,ddx(i.local.xz)*.44,ddy(i.local.xz)*.44).rgb;
-                half3 grain = SAMPLE_TEXTURE2D_GRAD(_Timber,sampler_Timber,uv*float2(.64,.38),sx*float2(.64,.38),sy*float2(.64,.38)).rgb;
-                half3 mineral = SAMPLE_TEXTURE2D_GRAD(_Mineral,sampler_Mineral,uv*.60,sx*.60,sy*.60).rgb;
-                half3 detail = roof ? ceramic : (stone || marsh || plaster || emissive>.05h) ? mineral : grain;
+                float2 roofUv = (a.y > .25 ? i.local.xz : vertical)*.44;
+                float2 roofDx = ddx(roofUv), roofDy = ddy(roofUv);
+                const float2 woodScale = float2(.56,.28);
+                half3 detail;
+                if (roof)
+                    detail = SAMPLE_TEXTURE2D_GRAD(_Ceramic,sampler_Ceramic,roofUv,roofDx,roofDy).rgb;
+                else if (stone || marsh || plaster || emissive>.05h)
+                    detail = SAMPLE_TEXTURE2D_GRAD(_Mineral,sampler_Mineral,uv*.60,sx*.60,sy*.60).rgb;
+                else
+                    detail = SAMPLE_TEXTURE2D_GRAD(_Timber,sampler_Timber,uv*woodScale,sx*woodScale,sy*woodScale).rgb;
 
                 half wet = (1-smoothstep(.05,.56,i.world.y-_NinjaFogParams.w));
                 if (roof) c = _Surface > 1.5h ? half3(.105,.157,.23) : lerp(c,half3(.112,.158,.216),.48);
-                if (red) c = half3(.40,.074,.040);
-                if (plaster) c = half3(.47,.344,.241);
+                if (red) c = half3(.46,.056,.028);
+                if (plaster) c = half3(.57,.433,.320);
                 if (stone) c = half3(.233,.25,.258);
                 if (marsh)
                 {
                     half turf = smoothstep(.13,.46,i.world.y-_NinjaFogParams.w)*smoothstep(.42,.91,n.y);
-                    c = lerp(lerp(half3(.245,.191,.128),half3(.113,.121,.090),wet*.78),half3(.20,.257,.142),turf);
+                    c = lerp(lerp(half3(.245,.191,.128),half3(.113,.121,.090),wet*.78),half3(.154,.244,.100),turf);
                 }
                 if (bamboo)
                 {
@@ -118,7 +124,7 @@ Shader "DeadlyJenga/Shrine City/Layered Surfaces"
                 half diffuse = saturate(dot(n,moon.direction));
                 half shadow = lerp(.22h,1,moon.shadowAttenuation);
                 half3 ambient = lerp(_NinjaGroundAmb.rgb,_NinjaSkyAmb.rgb,n.y*.5h+.5h);
-                half3 lit = albedo * (ambient + moon.color*diffuse*shadow);
+                half3 lit = albedo * (ambient * (.67h + .40h*saturate(n.y)) + moon.color*diffuse*shadow);
                 half sheen = roof ? .11h : red ? .18h : (marsh || stone) ? .024h+.10h*wet : .039h;
                 half3 halfway = normalize(view+moon.direction);
                 lit += moon.color*pow(saturate(dot(n,halfway)),lerp(18,64,detail.b))*sheen*diffuse*shadow;
@@ -127,8 +133,10 @@ Shader "DeadlyJenga/Shrine City/Layered Surfaces"
                 float2 localTown = i.world.xz-_ShrineCityOrigin.xy;
                 half hall = exp(-dot(localTown-float2(0,-34),localTown-float2(0,-34))*.008);
                 half quay = exp(-dot(localTown-float2(-26,-57),localTown-float2(-26,-57))*.013);
-                half lampHeight = exp(-max(0,i.world.y-_NinjaFogParams.w-3)*.20);
-                lit += albedo*half3(.60,.245,.082)*(hall*.95h+quay*.37h)*lampHeight;
+                half forecourt = exp(-dot(localTown-float2(0,-82),localTown-float2(0,-82))*.007);
+                half lampHeight = exp(-max(0,i.world.y-_NinjaFogParams.w-5)*.11);
+                half reflectedWarmth = (hall*1.12h + quay*.82h + forecourt*.63h)*lampHeight;
+                lit += sqrt(max(albedo,0))*half3(.34,.123,.030)*reflectedWarmth;
                 lit = lerp(lit,half3(1.45,.66,.20)*lerp(.68,1.05,detail.r),emissive);
                 return half4(NinjaFog(lit,i.world),1);
             }
