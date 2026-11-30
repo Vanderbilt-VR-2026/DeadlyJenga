@@ -11,6 +11,7 @@ namespace DeadlyJenga.CastlePrototype.Editor
     public static class SphinxJunctionChecks
     {
         const string Key="SphinxJunctionChecks";
+        const string ReferenceOnlyKey = Key + ".ReferenceOnly";
         const string Folder="Logs/Captures/SphinxJunction";
         static SphinxJunctionMap map;
         static Rigidbody engine, rail, chest;
@@ -29,11 +30,16 @@ namespace DeadlyJenga.CastlePrototype.Editor
             if(who==bot && source==map.gameObject)sandEliminated=true;
         }
         static Vector3[] initial;
-        public static void Run()
+        public static void Run() => Start(false);
+
+        public static void RunMatchedReference() => Start(true);
+
+        static void Start(bool referenceOnly)
         {
             Directory.CreateDirectory(Folder);
             File.WriteAllText(ProjectPath.Report("SphinxJunction.txt"),"Game.unity / Demo / Sphinx Junction\n");
             SessionState.SetBool(Key,true);
+            SessionState.SetBool(ReferenceOnlyKey, referenceOnly);
             SessionState.SetInt(Key+"Exit",2);
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
             EditorApplication.EnterPlaymode();
@@ -59,6 +65,7 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 {
                     EditorApplication.update-=Tick;
                     SessionState.EraseBool(Key);
+                    SessionState.EraseBool(ReferenceOnlyKey);
                     int code=SessionState.GetInt(Key+"Exit",2);
                     if(SessionState.GetString("DJWarm.id","")!="")
                     {
@@ -96,6 +103,16 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 if(phase==1 && elapsed>5)
                 {
                     Services.Session.Player.Place(map.SafeSpawnPoint(),Quaternion.identity);
+                    if (SessionState.GetBool(ReferenceOnlyKey, false))
+                    {
+                        var porch = map.Root.Find("Sphinx Junction/General store frame/Visual");
+                        Check(porch && porch.TryGetComponent<Renderer>(out var renderer) &&
+                              renderer.sharedMaterial && renderer.sharedMaterial.IsKeywordEnabled("_JUNCTION_PORCH_LIGHT"),
+                              "General store uses the porch lighting variant");
+                        BlenderViews("intact");
+                        Finish();
+                        return;
+                    }
                     Shot("01-overview",new(0,25,-69),new(0,5.7f,3),30);
                     Shot("02-saloon",new(-16,3.4f,-13),new(-23,6,-3),66);
                     Shot("03-sphinx",new(0,3.48f,-11),new(0,9.4f,0),75);

@@ -10,6 +10,9 @@ namespace DeadlyJenga.CandyArt
         public Shader skyShader, sandShader;
         public Texture sandAlbedo;   // the Blender sand colour, baked over its 185 m disc
         static readonly int WorldToMap=Shader.PropertyToID("_JunctionWorldToMap");
+        static readonly int PorchProbe = Shader.PropertyToID("_JunctionPorchProbe");
+        // General store | porch lamp, converted from the Paintover Match scene to map space.
+        static readonly Vector3 PorchLamp = new(-37.4292f, 5.9632f, -3.2788f);
         Material sky, sand, previousSky;
         public Shader steamShader;
         Material steamMaterial;
@@ -21,6 +24,37 @@ namespace DeadlyJenga.CandyArt
         Color oldSunColor;
         float oldSunIntensity;
         int decoratedRevision=-1;
+        int porchRevision = -1;
+        Renderer porchRenderer;
+        Material porchMaterial, originalPorchMaterial;
+
+        void ApplyPorchLight(ISyncedWorld world)
+        {
+            if (porchRevision == world.Revision) return;
+            var visual = world.Root.Find("Sphinx Junction/General store frame/Visual");
+            if (!visual || !visual.TryGetComponent<Renderer>(out var renderer)) return;
+            porchRevision = world.Revision;
+            if (porchRenderer == renderer) return;
+            RestorePorchMaterial();
+            porchRenderer = renderer;
+            originalPorchMaterial = renderer.sharedMaterial;
+            porchMaterial = new Material(originalPorchMaterial) { name = "General store porch lighting" };
+            porchMaterial.EnableKeyword("_JUNCTION_PORCH_LIGHT");
+            var local = visual.InverseTransformPoint(transform.TransformPoint(PorchLamp));
+            porchMaterial.SetVector(PorchProbe, new Vector4(local.x, local.y, local.z, 0));
+            renderer.sharedMaterial = porchMaterial;
+        }
+
+        void RestorePorchMaterial()
+        {
+            if (porchRenderer && porchRenderer.sharedMaterial == porchMaterial)
+                porchRenderer.sharedMaterial = originalPorchMaterial;
+            if (porchMaterial) Destroy(porchMaterial);
+            porchRenderer = null;
+            porchMaterial = null;
+            originalPorchMaterial = null;
+        }
+
         void AddLettering(ISyncedWorld world)
         {
             if(decoratedRevision==world.Revision)return;
@@ -85,7 +119,11 @@ namespace DeadlyJenga.CandyArt
             if(!sky) return;
             RenderSettings.skybox=sky;
             Shader.SetGlobalMatrix(WorldToMap,transform.worldToLocalMatrix);
-            if(Services.World is ISyncedWorld world && world.Root==transform)AddLettering(world);
+            if (Services.World is ISyncedWorld world && world.Root == transform)
+            {
+                AddLettering(world);
+                ApplyPorchLight(world);
+            }
             if(!environment)
             {
                 environment=CandyEnvironment.ForMap(this);
@@ -117,6 +155,8 @@ namespace DeadlyJenga.CandyArt
         }
         void OnDisable()
         {
+            RestorePorchMaterial();
+            porchRevision = -1;
             if(environment)
             {
                 environment.waterRenderer.enabled=previousWater;
