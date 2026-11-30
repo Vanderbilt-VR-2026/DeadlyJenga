@@ -188,8 +188,10 @@ namespace DeadlyJenga.DevTools.Editor
             var standTravel = map.Blocks.Select((b, i) => (d: Vector3.Distance(b.position, standStart[i]), drop: standStart[i].y - b.position.y)).ToList();
             int standJoints = map.GetComponentsInChildren<FixedJoint>().Length;
             Line($"STAND dropped>0.5m={standTravel.Count(t => t.drop > .5f)} maxTravel={standTravel.Max(t => t.d):F3}m joints={standJoints} of {jointsStart}");
-            Check(standTravel.Count(t => t.drop > .5f) == 0 && standTravel.Max(t => t.d) < 1 && standJoints >= jointsStart * .97f,
-                "Town stands untouched for 10 game s in the round (no body drops 0.5 m, max travel under 1 m, 97% of glue kept)");
+            bool settled = standTravel.Count(t => t.drop > .5f) == 0 &&
+                standTravel.Max(t => t.d) < 1 && standJoints >= jointsStart * .97f;
+            const string StandCheck = "Town stands untouched for 10 game s in the round (no body drops 0.5 m, max travel under 1 m, 97% of glue kept)";
+            if (!VisualOnly) Check(settled, StandCheck);
             Materials(map);
             if (!Imported)
             {
@@ -218,7 +220,12 @@ namespace DeadlyJenga.DevTools.Editor
                     "The Gingerbread surface shader and directional window field loaded");
                 CheckFinishMaps(ground, map.SafeSpawnPoint());
             }
-            if (VisualOnly) yield break;
+            if (VisualOnly)
+            {
+                // An unstable piece still fails the fixture, but retain the frames for art review.
+                Check(settled, StandCheck);
+                yield break;
+            }
 
             // 3. Spawn where the round put the survivor, then a fall onto the lethal snow floor and the respawn.
             float water = map.WaterHeight(map.Center);
