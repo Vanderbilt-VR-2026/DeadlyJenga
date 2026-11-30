@@ -147,10 +147,10 @@ half4 frag(Vary i):SV_Target {
  else if(finish>11.5)
  {
    float railDistance=abs(abs(i.uv.x-.5)-.39);
-   float line=1-smoothstep(.009,.009+max(fwidth(railDistance),.004),railDistance);
+   float primaryInlay=1-smoothstep(.009,.009+max(fwidth(railDistance),.004),railDistance);
    float innerLine=1-smoothstep(.003,.003+max(fwidth(railDistance),.003),abs(railDistance-.026));
    float endCap=smoothstep(.21,.46,i.uv.y)*(1-smoothstep(.83,.97,i.uv.y));
-   float inlay=saturate(line+innerLine*.36*endCap)*smoothstep(.4,.85,n.y);
+   float inlay=saturate(primaryInlay+innerLine*.36*endCap)*smoothstep(.4,.85,n.y);
    result=lerp(tint*light*lerp(.82,1.05,frost),float3(.48,.30,.12)*(.68+.44*key),inlay);
    gloss=lerp(.026,.38,inlay); sharpness=34;
  }
