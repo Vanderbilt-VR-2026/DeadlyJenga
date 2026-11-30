@@ -28,11 +28,11 @@ namespace DeadlyJenga.DevTools.Editor
             if (auditFailures > 0) failed = true;
         }
 
-        // Correction evidence: Fire phases (buildup, peak, sweeping peak, aftermath, replay), fire layer isolation and
+        // Correction evidence: Fire and Tornado phases (buildup, peak, aftermath, replay), fire layer isolation and
         // both meteor sequences, every shot in its own frame.
         static IEnumerator CorrectionShots(CastlePlaySession session)
         {
-            yield return PhaseShots(session, "Fire");
+            yield return PhaseShots(session, "Fire", "Tornado");
             bool phasesFailed = failed;
             yield return DiagnoseShots(session);
             failed |= phasesFailed;
