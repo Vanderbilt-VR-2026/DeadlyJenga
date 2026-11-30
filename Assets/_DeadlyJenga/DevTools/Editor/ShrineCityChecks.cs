@@ -459,6 +459,10 @@ namespace DeadlyJenga.DevTools.Editor
                 bool loaded = map.LoadLayout(saved, map.Bodies.Count, new Pose(map.transform.position, map.transform.rotation), map.transform.lossyScale);
                 yield return Wait(1);
                 map = Map();
+                // Leftovers: everything Shrine-shaped in the scene right after the rebuild (the old copy should be gone).
+                Line($"TRANSFER {arm} scene after rebuild: generators={Object.FindObjectsByType<CastleGenerator>(FindObjectsSortMode.None).Length} " +
+                     $"trackers={Object.FindObjectsByType<ShrineCityJoints>(FindObjectsSortMode.None).Length} joints={Object.FindObjectsByType<FixedJoint>(FindObjectsSortMode.None).Length} " +
+                     $"blockBodies={Object.FindObjectsByType<Rigidbody>(FindObjectsSortMode.None).Count(b => b.GetComponent<CastleBlock>())} mapBodies={map.Bodies.Count(b => b)}");
                 if (arm == "A") Check(loaded && map.Bodies.Count == ShrineCityLayout.BodyCount, "Layout transfer: SaveLayout/LoadLayout rebuilds the same bodies");
                 // A2 repeats the empty rebuild: an empty copy once lost 459 joints by itself (79cf9756 arm B).
                 var armTracker = map.GetComponentInChildren<ShrineCityJoints>();
@@ -493,7 +497,25 @@ namespace DeadlyJenga.DevTools.Editor
                 int brokeBefore = arm == "B" && armTracker ? armTracker.BreakLog.Count : 0;
                 float height = player.transform.position.y;
                 Line($"TRANSFER {arm} start: joints={copiedJoints} survivor {(survivorObject.activeSelf ? Under() : "parked")}");
-                yield return Timed($"transferred stand {arm}", 10);
+                // The stand, sampling every joint each physics step: for each joint that breaks, its last force against its limit.
+                var watched = map.GetComponentsInChildren<FixedJoint>().ToList();
+                var lastForce = new Dictionary<FixedJoint, float>();
+                var gone = new List<string>(); float firstBreak = -1, standStart = Time.time, speedAtBreak = 0;
+                var watchedNames = watched.ToDictionary(j => j, j => $"{j.name}+{(j.connectedBody ? j.connectedBody.name : "?")} limit={j.breakForce:F0}N");
+                while (Time.time - standStart < 10)
+                {
+                    yield return new WaitForFixedUpdate();
+                    foreach (var j in watched)
+                    {
+                        if (j) { lastForce[j] = j.currentForce.magnitude; continue; }
+                        if (!watchedNames.ContainsKey(j) || gone.Count >= 200) continue;
+                        if (firstBreak < 0) { firstBreak = Time.time - standStart; speedAtBreak = map.Bodies.Where(b => b && !b.isKinematic).Select(b => b.linearVelocity.magnitude).DefaultIfEmpty(0).Max(); }
+                        gone.Add($"{watchedNames[j]} lastForce={(lastForce.TryGetValue(j, out var f) ? f : -1):F0}N at +{Time.time - standStart:F2}s");
+                        watchedNames.Remove(j);
+                    }
+                }
+                Line($"TRANSFER {arm} sampled stand: first break at +{firstBreak:F2}s after the stand began, fastest body then {speedAtBreak:F2} m/s; breaks seen {gone.Count}");
+                foreach (var g in gone.Take(12)) Line($"  {arm} gone {g}");
                 int armFell = map.Bodies.Select((b, k) => b && Vector3.Distance(b.position, copied[k]) > 1 ? 1 : 0).Sum();
                 int armBroken = copiedJoints - map.GetComponentsInChildren<FixedJoint>().Length;
                 Line($"TRANSFER {arm} stand: fell>1m={armFell} jointsBroken={armBroken} awake={Awake(map)} slept at t={(armTracker ? armTracker.SleptAt : -1):F1}s (still moving {(armTracker ? armTracker.StillMoving : -1)})" +
