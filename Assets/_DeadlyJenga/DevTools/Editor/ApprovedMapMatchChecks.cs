@@ -1,0 +1,371 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using DeadlyJenga.CastlePrototype;
+using DeadlyJenga.Core;
+using DeadlyJenga.Modes;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace DeadlyJenga.DevTools.Editor
+{
+    [InitializeOnLoad]
+    public static class ApprovedMapMatchChecks
+    {
+        const string Key = "ApprovedMapMatchChecks";
+        const string Folder = "Logs/Captures/ApprovedMapMatchChecks";
+        const string Report = Folder + "/matches.txt";
+        static int failures;
+        static string context;
+
+        static ApprovedMapMatchChecks() => EditorApplication.playModeStateChanged += OnState;
+
+        public static void RunStructures() => Start("castle-catwalks", "block-spires", "tidal-circuit");
+        public static void RunIslands() => Start("fossil-basin", "mode-tycoon", "mode-walled-castle");
+        public static void RunNewMaps() => Start("mode-twin-caldera", "mode-gingerbread-kingdom", "mode-shrine-city");
+        public static void RunModeExamples() => Start("mode-twin-caldera:survival", "mode-shrine-city:hill");
+        public static void RunNeedlefrost() => Start("mode-needlefrost-keep");
+
+        static void Start(params string[] maps)
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode || !ValidationRunGate.TryAcquire(Key))
+                throw new InvalidOperationException("The Play Mode validation editor is busy.");
+            Directory.CreateDirectory(Folder);
+            File.WriteAllText(Report, "Desktop Play Mode. Normal local lobby launch and return. Scripted desktop traversal.\n");
+            SessionState.SetString(Key + "Maps", string.Join(",", maps));
+            SessionState.SetInt(Key + "Exit", 1);
+            SessionState.SetBool(Key, true);
+            EditorSceneManager.OpenScene(ProjectPath.Find("Lobby.unity"));
+            EditorApplication.EnterPlaymode();
+        }
+
+        static void OnState(PlayModeStateChange state)
+        {
+            if (!SessionState.GetBool(Key, false)) return;
+            if (state == PlayModeStateChange.EnteredPlayMode)
+            {
+                failures = 0;
+                context = "startup";
+                Application.logMessageReceived += CaptureError;
+                var driver = new GameObject("Approved map match checks");
+                Object.DontDestroyOnLoad(driver);
+                driver.AddComponent<ApprovedMapMatchDriver>().StartCoroutine(RunMaps());
+            }
+            if (state != PlayModeStateChange.EnteredEditMode) return;
+            Application.logMessageReceived -= CaptureError;
+            SessionState.SetBool(Key, false);
+            ValidationRunGate.Release(Key);
+            int code = SessionState.GetInt(Key + "Exit", 1);
+            if (SessionState.GetString("DJWarm.id", "") != "")
+            {
+                Directory.CreateDirectory("Logs/Warm");
+                File.WriteAllText("Logs/Warm/exit.txt", code.ToString());
+            }
+            else if (Application.isBatchMode) EditorApplication.Exit(code);
+        }
+
+        static void CaptureError(string message, string stack, LogType type)
+        {
+            if (type == LogType.Error || type == LogType.Exception || type == LogType.Assert)
+                Check(false, message + "\n" + stack);
+        }
+
+        static bool Check(bool pass, string detail)
+        {
+            if (!pass) failures++;
+            File.AppendAllText(Report, $"{(pass ? "PASS" : "FAIL")} [{context}] {detail}\n");
+            return pass;
+        }
+
+        static void Note(string detail) => File.AppendAllText(Report, $"INFO [{context}] {detail}\n");
+
+        static IEnumerator RunMaps()
+        {
+            Application.runInBackground = true;
+            foreach (var scenario in SessionState.GetString(Key + "Maps", "").Split(','))
+            {
+                context = scenario;
+                var parts = scenario.Split(':');
+                var coroutines = new Stack<IEnumerator>();
+                coroutines.Push(Match(parts[0], parts.Length > 1 ? parts[1] : null));
+                while (coroutines.Count > 0)
+                {
+                    object step;
+                    try
+                    {
+                        var sequence = coroutines.Peek();
+                        if (!sequence.MoveNext()) { coroutines.Pop(); continue; }
+                        step = sequence.Current;
+                    }
+                    catch (Exception e) { Check(false, e.ToString()); break; }
+                    if (step is IEnumerator child) coroutines.Push(child);
+                    else yield return step;
+                }
+            }
+            Note($"COMPLETE failures={failures}");
+            SessionState.SetInt(Key + "Exit", failures == 0 ? 0 : 2);
+            EditorApplication.ExitPlaymode();
+        }
+
+        static IEnumerator Match(string mapId, string mode)
+        {
+            float deadline = Time.realtimeSinceStartup + 40;
+            IslandLobby lobby = null;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                lobby = IslandLobby.Current;
+                if (lobby && lobby.Player != null && lobby.Room && lobby.Room.Catalog) break;
+                yield return null;
+            }
+            if (!Check(lobby && lobby.Room && lobby.Room.Catalog, "Lobby match setup available")) yield break;
+
+            var room = lobby.Room;
+            var catalog = room.Catalog;
+            int mapIndex = Array.FindIndex(catalog.maps, map => map.id == mapId);
+            if (!Check(mapIndex >= 0, "map present in lobby catalog")) yield break;
+            var map = catalog.maps[mapIndex];
+            var supported = catalog.modes.Where(mode => mode.available && map.SupportsMode(mode.id)).ToArray();
+            Note("supported modes: " + string.Join(", ", supported.Select(mode => mode.id)));
+            var selected = mode == null
+                ? supported.FirstOrDefault(item => item.id == map.recommendedMode) ?? supported.FirstOrDefault()
+                : supported.FirstOrDefault(item => item.id == mode);
+            if (!Check(selected != null, "catalog has a playable mode")) yield break;
+            int modeIndex = Array.IndexOf(catalog.modes, selected);
+            context = mapId + "/" + selected.id;
+
+            room.SelectMode(modeIndex);
+            deadline = Time.realtimeSinceStartup + 10;
+            while (room.ModeIndex != modeIndex && Time.realtimeSinceStartup < deadline) yield return null;
+            room.SelectMap(mapIndex);
+            deadline = Time.realtimeSinceStartup + 10;
+            while ((room.MapIndex != mapIndex || room.ModeIndex != modeIndex || !room.CanLaunch) &&
+                   Time.realtimeSinceStartup < deadline) yield return null;
+            if (!Check(room.MapIndex == mapIndex && room.ModeIndex == modeIndex && room.CanLaunch,
+                "selected map and mode can launch from lobby")) yield break;
+
+            var setup = room.Setup;
+            setup.population = selected.id == "demo" ? 1 : 3;
+            setup.hands = 0;
+            setup.rules.healthEnabled = true;
+            setup.rules.countdownSeconds = 0;
+            setup.rules.automaticDisasters = false;
+            if (mode != null)
+            {
+                setup.rules.roundSeconds = mode == "survival" ? 30 : 12;
+                setup.rules.victorySeconds = 2;
+                setup.rules.automaticDisasters = mode == "survival";
+            }
+            room.ConfigureSetup(setup);
+            yield return null;
+            room.Launch();
+
+            CastlePlaySession session = null;
+            deadline = Time.realtimeSinceStartup + 80;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                session = Services.Session as CastlePlaySession;
+                if (session && session.Modes && session.Survivor() && Services.World?.Blocks?.Count > 0 &&
+                    session.Modes.Frame?.phase == RoundPhase.Playing) break;
+                yield return null;
+            }
+            if (!Check(session && session.Modes && session.Survivor() && Services.World?.Blocks?.Count > 0 &&
+                       session.Modes.Frame?.phase == RoundPhase.Playing && MatchSetup.MapId == mapId,
+                       "active Game session has the selected world, blocks, survivor, and playing round")) yield break;
+
+            session.SetMenu(false);
+            if (session.Social != null) session.Social.VoiceEnabled = false;
+            var world = Services.World;
+            var player = session.Survivor();
+            var bounds = world.PlayableBounds;
+            Check(bounds.size.x > 0 && bounds.size.y > 0 && bounds.size.z > 0 &&
+                float.IsFinite(bounds.size.sqrMagnitude) && float.IsFinite(bounds.center.sqrMagnitude),
+                $"disaster bounds {bounds}");
+            yield return Wait(0.8f);
+            Check(player.Alive && player.Grounded, $"initial survivor spawn has footing at {player.transform.position}");
+
+            if (mode != null)
+            {
+                Check(session.Modes.Rules.mode == MatchModeRuntime.ParseMode(mode), "mode rules reached the live match");
+                if (mode == "hill")
+                    Check(bounds.Contains(session.Modes.Frame.hill), "King of the Hill objective is within the live arena");
+                bool warned = false, triggered = false;
+                deadline = Time.realtimeSinceStartup + 90;
+                while (session.Modes.Frame.phase == RoundPhase.Playing && Time.realtimeSinceStartup < deadline)
+                {
+                    warned |= !string.IsNullOrEmpty(session.Modes.Frame.disasterWarning);
+                    if (!triggered && warned)
+                        triggered = DisasterStates.Active.Count > 0 || Tracked.Waves.Count > 0 ||
+                            session.GetComponentsInChildren<MonoBehaviour>().OfType<IHazard>().Any(hazard => hazard.Active);
+                    yield return null;
+                }
+                var result = session.Modes.Frame;
+                if (mode == "survival")
+                    Check(warned && triggered, "a scheduled Survival disaster displayed its warning and activated");
+                Check(result.phase is RoundPhase.Victory or RoundPhase.Results,
+                    $"live round reached {result.phase}, elapsed={result.elapsed:F1}s and winner={result.winner}");
+            }
+            else
+                yield return GameplayChecks(session, selected.id, world, player);
+
+            session.Modes.ReturnToLobby();
+            deadline = Time.realtimeSinceStartup + 45;
+            while (!(IslandLobby.Current && Services.Session is IslandLobby) && Time.realtimeSinceStartup < deadline)
+                yield return null;
+            Check(IslandLobby.Current && Services.Session is IslandLobby, "match returns through the real lobby flow");
+        }
+
+        static IEnumerator GameplayChecks(CastlePlaySession session, string mode, IWorldQuery world, CastleSurvivor player)
+        {
+            if (mode == "demo")
+            {
+                var feet = world.Center + Vector3.right * (world.Radius + 60);
+                feet.y = world.WaterHeight(feet) - 2;
+                player.Teleport(feet, Quaternion.identity);
+                yield return Wait(7);
+                Check(player.Alive && player.Grounded && Vector3.Distance(feet, player.transform.position) > 4,
+                    $"survivor returned to footing after falling into water at {player.transform.position}");
+            }
+            else Note("fall/respawn deferred to the map's mode-specific checks");
+
+            int traversal = TryTraversal(player, world);
+            Check((traversal & 1) != 0, "real survivor motor held a grip and climbed an existing map block");
+            Check((traversal & 2) != 0, "real survivor motor vaulted an existing ledge onto the map");
+            var hazards = DemoDisasters.Prefabs;
+            Check(hazards.Length > 0, "map exposes a nonempty disaster profile");
+            foreach (var prefab in hazards)
+                yield return ExerciseHazard(session, world, player, prefab);
+        }
+
+        static IEnumerator Wait(float seconds)
+        {
+            float until = Time.time + seconds;
+            float deadline = Time.realtimeSinceStartup + Mathf.Max(10, seconds * 7);
+            while (Time.time < until && Time.realtimeSinceStartup < deadline) yield return null;
+            if (Time.time < until) throw new InvalidOperationException($"Only part of the {seconds:F1}s game-time window elapsed.");
+        }
+
+        static IEnumerator ExerciseHazard(CastlePlaySession session, IWorldQuery world, CastleSurvivor player, GameObject prefab)
+        {
+            if (!prefab || prefab.GetComponent<IMapHazard>() is not { } definition) yield break;
+            if (!definition.TryValidate(world, out var error))
+            {
+                Check(false, $"{prefab.name} rejects map: {error}");
+                yield break;
+            }
+            var settings = DemoDisasters.Values(session, prefab);
+            var options = prefab.GetComponent<IDemoHazard>();
+            for (int i = 0; options != null && i < options.Parameters.Count; i++)
+                if (options.Parameters[i].id == "warning") settings[i] = options.Parameters[i].Clamp(0);
+
+            for (int trigger = 1; trigger <= 2; trigger++)
+            {
+                if (!Check(DemoDisasters.ExecuteForMode(session, prefab.name, settings),
+                    $"{prefab.name} activates through mode routing (trigger {trigger})")) break;
+                var live = session.GetComponentsInChildren<MonoBehaviour>()
+                    .OfType<IHazard>().FirstOrDefault(hazard => hazard.Active && hazard.Type == definition.Type);
+                bool rainProbe = prefab.name == "AcidRain" && trigger == 1 && player.Alive;
+                var home = player.transform.position;
+                var rotation = player.transform.rotation;
+                int damageEvents = 0;
+                void OnDamage(GameObject actor, float amount) { if (actor == player.gameObject && amount > 0) damageEvents++; }
+                if (rainProbe) GameEvents.Damaged += OnDamage;
+                try
+                {
+                    if (rainProbe && world.IsSheltered(home + Vector3.up * .7f))
+                    {
+                        var exposed = world.PlayableBounds.center;
+                        exposed.y = world.PlayableBounds.max.y + .5f;
+                        player.Teleport(exposed, rotation);
+                    }
+                    yield return Wait(rainProbe ? 1.3f : trigger == 1 ? 0.75f : 0.15f);
+                    if (rainProbe)
+                        Check(damageEvents > 0, $"Acid Rain registered contact and damaged the local survivor ({damageEvents} events)");
+                }
+                finally
+                {
+                    if (rainProbe)
+                    {
+                        GameEvents.Damaged -= OnDamage;
+                        if (player.Alive) player.Teleport(home, rotation);
+                    }
+                }
+                if (live is IDisasterState state)
+                {
+                    var frame = state.Capture();
+                    Check(frame != null && frame.age > 0 && DisasterStates.Active.Contains(state),
+                        $"{prefab.name} publishes advancing live state (trigger {trigger})");
+                }
+                else if (live is IWaveState wave)
+                    Check(Tracked.Waves.Contains(wave), $"{prefab.name} registers an active wave (trigger {trigger})");
+                else
+                    Check(live != null && live.Active, $"{prefab.name} active component");
+                DemoDisasters.StopAll(session);
+                yield return null;
+                Check(live != null && !live.Active &&
+                      (live is not IDisasterState ended || !DisasterStates.Active.Contains(ended)) &&
+                      (live is not IWaveState endedWave || !Tracked.Waves.Contains(endedWave)),
+                      $"{prefab.name} clears its active registration (trigger {trigger})");
+            }
+        }
+
+        static int TryTraversal(CastleSurvivor player, IWorldQuery world)
+        {
+            var home = player.transform.position;
+            var rotation = player.transform.rotation;
+            bool externallyDriven = player.externallyDriven;
+            const float dt = 1f / 60f;
+            int result = 0, attempts = 0;
+            try
+            {
+                player.externallyDriven = true;
+                foreach (var body in world.Blocks.Where(body => body).OrderBy(body => (body.position - home).sqrMagnitude))
+                {
+                    foreach (var collider in body.GetComponentsInChildren<Collider>())
+                    {
+                        if (!collider.enabled || collider.isTrigger ||
+                            !Climbables.TryGet(collider, out var grip) || !grip.CanClimb) continue;
+                        var bounds = collider.bounds;
+                        if (bounds.size.y < .55f) continue;
+                        foreach (var heading in new[] { Vector3.forward, Vector3.right, Vector3.back, Vector3.left })
+                        {
+                            var face = bounds.center - heading * (Vector3.Dot(bounds.extents,
+                                new Vector3(Mathf.Abs(heading.x), 0, Mathf.Abs(heading.z))) + .6f);
+                            face.y = bounds.max.y - Mathf.Min(.48f, bounds.extents.y);
+                            if (!collider.Raycast(new Ray(face, heading), out var hit, 1.2f)) continue;
+                            if (++attempts > 20) return result;
+                            var feet = hit.point - heading * .23f - Vector3.up * (player.StandingHeight * .65f);
+                            player.Teleport(feet, Quaternion.LookRotation(heading));
+                            int vaults = player.VaultCount;
+                            for (int frame = 0; frame < 15; frame++) player.Simulate(Vector2.zero, false, dt, true);
+                            if (!player.Climbing) continue;
+                            float initialY = player.transform.position.y;
+                            for (int frame = 0; frame < 70; frame++)
+                            {
+                                player.Simulate(Vector2.up, false, dt, true);
+                                if (player.Climbing && player.transform.position.y > initialY + .15f) result |= 1;
+                                if (player.VaultCount > vaults) result |= 2;
+                                if (result == 3)
+                                {
+                                    Note("Traversal anchor: " + collider.name + " at " + hit.point);
+                                    return result;
+                                }
+                            }
+                        }
+                    }
+                }
+                return result;
+            }
+            finally
+            {
+                player.externallyDriven = externallyDriven;
+                player.Teleport(home, rotation);
+            }
+        }
+    }
+
+    public sealed class ApprovedMapMatchDriver : MonoBehaviour { }
+}
