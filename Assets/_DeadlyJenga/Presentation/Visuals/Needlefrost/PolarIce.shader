@@ -28,6 +28,14 @@ CBUFFER_START(UnityPerMaterial)
 float4 _Tint; float _Glow; float _Crystal; float _Metal; float _SurfaceFinish; float _FinishEmission;
 CBUFFER_END
 float4 _NeedlefrostMoonlitLights[8];
+
+// The upper edge is the intersection of two arcs. Below their springline the sides are straight.
+float LancetDistance(float2 p, float halfWidth, float baseHeight, float springline)
+{
+   float arch = length(float2(abs(p.x) + halfWidth * .9, max(0, p.y - springline))) - halfWidth * 1.9;
+   return max(arch, baseHeight - p.y);
+}
+
 half4 frag(Vary i):SV_Target {
  UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
  float3 n=normalize(i.normal), v=normalize(GetWorldSpaceViewDir(i.world));
@@ -81,16 +89,33 @@ half4 frag(Vary i):SV_Target {
 
  if(finish<1.5)
  {
-   float bands=sin(i.world.y*4.8+pattern.r*3.7+sin(i.world.x*.19)*.36);
-   float seams=smoothstep(.56,.92,bands);
-   float3 deep=tint*lerp(float3(.27,.45,.77),float3(.65,.91,1.22),frost);
-   result=lerp(deep*light*(.83+seams*.43),float3(.46,.62,.81)*light,top*.92);
-   gloss=lerp(.21,.027,top);
+   float strataHeight=i.world.y+(pattern.r-.5)*.75+sin(uv.x*.15)*.59;
+   float bandPhase=strataHeight*2.45+strata.b*.64;
+   float bands=sin(bandPhase);
+   float seams=smoothstep(.58,.94,bands)*(1-saturate(fwidth(bandPhase)*.36));
+   float fracturePhase=uv.x*.44+strataHeight*.13+pattern.b*.91;
+   float fracture=abs(frac(fracturePhase)-.5);
+   float veins=(1-smoothstep(.018,.042+min(fwidth(fracturePhase),.12),fracture))*
+       smoothstep(.34,.66,strata.g)*(1-saturate(fwidth(fracturePhase)*2));
+   float weathering=smoothstep(.29,.67,strata.g*.47+pattern.g*.53);
+   float3 deep=tint*lerp(float3(.18,.34,.68),float3(.64,.98,1.34),weathering);
+   deep=deep*(.82+seams*.36)+float3(.055,.16,.25)*veins;
+   float3 snow=lerp(float3(.29,.44,.67),float3(.56,.72,.91),frost);
+   result=lerp(deep,snow,top*.92)*light;
+   gloss=lerp(.16+weathering*.12,.021,top);
  }
  else if(finish<2.5)
  {
    result=tint*light*lerp(.76,1.08,frost);
    result=lerp(result,tint*light*.49,min(.36,pattern.r*.32)*(1-top));
+   float2 masonry=float2(uv.x*.44,uv.y*.66);
+   masonry.x+=floor(masonry.y)*.5;
+   float2 joint=abs(frac(masonry)-.5);
+   float joints=max(joint.x,joint.y);
+   float scored=smoothstep(.457,.493,joints)*(1-saturate(length(fwidth(masonry))*2));
+   float silver=smoothstep(.29,.64,frost)*(1-top);
+   result*=1-scored*silver*.19;
+   result+=float3(.031,.049,.071)*silver*strata.r;
  }
  else if(finish<3.5)
  {
@@ -123,8 +148,15 @@ half4 frag(Vary i):SV_Target {
  else if(finish<7.5)
  {
    float centre=saturate(dot(n,v));
-   float glaze=lerp(.72,1.19,centre*centre)*lerp(.78,1.15,pattern.g);
-   return half4(tint*(.45+_FinishEmission)*glaze+pow(centre,9)*tint*.16,1);
+   float glaze=lerp(.57,1.16,centre*centre)*lerp(.64,1.12,pattern.g);
+   float diagonal=uv.x*1.32+uv.y*1.51;
+   float crosswise=uv.x*1.32-uv.y*1.51;
+   float leadDistance=min(abs(frac(diagonal)-.5),abs(frac(crosswise)-.5));
+   float leading=(1-smoothstep(.016,.035+min(fwidth(diagonal),.1),leadDistance))*
+       (1-saturate(fwidth(diagonal)*1.75));
+   float warm=smoothstep(.58,.91,tint.r);
+   float3 glass=tint*(.32+_FinishEmission)*glaze+pow(centre,9)*tint*.12;
+   return half4(lerp(glass,glass*.26+float3(.08,.034,.012),leading*warm*.75),1);
  }
  else if(finish<8.5)
  {
@@ -135,14 +167,24 @@ half4 frag(Vary i):SV_Target {
  {
    float2 panel=i.local.xy;
    float flutes=sin(panel.x*2.12)*.5+.5;
-   float3 darkLacquer=tint*light*(.58+.35*frost+.18*flutes);
-   float inlayDistance=abs(abs(panel.x)-4.75);
-   float antialias=max(fwidth(inlayDistance),.008);
-   float border=1-smoothstep(.035,.035+antialias,inlayDistance);
-   float bands=1-smoothstep(.028,.028+antialias,abs(frac(panel.y*.36)-.5));
-   float gilt=saturate(border+bands*.29)*abs(n.z);
-   result=lerp(darkLacquer,float3(.57,.37,.16)*(.7+.53*key),gilt*.77);
-   gloss=.22+gilt*.20; sharpness=36;
+   float3 darkLacquer=tint*light*(.48+.35*frost+.13*flutes);
+   float front=smoothstep(.72,.95,-n.z);
+   float2 sidePane=float2(abs(panel.x)-3.35,panel.y);
+   float cutout=min(LancetDistance(panel,1.50,-7.9,.85),LancetDistance(sidePane,.83,-7.45,-1.2));
+   float aa=max(fwidth(cutout),.025);
+   float casing=(1-smoothstep(.22,.22+aa,abs(cutout-.10)))*front;
+   float openGlass=(1-smoothstep(-.24,-.24+aa,cutout))*front;
+   float paneX=abs(panel.x)<2.25?panel.x:sidePane.x;
+   float mullion=(1-smoothstep(.055,.055+aa,abs(paneX)))*
+       (1-smoothstep(-.34,-.34+aa,cutout));
+   float bars=1-smoothstep(.035,.035+aa,abs(frac((panel.y+panel.x*.11)*.58)-.5));
+   float paneGlow=smoothstep(-7.9,2.7,panel.y)*(.49+.51*pattern.r);
+   float recess=smoothstep(-.26,-.02,-cutout)*(1-smoothstep(.10,.47,-cutout));
+   float3 honey=lerp(float3(.14,.039,.010),float3(1.19,.52,.12),paneGlow);
+   honey*=1-saturate(mullion*.88+bars*.63+recess*.72);
+   result=lerp(darkLacquer,float3(.47,.29,.11)*(.60+.6*key),casing);
+   result=lerp(result,honey,openGlass);
+   gloss=.19+casing*.22; sharpness=36;
  }
  else if(finish>11.5)
  {

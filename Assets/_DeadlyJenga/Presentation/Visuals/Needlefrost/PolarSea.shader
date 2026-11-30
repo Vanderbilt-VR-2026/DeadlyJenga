@@ -30,28 +30,31 @@ half4 frag(Vary i):SV_Target {
  UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
  float2 p=i.world.xz;float t=_Time.y;
  float2 drift=float2(t*.23,-t*.13);
- float h=noise(p*.19+drift*.24);
- float chop=noise(p*1.2-drift);
- float a=dot(p,float2(.11,.52))+h*5.8+t*1.2;
- float b=dot(p,float2(-.68,.21))+h*4.3-t*.79;
- float c=dot(p,float2(.76,2.1))+chop*3.4+t*1.36;
- float lod=1-saturate(length(fwidth(p))*1.22);
- float2 slope=float2(.11,.52)*cos(a)*.16+float2(-.68,.21)*cos(b)*.095
-    +float2(.76,2.1)*sin(c)*.045*lod;
+ float h=noise(p*float2(.047,.103)+drift*.24);
+ float chop=noise(float2(p.x*.19+p.y*.10,p.y*.79-p.x*.26)-drift);
+ float2 swellAxis=float2(.14,.61), crossAxis=float2(-.37,.72), rippleAxis=float2(.23,2.06);
+ float a=dot(p,swellAxis)+h*3.7+t*1.02;
+ float b=dot(p,crossAxis)+h*1.8-t*.79;
+ float c=dot(p,rippleAxis)+chop*2.3+t*1.36;
+ float swellLod=1-smoothstep(.37,1.93,max(fwidth(a),fwidth(b)));
+ float lod=1-smoothstep(.35,1.7,fwidth(c));
+ float2 slope=(swellAxis*cos(a)*.19+crossAxis*cos(b)*.081)*swellLod
+    +rippleAxis*sin(c)*.053*lod;
  float3 n=normalize(float3(-slope.x,1,-slope.y));
  float3 v=SafeNormalize(GetWorldSpaceViewDir(i.world));
  float fresnel=pow(1-saturate(dot(n,v)),4);
- float3 water=lerp(float3(.004,.010,.030),float3(.013,.039,.115),saturate(.20+.24*sin(a)+.18*sin(b)+.38*h));
- water+=fresnel*float3(.009,.021,.044);
+ float3 water=lerp(float3(.003,.008,.028),float3(.009,.034,.112),
+     saturate(.21+(.26*sin(a)+.13*sin(b))*swellLod+.39*h));
+ water+=fresnel*float3(.006,.018,.055);
  float channel=exp(-abs(p.x-12)*.29)*smoothstep(-49,-37,p.y)*(1-smoothstep(8,25,p.y));
  channel+=exp(-abs(p.x+135)*.36)*smoothstep(-50,-37,p.y)*(1-smoothstep(-14,8,p.y));
  water+=channel*float3(.002,.059,.105);
- float moon=pow(saturate(dot(n,SafeNormalize(v+float3(-.28,.45,.85)))),94);
- float silverBreaks=smoothstep(.32,.81,chop);
- water+=moon*lerp(.02,.36,silverBreaks)*float3(.30,.50,.81);
+ float moon=pow(saturate(dot(n,SafeNormalize(v+float3(-.28,.45,.85)))),108);
+ float silverBreaks=smoothstep(.38,.86,chop)*lerp(.73,1.15,sin(a)*.5+.5);
+ water+=moon*lerp(.014,.42,silverBreaks)*float3(.34,.54,.84);
  float facet=sin(c);
- float crest=smoothstep(.84,.98,facet)*smoothstep(.61,.90,chop)*smoothstep(.36,.96,sin(a)+.4*sin(b));
- water+=crest*lod*float3(.12,.19,.28);
+ float crest=smoothstep(.79,.97,facet)*smoothstep(.51,.89,chop)*smoothstep(.36,.96,sin(a)+.4*sin(b));
+ water+=crest*lod*swellLod*float3(.12,.21,.34);
  // Broken vertical reflections from the two approaches and the brig's stern lantern.
  [unroll] for(int k=0;k<3;k++){
    float4 lamp=_NeedlefrostMoonlitLights[k==2?5:k];
@@ -63,9 +66,13 @@ half4 frag(Vary i):SV_Target {
    water+=ribbon*smoothstep(.56,.90,chop)*max(lamp.w,0)*float3(.14,.065,.019);
  }
  if(_ContactFoam>.5){
-   float foam=(1-i.rim)*1.06+(chop-.55)*1.36+.14*facet;
-   clip(foam-.33);
-   water=lerp(float3(.046,.16,.25),float3(.67,.84,.97),smoothstep(.33,.73,foam));
+   float wash=(1-i.rim)*1.04+(chop-.49)*1.44+.18*facet;
+   float lace=1-smoothstep(.28,.65,abs(sin(c*1.8+b*.65)));
+   clip(wash+lace*.16-.29);
+   water=lerp(float3(.072,.24,.39),float3(.76,.91,1.04),smoothstep(.28,.70,wash+lace*.21));
+ } else {
+   float distanceFade=smoothstep(370,1120,distance(_WorldSpaceCameraPos.xz,p));
+   water=lerp(water,float3(.010,.025,.076),distanceFade);
  }
  return half4(water,1); }
 ENDHLSL
