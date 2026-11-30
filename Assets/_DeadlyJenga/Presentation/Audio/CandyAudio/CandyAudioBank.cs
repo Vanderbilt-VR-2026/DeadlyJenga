@@ -26,7 +26,8 @@ namespace DeadlyJenga.CandyAudio
         PlanetImpact, TornadoPass, TornadoPressure, RewindStart, RewindRelease, VampireShade, RewindBed,
         WaveDrawback, WaveCrest, WaveLipCrash, WaveSprayRain, WaveSweptBlocks, WaveBarrel,
         AcidSplat, AcidThunder, EarthCrack, EarthGroan, EarthRattle, EarthAftershock,
-        FireRoar, FireIgnite, FireSugarPop, FireCollapse, FireSmoulder, TornadoBlockRip, TornadoThunder
+        FireRoar, FireIgnite, FireSugarPop, FireCollapse, FireSmoulder, TornadoBlockRip, TornadoThunder,
+        FrostOnset, FrostFracture, FrostBlockImpact, FrostSkid, FrostThaw
     }
     public enum CandyBus { World,Character,Ambience,Music,UI }
     [Serializable]

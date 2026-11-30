@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace DeadlyJenga.CandyAudio
 {
-    // Recorded tsunami soundscape (Resources/CandyAudio/Tsunami), approved by Evan from the preview page on 25 Nov.
+    // Recorded tsunami soundscape (Resources/CandyAudio/Tsunami), approved by Evan in chat on 30 Nov 2026.
     // Replaces the synthesized placeholders for the existing wave cues and adds the new tsunami triggers.
     // A cue in the audio bank asset still overrides these.
     static class CandyTsunamiSounds

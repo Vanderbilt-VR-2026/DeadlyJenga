@@ -11,6 +11,7 @@ namespace DeadlyJenga.CandyAudio
         Vector3 previous;bool grounded,climbing,underwater;int vaults;
         float stepTravel,nextStep,fallSpeed,airtime,nextGrunt,previousGrip,nextGripWarning;
         bool staminaObserved,staminaEmpty;
+        float previousIceSpeed,nextIceSkid;
         bool triggerWasHeld;EquipmentKind triggerKind;float nextGripBuzz,nextBreath,nextHeal,lastHealth,nextHurt;IDamageable damageable;
         // Approved climbing grab (25 Nov 2026), with the older plant sound as a fallback.
         void Grab(Vector3 position,float gain,float pitch=1)
@@ -37,7 +38,7 @@ namespace DeadlyJenga.CandyAudio
         {
             var engine=CandyAudioEngine.Instance;if(!engine||!motorBehaviour||CandyJaguarAudio.IsJaguar(this))return;
             var p=transform.position;var d=p-previous;previous=p;float dt=Mathf.Max(.001f,Time.deltaTime);
-            if(d.magnitude>4){stepTravel=0;fallSpeed=0;airtime=0;grounded=motor.Grounded;Sound(CandySound.Respawn,p,.45f);return;}
+            if(d.magnitude>4){previousIceSpeed=0;stepTravel=0;fallSpeed=0;airtime=0;grounded=motor.Grounded;Sound(CandySound.Respawn,p,.45f);return;}
             bool nearby=CandyAudioWorld.Near(p,70);
             // VR controller buzz for the local player only (desktop has no haptic device, so this is a no-op there).
             bool feel=motor.IsLocal&&playerView!=null&&playerView.ControlledHere&&playerView.IsVR;
@@ -93,6 +94,14 @@ namespace DeadlyJenga.CandyAudio
             }
             // Speed boost: rushing wind under movement, louder and higher as the player runs faster.
             float ground=Vector3.ProjectOnPlane(d,Vector3.up).magnitude/dt;
+            bool iceTravel=motor.IsLocal&&grounded&&motor.Grounded&&!motor.Climbing&&!motor.Vaulting&&
+                !motor.InputPaused&&DisasterStates.Slipperiness>0;
+            if(iceTravel&&ground>1.1f&&previousIceSpeed>2.1f&&previousIceSpeed-ground>.75f*dt&&Time.time>=nextIceSkid)
+            {
+                if(engine.Play(CandySound.FrostSkid,p,Mathf.Clamp(ground/5,.45f,1),GetInstanceID(),local:true))
+                    nextIceSkid=Time.time+1.3f;
+            }
+            previousIceSpeed=iceTravel?ground:0;
             if(nearby&&Boosted(speedBoost)&&ground>.8f&&!motor.Climbing)
                 CandyWeaponSuite.Loop("speed-powerup","run-loop",transform,Mathf.Clamp01(ground/9),motor.IsLocal,Mathf.Lerp(.85f,1.2f,Mathf.Clamp01(ground/12)));
             if(!motor.Grounded&&!motor.Vaulting&&!motor.Climbing){fallSpeed=Mathf.Max(fallSpeed,-motor.VerticalSpeed);airtime+=dt;}
