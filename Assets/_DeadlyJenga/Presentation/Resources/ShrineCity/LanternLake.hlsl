@@ -1,33 +1,37 @@
 #ifndef SHRINE_CITY_LANTERN_LAKE
 #define SHRINE_CITY_LANTERN_LAKE
 
-// The cylinder puts the tree line at the real waterline from both roof and street height.
-// Its radius and the moon position are shared by the view and its water reflection.
+// The painted shore is projected at the lake edge. Sky detail remains angular.
 float3 LakeSky(float3 origin, float3 ray, float4 lake, TEXTURE2D_PARAM(panorama, samp))
 {
-    float2 eye = origin.xz-lake.xy;
+    float2 offset = origin.xz-lake.xy;
     float2 dir = ray.xz;
     float a = max(dot(dir,dir),.00001);
-    float b = dot(eye,dir);
-    float t = max(0,(-b+sqrt(max(0,b*b+a*(lake.z*lake.z-dot(eye,eye)))))/a);
-    float3 shore = origin+t*ray;
-    float2 radial = shore.xz-lake.xy;
+    float b = dot(offset,dir);
+    float hit = max(0,(-b+sqrt(max(0,b*b+a*(lake.z*lake.z-dot(offset,offset)))))/a);
+    float2 radial = offset+hit*dir;
     float angle = atan2(radial.x,radial.y);
-    float u = frac(.432+angle*.159155+.19*sin(angle));
-    float h = shore.y-lake.w;
-    float v = saturate(.214+h/49);
-    float3 painted = SAMPLE_TEXTURE2D_LOD(panorama,samp,float2(u,v),0).rgb;
-    // The painted shoreline has useful terrain only in its horizon band.
-    // The high sky stays in angular coordinates so moving the review camera
-    // does not generate a dark cylindrical ceiling above the lake.
-    float elevation = saturate(ray.y);
-    float3 zenith = lerp(float3(.037,.075,.144),float3(.009,.019,.058),sqrt(elevation));
-    float3 headroom = max(painted*1.36,zenith*.67);
-    float3 sky = lerp(headroom,zenith,smoothstep(.16,.55,elevation));
-    float3 moon = float3(lake.x-lake.z*.65,lake.w+18,lake.y+lake.z*.76);
+    float u = frac(.589+angle*.15915494);
+    float h = origin.y+hit*ray.y-lake.w;
+    float apparentHeight = atan2(h,146);
+    float angularHeight = atan2(ray.y,sqrt(a));
+    float height = lerp(apparentHeight,angularHeight+.23,smoothstep(.18,.48,angularHeight));
+    float v = saturate(.27+height*1.23);
+    float3 sky = SAMPLE_TEXTURE2D_LOD(panorama,samp,float2(u,v),0).rgb;
+    float3 moon = float3(lake.x-lake.z*.65,lake.w+26,lake.y+lake.z*.76);
     float chord = length(ray-normalize(moon-origin));
-    float disc = 1-smoothstep(.0046,.0057,chord);
-    sky += float3(.15,.09,.035)*exp(-chord*82);
-    return lerp(sky,float3(1.15,.83,.46),disc);
+    float disc = 1-smoothstep(.0062,.0070,chord);
+    sky += float3(.17,.102,.049)*exp(-chord*75);
+    return lerp(sky,float3(1.48,1.11,.69),disc);
 }
+
+// Coordinates are the emissive mesh centroids of the front row and shrine steps.
+// w weights the larger shoji and hall fixtures separately from the gate lamps.
+static const float4 ShrineLamps[8] =
+{
+    float4(-19,1.7,-84.7,1.15), float4(17,1.9,-86.7,1.15),
+    float4(-10,2.2,-76.7,.88), float4(10,2.2,-76.7,.88),
+    float4(-5.5,1.1,-34.3,.95), float4(5.5,1.1,-34.3,.95),
+    float4(-7.7,3.7,-20.6,1.25), float4(7.7,3.7,-20.6,1.25)
+};
 #endif

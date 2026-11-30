@@ -4,6 +4,7 @@ Shader "DeadlyJenga/Shrine City/Moonlit Water"
     {
         _Panorama("Lake horizon", 2D)="black"{}
         _Spectrum("Water spectrum", 2D)="gray"{}
+        _MarshBanks("Authored shore mask", 2D)="black"{}
         _Lake("Map origin and authored waterline", Vector)=(0,0,260,0)
     }
     SubShader
@@ -21,6 +22,7 @@ Shader "DeadlyJenga/Shrine City/Moonlit Water"
             #include "LanternLake.hlsl"
             TEXTURE2D(_Panorama); SAMPLER(sampler_Panorama);
             TEXTURE2D(_Spectrum); SAMPLER(sampler_Spectrum);
+            TEXTURE2D(_MarshBanks); SAMPLER(sampler_MarshBanks);
             CBUFFER_START(UnityPerMaterial)
             float4 _Lake;
             CBUFFER_END
@@ -51,23 +53,43 @@ Shader "DeadlyJenga/Shrine City/Moonlit Water"
                 float range=distance(eye,i.world);
                 float4 swell=SAMPLE_TEXTURE2D(_Spectrum,sampler_Spectrum,p*.041+float2(.011,.006)*time);
                 float4 ripples=SAMPLE_TEXTURE2D(_Spectrum,sampler_Spectrum,p*.146+float2(-.020,.013)*time);
-                float2 slope=(swell.rg-.5)*.115+(ripples.rg-.5)*.074*(1-smoothstep(32,115,range));
+                float2 bankUV = .5+p/280;
+                float2 bank = SAMPLE_TEXTURE2D(_MarshBanks,sampler_MarshBanks,bankUV).rg;
+                bank *= step(max(abs(p.x),abs(p.y)),139.0);
+                float openLake = smoothstep(45,145,length(p))*(1-bank.x);
+                float2 slope = (swell.rg-.5)*lerp(.037,.088,openLake)
+                    +(ripples.rg-.5)*lerp(.018,.047,openLake)*(1-smoothstep(32,115,range));
                 float3 normal=normalize(float3(slope.x,1,slope.y));
                 float3 reflection=reflect(-view,normal);
                 float3 sky=LakeSky(i.world,reflection,_Lake,TEXTURE2D_ARGS(_Panorama,sampler_Panorama));
                 float grazing=pow(1-saturate(dot(view,normal)),3);
-                float3 deep=float3(.016,.048,.078);
-                float3 shore=float3(.027,.078,.081);
-                float3 water=lerp(shore,deep,smoothstep(39,152,length(p)))*(.83+.36*swell.b+.18*ripples.b);
-                float movingCrests=smoothstep(.66,.96,swell.b+.18*(ripples.b-.5));
-                float3 color=lerp(water,sky,.20+.60*grazing) + float3(.012,.024,.041)*movingCrests;
-                float3 moon=normalize(float3(_Lake.x-.65*_Lake.z,_Lake.w+18,_Lake.y+.76*_Lake.z)-i.world);
-                float glint=pow(saturate(dot(normal,normalize(moon+view))),350)*(.33+.72*ripples.a);
-                color+=float3(.74,.53,.30)*glint;
-                // Soft broken reflection from the existing warm shore and hall windows.
-                float2 hall=(p-float2(0,-34))*float2(.23,.083);
-                float amber=exp(-dot(hall,hall))*(.22+.78*pow(saturate(swell.b*1.24),3));
-                color+=float3(.13,.065,.025)*amber*(.31+.69*grazing);
+                float3 deep = float3(.010,.029,.048);
+                float3 shore = float3(.018,.041,.040);
+                float3 water = lerp(shore,deep,smoothstep(39,152,length(p)));
+                float speckle = .76+.24*swell.b+.11*ripples.b;
+                water = lerp(water,float3(.052,.066,.040)*speckle,bank.x*.78);
+                float crest = smoothstep(.66,.96,swell.b+.18*(ripples.b-.5));
+                float3 color = lerp(water,sky,.08+.56*grazing);
+                color += float3(.010,.017,.028)*crest*(.22+.78*openLake);
+                color += float3(.024,.032,.022)*bank.y*crest;
+                float3 moon = normalize(float3(_Lake.x-.65*_Lake.z,_Lake.w+26,_Lake.y+.76*_Lake.z)-i.world);
+                float glint = pow(saturate(dot(normal,normalize(moon+view))),440)*(.35+.65*ripples.a);
+                color += float3(.59,.44,.27)*glint;
+
+                float amber = 0;
+                float2 facing = view.xz * rsqrt(max(dot(view.xz,view.xz),.0001));
+                float2 across = float2(-facing.y,facing.x);
+                [unroll] for (int lamp=0;lamp<8;lamp++)
+                {
+                    float4 source = ShrineLamps[lamp];
+                    float2 d = p-source.xz;
+                    float along = dot(d,facing);
+                    float crosswise = dot(d,across) + (ripples.r-.5)*.75;
+                    float weight = smoothstep(-.6,.9,along)*(1-smoothstep(1.6,8.0,along));
+                    amber += exp2(-crosswise*crosswise*1.45)*weight*source.w;
+                }
+                color += float3(.72,.26,.059)*amber*(.29+.71*grazing)
+                         *lerp(.18,1,smoothstep(.30,.78,ripples.a));
                 return half4(color,1);
             }
             ENDHLSL

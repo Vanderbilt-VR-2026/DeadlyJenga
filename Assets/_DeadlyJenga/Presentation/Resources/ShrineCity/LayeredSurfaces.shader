@@ -26,6 +26,7 @@ Shader "DeadlyJenga/Shrine City/Layered Surfaces"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "../NinjaScenery/NinjaCommon.hlsl"
+            #include "LanternLake.hlsl"
             TEXTURE2D(_Ceramic); SAMPLER(sampler_Ceramic);
             TEXTURE2D(_Timber); SAMPLER(sampler_Timber);
             TEXTURE2D(_Mineral); SAMPLER(sampler_Mineral);
@@ -101,44 +102,52 @@ Shader "DeadlyJenga/Shrine City/Layered Surfaces"
                 else
                     detail = SAMPLE_TEXTURE2D_GRAD(_Timber,sampler_Timber,uv*woodScale,sx*woodScale,sy*woodScale).rgb;
 
-                half wet = (1-smoothstep(.05,.56,i.world.y-_NinjaFogParams.w));
-                if (roof) c = _Surface > 1.5h ? half3(.105,.157,.23) : lerp(c,half3(.112,.158,.216),.48);
-                if (red) c = half3(.46,.056,.028);
-                if (plaster) c = half3(.57,.433,.320);
-                if (stone) c = half3(.233,.25,.258);
+                float3 localTown = i.world-float3(_ShrineCityOrigin.x,_ShrineCityOrigin.z,_ShrineCityOrigin.y);
+                half wet = 1-smoothstep(-.03,.52,i.world.y-(_NinjaFogParams.w-.205));
+                if (roof) c = lerp(half3(.017,.028,.050),half3(.047,.074,.126),detail.r);
+                else if (red) c = half3(.30,.035,.017);
+                else if (plaster) c = half3(.36,.259,.165);
+                else if (stone) c = half3(.145,.156,.143);
+                else c = c*c;
                 if (marsh)
                 {
-                    half turf = smoothstep(.13,.46,i.world.y-_NinjaFogParams.w)*smoothstep(.42,.91,n.y);
-                    c = lerp(lerp(half3(.245,.191,.128),half3(.113,.121,.090),wet*.78),half3(.154,.244,.100),turf);
+                    half top = smoothstep(.15,.73,n.y);
+                    half moss = smoothstep(.40,.68,detail.r)*top*(1-wet*.53);
+                    half3 peat = lerp(half3(.103,.069,.036),half3(.037,.036,.021),wet);
+                    c = lerp(peat,half3(.116,.163,.052),moss);
                 }
                 if (bamboo)
                 {
-                    half ring = smoothstep(.89,.98,frac(i.local.y*2.2));
-                    c = lerp(half3(.24,.315,.139),half3(.39,.36,.179),ring);
+                    half ring = smoothstep(.88,.97,frac(i.local.y*2.2));
+                    c = lerp(half3(.068,.112,.024),half3(.184,.178,.062),ring);
                 }
-                half relief = roof ? .067h : (marsh || stone) ? .043h : .028h;
+                half relief = roof ? .092h : (marsh || stone) ? .061h : .027h;
+                half contact = lerp(.53h,1,smoothstep(.16h,.65h,detail.g));
                 n = Relief(i.world,n,detail.g*relief);
-                half3 albedo = c*lerp(.31h,1.12h,detail.r);
+                half3 albedo = c*lerp(.67h,1.18h,detail.r);
                 Light moon = GetMainLight(TransformWorldToShadowCoord(i.world));
                 half3 view = normalize(GetCameraPositionWS()-i.world);
                 half diffuse = saturate(dot(n,moon.direction));
-                half shadow = lerp(.22h,1,moon.shadowAttenuation);
-                half3 ambient = lerp(_NinjaGroundAmb.rgb,_NinjaSkyAmb.rgb,n.y*.5h+.5h);
-                half3 lit = albedo * (ambient * (.67h + .40h*saturate(n.y)) + moon.color*diffuse*shadow);
-                half sheen = roof ? .11h : red ? .18h : (marsh || stone) ? .024h+.10h*wet : .039h;
+                half shadow = lerp(.12h,1,moon.shadowAttenuation);
+                half3 ambient = lerp(half3(.114,.099,.093),half3(.25,.33,.51),saturate(n.y*.6h+.48h));
+                half3 lit = albedo*(ambient*contact + moon.color*diffuse*shadow);
+                half sheen = roof ? .083h : red ? .034h : (marsh || stone) ? .012h+.091h*wet : .015h;
                 half3 halfway = normalize(view+moon.direction);
-                lit += moon.color*pow(saturate(dot(n,halfway)),lerp(18,64,detail.b))*sheen*diffuse*shadow;
+                lit += moon.color*pow(saturate(dot(n,halfway)),lerp(22,74,detail.b))*sheen*diffuse*shadow*contact;
 
-                // Existing shoji and the hall entrance supply the warm pools, with world-space falloff.
-                float2 localTown = i.world.xz-_ShrineCityOrigin.xy;
-                half hall = exp(-dot(localTown-float2(0,-34),localTown-float2(0,-34))*.008);
-                half quay = exp(-dot(localTown-float2(-26,-57),localTown-float2(-26,-57))*.013);
-                half forecourt = exp(-dot(localTown-float2(0,-82),localTown-float2(0,-82))*.007);
-                half lampHeight = exp(-max(0,i.world.y-_NinjaFogParams.w-5)*.11);
-                half reflectedWarmth = (hall*1.12h + quay*.82h + forecourt*.63h)*lampHeight;
-                lit += sqrt(max(albedo,0))*half3(.34,.123,.030)*reflectedWarmth;
-                lit = lerp(lit,half3(1.45,.66,.20)*lerp(.68,1.05,detail.r),emissive);
-                return half4(NinjaFog(lit,i.world),1);
+                half warmth = 0;
+                [unroll] for (int lamp=0;lamp<8;lamp++)
+                {
+                    float4 source = ShrineLamps[lamp];
+                    float3 ray = source.xyz-localTown;
+                    float distanceSquared = dot(ray,ray);
+                    half bounce = .28h+.72h*saturate(dot(n,ray*rsqrt(max(.01,distanceSquared))));
+                    warmth += exp2(-distanceSquared*.026)*bounce*source.w;
+                }
+                lit += sqrt(max(albedo,0))*half3(.72,.282,.065)*warmth*contact;
+                lit = lerp(lit,half3(1.55,.70,.24)*lerp(.69,1.14,detail.r),emissive);
+                float haze = smoothstep(90,390,distance(i.world,GetCameraPositionWS()))*.28;
+                return half4(lerp(lit,half3(.032,.056,.089),haze),1);
             }
             ENDHLSL
         }

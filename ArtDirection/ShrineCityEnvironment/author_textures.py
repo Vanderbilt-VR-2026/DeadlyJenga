@@ -1,8 +1,8 @@
 """Original, deterministic night textures for Shrine City. Requires NumPy and Pillow."""
-import math
+import json
 from pathlib import Path
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[2]
 DEST = ROOT / 'Assets/_DeadlyJenga/Presentation/Resources/ShrineCity'
@@ -45,32 +45,65 @@ stone = .61+.18*dust+.19*pore+.11*age
 split = np.exp(-((np.mod(y*5+(.25*(np.floor(x*5)%2)),1)-.025)/.024)**2)
 save('Mineral',np.stack([stone-.15*split,.31+.37*pore-.15*split,.46+.50*grain],axis=-1))
 
-# Periodic panorama laid out for the existing cylindrical lake reflection projection.
-w,h=4096,2048
-u=np.arange(w,dtype=np.float32)[None,:]/w
-v=1-np.arange(h,dtype=np.float32)[:,None]/(h-1)
-z=(v-.214)*49
-glow=np.exp(-np.maximum(z,0)*.083)
-sky=np.zeros((h,w,3),dtype=np.float32)
-cloud=noise(w,h,13,38)*.52+noise(w,h,31,102)*.33+noise(w,h,93,190)*.15
-cloud=np.maximum(0,cloud-.49)*np.exp(-((z-10)/14)**2)
-for c,(dark, horizon, haze) in enumerate(zip((.026,.043,.095),(.177,.263,.352),(.10,.146,.22))):
-    sky[:,:,c]=dark+horizon*glow+cloud*haze
-d=np.abs((u-.498+.5)%1-.5)
-fuji=np.maximum(0,15.7*(1-(d/.125)**.64)) + 2.4
-silhouette=np.where(d<.011, np.minimum(fuji,15.6+.51*np.cos((u-.498)*269)),fuji)
-silhouette+=.35*np.sin(u*413)+.21*np.sin(u*767)
-mountain=z<silhouette
-snow=mountain & (z>8.5+.9*np.sin(u*540)+.85*np.sin(u*941)) & (d<.077)
-rock=.05*noise(w,h,129,84)+.084*glow
-for c,(base,snow_tone) in enumerate(zip((.087,.142,.218),(.38,.49,.62))):
-    sky[:,:,c]=np.where(mountain,base+rock,sky[:,:,c])
-    sky[:,:,c]=np.where(snow,snow_tone-.14*cloud-.055*noise(w,h,192,90),sky[:,:,c])
-for layer,(height,freq,shade) in enumerate(((4.8,11,(.13,.212,.286)),(3.45,17,(.097,.164,.22)),(1.9,25,(.063,.111,.140)))):
-    ridge=height+.79*np.sin(2*np.pi*(u*freq+.13*layer))+.56*np.sin(2*np.pi*(u*(freq+19)+.24))+.28*np.sin(2*np.pi*u*101)
-    if layer==2:ridge+=.19*np.maximum(0,np.sin(2*np.pi*u*732))**3+.13*np.sin(2*np.pi*u*467)
-    mix=np.clip((ridge-z)*1.7,0,1)
-    sky=sky*(1-mix[:,:,None])+np.array(shade,dtype=np.float32)*mix[:,:,None]
-mist=np.exp(-((z-.35)/1.27)**2)*(.14+.19*noise(w,h,11,17))
-sky=sky*(1-mist[:,:,None])+np.array((.268,.374,.435))*mist[:,:,None]
+# Periodic angular panorama. The shader maps zero elevation to v=.27.
+w, h = 4096, 2048
+u = np.arange(w, dtype=np.float32)[None, :] / w
+phase = u * (2*np.pi)
+v = 1 - np.arange(h, dtype=np.float32)[:, None] / (h - 1)
+elevation = (v - .27) / 1.23
+height = elevation * 100
+cloud_noise = noise(w,h,11,45)*.54 + noise(w,h,37,124)*.31 + noise(w,h,111,260)*.15
+cloud = np.clip((cloud_noise-.39)*2.05,0,1)*np.exp(-((height-17)/21)**2)
+high_cloud = np.maximum(0,noise(w,h,16,57)-.30)*np.exp(-((height-30)/19)**2)
+horizon = np.exp(-np.maximum(height,0)*.071)
+sky = np.empty((h,w,3),dtype=np.float32)
+for c,(zenith, dusk, backlight) in enumerate(zip((.065,.108,.211),(.27,.35,.45),(.19,.26,.33))):
+    sky[:,:,c] = zenith + dusk*horizon + cloud*backlight*.53 - high_cloud*backlight*.36
+
+# The broad volcanic base, saddle shoulders and snow gullies have separately authored profiles.
+azimuth = (u-.5+.5)%1-.5
+distance = np.abs(azimuth)
+profile = np.interp(distance,[0,.006,.017,.032,.055,.077,.126,.19],
+                   [15,14.7,13.4,11.5,8.4,6.1,3.1,.4]).astype(np.float32)
+profile += .24*np.sin(phase*81) + .13*np.sin(phase*151)
+rear = 4.2 + 1.18*np.cos(phase*7) + .66*np.sin(phase*20) + .24*np.sin(phase*110)
+snow_line = 9.9 + 1.16*np.sin(phase*133) + .60*np.sin(phase*238) - 1.0*np.cos(azimuth*322)
+face = np.clip(.56-azimuth*7+.16*np.sin(azimuth*774)+.09*np.sin(azimuth*1623),0,1)
+rock = noise(w,h,204,130)
+highland = np.clip((profile-height)*2.8,0,1)
+ice = np.clip((height-snow_line)*1.1,0,1)*np.clip((.058-distance)*120,0,1)
+for c,(far, foothill, summit) in enumerate(zip((.16,.216,.307),(.18,.244,.339),(.59,.70,.83))):
+    behind = np.clip((rear-height)*1.7,0,1)
+    sky[:,:,c] = sky[:,:,c]*(1-behind) + (far+.025*rock)*behind
+    mountain = foothill + face*.057 + (rock-.5)*.034
+    mountain = mountain*(1-ice) + (summit-.16*face+.051*rock)*ice
+    sky[:,:,c] = sky[:,:,c]*(1-highland) + mountain*highland
+
+for level, frequency, shade in ((2.3,70,(.15,.21,.30)), (1.25,122,(.10,.15,.23)), (.48,183,(.056,.096,.134))):
+    ridge = level+.36*np.sin(phase*int(round(frequency/6.283185)))+.22*np.sin(phase*66)+.12*np.sin(phase*189)
+    if level < 1:
+        ridge += .28*np.maximum(0,np.sin(phase*418))**3 + .13*np.maximum(0,np.sin(phase*620))
+    opacity = np.clip((ridge-height)*3.2,0,1)
+    sky = sky*(1-opacity[:,:,None])+np.asarray(shade,dtype=np.float32)*opacity[:,:,None]
+mist = np.exp(-((height-.52)/1.4)**2)*(.16+.26*noise(w,h,13,21))
+sky = sky*(1-mist[:,:,None])+np.asarray((.39,.477,.55),dtype=np.float32)*mist[:,:,None]
 save('Fuji Night',sky)
+
+# Project existing static mud and rock footprints. No geometry is exported or modified.
+# R describes the feathered shallows and G the immediate wet edge.
+size = 1024
+extent = 280
+land = Image.new('L',(size,size))
+draw = ImageDraw.Draw(land)
+layout = ROOT / 'Assets/_DeadlyJenga/World/Maps/Resources/ShrineCityBodies.json'
+for ground in json.loads(layout.read_text(encoding='utf-8'))['ground']:
+    name = ground['name'].lower()
+    if not any(word in name for word in ('mud','islet','bamboo clearing','retaining stone')):
+        continue
+    points = np.asarray(ground['v']).reshape(-1,3)
+    uv = np.column_stack((.5+points[:,0]/extent,.5-points[:,2]/extent))*size
+    for triangle in np.asarray(ground['t']).reshape(-1,3):
+        draw.polygon([tuple(uv[index]) for index in triangle],fill=255)
+near = land.filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.GaussianBlur(1.2))
+shallows = land.filter(ImageFilter.MaxFilter(19)).filter(ImageFilter.GaussianBlur(6))
+Image.merge('RGB',(shallows,near,land)).save(DEST/'Marsh Banks.png')

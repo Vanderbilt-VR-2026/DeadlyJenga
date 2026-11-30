@@ -867,7 +867,7 @@ namespace DeadlyJenga.DevTools.Editor
                 .FirstOrDefault(r => r.name.StartsWith("Torii upright",StringComparison.Ordinal));
             Check(gate && gate.sharedMaterial && gate.sharedMaterial.shader.name == shaderName &&
                 Mathf.Approximately(gate.sharedMaterial.GetFloat("_Surface"),1), "Torii uses the red lacquer surface");
-            foreach (string name in new[] { "Ceramic", "Timber", "Mineral", "Fuji Night" })
+            foreach (string name in new[] { "Ceramic", "Timber", "Mineral", "Fuji Night", "Marsh Banks" })
             {
                 var texture = Resources.Load<Texture2D>("ShrineCity/"+name);
                 Check(texture,"Shrine City has the "+name+" texture");

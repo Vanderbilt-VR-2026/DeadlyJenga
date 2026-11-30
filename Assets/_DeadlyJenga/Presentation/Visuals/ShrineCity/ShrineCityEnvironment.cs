@@ -71,6 +71,7 @@ namespace DeadlyJenga.NinjaArt
                 owned.Add(water);
                 water.SetVector("_Lake",lake);
                 water.SetTexture("_Panorama",panorama);
+                water.SetTexture("_MarshBanks",Resource<Texture2D>("Marsh Banks"));
                 water.SetTexture("_Spectrum",Resources.Load<Texture2D>("CandyScenery/CatwalksWaterSpectrum"));
                 const float size = 700;
                 var grid = CandyArt.CandyOceanSurface.Create(Application.isMobilePlatform ? 64 : 96, size, 160); owned.Add(grid);
@@ -87,7 +88,7 @@ namespace DeadlyJenga.NinjaArt
             moon.transform.SetParent(transform, false);
             moon.type = LightType.Directional;
             moon.transform.rotation = Quaternion.LookRotation(-new Vector3(MoonDirection.x, .62f, MoonDirection.z).normalized);
-            moon.color = new Color(.57f, .70f, 1); moon.intensity = 1.08f; moon.shadows = LightShadows.Soft; moon.shadowStrength = .91f;
+            moon.color = new Color(.54f, .71f, 1); moon.intensity = 1.25f; moon.shadows = LightShadows.Soft; moon.shadowStrength = .91f;
         }
 
         void Apply()
@@ -118,7 +119,7 @@ namespace DeadlyJenga.NinjaArt
             Shader.SetGlobalVector(Warm, new Vector4(.42f, .16f, .05f, 6.5f));
             Shader.SetGlobalVector(Wind, new Vector4(.22f, 1.25f, .8f, .6f));
             Shader.SetGlobalFloat(Blood, 0);
-            Shader.SetGlobalVector(CityOrigin,new Vector4(transform.position.x,transform.position.z,0,0));
+            Shader.SetGlobalVector(CityOrigin,new Vector4(transform.position.x,transform.position.z,transform.position.y,0));
             RenderSettings.fogColor = Fog;
             RenderSettings.ambientSkyColor = new Color(.2f, .23f, .36f);
             RenderSettings.ambientEquatorColor = new Color(.13f, .12f, .18f); RenderSettings.ambientGroundColor = new Color(.09f, .06f, .06f);
