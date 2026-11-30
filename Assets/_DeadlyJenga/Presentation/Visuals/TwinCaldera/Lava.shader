@@ -148,6 +148,8 @@ Shader "DeadlyJenga/Caldera/Lava"
                 float3 color = lerp(farColor,closeColor,detail);
                 float horizon = smoothstep(170,720,eye);
                 color = lerp(color,_Horizon.rgb,horizon*.88);
+                float ash = calderaAsh(_WorldSpaceCameraPos,i.world);
+                color = lerp(color,float3(.19,.048,.053),ash*.26);
                 return half4(lerp(color,MixFog(color,i.fog),.42),1);
             }
             ENDHLSL

@@ -67,8 +67,8 @@ Shader "DeadlyJenga/Caldera/VolcanicSkyline"
                 // Underlit by the lava sea, then hazed by distance into the ash sky.
                 rock+=float3(.10,.018,.004)*saturate(-n.y*.6+.4)*exp(-max(0,i.world.y)*.012);
                 // Light haze only: the scene fog would bleach the silhouettes, so use half of it.
-                float haze=1-exp(-i.dist*.0011);
-                rock=lerp(rock,float3(.20,.046,.075),haze*.38);
+                float haze=1-exp(-i.dist*.0015);
+                rock=lerp(rock,float3(.127,.036,.078),haze*.56);
                 return half4(lerp(rock,MixFog(rock,i.fog),.20),1);
             }
             ENDHLSL

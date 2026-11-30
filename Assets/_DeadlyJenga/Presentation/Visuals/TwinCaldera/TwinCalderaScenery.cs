@@ -128,4 +128,58 @@ namespace DeadlyJenga.CandyArt
             if (plumes) Destroy(plumes);
         }
     }
+
+    internal sealed class TwinCalderaLighting
+    {
+        readonly Light key, priorSun;
+        readonly Color sky, equator, ground, lightColor;
+        readonly AmbientMode ambientMode;
+        readonly float ambientIntensity, lightIntensity, shadowStrength;
+        readonly Quaternion lightRotation;
+        readonly LightShadows lightShadows;
+
+        internal TwinCalderaLighting(Light key)
+        {
+            this.key=key;
+            priorSun=RenderSettings.sun;
+            ambientMode=RenderSettings.ambientMode;
+            sky=RenderSettings.ambientSkyColor;
+            equator=RenderSettings.ambientEquatorColor;
+            ground=RenderSettings.ambientGroundColor;
+            ambientIntensity=RenderSettings.ambientIntensity;
+            RenderSettings.ambientMode=AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor=new Color(.27f,.30f,.49f);
+            RenderSettings.ambientEquatorColor=new Color(.16f,.10f,.19f);
+            RenderSettings.ambientGroundColor=new Color(.26f,.09f,.04f);
+            RenderSettings.ambientIntensity=.72f;
+            if (!key) return;
+            lightColor=key.color;
+            lightIntensity=key.intensity;
+            lightRotation=key.transform.rotation;
+            lightShadows=key.shadows;
+            shadowStrength=key.shadowStrength;
+            RenderSettings.sun=key;
+            key.transform.rotation=Quaternion.LookRotation(new Vector3(.66f,-.40f,.63f));
+            key.color=new Color(1f,.61f,.46f);
+            key.intensity=1.05f;
+            key.shadowStrength=.93f;
+            key.shadows=LightShadows.Soft;
+        }
+
+        internal void Restore()
+        {
+            RenderSettings.sun=priorSun;
+            RenderSettings.ambientMode=ambientMode;
+            RenderSettings.ambientSkyColor=sky;
+            RenderSettings.ambientEquatorColor=equator;
+            RenderSettings.ambientGroundColor=ground;
+            RenderSettings.ambientIntensity=ambientIntensity;
+            if (!key) return;
+            key.color=lightColor;
+            key.intensity=lightIntensity;
+            key.transform.rotation=lightRotation;
+            key.shadows=lightShadows;
+            key.shadowStrength=shadowStrength;
+        }
+    }
 }

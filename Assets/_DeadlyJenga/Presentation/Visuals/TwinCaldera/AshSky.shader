@@ -49,7 +49,10 @@ Shader "DeadlyJenga/Caldera/AshSky"
                 float2 dy = ddy(uv);
                 dx.x -= round(dx.x);
                 dy.x -= round(dy.x);
-                return half4(tex2Dgrad(_SkyPanorama, uv, dx, dy).rgb, 1);
+                float3 sky = tex2Dgrad(_SkyPanorama, uv, dx, dy).rgb;
+                float bank = smoothstep(.0,.58,d.y);
+                float3 tint = lerp(float3(.77,.64,.80),float3(.56,.55,.95),bank);
+                return half4(sky*tint,1);
             }
             ENDCG
         }

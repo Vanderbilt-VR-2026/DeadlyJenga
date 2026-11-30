@@ -9,12 +9,16 @@ Shader "DeadlyJenga/Caldera/Basalt"
         Tags { "RenderType"="Opaque" "RenderPipeline"="UniversalPipeline" }
         Pass
         {
+            Tags { "LightMode"="UniversalForward" }
             HLSLPROGRAM
             #pragma target 3.5
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_instancing
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "CalderaNoise.cginc"
 
             TEXTURE2D(_RockSurface);
@@ -136,26 +140,47 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 float3 albedo = rock * (.32 + surface.r * 1.37) * (.62 + .61 * mineral)
                     * (.78 + .44 * growth);
                 float3 view = normalize(_WorldSpaceCameraPos - i.world);
-                const float3 key = float3(-.45,.73,-.51);
+                float3 key = GetMainLight().direction;
                 const float3 horizon = float3(-.35,.079,.935);
-                float keyLight = saturate(dot(n, key));
+                float shadow = MainLightRealtimeShadow(TransformWorldToShadowCoord(i.world));
+                shadow = lerp(shadow, 1, GetMainLightShadowFade(i.world));
+                float keyLight = saturate(dot(n, key)) * shadow;
                 float skyLight = saturate(n.y * .52 + .48);
-                float meltLight = (.17 + 1.25 * exp(-max(0, i.world.y) * .105))
+                float meltLight = (.075 + 1.9 * exp(-max(0, i.world.y) * .17))
                     * saturate(.42 - n.y * .68);
+                meltLight *= .70+.40*noise2(i.world.xz*.057+float2(_Time.y*.026,0));
                 float horizonLight = saturate(dot(n,horizon));
-                float3 light = (float3(.19,.15,.31) + skyLight * float3(.39,.38,.62)) * (.59+.41*exposed)
-                    + keyLight * float3(.92,.63,.50) + meltLight * float3(1.86,.41,.086)
-                    + horizonLight * float3(.42,.12,.083);
+                float3 light = (float3(.105,.080,.19) + skyLight * float3(.28,.26,.46)) * (.52+.48*exposed)
+                    + keyLight * float3(1.13,.66,.49) + meltLight * float3(2.04,.40,.075)
+                    + horizonLight * float3(.37,.13,.18);
                 float glint = pow(saturate(dot(n, normalize(view + key))), lerp(104,13,roughness));
                 float edge = pow(1-saturate(dot(face,view)),4);
-                float3 reflected = glint * (.14 - .12 * roughness) * float3(.84,.65,.70)
+                float3 reflected = glint * shadow * (.14 - .12 * roughness) * float3(.84,.65,.70)
                     + (.018 + .042 * (1-roughness)) * edge * light * exposed;
                 float fissure = (1 - smoothstep(.22,.39,surface.g))*smoothstep(.34,.63,mineral);
                 float contact = exp(-max(0,i.world.y) * .74);
                 float heat = fissure * fractureHeat * (.022 + contact * 1.65);
                 float3 color = albedo * light + reflected + heat * float3(1.82,.28,.022);
-                return half4(color,1);
+                float ash = calderaAsh(_WorldSpaceCameraPos,i.world);
+                float3 litAsh = lerp(float3(.057,.031,.065),float3(.13,.041,.039),contact);
+                return half4(lerp(color,litAsh,ash*.57),1);
             }
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "ShadowCaster"
+            Tags { "LightMode"="ShadowCaster" }
+            ZWrite On
+            ZTest LEqual
+            ColorMask 0
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex ShadowPassVertex
+            #pragma fragment ShadowPassFragment
+            #pragma multi_compile_instancing
+            #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
+            #include "Packages/com.unity.render-pipelines.universal/Shaders/ShadowCasterPass.hlsl"
             ENDHLSL
         }
     }
