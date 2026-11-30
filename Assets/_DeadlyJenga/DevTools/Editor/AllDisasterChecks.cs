@@ -167,6 +167,10 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 var sliders=(Slider[])menuType.GetField("disasterSliders",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(menu);
                 Require(sliders.Count(s=>s.gameObject.activeSelf)==6,"VR meteor page includes four requested sliders plus warning and duration");
                 Require(Mathf.Abs(sliders[5].value-25)<.01f,"Opening VR settings preserves authored duration defaults");
+                var headingField=(Text)menuType.GetField("heading",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(menu);
+                var selectedPrefab=DemoDisasters.Prefabs[(int)selection.GetValue(menu)];
+                Require(headingField&&headingField.text.Contains(DemoDisasters.Description(selectedPrefab)),"VR disaster page displays selected disaster description");
+                for(int di=0;di<session.Demo.DisasterCount;di++)Require(!string.IsNullOrWhiteSpace(session.Demo.DisasterDescription(di)),"Disaster description present: "+session.Demo.DisasterLabel(di));
                 Physics.SyncTransforms();
                 cam.transform.LookAt(sliders[2].transform.TransformPoint(new Vector3(125,-13,0)));
                 menuType.GetField("pointerRay",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(menu,new Ray(cam.transform.position,cam.transform.forward));
