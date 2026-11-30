@@ -24,7 +24,9 @@ namespace DeadlyJenga.DevTools.Editor
         const string Key = "GingerbreadMatchFlowChecks", MapId = "mode-gingerbread-kingdom";
         static bool Imported => SessionState.GetBool(Key + "Import", true);
         static bool VisualOnly => SessionState.GetBool(Key + "VisualOnly", false);
-        static string Folder => !Imported ? "Logs/Captures/GingerbreadStandardReference"
+        static bool RenderAudit => SessionState.GetBool(Key + "RenderAudit", false);
+        static string Folder => RenderAudit ? "Logs/Captures/GingerbreadRenderAudit"
+            : !Imported ? "Logs/Captures/GingerbreadStandardReference"
             : VisualOnly ? "Logs/Captures/GingerbreadImportedReference" : "Logs/Captures/GingerbreadMatchFlow";
         const int ExpectedBodies = 457;
         static int errors; static bool failed;
@@ -39,11 +41,14 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunStandardReference() => RunLayout(false);
 
-        static void RunLayout(bool imported, bool visualOnly = false)
+        public static void RunRenderAudit() => RunLayout(false, renderAudit: true);
+
+        static void RunLayout(bool imported, bool visualOnly = false, bool renderAudit = false)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Start in Edit Mode");
             SessionState.SetBool(Key + "Import", imported);
             SessionState.SetBool(Key + "VisualOnly", visualOnly);
+            SessionState.SetBool(Key + "RenderAudit", renderAudit);
             Directory.CreateDirectory(Folder);
             var layout = imported ? "Blender physics import" : "default playable layout";
             File.WriteAllText(Report, $"Gingerbread Kingdom ({layout}): Lobby.unity -> match settings -> Game.unity round\n");
@@ -195,12 +200,14 @@ namespace DeadlyJenga.DevTools.Editor
             Materials(map);
             if (!Imported)
             {
-                Overview("10-standard-overview");
                 var playerCamera = session.Player.ViewCamera;
                 Check(playerCamera, "The default map has a live survivor camera");
-                var eye = playerCamera.transform.position;
-                Shot("11-standard-player-eye", eye, new Vector3(0, 3, -8), 65);
-                Shot("12-standard-clock-court", new Vector3(-4.4f, 1.6f, -8), new Vector3(0, 2, -8), 70);
+                if (!RenderAudit)
+                {
+                    Overview("10-standard-overview");
+                    Shot("11-standard-player-eye", playerCamera.transform.position, new Vector3(0, 3, -8), 65);
+                    Shot("12-standard-clock-court", new Vector3(-4.4f, 1.6f, -8), new Vector3(0, 2, -8), 70);
+                }
                 CheckDefaultClockCourt(map);
             }
             else Views(map, "intact");
@@ -221,6 +228,7 @@ namespace DeadlyJenga.DevTools.Editor
                 CheckFinishMaps(ground, map.SafeSpawnPoint());
                 CheckWinterSky();
             }
+            if (RenderAudit) yield return AuditRenderTiers(map, session.Player.ViewCamera.transform.position);
             if (VisualOnly)
             {
                 // An unstable piece still fails the fixture, but retain the frames for art review.
@@ -408,6 +416,64 @@ namespace DeadlyJenga.DevTools.Editor
             Check(renderers.Length > (Imported ? 900 : 0) && bad == 0 && empty == 0, $"rendered materials in the match: {renderers.Length} renderers, {bad} bad materials, {empty} empty meshes");
         }
 
+        static IEnumerator AuditRenderTiers(GingerbreadKingdom map, Vector3 survivorEye)
+        {
+            var desktop = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(ProjectPath.Find("PC_RPAsset.asset"));
+            var mobile = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(ProjectPath.Find("Mobile_RPAsset.asset"));
+            Check(desktop && mobile, "Both shipping render pipeline assets are available");
+            var oldPipeline = QualitySettings.renderPipeline;
+            try
+            {
+                foreach (var (tier, pipeline) in new[] { ("desktop", desktop), ("mobile", mobile) })
+                {
+                    QualitySettings.renderPipeline = pipeline;
+                    yield return null;
+                    Check(UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline == pipeline, "The " + tier + " pipeline is active");
+                    var data = camera.GetUniversalAdditionalCameraData();
+                    bool desktopTier = pipeline == desktop;
+                    camera.allowHDR = desktopTier && pipeline.supportsHDR;
+                    data.renderPostProcessing = desktopTier;
+                    Line($"RENDER {tier} api={SystemInfo.graphicsDeviceType} target={EditorUserBuildSettings.activeBuildTarget} hdr={camera.allowHDR} stereo={camera.stereoEnabled}");
+                    Materials(map);
+                    CheckWinterSky();
+                    Overview("audit-" + tier + "-overview");
+                    Shot("audit-" + tier + "-survivor", survivorEye, new Vector3(0, 3, -8), 65);
+                    Shot("audit-" + tier + "-clock-court", new Vector3(-4.4f, 1.6f, -8), new Vector3(0, 2, -8), 70);
+                    foreach (string view in new[] { "overview", "survivor", "clock-court" })
+                        AuditPixels("audit-" + tier + "-" + view);
+                }
+            }
+            finally
+            {
+                QualitySettings.renderPipeline = oldPipeline;
+            }
+        }
+
+        static void AuditPixels(string view)
+        {
+            var image = new Texture2D(2, 2);
+            try
+            {
+                Check(image.LoadImage(File.ReadAllBytes(Path.Combine(Folder, view + ".png"))), view + " rendered a readable frame");
+                var pixels = image.GetPixels32();
+                int pink = 0, white = 0, dark = 0;
+                foreach (var c in pixels)
+                {
+                    if (c.r >= 248 && c.b >= 248 && c.g <= 12) pink++;
+                    if (c.r >= 249 && c.g >= 249 && c.b >= 249) white++;
+                    if (c.r <= 8 && c.g <= 8 && c.b <= 8) dark++;
+                }
+                float count = pixels.Length;
+                Line($"PIXELS {view} pink={pink / count:P3} clippedWhite={white / count:P3} nearBlack={dark / count:P3}");
+                Check(pink / count < .0005f && white / count < .18f && dark / count < .65f,
+                    view + " shows no pink shader coverage, broad whiteout, or missing frame");
+            }
+            finally
+            {
+                Object.Destroy(image);
+            }
+        }
+
         static void CheckWinterSky()
         {
             var sky = RenderSettings.skybox;
@@ -491,7 +557,7 @@ namespace DeadlyJenga.DevTools.Editor
                 .Where(r => r.enabled && !r.GetComponentInParent<GingerbreadKingdom>()).Distinct().ToList();
             foreach (var c in canvases) c.enabled = false;
             foreach (var r in frames) r.enabled = false;
-            int width = VisualOnly || !Imported ? 3840 : 1440;
+            int width = RenderAudit ? 1440 : VisualOnly || !Imported ? 3840 : 1440;
             try { MapLiveCapture.RenderNow(camera, width, width * 2 / 3, path); }
             finally { foreach (var c in canvases) if (c) c.enabled = true; foreach (var r in frames) if (r) r.enabled = true; }
             Debug.Log("CAPTURE FILE " + path);
