@@ -198,7 +198,7 @@ namespace DeadlyJenga.DevTools.Editor
                 bool colliderUv = linkDeck && linkDeck.GetComponentsInChildren<MeshCollider>().Any(collider =>
                     collider.sharedMesh && collider.sharedMesh.HasVertexAttribute(VertexAttribute.TexCoord0));
                 Soft(markedDeck && !colliderUv, "Link bridge inlay coordinates belong to its visual mesh");
-                Overview("moonlit-01-matched-overview");
+                Overview("moonlit-01-matched-overview", true);
                 BoatClearance(map);
                 var origin = castle.transform;
                 void View(string name, Vector3 eye, Vector3 look, float fov) =>
@@ -491,7 +491,7 @@ namespace DeadlyJenga.DevTools.Editor
             Shot("boat-clearance", look + new Vector3(12, 13, -36), look, 56);
         }
 
-        static void Shot(string name, Vector3 eye, Vector3 look, float fov)
+        static void Shot(string name, Vector3 eye, Vector3 look, float fov, bool warmCamera = false)
         {
             camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(look - eye)); camera.fieldOfView = fov;
             string path = Path.GetFullPath(Folder + "/" + name + ".png");
@@ -499,16 +499,32 @@ namespace DeadlyJenga.DevTools.Editor
             try
             {
                 ShaderUtil.allowAsyncCompilation = false;
+                if (warmCamera)
+                {
+                    // The first manual render after shader import can use stale material bindings.
+                    var warmTarget = RenderTexture.GetTemporary(1440, 960, 24,
+                        RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default, 4);
+                    try
+                    {
+                        camera.targetTexture = warmTarget;
+                        camera.Render();
+                    }
+                    finally
+                    {
+                        camera.targetTexture = null;
+                        RenderTexture.ReleaseTemporary(warmTarget);
+                    }
+                }
                 MapLiveCapture.RenderNow(camera, 1440, 960, path);
             }
             finally { ShaderUtil.allowAsyncCompilation = asyncCompilation; }
             Debug.Log("CAPTURE FILE " + path);
         }
-        static void Overview(string name)
+        static void Overview(string name, bool warmCamera = false)
         {
             var map = Map(); var b = map.BlenderCastle.LocalBounds;
             var look = map.transform.TransformPoint(b.center);
-            Shot(name, look + new Vector3(0, b.extents.y + b.extents.magnitude * .35f, -b.extents.magnitude * 1.05f), look, 55);
+            Shot(name, look + new Vector3(0, b.extents.y + b.extents.magnitude * .35f, -b.extents.magnitude * 1.05f), look, 55, warmCamera);
         }
         static void Close(string name)
         {

@@ -19,6 +19,8 @@ namespace DeadlyJenga.Polar
         readonly List<Vector2> foamUv=new List<Vector2>();
         readonly List<int> foamIndices=new List<int>();
         readonly List<Collider> iceContacts=new List<Collider>();
+        readonly List<Bounds> shoreContacts=new List<Bounds>();
+        readonly HashSet<Vector2Int> shoreCells=new HashSet<Vector2Int>();
         readonly List<Vector3[]> icebergSurfStrips=new List<Vector3[]>();
         int foamRevision=-1;
         float nextFoam;
@@ -118,13 +120,24 @@ namespace DeadlyJenga.Polar
             float foamY=Mathf.Max(seaY,transform.TransformPoint(Vector3.up*OceanLevel).y)+.035f;
             const int maxFoamContacts=480;
             const int segments=12;
-            int contacts=0;
+            shoreContacts.Clear();shoreCells.Clear();
             foreach(var shape in iceContacts)
             {
                 if(!shape || !shape.enabled || !shape.gameObject.activeInHierarchy)continue;
                 Bounds b=shape.bounds;
-                if(b.min.y>=seaY || b.max.y<=seaY)continue;
-                if(Mathf.Min(b.extents.x,b.extents.z)<.25f)continue;
+                // Include the near-water shelf lip as well as the ice actually meeting the water.
+                if(b.min.y>seaY+1.75f || b.max.y<=seaY)continue;
+                if(Mathf.Min(b.extents.x,b.extents.z)<.25f || Mathf.Max(b.extents.x,b.extents.z)>36)continue;
+                shoreContacts.Add(b);
+                var min=ShoreCell(b.min);var max=ShoreCell(b.max);
+                for(int x=min.x;x<=max.x;x++)
+                for(int z=min.y;z<=max.y;z++)
+                    shoreCells.Add(new Vector2Int(x,z));
+            }
+            int contacts=0;
+            foreach(var b in shoreContacts)
+            {
+                if(!ExposedToSea(b))continue;
                 if(contacts++>=maxFoamContacts)break;
                 Vector3 local=transform.InverseTransformPoint(new Vector3(b.center.x,foamY,b.center.z));
                 int start=foamVertices.Count;
@@ -155,6 +168,21 @@ namespace DeadlyJenga.Polar
             }
             foamMesh.Clear();foamMesh.SetVertices(foamVertices);foamMesh.SetUVs(0,foamUv);
             foamMesh.SetTriangles(foamIndices,0);
+        }
+
+        static Vector2Int ShoreCell(Vector3 point) =>
+            new Vector2Int(Mathf.FloorToInt(point.x*.5f),Mathf.FloorToInt(point.z*.5f));
+
+        bool ExposedToSea(Bounds bounds)
+        {
+            var min=ShoreCell(bounds.min);var max=ShoreCell(bounds.max);
+            for(int x=min.x;x<=max.x;x++)
+                if(!shoreCells.Contains(new Vector2Int(x,min.y-1)) ||
+                    !shoreCells.Contains(new Vector2Int(x,max.y+1)))return true;
+            for(int z=min.y;z<=max.y;z++)
+                if(!shoreCells.Contains(new Vector2Int(min.x-1,z)) ||
+                    !shoreCells.Contains(new Vector2Int(max.x+1,z)))return true;
+            return false;
         }
 
         void BindPracticals()
