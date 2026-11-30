@@ -26,9 +26,9 @@ namespace DeadlyJenga.Polar
         static readonly Vector3[] lampSites={new Vector3(-24,17.6f,18.8f),new Vector3(16,18.6f,14.8f),
             new Vector3(0,17.9f,12.7f),new Vector3(16,3.9f,-6.6f)};
         static readonly Vector3[] fullCastleLamps={new Vector3(-135,13,10),new Vector3(0,14,-13.5f),
-            new Vector3(-148,18,11),new Vector3(-126,19,11),new Vector3(6,5,-33),new Vector3(-72,5,-28),
+            new Vector3(-148,18,11),new Vector3(0,20,-8.2f),new Vector3(6,5,-33),new Vector3(-72,5,-28),
             new Vector3(12,2.8f,-31),new Vector3(-135,2.8f,-27)};
-        static readonly float[] fullCastleLight={1.35f,1.8f,1.25f,1.25f,.95f,1.1f,-.7f,-.65f};
+        static readonly float[] fullCastleLight={1.35f,1.8f,1.25f,2.05f,.95f,1.1f,-.7f,-.65f};
         static readonly float[] legacyLight={1,1,-1,-1};
         readonly Transform[] mounts=new Transform[8];
         readonly Vector3[] offsets=new Vector3[8];

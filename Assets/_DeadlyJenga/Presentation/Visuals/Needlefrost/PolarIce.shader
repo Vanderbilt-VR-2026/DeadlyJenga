@@ -106,16 +106,19 @@ half4 frag(Vary i):SV_Target {
  }
  else if(finish<2.5)
  {
-   result=tint*light*lerp(.76,1.08,frost);
-   result=lerp(result,tint*light*.49,min(.36,pattern.r*.32)*(1-top));
-   float2 masonry=float2(uv.x*.44,uv.y*.66);
+   float2 masonry=float2((i.local.x+i.local.z*.49)*.44,i.local.y*.66);
    masonry.x+=floor(masonry.y)*.5;
    float2 joint=abs(frac(masonry)-.5);
    float joints=max(joint.x,joint.y);
-   float scored=smoothstep(.457,.493,joints)*(1-saturate(length(fwidth(masonry))*2));
-   float silver=smoothstep(.29,.64,frost)*(1-top);
-   result*=1-scored*silver*.19;
-   result+=float3(.031,.049,.071)*silver*strata.r;
+   float reliefLod=1-saturate(length(fwidth(masonry))*1.9);
+   float scored=smoothstep(.452,.494,joints)*reliefLod;
+   float bevel=smoothstep(.405,.454,joint.y)*(1-smoothstep(.454,.482,joint.y))*reliefLod;
+   float face=(1-top)*smoothstep(.20,.46,tint.r);
+   float coldShade=lerp(.72,1,smoothstep(.19,.77,key));
+   result=tint*light*lerp(.69,1.02,frost)*lerp(1,coldShade,face);
+   result*=1-scored*face*.36;
+   result+=float3(.075,.10,.14)*bevel*face*(.35+key);
+   gloss=lerp(.04,.16,frost*face);
  }
  else if(finish<3.5)
  {
@@ -149,8 +152,9 @@ half4 frag(Vary i):SV_Target {
  {
    float centre=saturate(dot(n,v));
    float glaze=lerp(.57,1.16,centre*centre)*lerp(.64,1.12,pattern.g);
-   float diagonal=uv.x*1.32+uv.y*1.51;
-   float crosswise=uv.x*1.32-uv.y*1.51;
+   float paneAcross=(i.local.x+i.local.z*.49)*1.32;
+   float diagonal=paneAcross+i.local.y*1.51;
+   float crosswise=paneAcross-i.local.y*1.51;
    float leadDistance=min(abs(frac(diagonal)-.5),abs(frac(crosswise)-.5));
    float leading=(1-smoothstep(.016,.035+min(fwidth(diagonal),.1),leadDistance))*
        (1-saturate(fwidth(diagonal)*1.75));

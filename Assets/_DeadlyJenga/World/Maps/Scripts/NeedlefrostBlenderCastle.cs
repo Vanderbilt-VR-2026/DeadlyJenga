@@ -386,6 +386,8 @@ namespace DeadlyJenga.CastlePrototype
             int surface = 2;
             float emission = 0;
             if (Has("compressed") || Has("blue ice bricks") || Has("sea ice")) surface = 1;
+            if (Has("pearl ice wall")) colour = new Color(.64f, .73f, .85f);
+            if (Has("shaded ice wall")) colour = new Color(.36f, .50f, .69f);
             if (Has("rime") || Has("snow") || Has("frost catching") || Has("frost silver") ||
                 Has("foam") || Has("whitewater")) surface = 8;
             if (Has("spire")) { surface = 3; colour = new Color(.12f, .24f, .46f); }
