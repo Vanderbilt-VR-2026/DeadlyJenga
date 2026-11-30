@@ -117,6 +117,7 @@ namespace DeadlyJenga.CastlePrototype
             rb.solverIterations = 16; rb.solverVelocityIterations = 6; rb.maxDepenetrationVelocity = .8f;
             rb.interpolation = RigidbodyInterpolation.Interpolate; rb.sleepThreshold = .005f;
             var piece = go.AddComponent<NeedlefrostPiece>(); piece.rigid = rb;
+            piece.AuthoredLocalPosition = spec.p;
             piece.art = new GameObject("Visual").transform; piece.art.SetParent(go.transform, false);
             foreach (var box in spec.boxes)
             {

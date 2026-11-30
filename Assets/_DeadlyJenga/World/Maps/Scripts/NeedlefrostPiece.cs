@@ -14,6 +14,7 @@ namespace DeadlyJenga.CastlePrototype
         bool held;
         public IReadOnlyList<Collider> Shapes => shapes;
         public Rigidbody Body => rigid;
+        public Vector3 AuthoredLocalPosition { get; internal set; }
         public Transform Visual => art;
         public Transform Anchor => transform;
         public float Grip => 1;

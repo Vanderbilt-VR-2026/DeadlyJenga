@@ -14,8 +14,8 @@ namespace DeadlyJenga.DevTools.Editor
 {
     // Normal match flow with the provisional Blender import of the whole Needlefrost Keep switched on:
     // Lobby.unity -> match settings (Needlefrost Keep, demo) -> Launch -> a real round in Game.unity.
-    // Checks a 20 s untouched stand, spawn, a fall into the sea and respawn, collapse through gameplay forces
-    // (blaster volleys and the round's Earthquake), materials and captures. Every wait counts game time.
+    // Checks a 20 s untouched stand, spawn, a fall into the sea and respawn, the round's Earthquake,
+    // materials and captures. Every wait counts game time.
     // Run: DeadlyJenga.DevTools.Editor.NeedlefrostBlenderChecks.Run
     [InitializeOnLoad]
     public static class NeedlefrostBlenderChecks
@@ -170,6 +170,9 @@ namespace DeadlyJenga.DevTools.Editor
             // 3. Untouched stand: the joints calibrate during the first 2.5 s, then 20 s with nothing touching the castle.
             Begin(); yield return Wait(3); Timed("settle");
             Check(castle.Settled, "The imported joints finished calibrating");
+            var authored = Pieces(map).Select(p => (body: p.Body, name: p.name,
+                start: castle.transform.TransformPoint(p.AuthoredLocalPosition))).ToArray();
+            StandPositions(authored, "after calibration");
             Materials(map);
             Overview("01-intact-overview"); Close("02-intact-close");
             var start = map.Blocks.Select(b => b ? b.position : Vector3.zero).ToArray();
@@ -180,6 +183,10 @@ namespace DeadlyJenga.DevTools.Editor
             int brokeAtRest = jointsStart - map.GetComponentsInChildren<FixedJoint>().Length;
             Line($"STAND {StandSeconds}s bodies={moved.Count} moved>0.5m={over05} moved>2m={over2} jointsBroken={brokeAtRest} of {jointsStart}");
             foreach (var x in moved.Take(20)) Line($"  moved {x.d:F2} m {x.n}");
+            int authoredOver2 = StandPositions(authored, "end of stand");
+            int totalRestBreaks = castle.JointCount - map.GetComponentsInChildren<FixedJoint>().Length;
+            Soft(authoredOver2 == 0, $"No body moves more than 2 m from its authored position ({authoredOver2} did)");
+            Soft(totalRestBreaks == 0, $"No seam breaks from build through the untouched stand ({totalRestBreaks} of {castle.JointCount} broke)");
             Overview("03-stand-end-overview");
             Soft(over2 == 0, $"Untouched for {StandSeconds} game seconds: no piece moves more than 2 m ({over2} did)");
 
@@ -190,22 +197,18 @@ namespace DeadlyJenga.DevTools.Editor
             bool spawnOnFloor = OnFloor(spawned, out var spawnFloor);
             Soft(AliveNow(player) && spawned.y > water + .2f && spawnOnFloor, $"Survivor spawns alive on a floor ({spawned} on {spawnFloor})");
             Begin(); yield return FallAndRespawn(session, map, water); Timed("elimination and respawn");
+            if (session.Player is CastleSurvivor motor)
+            {
+                yield return Walk(castle, motor, "west shelf stair", new Vector3(-26, 3.6f, -39.3f), new Vector3(-26, 8, -26.7f));
+                yield return Walk(castle, motor, "low ravine bridge deck", new Vector3(9, 3.5f, -36), new Vector3(15, 3.4f, -36));
+            }
+            else Soft(false, "A survivor motor is available for traversal");
 
-            // 5. Collapse through gameplay forces: blaster volleys into the keep's base, then the round's own Earthquake.
-            var bounds = castle.LocalBounds;
+            // Measure the earthquake from the standing structure through the actual round command.
             var tallest = Pieces(map).OrderByDescending(p => p.Body.position.y).First().Body;
             float topY = tallest.position.y;
             var before = map.Blocks.Select(b => b ? b.position : Vector3.zero).ToArray();
             int jointsBefore = map.GetComponentsInChildren<FixedJoint>().Length;
-            var hand = session.Hand != null ? session.Hand.gameObject : camera.gameObject;
-            var target = map.transform.TransformPoint(new Vector3(tallest.transform.localPosition.x, 0, tallest.transform.localPosition.z));
-            Begin();
-            for (int shot = 0; shot < 8; shot++)
-            {
-                for (float h = water + 2; h < topY; h += 6) Blast(map, new Vector3(target.x, h, target.z) + Vector3.back * 3, hand);
-                yield return Wait(.5f);
-            }
-            Timed("blaster volleys");
             var demo = Services.Session.Demo;
             Check(demo != null && demo.DemoMode && demo.CanCommand, "The round's disaster controls are available");
             int quake = -1;
@@ -228,7 +231,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (ended < 0) demo.Run(DemoCommand.StopDisasters);
             Soft(ended >= 0, "The Earthquake ends on its own in game time");
             yield return Wait(3);
-            int fell = map.Blocks.Select((b, i) => b && Vector3.Distance(b.position, before[i]) > 1 ? 1 : 0).Sum();
+            int fell = map.Blocks.Where((b, i) => b && before[i].y - b.position.y > 1).Count();
             int broken = jointsBefore - map.GetComponentsInChildren<FixedJoint>().Length;
             float drop = topY - (tallest ? tallest.position.y : topY);
             Line($"COLLAPSE fell>1m={fell} of {before.Length} jointsBroken={broken} of {jointsBefore} tallestTop={tallest.name} drop={drop:F2}m");
@@ -238,6 +241,18 @@ namespace DeadlyJenga.DevTools.Editor
             Soft(session.Modes.Frame.phase == RoundPhase.Playing, $"The round is still Playing after the collapse ({session.Modes.Frame.phase})");
             Check(errors == 0, "No runtime errors during the lobby-to-match run");
             Line("Desktop editor only; two-player and Quest not verified.");
+        }
+
+        static int StandPositions((Rigidbody body, string name, Vector3 start)[] authored, string phase)
+        {
+            var moved = authored.Select(x => (x.name, x.start, end: x.body ? x.body.position : x.start,
+                distance: x.body ? Vector3.Distance(x.body.position, x.start) : float.PositiveInfinity))
+                .OrderByDescending(x => x.distance).ToArray();
+            int over2 = moved.Count(x => x.distance > 2);
+            Line($"AUTHORED {phase}: moved>2m={over2} of {authored.Length}");
+            foreach (var x in moved.Take(20))
+                Line($"  authored displacement {x.distance:F2} m {x.name}: {x.start} -> {x.end}");
+            return over2;
         }
 
         // Drop the survivor into the sea beside the castle: eliminated, then respawned alive on a floor for 3 s.
@@ -275,20 +290,40 @@ namespace DeadlyJenga.DevTools.Editor
 
         static bool OnFloor(Vector3 feet, out string name)
         {
-            bool hit = Physics.SphereCast(feet + Vector3.up * .6f, .2f, Vector3.down, out var info, 1.5f, ~(1 << Layers.Survivor), QueryTriggerInteraction.Ignore) && info.normal.y > .7f;
-            name = hit ? info.collider.name : "nothing";
-            return hit;
+            bool hit = Physics.SphereCast(feet + Vector3.up * .6f, .2f, Vector3.down, out var info, 1.5f, ~(1 << Layers.Survivor), QueryTriggerInteraction.Ignore);
+            var piece = hit && info.rigidbody ? info.rigidbody.GetComponent<NeedlefrostPiece>() : null;
+            name = piece ? piece.name : hit ? info.collider.name : "nothing";
+            return piece && info.normal.y > .7f;
         }
 
-        // One blaster shot: the same push and falloff MatchModeRuntime.Blaster gives every block in range.
-        static void Blast(CastleGenerator map, Vector3 point, GameObject source)
+        static IEnumerator Walk(NeedlefrostBlenderCastle castle, CastleSurvivor motor, string route, Vector3 start, Vector3 goal)
         {
-            const float radius = 6;
-            foreach (var p in Pieces(map))
+            Vector3 worldStart = castle.transform.TransformPoint(start);
+            Vector3 worldGoal = castle.transform.TransformPoint(goal);
+            bool externallyDriven = motor.externallyDriven;
+            bool suspended = motor.InputSuspended;
+            var previousDriver = motor.InputDriver;
+            var driver = new MarinaWalkDriver { target = worldGoal };
+            motor.externallyDriven = true;
+            motor.InputDriver = driver;
+            motor.InputSuspended = false;
+            motor.Place(worldStart, Quaternion.identity);
+            try
             {
-                var delta = p.Body.worldCenterOfMass - point; float distance = delta.magnitude;
-                if (distance > radius) continue;
-                p.Push((delta.normalized + Vector3.up * .2f) * Mathf.Lerp(4, 1, distance / radius), source);
+                float deadline = Time.time + 15, cap = Time.realtimeSinceStartup + 90;
+                while (motor.Alive && Time.time < deadline && Time.realtimeSinceStartup < cap
+                    && Vector3.Distance(motor.transform.position, worldGoal) > .5f)
+                    yield return null;
+                float remaining = Vector3.Distance(motor.transform.position, worldGoal);
+                bool onIce = OnFloor(motor.transform.position, out var floor);
+                Soft(motor.Alive && motor.Grounded && remaining <= .65f && onIce,
+                    $"{route}: walked to within {remaining:F2} m of the goal, footing {floor}, grounded {motor.Grounded}");
+            }
+            finally
+            {
+                motor.InputDriver = previousDriver;
+                motor.externallyDriven = externallyDriven;
+                motor.InputSuspended = suspended;
             }
         }
 
