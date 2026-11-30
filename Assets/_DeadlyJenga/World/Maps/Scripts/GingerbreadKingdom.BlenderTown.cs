@@ -17,11 +17,12 @@ namespace DeadlyJenga.CastlePrototype
         // Survivors collide with and climb the imported pieces themselves.
         public bool UsesOriginalColliders => builtBlender;
         // The castle and Big Ben part files are authored in town coordinates, so they need no offset.
+        const string BigBenResource = "GingerbreadPhysicsBigBen";
         static readonly (string file, Vector3 offset)[] BlenderParts =
         {
             ("GingerbreadPhysicsTown", Vector3.zero),
             ("GingerbreadPhysicsCastle", Vector3.zero),
-            ("GingerbreadPhysicsBigBen", Vector3.zero),
+            (BigBenResource, Vector3.zero),
         };
         const float SettleSeconds = 2.5f;
         const float LoadMargin = 3f;
@@ -73,6 +74,7 @@ namespace DeadlyJenga.CastlePrototype
                     if (host[i] == i) built[i] = BlenderBody(part, layout.bodies, i, host, shapes);
                 for (int i = 0; i < host.Length; i++) built[i] = built[host[i]];
                 foreach (var spec in layout.statics) BlenderStatic(part, spec, shapes);
+                if (file == BigBenResource) ApplyBigBenFinish(part);
                 foreach (var j in layout.joints)
                 {
                     if (j.b >= 0 && host[j.a] == host[j.b]) continue;
@@ -110,6 +112,18 @@ namespace DeadlyJenga.CastlePrototype
             var above = transform.TransformPoint(blenderSpawn + Vector3.up * 20);
             if (Physics.Raycast(above, -transform.up, out var hit, 40, 1, QueryTriggerInteraction.Ignore))
                 blenderSpawn = transform.InverseTransformPoint(hit.point);
+        }
+
+        void ApplyBigBenFinish(Transform tower)
+        {
+            foreach (var renderer in tower.GetComponentsInChildren<MeshRenderer>())
+            {
+                var materials = renderer.sharedMaterials;
+                if (Array.IndexOf(materials, finishes[Red]) < 0) continue;
+                for (int i = 0; i < materials.Length; i++)
+                    if (materials[i] == finishes[Red]) materials[i] = finishes[Cocoa];
+                renderer.sharedMaterials = materials;
+            }
         }
 
         void Foundation(Transform part, Vector3 lo, Vector3 hi)
@@ -268,11 +282,29 @@ namespace DeadlyJenga.CastlePrototype
         Transform Art(Transform owner, (Mesh mesh, int[] finishes) art)
         {
             var go = new GameObject("Art"); go.transform.SetParent(owner, false);
+            ProjectBlenderArtUvs(art.mesh);
             go.AddComponent<MeshFilter>().sharedMesh = art.mesh;
             var mats = new Material[art.finishes.Length];
             for (int i = 0; i < mats.Length; i++) mats[i] = finishes[Mathf.Clamp(art.finishes[i], 0, finishes.Length - 1)];
             go.AddComponent<MeshRenderer>().sharedMaterials = mats;
             return go.transform;
+        }
+
+        static void ProjectBlenderArtUvs(Mesh mesh)
+        {
+            if (mesh.HasVertexAttribute(VertexAttribute.TexCoord0)) return;
+            var vertices = mesh.vertices;
+            var normals = mesh.normals;
+            var uv = new Vector2[vertices.Length];
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                var p = vertices[i];
+                var n = i < normals.Length ? normals[i] : Vector3.up;
+                uv[i] = Mathf.Abs(n.y) > .72f ? new Vector2(p.x, p.z) * .6f
+                    : new Vector2(Mathf.Abs(n.x) > Mathf.Abs(n.z) ? p.z : p.x, p.y) * .6f;
+            }
+            mesh.uv = uv;
+            if (normals.Length == vertices.Length) mesh.RecalculateTangents();
         }
 
         List<(Mesh, int[])> ReadBlenderMeshes(byte[] bytes)
