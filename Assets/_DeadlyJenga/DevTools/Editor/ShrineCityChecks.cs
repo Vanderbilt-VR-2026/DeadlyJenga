@@ -1,0 +1,930 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using DeadlyJenga.CastlePrototype;
+using DeadlyJenga.Core;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using Unity.Profiling;
+using Unity.Profiling.LowLevel.Unsafe;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace DeadlyJenga.DevTools.Editor
+{
+    // Play Mode checks for the Shrine City physics preview (mode-shrine-city).
+    // Entry: DeadlyJenga.DevTools.Editor.ShrineCityChecks.Run. Every PASS/FAIL line goes to unity.log and to
+    // Logs/Validation/ShrineCity.txt; pictures go next to the report.
+    [InitializeOnLoad]
+    public static class ShrineCityChecks
+    {
+        const string Key = "ShrineCityChecks";
+        static readonly string[] Targets = { "Worship Hall", "West Pagoda", "East Bell Tower", "Small Pagoda", "Small Bell Tower",
+                                             "Twin Towers", "Market Square", "Training Grounds" };
+        static int errors; static bool failed;
+        static string Report => ProjectPath.Report("ShrineCity.txt");
+
+        static ShrineCityChecks() { EditorApplication.playModeStateChanged += State; }
+
+        // Diagnostic: for several joint strengths, stand 8 s then a full-strength earthquake; logs results, never fails.
+        public static void Sweep()
+        {
+            SessionState.SetBool(Key + "Sweep", true);
+            Run();
+        }
+
+        // Physics only: stand, earthquake, collapse on a freshly built town.
+        public static void RunPhysics() { SessionState.SetString(Key + "Part", "physics"); Start("Shrine City physics (stand, quake, collapse) in Game.unity"); }
+        // Spawn, lake, respawn, then the layout transfer and a 10 s stand of the transferred town.
+        public static void RunSpawn() { SessionState.SetString(Key + "Part", "spawn"); Start("Shrine City spawn, respawn and transfer in Game.unity"); }
+        // Rebuild stability: the transferred town alone twice, then a survivor spawned onto a settled copy.
+        public static void RunTransfer() { SessionState.SetString(Key + "Part", "transfer"); Start("Shrine City repeated transfers in Game.unity"); }
+        // Diagnostic: two quick rebuilds, then the 3rd (where copies have lost joints by themselves), sampled from the rebuild on.
+        public static void RunTransferB() { SessionState.SetString(Key + "Part", "transferB"); Start("Shrine City 3rd-rebuild diagnosis in Game.unity"); }
+
+        // Diagnostic: the 20 s stand, then why bodies stay awake (wake probe) and the physics step cost; no quake or collapse.
+        public static void RunWake() { SessionState.SetString(Key + "Part", "wake"); Start("Shrine City wake diagnosis (stand, wake probe) in Game.unity"); }
+
+        public static void Run() { SessionState.SetString(Key + "Part", ""); Start("Shrine City physics preview in Game.unity"); }
+
+        static void Start(string title)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Report));
+            File.WriteAllText(Report, title + "\n");
+            SessionState.SetBool(Key, true);
+            EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
+            EditorApplication.EnterPlaymode();
+        }
+
+        // Normal match flow: start in Lobby.unity, choose Shrine City and the demo mode in the lobby's match settings,
+        // launch, and check the real round in Game.unity (spawn, lake, respawn, the menu's Earthquake).
+        // Demo is used because it respawns; survival turns an eliminated solo player into a spectator.
+        public static void RunMatchFlow() => StartFlow("");
+        // Split for the 10-minute test cap: art, captures, spawn and respawn on the intact town ...
+        public static void RunMatchArt() => StartFlow("art");
+        // ... and the menu Earthquake with the post-quake checks and captures.
+        public static void RunMatchQuake() => StartFlow("quake");
+
+        static void StartFlow(string part)
+        {
+            SessionState.SetString(Key + "FlowPart", part);
+            Directory.CreateDirectory(Path.GetDirectoryName(Report));
+            File.WriteAllText(Report, "Shrine City normal match flow: Lobby.unity -> match settings -> Game.unity round\n");
+            SessionState.SetBool(Key + "Flow", true);
+            SessionState.SetBool(Key + "FromLobby", MatchSetup.FromLobby);
+            SessionState.SetBool(Key + "Local", MatchSetup.StartLocalSession);
+            SessionState.SetBool(Key, true);
+            MatchSetup.StartLocalSession = false;
+            // The quake part starts in Game.unity: the lobby path is covered by the art part, and the slow quake needs the time.
+            EditorSceneManager.OpenScene(ProjectPath.Find(part == "quake" ? "Game.unity" : "Lobby.unity"));
+            EditorApplication.EnterPlaymode();
+        }
+
+        static void State(PlayModeStateChange state)
+        {
+            if (!SessionState.GetBool(Key, false)) return;
+            if (state == PlayModeStateChange.EnteredPlayMode)
+            {
+                errors = 0; failed = false; Application.logMessageReceived += Log;
+                var go = new GameObject("Shrine City check driver"); Object.DontDestroyOnLoad(go);
+                go.AddComponent<ShrineCityChecksDriver>().StartCoroutine(Guard());
+            }
+            if (state == PlayModeStateChange.EnteredEditMode)
+            {
+                SessionState.SetBool(Key, false); Application.logMessageReceived -= Log;
+                if (SessionState.GetBool(Key + "Flow", false))
+                {
+                    SessionState.SetBool(Key + "Flow", false);
+                    MatchSetup.FromLobby = SessionState.GetBool(Key + "FromLobby", false);
+                    MatchSetup.StartLocalSession = SessionState.GetBool(Key + "Local", false);
+                }
+                int exitCode = errors == 0 && !failed ? 0 : 2;
+                if (SessionState.GetString("DJWarm.id", "") != "")
+                {
+                    Directory.CreateDirectory("Logs/Warm");
+                    File.WriteAllText("Logs/Warm/exit.txt", exitCode.ToString());
+                }
+                else EditorApplication.Exit(exitCode);
+            }
+        }
+
+        static void Log(string value, string stack, LogType type)
+        {
+            if (type != LogType.Error && type != LogType.Exception && type != LogType.Assert) return;
+            if (value.StartsWith("FAIL ")) return;
+            errors++; File.AppendAllText(Report, "ERROR " + value + "\n" + stack + "\n");
+        }
+
+        static IEnumerator Guard()
+        {
+            var stack = new Stack<IEnumerator>();
+            bool sweep = SessionState.GetBool(Key + "Sweep", false); SessionState.SetBool(Key + "Sweep", false);
+            bool flow = SessionState.GetBool(Key + "Flow", false);
+            string part = SessionState.GetString(Key + "Part", ""); SessionState.SetString(Key + "Part", "");
+            string flowPart = SessionState.GetString(Key + "FlowPart", ""); SessionState.SetString(Key + "FlowPart", "");
+            stack.Push(flow ? MatchFlow(flowPart) : sweep ? SweepRuns() : Checks(part));
+            while (stack.Count > 0)
+            {
+                bool next = false; object value = null;
+                try { next = stack.Peek().MoveNext(); if (next) value = stack.Peek().Current; }
+                catch (Exception e) { failed = true; Line("FAIL " + e.Message); File.AppendAllText(Report, e + "\n"); break; }
+                if (!next) { stack.Pop(); continue; }
+                if (value is IEnumerator child) { stack.Push(child); continue; }
+                yield return value;
+            }
+            Line($"COMPLETE failed={failed} runtimeErrors={errors}");
+            EditorApplication.ExitPlaymode();
+        }
+
+        static void Line(string text)
+        {
+            File.AppendAllText(Report, text + "\n");
+            if (text.StartsWith("FAIL")) Debug.LogError(text); else Debug.Log(text);
+        }
+        static void Check(bool value, string message)
+        {
+            if (!value) throw new InvalidOperationException(message);
+            Line("PASS " + message);
+        }
+        // Waits in game time, so a slow editor still simulates the whole window (heavy physics can run far below real time).
+        // Safety cap in real time: 20x the window, at least 60 s; hitting it fails the check.
+        // Per-phase cost: frames and the main-thread time of the player-loop stages, summed over every sample in a frame
+        // (several physics steps run per frame when the simulation is slow), so a slowdown can be traced.
+        sealed class PhaseCost
+        {
+            static readonly string[] Markers = { "PlayerLoop", "FixedUpdate.PhysicsFixedUpdate", "Physics.Simulate", "FixedUpdate.ScriptRunBehaviourFixedUpdate",
+                "Update.ScriptRunBehaviourUpdate", "PreLateUpdate.ScriptRunBehaviourLateUpdate", "PostLateUpdate.FinishFrameRendering", "Camera.Render" };
+            static readonly string[] Short = { "loop", "physicsStage", "simulate", "fixedScripts", "update", "lateUpdate", "rendering", "camera" };
+            static Dictionary<string, ProfilerRecorderHandle> handles;
+            readonly ProfilerRecorder[] recorders = new ProfilerRecorder[Markers.Length];
+            readonly double[] totals = new double[Markers.Length];
+            int frames; float real = Time.realtimeSinceStartup, game = Time.time;
+            public PhaseCost()
+            {
+                if (handles == null)
+                {
+                    handles = new Dictionary<string, ProfilerRecorderHandle>();
+                    var all = new List<ProfilerRecorderHandle>(); ProfilerRecorderHandle.GetAvailable(all);
+                    foreach (var h in all) { var name = ProfilerRecorderHandle.GetDescription(h).Name; if (Array.IndexOf(Markers, name) >= 0 && !handles.ContainsKey(name)) handles.Add(name, h); }
+                }
+                for (int i = 0; i < Markers.Length; i++)
+                    if (handles.TryGetValue(Markers[i], out var h))
+                    {
+                        recorders[i] = new ProfilerRecorder(h, 1, ProfilerRecorderOptions.Default | ProfilerRecorderOptions.SumAllSamplesInFrame);
+                        recorders[i].Start();   // the handle constructor does not start recording
+                    }
+            }
+            public void Sample()
+            {
+                frames++;
+                for (int i = 0; i < recorders.Length; i++) if (recorders[i].Valid) totals[i] += recorders[i].LastValue / 1e6;
+            }
+            public string End(string label)
+            {
+                float r = Time.realtimeSinceStartup - real, g = Time.time - game; int n = Mathf.Max(1, frames);
+                var parts = new List<string>();
+                for (int i = 0; i < recorders.Length; i++)
+                {
+                    parts.Add(recorders[i].Valid ? $"{Short[i]}={totals[i] / n:F1}" : $"{Short[i]}=n/a");
+                    recorders[i].Dispose();
+                }
+                return $"COST {label} frames={frames} frameMs={1000 * r / n:F1} msPerFrame[{string.Join(" ", parts)}] fixedStepsPerFrame={g / Time.fixedDeltaTime / n:F1} game={g:F1}s real={r:F1}s";
+            }
+        }
+        static PhaseCost cost;
+
+        // Which scripts cost the most: record a few frames with the editor Profiler and list the script methods
+        // (Update, LateUpdate, FixedUpdate, coroutines, physics callbacks) with the highest total time per frame.
+        static IEnumerator ProfileTop(int frames)
+        {
+            bool was = UnityEditorInternal.ProfilerDriver.enabled;
+            UnityEditorInternal.ProfilerDriver.ClearAllFrames();
+            UnityEditorInternal.ProfilerDriver.profileEditor = false;
+            UnityEditorInternal.ProfilerDriver.enabled = true;
+            UnityEngine.Profiling.Profiler.enabled = true;
+            for (int i = 0; i < frames + 2; i++) yield return null;
+            var totals = new Dictionary<string, double>(); int counted = 0;
+            int last = UnityEditorInternal.ProfilerDriver.lastFrameIndex, first = Mathf.Max(UnityEditorInternal.ProfilerDriver.firstFrameIndex, last - frames + 1);
+            var children = new List<int>();
+            for (int f = first; f <= last && f >= 0; f++)
+            {
+                using var view = UnityEditorInternal.ProfilerDriver.GetHierarchyFrameDataView(f, 0,
+                    UnityEditor.Profiling.HierarchyFrameDataView.ViewModes.MergeSamplesWithTheSameName,
+                    UnityEditor.Profiling.HierarchyFrameDataView.columnTotalTime, false);
+                if (view == null || !view.valid) continue;
+                counted++;
+                var stack = new Stack<(int id, int depth)>(); stack.Push((view.GetRootItemID(), 0));
+                while (stack.Count > 0)
+                {
+                    var (id, depth) = stack.Pop();
+                    string name = view.GetItemName(id);
+                    bool script = name.Contains("()") || name.StartsWith("Coroutine") || name.Contains("OnCollision") || name.Contains("OnTrigger");
+                    if (script && depth > 0)
+                    {
+                        totals.TryGetValue(name, out var t);
+                        totals[name] = t + view.GetItemColumnDataAsFloat(id, UnityEditor.Profiling.HierarchyFrameDataView.columnTotalTime);
+                        continue;   // count the outermost script method only
+                    }
+                    if (depth > 12) continue;
+                    children.Clear(); view.GetItemChildren(id, children);
+                    foreach (var c in children) stack.Push((c, depth + 1));
+                }
+            }
+            UnityEngine.Profiling.Profiler.enabled = false;
+            UnityEditorInternal.ProfilerDriver.enabled = was;
+            Line($"PROFILE frames={counted} (main thread, ms per frame, top script methods)");
+            foreach (var pair in totals.OrderByDescending(p => p.Value).Take(25))
+                Line($"  {pair.Value / Mathf.Max(1, counted),8:F1}  {pair.Key}");
+        }
+
+        // Why bodies stay awake: put every body to sleep, then count who wakes after 1, 5 and 20 steps and how fast
+        // they really move. Bodies at the water line are counted separately (the map's water contact runs on them).
+        static IEnumerator WakeProbe(CastleGenerator map)
+        {
+            var dynamic = map.Bodies.Where(b => b && !b.isKinematic).ToList();
+            float water = Services.World != null ? Services.World.WaterHeight(map.transform.position) : 0;
+            bool Wet(Rigidbody b) { var c = b.GetComponent<Collider>(); return c && c.bounds.min.y < water + .05f; }
+            Line($"WAKE dynamic={dynamic.Count} atWaterLine={dynamic.Count(Wet)} joints={map.GetComponentsInChildren<FixedJoint>().Length}");
+            // What stands on the town: the survivor (a player on a body keeps it awake), and any kinematic body that moves.
+            var who = Services.Session?.Player;
+            if (who != null)
+            {
+                var at = who.transform.position; string under = "nothing";
+                if (Physics.Raycast(at + Vector3.up * .5f, Vector3.down, out var hit, 4, ~0, QueryTriggerInteraction.Ignore))
+                { var rb = hit.collider.attachedRigidbody; int k = rb ? map.Bodies.IndexOf(rb) : -1; under = k >= 0 ? $"{ShrineCityLayout.Building(k)}/{ShrineCityLayout.BodyId(k)}" : hit.collider.name; }
+                Line($"WAKE survivor at {at} standing on {under}");
+            }
+            var movingKinematic = Object.FindObjectsByType<Rigidbody>(FindObjectsSortMode.None).Where(b => b.isKinematic && (b.linearVelocity.sqrMagnitude > 1e-6f || b.angularVelocity.sqrMagnitude > 1e-6f)).Select(b => b.name).Take(8).ToList();
+            Line($"WAKE kinematic bodies with velocity: {movingKinematic.Count} {string.Join(", ", movingKinematic)}");
+            var before = dynamic.ToDictionary(b => b, b => b.position);
+            foreach (var b in dynamic) b.Sleep();
+            int steps = 0;
+            foreach (int target in new[] { 1, 5, 20 })
+            {
+                while (steps < target) { yield return new WaitForFixedUpdate(); steps++; }
+                var awake = dynamic.Where(b => !b.IsSleeping()).ToList();
+                var fastest = awake.OrderByDescending(b => b.linearVelocity.sqrMagnitude).FirstOrDefault();
+                Line($"WAKE after {target} steps: awake={awake.Count} (atWaterLine={awake.Count(Wet)}) " +
+                     $"meanSpeed={(awake.Count > 0 ? awake.Average(b => b.linearVelocity.magnitude) : 0):F4} m/s meanSpin={(awake.Count > 0 ? awake.Average(b => b.angularVelocity.magnitude) : 0):F4} rad/s" +
+                     (fastest ? $" fastest={fastest.name} v={fastest.linearVelocity.magnitude:F4} w={fastest.angularVelocity.magnitude:F4} energy/mass={0.5f * fastest.linearVelocity.sqrMagnitude:F5}" : ""));
+            }
+            // Real drift or jitter: net movement over the 20 steps against speed x time.
+            var moving = dynamic.Where(b => !b.IsSleeping()).ToList();
+            if (moving.Count > 0)
+            {
+                double net = moving.Average(b => (b.position - before[b]).magnitude), travel = moving.Average(b => b.linearVelocity.magnitude) * 20 * Time.fixedDeltaTime;
+                Line($"WAKE drift over 20 steps: mean net move {net * 1000:F1} mm vs speed x time {travel * 1000:F1} mm ({(travel > 0 ? net / travel : 0):P0}: near 0% = jitter in place)");
+            }
+            // Bodies whose colliders overlap a neighbour fight the depenetration push forever and keep their island awake.
+            var index = new Dictionary<Rigidbody, int>(); for (int i = 0; i < map.Bodies.Count; i++) if (map.Bodies[i]) index[map.Bodies[i]] = i;
+            var pairs = new Dictionary<(int, int), float>(); var near = new Collider[64];
+            var joined = new HashSet<(Rigidbody, Rigidbody)>();   // joined bodies do not collide with each other
+            foreach (var jt in map.GetComponentsInChildren<FixedJoint>()) if (jt.connectedBody && !jt.enableCollision) { var x = jt.GetComponent<Rigidbody>(); joined.Add((x, jt.connectedBody)); joined.Add((jt.connectedBody, x)); }
+            foreach (var body in map.Bodies)
+            {
+                if (!body) continue;
+                foreach (var a in body.GetComponentsInChildren<BoxCollider>())
+                {
+                    if (!a.enabled || a.isTrigger || a.attachedRigidbody != body) continue;
+                    int n = Physics.OverlapBoxNonAlloc(a.bounds.center, a.bounds.extents, near, Quaternion.identity, 1 << a.gameObject.layer, QueryTriggerInteraction.Ignore);
+                    for (int k = 0; k < n; k++)
+                    {
+                        var b = near[k]; var other = b.attachedRigidbody;
+                        if (!other || other == body || !index.TryGetValue(other, out int j) || (body.isKinematic && other.isKinematic) || joined.Contains((body, other))) continue;
+                        int i = index[body]; var key = i < j ? (i, j) : (j, i);
+                        if (Physics.ComputePenetration(a, a.transform.position, a.transform.rotation, b, b.transform.position, b.transform.rotation, out _, out float depth) && depth > .01f)
+                            pairs[key] = Mathf.Max(pairs.TryGetValue(key, out var d) ? d : 0, depth);
+                    }
+                }
+            }
+            Line($"OVERLAP body pairs penetrating more than 1 cm: {pairs.Count}");
+            foreach (var p in pairs.OrderByDescending(p => p.Value).Take(25))
+                Line($"  {p.Value * 100,5:F1} cm  {ShrineCityLayout.Building(p.Key.Item1)}/{ShrineCityLayout.BodyId(p.Key.Item1)}  <>  {ShrineCityLayout.Building(p.Key.Item2)}/{ShrineCityLayout.BodyId(p.Key.Item2)}");
+            var first = dynamic.Where(b => !b.IsSleeping()).OrderByDescending(b => b.linearVelocity.sqrMagnitude).Take(8).Select(b => { int i = map.Bodies.IndexOf(b); return $"{ShrineCityLayout.Building(i)}/{ShrineCityLayout.BodyId(i)} v={b.linearVelocity.magnitude:F3}"; });
+            Line("WAKE fastest awake bodies: " + string.Join("; ", first));
+            // Scripts or PhysX: sleep everything again and step physics by hand (no FixedUpdate scripts run). If bodies still
+            // wake, the waker is inside the simulation (joints, contacts), not a script.
+            foreach (var b in dynamic) b.Sleep();
+            var mode = Physics.simulationMode; Physics.simulationMode = SimulationMode.Script;
+            var pure = new List<string>();
+            try
+            {
+                foreach (int target in new[] { 1, 5, 20 })
+                {
+                    for (int k = target == 1 ? 0 : target == 5 ? 1 : 5; k < target; k++) Physics.Simulate(Time.fixedDeltaTime);
+                    var up = dynamic.Where(b => !b.IsSleeping()).ToList();
+                    var top = up.OrderByDescending(b => b.linearVelocity.sqrMagnitude).FirstOrDefault();
+                    pure.Add($"{target}:{up.Count}" + (top ? $" ({ShrineCityLayout.BodyId(map.Bodies.IndexOf(top))} v={top.linearVelocity.magnitude:F3})" : ""));
+                }
+            }
+            finally { Physics.simulationMode = mode; }
+            Line("WAKE physics only (no scripts), awake after steps: " + string.Join("; ", pure));
+            // Which per-frame operation wakes the sleeping town: each test sleeps everything, does one thing, then steps
+            // physics by hand (no scripts) and counts who is awake after 5 steps.
+            int Trial(string label, System.Action action)
+            {
+                foreach (var b in dynamic) b.Sleep();
+                var keep = Physics.simulationMode; Physics.simulationMode = SimulationMode.Script;
+                try { action?.Invoke(); for (int k = 0; k < 5; k++) Physics.Simulate(Time.fixedDeltaTime); }
+                finally { Physics.simulationMode = keep; }
+                var up = dynamic.Where(b => !b.IsSleeping()).ToList();
+                var first2 = string.Join(", ", up.Take(3).Select(b => ShrineCityLayout.BodyId(map.Bodies.IndexOf(b))));
+                Line($"WAKE trial {label}: awake={up.Count} {first2}");
+                return up.Count;
+            }
+            Trial("nothing", null);
+            Trial("Physics.SyncTransforms", Physics.SyncTransforms);
+            Trial("SyncSurface on every block + SyncTransforms", () => { foreach (var b in dynamic) b.GetComponent<CastleBlock>()?.SyncSurface(); Physics.SyncTransforms(); });
+            Trial("touch every Transform (hasChanged) + SyncTransforms", () => { foreach (var b in dynamic) b.transform.hasChanged = true; Physics.SyncTransforms(); });
+            // One real frame with all scripts after a sleep: which sleeping bodies get their Transform changed?
+            foreach (var b in dynamic) { b.Sleep(); b.transform.hasChanged = false; }
+            yield return null;
+            var changed = dynamic.Where(b => b.transform.hasChanged).ToList();
+            Line($"WAKE one frame after sleep: transforms changed={changed.Count} awake={dynamic.Count(b => !b.IsSleeping())} " +
+                 string.Join(", ", changed.Take(5).Select(b => ShrineCityLayout.BodyId(map.Bodies.IndexOf(b)))));
+            Line("WAKE interpolation: " + string.Join(", ", dynamic.GroupBy(b => b.interpolation).Select(g => $"{g.Key}={g.Count()}")) +
+                 (map.Bodies.Count > 718 ? $"; storey 003 = {map.Bodies[718].interpolation}" : ""));
+            if (map.Bodies.Count > 762) Line($"WAKE body 762 = {ShrineCityLayout.Building(762)}/{ShrineCityLayout.BodyId(762)}; body 718 = {ShrineCityLayout.BodyId(718)}");
+        }
+
+        static int Awake(CastleGenerator map) => map.Bodies.Count(b => b && !b.isKinematic && !b.IsSleeping());
+
+        // Direct timing without profiler markers: run physics steps by hand and time each one with a stopwatch.
+        static void PhysicsStepProbe(int steps)
+        {
+            var mode = Physics.simulationMode;
+            Physics.simulationMode = SimulationMode.Script;
+            var watch = new System.Diagnostics.Stopwatch(); var each = new List<double>();
+            try
+            {
+                for (int i = 0; i < steps; i++)
+                {
+                    watch.Restart(); Physics.Simulate(Time.fixedDeltaTime); watch.Stop();
+                    each.Add(watch.Elapsed.TotalMilliseconds);
+                }
+            }
+            finally { Physics.simulationMode = mode; }
+            each.Sort();
+            double mean = each.Average(), median = each[each.Count / 2], worst = each[each.Count - 1];
+            Line($"COST physics step probe steps={steps} msPerStep mean={mean:F1} median={median:F1} worst={worst:F1} " +
+                 $"=> at 4 steps per frame {4 * mean:F0} ms of physics per frame; awake={Object.FindObjectsByType<Rigidbody>(FindObjectsSortMode.None).Count(b => !b.IsSleeping() && !b.isKinematic)}");
+        }
+
+        static IEnumerator Wait(float seconds)
+        {
+            float end = Time.time + seconds, cap = Time.realtimeSinceStartup + Mathf.Max(60, seconds * 20);
+            while (Time.time < end && Time.realtimeSinceStartup < cap) { yield return null; cost?.Sample(); }
+            if (Time.time < end) throw new InvalidOperationException($"{seconds} s of game time did not pass within {Mathf.Max(60, seconds * 20):F0} s of real time");
+        }
+        // Waits a game-time window and logs how long it took in real time (the simulation speed).
+        static IEnumerator Timed(string label, float seconds)
+        {
+            float game = Time.time, real = Time.realtimeSinceStartup;
+            cost = new PhaseCost();
+            yield return Wait(seconds);
+            Line(cost.End(label)); cost = null;
+            float g = Time.time - game, r = Time.realtimeSinceStartup - real;
+            Line($"TIME {label} game={g:F1}s real={r:F1}s speed={(r > 0 ? g / r : 0):F2}x");
+        }
+
+        static IEnumerator LoadMap()
+        {
+            MatchSetup.MapId = "mode-shrine-city";
+            MatchSetup.ModeId = "demo";
+            MatchSetup.ApplyMap();
+            yield return Wait(1);
+        }
+        static CastleGenerator Map() => Object.FindObjectsByType<CastleGenerator>(FindObjectsSortMode.None)
+            .FirstOrDefault(g => g.settings.layoutPreset == ShrineCityLayout.Preset && g.Bodies.Count > 0);
+
+        static IEnumerator Checks(string part)
+        {
+            bool physics = part != "spawn" && part != "transfer" && part != "transferB", spawning = part != "physics" && part != "wake";
+            bool lakeAndSpawn = part != "transfer" && part != "transferB";
+            Application.runInBackground = true; AudioListener.volume = 0;
+            float until = Time.realtimeSinceStartup + 45; CastlePlaySession session;
+            while (!(session = Object.FindFirstObjectByType<CastlePlaySession>()) && Time.realtimeSinceStartup < until) yield return null;
+            Check(session, "Game.unity solo session exists");
+            yield return Wait(4);
+            if (Services.Session?.SurvivorBots != null) { Services.Session.SurvivorBots.AutoFill = false; Services.Session.SurvivorBots.Clear(); }
+
+            // 1. Build
+            yield return LoadMap();
+            var map = Map();
+            Check(map, "Shrine City map loads from the lobby catalog (mode-shrine-city)");
+            Check(map.Bodies.Count == ShrineCityLayout.BodyCount, $"All {ShrineCityLayout.BodyCount} authored bodies spawned");
+            int joints = map.GetComponentsInChildren<FixedJoint>().Length;
+            Check(joints > 1000, $"Timber joints built ({joints})");
+
+            if (spawning)
+            {
+            // 2. Spawn, drown and respawn, then the layout transfer (cheap checks first: the physics phases are slow in real time)
+            var player = session.Player;
+            float water = Services.World.WaterHeight(map.transform.position);
+            if (lakeAndSpawn)
+            {
+            var spawn = session.Modes.SpawnPoint(-1, 0, "survivor", session.Modes.LocalActorId);
+            player.Place(spawn, Quaternion.identity);
+            yield return Wait(2);
+            Check(NetworkActors.Alive(player) && player.transform.position.y > water + .2f,
+                $"Survivor spawns alive and dry at the match spawn ({spawn})");
+            yield return LakeAndRespawn(session, map, water);
+            }
+
+            // Transfer (what a joining player's machine does: SaveLayout/LoadLayout rebuilds the town), in three arms that tell
+            // apart the town itself, a player spawning onto it, and a rebuild under a player already standing on it.
+            string Under()
+            {
+                var who = Services.Session?.Player; if (who == null) return "no survivor";
+                var at = who.transform.position; string on = "nothing";
+                if (Physics.Raycast(at + Vector3.up * .5f, Vector3.down, out var hit, 4, ~0, QueryTriggerInteraction.Ignore))
+                { var rb = hit.collider.attachedRigidbody; int k = rb ? map.Bodies.IndexOf(rb) : -1; on = k >= 0 ? $"{ShrineCityLayout.Building(k)}/{ShrineCityLayout.BodyId(k)}" : hit.collider.name; }
+                return $"survivor at {at} on {on}";
+            }
+            var westSpawn = map.transform.position + new Vector3(-19.73f, 10.82f - map.transform.position.y, 7.10f - map.transform.position.z);
+            var survivorObject = player.transform.gameObject;
+            // A real spawn: the round's own spawn point for this survivor, computed against the town as it stands now.
+            Vector3 GameSpawn() => session.Modes.SpawnPoint(-1, 0, "survivor", session.Modes.LocalActorId);
+            int armAFell = -1, armABroken = -1;
+            // RunSpawn: the town alone once. RunTransfer: the town alone twice (A, A2: the pass criteria).
+            // RunTransferB: two quick rebuilds (P: calibration only, no stand), then B, the 3rd rebuild where copies have lost
+            // joints by themselves, followed by a spawn onto it if it stayed intact.
+            string[] arms = part == "transferB" ? new[] { "P", "P2", "B" } : lakeAndSpawn ? new[] { "A" } : new[] { "A", "A2" };
+            const float standSeconds = 8;
+            foreach (var arm in arms)
+            {
+                survivorObject.SetActive(false);
+                string saved = map.SaveLayout();
+                bool loaded = map.LoadLayout(saved, map.Bodies.Count, new Pose(map.transform.position, map.transform.rotation), map.transform.lossyScale);
+                yield return Wait(1);
+                map = Map();
+                Line($"TRANSFER {arm} scene after rebuild: generators={Object.FindObjectsByType<CastleGenerator>(FindObjectsSortMode.None).Length} " +
+                     $"trackers={Object.FindObjectsByType<ShrineCityJoints>(FindObjectsSortMode.None).Length} joints={Object.FindObjectsByType<FixedJoint>(FindObjectsSortMode.None).Length} " +
+                     $"blockBodies={Object.FindObjectsByType<Rigidbody>(FindObjectsSortMode.None).Count(b => b.GetComponent<CastleBlock>())} mapBodies={map.Bodies.Count(b => b)}");
+                if (arm == "A" || arm == "P") Check(loaded && map.Bodies.Count == ShrineCityLayout.BodyCount, "Layout transfer: SaveLayout/LoadLayout rebuilds the same bodies");
+                var armTracker = map.GetComponentInChildren<ShrineCityJoints>();
+                var origin = map.Bodies.Select(b => b ? b.position : Vector3.zero).ToArray();
+                // One sampler from the rebuild on: each joint's force, torque and limits every step, and for every joint that
+                // disappears, why (destroyed, or its body switched off) and when.
+                var watched = map.GetComponentsInChildren<FixedJoint>(true).ToList();
+                int startJoints = watched.Count;
+                var names = watched.ToDictionary(j => j, j => $"{j.name}+{(j.connectedBody ? j.connectedBody.name : "?")}");
+                var lastForce = new Dictionary<FixedJoint, float>(); var lastLimit = new Dictionary<FixedJoint, float>();
+                var lastTorque = new Dictionary<FixedJoint, float>(); var torqueLimit = new Dictionary<FixedJoint, float>();
+                var gone = new List<string>(); float rebuiltAt = Time.time - 1;
+                IEnumerator Sample(float seconds, System.Func<bool> stop)
+                {
+                    float until = Time.time + seconds;
+                    while (Time.time < until && (stop == null || !stop()))
+                    {
+                        yield return new WaitForFixedUpdate();
+                        foreach (var j in watched)
+                        {
+                            if (!names.ContainsKey(j)) continue;
+                            bool off = j && !j.gameObject.activeInHierarchy;
+                            if (j && !off)
+                            {
+                                lastForce[j] = j.currentForce.magnitude; lastLimit[j] = j.breakForce;
+                                lastTorque[j] = j.currentTorque.magnitude; torqueLimit[j] = j.breakTorque;
+                                continue;
+                            }
+                            if (gone.Count < 300)
+                                gone.Add($"{names[j]} {(off ? "body switched off" : "destroyed")} at t={Time.time - rebuiltAt:F2}s " +
+                                         $"force={(lastForce.TryGetValue(j, out var f) ? f : -1):F0}/{(lastLimit.TryGetValue(j, out var l) ? l : -1):F0}N " +
+                                         $"torque={(lastTorque.TryGetValue(j, out var t) ? t : -1):F0}/{(torqueLimit.TryGetValue(j, out var tl) ? tl : -1):F0}Nm");
+                            names.Remove(j);
+                        }
+                    }
+                }
+                int Missing() => startJoints - names.Count;
+                int Fell() => map.Bodies.Select((b, k) => b && Vector3.Distance(b.position, origin[k]) > 1 ? 1 : 0).Sum();
+                string State() => $"calibrated at t={(armTracker ? armTracker.CalibratedAt : -1):F1}s (still loading {(armTracker ? armTracker.StillLoading : -1)}), " +
+                                   $"slept at t={(armTracker ? armTracker.SleptAt : -1):F1}s (still moving {(armTracker ? armTracker.StillMoving : -1)}), " +
+                                   $"inactive bodies {map.Bodies.Count(b => b && !b.gameObject.activeInHierarchy)}";
+
+                // Calibration (and for B, the empty wait until the copy sleeps).
+                if (arm == "B") yield return Sample(20, () => armTracker && armTracker.Calibrated && armTracker.SleptAt >= 0);
+                else yield return Sample(20, () => !armTracker || armTracker.Calibrated);
+                Line($"TRANSFER {arm} before the stand: joints lost {Missing()} of {startJoints}, fell {Fell()}; {State()}");
+                foreach (var g in gone.Take(15)) Line($"  {arm} gone {g}");
+                if (arm == "P" || arm == "P2") continue;
+
+                int lostBefore = gone.Count;
+                if (arm == "B")
+                {
+                    if (Missing() <= 5)
+                    {
+                        survivorObject.SetActive(true);
+                        var bSpawn = GameSpawn();
+                        player.Place(bSpawn, Quaternion.identity);
+                        Line($"TRANSFER B spawned at {bSpawn}: {Under()}");
+                    }
+                    else Line("TRANSFER B skipped the spawn: the empty copy had already lost joints");
+                }
+                float height = player.transform.position.y;
+                origin = map.Bodies.Select(b => b ? b.position : Vector3.zero).ToArray();
+                int standStart = Missing();
+                yield return Sample(standSeconds, null);
+                int armFell = Fell(), armBroken = Missing() - standStart;
+                Line($"TRANSFER {arm} stand ({standSeconds} s): fell>1m={armFell} jointsBroken={armBroken} awake={Awake(map)}; {State()}" +
+                     (survivorObject.activeSelf ? $"; survivor height change {player.transform.position.y - height:F2} m, {Under()}" : ""));
+                foreach (var g in gone.Skip(lostBefore).Take(15)) Line($"  {arm} gone {g}");
+                if (arm == "A" || arm == "A2") { armAFell = Mathf.Max(armAFell, armFell); armABroken = Mathf.Max(armABroken, armBroken); }
+            }
+            if (part == "transferB") { survivorObject.SetActive(true); armAFell = 0; armABroken = 0; }   // B is diagnostic only
+            survivorObject.SetActive(true);
+            // The town alone (arm A) must stand and keep its joints; B and C are logged for the spawn and reset cases.
+            Check(armAFell == 0, "The transferred town stands 10 s, twice (no body falls more than 1 m)");
+            Check(armABroken <= 5, $"The transferred town keeps its joints while standing, twice (worst {armABroken} broke; fresh stands break 0-2)");
+            }
+            if (!physics) yield break;
+
+            // Fresh town for the stand
+            if (spawning) { yield return LoadMap(); map = Map(); }
+
+            // 3. Stand untouched (20 s at the tuned joint strength), from the moment the joint limits are set
+            { var calib = map.GetComponentInChildren<ShrineCityJoints>(); for (float waited = 0; waited < 20 && calib && !calib.Calibrated; waited += .5f) yield return Wait(.5f);
+              Line($"STAND begins after calibration at t={(calib ? calib.CalibratedAt : -1):F1}s (joints still loading: {(calib ? calib.StillLoading : -1)})"); }
+            Line($"JOINT SCALE {ShrineCityLayout.JointScale}");
+            var start = map.Bodies.Select(b => b.position).ToArray();
+            int standJoints = map.GetComponentsInChildren<FixedJoint>().Length;
+            Capture(map, "ShrineCity-Stand-Start.png");
+            // The wake diagnosis measures the town alone: a survivor standing on a body keeps its island awake.
+            var parked = part == "wake" ? Services.Session?.Player?.transform.gameObject : null;
+            if (parked) { parked.SetActive(false); Line("WAKE survivor parked (inactive) for the stand and the wake probe"); }
+            yield return Timed("stand", 20);
+            Line($"SLEEP after the 20 s stand: awake={Awake(map)} of {map.Bodies.Count(b => b && !b.isKinematic)} dynamic");
+            var restTracker = map.GetComponentInChildren<ShrineCityJoints>();
+            if (restTracker) { Line($"REST joints broken during the stand: {restTracker.BreakLog.Count}; calibrated at t={restTracker.CalibratedAt:F1}s; town slept at t={restTracker.SleptAt:F1}s (-1 = never; still moving at the last check: {restTracker.StillMoving})"); foreach (var b in restTracker.BreakLog) Line("  rest broke " + b); }
+            yield return WakeProbe(map);
+            PhysicsStepProbe(25);
+            if (parked) parked.SetActive(true);
+            if (part == "wake") yield break;
+            var moved = map.Bodies.Select((b, i) => b ? Vector3.Distance(b.position, start[i]) : 999f).ToArray();
+            int fell = moved.Count(m => m > 1), shifted = moved.Count(m => m > .1f);
+            int worst = Array.IndexOf(moved, moved.Max());
+            Line($"STAND bodies={moved.Length} moved>0.1m={shifted} fell>1m={fell} worst={moved[worst]:F2}m ({ShrineCityLayout.Building(worst)} / {ShrineCityLayout.BodyId(worst)})");
+            Line($"STAND joints snapped while standing: {standJoints - map.GetComponentsInChildren<FixedJoint>().Length}");
+            var tracker = map.GetComponentInChildren<ShrineCityJoints>();
+            if (tracker) foreach (var b in tracker.BreakLog.Take(20)) Line("  broke " + b);
+            foreach (int i in Enumerable.Range(0, moved.Length).OrderByDescending(i => moved[i]).Take(10))
+                Line($"  moved {moved[i]:F2} m  {ShrineCityLayout.Building(i)} / {ShrineCityLayout.BodyId(i)}  y={start[i].y - map.transform.position.y:F1}");
+            Capture(map, "ShrineCity-Stand-20s.png");
+            Check(fell == 0, "The town stands untouched for 20 s (no body falls more than 1 m)");
+
+            // 4. Gameplay force: the game's own earthquake disaster at its in-match settings (25 s, the menu default)
+            var quakeStart = map.Bodies.Select(b => b.position).ToArray();
+            int quakeJoints = map.GetComponentsInChildren<FixedJoint>().Length;
+            var quake = BreakwaterVillageChecks.MakeHazard("Earthquake", new Dictionary<string, float>
+                { { "force", 8 }, { "frequency", 2 }, { "vertical", .25f }, { "warning", 0 }, { "duration", 25 } });
+            quake.Begin();
+            Check(quake.Active, "The earthquake disaster begins on Shrine City through normal map validation");
+            yield return Timed("earthquake", 25.5f);
+            quake.End(); Object.Destroy(quake.gameObject);
+            yield return Wait(3);
+            int quakeFell = map.Bodies.Select((b, i) => b && Vector3.Distance(b.position, quakeStart[i]) > 1 ? 1 : 0).Sum();
+            int quakeBroken = quakeJoints - map.GetComponentsInChildren<FixedJoint>().Length;
+            Line($"EARTHQUAKE match settings (8 m/s2, 2 Hz, vertical .25) 25 s fell>1m={quakeFell} jointsBroken={quakeBroken}");
+            Capture(map, "ShrineCity-Earthquake.png");
+            Check(quakeFell >= 5 && quakeBroken >= 10, "The in-match earthquake breaks the town (5+ bodies fall, 10+ joints snap)");
+
+            // Fresh town for the scripted collapse
+            yield return LoadMap();
+            yield return Wait(4);
+            map = Map();
+
+            // 5. Collapse: knock out each target building's ground floor (upright bodies taller than 1 m near its base)
+            var bounds = map.Bodies.Select(b => BodyBounds(b)).ToArray();
+            var baseOf = new Dictionary<string, float>();
+            for (int i = 0; i < bounds.Length; i++)
+            {
+                string b = ShrineCityLayout.Building(i);
+                if (!baseOf.TryGetValue(b, out var low) || bounds[i].min.y < low) baseOf[b] = bounds[i].min.y;
+            }
+            var removed = new HashSet<int>();
+            for (int i = 0; i < bounds.Length; i++)
+            {
+                string b = ShrineCityLayout.Building(i);
+                if (Targets.Contains(b) && bounds[i].min.y < baseOf[b] + 2.5f && bounds[i].size.y > 1) removed.Add(i);
+            }
+            var before = map.Bodies.Select(b => b.position).ToArray();
+            int jointsBefore = map.GetComponentsInChildren<FixedJoint>().Length;
+            foreach (int i in removed) map.Bodies[i].gameObject.SetActive(false);
+            foreach (var b in map.Bodies) if (b && b.gameObject.activeInHierarchy) b.WakeUp();
+            yield return Timed("collapse", 6);
+            int collapsed = 0;
+            for (int i = 0; i < map.Bodies.Count; i++)
+                if (!removed.Contains(i) && map.Bodies[i] && Vector3.Distance(map.Bodies[i].position, before[i]) > 1) collapsed++;
+            int broken = jointsBefore - map.GetComponentsInChildren<FixedJoint>().Length;
+            Line($"COLLAPSE removed={removed.Count} fell>1m={collapsed} jointsBroken={broken}");
+            Capture(map, "ShrineCity-Collapse-6s.png");
+            Check(collapsed >= 50 && broken >= 30, "Knocking out the ground floors collapses the buildings (50+ bodies fall, 30+ joints snap)");
+
+        }
+
+        // Drop the survivor in the open lake: it must be eliminated, then respawn alive above the water and stay alive 3 s.
+        static IEnumerator LakeAndRespawn(CastlePlaySession session, CastleGenerator map, float water)
+        {
+            var player = session.Player;
+            bool died = false;
+            void OnDeath(GameObject who, GameObject source) { if (who == player.gameObject) died = true; }
+            GameEvents.Eliminated += OnDeath;
+            try
+            {
+                var lake = map.transform.TransformPoint(new Vector3(0, -1.2f, -150));
+                player.Place(lake, Quaternion.identity);
+                for (float end = Time.time + 6; Time.time < end && !died;) yield return null;
+                Check(died, "Falling into the open lake eliminates the survivor");
+                // The respawn follows the death transition: wait until the survivor is moved away from the lake.
+                float waited = 0;
+                for (float end = Time.time + 20; Time.time < end; waited += Time.deltaTime)
+                {
+                    var p = session.Player;
+                    // Respawned = teleported: above the water and moved sideways off the lake point (sinking does not count).
+                    if (p != null && NetworkActors.Alive(p) && p.transform.position.y > water &&
+                        Vector3.ProjectOnPlane(p.transform.position - lake, Vector3.up).magnitude > 5) break;
+                    yield return null;
+                }
+                yield return Wait(.5f);
+                var back = session.Player;
+                Line($"RESPAWN moved off the lake after {waited:F1} s");
+                Vector3 landed = back.transform.position;
+                died = false;
+                yield return Wait(3);                       // the respawn spot must keep the survivor alive (no sinking, no drowning)
+                bool alive = NetworkActors.Alive(back);
+                Line($"RESPAWN alive={alive} at={landed} now={back.transform.position} water={water:F2} eliminatedAgain={died}");
+                Check(alive && !died && landed.y > water + .05f, "Survivor respawns alive above the water and stays alive for 3 s");
+            }
+            finally { GameEvents.Eliminated -= OnDeath; }
+        }
+
+        static IEnumerator MatchFlow(string part)
+        {
+            bool intact = part != "quake", quaking = part != "art";
+            Application.runInBackground = true; AudioListener.volume = 0;
+            float until;
+            if (!intact)
+            {
+                // Game.unity directly, then Shrine City in the demo mode (as the lobby would choose it)
+                for (until = Time.realtimeSinceStartup + 45; !Object.FindFirstObjectByType<CastlePlaySession>() && Time.realtimeSinceStartup < until;) yield return null;
+                yield return Wait(4);
+                if (Services.Session?.SurvivorBots != null) { Services.Session.SurvivorBots.AutoFill = false; Services.Session.SurvivorBots.Clear(); }
+                yield return LoadMap();
+            }
+            else
+            {
+            // 1. Lobby: choose the demo mode, then Shrine City, through the room's match settings
+            IslandLobby lobby = null;
+            until = Time.realtimeSinceStartup + 60;
+            while (!((lobby = IslandLobby.Current) && lobby.Player != null && lobby.Room && lobby.Room.Catalog) && Time.realtimeSinceStartup < until) yield return null;
+            Check(lobby && lobby.Room && lobby.Room.Catalog, "Lobby.unity loads with its match room");
+            var room = lobby.Room;
+            int mode = Array.FindIndex(room.Catalog.modes, m => m.id == "demo");
+            int mapIndex = Array.FindIndex(room.Catalog.maps, m => m.id == "mode-shrine-city");
+            Check(mode >= 0 && mapIndex >= 0, "Shrine City and the demo mode are in the lobby's match settings");
+            room.SelectMode(mode);
+            for (until = Time.realtimeSinceStartup + 5; room.ModeIndex != mode && Time.realtimeSinceStartup < until;) yield return null;
+            room.SelectMap(mapIndex);
+            for (until = Time.realtimeSinceStartup + 5; room.MapIndex != mapIndex && Time.realtimeSinceStartup < until;) yield return null;
+            var setup = room.Setup; setup.population = 1; setup.hands = 0;
+            setup.rules.countdownSeconds = 0; setup.rules.automaticDisasters = false;   // the Earthquake is started from the menu below
+            room.ConfigureSetup(setup);
+            yield return Wait(1);
+            Check(room.MapIndex == mapIndex && room.ModeIndex == mode && room.CanLaunch, "Lobby match settings select Shrine City (demo) and can launch");
+            room.Launch();
+            }
+
+            // 2. Game.unity: the real round on Shrine City
+            CastlePlaySession session = null;
+            for (until = Time.realtimeSinceStartup + 90; Time.realtimeSinceStartup < until; )
+            {
+                session = Services.Session as CastlePlaySession;
+                if (session && session.Modes && session.Player != null) break;
+                yield return null;
+            }
+            Check(session && session.Modes && session.Player != null, intact ? "Launching from the lobby loads Game.unity with a match session" : "Game.unity has a match session");
+            CastleGenerator map = null;
+            for (until = Time.realtimeSinceStartup + 60; !(map = Map()) && Time.realtimeSinceStartup < until;) yield return null;
+            Check(map && map.Bodies.Count == ShrineCityLayout.BodyCount, $"Game.unity builds Shrine City from the lobby choice ({ShrineCityLayout.BodyCount} bodies)");
+            for (until = Time.realtimeSinceStartup + 30; session.Modes.Frame.phase != RoundPhase.Playing && Time.realtimeSinceStartup < until;) yield return null;
+            Check(session.Modes.Frame.phase == RoundPhase.Playing, $"A real {session.Modes.Rules.mode} round is playing");
+            session.SetMenu(false); if (session.Social != null) session.Social.VoiceEnabled = false;
+            int joints = map.GetComponentsInChildren<FixedJoint>().Length;
+            Line($"MATCH map={MatchSetup.MapId} mode={session.Modes.Rules.mode} bodies={map.Bodies.Count} joints={joints} bots={session.SurvivorBots?.Members?.Count() ?? 0}");
+            PhysicsFingerprint(map);
+            yield return Timed("round start", intact ? 5 : 4.5f);   // joints calibrate after 4 s
+            Line($"SLEEP at round start: awake={Awake(map)} of {map.Bodies.Count(b => b && !b.isKinematic)} dynamic");
+            // The quake part trusts RunMatchArt for the intact checks and spends its time on the quake.
+            int artBefore = intact ? ArtChecks(map, "intact") : ShrineCityArt.BodyCount;
+            if (intact)
+            {
+            // Render cost: the same 3 game seconds with the art shown, then hidden.
+            var artLooks = map.Bodies.Where(b => b).SelectMany(b => b.GetComponentsInChildren<MeshRenderer>(true)).Where(r => r.name == ShrineCityArt.ChildName).ToList();
+            yield return Timed("art shown", 3);
+            foreach (var r in artLooks) r.enabled = false;
+            yield return Timed("art hidden", 3);
+            foreach (var r in artLooks) r.enabled = true;
+            PhysicsStepProbe(25);
+            yield return ProfileTop(20);
+            CheckLit(CaptureStreet(map, "ShrineCity-Match-Street-Intact.png"), "street, intact");
+            CheckLit(Capture(map, "ShrineCity-Match-Overview-Intact.png"), "overview, intact");
+            CheckLit(CaptureShore(map, "ShrineCity-Match-Shoreline-Intact.png"), "shoreline, intact");
+
+            // 3. Spawn where the round put the survivor, then the lake and the respawn
+            var player = session.Player;
+            float water = Services.World.WaterHeight(map.transform.position);
+            Vector3 spawned = player.transform.position;
+            Check(NetworkActors.Alive(player) && spawned.y > water + .2f, $"Survivor spawns alive and dry at the round's spawn ({spawned})");
+            yield return LakeAndRespawn(session, map, water);
+            }
+            if (!quaking) yield break;
+
+            // 4. The match's own Earthquake, started from the in-game disasters menu at its default settings
+            var demo = Services.Session.Demo;
+            Check(demo != null && demo.DemoMode && demo.CanCommand, "The round's disaster controls are available");
+            int quake = -1;
+            for (int i = 0; i < demo.DisasterCount; i++) if (demo.DisasterLabel(i).IndexOf("quake", StringComparison.OrdinalIgnoreCase) >= 0) { quake = i; break; }
+            Check(quake >= 0, "The disasters menu lists the Earthquake");
+            var names = demo.DisasterParameters(quake); var values = demo.DisasterValues(quake);
+            Line("EARTHQUAKE settings " + string.Join(", ", names.Select((n, i) => $"{n.id}={(values != null && i < values.Length ? values[i] : n.initial)}{n.unit}")));
+            var before = map.Bodies.Select(b => b.position).ToArray();
+            int jointsBefore = map.GetComponentsInChildren<FixedJoint>().Length;
+            // Time the hazard itself with the game's own HazardStarted/HazardEnded events (the menu status can list other things).
+            float started = -1, ended = -1;
+            void OnStart(HazardType type, Vector3 at) { if (started < 0 && type && type.name.IndexOf("quake", StringComparison.OrdinalIgnoreCase) >= 0) started = Time.time; }
+            void OnEnd(HazardType type, Vector3 at) { if (ended < 0 && type && type.name.IndexOf("quake", StringComparison.OrdinalIgnoreCase) >= 0) ended = Time.time; }
+            GameEvents.HazardStarted += OnStart; GameEvents.HazardEnded += OnEnd;
+            float launched = Time.time, launchedReal = Time.realtimeSinceStartup;
+            try
+            {
+                Line("EARTHQUAKE launch: " + demo.LaunchDisaster(quake));
+                for (until = launchedReal + 60; started < 0 && Time.realtimeSinceStartup < until;) yield return null;
+                Check(started >= 0, "The Earthquake starts in the round (" + demo.Status + ")");
+                var quakeCost = new PhaseCost();
+                for (until = launchedReal + 600; ended < 0 && Time.realtimeSinceStartup < until;) { yield return null; quakeCost.Sample(); }
+                Line(quakeCost.End("match earthquake"));
+                Line($"EARTHQUAKE status when the hazard ended: \"{demo.Status}\"");
+            }
+            finally { GameEvents.HazardStarted -= OnStart; GameEvents.HazardEnded -= OnEnd; }
+            bool endedItself = ended >= 0;
+            float ran = (endedItself ? ended : Time.time) - launched, ranReal = Time.realtimeSinceStartup - launchedReal;
+            Line($"TIME match earthquake game={ran:F1}s real={ranReal:F1}s speed={(ranReal > 0 ? ran / ranReal : 0):F2}x");
+            if (!endedItself) demo.Run(DemoCommand.StopDisasters);
+            yield return Wait(1);
+            int fell = map.Bodies.Select((b, i) => b && Vector3.Distance(b.position, before[i]) > 1 ? 1 : 0).Sum();
+            int broken = jointsBefore - map.GetComponentsInChildren<FixedJoint>().Length;
+            Line($"EARTHQUAKE in round: hazard {(endedItself ? "ended itself" : "still running at the 600 s real-time cap, stopped")} {ran:F1} game s after launch; fell>1m={fell} jointsBroken={broken}");
+            Check(endedItself, "The Earthquake ends on its own (HazardEnded raised at warning + duration in game time)");
+            // Checks first, captures last: the PASS/FAIL lines land even if a capture is slow.
+            Check(fell >= 5 && broken >= 10, "The match Earthquake breaks the town (5+ bodies fall, 10+ joints snap)");
+            Check(session.Modes.Frame.phase == RoundPhase.Playing || session.Modes.Frame.phase == RoundPhase.Victory || session.Modes.Frame.phase == RoundPhase.Results,
+                $"The round is still running normally after the Earthquake ({session.Modes.Frame.phase})");
+            Check(ArtChecks(map, "after the earthquake") == artBefore, "Every body keeps its art through the earthquake");
+            CheckLit(CaptureStreet(map, "ShrineCity-Match-Street-AfterQuake.png"), "street, after the earthquake");
+            CheckLit(Capture(map, "ShrineCity-Match-Overview-AfterQuake.png"), "overview, after the earthquake");
+        }
+
+        static IEnumerator SweepRuns()
+        {
+            Application.runInBackground = true; AudioListener.volume = 0;
+            float until = Time.realtimeSinceStartup + 45; CastlePlaySession session;
+            while (!(session = Object.FindFirstObjectByType<CastlePlaySession>()) && Time.realtimeSinceStartup < until) yield return null;
+            Check(session, "Game.unity solo session exists");
+            yield return Wait(4);
+            if (Services.Session?.SurvivorBots != null) { Services.Session.SurvivorBots.AutoFill = false; Services.Session.SurvivorBots.Clear(); }
+            foreach (float scale in new[] { 1f, .7f, .7f, .5f, .5f, .3f, .3f, .2f, .2f })
+            {
+                ShrineCityLayout.JointScale = scale;
+                yield return LoadMap(); yield return Wait(1);
+                var map = Map();
+                var start = map.Bodies.Select(b => b.position).ToArray();
+                int joints = map.GetComponentsInChildren<FixedJoint>().Length;
+                yield return Wait(8);
+                int standFell = map.Bodies.Select((b, i) => b && Vector3.Distance(b.position, start[i]) > 1 ? 1 : 0).Sum();
+                int standBroken = joints - map.GetComponentsInChildren<FixedJoint>().Length;
+                var settled = map.Bodies.Select(b => b.position).ToArray();
+                int before = map.GetComponentsInChildren<FixedJoint>().Length;
+                float peak = 0;
+                var quake = BreakwaterVillageChecks.MakeHazard("Earthquake", new Dictionary<string, float>
+                    { { "force", 8 }, { "frequency", 2 }, { "vertical", .25f }, { "warning", 0 }, { "duration", 30 } });   // in-match defaults
+                quake.Begin();
+                for (float end = Time.time + 30.5f, cap = Time.realtimeSinceStartup + 600; Time.time < end && Time.realtimeSinceStartup < cap;)
+                {
+                    foreach (var b in map.Bodies) if (b && b.gameObject.activeInHierarchy) peak = Mathf.Max(peak, b.linearVelocity.magnitude);
+                    yield return Wait(.25f);
+                }
+                quake.End(); Object.Destroy(quake.gameObject);
+                yield return Wait(3);
+                int quakeFell = map.Bodies.Select((b, i) => b && Vector3.Distance(b.position, settled[i]) > 1 ? 1 : 0).Sum();
+                int quakeBroken = before - map.GetComponentsInChildren<FixedJoint>().Length;
+                Line($"SWEEP scale={scale} stand fell={standFell} snapped={standBroken} | match quake (8 m/s2, 2 Hz, 30 s) fell={quakeFell} snapped={quakeBroken} peakSpeed={peak:F2} m/s");
+                Capture(map, $"ShrineCity-Sweep-{scale}-{Time.frameCount}.png");
+            }
+            ShrineCityLayout.JointScale = ShrineCityLayout.DefaultJointScale;
+        }
+
+        static Bounds BodyBounds(Rigidbody body)
+        {
+            var cs = body.GetComponentsInChildren<Collider>().Where(c => c.enabled && c.gameObject.layer == body.gameObject.layer).ToArray();
+            if (cs.Length == 0) return new Bounds(body.position, Vector3.zero);
+            var b = cs[0].bounds; foreach (var c in cs) b.Encapsulate(c.bounds); return b;
+        }
+
+        // Physics identity of the built town: art must not change any of these numbers.
+        static void PhysicsFingerprint(CastleGenerator map)
+        {
+            var bodies = map.Bodies.Where(b => b).ToList();
+            int colliders = bodies.Sum(b => b.GetComponentsInChildren<Collider>(true).Count(c => c.enabled && !c.isTrigger));
+            int triggers = bodies.Sum(b => b.GetComponentsInChildren<Collider>(true).Count(c => c.enabled && c.isTrigger));
+            int artColliders = bodies.Sum(b => b.GetComponentsInChildren<MeshFilter>(true).Where(f => f.name == ShrineCityArt.ChildName).Sum(f => f.GetComponentsInChildren<Collider>(true).Length));
+            var sleeps = string.Join("/", bodies.Where(b => !b.isKinematic).Select(b => b.sleepThreshold.ToString("0.###")).Distinct());
+            Line($"PHYSICS bodies={bodies.Count} mass={bodies.Sum(b => (double)b.mass):F1} kinematic={bodies.Count(b => b.isKinematic)} solidColliders={colliders} triggers={triggers} joints={map.GetComponentsInChildren<FixedJoint>().Length} artColliders={artColliders} sleepThreshold={sleeps}");
+            Check(artColliders == 0, "The art adds no colliders");
+        }
+
+        // Rendered art: every body's Visual carries baked art with a working material and a non-empty, non-black mesh.
+        static int ArtChecks(CastleGenerator map, string when)
+        {
+            int withArt = 0, proxies = 0, missing = 0, broken = 0, empty = 0, black = 0, vertices = 0, astray = 0;
+            foreach (var body in map.Bodies)
+            {
+                var art = body ? body.GetComponentsInChildren<MeshFilter>(true).FirstOrDefault(f => f.name == ShrineCityArt.ChildName) : null;
+                if (!art) { proxies++; continue; }
+                withArt++;
+                var look = art.GetComponent<MeshRenderer>(); var mesh = art.sharedMesh;
+                if (!look || !look.enabled || !look.sharedMaterial) { missing++; continue; }
+                var shader = look.sharedMaterial.shader;
+                if (!shader || !shader.isSupported || shader.name.Contains("InternalErrorShader") || shader.name.Contains("Hidden/")) broken++;
+                if (!mesh || mesh.vertexCount == 0 || mesh.GetIndexCount(0) == 0) { empty++; continue; }
+                vertices += mesh.vertexCount;
+                // The art must still sit on its body: its bounds overlap the body's colliders (grown by 1 m).
+                var shape = new Bounds(body.position, Vector3.zero); bool any = false;
+                foreach (var c in body.GetComponentsInChildren<Collider>()) { if (!c.enabled) continue; if (!any) { shape = c.bounds; any = true; } else shape.Encapsulate(c.bounds); }
+                shape.Expand(2); if (any && !shape.Intersects(look.bounds)) astray++;
+                if (look.sharedMaterial.HasProperty("_BaseColor") && look.sharedMaterial.GetColor("_BaseColor").maxColorComponent < .05f) black++;
+            }
+            Line($"ART {when}: bodies={map.Bodies.Count} withArt={withArt} grayBoxProxies={proxies} missingMaterial={missing} badShader={broken} emptyMesh={empty} blackMaterial={black} artAwayFromBody={astray} vertices={vertices}");
+            Check(withArt == ShrineCityArt.BodyCount && proxies == 0, $"Every body carries its authored art ({when}: {withArt} of {map.Bodies.Count})");
+            Check(missing == 0 && broken == 0 && black == 0, $"Art materials: 0 missing, 0 magenta/unsupported, 0 black ({when})");
+            Check(empty == 0, $"Art meshes: 0 empty ({when})");
+            Check(astray == 0, $"Every body's art stays on its body ({when}: {astray} away)");
+            return withArt;
+        }
+
+        // Eye height in front of the town gate, looking up at the hall.
+        // A capture is lit when it is not mostly black: less than 10% of pixels darker than 1% luminance.
+        static void CheckLit(Vector2 stats, string view) =>
+            Check(stats.y < .10f && stats.x > .03f, $"The {view} view is lit, not black (mean luminance {stats.x:F3}, black pixels {stats.y:P0})");
+
+        // From the open lake west of the town, looking at the shore and the training grounds.
+        static Vector2 CaptureShore(CastleGenerator map, string file)
+        {
+            float water = Services.World != null ? Services.World.WaterHeight(map.transform.position) : map.transform.position.y;
+            var o = map.transform.position;
+            return Capture(map, file, new Vector3(o.x - 95, water + 3, o.z - 60), o + new Vector3(-35, 5, -10), 60);
+        }
+
+        static Vector2 CaptureStreet(CastleGenerator map, string file)
+        {
+            float water = Services.World != null ? Services.World.WaterHeight(map.transform.position) : map.transform.position.y;
+            var eye = new Vector3(map.transform.position.x + 6, water + 1.8f, map.transform.position.z - 98);
+            return Capture(map, file, eye, map.transform.position + Vector3.up * 12, 70);
+        }
+
+        static Vector2 Capture(CastleGenerator map, string file)
+        {
+            var centre = map.transform.position + Vector3.up * 10;
+            return Capture(map, file, centre + new Vector3(110, 120, -190), centre, 50);
+        }
+
+        // Returns (mean luminance, share of near-black pixels).
+        static Vector2 Capture(CastleGenerator map, string file, Vector3 eye, Vector3 target, float fov)
+        {
+            var go = new GameObject("Shrine City capture"); var cam = go.AddComponent<Camera>();
+            cam.fieldOfView = fov; cam.farClipPlane = 3000; cam.nearClipPlane = .1f;
+            go.transform.position = eye;
+            go.transform.LookAt(target);
+            var rt = new RenderTexture(1600, 900, 24); cam.targetTexture = rt; cam.Render();
+            RenderTexture.active = rt; var tex = new Texture2D(1600, 900, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, 1600, 900), 0, 0); tex.Apply(); RenderTexture.active = null;
+            var pixels = tex.GetPixels32(); double sum = 0; int black = 0;
+            foreach (var c in pixels) { float l = (.2126f * c.r + .7152f * c.g + .0722f * c.b) / 255f; sum += l; if (l < .01f) black++; }
+            var stats = new Vector2((float)(sum / pixels.Length), black / (float)pixels.Length);
+            File.WriteAllBytes(Path.Combine(Path.GetDirectoryName(Report), file), tex.EncodeToPNG());
+            cam.targetTexture = null; Object.Destroy(rt); Object.Destroy(tex); Object.Destroy(go);
+            Line($"CAPTURE {file} meanLuminance={stats.x:F3} blackPixels={stats.y:P1}");
+            return stats;
+        }
+    }
+
+    public sealed class ShrineCityChecksDriver : MonoBehaviour { }
+
+    // Test-only: records the force Unity reports when a joint on this body breaks.
+    public sealed class ShrineCityJointBreakLog : MonoBehaviour
+    {
+        public static readonly List<string> Entries = new List<string>();
+        void OnJointBreak(float breakForce) { if (Entries.Count < 400) Entries.Add($"{name} broke at {breakForce:F0}N t={Time.time:F2}"); }
+    }
+}
