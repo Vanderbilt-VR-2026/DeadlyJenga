@@ -32,7 +32,8 @@ namespace DeadlyJenga.Presentation
 
         void ExtendDesktopShadows()
         {
-            if (Application.isMobilePlatform ||
+            if (Application.platform == RuntimePlatform.Android ||
+                Application.platform == RuntimePlatform.IPhonePlayer ||
                 GraphicsSettings.currentRenderPipeline is not UniversalRenderPipelineAsset pipeline ||
                 pipeline.shadowCascadeCount != 4 || pipeline.shadowDistance >= 115f)
                 return;
@@ -49,6 +50,7 @@ namespace DeadlyJenga.Presentation
 
         void LateUpdate()
         {
+            if (!fossilPipeline) ExtendDesktopShadows();
             if(environment)
             {
                 if(!seaLife)
@@ -60,7 +62,6 @@ namespace DeadlyJenga.Presentation
             }
             environment=CandyEnvironment.ForMap(this);
             if(!environment)return;
-            ExtendDesktopShadows();
             sandOff=environment.sandRenderer.forceRenderingOff;
             environment.sandRenderer.forceRenderingOff=true;
         }

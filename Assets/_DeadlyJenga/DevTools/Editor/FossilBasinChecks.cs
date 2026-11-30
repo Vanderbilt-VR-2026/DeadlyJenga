@@ -86,11 +86,13 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 if (SessionState.GetBool(Key+".reference",false))
                 {
-                    int desktopQuality = Array.IndexOf(QualitySettings.names, "PC");
-                    if (desktopQuality >= 0)
+                    var desktop = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(
+                        ProjectPath.Find("PC_RPAsset.asset"));
+                    if (desktop)
                     {
                         SessionState.SetInt(Key+".previousQuality", QualitySettings.GetQualityLevel());
-                        QualitySettings.SetQualityLevel(desktopQuality, true);
+                        SessionState.SetString(Key+".previousPipeline", AssetDatabase.GetAssetPath(QualitySettings.renderPipeline));
+                        QualitySettings.renderPipeline = desktop;
                     }
                 }
                 MatchSetup.MapId="fossil-basin";MatchSetup.ModeId="demo";MatchSetup.FromLobby=false;
@@ -102,7 +104,11 @@ namespace DeadlyJenga.DevTools.Editor
             if (previousQuality >= 0)
             {
                 QualitySettings.SetQualityLevel(previousQuality,true);
+                string previousPipeline = SessionState.GetString(Key+".previousPipeline","");
+                QualitySettings.renderPipeline = string.IsNullOrEmpty(previousPipeline)
+                    ? null : AssetDatabase.LoadAssetAtPath<RenderPipelineAsset>(previousPipeline);
                 SessionState.EraseInt(Key+".previousQuality");
+                SessionState.EraseString(Key+".previousPipeline");
             }
             SessionState.EraseBool(Key);
             int code=SessionState.GetInt(Key+".result",2);
@@ -148,10 +154,9 @@ namespace DeadlyJenga.DevTools.Editor
                 renderer.sharedMaterial.shader.name=="DeadlyJenga/Fossil Basin","Megalodon uses supported Fossil lighting");
             Check(renderer && renderer.sharedMaterial && renderer.sharedMaterial.FindPass("DepthNormals") >= 0,
                 "Fossil surfaces provide depth normals for contact shading");
-            Check(QualitySettings.names[QualitySettings.GetQualityLevel()] == "PC" &&
-                GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset pipeline &&
-                pipeline.shadowCascadeCount == 4 && pipeline.shadowDistance >= 115,
-                "desktop sun shadows cover the matched overview");
+            var pipeline = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+            Check(pipeline && pipeline.shadowCascadeCount == 4 && pipeline.shadowDistance >= 115,
+                $"desktop sun shadows cover the matched overview ({pipeline?.name}, {pipeline?.shadowCascadeCount} cascades, {pipeline?.shadowDistance} m)");
             float drift=map.Blocks.Select((body,i)=>Vector3.Distance(body.position,initial[i])).Max();
             Check(drift<.7f,"reference scene settled; maximum body travel "+drift);
             CaptureMegalodon();
