@@ -93,7 +93,13 @@ Shader "DeadlyJenga/Fossil Basin"
                 float3 keyColor=lerp(float3(1.15,.79,.49),float3(.77,.58,.52),bone);
                 float3 lit=pigment*(ambient+lerp(key,wrap,bone*.6)*keyColor+bone*float3(.23,.20,.17))*(.94+.09*patina);
                 float glossy=lerp(.06,.09,bone)*pow(saturate(dot(n,normalize(light-ray))),24)*shadow;
-                return half4(lit+glossy*float3(1,.7,.45)+glass*pigment*1.8,1);
+                float3 surface=lit+glossy*float3(1,.7,.45);
+                // Roll off lit ivory above the shade range, preserving its color ratios.
+                float peak=max(surface.r,max(surface.g,surface.b));
+                float excess=max(0,peak-.35);
+                float rolloff=excess-(excess/(1+5.5*excess));
+                surface*=1-bone*rolloff/max(peak,.001);
+                return half4(surface+glass*pigment*1.8,1);
             }
             ENDHLSL
         }

@@ -64,12 +64,14 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunFull()=>Begin(false,false);
         public static void RunFaceoff()=>Begin(false, true);
         public static void RunScenery()=>Begin(true);
-        static void Begin(bool sceneryOnly, bool faceoff = false)
+        public static void RunMatchedReference()=>Begin(false, referenceOnly: true);
+        static void Begin(bool sceneryOnly, bool faceoff = false, bool referenceOnly = false)
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Start in Edit Mode");
             Directory.CreateDirectory(Folder);
             SessionState.SetBool(Key+".scenery",sceneryOnly);
             SessionState.SetBool(Key+".faceoff",faceoff);
+            SessionState.SetBool(Key+".reference",referenceOnly);
             SessionState.SetBool(Key,true);
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
             EditorApplication.EnterPlaymode();
@@ -113,6 +115,26 @@ namespace DeadlyJenga.DevTools.Editor
             BlenderShot("M06-rib-eye"+suffix,new Vector3(-13.1f,21.65f,6.4f),new Vector3(6.77f,22.394f,8.55f),57.26f);
             BlenderShot("M08-waterline"+suffix,new Vector3(-7,.7f,-34),new Vector3(-3,6,0),58);
         }
+        static void CaptureMegalodon()=>BlenderShot("M07-megalodon-skull",new Vector3(34,13.6f,-9.6f),new Vector3(39.8f,11.9f,-4),49.55f);
+        static void CaptureExpansionSunViews()
+        {
+            Shot("24-expansion-tower-east",new Vector3(72,20,-34),new Vector3(48,14,-4),56);
+            Shot("25-expansion-bronto-west",new Vector3(-28,22,-26),new Vector3(-53,10,7),56);
+        }
+        static void StepMatchedReference(float dt)
+        {
+            if(dt<=3)return;
+            var skull=map.Blocks.FirstOrDefault(body=>body.name=="Shark skull and upper teeth");
+            var renderer=skull?skull.GetComponentInChildren<MeshRenderer>():null;
+            Check(renderer&&renderer.sharedMaterial&&renderer.sharedMaterial.shader.isSupported&&
+                renderer.sharedMaterial.shader.name=="DeadlyJenga/Fossil Basin","Megalodon uses supported Fossil lighting");
+            float drift=map.Blocks.Select((body,i)=>Vector3.Distance(body.position,initial[i])).Max();
+            Check(drift<.7f,"reference scene settled; maximum body travel "+drift);
+            CaptureMegalodon();
+            MatchedShots("");
+            CaptureExpansionSunViews();
+            End();
+        }
         static void StepFaceoff(float dt)
         {
             if(phase==1&&dt>3)
@@ -150,9 +172,8 @@ namespace DeadlyJenga.DevTools.Editor
                 bots.Running=true;Check(bots.SpawnOne(),"survivor bot spawn");
                 Shot("21-faceoff-wide",new Vector3(-4,25,-84),new Vector3(-4,12,1),37);
                 Shot("22-faceoff-camp",new Vector3(1,2.38f,-20),new Vector3(-9,10,-6),64);
-                Shot("24-expansion-tower-east",new Vector3(72,20,-34),new Vector3(48,14,-4),56);
-                Shot("25-expansion-bronto-west",new Vector3(-28,22,-26),new Vector3(-53,10,7),56);
-                BlenderShot("M07-megalodon-skull",new Vector3(34,13.6f,-9.6f),new Vector3(39.8f,11.9f,-4),49.55f);
+                CaptureExpansionSunViews();
+                CaptureMegalodon();
                 MatchedShots("");
                 float maxDrift=map.Blocks.Select((b,i)=>Vector3.Distance(b.position,initial[i])).Max();
                 Check(maxDrift<.7f,"unloaded maximum body travel "+maxDrift);
@@ -250,6 +271,7 @@ namespace DeadlyJenga.DevTools.Editor
                     clock=Time.fixedTime;phase++;return;
                 }
                 float dt=Time.fixedTime-clock;
+                if(SessionState.GetBool(Key+".reference",false)){StepMatchedReference(dt);return;}
                 if(SessionState.GetBool(Key+".faceoff",false)){StepFaceoff(dt);return;}
                 if(routeBot && routeBot.Motor.Grounded && Vector3.Distance(routeBot.transform.position,BotGoal)<1.8f)botArrived=true;
                 if(phase==1&&dt>.05f)
