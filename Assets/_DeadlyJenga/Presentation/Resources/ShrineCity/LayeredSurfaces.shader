@@ -104,7 +104,7 @@ Shader "DeadlyJenga/Shrine City/Layered Surfaces"
 
                 float3 localTown = i.world-float3(_ShrineCityOrigin.x,_ShrineCityOrigin.z,_ShrineCityOrigin.y);
                 half wet = 1-smoothstep(-.03,.52,i.world.y-(_NinjaFogParams.w-.205));
-                if (roof) c = lerp(half3(.017,.028,.050),half3(.047,.074,.126),detail.r);
+                if (roof) c = lerp(half3(.019,.031,.054),half3(.051,.080,.134),detail.r);
                 else if (red) c = half3(.30,.035,.017);
                 else if (plaster) c = half3(.36,.259,.165);
                 else if (stone) c = half3(.145,.156,.143);
@@ -114,14 +114,14 @@ Shader "DeadlyJenga/Shrine City/Layered Surfaces"
                     half top = smoothstep(.15,.73,n.y);
                     half moss = smoothstep(.40,.68,detail.r)*top*(1-wet*.53);
                     half3 peat = lerp(half3(.103,.069,.036),half3(.037,.036,.021),wet);
-                    c = lerp(peat,half3(.116,.163,.052),moss);
+                    c = lerp(peat,half3(.131,.178,.067),moss);
                 }
                 if (bamboo)
                 {
                     half ring = smoothstep(.88,.97,frac(i.local.y*2.2));
                     c = lerp(half3(.068,.112,.024),half3(.184,.178,.062),ring);
                 }
-                half relief = roof ? .092h : (marsh || stone) ? .061h : .027h;
+                half relief = roof ? .073h : (marsh || stone) ? .061h : .027h;
                 half contact = lerp(.53h,1,smoothstep(.16h,.65h,detail.g));
                 n = Relief(i.world,n,detail.g*relief);
                 half3 albedo = c*lerp(.67h,1.18h,detail.r);
@@ -129,7 +129,7 @@ Shader "DeadlyJenga/Shrine City/Layered Surfaces"
                 half3 view = normalize(GetCameraPositionWS()-i.world);
                 half diffuse = saturate(dot(n,moon.direction));
                 half shadow = lerp(.12h,1,moon.shadowAttenuation);
-                half3 ambient = lerp(half3(.114,.099,.093),half3(.25,.33,.51),saturate(n.y*.6h+.48h));
+                half3 ambient = lerp(half3(.185,.163,.151),half3(.29,.37,.56),saturate(n.y*.6h+.48h));
                 half3 lit = albedo*(ambient*contact + moon.color*diffuse*shadow);
                 half sheen = roof ? .083h : red ? .034h : (marsh || stone) ? .012h+.091h*wet : .015h;
                 half3 halfway = normalize(view+moon.direction);

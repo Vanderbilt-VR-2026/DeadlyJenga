@@ -851,6 +851,17 @@ namespace DeadlyJenga.DevTools.Editor
                 foreach (var renderer in bodyVisuals) renderer.forceRenderingOff = true;
                 Check(Object.FindFirstObjectByType<CastleWorldMenu>() == null, "The player-eye camera has no world tablet in its path");
                 CheckLit(Capture(map, "ShrineCity-Match-PlayerEye-Intact.png", eye, focus, 65), "walkable player eye");
+                var ground = map.transform.Find("Shrine City ground");
+                var paver = ground ? ground.Find("Forecourt basalt stepping paver.013") : null;
+                var surface = paver ? paver.GetComponent<Collider>() : null;
+                var paverRay = new Ray(map.transform.TransformPoint(new Vector3(.02f, 4, -45.32f)), Vector3.down);
+                RaycastHit hit = default;
+                Check(surface && surface.Raycast(paverRay, out hit, 6) && hit.point.y > water + .05f,
+                    "The shrine approach camera is on an existing dry forecourt paver");
+                var forecourtEye = hit.point + Vector3.up * .82f;
+                var shrineFront = map.transform.TransformPoint(new Vector3(0, 13, -21));
+                CheckLit(Capture(map, "ShrineCity-Match-Forecourt-Intact.png", forecourtEye, shrineFront, 65),
+                    "dry forecourt, player eye");
             }
             finally
             {

@@ -52,9 +52,9 @@ phase = u * (2*np.pi)
 v = 1 - np.arange(h, dtype=np.float32)[:, None] / (h - 1)
 elevation = (v - .27) / 1.23
 height = elevation * 100
-cloud_noise = noise(w,h,11,45)*.54 + noise(w,h,37,124)*.31 + noise(w,h,111,260)*.15
+cloud_noise = noise(w,h,18,22)*.54 + noise(w,h,52,75)*.31 + noise(w,h,127,181)*.15
 cloud = np.clip((cloud_noise-.39)*2.05,0,1)*np.exp(-((height-17)/21)**2)
-high_cloud = np.maximum(0,noise(w,h,16,57)-.30)*np.exp(-((height-30)/19)**2)
+high_cloud = np.maximum(0,noise(w,h,20,31)-.30)*np.exp(-((height-30)/19)**2)
 horizon = np.exp(-np.maximum(height,0)*.071)
 sky = np.empty((h,w,3),dtype=np.float32)
 for c,(zenith, dusk, backlight) in enumerate(zip((.065,.108,.211),(.27,.35,.45),(.19,.26,.33))):
@@ -67,11 +67,12 @@ profile = np.interp(distance,[0,.006,.017,.032,.055,.077,.126,.19],
                    [15,14.7,13.4,11.5,8.4,6.1,3.1,.4]).astype(np.float32)
 profile += .24*np.sin(phase*81) + .13*np.sin(phase*151)
 rear = 4.2 + 1.18*np.cos(phase*7) + .66*np.sin(phase*20) + .24*np.sin(phase*110)
-snow_line = 9.9 + 1.16*np.sin(phase*133) + .60*np.sin(phase*238) - 1.0*np.cos(azimuth*322)
+gully = azimuth + .0019*(15-height)*np.sign(azimuth)
+snow_line = 9.2 + .85*np.cos(azimuth*255) + .52*np.sin(gully*740) + .37*np.sin(gully*1311)
 face = np.clip(.56-azimuth*7+.16*np.sin(azimuth*774)+.09*np.sin(azimuth*1623),0,1)
 rock = noise(w,h,204,130)
 highland = np.clip((profile-height)*2.8,0,1)
-ice = np.clip((height-snow_line)*1.1,0,1)*np.clip((.058-distance)*120,0,1)
+ice = np.clip((height-snow_line+(rock-.5)*1.45)*.54,0,1)*np.clip((.068-distance)*95,0,1)
 for c,(far, foothill, summit) in enumerate(zip((.16,.216,.307),(.18,.244,.339),(.59,.70,.83))):
     behind = np.clip((rear-height)*1.7,0,1)
     sky[:,:,c] = sky[:,:,c]*(1-behind) + (far+.025*rock)*behind

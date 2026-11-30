@@ -15,9 +15,12 @@ float3 LakeSky(float3 origin, float3 ray, float4 lake, TEXTURE2D_PARAM(panorama,
     float h = origin.y+hit*ray.y-lake.w;
     float apparentHeight = atan2(h,146);
     float angularHeight = atan2(ray.y,sqrt(a));
-    float height = lerp(apparentHeight,angularHeight+.23,smoothstep(.18,.48,angularHeight));
-    float v = saturate(.27+height*1.23);
-    float3 sky = SAMPLE_TEXTURE2D_LOD(panorama,samp,float2(u,v),0).rgb;
+    float lift = .12 + atan2(max(origin.y-lake.w,0),lake.z);
+    float2 horizonUV = float2(u,saturate(.27+apparentHeight*1.23));
+    float2 cloudsUV = float2(frac(.589+atan2(dir.x,dir.y)*.15915494),saturate(.53+(angularHeight+lift)*.76));
+    float3 horizon = SAMPLE_TEXTURE2D_LOD(panorama,samp,horizonUV,0).rgb;
+    float3 clouds = SAMPLE_TEXTURE2D_LOD(panorama,samp,cloudsUV,0).rgb;
+    float3 sky = lerp(horizon,clouds,smoothstep(13,42,h));
     float3 moon = float3(lake.x-lake.z*.65,lake.w+26,lake.y+lake.z*.76);
     float chord = length(ray-normalize(moon-origin));
     float disc = 1-smoothstep(.0062,.0070,chord);
