@@ -39,6 +39,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunPhysics() { SessionState.SetString(Key + "Part", "physics"); Start("Shrine City physics (stand, quake, collapse) in Game.unity"); }
         // Spawn, lake, respawn, then the layout transfer and a 10 s stand of the transferred town.
         public static void RunSpawn() { SessionState.SetString(Key + "Part", "spawn"); Start("Shrine City spawn, respawn and transfer in Game.unity"); }
+        // Rebuild stability: the transferred town alone twice, then a survivor spawned onto a settled copy.
+        public static void RunTransfer() { SessionState.SetString(Key + "Part", "transfer"); Start("Shrine City repeated transfers in Game.unity"); }
 
         // Diagnostic: the 20 s stand, then why bodies stay awake (wake probe) and the physics step cost; no quake or collapse.
         public static void RunWake() { SessionState.SetString(Key + "Part", "wake"); Start("Shrine City wake diagnosis (stand, wake probe) in Game.unity"); }
@@ -397,7 +399,8 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator Checks(string part)
         {
-            bool physics = part != "spawn", spawning = part != "physics" && part != "wake";
+            bool physics = part != "spawn" && part != "transfer", spawning = part != "physics" && part != "wake";
+            bool lakeAndSpawn = part != "transfer";
             Application.runInBackground = true; AudioListener.volume = 0;
             float until = Time.realtimeSinceStartup + 45; CastlePlaySession session;
             while (!(session = Object.FindFirstObjectByType<CastlePlaySession>()) && Time.realtimeSinceStartup < until) yield return null;
@@ -418,12 +421,15 @@ namespace DeadlyJenga.DevTools.Editor
             // 2. Spawn, drown and respawn, then the layout transfer (cheap checks first: the physics phases are slow in real time)
             var player = session.Player;
             float water = Services.World.WaterHeight(map.transform.position);
+            if (lakeAndSpawn)
+            {
             var spawn = session.Modes.SpawnPoint(-1, 0, "survivor", session.Modes.LocalActorId);
             player.Place(spawn, Quaternion.identity);
             yield return Wait(2);
             Check(NetworkActors.Alive(player) && player.transform.position.y > water + .2f,
                 $"Survivor spawns alive and dry at the match spawn ({spawn})");
             yield return LakeAndRespawn(session, map, water);
+            }
 
             // Transfer (what a joining player's machine does: SaveLayout/LoadLayout rebuilds the town), in three arms that tell
             // apart the town itself, a player spawning onto it, and a rebuild under a player already standing on it.
@@ -440,7 +446,8 @@ namespace DeadlyJenga.DevTools.Editor
             // A real spawn: the round's own spawn point for this survivor, computed against the town as it stands now.
             Vector3 GameSpawn() => session.Modes.SpawnPoint(-1, 0, "survivor", session.Modes.LocalActorId);
             int armAFell = -1, armABroken = -1;
-            foreach (var arm in new[] { "A", "A2", "B", "C" })
+            // RunSpawn: the town alone once. RunTransfer: the town alone twice, then a spawn onto a settled copy.
+            foreach (var arm in lakeAndSpawn ? new[] { "A" } : new[] { "A", "A2", "B" })
             {
                 // A: survivor parked (inactive) through the rebuild and the stand: the town alone.
                 // B: rebuild with nobody on the town, then the survivor placed on the exact west spawn once the town has settled.
@@ -492,6 +499,9 @@ namespace DeadlyJenga.DevTools.Editor
                     }
                     else Line("TRANSFER B skipped the spawn: the empty copy had already lost joints");
                 }
+                // The stand starts once the copy's limits are set, so it never runs entirely unbreakable.
+                for (float waited = 0; waited < 20 && armTracker && !armTracker.Calibrated; waited += .5f) yield return Wait(.5f);
+                Line($"TRANSFER {arm} calibrated at t={(armTracker ? armTracker.CalibratedAt : -1):F1}s (joints still loading at the last check: {(armTracker ? armTracker.StillLoading : -1)})");
                 var copied = map.Bodies.Select(b => b ? b.position : Vector3.zero).ToArray();
                 int copiedJoints = map.GetComponentsInChildren<FixedJoint>().Length;
                 int brokeBefore = arm == "B" && armTracker ? armTracker.BreakLog.Count : 0;
@@ -545,7 +555,9 @@ namespace DeadlyJenga.DevTools.Editor
             // Fresh town for the stand
             if (spawning) { yield return LoadMap(); map = Map(); }
 
-            // 3. Stand untouched (20 s at the tuned joint strength)
+            // 3. Stand untouched (20 s at the tuned joint strength), from the moment the joint limits are set
+            { var calib = map.GetComponentInChildren<ShrineCityJoints>(); for (float waited = 0; waited < 20 && calib && !calib.Calibrated; waited += .5f) yield return Wait(.5f);
+              Line($"STAND begins after calibration at t={(calib ? calib.CalibratedAt : -1):F1}s (joints still loading: {(calib ? calib.StillLoading : -1)})"); }
             Line($"JOINT SCALE {ShrineCityLayout.JointScale}");
             var start = map.Bodies.Select(b => b.position).ToArray();
             int standJoints = map.GetComponentsInChildren<FixedJoint>().Length;

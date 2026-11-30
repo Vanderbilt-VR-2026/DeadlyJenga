@@ -10,7 +10,7 @@ namespace DeadlyJenga.CastlePrototype
     // that hold the town up stay strong and lightly loaded ones give way to disasters.
     public sealed class ShrineCityJoints : MonoBehaviour
     {
-        struct Entry { public FixedJoint joint; public float peakForce, peakTorque, floorForce, floorTorque, limitForce; public string name; public bool logged; }
+        struct Entry { public FixedJoint joint; public float peakForce, peakTorque, floorForce, floorTorque, limitForce, checkForce, checkTorque; public string name; public bool logged; }
         readonly List<Entry> entries = new List<Entry>();
         float settleUntil;
         public float SettleSeconds = 4;
@@ -36,18 +36,21 @@ namespace DeadlyJenga.CastlePrototype
         public float SleptAt { get; private set; } = -1;
         // Bodies that still moved 5 mm or more at the last rest check (why the town has not slept yet).
         public int StillMoving { get; private set; }
-        // Calibration runs until the town has really settled: loads keep building after the first seconds as bodies creep into
-        // place, so limits taken from a fixed short window could sit below the settled static load (torque especially) and
-        // the town would wear through its own joints. It ends at the first rest check (from SettleSeconds on) where every body
-        // moved under RestDistance, after MaxSettleSeconds at the latest, or at once when a hazard starts.
-        public float MaxSettleSeconds = 12;
-        float settleStart; bool calibrateNow;
+        // Calibration runs until the joint loads have stopped growing: loads keep building after the first seconds as bodies
+        // creep into place, so limits taken from a fixed short window could sit below the settled static load (torque
+        // especially) and the town would wear through its own joints. From SettleSeconds on, a check each second counts the
+        // joints whose peak force or torque rose more than 5% since the previous check; calibration ends after two quiet checks
+        // in a row (at most 0.5% of joints, or 5, still rising), after MaxSettleSeconds at the latest, or at once on a hazard.
+        public float MaxSettleSeconds = 15;
+        float settleStart; bool calibrateNow; int quietChecks;
+        // Joints whose peak still rose at the last calibration check.
+        public int StillLoading { get; private set; }
         // Seconds after the build when calibration ended (limits set).
         public float CalibratedAt { get; private set; } = -1;
         void OnEnable()
         {
             settleStart = Time.time; settleUntil = Time.time + SettleSeconds; Calibrated = false; calibrateNow = false;
-            restChecks = 0; lastRest.Clear(); SleptAt = -1; CalibratedAt = -1; nextRestCheck = settleUntil;
+            restChecks = 0; lastRest.Clear(); SleptAt = -1; CalibratedAt = -1; nextRestCheck = settleUntil; quietChecks = 0;
             GameEvents.HazardStarted += OnHazard;
         }
         void OnDisable() { GameEvents.HazardStarted -= OnHazard; }
@@ -76,8 +79,18 @@ namespace DeadlyJenga.CastlePrototype
                 nextRestCheck = Time.time + 1;
                 bool firstCheck = lastRest.Count == 0;
                 still = RestCheck() == 0 && !firstCheck;
+                int rising = 0;
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    var e = entries[i];
+                    if (!e.joint) continue;
+                    if (e.peakForce > e.checkForce * 1.05f + 50 || e.peakTorque > e.checkTorque * 1.05f + 50) rising++;
+                    e.checkForce = e.peakForce; e.checkTorque = e.peakTorque; entries[i] = e;
+                }
+                StillLoading = rising;
+                quietChecks = !firstCheck && rising <= Mathf.Max(5, entries.Count / 200) ? quietChecks + 1 : 0;
             }
-            if (!still && !calibrateNow && Time.time < settleStart + MaxSettleSeconds) return;
+            if (quietChecks < 2 && !calibrateNow && Time.time < settleStart + MaxSettleSeconds) return;
             float scale = ShrineCityLayout.JointScale;
             for (int i = 0; i < entries.Count; i++)
             {
