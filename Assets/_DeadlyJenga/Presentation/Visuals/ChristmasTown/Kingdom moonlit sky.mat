@@ -28,6 +28,14 @@ Material:
         m_Texture: {fileID: 2800000, guid: dd4c72a5b8534837be2c228d21aa7406, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _NightPanorama:
+        m_Texture: {fileID: 2800000, guid: c575bba79f7c4f38a78e89bfa4b07f7e, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _MoonFace:
+        m_Texture: {fileID: 2800000, guid: f461925f983f493ea3ea744401da4c70, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
     - _AuroraStrength: 0
@@ -37,7 +45,10 @@ Material:
     - _MoonHalo: 0.22
     - _Mountains: 1
     - _MountainExposure: 0.82
+    - _MountainHeight: 0.49
+    - _FogStrength: 0.69
     m_Colors:
+    - _HorizonFog: {r: 0.23, g: 0.36, b: 0.58, a: 1}
     - _Aurora: {r: 0.1, g: 0.65, b: 0.46, a: 1}
     - _Cloud: {r: 0.22, g: 0.2, b: 0.34, a: 1}
     - _Horizon: {r: 0.073, g: 0.123, b: 0.31, a: 1}

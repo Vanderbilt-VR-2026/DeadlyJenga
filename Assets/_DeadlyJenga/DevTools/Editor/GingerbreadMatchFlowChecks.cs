@@ -413,14 +413,17 @@ namespace DeadlyJenga.DevTools.Editor
             var sky = RenderSettings.skybox;
             Check(sky && sky.IsKeywordEnabled("_WINTER_MOUNTAINS") && !ShaderUtil.ShaderHasError(sky.shader),
                 "The Gingerbread mountain skybox is active and its shader compiled");
-            var panorama = sky.GetTexture("_MountainPanorama");
-            var importer = AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(panorama)) as TextureImporter;
-            Check(panorama && importer, "The mountain panorama is bound");
-            importer.GetSourceTextureWidthAndHeight(out int width, out int height);
             int expected = EditorUserBuildSettings.activeBuildTarget == BuildTarget.Android ? 2048 : 4096;
-            Line($"SKY panorama source={width}x{height} editor={panorama.width}x{panorama.height} target={EditorUserBuildSettings.activeBuildTarget}");
-            Check(width == 4096 && height == 2048 && panorama.width == expected && panorama.height == expected / 2,
-                "The native 4K equirectangular panorama loads at the target resolution");
+            foreach (var (slot, aspect) in new[] { ("_MountainPanorama", 2), ("_NightPanorama", 2), ("_MoonFace", 1) })
+            {
+                var texture = sky.GetTexture(slot);
+                var importer = AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(texture)) as TextureImporter;
+                Check(texture && importer, slot + " is bound");
+                importer.GetSourceTextureWidthAndHeight(out int width, out int height);
+                Line($"SKY {slot} source={width}x{height} editor={texture.width}x{texture.height} target={EditorUserBuildSettings.activeBuildTarget}");
+                Check(width == 4096 && height == 4096 / aspect && texture.width == expected && texture.height == expected / aspect,
+                    slot + " loads at the target resolution");
+            }
         }
 
         static void CheckFinishMaps(MeshRenderer[] renderers, Vector3 spawn)
