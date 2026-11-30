@@ -34,7 +34,7 @@ namespace DeadlyJenga.CastlePrototype
         readonly List<Glue> glue = new();
         readonly List<Mesh> meshes = new();
         readonly List<Material> materials = new();
-        Material crownGlass;
+        Material crownGlass, stairInlay;
         int sapphireRoofSlot;
         readonly List<Vector3> landings = new();
         float settleAt;
@@ -128,7 +128,13 @@ namespace DeadlyJenga.CastlePrototype
                 }
             }
             int rime = Array.FindIndex(layout.palette, c => c.name.StartsWith("Rime", StringComparison.Ordinal));
-            BuildTraversal(layout.bodies, built, rime >= 0 ? materials[rime] : ice);
+            var treadIce = rime >= 0 ? materials[rime] : ice;
+            if (treadIce && treadIce.HasProperty("_SurfaceFinish"))
+            {
+                stairInlay = new Material(treadIce) { name = "Needlefrost • brushed brass on frost" };
+                stairInlay.SetFloat("_SurfaceFinish", 12);
+            }
+            BuildTraversal(layout.bodies, built, stairInlay ? stairInlay : treadIce);
             LocalBounds = bounds;
         }
 
@@ -202,6 +208,8 @@ namespace DeadlyJenga.CastlePrototype
             vertices[2] = back - side; vertices[3] = back + side;
             for (int i = 0; i < 4; i++) vertices[i + 4] = vertices[i] - Vector3.up * .12f;
             var mesh = new Mesh { name = "Frosted ice tread", vertices = vertices,
+                uv = new[] { Vector2.zero, Vector2.right, Vector2.up, Vector2.one,
+                    Vector2.zero, Vector2.right, Vector2.up, Vector2.one },
                 triangles = new[] { 0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4,
                     2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5 } };
             mesh.RecalculateNormals();
@@ -423,6 +431,11 @@ namespace DeadlyJenga.CastlePrototype
                 surface = 11;
                 colour = new Color(.08f, .31f, .48f);
             }
+            if (Has("gate front deep"))
+            {
+                surface = 13;
+                colour = new Color(.13f, .26f, .43f);
+            }
             if (m.HasProperty("_SurfaceFinish"))
             {
                 m.SetColor("_Tint", colour);
@@ -512,6 +525,7 @@ namespace DeadlyJenga.CastlePrototype
 
         void OnDestroy()
         {
+            if (stairInlay) Destroy(stairInlay);
             if (crownGlass) Destroy(crownGlass);
             foreach (var m in meshes) if (m) Destroy(m);
             foreach (var m in materials) if (m) Destroy(m);

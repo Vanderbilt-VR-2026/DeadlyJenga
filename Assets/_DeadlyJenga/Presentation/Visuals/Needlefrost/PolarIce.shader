@@ -16,12 +16,12 @@ HLSLPROGRAM
 #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
-struct Input { float4 position:POSITION; float3 normal:NORMAL; UNITY_VERTEX_INPUT_INSTANCE_ID };
-struct Vary { float4 position:SV_POSITION; float3 world:TEXCOORD0; float3 normal:TEXCOORD1; float3 local:TEXCOORD2; UNITY_VERTEX_OUTPUT_STEREO };
+struct Input { float4 position:POSITION; float3 normal:NORMAL; float2 uv:TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
+struct Vary { float4 position:SV_POSITION; float3 world:TEXCOORD0; float3 normal:TEXCOORD1; float3 local:TEXCOORD2; float2 uv:TEXCOORD3; UNITY_VERTEX_OUTPUT_STEREO };
 Vary vert(Input v) {
  UNITY_SETUP_INSTANCE_ID(v); Vary o=(Vary)0; UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
  o.world=TransformObjectToWorld(v.position.xyz); o.position=TransformWorldToHClip(o.world);
- o.normal=TransformObjectToWorldNormal(v.normal); o.local=v.position.xyz; return o;
+ o.normal=TransformObjectToWorldNormal(v.normal); o.local=v.position.xyz; o.uv=v.uv; return o;
 }
 TEXTURE2D(_Grain); SAMPLER(sampler_Grain);
 CBUFFER_START(UnityPerMaterial)
@@ -131,6 +131,29 @@ half4 frag(Vary i):SV_Target {
    result=tint*light*lerp(.76,1.08,frost);
    gloss=.023;
  }
+ else if(finish>12.5)
+ {
+   float2 panel=i.local.xy;
+   float flutes=sin(panel.x*2.12)*.5+.5;
+   float3 darkLacquer=tint*light*(.58+.35*frost+.18*flutes);
+   float inlayDistance=abs(abs(panel.x)-4.75);
+   float antialias=max(fwidth(inlayDistance),.008);
+   float border=1-smoothstep(.035,.035+antialias,inlayDistance);
+   float bands=1-smoothstep(.028,.028+antialias,abs(frac(panel.y*.36)-.5));
+   float gilt=saturate(border+bands*.29)*abs(n.z);
+   result=lerp(darkLacquer,float3(.57,.37,.16)*(.7+.53*key),gilt*.77);
+   gloss=.22+gilt*.20; sharpness=36;
+ }
+ else if(finish>11.5)
+ {
+   float railDistance=abs(abs(i.uv.x-.5)-.39);
+   float line=1-smoothstep(.009,.009+max(fwidth(railDistance),.004),railDistance);
+   float innerLine=1-smoothstep(.003,.003+max(fwidth(railDistance),.003),abs(railDistance-.026));
+   float endCap=smoothstep(.21,.46,i.uv.y)*(1-smoothstep(.83,.97,i.uv.y));
+   float inlay=saturate(line+innerLine*.36*endCap)*smoothstep(.4,.85,n.y);
+   result=lerp(tint*light*lerp(.82,1.05,frost),float3(.48,.30,.12)*(.68+.44*key),inlay);
+   gloss=lerp(.026,.38,inlay); sharpness=34;
+ }
  else if(finish>10.5)
  {
    float wave=sin(i.world.z*1.8+pattern.r*5+i.world.x*.42+_Time.y*.9);
@@ -145,9 +168,13 @@ half4 frag(Vary i):SV_Target {
    float facets=lerp(.28,1.7,cut*cut);
    float fractures=smoothstep(.57,.79,fractureGrain.r-pattern.g*.23)*
        (1-saturate(length(fwidth(faultUV))*.65));
+   float fissure=i.local.y*.43+(i.local.x+i.local.z*.61)*.67+fractureGrain.g*.72;
+   float seam=abs(frac(fissure)-.5);
+   float filament=(1-smoothstep(.025,.06+min(fwidth(fissure),.08),seam))*
+       smoothstep(.39,.67,pattern.b)*(1-saturate(fwidth(fissure)*1.5));
    float3 edgeColor=float3(.26,.59,1);
    result=tint*facets*light + edgeColor*(fractures*.21+rim*.20);
-   result+=lerp(float3(.015,.043,.12),float3(.23,.44,.73),pow(cut,5));
+   result+=lerp(float3(.015,.043,.12),float3(.23,.44,.73),pow(cut,5))+filament*edgeColor*.32;
    result+=tint*_FinishEmission;
    gloss=.73; sharpness=44;
  }

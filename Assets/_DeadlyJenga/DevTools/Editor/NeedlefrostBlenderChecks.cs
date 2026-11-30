@@ -187,8 +187,8 @@ namespace DeadlyJenga.DevTools.Editor
                 Materials(map);
                 var finishes = castle.GetComponentsInChildren<MeshRenderer>().SelectMany(r => r.sharedMaterials)
                     .Where(m => m && m.HasProperty("_SurfaceFinish")).Distinct().ToArray();
-                Soft(finishes.Select(m => m.GetFloat("_SurfaceFinish")).Where(value => value > 0).Distinct().Count() == 11,
-                    "The rendered Blender palette uses all eleven Moonlit Sapphire finishes");
+                Soft(finishes.Select(m => m.GetFloat("_SurfaceFinish")).Where(value => value > 0).Distinct().Count() == 13,
+                    "The rendered import uses all thirteen Moonlit Sapphire finishes");
                 Soft(finishes.Any(m => m.name == "Needlefrost • main crown sapphire" && m.GetFloat("_SurfaceFinish") == 10),
                     "The tallest spire uses the faceted sapphire crown finish");
                 Overview("moonlit-01-matched-overview");
@@ -200,7 +200,7 @@ namespace DeadlyJenga.DevTools.Editor
                 View("moonlit-03-low-ravine", new Vector3(6.6f, 4.05f, -36), new Vector3(17.5f, 3.7f, -36), 64);
                 View("moonlit-04-east-grotto", new Vector3(-95, 6.2f, -14), new Vector3(-99, 6.2f, -8.7f), 65);
                 View("moonlit-05-upper-gallery", new Vector3(-129, 21, 4), new Vector3(-135, 23, 16), 65);
-                View("moonlit-06-castle-and-brig", new Vector3(-57, 51, -105), new Vector3(-41, 26, 0), 59);
+                View("moonlit-06-castle-and-brig", new Vector3(-64, 59, -131), new Vector3(-48, 39, 0), 58);
                 yield break;
             }
 
