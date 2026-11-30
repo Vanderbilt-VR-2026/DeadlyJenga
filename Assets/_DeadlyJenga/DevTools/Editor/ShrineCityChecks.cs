@@ -64,6 +64,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunMatchFlow() => StartFlow("");
         // Split for the 10-minute test cap: art, captures, spawn and respawn on the intact town ...
         public static void RunMatchArt() => StartFlow("art");
+
+        public static void RunMatchEye() => StartFlow("eye");
         // ... and the menu Earthquake with the post-quake checks and captures.
         public static void RunMatchQuake() => StartFlow("quake");
 
@@ -714,6 +716,12 @@ namespace DeadlyJenga.DevTools.Editor
             int joints = map.GetComponentsInChildren<FixedJoint>().Length;
             Line($"MATCH map={MatchSetup.MapId} mode={session.Modes.Rules.mode} bodies={map.Bodies.Count} joints={joints} bots={session.SurvivorBots?.Members?.Count() ?? 0}");
             PhysicsFingerprint(map);
+            if (part == "eye")
+            {
+                yield return Wait(2);
+                CaptureDrySpawn(session, map);
+                yield break;
+            }
             yield return Timed("round start", intact ? 5 : 4.5f);   // joints calibrate after 4 s
             Line($"SLEEP at round start: awake={Awake(map)} of {map.Bodies.Count(b => b && !b.isKinematic)} dynamic");
             // The quake part trusts RunMatchArt for the intact checks and spends its time on the quake.
@@ -733,26 +741,8 @@ namespace DeadlyJenga.DevTools.Editor
             CheckLit(Capture(map, "ShrineCity-Match-Overview-Intact.png"), "overview, intact");
             CheckLit(CaptureShore(map, "ShrineCity-Match-Shoreline-Intact.png"), "shoreline, intact");
 
-            // 3. Spawn where the round put the survivor, then the lake and the respawn
-            var player = session.Player;
-            float water = Services.World.WaterHeight(map.transform.position);
-            Vector3 spawned = player.transform.position;
-            Check(NetworkActors.Alive(player) && spawned.y > water + .2f, $"Survivor spawns alive and dry at the round's spawn ({spawned})");
-            var eye = spawned + Vector3.up*.82f;
-            var focus = Vector3.MoveTowards(eye,map.transform.position+Vector3.up*12,20);
-            // The lobby-driven fixture can leave the world-space developer tablet in front of the player.
-            // Hide its canvas during the art-only camera pass and restore it before testing respawn.
-            var overlays = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None)
-                .Where(canvas => canvas.enabled).ToArray();
-            try
-            {
-                foreach (var overlay in overlays) overlay.enabled = false;
-                CheckLit(Capture(map,"ShrineCity-Match-PlayerEye-Intact.png",eye,focus,65),"walkable player eye");
-            }
-            finally
-            {
-                foreach (var overlay in overlays) if (overlay) overlay.enabled = true;
-            }
+            // 3. Spawn where the round put the survivor, then the lake and the respawn.
+            float water = CaptureDrySpawn(session, map);
             yield return LakeAndRespawn(session, map, water);
             }
             if (!quaking) yield break;
@@ -839,6 +829,35 @@ namespace DeadlyJenga.DevTools.Editor
                 Capture(map, $"ShrineCity-Sweep-{scale}-{Time.frameCount}.png");
             }
             ShrineCityLayout.JointScale = ShrineCityLayout.DefaultJointScale;
+        }
+
+        static float CaptureDrySpawn(CastlePlaySession session, CastleGenerator map)
+        {
+            var player = session.Player;
+            float water = Services.World.WaterHeight(map.transform.position);
+            Vector3 spawned = player.transform.position;
+            Check(NetworkActors.Alive(player) && spawned.y > water + .2f, $"Survivor spawns alive and dry at the round's spawn ({spawned})");
+            var eye = spawned + Vector3.up * .82f;
+            var focus = Vector3.MoveTowards(eye, map.transform.position + Vector3.up * 12, 20);
+            // The tablet has a rendered shell in addition to its canvas. Hide the complete
+            // tablet and the local avatar's visual meshes only while the review camera draws.
+            var menus = Object.FindObjectsByType<CastleWorldMenu>(FindObjectsSortMode.None)
+                .Where(menu => menu.gameObject.activeSelf).ToArray();
+            var bodyVisuals = player.GetComponentsInChildren<Renderer>()
+                .Where(renderer => !renderer.forceRenderingOff).ToArray();
+            try
+            {
+                foreach (var menu in menus) menu.gameObject.SetActive(false);
+                foreach (var renderer in bodyVisuals) renderer.forceRenderingOff = true;
+                Check(Object.FindFirstObjectByType<CastleWorldMenu>() == null, "The player-eye camera has no world tablet in its path");
+                CheckLit(Capture(map, "ShrineCity-Match-PlayerEye-Intact.png", eye, focus, 65), "walkable player eye");
+            }
+            finally
+            {
+                foreach (var menu in menus) if (menu) menu.gameObject.SetActive(true);
+                foreach (var renderer in bodyVisuals) if (renderer) renderer.forceRenderingOff = false;
+            }
+            return water;
         }
 
         static void ReportSurfaceFinish(CastleGenerator map)
