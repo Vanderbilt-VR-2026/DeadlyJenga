@@ -11,6 +11,8 @@ namespace DeadlyJenga.CastlePrototype.Editor
     public static class SphinxJunctionChecks
     {
         const string Key="SphinxJunctionChecks";
+        const string ReferenceOnlyKey = Key + ".ReferenceOnly";
+        const string CloseupReferenceKey = Key + ".CloseupReference";
         const string Folder="Logs/Captures/SphinxJunction";
         static SphinxJunctionMap map;
         static Rigidbody engine, rail, chest;
@@ -29,11 +31,19 @@ namespace DeadlyJenga.CastlePrototype.Editor
             if(who==bot && source==map.gameObject)sandEliminated=true;
         }
         static Vector3[] initial;
-        public static void Run()
+        public static void Run() => Start(false, false);
+
+        public static void RunMatchedReference() => Start(true, false);
+
+        public static void RunCloseupReference() => Start(true, true);
+
+        static void Start(bool referenceOnly, bool closeupReference)
         {
             Directory.CreateDirectory(Folder);
             File.WriteAllText(ProjectPath.Report("SphinxJunction.txt"),"Game.unity / Demo / Sphinx Junction\n");
             SessionState.SetBool(Key,true);
+            SessionState.SetBool(ReferenceOnlyKey, referenceOnly);
+            SessionState.SetBool(CloseupReferenceKey, closeupReference);
             SessionState.SetInt(Key+"Exit",2);
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
             EditorApplication.EnterPlaymode();
@@ -59,6 +69,8 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 {
                     EditorApplication.update-=Tick;
                     SessionState.EraseBool(Key);
+                    SessionState.EraseBool(ReferenceOnlyKey);
+                    SessionState.EraseBool(CloseupReferenceKey);
                     int code=SessionState.GetInt(Key+"Exit",2);
                     if(SessionState.GetString("DJWarm.id","")!="")
                     {
@@ -96,6 +108,33 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 if(phase==1 && elapsed>5)
                 {
                     Services.Session.Player.Place(map.SafeSpawnPoint(),Quaternion.identity);
+                    if (SessionState.GetBool(ReferenceOnlyKey, false))
+                    {
+                        Check(Shader.GetGlobalVector("_JunctionStoreSpill").w > 0 &&
+                              Shader.GetGlobalVector("_JunctionSheriffSpill").w > 0,
+                              "Both storefront light pools are bound to the live map");
+                        Check(Shader.GetGlobalFloat("_JunctionPyramidShadow") > .95f,
+                              "The intact pyramid casts its map-local shadow");
+                        if (SessionState.GetBool(CloseupReferenceKey, false))
+                        {
+                            var detail = Shader.GetGlobalTexture("_JunctionSurfaceDetail");
+                            var importer = detail ? AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(detail)) as TextureImporter : null;
+                            int sourceWidth = 0, sourceHeight = 0;
+                            if (importer) importer.GetSourceTextureWidthAndHeight(out sourceWidth, out sourceHeight);
+                            Log($"Surface detail source {sourceWidth}x{sourceHeight}, imported {(detail ? detail.width : 0)}x{(detail ? detail.height : 0)}, active target {EditorUserBuildSettings.activeBuildTarget}");
+                            Check(sourceWidth == 4096 && sourceHeight == 4096 && detail.width >= 2048 && detail.height >= 2048,
+                                  "4K surface source bound at the configured platform resolution");
+                            Check(Shader.GetGlobalVector("_JunctionSaloonSpill").w > 0 &&
+                                  Shader.GetGlobalVector("_JunctionSphinxSpillLeft").w > 0 &&
+                                  Shader.GetGlobalVector("_JunctionSphinxSpillRight").w > 0 &&
+                                  Shader.GetGlobalVector("_JunctionHallSpill").w > 0,
+                                  "Saloon, sphinx chamber and pyramid hall lamps are bound");
+                            CloseupViews();
+                        }
+                        else BlenderViews("intact");
+                        Finish();
+                        return;
+                    }
                     Shot("01-overview",new(0,25,-69),new(0,5.7f,3),30);
                     Shot("02-saloon",new(-16,3.4f,-13),new(-23,6,-3),66);
                     Shot("03-sphinx",new(0,3.48f,-11),new(0,9.4f,0),75);
@@ -351,8 +390,33 @@ namespace DeadlyJenga.CastlePrototype.Editor
             Matched("B2-main-street-"+state,new(-32.638f,3.9054f,-16),new(-34.905f,5.1313f,10),41.112f);
             Matched("B3-pyramid-stair-"+state,new(11.786f,4.4308f,-23),new(25.540f,15.835f,-.635f),44.479f);
         }
-        static void Matched(string name,Vector3 eye,Vector3 target,float fov)
-            =>UnderneathTreeLookdev.Shoot(Path.Combine(Folder,name+".png"),map.transform.TransformPoint(eye),map.transform.TransformPoint(target),fov,1774,887);
+        static void CloseupViews()
+        {
+            CaptureBlender("C1-street", new(-36f, -16f, 4.3f), new(-.09558f, .99398f, .05352f), 24f);
+            CaptureBlender("C2-saloon", new(-21.12245f, -4.51f, 4.47652f), new(-.80166f, .59399f, -.06719f), 18f);
+            CaptureBlender("C3-sphinx-chamber", new(0, -1.8f, 4.43f), new(0, .99988f, .01548f), 24f);
+            CaptureBlender("C4-pyramid-stair", new(13f, -23f, 4.9f), new(.5057f, .74553f, .43412f), 22f);
+            var hallEye = new Vector3(30.8f, 17.7f, 4.55f);
+            CaptureBlender("C5-pyramid-hall", hallEye, new Vector3(34.986f, 11.868f, 5.15f) - hallEye, 22f);
+            CaptureBlender("C6-depot", new(-18.9716f, 9.9f, 13.7153f), new(.99841f, -.05595f, -.00646f), 29f);
+        }
+
+        static void CaptureBlender(string name, Vector3 eye, Vector3 forward, float lens)
+        {
+            const int width = 3840, height = 2160;
+            var mapEye = new Vector3(eye.x / 1.103f, (eye.z + .16f) / 1.142f, eye.y);
+            var mapForward = new Vector3(forward.x / 1.103f, forward.z / 1.142f, forward.y);
+            float fov = 2 * Mathf.Atan(18f / lens * height / width) * Mathf.Rad2Deg;
+            Matched(name, mapEye, mapEye + mapForward, fov, width, height);
+        }
+
+        static void Matched(string name,Vector3 eye,Vector3 target,float fov, int width = 1774, int height = 887)
+        {
+            var path = Path.GetFullPath(Path.Combine(Folder, name + ".png"));
+            var result = UnderneathTreeLookdev.Shoot(path, map.transform.TransformPoint(eye), map.transform.TransformPoint(target), fov, width, height);
+            if (result != path) throw new IOException(result);
+            Debug.Log("CAPTURE FILE " + path);
+        }
         static void ShotAt(string name,Rigidbody body,Vector3 offset,float fov)
         {
             var target=map.transform.InverseTransformPoint(body.position);

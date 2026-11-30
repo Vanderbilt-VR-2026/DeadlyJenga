@@ -10,7 +10,20 @@ namespace DeadlyJenga.CandyArt
         public Shader skyShader, sandShader;
         public Texture sandAlbedo;   // the Blender sand colour, baked over its 185 m disc
         static readonly int WorldToMap=Shader.PropertyToID("_JunctionWorldToMap");
+        static readonly int StoreSpill = Shader.PropertyToID("_JunctionStoreSpill");
+        static readonly int SheriffSpill = Shader.PropertyToID("_JunctionSheriffSpill");
+        static readonly int PyramidShadow = Shader.PropertyToID("_JunctionPyramidShadow");
+        static readonly int SurfaceDetail = Shader.PropertyToID("_JunctionSurfaceDetail");
+        static readonly int SurfaceStrength = Shader.PropertyToID("_JunctionSurfaceStrength");
+        static readonly int SaloonSpill = Shader.PropertyToID("_JunctionSaloonSpill");
+        static readonly int SphinxSpillLeft = Shader.PropertyToID("_JunctionSphinxSpillLeft");
+        static readonly int SphinxSpillRight = Shader.PropertyToID("_JunctionSphinxSpillRight");
+        static readonly int HallSpill = Shader.PropertyToID("_JunctionHallSpill");
+        // Porch lamp positions in the Paintover Match scene, converted to map space.
+        static readonly Vector3 StoreLamp = new(-37.4292f, 5.9632f, -3.2788f);
+        static readonly Vector3 SheriffLamp = new(-35.3670f, 5.4378f, 3.5554f);
         Material sky, sand, previousSky;
+        Texture2D surfaceDetail;
         public Shader steamShader;
         Material steamMaterial;
         GameObject sheet;
@@ -21,6 +34,65 @@ namespace DeadlyJenga.CandyArt
         Color oldSunColor;
         float oldSunIntensity;
         int decoratedRevision=-1;
+        int lightingRevision = -1;
+        Transform store, sheriff, saloon, sphinxChest, hall, capstone, baseCourse;
+        Vector3 localStoreLamp, localSheriffLamp, initialCapstone, initialBase;
+        Vector3 localSaloonLamp, localSphinxLeft, localSphinxRight, localHallLamp;
+
+        void ApplyLocalLighting(ISyncedWorld world)
+        {
+            if (lightingRevision != world.Revision)
+            {
+                var built = world.Root.Find("Sphinx Junction");
+                if (!built) return;
+                store = built.Find("General store frame/Visual");
+                sheriff = built.Find("Sheriff office frame/Visual");
+                saloon = built.Find("Saloon timber storey 0/Visual");
+                sphinxChest = built.Find("Sphinx torso bay 06/Visual");
+                hall = built.Find("Pyramid podium and hall floor/Visual");
+                capstone = built.Find("Great pyramid | teal band and gilded capstone");
+                baseCourse = built.Find("Great pyramid | course 00 | front face block 0");
+                if (store) localStoreLamp = store.InverseTransformPoint(transform.TransformPoint(StoreLamp));
+                if (sheriff) localSheriffLamp = sheriff.InverseTransformPoint(transform.TransformPoint(SheriffLamp));
+                localSaloonLamp = BindBlenderLamp(saloon, new Vector3(-24.899f, -4.038f, 5.687f));
+                localSphinxLeft = BindBlenderLamp(sphinxChest, new Vector3(-2.757f, -2.85f, 6.806f));
+                localSphinxRight = BindBlenderLamp(sphinxChest, new Vector3(2.757f, -2.85f, 6.806f));
+                localHallLamp = BindBlenderLamp(hall, new Vector3(34.986f, 11.868f, 6.7f));
+                if (capstone) initialCapstone = transform.InverseTransformPoint(capstone.position);
+                if (baseCourse) initialBase = transform.InverseTransformPoint(baseCourse.position);
+                lightingRevision = world.Revision;
+            }
+
+            SetSpill(StoreSpill, store, localStoreLamp, 4.1f);
+            SetSpill(SheriffSpill, sheriff, localSheriffLamp, 3.6f);
+            SetSpill(SaloonSpill, saloon, localSaloonLamp, 5.2f);
+            SetSpill(SphinxSpillLeft, sphinxChest, localSphinxLeft, 5.4f);
+            SetSpill(SphinxSpillRight, sphinxChest, localSphinxRight, 5.4f);
+            SetSpill(HallSpill, hall, localHallLamp, 8.5f);
+            // The broad silhouette is only valid while it still describes the pyramid.
+            float strength = 0;
+            if (capstone && baseCourse)
+            {
+                float movement = Mathf.Max(Vector3.Distance(initialCapstone, transform.InverseTransformPoint(capstone.position)),
+                    Vector3.Distance(initialBase, transform.InverseTransformPoint(baseCourse.position)));
+                strength = 1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.65f, 3.5f, movement));
+            }
+            Shader.SetGlobalFloat(PyramidShadow, strength);
+        }
+
+        Vector3 BindBlenderLamp(Transform visual, Vector3 blenderPosition)
+        {
+            if (!visual) return Vector3.zero;
+            var mapPosition = new Vector3(blenderPosition.x / 1.103f, (blenderPosition.z + .16f) / 1.142f, blenderPosition.y);
+            return visual.InverseTransformPoint(transform.TransformPoint(mapPosition));
+        }
+
+        static void SetSpill(int property, Transform visual, Vector3 lamp, float radius)
+        {
+            var position = visual ? visual.TransformPoint(lamp) : Vector3.zero;
+            Shader.SetGlobalVector(property, new Vector4(position.x, position.y, position.z, visual ? radius * radius : 0));
+        }
+
         void AddLettering(ISyncedWorld world)
         {
             if(decoratedRevision==world.Revision)return;
@@ -64,6 +136,8 @@ namespace DeadlyJenga.CandyArt
         }
         void Start()
         {
+            surfaceDetail = Resources.Load<Texture2D>("SphinxJunctionSurface");
+            PublishSurfaceDetail();
             previousSky=RenderSettings.skybox;
             sky=new Material(skyShader);
             sky.SetTexture("_MainTex",panorama);
@@ -85,7 +159,11 @@ namespace DeadlyJenga.CandyArt
             if(!sky) return;
             RenderSettings.skybox=sky;
             Shader.SetGlobalMatrix(WorldToMap,transform.worldToLocalMatrix);
-            if(Services.World is ISyncedWorld world && world.Root==transform)AddLettering(world);
+            if (Services.World is ISyncedWorld world && world.Root == transform)
+            {
+                AddLettering(world);
+                ApplyLocalLighting(world);
+            }
             if(!environment)
             {
                 environment=CandyEnvironment.ForMap(this);
@@ -115,8 +193,26 @@ namespace DeadlyJenga.CandyArt
                 environment.sandRenderer.forceRenderingOff=true;
             }
         }
+        void OnEnable() => PublishSurfaceDetail();
+
+        void PublishSurfaceDetail()
+        {
+            Shader.SetGlobalTexture(SurfaceDetail, surfaceDetail ? surfaceDetail : Texture2D.grayTexture);
+            Shader.SetGlobalFloat(SurfaceStrength, surfaceDetail ? 1 : 0);
+        }
+
         void OnDisable()
         {
+            Shader.SetGlobalVector(StoreSpill, Vector4.zero);
+            Shader.SetGlobalVector(SheriffSpill, Vector4.zero);
+            Shader.SetGlobalVector(SaloonSpill, Vector4.zero);
+            Shader.SetGlobalVector(SphinxSpillLeft, Vector4.zero);
+            Shader.SetGlobalVector(SphinxSpillRight, Vector4.zero);
+            Shader.SetGlobalVector(HallSpill, Vector4.zero);
+            Shader.SetGlobalFloat(PyramidShadow, 0);
+            Shader.SetGlobalFloat(SurfaceStrength, 0);
+            Shader.SetGlobalTexture(SurfaceDetail, Texture2D.grayTexture);
+            lightingRevision = -1;
             if(environment)
             {
                 environment.waterRenderer.enabled=previousWater;
