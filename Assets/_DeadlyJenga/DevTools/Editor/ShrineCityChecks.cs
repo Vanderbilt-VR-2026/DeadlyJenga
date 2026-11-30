@@ -500,6 +500,10 @@ namespace DeadlyJenga.DevTools.Editor
                 // The stand, sampling every joint each physics step: for each joint that breaks, its last force against its limit.
                 var watched = map.GetComponentsInChildren<FixedJoint>().ToList();
                 var lastForce = new Dictionary<FixedJoint, float>(); var lastLimit = new Dictionary<FixedJoint, float>(); var peakSeen = new Dictionary<FixedJoint, float>();
+                var lastTorque = new Dictionary<FixedJoint, float>(); var torqueLimit = new Dictionary<FixedJoint, float>();
+                // Unity reports the force that actually broke a joint to OnJointBreak on its body.
+                ShrineCityJointBreakLog.Entries.Clear();
+                foreach (var b in map.Bodies) if (b && !b.GetComponent<ShrineCityJointBreakLog>()) b.gameObject.AddComponent<ShrineCityJointBreakLog>();
                 var gone = new List<string>(); float firstBreak = -1, standStart = Time.time, speedAtBreak = 0;
                 // Names only; the limit is read every step (during the 4 s calibration every joint is unbreakable on purpose).
                 var watchedNames = watched.ToDictionary(j => j, j => $"{j.name}+{(j.connectedBody ? j.connectedBody.name : "?")}");
@@ -511,17 +515,19 @@ namespace DeadlyJenga.DevTools.Editor
                         if (j)
                         {
                             float force = j.currentForce.magnitude; lastForce[j] = force; lastLimit[j] = j.breakForce;
+                            lastTorque[j] = j.currentTorque.magnitude; torqueLimit[j] = j.breakTorque;
                             peakSeen[j] = Mathf.Max(peakSeen.TryGetValue(j, out var pk) ? pk : 0, force);
                             continue;
                         }
                         if (!watchedNames.ContainsKey(j) || gone.Count >= 200) continue;
                         if (firstBreak < 0) { firstBreak = Time.time - standStart; speedAtBreak = map.Bodies.Where(b => b && !b.isKinematic).Select(b => b.linearVelocity.magnitude).DefaultIfEmpty(0).Max(); }
-                        gone.Add($"{watchedNames[j]} limit={(lastLimit.TryGetValue(j, out var lim) ? lim : -1):F0}N lastForce={(lastForce.TryGetValue(j, out var f) ? f : -1):F0}N peakInStand={(peakSeen.TryGetValue(j, out var ps) ? ps : -1):F0}N at +{Time.time - standStart:F2}s");
+                        gone.Add($"{watchedNames[j]} limit={(lastLimit.TryGetValue(j, out var lim) ? lim : -1):F0}N lastForce={(lastForce.TryGetValue(j, out var f) ? f : -1):F0}N peakInStand={(peakSeen.TryGetValue(j, out var ps) ? ps : -1):F0}N torque={(lastTorque.TryGetValue(j, out var tq) ? tq : -1):F0}/{(torqueLimit.TryGetValue(j, out var tl) ? tl : -1):F0}Nm at +{Time.time - standStart:F2}s");
                         watchedNames.Remove(j);
                     }
                 }
                 Line($"TRANSFER {arm} sampled stand: first break at +{firstBreak:F2}s after the stand began, fastest body then {speedAtBreak:F2} m/s; breaks seen {gone.Count}");
                 foreach (var g in gone.Take(12)) Line($"  {arm} gone {g}");
+                Line($"TRANSFER {arm} OnJointBreak reports {ShrineCityJointBreakLog.Entries.Count}: " + string.Join("; ", ShrineCityJointBreakLog.Entries.Take(8)));
                 int armFell = map.Bodies.Select((b, k) => b && Vector3.Distance(b.position, copied[k]) > 1 ? 1 : 0).Sum();
                 int armBroken = copiedJoints - map.GetComponentsInChildren<FixedJoint>().Length;
                 Line($"TRANSFER {arm} stand: fell>1m={armFell} jointsBroken={armBroken} awake={Awake(map)} slept at t={(armTracker ? armTracker.SleptAt : -1):F1}s (still moving {(armTracker ? armTracker.StillMoving : -1)})" +
@@ -913,4 +919,11 @@ namespace DeadlyJenga.DevTools.Editor
     }
 
     public sealed class ShrineCityChecksDriver : MonoBehaviour { }
+
+    // Test-only: records the force Unity reports when a joint on this body breaks.
+    public sealed class ShrineCityJointBreakLog : MonoBehaviour
+    {
+        public static readonly List<string> Entries = new List<string>();
+        void OnJointBreak(float breakForce) { if (Entries.Count < 400) Entries.Add($"{name} broke at {breakForce:F0}N t={Time.time:F2}"); }
+    }
 }
