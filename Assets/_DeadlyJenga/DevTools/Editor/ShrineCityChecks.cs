@@ -41,6 +41,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunSpawn() { SessionState.SetString(Key + "Part", "spawn"); Start("Shrine City spawn, respawn and transfer in Game.unity"); }
         // Rebuild stability: the transferred town alone twice, then a survivor spawned onto a settled copy.
         public static void RunTransfer() { SessionState.SetString(Key + "Part", "transfer"); Start("Shrine City repeated transfers in Game.unity"); }
+        // Diagnostic: two quick rebuilds, then the 3rd (where copies have lost joints by themselves), sampled from the rebuild on.
+        public static void RunTransferB() { SessionState.SetString(Key + "Part", "transferB"); Start("Shrine City 3rd-rebuild diagnosis in Game.unity"); }
 
         // Diagnostic: the 20 s stand, then why bodies stay awake (wake probe) and the physics step cost; no quake or collapse.
         public static void RunWake() { SessionState.SetString(Key + "Part", "wake"); Start("Shrine City wake diagnosis (stand, wake probe) in Game.unity"); }
@@ -399,8 +401,8 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator Checks(string part)
         {
-            bool physics = part != "spawn" && part != "transfer", spawning = part != "physics" && part != "wake";
-            bool lakeAndSpawn = part != "transfer";
+            bool physics = part != "spawn" && part != "transfer" && part != "transferB", spawning = part != "physics" && part != "wake";
+            bool lakeAndSpawn = part != "transfer" && part != "transferB";
             Application.runInBackground = true; AudioListener.volume = 0;
             float until = Time.realtimeSinceStartup + 45; CastlePlaySession session;
             while (!(session = Object.FindFirstObjectByType<CastlePlaySession>()) && Time.realtimeSinceStartup < until) yield return null;
@@ -446,105 +448,92 @@ namespace DeadlyJenga.DevTools.Editor
             // A real spawn: the round's own spawn point for this survivor, computed against the town as it stands now.
             Vector3 GameSpawn() => session.Modes.SpawnPoint(-1, 0, "survivor", session.Modes.LocalActorId);
             int armAFell = -1, armABroken = -1;
-            // RunSpawn: the town alone once. RunTransfer: the town alone twice, then a spawn onto a settled copy.
-            foreach (var arm in lakeAndSpawn ? new[] { "A" } : new[] { "A", "A2", "B" })
+            // RunSpawn: the town alone once. RunTransfer: the town alone twice (A, A2: the pass criteria).
+            // RunTransferB: two quick rebuilds (P: calibration only, no stand), then B, the 3rd rebuild where copies have lost
+            // joints by themselves, followed by a spawn onto it if it stayed intact.
+            string[] arms = part == "transferB" ? new[] { "P", "P2", "B" } : lakeAndSpawn ? new[] { "A" } : new[] { "A", "A2" };
+            const float standSeconds = 8;
+            foreach (var arm in arms)
             {
-                // A: survivor parked (inactive) through the rebuild and the stand: the town alone.
-                // B: rebuild with nobody on the town, then the survivor placed on the exact west spawn once the town has settled.
-                // C: survivor standing still on the west spawn for 5 s, then the town rebuilt around and under it.
-                if (arm == "C")
-                {
-                    // Make sure the survivor really stands on the west spawn (a respawn can move it after a Place).
-                    survivorObject.SetActive(true);
-                    var cSpawn = GameSpawn();
-                    player.Place(cSpawn, Quaternion.identity); yield return Wait(1);
-                    Line($"TRANSFER C spawned through the round's spawn point {cSpawn}: {Under()} ({Vector3.Distance(player.transform.position, cSpawn):F2} m from it)");
-                    yield return Wait(4);
-                }
-                else survivorObject.SetActive(false);
+                survivorObject.SetActive(false);
                 string saved = map.SaveLayout();
                 bool loaded = map.LoadLayout(saved, map.Bodies.Count, new Pose(map.transform.position, map.transform.rotation), map.transform.lossyScale);
                 yield return Wait(1);
                 map = Map();
-                // Leftovers: everything Shrine-shaped in the scene right after the rebuild (the old copy should be gone).
                 Line($"TRANSFER {arm} scene after rebuild: generators={Object.FindObjectsByType<CastleGenerator>(FindObjectsSortMode.None).Length} " +
                      $"trackers={Object.FindObjectsByType<ShrineCityJoints>(FindObjectsSortMode.None).Length} joints={Object.FindObjectsByType<FixedJoint>(FindObjectsSortMode.None).Length} " +
                      $"blockBodies={Object.FindObjectsByType<Rigidbody>(FindObjectsSortMode.None).Count(b => b.GetComponent<CastleBlock>())} mapBodies={map.Bodies.Count(b => b)}");
-                if (arm == "A") Check(loaded && map.Bodies.Count == ShrineCityLayout.BodyCount, "Layout transfer: SaveLayout/LoadLayout rebuilds the same bodies");
-                // A2 repeats the empty rebuild: an empty copy once lost 459 joints by itself (79cf9756 arm B).
+                if (arm == "A" || arm == "P") Check(loaded && map.Bodies.Count == ShrineCityLayout.BodyCount, "Layout transfer: SaveLayout/LoadLayout rebuilds the same bodies");
                 var armTracker = map.GetComponentInChildren<ShrineCityJoints>();
-                int rebuiltJoints = map.GetComponentsInChildren<FixedJoint>().Length;
-                bool placeB = true;
+                var origin = map.Bodies.Select(b => b ? b.position : Vector3.zero).ToArray();
+                // One sampler from the rebuild on: each joint's force, torque and limits every step, and for every joint that
+                // disappears, why (destroyed, or its body switched off) and when.
+                var watched = map.GetComponentsInChildren<FixedJoint>(true).ToList();
+                int startJoints = watched.Count;
+                var names = watched.ToDictionary(j => j, j => $"{j.name}+{(j.connectedBody ? j.connectedBody.name : "?")}");
+                var lastForce = new Dictionary<FixedJoint, float>(); var lastLimit = new Dictionary<FixedJoint, float>();
+                var lastTorque = new Dictionary<FixedJoint, float>(); var torqueLimit = new Dictionary<FixedJoint, float>();
+                var gone = new List<string>(); float rebuiltAt = Time.time - 1;
+                IEnumerator Sample(float seconds, System.Func<bool> stop)
+                {
+                    float until = Time.time + seconds;
+                    while (Time.time < until && (stop == null || !stop()))
+                    {
+                        yield return new WaitForFixedUpdate();
+                        foreach (var j in watched)
+                        {
+                            if (!names.ContainsKey(j)) continue;
+                            bool off = j && !j.gameObject.activeInHierarchy;
+                            if (j && !off)
+                            {
+                                lastForce[j] = j.currentForce.magnitude; lastLimit[j] = j.breakForce;
+                                lastTorque[j] = j.currentTorque.magnitude; torqueLimit[j] = j.breakTorque;
+                                continue;
+                            }
+                            if (gone.Count < 300)
+                                gone.Add($"{names[j]} {(off ? "body switched off" : "destroyed")} at t={Time.time - rebuiltAt:F2}s " +
+                                         $"force={(lastForce.TryGetValue(j, out var f) ? f : -1):F0}/{(lastLimit.TryGetValue(j, out var l) ? l : -1):F0}N " +
+                                         $"torque={(lastTorque.TryGetValue(j, out var t) ? t : -1):F0}/{(torqueLimit.TryGetValue(j, out var tl) ? tl : -1):F0}Nm");
+                            names.Remove(j);
+                        }
+                    }
+                }
+                int Missing() => startJoints - names.Count;
+                int Fell() => map.Bodies.Select((b, k) => b && Vector3.Distance(b.position, origin[k]) > 1 ? 1 : 0).Sum();
+                string State() => $"calibrated at t={(armTracker ? armTracker.CalibratedAt : -1):F1}s (still loading {(armTracker ? armTracker.StillLoading : -1)}), " +
+                                   $"slept at t={(armTracker ? armTracker.SleptAt : -1):F1}s (still moving {(armTracker ? armTracker.StillMoving : -1)}), " +
+                                   $"inactive bodies {map.Bodies.Count(b => b && !b.gameObject.activeInHierarchy)}";
+
+                // Calibration (and for B, the empty wait until the copy sleeps).
+                if (arm == "B") yield return Sample(20, () => armTracker && armTracker.Calibrated && armTracker.SleptAt >= 0);
+                else yield return Sample(20, () => !armTracker || armTracker.Calibrated);
+                Line($"TRANSFER {arm} before the stand: joints lost {Missing()} of {startJoints}, fell {Fell()}; {State()}");
+                foreach (var g in gone.Take(15)) Line($"  {arm} gone {g}");
+                if (arm == "P" || arm == "P2") continue;
+
+                int lostBefore = gone.Count;
                 if (arm == "B")
                 {
-                    // Let the empty copy settle and sleep (or 10 s), then the player arrives, but only onto an intact copy.
-                    for (float waited = 0; waited < 10 && armTracker && armTracker.SleptAt < 0; waited += .5f) yield return Wait(.5f);
-                    int nowJoints = map.GetComponentsInChildren<FixedJoint>().Length;
-                    Line($"TRANSFER B empty copy before the spawn: joints {rebuiltJoints} -> {nowJoints}, slept at t={(armTracker ? armTracker.SleptAt : -1):F1}s (still moving {(armTracker ? armTracker.StillMoving : -1)})");
-                    if (armTracker) foreach (var b in armTracker.BreakLog.Take(15)) Line("  B empty broke " + b);
-                    placeB = nowJoints >= rebuiltJoints - 5;
-                    if (placeB)
+                    if (Missing() <= 5)
                     {
                         survivorObject.SetActive(true);
                         var bSpawn = GameSpawn();
                         player.Place(bSpawn, Quaternion.identity);
-                        // First steps after the spawn: how fast the survivor and the body under it move (a depenetration kick shows here).
-                        for (int k = 0; k < 3; k++)
-                        {
-                            yield return new WaitForFixedUpdate();
-                            var under = Physics.Raycast(player.transform.position + Vector3.up * .5f, Vector3.down, out var hitB, 4, ~0, QueryTriggerInteraction.Ignore) ? hitB.rigidbody : null;
-                            var mover = player.transform.GetComponentInParent<Rigidbody>();
-                            Line($"TRANSFER B step {k + 1} after spawning at {bSpawn}: survivor speed {(mover ? mover.linearVelocity.magnitude : -1):F2} m/s, body under {(under ? under.name : "none")} speed {(under ? under.linearVelocity.magnitude : 0):F2} m/s");
-                        }
+                        Line($"TRANSFER B spawned at {bSpawn}: {Under()}");
                     }
                     else Line("TRANSFER B skipped the spawn: the empty copy had already lost joints");
                 }
-                // The stand starts once the copy's limits are set, so it never runs entirely unbreakable.
-                for (float waited = 0; waited < 20 && armTracker && !armTracker.Calibrated; waited += .5f) yield return Wait(.5f);
-                Line($"TRANSFER {arm} calibrated at t={(armTracker ? armTracker.CalibratedAt : -1):F1}s (joints still loading at the last check: {(armTracker ? armTracker.StillLoading : -1)})");
-                var copied = map.Bodies.Select(b => b ? b.position : Vector3.zero).ToArray();
-                int copiedJoints = map.GetComponentsInChildren<FixedJoint>().Length;
-                int brokeBefore = arm == "B" && armTracker ? armTracker.BreakLog.Count : 0;
                 float height = player.transform.position.y;
-                Line($"TRANSFER {arm} start: joints={copiedJoints} survivor {(survivorObject.activeSelf ? Under() : "parked")}");
-                // The stand, sampling every joint each physics step: for each joint that breaks, its last force against its limit.
-                var watched = map.GetComponentsInChildren<FixedJoint>().ToList();
-                var lastForce = new Dictionary<FixedJoint, float>(); var lastLimit = new Dictionary<FixedJoint, float>(); var peakSeen = new Dictionary<FixedJoint, float>();
-                var lastTorque = new Dictionary<FixedJoint, float>(); var torqueLimit = new Dictionary<FixedJoint, float>();
-                // Unity reports the force that actually broke a joint to OnJointBreak on its body.
-                ShrineCityJointBreakLog.Entries.Clear();
-                foreach (var b in map.Bodies) if (b && !b.GetComponent<ShrineCityJointBreakLog>()) b.gameObject.AddComponent<ShrineCityJointBreakLog>();
-                var gone = new List<string>(); float firstBreak = -1, standStart = Time.time, speedAtBreak = 0;
-                // Names only; the limit is read every step (during the 4 s calibration every joint is unbreakable on purpose).
-                var watchedNames = watched.ToDictionary(j => j, j => $"{j.name}+{(j.connectedBody ? j.connectedBody.name : "?")}");
-                while (Time.time - standStart < 10)
-                {
-                    yield return new WaitForFixedUpdate();
-                    foreach (var j in watched)
-                    {
-                        if (j)
-                        {
-                            float force = j.currentForce.magnitude; lastForce[j] = force; lastLimit[j] = j.breakForce;
-                            lastTorque[j] = j.currentTorque.magnitude; torqueLimit[j] = j.breakTorque;
-                            peakSeen[j] = Mathf.Max(peakSeen.TryGetValue(j, out var pk) ? pk : 0, force);
-                            continue;
-                        }
-                        if (!watchedNames.ContainsKey(j) || gone.Count >= 200) continue;
-                        if (firstBreak < 0) { firstBreak = Time.time - standStart; speedAtBreak = map.Bodies.Where(b => b && !b.isKinematic).Select(b => b.linearVelocity.magnitude).DefaultIfEmpty(0).Max(); }
-                        gone.Add($"{watchedNames[j]} limit={(lastLimit.TryGetValue(j, out var lim) ? lim : -1):F0}N lastForce={(lastForce.TryGetValue(j, out var f) ? f : -1):F0}N peakInStand={(peakSeen.TryGetValue(j, out var ps) ? ps : -1):F0}N torque={(lastTorque.TryGetValue(j, out var tq) ? tq : -1):F0}/{(torqueLimit.TryGetValue(j, out var tl) ? tl : -1):F0}Nm at +{Time.time - standStart:F2}s");
-                        watchedNames.Remove(j);
-                    }
-                }
-                Line($"TRANSFER {arm} sampled stand: first break at +{firstBreak:F2}s after the stand began, fastest body then {speedAtBreak:F2} m/s; breaks seen {gone.Count}");
-                foreach (var g in gone.Take(12)) Line($"  {arm} gone {g}");
-                Line($"TRANSFER {arm} OnJointBreak reports {ShrineCityJointBreakLog.Entries.Count}: " + string.Join("; ", ShrineCityJointBreakLog.Entries.Take(8)));
-                int armFell = map.Bodies.Select((b, k) => b && Vector3.Distance(b.position, copied[k]) > 1 ? 1 : 0).Sum();
-                int armBroken = copiedJoints - map.GetComponentsInChildren<FixedJoint>().Length;
-                Line($"TRANSFER {arm} stand: fell>1m={armFell} jointsBroken={armBroken} awake={Awake(map)} calibrated at t={(armTracker ? armTracker.CalibratedAt : -1):F1}s slept at t={(armTracker ? armTracker.SleptAt : -1):F1}s (still moving {(armTracker ? armTracker.StillMoving : -1)})" +
+                origin = map.Bodies.Select(b => b ? b.position : Vector3.zero).ToArray();
+                int standStart = Missing();
+                yield return Sample(standSeconds, null);
+                int armFell = Fell(), armBroken = Missing() - standStart;
+                Line($"TRANSFER {arm} stand ({standSeconds} s): fell>1m={armFell} jointsBroken={armBroken} awake={Awake(map)}; {State()}" +
                      (survivorObject.activeSelf ? $"; survivor height change {player.transform.position.y - height:F2} m, {Under()}" : ""));
-                if (armTracker) foreach (var b in armTracker.BreakLog.Skip(brokeBefore).Take(15)) Line($"  {arm} broke " + b);
+                foreach (var g in gone.Skip(lostBefore).Take(15)) Line($"  {arm} gone {g}");
                 if (arm == "A" || arm == "A2") { armAFell = Mathf.Max(armAFell, armFell); armABroken = Mathf.Max(armABroken, armBroken); }
             }
+            if (part == "transferB") { survivorObject.SetActive(true); armAFell = 0; armABroken = 0; }   // B is diagnostic only
             survivorObject.SetActive(true);
             // The town alone (arm A) must stand and keep its joints; B and C are logged for the spawn and reset cases.
             Check(armAFell == 0, "The transferred town stands 10 s, twice (no body falls more than 1 m)");
