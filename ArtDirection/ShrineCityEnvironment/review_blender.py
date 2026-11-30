@@ -101,30 +101,53 @@ for m in b.data.materials:
     nt=m.node_tree
     p=next(n for n in nt.nodes if n.type=='BSDF_PRINCIPLED')
     p.inputs['Base Color'].default_value=(.023,.071,.086,1)
-    p.inputs['Roughness'].default_value=.24
-    p.inputs['Metallic'].default_value=.28
+    p.inputs['Roughness'].default_value=.19
+    p.inputs['Metallic'].default_value=.20
     for n in nt.nodes:
         if n.type=='BUMP': n.inputs['Strength'].default_value=.31; n.inputs['Distance'].default_value=.045
 
-# The mountains in the Unity panorama are the same visual source used by the lake.
-# The existing Blender Fuji and moon silhouettes remain in the staging file.
+# Match the cool sky and lantern balance while keeping the existing scenic meshes.
 world = scene.world
-world.use_nodes=True
-nt=world.node_tree
-bg=next(n for n in nt.nodes if n.type=='BACKGROUND')
-tex=nt.nodes.new('ShaderNodeTexEnvironment')
-tex.image=images['Fuji Night']
-tex.projection='EQUIRECTANGULAR'
-nt.links.new(tex.outputs['Color'],bg.inputs[0])
-bg.inputs[1].default_value=.65
+world.use_nodes = True
+nodes, links = world.node_tree.nodes, world.node_tree.links
+background = next(node for node in nodes if node.type == 'BACKGROUND')
+output = next(node for node in nodes if node.type == 'OUTPUT_WORLD')
+panorama = nodes.new('ShaderNodeTexEnvironment')
+panorama.image = images['Fuji Night']
+panorama.projection = 'EQUIRECTANGULAR'
+links.new(panorama.outputs['Color'], background.inputs['Color'])
+background.inputs['Strength'].default_value = .95
+
+# Diffuse bounce needs more light than the camera-visible night palette.
+fill = nodes.new('ShaderNodeBackground')
+fill.inputs['Color'].default_value = (.27,.37,.57,1)
+fill.inputs['Strength'].default_value = .54
+path = nodes.new('ShaderNodeLightPath')
+mix = nodes.new('ShaderNodeMixShader')
+links.new(path.outputs['Is Diffuse Ray'], mix.inputs[0])
+links.new(background.outputs[0], mix.inputs[1])
+links.new(fill.outputs[0], mix.inputs[2])
+links.new(mix.outputs[0], output.inputs['Surface'])
 for light in b.data.lights:
-    if light.type=='SUN':
-        light.color=(.57,.70,1)
-        light.energy=1.35
-        light.angle=.17
-    elif light.type=='AREA':
-        light.color=(1,.63,.31)
-        light.energy*=.83
+    if light.type == 'SUN':
+        light.color = (.63,.76,1)
+        light.energy = 1.65
+        light.angle = .17
+    elif light.type == 'AREA':
+        light.color = (1,.67,.40)
+        light.energy *= 1.45
+
+for material in b.data.materials:
+    if material.library or not material.node_tree:
+        continue
+    name = material.name.lower()
+    if name not in ('far fuji blue', 'moonlit snow'):
+        continue
+    shader = next((node for node in material.node_tree.nodes if node.type == 'BSDF_PRINCIPLED'), None)
+    if shader:
+        shader.inputs['Base Color'].default_value = (
+            (.095,.142,.22,1) if name == 'moonlit snow' else (.035,.069,.133,1)
+        )
 
 assert inventory()==before
 b.context.preferences.filepaths.save_version=0
