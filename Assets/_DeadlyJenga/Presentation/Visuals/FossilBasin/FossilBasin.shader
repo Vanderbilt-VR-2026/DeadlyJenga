@@ -100,7 +100,7 @@ Shader "DeadlyJenga/Fossil Basin"
                 float3 mineralColor=lerp(float3(.50,.47,.40),float3(.78,.73,.62),mineralRamp);
                 float broadFade=1-smoothstep(.34,1.1,length(fwidth(grain))*7);
                 float fineFade=1-smoothstep(.34,1.1,length(fwidth(grain))*28);
-                float height=(weather-.5)*.065*broadFade+(fine-.5)*.012*fineFade;
+                float height=(weather-.5)*.036*broadFade+(fine-.5)*.014*fineFade;
                 float3 dx=ddx(i.world),dy=ddy(i.world);
                 float3 reliefNormal=boneNormal(n,dx,dy,height);
                 // Negative normal divergence marks recessed parts of the curved bone.
@@ -125,7 +125,8 @@ Shader "DeadlyJenga/Fossil Basin"
                 float rolloff=excess-(excess/(1+5.5*excess));
                 surface*=1-bone*rolloff/max(peak,.001);
                 // Keep the mineral variation visible through the highlight shoulder.
-                float3 relief=mineralColor/float3(.64,.60,.51);
+                float nearDetail=1-smoothstep(15,46,length(i.world-GetCameraPositionWS()));
+                float3 relief=lerp(1,mineralColor/float3(.64,.60,.51),lerp(.18,.64,nearDetail));
                 relief*=1-.28*crevice-.10*(1-shadow);
                 surface*=lerp(1,relief,bone*.74);
                 return half4(surface+glass*pigment*1.8,1);
