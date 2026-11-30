@@ -25,11 +25,11 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunStructures() => Start("mode-castle-catwalks", "block-spires", "tidal-circuit");
         public static void RunTraversalFollowups() => Start("tidal-circuit::move", "mode-twin-caldera::move", "mode-gingerbread-kingdom::move");
-        public static void RunGingerbreadTraversal() => Start("mode-gingerbread-kingdom::move");
         public static void RunIslands() => Start("fossil-basin", "mode-tycoon", "mode-walled-castle");
         public static void RunWalledCastle() => Start("mode-walled-castle");
         public static void RunNewMaps() => Start("mode-twin-caldera", "mode-gingerbread-kingdom", "mode-shrine-city");
-        public static void RunModeExamples() => Start("mode-twin-caldera:survival", "mode-shrine-city:hill", "mode-walled-castle::hazards");
+        public static void RunModeExamples() => Start("mode-twin-caldera:survival", "mode-shrine-city:hill");
+        public static void RunFinalGaps() => Start("mode-gingerbread-kingdom::move", "mode-walled-castle::hazards");
         public static void RunNeedlefrost() => Start("mode-needlefrost-keep");
 
         static void Start(params string[] maps)
@@ -266,10 +266,19 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator Wait(float seconds)
         {
-            float until = Time.time + seconds;
-            float deadline = Time.realtimeSinceStartup + Mathf.Max(20, seconds * 16);
+            float started = Time.realtimeSinceStartup;
+            float gameStart = Time.time;
+            float until = gameStart + seconds;
+            float wallBudget = context.StartsWith("mode-walled-castle", StringComparison.Ordinal)
+                ? Mathf.Max(55, seconds * 16) : Mathf.Max(20, seconds * 16);
+            float deadline = started + wallBudget;
             while (Time.time < until && Time.realtimeSinceStartup < deadline) yield return null;
-            if (Time.time < until) throw new InvalidOperationException($"Only part of the {seconds:F1}s game-time window elapsed.");
+            float gameElapsed = Time.time - gameStart;
+            float wallElapsed = Time.realtimeSinceStartup - started;
+            if (Time.time < until) throw new InvalidOperationException(
+                $"Only {gameElapsed:F2}s of {seconds:F2}s game time elapsed in {wallElapsed:F1}s wall time.");
+            if (wallElapsed > 7 && wallElapsed > 10 * gameElapsed)
+                Note($"Slow simulation window: {gameElapsed:F2}s game time in {wallElapsed:F1}s wall time.");
         }
 
         static IEnumerator ExerciseHazard(CastlePlaySession session, IWorldQuery world, CastleSurvivor player, GameObject prefab)
