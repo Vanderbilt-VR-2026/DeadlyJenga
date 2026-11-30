@@ -8,6 +8,7 @@ using DeadlyJenga.Core;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 using Object = UnityEngine.Object;
 
 namespace DeadlyJenga.DevTools.Editor
@@ -176,6 +177,8 @@ namespace DeadlyJenga.DevTools.Editor
             Check(session.Modes.Frame.phase == RoundPhase.Playing, $"A real {session.Modes.Rules.mode} round is playing");
             session.SetMenu(false); if (session.Social != null) session.Social.VoiceEnabled = false;
             camera = new GameObject("Gingerbread match camera").AddComponent<Camera>();
+            camera.allowHDR = true;
+            camera.GetUniversalAdditionalCameraData().renderPostProcessing = true;
             camera.enabled = false; camera.farClipPlane = 500; camera.nearClipPlane = .05f;
             int jointsStart = map.GetComponentsInChildren<FixedJoint>().Length;
             Line($"MATCH mode={session.Modes.Rules.mode} bodies={map.Blocks.Count} joints={jointsStart} starting overlaps ignored={map.StartingOverlapCount} bots={session.SurvivorBots?.Members?.Count() ?? 0}");
@@ -408,7 +411,8 @@ namespace DeadlyJenga.DevTools.Editor
                 .Where(r => r.enabled && !r.GetComponentInParent<GingerbreadKingdom>()).Distinct().ToList();
             foreach (var c in canvases) c.enabled = false;
             foreach (var r in frames) r.enabled = false;
-            try { MapLiveCapture.RenderNow(camera, 1440, 960, path); }
+            int width = VisualOnly || !Imported ? 3840 : 1440;
+            try { MapLiveCapture.RenderNow(camera, width, width * 2 / 3, path); }
             finally { foreach (var c in canvases) if (c) c.enabled = true; foreach (var r in frames) if (r) r.enabled = true; }
             Debug.Log("CAPTURE FILE " + path);
         }

@@ -26,6 +26,8 @@ namespace DeadlyJenga.CandyArt
         public Color spillColor=new Color(1,.62f,.3f);
         public float spillRange=7,spillIntensity=2;
         public int spillLights=48;
+        public bool placeSpillAtGlass;
+        [Range(0, 1)] public float desktopWindowBloom;
         // Quest fallback: realtime point lights are costly in VR, so by default the lit glass alone carries the glow there.
         public bool spillInVR;
         // How many of the local lights nearest the viewer stay on (desktop / VR).
@@ -38,6 +40,8 @@ namespace DeadlyJenga.CandyArt
         readonly List<(MeshRenderer surface, Light window, Vector3 start)> groundSpill=new();
         Mesh groundSpillQuad;
         Material groundSpillMaterial;
+        Volume generatedGrade;
+        VolumeProfile windowGrade;
         Light[] authoredLights;
         struct HiddenRenderer { public Renderer renderer; public bool enabled; }
         sealed class EnvironmentState
@@ -78,7 +82,10 @@ namespace DeadlyJenga.CandyArt
             var clusters=new Dictionary<Vector3Int,(Renderer first,Vector3 sum,int count)>();
             foreach(var renderer in GetComponentsInChildren<MeshRenderer>())
             {
-                if(Array.IndexOf(renderer.sharedMaterials,windowGlass)<0)continue;
+                var materials = renderer.sharedMaterials;
+                if(Array.IndexOf(materials,windowGlass)<0)continue;
+                if (placeSpillAtGlass && FindGlassSpill(renderer, materials, clusters))
+                    continue;
                 var b=renderer.bounds;var key=Vector3Int.FloorToInt(b.center/8);
                 // Just outside the building on the side facing the town centre, at window height, so it lights the street.
                 var inward=Vector3.ProjectOnPlane(transform.position-b.center,Vector3.up);
@@ -86,19 +93,61 @@ namespace DeadlyJenga.CandyArt
                 clusters[key]=clusters.TryGetValue(key,out var c)?(c.first,c.sum+at,c.count+1):(renderer,at,1);
             }
             int made=0;
-            foreach(var c in clusters.Values)
+            var ordered = new List<(Renderer first, Vector3 sum, int count)>(clusters.Values);
+            if (placeSpillAtGlass)
+                ordered.Sort((a, b) => (a.sum.y / a.count).CompareTo(b.sum.y / b.count));
+            foreach(var c in ordered)
             {
                 if(made++>=spillLights)break;
                 var go=new GameObject("Window spill");go.transform.SetParent(c.first.transform,false);go.transform.position=c.sum/c.count;
                 var light=go.AddComponent<Light>();light.type=LightType.Point;light.color=spillColor;light.range=spillRange;
                 light.intensity=spillIntensity;light.shadows=LightShadows.None;light.renderMode=LightRenderMode.ForcePixel;spill.Add(light);
                 light.enabled = !vr || spillInVR;
-                if (c.first.bounds.min.y <= transform.position.y + 2.4f)
+                if (placeSpillAtGlass ? go.transform.position.y <= transform.position.y + 3.3f
+                    : c.first.bounds.min.y <= transform.position.y + 2.4f)
                     AddGroundSpill(light, c.first.bounds.center);
             }
             if(authoredLights==null)authoredLights=localLights;
             var all=new Light[authoredLights.Length+spill.Count];authoredLights.CopyTo(all,0);spill.CopyTo(all,authoredLights.Length);
             localLights=all;lightOrder=new int[all.Length];for(int i=0;i<lightOrder.Length;i++)lightOrder[i]=i;
+        }
+        bool FindGlassSpill(MeshRenderer renderer, Material[] materials,
+            Dictionary<Vector3Int, (Renderer first, Vector3 sum, int count)> clusters)
+        {
+            var filter = renderer.GetComponent<MeshFilter>();
+            var mesh = filter ? filter.sharedMesh : null;
+            if (!mesh || !mesh.isReadable) return false;
+
+            var vertices = mesh.vertices;
+            var matrix = renderer.localToWorldMatrix;
+            for (int slot = 0; slot < materials.Length && slot < mesh.subMeshCount; slot++)
+            {
+                if (materials[slot] != windowGlass || mesh.GetTopology(slot) != MeshTopology.Triangles) continue;
+                var indices = mesh.GetTriangles(slot);
+                for (int i = 0; i < indices.Length; i += 3)
+                {
+                    var a = matrix.MultiplyPoint3x4(vertices[indices[i]]);
+                    var b = matrix.MultiplyPoint3x4(vertices[indices[i + 1]]);
+                    var c = matrix.MultiplyPoint3x4(vertices[indices[i + 2]]);
+                    var cross = Vector3.Cross(b - a, c - a);
+                    float area = cross.magnitude;
+                    if (area < .075f || Mathf.Abs(cross.y) > .35f * area) continue;
+
+                    var center = (a + b + c) / 3f;
+                    var outward = Vector3.ProjectOnPlane(cross, Vector3.up).normalized;
+                    var offset = center + outward * 1.1f;
+                    // Thin panes may have a back face buried behind their frame.
+                    if (Physics.Linecast(center + outward * .06f, offset, out var hit, ~0, QueryTriggerInteraction.Ignore)
+                        && hit.transform.IsChildOf(transform))
+                        continue;
+
+                    var key = Vector3Int.FloorToInt(offset / 4.5f);
+                    clusters[key] = clusters.TryGetValue(key, out var cluster)
+                        ? (cluster.first, cluster.sum + offset, cluster.count + 1)
+                        : (renderer, offset, 1);
+                }
+            }
+            return true;
         }
         void AddGroundSpill(Light window, Vector3 facade)
         {
@@ -145,6 +194,19 @@ namespace DeadlyJenga.CandyArt
         void OnEnable()
         {
             if(!Application.isPlaying)return;
+            if (!desktopGrade && desktopWindowBloom > 0)
+            {
+                generatedGrade = gameObject.AddComponent<Volume>();
+                generatedGrade.isGlobal = true;
+                generatedGrade.priority = 12;
+                windowGrade = ScriptableObject.CreateInstance<VolumeProfile>();
+                generatedGrade.sharedProfile = windowGrade;
+                var bloom = windowGrade.Add<Bloom>();
+                bloom.threshold.Override(.92f);
+                bloom.intensity.Override(desktopWindowBloom);
+                bloom.scatter.Override(.62f);
+                desktopGrade = generatedGrade;
+            }
             previousSky=RenderSettings.skybox;previousFog=RenderSettings.fog;previousFogColor=RenderSettings.fogColor;
             previousStart=RenderSettings.fogStartDistance;previousEnd=RenderSettings.fogEndDistance;previousFogMode=RenderSettings.fogMode;
             previousAmbientMode=RenderSettings.ambientMode;previousSkyColor=RenderSettings.ambientSkyColor;
@@ -227,6 +289,13 @@ namespace DeadlyJenga.CandyArt
             ClearGroundSpill();
             if (groundSpillQuad) Destroy(groundSpillQuad);
             if (groundSpillMaterial) Destroy(groundSpillMaterial);
+            if (generatedGrade)
+            {
+                generatedGrade.enabled = false;
+                Destroy(generatedGrade);
+                Destroy(windowGrade);
+                desktopGrade = null;
+            }
             if(authoredLights!=null){localLights=authoredLights;authoredLights=null;}
             foreach(var item in hidden)if(item.renderer)item.renderer.enabled=item.enabled;hidden.Clear();
             foreach(var item in environments)
