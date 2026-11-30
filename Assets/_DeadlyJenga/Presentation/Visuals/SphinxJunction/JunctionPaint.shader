@@ -35,6 +35,7 @@ Shader "DeadlyJenga/Sphinx Junction/Painted masonry"
  +Glow(c,float3(255,90,26),float3(12,.84,.12))              // glowing coals
  +Glow(c,float3(242,181,60),float3(.4,.17,.012))            // heaped gold
  +Glow(c,float3(54,183,176),float3(.018,.38,.32))           // sun-pool water
+ +Glow(c,float3(242,214,168),float3(.95,.51,.27))           // warm interiors seen through storefront glass
  +Glow(c,float3(239,230,208),float3(.6,.41,.21));           // candle wax
  }
  float4 frag(Vary i,bool front:SV_IsFrontFace):SV_Target {
