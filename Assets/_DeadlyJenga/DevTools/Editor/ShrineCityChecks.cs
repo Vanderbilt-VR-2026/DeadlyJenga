@@ -64,6 +64,10 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunMatchFlow() => StartFlow("");
         // Split for the 10-minute test cap: art, captures, spawn and respawn on the intact town ...
         public static void RunMatchArt() => StartFlow("art");
+
+        public static void RunMatchEye() => StartFlow("eye");
+
+        public static void RunSurfaceReview() => StartFlow("surface");
         // ... and the menu Earthquake with the post-quake checks and captures.
         public static void RunMatchQuake() => StartFlow("quake");
 
@@ -714,6 +718,21 @@ namespace DeadlyJenga.DevTools.Editor
             int joints = map.GetComponentsInChildren<FixedJoint>().Length;
             Line($"MATCH map={MatchSetup.MapId} mode={session.Modes.Rules.mode} bodies={map.Bodies.Count} joints={joints} bots={session.SurvivorBots?.Members?.Count() ?? 0}");
             PhysicsFingerprint(map);
+            if (part == "eye" || part == "surface")
+            {
+                yield return Wait(2);
+                if (part == "surface")
+                {
+                    ArtChecks(map, "surface review");
+                    ReportSurfaceFinish(map);
+                    CheckLit(CaptureStreet(map, "ShrineCity-Match-Street-Intact.png"), "torii surface review");
+                    CheckLit(Capture(map, "ShrineCity-Match-Overview-Intact.png"), "overview lighting review");
+                    CheckLit(CaptureShore(map, "ShrineCity-Match-Shoreline-Intact.png"), "shoreline lighting review");
+                }
+                float eyeWater = CaptureDrySpawn(session, map);
+                yield return LakeAndRespawn(session, map, eyeWater);
+                yield break;
+            }
             yield return Timed("round start", intact ? 5 : 4.5f);   // joints calibrate after 4 s
             Line($"SLEEP at round start: awake={Awake(map)} of {map.Bodies.Count(b => b && !b.isKinematic)} dynamic");
             // The quake part trusts RunMatchArt for the intact checks and spends its time on the quake.
@@ -722,6 +741,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
             // Render cost: the same 3 game seconds with the art shown, then hidden.
             var artLooks = map.Bodies.Where(b => b).SelectMany(b => b.GetComponentsInChildren<MeshRenderer>(true)).Where(r => r.name == ShrineCityArt.ChildName).ToList();
+            ReportSurfaceFinish(map);
             yield return Timed("art shown", 3);
             foreach (var r in artLooks) r.enabled = false;
             yield return Timed("art hidden", 3);
@@ -732,11 +752,8 @@ namespace DeadlyJenga.DevTools.Editor
             CheckLit(Capture(map, "ShrineCity-Match-Overview-Intact.png"), "overview, intact");
             CheckLit(CaptureShore(map, "ShrineCity-Match-Shoreline-Intact.png"), "shoreline, intact");
 
-            // 3. Spawn where the round put the survivor, then the lake and the respawn
-            var player = session.Player;
-            float water = Services.World.WaterHeight(map.transform.position);
-            Vector3 spawned = player.transform.position;
-            Check(NetworkActors.Alive(player) && spawned.y > water + .2f, $"Survivor spawns alive and dry at the round's spawn ({spawned})");
+            // 3. Spawn where the round put the survivor, then the lake and the respawn.
+            float water = CaptureDrySpawn(session, map);
             yield return LakeAndRespawn(session, map, water);
             }
             if (!quaking) yield break;
@@ -823,6 +840,75 @@ namespace DeadlyJenga.DevTools.Editor
                 Capture(map, $"ShrineCity-Sweep-{scale}-{Time.frameCount}.png");
             }
             ShrineCityLayout.JointScale = ShrineCityLayout.DefaultJointScale;
+        }
+
+        static float CaptureDrySpawn(CastlePlaySession session, CastleGenerator map)
+        {
+            var player = session.Player;
+            float water = Services.World.WaterHeight(map.transform.position);
+            Vector3 spawned = player.transform.position;
+            Check(NetworkActors.Alive(player) && spawned.y > water + .2f, $"Survivor spawns alive and dry at the round's spawn ({spawned})");
+            var eye = spawned + Vector3.up * .82f;
+            var focus = Vector3.MoveTowards(eye, map.transform.position + Vector3.up * 12, 20);
+            // The tablet has a rendered shell in addition to its canvas. Hide the complete
+            // tablet and the local avatar's visual meshes only while the review camera draws.
+            var menus = Object.FindObjectsByType<CastleWorldMenu>(FindObjectsSortMode.None)
+                .Where(menu => menu.gameObject.activeSelf).ToArray();
+            var bodyVisuals = player.transform.GetComponentsInChildren<Renderer>()
+                .Where(renderer => !renderer.forceRenderingOff).ToArray();
+            try
+            {
+                foreach (var menu in menus) menu.gameObject.SetActive(false);
+                foreach (var renderer in bodyVisuals) renderer.forceRenderingOff = true;
+                Check(Object.FindFirstObjectByType<CastleWorldMenu>() == null, "The player-eye camera has no world tablet in its path");
+                CheckLit(Capture(map, "ShrineCity-Match-PlayerEye-Intact.png", eye, focus, 65), "walkable player eye");
+                // These are spans of the front roof route. Resolve the live footing rather than
+                // inferring a floor from an authored paver, wall, or the body root transform.
+                var bridgePoints = new[] { new Vector2(-18.5f,-47.2f), new Vector2(-30,-41.3f),
+                    new Vector2(0,-33.6f), new Vector2(10,-47.2f) };
+                var bodies = new HashSet<Rigidbody>(map.Bodies.Where(body => body));
+                RaycastHit footing = default;
+                foreach (var bridge in bridgePoints)
+                {
+                    var origin = map.transform.TransformPoint(new Vector3(bridge.x, 0, bridge.y));
+                    origin.y = water + 18;
+                    footing = Physics.RaycastAll(origin, Vector3.down, 17.9f, ~0, QueryTriggerInteraction.Ignore)
+                        .Where(hit => hit.point.y > water + .2f && hit.normal.y > .85f &&
+                            hit.collider.attachedRigidbody && bodies.Contains(hit.collider.attachedRigidbody))
+                        .OrderBy(hit => hit.distance).FirstOrDefault();
+                    if (footing.collider) break;
+                }
+                Check(footing.collider, "The shrine approach camera rests over an existing dry roof route");
+                int routeBody = map.Bodies.IndexOf(footing.collider.attachedRigidbody);
+                Line($"APPROACH floor={footing.point} water={water:F2} body={ShrineCityLayout.BodyId(routeBody)}");
+                var forecourtEye = footing.point + Vector3.up * .82f;
+                var shrineFront = map.transform.TransformPoint(new Vector3(0, 13, -21));
+                CheckLit(Capture(map, "ShrineCity-Match-Forecourt-Intact.png", forecourtEye, shrineFront, 65),
+                    "dry approach, player eye");
+            }
+            finally
+            {
+                foreach (var menu in menus) if (menu) menu.gameObject.SetActive(true);
+                foreach (var renderer in bodyVisuals) if (renderer) renderer.forceRenderingOff = false;
+            }
+            return water;
+        }
+
+        static void ReportSurfaceFinish(CastleGenerator map)
+        {
+            const string shaderName = "DeadlyJenga/Shrine City/Layered Surfaces";
+            var gate = map.GetComponentsInChildren<MeshRenderer>()
+                .FirstOrDefault(r => r.name.StartsWith("Torii upright",StringComparison.Ordinal));
+            Check(gate && gate.sharedMaterial && gate.sharedMaterial.shader.name == shaderName &&
+                Mathf.Approximately(gate.sharedMaterial.GetFloat("_Surface"),1), "Torii uses the red lacquer surface");
+            foreach (string name in new[] { "Ceramic", "Timber", "Mineral", "Fuji Night", "Marsh Banks", "Shoji" })
+            {
+                var texture = Resources.Load<Texture2D>("ShrineCity/"+name);
+                Check(texture,"Shrine City has the "+name+" texture");
+                var importer = (TextureImporter)AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(texture));
+                var android = importer.GetPlatformTextureSettings("Android");
+                Line($"TEXTURE {name} active={EditorUserBuildSettings.activeBuildTarget} imported={texture.width}x{texture.height} format={texture.format} AndroidMax={android.maxTextureSize} AndroidOverride={android.overridden}");
+            }
         }
 
         static Bounds BodyBounds(Rigidbody body)
