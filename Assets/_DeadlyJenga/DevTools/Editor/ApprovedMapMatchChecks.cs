@@ -24,6 +24,7 @@ namespace DeadlyJenga.DevTools.Editor
         static ApprovedMapMatchChecks() => EditorApplication.playModeStateChanged += OnState;
 
         public static void RunStructures() => Start("mode-castle-catwalks", "block-spires", "tidal-circuit");
+        public static void RunTidalTraversal() => Start("tidal-circuit");
         public static void RunIslands() => Start("fossil-basin", "mode-tycoon", "mode-walled-castle");
         public static void RunNewMaps() => Start("mode-twin-caldera", "mode-gingerbread-kingdom", "mode-shrine-city");
         public static void RunModeExamples() => Start("mode-twin-caldera:survival", "mode-shrine-city:hill");
@@ -339,14 +340,17 @@ namespace DeadlyJenga.DevTools.Editor
                             !Climbables.TryGet(collider, out var grip) || !grip.CanClimb) continue;
                         var bounds = collider.bounds;
                         if (bounds.size.y < .55f) continue;
+                        if ((result & 2) != 0 && bounds.size.y < 1.25f) continue;
                         foreach (var heading in new[] { Vector3.forward, Vector3.right, Vector3.back, Vector3.left })
                         {
                             var face = bounds.center - heading * (Vector3.Dot(bounds.extents,
                                 new Vector3(Mathf.Abs(heading.x), 0, Mathf.Abs(heading.z))) + .6f);
                             face.y = bounds.max.y - Mathf.Min(.48f, bounds.extents.y);
                             if (!collider.Raycast(new Ray(face, heading), out var hit, 1.2f)) continue;
-                            if (++attempts > 20) return result;
+                            if (++attempts > 36) return result;
                             var feet = hit.point - heading * .32f - Vector3.up * (player.StandingHeight * .7f);
+                            if ((result & 2) != 0)
+                                feet.y = Mathf.Max(bounds.min.y + .06f, feet.y - .45f);
                             player.Teleport(feet, Quaternion.LookRotation(heading));
                             int vaults = player.VaultCount;
                             for (int frame = 0; frame < 25 && !player.Climbing; frame++) player.Simulate(Vector2.up, false, dt, true);
