@@ -13,7 +13,7 @@ namespace DeadlyJenga.CandyArt
     {
         const int MaxFireMasses = 40, MobileMaxFireMasses = 14;
         const float FireMassDistance = 160, MobileFireMassDistance = 80;
-        const float FireCell = 3.2f, FireCellHeight = 2.6f, FireDetailRange = 10;
+        const float FireCell = 4.5f, FireCellHeight = 3.6f, FireDetailRange = 10;
         struct FireCluster { public Vector3Int key; public Bounds bounds; public float distanceSquared; }
         readonly Dictionary<Vector3Int, FireCluster> fireClusters = new Dictionary<Vector3Int, FireCluster>(128);
         readonly List<FireCluster> fireClusterOrder = new List<FireCluster>(128);
@@ -73,8 +73,9 @@ namespace DeadlyJenga.CandyArt
                 Vector3 toCamera = Vector3.ProjectOnPlane(fireView - bounds.center, Vector3.up);
                 if (toCamera.sqrMagnitude < .01f) toCamera = Vector3.back;
                 toCamera.Normalize();
-                // Wider than the cell so neighbouring fires overlap; the flipbook cell is 1:2 (width:height).
-                float width = Mathf.Max(Mathf.Max(bounds.size.x, bounds.size.z), 2.2f) * 1.9f, height = width * 2f;
+                // One big plume per burning area, as in the fire-v2 render (the flames billow well past the blocks);
+                // wider than the cell so neighbours merge. The baked frame is 1 : 1.61 (width : height).
+                float width = Mathf.Max(Mathf.Max(bounds.size.x, bounds.size.z), 2.5f) * 2.4f, height = width * 1.61f;
                 // Stand the sheet on the cluster's front edge (toward the viewer) so blocks don't hide its base.
                 float front = Mathf.Abs(toCamera.x) * bounds.extents.x + Mathf.Abs(toCamera.z) * bounds.extents.z;
                 var bottom = new Vector3(bounds.center.x, bounds.min.y - .25f, bounds.center.z) + toCamera * (front + .3f);

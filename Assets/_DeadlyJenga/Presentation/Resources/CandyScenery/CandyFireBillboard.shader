@@ -1,14 +1,15 @@
-// Fire v2 engulfing fire mass: an upright billboard playing the Blender fire-simulation flipbook (flames + black
-// smoke, 4x4 frames). Each billboard starts at its own frame (from its position) and frames crossfade.
+// Fire v2 engulfing fire mass: an upright billboard playing the flipbook baked from the approved fire-v2 simulation
+// (bake_v2_fire.py: flames + black smoke, 4x4 frames, PREMULTIPLIED alpha so the glow is kept as light). The bake
+// is shown as it is. Each billboard starts at its own frame (from its position) and frames crossfade.
 Shader "Candy Tropical/Fire Billboard"
 {
-    Properties { _FireAtlas("Fire mass flipbook (4x4)",2D)="black"{} _Fps("Frames per second",Float)=12 _Glow("Flame brightness",Float)=1.35 _Fade("Fade",Range(0,1))=1 }
+    Properties { _FireAtlas("Fire mass flipbook (4x4)",2D)="black"{} _Fps("Frames per second",Float)=12 _Glow("Flame brightness",Float)=1 _Fade("Fade",Range(0,1))=1 }
     SubShader
     {
         Tags {"RenderPipeline"="UniversalPipeline" "Queue"="Transparent+6" "RenderType"="Transparent"}
         Pass
         {
-            Blend SrcAlpha OneMinusSrcAlpha
+            Blend One OneMinusSrcAlpha
             ZWrite Off Cull Off
             HLSLPROGRAM
             #pragma vertex vert
@@ -38,10 +39,10 @@ Shader "Candy Tropical/Fire Billboard"
                 half4 fire=lerp(Cell(i.uv,k0),Cell(i.uv,k1),frac(phase));
                 // Soft base and sides so the sheet blends into blocks and its neighbours, and it fades out when the
                 // viewer is right inside it. (A scene-depth soft edge hid the whole sheet, and costs a depth texture on Quest.)
-                float soft=smoothstep(0,.12,i.uv.y)*smoothstep(0,.18,i.uv.x)*smoothstep(1,.82,i.uv.x)*smoothstep(1,.9,i.uv.y);
+                float soft=smoothstep(0,.05,i.uv.y)*smoothstep(0,.18,i.uv.x)*smoothstep(1,.82,i.uv.x)*smoothstep(1,.9,i.uv.y);
                 soft*=saturate((i.eye-2.5)/6.0);
-                float hot=saturate(max(fire.r,fire.g)*1.2-fire.b);   // bright flame vs dark smoke
-                return half4(fire.rgb*lerp(1,_Glow,hot),fire.a*_Fade*soft);
+                float fade=_Fade*soft;
+                return half4(fire.rgb*_Glow*fade,fire.a*fade);
             }
             ENDHLSL
         }
