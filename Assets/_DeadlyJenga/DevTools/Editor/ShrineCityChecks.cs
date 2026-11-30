@@ -499,18 +499,24 @@ namespace DeadlyJenga.DevTools.Editor
                 Line($"TRANSFER {arm} start: joints={copiedJoints} survivor {(survivorObject.activeSelf ? Under() : "parked")}");
                 // The stand, sampling every joint each physics step: for each joint that breaks, its last force against its limit.
                 var watched = map.GetComponentsInChildren<FixedJoint>().ToList();
-                var lastForce = new Dictionary<FixedJoint, float>();
+                var lastForce = new Dictionary<FixedJoint, float>(); var lastLimit = new Dictionary<FixedJoint, float>(); var peakSeen = new Dictionary<FixedJoint, float>();
                 var gone = new List<string>(); float firstBreak = -1, standStart = Time.time, speedAtBreak = 0;
-                var watchedNames = watched.ToDictionary(j => j, j => $"{j.name}+{(j.connectedBody ? j.connectedBody.name : "?")} limit={j.breakForce:F0}N");
+                // Names only; the limit is read every step (during the 4 s calibration every joint is unbreakable on purpose).
+                var watchedNames = watched.ToDictionary(j => j, j => $"{j.name}+{(j.connectedBody ? j.connectedBody.name : "?")}");
                 while (Time.time - standStart < 10)
                 {
                     yield return new WaitForFixedUpdate();
                     foreach (var j in watched)
                     {
-                        if (j) { lastForce[j] = j.currentForce.magnitude; continue; }
+                        if (j)
+                        {
+                            float force = j.currentForce.magnitude; lastForce[j] = force; lastLimit[j] = j.breakForce;
+                            peakSeen[j] = Mathf.Max(peakSeen.TryGetValue(j, out var pk) ? pk : 0, force);
+                            continue;
+                        }
                         if (!watchedNames.ContainsKey(j) || gone.Count >= 200) continue;
                         if (firstBreak < 0) { firstBreak = Time.time - standStart; speedAtBreak = map.Bodies.Where(b => b && !b.isKinematic).Select(b => b.linearVelocity.magnitude).DefaultIfEmpty(0).Max(); }
-                        gone.Add($"{watchedNames[j]} lastForce={(lastForce.TryGetValue(j, out var f) ? f : -1):F0}N at +{Time.time - standStart:F2}s");
+                        gone.Add($"{watchedNames[j]} limit={(lastLimit.TryGetValue(j, out var lim) ? lim : -1):F0}N lastForce={(lastForce.TryGetValue(j, out var f) ? f : -1):F0}N peakInStand={(peakSeen.TryGetValue(j, out var ps) ? ps : -1):F0}N at +{Time.time - standStart:F2}s");
                         watchedNames.Remove(j);
                     }
                 }
