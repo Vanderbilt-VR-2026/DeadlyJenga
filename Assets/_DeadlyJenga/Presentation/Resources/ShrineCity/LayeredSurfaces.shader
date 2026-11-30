@@ -108,6 +108,7 @@ Shader "DeadlyJenga/Shrine City/Layered Surfaces"
                 else
                     detail = SAMPLE_TEXTURE2D_GRAD(_Timber,sampler_Timber,uv*woodScale,sx*woodScale,sy*woodScale).rgb;
                 if (roof) detail.r = lerp(.61h,detail.r,.33h+.67h*roofSeams);
+                if (red) detail.r = lerp(.61h,detail.r,.59h);
 
                 float3 localTown = i.world-float3(_ShrineCityOrigin.x,_ShrineCityOrigin.z,_ShrineCityOrigin.y);
                 half wet = 1-smoothstep(-.03,.52,i.world.y-(_NinjaFogParams.w-.205));
@@ -138,6 +139,7 @@ Shader "DeadlyJenga/Shrine City/Layered Surfaces"
                 }
                 half relief = roof ? .029h + .065h*roofSeams : (marsh || stone) ? .069h : .022h;
                 if (paper) relief = .006h;
+                if (red) relief = .015h;
                 half contact = lerp(.62h,1,smoothstep(.32h,.62h,detail.g));
                 if (roof) contact = lerp(.95h,contact,roofSeams);
                 n = Relief(i.world,n,detail.g*relief);
@@ -169,11 +171,11 @@ Shader "DeadlyJenga/Shrine City/Layered Surfaces"
                 float2 hallOffset = localTown.yz - float2(16.15,-21.1);
                 half hallPaper = exp2(-dot(hallOffset*float2(.62,.34),hallOffset*float2(.62,.34)))
                     *(1-smoothstep(13,19,abs(localTown.x)));
-                lit += sqrt(max(albedo,0))*half3(.64,.270,.089)*(warmth+hallPaper*.48h)*contact;
+                lit += sqrt(max(albedo,0))*half3(.64,.270,.089)*(warmth+hallPaper*.59h)*contact;
                 if (paper)
                 {
-                    half scatter = smoothstep(.54h,.81h,detail.r);
-                    half3 transmitted = lerp(half3(.52,.20,.066),half3(1.13,.67,.31),scatter);
+                    half scatter = smoothstep(.46h,.91h,detail.r);
+                    half3 transmitted = lerp(half3(.61,.265,.109),half3(1.02,.59,.30),scatter);
                     transmitted *= .77h+.23h*saturate(dot(n,view));
                     lit = lerp(lit,transmitted,emissive*.92h);
                 }
