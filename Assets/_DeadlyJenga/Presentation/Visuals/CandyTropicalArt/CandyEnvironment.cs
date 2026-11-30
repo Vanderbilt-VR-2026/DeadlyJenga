@@ -257,8 +257,9 @@ namespace DeadlyJenga.CandyArt
             RenderSettings.ambientIntensity=1;
             if(sun)
             {
-                sun.transform.rotation=coastDay
-                    ? Quaternion.LookRotation(-CandyCatwalksCoast.SunDirection)
+                sun.transform.rotation=fossilBasin
+                    ? Quaternion.LookRotation(-DeadlyJenga.Presentation.FossilBasinScenery.SunDirection)
+                    : coastDay ? Quaternion.LookRotation(-CandyCatwalksCoast.SunDirection)
                     : Quaternion.Euler(profile.sunEuler);
                 sun.color=coastDay?new Color(1f,.94f,.83f):profile.sunColor;
                 sun.intensity=profile.sunIntensity*(coastDay?1.12f:1);

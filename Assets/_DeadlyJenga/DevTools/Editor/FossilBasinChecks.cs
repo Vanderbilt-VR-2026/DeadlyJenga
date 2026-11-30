@@ -8,6 +8,8 @@ using DeadlyJenga.CastleBots;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace DeadlyJenga.DevTools.Editor
 {
@@ -128,6 +130,10 @@ namespace DeadlyJenga.DevTools.Editor
             var renderer=skull?skull.GetComponentInChildren<MeshRenderer>():null;
             Check(renderer&&renderer.sharedMaterial&&renderer.sharedMaterial.shader.isSupported&&
                 renderer.sharedMaterial.shader.name=="DeadlyJenga/Fossil Basin","Megalodon uses supported Fossil lighting");
+            Check(renderer && renderer.sharedMaterial && renderer.sharedMaterial.FindPass("DepthNormals") >= 0,
+                "Fossil surfaces provide depth normals for contact shading");
+            if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset pipeline && pipeline.shadowCascadeCount == 4)
+                Check(pipeline.shadowDistance >= 115, "desktop sun shadows cover the matched overview");
             float drift=map.Blocks.Select((body,i)=>Vector3.Distance(body.position,initial[i])).Max();
             Check(drift<.7f,"reference scene settled; maximum body travel "+drift);
             CaptureMegalodon();

@@ -1,18 +1,24 @@
 Shader "DeadlyJenga/Fossil Basin"
 {
-    Properties { _Surface("Surface", Float)=0 }
+    Properties
+    {
+        _Surface("Surface", Float)=0
+        [HideInInspector] _Cull("Cull", Float)=0
+    }
     SubShader
     {
         Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Opaque" }
         Pass
         {
+            Tags { "LightMode"="UniversalForwardOnly" }
             Cull Off
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_instancing
-            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
-            #pragma multi_compile_fragment _ _SHADOWS_SOFT
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
+            #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
@@ -68,8 +74,14 @@ Shader "DeadlyJenga/Fossil Basin"
                 }
                 // Lit like the Blender target renders: a low warm sun, a violet sky fill and a warm sand bounce.
                 float3 n=normalize(i.normal);
-                float3 light=normalize(float3(-.62,.42,-.66));
-                float shadow=GetMainLight(TransformWorldToShadowCoord(i.world)).shadowAttenuation;
+                float3 light=normalize(float3(-.677,.388,-.626));
+                #if defined(_MAIN_LIGHT_SHADOWS_SCREEN)
+                float4 shadowCoord=ComputeScreenPos(TransformWorldToHClip(i.world));
+                #else
+                float4 shadowCoord=TransformWorldToShadowCoord(i.world);
+                #endif
+                float shadow=GetMainLight(shadowCoord,i.world,half4(1,1,1,1)).shadowAttenuation;
+                float contact=GetScreenSpaceAmbientOcclusion(GetNormalizedScreenSpaceUV(i.pos)).indirectAmbientOcclusion;
                 float3 c=i.color;
                 float2 grain=i.local.xz+float2(.36,.63)*i.local.y;
                 float weather=noise(grain*7);
@@ -115,8 +127,9 @@ Shader "DeadlyJenga/Fossil Basin"
                 ambient*=1-max(clay*(1-glass),teal)*(.20*(1-saturate(ndl))+.18*(1-shadow));
                 // Bones wrap the light softly, so their shaded side stays cream.
                 float wrap=saturate((ndl+.50)/1.50)*(.40+.60*shadow);
-                float3 keyColor=lerp(float3(1.15,.79,.49),float3(.77,.66,.65),bone);
-                float3 lit=pigment*(ambient+lerp(key,wrap,bone*.48)*keyColor+bone*float3(.22,.21,.20))*(.94+.09*patina);
+                float3 keyColor=lerp(float3(1.15,.79,.49),float3(.77,.72,.77),bone);
+                float3 bounce=bone*float3(.22,.22,.23);
+                float3 lit=pigment*((ambient+bounce)*lerp(1,contact,.88)+lerp(key,wrap,bone*.48)*keyColor*lerp(1,contact,.22))*(.94+.09*patina);
                 float glossy=lerp(.06,.055,bone)*pow(saturate(dot(litNormal,normalize(light-ray))),24)*shadow;
                 float3 surface=lit+glossy*float3(1,.7,.45);
                 // Roll off lit ivory above the shade range, preserving its color ratios.
@@ -134,5 +147,7 @@ Shader "DeadlyJenga/Fossil Basin"
             ENDHLSL
         }
         UsePass "Universal Render Pipeline/Lit/ShadowCaster"
+        UsePass "Universal Render Pipeline/Lit/DepthOnly"
+        UsePass "Universal Render Pipeline/Lit/DepthNormals"
     }
 }
