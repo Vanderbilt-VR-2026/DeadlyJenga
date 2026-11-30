@@ -30,6 +30,7 @@ Material:
     m_Ints: []
     m_Floats:
     - _Exposure: 0.88
+    - _HighlightRolloff: 0.48
     - _Rotation: 330
     m_Colors: []
   m_BuildTextureStacks: []

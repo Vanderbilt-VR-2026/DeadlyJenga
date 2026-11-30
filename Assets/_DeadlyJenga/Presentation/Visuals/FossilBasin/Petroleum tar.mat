@@ -30,14 +30,15 @@ Material:
     m_Ints: []
     m_Floats:
     - _FoamStrength: 0
-    - _Glints: 0.35
+    - _Glints: 0.19
     - _HasTerrain: 0
     - _Plateau: 0.8
-    - _RippleScale: 1.25
+    - _RippleScale: 1.62
     - _SandDepth: 3.2
     - _SandTop: 0
     - _Shine: 0.92
-    - _Speed: 0.42
+    - _Speed: 0.34
+    - _SurfaceCalm: 0.85
     - _Submersion: 0.2
     - _WaterHeight: 0.08
     - _WaveChop: 0.4
@@ -45,11 +46,11 @@ Material:
     - _WaveHeight: 0.18
     - _WaveSpeed: 0.9
     m_Colors:
-    - _Deep: {r: .05, g: .022, b: .06, a: 1}
+    - _Deep: {r: .057, g: .022, b: .055, a: 1}
     - _Foam: {r: .67, g: .43, b: .68, a: 1}
-    - _Horizon: {r: .32, g: .15, b: .27, a: 1}
+    - _Horizon: {r: .31, g: .13, b: .23, a: 1}
     - _Island: {r: 0, g: 0, b: 26, a: 24}
-    - _Reflection: {r: .66, g: .30, b: .38, a: 1}
+    - _Reflection: {r: .61, g: .27, b: .36, a: 1}
     - _Shallow: {r: .055, g: .024, b: .065, a: 1}
     - _TerrainBounds: {r: 0, g: 0, b: 40, a: 40}
   m_BuildTextureStacks: []
