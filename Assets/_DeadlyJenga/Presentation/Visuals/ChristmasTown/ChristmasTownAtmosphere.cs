@@ -42,6 +42,7 @@ namespace DeadlyJenga.CandyArt
         Material groundSpillMaterial;
         Volume generatedGrade;
         VolumeProfile windowGrade;
+        readonly KingdomWindowBounce windowBounce = new KingdomWindowBounce();
         Light[] authoredLights;
         struct HiddenRenderer { public Renderer renderer; public bool enabled; }
         sealed class EnvironmentState
@@ -79,6 +80,7 @@ namespace DeadlyJenga.CandyArt
             if(spill.Count>0&&!spill.Exists(l=>!l))return;
             foreach(var light in spill)if(light)Destroy(light.gameObject);spill.Clear();
             ClearGroundSpill();
+            windowBounce.Clear();
             var clusters=new Dictionary<Vector3Int,(Renderer first,Vector3 sum,int count)>();
             foreach(var renderer in GetComponentsInChildren<MeshRenderer>())
             {
@@ -95,7 +97,10 @@ namespace DeadlyJenga.CandyArt
             int made=0;
             var ordered = new List<(Renderer first, Vector3 sum, int count)>(clusters.Values);
             if (placeSpillAtGlass)
+            {
                 ordered.Sort((a, b) => (a.sum.y / a.count).CompareTo(b.sum.y / b.count));
+                windowBounce.Build(transform.position, ordered);
+            }
             foreach(var c in ordered)
             {
                 if(made++>=spillLights)break;
@@ -230,6 +235,7 @@ namespace DeadlyJenga.CandyArt
             {
                 nextFind=Time.unscaledTime+.5f;
                 RefreshSpill();
+                if (placeSpillAtGlass) windowBounce.RemoveDisplacedWindows();
                 if(CandyEnvironment.ForMap(this) is CandyEnvironment environment && environment)
                 {
                     Hide(environment.sandRenderer);Hide(environment.waterRenderer);
@@ -263,6 +269,7 @@ namespace DeadlyJenga.CandyArt
                     groundSpill.Sort((a,b) => Distance(a.window, position).CompareTo(Distance(b.window, position)));
             }
             if(lightingHazard)foreach(var light in localLights)if(light)light.enabled=false;
+            if (placeSpillAtGlass) windowBounce.SetActive(!lightingHazard);
             int visiblePools = 0;
             foreach (var pool in groundSpill)
             {
@@ -287,6 +294,7 @@ namespace DeadlyJenga.CandyArt
             if(!captured)return;
             foreach(var light in spill)if(light)Destroy(light.gameObject);spill.Clear();
             ClearGroundSpill();
+            windowBounce.Clear();
             if (groundSpillQuad) Destroy(groundSpillQuad);
             if (groundSpillMaterial) Destroy(groundSpillMaterial);
             if (generatedGrade)

@@ -211,6 +211,11 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(ground.Any(r => r.sharedMaterials.Any(m => m && m.name == "Moonlit Snow" &&
                         m.mainTexture && m.mainTexture.name == "Moonlit snow surface")),
                     "The Moonlit Sugar snow surface is assigned on the selected map layout");
+                var windowField = Shader.GetGlobalTexture("_KingdomWindowField") as Texture3D;
+                var surfaceShader = Shader.Find("DeadlyJenga/Gingerbread Kingdom/Surface");
+                Check(windowField && Shader.GetGlobalFloat("_KingdomWindowStrength") > 0 &&
+                    surfaceShader && surfaceShader.isSupported && !ShaderUtil.ShaderHasError(surfaceShader),
+                    "The Gingerbread surface shader and directional window field loaded");
             }
             if (VisualOnly) yield break;
 
@@ -407,7 +412,14 @@ namespace DeadlyJenga.DevTools.Editor
             var view = Services.Session?.ActiveCamera; if (view) roots.Add(view.transform.root);
             // Anything else right in front of the lens (the menu panel) is hidden too.
             var near = Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None).Where(r => r.bounds.SqrDistance(eye) < 16);
-            var frames = roots.SelectMany(t => t.GetComponentsInChildren<Renderer>()).Concat(near)
+            var pickups = VisualOnly
+                ? Object.FindObjectsByType<DeadlyJenga.Presentation.CandyEquipmentView>(FindObjectsSortMode.None)
+                    .SelectMany(p => p.GetComponentsInChildren<Transform>())
+                    .Where(t => t.name.StartsWith("Visual - ", System.StringComparison.Ordinal) &&
+                        t.name.EndsWith(" pickup", System.StringComparison.Ordinal))
+                    .SelectMany(t => t.GetComponentsInChildren<Renderer>())
+                : Enumerable.Empty<Renderer>();
+            var frames = roots.SelectMany(t => t.GetComponentsInChildren<Renderer>()).Concat(near).Concat(pickups)
                 .Where(r => r.enabled && !r.GetComponentInParent<GingerbreadKingdom>()).Distinct().ToList();
             foreach (var c in canvases) c.enabled = false;
             foreach (var r in frames) r.enabled = false;

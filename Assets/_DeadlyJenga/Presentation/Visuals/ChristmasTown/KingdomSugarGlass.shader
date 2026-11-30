@@ -47,7 +47,7 @@ Shader "DeadlyJenga/Kingdom Sugar Glass"
                 float2 pane=abs(n.x)>abs(n.z) ? i.world.zy : i.world.xy;
                 float ridge=sin(pane.x*12+sin(pane.y*4)*1.9);
                 float seeds=sin(pane.x*28+pane.y*35)*cos(pane.y*27-pane.x*14);
-                float glow=saturate(.55+.26*ridge+.075*seeds);
+                float glow=saturate(.67+.075*ridge+.10*seeds);
                 half3 color=lerp(_Tint.rgb*.48,half3(1.35,.94,.47),glow);
                 color+=half3(.42,.37,.25)*edge;
                 return half4(MixFog(color,i.fog),1);
