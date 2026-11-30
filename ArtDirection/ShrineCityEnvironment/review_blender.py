@@ -1,0 +1,126 @@
+"""Create an editable material-only review from the linked r01 Shrine City file."""
+import bpy as b
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+root = Path(__file__).resolve().parents[2]
+textures = root / 'Assets/_DeadlyJenga/Presentation/Resources/ShrineCity'
+out = Path(sys.argv[-1])
+out.mkdir(exist_ok=True)
+scene = b.context.scene
+
+def inventory():
+    rows = sorted((o.name, o.type, tuple(round(v,6) for row in o.matrix_world for v in row),
+                   len(o.data.vertices) if o.type == 'MESH' else 0,
+                   len(o.data.polygons) if o.type == 'MESH' else 0)
+                  for o in scene.objects)
+    return hashlib.sha256(repr(rows).encode()).hexdigest(), len(rows)
+
+before = inventory()
+
+b.ops.object.make_local(type='ALL')
+assert before == inventory(), (before, inventory())
+images = {}
+for name in ('Ceramic','Timber','Mineral','Fuji Night'):
+    im = b.data.images.load(str(textures/(name+'.png')), check_existing=True)
+    im.colorspace_settings.name = 'sRGB' if name == 'Fuji Night' else 'Non-Color'
+    im.pack()
+    images[name] = im
+
+def finish(m, family, tone=None, rough=.48):
+    m.use_nodes = True
+    nodes, links = m.node_tree.nodes, m.node_tree.links
+    shader = next(n for n in nodes if n.type == 'BSDF_PRINCIPLED')
+    color = tone or tuple(shader.inputs['Base Color'].default_value)
+    coord=nodes.new('ShaderNodeTexCoord')
+    mapping=nodes.new('ShaderNodeVectorMath')
+    mapping.operation='MULTIPLY'
+    mapping.inputs[1].default_value=(.44,.44,.44) if family=='Ceramic' else (.64,.64,.38)
+    links.new(coord.outputs['Object'],mapping.inputs[0])
+    tex=nodes.new('ShaderNodeTexImage')
+    tex.name=family+' authored packed surface'
+    tex.image=images[family]
+    tex.projection='BOX'
+    tex.projection_blend=.15
+    links.new(mapping.outputs[0],tex.inputs['Vector'])
+    sep=nodes.new('ShaderNodeSeparateColor')
+    links.new(tex.outputs['Color'],sep.inputs[0])
+    ramp=nodes.new('ShaderNodeValToRGB')
+    ramp.color_ramp.elements[0].color=(*(c*.30 for c in color[:3]),1)
+    ramp.color_ramp.elements[1].color=(*(c*1.18 for c in color[:3]),1)
+    links.new(sep.outputs[0],ramp.inputs[0])
+    links.new(ramp.outputs[0],shader.inputs['Base Color'])
+    bump=nodes.new('ShaderNodeBump')
+    bump.inputs['Strength'].default_value=.34
+    bump.inputs['Distance'].default_value=.032 if family=='Ceramic' else .009
+    links.new(sep.outputs[1],bump.inputs['Height'])
+    links.new(bump.outputs[0],shader.inputs['Normal'])
+    shader.inputs['Roughness'].default_value=rough
+    return m
+
+covered = []
+for m in list(b.data.materials):
+    if not m.node_tree or m.library or not any(n.type=='BSDF_PRINCIPLED' for n in m.node_tree.nodes):
+        continue
+    name=m.name.lower()
+    family = ('Ceramic' if any(x in name for x in ('ceramic','roof','slate','indigo')) else
+              'Timber' if any(x in name for x in ('cedar','hinoki','vermili','lacquer','wood','bamboo','deck')) else
+              'Mineral' if any(x in name for x in ('basalt','stone','plaster','mud','clay','moss','paper','lantern')) else None)
+    if family:
+        finish(m,family,rough=.35 if family=='Ceramic' or 'lacquer' in name else .59 if family=='Mineral' else .43)
+        covered.append((m.name,family))
+
+# Keep authored water geometry and set only its shading.
+for m in b.data.materials:
+    if 'blue-green water' not in m.name.lower() or m.library: continue
+    nt=m.node_tree
+    p=next(n for n in nt.nodes if n.type=='BSDF_PRINCIPLED')
+    p.inputs['Base Color'].default_value=(.023,.071,.086,1)
+    p.inputs['Roughness'].default_value=.24
+    p.inputs['Metallic'].default_value=.28
+    for n in nt.nodes:
+        if n.type=='BUMP': n.inputs['Strength'].default_value=.31; n.inputs['Distance'].default_value=.045
+
+# The mountains in the Unity panorama are the same visual source used by the lake.
+# The existing Blender Fuji and moon silhouettes remain in the staging file.
+world = scene.world
+world.use_nodes=True
+nt=world.node_tree
+bg=next(n for n in nt.nodes if n.type=='BACKGROUND')
+tex=nt.nodes.new('ShaderNodeTexEnvironment')
+tex.image=images['Fuji Night']
+tex.projection='EQUIRECTANGULAR'
+nt.links.new(tex.outputs['Color'],bg.inputs[0])
+bg.inputs[1].default_value=.65
+for light in b.data.lights:
+    if light.type=='SUN':
+        light.color=(.57,.70,1)
+        light.energy=1.35
+        light.angle=.17
+    elif light.type=='AREA':
+        light.color=(1,.63,.31)
+        light.energy*=.83
+
+assert inventory()==before
+b.context.preferences.filepaths.save_version=0
+scene['Shrine City review']='Identical scene inventory, material and lighting properties only. Verified hash '+before[0]
+scene.render.resolution_x=3840
+scene.render.resolution_y=2160
+scene.render.resolution_percentage=100
+scene.render.engine='CYCLES'
+scene.cycles.samples=12
+scene.cycles.use_denoising=True
+scene.cycles.max_bounces=5
+scene.cycles.diffuse_bounces=2
+scene.cycles.glossy_bounces=2
+cameras = [next(c for c in scene.objects if c.type=='CAMERA' and c.name.startswith(prefix)) for prefix in ('U1','U3','U2')]
+scene.camera=cameras[0]
+scene.render.filepath='//Overview.png'
+b.ops.wm.save_as_mainfile(filepath=str(out/'Shrine City - Moonlit Finish.blend'))
+(out/'inventory.json').write_text(json.dumps({'inventory_sha256':before[0],'objects':before[1],'materials':covered},indent=2))
+for c,n in zip(cameras,('Overview','Street','Shoreline')):
+    scene.camera=c
+    scene.render.filepath=str(out/(n+'.png'))
+    b.ops.render.render(write_still=True)

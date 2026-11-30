@@ -722,6 +722,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
             // Render cost: the same 3 game seconds with the art shown, then hidden.
             var artLooks = map.Bodies.Where(b => b).SelectMany(b => b.GetComponentsInChildren<MeshRenderer>(true)).Where(r => r.name == ShrineCityArt.ChildName).ToList();
+            ReportSurfaceFinish(map);
             yield return Timed("art shown", 3);
             foreach (var r in artLooks) r.enabled = false;
             yield return Timed("art hidden", 3);
@@ -737,6 +738,9 @@ namespace DeadlyJenga.DevTools.Editor
             float water = Services.World.WaterHeight(map.transform.position);
             Vector3 spawned = player.transform.position;
             Check(NetworkActors.Alive(player) && spawned.y > water + .2f, $"Survivor spawns alive and dry at the round's spawn ({spawned})");
+            var eye = spawned + Vector3.up*.82f;
+            var focus = Vector3.MoveTowards(eye,map.transform.position+Vector3.up*8,20);
+            CheckLit(Capture(map,"ShrineCity-Match-PlayerEye-Intact.png",eye,focus,65),"walkable player eye");
             yield return LakeAndRespawn(session, map, water);
             }
             if (!quaking) yield break;
@@ -823,6 +827,23 @@ namespace DeadlyJenga.DevTools.Editor
                 Capture(map, $"ShrineCity-Sweep-{scale}-{Time.frameCount}.png");
             }
             ShrineCityLayout.JointScale = ShrineCityLayout.DefaultJointScale;
+        }
+
+        static void ReportSurfaceFinish(CastleGenerator map)
+        {
+            const string shaderName = "DeadlyJenga/Shrine City/Layered Surfaces";
+            var gate = map.GetComponentsInChildren<MeshRenderer>()
+                .FirstOrDefault(r => r.name.StartsWith("Torii upright",StringComparison.Ordinal));
+            Check(gate && gate.sharedMaterial && gate.sharedMaterial.shader.name == shaderName &&
+                Mathf.Approximately(gate.sharedMaterial.GetFloat("_Surface"),1), "Torii uses the red lacquer surface");
+            foreach (string name in new[] { "Ceramic", "Timber", "Mineral", "Fuji Night" })
+            {
+                var texture = Resources.Load<Texture2D>("ShrineCity/"+name);
+                Check(texture,"Shrine City has the "+name+" texture");
+                var importer = (TextureImporter)AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(texture));
+                var android = importer.GetPlatformTextureSettings("Android");
+                Line($"TEXTURE {name} active={EditorUserBuildSettings.activeBuildTarget} imported={texture.width}x{texture.height} format={texture.format} AndroidMax={android.maxTextureSize} AndroidOverride={android.overridden}");
+            }
         }
 
         static Bounds BodyBounds(Rigidbody body)
