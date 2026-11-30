@@ -44,9 +44,9 @@ Shader "DeadlyJenga/Caldera/VolcanicSkyline"
                 float sun=saturate(dot(n,normalize(float3(-.48,.62,-.62))));
                 float shade=sun*sun*.9+.06+.1*saturate(n.y);
                 // Black crags with plum-brown faces, pale ash on the gentle upper slopes.
-                float3 rock=lerp(float3(.006,.005,.006),float3(.15,.095,.085),shade*(.35+crags*.9));
+                float3 rock=lerp(float3(.006,.005,.006),float3(.082,.042,.061),shade*(.35+crags*.9));
                 rock*=.45+grain*.9;
-                float3 ash=float3(.24,.21,.19)*(.35+.75*shade)*(.7+grain*.45);
+                float3 ash=float3(.13,.093,.119)*(.35+.75*shade)*(.7+grain*.45);
                 rock=lerp(rock,ash,saturate(i.paint.g*.9));
                 // Lava rivers: dim red edges, orange body, yellow core, with a slow pulse.
                 float flow=strata(float2(i.world.x*.03,i.world.y*.09-_Time.y*.18));
@@ -57,8 +57,8 @@ Shader "DeadlyJenga/Caldera/VolcanicSkyline"
                 rock+=float3(.10,.018,.004)*saturate(-n.y*.6+.4)*exp(-max(0,i.world.y)*.012);
                 // Light haze only: the scene fog would bleach the silhouettes, so use half of it.
                 float haze=1-exp(-i.dist*.0011);
-                rock=lerp(rock,float3(.30,.08,.07),haze*.38);
-                return half4(lerp(rock,MixFog(rock,i.fog),.45),1);
+                rock=lerp(rock,float3(.20,.046,.075),haze*.38);
+                return half4(lerp(rock,MixFog(rock,i.fog),.20),1);
             }
             ENDHLSL
         }

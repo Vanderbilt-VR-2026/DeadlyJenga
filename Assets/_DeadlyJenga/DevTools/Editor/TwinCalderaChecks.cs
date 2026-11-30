@@ -15,6 +15,10 @@ namespace DeadlyJenga.DevTools.Editor
             "Logs/Captures/TwinCaldera",new[]{"reference","pov|shield| -20|8|-7|-31|13|8",
             "pov|spire|25|11|0|15|14|10","pov|crossing|-11|16.4|0|16|16.4|0"},1600,900);
 
+        public static void RunVisual4K() => MapLiveCapture.BatchMaps(new[]{Id},
+            "Logs/Captures/TwinCaldera", new[] {"reference",
+                "pov|shield| -20|8|-7|-31|13|8", "pov|crossing|-11|16.4|0|16|16.4|0"}, 3840, 2160);
+
         static GameObject subject, observer;
         static Vector3 observerStart;
         static bool lavaKilled;

@@ -19,15 +19,15 @@ Shader "DeadlyJenga/Caldera/AshSky"
     float altitude=max(0,d.y);
     float2 wind=float2(.006,-.002)*_Time.y;
     float2 p=d.xz/(altitude+.22);
-    float broad=strata(p*float2(1.7,3.1)+wind);
-    float folds=noise2(p*float2(6,13)+broad*2.6+wind);
+    float broad=strata(p*float2(2.6,6.6)+wind);
+    float folds=strata(p*float2(8,24)+broad*2.8+wind);
     float banks=smoothstep(.37,.67,broad+.10*(folds-.5));
-    float3 dusk=lerp(float3(.89,.17,.16),float3(.105,.024,.19),smoothstep(0,.43,altitude));
+    float3 dusk=lerp(float3(.41,.061,.083),float3(.069,.013,.132),smoothstep(0,.43,altitude));
     float ember=exp(-abs(altitude-.065)*15)*(.4+.6*saturate(d.z));
-    dusk+=float3(.44,.10,.032)*ember;
-    float3 ash=lerp(float3(.30,.052,.17),float3(.062,.018,.112),smoothstep(.01,.45,altitude));
+    dusk+=float3(.25,.045,.034)*ember;
+    float3 ash=lerp(float3(.138,.022,.098),float3(.038,.007,.082),smoothstep(.01,.45,altitude));
     float3 sky=lerp(dusk,ash,banks*(.43+.54*smoothstep(.008,.12,altitude)));
-    sky+=float3(.29,.045,.085)*(1-abs(banks*2-1))*ember;
+    sky+=float3(.21,.029,.081)*(1-abs(banks*2-1))*ember;
     return half4(sky,1);
  }
  ENDCG
