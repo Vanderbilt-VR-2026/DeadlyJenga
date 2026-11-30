@@ -57,12 +57,12 @@ namespace DeadlyJenga.CandyAudio.Editor
             Check(entries.All(e => !string.IsNullOrWhiteSpace(e.trigger) && !string.IsNullOrWhiteSpace(e.category)), "All entries have trigger explanations and categories");
             Check(entries.Any(e => e.category == "Disasters / Kraken") && entries.Any(e => e.category == "Combat / Dagger"), "Kraken and weapon-specific routes exist");
             var handling = entries.Where(e => e.category == "Combat / Approved handling").ToArray();
-            Check(handling.Length == 40, "All 40 approved handling, death and stamina cues are cataloged");
+            Check(handling.Length == 41, "All 41 approved handling, climbing, death and stamina cues are cataloged");
             Check(handling.All(e => {
                 var cue = e.fallback?.Invoke();
                 return cue?.variants?.Length == 4 && cue.variants.All(clip => clip && clip.length > 0)
                     && cue.variants.Distinct().Count() == 4;
-            }), "All 160 approved takes import as distinct playable clips");
+            }), "All 164 approved takes import as distinct playable clips");
             var issues = CandyStudioAssets.Validate(bank);
             Check(issues.Count == 0, "Existing project bank validates: " + string.Join("; ", issues));
             File.AppendAllText(Report, "Catalog: " + entries.Count + " routes, " + entries.Sum(e => e.uses.Count) + " indexed source references\n");

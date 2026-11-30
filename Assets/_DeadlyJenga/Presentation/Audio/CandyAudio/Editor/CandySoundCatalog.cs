@@ -161,7 +161,8 @@ namespace DeadlyJenga.CandyAudio.Editor
             Add("pickup", "spawn", "A nearby weapon pickup becomes ready.", "CandyEquipmentView.ShowPickup");
             Add("pickup", "idle-loop", "Loops near an available weapon pickup until collection or despawn.", "CandyEquipmentView.ShowPickup");
             Add("body", "death", "The survivor enters their death reaction.", "CandyPlayerReactions.Cue");
-            Add("stamina", "drain-loop", "Loops while the local survivor loses stamina.", "CandyPlayerAudio.ObserveStamina");
+            Add("climb", "creak-loop", "Local grip strain rises below 35% stamina during a climb and fades when the player releases or vaults.", "CandyPlayerAudio.ObserveStamina");
+            Add("stamina", "drain-loop", "Loops while the local survivor loses stamina outside the strained-grip loop.", "CandyPlayerAudio.ObserveStamina");
             Add("stamina", "empty", "The local survivor reaches stamina exhaustion.", "CandyPlayerAudio.ObserveStamina");
         }
 

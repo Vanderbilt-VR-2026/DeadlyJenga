@@ -73,7 +73,7 @@ namespace DeadlyJenga.CandyAudio
                     else engine.Loop(breath.Value,transform,staminaBreathingVolume*Mathf.Lerp(.55f,1,1-motor.Stamina),true,voicePitch);
                 }
             }
-            ObserveStamina();
+            ObserveStamina(actor?.Alive != false);
             if(!grounded&&motor.Grounded&&airtime>.1f&&nearby)
             {
                 // Approved landing weights (25 Nov 2026): soft pat, hard thump, heavy drop with candy debris.
@@ -192,9 +192,9 @@ namespace DeadlyJenga.CandyAudio
                 CandyWeaponSuite.TryHandlingLoop("storm-axe","player-crackle",transform,.26f,true);
         }
 
-        void ObserveStamina()
+        void ObserveStamina(bool alive)
         {
-            if(!motor.IsLocal||motor.InputPaused||playerView==null||!playerView.ControlledHere)
+            if(!alive||!motor.IsLocal||motor.InputPaused||playerView==null||!playerView.ControlledHere)
             {
                 staminaObserved=false;
                 return;
@@ -202,7 +202,12 @@ namespace DeadlyJenga.CandyAudio
             bool empty=playerView.StaminaExhausted;
             if(staminaObserved)
             {
-                if(!empty&&motor.Stamina<previousGrip-.0001f)
+                const float strainedGrip = .35f;
+                bool hanging = !empty && motor.Climbing && !motor.Vaulting && motor.Stamina < strainedGrip;
+                float strain = .52f * (1 - motor.Stamina / strainedGrip);
+                bool gripLoop = hanging &&
+                    CandyWeaponSuite.TryHandlingLoop("climb", "creak-loop", transform, strain, true);
+                if(!empty&&!gripLoop&&motor.Stamina<previousGrip-.0001f)
                     CandyWeaponSuite.TryHandlingLoop("stamina","drain-loop",transform,.58f,true);
                 if(empty&&!staminaEmpty)
                 {
