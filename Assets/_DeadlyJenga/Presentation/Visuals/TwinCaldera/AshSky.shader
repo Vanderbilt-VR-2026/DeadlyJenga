@@ -43,8 +43,18 @@ Shader "DeadlyJenga/Caldera/AshSky"
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 float3 d = normalize(i.direction);
                 float2 uv = calderaSkyUV(d);
-                float3 sky = tex2Dgrad(_SkyPanorama,uv,calderaWrapGradient(ddx(uv)),
-                    calderaWrapGradient(ddy(uv))).rgb;
+                float2 dx = calderaWrapGradient(ddx(uv));
+                float2 dy = calderaWrapGradient(ddy(uv));
+                float3 sky = tex2Dgrad(_SkyPanorama,uv,dx,dy).rgb;
+                // The volume bake ends at elevation zero. Dissolve the last
+                // cloud bank into a palette sample just beneath that boundary.
+                if (abs(d.y) < .096)
+                {
+                    float2 horizonUV = float2(uv.x,calderaHorizonLatitude);
+                    float3 horizon = tex2Dgrad(_SkyPanorama,horizonUV,
+                        float2(dx.x,0),float2(dy.x,0)).rgb;
+                    sky = lerp(sky,horizon,calderaHorizonBlend(d.y));
+                }
                 return half4(sky*calderaSkyTint(d.y),1);
             }
             ENDCG

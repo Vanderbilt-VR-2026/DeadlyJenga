@@ -47,4 +47,11 @@ float2 calderaWrapGradient(float2 gradient)
     gradient.x -= round(gradient.x);
     return gradient;
 }
+
+const float calderaHorizonLatitude = .488;
+
+float calderaHorizonBlend(float elevation)
+{
+    return smoothstep(-.068,0,elevation)*(1-smoothstep(.008,.096,elevation));
+}
 #endif

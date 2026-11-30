@@ -155,6 +155,9 @@ Shader "DeadlyJenga/Caldera/Lava"
                 {
                     float2 uv = calderaSkyUV(-view);
                     float3 sky = SAMPLE_TEXTURE2D_LOD(_SkyPanorama,sampler_SkyPanorama,uv,1).rgb;
+                    float3 horizon = SAMPLE_TEXTURE2D_LOD(_SkyPanorama,sampler_SkyPanorama,
+                        float2(uv.x,calderaHorizonLatitude),1).rgb;
+                    sky = lerp(sky,horizon,calderaHorizonBlend(-view.y));
                     color = lerp(color,sky*calderaSkyTint(-view.y),smoothstep(160,655,eye));
                 }
                 return half4(color,1);
