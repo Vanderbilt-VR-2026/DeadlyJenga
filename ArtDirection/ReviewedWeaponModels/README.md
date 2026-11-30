@@ -17,3 +17,11 @@ The editable sources stay in the weapon review gallery. These are the source sce
 | marshmallow | flaming-marshmallow-stock/roasted-detail/Flaming Marshmallow roasted.blend |
 
 Run Blender in background mode with export_weapon_art.py and pass the mode and destination bytes file. The export consolidates the authored geometry and material colors, separates moving groups, and excludes the studio cameras, lighting and effects from the game. Unity uses the material finishes supported by its weapon shader and presents effects from accepted equipment actions.
+
+## Jawbreaker PvP Pistol
+
+The approved editable source is `Gameplay Refinements/PvP Pistol v3 A Jawbreaker.blend`.
+Run Blender in background mode with `export_dagger_v2.py`. After the script's `--` separator,
+pass the destination `PvpPistolJawbreaker.bytes` and then `--jawbreaker`.
+The tinted hard candy, fixed cream and translucent sight beads share the dagger's URP shader.
+The export separates the reload magazine and excludes the reference model, character, lights and cameras.
