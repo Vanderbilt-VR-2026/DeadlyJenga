@@ -25,6 +25,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunStructures() => Start("mode-castle-catwalks", "block-spires", "tidal-circuit");
         public static void RunTraversalFollowups() => Start("tidal-circuit::move", "mode-twin-caldera::move", "mode-gingerbread-kingdom::move");
+        public static void RunGingerbreadTraversal() => Start("mode-gingerbread-kingdom::move");
         public static void RunIslands() => Start("fossil-basin", "mode-tycoon", "mode-walled-castle");
         public static void RunWalledCastle() => Start("mode-walled-castle");
         public static void RunNewMaps() => Start("mode-twin-caldera", "mode-gingerbread-kingdom", "mode-shrine-city");
@@ -350,6 +351,20 @@ namespace DeadlyJenga.DevTools.Editor
                 player.RefreshMode();
                 player.InputSuspended = false;
                 player.viewCamera.transform.localRotation = Quaternion.identity;
+                if (world is GingerbreadKingdom town)
+                {
+                    // The market counter is player-height static collision on the default layout.
+                    foreach (var counter in town.GetComponentsInChildren<BoxCollider>().Where(collider => collider.name == "Market counter"))
+                    {
+                        var center = counter.bounds.center;
+                        center.z = counter.bounds.min.z;
+                        if (TryVault(player, counter, center, Vector3.forward, dt))
+                        {
+                            result |= 2;
+                            break;
+                        }
+                    }
+                }
                 foreach (var body in world.Blocks.Where(body => body).OrderBy(body => (body.position - home).sqrMagnitude))
                 {
                     foreach (var collider in body.GetComponentsInChildren<Collider>())
@@ -366,23 +381,9 @@ namespace DeadlyJenga.DevTools.Editor
                             face.y = bounds.max.y - Mathf.Min(.48f, bounds.extents.y);
                             if (!collider.Raycast(new Ray(face, heading), out var hit, 1.2f)) continue;
                             if (++attempts > 36) return result;
-                            if ((result & 2) == 0)
-                            {
-                                var takeoff = hit.point - heading * .34f;
-                                takeoff.y = bounds.max.y - .64f;
-                                player.Teleport(takeoff, Quaternion.LookRotation(heading));
-                                if (player.TryStartVault())
-                                {
-                                    for (int frame = 0; frame < 85 && player.Vaulting; frame++)
-                                        player.Simulate(Vector2.zero, false, dt);
-                                    if (!player.Vaulting && player.FootPosition.y > takeoff.y + .24f)
-                                    {
-                                        result |= 2;
-                                        Note("Completed vault on " + collider.name + " near " + hit.point);
-                                        if (result == 3) return result;
-                                    }
-                                }
-                            }
+                            if ((result & 2) == 0 && TryVault(player, collider, hit.point, heading, dt))
+                                result |= 2;
+                            if (result == 3) return result;
                             var feet = hit.point - heading * .32f - Vector3.up * (player.StandingHeight * .7f);
                             if ((result & 2) != 0)
                                 feet.y = Mathf.Max(bounds.min.y + .06f, feet.y - .45f);
@@ -415,6 +416,19 @@ namespace DeadlyJenga.DevTools.Editor
                 player.viewCamera.transform.localRotation = viewRotation;
                 player.Teleport(home, rotation);
             }
+        }
+
+        static bool TryVault(CastleSurvivor player, Collider collider, Vector3 face, Vector3 heading, float dt)
+        {
+            var takeoff = face - heading * .34f;
+            takeoff.y = collider.bounds.max.y - .64f;
+            player.Teleport(takeoff, Quaternion.LookRotation(heading));
+            if (!player.TryStartVault()) return false;
+            for (int frame = 0; frame < 85 && player.Vaulting; frame++)
+                player.Simulate(Vector2.zero, false, dt);
+            if (player.Vaulting || player.FootPosition.y <= takeoff.y + .24f) return false;
+            Note("Completed vault on " + collider.name + " near " + face);
+            return true;
         }
     }
 
