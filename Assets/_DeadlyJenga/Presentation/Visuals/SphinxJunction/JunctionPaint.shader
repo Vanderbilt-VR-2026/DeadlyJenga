@@ -1,6 +1,5 @@
 Shader "DeadlyJenga/Sphinx Junction/Painted masonry"
 {
- Properties { [HideInInspector] _JunctionPorchProbe("Local porch light", Vector) = (0,0,0,0) }
  SubShader {
  Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Opaque" }
  Pass {
@@ -11,25 +10,15 @@ Shader "DeadlyJenga/Sphinx Junction/Painted masonry"
  #pragma vertex vert
  #pragma fragment frag
  #pragma multi_compile_instancing
- #pragma multi_compile_local _ _JUNCTION_PORCH_LIGHT
  #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
  #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
  #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
  #include "JunctionLook.hlsl"
  struct Input {float4 p:POSITION; float3 n:NORMAL; float4 c:COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID};
- CBUFFER_START(UnityPerMaterial)
- float4 _JunctionPorchProbe;
- CBUFFER_END
- struct Vary {float4 pos:SV_POSITION; float3 w:TEXCOORD0; float3 n:TEXCOORD1; float3 c:COLOR; float3 local:TEXCOORD2;
- #if defined(_JUNCTION_PORCH_LIGHT)
- float3 toPorchLight:TEXCOORD3;
- #endif
- UNITY_VERTEX_OUTPUT_STEREO};
+ float4 _JunctionStoreSpill, _JunctionSheriffSpill;
+ struct Vary {float4 pos:SV_POSITION; float3 w:TEXCOORD0; float3 n:TEXCOORD1; float3 c:COLOR; float3 local:TEXCOORD2; UNITY_VERTEX_OUTPUT_STEREO};
  Vary vert(Input i) {Vary o; UNITY_SETUP_INSTANCE_ID(i); UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
  o.w=TransformObjectToWorld(i.p.xyz); o.pos=TransformWorldToHClip(o.w); o.n=TransformObjectToWorldNormal(i.n); o.c=i.c.rgb; o.local=i.p.xyz;
- #if defined(_JUNCTION_PORCH_LIGHT)
- o.toPorchLight = TransformObjectToWorld(_JunctionPorchProbe.xyz) - o.w;
- #endif
  return o;}
  float hash31(float3 p) { return frac(sin(dot(p,float3(127.1,311.7,74.7)))*43758.5453); }
  float grain(float3 p) {
@@ -52,10 +41,25 @@ Shader "DeadlyJenga/Sphinx Junction/Painted masonry"
  +Glow(c,float3(239,230,208),float3(.6,.41,.21));           // candle wax
  }
 
+ float PorchSpill(float4 lamp, float3 position, float3 normal)
+ {
+     float3 offset = lamp.xyz - position;
+     float distanceSquared = dot(offset, offset);
+     if (distanceSquared >= lamp.w) return 0.0;
+     float fade = 1.0 - distanceSquared / lamp.w;
+     float facing = saturate(dot(normal, offset) * rsqrt(max(distanceSquared, .0001)));
+     // A small diffuse bounce holds the nearby floor and trim in the same pool.
+     return fade * fade * lerp(.08, 1.0, facing) / (distanceSquared + .46);
+ }
+
  float3 SunsetFinish(Vary i, float3 normal, float3 albedo, float noise, float3 emission)
  {
      float3 direct, ambient;
      JunctionLightTerms(normal, i.w, direct, ambient);
+     float3 mapPosition = mul(_JunctionWorldToMap, float4(i.w, 1.0)).xyz;
+     float shadow = JunctionPyramidShade(JunctionToBlender(mapPosition));
+     direct *= 1.0 - .81 * shadow;
+     ambient *= 1.0 - .17 * shadow;
 
      // The bake carries material colours but no roughness or weathering. Use the
      // sandstone and turquoise colour families to restore those surface differences.
@@ -75,6 +79,9 @@ Shader "DeadlyJenga/Sphinx Junction/Painted masonry"
      float3 light = albedo * lerp(direct + ambient, sun + dusk, solid);
      float grazing = 1.0 - saturate(dot(normal, GetWorldSpaceNormalizeViewDir(i.w)));
      light += sun * (grazing * grazing) * (stone * .026 + teal * .12);
+     float spill = 1.08 * PorchSpill(_JunctionStoreSpill, i.w, normal)
+                 + .87 * PorchSpill(_JunctionSheriffSpill, i.w, normal);
+     light += albedo * float3(1.0, .62, .28) * spill;
      return light + emission;
  }
 
@@ -85,13 +92,6 @@ Shader "DeadlyJenga/Sphinx Junction/Painted masonry"
  float3 albedo = SRGBToLinear(i.c) * (.97 + .06 * noise);
  float3 normal = normalize(i.n) * (front ? 1 : -1);
  float3 light = SunsetFinish(i, normal, albedo, noise, JunctionGlow(i.c));
- #if defined(_JUNCTION_PORCH_LIGHT)
- // The general store owns this short-range spill, including when its body moves.
- float distanceSquared = dot(i.toPorchLight, i.toPorchLight);
- float facing = saturate(dot(normal, i.toPorchLight) * rsqrt(max(distanceSquared, .0001)));
- float falloff = saturate(1.0 - distanceSquared / 5.76);
- light += albedo * float3(1.0, .62, .28) * (.55 * facing * falloff * falloff / (distanceSquared + .35));
- #endif
  return float4(JunctionAgx(light),1);
  }
  ENDHLSL

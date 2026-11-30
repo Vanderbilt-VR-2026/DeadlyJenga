@@ -28,6 +28,27 @@ float3 JunctionAgx(float3 c)
 }
 
 #if defined(UNIVERSAL_LIGHTING_INCLUDED)
+float _JunctionPyramidShadow;
+
+float JunctionPyramidShade(float3 blenderPosition)
+{
+    // Project the 36 m base and capstone along the authored sunset direction.
+    // The five inward edges describe that footprint at the 2.7 m plaza level.
+    float2 p = blenderPosition.xy - float2(36.0, 16.5)
+             + (blenderPosition.z - 2.7) * float2(1.3609, 1.2804);
+    if (_JunctionPyramidShadow <= 0.0 || blenderPosition.z >= 5.5 ||
+        any(p < float2(-29.0, -29.0)) || any(p > float2(60.0, 57.0))) return 0.0;
+
+    float edge = min(dot(p, float2(.6428, .7660)) + 18.0,
+                     dot(p, float2(-.7660, .6428)) + 18.0);
+    edge = min(edge, dot(p, float2(.7660, -.6428)) + 18.0);
+    edge = min(edge, dot(p, float2(-.8559, .5172)) + 20.56);
+    edge = min(edge, dot(p, float2(.4229, -.9062)) + 23.92);
+    float penumbra = .75 + .014 * max(0.0, p.x + p.y);
+    return _JunctionPyramidShadow * smoothstep(-penumbra, penumbra, edge)
+           * (1.0 - smoothstep(3.4, 5.5, blenderPosition.z));
+}
+
 // Diffuse light on a matte surface, as Cycles lit the Blender scene:
 // low amber sun (strength 3.65), the sunset panorama all around (emission 1.18), the lavender
 // fill from above, and copper light bounced up from the sand.
@@ -44,11 +65,5 @@ void JunctionLightTerms(float3 normalWS, float3 positionWS, out float3 direct, o
     ambient = sky + ground;
 }
 
-float3 JunctionLight(float3 albedo, float3 normalWS, float3 positionWS)
-{
-    float3 direct, ambient;
-    JunctionLightTerms(normalWS, positionWS, direct, ambient);
-    return albedo * (direct + ambient);
-}
 #endif
 #endif

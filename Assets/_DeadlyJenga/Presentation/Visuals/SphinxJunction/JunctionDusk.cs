@@ -10,9 +10,12 @@ namespace DeadlyJenga.CandyArt
         public Shader skyShader, sandShader;
         public Texture sandAlbedo;   // the Blender sand colour, baked over its 185 m disc
         static readonly int WorldToMap=Shader.PropertyToID("_JunctionWorldToMap");
-        static readonly int PorchProbe = Shader.PropertyToID("_JunctionPorchProbe");
-        // General store | porch lamp, converted from the Paintover Match scene to map space.
-        static readonly Vector3 PorchLamp = new(-37.4292f, 5.9632f, -3.2788f);
+        static readonly int StoreSpill = Shader.PropertyToID("_JunctionStoreSpill");
+        static readonly int SheriffSpill = Shader.PropertyToID("_JunctionSheriffSpill");
+        static readonly int PyramidShadow = Shader.PropertyToID("_JunctionPyramidShadow");
+        // Porch lamp positions in the Paintover Match scene, converted to map space.
+        static readonly Vector3 StoreLamp = new(-37.4292f, 5.9632f, -3.2788f);
+        static readonly Vector3 SheriffLamp = new(-35.3670f, 5.4378f, 3.5554f);
         Material sky, sand, previousSky;
         public Shader steamShader;
         Material steamMaterial;
@@ -24,35 +27,44 @@ namespace DeadlyJenga.CandyArt
         Color oldSunColor;
         float oldSunIntensity;
         int decoratedRevision=-1;
-        int porchRevision = -1;
-        Renderer porchRenderer;
-        Material porchMaterial, originalPorchMaterial;
+        int lightingRevision = -1;
+        Transform store, sheriff, capstone, baseCourse;
+        Vector3 localStoreLamp, localSheriffLamp, initialCapstone, initialBase;
 
-        void ApplyPorchLight(ISyncedWorld world)
+        void ApplyLocalLighting(ISyncedWorld world)
         {
-            if (porchRevision == world.Revision) return;
-            var visual = world.Root.Find("Sphinx Junction/General store frame/Visual");
-            if (!visual || !visual.TryGetComponent<Renderer>(out var renderer)) return;
-            porchRevision = world.Revision;
-            if (porchRenderer == renderer) return;
-            RestorePorchMaterial();
-            porchRenderer = renderer;
-            originalPorchMaterial = renderer.sharedMaterial;
-            porchMaterial = new Material(originalPorchMaterial) { name = "General store porch lighting" };
-            porchMaterial.EnableKeyword("_JUNCTION_PORCH_LIGHT");
-            var local = visual.InverseTransformPoint(transform.TransformPoint(PorchLamp));
-            porchMaterial.SetVector(PorchProbe, new Vector4(local.x, local.y, local.z, 0));
-            renderer.sharedMaterial = porchMaterial;
+            if (lightingRevision != world.Revision)
+            {
+                var built = world.Root.Find("Sphinx Junction");
+                if (!built) return;
+                store = built.Find("General store frame/Visual");
+                sheriff = built.Find("Sheriff office frame/Visual");
+                capstone = built.Find("Great pyramid | teal band and gilded capstone");
+                baseCourse = built.Find("Great pyramid | course 00 | front face block 0");
+                if (store) localStoreLamp = store.InverseTransformPoint(transform.TransformPoint(StoreLamp));
+                if (sheriff) localSheriffLamp = sheriff.InverseTransformPoint(transform.TransformPoint(SheriffLamp));
+                if (capstone) initialCapstone = transform.InverseTransformPoint(capstone.position);
+                if (baseCourse) initialBase = transform.InverseTransformPoint(baseCourse.position);
+                lightingRevision = world.Revision;
+            }
+
+            SetSpill(StoreSpill, store, localStoreLamp, 4.1f);
+            SetSpill(SheriffSpill, sheriff, localSheriffLamp, 3.6f);
+            // The broad silhouette is only valid while it still describes the pyramid.
+            float strength = 0;
+            if (capstone && baseCourse)
+            {
+                float movement = Mathf.Max(Vector3.Distance(initialCapstone, transform.InverseTransformPoint(capstone.position)),
+                    Vector3.Distance(initialBase, transform.InverseTransformPoint(baseCourse.position)));
+                strength = 1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.65f, 3.5f, movement));
+            }
+            Shader.SetGlobalFloat(PyramidShadow, strength);
         }
 
-        void RestorePorchMaterial()
+        static void SetSpill(int property, Transform visual, Vector3 lamp, float radius)
         {
-            if (porchRenderer && porchRenderer.sharedMaterial == porchMaterial)
-                porchRenderer.sharedMaterial = originalPorchMaterial;
-            if (porchMaterial) Destroy(porchMaterial);
-            porchRenderer = null;
-            porchMaterial = null;
-            originalPorchMaterial = null;
+            var position = visual ? visual.TransformPoint(lamp) : Vector3.zero;
+            Shader.SetGlobalVector(property, new Vector4(position.x, position.y, position.z, visual ? radius * radius : 0));
         }
 
         void AddLettering(ISyncedWorld world)
@@ -122,7 +134,7 @@ namespace DeadlyJenga.CandyArt
             if (Services.World is ISyncedWorld world && world.Root == transform)
             {
                 AddLettering(world);
-                ApplyPorchLight(world);
+                ApplyLocalLighting(world);
             }
             if(!environment)
             {
@@ -155,8 +167,10 @@ namespace DeadlyJenga.CandyArt
         }
         void OnDisable()
         {
-            RestorePorchMaterial();
-            porchRevision = -1;
+            Shader.SetGlobalVector(StoreSpill, Vector4.zero);
+            Shader.SetGlobalVector(SheriffSpill, Vector4.zero);
+            Shader.SetGlobalFloat(PyramidShadow, 0);
+            lightingRevision = -1;
             if(environment)
             {
                 environment.waterRenderer.enabled=previousWater;

@@ -105,10 +105,11 @@ namespace DeadlyJenga.CastlePrototype.Editor
                     Services.Session.Player.Place(map.SafeSpawnPoint(),Quaternion.identity);
                     if (SessionState.GetBool(ReferenceOnlyKey, false))
                     {
-                        var porch = map.Root.Find("Sphinx Junction/General store frame/Visual");
-                        Check(porch && porch.TryGetComponent<Renderer>(out var renderer) &&
-                              renderer.sharedMaterial && renderer.sharedMaterial.IsKeywordEnabled("_JUNCTION_PORCH_LIGHT"),
-                              "General store uses the porch lighting variant");
+                        Check(Shader.GetGlobalVector("_JunctionStoreSpill").w > 0 &&
+                              Shader.GetGlobalVector("_JunctionSheriffSpill").w > 0,
+                              "Both storefront light pools are bound to the live map");
+                        Check(Shader.GetGlobalFloat("_JunctionPyramidShadow") > .95f,
+                              "The intact pyramid casts its map-local shadow");
                         BlenderViews("intact");
                         Finish();
                         return;

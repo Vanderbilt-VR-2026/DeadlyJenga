@@ -36,7 +36,11 @@ Shader "DeadlyJenga/Sphinx Junction/Dry flowing sand" {
   float2 g=b.xy*6.3;
   float h=valueNoise(g), hx=valueNoise(g+float2(.35,0)), hy=valueNoise(g+float2(0,.35));
   float3 n=normalize(i.n+.06*float3(h-hx,0,h-hy));
-  return half4(JunctionAgx(JunctionLight(albedo,n,i.w)),1);
+  float3 direct, ambient;
+  JunctionLightTerms(n, i.w, direct, ambient);
+  float shadow = JunctionPyramidShade(b);
+  float3 light = albedo * (direct * (1.0 - .81 * shadow) + ambient * (1.0 - .17 * shadow));
+  return half4(JunctionAgx(light),1);
  }
  ENDHLSL
  }
