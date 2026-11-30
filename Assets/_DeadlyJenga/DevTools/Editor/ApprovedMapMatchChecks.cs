@@ -24,7 +24,7 @@ namespace DeadlyJenga.DevTools.Editor
         static ApprovedMapMatchChecks() => EditorApplication.playModeStateChanged += OnState;
 
         public static void RunStructures() => Start("mode-castle-catwalks", "block-spires", "tidal-circuit");
-        public static void RunTidalTraversal() => Start("tidal-circuit");
+        public static void RunTraversalFollowups() => Start("tidal-circuit::move", "mode-twin-caldera::move", "mode-gingerbread-kingdom::move");
         public static void RunIslands() => Start("fossil-basin", "mode-tycoon", "mode-walled-castle");
         public static void RunWalledCastle() => Start("mode-walled-castle");
         public static void RunNewMaps() => Start("mode-twin-caldera", "mode-gingerbread-kingdom", "mode-shrine-city");
@@ -91,7 +91,8 @@ namespace DeadlyJenga.DevTools.Editor
                 context = scenario;
                 var parts = scenario.Split(':');
                 var coroutines = new Stack<IEnumerator>();
-                coroutines.Push(Match(parts[0], parts.Length > 1 ? parts[1] : null));
+                var mode = parts.Length > 1 && parts[1].Length > 0 ? parts[1] : null;
+                coroutines.Push(Match(parts[0], mode, parts.Length > 2));
                 while (coroutines.Count > 0)
                 {
                     object step;
@@ -112,7 +113,7 @@ namespace DeadlyJenga.DevTools.Editor
             EditorApplication.ExitPlaymode();
         }
 
-        static IEnumerator Match(string mapId, string mode)
+        static IEnumerator Match(string mapId, string mode, bool movementOnly)
         {
             float deadline = Time.realtimeSinceStartup + 40;
             IslandLobby lobby = null;
@@ -215,7 +216,7 @@ namespace DeadlyJenga.DevTools.Editor
                     $"live round reached {result.phase}, elapsed={result.elapsed:F1}s and winner={result.winner}");
             }
             else
-                yield return GameplayChecks(session, selected.id, world, player);
+                yield return GameplayChecks(session, selected.id, world, player, movementOnly);
 
             session.Modes.ReturnToLobby();
             deadline = Time.realtimeSinceStartup + 45;
@@ -224,7 +225,7 @@ namespace DeadlyJenga.DevTools.Editor
             Check(IslandLobby.Current && Services.Session is IslandLobby, "match returns through the real lobby flow");
         }
 
-        static IEnumerator GameplayChecks(CastlePlaySession session, string mode, IWorldQuery world, CastleSurvivor player)
+        static IEnumerator GameplayChecks(CastlePlaySession session, string mode, IWorldQuery world, CastleSurvivor player, bool movementOnly)
         {
             if (mode == "demo")
             {
@@ -240,6 +241,7 @@ namespace DeadlyJenga.DevTools.Editor
             int traversal = TryTraversal(player, world);
             Check((traversal & 1) != 0, "real survivor motor held a grip and climbed an existing map block");
             Check((traversal & 2) != 0, "real survivor motor vaulted an existing ledge onto the map");
+            if (movementOnly) yield break;
             var hazards = DemoDisasters.Prefabs;
             Check(hazards.Length > 0, "map exposes a nonempty disaster profile");
             foreach (var prefab in hazards)
@@ -349,6 +351,23 @@ namespace DeadlyJenga.DevTools.Editor
                             face.y = bounds.max.y - Mathf.Min(.48f, bounds.extents.y);
                             if (!collider.Raycast(new Ray(face, heading), out var hit, 1.2f)) continue;
                             if (++attempts > 36) return result;
+                            if ((result & 2) == 0)
+                            {
+                                var takeoff = hit.point - heading * .34f;
+                                takeoff.y = bounds.max.y - .64f;
+                                player.Teleport(takeoff, Quaternion.LookRotation(heading));
+                                if (player.TryStartVault())
+                                {
+                                    for (int frame = 0; frame < 85 && player.Vaulting; frame++)
+                                        player.Simulate(Vector2.zero, false, dt);
+                                    if (!player.Vaulting && player.FootPosition.y > takeoff.y + .24f)
+                                    {
+                                        result |= 2;
+                                        Note("Completed vault on " + collider.name + " near " + hit.point);
+                                        if (result == 3) return result;
+                                    }
+                                }
+                            }
                             var feet = hit.point - heading * .32f - Vector3.up * (player.StandingHeight * .7f);
                             if ((result & 2) != 0)
                                 feet.y = Mathf.Max(bounds.min.y + .06f, feet.y - .45f);
