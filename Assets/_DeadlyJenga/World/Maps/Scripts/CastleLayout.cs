@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace DeadlyJenga.CastlePrototype
 {
-    public enum CastleSection { Corner, Wall, Keep, Gold, Aqua }
+    public enum CastleSection { Corner, Wall, Keep, Gold, Aqua, Timber, Terracotta }
     public enum CastleStructure { Original, Catwalks, FourKeeps }
 
     [Serializable]
