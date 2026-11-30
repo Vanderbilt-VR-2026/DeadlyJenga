@@ -5,6 +5,7 @@ Shader "DeadlyJenga/Shrine City/Layered Surfaces"
         _Ceramic("Ceramic detail",2D)="gray"{}
         _Timber("Timber detail",2D)="gray"{}
         _Mineral("Mineral detail",2D)="gray"{}
+        _Shoji("Paper fibre and transmission",2D)="gray"{}
         _Surface("Surface type",Float)=0
         _Cull("Cull",Float)=0
     }
@@ -30,6 +31,7 @@ Shader "DeadlyJenga/Shrine City/Layered Surfaces"
             TEXTURE2D(_Ceramic); SAMPLER(sampler_Ceramic);
             TEXTURE2D(_Timber); SAMPLER(sampler_Timber);
             TEXTURE2D(_Mineral); SAMPLER(sampler_Mineral);
+            TEXTURE2D(_Shoji); SAMPLER(sampler_Shoji);
             float4 _ShrineCityOrigin;
             CBUFFER_START(UnityPerMaterial)
             half _Surface, _Cull;
@@ -86,33 +88,46 @@ Shader "DeadlyJenga/Shrine City/Layered Surfaces"
                 bool red = (_Surface > .5h && _Surface < 1.5h) || (c.r > c.g*3.1h && c.r > .27h);
                 bool plaster = _Surface < .5h && !roof && !stone && !red && abs(i.objectNormal.y)<.34h &&
                     c.r>.34h && c.r<.43h && c.g>.16h && c.g<.24h;
+                bool paper = emissive > .2h && c.r > .65h && c.g > .32h;
                 float3 a = abs(i.objectNormal);
                 float2 vertical = float2(a.x > a.z ? i.local.z : i.local.x,i.local.y);
-                float2 uv = a.y>.6 ? i.local.xz : vertical;
-                // Compute derivatives before selecting a family so broken pieces can use the same mip policy.
+                float2 uv = a.y > .66 ? i.local.xz : vertical;
                 float2 sx = ddx(uv), sy = ddy(uv);
-                float2 roofUv = (a.y > .25 ? i.local.xz : vertical)*.44;
-                float2 roofDx = ddx(roofUv), roofDy = ddy(roofUv);
-                const float2 woodScale = float2(.56,.28);
+                // Derivatives before material selection keep the same mip policy on an intact or fallen piece.
+                float2 tileScale = float2(.355,.29);
+                float roofFace = smoothstep(-.09,.56,n.y);
+                float roofSeams = roofFace * (1-smoothstep(.13,.44,max(length(sx),length(sy))));
+                const float2 woodScale = float2(.49,.39);
                 half3 detail;
                 if (roof)
-                    detail = SAMPLE_TEXTURE2D_GRAD(_Ceramic,sampler_Ceramic,roofUv,roofDx,roofDy).rgb;
-                else if (stone || marsh || plaster || emissive>.05h)
+                    detail = SAMPLE_TEXTURE2D_GRAD(_Ceramic,sampler_Ceramic,uv*tileScale,sx*tileScale,sy*tileScale).rgb;
+                else if (paper)
+                    detail = SAMPLE_TEXTURE2D_GRAD(_Shoji,sampler_Shoji,uv*.77,sx*.77,sy*.77).rgb;
+                else if (stone || marsh || plaster)
                     detail = SAMPLE_TEXTURE2D_GRAD(_Mineral,sampler_Mineral,uv*.60,sx*.60,sy*.60).rgb;
                 else
                     detail = SAMPLE_TEXTURE2D_GRAD(_Timber,sampler_Timber,uv*woodScale,sx*woodScale,sy*woodScale).rgb;
+                if (roof) detail.r = lerp(.61h,detail.r,.33h+.67h*roofSeams);
 
                 float3 localTown = i.world-float3(_ShrineCityOrigin.x,_ShrineCityOrigin.z,_ShrineCityOrigin.y);
                 half wet = 1-smoothstep(-.03,.52,i.world.y-(_NinjaFogParams.w-.205));
                 if (roof) c = lerp(half3(.019,.031,.054),half3(.051,.080,.134),detail.r);
-                else if (red) c = half3(.30,.035,.017);
-                else if (plaster) c = half3(.36,.259,.165);
+                else if (red)
+                {
+                    half wear = saturate((.58h-detail.r)*3.6h+wet*.30h);
+                    c = lerp(half3(.262,.034,.018),half3(.149,.046,.024),wear*.65h);
+                }
+                else if (plaster)
+                {
+                    half damp = saturate(wet*.48h+(.61h-detail.r)*2.4h);
+                    c = lerp(half3(.42,.324,.224),half3(.217,.162,.105),damp);
+                }
                 else if (stone) c = half3(.145,.156,.143);
                 else c = c*c;
                 if (marsh)
                 {
                     half top = smoothstep(.15,.73,n.y);
-                    half moss = smoothstep(.40,.68,detail.r)*top*(1-wet*.53);
+                    half moss = smoothstep(.54,.68,detail.r)*top*(1-wet*.84);
                     half3 peat = lerp(half3(.103,.069,.036),half3(.037,.036,.021),wet);
                     c = lerp(peat,half3(.131,.178,.067),moss);
                 }
@@ -121,8 +136,10 @@ Shader "DeadlyJenga/Shrine City/Layered Surfaces"
                     half ring = smoothstep(.88,.97,frac(i.local.y*2.2));
                     c = lerp(half3(.068,.112,.024),half3(.184,.178,.062),ring);
                 }
-                half relief = roof ? .073h : (marsh || stone) ? .061h : .027h;
-                half contact = lerp(.53h,1,smoothstep(.16h,.65h,detail.g));
+                half relief = roof ? .029h + .065h*roofSeams : (marsh || stone) ? .069h : .022h;
+                if (paper) relief = .006h;
+                half contact = lerp(.62h,1,smoothstep(.32h,.62h,detail.g));
+                if (roof) contact = lerp(.95h,contact,roofSeams);
                 n = Relief(i.world,n,detail.g*relief);
                 half3 albedo = c*lerp(.67h,1.18h,detail.r);
                 Light moon = GetMainLight(TransformWorldToShadowCoord(i.world));
@@ -131,9 +148,13 @@ Shader "DeadlyJenga/Shrine City/Layered Surfaces"
                 half shadow = lerp(.12h,1,moon.shadowAttenuation);
                 half3 ambient = lerp(half3(.185,.163,.151),half3(.29,.37,.56),saturate(n.y*.6h+.48h));
                 half3 lit = albedo*(ambient*contact + moon.color*diffuse*shadow);
-                half sheen = roof ? .083h : red ? .034h : (marsh || stone) ? .012h+.091h*wet : .015h;
+                half sheen = roof ? lerp(.012h,.081h,roofFace) : red ? .033h :
+                    (marsh || stone) ? .008h+.057h*wet : .009h;
                 half3 halfway = normalize(view+moon.direction);
-                lit += moon.color*pow(saturate(dot(n,halfway)),lerp(22,74,detail.b))*sheen*diffuse*shadow*contact;
+                half rough = max(detail.b,.28h);
+                half grazingGlaze = lerp(1,1.65h,pow(1-saturate(dot(n,view)),3));
+                half lobe = pow(saturate(dot(n,halfway)),lerp(112,12,rough));
+                lit += moon.color*lobe*sheen*diffuse*shadow*contact*grazingGlaze;
 
                 half warmth = 0;
                 [unroll] for (int lamp=0;lamp<8;lamp++)
@@ -144,8 +165,20 @@ Shader "DeadlyJenga/Shrine City/Layered Surfaces"
                     half bounce = .28h+.72h*saturate(dot(n,ray*rsqrt(max(.01,distanceSquared))));
                     warmth += exp2(-distanceSquared*.026)*bounce*source.w;
                 }
-                lit += sqrt(max(albedo,0))*half3(.72,.282,.065)*warmth*contact;
-                lit = lerp(lit,half3(1.55,.70,.24)*lerp(.69,1.14,detail.r),emissive);
+                // Soft bounce around the existing hall shoji band, with no extra scene lights.
+                float2 hallOffset = localTown.yz - float2(16.15,-21.1);
+                half hallPaper = exp2(-dot(hallOffset*float2(.62,.34),hallOffset*float2(.62,.34)))
+                    *(1-smoothstep(13,19,abs(localTown.x)));
+                lit += sqrt(max(albedo,0))*half3(.64,.270,.089)*(warmth+hallPaper*.48h)*contact;
+                if (paper)
+                {
+                    half scatter = smoothstep(.54h,.81h,detail.r);
+                    half3 transmitted = lerp(half3(.52,.20,.066),half3(1.13,.67,.31),scatter);
+                    transmitted *= .77h+.23h*saturate(dot(n,view));
+                    lit = lerp(lit,transmitted,emissive*.92h);
+                }
+                else
+                    lit = lerp(lit,half3(1.37,.66,.25),emissive);
                 float haze = smoothstep(90,390,distance(i.world,GetCameraPositionWS()))*.28;
                 return half4(lerp(lit,half3(.032,.056,.089),haze),1);
             }

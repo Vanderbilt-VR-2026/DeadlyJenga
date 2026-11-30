@@ -66,6 +66,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunMatchArt() => StartFlow("art");
 
         public static void RunMatchEye() => StartFlow("eye");
+
+        public static void RunSurfaceReview() => StartFlow("surface");
         // ... and the menu Earthquake with the post-quake checks and captures.
         public static void RunMatchQuake() => StartFlow("quake");
 
@@ -716,9 +718,15 @@ namespace DeadlyJenga.DevTools.Editor
             int joints = map.GetComponentsInChildren<FixedJoint>().Length;
             Line($"MATCH map={MatchSetup.MapId} mode={session.Modes.Rules.mode} bodies={map.Bodies.Count} joints={joints} bots={session.SurvivorBots?.Members?.Count() ?? 0}");
             PhysicsFingerprint(map);
-            if (part == "eye")
+            if (part == "eye" || part == "surface")
             {
                 yield return Wait(2);
+                if (part == "surface")
+                {
+                    ArtChecks(map, "surface review");
+                    ReportSurfaceFinish(map);
+                    CheckLit(CaptureStreet(map, "ShrineCity-Match-Street-Intact.png"), "torii surface review");
+                }
                 float eyeWater = CaptureDrySpawn(session, map);
                 yield return LakeAndRespawn(session, map, eyeWater);
                 yield break;
@@ -891,7 +899,7 @@ namespace DeadlyJenga.DevTools.Editor
                 .FirstOrDefault(r => r.name.StartsWith("Torii upright",StringComparison.Ordinal));
             Check(gate && gate.sharedMaterial && gate.sharedMaterial.shader.name == shaderName &&
                 Mathf.Approximately(gate.sharedMaterial.GetFloat("_Surface"),1), "Torii uses the red lacquer surface");
-            foreach (string name in new[] { "Ceramic", "Timber", "Mineral", "Fuji Night", "Marsh Banks" })
+            foreach (string name in new[] { "Ceramic", "Timber", "Mineral", "Fuji Night", "Marsh Banks", "Shoji" })
             {
                 var texture = Resources.Load<Texture2D>("ShrineCity/"+name);
                 Check(texture,"Shrine City has the "+name+" texture");

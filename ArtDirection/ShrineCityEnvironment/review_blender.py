@@ -22,22 +22,26 @@ def inventory():
 
 def load_images():
     images = {}
-    for name in ('Ceramic','Timber','Mineral','Fuji Night'):
+    for name in ('Ceramic','Timber','Mineral','Shoji','Fuji Night'):
         im = b.data.images.load(str(textures/(name+'.png')), check_existing=True)
         im.colorspace_settings.name = 'sRGB' if name == 'Fuji Night' else 'Non-Color'
         im.pack()
         images[name] = im
     return images
 
-def finish(m, family, tone=None, rough=.48):
+def finish(m, family):
     m.use_nodes = True
     nodes, links = m.node_tree.nodes, m.node_tree.links
-    shader = next(n for n in nodes if n.type == 'BSDF_PRINCIPLED')
-    color = tone or tuple(shader.inputs['Base Color'].default_value)
+    shader = next((node for node in nodes if node.type == 'BSDF_PRINCIPLED'), None)
+    emission = next((node for node in nodes if node.type == 'EMISSION'), None)
+    if shader is None and (family != 'Shoji' or emission is None):
+        return False
+    target = shader.inputs['Base Color'] if shader else emission.inputs['Color']
+    color = tuple(target.default_value)
     coord=nodes.new('ShaderNodeTexCoord')
     mapping=nodes.new('ShaderNodeVectorMath')
     mapping.operation='MULTIPLY'
-    mapping.inputs[1].default_value=(.44,.44,.44) if family=='Ceramic' else (.64,.64,.38)
+    mapping.inputs[1].default_value=(.355,.355,.29) if family=='Ceramic' else (.49,.49,.39) if family=='Timber' else (.60,.60,.60)
     links.new(coord.outputs['Object'],mapping.inputs[0])
     tex=nodes.new('ShaderNodeTexImage')
     tex.name=family+' authored packed surface'
@@ -48,28 +52,34 @@ def finish(m, family, tone=None, rough=.48):
     sep=nodes.new('ShaderNodeSeparateColor')
     links.new(tex.outputs['Color'],sep.inputs[0])
     ramp=nodes.new('ShaderNodeValToRGB')
-    ramp.color_ramp.elements[0].color=(*(c*.30 for c in color[:3]),1)
+    ramp.color_ramp.elements[0].color=(*(c*.40 for c in color[:3]),1)
     ramp.color_ramp.elements[1].color=(*(c*1.18 for c in color[:3]),1)
     links.new(sep.outputs[0],ramp.inputs[0])
-    links.new(ramp.outputs[0],shader.inputs['Base Color'])
+    links.new(ramp.outputs[0],target)
+    if family == 'Shoji':
+        paper = nodes.new('ShaderNodeValToRGB')
+        paper.color_ramp.elements[0].color = (.34,.109,.027,1)
+        paper.color_ramp.elements[1].color = (1,.59,.24,1)
+        links.new(sep.outputs[0],paper.inputs[0])
+        links.new(paper.outputs[0],emission.inputs['Color'] if emission else shader.inputs['Emission Color'])
+        return True
     bump=nodes.new('ShaderNodeBump')
-    bump.inputs['Strength'].default_value=.34
-    bump.inputs['Distance'].default_value=.032 if family=='Ceramic' else .009
+    bump.inputs['Strength'].default_value=.43
+    bump.inputs['Distance'].default_value=.039 if family=='Ceramic' else .010
     links.new(sep.outputs[1],bump.inputs['Height'])
     links.new(bump.outputs[0],shader.inputs['Normal'])
-    shader.inputs['Roughness'].default_value=rough
-    return m
+    links.new(sep.outputs[2],shader.inputs['Roughness'])
+    return True
 
 def dress_materials():
     for m in list(b.data.materials):
-        if not m.node_tree or m.library or not any(n.type=='BSDF_PRINCIPLED' for n in m.node_tree.nodes):
+        if not m.node_tree or m.library:
             continue
         name=m.name.lower()
-        family = ('Ceramic' if any(x in name for x in ('ceramic','roof','slate','indigo')) else
+        family = ('Shoji' if 'shoji' in name else 'Ceramic' if any(x in name for x in ('ceramic','roof','slate','indigo')) else
                   'Timber' if any(x in name for x in ('cedar','hinoki','vermili','lacquer','wood','bamboo','deck')) else
                   'Mineral' if any(x in name for x in ('basalt','stone','plaster','mud','clay','moss','paper','lantern')) else None)
-        if family:
-            finish(m,family,rough=.35 if family=='Ceramic' or 'lacquer' in name else .59 if family=='Mineral' else .43)
+        if family and finish(m,family):
             covered.append((m.name,family))
 
 # Work on copied libraries. Localizing the whole linked town is disproportionately

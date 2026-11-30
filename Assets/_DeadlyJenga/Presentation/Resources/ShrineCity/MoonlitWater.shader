@@ -67,12 +67,12 @@ Shader "DeadlyJenga/Shrine City/Moonlit Water"
                 float3 shore = float3(.018,.041,.040);
                 float3 water = lerp(shore,deep,smoothstep(39,152,length(p)));
                 float speckle = smoothstep(.21,.79,swell.b*.73+ripples.b*.27);
-                float bankFade = bank.x*(.45+.55*speckle);
-                water = lerp(water,float3(.032,.043,.035),bankFade*.76);
+                float bankFade = bank.x*(.23+.77*speckle);
+                water = lerp(water,float3(.027,.039,.035),bankFade*.58);
                 float crest = smoothstep(.66,.96,swell.b+.18*(ripples.b-.5));
                 float3 color = lerp(water,sky,.08+.56*grazing);
                 color += float3(.010,.017,.028)*crest*(.22+.78*openLake);
-                color += float3(.008,.011,.010)*bank.y*crest;
+                color += float3(.004,.007,.006)*bank.y*crest*speckle;
                 float3 moon = normalize(float3(_Lake.x-.65*_Lake.z,_Lake.w+26,_Lake.y+.76*_Lake.z)-i.world);
                 float glint = pow(saturate(dot(normal,normalize(moon+view))),440)*(.35+.65*ripples.a);
                 color += float3(.59,.44,.27)*glint;

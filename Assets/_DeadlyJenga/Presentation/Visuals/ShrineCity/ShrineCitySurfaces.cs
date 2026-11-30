@@ -13,7 +13,7 @@ namespace DeadlyJenga.NinjaArt
         int revision = int.MinValue;
         int bodyCount = -1;
 
-        public ShrineCitySurfaces(Shader shader, Texture2D ceramic, Texture2D timber, Texture2D mineral)
+        public ShrineCitySurfaces(Shader shader, Texture2D ceramic, Texture2D timber, Texture2D mineral, Texture2D shoji)
         {
             for (int i=0;i<finishes.Length;i++)
             {
@@ -21,6 +21,7 @@ namespace DeadlyJenga.NinjaArt
                 material.SetTexture("_Ceramic",ceramic);
                 material.SetTexture("_Timber",timber);
                 material.SetTexture("_Mineral",mineral);
+                material.SetTexture("_Shoji",shoji);
                 material.SetFloat("_Surface",i);
                 finishes[i]=material;
             }

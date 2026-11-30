@@ -1,5 +1,6 @@
 """Original, deterministic night textures for Shrine City. Requires NumPy and Pillow."""
 import json
+import sys
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
@@ -8,8 +9,8 @@ ROOT = Path(__file__).resolve().parents[2]
 DEST = ROOT / 'Assets/_DeadlyJenga/Presentation/Resources/ShrineCity'
 rng = np.random.default_rng(187)
 
-def noise(w, h, x_cells, y_cells):
-    grid = rng.random((y_cells, x_cells), dtype=np.float32)
+def noise(w, h, x_cells, y_cells, source=rng):
+    grid = source.random((y_cells, x_cells), dtype=np.float32)
     x = np.arange(w, dtype=np.float32)*x_cells/w
     y = np.arange(h, dtype=np.float32)*y_cells/h
     i, j = x.astype(int), y.astype(int)
@@ -25,25 +26,54 @@ def save(name, rgb):
 n = 2048
 x = np.arange(n, dtype=np.float32)[None, :]/n
 y = np.arange(n, dtype=np.float32)[:, None]/n
+# Keep the original sky RNG samples independent of additions to the surface recipes.
 grain = noise(n,n,256,296)
 dust = noise(n,n,82,77)
 age = noise(n,n,17,19)
-ridge = (1+np.cos(2*np.pi*x*8))/2
-course = np.mod(y*8,1)
-lap = np.exp(-((course-.055)/.025)**2)
-height = np.clip(.27+.43*ridge**3-.23*lap+.08*dust,0,1)
-tile = .65+.18*ridge-.29*lap+.16*(age-.5)+.095*(grain-.5)
-save('Ceramic',np.stack([tile,height,.50+.31*dust],axis=-1))
 fibres = noise(n,n,163,8)
 long_grain = noise(n,n,41,5)
-plank = np.mod(x*6,1)
-joints = np.exp(-((plank-.012)/.012)**2)
-wood = .63+.24*fibres+.15*long_grain-.38*joints+.045*grain
-save('Timber',np.stack([wood,.28+.48*fibres-.15*joints,.32+.55*age],axis=-1))
 pore = noise(n,n,151,163)
-stone = .61+.18*dust+.19*pore+.11*age
-split = np.exp(-((np.mod(y*5+(.25*(np.floor(x*5)%2)),1)-.025)/.024)**2)
-save('Mineral',np.stack([stone-.15*split,.31+.37*pore-.15*split,.46+.50*grain],axis=-1))
+surface = np.random.default_rng(712)
+
+# R is tone, G is relief, B is perceptual roughness, all linear data.
+# Alternating staggered courses and a wider pan taper avoid continuous dark ridges.
+course = np.floor(y*5)
+along = np.mod(y*5,1)
+cross = np.mod(x*6 + (course%2)*.49 + .033*(age-.5)+.045*(along-.5),1)
+belly = np.sin(np.pi*cross)**1.65
+side = np.exp(-((np.minimum(cross,1-cross))/.064)**2)
+overlap = np.exp(-((along-.048)/.032)**2)
+tile_wear = noise(n,n,28,32,surface)
+tile = .57+.075*belly-.122*side-.133*overlap+.15*(tile_wear-.5)+.08*(dust-.5)
+height = .32+.27*belly+.105*along-.105*side-.16*overlap+.075*(pore-.5)
+glaze = .44-.11*belly+.39*tile_wear+.105*overlap
+save('Ceramic',np.stack((tile,height,glaze),axis=-1))
+
+# Small local fibre deflections and broad sapwood variation stay visible without panel-sized stripes.
+curl = noise(n,n,13,11,surface)
+wood_fine = noise(n,n,219,81,surface)
+wood_wear = noise(n,n,24,31,surface)
+board = np.mod(x*4+.018*(curl-.5),1)
+board_edge = np.exp(-((np.minimum(board,1-board))/.030)**2)
+oil = np.sin(2*np.pi*(x*61+.46*curl+.13*long_grain))
+wood = .62+.065*oil+.09*(fibres-.5)+.07*(wood_fine-.5)+.15*(wood_wear-.5)-.14*board_edge
+save('Timber',np.stack((wood,.52+.09*oil+.18*(wood_fine-.5)-.13*board_edge,
+                       .48+.25*wood_wear+.11*board_edge),axis=-1))
+
+trowel = noise(n,n,34,59,surface)
+aggregate = noise(n,n,265,247,surface)
+mineral = .60+.135*(trowel-.5)+.18*(age-.5)+.12*(aggregate-.5)
+save('Mineral',np.stack((mineral,.49+.27*(pore-.5)+.29*(aggregate-.5),
+                        .66+.22*trowel),axis=-1))
+
+# The translucent paper contains a crossing of fine handmade fibres and slow transmission variation.
+paper_fibres = noise(n,n,183,63,surface)*.55 + noise(n,n,84,226,surface)*.45
+paper_cloud = noise(n,n,21,25,surface)
+transmission = .56+.19*paper_cloud+.11*paper_fibres
+save('Shoji',np.stack((transmission,.48+.30*(paper_fibres-.5),.77+.18*paper_cloud),axis=-1))
+
+if '--surfaces-only' in sys.argv:
+    raise SystemExit(0)
 
 # Periodic angular panorama. The shader maps zero elevation to v=.27.
 w, h = 4096, 2048

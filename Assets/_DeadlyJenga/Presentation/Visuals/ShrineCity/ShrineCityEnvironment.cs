@@ -58,7 +58,7 @@ namespace DeadlyJenga.NinjaArt
             T Resource<T>(string name) where T : Object => Resources.Load<T>("ShrineCity/" + name);
             var panorama = Resource<Texture2D>("Fuji Night");
             surfaces = new ShrineCitySurfaces(Resource<Shader>("LayeredSurfaces"),
-                Resource<Texture2D>("Ceramic"),Resource<Texture2D>("Timber"),Resource<Texture2D>("Mineral"));
+                Resource<Texture2D>("Ceramic"),Resource<Texture2D>("Timber"),Resource<Texture2D>("Mineral"),Resource<Texture2D>("Shoji"));
             var lake = new Vector4(transform.position.x, transform.position.z, 260, waterLevel);
             sky = new Material(Resource<Shader>("MoonlitSky") ?? NinjaFx.Find("MoonlitLakeSky")) { name = "Shrine City moon sky" }; owned.Add(sky);
             sky.SetTexture("_Panorama", panorama);
