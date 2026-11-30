@@ -28,4 +28,23 @@ float calderaAsh(float3 eye, float3 world)
         * (heightSpan > .005 ? (1-exp(-heightSpan))/max(heightSpan,.005) : 1);
     return 1-exp(-distance(eye,world)*averageDensity*.009);
 }
+
+float2 calderaSkyUV(float3 direction)
+{
+    const float inversePi = .3183098862;
+    return float2(atan2(direction.x,direction.z)*(.5*inversePi),
+        asin(clamp(direction.y,-1,1))*inversePi)+.5;
+}
+
+float3 calderaSkyTint(float elevation)
+{
+    float bank = smoothstep(0,.58,elevation);
+    return lerp(float3(.77,.64,.80),float3(.56,.55,.95),bank);
+}
+
+float2 calderaWrapGradient(float2 gradient)
+{
+    gradient.x -= round(gradient.x);
+    return gradient;
+}
 #endif

@@ -44,14 +44,15 @@ Shader "DeadlyJenga/Caldera/AshPlume"
                 float2 swirl=float2(noise2(p*.73+9),noise2(p*.88-7))-.5;
                 float billow=strata(p+swirl*.91);
                 float fine=noise2(p*4.2+swirl*2.4);
-                float x=abs(i.uv.x+swirl.x*.20);
+                float rootWidth=lerp(.41,1,smoothstep(0,.26,t));
+                float x=abs(i.uv.x/rootWidth+swirl.x*.20);
                 float edge=1-smoothstep(.16+.43*billow,1,x);
-                float body=edge*smoothstep(0,.065,t)*(1-smoothstep(.58,1,t));
+                float body=edge*smoothstep(0,.016,t)*(1-smoothstep(.58,1,t));
                 float clump=smoothstep(.25,.69,billow*.82+fine*.18);
                 float density=saturate(body*(.29+.85*clump));
                 float rim=saturate(.54+billow*.48-i.uv.x*.21);
                 float3 smoke=lerp(float3(.025,.013,.035),float3(.13,.061,.111),rim);
-                smoke+=i.shape.y*float3(.93,.16,.022)*exp(-t*9)*(.54+.46*billow);
+                smoke+=i.shape.y*float3(.97,.16,.022)*exp(-t*26)*(.51+.49*billow);
                 return half4(lerp(smoke,MixFog(smoke,i.fog),.28),density);
             }
             ENDHLSL

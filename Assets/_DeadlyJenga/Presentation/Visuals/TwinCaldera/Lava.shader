@@ -16,7 +16,7 @@ Shader "DeadlyJenga/Caldera/Lava"
         _SpireFoot("Right cone footprint (center XZ, half size)",Vector)=(22.6,4.6,17,24)
         _ShoreHeat("Heat where rock meets lava",Range(0,1))=.31
         _ShoreFalloff("Shore glow falloff (m)",Float)=7
-        _Horizon("Distant haze",Color)=(.31,.075,.102,1)
+        [NoScaleOffset] _SkyPanorama("Ash horizon panorama", 2D) = "gray" {}
     }
     SubShader
     {
@@ -34,9 +34,11 @@ Shader "DeadlyJenga/Caldera/Lava"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "CalderaNoise.cginc"
             CBUFFER_START(UnityPerMaterial)
-            float4 _Drift,_ShieldFoot,_SpireFoot,_Horizon;
+            float4 _Drift,_ShieldFoot,_SpireFoot;
             float _PlateSize,_Warp,_SwellHeight,_SwellSpeed,_SwellExtent,_Glow,_ShoreHeat,_ShoreFalloff;
             CBUFFER_END
+            TEXTURE2D(_SkyPanorama);
+            SAMPLER(sampler_SkyPanorama);
             struct Attributes{float4 positionOS:POSITION;UNITY_VERTEX_INPUT_INSTANCE_ID};
             struct Varyings{float4 positionCS:SV_POSITION;float3 world:TEXCOORD0;float3 normal:TEXCOORD1;float fog:TEXCOORD2;UNITY_VERTEX_OUTPUT_STEREO};
 
@@ -146,11 +148,16 @@ Shader "DeadlyJenga/Caldera/Lava"
                 float3 closeColor = lerp(crust,melt,molten);
                 float3 farColor = lerp(float3(.098,.016,.025),HeatColor(.35+.26*opening),.18+.51*opening);
                 float3 color = lerp(farColor,closeColor,detail);
-                float horizon = smoothstep(170,720,eye);
-                color = lerp(color,_Horizon.rgb,horizon*.88);
                 float ash = calderaAsh(_WorldSpaceCameraPos,i.world);
                 color = lerp(color,float3(.19,.048,.053),ash*.26);
-                return half4(lerp(color,MixFog(color,i.fog),.42),1);
+                color = lerp(color,MixFog(color,i.fog),.42);
+                if (eye > 160)
+                {
+                    float2 uv = calderaSkyUV(-view);
+                    float3 sky = SAMPLE_TEXTURE2D_LOD(_SkyPanorama,sampler_SkyPanorama,uv,1).rgb;
+                    color = lerp(color,sky*calderaSkyTint(-view.y),smoothstep(160,655,eye));
+                }
+                return half4(color,1);
             }
             ENDHLSL
         }
