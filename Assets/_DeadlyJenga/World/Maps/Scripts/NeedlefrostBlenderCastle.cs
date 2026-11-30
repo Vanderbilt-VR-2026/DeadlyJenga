@@ -35,7 +35,7 @@ namespace DeadlyJenga.CastlePrototype
         readonly List<Mesh> meshes = new();
         readonly List<Material> materials = new();
         Material crownGlass, stairInlay;
-        int sapphireRoofSlot;
+        int sapphireRoofSlot, pavingSlot;
         readonly List<Vector3> landings = new();
         float settleAt;
         int landingCursor;
@@ -67,6 +67,7 @@ namespace DeadlyJenga.CastlePrototype
             settleAt = Time.time + SettleSeconds;
             foreach (var c in layout.palette) materials.Add(Paint(ice, c));
             sapphireRoofSlot = Array.FindIndex(layout.palette, c => c.name == "PC • sapphire spire");
+            pavingSlot = Array.FindIndex(layout.palette, c => c.name == "Rime • walking surface");
             if (sapphireRoofSlot >= 0 && materials[sapphireRoofSlot].HasProperty("_SurfaceFinish"))
             {
                 crownGlass = new Material(materials[sapphireRoofSlot]) { name = "Needlefrost • main crown sapphire" };
@@ -332,7 +333,7 @@ namespace DeadlyJenga.CastlePrototype
                 Shape(piece, col, friction);
             }
             bool mainCrown = spec.name == "Central keep upper • spire";
-            foreach (int v in spec.visuals) Art(piece.art, shapes[v], mainCrown);
+            foreach (int v in spec.visuals) Art(piece.art, shapes[v], mainCrown, spec.p);
             return piece;
         }
 
@@ -359,9 +360,12 @@ namespace DeadlyJenga.CastlePrototype
             foreach (int v in spec.visuals) Art(go.transform, shapes[v]);
         }
 
-        Transform Art(Transform owner, (Mesh mesh, int[] colours) art, bool mainCrown = false)
+        Transform Art(Transform owner, (Mesh mesh, int[] colours) art, bool mainCrown = false, Vector3? authoredPosition = null)
         {
             var go = new GameObject("Art"); go.transform.SetParent(owner, false);
+            if (authoredPosition.HasValue && pavingSlot >= 0 && Array.IndexOf(art.colours, pavingSlot) >= 0 &&
+                materials[pavingSlot].HasProperty("_SurfaceFinish"))
+                MapCourtyardPaving(art.mesh, authoredPosition.Value);
             go.AddComponent<MeshFilter>().sharedMesh = art.mesh;
             var mats = new Material[art.colours.Length];
             for (int i = 0; i < mats.Length; i++)
@@ -372,6 +376,31 @@ namespace DeadlyJenga.CastlePrototype
             go.AddComponent<MeshRenderer>().sharedMaterials = mats;
             VisualCount++;
             return go.transform;
+        }
+
+        static void MapCourtyardPaving(Mesh mesh, Vector3 authoredPosition)
+        {
+            var bounds = mesh.bounds;
+            bounds.center += authoredPosition;
+            if (bounds.max.y < 2 || bounds.min.y > 16)
+                return;
+            bool forecourt = bounds.min.x < -122 && bounds.max.x > -157 && bounds.min.z < 12 && bounds.max.z > -27;
+            bool link = bounds.min.x < -41 && bounds.max.x > -119 && bounds.min.z < 11 && bounds.max.z > 5;
+            bool palace = bounds.min.x < 26 && bounds.max.x > -25 && bounds.min.z < -6 && bounds.max.z > -35;
+            if (!forecourt && !link && !palace)
+                return;
+
+            // Imported visual meshes use no UVs and have separate collider meshes. Preserve the resting
+            // coordinates on the surface so the artwork travels with individual slabs during collapse.
+            const float pavingOffset = 256f;
+            var vertices = mesh.vertices;
+            var uv = new Vector2[vertices.Length];
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                var point = vertices[i] + authoredPosition;
+                uv[i] = new Vector2(point.x + pavingOffset, point.z);
+            }
+            mesh.uv = uv;
         }
 
         // The castle owns its own body's colours: one tinted copy of the map's ice material per Blender material.

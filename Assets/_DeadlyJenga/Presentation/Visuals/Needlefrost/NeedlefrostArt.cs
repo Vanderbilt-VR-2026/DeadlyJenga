@@ -115,6 +115,7 @@ namespace DeadlyJenga.Polar
             UpdatePracticals();
             foamVertices.Clear();foamUv.Clear();foamIndices.Clear();
             float seaY=world.WaterHeight(transform.position);
+            float foamY=Mathf.Max(seaY,transform.TransformPoint(Vector3.up*OceanLevel).y)+.035f;
             const int maxFoamContacts=480;
             const int segments=12;
             int contacts=0;
@@ -125,7 +126,7 @@ namespace DeadlyJenga.Polar
                 if(b.min.y>=seaY || b.max.y<=seaY)continue;
                 if(Mathf.Min(b.extents.x,b.extents.z)<.25f)continue;
                 if(contacts++>=maxFoamContacts)break;
-                Vector3 local=transform.InverseTransformPoint(new Vector3(b.center.x,seaY+.035f,b.center.z));
+                Vector3 local=transform.InverseTransformPoint(new Vector3(b.center.x,foamY,b.center.z));
                 int start=foamVertices.Count;
                 for(int k=0;k<=segments;k++)
                 {

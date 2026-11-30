@@ -17,11 +17,11 @@ HLSLPROGRAM
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 struct Input { float4 position:POSITION; float3 normal:NORMAL; float2 uv:TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
-struct Vary { float4 position:SV_POSITION; float3 world:TEXCOORD0; float3 normal:TEXCOORD1; float3 local:TEXCOORD2; float2 uv:TEXCOORD3; UNITY_VERTEX_OUTPUT_STEREO };
+struct Vary { float4 position:SV_POSITION; float3 world:TEXCOORD0; float3 normal:TEXCOORD1; float3 local:TEXCOORD2; float3 uv:TEXCOORD3; UNITY_VERTEX_OUTPUT_STEREO };
 Vary vert(Input v) {
  UNITY_SETUP_INSTANCE_ID(v); Vary o=(Vary)0; UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
  o.world=TransformObjectToWorld(v.position.xyz); o.position=TransformWorldToHClip(o.world);
- o.normal=TransformObjectToWorldNormal(v.normal); o.local=v.position.xyz; o.uv=v.uv; return o;
+ o.normal=TransformObjectToWorldNormal(v.normal); o.local=v.position.xyz; o.uv=float3(v.uv,v.normal.y); return o;
 }
 TEXTURE2D(_Grain); SAMPLER(sampler_Grain);
 CBUFFER_START(UnityPerMaterial)
@@ -34,6 +34,21 @@ float LancetDistance(float2 p, float halfWidth, float baseHeight, float springli
 {
    float arch = length(float2(abs(p.x) + halfWidth * .9, max(0, p.y - springline))) - halfWidth * 1.9;
    return max(arch, baseHeight - p.y);
+}
+
+float InlayRun(float2 alongAcross, float start, float end, float spacing)
+{
+   float edge = abs(abs(alongAcross.y) - spacing);
+   float along = max(start - alongAcross.x, alongAcross.x - end);
+   return max(edge, along + .15);
+}
+
+float InlayMedallion(float2 fromCenter)
+{
+   float octagon = max(max(abs(fromCenter.x),abs(fromCenter.y)),dot(abs(fromCenter),float2(.7071,.7071)));
+   float radius = abs(octagon - 1.12);
+   float diamond = abs(abs(fromCenter.x)+abs(fromCenter.y)-.66);
+   return min(radius,diamond);
 }
 
 half4 frag(Vary i):SV_Target {
@@ -99,7 +114,10 @@ half4 frag(Vary i):SV_Target {
        smoothstep(.34,.66,strata.g)*(1-saturate(fwidth(fracturePhase)*2));
    float weathering=smoothstep(.29,.67,strata.g*.47+pattern.g*.53);
    float3 deep=tint*lerp(float3(.18,.34,.68),float3(.64,.98,1.34),weathering);
-   deep=deep*(.82+seams*.36)+float3(.055,.16,.25)*veins;
+   float blueCore=smoothstep(.24,.68,(1-pattern.b)*.53+strata.b*.39);
+   deep=deep*(.77+seams*.37)+float3(.036,.125,.25)*(veins+blueCore*.49);
+   float rimeLip=smoothstep(.32,1.22,i.local.y+(strata.g-.49)*.82);
+   deep=lerp(deep,float3(.37,.52,.72)*(.72+.28*frost),rimeLip*.44);
    float3 snow=lerp(float3(.29,.44,.67),float3(.56,.72,.91),frost);
    result=lerp(deep,snow,top*.92)*light;
    gloss=lerp(.16+weathering*.12,.021,top);
@@ -166,6 +184,33 @@ half4 frag(Vary i):SV_Target {
  {
    result=tint*light*lerp(.76,1.08,frost);
    gloss=.023;
+   if(i.uv.x>2 && i.uv.z>.61)
+   {
+     float2 paving=i.uv.xy-float2(256,0);
+     float inlayDistance=16;
+     if(paving.x < -119)
+     {
+       inlayDistance=min(InlayRun(float2(paving.y,paving.x+154),-25,8,1.36),
+           InlayRun(float2(paving.y,paving.x+126),-25,8,1.36));
+       inlayDistance=min(inlayDistance,InlayRun(float2(paving.x,paving.y-8),-154,-113,1.32));
+       inlayDistance=min(inlayDistance,InlayMedallion(paving-float2(-154,-10)));
+     }
+     else if(paving.x < -42)
+       inlayDistance=InlayRun(float2(paving.x,paving.y-8),-120,-43,1.32);
+     else if(paving.x > -25)
+     {
+       inlayDistance=min(InlayRun(float2(paving.y,paving.x),-33,-9,1.48),
+           InlayRun(float2(paving.x,paving.y+18),-21,23,1.29));
+       inlayDistance=min(inlayDistance,InlayMedallion(paving-float2(0,-15)));
+     }
+     float outlineWidth=max(length(fwidth(paving))*.53,.022);
+     float metalStroke=1-smoothstep(.14,.14+outlineWidth,inlayDistance);
+     float undercut=1-smoothstep(.22,.22+outlineWidth,inlayDistance);
+     result*=1-undercut*.41;
+     float3 burnished=lerp(float3(.37,.20,.062),float3(.76,.48,.20),frost);
+     result=lerp(result,burnished*(.65+key*.43),metalStroke);
+     gloss=lerp(gloss,.33,metalStroke);
+   }
  }
  else if(finish>12.5)
  {
