@@ -1,5 +1,7 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
+using DeadlyJenga.CandyAudio;
 using System.IO;
 using System.Linq;
 using DeadlyJenga.Core;
@@ -308,56 +310,81 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator BarbedBatContacts(MatchModeRuntime runtime,CastleSurvivor player,CastleSurvivor target)
         {
-            var kind=EquipmentKind.BarbedBat;
-            var spec=EquipmentSpecifications.Get(kind);
-            Check(runtime.GiveEquipment(kind),"Barbed Bat equips through the production path");
-            target.Place(player.transform.position+Vector3.forward*1.05f,Quaternion.identity);
-            Physics.SyncTransforms();
-            yield return new WaitForSeconds(.25f);
-            var emitters=Object.FindObjectsByType<ParticleSystem>(FindObjectsSortMode.None);
-            var sparks=emitters.FirstOrDefault(p=>p.name=="Barbed Bat contact sparks");
-            var chips=emitters.FirstOrDefault(p=>p.name=="Barbed Bat candy chips");
-            Check(sparks && chips,"Both pooled Barbed Bat contact emitters attached");
-            var origin=player.ViewPose.position+Vector3.forward*.35f;
-            var aim=Quaternion.LookRotation(target.transform.position+Vector3.up*.55f-origin);
-            int before=runtime.Frame.equipmentSequence;
-            float health=target.Health;
-            Check(runtime.RequestEquipmentAttack(new Pose(origin,aim)),"Barbed Bat player swing accepted");
-            yield return null;
-            yield return null;
-            Check(target.Health<health,"Player contact applies existing bat damage");
-            Check(runtime.Frame.equipmentActions.Any(e=>e.id>before&&e.kind==kind&&e.action==EquipmentAction.Impact),
-                "Player contact publishes an impact");
-            Check(sparks.particleCount>0&&chips.particleCount==0,"Player contact emits sparks only");
+            var clips = new List<string>();
+            void RecordClip(CandySound _, AudioClip clip)
+            {
+                if (clip && clip.name.StartsWith("barbed-bat_", StringComparison.Ordinal))
+                    clips.Add(clip.name);
+            }
+            void CheckClips(string contact)
+            {
+                bool swing = clips.Count(name => name.StartsWith("barbed-bat_swing_", StringComparison.Ordinal)) == 1;
+                bool impact = contact == null || clips.Count(name => name.StartsWith("barbed-bat_hit-" + contact + "_", StringComparison.Ordinal)) == 1;
+                Check(swing && impact && clips.Count == (contact == null ? 1 : 2),
+                    $"Bat audio for {contact ?? "air"}: {string.Join(", ", clips)}");
+                clips.Clear();
+            }
+            CandyAudioEngine.SoundPlayed += RecordClip;
+            try
+            {
+                var kind=EquipmentKind.BarbedBat;
+                var spec=EquipmentSpecifications.Get(kind);
+                Check(runtime.GiveEquipment(kind),"Barbed Bat equips through the production path");
+                target.Place(player.transform.position+Vector3.forward*1.05f,Quaternion.identity);
+                Physics.SyncTransforms();
+                yield return new WaitForSeconds(.25f);
+                var emitters=Object.FindObjectsByType<ParticleSystem>(FindObjectsSortMode.None);
+                var sparks=emitters.FirstOrDefault(p=>p.name=="Barbed Bat contact sparks");
+                var chips=emitters.FirstOrDefault(p=>p.name=="Barbed Bat candy chips");
+                Check(sparks && chips,"Both pooled Barbed Bat contact emitters attached");
+                var origin=player.ViewPose.position+Vector3.forward*.35f;
+                var aim=Quaternion.LookRotation(target.transform.position+Vector3.up*.55f-origin);
+                int before=runtime.Frame.equipmentSequence;
+                float health=target.Health;
+                Check(runtime.RequestEquipmentAttack(new Pose(origin,aim)),"Barbed Bat player swing accepted");
+                yield return null;
+                yield return null;
+                Check(target.Health<health,"Player contact applies existing bat damage");
+                Check(runtime.Frame.equipmentActions.Any(e=>e.id>before&&e.kind==kind&&e.action==EquipmentAction.Impact),
+                    "Player contact publishes an impact");
+                Check(sparks.particleCount>0&&chips.particleCount==0,"Player contact emits sparks only");
+                CheckClips("player");
 
-            target.Place(player.transform.position+Vector3.right*8,Quaternion.identity);
-            yield return new WaitForSeconds(spec.cooldown+.35f);
-            var block=GameObject.CreatePrimitive(PrimitiveType.Cube);
-            block.name="Barbed Bat contact fixture block";
-            block.layer=Layers.Block;
-            block.transform.position=origin+Vector3.forward*(spec.range*.58f);
-            block.transform.localScale=Vector3.one*.38f;
-            Physics.SyncTransforms();
-            before=runtime.Frame.equipmentSequence;
-            Check(runtime.RequestEquipmentAttack(new Pose(origin,Quaternion.identity)),"Barbed Bat block swing accepted");
-            yield return null;
-            yield return null;
-            Check(runtime.Frame.equipmentActions.Any(e=>e.id>before&&e.kind==kind&&e.action==EquipmentAction.Impact),
-                "Block contact publishes an impact");
-            Check(sparks.particleCount>0&&chips.particleCount>0,"Block contact emits sparks and chips");
+                target.Place(player.transform.position+Vector3.right*8,Quaternion.identity);
+                yield return new WaitForSeconds(spec.cooldown+.35f);
+                var block=GameObject.CreatePrimitive(PrimitiveType.Cube);
+                block.name="Barbed Bat contact fixture block";
+                block.layer=Layers.Block;
+                block.transform.position=origin+Vector3.forward*(spec.range*.58f);
+                block.transform.localScale=Vector3.one*.38f;
+                Physics.SyncTransforms();
+                before=runtime.Frame.equipmentSequence;
+                Check(runtime.RequestEquipmentAttack(new Pose(origin,Quaternion.identity)),"Barbed Bat block swing accepted");
+                yield return null;
+                yield return null;
+                Check(runtime.Frame.equipmentActions.Any(e=>e.id>before&&e.kind==kind&&e.action==EquipmentAction.Impact),
+                    "Block contact publishes an impact");
+                Check(sparks.particleCount>0&&chips.particleCount>0,"Block contact emits sparks and chips");
+                CheckClips("block");
 
-            Object.Destroy(block);
-            yield return new WaitForSeconds(spec.cooldown+.45f);
-            Physics.SyncTransforms();
-            before=runtime.Frame.equipmentSequence;
-            Check(runtime.RequestEquipmentAttack(new Pose(origin,Quaternion.identity)),"Barbed Bat air swing accepted");
-            yield return null;
-            yield return null;
-            Check(runtime.Frame.equipmentActions.Any(e=>e.id>before&&e.kind==kind&&e.action==EquipmentAction.Shot),
-                "Air swing still publishes the swing event");
-            Check(!runtime.Frame.equipmentActions.Any(e=>e.id>before&&e.kind==kind&&e.action==EquipmentAction.Impact),
-                "Air swing publishes no impact");
-            Check(sparks.particleCount==0&&chips.particleCount==0,"Air swing leaves both impact emitters clear");
+                Object.Destroy(block);
+                yield return new WaitForSeconds(spec.cooldown+.45f);
+                Physics.SyncTransforms();
+                before=runtime.Frame.equipmentSequence;
+                Check(runtime.RequestEquipmentAttack(new Pose(origin,Quaternion.identity)),"Barbed Bat air swing accepted");
+                yield return null;
+                yield return null;
+                Check(runtime.Frame.equipmentActions.Any(e=>e.id>before&&e.kind==kind&&e.action==EquipmentAction.Shot),
+                    "Air swing still publishes the swing event");
+                Check(!runtime.Frame.equipmentActions.Any(e=>e.id>before&&e.kind==kind&&e.action==EquipmentAction.Impact),
+                    "Air swing publishes no impact");
+                Check(sparks.particleCount==0&&chips.particleCount==0,"Air swing leaves both impact emitters clear");
+                CheckClips(null);
+            }
+            finally
+            {
+                CandyAudioEngine.SoundPlayed -= RecordClip;
+            }
         }
 
         static IEnumerator CosmeticWeapons(MatchModeRuntime runtime,CastleSurvivor player,CastleSurvivor target)
