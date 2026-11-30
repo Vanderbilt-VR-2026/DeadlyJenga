@@ -87,15 +87,17 @@ Shader "DeadlyJenga/Shrine City/Layered Surfaces"
                 return panel.z * facing * projected * exp2(-distanceSquared*reach);
             }
 
-            half HallFooting(float3 p, half up)
+            half HallContact(float3 p, half up)
             {
                 float x = abs(p.x);
                 float nearestColumn = min(abs(x-3.782),min(abs(x-11.59),abs(x-19.52)));
                 float nearestRow = min(abs(p.z+24.4),min(abs(p.z+3.4),abs(p.z-17.6)));
                 float vertical = (1-smoothstep(1.0,2.8,p.y))*smoothstep(-.16,.25,p.y);
                 half floorFacing = smoothstep(.30,.86,up);
+                half eaveFacing = smoothstep(.19,.82,-up);
+                float underEaves = exp2(-.72*(p.y-8.88)*(p.y-8.88));
                 float shadow = exp2(-1.95*(nearestColumn*nearestColumn+nearestRow*nearestRow));
-                return 1-.49h*shadow*vertical*floorFacing;
+                return 1-shadow*(.49h*vertical*floorFacing+.27h*underEaves*eaveFacing);
             }
 
             half3 SoftHighlights(half3 color)
@@ -109,7 +111,10 @@ Shader "DeadlyJenga/Shrine City/Layered Surfaces"
             half4 Frag(Varyings i) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+                half3 view = normalize(GetCameraPositionWS()-i.world);
                 half3 n = normalize(i.normal);
+                // The baked roof and paper shells are double-sided. Shade the visible face.
+                n *= dot(n,view) < 0 ? -1 : 1;
                 half3 c = i.color.rgb;
                 half emissive = _Surface < .5h ? saturate((1-i.color.a)*2) : 0;
                 bool roof = (_Surface > 1.5h && _Surface < 2.5h) || (_Surface < .5h && c.b > c.r*1.42h);
@@ -177,12 +182,11 @@ Shader "DeadlyJenga/Shrine City/Layered Surfaces"
                 n = Relief(i.world,n,detail.g*relief);
                 half3 albedo = c*lerp(.67h,1.18h,detail.r);
                 Light moon = GetMainLight(TransformWorldToShadowCoord(i.world));
-                half3 view = normalize(GetCameraPositionWS()-i.world);
                 half diffuse = saturate(dot(n,moon.direction));
                 half shadow = lerp(.12h,1,moon.shadowAttenuation);
                 half3 ambient = lerp(half3(.167,.174,.203),half3(.30,.42,.64),
                     saturate(n.y*.58h+.50h));
-                half footing = HallFooting(localTown,n.y);
+                half footing = HallContact(localTown,n.y);
                 half3 lit = albedo*(ambient*contact*footing + moon.color*diffuse*shadow);
 
                 half sheen = roof ? lerp(.012h,.081h,roofFace) : red ? .033h :
@@ -204,16 +208,27 @@ Shader "DeadlyJenga/Shrine City/Layered Surfaces"
                 }
                 // The existing lower and upper window bands light the floor and the soffits
                 // on opposite sides. A small interior return from the lanterns lifts the beams.
-                half lower = PanelDiffuse(localTown,n,float4(3.50,-20.65,1.52,15.55),.022);
-                half upper = PanelDiffuse(localTown,n,float4(16.05,-21.1,1.21,13.9),.023);
-                half interior = PanelDiffuse(localTown,n,float4(4.70,-3.4,.84,14.8),.012);
-                half arch = lower + upper + interior;
-                half aperture = exp2(-.004*dot(localTown.xz-float2(0,-19),localTown.xz-float2(0,-19)))
-                    *smoothstep(-1.0,3.0,localTown.y);
-                half skyReturn = aperture*saturate(-n.z*.35h+.47h);
-                lit += albedo*half3(.12,.22,.37)*skyReturn*contact;
-                half3 woodResponse = lerp(albedo,sqrt(max(albedo,0)),.53h);
-                lit += woodResponse*half3(.76,.40,.18)*(arch*footing + warmth*.70h)*contact;
+                // Limit extra lighting work to the hall and its approaches.
+                UNITY_BRANCH
+                if (abs(localTown.x)<37 && localTown.y<33 && localTown.z>-54 && localTown.z<30)
+                {
+                    half hallMask = (1-smoothstep(29,37,abs(localTown.x)))
+                        *(1-smoothstep(29,33,localTown.y))
+                        *smoothstep(-54,-46,localTown.z)*(1-smoothstep(22,30,localTown.z));
+                    half lower = PanelDiffuse(localTown,n,float4(3.50,-20.65,1.52,15.55),.022);
+                    half upper = PanelDiffuse(localTown,n,float4(16.05,-21.1,1.21,13.9),.023);
+                    half interior = PanelDiffuse(localTown,n,float4(4.70,-3.4,.84,14.8),.012);
+                    half floorReturn = PanelDiffuse(localTown,n,float4(.62,-23.5,.79,15.55),.023)
+                        * (.30h+.70h*saturate(-n.y));
+                    half arch = lower + upper + interior + floorReturn;
+                    float2 fromEntry = localTown.xz-float2(0,-19);
+                    half aperture = exp2(-.004*dot(fromEntry,fromEntry))*smoothstep(-1.0,3.0,localTown.y);
+                    half skyReturn = aperture*saturate(-n.z*.35h+.47h);
+                    half3 timber = lerp(albedo,sqrt(max(albedo,0)),.60h);
+                    lit += (albedo*half3(.12,.22,.37)*skyReturn
+                         + timber*half3(.76,.40,.18)*arch*footing)*hallMask*contact;
+                }
+                lit += sqrt(max(albedo,0))*half3(.45,.194,.065)*warmth*contact;
                 if (paper)
                 {
                     half scatter = smoothstep(.46h,.91h,detail.r);
