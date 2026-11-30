@@ -35,6 +35,9 @@ namespace DeadlyJenga.CastlePrototype
         [SerializeField, HideInInspector] Transform generatedRoot;
         public float LastBuildMilliseconds { get; private set; }
         public int Revision { get; private set; }
+        // Set when the Blender Needlefrost castle was imported instead of the live layout (validation only).
+        public NeedlefrostBlenderCastle BlenderCastle { get; private set; }
+        bool UseBlenderCastle => NeedlefrostBlenderCastle.Enabled && !environmentOnly && !magneticMap && settings.layoutPreset == NeedlefrostLayout.Preset;
 
         [Header("World")]
         public float waterHeight = .08f;
@@ -169,8 +172,8 @@ namespace DeadlyJenga.CastlePrototype
 
         public IReadOnlyList<Rigidbody> Blocks => Bodies;
         public Vector3 Center => transform.position;
-        public float TopHeight => magneticMap ? transform.TransformPoint(new Vector3(0, 28, 0)).y : environmentOnly ? SafeSpawnPoint().y : CuratedCtf ? transform.TransformPoint(Vector3.up * ModeMapLayout.CuratedCtfTop).y : transform.position.y + CastleLayout.HeightCourses(settings) * settings.blockSize.y;
-        public float Radius => magneticMap ? 18 * Mathf.Max(Mathf.Abs(transform.lossyScale.x), Mathf.Abs(transform.lossyScale.z)) : CuratedCtf ? ModeMapLayout.Size(settings).magnitude * .5f * Mathf.Max(Mathf.Abs(transform.lossyScale.x), Mathf.Abs(transform.lossyScale.z)) : CastleLayout.Footprint(settings) * .5f;
+        public float TopHeight => BlenderCastle ? transform.TransformPoint(BlenderCastle.LocalBounds.max).y : magneticMap ? transform.TransformPoint(new Vector3(0, 28, 0)).y : environmentOnly ? SafeSpawnPoint().y : CuratedCtf ? transform.TransformPoint(Vector3.up * ModeMapLayout.CuratedCtfTop).y : transform.position.y + CastleLayout.HeightCourses(settings) * settings.blockSize.y;
+        public float Radius => BlenderCastle ? new Vector2(BlenderCastle.LocalBounds.extents.x, BlenderCastle.LocalBounds.extents.z).magnitude * Mathf.Abs(transform.lossyScale.x) : magneticMap ? 18 * Mathf.Max(Mathf.Abs(transform.lossyScale.x), Mathf.Abs(transform.lossyScale.z)) : CuratedCtf ? ModeMapLayout.Size(settings).magnitude * .5f * Mathf.Max(Mathf.Abs(transform.lossyScale.x), Mathf.Abs(transform.lossyScale.z)) : CastleLayout.Footprint(settings) * .5f;
         public float StepHeight => CuratedCtf ? ModeMapLayout.CuratedCtfGroundY : settings.blockSize.y;
         public Bounds PlayableBounds
         {
@@ -178,6 +181,13 @@ namespace DeadlyJenga.CastlePrototype
             {
                 if (playableArea)
                     return playableArea.isTrigger ? playableArea.bounds : new Bounds();
+                if (BlenderCastle)
+                {
+                    var local = BlenderCastle.LocalBounds; local.Expand(4);
+                    var world = new Bounds(transform.TransformPoint(local.center), Vector3.zero);
+                    world.Encapsulate(transform.TransformPoint(local.min)); world.Encapsulate(transform.TransformPoint(local.max));
+                    return world;
+                }
                 var footprint = magneticMap ? Vector2.one*40 : CastleLayout.FootprintSize(settings)+Vector2.one*4;
                 float height = magneticMap ? 30 : CuratedCtf ? ModeMapLayout.CuratedCtfTop : CastleLayout.HeightCourses(settings) * settings.blockSize.y;
                 var bounds = new Bounds(transform.TransformPoint(Vector3.zero), Vector3.zero);
@@ -280,6 +290,8 @@ namespace DeadlyJenga.CastlePrototype
         public Vector3 SafeSpawnPoint()
         {
             Physics.SyncTransforms();
+            if (BlenderCastle)
+                return BlenderCastle.TrySpawn(waterHeight, out var landing) ? landing : transform.TransformPoint(BlenderCastle.LocalBounds.center + Vector3.up * BlenderCastle.LocalBounds.extents.y);
             bool frozen=settings.layoutPreset==NeedlefrostLayout.Preset;
             if (CuratedCtf || frozen)
             {
@@ -393,7 +405,7 @@ namespace DeadlyJenga.CastlePrototype
             curatedSpawnCursor = 0;
             CastleLayout.Validate(settings);
             var caldera = !environmentOnly && settings.layoutPreset == TwinCalderaLayout.Preset ? TwinCalderaLayout.Create() : null;
-            var layout = environmentOnly || magneticMap ? new List<CastlePlacement>() : caldera != null ? caldera.Pieces.ConvertAll(p => p.placement) : CastleLayout.Build(settings);
+            var layout = environmentOnly || magneticMap || UseBlenderCastle ? new List<CastlePlacement>() : caldera != null ? caldera.Pieces.ConvertAll(p => p.placement) : CastleLayout.Build(settings);
             if (!environmentOnly && !magneticMap && (!blockPrefab || !blockPrefab.GetComponent<Rigidbody>() || !blockPrefab.GetComponent<BoxCollider>()))
                 throw new System.InvalidOperationException("Assign a unit cube prefab with Rigidbody and BoxCollider.");
             float started = Time.realtimeSinceStartup;
@@ -403,7 +415,7 @@ namespace DeadlyJenga.CastlePrototype
                 generatedRoot.gameObject.SetActive(false);
                 if (Application.isPlaying) Destroy(generatedRoot.gameObject); else DestroyImmediate(generatedRoot.gameObject);
             }
-            PhysicsGroups=null;Debris=null;breakawaySupports=null;
+            PhysicsGroups=null;Debris=null;breakawaySupports=null;BlenderCastle=null;
             Bodies.Clear();debrisCursor=0;
             generatedRoot = new GameObject("Generated Castle Blocks").transform;
             generatedRoot.SetParent(transform, false);
@@ -505,6 +517,14 @@ namespace DeadlyJenga.CastlePrototype
             {
                 ShrineReviewedStructure.JoinFrames(Bodies);
                 ShrineTownLayout.JoinTimberFrames(layout, Bodies);
+            }
+            if (UseBlenderCastle)
+            {
+                // Validation import: the whole Blender castle, its colliders, joints and art, instead of the live layout.
+                if (foundation) foundation.gameObject.SetActive(false);
+                BlenderCastle = NeedlefrostBlenderCastle.Build(generatedRoot, Bodies, aquaMaterial ? aquaMaterial : wallMaterial, null, false);
+                LastBuildMilliseconds = (Time.realtimeSinceStartup - started) * 1000;
+                return;
             }
             if (Application.isPlaying && settings.layoutPreset == NeedlefrostLayout.Preset)
             {
