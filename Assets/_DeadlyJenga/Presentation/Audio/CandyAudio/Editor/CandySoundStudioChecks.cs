@@ -41,6 +41,48 @@ namespace DeadlyJenga.CandyAudio.Editor
             catch (Exception error) { Fail(error); }
         }
 
+        // Checks the approved recordings after Unity imports them, including bank overrides.
+        public static void RunTsunamiDefaults()
+        {
+            string report = ProjectPath.Report("TsunamiAudio.txt");
+            File.WriteAllText(report, "Approved tsunami recording bindings; imported asset checks, not gameplay or headset evidence.\n");
+            int result = 0;
+            try
+            {
+                var bank = Resources.Load<CandyAudioBank>("CandyAudio/Default");
+                if (!bank) throw new InvalidOperationException("Default audio bank missing");
+                var sounds = new[] { CandySound.WaveDrawback, CandySound.WaveRoar, CandySound.WaveCrest,
+                    CandySound.WaveLipCrash, CandySound.WaveImpact, CandySound.WaveSprayRain,
+                    CandySound.WaveSweptBlocks, CandySound.WaveBarrel, CandySound.WaveSubmerged, CandySound.PuddleDrain };
+                var files = new[] { "Drawback", "ApproachRoar", "CrestLoop", "LipCrash", "TowerSlam",
+                    "SprayRain", "SweptBlocks", "BarrelLoop", "UnderwaterLoop", "Aftermath" };
+                var counts = new[] { 1, 1, 1, 3, 3, 1, 2, 1, 1, 1 };
+                var loops = new[] { false, true, true, false, false, true, false, true, true, false };
+                for (int i = 0; i < sounds.Length; i++)
+                {
+                    var cue = CandySoundCatalog.Authored(bank, sounds[i]) ?? CandyAudioDefaults.Find(sounds[i]);
+                    if (cue == null || !cue.enabled || cue.volume <= 0 || cue.loop != loops[i] ||
+                        cue.variants == null || cue.variants.Length != counts[i])
+                        throw new InvalidOperationException("Incorrect effective cue: " + sounds[i]);
+                    for (int j = 0; j < counts[i]; j++)
+                    {
+                        var expected = Resources.Load<AudioClip>("CandyAudio/Tsunami/" + files[i] + "-" + (j + 1).ToString("00"));
+                        if (!expected || expected.samples <= 0 || expected.frequency <= 0 || cue.variants[j] != expected)
+                            throw new InvalidOperationException("Missing or overridden approved recording: " + sounds[i] + " variant " + j);
+                    }
+                    File.AppendAllText(report, "PASS " + sounds[i] + ": approved variants=" + counts[i] + ", loop=" + cue.loop + "\n");
+                }
+                File.AppendAllText(report, "COMPLETE 10 cues / 15 recordings\n");
+            }
+            catch (Exception error) { result = 2; File.AppendAllText(report, "FAIL " + error + "\n"); }
+            if (SessionState.GetString("DJWarm.id", "") != "")
+            {
+                Directory.CreateDirectory("Logs/Warm");
+                File.WriteAllText("Logs/Warm/exit.txt", result.ToString());
+            }
+            else if (Application.isBatchMode) EditorApplication.Exit(result);
+        }
+
         static void Check(bool condition, string message)
         {
             if (!condition) throw new InvalidOperationException(message);
