@@ -178,11 +178,17 @@ namespace DeadlyJenga.DevTools.Editor
             Capture(world, "02-Raft-slide", new Vector3(-82, 26, -36), new Vector3(-46, 12, -10));
             Capture(world, "03-River-rear-pump", new Vector3(18, 22, 70), new Vector3(0, 4, 36));
             // Structure 05 and Waterpark 04 camera coordinates, converted from Blender Z-up.
+            yield return null;
             Capture(world, "10-Blender-island", new Vector3(126,120,-169), new Vector3(0,30,-6), 41);
+            yield return null;
             Capture(world, "11-Blender-front-beach", new Vector3(14,22,-96), new Vector3(0,18,-34), 30);
+            yield return null;
             Capture(world, "12-Blender-west-slides", new Vector3(-110,48,-40), new Vector3(-38,18,0), 30);
+            yield return null;
             Capture(world, "13-Blender-rear", new Vector3(6,58,112), new Vector3(2,18,18), 30);
+            yield return null;
             Capture(world, "14-Blender-river-eye", new Vector3(-45.5f,6.4f,-45), new Vector3(-55,9,-5), 22);
+            yield return null;
             Capture(world, "15-Blender-boardwalk-eye", new Vector3(-18.5f,8.65f,-31), new Vector3(-33,10.8f,-43), 22);
 
             // Idle: nothing releases, nothing spills.
