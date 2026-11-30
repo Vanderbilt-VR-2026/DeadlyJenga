@@ -719,7 +719,8 @@ namespace DeadlyJenga.DevTools.Editor
             if (part == "eye")
             {
                 yield return Wait(2);
-                CaptureDrySpawn(session, map);
+                float eyeWater = CaptureDrySpawn(session, map);
+                yield return LakeAndRespawn(session, map, eyeWater);
                 yield break;
             }
             yield return Timed("round start", intact ? 5 : 4.5f);   // joints calibrate after 4 s
@@ -851,21 +852,29 @@ namespace DeadlyJenga.DevTools.Editor
                 foreach (var renderer in bodyVisuals) renderer.forceRenderingOff = true;
                 Check(Object.FindFirstObjectByType<CastleWorldMenu>() == null, "The player-eye camera has no world tablet in its path");
                 CheckLit(Capture(map, "ShrineCity-Match-PlayerEye-Intact.png", eye, focus, 65), "walkable player eye");
-                // The low decorative pavers can sit below the live waterline. The existing
-                // west gallery has a dry floor next to the forecourt and looks toward the shrine.
-                const int galleryBodyIndex = 608;
-                var galleryBody = map.Bodies[galleryBodyIndex];
-                var galleryRay = map.transform.TransformPoint(new Vector3(-10, 4.75f, -43.7f));
-                var hit = Physics.RaycastAll(galleryRay, Vector3.down, 6, ~0, QueryTriggerInteraction.Ignore)
-                    .Where(candidate => candidate.collider.attachedRigidbody == galleryBody && candidate.normal.y > .8f)
-                    .OrderBy(candidate => candidate.distance).FirstOrDefault();
-                Check(hit.collider && hit.point.y > water + .05f,
-                    "The shrine approach camera rests over the existing dry west gallery");
-                Line($"APPROACH floor={hit.point} water={water:F2} body={ShrineCityLayout.BodyId(galleryBodyIndex)}");
-                var forecourtEye = hit.point + Vector3.up * .82f;
+                // These are spans of the front roof route. Resolve the live footing rather than
+                // inferring a floor from an authored paver, wall, or the body root transform.
+                var bridgePoints = new[] { new Vector2(-18.5f,-47.2f), new Vector2(-30,-41.3f),
+                    new Vector2(0,-33.6f), new Vector2(10,-47.2f) };
+                var bodies = new HashSet<Rigidbody>(map.Bodies.Where(body => body));
+                RaycastHit footing = default;
+                foreach (var bridge in bridgePoints)
+                {
+                    var origin = map.transform.TransformPoint(new Vector3(bridge.x, 0, bridge.y));
+                    origin.y = water + 18;
+                    footing = Physics.RaycastAll(origin, Vector3.down, 17.9f, ~0, QueryTriggerInteraction.Ignore)
+                        .Where(hit => hit.point.y > water + .2f && hit.normal.y > .85f &&
+                            hit.collider.attachedRigidbody && bodies.Contains(hit.collider.attachedRigidbody))
+                        .OrderBy(hit => hit.distance).FirstOrDefault();
+                    if (footing.collider) break;
+                }
+                Check(footing.collider, "The shrine approach camera rests over an existing dry roof route");
+                int routeBody = map.Bodies.IndexOf(footing.collider.attachedRigidbody);
+                Line($"APPROACH floor={footing.point} water={water:F2} body={ShrineCityLayout.BodyId(routeBody)}");
+                var forecourtEye = footing.point + Vector3.up * .82f;
                 var shrineFront = map.transform.TransformPoint(new Vector3(0, 13, -21));
                 CheckLit(Capture(map, "ShrineCity-Match-Forecourt-Intact.png", forecourtEye, shrineFront, 65),
-                    "dry forecourt, player eye");
+                    "dry approach, player eye");
             }
             finally
             {
