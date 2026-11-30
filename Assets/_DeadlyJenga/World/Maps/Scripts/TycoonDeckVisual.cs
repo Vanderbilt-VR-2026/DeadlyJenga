@@ -39,6 +39,8 @@ namespace DeadlyJenga.CastlePrototype
         readonly List<int>[] faces = {new List<int>(),new List<int>(),new List<int>(),new List<int>()};
 
         Vector3 vertical;
+        static Material poolWater;
+        static Material PoolWater => poolWater ? poolWater : poolWater = Resources.Load<Material>("Tycoon Pool Water");
         public void Build(TycoonDeckProfile profile, Material shell, Material accent, Vector3 size)
         {
             vertical = transform.InverseTransformVector(Vector3.up);
@@ -82,7 +84,9 @@ namespace DeadlyJenga.CastlePrototype
             bool river = profile.Finish is TycoonDeckFinish.River or TycoonDeckFinish.RiverPump;
             Material body = profile.Finish is TycoonDeckFinish.Peach or TycoonDeckFinish.LoosePeach or TycoonDeckFinish.Walk ? Peach
                 : profile.Finish == TycoonDeckFinish.Mint ? Mint : river ? Cream : shell;
-            var palette = new[] {body, accent ? accent : shell, Cream, Coral};
+            bool wetFinish = river || profile.Finish is TycoonDeckFinish.Flume or TycoonDeckFinish.Splash
+                or TycoonDeckFinish.Basin or TycoonDeckFinish.Bucket;
+            var palette = new[] {body, wetFinish && PoolWater ? PoolWater : accent ? accent : shell, Cream, Coral};
             FinishMesh(palette);
             if (river) BuildRiverWater(profile, palette);
             if (profile.Finish == TycoonDeckFinish.Bucket) BuildTippingBucket(size, palette);

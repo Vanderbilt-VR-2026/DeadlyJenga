@@ -11,6 +11,7 @@ Shader "Candy Tropical/Ocean"
         _RippleScale("Fine flowing ripple scale",Float)=1.25
         _Speed("Ripple flow",Float)=.42
         _Glints("Sun sparkle",Range(0,1))=.3
+        [HideInInspector] _TycoonDayFinish("Tycoon daylight finish",Float)=0
         _Shine("Candy gloss",Range(0,1))=.85
         _FoamStrength("Gentle crest foam",Range(0,1))=.2
         _WaveHeight("Wave height (metres)",Range(0,.5))=.32
@@ -66,7 +67,7 @@ Shader "Candy Tropical/Ocean"
             float _CatwalksCoast,_CoastDayWater,_CoastHasPanorama,_CoastReflectionReady;
             float4x4 _CoastReflectionVP;
             float3 _CoastSun;
-            float _RippleScale,_Speed,_Glints,_Shine,_FoamStrength;
+            float _RippleScale,_Speed,_Glints,_Shine,_FoamStrength,_TycoonDayFinish;
             float4 _SurgeOrigin, _SurgeDirection;
             float _SurgeWidth, _SurgeDepth, _SurgeHeight;
             float _WaveHeight,_WaveSpeed,_WaveChop,_WaveExtent,_Submersion,_SandTop,_SandDepth,_Plateau,_WaterHeight,_HasTerrain,_CoastalDetail;
@@ -248,6 +249,7 @@ Shader "Candy Tropical/Ocean"
                 float3 turquoise=lerp(float3(.001,.54,.36),float3(.001,.45,.63),reefTint);
                 turquoise*=.98+wave*.36;
                 float3 color=lerp(turquoise,blue,deep);
+                color=lerp(color,lerp(_Shallow.rgb,_Deep.rgb,deep)*(.94+wave*.12),_TycoonDayFinish);
                 float reflectAmount=fresnel*lerp(.17,.53,deep);
                 float3 blueSkyReflection=reflectedSky*float3(.55,.77,1);
                 reflectedSky=lerp(blueSkyReflection,reflectedSky,max(reflectionCoverage,smoothstep(.66,1,fresnel)));
@@ -265,7 +267,7 @@ Shader "Candy Tropical/Ocean"
                 float crestRim=(1-smoothstep(.04,.24,abs(windSlope-.10)))*smoothstep(.77,.98,windCrest);
                 float rimBreak=smoothstep(.55,.70,broad.a*.48+medium.a*.52);
                 glint+=crestRim*rimBreak*clean*lerp(.08,.55,sunPath)*(1-horizon*.4);
-                color+=float3(1,.84,.57)*glint*(1-horizon*.65)*lerp(.34,1,deep);
+                color+=float3(1,.84,.57)*glint*(1-horizon*.65)*lerp(.34,1,deep)*lerp(1,.28,_TycoonDayFinish);
                 float viewDepth=distanceToEye*CandyCoastViewDepth(-view);
                 float clipHaze=smoothstep(.78,1,viewDepth*_ProjectionParams.w);
                 color=lerp(color,CandyCoastMarineAir(-view,sun),max(horizon*.12,clipHaze));

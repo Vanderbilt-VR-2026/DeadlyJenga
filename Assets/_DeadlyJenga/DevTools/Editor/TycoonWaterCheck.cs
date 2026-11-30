@@ -177,6 +177,13 @@ namespace DeadlyJenga.DevTools.Editor
             Capture(world, "01-River-front", new Vector3(14, 16, -78), new Vector3(0, 4, -48));
             Capture(world, "02-Raft-slide", new Vector3(-82, 26, -36), new Vector3(-46, 12, -10));
             Capture(world, "03-River-rear-pump", new Vector3(18, 22, 70), new Vector3(0, 4, 36));
+            // Structure 05 and Waterpark 04 camera coordinates, converted from Blender Z-up.
+            Capture(world, "10-Blender-island", new Vector3(126,120,-169), new Vector3(0,30,-6), 41);
+            Capture(world, "11-Blender-front-beach", new Vector3(14,22,-96), new Vector3(0,18,-34), 30);
+            Capture(world, "12-Blender-west-slides", new Vector3(-110,48,-40), new Vector3(-38,18,0), 30);
+            Capture(world, "13-Blender-rear", new Vector3(6,58,112), new Vector3(2,18,18), 30);
+            Capture(world, "14-Blender-river-eye", new Vector3(-45.5f,6.4f,-45), new Vector3(-55,9,-5), 22);
+            Capture(world, "15-Blender-boardwalk-eye", new Vector3(-18.5f,8.65f,-31), new Vector3(-33,10.8f,-43), 22);
 
             // Idle: nothing releases, nothing spills.
             var rest = bodies.Select(b => b.position).ToArray();
@@ -306,7 +313,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (touching.Count == 0) Report("    no overlapping colliders");
         }
 
-        static void Capture(CastleGenerator world, string name, Vector3 from, Vector3 at)
+        static void Capture(CastleGenerator world, string name, Vector3 from, Vector3 at, float blenderLens = 0)
         {
             var source = Services.Session?.ActiveCamera ?? Camera.main;
             var rig = new GameObject("Tycoon water camera");
@@ -317,10 +324,12 @@ namespace DeadlyJenga.DevTools.Editor
             camera.clearFlags = CameraClearFlags.Skybox;
             camera.nearClipPlane = .07f;
             camera.farClipPlane = 1600f;
-            camera.fieldOfView = 49;
+            int width = blenderLens > 0 ? 1200 : 1600;
+            int height = blenderLens > 0 ? 800 : 900;
+            camera.fieldOfView = blenderLens > 0 ? 2 * Mathf.Atan(12 / blenderLens) * Mathf.Rad2Deg : 49;
             camera.cullingMask &= ~(1 << LayerMask.NameToLayer("UI"));
-            var target = RenderTexture.GetTemporary(1600, 900, 24, RenderTextureFormat.Default, RenderTextureReadWrite.Default, 4);
-            var pixels = new Texture2D(1600, 900, TextureFormat.RGB24, false);
+            var target = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.Default, RenderTextureReadWrite.Default, 4);
+            var pixels = new Texture2D(width, height, TextureFormat.RGB24, false);
             var previous = RenderTexture.active;
             try
             {
@@ -329,7 +338,7 @@ namespace DeadlyJenga.DevTools.Editor
                 camera.transform.LookAt(world.transform.TransformPoint(at));
                 camera.Render();
                 RenderTexture.active = target;
-                pixels.ReadPixels(new Rect(0, 0, 1600, 900), 0, 0);
+                pixels.ReadPixels(new Rect(0, 0, width, height), 0, 0);
                 pixels.Apply();
                 File.WriteAllBytes(Path.Combine(Output, name + ".png"), pixels.EncodeToPNG());
                 Report("Captured " + name);
