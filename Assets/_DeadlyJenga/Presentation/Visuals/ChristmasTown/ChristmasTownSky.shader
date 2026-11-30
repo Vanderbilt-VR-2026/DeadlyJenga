@@ -63,12 +63,13 @@ Shader "DeadlyJenga/ChristmasTown/Winter Sky"
                 dx.x -= round(dx.x);
                 dy.x -= round(dy.x);
                 float3 color = SAMPLE_TEXTURE2D_GRAD(_NightPanorama, sampler_NightPanorama, uv, dx, dy).rgb;
-                float invHeight = rcp(_MountainHeight);
+                // Compress the peaks above the horizon and keep the foothills reaching under the valley.
+                float invHeight = uv.y >= .5 ? rcp(_MountainHeight) : 1;
                 float2 mountainUV = float2(uv.x, .5 + (uv.y - .5) * invHeight);
                 half4 ranges = SAMPLE_TEXTURE2D_GRAD(_MountainPanorama, sampler_MountainPanorama,
                     mountainUV, dx * float2(1, invHeight), dy * float2(1, invHeight));
                 color = lerp(color, ranges.rgb * _MountainExposure, ranges.a);
-                float fogHeight = (d.y - .009) * 24;
+                float fogHeight = (d.y - .009) * (d.y > .009 ? 24 : 11);
                 float mist = exp2(-fogHeight * fogHeight);
                 float wind = .77 + .23 * MoonNoise(d.xz * 17 + float2(0, d.y * 30));
                 color = lerp(color, _HorizonFog.rgb, mist * wind * _FogStrength);
