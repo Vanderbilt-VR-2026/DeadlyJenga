@@ -9,8 +9,8 @@ namespace DeadlyJenga.CandyArt
     // the Planet Killer's plume is longer and fatter. Icy meteors tint it to white-blue vapour.
     public sealed partial class CandyDisasterVisuals
     {
-        readonly List<Matrix4x4> meteorTails = new List<Matrix4x4>(128);
-        Material tailMaterial;
+        readonly List<Matrix4x4> meteorTails = new List<Matrix4x4>(128), planetTails = new List<Matrix4x4>(4);
+        Material tailMaterial, planetTailMaterial;
         bool tailChecked;
 
         bool HasMeteorTail()
@@ -20,7 +20,9 @@ namespace DeadlyJenga.CandyArt
                 tailChecked = true;
                 var atlas = Resources.Load<Texture2D>("CandyScenery/MeteorTailFlipbook");
                 var shader = Resources.Load<Shader>("CandyScenery/CandyMeteorTail");
-                if (atlas && shader && shader.isSupported) { tailMaterial = new Material(shader) { name = "Meteor plume (runtime)", enableInstancing = true }; tailMaterial.SetTexture("_TailAtlas", atlas); }
+                if (atlas && shader && shader.isSupported) { tailMaterial = new Material(shader) { name = "Meteor plume (runtime)", enableInstancing = true }; tailMaterial.SetTexture("_TailAtlas", atlas);
+                    // The v2 Planet Killer plume is the same flame, paler and brighter.
+                    planetTailMaterial = new Material(tailMaterial) { name = "Planet Killer plume (runtime)" }; planetTailMaterial.SetFloat("_Glow", 1.5f); }
             }
             return tailMaterial;
         }
@@ -39,19 +41,20 @@ namespace DeadlyJenga.CandyArt
             up.Normalize(); Vector3 normal = Vector3.Cross(dir, up);
             var m = new Matrix4x4();
             m.SetColumn(0, dir * length); m.SetColumn(1, up * width); m.SetColumn(2, normal); m.SetColumn(3, new Vector4(centre.x, centre.y, centre.z, 1));
-            meteorTails.Add(m);
+            (planet ? planetTails : meteorTails).Add(m);
         }
 
         void RenderMeteorTails()
         {
-            if (meteorTails.Count > 0 && tailMaterial)
+            if (tailMaterial && meteorTails.Count + planetTails.Count > 0)
             {
-                tailMaterial.SetColor("_TailTint", IcyMeteors() ? new Color(.62f, .85f, 1f, .85f) : Color.white);
-                DrawObjects(meteorTails, quad, tailMaterial);
+                var tint = IcyMeteors() ? new Color(.62f, .85f, 1f, .85f) : Color.white;
+                tailMaterial.SetColor("_TailTint", tint); planetTailMaterial.SetColor("_TailTint", tint);
+                DrawObjects(meteorTails, quad, tailMaterial); DrawObjects(planetTails, quad, planetTailMaterial);
             }
-            lastTailCount = meteorTails.Count; meteorTails.Clear();
+            lastTailCount = meteorTails.Count + planetTails.Count; meteorTails.Clear(); planetTails.Clear();
         }
 
-        void DestroyMeteorTails() { if (tailMaterial) Destroy(tailMaterial); }
+        void DestroyMeteorTails() { if (tailMaterial) Destroy(tailMaterial); if (planetTailMaterial) Destroy(planetTailMaterial); }
     }
 }

@@ -85,7 +85,7 @@ namespace DeadlyJenga.CandyArt
         }
         void BeginObjects()
         {
-            acidStreaks.Clear();stones.Clear();chips.Clear();candyChips.Clear();smokePuffs.Clear();flames.Clear();dustPuffs.Clear();windPuffs.Clear();stormBolts.Clear();seaSpray.Clear();seaFoam.Clear();stormRemnants.Clear();
+            acidStreaks.Clear();stones.Clear();ClearKitRocks();chips.Clear();candyChips.Clear();smokePuffs.Clear();flames.Clear();dustPuffs.Clear();windPuffs.Clear();stormBolts.Clear();seaSpray.Clear();seaFoam.Clear();stormRemnants.Clear();
             var camera=Services.Session?.ActiveCamera;
             if (lastTornado == null || (tornadoDepthCamera && camera != tornadoDepthCamera.GetComponent<Camera>()))
                 ReleaseTornadoDepth();
@@ -102,7 +102,7 @@ namespace DeadlyJenga.CandyArt
                 meteorLooks[key]=new MeteorLook{point=point,seen=Time.time,planet=f.kind=="PlanetKillerMeteor"};
                 Vector3 position=point.position+point.velocity*Mathf.Clamp(Time.time-f.sampledAt,0,.25f);
                 float spin=Time.time*18+point.id*73;
-                stones.Add(Matrix4x4.TRS(position,Quaternion.Euler(spin*.7f,spin,spin*.3f),Vector3.one*point.size));
+                var stoneMatrix=Matrix4x4.TRS(position,Quaternion.Euler(spin*.7f,spin,spin*.3f),Vector3.one*point.size);stones.Add(stoneMatrix);AddKitRock(stoneMatrix,point.id,f.kind=="PlanetKillerMeteor");
                 var back=-point.velocity.normalized;
                 bool plume=HasMeteorTail();
                 if(plume)AddMeteorTail(position,point.velocity,point.size,f.kind=="PlanetKillerMeteor");
@@ -180,7 +180,7 @@ namespace DeadlyJenga.CandyArt
                 if(!fragment.candy && i%3==0)Puff(dustPuffs,fragment.position+fragment.velocity*(age*.25f)+Vector3.up*age,fragment.size*(3+age*2)*fade,fragment.size*(3+age*2)*fade,fragment.seed);
             }
             MeteorMaterials(out var rockLook,out var chipLook,out var trailLook,out var trailSmokeLook);
-            DrawObjects(stones,rock,rockLook);DrawObjects(chips,rock,chipLook);RenderImpacts(chipLook);RenderMeteorTails();
+            if(!DrawKitRocks())DrawObjects(stones,rock,rockLook);DrawObjects(chips,rock,chipLook);RenderImpacts(chipLook);RenderMeteorTails();
             DrawObjects(candyChips,shard,shardMaterial);
             DrawObjects(acidStreaks,quad,rainMaterial?rainMaterial:acid);RenderRainLandings();DrawObjects(smokePuffs,quad,trailSmokeLook);DrawObjects(dustPuffs,quad,dust);DrawObjects(flames,quad,trailLook);
             DrawObjects(windPuffs,quad,stormMist);DrawObjects(stormBolts,quad,stormFlash);
@@ -268,7 +268,7 @@ namespace DeadlyJenga.CandyArt
             if (tornadoDissolve > .01f)
             {
                 float opacity = Mathf.Sin(tornadoDissolve * Mathf.PI);
-                tornadoRemnants.SetColor("_BaseColor", new Color(.43f, .52f, .64f, opacity * .45f));
+                tornadoRemnants.SetColor("_BaseColor", new Color(.27f, .21f, .16f, opacity * .45f));
                 for (int i = 0; i < 9; i++)
                 {
                     float angle = i * 2.4f - Time.time * .55f;
@@ -361,10 +361,10 @@ namespace DeadlyJenga.CandyArt
             float visibility = 1f - tornadoDissolve;
             flash *= visibility;
             storm.SetVector("_StormInfo",new Vector4(size,height,speed,flash));
-            // Matches the v2 wall cloud (pale storm grey) so the puffs blend in instead of reading as dark blots.
-            stormMist.SetColor("_BaseColor",Color.Lerp(new Color(.46f,.49f,.55f,.42f*visibility),new Color(.55f,.62f,.9f,.6f*visibility),flash));
+            // Matches the v2 storm cloud (dark brown-black) so the puffs blend into the cloud deck.
+            stormMist.SetColor("_BaseColor",Color.Lerp(new Color(.13f,.11f,.10f,.5f*visibility),new Color(.45f,.5f,.8f,.6f*visibility),flash));
             float ribbonOpacity = !supportsTornadoVolume ? .88f : compactStorm ? .12f : .19f;
-            stormRibbon.SetColor("_BaseColor", Color.Lerp(new Color(.27f, .34f, .46f, ribbonOpacity * visibility),
+            stormRibbon.SetColor("_BaseColor", Color.Lerp(new Color(.38f, .28f, .19f, ribbonOpacity * visibility),
                 new Color(.59f, .71f, 1.1f, .28f * visibility), flash));
             if(flash>.02f)
             {
@@ -479,6 +479,6 @@ namespace DeadlyJenga.CandyArt
             RainLandings(f,skin);
         }
         void ClearObjects(){meteorLooks.Clear();fragments.Clear();landings.Clear();impacts.Clear();lastTornado=null;ReleaseTornadoDepth();}
-        void DestroyObjects(){DestroyRainSkins();DestroyMeteorSkins();DestroyImpacts();DestroyMeteorTails();foreach(var m in new[]{stone,chipMaterial,smoke,flame,dust,storm,stormMist,stormRibbon,stormFlash,acid,gravityBubble,tornadoSpray,tornadoFoam,tornadoRemnants})if(m)Destroy(m);if(rock)Destroy(rock);if(quad)Destroy(quad);if(stormNoise)Destroy(stormNoise);if(stormRibbons)Destroy(stormRibbons);}
+        void DestroyObjects(){DestroyRainSkins();DestroyRockKit();DestroyMeteorSkins();DestroyImpacts();DestroyMeteorTails();foreach(var m in new[]{stone,chipMaterial,smoke,flame,dust,storm,stormMist,stormRibbon,stormFlash,acid,gravityBubble,tornadoSpray,tornadoFoam,tornadoRemnants})if(m)Destroy(m);if(rock)Destroy(rock);if(quad)Destroy(quad);if(stormNoise)Destroy(stormNoise);if(stormRibbons)Destroy(stormRibbons);}
     }
 }

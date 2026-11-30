@@ -178,11 +178,11 @@ Shader "Candy Tropical/Storm Funnel"
      float lightSide=saturate(.52+dot(p.xz,float2(-.39,-.26))/max(size,length(p.xz)));
      float heightLight=saturate((p.y-height*.43)/max(1,height*.57));
      float light=saturate(.045+lightSide*.35+grain*.74+edge*.19+heightLight*.13-density*.25);
-     // Pale condensation funnel, darker wall cloud, warm sand/spray debris at the foot.
-     float3 funnelColor=lerp(float3(.07,.075,.085),float3(.74,.76,.80),light);
+     // Tornado v2 look: a brown dust funnel under a near-black storm cloud, warm sand debris at the foot.
+     float3 funnelColor=lerp(float3(.045,.032,.022),float3(.56,.41,.27),light);
      // Wall cloud: dark, smooth storm grey; only broad shading so the small noise volume does not show as specks.
      float cloudLight=saturate(.18+lightSide*.28+heightLight*.22+(grain-.5)*.3-density*.06);
-     float3 cloudColor=lerp(float3(.05,.055,.07),float3(.30,.33,.38),cloudLight);
+     float3 cloudColor=lerp(float3(.018,.016,.015),float3(.14,.12,.105),cloudLight);
      float3 color=lerp(funnelColor,cloudColor,saturate(cloud*1.3));
      color=lerp(color,lerp(float3(.16,.12,.08),float3(.62,.52,.40),light),saturate(debris/max(.01,density)*1.4));
      if(_StormInfo.w>.01)

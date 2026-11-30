@@ -1,10 +1,9 @@
 // Meteor v2 entry plume: a flight-aligned billboard playing the Blender plume flipbook (2 x 4 frames, head at u = 1).
 // _TailTint lets skins recolour it (icy meteors: white-blue vapour).
-// Blended over the sky (premultiplied), not added to it, so a bright sky no longer burns the plume to a white cone;
-// the white-hot core is shifted to yellow-orange and the plume tapers to a thin smoky end.
+// Blended over the sky with a premultiplied atlas: glowing flame adds light, smoke covers. The flipbook is baked from the approved v2 Blender plume with its own lights.
 Shader "Candy Tropical/Meteor Tail"
 {
-    Properties { _TailAtlas("Plume flipbook (2x4)",2D)="black"{} _TailTint("Tint",Color)=(1,1,1,1) _Fps("Frames per second",Float)=14 _Glow("Brightness",Float)=1.15 }
+    Properties { _TailAtlas("Plume flipbook (2x4)",2D)="black"{} _TailTint("Tint",Color)=(1,1,1,1) _Fps("Frames per second",Float)=14 _Glow("Brightness",Float)=1 }
     SubShader
     {
         Tags {"RenderPipeline"="UniversalPipeline" "Queue"="Transparent+7" "RenderType"="Transparent"}
@@ -37,15 +36,13 @@ Shader "Candy Tropical/Meteor Tail"
                 float phase=frac((_Time.y*_Fps)/8.0+i.seed)*8.0;
                 uint k0=min((uint)floor(phase),7u),k1=(k0+1u)&7u;
                 half4 c=lerp(Cell(i.uv,k0),Cell(i.uv,k1),frac(phase));
-                // White-hot core -> hot yellow-orange; the outer flame keeps its own colour.
-                float core=saturate((min(c.r,min(c.g,c.b))-.55)/.45);
-                float3 rgb=lerp(c.rgb,float3(1,.72,.30),core*.85)*_TailTint.rgb*_Glow;
-                // Taper: wide at the head (u = 1), thin at the tail end; soft at both ends.
-                float halfWidth=lerp(.05,.36,pow(saturate(i.uv.x),.7));
-                float side=1-smoothstep(halfWidth*.55,halfWidth,abs(i.uv.y-.5));
-                float ends=smoothstep(0,.35,i.uv.x)*(1-smoothstep(.95,1,i.uv.x));
-                float a=saturate(c.a*side*ends*_TailTint.a);
-                return half4(rgb*a,a*.9);
+                // The Blender render is shown as it is: no recolour, no shape mask (the bake has its own shape).
+                // _TailTint stays white except for skins; only the very ends are softened so the quad edge never shows.
+                float ends=smoothstep(0,.06,i.uv.x)*(1-smoothstep(.985,1,i.uv.x));
+                float a=saturate(c.a*ends*_TailTint.a);
+                // The atlas is premultiplied (the flame's glow is kept as light), so colour is not multiplied by alpha again.
+                float fade=ends*_TailTint.a;
+                return half4(c.rgb*_TailTint.rgb*_Glow*fade,a);
             }
             ENDHLSL
         }
