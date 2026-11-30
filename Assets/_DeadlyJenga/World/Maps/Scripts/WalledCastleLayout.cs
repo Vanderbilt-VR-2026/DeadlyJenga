@@ -74,7 +74,18 @@ namespace DeadlyJenga.CastlePrototype
                 var center = new Vector3(float.Parse(p[0], inv), float.Parse(p[1], inv), float.Parse(p[2], inv));
                 var size = new Vector3(float.Parse(p[3], inv), float.Parse(p[4], inv), float.Parse(p[5], inv));
                 var rot = new Quaternion(float.Parse(p[6], inv), float.Parse(p[7], inv), float.Parse(p[8], inv), float.Parse(p[9], inv));
-                var sec = (CastleSection)int.Parse(p[10], inv);
+                // The Blender file has its own material IDs. Keep them independent of enum ordinals.
+                var sec = p[10] switch
+                {
+                    "0" => CastleSection.Wall,
+                    "1" => CastleSection.Corner,
+                    "2" => CastleSection.Keep,
+                    "3" => CastleSection.Gold,
+                    "4" => CastleSection.Aqua,
+                    "5" => CastleSection.Timber,
+                    "6" => CastleSection.Terracotta,
+                    _ => throw new System.FormatException("Unknown Walled Castle material ID: " + p[10])
+                };
                 int course = int.Parse(p[11], inv);
                 list.Add(new CastlePlacement(center, rot, sec, course, size));
             }

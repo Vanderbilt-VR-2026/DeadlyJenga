@@ -11,6 +11,7 @@ namespace DeadlyJenga.CastlePrototype
         public Material cornerMaterial, wallMaterial, keepMaterial;
         [SerializeField] Material shrineMudMaterial;
         [SerializeField] Material goldMaterial, aquaMaterial;
+        [SerializeField] Material timberMaterial, terracottaMaterial;
         public Transform foundation;
         public bool generateOnStart = true;
         [Tooltip("Keep this map empty when rebuilding or synchronizing its layout.")]
@@ -463,6 +464,8 @@ namespace DeadlyJenga.CastlePrototype
                         CastleSection.Keep => keepMaterial,
                         CastleSection.Gold => goldMaterial ? goldMaterial : wallMaterial,
                         CastleSection.Aqua => aquaMaterial ? aquaMaterial : cornerMaterial,
+                        CastleSection.Timber => timberMaterial ? timberMaterial : wallMaterial,
+                        CastleSection.Terracotta => terracottaMaterial ? terracottaMaterial : wallMaterial,
                         _ => wallMaterial
                     };
                     if (caldera != null)
