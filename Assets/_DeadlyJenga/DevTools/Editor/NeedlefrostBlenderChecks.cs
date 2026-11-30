@@ -28,12 +28,17 @@ namespace DeadlyJenga.DevTools.Editor
 
         static NeedlefrostBlenderChecks() { EditorApplication.playModeStateChanged += State; }
 
-        public static void Run()
+        public static void Run() => Run(standOnly: false);
+
+        public static void RunStand() => Run(standOnly: true);
+
+        static void Run(bool standOnly)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Start in Edit Mode");
             Directory.CreateDirectory(Folder);
             File.WriteAllText(Report, "Needlefrost Keep (provisional Blender full-map import) normal match flow: Lobby.unity -> match settings -> Game.unity round\n");
             SessionState.SetBool(Key, true);
+            SessionState.SetBool(Key + "StandOnly", standOnly);
             SessionState.SetBool(Key + "FromLobby", MatchSetup.FromLobby);
             SessionState.SetBool(Key + "Local", MatchSetup.StartLocalSession);
             MatchSetup.StartLocalSession = false;
@@ -189,6 +194,7 @@ namespace DeadlyJenga.DevTools.Editor
             Soft(totalRestBreaks == 0, $"No seam breaks from build through the untouched stand ({totalRestBreaks} of {castle.JointCount} broke)");
             Overview("03-stand-end-overview");
             Soft(over2 == 0, $"Untouched for {StandSeconds} game seconds: no piece moves more than 2 m ({over2} did)");
+            if (SessionState.GetBool(Key + "StandOnly", false)) yield break;
 
             // 4. Spawn where the round put the survivor, then a fall into the sea and the respawn.
             float water = map.WaterHeight(map.Center);

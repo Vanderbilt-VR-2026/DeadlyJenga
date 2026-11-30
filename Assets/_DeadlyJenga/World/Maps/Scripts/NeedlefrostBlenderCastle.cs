@@ -149,13 +149,15 @@ namespace DeadlyJenga.CastlePrototype
 
         void Static(StaticSpec spec, List<(Mesh mesh, int[] colours)> shapes, PhysicsMaterial friction)
         {
-            // Seabed pads and the floating iceberg and ship hold pieces up; plain scenery is only seen.
-            var go = new GameObject(spec.name) { layer = Layers.Surface };
+            // Surface only collides with survivors. The submerged bearings must contact Block rigidbodies.
+            bool seabed = spec.group == "seabed";
+            var go = new GameObject(spec.name) { layer = seabed ? Layers.Block : Layers.Surface };
             go.transform.SetParent(transform, false);
             if (spec.collider >= 0)
             {
                 var col = go.AddComponent<MeshCollider>(); col.convex = spec.convex; col.sharedMesh = shapes[spec.collider].mesh;
                 if (friction) col.sharedMaterial = friction;
+                if (seabed) col.excludeLayers = 1 << Layers.Survivor;
             }
             foreach (int v in spec.visuals) Art(go.transform, shapes[v]);
         }
