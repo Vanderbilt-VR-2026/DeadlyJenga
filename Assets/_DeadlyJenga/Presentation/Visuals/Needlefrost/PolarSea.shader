@@ -25,6 +25,7 @@ float noise(float2 p){float2 i=floor(p),f=frac(p); f=f*f*(3-2*f);
 CBUFFER_START(UnityPerMaterial)
 float _ContactFoam;
 CBUFFER_END
+float4 _NeedlefrostMoonlitLights[8];
 half4 frag(Vary i):SV_Target {
  UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
  float2 p=i.world.xz;float t=_Time.y;
@@ -33,7 +34,7 @@ half4 frag(Vary i):SV_Target {
  float chop=noise(p*1.2-drift);
  float a=dot(p,float2(.11,.52))+h*5.8+t*1.2;
  float b=dot(p,float2(-.68,.21))+h*4.3-t*.79;
- float c=dot(p,float2(.76,2.1))+chop*1.9+t*1.36;
+ float c=dot(p,float2(.76,2.1))+chop*3.4+t*1.36;
  float lod=1-saturate(length(fwidth(p))*1.22);
  float2 slope=float2(.11,.52)*cos(a)*.16+float2(-.68,.21)*cos(b)*.095
     +float2(.76,2.1)*sin(c)*.045*lod;
@@ -45,15 +46,26 @@ half4 frag(Vary i):SV_Target {
  float channel=exp(-abs(p.x-12)*.29)*smoothstep(-49,-37,p.y)*(1-smoothstep(8,25,p.y));
  channel+=exp(-abs(p.x+135)*.36)*smoothstep(-50,-37,p.y)*(1-smoothstep(-14,8,p.y));
  water+=channel*float3(.002,.059,.105);
- float moon=pow(saturate(dot(n,SafeNormalize(v+float3(-.28,.45,.85)))),72);
- water+=moon*lerp(.055,.24,chop*chop)*float3(.37,.59,.93);
+ float moon=pow(saturate(dot(n,SafeNormalize(v+float3(-.28,.45,.85)))),94);
+ float silverBreaks=smoothstep(.32,.81,chop);
+ water+=moon*lerp(.02,.36,silverBreaks)*float3(.30,.50,.81);
  float facet=sin(c);
  float crest=smoothstep(.84,.98,facet)*smoothstep(.61,.90,chop)*smoothstep(.36,.96,sin(a)+.4*sin(b));
- water+=crest*lod*float3(.10,.18,.27);
+ water+=crest*lod*float3(.12,.19,.28);
+ // Broken vertical reflections from the two approaches and the brig's stern lantern.
+ [unroll] for(int k=0;k<3;k++){
+   float4 lamp=_NeedlefrostMoonlitLights[k==2?5:k];
+   float2 offset=p-lamp.xz;
+   float2 forward=normalize(_WorldSpaceCameraPos.xz-lamp.xz+float2(.001,.001));
+   float along=dot(offset,forward);
+   float side=dot(offset,float2(-forward.y,forward.x));
+   float ribbon=exp(-abs(side+sin(c)*.62)*1.25)*smoothstep(0,1.7,along)*saturate(1-along/14);
+   water+=ribbon*smoothstep(.56,.90,chop)*max(lamp.w,0)*float3(.14,.065,.019);
+ }
  if(_ContactFoam>.5){
-   float foam=(1-i.rim)*.9+(chop-.55)*1.4+.16*facet;
-   clip(foam-.31);
-   water=lerp(float3(.11,.48,.66),float3(.78,.95,1),smoothstep(.30,.76,foam));
+   float foam=(1-i.rim)*1.06+(chop-.55)*1.36+.14*facet;
+   clip(foam-.33);
+   water=lerp(float3(.046,.16,.25),float3(.67,.84,.97),smoothstep(.33,.73,foam));
  }
  return half4(water,1); }
 ENDHLSL

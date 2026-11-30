@@ -23,15 +23,11 @@ Vary vert(Input v) {
  o.world=TransformObjectToWorld(v.position.xyz); o.position=TransformWorldToHClip(o.world);
  o.normal=TransformObjectToWorldNormal(v.normal); o.local=v.position.xyz; return o;
 }
-float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
-float noise(float2 p){float2 i=floor(p),f=frac(p); f=f*f*(3-2*f);
- return lerp(lerp(hash(i),hash(i+float2(1,0)),f.x),lerp(hash(i+float2(0,1)),hash(i+1),f.x),f.y);}
-
 TEXTURE2D(_Grain); SAMPLER(sampler_Grain);
 CBUFFER_START(UnityPerMaterial)
 float4 _Tint; float _Glow; float _Crystal; float _Metal; float _SurfaceFinish; float _FinishEmission;
 CBUFFER_END
-float4 _NeedlefrostPracticals[4];
+float4 _NeedlefrostMoonlitLights[8];
 half4 frag(Vary i):SV_Target {
  UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
  float3 n=normalize(i.normal), v=normalize(GetWorldSpaceViewDir(i.world));
@@ -40,31 +36,35 @@ half4 frag(Vary i):SV_Target {
  float3 strata=SAMPLE_TEXTURE2D(_Grain,sampler_Grain,uv*.32).rgb;
  float top=saturate((n.y-.08)*1.2);
  float key=saturate(dot(n,normalize(float3(-.55,.8,-.45))));
- float3 ice=lerp(strata*(.43+.64*key)*(.6+_Tint.rgb),float3(.65,.82,.98)*(.75+.33*strata.g),top*.85);
  float shadow=MainLightRealtimeShadow(TransformWorldToShadowCoord(i.world));
- ice*=lerp(float3(.35,.49,.68),float3(1,1,1),shadow);
  float rim=pow(1-saturate(dot(v,n)),3);
- ice+=rim*float3(.035,.13,.22);
- float facet=saturate(dot(n,normalize(float3(-.65,.38,-.66))));
- float glint=pow(saturate(dot(reflect(-v,n),normalize(float3(.3,.84,-.42)))),18);
- float3 crystal=lerp(float3(.018,.13,.38),float3(.48,.83,1.32),facet*.86+strata.b*.14);
- ice=lerp(ice,crystal+float3(.48,.85,1.2)*(rim+glint)+strata*.14,_Crystal*.91);
- float snowLip=smoothstep(.31,.49,i.local.y+(strata.g-.48)*.13)*(1-top);
- ice=lerp(ice,float3(.67,.83,1)*(.72+.33*strata.b),snowLip*.72*(1-_Crystal));
  float channel=exp(-.34*abs(i.world.x))*exp(-.12*abs(i.world.y-5));
- ice+=channel*float3(0,.32,.58);
  float3 practicalLight=0;
- [unroll] for(int j=0;j<4;j++){
-   float3 delta=_NeedlefrostPracticals[j].xyz-i.world;
+ [unroll] for(int j=0;j<8;j++){
+   float4 lamp=_NeedlefrostMoonlitLights[j];
+   float3 delta=lamp.xyz-i.world;
    float dist2=max(dot(delta,delta),.04);
-   float lambert=.22+.78*saturate(dot(n,delta*rsqrt(dist2)));
-   float attenuation=_NeedlefrostPracticals[j].w*lambert/(1+dist2*.18);
-   practicalLight+=attenuation*(j<2?float3(1.75,.56,.10):float3(.004,.94,1.55));
+   float lambert=.2+.8*saturate(dot(n,delta*rsqrt(dist2)));
+   float range=saturate(1-dist2/92);
+   float attenuation=abs(lamp.w)*lambert*range/(1+dist2*.14);
+   practicalLight+=attenuation*(lamp.w>0?float3(1.45,.53,.14):float3(.02,.50,.95));
  }
- ice+=practicalLight;
- float3 amber=lerp(float3(1.35,.23,.025),float3(3.2,1.39,.25),saturate(.68*n.y+.56*strata.g+.1));
- ice=lerp(ice,_Tint.rgb*(.33+.85*key)+float3(1,.64,.24)*(glint+rim*.38),_Metal);
- if(_SurfaceFinish<.5) return half4(lerp(ice,amber,_Glow),1);
+ if(_SurfaceFinish<.5)
+ {
+   float3 ice=lerp(strata*(.43+.64*key)*(.6+_Tint.rgb),float3(.65,.82,.98)*(.75+.33*strata.g),top*.85);
+   ice*=lerp(float3(.35,.49,.68),float3(1,1,1),shadow);
+   ice+=rim*float3(.035,.13,.22);
+   float facet=saturate(dot(n,normalize(float3(-.65,.38,-.66))));
+   float glint=pow(saturate(dot(reflect(-v,n),normalize(float3(.3,.84,-.42)))),18);
+   float3 crystal=lerp(float3(.018,.13,.38),float3(.48,.83,1.32),facet*.86+strata.b*.14);
+   ice=lerp(ice,crystal+float3(.48,.85,1.2)*(rim+glint)+strata*.14,_Crystal*.91);
+   float snowLip=smoothstep(.31,.49,i.local.y+(strata.g-.48)*.13)*(1-top);
+   ice=lerp(ice,float3(.67,.83,1)*(.72+.33*strata.b),snowLip*.72*(1-_Crystal));
+   ice+=channel*float3(0,.32,.58)+practicalLight;
+   float3 amber=lerp(float3(1.35,.23,.025),float3(3.2,1.39,.25),saturate(.68*n.y+.56*strata.g+.1));
+   ice=lerp(ice,_Tint.rgb*(.33+.85*key)+float3(1,.64,.24)*(glint+rim*.38),_Metal);
+   return half4(lerp(ice,amber,_Glow),1);
+ }
 
  float finish=_SurfaceFinish;
  float3 tint=_Tint.rgb;
@@ -122,7 +122,9 @@ half4 frag(Vary i):SV_Target {
  }
  else if(finish<7.5)
  {
-   return half4(tint*(.65+_FinishEmission+pattern.g*.31),1);
+   float centre=saturate(dot(n,v));
+   float glaze=lerp(.72,1.19,centre*centre)*lerp(.78,1.15,pattern.g);
+   return half4(tint*(.45+_FinishEmission)*glaze+pow(centre,9)*tint*.16,1);
  }
  else if(finish<8.5)
  {
@@ -137,16 +139,21 @@ half4 frag(Vary i):SV_Target {
  }
  else if(finish>9.5)
  {
-   float cut=saturate(dot(n,normalize(float3(-.68,.36,.64))));
-   float fractures=pow(saturate(1-abs(pattern.r-pattern.g)*5),16)*smoothstep(.47,.74,strata.b);
-   result=tint*lerp(.31,1.62,cut*cut)*light + float3(.19,.46,.81)*(fractures*.58+rim*.40);
-   result+=float3(.06,.22,.46)*pow(cut,8);
+   float cut=saturate(.5+.56*dot(n,normalize(float3(-.71,.35,.62))));
+   float2 faultUV=uv*float2(.71,.40)+float2(uv.y*.29,-uv.x*.12);
+   float3 fractureGrain=SAMPLE_TEXTURE2D(_Grain,sampler_Grain,faultUV).rgb;
+   float facets=lerp(.28,1.7,cut*cut);
+   float fractures=smoothstep(.57,.79,fractureGrain.r-pattern.g*.23)*
+       (1-saturate(length(fwidth(faultUV))*.65));
+   float3 edgeColor=float3(.26,.59,1);
+   result=tint*facets*light + edgeColor*(fractures*.21+rim*.20);
+   result+=lerp(float3(.015,.043,.12),float3(.23,.44,.73),pow(cut,5));
    result+=tint*_FinishEmission;
-   gloss=.54; sharpness=46;
+   gloss=.73; sharpness=44;
  }
  float3 specular=pow(highlight,sharpness)*gloss*float3(.62,.80,1);
  float3 localLight=practicalLight+channel*float3(.01,.22,.4);
- return half4((result+specular)*lerp(.66,1,shadow)+min(localLight*.26,float3(.24,.19,.18)),1);
+ return half4((result+specular)*lerp(.66,1,shadow)+min(localLight*.37,float3(.43,.26,.23)),1);
 }
 ENDHLSL
 }

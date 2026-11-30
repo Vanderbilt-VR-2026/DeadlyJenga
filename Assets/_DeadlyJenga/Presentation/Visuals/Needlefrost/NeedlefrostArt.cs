@@ -24,10 +24,14 @@ namespace DeadlyJenga.Polar
         static readonly Vector3[] lampSites={new Vector3(-24,17.6f,18.8f),new Vector3(16,18.6f,14.8f),
             new Vector3(0,17.9f,12.7f),new Vector3(16,3.9f,-6.6f)};
         static readonly Vector3[] fullCastleLamps={new Vector3(-135,13,10),new Vector3(0,14,-13.5f),
+            new Vector3(-148,18,11),new Vector3(-126,19,11),new Vector3(6,5,-33),new Vector3(-72,5,-28),
             new Vector3(12,2.8f,-31),new Vector3(-135,2.8f,-27)};
-        readonly Transform[] mounts=new Transform[4];
-        readonly Vector3[] offsets=new Vector3[4];
-        readonly Vector4[] lamps=new Vector4[4];
+        static readonly float[] fullCastleLight={1.35f,1.8f,1.25f,1.25f,.95f,1.1f,-.7f,-.65f};
+        static readonly float[] legacyLight={1,1,-1,-1};
+        readonly Transform[] mounts=new Transform[8];
+        readonly Vector3[] offsets=new Vector3[8];
+        readonly Vector4[] lamps=new Vector4[8];
+        float[] lightWeights;
         Mesh seaMesh, bergMesh;
         MeshFilter bergFilter;
         Rect iceExclusion;
@@ -126,8 +130,8 @@ namespace DeadlyJenga.Polar
                     float a=k*(2f*Mathf.PI/segments),dx=Mathf.Cos(a),dz=Mathf.Sin(a);
                     float shell=1/Mathf.Max(Mathf.Abs(dx)/Mathf.Max(.1f,b.extents.x),Mathf.Abs(dz)/Mathf.Max(.1f,b.extents.z));
                     var dir=new Vector3(dx,0,dz);
-                    foamVertices.Add(local+dir*(shell-.09f));foamUv.Add(Vector2.zero);
-                    foamVertices.Add(local+dir*(shell+.82f));foamUv.Add(Vector2.right);
+                    foamVertices.Add(local+dir*(shell-.18f));foamUv.Add(Vector2.zero);
+                    foamVertices.Add(local+dir*(shell+1.05f));foamUv.Add(Vector2.right);
                     if(k==segments)continue;
                     int v=start+k*2;
                     foamIndices.Add(v);foamIndices.Add(v+2);foamIndices.Add(v+1);
@@ -140,7 +144,10 @@ namespace DeadlyJenga.Polar
 
         void BindPracticals()
         {
-            var sites=world.PlayableBounds.size.x>180?fullCastleLamps:lampSites;
+            bool fullCastle=world.PlayableBounds.size.x>180;
+            var sites=fullCastle?fullCastleLamps:lampSites;
+            lightWeights=fullCastle?fullCastleLight:legacyLight;
+            System.Array.Clear(mounts,0,mounts.Length);
             for(int i=0;i<sites.Length;i++)
             {
                 var at=transform.TransformPoint(sites[i]);float nearest=float.PositiveInfinity;
@@ -162,9 +169,9 @@ namespace DeadlyJenga.Polar
             {
                 if(!mounts[i] || !mounts[i].gameObject.activeInHierarchy){lamps[i]=Vector4.zero;continue;}
                 var at=mounts[i].TransformPoint(offsets[i]);
-                lamps[i]=new Vector4(at.x,at.y,at.z,1);
+                lamps[i]=new Vector4(at.x,at.y,at.z,lightWeights[i]);
             }
-            Shader.SetGlobalVectorArray("_NeedlefrostPracticals",lamps);
+            Shader.SetGlobalVectorArray("_NeedlefrostMoonlitLights",lamps);
         }
 
         static Mesh OceanSurface()

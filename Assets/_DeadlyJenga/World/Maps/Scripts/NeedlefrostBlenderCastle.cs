@@ -34,6 +34,8 @@ namespace DeadlyJenga.CastlePrototype
         readonly List<Glue> glue = new();
         readonly List<Mesh> meshes = new();
         readonly List<Material> materials = new();
+        Material crownGlass;
+        int sapphireRoofSlot;
         readonly List<Vector3> landings = new();
         float settleAt;
         int landingCursor;
@@ -64,6 +66,14 @@ namespace DeadlyJenga.CastlePrototype
             Source = layout.source;
             settleAt = Time.time + SettleSeconds;
             foreach (var c in layout.palette) materials.Add(Paint(ice, c));
+            sapphireRoofSlot = Array.FindIndex(layout.palette, c => c.name == "PC • sapphire spire");
+            if (sapphireRoofSlot >= 0 && materials[sapphireRoofSlot].HasProperty("_SurfaceFinish"))
+            {
+                crownGlass = new Material(materials[sapphireRoofSlot]) { name = "Needlefrost • main crown sapphire" };
+                crownGlass.SetColor("_Tint", new Color(.16f, .39f, .74f));
+                crownGlass.SetFloat("_SurfaceFinish", 10);
+                crownGlass.SetFloat("_FinishEmission", .10f);
+            }
             var shapes = ReadMeshes(meshBytes);
             var built = new NeedlefrostPiece[layout.bodies.Length];
             var trim = new List<BodySpec>();
@@ -313,7 +323,8 @@ namespace DeadlyJenga.CastlePrototype
                 var col = shape.AddComponent<MeshCollider>(); col.convex = true; col.sharedMesh = shapes[h].mesh;
                 Shape(piece, col, friction);
             }
-            foreach (int v in spec.visuals) Art(piece.art, shapes[v]);
+            bool mainCrown = spec.name == "Central keep upper • spire";
+            foreach (int v in spec.visuals) Art(piece.art, shapes[v], mainCrown);
             return piece;
         }
 
@@ -340,12 +351,16 @@ namespace DeadlyJenga.CastlePrototype
             foreach (int v in spec.visuals) Art(go.transform, shapes[v]);
         }
 
-        Transform Art(Transform owner, (Mesh mesh, int[] colours) art)
+        Transform Art(Transform owner, (Mesh mesh, int[] colours) art, bool mainCrown = false)
         {
             var go = new GameObject("Art"); go.transform.SetParent(owner, false);
             go.AddComponent<MeshFilter>().sharedMesh = art.mesh;
             var mats = new Material[art.colours.Length];
-            for (int i = 0; i < mats.Length; i++) mats[i] = materials[Mathf.Clamp(art.colours[i], 0, materials.Count - 1)];
+            for (int i = 0; i < mats.Length; i++)
+            {
+                int slot = Mathf.Clamp(art.colours[i], 0, materials.Count - 1);
+                mats[i] = mainCrown && crownGlass && slot == sapphireRoofSlot ? crownGlass : materials[slot];
+            }
             go.AddComponent<MeshRenderer>().sharedMaterials = mats;
             VisualCount++;
             return go.transform;
@@ -497,6 +512,7 @@ namespace DeadlyJenga.CastlePrototype
 
         void OnDestroy()
         {
+            if (crownGlass) Destroy(crownGlass);
             foreach (var m in meshes) if (m) Destroy(m);
             foreach (var m in materials) if (m) Destroy(m);
         }
