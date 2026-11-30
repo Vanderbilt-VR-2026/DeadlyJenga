@@ -187,8 +187,8 @@ namespace DeadlyJenga.DevTools.Editor
                 Materials(map);
                 var finishes = castle.GetComponentsInChildren<MeshRenderer>().SelectMany(r => r.sharedMaterials)
                     .Where(m => m && m.HasProperty("_SurfaceFinish")).Distinct().ToArray();
-                Soft(finishes.Select(m => m.GetFloat("_SurfaceFinish")).Where(value => value > 0).Distinct().Count() == 10,
-                    "The rendered Blender palette uses all ten Moonlit Sapphire finishes");
+                Soft(finishes.Select(m => m.GetFloat("_SurfaceFinish")).Where(value => value > 0).Distinct().Count() == 11,
+                    "The rendered Blender palette uses all eleven Moonlit Sapphire finishes");
                 Overview("moonlit-01-matched-overview");
                 BoatClearance(map);
                 var origin = castle.transform;

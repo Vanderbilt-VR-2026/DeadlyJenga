@@ -31,11 +31,11 @@ half4 frag(Vary i):SV_Target {
  float2 drift=float2(t*.23,-t*.13);
  float h=noise(p*.19+drift*.24);
  float chop=noise(p*1.2-drift);
- float a=dot(p,float2(.23,.62))+h*2.9+t*1.2;
- float b=dot(p,float2(-.73,.28))+h*2.1-t*.79;
+ float a=dot(p,float2(.11,.52))+h*5.8+t*1.2;
+ float b=dot(p,float2(-.68,.21))+h*4.3-t*.79;
  float c=dot(p,float2(.76,2.1))+chop*1.9+t*1.36;
  float lod=1-saturate(length(fwidth(p))*1.22);
- float2 slope=float2(.23,.62)*cos(a)*.16+float2(-.73,.28)*cos(b)*.095
+ float2 slope=float2(.11,.52)*cos(a)*.16+float2(-.68,.21)*cos(b)*.095
     +float2(.76,2.1)*sin(c)*.045*lod;
  float3 n=normalize(float3(-slope.x,1,-slope.y));
  float3 v=SafeNormalize(GetWorldSpaceViewDir(i.world));
@@ -45,8 +45,8 @@ half4 frag(Vary i):SV_Target {
  float channel=exp(-abs(p.x-12)*.29)*smoothstep(-49,-37,p.y)*(1-smoothstep(8,25,p.y));
  channel+=exp(-abs(p.x+135)*.36)*smoothstep(-50,-37,p.y)*(1-smoothstep(-14,8,p.y));
  water+=channel*float3(.002,.059,.105);
- float moon=pow(saturate(dot(n,SafeNormalize(v+float3(-.28,.45,.85)))),34);
- water+=moon*lerp(.14,.33,chop)*float3(.55,.73,1);
+ float moon=pow(saturate(dot(n,SafeNormalize(v+float3(-.28,.45,.85)))),72);
+ water+=moon*lerp(.055,.24,chop*chop)*float3(.37,.59,.93);
  float facet=sin(c);
  float crest=smoothstep(.84,.98,facet)*smoothstep(.61,.90,chop)*smoothstep(.36,.96,sin(a)+.4*sin(b));
  water+=crest*lod*float3(.10,.18,.27);

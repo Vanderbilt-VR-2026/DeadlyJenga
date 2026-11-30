@@ -377,26 +377,36 @@ namespace DeadlyJenga.CastlePrototype
                 surface = 2;
                 colour = new Color(.10f, .20f, .32f);
             }
-            if (Has("timber") || Has("ice planks") || Has("rigging"))
+            if (Has("timber") || Has("ice planks") || Has("rigging") || Has("ship") && Has("translucent sea ice"))
             {
                 surface = 4;
                 if (Has("ice planks")) colour = new Color(.32f, .23f, .17f);
                 if (Has("rigging")) colour = new Color(.15f, .13f, .12f);
+                if (Has("translucent sea ice")) colour = new Color(.26f, .19f, .145f);
             }
             if (Has("sail") || Has("canvas") || Has("pennant") || Has("flag"))
             {
                 surface = 5;
                 if (Has("sail")) colour = new Color(.82f, .80f, .70f);
             }
-            if (Has("brass") || Has("gold trim") || Has("iron")) surface = 6;
+            if (Has("brass") || Has("gold trim") || Has("iron"))
+            {
+                surface = 6;
+                if (!Has("iron")) colour = new Color(.66f, .47f, .24f);
+            }
             if (Has("figure") || Has("villager")) surface = 9;
             if (Has("window") || Has("lantern") || Has("cyan ice light") || Has("cyan gate light") ||
                 Has("cyan sigil") || Has("ravine water"))
             {
                 surface = 7;
                 bool cyan = Has("cyan") || Has("ravine");
-                colour = cyan ? new Color(.11f, .65f, .91f) : new Color(1f, .62f, .24f);
-                emission = cyan ? .85f : 1.55f;
+                colour = cyan ? new Color(.11f, .54f, .83f) : new Color(1f, .49f, .16f);
+                emission = cyan ? .62f : 1.2f;
+            }
+            if (Has("ravine water"))
+            {
+                surface = 11;
+                colour = new Color(.08f, .31f, .48f);
             }
             if (m.HasProperty("_SurfaceFinish"))
             {

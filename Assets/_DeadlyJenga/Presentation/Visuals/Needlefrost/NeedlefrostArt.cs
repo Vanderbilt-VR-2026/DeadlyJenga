@@ -11,7 +11,7 @@ namespace DeadlyJenga.Polar
         public Shader skyShader, waterShader;
         public Material icebergMaterial;
         public Texture2D horizon;
-        Material sky, sea, foam, previousSky;
+        Material sky, sea, foam, previousSky, offshoreIce;
         Mesh foamMesh;
         IWorldQuery world;
         readonly List<Vector3> foamVertices=new List<Vector3>();
@@ -50,7 +50,10 @@ namespace DeadlyJenga.Polar
             foam=new Material(waterShader);foam.SetFloat("_ContactFoam",1);
             foamMesh=new Mesh{name="Foam around immersed ice"};foamMesh.MarkDynamic();
             Render("Ice contact foam",foamMesh,foam);
-            bergFilter=Render("Offshore ice field",null,icebergMaterial);
+            offshoreIce=new Material(icebergMaterial){name="Moonlit offshore ice"};
+            offshoreIce.SetFloat("_SurfaceFinish",1);
+            offshoreIce.SetColor("_Tint",new Color(.31f,.49f,.73f));
+            bergFilter=Render("Offshore ice field",null,offshoreIce);
             RefreshIcebergs();
             Apply();
         }
@@ -171,8 +174,8 @@ namespace DeadlyJenga.Polar
             var verts=new Vector3[stride*stride];var tris=new int[cells*cells*6];
             float Coordinate(int k)
             {
-                if(k==0)return -580;
-                if(k==cells)return 580;
+                if(k==0)return -1350;
+                if(k==cells)return 1350;
                 return (k-cells*.5f)*1.8f;
             }
             for(int z=0;z<stride;z++)
@@ -264,7 +267,7 @@ namespace DeadlyJenga.Polar
             if(environment)environment.applyLighting=oldLighting;
             foreach(var pair in hidden)if(pair.Key)pair.Key.enabled=pair.Value;
             hidden.Clear();if(RenderSettings.skybox==sky)RenderSettings.skybox=previousSky;
-            Destroy(scenery);Destroy(seaMesh);Destroy(bergMesh);Destroy(foamMesh);Destroy(sky);Destroy(sea);Destroy(foam);
+            Destroy(scenery);Destroy(seaMesh);Destroy(bergMesh);Destroy(foamMesh);Destroy(sky);Destroy(sea);Destroy(foam);Destroy(offshoreIce);
         }
     }
 }

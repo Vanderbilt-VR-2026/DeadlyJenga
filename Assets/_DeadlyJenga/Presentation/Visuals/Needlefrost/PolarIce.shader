@@ -129,17 +129,24 @@ half4 frag(Vary i):SV_Target {
    result=tint*light*lerp(.76,1.08,frost);
    gloss=.023;
  }
+ else if(finish>10.5)
+ {
+   float wave=sin(i.world.z*1.8+pattern.r*5+i.world.x*.42+_Time.y*.9);
+   result=tint*lerp(.54,1.20,smoothstep(-1,1,wave));
+   gloss=.38; sharpness=38;
+ }
  else if(finish>9.5)
  {
    float cut=saturate(dot(n,normalize(float3(-.68,.36,.64))));
    float fractures=pow(saturate(1-abs(pattern.r-pattern.g)*5),16)*smoothstep(.47,.74,strata.b);
-   result=tint*lerp(.32,1.55,cut)*light + float3(.13,.36,.59)*(fractures*.34+rim*.24);
+   result=tint*lerp(.31,1.62,cut*cut)*light + float3(.19,.46,.81)*(fractures*.58+rim*.40);
+   result+=float3(.06,.22,.46)*pow(cut,8);
    result+=tint*_FinishEmission;
    gloss=.54; sharpness=46;
  }
  float3 specular=pow(highlight,sharpness)*gloss*float3(.62,.80,1);
  float3 localLight=practicalLight+channel*float3(.01,.22,.4);
- return half4((result+specular)*lerp(.66,1,shadow)+min(localLight*.14,float3(.12,.15,.18)),1);
+ return half4((result+specular)*lerp(.66,1,shadow)+min(localLight*.26,float3(.24,.19,.18)),1);
 }
 ENDHLSL
 }
