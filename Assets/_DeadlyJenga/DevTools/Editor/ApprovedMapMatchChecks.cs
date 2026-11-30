@@ -17,8 +17,7 @@ namespace DeadlyJenga.DevTools.Editor
     public static class ApprovedMapMatchChecks
     {
         const string Key = "ApprovedMapMatchChecks";
-        const string Folder = "Logs/Captures/ApprovedMapMatchChecks";
-        const string Report = Folder + "/matches.txt";
+        const string Report = "ApprovedMapMatchChecks.report.txt";
         static int failures;
         static string context;
 
@@ -34,7 +33,6 @@ namespace DeadlyJenga.DevTools.Editor
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode || !ValidationRunGate.TryAcquire(Key))
                 throw new InvalidOperationException("The Play Mode validation editor is busy.");
-            Directory.CreateDirectory(Folder);
             File.WriteAllText(Report, "Desktop Play Mode. Normal local lobby launch and return. Scripted desktop traversal.\n");
             SessionState.SetString(Key + "Maps", string.Join(",", maps));
             SessionState.SetInt(Key + "Exit", 1);
@@ -107,6 +105,7 @@ namespace DeadlyJenga.DevTools.Editor
                 }
             }
             Note($"COMPLETE failures={failures}");
+            Debug.Log($"Approved-map desktop checks finished with {failures} failures. Detailed report: {Report}");
             SessionState.SetInt(Key + "Exit", failures == 0 ? 0 : 2);
             EditorApplication.ExitPlaymode();
         }
