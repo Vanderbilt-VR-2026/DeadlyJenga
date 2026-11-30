@@ -88,12 +88,15 @@ namespace DeadlyJenga.CastlePrototype
             foreach (var j in layout.joints)
             {
                 var a = built[j.a].rigid; var b = built[j.b].rigid;
+                bool trimA = WingTrim(a.name), trimB = WingTrim(b.name);
+                // Adjacent wing trim already keys into the same roof. A second cross-weld forms a closed loop.
+                if (trimA && trimB) continue;
                 var at = transform.TransformPoint(j.at);
                 // The export used centre midpoints. On long decks that puts a voussoir's weld metres outside the stone.
                 var seatA = shapeBounds[j.a].ClosestPoint(at);
                 var seatB = shapeBounds[j.b].ClosestPoint(at);
                 float limit = j.impulse < 0 ? float.PositiveInfinity : j.impulse * layout.blenderHz;
-                Join(a, b, (seatA + seatB) * .5f, limit, j.collide);
+                Join(a, b, (seatA + seatB) * .5f, limit, j.collide, scaleMass: !trimA && !trimB);
             }
             // Pieces Blender let pass through each other (carved into one another) ignore each other here too.
             foreach (var pair in layout.ignores)
@@ -109,7 +112,11 @@ namespace DeadlyJenga.CastlePrototype
             LocalBounds = bounds;
         }
 
-        void Join(Rigidbody a, Rigidbody b, Vector3 at, float nominalLimit, bool collide)
+        static bool WingTrim(string name) => name is
+            "East Royal Wing • frost along folded roof.010" or "East Royal Wing • frost along folded roof.011" or
+            "West Royal Wing • frost along folded roof.014" or "West Royal Wing • frost along folded roof.015";
+
+        void Join(Rigidbody a, Rigidbody b, Vector3 at, float nominalLimit, bool collide, bool scaleMass = true)
         {
             var joint = a.gameObject.AddComponent<FixedJoint>();
             joint.autoConfigureConnectedAnchor = false;
@@ -118,8 +125,11 @@ namespace DeadlyJenga.CastlePrototype
             joint.connectedAnchor = b.transform.InverseTransformPoint(at);
             joint.enableCollision = collide;
             joint.enablePreprocessing = false;
-            joint.massScale = Mathf.Min(1, 10 * a.mass / b.mass);
-            joint.connectedMassScale = Mathf.Min(1, 10 * b.mass / a.mass);
+            if (scaleMass)
+            {
+                joint.massScale = Mathf.Min(1, 10 * a.mass / b.mass);
+                joint.connectedMassScale = Mathf.Min(1, 10 * b.mass / a.mass);
+            }
             joint.breakForce = joint.breakTorque = float.PositiveInfinity;
             float floor = JointFloor * 9.81f * Mathf.Min(a.mass, b.mass);
             glue.Add(new Glue { joint = joint, nominalLimit = nominalLimit, floor = floor });
