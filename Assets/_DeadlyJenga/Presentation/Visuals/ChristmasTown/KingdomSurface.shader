@@ -68,7 +68,7 @@ Shader "DeadlyJenga/Gingerbread Kingdom/Surface"
                     InitializeBRDFData(surface, brdf);
                     color.rgb += LightingPhysicallyBased(brdf, warmth, lightDir, intensity * max(.38, coherence),
                         input.normalWS, input.viewDirectionWS);
-                    color.rgb += surface.albedo * warmth * intensity * .19;
+                    color.rgb += surface.albedo * warmth * intensity * .14;
                 }
                 return color;
             }

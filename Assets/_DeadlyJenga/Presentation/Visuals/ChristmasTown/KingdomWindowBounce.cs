@@ -9,7 +9,7 @@ namespace DeadlyJenga.CandyArt
     sealed class KingdomWindowBounce
     {
         const int Width = 100, Height = 56;
-        const float Spacing = 1.45f, Range = 7f;
+        const float Spacing = 1.45f, Range = 5.6f;
         static readonly int Field = Shader.PropertyToID("_KingdomWindowField");
         static readonly int Origin = Shader.PropertyToID("_KingdomWindowOrigin");
         static readonly int InverseSize = Shader.PropertyToID("_KingdomWindowInverseSize");
@@ -101,7 +101,7 @@ namespace DeadlyJenga.CandyArt
             bool render = enabled && texture;
             if (render == active) return;
             active = render;
-            Shader.SetGlobalFloat(Strength, active ? 2.4f : 0f);
+            Shader.SetGlobalFloat(Strength, active ? 1.55f : 0f);
         }
 
         public void Clear()
