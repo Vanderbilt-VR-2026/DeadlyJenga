@@ -1,5 +1,12 @@
 # Sphinx Junction: Blender-to-Unity visual match
 
+## Player-height material and lighting review
+
+- Run `DeadlyJenga.CastlePrototype.Editor.SphinxJunctionChecks.RunCloseupReference` through checked shared flow on desktop. The fixture uses the live `Game.unity` Demo map and retains six 3840 × 2160 views covering main street, saloon, sphinx chamber, pyramid stair, pyramid hall, and depot.
+- With the editable `Sphinx Junction - Paintover Match.blend` open in background mode, run `render_closeup_reference.py` and pass the output directory after `--`. Optional shot names select a subset. The script uses the same horizontal framing and authored cameras, including a dedicated hall camera shared with Unity. It does not save the scene.
+- `bake_surface_detail.py` produces the 4096 × 4096 repeating linear detail texture. Red carries sandstone, green carries timber, and blue carries painted trim. Unity applies it in object space so grain and relief travel with the destructible pieces. Android imports a 2048 × 2048 ASTC copy. Desktop capture resolution and actual Quest performance are separate.
+- The shader keeps the authored material colors and samples bounded fill at the original Blender saloon, sphinx and hall lamp positions. The same approach lights the west storefronts. Unity still uses the converted map proportions and its destructible mesh export, so otherwise matched cameras can expose differences in silhouettes, trims, shadow coverage, and indirect lighting.
+
 **Target:** the Paintover Match renders in the Workboard folder `Blender-Map-Art-Pass/sphinx-junction/paintover-match/`:
 - `01-overview.png`
 - `02-main-street.png`
