@@ -369,7 +369,12 @@ namespace DeadlyJenga.CastlePrototype.Editor
             Matched("B3-pyramid-stair-"+state,new(11.786f,4.4308f,-23),new(25.540f,15.835f,-.635f),44.479f);
         }
         static void Matched(string name,Vector3 eye,Vector3 target,float fov)
-            =>UnderneathTreeLookdev.Shoot(Path.Combine(Folder,name+".png"),map.transform.TransformPoint(eye),map.transform.TransformPoint(target),fov,1774,887);
+        {
+            var path = Path.GetFullPath(Path.Combine(Folder, name + ".png"));
+            var result = UnderneathTreeLookdev.Shoot(path, map.transform.TransformPoint(eye), map.transform.TransformPoint(target), fov, 1774, 887);
+            if (result != path) throw new IOException(result);
+            Debug.Log("CAPTURE FILE " + path);
+        }
         static void ShotAt(string name,Rigidbody body,Vector3 offset,float fov)
         {
             var target=map.transform.InverseTransformPoint(body.position);

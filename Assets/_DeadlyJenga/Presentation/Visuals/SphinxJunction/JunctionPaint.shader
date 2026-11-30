@@ -51,11 +51,40 @@ Shader "DeadlyJenga/Sphinx Junction/Painted masonry"
  +Glow(c,float3(242,214,168),float3(.95,.51,.27))           // warm interiors seen through storefront glass
  +Glow(c,float3(239,230,208),float3(.6,.41,.21));           // candle wax
  }
+
+ float3 SunsetFinish(Vary i, float3 normal, float3 albedo, float noise, float3 emission)
+ {
+     float3 direct, ambient;
+     JunctionLightTerms(normal, i.w, direct, ambient);
+
+     // The bake carries material colours but no roughness or weathering. Use the
+     // sandstone and turquoise colour families to restore those surface differences.
+     float solid = 1.0 - saturate(4.0 * max(emission.r, max(emission.g, emission.b)));
+     float stone = solid * smoothstep(.12, .26, i.c.g - i.c.b)
+                         * smoothstep(.44, .64, i.c.g) * smoothstep(.64, .81, i.c.r);
+     float teal = solid * smoothstep(.04, .29, min(i.c.g, i.c.b) - i.c.r);
+     float course = i.local.y * 13.0 + i.local.x * .39 + i.local.z * .29;
+     float strata = sin(course + noise * 1.9) * (1.0 - smoothstep(.45, 1.9, fwidth(course)));
+     albedo *= 1.0 + stone * (.095 * strata + .16 * (noise - .5))
+                   + teal * .14 * (noise - .5);
+
+     // Cooler skylight holds detail in the shaded trim while amber light sculpts
+     // the front of the landmarks. Keep the established lamp and window colours.
+     float3 dusk = ambient * float3(.92, 1.13, 1.30) + float3(.008, .014, .020);
+     float3 sun = direct * float3(1.035, .96, .89);
+     float3 light = albedo * lerp(direct + ambient, sun + dusk, solid);
+     float grazing = 1.0 - saturate(dot(normal, GetWorldSpaceNormalizeViewDir(i.w)));
+     light += sun * (grazing * grazing) * (stone * .026 + teal * .12);
+     return light + emission;
+ }
+
  float4 frag(Vary i,bool front:SV_IsFrontFace):SV_Target {
+ UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
  // vertex colours are the Blender material colours, stored as sRGB bytes
- float3 albedo=SRGBToLinear(i.c)*(.97+.06*grain(i.local*6.3));
+ float noise = grain(i.local * 6.3);
+ float3 albedo = SRGBToLinear(i.c) * (.97 + .06 * noise);
  float3 normal = normalize(i.n) * (front ? 1 : -1);
- float3 light = JunctionLight(albedo, normal, i.w) + JunctionGlow(i.c);
+ float3 light = SunsetFinish(i, normal, albedo, noise, JunctionGlow(i.c));
  #if defined(_JUNCTION_PORCH_LIGHT)
  // The general store owns this short-range spill, including when its body moves.
  float distanceSquared = dot(i.toPorchLight, i.toPorchLight);

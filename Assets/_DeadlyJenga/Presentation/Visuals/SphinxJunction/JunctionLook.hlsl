@@ -31,17 +31,24 @@ float3 JunctionAgx(float3 c)
 // Diffuse light on a matte surface, as Cycles lit the Blender scene:
 // low amber sun (strength 3.65), the sunset panorama all around (emission 1.18), the lavender
 // fill from above, and copper light bounced up from the sand.
-float3 JunctionLight(float3 albedo, float3 normalWS, float3 positionWS)
+void JunctionLightTerms(float3 normalWS, float3 positionWS, out float3 direct, out float3 ambient)
 {
     float up = normalize(mul((float3x3)_JunctionWorldToMap, normalWS)).y;
     Light sun = GetMainLight(TransformWorldToShadowCoord(positionWS));
-    float3 direct = float3(1.162, .860, .593) * saturate(dot(normalWS, sun.direction)) * sun.shadowAttenuation;
+    direct = float3(1.162, .860, .593) * saturate(dot(normalWS, sun.direction)) * sun.shadowAttenuation;
     // panorama sky light, warmed by light bounced between the sandstone surfaces (Cycles has
     // many bounces; this is matched by eye against the round-1 captures)
     float3 side = float3(.265, .093, .112), top = float3(.420, .165, .330);
     float3 sky = up >= 0 ? lerp(side, top, up) : side * (1 + up);
     float3 ground = float3(.330, .099, .043) * (1 - up) * .5;
-    return albedo * (direct + sky + ground);
+    ambient = sky + ground;
+}
+
+float3 JunctionLight(float3 albedo, float3 normalWS, float3 positionWS)
+{
+    float3 direct, ambient;
+    JunctionLightTerms(normalWS, positionWS, direct, ambient);
+    return albedo * (direct + ambient);
 }
 #endif
 #endif
