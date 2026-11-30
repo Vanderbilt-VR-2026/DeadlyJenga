@@ -10,7 +10,7 @@ namespace DeadlyJenga.CastlePrototype
 {
     // Provisional full-map import of the Blender Needlefrost Keep (Princess Ice Castle) physics scene.
     // Off by default: the normal match still builds the live Needlefrost layout. Validation tests switch it on.
-    // Every body, collider, mass, breakable joint and collision-off pair comes from the Blender physics files.
+    // The Blender export provides the layout. The runtime fits its bearings and survivor routes to PhysX.
     public sealed class NeedlefrostBlenderCastle : MonoBehaviour
     {
         public static bool Enabled;
@@ -66,15 +66,18 @@ namespace DeadlyJenga.CastlePrototype
             foreach (var c in layout.palette) materials.Add(Paint(ice, c));
             var shapes = ReadMeshes(meshBytes);
             var built = new NeedlefrostPiece[layout.bodies.Length];
+            var trim = new List<BodySpec>();
             var bounds = new Bounds(layout.bodyMin, Vector3.zero); bounds.Encapsulate(layout.bodyMax);
             for (int i = 0; i < built.Length; i++)
             {
                 var spec = layout.bodies[i];
+                if (WingTrim(spec.name)) { trim.Add(spec); continue; }
                 var piece = built[i] = Body(spec, shapes, friction, replica);
                 bodies.Add(piece.rigid);
                 string low = spec.name.ToLowerInvariant();
                 if (Array.Exists(LandingWords, w => low.Contains(w))) landings.Add(spec.p);
             }
+            AttachRoofTrim(trim, built, shapes);
             foreach (var spec in layout.statics) Static(spec, shapes, friction);
             StaticCount = layout.statics.Length;
             FitBearingSeats(built, ice, friction);
@@ -82,41 +85,129 @@ namespace DeadlyJenga.CastlePrototype
             var shapeBounds = new Bounds[built.Length];
             for (int i = 0; i < built.Length; i++)
             {
+                if (!built[i]) continue;
                 shapeBounds[i] = built[i].shapes[0].bounds;
                 foreach (var shape in built[i].shapes) shapeBounds[i].Encapsulate(shape.bounds);
             }
             foreach (var j in layout.joints)
             {
+                if (!built[j.a] || !built[j.b]) continue;
                 var a = built[j.a].rigid; var b = built[j.b].rigid;
-                bool trimA = WingTrim(a.name), trimB = WingTrim(b.name);
-                // Adjacent wing trim already keys into the same roof. A second cross-weld forms a closed loop.
-                if (trimA && trimB) continue;
                 var at = transform.TransformPoint(j.at);
                 // The export used centre midpoints. On long decks that puts a voussoir's weld metres outside the stone.
                 var seatA = shapeBounds[j.a].ClosestPoint(at);
                 var seatB = shapeBounds[j.b].ClosestPoint(at);
                 float limit = j.impulse < 0 ? float.PositiveInfinity : j.impulse * layout.blenderHz;
-                Join(a, b, (seatA + seatB) * .5f, limit, j.collide, scaleMass: !trimA && !trimB);
+                Join(a, b, (seatA + seatB) * .5f, limit, j.collide);
             }
             // Pieces Blender let pass through each other (carved into one another) ignore each other here too.
             foreach (var pair in layout.ignores)
+            {
+                if (!built[pair.a] || !built[pair.b]) continue;
                 foreach (var sa in built[pair.a].shapes)
                     foreach (var sb in built[pair.b].shapes) { Physics.IgnoreCollision(sa, sb, true); IgnoredPairs++; }
+            }
             Physics.SyncTransforms();
             foreach (var piece in built)
+            {
+                if (!piece) continue;
                 foreach (var s in piece.shapes)
                 {
                     bounds.Encapsulate(transform.InverseTransformPoint(s.bounds.min));
                     bounds.Encapsulate(transform.InverseTransformPoint(s.bounds.max));
                 }
+            }
+            BuildTraversal(layout.bodies, built, ice);
             LocalBounds = bounds;
         }
 
-        static bool WingTrim(string name) => name is
-            "East Royal Wing • frost along folded roof.010" or "East Royal Wing • frost along folded roof.011" or
-            "West Royal Wing • frost along folded roof.014" or "West Royal Wing • frost along folded roof.015";
+        const string FrostTrim = " • frost along folded roof";
 
-        void Join(Rigidbody a, Rigidbody b, Vector3 at, float nominalLimit, bool collide, bool scaleMass = true)
+        static bool WingTrim(string name) =>
+            name.StartsWith("East Royal Wing" + FrostTrim, StringComparison.Ordinal) ||
+            name.StartsWith("West Royal Wing" + FrostTrim, StringComparison.Ordinal);
+
+        void AttachRoofTrim(List<BodySpec> trim, NeedlefrostPiece[] pieces, List<(Mesh mesh, int[] colours)> shapes)
+        {
+            var east = Array.Find(pieces, p => p && p.name == "East Royal Wing • folded sapphire roof");
+            var west = Array.Find(pieces, p => p && p.name == "West Royal Wing • folded sapphire roof");
+            foreach (var spec in trim)
+            {
+                var roof = spec.name.StartsWith("East", StringComparison.Ordinal) ? east : west;
+                var frame = new GameObject(spec.name).transform;
+                frame.SetParent(roof.Visual, false);
+                frame.localPosition = spec.p - roof.AuthoredLocalPosition;
+                foreach (int v in spec.visuals) Art(frame, shapes[v]);
+                roof.Body.mass += spec.mass;
+            }
+        }
+
+        void BuildTraversal(BodySpec[] specs, NeedlefrostPiece[] pieces, Material ice)
+        {
+            void Flight(string prefix, float lastRise)
+            {
+                var flight = new List<int>();
+                for (int i = 0; i < specs.Length; i++)
+                    if (specs[i].name.StartsWith(prefix, StringComparison.Ordinal) && specs[i].boxes.Length == 1)
+                        flight.Add(i);
+                flight.Sort((a, b) => specs[a].p.z.CompareTo(specs[b].p.z));
+                for (int i = 0; i < flight.Count; i++)
+                {
+                    var index = flight[i];
+                    var step = specs[index];
+                    var box = step.boxes[0];
+                    var top = step.p + box.p + Vector3.up * (box.size.y * .5f + .01f);
+                    float rise = lastRise;
+                    if (i + 1 < flight.Count)
+                    {
+                        var next = specs[flight[i + 1]];
+                        rise = next.p.y + next.boxes[0].p.y + next.boxes[0].size.y * .5f + .01f - top.y;
+                    }
+                    var front = top - Vector3.forward * (box.size.z * .5f);
+                    var back = top + Vector3.forward * (box.size.z * .5f) + Vector3.up * rise;
+                    AddIceRamp(pieces[index], front, back, Mathf.Min(3.8f, box.size.x - .1f), ice);
+                }
+            }
+
+            // Each ice ramp belongs to one destructible tread. A missing tread opens a real route gap.
+            Flight("West shelf stair step ", 0);
+            Flight("Grand stair lower step ", .5f);
+            Flight("Grand stair upper step ", 0);
+            var bridge = Array.Find(pieces, p => p && p.name == "Low ravine bridge • deck");
+            if (bridge)
+            {
+                AddIceRamp(bridge, new Vector3(6.6f, 2.61f, -36), new Vector3(8.25f, 3.41f, -36), 2.7f, ice);
+                AddIceRamp(bridge, new Vector3(15.75f, 3.41f, -36), new Vector3(17.4f, 2.61f, -36), 2.7f, ice);
+            }
+        }
+
+        void AddIceRamp(NeedlefrostPiece piece, Vector3 front, Vector3 back, float width, Material ice)
+        {
+            var side = Vector3.Cross(Vector3.up, back - front).normalized * (width * .5f);
+            front -= piece.AuthoredLocalPosition;
+            back -= piece.AuthoredLocalPosition;
+            var vertices = new Vector3[8];
+            vertices[0] = front - side; vertices[1] = front + side;
+            vertices[2] = back - side; vertices[3] = back + side;
+            for (int i = 0; i < 4; i++) vertices[i + 4] = vertices[i] - Vector3.up * .12f;
+            var mesh = new Mesh { name = "Frosted ice tread", vertices = vertices,
+                triangles = new[] { 0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4,
+                    2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5 } };
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            meshes.Add(mesh);
+            var go = new GameObject("Frosted ice tread") { layer = Layers.Surface };
+            go.transform.SetParent(piece.Visual, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = ice;
+            var ramp = go.AddComponent<MeshCollider>();
+            ramp.convex = true;
+            ramp.sharedMesh = mesh;
+            Shape(piece, ramp, null);
+            VisualCount++;
+        }
+
+        void Join(Rigidbody a, Rigidbody b, Vector3 at, float nominalLimit, bool collide)
         {
             var joint = a.gameObject.AddComponent<FixedJoint>();
             joint.autoConfigureConnectedAnchor = false;
@@ -125,11 +216,8 @@ namespace DeadlyJenga.CastlePrototype
             joint.connectedAnchor = b.transform.InverseTransformPoint(at);
             joint.enableCollision = collide;
             joint.enablePreprocessing = false;
-            if (scaleMass)
-            {
-                joint.massScale = Mathf.Min(1, 10 * a.mass / b.mass);
-                joint.connectedMassScale = Mathf.Min(1, 10 * b.mass / a.mass);
-            }
+            joint.massScale = Mathf.Min(1, 10 * a.mass / b.mass);
+            joint.connectedMassScale = Mathf.Min(1, 10 * b.mass / a.mass);
             joint.breakForce = joint.breakTorque = float.PositiveInfinity;
             float floor = JointFloor * 9.81f * Mathf.Min(a.mass, b.mass);
             glue.Add(new Glue { joint = joint, nominalLimit = nominalLimit, floor = floor });
@@ -138,7 +226,7 @@ namespace DeadlyJenga.CastlePrototype
         void FitBearingSeats(NeedlefrostPiece[] pieces, Material ice, PhysicsMaterial friction)
         {
             var named = new Dictionary<string, NeedlefrostPiece>(pieces.Length);
-            foreach (var piece in pieces) named.Add(piece.name, piece);
+            foreach (var piece in pieces) if (piece) named.Add(piece.name, piece);
 
             // These seats bridge measured gaps in the v18 colliders. They move with the upper members.
             void Seat(string member, string support, float x, float z, float bottom, float top, float width)

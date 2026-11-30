@@ -209,8 +209,8 @@ namespace DeadlyJenga.DevTools.Editor
             Begin(); yield return FallAndRespawn(session, map, water); Timed("elimination and respawn");
             if (session.Player is CastleSurvivor motor)
             {
-                yield return Walk(castle, motor, "west shelf stair", new Vector3(-26, 3.6f, -39.3f), new Vector3(-26, 8, -26.7f));
-                yield return Walk(castle, motor, "low ravine bridge deck", new Vector3(9, 3.5f, -36), new Vector3(15, 3.4f, -36));
+                yield return Walk(castle, motor, "west shelf stair", new Vector3(-24.6f, 3.85f, -39.3f), new Vector3(-24.6f, 8, -25.8f));
+                yield return Walk(castle, motor, "low ravine crossing", new Vector3(6.2f, 2.7f, -36), new Vector3(17.8f, 2.6f, -36));
             }
             else Soft(false, "A survivor motor is available for traversal");
 
@@ -308,6 +308,14 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator Walk(NeedlefrostBlenderCastle castle, CastleSurvivor motor, string route, Vector3 start, Vector3 goal)
         {
+            float respawnDeadline = Time.time + 8, respawnCap = Time.realtimeSinceStartup + 90;
+            while (!motor.Alive && Time.time < respawnDeadline && Time.realtimeSinceStartup < respawnCap)
+                yield return null;
+            if (!motor.Alive)
+            {
+                Soft(false, $"{route}: no live survivor after the previous route");
+                yield break;
+            }
             Vector3 worldStart = castle.transform.TransformPoint(start);
             Vector3 worldGoal = castle.transform.TransformPoint(goal);
             bool externallyDriven = motor.externallyDriven;
