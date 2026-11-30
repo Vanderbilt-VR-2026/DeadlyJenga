@@ -487,7 +487,13 @@ namespace DeadlyJenga.DevTools.Editor
         {
             camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(look - eye)); camera.fieldOfView = fov;
             string path = Path.GetFullPath(Folder + "/" + name + ".png");
-            MapLiveCapture.RenderNow(camera, 1440, 960, path);
+            bool asyncCompilation = ShaderUtil.allowAsyncCompilation;
+            try
+            {
+                ShaderUtil.allowAsyncCompilation = false;
+                MapLiveCapture.RenderNow(camera, 1440, 960, path);
+            }
+            finally { ShaderUtil.allowAsyncCompilation = asyncCompilation; }
             Debug.Log("CAPTURE FILE " + path);
         }
         static void Overview(string name)
