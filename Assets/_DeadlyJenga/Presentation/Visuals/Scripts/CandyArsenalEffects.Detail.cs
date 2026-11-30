@@ -83,6 +83,8 @@ namespace DeadlyJenga.Presentation
                 EmitSpikerFragments(point, tint);
                 return;
             }
+            DeadlyJenga.CandyAudio.CandyWeaponSuite.TryHandlingSound("spikers", "stick", contact.Position,
+                contact.anchor.GetInstanceID());
             var spike = Visual("Visual - embedded Spiker crystal", ProjectileMesh(EquipmentKind.DualUzi), contact.Position, tint);
             PlaceEmbeddedNeedle(spike, contact.Position, (contact.anchor.localToWorldMatrix * contact.localFrame).rotation);
             var sparks = spike.gameObject.AddComponent<ParticleSystem>();

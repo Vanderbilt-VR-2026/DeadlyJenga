@@ -43,6 +43,7 @@ namespace DeadlyJenga.CandyAudio
             CandyFeedback.Weapon(item);
             if(item.action==EquipmentAction.Bash)
             {
+                if(CandyWeaponSuite.PlayHandling(item))return;
                 var audio=CandyAudioEngine.Instance;
                 bool contact=item.endpoints!=null&&item.endpoints.Length==1;
                 if(audio)audio.Play(contact?CandySound.WeaponHammer:CandySound.WeaponSword,
