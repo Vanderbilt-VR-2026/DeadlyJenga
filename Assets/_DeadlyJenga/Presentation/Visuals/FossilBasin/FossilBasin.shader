@@ -89,8 +89,8 @@ Shader "DeadlyJenga/Fossil Basin"
                 #endif
                 float3 ambient=float3(.40,.52,1)*.34*skyward+float3(1,.51,.28)*.24*(1.15-skyward);
                 // Bones wrap the light softly, so their shaded side stays cream.
-                float wrap=saturate((ndl+.5)/1.5)*(.35+.65*shadow);
-                float3 lit=pigment*(ambient+lerp(key,wrap,bone*.6)*float3(1.15,.79,.49)+bone*float3(.10,.08,.07))*(.94+.09*patina);
+                float wrap=saturate((ndl+.64)/1.64)*(.48+.52*shadow);
+                float3 lit=pigment*(ambient+lerp(key,wrap,bone*.6)*float3(1.15,.79,.49)+bone*float3(.23,.20,.17))*(.94+.09*patina);
                 float glossy=lerp(.06,.14,bone)*pow(saturate(dot(n,normalize(light-ray))),24)*shadow;
                 return half4(lit+glossy*float3(1,.7,.45)+glass*pigment*1.8,1);
             }
