@@ -14,6 +14,24 @@ namespace DeadlyJenga.CandyArt
         public Light keyLight;
         public Light[] localLights=Array.Empty<Light>();
         public Volume desktopGrade;
+        // The look. Defaults are the Christmas Candy Town values; a map can set its own.
+        public Color fogColor=new Color(.19f,.22f,.35f);
+        public float fogStart=65,fogEnd=175;
+        public Color ambientSky=new Color(.32f,.4f,.65f),ambientEquator=new Color(.36f,.32f,.43f),ambientGround=new Color(.19f,.14f,.23f);
+        public Color moonColor=new Color(.68f,.77f,1);
+        public float moonIntensity=.85f;
+        public Vector3 moonAngles=new Vector3(27,-35,0);
+        // Warm light spilling from windows that use this glass material (none = no spill lights).
+        public Material windowGlass;
+        public Color spillColor=new Color(1,.62f,.3f);
+        public float spillRange=7,spillIntensity=2;
+        public int spillLights=48;
+        // Quest fallback: realtime point lights are costly in VR, so by default the lit glass alone carries the glow there.
+        public bool spillInVR;
+        // How many of the local lights nearest the viewer stay on (desktop / VR).
+        public int desktopLightCap=16,vrLightCap=6;
+        readonly List<Light> spill=new List<Light>();
+        Light[] authoredLights;
         struct HiddenRenderer { public Renderer renderer; public bool enabled; }
         sealed class EnvironmentState
         {
@@ -31,15 +49,44 @@ namespace DeadlyJenga.CandyArt
         int[] lightOrder;
         public void ApplyPreview()
         {
-            RenderSettings.skybox=winterSky;RenderSettings.fog=true;RenderSettings.fogColor=new Color(.19f,.22f,.35f);
-            RenderSettings.fogMode=FogMode.Linear;RenderSettings.fogStartDistance=65;RenderSettings.fogEndDistance=175;
-            RenderSettings.ambientMode=AmbientMode.Trilight;RenderSettings.ambientSkyColor=new Color(.32f,.4f,.65f);
-            RenderSettings.ambientEquatorColor=new Color(.36f,.32f,.43f);RenderSettings.ambientGroundColor=new Color(.19f,.14f,.23f);
+            RenderSettings.skybox=winterSky;RenderSettings.fog=true;RenderSettings.fogColor=fogColor;
+            RenderSettings.fogMode=FogMode.Linear;RenderSettings.fogStartDistance=fogStart;RenderSettings.fogEndDistance=fogEnd;
+            RenderSettings.ambientMode=AmbientMode.Trilight;RenderSettings.ambientSkyColor=ambientSky;
+            RenderSettings.ambientEquatorColor=ambientEquator;RenderSettings.ambientGroundColor=ambientGround;
             SetKey(keyLight);
         }
-        static void SetKey(Light light)
+        void SetKey(Light light)
         {
-            if(!light)return;light.color=new Color(.68f,.77f,1);light.intensity=.85f;light.transform.rotation=Quaternion.Euler(27,-35,0);
+            if(!light)return;light.color=moonColor;light.intensity=moonIntensity;light.transform.rotation=Quaternion.Euler(moonAngles);
+        }
+        // One warm point light per cluster of lit windows, parented to a window piece so it falls with the building.
+        // Rebuilt when the map rebuilds (its pieces, and these lights, are destroyed).
+        void RefreshSpill()
+        {
+            if(!windowGlass||(!spillInVR&&(Services.Session?.IsVR??false)))return;
+            if(spill.Count>0&&!spill.Exists(l=>!l))return;
+            foreach(var light in spill)if(light)Destroy(light.gameObject);spill.Clear();
+            var clusters=new Dictionary<Vector3Int,(Renderer first,Vector3 sum,int count)>();
+            foreach(var renderer in GetComponentsInChildren<MeshRenderer>())
+            {
+                if(Array.IndexOf(renderer.sharedMaterials,windowGlass)<0)continue;
+                var b=renderer.bounds;var key=Vector3Int.FloorToInt(b.center/8);
+                // Just outside the building on the side facing the town centre, at window height, so it lights the street.
+                var inward=Vector3.ProjectOnPlane(transform.position-b.center,Vector3.up);
+                var at=new Vector3(b.center.x,b.min.y+1.5f,b.center.z)+(inward.sqrMagnitude>.01f?inward.normalized*(Mathf.Max(b.extents.x,b.extents.z)+1):Vector3.zero);
+                clusters[key]=clusters.TryGetValue(key,out var c)?(c.first,c.sum+at,c.count+1):(renderer,at,1);
+            }
+            int made=0;
+            foreach(var c in clusters.Values)
+            {
+                if(made++>=spillLights)break;
+                var go=new GameObject("Window spill");go.transform.SetParent(c.first.transform,false);go.transform.position=c.sum/c.count;
+                var light=go.AddComponent<Light>();light.type=LightType.Point;light.color=spillColor;light.range=spillRange;
+                light.intensity=spillIntensity;light.shadows=LightShadows.None;light.renderMode=LightRenderMode.ForcePixel;spill.Add(light);
+            }
+            if(authoredLights==null)authoredLights=localLights;
+            var all=new Light[authoredLights.Length+spill.Count];authoredLights.CopyTo(all,0);spill.CopyTo(all,authoredLights.Length);
+            localLights=all;lightOrder=new int[all.Length];for(int i=0;i<lightOrder.Length;i++)lightOrder[i]=i;
         }
         void OnEnable()
         {
@@ -66,6 +113,7 @@ namespace DeadlyJenga.CandyArt
             if(Time.unscaledTime>=nextFind)
             {
                 nextFind=Time.unscaledTime+.5f;
+                RefreshSpill();
                 if(CandyEnvironment.ForMap(this) is CandyEnvironment environment && environment)
                 {
                     Hide(environment.sandRenderer);Hide(environment.waterRenderer);
@@ -86,7 +134,7 @@ namespace DeadlyJenga.CandyArt
                 var view=Services.Session?.ActiveCamera;
                 var position=view?view.transform.position:transform.position;
                 Array.Sort(lightOrder,(a,b)=>Distance(localLights[a],position).CompareTo(Distance(localLights[b],position)));
-                for(int i=0;i<lightOrder.Length;i++)if(localLights[lightOrder[i]])localLights[lightOrder[i]].enabled=i<(vr?6:16)&&!lightingHazard;
+                for(int i=0;i<lightOrder.Length;i++)if(localLights[lightOrder[i]])localLights[lightOrder[i]].enabled=i<(vr?vrLightCap:desktopLightCap)&&!lightingHazard;
             }
             if(lightingHazard)foreach(var light in localLights)if(light)light.enabled=false;
             if(keyLight)keyLight.enabled=!environments.Exists(s=>s.sun);
@@ -102,6 +150,8 @@ namespace DeadlyJenga.CandyArt
         void OnDisable()
         {
             if(!captured)return;
+            foreach(var light in spill)if(light)Destroy(light.gameObject);spill.Clear();
+            if(authoredLights!=null){localLights=authoredLights;authoredLights=null;}
             foreach(var item in hidden)if(item.renderer)item.renderer.enabled=item.enabled;hidden.Clear();
             foreach(var item in environments)
             {
