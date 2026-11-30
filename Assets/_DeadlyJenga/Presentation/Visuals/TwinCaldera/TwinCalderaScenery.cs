@@ -28,7 +28,7 @@ namespace DeadlyJenga.CandyArt
             var triangles = new List<int>();
             var plumeVertices = new List<Vector3>();
             var plumeUv = new List<Vector2>();
-            var plumeShape = new List<Vector2>();
+            var plumeShape = new List<Vector3>();
             var plumeTriangles = new List<int>();
             foreach (var raw in data.text.Split('\n'))
             {
@@ -85,12 +85,13 @@ namespace DeadlyJenga.CandyArt
         }
 
         // One ash column: a bent vertical strip that drifts downwind as it rises.
-        static void AddPlume(string[] f, List<Vector3> vertices, List<Vector2> uv, List<Vector2> shape, List<int> triangles)
+        static void AddPlume(string[] f, List<Vector3> vertices, List<Vector2> uv, List<Vector3> shape, List<int> triangles)
         {
             var b = f[2].Split(',');
             var crater = new Vector3(Read(b[0]), Read(b[1]), Read(b[2]));
             float height = Read(f[3]), r0 = Read(f[4]), r1 = Read(f[5]), glow = Read(f[8]);
             var wind = new Vector3(Read(f[6]), 0, Read(f[7]));
+            float seed = crater.x * .013f + crater.z * .007f;
             const int Segments = 12;
             int start = vertices.Count;
             for (int s = 0; s <= Segments; s++)
@@ -100,7 +101,7 @@ namespace DeadlyJenga.CandyArt
                 float width = Mathf.Lerp(r0, r1, Mathf.Pow(t, .7f)) * 1.25f;
                 for (int side = -1; side <= 1; side += 2)
                 {
-                    vertices.Add(axis); uv.Add(new Vector2(side, t)); shape.Add(new Vector2(width, glow));
+                    vertices.Add(axis); uv.Add(new Vector2(side, t)); shape.Add(new Vector3(width, glow, seed));
                 }
                 if (s == 0) continue;
                 int k = start + s*2;
