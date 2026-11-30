@@ -8,6 +8,8 @@ namespace DeadlyJenga.CandyArt
     {
         public Texture panorama;
         public Shader skyShader, sandShader;
+        public Texture sandAlbedo;   // the Blender sand colour, baked over its 185 m disc
+        static readonly int WorldToMap=Shader.PropertyToID("_JunctionWorldToMap");
         Material sky, sand, previousSky;
         public Shader steamShader;
         Material steamMaterial;
@@ -66,20 +68,23 @@ namespace DeadlyJenga.CandyArt
             sky=new Material(skyShader);
             sky.SetTexture("_MainTex",panorama);
             sand=new Material(sandShader);
+            if(sandAlbedo)sand.SetTexture("_SandTex",sandAlbedo);
             if(steamShader)steamMaterial=new Material(steamShader);
             sheet=GameObject.CreatePrimitive(PrimitiveType.Plane);
             var col=sheet.GetComponent<Collider>();
             col.enabled=false; Destroy(col);
             sheet.name="Flowing quicksand";
             sheet.transform.SetParent(transform,false);
-            sheet.transform.localPosition=Vector3.down;
-            sheet.transform.localScale=new Vector3(48,1,48);
+            // the Blender sand disc: 185 m radius at Blender height -1 (map x is 1.103 and height 1.142 times smaller)
+            sheet.transform.localPosition=new Vector3(0,-.7356f,0);
+            sheet.transform.localScale=new Vector3(33.6f,1,37);
             sheet.GetComponent<Renderer>().sharedMaterial=sand;
         }
         void LateUpdate()
         {
             if(!sky) return;
             RenderSettings.skybox=sky;
+            Shader.SetGlobalMatrix(WorldToMap,transform.worldToLocalMatrix);
             if(Services.World is ISyncedWorld world && world.Root==transform)AddLettering(world);
             if(!environment)
             {
@@ -101,9 +106,10 @@ namespace DeadlyJenga.CandyArt
             {
                 if(sun)
                 {
-                    sun.transform.rotation=Quaternion.LookRotation(new Vector3(.47f,-.42f,-.78f));
-                    sun.color=new Color(1,.83f,.62f);
-                    sun.intensity=1.35f;
+                    // the Blender "Low amber sun", carried into map space
+                    sun.transform.rotation=Quaternion.LookRotation(transform.TransformDirection(new Vector3(.6225f,-.4418f,.646f)));
+                    sun.color=new Color(1,.74f,.51f);
+                    sun.intensity=1.16f;
                 }
                 environment.waterRenderer.enabled=false;
                 environment.sandRenderer.forceRenderingOff=true;

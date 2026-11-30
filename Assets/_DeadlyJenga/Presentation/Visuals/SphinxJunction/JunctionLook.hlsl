@@ -1,0 +1,47 @@
+#ifndef JUNCTION_LOOK_INCLUDED
+#define JUNCTION_LOOK_INCLUDED
+// Shared by the Sphinx Junction shaders so the map looks like the Blender Paintover Match render:
+// the same sky light, sun, fill and ground bounce, and the same view transform (AgX, Medium High
+// Contrast look, exposure +0.33). The numbers come from that Blender scene (see VISUAL-MATCH.md).
+
+float4x4 _JunctionWorldToMap;   // world to map space, set every frame by JunctionDusk
+
+// Map space (Unity metres) to the Blender frame the art was made in (x and height are larger there).
+float3 JunctionToBlender(float3 m) { return float3(m.x * 1.103, m.z, m.y * 1.142 - .16); }
+
+// Scene light (linear) to display colour (linear, ready for the sRGB target). The game runs without
+// post-process tonemapping, so this is the only tone curve these surfaces get.
+float3 JunctionAgx(float3 c)
+{
+    c = max(c * 1.2570, 1e-10);   // exposure 2^0.33
+    float3 v = c.r * float3(.842479, .0423282, .0423757)
+             + c.g * float3(.0784336, .878469, .0784336)
+             + c.b * float3(.0792237, .0791661, .879143);
+    v = saturate((log2(v) + 12.47393) / 16.5);
+    v = saturate((v - .606) * 1.2 + .606);   // Medium High Contrast look
+    float3 v2 = v * v, v4 = v2 * v2;
+    v = 15.5 * v4 * v2 - 40.14 * v4 * v + 31.96 * v4 - 6.868 * v2 * v + .4298 * v2 + .1191 * v - .00232;
+    v = v.r * float3(1.19688, -.0528969, -.0529716)
+      + v.g * float3(-.0980209, 1.1519, -.0980435)
+      + v.b * float3(-.0990297, -.0989612, 1.15107);
+    return pow(saturate(v), 2.2);
+}
+
+#if defined(UNIVERSAL_LIGHTING_INCLUDED)
+// Diffuse light on a matte surface, as Cycles lit the Blender scene:
+// low amber sun (strength 3.65), the sunset panorama all around (emission 1.18), the lavender
+// fill from above, and copper light bounced up from the sand.
+float3 JunctionLight(float3 albedo, float3 normalWS, float3 positionWS)
+{
+    float up = normalize(mul((float3x3)_JunctionWorldToMap, normalWS)).y;
+    Light sun = GetMainLight(TransformWorldToShadowCoord(positionWS));
+    float3 direct = float3(1.162, .860, .593) * saturate(dot(normalWS, sun.direction)) * sun.shadowAttenuation;
+    // panorama sky light, warmed by light bounced between the sandstone surfaces (Cycles has
+    // many bounces; this is matched by eye against the round-1 captures)
+    float3 side = float3(.300, .095, .130), top = float3(.420, .165, .330);
+    float3 sky = up >= 0 ? lerp(side, top, up) : side * (1 + up);
+    float3 ground = float3(.381, .099, .036) * (1 - up) * .5;
+    return albedo * (direct + sky + ground);
+}
+#endif
+#endif
