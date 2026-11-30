@@ -83,8 +83,8 @@ namespace DeadlyJenga.DevTools.Editor
         static IEnumerator FollowRoute(string label,CastleSurvivor player,Driver driver,params Vector3[] points)
         {
             driver.direction=Vector3.zero;
-            player.Teleport(points[0]+Vector3.up*.08f,Quaternion.identity);
-            yield return new WaitForSeconds(.25f);
+            player.Teleport(points[0]+Vector3.up*.10f,Quaternion.identity);
+            yield return new WaitForSeconds(.4f);
             for(int i=1;i<points.Length;i++)
             {
                 float end=Time.time+8;
@@ -122,8 +122,9 @@ namespace DeadlyJenga.DevTools.Editor
             var driver=new Driver();
             player.externallyDriven=true;player.InputDriver=driver;
             var hinges=map.GetComponentsInChildren<HingeJoint>();
-            Check(map.Blocks.Count(b=>!b.isKinematic)==hinges.Length,"intact structure has only seven independently simulated bodies; colliders="+map.GetComponentsInChildren<Collider>().Length);
-            Check(hinges.Length==7,"seven independent machine bodies; bodies="+map.Blocks.Count);
+            string unseated=string.Join(", ",map.Blocks.Where(b=>!b.isKinematic && !b.GetComponent<HingeJoint>()).Select(b=>b.name));
+            Check(map.Blocks.Count(b=>!b.isKinematic)==hinges.Length,"intact structure has only seven independently simulated bodies; colliders="+map.GetComponentsInChildren<Collider>().Length+(unseated.Length>0?" unseated=["+unseated+"]":""));
+            Check(hinges.Length==7,"seven independent machine bodies; bodies="+map.Blocks.Count+" hinges="+hinges.Length);
             yield return Shot("01-wide", new Vector3(-4,54,-129), new Vector3(0,4.7f,1.4f), true);
             yield return Shot("02-drum", new Vector3(-32,4.45f,-22), Body("Tread drum").position);
             yield return Shot("03-teeters", new Vector3(-31,7.4f,4.5f), Body("Teeter panel 0").position);
@@ -137,7 +138,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             Check(map.GetComponentsInChildren<HingeJoint>().Length == 7, "all seven machines remain seated");
             yield return FollowRoute("West boardwalk", player, driver, new Vector3(-23.7f,1.25f,-22),
-                new Vector3(-15.9f,1.3f,-21), new Vector3(-7.3f,1.65f,-20),
+                new Vector3(-15.9f,1.4f,-22), new Vector3(-7.3f,1.65f,-20),
                 new Vector3(.5f,1.46f,-18.4f), new Vector3(8,1.3f,-19.5f));
             // Confirm physical walkable surfaces at the three tiers before destructive checks.
             var physics = map.gameObject.scene.GetPhysicsScene();
@@ -165,7 +166,7 @@ namespace DeadlyJenga.DevTools.Editor
             Check(!Body("Right crossover west section").isKinematic && !Body("Right crossover east section").isKinematic,
                 "pier loss releases three separate sections");
             yield return FollowRoute("East shoreline after crossover collapse", player, driver, new Vector3(17.5f,1.25f,-21.8f),
-                new Vector3(26.2f,1.43f,-21), new Vector3(34.1f,1.35f,-18.4f));
+                new Vector3(26.2f,1.43f,-21), new Vector3(40.8f,1.35f,-23.8f));
             var drum=Body("Tread drum");
             Body("Drum bearing -1").GetComponent<IPushable>().Push(Vector3.left*15,player.gameObject);
             yield return new WaitForSeconds(.6f);
