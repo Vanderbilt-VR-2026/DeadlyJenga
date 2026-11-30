@@ -71,6 +71,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Start in Edit Mode");
             Directory.CreateDirectory(Folder);
+            SessionState.EraseInt(Key+".result");
             SessionState.SetBool(Key+".scenery",sceneryOnly);
             SessionState.SetBool(Key+".faceoff",faceoff);
             SessionState.SetBool(Key+".reference",referenceOnly);
@@ -83,11 +84,26 @@ namespace DeadlyJenga.DevTools.Editor
             if(!SessionState.GetBool(Key,false))return;
             if(state==PlayModeStateChange.EnteredPlayMode)
             {
+                if (SessionState.GetBool(Key+".reference",false))
+                {
+                    int desktopQuality = Array.IndexOf(QualitySettings.names, "PC");
+                    if (desktopQuality >= 0)
+                    {
+                        SessionState.SetInt(Key+".previousQuality", QualitySettings.GetQualityLevel());
+                        QualitySettings.SetQualityLevel(desktopQuality, true);
+                    }
+                }
                 MatchSetup.MapId="fossil-basin";MatchSetup.ModeId="demo";MatchSetup.FromLobby=false;
                 phase=0;valid=true;report="";deadline=EditorApplication.timeSinceStartup+120;
                 EditorApplication.update+=Step;
             }
             if(state!=PlayModeStateChange.EnteredEditMode)return;
+            int previousQuality = SessionState.GetInt(Key+".previousQuality",-1);
+            if (previousQuality >= 0)
+            {
+                QualitySettings.SetQualityLevel(previousQuality,true);
+                SessionState.EraseInt(Key+".previousQuality");
+            }
             SessionState.EraseBool(Key);
             int code=SessionState.GetInt(Key+".result",2);
             if(string.IsNullOrEmpty(SessionState.GetString("DJWarm.id","")))EditorApplication.Exit(code);
@@ -132,8 +148,10 @@ namespace DeadlyJenga.DevTools.Editor
                 renderer.sharedMaterial.shader.name=="DeadlyJenga/Fossil Basin","Megalodon uses supported Fossil lighting");
             Check(renderer && renderer.sharedMaterial && renderer.sharedMaterial.FindPass("DepthNormals") >= 0,
                 "Fossil surfaces provide depth normals for contact shading");
-            if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset pipeline && pipeline.shadowCascadeCount == 4)
-                Check(pipeline.shadowDistance >= 115, "desktop sun shadows cover the matched overview");
+            Check(QualitySettings.names[QualitySettings.GetQualityLevel()] == "PC" &&
+                GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset pipeline &&
+                pipeline.shadowCascadeCount == 4 && pipeline.shadowDistance >= 115,
+                "desktop sun shadows cover the matched overview");
             float drift=map.Blocks.Select((body,i)=>Vector3.Distance(body.position,initial[i])).Max();
             Check(drift<.7f,"reference scene settled; maximum body travel "+drift);
             CaptureMegalodon();
