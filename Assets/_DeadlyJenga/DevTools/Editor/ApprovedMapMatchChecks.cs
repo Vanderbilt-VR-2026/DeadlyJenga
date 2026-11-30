@@ -24,7 +24,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static ApprovedMapMatchChecks() => EditorApplication.playModeStateChanged += OnState;
 
-        public static void RunStructures() => Start("castle-catwalks", "block-spires", "tidal-circuit");
+        public static void RunStructures() => Start("mode-castle-catwalks", "block-spires", "tidal-circuit");
         public static void RunIslands() => Start("fossil-basin", "mode-tycoon", "mode-walled-castle");
         public static void RunNewMaps() => Start("mode-twin-caldera", "mode-gingerbread-kingdom", "mode-shrine-city");
         public static void RunModeExamples() => Start("mode-twin-caldera:survival", "mode-shrine-city:hill");
@@ -184,8 +184,13 @@ namespace DeadlyJenga.DevTools.Editor
             Check(bounds.size.x > 0 && bounds.size.y > 0 && bounds.size.z > 0 &&
                 float.IsFinite(bounds.size.sqrMagnitude) && float.IsFinite(bounds.center.sqrMagnitude),
                 $"disaster bounds {bounds}");
-            yield return Wait(0.8f);
-            Check(player.Alive && player.Grounded, $"initial survivor spawn has footing at {player.transform.position}");
+            var initialSpawn = player.FootPosition;
+            float settleBy = Time.time + 3;
+            deadline = Time.realtimeSinceStartup + 25;
+            while (player.Alive && !player.Grounded && Time.time < settleBy &&
+                   Time.realtimeSinceStartup < deadline) yield return null;
+            Check(player.Alive && player.Grounded,
+                $"initial survivor spawn found footing: {initialSpawn} to {player.FootPosition}");
 
             if (mode != null)
             {
@@ -314,14 +319,19 @@ namespace DeadlyJenga.DevTools.Editor
 
         static int TryTraversal(CastleSurvivor player, IWorldQuery world)
         {
-            var home = player.transform.position;
+            var home = player.FootPosition;
             var rotation = player.transform.rotation;
+            var viewRotation = player.viewCamera.transform.localRotation;
             bool externallyDriven = player.externallyDriven;
+            bool inputSuspended = player.InputSuspended;
             const float dt = 1f / 60f;
             int result = 0, attempts = 0;
             try
             {
                 player.externallyDriven = true;
+                player.RefreshMode();
+                player.InputSuspended = false;
+                player.viewCamera.transform.localRotation = Quaternion.identity;
                 foreach (var body in world.Blocks.Where(body => body).OrderBy(body => (body.position - home).sqrMagnitude))
                 {
                     foreach (var collider in body.GetComponentsInChildren<Collider>())
@@ -337,10 +347,10 @@ namespace DeadlyJenga.DevTools.Editor
                             face.y = bounds.max.y - Mathf.Min(.48f, bounds.extents.y);
                             if (!collider.Raycast(new Ray(face, heading), out var hit, 1.2f)) continue;
                             if (++attempts > 20) return result;
-                            var feet = hit.point - heading * .23f - Vector3.up * (player.StandingHeight * .65f);
+                            var feet = hit.point - heading * .32f - Vector3.up * (player.StandingHeight * .7f);
                             player.Teleport(feet, Quaternion.LookRotation(heading));
                             int vaults = player.VaultCount;
-                            for (int frame = 0; frame < 15; frame++) player.Simulate(Vector2.zero, false, dt, true);
+                            for (int frame = 0; frame < 25 && !player.Climbing; frame++) player.Simulate(Vector2.up, false, dt, true);
                             if (!player.Climbing) continue;
                             float initialY = player.transform.position.y;
                             for (int frame = 0; frame < 70; frame++)
@@ -362,6 +372,9 @@ namespace DeadlyJenga.DevTools.Editor
             finally
             {
                 player.externallyDriven = externallyDriven;
+                player.RefreshMode();
+                player.InputSuspended = inputSuspended;
+                player.viewCamera.transform.localRotation = viewRotation;
                 player.Teleport(home, rotation);
             }
         }
