@@ -6,6 +6,7 @@ _Crystal("Crystal facets",Range(0,1))=0
 _Metal("Bronze fitting",Float)=0
 _SurfaceFinish("Moonlit surface finish",Float)=0
 _FinishEmission("Moonlit emission",Float)=0
+_RoseWindow("Rose window tracery",Float)=0
 [HideInInspector] _Cull("Cull",Float)=2 }
 SubShader { Tags { "RenderPipeline"="UniversalPipeline"  }
 Pass {
@@ -25,7 +26,7 @@ Vary vert(Input v) {
 }
 TEXTURE2D(_Grain); SAMPLER(sampler_Grain);
 CBUFFER_START(UnityPerMaterial)
-float4 _Tint; float _Glow; float _Crystal; float _Metal; float _SurfaceFinish; float _FinishEmission;
+float4 _Tint; float _Glow; float _Crystal; float _Metal; float _SurfaceFinish; float _FinishEmission; float _RoseWindow;
 CBUFFER_END
 float4 _NeedlefrostMoonlitLights[8];
 
@@ -140,10 +141,18 @@ half4 frag(Vary i):SV_Target {
  }
  else if(finish<3.5)
  {
-   float slate=abs(frac(uv.y*4.6+pattern.r*.09)-.5);
-   float slateLine=smoothstep(.36,.49,slate)*(1-saturate(fwidth(uv.y*4.6)));
-   result=tint*light*lerp(.68,1.36,frost)*(1-slateLine*.24);
-   gloss=.30; sharpness=38;
+   float slateRow=i.local.y*3.4+pattern.r*.065;
+   float slateAcross=(i.local.x+i.local.z*.59)*2.5;
+   float rowEdge=abs(frac(slateRow)-.5);
+   float tileEdge=abs(frac(slateAcross+floor(slateRow)*.5)-.5);
+   float relief=1-saturate(max(fwidth(slateRow),fwidth(slateAcross))*1.8);
+   float deepest=max(smoothstep(.42,.495,rowEdge),smoothstep(.454,.495,tileEdge)*.62)*relief;
+   float lip=smoothstep(.31,.40,rowEdge)*(1-smoothstep(.40,.46,rowEdge))*relief;
+   float frostDust=smoothstep(.49,.76,pattern.b*.57+strata.g*.43);
+   result=tint*light*lerp(.58,1.32,frost)*(1-deepest*.40);
+   result+=float3(.08,.14,.26)*lip*(.22+.78*frostDust);
+   result+=float3(.024,.051,.10)*rim*(.48+.52*frostDust);
+   gloss=.25+frostDust*.14; sharpness=39;
  }
  else if(finish<4.5)
  {
@@ -178,6 +187,20 @@ half4 frag(Vary i):SV_Target {
        (1-saturate(fwidth(diagonal)*1.75));
    float warm=smoothstep(.58,.91,tint.r);
    float3 glass=tint*(.32+_FinishEmission)*glaze+pow(centre,9)*tint*.12;
+   if(_RoseWindow>.5)
+   {
+     float2 rose=(i.local.xy-float2(0,7.5))/2.4;
+     float radius=length(rose);
+     float angle=atan2(rose.y,rose.x);
+     float spoke=abs(sin(angle*6))*radius;
+     float petals=abs(radius-(.58+.13*cos(angle*6)));
+     float tracery=min(min(spoke,petals),min(abs(radius-.82),abs(radius-.24)));
+     float lead=1-smoothstep(.02,.02+clamp(fwidth(tracery),.009,.08),tracery);
+     float roseTint=smoothstep(.25,.86,radius)*(.37+.63*cos(angle*3)*cos(angle*3));
+     float3 stained=lerp(glass*.89,float3(.71,.22,.075),roseTint*.72);
+     stained=lerp(stained,float3(.15,.27,.5),smoothstep(.72,.98,radius)*.62);
+     return half4(lerp(stained,stained*.22+float3(.12,.067,.027),lead*.81),1);
+   }
    return half4(lerp(glass,glass*.26+float3(.08,.034,.012),leading*warm*.75),1);
  }
  else if(finish<8.5)

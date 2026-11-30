@@ -8,6 +8,7 @@ using DeadlyJenga.Core;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
 namespace DeadlyJenga.DevTools.Editor
@@ -191,6 +192,12 @@ namespace DeadlyJenga.DevTools.Editor
                     "The rendered import uses all thirteen Moonlit Sapphire finishes");
                 Soft(finishes.Any(m => m.name == "Needlefrost • main crown sapphire" && m.GetFloat("_SurfaceFinish") == 10),
                     "The tallest spire uses the faceted sapphire crown finish");
+                var linkDeck = castle.transform.Find("Link bridge deck");
+                bool markedDeck = linkDeck && linkDeck.GetComponentsInChildren<MeshFilter>().Any(filter =>
+                    filter.sharedMesh && filter.sharedMesh.HasVertexAttribute(VertexAttribute.TexCoord0));
+                bool colliderUv = linkDeck && linkDeck.GetComponentsInChildren<MeshCollider>().Any(collider =>
+                    collider.sharedMesh && collider.sharedMesh.HasVertexAttribute(VertexAttribute.TexCoord0));
+                Soft(markedDeck && !colliderUv, "Link bridge inlay coordinates belong to its visual mesh");
                 Overview("moonlit-01-matched-overview");
                 BoatClearance(map);
                 var origin = castle.transform;
@@ -201,6 +208,7 @@ namespace DeadlyJenga.DevTools.Editor
                 View("moonlit-04-east-grotto", new Vector3(-95, 6.2f, -14), new Vector3(-99, 6.2f, -8.7f), 65);
                 View("moonlit-05-upper-gallery", new Vector3(-129, 21, 4), new Vector3(-135, 23, 16), 65);
                 View("moonlit-06-castle-and-brig", new Vector3(-64, 59, -131), new Vector3(-48, 39, 0), 58);
+                View("moonlit-07-link-paving", new Vector3(-97, 7.16f, 8), new Vector3(-64, 4.6f, 8), 63);
                 yield break;
             }
 

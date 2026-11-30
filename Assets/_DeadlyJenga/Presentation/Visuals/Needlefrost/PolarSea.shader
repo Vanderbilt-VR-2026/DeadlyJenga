@@ -72,9 +72,12 @@ half4 frag(Vary i):SV_Target {
    water=lerp(float3(.072,.24,.39),float3(.76,.91,1.04),smoothstep(.28,.70,wash+lace*.21));
  } else {
    float distantWater=distance(_WorldSpaceCameraPos.xz,p);
-   float broadHaze=smoothstep(430,1130,distantWater);
+   float broadHaze=smoothstep(510,1130,distantWater)*(1-smoothstep(.055,.13,v.y));
    // Match the deep cobalt immediately below the mountain silhouettes in the sky texture.
    float3 horizonColor=float3(.0015,.025,.156);
+   float offshoreBand=dot(p,float2(.024,.14))+h*2.8+t*.43;
+   float distantCrests=smoothstep(.68,.98,sin(offshoreBand))*(1-smoothstep(.65,2.3,fwidth(offshoreBand)));
+   water+=distantCrests*(1-swellLod)*float3(.010,.019,.037);
    water=lerp(water,horizonColor,broadHaze);
  }
  return half4(water,1); }

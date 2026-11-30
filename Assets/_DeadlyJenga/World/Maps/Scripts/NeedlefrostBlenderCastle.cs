@@ -472,6 +472,8 @@ namespace DeadlyJenga.CastlePrototype
                 m.SetColor("_Tint", colour);
                 m.SetFloat("_SurfaceFinish", surface);
                 m.SetFloat("_FinishEmission", emission);
+                if (Has("rose window") && m.HasProperty("_RoseWindow"))
+                    m.SetFloat("_RoseWindow", 1);
             }
             if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", colour);
             if (m.HasProperty("_Color")) m.SetColor("_Color", colour);
