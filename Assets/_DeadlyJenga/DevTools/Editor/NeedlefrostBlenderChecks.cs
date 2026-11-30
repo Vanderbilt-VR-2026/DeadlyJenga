@@ -32,13 +32,16 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunStand() => StartFixture(standOnly: true);
 
-        static void StartFixture(bool standOnly)
+        public static void RunUpperBearing() => StartFixture(standOnly: false, upperBearing: true);
+
+        static void StartFixture(bool standOnly, bool upperBearing = false)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Start in Edit Mode");
             Directory.CreateDirectory(Folder);
             File.WriteAllText(Report, "Needlefrost Keep (provisional Blender full-map import) normal match flow: Lobby.unity -> match settings -> Game.unity round\n");
             SessionState.SetBool(Key, true);
             SessionState.SetBool(Key + "StandOnly", standOnly);
+            SessionState.SetBool(Key + "UpperBearing", upperBearing);
             SessionState.SetBool(Key + "FromLobby", MatchSetup.FromLobby);
             SessionState.SetBool(Key + "Local", MatchSetup.StartLocalSession);
             MatchSetup.StartLocalSession = false;
@@ -172,6 +175,16 @@ namespace DeadlyJenga.DevTools.Editor
             camera = new GameObject("Needlefrost check camera").AddComponent<Camera>();
             camera.enabled = false; camera.farClipPlane = 1500; camera.nearClipPlane = .05f;
 
+            if (SessionState.GetBool(Key + "UpperBearing", false))
+            {
+                Begin();
+                for (until = Time.realtimeSinceStartup + 120; !castle.Settled && Time.realtimeSinceStartup < until;)
+                    yield return null;
+                Check(castle.Settled, "The imported joints finished calibrating");
+                yield return AttackUpperBearing(session, map);
+                yield break;
+            }
+
             // 3. Untouched stand: first wait for calibration, then keep the structure untouched for 20 seconds.
             Begin();
             for (until = Time.realtimeSinceStartup + 120; !castle.Settled && Time.realtimeSinceStartup < until;)
@@ -215,7 +228,7 @@ namespace DeadlyJenga.DevTools.Editor
             else Soft(false, "A survivor motor is available for traversal");
 
             // Measure the earthquake from the standing structure through the actual round command.
-            var tallest = Pieces(map).OrderByDescending(p => p.Body.position.y).First().Body;
+            var tallest = Pieces(map).OrderByDescending(p => p.Shapes.Max(shape => shape.bounds.max.y)).First().Body;
             float topY = tallest.position.y;
             var before = map.Blocks.Select(b => b ? b.position : Vector3.zero).ToArray();
             int jointsBefore = map.GetComponentsInChildren<FixedJoint>().Length;
@@ -251,6 +264,65 @@ namespace DeadlyJenga.DevTools.Editor
             Soft(session.Modes.Frame.phase == RoundPhase.Playing, $"The round is still Playing after the collapse ({session.Modes.Frame.phase})");
             Check(errors == 0, "No runtime errors during the lobby-to-match run");
             Line("Desktop editor only; two-player and Quest not verified.");
+        }
+
+        static IEnumerator AttackUpperBearing(CastlePlaySession session, CastleGenerator map)
+        {
+            var parts = Pieces(map).ToDictionary(piece => piece.name);
+            var spire = parts["Central keep upper • spire"];
+            var bearing = parts["Central keep upper • body"];
+            var balcony = parts["Central keep upper • balcony"];
+            var motor = session.Player as CastleSurvivor;
+            Check(motor && motor.Alive, "A live survivor is available for the production weapon check");
+
+            const int mask = (1 << Layers.Block) | (1 << Layers.Surface) | 1;
+            const float perchRadius = 7.25f;
+            var aimPoint = bearing.Body.position + Vector3.up * 2;
+            var deck = balcony.Shapes[0].bounds;
+            Vector3 muzzle = default, direction = default;
+            bool hasShot = false;
+            for (int i = 0; i < 8 && !hasShot; i++)
+            {
+                float angle = i * Mathf.PI / 4;
+                var at = deck.center + new Vector3(Mathf.Sin(angle) * perchRadius, 0, Mathf.Cos(angle) * perchRadius);
+                at.y = deck.max.y + 1;
+                if (!Physics.Raycast(at, Vector3.down, out var floor, 2, mask, QueryTriggerInteraction.Ignore)
+                    || floor.rigidbody != balcony.Body || floor.normal.y < .8f) continue;
+                motor.Place(floor.point + Vector3.up * .08f, Quaternion.identity);
+                yield return Wait(.35f);
+                if (!motor.Alive || !motor.Grounded) continue;
+                var eye = motor.ViewPose.position;
+                direction = (aimPoint - eye).normalized;
+                muzzle = eye + direction * .35f;
+                hasShot = Physics.Raycast(muzzle, direction, out var hit, 20, mask, QueryTriggerInteraction.Ignore)
+                    && hit.rigidbody == bearing.Body;
+            }
+            Check(hasShot, "A grounded balcony position has a clear shot at the upper bearing");
+            Check(session.Modes.GiveEquipment(EquipmentKind.Blaster), "The live round equips an Alien Blaster");
+            yield return Wait(.7f);
+            float top = spire.Body.position.y;
+            Vector3 before = bearing.Body.position;
+            int pushes = 0, accepted = 0;
+            void OnPush(GameObject target, Vector3 force) { if (target == bearing.gameObject) pushes++; }
+            GameEvents.Pushed += OnPush;
+            try
+            {
+                for (int shot = 0; shot < 6 && motor.Alive && top - spire.Body.position.y <= 1; shot++)
+                {
+                    var eye = motor.ViewPose.position;
+                    direction = (bearing.Body.position + Vector3.up * 2 - eye).normalized;
+                    muzzle = eye + direction * .35f;
+                    if (session.Modes.RequestEquipmentAttack(new Pose(muzzle, Quaternion.LookRotation(direction)))) accepted++;
+                    yield return Wait(1.25f);
+                }
+                yield return Wait(3);
+            }
+            finally { GameEvents.Pushed -= OnPush; }
+
+            float drop = top - spire.Body.position.y;
+            Line($"UPPER BEARING accepted={accepted} production pushes={pushes} bearing displacement={Vector3.Distance(before, bearing.Body.position):F2}m spire drop={drop:F2}m");
+            Soft(accepted > 0 && pushes > 0, "Production blaster shots hit the upper bearing");
+            Soft(drop > 1, $"The tallest piece comes down after a targeted bearing attack (drop {drop:F2} m)");
         }
 
         static int StandPositions((Rigidbody body, string name, Vector3 start)[] authored, string phase)
