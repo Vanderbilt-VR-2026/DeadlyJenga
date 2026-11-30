@@ -17,13 +17,16 @@ namespace DeadlyJenga.CandyArt
         bool openWater,coastReady,showingCaldera;
         bool priorWaterHidden,priorSandHidden;
         Material priorSky;
+        TwinCalderaLighting calderaLighting;
         void RestoreCaldera()
         {
             if(!showingCaldera)return;
             showingCaldera=false;
-            waterRenderer.forceRenderingOff=priorWaterHidden;
-            sandRenderer.forceRenderingOff=priorSandHidden;
+            if(waterRenderer)waterRenderer.forceRenderingOff=priorWaterHidden;
+            if(sandRenderer)sandRenderer.forceRenderingOff=priorSandHidden;
             RenderSettings.skybox=priorSky;
+            calderaLighting?.Restore();
+            calderaLighting=null;
             if(seaLife)seaLife.gameObject.SetActive(true);
         }
         DeadlyJenga.Presentation.FossilBasinScenery fossilBasin;
@@ -114,6 +117,7 @@ namespace DeadlyJenga.CandyArt
             var world=WorldOverride??DeadlyJenga.Core.Services.World;
             if (WorldOverride==null && world is Component candidate && candidate.gameObject.scene!=gameObject.scene)
             {
+                RestoreCaldera();
                 if(catwalksCoast!=null) ReleaseCoast();
                 return;
             }
@@ -127,6 +131,14 @@ namespace DeadlyJenga.CandyArt
                     priorSandHidden=sandRenderer.forceRenderingOff;
                     priorSky=RenderSettings.skybox;
                     showingCaldera=true;
+                    var key=sun ? sun : RenderSettings.sun;
+                    if (!key)
+                    {
+                        var baseline=FindAnyObjectByType<CandyArtBaseline>();
+                        if (baseline && baseline.gameObject.scene==gameObject.scene)
+                            key=baseline.sun;
+                    }
+                    calderaLighting=new TwinCalderaLighting(key);
                     if(seaLife)seaLife.gameObject.SetActive(false);
                     arrivalReadyWorld=world;
                     arrivalReadyFrame=Time.frameCount;
