@@ -35,12 +35,16 @@ namespace DeadlyJenga.CandyArt
                 EndOutage();
                 EndVampireLighting();
                 RestoreVampireSun();
+                UpdateStormSky(false,true);
                 return;
             }
-            DisasterFrame outage=null,vampire=null;
-            foreach(var state in DisasterStates.Active){var f=state.Capture();if(f==null||f.warning>0)continue;if(f.kind=="PowerOutage")outage=f;if(f.kind=="Vampire")vampire=f;}
-            if(MatchRuntime.Current?.Frame.phase==RoundPhase.Victory||MatchRuntime.Current?.Frame.phase==RoundPhase.Results){outage=null;vampire=null;}
+            DisasterFrame outage=null,vampire=null,tornado=null;
+            foreach(var state in DisasterStates.Active){var f=state.Capture();if(f==null||f.warning>0)continue;if(f.kind=="PowerOutage")outage=f;if(f.kind=="Vampire")vampire=f;if(f.kind=="Tornado")tornado=f;}
+            if(MatchRuntime.Current?.Frame.phase==RoundPhase.Victory||MatchRuntime.Current?.Frame.phase==RoundPhase.Results){outage=null;vampire=null;tornado=null;}
             var environment=GetComponent<CandyEnvironment>();sun=environment?environment.sun:null;
+            // The storm steps aside first so the outage or vampire look never saves the storm's values as its baseline.
+            bool stormBlocked=outage!=null||vampire!=null;
+            if(stormBlocked)UpdateStormSky(false,true);
             if(outage!=null)
             {
                 EndVampireLighting();RestoreVampireSun();
@@ -52,6 +56,7 @@ namespace DeadlyJenga.CandyArt
                 EndOutage();
                 if(vampire!=null)Vampire(vampire);else{EndVampireLighting();RestoreVampireSun();}
             }
+            if(!stormBlocked)UpdateStormSky(tornado!=null,false);
             exposure=0;Shader.SetGlobalFloat("_CandyHeat",0);
         }
         void ApplyOutage()
@@ -177,7 +182,7 @@ namespace DeadlyJenga.CandyArt
             exposure=0;DrawVampireShade(view);UpdateVampireGrade(frame,view);
         }
         void RestoreVampireSun(){if(vampireSky&&vampireSky.GetVector("_SunDirection")==writtenSunDirection)vampireSky.SetVector("_SunDirection",originalSunDirection);vampireSky=null;}
-        void OnDisable(){EndVampireLighting();RestoreVampireSun();EndOutage();Shader.SetGlobalFloat("_CandyHeat",0);}
+        void OnDisable(){EndStormSky();EndVampireLighting();RestoreVampireSun();EndOutage();Shader.SetGlobalFloat("_CandyHeat",0);}
         void OnDestroy(){OnDisable();DestroyVampireShade();DestroyVampireGrade();foreach(var material in neon.Values)if(material)Destroy(material);if(darkSky)Destroy(darkSky);}
     }
 }
