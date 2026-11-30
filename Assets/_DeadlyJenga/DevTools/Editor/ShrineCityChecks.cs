@@ -843,7 +843,7 @@ namespace DeadlyJenga.DevTools.Editor
             // tablet and the local avatar's visual meshes only while the review camera draws.
             var menus = Object.FindObjectsByType<CastleWorldMenu>(FindObjectsSortMode.None)
                 .Where(menu => menu.gameObject.activeSelf).ToArray();
-            var bodyVisuals = player.GetComponentsInChildren<Renderer>()
+            var bodyVisuals = player.transform.GetComponentsInChildren<Renderer>()
                 .Where(renderer => !renderer.forceRenderingOff).ToArray();
             try
             {
