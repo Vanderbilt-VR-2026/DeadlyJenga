@@ -17,12 +17,14 @@ namespace DeadlyJenga.Polar
         readonly List<Vector3> foamVertices=new List<Vector3>();
         readonly List<Vector2> foamUv=new List<Vector2>();
         readonly List<int> foamIndices=new List<int>();
-        readonly List<BoxCollider> iceContacts=new List<BoxCollider>();
+        readonly List<Collider> iceContacts=new List<Collider>();
         int foamRevision=-1;
         float nextFoam;
         // Each practical follows the closest structural bearing through collapse and reset.
         static readonly Vector3[] lampSites={new Vector3(-24,17.6f,18.8f),new Vector3(16,18.6f,14.8f),
             new Vector3(0,17.9f,12.7f),new Vector3(16,3.9f,-6.6f)};
+        static readonly Vector3[] fullCastleLamps={new Vector3(-135,13,10),new Vector3(0,14,-13.5f),
+            new Vector3(12,2.8f,-31),new Vector3(-135,2.8f,-27)};
         readonly Transform[] mounts=new Transform[4];
         readonly Vector3[] offsets=new Vector3[4];
         readonly Vector4[] lamps=new Vector4[4];
@@ -95,26 +97,35 @@ namespace DeadlyJenga.Polar
                 BindPracticals();
                 BindChandeliers();
                 foreach(var body in world.Blocks)
-                    if(body && body.TryGetComponent<BoxCollider>(out var box) && box.enabled)iceContacts.Add(box);
+                {
+                    if(!body)continue;
+                    var contact=body.GetComponent<Collider>() ?? body.GetComponentInChildren<Collider>();
+                    if(contact)iceContacts.Add(contact);
+                }
             }
             UpdatePracticals();
             foamVertices.Clear();foamUv.Clear();foamIndices.Clear();
-            float seaY=transform.position.y+.08f;
-            foreach(var box in iceContacts)
+            float seaY=world.WaterHeight(transform.position);
+            const int maxFoamContacts=480;
+            const int segments=12;
+            int contacts=0;
+            foreach(var shape in iceContacts)
             {
-                if(!box || !box.gameObject.activeInHierarchy)continue;
-                Bounds b=box.bounds;
+                if(!shape || !shape.enabled || !shape.gameObject.activeInHierarchy)continue;
+                Bounds b=shape.bounds;
                 if(b.min.y>=seaY || b.max.y<=seaY)continue;
+                if(Mathf.Min(b.extents.x,b.extents.z)<.25f)continue;
+                if(contacts++>=maxFoamContacts)break;
                 Vector3 local=transform.InverseTransformPoint(new Vector3(b.center.x,seaY+.035f,b.center.z));
                 int start=foamVertices.Count;
-                for(int k=0;k<=20;k++)
+                for(int k=0;k<=segments;k++)
                 {
-                    float a=k*Mathf.PI*.1f,dx=Mathf.Cos(a),dz=Mathf.Sin(a);
+                    float a=k*(2f*Mathf.PI/segments),dx=Mathf.Cos(a),dz=Mathf.Sin(a);
                     float shell=1/Mathf.Max(Mathf.Abs(dx)/Mathf.Max(.1f,b.extents.x),Mathf.Abs(dz)/Mathf.Max(.1f,b.extents.z));
                     var dir=new Vector3(dx,0,dz);
                     foamVertices.Add(local+dir*(shell-.09f));foamUv.Add(Vector2.zero);
                     foamVertices.Add(local+dir*(shell+.82f));foamUv.Add(Vector2.right);
-                    if(k==20)continue;
+                    if(k==segments)continue;
                     int v=start+k*2;
                     foamIndices.Add(v);foamIndices.Add(v+2);foamIndices.Add(v+1);
                     foamIndices.Add(v+1);foamIndices.Add(v+2);foamIndices.Add(v+3);
@@ -126,9 +137,10 @@ namespace DeadlyJenga.Polar
 
         void BindPracticals()
         {
-            for(int i=0;i<lampSites.Length;i++)
+            var sites=world.PlayableBounds.size.x>180?fullCastleLamps:lampSites;
+            for(int i=0;i<sites.Length;i++)
             {
-                var at=transform.TransformPoint(lampSites[i]);float nearest=float.PositiveInfinity;
+                var at=transform.TransformPoint(sites[i]);float nearest=float.PositiveInfinity;
                 mounts[i]=null;
                 foreach(var body in world.Blocks)
                 {

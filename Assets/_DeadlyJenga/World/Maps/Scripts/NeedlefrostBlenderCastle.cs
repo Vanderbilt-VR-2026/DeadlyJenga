@@ -117,7 +117,8 @@ namespace DeadlyJenga.CastlePrototype
                     bounds.Encapsulate(transform.InverseTransformPoint(s.bounds.max));
                 }
             }
-            BuildTraversal(layout.bodies, built, ice);
+            int rime = Array.FindIndex(layout.palette, c => c.name.StartsWith("Rime", StringComparison.Ordinal));
+            BuildTraversal(layout.bodies, built, rime >= 0 ? materials[rime] : ice);
             LocalBounds = bounds;
         }
 
@@ -356,9 +357,56 @@ namespace DeadlyJenga.CastlePrototype
             var m = ice ? new Material(ice) : new Material(Shader.Find("Universal Render Pipeline/Lit"));
             m.name = "Needlefrost Blender • " + c.name;
             var colour = new Color(c.r, c.g, c.b, 1).gamma;
+            string name = c.name.ToLowerInvariant();
+            bool Has(string word) => name.Contains(word);
+            // The exported palette names retain the authored surface roles even for procedural Blender materials.
+            int surface = 2;
+            float emission = 0;
+            if (Has("compressed") || Has("blue ice bricks") || Has("sea ice")) surface = 1;
+            if (Has("rime") || Has("snow") || Has("frost catching") || Has("frost silver") ||
+                Has("foam") || Has("whitewater")) surface = 8;
+            if (Has("spire")) { surface = 3; colour = new Color(.12f, .24f, .46f); }
+            if (Has("crown") || Has("crystal") || Has("glitter"))
+            {
+                surface = 10;
+                if (Has("blade")) colour = new Color(.22f, .51f, .79f);
+                emission = Mathf.Min(c.glow, .16f);
+            }
+            if (Has("recess") || Has("gate front deep"))
+            {
+                surface = 2;
+                colour = new Color(.10f, .20f, .32f);
+            }
+            if (Has("timber") || Has("ice planks") || Has("rigging"))
+            {
+                surface = 4;
+                if (Has("ice planks")) colour = new Color(.32f, .23f, .17f);
+                if (Has("rigging")) colour = new Color(.15f, .13f, .12f);
+            }
+            if (Has("sail") || Has("canvas") || Has("pennant") || Has("flag"))
+            {
+                surface = 5;
+                if (Has("sail")) colour = new Color(.82f, .80f, .70f);
+            }
+            if (Has("brass") || Has("gold trim") || Has("iron")) surface = 6;
+            if (Has("figure") || Has("villager")) surface = 9;
+            if (Has("window") || Has("lantern") || Has("cyan ice light") || Has("cyan gate light") ||
+                Has("cyan sigil") || Has("ravine water"))
+            {
+                surface = 7;
+                bool cyan = Has("cyan") || Has("ravine");
+                colour = cyan ? new Color(.11f, .65f, .91f) : new Color(1f, .62f, .24f);
+                emission = cyan ? .85f : 1.55f;
+            }
+            if (m.HasProperty("_SurfaceFinish"))
+            {
+                m.SetColor("_Tint", colour);
+                m.SetFloat("_SurfaceFinish", surface);
+                m.SetFloat("_FinishEmission", emission);
+            }
             if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", colour);
             if (m.HasProperty("_Color")) m.SetColor("_Color", colour);
-            if (c.glow > .5f && m.HasProperty("_EmissionColor")) { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", colour * Mathf.Min(4, c.glow)); }
+            if (emission > 0 && m.HasProperty("_EmissionColor")) { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", colour * emission); }
             return m;
         }
 

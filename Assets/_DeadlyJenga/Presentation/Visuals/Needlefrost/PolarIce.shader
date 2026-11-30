@@ -4,6 +4,8 @@ _Grain("Glacier grain",2D)="white" {}
 _Glow("Lamp",Float)=0
 _Crystal("Crystal facets",Range(0,1))=0
 _Metal("Bronze fitting",Float)=0
+_SurfaceFinish("Moonlit surface finish",Float)=0
+_FinishEmission("Moonlit emission",Float)=0
 [HideInInspector] _Cull("Cull",Float)=2 }
 SubShader { Tags { "RenderPipeline"="UniversalPipeline"  }
 Pass {
@@ -27,7 +29,7 @@ float noise(float2 p){float2 i=floor(p),f=frac(p); f=f*f*(3-2*f);
 
 TEXTURE2D(_Grain); SAMPLER(sampler_Grain);
 CBUFFER_START(UnityPerMaterial)
-float4 _Tint; float _Glow; float _Crystal; float _Metal;
+float4 _Tint; float _Glow; float _Crystal; float _Metal; float _SurfaceFinish; float _FinishEmission;
 CBUFFER_END
 float4 _NeedlefrostPracticals[4];
 half4 frag(Vary i):SV_Target {
@@ -51,16 +53,93 @@ half4 frag(Vary i):SV_Target {
  ice=lerp(ice,float3(.67,.83,1)*(.72+.33*strata.b),snowLip*.72*(1-_Crystal));
  float channel=exp(-.34*abs(i.world.x))*exp(-.12*abs(i.world.y-5));
  ice+=channel*float3(0,.32,.58);
+ float3 practicalLight=0;
  [unroll] for(int j=0;j<4;j++){
    float3 delta=_NeedlefrostPracticals[j].xyz-i.world;
    float dist2=max(dot(delta,delta),.04);
    float lambert=.22+.78*saturate(dot(n,delta*rsqrt(dist2)));
    float attenuation=_NeedlefrostPracticals[j].w*lambert/(1+dist2*.18);
-   ice+=attenuation*(j<2?float3(1.75,.56,.10):float3(.004,.94,1.55));
+   practicalLight+=attenuation*(j<2?float3(1.75,.56,.10):float3(.004,.94,1.55));
  }
+ ice+=practicalLight;
  float3 amber=lerp(float3(1.35,.23,.025),float3(3.2,1.39,.25),saturate(.68*n.y+.56*strata.g+.1));
  ice=lerp(ice,_Tint.rgb*(.33+.85*key)+float3(1,.64,.24)*(glint+rim*.38),_Metal);
- return half4(lerp(ice,amber,_Glow),1);
+ if(_SurfaceFinish<.5) return half4(lerp(ice,amber,_Glow),1);
+
+ float finish=_SurfaceFinish;
+ float3 tint=_Tint.rgb;
+ float3 moonDir=normalize(float3(-.55,.80,-.45));
+ float3 halfway=normalize(moonDir+v);
+ float highlight=saturate(dot(n,halfway));
+ float light=.38+.68*key;
+ float3 pattern=SAMPLE_TEXTURE2D(_Grain,sampler_Grain,uv*.14+float2(.31,.72)).rgb;
+ float frost=smoothstep(.23,.67,pattern.g*.65+strata.g*.35);
+ float contrast=lerp(.74,1.13,pattern.g);
+ float3 result=tint*light*contrast;
+ float gloss=.055;
+ float sharpness=18;
+
+ if(finish<1.5)
+ {
+   float bands=sin(i.world.y*4.8+pattern.r*3.7+sin(i.world.x*.19)*.36);
+   float seams=smoothstep(.56,.92,bands);
+   float3 deep=tint*lerp(float3(.27,.45,.77),float3(.65,.91,1.22),frost);
+   result=lerp(deep*light*(.83+seams*.43),float3(.46,.62,.81)*light,top*.92);
+   gloss=lerp(.21,.027,top);
+ }
+ else if(finish<2.5)
+ {
+   result=tint*light*lerp(.76,1.08,frost);
+   result=lerp(result,tint*light*.49,min(.36,pattern.r*.32)*(1-top));
+ }
+ else if(finish<3.5)
+ {
+   float slate=abs(frac(uv.y*4.6+pattern.r*.09)-.5);
+   float slateLine=smoothstep(.36,.49,slate)*(1-saturate(fwidth(uv.y*4.6)));
+   result=tint*light*lerp(.68,1.36,frost)*(1-slateLine*.24);
+   gloss=.30; sharpness=38;
+ }
+ else if(finish<4.5)
+ {
+   float2 woodUV=uv*float2(.18,1.65);
+   float grain=SAMPLE_TEXTURE2D(_Grain,sampler_Grain,woodUV).r;
+   float lines=sin(uv.y*9+grain*3);
+   float rime=frost*top*.28;
+   result=lerp(tint*light*(.57+.61*grain+.12*lines),float3(.32,.43,.57)*light,rime);
+   gloss=.072;
+ }
+ else if(finish<5.5)
+ {
+   float2 weave=sin(uv*92);
+   float textile=1+weave.x*weave.y*.055*(1-saturate(length(fwidth(uv*92))));
+   result=tint*(.51+.55*abs(dot(n,moonDir)))*(.86+.22*pattern.g)*textile;
+   gloss=.015;
+ }
+ else if(finish<6.5)
+ {
+   result=tint*light*contrast*.79;
+   gloss=.48; sharpness=36;
+ }
+ else if(finish<7.5)
+ {
+   return half4(tint*(.65+_FinishEmission+pattern.g*.31),1);
+ }
+ else if(finish<8.5)
+ {
+   result=tint*light*lerp(.76,1.08,frost);
+   gloss=.023;
+ }
+ else if(finish>9.5)
+ {
+   float cut=saturate(dot(n,normalize(float3(-.68,.36,.64))));
+   float fractures=pow(saturate(1-abs(pattern.r-pattern.g)*5),16)*smoothstep(.47,.74,strata.b);
+   result=tint*lerp(.32,1.55,cut)*light + float3(.13,.36,.59)*(fractures*.34+rim*.24);
+   result+=tint*_FinishEmission;
+   gloss=.54; sharpness=46;
+ }
+ float3 specular=pow(highlight,sharpness)*gloss*float3(.62,.80,1);
+ float3 localLight=practicalLight+channel*float3(.01,.22,.4);
+ return half4((result+specular)*lerp(.66,1,shadow)+min(localLight*.14,float3(.12,.15,.18)),1);
 }
 ENDHLSL
 }

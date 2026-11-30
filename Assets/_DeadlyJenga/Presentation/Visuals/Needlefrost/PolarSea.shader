@@ -28,16 +28,28 @@ CBUFFER_END
 half4 frag(Vary i):SV_Target {
  UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
  float2 p=i.world.xz;float t=_Time.y;
- float2 drift=float2(t*.21,-t*.09);
- float swell=sin(dot(p,float2(.57,.86))+t*1.47);
- float crossSea=sin(dot(p,float2(-.91,.31))-t*1.1);
- float h=noise(p*.63+drift),chop=noise(p*1.88-drift+h);
- float channel=exp(-abs(p.x)*.30)*smoothstep(-30,-14,p.y)*(1-smoothstep(15,29,p.y));
- float3 water=lerp(float3(.003,.013,.062),float3(.018,.095,.255),saturate(.42+.23*swell+.17*crossSea+.23*h));
- water+=channel*float3(.002,.18,.31);
- float facet=sin(dot(p,float2(.55,2.08))+h*4.5+chop*2.8+t*1.31);
- float crest=smoothstep(.75,.96,facet)*smoothstep(.54,.89,chop)*(.38+.62*saturate(swell+crossSea));
- water+=crest*float3(.32,.56,.75);
+ float2 drift=float2(t*.23,-t*.13);
+ float h=noise(p*.19+drift*.24);
+ float chop=noise(p*1.2-drift);
+ float a=dot(p,float2(.23,.62))+h*2.9+t*1.2;
+ float b=dot(p,float2(-.73,.28))+h*2.1-t*.79;
+ float c=dot(p,float2(.76,2.1))+chop*1.9+t*1.36;
+ float lod=1-saturate(length(fwidth(p))*1.22);
+ float2 slope=float2(.23,.62)*cos(a)*.16+float2(-.73,.28)*cos(b)*.095
+    +float2(.76,2.1)*sin(c)*.045*lod;
+ float3 n=normalize(float3(-slope.x,1,-slope.y));
+ float3 v=SafeNormalize(GetWorldSpaceViewDir(i.world));
+ float fresnel=pow(1-saturate(dot(n,v)),4);
+ float3 water=lerp(float3(.004,.010,.030),float3(.013,.039,.115),saturate(.20+.24*sin(a)+.18*sin(b)+.38*h));
+ water+=fresnel*float3(.009,.021,.044);
+ float channel=exp(-abs(p.x-12)*.29)*smoothstep(-49,-37,p.y)*(1-smoothstep(8,25,p.y));
+ channel+=exp(-abs(p.x+135)*.36)*smoothstep(-50,-37,p.y)*(1-smoothstep(-14,8,p.y));
+ water+=channel*float3(.002,.059,.105);
+ float moon=pow(saturate(dot(n,SafeNormalize(v+float3(-.28,.45,.85)))),34);
+ water+=moon*lerp(.14,.33,chop)*float3(.55,.73,1);
+ float facet=sin(c);
+ float crest=smoothstep(.84,.98,facet)*smoothstep(.61,.90,chop)*smoothstep(.36,.96,sin(a)+.4*sin(b));
+ water+=crest*lod*float3(.10,.18,.27);
  if(_ContactFoam>.5){
    float foam=(1-i.rim)*.9+(chop-.55)*1.4+.16*facet;
    clip(foam-.31);

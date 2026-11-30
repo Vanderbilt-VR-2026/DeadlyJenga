@@ -34,7 +34,9 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunUpperBearing() => StartFixture(standOnly: false, upperBearing: true);
 
-        static void StartFixture(bool standOnly, bool upperBearing = false)
+        public static void RunMoonlitArt() => StartFixture(standOnly: false, artOnly: true);
+
+        static void StartFixture(bool standOnly, bool upperBearing = false, bool artOnly = false)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Start in Edit Mode");
             Directory.CreateDirectory(Folder);
@@ -42,6 +44,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key, true);
             SessionState.SetBool(Key + "StandOnly", standOnly);
             SessionState.SetBool(Key + "UpperBearing", upperBearing);
+            SessionState.SetBool(Key + "MoonlitArt", artOnly);
             SessionState.SetBool(Key + "FromLobby", MatchSetup.FromLobby);
             SessionState.SetBool(Key + "Local", MatchSetup.StartLocalSession);
             MatchSetup.StartLocalSession = false;
@@ -174,6 +177,29 @@ namespace DeadlyJenga.DevTools.Editor
             session.SetMenu(false); if (session.Social != null) session.Social.VoiceEnabled = false;
             camera = new GameObject("Needlefrost check camera").AddComponent<Camera>();
             camera.enabled = false; camera.farClipPlane = 1500; camera.nearClipPlane = .05f;
+
+            if (SessionState.GetBool(Key + "MoonlitArt", false))
+            {
+                for (until = Time.realtimeSinceStartup + 120; !castle.Settled && Time.realtimeSinceStartup < until;)
+                    yield return null;
+                Check(castle.Settled, "The imported joints finished calibrating");
+                yield return Wait(20);
+                Materials(map);
+                var finishes = castle.GetComponentsInChildren<MeshRenderer>().SelectMany(r => r.sharedMaterials)
+                    .Where(m => m && m.HasProperty("_SurfaceFinish")).Distinct().ToArray();
+                Soft(finishes.Select(m => m.GetFloat("_SurfaceFinish")).Where(value => value > 0).Distinct().Count() == 10,
+                    "The rendered Blender palette uses all ten Moonlit Sapphire finishes");
+                Overview("moonlit-01-matched-overview");
+                BoatClearance(map);
+                var origin = castle.transform;
+                void View(string name, Vector3 eye, Vector3 look, float fov) =>
+                    Shot(name, origin.TransformPoint(eye), origin.TransformPoint(look), fov);
+                View("moonlit-02-palace-approach", new Vector3(1, 6, -46), new Vector3(0, 22, -8), 64);
+                View("moonlit-03-low-ravine", new Vector3(6.6f, 4.05f, -36), new Vector3(17.5f, 3.7f, -36), 64);
+                View("moonlit-04-east-grotto", new Vector3(-95, 6.2f, -14), new Vector3(-99, 6.2f, -8.7f), 65);
+                View("moonlit-05-upper-gallery", new Vector3(-129, 21, 4), new Vector3(-135, 23, 16), 65);
+                yield break;
+            }
 
             if (SessionState.GetBool(Key + "UpperBearing", false))
             {

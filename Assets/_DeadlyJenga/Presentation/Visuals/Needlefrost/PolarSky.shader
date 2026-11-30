@@ -24,6 +24,7 @@ half4 frag(Vary i):SV_Target {
  float a=atan2(d.x,d.z);
  float2 uv=float2(a*(3.0/6.2831853)+.53,saturate(.459+asin(clamp(d.y,-1,1))*2.05));
  float3 sky=SAMPLE_TEXTURE2D(_Horizon,sampler_Horizon,uv).rgb;
+ sky*=lerp(float3(.55,.67,.89),float3(.73,.80,.98),smoothstep(.05,.44,d.y));
  float moon=distance(d,normalize(float3(.27,.105,1)));
  float maria=noise(d.xy*350)*.25+noise(d.xy*100)*.15;
  sky+=float3(.74,.85,1)*(1-smoothstep(.018,.0195,moon))*(1-maria);

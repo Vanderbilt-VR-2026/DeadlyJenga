@@ -522,7 +522,7 @@ namespace DeadlyJenga.CastlePrototype
             {
                 // Validation import: the whole Blender castle, its colliders, joints and art, instead of the live layout.
                 if (foundation) foundation.gameObject.SetActive(false);
-                BlenderCastle = NeedlefrostBlenderCastle.Build(generatedRoot, Bodies, aquaMaterial ? aquaMaterial : wallMaterial, null, false);
+                BlenderCastle = NeedlefrostBlenderCastle.Build(generatedRoot, Bodies, wallMaterial ? wallMaterial : aquaMaterial, null, false);
                 LastBuildMilliseconds = (Time.realtimeSinceStartup - started) * 1000;
                 return;
             }
