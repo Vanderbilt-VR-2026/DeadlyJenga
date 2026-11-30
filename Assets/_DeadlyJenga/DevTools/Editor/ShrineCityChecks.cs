@@ -530,7 +530,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Line($"TRANSFER {arm} OnJointBreak reports {ShrineCityJointBreakLog.Entries.Count}: " + string.Join("; ", ShrineCityJointBreakLog.Entries.Take(8)));
                 int armFell = map.Bodies.Select((b, k) => b && Vector3.Distance(b.position, copied[k]) > 1 ? 1 : 0).Sum();
                 int armBroken = copiedJoints - map.GetComponentsInChildren<FixedJoint>().Length;
-                Line($"TRANSFER {arm} stand: fell>1m={armFell} jointsBroken={armBroken} awake={Awake(map)} slept at t={(armTracker ? armTracker.SleptAt : -1):F1}s (still moving {(armTracker ? armTracker.StillMoving : -1)})" +
+                Line($"TRANSFER {arm} stand: fell>1m={armFell} jointsBroken={armBroken} awake={Awake(map)} calibrated at t={(armTracker ? armTracker.CalibratedAt : -1):F1}s slept at t={(armTracker ? armTracker.SleptAt : -1):F1}s (still moving {(armTracker ? armTracker.StillMoving : -1)})" +
                      (survivorObject.activeSelf ? $"; survivor height change {player.transform.position.y - height:F2} m, {Under()}" : ""));
                 if (armTracker) foreach (var b in armTracker.BreakLog.Skip(brokeBefore).Take(15)) Line($"  {arm} broke " + b);
                 if (arm == "A" || arm == "A2") { armAFell = Mathf.Max(armAFell, armFell); armABroken = Mathf.Max(armABroken, armBroken); }
@@ -556,7 +556,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return Timed("stand", 20);
             Line($"SLEEP after the 20 s stand: awake={Awake(map)} of {map.Bodies.Count(b => b && !b.isKinematic)} dynamic");
             var restTracker = map.GetComponentInChildren<ShrineCityJoints>();
-            if (restTracker) { Line($"REST joints broken during the stand: {restTracker.BreakLog.Count}; town slept at t={restTracker.SleptAt:F1}s (-1 = never; still moving at the last check: {restTracker.StillMoving})"); foreach (var b in restTracker.BreakLog) Line("  rest broke " + b); }
+            if (restTracker) { Line($"REST joints broken during the stand: {restTracker.BreakLog.Count}; calibrated at t={restTracker.CalibratedAt:F1}s; town slept at t={restTracker.SleptAt:F1}s (-1 = never; still moving at the last check: {restTracker.StillMoving})"); foreach (var b in restTracker.BreakLog) Line("  rest broke " + b); }
             yield return WakeProbe(map);
             PhysicsStepProbe(25);
             if (parked) parked.SetActive(true);

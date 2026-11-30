@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using DeadlyJenga.Core;
 using UnityEngine;
 
 namespace DeadlyJenga.CastlePrototype
@@ -35,7 +36,22 @@ namespace DeadlyJenga.CastlePrototype
         public float SleptAt { get; private set; } = -1;
         // Bodies that still moved 5 mm or more at the last rest check (why the town has not slept yet).
         public int StillMoving { get; private set; }
-        void OnEnable() { settleUntil = Time.time + SettleSeconds; Calibrated = false; restChecks = 0; lastRest.Clear(); SleptAt = -1; }
+        // Calibration runs until the town has really settled: loads keep building after the first seconds as bodies creep into
+        // place, so limits taken from a fixed short window could sit below the settled static load (torque especially) and
+        // the town would wear through its own joints. It ends at the first rest check (from SettleSeconds on) where every body
+        // moved under RestDistance, after MaxSettleSeconds at the latest, or at once when a hazard starts.
+        public float MaxSettleSeconds = 12;
+        float settleStart; bool calibrateNow;
+        // Seconds after the build when calibration ended (limits set).
+        public float CalibratedAt { get; private set; } = -1;
+        void OnEnable()
+        {
+            settleStart = Time.time; settleUntil = Time.time + SettleSeconds; Calibrated = false; calibrateNow = false;
+            restChecks = 0; lastRest.Clear(); SleptAt = -1; CalibratedAt = -1; nextRestCheck = settleUntil;
+            GameEvents.HazardStarted += OnHazard;
+        }
+        void OnDisable() { GameEvents.HazardStarted -= OnHazard; }
+        void OnHazard(HazardType type, Vector3 at) { if (!Calibrated) calibrateNow = true; }
 
         void FixedUpdate()
         {
@@ -53,7 +69,15 @@ namespace DeadlyJenga.CastlePrototype
                 e.peakTorque = Mathf.Max(e.peakTorque, e.joint.currentTorque.magnitude);
                 entries[i] = e;
             }
-            if (Time.time < settleUntil) return;
+            if (Time.time < settleUntil && !calibrateNow) return;
+            bool still = false;
+            if (!calibrateNow && Time.time >= nextRestCheck)
+            {
+                nextRestCheck = Time.time + 1;
+                bool firstCheck = lastRest.Count == 0;
+                still = RestCheck() == 0 && !firstCheck;
+            }
+            if (!still && !calibrateNow && Time.time < settleStart + MaxSettleSeconds) return;
             float scale = ShrineCityLayout.JointScale;
             for (int i = 0; i < entries.Count; i++)
             {
@@ -63,9 +87,31 @@ namespace DeadlyJenga.CastlePrototype
                 e.joint.breakTorque = Mathf.Max(Multiplier * e.peakTorque, e.floorTorque) * scale;
                 entries[i] = e;
             }
-            Calibrated = true;
-            nextRestCheck = Time.time + 1;
-            SettleToSleep();   // first pass only records where each body is
+            Calibrated = true; CalibratedAt = Time.time - settleStart;
+            restChecks = 0; nextRestCheck = Time.time + 1;
+            if (still) SleepAll(); else lastRest.Clear();
+        }
+
+        // Records every dynamic body's position; returns how many moved RestDistance or more since the previous check
+        // (all of them on the first check).
+        int RestCheck()
+        {
+            int moving = 0;
+            foreach (var body in GetComponentsInChildren<Rigidbody>())
+            {
+                if (body.isKinematic) continue;
+                var at = body.position;
+                if (!lastRest.TryGetValue(body, out var before) || (at - before).sqrMagnitude >= RestDistance * RestDistance) moving++;
+                lastRest[body] = at;
+            }
+            StillMoving = moving;
+            return moving;
+        }
+
+        void SleepAll()
+        {
+            foreach (var body in GetComponentsInChildren<Rigidbody>()) if (!body.isKinematic) body.Sleep();
+            SleptAt = Time.time - settleStart;
         }
 
         // Jointed timber keeps micro-moving and never reaches the sleep threshold on its own, and the joints make the town
@@ -76,19 +122,8 @@ namespace DeadlyJenga.CastlePrototype
         // velocity jump and breaks them. Pushes, hazards, impacts and broken joints wake bodies again.
         void SettleToSleep()
         {
-            var bodies = GetComponentsInChildren<Rigidbody>();
-            bool first = lastRest.Count == 0; int moving = 0;
-            foreach (var body in bodies)
-            {
-                if (body.isKinematic) continue;
-                var at = body.position;
-                if (!lastRest.TryGetValue(body, out var before) || (at - before).sqrMagnitude >= RestDistance * RestDistance) moving++;
-                lastRest[body] = at;
-            }
-            StillMoving = moving;
-            if (first || moving > 0) return;
-            foreach (var body in bodies) if (!body.isKinematic) body.Sleep();
-            SleptAt = Time.time - settleUntil + SettleSeconds;
+            bool first = lastRest.Count == 0;
+            if (RestCheck() == 0 && !first) SleepAll();
         }
 
         void LogBreaks()
@@ -98,7 +133,7 @@ namespace DeadlyJenga.CastlePrototype
                 var e = entries[i];
                 if (e.joint || e.logged) continue;
                 e.logged = true; entries[i] = e;
-                BreakLog.Add($"t={Time.time - settleUntil + SettleSeconds:F1}s {e.name} limit={e.limitForce:F0}N peak={e.peakForce:F0}N");
+                BreakLog.Add($"t={Time.time - settleStart:F1}s {e.name} limit={e.limitForce:F0}N peak={e.peakForce:F0}N");
             }
         }
     }
