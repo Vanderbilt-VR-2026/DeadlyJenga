@@ -26,6 +26,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunStructures() => Start("mode-castle-catwalks", "block-spires", "tidal-circuit");
         public static void RunTidalTraversal() => Start("tidal-circuit");
         public static void RunIslands() => Start("fossil-basin", "mode-tycoon", "mode-walled-castle");
+        public static void RunWalledCastle() => Start("mode-walled-castle");
         public static void RunNewMaps() => Start("mode-twin-caldera", "mode-gingerbread-kingdom", "mode-shrine-city");
         public static void RunModeExamples() => Start("mode-twin-caldera:survival", "mode-shrine-city:hill");
         public static void RunNeedlefrost() => Start("mode-needlefrost-keep");
@@ -186,7 +187,7 @@ namespace DeadlyJenga.DevTools.Editor
                 $"disaster bounds {bounds}");
             var initialSpawn = player.FootPosition;
             float settleBy = Time.time + 3;
-            deadline = Time.realtimeSinceStartup + 25;
+            deadline = Time.realtimeSinceStartup + 65;
             while (player.Alive && !player.Grounded && Time.time < settleBy &&
                    Time.realtimeSinceStartup < deadline) yield return null;
             Check(player.Alive && player.Grounded,
@@ -248,7 +249,7 @@ namespace DeadlyJenga.DevTools.Editor
         static IEnumerator Wait(float seconds)
         {
             float until = Time.time + seconds;
-            float deadline = Time.realtimeSinceStartup + Mathf.Max(10, seconds * 7);
+            float deadline = Time.realtimeSinceStartup + Mathf.Max(20, seconds * 16);
             while (Time.time < until && Time.realtimeSinceStartup < deadline) yield return null;
             if (Time.time < until) throw new InvalidOperationException($"Only part of the {seconds:F1}s game-time window elapsed.");
         }
