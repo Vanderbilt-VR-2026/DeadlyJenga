@@ -219,6 +219,7 @@ namespace DeadlyJenga.DevTools.Editor
                     surfaceShader && surfaceShader.isSupported && !ShaderUtil.ShaderHasError(surfaceShader),
                     "The Gingerbread surface shader and directional window field loaded");
                 CheckFinishMaps(ground, map.SafeSpawnPoint());
+                CheckWinterSky();
             }
             if (VisualOnly)
             {
@@ -407,6 +408,21 @@ namespace DeadlyJenga.DevTools.Editor
             Check(renderers.Length > (Imported ? 900 : 0) && bad == 0 && empty == 0, $"rendered materials in the match: {renderers.Length} renderers, {bad} bad materials, {empty} empty meshes");
         }
 
+        static void CheckWinterSky()
+        {
+            var sky = RenderSettings.skybox;
+            Check(sky && sky.IsKeywordEnabled("_WINTER_MOUNTAINS") && !ShaderUtil.ShaderHasError(sky.shader),
+                "The Gingerbread mountain skybox is active and its shader compiled");
+            var panorama = sky.GetTexture("_MountainPanorama");
+            var importer = AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(panorama)) as TextureImporter;
+            Check(panorama && importer, "The mountain panorama is bound");
+            importer.GetSourceTextureWidthAndHeight(out int width, out int height);
+            int expected = EditorUserBuildSettings.activeBuildTarget == BuildTarget.Android ? 2048 : 4096;
+            Line($"SKY panorama source={width}x{height} editor={panorama.width}x{panorama.height} target={EditorUserBuildSettings.activeBuildTarget}");
+            Check(width == 4096 && height == 2048 && panorama.width == expected && panorama.height == expected / 2,
+                "The native 4K equirectangular panorama loads at the target resolution");
+        }
+
         static void CheckFinishMaps(MeshRenderer[] renderers, Vector3 spawn)
         {
             var surfaces = renderers.SelectMany(r => r.sharedMaterials).Where(m => m).Distinct().ToArray();
@@ -487,6 +503,11 @@ namespace DeadlyJenga.DevTools.Editor
             Shot(n + "2-" + label + "-path-to-castle", new Vector3(2, 1.7f, -14), new Vector3(7, 5, 22), 70);
             // A lit window at player height: the window piece nearest the street spawn, seen from 5 m.
             var spawn = map.SafeSpawnPoint();
+            if (VisualOnly)
+            {
+                var horizonEye = spawn + Vector3.up * 1.6f;
+                Shot("15-intact-mountain-horizon", horizonEye, horizonEye + new Vector3(-.55f, .10f, -1), 70);
+            }
             var window = map.GetComponentsInChildren<MeshRenderer>()
                 .Where(r => r.sharedMaterials.Any(m => m && m.name.Contains("amber")))
                 .OrderBy(r => Vector3.Distance(r.bounds.center, spawn)).FirstOrDefault();

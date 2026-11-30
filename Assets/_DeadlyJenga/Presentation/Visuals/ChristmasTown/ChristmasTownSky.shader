@@ -10,6 +10,9 @@ Shader "DeadlyJenga/ChristmasTown/Winter Sky"
         _Stars("Stars",Range(0,1))=.65
         _MoonDetail("Moon surface detail",Range(0,1))=0
         _MoonHalo("Cyan moon halo",Range(0,1))=0
+        [Toggle(_WINTER_MOUNTAINS)] _Mountains("Snowy mountains", Float)=0
+        [NoScaleOffset] _MountainPanorama("360 degree mountain panorama", 2D)="black" {}
+        _MountainExposure("Mountain exposure",Range(.1,1.5))=.72
     }
     SubShader
     {
@@ -21,8 +24,12 @@ Shader "DeadlyJenga/ChristmasTown/Winter Sky"
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_instancing
+            #pragma target 3.0
+            #pragma shader_feature_local_fragment _WINTER_MOUNTAINS
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-            float4 _Zenith,_Horizon,_Aurora,_MoonDirection;float _Stars,_AuroraStrength,_MoonDetail,_MoonHalo;
+            float4 _Zenith,_Horizon,_Aurora,_MoonDirection;float _Stars,_AuroraStrength,_MoonDetail,_MoonHalo,_MountainExposure;
+            TEXTURE2D(_MountainPanorama);
+            SAMPLER(sampler_MountainPanorama);
             struct A {float4 positionOS:POSITION;UNITY_VERTEX_INPUT_INSTANCE_ID};
             struct V {float4 positionCS:SV_POSITION;float3 direction:TEXCOORD0;UNITY_VERTEX_OUTPUT_STEREO};
             V vert(A i){V o;UNITY_SETUP_INSTANCE_ID(i);UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);o.positionCS=TransformObjectToHClip(i.positionOS.xyz);o.direction=i.positionOS.xyz;return o;}
@@ -41,6 +48,15 @@ Shader "DeadlyJenga/ChristmasTown/Winter Sky"
                 float2 p=d.xz/max(.2,d.y+.2)*190;float2 cell=floor(p),spot=frac(p)-.5;
                 float star=smoothstep(.065,0,length(spot))*step(.965,hash(cell))*smoothstep(.05,.3,d.y);
                 color+=star*_Stars*lerp(.5,1.25,hash(cell+19));
+            #if defined(_WINTER_MOUNTAINS)
+                float2 uv = float2(atan2(d.x, d.z) / TWO_PI, asin(clamp(d.y, -1, 1)) / PI) + .5;
+                float2 dx = ddx(uv), dy = ddy(uv);
+                // Keep mip filtering continuous over the panorama's rear seam.
+                dx.x -= round(dx.x);
+                dy.x -= round(dy.x);
+                half4 ranges = SAMPLE_TEXTURE2D_GRAD(_MountainPanorama, sampler_MountainPanorama, uv, dx, dy);
+                color = lerp(color, ranges.rgb * _MountainExposure, ranges.a);
+            #endif
                 float3 moonDirection=normalize(_MoonDirection.xyz);
                 float moon=dot(d,moonDirection);
                 float disk=smoothstep(.9993,.99965,moon);
