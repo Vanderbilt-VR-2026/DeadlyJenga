@@ -33,6 +33,14 @@ Shader "DeadlyJenga/Fossil Basin"
                 float2 i=floor(p),f=frac(p);f=f*f*(3-2*f);
                 return lerp(lerp(hash(i),hash(i+float2(1,0)),f.x),lerp(hash(i+float2(0,1)),hash(i+1),f.x),f.y);
             }
+            float3 boneNormal(float3 normal, float3 dx, float3 dy, float height)
+            {
+                float3 tangentX=cross(dy,normal);
+                float3 tangentY=cross(normal,dx);
+                float area=dot(dx,tangentX);
+                float3 gradient=(ddx(height)*tangentX+ddy(height)*tangentY)*sign(area);
+                return normalize(normal-clamp(gradient/max(abs(area),1e-7),-.55,.55));
+            }
             half4 frag(Out i):SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
@@ -62,12 +70,11 @@ Shader "DeadlyJenga/Fossil Basin"
                 float3 n=normalize(i.normal);
                 float3 light=normalize(float3(-.62,.42,-.66));
                 float shadow=GetMainLight(TransformWorldToShadowCoord(i.world)).shadowAttenuation;
-                float ndl=dot(n,light);
-                float key=saturate(ndl)*(.22+.78*shadow);
-                float skyward=.5+.5*n.y;
                 float3 c=i.color;
                 float2 grain=i.local.xz+float2(.36,.63)*i.local.y;
-                float patina=noise(grain*7)+.25*noise(grain*29);
+                float weather=noise(grain*7);
+                float fine=noise(grain*28);
+                float patina=weather+.25*fine;
                 float mineral=abs(noise(grain*2.3+noise(grain*6)*.17)-.5);
                 float vein=(1-smoothstep(.005,.023,mineral))*smoothstep(.40,.7,noise(grain*4.3));
                 float bone=smoothstep(.52,.71,c.g)*smoothstep(.62,.81,c.r)*smoothstep(.5,.58,c.b);
@@ -75,6 +82,7 @@ Shader "DeadlyJenga/Fossil Basin"
                 float stain=smoothstep(.38,.78,noise(grain*1.6+noise(grain*5)*.3));
                 // Oxidized teal: deeper and greener than the old candy cyan.
                 float teal=saturate((min(c.g,c.b)-c.r-.15)*5);
+                float clay=smoothstep(.19,.34,c.r-c.g)*smoothstep(.49,.73,c.r)*(1-smoothstep(.46,.55,c.g));
                 c=lerp(c,c*float3(1.42,.89,.84),teal);
                 // Lantern glass (warm yellow, little blue) glows.
                 float glass=smoothstep(.95,.99,c.r)*smoothstep(.78,.82,c.g)*(1-smoothstep(.5,.58,c.b));
@@ -87,18 +95,39 @@ Shader "DeadlyJenga/Fossil Basin"
                 #if !defined(UNITY_COLORSPACE_GAMMA)
                 pigment=SRGBToLinear(pigment);
                 #endif
+                // The Blender material uses object-space mineral color at 3.5 and bump at 28.
+                float mineralRamp=smoothstep(.3,.7,.72*noise(grain*3.5)+.28*weather);
+                float3 mineralColor=lerp(float3(.50,.47,.40),float3(.78,.73,.62),mineralRamp);
+                float broadFade=1-smoothstep(.34,1.1,length(fwidth(grain))*7);
+                float fineFade=1-smoothstep(.34,1.1,length(fwidth(grain))*28);
+                float height=(weather-.5)*.065*broadFade+(fine-.5)*.012*fineFade;
+                float3 dx=ddx(i.world),dy=ddy(i.world);
+                float3 reliefNormal=boneNormal(n,dx,dy,height);
+                // Negative normal divergence marks recessed parts of the curved bone.
+                float curvature=dot(ddx(n),dx)/max(dot(dx,dx),1e-5)+dot(ddy(n),dy)/max(dot(dy,dy),1e-5);
+                float crevice=smoothstep(.12,1.4,-curvature);
+                float3 litNormal=normalize(lerp(n,reliefNormal,bone*.72));
+                float ndl=dot(litNormal,light);
+                float key=saturate(ndl)*(.22+.78*shadow);
+                float skyward=.5+.5*litNormal.y;
                 float3 ambient=float3(.40,.52,1)*.34*skyward+float3(1,.51,.28)*.24*(1.15-skyward);
+                // Keep bounce in cast shadows while separating the shaded sides of clay and teal blocks.
+                ambient*=1-max(clay*(1-glass),teal)*(.20*(1-saturate(ndl))+.18*(1-shadow));
                 // Bones wrap the light softly, so their shaded side stays cream.
-                float wrap=saturate((ndl+.64)/1.64)*(.48+.52*shadow);
-                float3 keyColor=lerp(float3(1.15,.79,.49),float3(.77,.58,.52),bone);
-                float3 lit=pigment*(ambient+lerp(key,wrap,bone*.6)*keyColor+bone*float3(.23,.20,.17))*(.94+.09*patina);
-                float glossy=lerp(.06,.09,bone)*pow(saturate(dot(n,normalize(light-ray))),24)*shadow;
+                float wrap=saturate((ndl+.50)/1.50)*(.40+.60*shadow);
+                float3 keyColor=lerp(float3(1.15,.79,.49),float3(.77,.66,.65),bone);
+                float3 lit=pigment*(ambient+lerp(key,wrap,bone*.48)*keyColor+bone*float3(.22,.21,.20))*(.94+.09*patina);
+                float glossy=lerp(.06,.055,bone)*pow(saturate(dot(litNormal,normalize(light-ray))),24)*shadow;
                 float3 surface=lit+glossy*float3(1,.7,.45);
                 // Roll off lit ivory above the shade range, preserving its color ratios.
                 float peak=max(surface.r,max(surface.g,surface.b));
                 float excess=max(0,peak-.35);
                 float rolloff=excess-(excess/(1+5.5*excess));
                 surface*=1-bone*rolloff/max(peak,.001);
+                // Keep the mineral variation visible through the highlight shoulder.
+                float3 relief=mineralColor/float3(.64,.60,.51);
+                relief*=1-.28*crevice-.10*(1-shadow);
+                surface*=lerp(1,relief,bone*.74);
                 return half4(surface+glass*pigment*1.8,1);
             }
             ENDHLSL
