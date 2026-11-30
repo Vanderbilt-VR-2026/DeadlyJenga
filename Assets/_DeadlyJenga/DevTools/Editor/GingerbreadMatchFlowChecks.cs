@@ -22,7 +22,9 @@ namespace DeadlyJenga.DevTools.Editor
     {
         const string Key = "GingerbreadMatchFlowChecks", MapId = "mode-gingerbread-kingdom";
         static bool Imported => SessionState.GetBool(Key + "Import", true);
-        static string Folder => Imported ? "Logs/Captures/GingerbreadMatchFlow" : "Logs/Captures/GingerbreadStandardReference";
+        static bool VisualOnly => SessionState.GetBool(Key + "VisualOnly", false);
+        static string Folder => !Imported ? "Logs/Captures/GingerbreadStandardReference"
+            : VisualOnly ? "Logs/Captures/GingerbreadImportedReference" : "Logs/Captures/GingerbreadMatchFlow";
         const int ExpectedBodies = 457;
         static int errors; static bool failed;
         static Camera camera;
@@ -32,12 +34,15 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void Run() => RunLayout(true);
 
+        public static void RunImportedReference() => RunLayout(true, visualOnly: true);
+
         public static void RunStandardReference() => RunLayout(false);
 
-        static void RunLayout(bool imported)
+        static void RunLayout(bool imported, bool visualOnly = false)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Start in Edit Mode");
             SessionState.SetBool(Key + "Import", imported);
+            SessionState.SetBool(Key + "VisualOnly", visualOnly);
             Directory.CreateDirectory(Folder);
             var layout = imported ? "Blender physics import" : "default playable layout";
             File.WriteAllText(Report, $"Gingerbread Kingdom ({layout}): Lobby.unity -> match settings -> Game.unity round\n");
@@ -195,6 +200,16 @@ namespace DeadlyJenga.DevTools.Editor
             }
             else Views(map, "intact");
             SpillCount(map, "intact");
+            if (VisualOnly || !Imported)
+            {
+                var ground = map.GetComponentsInChildren<MeshRenderer>();
+                Check(ground.Any(r => r.name == "Ground window spill" && r.enabled && r.sharedMaterial.shader.isSupported),
+                    "The Gingerbread ground pools render with a supported shader");
+                Check(ground.Any(r => r.sharedMaterials.Any(m => m && m.name == "Moonlit Snow" &&
+                        m.mainTexture && m.mainTexture.name == "Moonlit snow surface")),
+                    "The Moonlit Sugar snow surface is assigned on the selected map layout");
+            }
+            if (VisualOnly) yield break;
 
             // 3. Spawn where the round put the survivor, then a fall onto the lethal snow floor and the respawn.
             float water = map.WaterHeight(map.Center);

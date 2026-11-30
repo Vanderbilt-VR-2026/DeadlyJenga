@@ -32,6 +32,8 @@ namespace DeadlyJenga.CandyArt
         public int desktopLightCap=16,vrLightCap=6;
         public Shader groundSpillShader;
         [Min(0)] public float groundSpillStrength;
+        [Range(0, 24)] public int vrGroundSpillCap;
+        [Min(0)] public float groundSpillContact;
         readonly List<Light> spill=new List<Light>();
         readonly List<(MeshRenderer surface, Light window, Vector3 start)> groundSpill=new();
         Mesh groundSpillQuad;
@@ -68,7 +70,8 @@ namespace DeadlyJenga.CandyArt
         // Rebuilt when the map rebuilds (its pieces, and these lights, are destroyed).
         void RefreshSpill()
         {
-            if(!windowGlass||(!spillInVR&&(Services.Session?.IsVR??false)))return;
+            bool vr = Services.Session?.IsVR ?? false;
+            if (!windowGlass || (vr && !spillInVR && vrGroundSpillCap == 0)) return;
             if(spill.Count>0&&!spill.Exists(l=>!l))return;
             foreach(var light in spill)if(light)Destroy(light.gameObject);spill.Clear();
             ClearGroundSpill();
@@ -89,13 +92,15 @@ namespace DeadlyJenga.CandyArt
                 var go=new GameObject("Window spill");go.transform.SetParent(c.first.transform,false);go.transform.position=c.sum/c.count;
                 var light=go.AddComponent<Light>();light.type=LightType.Point;light.color=spillColor;light.range=spillRange;
                 light.intensity=spillIntensity;light.shadows=LightShadows.None;light.renderMode=LightRenderMode.ForcePixel;spill.Add(light);
-                if (c.first.bounds.min.y <= transform.position.y + 2.4f) AddGroundSpill(light);
+                light.enabled = !vr || spillInVR;
+                if (c.first.bounds.min.y <= transform.position.y + 2.4f)
+                    AddGroundSpill(light, c.first.bounds.center);
             }
             if(authoredLights==null)authoredLights=localLights;
             var all=new Light[authoredLights.Length+spill.Count];authoredLights.CopyTo(all,0);spill.CopyTo(all,authoredLights.Length);
             localLights=all;lightOrder=new int[all.Length];for(int i=0;i<lightOrder.Length;i++)lightOrder[i]=i;
         }
-        void AddGroundSpill(Light window)
+        void AddGroundSpill(Light window, Vector3 facade)
         {
             if (!groundSpillShader || groundSpillStrength <= 0f) return;
 
@@ -113,12 +118,15 @@ namespace DeadlyJenga.CandyArt
                 groundSpillQuad.RecalculateBounds();
                 groundSpillMaterial = new Material(groundSpillShader) { name = "Gingerbread snow window spill" };
                 groundSpillMaterial.SetColor("_Color", new Color(spillColor.r, spillColor.g, spillColor.b, groundSpillStrength));
+                groundSpillMaterial.SetFloat("_Contact", groundSpillContact);
             }
 
             var pool = new GameObject("Ground window spill");
             pool.transform.SetParent(transform, false);
             pool.transform.position = hit.point + Vector3.up * .027f;
-            pool.transform.localScale = Vector3.one * spillRange * .38f;
+            var away = Vector3.ProjectOnPlane(start - facade, Vector3.up);
+            if (away.sqrMagnitude > .01f) pool.transform.rotation = Quaternion.LookRotation(away);
+            pool.transform.localScale = new Vector3(.48f, 1, .35f) * spillRange;
             pool.AddComponent<MeshFilter>().sharedMesh = groundSpillQuad;
             var surface = pool.AddComponent<MeshRenderer>();
             surface.sharedMaterial = groundSpillMaterial;
@@ -180,12 +188,28 @@ namespace DeadlyJenga.CandyArt
                 var view=Services.Session?.ActiveCamera;
                 var position=view?view.transform.position:transform.position;
                 Array.Sort(lightOrder,(a,b)=>Distance(localLights[a],position).CompareTo(Distance(localLights[b],position)));
-                for(int i=0;i<lightOrder.Length;i++)if(localLights[lightOrder[i]])localLights[lightOrder[i]].enabled=i<(vr?vrLightCap:desktopLightCap)&&!lightingHazard;
+                int liveLights = 0;
+                foreach (int index in lightOrder)
+                {
+                    var light = localLights[index];
+                    if (!light) continue;
+                    bool permitted = !vr || spillInVR || !spill.Contains(light);
+                    light.enabled = permitted && liveLights < (vr ? vrLightCap : desktopLightCap) && !lightingHazard;
+                    if (light.enabled) liveLights++;
+                }
+                if (vr && vrGroundSpillCap > 0)
+                    groundSpill.Sort((a,b) => Distance(a.window, position).CompareTo(Distance(b.window, position)));
             }
             if(lightingHazard)foreach(var light in localLights)if(light)light.enabled=false;
+            int visiblePools = 0;
             foreach (var pool in groundSpill)
-                if (pool.surface) pool.surface.enabled = !vr && !lightingHazard && pool.window && pool.window.enabled &&
+            {
+                if (!pool.surface) continue;
+                pool.surface.enabled = !lightingHazard && pool.window &&
+                    (!vr || visiblePools < vrGroundSpillCap) &&
                     (pool.window.transform.position - pool.start).sqrMagnitude < 2.25f;
+                if (pool.surface.enabled) visiblePools++;
+            }
             if(keyLight)keyLight.enabled=!environments.Exists(s=>s.sun);
             foreach(var item in hidden)if(item.renderer)item.renderer.enabled=false;
         }
