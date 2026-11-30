@@ -40,7 +40,7 @@ namespace DeadlyJenga.CastlePrototype
                     Vector3 a=V(s*2.10f,.44f,-2.64f),b=V(0,2.16f,-2.64f);
                     m.Face(Caramel,a,b,V(0,.44f,-2.64f));
                     m.Face(Caramel,V(0,.44f,-2.64f),b,a);
-                    m.Line(Ice,a,b,.20f);
+                    m.Pipe(Ice,a,b,.20f);
                     for(int k=0;k<5;k++)
                     {
                         float t=(k+.3f)/5;
@@ -68,7 +68,7 @@ namespace DeadlyJenga.CastlePrototype
                 for(int i=0;i<12;i+=2)
                 {
                     float a=i*Mathf.PI/6;
-                    m.Line(Ice,V(r*Mathf.Cos(a),.39f,r*Mathf.Sin(a)),V(0,peak+.4f,0),.09f);
+                    m.Pipe(Ice,V(r*Mathf.Cos(a),.39f,r*Mathf.Sin(a)),V(0,peak+.4f,0),.09f);
                 }
                 m.Ring(Gold,V(0,peak+.34f,0),.15f,.04f,.49f);
             });

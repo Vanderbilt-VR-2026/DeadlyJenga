@@ -58,6 +58,7 @@ MonoBehaviour:
   - {fileID: 2100000, guid: c59ed7af29024625a4cba5e79cde806c, type: 2}
   - {fileID: 2100000, guid: c59ed7af29024625a4cba5e79cde806c, type: 2}
   - {fileID: 2100000, guid: 282ce2729c2c4b59a6b3ba58b5e0a27d, type: 2}
+  - {fileID: 2100000, guid: c472331e02274129a47816f97cfeaa5b, type: 2}
   friction: {fileID: 13400000, guid: 194d9f5483b630840955a7f1d488ab6f, type: 2}
 --- !u!114 &3084828545915345650
 MonoBehaviour:
@@ -81,7 +82,8 @@ MonoBehaviour:
   ambientGround: {r: 0.21, g: 0.16, b: 0.14, a: 1}
   moonColor: {r: 0.72, g: 0.85, b: 1, a: 1}
   moonIntensity: 0.87
-  moonAngles: {x: 38, y: -25, z: 0}
+  desktopShadowDistance: 130
+  moonAngles: {x: 23, y: -29, z: 0}
   windowGlass: {fileID: 2100000, guid: c59ed7af29024625a4cba5e79cde806c, type: 2}
   spillColor: {r: 1, g: 0.78, b: 0.47, a: 1}
   spillRange: 9

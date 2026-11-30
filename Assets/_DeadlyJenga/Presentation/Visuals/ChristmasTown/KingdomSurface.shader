@@ -35,7 +35,7 @@ Shader "DeadlyJenga/Gingerbread Kingdom/Surface"
             #pragma shader_feature_local_fragment _EMISSION
             #pragma shader_feature_local_fragment _METALLICSPECGLOSSMAP
             #pragma shader_feature_local_fragment _OCCLUSIONMAP
-            #pragma shader_feature_local_fragment _ _KINGDOM_SNOW _KINGDOM_ICING _KINGDOM_PINE
+            #pragma shader_feature_local_fragment _ _KINGDOM_SNOW _KINGDOM_ICING _KINGDOM_PINE _KINGDOM_CANDY
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
             #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
@@ -54,7 +54,7 @@ Shader "DeadlyJenga/Gingerbread Kingdom/Surface"
 
             half3 ScenicMoonlight(inout InputData input, inout SurfaceData surface)
             {
-            #if defined(_KINGDOM_SNOW) || defined(_KINGDOM_ICING) || defined(_KINGDOM_PINE)
+            #if defined(_KINGDOM_SNOW) || defined(_KINGDOM_ICING) || defined(_KINGDOM_PINE) || defined(_KINGDOM_CANDY)
                 Light moon = GetMainLight(input.shadowCoord);
                 half3 n = input.normalWS;
                 half sky = saturate(n.y * .60 + .40);
@@ -74,8 +74,15 @@ Shader "DeadlyJenga/Gingerbread Kingdom/Surface"
                 return surface.albedo * half3(.027, .15, .28) * lit * (.28 + sky * .30 + edge * .28 + mantle * ground * .23);
             #elif defined(_KINGDOM_ICING)
                 half sheen = saturate(dot(n, moon.direction) * .55 + .45);
-                surface.smoothness = saturate(surface.smoothness * 1.12 + sheen * .08);
+                surface.albedo = lerp(surface.albedo, half3(.96, .90, .82), .16);
+                surface.smoothness = saturate(surface.smoothness * 1.14 + sheen * .13);
                 return surface.albedo * half3(.023, .09, .16) * lit * (.20 + sheen * .38 + edge * .62);
+            #elif defined(_KINGDOM_CANDY)
+                half3 halfway = SafeNormalize(moon.direction + input.viewDirectionWS);
+                half glaze = pow(saturate(dot(n, halfway)), 22);
+                half peak = max(surface.albedo.r, max(surface.albedo.g, surface.albedo.b));
+                surface.albedo *= lerp(1.06, 1.24, saturate(peak));
+                return (surface.albedo * (.08 + .16 * sky) + half3(.21, .29, .44) * glaze) * lit;
             #else
                 half branches = saturate(dot(n, moon.direction) * .63 + .37);
                 return half3(.004, .055, .086) * lit * sky * (.27 + branches * .49 + edge * .38);
@@ -101,6 +108,8 @@ Shader "DeadlyJenga/Gingerbread Kingdom/Surface"
                     localWarmth = intensity;
                 #if defined(_KINGDOM_PINE)
                     intensity *= .20;
+                #elif defined(_KINGDOM_CANDY)
+                    intensity *= .42;
                 #endif
                     half3 warmth = half3(1, .64, .31);
 

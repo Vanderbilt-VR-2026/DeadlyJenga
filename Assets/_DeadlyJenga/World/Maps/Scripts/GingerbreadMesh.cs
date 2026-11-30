@@ -53,6 +53,28 @@ namespace DeadlyJenga.CastlePrototype
             Vector3 delta=b-a;
             Box(color,(a+b)*.5f,new Vector3(width,width,delta.magnitude+width*.25f),Quaternion.LookRotation(delta));
         }
+        internal void Pipe(int color, Vector3 a, Vector3 b, float width)
+        {
+            const int sides = 10;
+            Vector3 axis = (b - a).normalized;
+            var crossSection = Quaternion.LookRotation(axis);
+            Vector3 start = a - axis * (width * .125f);
+            Vector3 end = b + axis * (width * .125f);
+            float radius = width * .5f;
+            Vector3 Rim(int segment)
+            {
+                float angle = segment * (2 * Mathf.PI / sides);
+                return crossSection * new Vector3(Mathf.Cos(angle) * radius, Mathf.Sin(angle) * radius, 0);
+            }
+            for (int i = 0; i < sides; i++)
+            {
+                var from = Rim(i);
+                var to = Rim(i + 1);
+                Face(color, start + from, start + to, end + to, end + from);
+                Face(color, start, start + to, start + from);
+                Face(color, end, end + from, end + to);
+            }
+        }
         internal Mesh Mount(Transform root, Material[] palette)
         {
             var mesh=new Mesh{name=root.name,indexFormat=vertices.Count>65535?IndexFormat.UInt32:IndexFormat.UInt16};
@@ -62,7 +84,7 @@ namespace DeadlyJenga.CastlePrototype
             {
                 mesh.SetTriangles(entry.Value,materials.Count); materials.Add(palette[entry.Key]);
             }
-            mesh.RecalculateNormals(); mesh.RecalculateBounds();
+            mesh.RecalculateNormals(); mesh.RecalculateTangents(); mesh.RecalculateBounds();
             var visual=new GameObject("Visual");visual.transform.SetParent(root,false);
             visual.AddComponent<MeshFilter>().sharedMesh=mesh;
             visual.AddComponent<MeshRenderer>().sharedMaterials=materials.ToArray();

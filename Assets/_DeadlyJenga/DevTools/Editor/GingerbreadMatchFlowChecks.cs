@@ -216,6 +216,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(windowField && Shader.GetGlobalFloat("_KingdomWindowStrength") > 0 &&
                     surfaceShader && surfaceShader.isSupported && !ShaderUtil.ShaderHasError(surfaceShader),
                     "The Gingerbread surface shader and directional window field loaded");
+                CheckFinishMaps(ground, map.SafeSpawnPoint());
             }
             if (VisualOnly) yield break;
 
@@ -397,6 +398,47 @@ namespace DeadlyJenga.DevTools.Editor
             int bad = renderers.Count(r => r.sharedMaterials.Any(m => !m || !m.shader || !m.shader.isSupported || m.shader.name.Contains("Error")));
             int empty = map.GetComponentsInChildren<MeshFilter>().Count(f => !f.sharedMesh || f.sharedMesh.vertexCount == 0);
             Check(renderers.Length > (Imported ? 900 : 0) && bad == 0 && empty == 0, $"rendered materials in the match: {renderers.Length} renderers, {bad} bad materials, {empty} empty meshes");
+        }
+
+        static void CheckFinishMaps(MeshRenderer[] renderers, Vector3 spawn)
+        {
+            var surfaces = renderers.SelectMany(r => r.sharedMaterials).Where(m => m).Distinct().ToArray();
+            foreach (string finish in new[] { "Moonlit Roof Tile", "Moonlit Icing", "Moonlit Biscuit", "Cherry Hard Candy" })
+            {
+                var material = surfaces.FirstOrDefault(m => m.name == finish);
+                Check(material, finish + " is bound to visible geometry");
+                if (!material) continue;
+                foreach (string slot in new[] { "_BaseMap", "_BumpMap" })
+                {
+                    var texture = material.GetTexture(slot);
+                    var path = AssetDatabase.GetAssetPath(texture);
+                    var importer = AssetImporter.GetAtPath(path) as TextureImporter;
+                    Check(importer && texture, finish + " has a texture in " + slot);
+                    if (!importer || !texture) continue;
+                    importer.GetSourceTextureWidthAndHeight(out int width, out int height);
+                    int Target(string platform)
+                    {
+                        var settings = importer.GetPlatformTextureSettings(platform);
+                        return settings.overridden ? settings.maxTextureSize : importer.GetDefaultPlatformTextureSettings().maxTextureSize;
+                    }
+                    int pc = Target("Standalone"), android = Target("Android");
+                    File.AppendAllText(Report, $"TEXTURE {finish} {slot} {System.IO.Path.GetFileName(path)} " +
+                        $"source={width}x{height} editor={texture.width}x{texture.height} " +
+                        $"editorTarget={EditorUserBuildSettings.activeBuildTarget} standaloneCap={pc} androidCap={android}\n");
+                    int target = EditorUserBuildSettings.activeBuildTarget == BuildTarget.Android ? android : pc;
+                    Check(width == 4096 && height == 4096 && pc == 4096 && android == 1024 &&
+                        texture.width == target && texture.height == target, finish + " imports its authored 4K " + slot + " at the target tier");
+                }
+            }
+
+            var roof = renderers.Where(r => r.sharedMaterials.Any(m => m && m.name == "Moonlit Roof Tile"))
+                .OrderBy(r => (r.bounds.center - spawn).sqrMagnitude).FirstOrDefault();
+            if (!roof) return;
+            var center = roof.bounds.center;
+            var direction = Vector3.ProjectOnPlane(spawn - center, Vector3.up).normalized;
+            var eye = center + direction * Mathf.Max(5.5f, roof.bounds.extents.magnitude + 2);
+            eye.y = spawn.y + 1.6f;
+            Shot(Imported ? "14-intact-roof-material" : "13-standard-roof-material", eye, center, 54);
         }
 
         static void Shot(string name, Vector3 eye, Vector3 look, float fov)

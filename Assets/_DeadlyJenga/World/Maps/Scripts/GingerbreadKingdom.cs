@@ -10,6 +10,8 @@ namespace DeadlyJenga.CastlePrototype
         public Material[] finishes;
         public PhysicsMaterial friction;
         const int Biscuit=0, Caramel=1, Cocoa=2, Ice=3, Snow=4, Pink=5, Violet=6, Red=7, Green=8, Glow=9, Gold=10, Stone=11;
+        const int RoofTile = 12;
+        int RoofFinish => finishes.Length > RoofTile && finishes[RoofTile] ? RoofTile : Cocoa;
         readonly List<Rigidbody> pieces=new();
         readonly List<Mesh> meshes=new();
         readonly Collider[] fallen=new Collider[128];

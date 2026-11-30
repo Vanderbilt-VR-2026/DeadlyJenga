@@ -20,6 +20,7 @@ namespace DeadlyJenga.CandyArt
         public Color ambientSky=new Color(.32f,.4f,.65f),ambientEquator=new Color(.36f,.32f,.43f),ambientGround=new Color(.19f,.14f,.23f);
         public Color moonColor=new Color(.68f,.77f,1);
         public float moonIntensity=.85f;
+        [Min(0)] public float desktopShadowDistance;
         public Vector3 moonAngles=new Vector3(27,-35,0);
         // Warm light spilling from windows that use this glass material (none = no spill lights).
         public Material windowGlass;
@@ -53,6 +54,9 @@ namespace DeadlyJenga.CandyArt
         readonly List<HiddenRenderer> hidden=new List<HiddenRenderer>();
         readonly List<EnvironmentState> environments=new List<EnvironmentState>();
         readonly Dictionary<UniversalAdditionalCameraData,bool> cameras=new Dictionary<UniversalAdditionalCameraData,bool>();
+        Camera shadowCamera;
+        UniversalRenderPipelineAsset shadowPipeline;
+        float previousShadowDistance;
         Material previousSky;
         bool previousFog,captured;
         Color previousFogColor,previousSkyColor,previousEquator,previousGround;
@@ -199,6 +203,11 @@ namespace DeadlyJenga.CandyArt
         void OnEnable()
         {
             if(!Application.isPlaying)return;
+            if (desktopShadowDistance > 0)
+            {
+                RenderPipelineManager.beginCameraRendering += ExtendCameraShadows;
+                RenderPipelineManager.endCameraRendering += EndCameraShadows;
+            }
             if (!desktopGrade && desktopWindowBloom > 0)
             {
                 generatedGrade = gameObject.AddComponent<Volume>();
@@ -217,6 +226,28 @@ namespace DeadlyJenga.CandyArt
             previousAmbientMode=RenderSettings.ambientMode;previousSkyColor=RenderSettings.ambientSkyColor;
             previousEquator=RenderSettings.ambientEquatorColor;previousGround=RenderSettings.ambientGroundColor;captured=true;nextFind=0;
             lightOrder=new int[localLights.Length];for(int i=0;i<lightOrder.Length;i++)lightOrder[i]=i;
+        }
+        void ExtendCameraShadows(ScriptableRenderContext context, Camera camera)
+        {
+            if (shadowCamera || camera.cameraType != CameraType.Game || camera.stereoEnabled ||
+                (Services.Session?.IsVR ?? false) || GraphicsSettings.currentRenderPipeline is not UniversalRenderPipelineAsset pipeline ||
+                pipeline.shadowDistance >= desktopShadowDistance) return;
+            shadowCamera = camera;
+            shadowPipeline = pipeline;
+            previousShadowDistance = pipeline.shadowDistance;
+            pipeline.shadowDistance = desktopShadowDistance;
+        }
+
+        void EndCameraShadows(ScriptableRenderContext context, Camera camera)
+        {
+            if (camera == shadowCamera) RestoreCameraShadows();
+        }
+
+        void RestoreCameraShadows()
+        {
+            if (shadowPipeline) shadowPipeline.shadowDistance = previousShadowDistance;
+            shadowPipeline = null;
+            shadowCamera = null;
         }
         void LateUpdate()
         {
@@ -291,6 +322,9 @@ namespace DeadlyJenga.CandyArt
         }
         void OnDisable()
         {
+            RenderPipelineManager.beginCameraRendering -= ExtendCameraShadows;
+            RenderPipelineManager.endCameraRendering -= EndCameraShadows;
+            RestoreCameraShadows();
             if(!captured)return;
             foreach(var light in spill)if(light)Destroy(light.gameObject);spill.Clear();
             ClearGroundSpill();
