@@ -172,9 +172,12 @@ namespace DeadlyJenga.DevTools.Editor
             camera = new GameObject("Needlefrost check camera").AddComponent<Camera>();
             camera.enabled = false; camera.farClipPlane = 1500; camera.nearClipPlane = .05f;
 
-            // 3. Untouched stand: the joints calibrate during the first 2.5 s, then 20 s with nothing touching the castle.
-            Begin(); yield return Wait(3); Timed("settle");
-            Check(castle.Settled, "The imported joints finished calibrating");
+            // 3. Untouched stand: first wait for calibration, then keep the structure untouched for 20 seconds.
+            Begin();
+            for (until = Time.realtimeSinceStartup + 120; !castle.Settled && Time.realtimeSinceStartup < until;)
+                yield return null;
+            Timed("settle");
+            Check(castle.Settled, $"The imported joints finished calibrating ({castle.LimitsAboveBlender} limits above Blender's nominal load estimate)");
             var authored = Pieces(map).Select(p => (body: p.Body, name: p.name,
                 start: castle.transform.TransformPoint(p.AuthoredLocalPosition))).ToArray();
             StandPositions(authored, "after calibration");
@@ -256,7 +259,7 @@ namespace DeadlyJenga.DevTools.Editor
                 .OrderByDescending(x => x.distance).ToArray();
             int over2 = moved.Count(x => x.distance > 2);
             Line($"AUTHORED {phase}: moved>2m={over2} of {authored.Length}");
-            foreach (var x in moved.Take(20))
+            foreach (var x in moved.TakeWhile(x => x.distance > 2).Take(100))
                 Line($"  authored displacement {x.distance:F2} m {x.name}: {x.start} -> {x.end}");
             return over2;
         }

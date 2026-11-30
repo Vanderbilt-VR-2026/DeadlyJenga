@@ -15,7 +15,7 @@ namespace DeadlyJenga.CastlePrototype
     {
         public static bool Enabled;
         const string LayoutFile = "NeedlefrostBlenderCastle", MeshFile = "NeedlefrostBlenderCastleMeshes";
-        const float SettleSeconds = 2.5f, LoadMargin = 3f, JointFloor = 15f;
+        const float SettleSeconds = 5f, LoadMargin = 3f, JointFloor = 15f;
         static readonly string[] LandingWords = { "landing", "court", "terrace", "deck", "plaza", "shelf slab", "refuge" };
 
         [Serializable] sealed class BoxSpec { public Vector3 p, size, forward, up; }
@@ -29,7 +29,7 @@ namespace DeadlyJenga.CastlePrototype
             public string source; public float blenderHz; public Vector3 bodyMin, bodyMax;
             public Colour[] palette; public BodySpec[] bodies; public StaticSpec[] statics; public JointSpec[] joints; public PairSpec[] ignores;
         }
-        sealed class Glue { public FixedJoint joint; public float floor, cap, load, twist; }
+        sealed class Glue { public FixedJoint joint; public float floor, nominalLimit, load, twist; }
 
         readonly List<Glue> glue = new();
         readonly List<Mesh> meshes = new();
@@ -44,6 +44,7 @@ namespace DeadlyJenga.CastlePrototype
         public int StaticCount { get; private set; }
         public int VisualCount { get; private set; }
         public bool Settled => settleAt <= 0;
+        public int LimitsAboveBlender { get; private set; }
 
         // Builds the castle under root and adds every dynamic piece to bodies. Returns null when the files are missing.
         public static NeedlefrostBlenderCastle Build(Transform root, List<Rigidbody> bodies, Material ice, PhysicsMaterial friction, bool replica)
@@ -76,23 +77,23 @@ namespace DeadlyJenga.CastlePrototype
             }
             foreach (var spec in layout.statics) Static(spec, shapes, friction);
             StaticCount = layout.statics.Length;
+            FitBearingSeats(built, ice, friction);
+            Physics.SyncTransforms();
+            var shapeBounds = new Bounds[built.Length];
+            for (int i = 0; i < built.Length; i++)
+            {
+                shapeBounds[i] = built[i].shapes[0].bounds;
+                foreach (var shape in built[i].shapes) shapeBounds[i].Encapsulate(shape.bounds);
+            }
             foreach (var j in layout.joints)
             {
                 var a = built[j.a].rigid; var b = built[j.b].rigid;
                 var at = transform.TransformPoint(j.at);
-                var joint = a.gameObject.AddComponent<FixedJoint>();
-                joint.autoConfigureConnectedAnchor = false;
-                joint.connectedBody = b;
-                joint.anchor = a.transform.InverseTransformPoint(at);
-                joint.connectedAnchor = b.transform.InverseTransformPoint(at);
-                joint.enableCollision = j.collide; joint.enablePreprocessing = false;
-                joint.massScale = Mathf.Min(1, 10 * a.mass / b.mass);
-                joint.connectedMassScale = Mathf.Min(1, 10 * b.mass / a.mass);
-                // Blender breaks on impulse per substep, PhysX on force. Unbreakable while the castle settles.
-                float lighter = Mathf.Min(a.mass, b.mass);
-                float cap = j.impulse < 0 ? float.PositiveInfinity : j.impulse * layout.blenderHz;
-                joint.breakForce = joint.breakTorque = float.PositiveInfinity;
-                glue.Add(new Glue { joint = joint, cap = cap, floor = Mathf.Min(cap, JointFloor * 9.81f * lighter) });
+                // The export used centre midpoints. On long decks that puts a voussoir's weld metres outside the stone.
+                var seatA = shapeBounds[j.a].ClosestPoint(at);
+                var seatB = shapeBounds[j.b].ClosestPoint(at);
+                float limit = j.impulse < 0 ? float.PositiveInfinity : j.impulse * layout.blenderHz;
+                Join(a, b, (seatA + seatB) * .5f, limit, j.collide);
             }
             // Pieces Blender let pass through each other (carved into one another) ignore each other here too.
             foreach (var pair in layout.ignores)
@@ -106,6 +107,84 @@ namespace DeadlyJenga.CastlePrototype
                     bounds.Encapsulate(transform.InverseTransformPoint(s.bounds.max));
                 }
             LocalBounds = bounds;
+        }
+
+        void Join(Rigidbody a, Rigidbody b, Vector3 at, float nominalLimit, bool collide)
+        {
+            var joint = a.gameObject.AddComponent<FixedJoint>();
+            joint.autoConfigureConnectedAnchor = false;
+            joint.connectedBody = b;
+            joint.anchor = a.transform.InverseTransformPoint(at);
+            joint.connectedAnchor = b.transform.InverseTransformPoint(at);
+            joint.enableCollision = collide;
+            joint.enablePreprocessing = false;
+            joint.massScale = Mathf.Min(1, 10 * a.mass / b.mass);
+            joint.connectedMassScale = Mathf.Min(1, 10 * b.mass / a.mass);
+            joint.breakForce = joint.breakTorque = float.PositiveInfinity;
+            float floor = JointFloor * 9.81f * Mathf.Min(a.mass, b.mass);
+            glue.Add(new Glue { joint = joint, nominalLimit = nominalLimit, floor = floor });
+        }
+
+        void FitBearingSeats(NeedlefrostPiece[] pieces, Material ice, PhysicsMaterial friction)
+        {
+            var named = new Dictionary<string, NeedlefrostPiece>(pieces.Length);
+            foreach (var piece in pieces) named.Add(piece.name, piece);
+
+            // These seats bridge measured gaps in the v18 colliders. They move with the upper members.
+            void Seat(string member, string support, float x, float z, float bottom, float top, float width)
+            {
+                var upper = named[member];
+                if (top - bottom > .025f)
+                    BearingBox(upper, new Vector3(x, (bottom + top) * .5f, z),
+                        new Vector3(width, top - bottom, width), ice, friction);
+                var lower = named[support];
+                var anchor = transform.TransformPoint(new Vector3(x, bottom, z));
+                Join(upper.Body, lower.Body, anchor, 30 * 9.81f * Mathf.Min(upper.Body.mass, lower.Body.mass), true);
+            }
+
+            Seat("Terrace crystal 0", "Ice block t1 -8,-2", -47.016f, 1.131f, 2.383f, 2.486f, .35f);
+            Seat("Terrace crystal 1", "Ice block t2 6,-2", 36.683f, 2.365f, 7.36f, 7.481f, .35f);
+            Seat("Terrace crystal 2", "Ice block t2 7,-2", 40.407f, 2.483f, 7.401f, 7.47f, .35f);
+            Seat("Terrace crystal 3", "Ice block t2 4,4", 25.56f, 39.293f, 7.392f, 7.479f, .35f);
+            Seat("Terrace crystal 4", "Ice pier • support for Terrace crystal 4", 36.794f, 36.362f, 7.292f, 7.433f, .45f);
+            Seat("Terrace crystal 6", "Ice block t2 -2,6", -14.415f, 49.177f, 7.351f, 7.44f, .35f);
+            Seat("Terrace crystal 7", "Ice block t2 7,0", 39.644f, 16.805f, 7.264f, 7.452f, .35f);
+            Seat("Terrace crystal 8", "Ice block t1 -2,8", -10.932f, 62.679f, 2.375f, 2.474f, .35f);
+            Seat("Terrace crystal 10", "Ice block t2 5,4", 29.42f, 37.819f, 7.251f, 7.416f, .35f);
+            Seat("Terrace crystal 11", "Ice block t1 -4,6", -26.61f, 49.778f, 2.356f, 2.493f, .35f);
+            Seat("West terrace shelter pillar -2,1.6", "Ice block t2 -5,-4", -32.495f, -11.166f, 7.467f, 8f, .8f);
+            Seat("West terrace shelter pillar 2,-1.6", "Ice block t2 -5,-4", -27.85f, -12.64f, 7.467f, 8f, .65f);
+            Seat("West terrace shelter pillar 2,1.6", "Ice block t2 -5,-4", -28.562f, -9.777f, 7.467f, 8f, .8f);
+            Seat("East terrace shelter pillar -2,-1.6", "Ice block t2 5,-5", 29.505f, -14.938f, 7.228f, 8f, .8f);
+            Seat("East terrace shelter pillar 2,1.6", "Ice block t2 6,-4", 34.383f, -12.881f, 8f, 8f, .8f);
+            Seat("Ice pier • support for Outer coast • inhabited ice arcade.002",
+                "West sheltered parapet • separate deck block.003", -164.278f, 3.196f, 8.288f, 8.288f, 1f);
+
+            const string ledge = "Terrace ledge -23,5,0-1";
+            const string pier = "Ice pier • support for " + ledge;
+            // This ledge's short pier overhangs the sloping terrace. Continue it to a discrete seabed pad.
+            BearingBox(named[pier], new Vector3(-138f, -2.9475f, 26.1f), new Vector3(3.2f, 8.125f, 1.2f), ice, friction);
+            var seabed = new GameObject("Seabed pad • west terrace ledge") { layer = Layers.Block };
+            seabed.transform.SetParent(transform, false);
+            seabed.transform.localPosition = new Vector3(-138f, -7.21f, 26.1f);
+            var pad = seabed.AddComponent<BoxCollider>();
+            pad.size = new Vector3(3.4f, .4f, 1.4f);
+            pad.sharedMaterial = friction;
+            pad.excludeLayers = 1 << Layers.Survivor;
+            Seat(ledge, pier, -138f, 26.1f, 2.851f, 2.851f, 1f);
+        }
+
+        void BearingBox(NeedlefrostPiece member, Vector3 centre, Vector3 size, Material ice, PhysicsMaterial friction)
+        {
+            var footing = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            footing.name = "Bearing ice";
+            footing.layer = Layers.Block;
+            footing.transform.SetParent(member.Visual, false);
+            footing.transform.localPosition = centre - member.AuthoredLocalPosition;
+            footing.transform.localScale = size;
+            footing.GetComponent<MeshRenderer>().sharedMaterial = ice;
+            Shape(member, footing.GetComponent<BoxCollider>(), friction);
+            member.Body.mass += 920 * size.x * size.y * size.z;
         }
 
         NeedlefrostPiece Body(BodySpec spec, List<(Mesh mesh, int[] colours)> shapes, PhysicsMaterial friction, bool replica)
@@ -222,10 +301,10 @@ namespace DeadlyJenga.CastlePrototype
 
         void FixedUpdate()
         {
-            // Joints cannot break while the freshly built castle settles. During the last second each records the
-            // load it carries; it then breaks at three times that load (at least a light floor, never above Blender's).
+            // Sample after the initial contact impulse and while the heavy joints settle.
+            // Blender's nominal limits cannot cap a joint below the rest load that PhysX actually measures.
             if (settleAt <= 0) return;
-            if (Time.time >= settleAt - 1f)
+            if (Time.time >= settleAt - 3f)
                 foreach (var g in glue)
                     if (g.joint) { g.load = Mathf.Max(g.load, g.joint.currentForce.magnitude); g.twist = Mathf.Max(g.twist, g.joint.currentTorque.magnitude); }
             if (Time.time < settleAt) return;
@@ -233,8 +312,11 @@ namespace DeadlyJenga.CastlePrototype
             foreach (var g in glue)
                 if (g.joint)
                 {
-                    g.joint.breakForce = Mathf.Min(g.cap, Mathf.Max(g.floor, g.load * LoadMargin));
-                    g.joint.breakTorque = Mathf.Min(g.cap, Mathf.Max(g.floor * .75f, g.twist * LoadMargin));
+                    float safeForce = g.load * LoadMargin;
+                    float safeTorque = g.twist * LoadMargin;
+                    if (safeForce > g.nominalLimit || safeTorque > g.nominalLimit) LimitsAboveBlender++;
+                    g.joint.breakForce = Mathf.Max(safeForce, Mathf.Min(g.floor, g.nominalLimit));
+                    g.joint.breakTorque = Mathf.Max(safeTorque, Mathf.Min(g.floor * .75f, g.nominalLimit));
                 }
         }
 
