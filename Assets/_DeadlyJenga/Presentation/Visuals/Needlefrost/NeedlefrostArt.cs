@@ -27,6 +27,8 @@ namespace DeadlyJenga.Polar
         readonly Vector3[] offsets=new Vector3[4];
         readonly Vector4[] lamps=new Vector4[4];
         Mesh seaMesh, bergMesh;
+        MeshFilter bergFilter;
+        Rect iceExclusion;
         GameObject scenery;
         CandyEnvironment environment;
         bool oldLighting;
@@ -46,16 +48,18 @@ namespace DeadlyJenga.Polar
             foam=new Material(waterShader);foam.SetFloat("_ContactFoam",1);
             foamMesh=new Mesh{name="Foam around immersed ice"};foamMesh.MarkDynamic();
             Render("Ice contact foam",foamMesh,foam);
-            bergMesh=Icebergs();
-            Render("Offshore ice field",bergMesh,icebergMaterial);
+            bergFilter=Render("Offshore ice field",null,icebergMaterial);
+            RefreshIcebergs();
             Apply();
         }
 
-        void Render(string label,Mesh mesh,Material material)
+        MeshFilter Render(string label,Mesh mesh,Material material)
         {
             var go=new GameObject(label);go.transform.SetParent(scenery.transform,false);
-            go.AddComponent<MeshFilter>().sharedMesh=mesh;
+            var filter=go.AddComponent<MeshFilter>();
+            filter.sharedMesh=mesh;
             go.AddComponent<MeshRenderer>().sharedMaterial=material;
+            return filter;
         }
 
         void LateUpdate()
@@ -87,6 +91,7 @@ namespace DeadlyJenga.Polar
             if(revision!=foamRevision)
             {
                 foamRevision=revision;iceContacts.Clear();
+                RefreshIcebergs();
                 BindPracticals();
                 BindChandeliers();
                 foreach(var body in world.Blocks)
@@ -172,7 +177,28 @@ namespace DeadlyJenga.Polar
             mesh.RecalculateBounds();return mesh;
         }
 
-        static Mesh Icebergs()
+        void RefreshIcebergs()
+        {
+            if(world==null)return;
+            var bounds=world.PlayableBounds;
+            var min=new Vector2(float.PositiveInfinity,float.PositiveInfinity);
+            var max=new Vector2(float.NegativeInfinity,float.NegativeInfinity);
+            for(int i=0;i<4;i++)
+            {
+                var point=new Vector3((i&1)==0?bounds.min.x:bounds.max.x,bounds.center.y,(i&2)==0?bounds.min.z:bounds.max.z);
+                var local=transform.InverseTransformPoint(point);
+                var xz=new Vector2(local.x,local.z);
+                min=Vector2.Min(min,xz);max=Vector2.Max(max,xz);
+            }
+            const float clearance=3f;
+            var exclusion=Rect.MinMaxRect(min.x-clearance,min.y-clearance,max.x+clearance,max.y+clearance);
+            if(bergMesh&&exclusion==iceExclusion)return;
+            if(bergMesh)Destroy(bergMesh);
+            iceExclusion=exclusion;
+            bergFilter.sharedMesh=bergMesh=Icebergs(exclusion);
+        }
+
+        static Mesh Icebergs(Rect exclusion)
         {
             var vertices=new List<Vector3>();var indices=new List<int>();
             void Face(Vector3 a,Vector3 b,Vector3 c)
@@ -201,6 +227,14 @@ namespace DeadlyJenga.Polar
                         mid[i]=foot+rim*Rand(.79f,.98f)+new Vector3(.3f,h*Rand(.13f,.30f),.14f);
                         crest[i]=tip+new Vector3(rim.x*.40f,-h*Rand(.08f,.49f),rim.z*.31f);
                     }
+                    // Ridges are scenery. Keep their full footprint clear of the ship, bridges and courts.
+                    var peakBounds=new Bounds(tip,Vector3.zero);
+                    for(int i=0;i<9;i++)
+                    {
+                        peakBounds.Encapsulate(low[i]);peakBounds.Encapsulate(mid[i]);peakBounds.Encapsulate(crest[i]);
+                    }
+                    var footprint=Rect.MinMaxRect(peakBounds.min.x,peakBounds.min.z,peakBounds.max.x,peakBounds.max.z);
+                    if(exclusion.Overlaps(footprint))continue;
                     for(int i=0;i<9;i++)
                     {
                         int j=(i+1)%9;Face(low[i],mid[i],mid[j]);Face(low[i],mid[j],low[j]);

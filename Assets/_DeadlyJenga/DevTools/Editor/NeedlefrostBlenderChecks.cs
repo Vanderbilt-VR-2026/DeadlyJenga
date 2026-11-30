@@ -182,6 +182,7 @@ namespace DeadlyJenga.DevTools.Editor
                 start: castle.transform.TransformPoint(p.AuthoredLocalPosition))).ToArray();
             StandPositions(authored, "after calibration");
             Materials(map);
+            BoatClearance(map);
             Overview("01-intact-overview"); Close("02-intact-close");
             var start = map.Blocks.Select(b => b ? b.position : Vector3.zero).ToArray();
             int jointsStart = map.GetComponentsInChildren<FixedJoint>().Length;
@@ -342,6 +343,35 @@ namespace DeadlyJenga.DevTools.Editor
             int bad = renderers.Count(r => r.sharedMaterials.Any(m => !m || !m.shader || !m.shader.isSupported || m.shader.name.Contains("Error")));
             int empty = map.BlenderCastle.GetComponentsInChildren<MeshFilter>().Count(f => !f.sharedMesh || f.sharedMesh.vertexCount == 0);
             Soft(renderers.Length > 2000 && bad == 0 && empty == 0, $"Rendered materials: {renderers.Length} renderers, {bad} bad materials, {empty} empty meshes");
+        }
+
+        static void BoatClearance(CastleGenerator map)
+        {
+            var hull = map.BlenderCastle.GetComponentsInChildren<MeshCollider>()
+                .FirstOrDefault(c => c.name.StartsWith("Ship hull", StringComparison.Ordinal));
+            var ridges = map.GetComponentsInChildren<MeshFilter>().FirstOrDefault(m => m.name == "Offshore ice field");
+            bool present = hull && ridges && ridges.sharedMesh && ridges.sharedMesh.vertexCount > 0;
+            Soft(present, "Imported boat and offshore ice field both render");
+            if (!present) return;
+
+            var footprint = hull.bounds;
+            float left = footprint.min.x, right = footprint.max.x, near = footprint.min.z, far = footprint.max.z;
+            var mesh = ridges.sharedMesh;
+            var vertices = mesh.vertices;
+            var indices = mesh.triangles;
+            int overlaps = 0;
+            for (int i = 0; i < indices.Length; i += 3)
+            {
+                var a = ridges.transform.TransformPoint(vertices[indices[i]]);
+                var b = ridges.transform.TransformPoint(vertices[indices[i + 1]]);
+                var c = ridges.transform.TransformPoint(vertices[indices[i + 2]]);
+                if (Mathf.Min(a.x, b.x, c.x) < right && Mathf.Max(a.x, b.x, c.x) > left &&
+                    Mathf.Min(a.z, b.z, c.z) < far && Mathf.Max(a.z, b.z, c.z) > near)
+                    overlaps++;
+            }
+            Soft(overlaps == 0, $"Offshore iceberg triangles inside the boat's footprint ({overlaps})");
+            var look = footprint.center + Vector3.up * 6;
+            Shot("boat-clearance", look + new Vector3(12, 13, -36), look, 56);
         }
 
         static void Shot(string name, Vector3 eye, Vector3 look, float fov)
