@@ -11,6 +11,7 @@ namespace DeadlyJenga.Polar
         public Shader skyShader, waterShader;
         public Material icebergMaterial;
         public Texture2D horizon;
+        const float OceanLevel=.08f;
         Material sky, sea, foam, previousSky, offshoreIce;
         Mesh foamMesh;
         IWorldQuery world;
@@ -18,6 +19,7 @@ namespace DeadlyJenga.Polar
         readonly List<Vector2> foamUv=new List<Vector2>();
         readonly List<int> foamIndices=new List<int>();
         readonly List<Collider> iceContacts=new List<Collider>();
+        readonly List<Vector3[]> icebergSurfStrips=new List<Vector3[]>();
         int foamRevision=-1;
         float nextFoam;
         // Each practical follows the closest structural bearing through collapse and reset.
@@ -138,6 +140,18 @@ namespace DeadlyJenga.Polar
                     foamIndices.Add(v+1);foamIndices.Add(v+2);foamIndices.Add(v+3);
                 }
             }
+            foreach(var strip in icebergSurfStrips)
+            {
+                int start=foamVertices.Count;
+                foamVertices.AddRange(strip);
+                for(int i=0;i<strip.Length;i+=2)
+                {
+                    foamUv.Add(Vector2.zero);foamUv.Add(Vector2.right);
+                    int current=start+i,next=start+(i+2)%strip.Length;
+                    foamIndices.Add(current);foamIndices.Add(next);foamIndices.Add(current+1);
+                    foamIndices.Add(current+1);foamIndices.Add(next);foamIndices.Add(next+1);
+                }
+            }
             foamMesh.Clear();foamMesh.SetVertices(foamVertices);foamMesh.SetUVs(0,foamUv);
             foamMesh.SetTriangles(foamIndices,0);
         }
@@ -189,7 +203,7 @@ namespace DeadlyJenga.Polar
             for(int x=0;x<stride;x++)
             {
                 int v=z*stride+x;
-                verts[v]=new Vector3(Coordinate(x),.08f,Coordinate(z));
+                verts[v]=new Vector3(Coordinate(x),OceanLevel,Coordinate(z));
                 if(x==cells||z==cells)continue;
                 int t=(z*cells+x)*6;
                 tris[t]=v;tris[t+1]=v+stride;tris[t+2]=v+stride+1;
@@ -217,12 +231,13 @@ namespace DeadlyJenga.Polar
             if(bergMesh&&exclusion==iceExclusion)return;
             if(bergMesh)Destroy(bergMesh);
             iceExclusion=exclusion;
-            bergFilter.sharedMesh=bergMesh=Icebergs(exclusion);
+            bergFilter.sharedMesh=bergMesh=Icebergs(exclusion,icebergSurfStrips);
         }
 
-        static Mesh Icebergs(Rect exclusion)
+        static Mesh Icebergs(Rect exclusion,List<Vector3[]> surfStrips)
         {
             var vertices=new List<Vector3>();var indices=new List<int>();
+            surfStrips.Clear();
             void Face(Vector3 a,Vector3 b,Vector3 c)
             {
                 int i=vertices.Count;vertices.Add(a);vertices.Add(b);vertices.Add(c);
@@ -257,11 +272,19 @@ namespace DeadlyJenga.Polar
                     }
                     var footprint=Rect.MinMaxRect(peakBounds.min.x,peakBounds.min.z,peakBounds.max.x,peakBounds.max.z);
                     if(exclusion.Overlaps(footprint))continue;
+                    var surf=new Vector3[low.Length*2];
                     for(int i=0;i<9;i++)
                     {
+                        var waterline=Vector3.Lerp(low[i],mid[i],Mathf.InverseLerp(low[i].y,mid[i].y,OceanLevel));
+                        var outwards=waterline-foot;outwards.y=0;
+                        outwards.Normalize();
+                        waterline.y=OceanLevel+.035f;
+                        surf[i*2]=waterline-outwards*.14f;
+                        surf[i*2+1]=waterline+outwards*1.32f;
                         int j=(i+1)%9;Face(low[i],mid[i],mid[j]);Face(low[i],mid[j],low[j]);
                         Face(mid[i],crest[i],crest[j]);Face(mid[i],crest[j],mid[j]);Face(crest[i],tip,crest[j]);
                     }
+                    surfStrips.Add(surf);
                 }
             }
             var mesh=new Mesh{name="Weathered offshore ridges"};mesh.SetVertices(vertices);mesh.SetTriangles(indices,0);mesh.RecalculateNormals();return mesh;
