@@ -31,6 +31,8 @@ namespace DeadlyJenga.DevTools.Editor
         static Rigidbody westRefuge;
         static Vector3 westBefore;
         static Rigidbody foot;
+        static (Rigidbody body, Vector3 start, float peak)[] quakeSamples;
+        static int quakeJoints;
         static string report;
         static bool valid;
         static System.Collections.IEnumerator peer;
@@ -67,7 +69,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunFaceoff()=>Begin(false, true);
         public static void RunScenery()=>Begin(true);
         public static void RunMatchedReference()=>Begin(false, referenceOnly: true);
-        static void Begin(bool sceneryOnly, bool faceoff = false, bool referenceOnly = false)
+        public static void RunBrontoQuake()=>Begin(false, brontoQuake: true);
+        static void Begin(bool sceneryOnly, bool faceoff = false, bool referenceOnly = false, bool brontoQuake = false)
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Start in Edit Mode");
             Directory.CreateDirectory(Folder);
@@ -75,6 +78,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key+".scenery",sceneryOnly);
             SessionState.SetBool(Key+".faceoff",faceoff);
             SessionState.SetBool(Key+".reference",referenceOnly);
+            SessionState.SetBool(Key+".brontoQuake",brontoQuake);
             SessionState.SetBool(Key,true);
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
             EditorApplication.EnterPlaymode();
@@ -300,6 +304,7 @@ namespace DeadlyJenga.DevTools.Editor
                     clock=Time.fixedTime;phase++;return;
                 }
                 float dt=Time.fixedTime-clock;
+                if(SessionState.GetBool(Key+".brontoQuake",false)){StepBrontoQuake(dt);return;}
                 if(SessionState.GetBool(Key+".reference",false)){StepMatchedReference(dt);return;}
                 if(SessionState.GetBool(Key+".faceoff",false)){StepFaceoff(dt);return;}
                 if(routeBot && routeBot.Motor.Grounded && Vector3.Distance(routeBot.transform.position,BotGoal)<1.8f)botArrived=true;
@@ -472,6 +477,43 @@ namespace DeadlyJenga.DevTools.Editor
                 if(phase==6&&!peer.MoveNext()){(peer as IDisposable)?.Dispose();End();}
             }
             catch(Exception e){Check(false,e.ToString());End();}
+        }
+
+        static void StepBrontoQuake(float elapsed)
+        {
+            var session = (CastlePlaySession)Services.Session;
+            if (phase == 1)
+            {
+                if (elapsed < 3) return;
+                quakeSamples = map.Blocks.Where(body => body && map.transform.InverseTransformPoint(body.position).x < -30)
+                    .Select(body => (body, body.position, 0f)).ToArray();
+                Check(quakeSamples.Length > 0, $"Brontosaurus/west assembly includes {quakeSamples.Length} tracked bodies");
+                Check(quakeSamples.All(sample => !sample.body.isKinematic), "All sampled west assembly bodies are dynamic on the host");
+                quakeJoints = quakeSamples.Sum(sample => sample.body.GetComponents<Joint>().Length);
+                var quake = DemoDisasters.Prefabs.First(prefab => prefab.name == "Earthquake");
+                var parameters = DemoDisasters.Parameters(quake);
+                var values = parameters.Select(parameter => parameter.id == "warning" ? parameter.Clamp(0) : parameter.initial).ToArray();
+                Check(DemoDisasters.ExecuteForMode(session, quake.name, values), "Production Earthquake starts at normal force");
+                clock = Time.fixedTime;
+                phase++;
+                return;
+            }
+
+            for (int i = 0; i < quakeSamples.Length; i++)
+            {
+                ref var sample = ref quakeSamples[i];
+                if (sample.body)
+                    sample.peak = Mathf.Max(sample.peak, Vector3.Distance(sample.start, sample.body.position));
+            }
+            if (elapsed < 6) return;
+            var moved = quakeSamples.Count(sample => !sample.body || sample.peak > .03f);
+            var remaining = quakeSamples.Sum(sample => sample.body ? sample.body.GetComponents<Joint>().Length : 0);
+            Check(moved > 0, "West assembly registers Earthquake movement");
+            report += $"QUAKE west bodies moved >3 cm: {moved}/{quakeSamples.Length}; joints {quakeJoints} -> {remaining}\n";
+            foreach (var sample in quakeSamples)
+                report += $"{(sample.body ? sample.body.name : "(removed)")}: peak {sample.peak:F3} m\n";
+            DemoDisasters.StopAll(session);
+            End();
         }
     }
 }
