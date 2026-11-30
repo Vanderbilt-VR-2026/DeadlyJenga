@@ -87,4 +87,6 @@ MonoBehaviour:
   spillRange: 10
   spillIntensity: 5.4
   spillLights: 48
+  groundSpillShader: {fileID: 4800000, guid: d0f6244eb4f542ff95be26eafea94cf7, type: 3}
+  groundSpillStrength: 0.16
   desktopLightCap: 32

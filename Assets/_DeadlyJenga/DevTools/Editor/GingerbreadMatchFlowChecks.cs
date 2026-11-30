@@ -352,7 +352,8 @@ namespace DeadlyJenga.DevTools.Editor
         static void SpillCount(GingerbreadKingdom map, string label)
         {
             var lights = map.GetComponentsInChildren<Light>(true).Where(l => l.type == LightType.Point).ToList();
-            Line($"SPILL {label}: point lights={lights.Count} enabled={lights.Count(l => l.enabled && l.gameObject.activeInHierarchy)} (desktop; VR cap is lower)");
+            int pools = map.GetComponentsInChildren<MeshRenderer>().Count(r => r.name == "Ground window spill" && r.enabled);
+            Line($"SPILL {label}: point lights={lights.Count} enabled={lights.Count(l => l.enabled && l.gameObject.activeInHierarchy)} ground pools={pools} (desktop)");
         }
 
         static void CheckDefaultClockCourt(GingerbreadKingdom map)

@@ -30,7 +30,12 @@ namespace DeadlyJenga.CandyArt
         public bool spillInVR;
         // How many of the local lights nearest the viewer stay on (desktop / VR).
         public int desktopLightCap=16,vrLightCap=6;
+        public Shader groundSpillShader;
+        [Min(0)] public float groundSpillStrength;
         readonly List<Light> spill=new List<Light>();
+        readonly List<(MeshRenderer surface, Light window, Vector3 start)> groundSpill=new();
+        Mesh groundSpillQuad;
+        Material groundSpillMaterial;
         Light[] authoredLights;
         struct HiddenRenderer { public Renderer renderer; public bool enabled; }
         sealed class EnvironmentState
@@ -66,6 +71,7 @@ namespace DeadlyJenga.CandyArt
             if(!windowGlass||(!spillInVR&&(Services.Session?.IsVR??false)))return;
             if(spill.Count>0&&!spill.Exists(l=>!l))return;
             foreach(var light in spill)if(light)Destroy(light.gameObject);spill.Clear();
+            ClearGroundSpill();
             var clusters=new Dictionary<Vector3Int,(Renderer first,Vector3 sum,int count)>();
             foreach(var renderer in GetComponentsInChildren<MeshRenderer>())
             {
@@ -83,11 +89,51 @@ namespace DeadlyJenga.CandyArt
                 var go=new GameObject("Window spill");go.transform.SetParent(c.first.transform,false);go.transform.position=c.sum/c.count;
                 var light=go.AddComponent<Light>();light.type=LightType.Point;light.color=spillColor;light.range=spillRange;
                 light.intensity=spillIntensity;light.shadows=LightShadows.None;light.renderMode=LightRenderMode.ForcePixel;spill.Add(light);
+                if (c.first.bounds.min.y <= transform.position.y + 2.4f) AddGroundSpill(light);
             }
             if(authoredLights==null)authoredLights=localLights;
             var all=new Light[authoredLights.Length+spill.Count];authoredLights.CopyTo(all,0);spill.CopyTo(all,authoredLights.Length);
             localLights=all;lightOrder=new int[all.Length];for(int i=0;i<lightOrder.Length;i++)lightOrder[i]=i;
         }
+        void AddGroundSpill(Light window)
+        {
+            if (!groundSpillShader || groundSpillStrength <= 0f) return;
+
+            Vector3 start = window.transform.position;
+            var above = new Vector3(start.x, transform.position.y + .65f, start.z);
+            if (!Physics.Raycast(above, Vector3.down, out var hit, 1f, ~0, QueryTriggerInteraction.Ignore) ||
+                !hit.transform.IsChildOf(transform) || hit.normal.y < .8f) return;
+
+            if (!groundSpillQuad)
+            {
+                groundSpillQuad = new Mesh { name = "Feathered window spill" };
+                groundSpillQuad.vertices = new[] { new Vector3(-1,0,-1), new Vector3(-1,0,1), new Vector3(1,0,1), new Vector3(1,0,-1) };
+                groundSpillQuad.uv = new[] { Vector2.zero, Vector2.up, Vector2.one, Vector2.right };
+                groundSpillQuad.triangles = new[] { 0,1,2, 0,2,3 };
+                groundSpillQuad.RecalculateBounds();
+                groundSpillMaterial = new Material(groundSpillShader) { name = "Gingerbread snow window spill" };
+                groundSpillMaterial.SetColor("_Color", new Color(spillColor.r, spillColor.g, spillColor.b, groundSpillStrength));
+            }
+
+            var pool = new GameObject("Ground window spill");
+            pool.transform.SetParent(transform, false);
+            pool.transform.position = hit.point + Vector3.up * .027f;
+            pool.transform.localScale = Vector3.one * spillRange * .38f;
+            pool.AddComponent<MeshFilter>().sharedMesh = groundSpillQuad;
+            var surface = pool.AddComponent<MeshRenderer>();
+            surface.sharedMaterial = groundSpillMaterial;
+            surface.shadowCastingMode = ShadowCastingMode.Off;
+            surface.receiveShadows = false;
+            groundSpill.Add((surface, window, start));
+        }
+
+        void ClearGroundSpill()
+        {
+            foreach (var pool in groundSpill)
+                if (pool.surface) Destroy(pool.surface.gameObject);
+            groundSpill.Clear();
+        }
+
         void OnEnable()
         {
             if(!Application.isPlaying)return;
@@ -137,6 +183,9 @@ namespace DeadlyJenga.CandyArt
                 for(int i=0;i<lightOrder.Length;i++)if(localLights[lightOrder[i]])localLights[lightOrder[i]].enabled=i<(vr?vrLightCap:desktopLightCap)&&!lightingHazard;
             }
             if(lightingHazard)foreach(var light in localLights)if(light)light.enabled=false;
+            foreach (var pool in groundSpill)
+                if (pool.surface) pool.surface.enabled = !vr && !lightingHazard && pool.window && pool.window.enabled &&
+                    (pool.window.transform.position - pool.start).sqrMagnitude < 2.25f;
             if(keyLight)keyLight.enabled=!environments.Exists(s=>s.sun);
             foreach(var item in hidden)if(item.renderer)item.renderer.enabled=false;
         }
@@ -151,6 +200,9 @@ namespace DeadlyJenga.CandyArt
         {
             if(!captured)return;
             foreach(var light in spill)if(light)Destroy(light.gameObject);spill.Clear();
+            ClearGroundSpill();
+            if (groundSpillQuad) Destroy(groundSpillQuad);
+            if (groundSpillMaterial) Destroy(groundSpillMaterial);
             if(authoredLights!=null){localLights=authoredLights;authoredLights=null;}
             foreach(var item in hidden)if(item.renderer)item.renderer.enabled=item.enabled;hidden.Clear();
             foreach(var item in environments)
