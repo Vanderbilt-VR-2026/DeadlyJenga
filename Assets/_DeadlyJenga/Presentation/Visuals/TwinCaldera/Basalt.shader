@@ -116,8 +116,8 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 const float3 key = float3(-.42,.72,-.55);
                 float keyLight = saturate(dot(n, key));
                 float skyLight = saturate(n.y * .52 + .48);
-                float meltLight = (.13 + .96 * exp(-max(0, i.world.y) * .14))
-                    * saturate(.37 - n.y * .68);
+                float meltLight = (.17 + 1.25 * exp(-max(0, i.world.y) * .105))
+                    * saturate(.42 - n.y * .68);
                 float3 light = float3(.20,.17,.34) + skyLight * float3(.34,.32,.49)
                     + keyLight * float3(.82,.57,.45) + meltLight * float3(1.47,.35,.07);
                 float glint = pow(saturate(dot(n, normalize(view + key))), lerp(80,16,roughness));

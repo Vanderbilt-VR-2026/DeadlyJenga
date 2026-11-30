@@ -5,7 +5,7 @@ Shader "DeadlyJenga/Caldera/Lava"
 {
     Properties
     {
-        _PlateSize("Crust raft size (m)",Float)=3.2
+        _PlateSize("Crust raft size (m)",Float)=2.45
         _Drift("Drift XZ (m/s)",Vector)=(.48,-.19,0,0)
         _Warp("Current bend (m)",Float)=21
         _SwellHeight("Swell height (m)",Range(0,.4))=.13
@@ -14,7 +14,7 @@ Shader "DeadlyJenga/Caldera/Lava"
         _Glow("Glow strength",Range(0,3))=1
         _ShieldFoot("Left cone footprint (center XZ, half size)",Vector)=(-23,1.5,19,27)
         _SpireFoot("Right cone footprint (center XZ, half size)",Vector)=(22.6,4.6,17,24)
-        _ShoreHeat("Heat where rock meets lava",Range(0,1))= .31
+        _ShoreHeat("Heat where rock meets lava",Range(0,1))=.31
         _ShoreFalloff("Shore glow falloff (m)",Float)=7
         _Horizon("Distant haze",Color)=(.31,.075,.102,1)
     }
@@ -89,15 +89,15 @@ Shader "DeadlyJenga/Caldera/Lava"
                 float2 moving = current - flow * time;
                 float2 ridges = float2(current.x*.020,current.y*.038);
                 float banks = abs(noise2(ridges) + (noise2(ridges*2.35+17)-.5)*.52 - .52);
-                float river = 1-smoothstep(.042,.20,banks);
+                float river = 1-smoothstep(.028,.145,banks);
                 float shore = min(RoundBox(world,_ShieldFoot,9),RoundBox(world,_SpireFoot,9));
                 float rim = _ShoreHeat * exp(-abs(shore)/max(.5,_ShoreFalloff));
-                float opening = saturate(river*.82+rim*.62);
+                float opening = saturate(river*.67+rim*.56);
 
                 // Stretch and break the crust along the current. The moving creases
                 // kink at both scales, so individual cells do not read as a grid.
                 float2 folded = float2(moving.x*.72,moving.y*1.16);
-                folded += (float2(noise2(moving*.19),noise2(moving*.22+12))-.5)*1.35;
+                folded += (float2(noise2(moving*.39),noise2(moving*.43+12))-.5)*2.05;
                 float2 p = folded / max(.5,_PlateSize);
                 float2 cell = floor(p), f = frac(p);
                 float closest = 8, next = 8, age = 0;
@@ -117,25 +117,25 @@ Shader "DeadlyJenga/Caldera/Lava"
                     else next = min(next,dist);
                 }
                 float edge = next-closest;
-                float crease = edge + (noise2(moving*1.13)-.5)*.062;
+                float crease = edge + (noise2(moving*1.43)-.5)*.13;
                 float aa = max(.006,fwidth(crease)*1.25);
-                float width = lerp(.024,.138,opening);
+                float width = lerp(.030,.155,opening);
                 float cracks = 1-smoothstep(width,width+aa,crease);
                 float warmEdges = 1-smoothstep(width,width+.26,crease);
                 float churn = noise2(float2(moving.x*.41,moving.y*1.43)+float2(time*.18,-time*.41));
                 float flowRibbons = noise2(float2(moving.x*.16,moving.y*.67)+float2(0,-time*.23));
-                float stripped = smoothstep(.27,.62,opening-age*.61+flowRibbons*.11);
+                float stripped = smoothstep(.37,.72,opening-age*.57+flowRibbons*.16);
                 float molten = max(cracks,stripped);
                 float detail = 1-smoothstep(90,340,eye);
                 float grain = noise2(moving*3.6);
-                float temperature = .31 + .27*opening + .24*churn + .20*flowRibbons;
+                float temperature = .30 + .24*opening + .21*churn + .22*flowRibbons;
                 float2 foam = moving*.7;
                 float2 bubbleCell = floor(foam);
                 float pulse = frac(time*.44+hash21(bubbleCell));
                 float bubbleRadius = .10+pulse*.19;
                 float bubbleDistance = length(frac(foam)-.5);
                 float pop = (1-smoothstep(.018,.055,abs(bubbleDistance-bubbleRadius)))*(1-pulse);
-                temperature += .21*pop*detail*smoothstep(.55,.86,opening);
+                temperature += .14*pop*detail*smoothstep(.47,.75,opening);
                 float3 melt = HeatColor(temperature);
                 float3 crust = float3(.030,.012,.021) * (.55+.66*grain+.47*age);
                 crust += HeatColor(.14+warmEdges*.23) * warmEdges * .22;
