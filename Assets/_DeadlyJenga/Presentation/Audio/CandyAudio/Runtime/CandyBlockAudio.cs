@@ -1,4 +1,5 @@
 using UnityEngine;
+using DeadlyJenga.Core;
 using DeadlyJenga.CastlePrototype;
 namespace DeadlyJenga.CandyAudio
 {
@@ -30,6 +31,11 @@ namespace DeadlyJenga.CandyAudio
             float impulseSpeed=collision.impulse.magnitude/Mathf.Max(1,body.mass);
             float strength=Mathf.Clamp01(Mathf.Max(normal/9,impulseSpeed/15));if(strength<.045f)return;
             var cue=strength>.72f?CandySound.BlockSmash:strength>.24f?CandySound.BlockHit:CandySound.BlockTap;
+            if(strength>.24f&&DisasterStates.Slipperiness>0)
+            {
+                var frost=strength>.72f?CandySound.FrostBlockImpact:CandySound.FrostFracture;
+                engine.Play(frost,contact.point,Mathf.Lerp(.55f,1,strength),GetInstanceID());
+            }
             float patch=Mathf.Clamp01((collision.contactCount-1)/3f);float resonance=1;
             if(collision.collider.TryGetComponent<CandyAudioSurface>(out var surface))resonance=surface.resonance;
             float size=shape?Mathf.Pow(Mathf.Max(1,shape.bounds.size.magnitude)/6,-.18f):1;
