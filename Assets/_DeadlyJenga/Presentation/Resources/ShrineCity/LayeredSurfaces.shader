@@ -74,6 +74,38 @@ Shader "DeadlyJenga/Shrine City/Layered Surfaces"
                 float3 surfaceGradient = sign(d)*(ddx(height)*a + ddy(height)*b);
                 return normalize(n - clamp(surfaceGradient / max(abs(d),.00001),-.27,.27));
             }
+            // Broad emitters approximate the existing paper panels. The nearest point on the
+            // window band preserves soft angular falloff along the full gallery.
+            half PanelDiffuse(float3 position, half3 normal, float4 panel, float reach)
+            {
+                float3 source = float3(clamp(position.x,-panel.w,panel.w),panel.x,panel.y);
+                float3 ray = source-position;
+                float distanceSquared = dot(ray,ray);
+                float inverseDistance = rsqrt(max(.18,distanceSquared));
+                half facing = saturate(dot(normal,ray*inverseDistance)*.68h+.32h);
+                half projected = .50h+.50h*abs(ray.z)*inverseDistance;
+                return panel.z * facing * projected * exp2(-distanceSquared*reach);
+            }
+
+            half HallFooting(float3 p, half up)
+            {
+                float x = abs(p.x);
+                float nearestColumn = min(abs(x-3.782),min(abs(x-11.59),abs(x-19.52)));
+                float nearestRow = min(abs(p.z+24.4),min(abs(p.z+3.4),abs(p.z-17.6)));
+                float vertical = (1-smoothstep(1.0,2.8,p.y))*smoothstep(-.16,.25,p.y);
+                half floorFacing = smoothstep(.30,.86,up);
+                float shadow = exp2(-1.95*(nearestColumn*nearestColumn+nearestRow*nearestRow));
+                return 1-.49h*shadow*vertical*floorFacing;
+            }
+
+            half3 SoftHighlights(half3 color)
+            {
+                half peak = max(max(color.r,color.g),color.b);
+                half shoulder = max(peak-.76h,0);
+                half rolled = peak - shoulder*shoulder/(1.12h+shoulder);
+                return color*rolled/max(peak,.0001h);
+            }
+
             half4 Frag(Varyings i) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
@@ -148,8 +180,11 @@ Shader "DeadlyJenga/Shrine City/Layered Surfaces"
                 half3 view = normalize(GetCameraPositionWS()-i.world);
                 half diffuse = saturate(dot(n,moon.direction));
                 half shadow = lerp(.12h,1,moon.shadowAttenuation);
-                half3 ambient = lerp(half3(.185,.163,.151),half3(.29,.37,.56),saturate(n.y*.6h+.48h));
-                half3 lit = albedo*(ambient*contact + moon.color*diffuse*shadow);
+                half3 ambient = lerp(half3(.167,.174,.203),half3(.30,.42,.64),
+                    saturate(n.y*.58h+.50h));
+                half footing = HallFooting(localTown,n.y);
+                half3 lit = albedo*(ambient*contact*footing + moon.color*diffuse*shadow);
+
                 half sheen = roof ? lerp(.012h,.081h,roofFace) : red ? .033h :
                     (marsh || stone) ? .008h+.057h*wet : .009h;
                 half3 halfway = normalize(view+moon.direction);
@@ -167,11 +202,18 @@ Shader "DeadlyJenga/Shrine City/Layered Surfaces"
                     half bounce = .28h+.72h*saturate(dot(n,ray*rsqrt(max(.01,distanceSquared))));
                     warmth += exp2(-distanceSquared*.026)*bounce*source.w;
                 }
-                // Soft bounce around the existing hall shoji band, with no extra scene lights.
-                float2 hallOffset = localTown.yz - float2(16.15,-21.1);
-                half hallPaper = exp2(-dot(hallOffset*float2(.62,.34),hallOffset*float2(.62,.34)))
-                    *(1-smoothstep(13,19,abs(localTown.x)));
-                lit += sqrt(max(albedo,0))*half3(.64,.270,.089)*(warmth+hallPaper*.59h)*contact;
+                // The existing lower and upper window bands light the floor and the soffits
+                // on opposite sides. A small interior return from the lanterns lifts the beams.
+                half lower = PanelDiffuse(localTown,n,float4(3.50,-20.65,1.52,15.55),.022);
+                half upper = PanelDiffuse(localTown,n,float4(16.05,-21.1,1.21,13.9),.023);
+                half interior = PanelDiffuse(localTown,n,float4(4.70,-3.4,.84,14.8),.012);
+                half arch = lower + upper + interior;
+                half aperture = exp2(-.004*dot(localTown.xz-float2(0,-19),localTown.xz-float2(0,-19)))
+                    *smoothstep(-1.0,3.0,localTown.y);
+                half skyReturn = aperture*saturate(-n.z*.35h+.47h);
+                lit += albedo*half3(.12,.22,.37)*skyReturn*contact;
+                half3 woodResponse = lerp(albedo,sqrt(max(albedo,0)),.53h);
+                lit += woodResponse*half3(.76,.40,.18)*(arch*footing + warmth*.70h)*contact;
                 if (paper)
                 {
                     half scatter = smoothstep(.46h,.91h,detail.r);
@@ -181,6 +223,7 @@ Shader "DeadlyJenga/Shrine City/Layered Surfaces"
                 }
                 else
                     lit = lerp(lit,half3(1.37,.66,.25),emissive);
+                lit = SoftHighlights(lit);
                 float haze = smoothstep(90,390,distance(i.world,GetCameraPositionWS()))*.28;
                 return half4(lerp(lit,half3(.032,.056,.089),haze),1);
             }

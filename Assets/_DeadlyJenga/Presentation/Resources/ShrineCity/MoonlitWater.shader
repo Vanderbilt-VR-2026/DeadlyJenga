@@ -51,8 +51,12 @@ Shader "DeadlyJenga/Shrine City/Moonlit Water"
                 float3 view=normalize(eye-i.world);
                 float time=_Time.y;
                 float range=distance(eye,i.world);
-                float4 swell=SAMPLE_TEXTURE2D(_Spectrum,sampler_Spectrum,p*.041+float2(.011,.006)*time);
-                float4 ripples=SAMPLE_TEXTURE2D(_Spectrum,sampler_Spectrum,p*.146+float2(-.020,.013)*time);
+                float2 swellUV = float2(dot(p,float2(.94,.34)),dot(p,float2(-.34,.94)));
+                float2 rippleUV = float2(dot(p,float2(.63,-.78)),dot(p,float2(.78,.63)));
+                float4 swell = SAMPLE_TEXTURE2D(_Spectrum,sampler_Spectrum,
+                    swellUV*float2(.030,.048)+float2(.009,.004)*time);
+                float4 ripples = SAMPLE_TEXTURE2D(_Spectrum,sampler_Spectrum,
+                    rippleUV*float2(.107,.177)+float2(-.019,.011)*time+(swell.rg-.5)*.085);
                 float2 bankUV = .5+p/280;
                 float2 bank = SAMPLE_TEXTURE2D(_MarshBanks,sampler_MarshBanks,bankUV).rg;
                 bank *= step(max(abs(p.x),abs(p.y)),139.0);
@@ -69,9 +73,9 @@ Shader "DeadlyJenga/Shrine City/Moonlit Water"
                 float speckle = smoothstep(.21,.79,swell.b*.73+ripples.b*.27);
                 float bankFade = bank.x*(.23+.77*speckle);
                 water = lerp(water,float3(.027,.039,.035),bankFade*.58);
-                float crest = smoothstep(.66,.96,swell.b+.18*(ripples.b-.5));
-                float3 color = lerp(water,sky,.08+.56*grazing);
-                color += float3(.010,.017,.028)*crest*(.22+.78*openLake);
+                float crest = smoothstep(.49,.87,swell.b*.67+ripples.b*.33);
+                float3 color = lerp(water,sky,.10+.54*grazing);
+                color += float3(.009,.015,.025)*crest*(.15+.85*openLake);
                 color += float3(.004,.007,.006)*bank.y*crest*speckle;
                 float3 moon = normalize(float3(_Lake.x-.65*_Lake.z,_Lake.w+26,_Lake.y+.76*_Lake.z)-i.world);
                 float glint = pow(saturate(dot(normal,normalize(moon+view))),440)*(.35+.65*ripples.a);
@@ -90,7 +94,7 @@ Shader "DeadlyJenga/Shrine City/Moonlit Water"
                     amber += exp2(-crosswise*crosswise*1.45)*weight*source.w;
                 }
                 color += float3(.72,.26,.059)*amber*(.29+.71*grazing)
-                         *lerp(.18,1,smoothstep(.30,.78,ripples.a));
+                         *lerp(.24,1,smoothstep(.30,.78,ripples.a));
                 return half4(color,1);
             }
             ENDHLSL

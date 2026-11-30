@@ -726,6 +726,8 @@ namespace DeadlyJenga.DevTools.Editor
                     ArtChecks(map, "surface review");
                     ReportSurfaceFinish(map);
                     CheckLit(CaptureStreet(map, "ShrineCity-Match-Street-Intact.png"), "torii surface review");
+                    CheckLit(Capture(map, "ShrineCity-Match-Overview-Intact.png"), "overview lighting review");
+                    CheckLit(CaptureShore(map, "ShrineCity-Match-Shoreline-Intact.png"), "shoreline lighting review");
                 }
                 float eyeWater = CaptureDrySpawn(session, map);
                 yield return LakeAndRespawn(session, map, eyeWater);
