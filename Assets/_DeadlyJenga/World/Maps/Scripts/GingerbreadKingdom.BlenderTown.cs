@@ -8,12 +8,14 @@ using UnityEngine.Rendering;
 
 namespace DeadlyJenga.CastlePrototype
 {
-    // Physics validation import of the Blender Gingerbread Kingdom (town, castle and Big Ben).
-    // Off by default: the normal match still builds the hand-made kingdom. Tests switch it on.
+    // Full import of the Blender Gingerbread Kingdom (town, castle and Big Ben).
     // Every body, collision shape and glue joint comes from the Blender physics files; only the art is thinned.
     public sealed partial class GingerbreadKingdom : ITraversalCollisionWorld
     {
-        public static bool UseBlenderPhysicsTown;
+        public static bool UseBlenderPhysicsTown = true;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetLayoutSelection() => UseBlenderPhysicsTown = true;
         // Survivors collide with and climb the imported pieces themselves.
         public bool UsesOriginalColliders => builtBlender;
         // The castle and Big Ben part files are authored in town coordinates, so they need no offset.

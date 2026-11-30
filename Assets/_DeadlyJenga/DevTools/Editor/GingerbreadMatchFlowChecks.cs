@@ -25,7 +25,9 @@ namespace DeadlyJenga.DevTools.Editor
         static bool Imported => SessionState.GetBool(Key + "Import", true);
         static bool VisualOnly => SessionState.GetBool(Key + "VisualOnly", false);
         static bool RenderAudit => SessionState.GetBool(Key + "RenderAudit", false);
+        static bool UseProductionDefault => SessionState.GetBool(Key + "UseProductionDefault", false);
         static string Folder => RenderAudit ? "Logs/Captures/GingerbreadRenderAudit"
+            : UseProductionDefault ? "Logs/Captures/GingerbreadPlayableTown"
             : !Imported ? "Logs/Captures/GingerbreadStandardReference"
             : VisualOnly ? "Logs/Captures/GingerbreadImportedReference" : "Logs/Captures/GingerbreadMatchFlow";
         const int ExpectedBodies = 457;
@@ -37,18 +39,21 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void Run() => RunLayout(true);
 
+        public static void RunPlayableTown() => RunLayout(true, useProductionDefault: true);
+
         public static void RunImportedReference() => RunLayout(true, visualOnly: true);
 
         public static void RunStandardReference() => RunLayout(false);
 
         public static void RunRenderAudit() => RunLayout(false, renderAudit: true);
 
-        static void RunLayout(bool imported, bool visualOnly = false, bool renderAudit = false)
+        static void RunLayout(bool imported, bool visualOnly = false, bool renderAudit = false, bool useProductionDefault = false)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Start in Edit Mode");
             SessionState.SetBool(Key + "Import", imported);
             SessionState.SetBool(Key + "VisualOnly", visualOnly);
             SessionState.SetBool(Key + "RenderAudit", renderAudit);
+            SessionState.SetBool(Key + "UseProductionDefault", useProductionDefault);
             Directory.CreateDirectory(Folder);
             var layout = imported ? "Blender physics import" : "default playable layout";
             File.WriteAllText(Report, $"Gingerbread Kingdom ({layout}): Lobby.unity -> match settings -> Game.unity round\n");
@@ -66,13 +71,14 @@ namespace DeadlyJenga.DevTools.Editor
             if (state == PlayModeStateChange.EnteredPlayMode)
             {
                 errors = 0; failed = false; Application.logMessageReceived += Log;
-                // Only the imported fixture enables the preview layout.
-                GingerbreadKingdom.UseBlenderPhysicsTown = Imported;
+                SessionState.SetBool(Key + "PriorLayoutSelection", GingerbreadKingdom.UseBlenderPhysicsTown);
+                if (!UseProductionDefault)
+                    GingerbreadKingdom.UseBlenderPhysicsTown = Imported;
                 var go = new GameObject("Gingerbread match flow driver"); Object.DontDestroyOnLoad(go);
                 go.AddComponent<GingerbreadMatchFlowDriver>().StartCoroutine(Guard());
             }
             if (state != PlayModeStateChange.EnteredEditMode) return;
-            GingerbreadKingdom.UseBlenderPhysicsTown = false;
+            GingerbreadKingdom.UseBlenderPhysicsTown = SessionState.GetBool(Key + "PriorLayoutSelection", true);
             SessionState.SetBool(Key, false); Application.logMessageReceived -= Log;
             MatchSetup.FromLobby = SessionState.GetBool(Key + "FromLobby", false);
             MatchSetup.StartLocalSession = SessionState.GetBool(Key + "Local", false);
