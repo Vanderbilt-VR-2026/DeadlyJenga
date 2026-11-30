@@ -1,0 +1,263 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using DeadlyJenga.Core;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace DeadlyJenga.CastlePrototype
+{
+    // Provisional full-map import of the Blender Needlefrost Keep (Princess Ice Castle) physics scene.
+    // Off by default: the normal match still builds the live Needlefrost layout. Validation tests switch it on.
+    // Every body, collider, mass, breakable joint and collision-off pair comes from the Blender physics files.
+    public sealed class NeedlefrostBlenderCastle : MonoBehaviour
+    {
+        public static bool Enabled;
+        const string LayoutFile = "NeedlefrostBlenderCastle", MeshFile = "NeedlefrostBlenderCastleMeshes";
+        const float SettleSeconds = 2.5f, LoadMargin = 3f, JointFloor = 15f;
+        static readonly string[] LandingWords = { "landing", "court", "terrace", "deck", "plaza", "shelf slab", "refuge" };
+
+        [Serializable] sealed class BoxSpec { public Vector3 p, size, forward, up; }
+        [Serializable] sealed class BodySpec { public string name, role; public float mass, friction; public Vector3 p; public BoxSpec[] boxes; public int[] hulls, visuals; }
+        [Serializable] sealed class StaticSpec { public string name, group; public int collider; public bool convex; public int[] visuals; }
+        [Serializable] sealed class JointSpec { public int a, b; public Vector3 at; public float impulse; public bool collide; }
+        [Serializable] sealed class PairSpec { public int a, b; }
+        [Serializable] sealed class Colour { public string name; public float r, g, b, glow, alpha; }
+        [Serializable] sealed class LayoutSpec
+        {
+            public string source; public float blenderHz; public Vector3 bodyMin, bodyMax;
+            public Colour[] palette; public BodySpec[] bodies; public StaticSpec[] statics; public JointSpec[] joints; public PairSpec[] ignores;
+        }
+        sealed class Glue { public FixedJoint joint; public float floor, cap, load, twist; }
+
+        readonly List<Glue> glue = new();
+        readonly List<Mesh> meshes = new();
+        readonly List<Material> materials = new();
+        readonly List<Vector3> landings = new();
+        float settleAt;
+        int landingCursor;
+        public string Source { get; private set; }
+        public Bounds LocalBounds { get; private set; }
+        public int JointCount => glue.Count;
+        public int IgnoredPairs { get; private set; }
+        public int StaticCount { get; private set; }
+        public int VisualCount { get; private set; }
+        public bool Settled => settleAt <= 0;
+
+        // Builds the castle under root and adds every dynamic piece to bodies. Returns null when the files are missing.
+        public static NeedlefrostBlenderCastle Build(Transform root, List<Rigidbody> bodies, Material ice, PhysicsMaterial friction, bool replica)
+        {
+            var layoutAsset = Resources.Load<TextAsset>(LayoutFile);
+            var meshAsset = Resources.Load<TextAsset>(MeshFile);
+            if (!layoutAsset || !meshAsset) { Debug.LogError("Missing Needlefrost Blender castle files in Resources."); return null; }
+            var castle = root.gameObject.AddComponent<NeedlefrostBlenderCastle>();
+            // Blender simulated the ice with friction 0.7.
+            if (!friction) friction = new PhysicsMaterial("Needlefrost Blender ice") { dynamicFriction = .6f, staticFriction = .7f, frictionCombine = PhysicsMaterialCombine.Average };
+            castle.Load(JsonUtility.FromJson<LayoutSpec>(layoutAsset.text), meshAsset.bytes, bodies, ice, friction, replica);
+            return castle;
+        }
+
+        void Load(LayoutSpec layout, byte[] meshBytes, List<Rigidbody> bodies, Material ice, PhysicsMaterial friction, bool replica)
+        {
+            Source = layout.source;
+            settleAt = Time.time + SettleSeconds;
+            foreach (var c in layout.palette) materials.Add(Paint(ice, c));
+            var shapes = ReadMeshes(meshBytes);
+            var built = new NeedlefrostPiece[layout.bodies.Length];
+            var bounds = new Bounds(layout.bodyMin, Vector3.zero); bounds.Encapsulate(layout.bodyMax);
+            for (int i = 0; i < built.Length; i++)
+            {
+                var spec = layout.bodies[i];
+                var piece = built[i] = Body(spec, shapes, friction, replica);
+                bodies.Add(piece.rigid);
+                string low = spec.name.ToLowerInvariant();
+                if (Array.Exists(LandingWords, w => low.Contains(w))) landings.Add(spec.p);
+            }
+            foreach (var spec in layout.statics) Static(spec, shapes, friction);
+            StaticCount = layout.statics.Length;
+            foreach (var j in layout.joints)
+            {
+                var a = built[j.a].rigid; var b = built[j.b].rigid;
+                var at = transform.TransformPoint(j.at);
+                var joint = a.gameObject.AddComponent<FixedJoint>();
+                joint.autoConfigureConnectedAnchor = false;
+                joint.connectedBody = b;
+                joint.anchor = a.transform.InverseTransformPoint(at);
+                joint.connectedAnchor = b.transform.InverseTransformPoint(at);
+                joint.enableCollision = j.collide; joint.enablePreprocessing = false;
+                joint.massScale = Mathf.Min(1, 10 * a.mass / b.mass);
+                joint.connectedMassScale = Mathf.Min(1, 10 * b.mass / a.mass);
+                // Blender breaks on impulse per substep, PhysX on force. Unbreakable while the castle settles.
+                float lighter = Mathf.Min(a.mass, b.mass);
+                float cap = j.impulse < 0 ? float.PositiveInfinity : j.impulse * layout.blenderHz;
+                joint.breakForce = joint.breakTorque = float.PositiveInfinity;
+                glue.Add(new Glue { joint = joint, cap = cap, floor = Mathf.Min(cap, JointFloor * 9.81f * lighter) });
+            }
+            // Pieces Blender let pass through each other (carved into one another) ignore each other here too.
+            foreach (var pair in layout.ignores)
+                foreach (var sa in built[pair.a].shapes)
+                    foreach (var sb in built[pair.b].shapes) { Physics.IgnoreCollision(sa, sb, true); IgnoredPairs++; }
+            Physics.SyncTransforms();
+            foreach (var piece in built)
+                foreach (var s in piece.shapes)
+                {
+                    bounds.Encapsulate(transform.InverseTransformPoint(s.bounds.min));
+                    bounds.Encapsulate(transform.InverseTransformPoint(s.bounds.max));
+                }
+            LocalBounds = bounds;
+        }
+
+        NeedlefrostPiece Body(BodySpec spec, List<(Mesh mesh, int[] colours)> shapes, PhysicsMaterial friction, bool replica)
+        {
+            var go = new GameObject(spec.name) { layer = Layers.Block };
+            go.transform.SetParent(transform, false); go.transform.localPosition = spec.p;
+            var rb = go.AddComponent<Rigidbody>();
+            rb.mass = Mathf.Max(1, spec.mass); rb.isKinematic = replica;
+            rb.solverIterations = 16; rb.solverVelocityIterations = 6; rb.maxDepenetrationVelocity = .8f;
+            rb.interpolation = RigidbodyInterpolation.Interpolate; rb.sleepThreshold = .005f;
+            var piece = go.AddComponent<NeedlefrostPiece>(); piece.rigid = rb;
+            piece.art = new GameObject("Visual").transform; piece.art.SetParent(go.transform, false);
+            foreach (var box in spec.boxes)
+            {
+                var shape = new GameObject("Shape") { layer = Layers.Block };
+                shape.transform.SetParent(go.transform, false);
+                shape.transform.localPosition = box.p;
+                shape.transform.localRotation = Quaternion.LookRotation(box.forward, box.up);
+                var col = shape.AddComponent<BoxCollider>(); col.size = box.size;
+                Shape(piece, col, friction);
+            }
+            foreach (int h in spec.hulls)
+            {
+                var shape = new GameObject("Hull") { layer = Layers.Block };
+                shape.transform.SetParent(go.transform, false);
+                var col = shape.AddComponent<MeshCollider>(); col.convex = true; col.sharedMesh = shapes[h].mesh;
+                Shape(piece, col, friction);
+            }
+            foreach (int v in spec.visuals) Art(piece.art, shapes[v]);
+            return piece;
+        }
+
+        static void Shape(NeedlefrostPiece piece, Collider col, PhysicsMaterial friction)
+        {
+            if (friction) col.sharedMaterial = friction;
+            // Survivors climb and stand on the moving pieces themselves.
+            col.includeLayers = 1 << Layers.Survivor; col.layerOverridePriority = 12;
+            piece.shapes.Add(col); Climbables.Register(col, piece);
+        }
+
+        void Static(StaticSpec spec, List<(Mesh mesh, int[] colours)> shapes, PhysicsMaterial friction)
+        {
+            // Seabed pads and the floating iceberg and ship hold pieces up; plain scenery is only seen.
+            var go = new GameObject(spec.name) { layer = Layers.Surface };
+            go.transform.SetParent(transform, false);
+            if (spec.collider >= 0)
+            {
+                var col = go.AddComponent<MeshCollider>(); col.convex = spec.convex; col.sharedMesh = shapes[spec.collider].mesh;
+                if (friction) col.sharedMaterial = friction;
+            }
+            foreach (int v in spec.visuals) Art(go.transform, shapes[v]);
+        }
+
+        Transform Art(Transform owner, (Mesh mesh, int[] colours) art)
+        {
+            var go = new GameObject("Art"); go.transform.SetParent(owner, false);
+            go.AddComponent<MeshFilter>().sharedMesh = art.mesh;
+            var mats = new Material[art.colours.Length];
+            for (int i = 0; i < mats.Length; i++) mats[i] = materials[Mathf.Clamp(art.colours[i], 0, materials.Count - 1)];
+            go.AddComponent<MeshRenderer>().sharedMaterials = mats;
+            VisualCount++;
+            return go.transform;
+        }
+
+        // The castle owns its own body's colours: one tinted copy of the map's ice material per Blender material.
+        static Material Paint(Material ice, Colour c)
+        {
+            var m = ice ? new Material(ice) : new Material(Shader.Find("Universal Render Pipeline/Lit"));
+            m.name = "Needlefrost Blender • " + c.name;
+            var colour = new Color(c.r, c.g, c.b, 1).gamma;
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", colour);
+            if (m.HasProperty("_Color")) m.SetColor("_Color", colour);
+            if (c.glow > .5f && m.HasProperty("_EmissionColor")) { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", colour * Mathf.Min(4, c.glow)); }
+            return m;
+        }
+
+        List<(Mesh, int[])> ReadMeshes(byte[] bytes)
+        {
+            using var reader = new BinaryReader(new GZipStream(new MemoryStream(bytes), CompressionMode.Decompress));
+            int count = reader.ReadInt32();
+            var list = new List<(Mesh, int[])>(count);
+            for (int m = 0; m < count; m++)
+            {
+                int vc = reader.ReadInt32();
+                var verts = new Vector3[vc];
+                for (int v = 0; v < vc; v++) verts[v] = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+                Vector3[] normals = null;
+                if (reader.ReadByte() == 1)
+                {
+                    normals = new Vector3[vc];
+                    for (int v = 0; v < vc; v++) normals[v] = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+                }
+                int subs = reader.ReadInt32();
+                var mesh = new Mesh { name = "Needlefrost Blender piece " + m };
+                if (vc > 65535) mesh.indexFormat = IndexFormat.UInt32;
+                mesh.vertices = verts; mesh.subMeshCount = subs;
+                var colours = new int[subs];
+                for (int s = 0; s < subs; s++)
+                {
+                    colours[s] = reader.ReadInt32();
+                    var idx = new int[reader.ReadInt32()];
+                    for (int i = 0; i < idx.Length; i++) idx[i] = reader.ReadInt32();
+                    mesh.SetTriangles(idx, s, false);
+                }
+                if (normals != null) mesh.normals = normals;
+                mesh.RecalculateBounds();
+                meshes.Add(mesh); list.Add((mesh, colours));
+            }
+            return list;
+        }
+
+        void FixedUpdate()
+        {
+            // Joints cannot break while the freshly built castle settles. During the last second each records the
+            // load it carries; it then breaks at three times that load (at least a light floor, never above Blender's).
+            if (settleAt <= 0) return;
+            if (Time.time >= settleAt - 1f)
+                foreach (var g in glue)
+                    if (g.joint) { g.load = Mathf.Max(g.load, g.joint.currentForce.magnitude); g.twist = Mathf.Max(g.twist, g.joint.currentTorque.magnitude); }
+            if (Time.time < settleAt) return;
+            settleAt = 0;
+            foreach (var g in glue)
+                if (g.joint)
+                {
+                    g.joint.breakForce = Mathf.Min(g.cap, Mathf.Max(g.floor, g.load * LoadMargin));
+                    g.joint.breakTorque = Mathf.Min(g.cap, Mathf.Max(g.floor * .75f, g.twist * LoadMargin));
+                }
+        }
+
+        // A clear, upward-facing top of a landing, court or deck above the water, cycling through them.
+        public bool TrySpawn(float waterHeight, out Vector3 feet)
+        {
+            feet = default;
+            var physics = gameObject.scene.GetPhysicsScene();
+            int mask = (1 << Layers.Block) | (1 << Layers.Surface) | 1;
+            for (int n = 0; n < landings.Count; n++)
+            {
+                var top = transform.TransformPoint(landings[(landingCursor + n) % landings.Count]) + Vector3.up * 12;
+                if (!physics.Raycast(top, Vector3.down, out var hit, 30, mask, QueryTriggerInteraction.Ignore) || hit.normal.y < .85f
+                    || hit.point.y <= waterHeight + .35f || !Climbables.TryGet(hit.collider, out _)) continue;
+                var at = hit.point + Vector3.up * .08f;
+                if (physics.OverlapCapsule(at + Vector3.up * .2f, at + Vector3.up * .95f, .18f, new Collider[1], mask | (1 << Layers.Survivor), QueryTriggerInteraction.Ignore) > 0) continue;
+                landingCursor = (landingCursor + n + 1) % landings.Count;
+                feet = at; return true;
+            }
+            return false;
+        }
+
+        void OnDestroy()
+        {
+            foreach (var m in meshes) if (m) Destroy(m);
+            foreach (var m in materials) if (m) Destroy(m);
+        }
+    }
+}
