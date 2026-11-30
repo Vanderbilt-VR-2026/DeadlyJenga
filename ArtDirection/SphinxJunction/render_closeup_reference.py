@@ -39,8 +39,8 @@ for name in selected or shots:
         camera_data.lens = 22
         camera = bpy.data.objects.new(camera_data.name, camera_data)
         scene.collection.objects.link(camera)
-        camera.location = (27.5, 10.2, 4.55)
-        target = Vector((34.986, 15.1, 5.15))
+        camera.location = (30.8, 17.7, 4.55)
+        target = Vector((34.986, 11.868, 5.15))
         camera.rotation_euler = (target - camera.location).to_track_quat("-Z", "Y").to_euler()
     camera.data.sensor_fit = "HORIZONTAL"
     camera.data.sensor_width = 36

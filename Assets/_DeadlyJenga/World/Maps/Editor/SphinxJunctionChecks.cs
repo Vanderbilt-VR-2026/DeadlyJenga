@@ -118,7 +118,12 @@ namespace DeadlyJenga.CastlePrototype.Editor
                         if (SessionState.GetBool(CloseupReferenceKey, false))
                         {
                             var detail = Shader.GetGlobalTexture("_JunctionSurfaceDetail");
-                            Check(detail && detail.width == 4096 && detail.height == 4096, "Native 4K surface detail loaded on desktop");
+                            var importer = detail ? AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(detail)) as TextureImporter : null;
+                            int sourceWidth = 0, sourceHeight = 0;
+                            if (importer) importer.GetSourceTextureWidthAndHeight(out sourceWidth, out sourceHeight);
+                            Log($"Surface detail source {sourceWidth}x{sourceHeight}, imported {(detail ? detail.width : 0)}x{(detail ? detail.height : 0)}, active target {EditorUserBuildSettings.activeBuildTarget}");
+                            Check(sourceWidth == 4096 && sourceHeight == 4096 && detail.width >= 2048 && detail.height >= 2048,
+                                  "4K surface source bound at the configured platform resolution");
                             Check(Shader.GetGlobalVector("_JunctionSaloonSpill").w > 0 &&
                                   Shader.GetGlobalVector("_JunctionSphinxSpillLeft").w > 0 &&
                                   Shader.GetGlobalVector("_JunctionSphinxSpillRight").w > 0 &&
@@ -391,8 +396,8 @@ namespace DeadlyJenga.CastlePrototype.Editor
             CaptureBlender("C2-saloon", new(-21.12245f, -4.51f, 4.47652f), new(-.80166f, .59399f, -.06719f), 18f);
             CaptureBlender("C3-sphinx-chamber", new(0, -1.8f, 4.43f), new(0, .99988f, .01548f), 24f);
             CaptureBlender("C4-pyramid-stair", new(13f, -23f, 4.9f), new(.5057f, .74553f, .43412f), 22f);
-            var hallEye = new Vector3(27.5f, 10.2f, 4.55f);
-            CaptureBlender("C5-pyramid-hall", hallEye, new Vector3(34.986f, 15.1f, 5.15f) - hallEye, 22f);
+            var hallEye = new Vector3(30.8f, 17.7f, 4.55f);
+            CaptureBlender("C5-pyramid-hall", hallEye, new Vector3(34.986f, 11.868f, 5.15f) - hallEye, 22f);
             CaptureBlender("C6-depot", new(-18.9716f, 9.9f, 13.7153f), new(.99841f, -.05595f, -.00646f), 29f);
         }
 

@@ -48,7 +48,7 @@ namespace DeadlyJenga.CandyArt
                 store = built.Find("General store frame/Visual");
                 sheriff = built.Find("Sheriff office frame/Visual");
                 saloon = built.Find("Saloon timber storey 0/Visual");
-                sphinxChest = built.Find("Sphinx chest lintel/Visual");
+                sphinxChest = built.Find("Sphinx torso bay 06/Visual");
                 hall = built.Find("Pyramid podium and hall floor/Visual");
                 capstone = built.Find("Great pyramid | teal band and gilded capstone");
                 baseCourse = built.Find("Great pyramid | course 00 | front face block 0");
