@@ -4,30 +4,30 @@ import hashlib
 import json
 from pathlib import Path
 import sys
+import shutil
 
 root = Path(__file__).resolve().parents[2]
 textures = root / 'Assets/_DeadlyJenga/Presentation/Resources/ShrineCity'
 out = Path(sys.argv[-1])
 out.mkdir(exist_ok=True)
-scene = b.context.scene
+source = Path(b.data.filepath)
 
 def inventory():
+    scene = b.context.scene
     rows = sorted((o.name, o.type, tuple(round(v,6) for row in o.matrix_world for v in row),
                    len(o.data.vertices) if o.type == 'MESH' else 0,
                    len(o.data.polygons) if o.type == 'MESH' else 0)
                   for o in scene.objects)
     return hashlib.sha256(repr(rows).encode()).hexdigest(), len(rows)
 
-before = inventory()
-
-b.ops.object.make_local(type='ALL')
-assert before == inventory(), (before, inventory())
-images = {}
-for name in ('Ceramic','Timber','Mineral','Fuji Night'):
-    im = b.data.images.load(str(textures/(name+'.png')), check_existing=True)
-    im.colorspace_settings.name = 'sRGB' if name == 'Fuji Night' else 'Non-Color'
-    im.pack()
-    images[name] = im
+def load_images():
+    images = {}
+    for name in ('Ceramic','Timber','Mineral','Fuji Night'):
+        im = b.data.images.load(str(textures/(name+'.png')), check_existing=True)
+        im.colorspace_settings.name = 'sRGB' if name == 'Fuji Night' else 'Non-Color'
+        im.pack()
+        images[name] = im
+    return images
 
 def finish(m, family, tone=None, rough=.48):
     m.use_nodes = True
@@ -60,17 +60,40 @@ def finish(m, family, tone=None, rough=.48):
     shader.inputs['Roughness'].default_value=rough
     return m
 
+def dress_materials():
+    for m in list(b.data.materials):
+        if not m.node_tree or m.library or not any(n.type=='BSDF_PRINCIPLED' for n in m.node_tree.nodes):
+            continue
+        name=m.name.lower()
+        family = ('Ceramic' if any(x in name for x in ('ceramic','roof','slate','indigo')) else
+                  'Timber' if any(x in name for x in ('cedar','hinoki','vermili','lacquer','wood','bamboo','deck')) else
+                  'Mineral' if any(x in name for x in ('basalt','stone','plaster','mud','clay','moss','paper','lantern')) else None)
+        if family:
+            finish(m,family,rough=.35 if family=='Ceramic' or 'lacquer' in name else .59 if family=='Mineral' else .43)
+            covered.append((m.name,family))
+
+# Work on copied libraries. Localizing the whole linked town is disproportionately
+# expensive and would sever source links in the review.
+root_snapshot = inventory()
+shutil.copytree(source.parent/'Buildings',out/'Buildings',dirs_exist_ok=True)
+main_copy = out/'Shrine City - Moonlit Finish.blend'
+shutil.copy2(source,main_copy)
 covered = []
-for m in list(b.data.materials):
-    if not m.node_tree or m.library or not any(n.type=='BSDF_PRINCIPLED' for n in m.node_tree.nodes):
-        continue
-    name=m.name.lower()
-    family = ('Ceramic' if any(x in name for x in ('ceramic','roof','slate','indigo')) else
-              'Timber' if any(x in name for x in ('cedar','hinoki','vermili','lacquer','wood','bamboo','deck')) else
-              'Mineral' if any(x in name for x in ('basalt','stone','plaster','mud','clay','moss','paper','lantern')) else None)
-    if family:
-        finish(m,family,rough=.35 if family=='Ceramic' or 'lacquer' in name else .59 if family=='Mineral' else .43)
-        covered.append((m.name,family))
+b.context.preferences.filepaths.save_version=0
+for path in sorted((out/'Buildings').rglob('*.blend')):
+    b.ops.wm.open_mainfile(filepath=str(path))
+    before=inventory()
+    images=load_images()
+    dress_materials()
+    assert before==inventory(), path.name
+    b.ops.wm.save_as_mainfile(filepath=str(path))
+    print("Reviewed library",path.name,flush=True)
+b.ops.wm.open_mainfile(filepath=str(main_copy))
+scene=b.context.scene
+before=inventory()
+assert root_snapshot==before
+images=load_images()
+dress_materials()
 
 # Keep authored water geometry and set only its shading.
 for m in b.data.materials:
@@ -110,17 +133,13 @@ scene.render.resolution_x=3840
 scene.render.resolution_y=2160
 scene.render.resolution_percentage=100
 scene.render.engine='CYCLES'
-scene.cycles.samples=12
+scene.cycles.samples=8
 scene.cycles.use_denoising=True
 scene.cycles.max_bounces=5
 scene.cycles.diffuse_bounces=2
 scene.cycles.glossy_bounces=2
-cameras = [next(c for c in scene.objects if c.type=='CAMERA' and c.name.startswith(prefix)) for prefix in ('U1','U3','U2')]
-scene.camera=cameras[0]
-scene.render.filepath='//Overview.png'
-b.ops.wm.save_as_mainfile(filepath=str(out/'Shrine City - Moonlit Finish.blend'))
-(out/'inventory.json').write_text(json.dumps({'inventory_sha256':before[0],'objects':before[1],'materials':covered},indent=2))
-for c,n in zip(cameras,('Overview','Street','Shoreline')):
-    scene.camera=c
-    scene.render.filepath=str(out/(n+'.png'))
-    b.ops.render.render(write_still=True)
+scene.render.filepath = '//Overview.png'
+b.ops.wm.save_as_mainfile(filepath=str(main_copy))
+(out/'inventory.json').write_text(json.dumps({
+    'inventory_sha256': before[0], 'objects': before[1], 'materials': covered
+}, indent=2), encoding='utf-8')
