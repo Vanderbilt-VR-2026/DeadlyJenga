@@ -28,11 +28,11 @@ namespace DeadlyJenga.DevTools.Editor
 
         static NeedlefrostBlenderChecks() { EditorApplication.playModeStateChanged += State; }
 
-        public static void Run() => Run(standOnly: false);
+        public static void Run() => StartFixture(standOnly: false);
 
-        public static void RunStand() => Run(standOnly: true);
+        public static void RunStand() => StartFixture(standOnly: true);
 
-        static void Run(bool standOnly)
+        static void StartFixture(bool standOnly)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Start in Edit Mode");
             Directory.CreateDirectory(Folder);
