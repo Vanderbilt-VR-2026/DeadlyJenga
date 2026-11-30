@@ -12,6 +12,8 @@ namespace DeadlyJenga.Polar
         public Material icebergMaterial;
         public Texture2D horizon;
         const float OceanLevel=.08f;
+        const float ShoreCellSize=1.25f;
+        static readonly Vector2Int[] shoreEdges={Vector2Int.up,Vector2Int.right,Vector2Int.down,Vector2Int.left};
         Material sky, sea, foam, previousSky, offshoreIce;
         Mesh foamMesh;
         IWorldQuery world;
@@ -19,7 +21,6 @@ namespace DeadlyJenga.Polar
         readonly List<Vector2> foamUv=new List<Vector2>();
         readonly List<int> foamIndices=new List<int>();
         readonly List<Collider> iceContacts=new List<Collider>();
-        readonly List<Bounds> shoreContacts=new List<Bounds>();
         readonly HashSet<Vector2Int> shoreCells=new HashSet<Vector2Int>();
         readonly List<Vector3[]> icebergSurfStrips=new List<Vector3[]>();
         int foamRevision=-1;
@@ -118,42 +119,20 @@ namespace DeadlyJenga.Polar
             foamVertices.Clear();foamUv.Clear();foamIndices.Clear();
             float seaY=world.WaterHeight(transform.position);
             float foamY=Mathf.Max(seaY,transform.TransformPoint(Vector3.up*OceanLevel).y)+.035f;
-            const int maxFoamContacts=480;
-            const int segments=12;
-            shoreContacts.Clear();shoreCells.Clear();
+            shoreCells.Clear();
             foreach(var shape in iceContacts)
             {
                 if(!shape || !shape.enabled || !shape.gameObject.activeInHierarchy)continue;
                 Bounds b=shape.bounds;
                 // Include the near-water shelf lip as well as the ice actually meeting the water.
-                if(b.min.y>seaY+1.75f || b.max.y<=seaY)continue;
+                if(b.min.y>seaY+3f || b.max.y<=seaY)continue;
                 if(Mathf.Min(b.extents.x,b.extents.z)<.25f || Mathf.Max(b.extents.x,b.extents.z)>36)continue;
-                shoreContacts.Add(b);
                 var min=ShoreCell(b.min);var max=ShoreCell(b.max);
                 for(int x=min.x;x<=max.x;x++)
                 for(int z=min.y;z<=max.y;z++)
                     shoreCells.Add(new Vector2Int(x,z));
             }
-            int contacts=0;
-            foreach(var b in shoreContacts)
-            {
-                if(!ExposedToSea(b))continue;
-                if(contacts++>=maxFoamContacts)break;
-                Vector3 local=transform.InverseTransformPoint(new Vector3(b.center.x,foamY,b.center.z));
-                int start=foamVertices.Count;
-                for(int k=0;k<=segments;k++)
-                {
-                    float a=k*(2f*Mathf.PI/segments),dx=Mathf.Cos(a),dz=Mathf.Sin(a);
-                    float shell=1/Mathf.Max(Mathf.Abs(dx)/Mathf.Max(.1f,b.extents.x),Mathf.Abs(dz)/Mathf.Max(.1f,b.extents.z));
-                    var dir=new Vector3(dx,0,dz);
-                    foamVertices.Add(local+dir*(shell-.18f));foamUv.Add(Vector2.zero);
-                    foamVertices.Add(local+dir*(shell+1.05f));foamUv.Add(Vector2.right);
-                    if(k==segments)continue;
-                    int v=start+k*2;
-                    foamIndices.Add(v);foamIndices.Add(v+2);foamIndices.Add(v+1);
-                    foamIndices.Add(v+1);foamIndices.Add(v+2);foamIndices.Add(v+3);
-                }
-            }
+            AddShoreFoam(foamY);
             foreach(var strip in icebergSurfStrips)
             {
                 int start=foamVertices.Count;
@@ -171,18 +150,35 @@ namespace DeadlyJenga.Polar
         }
 
         static Vector2Int ShoreCell(Vector3 point) =>
-            new Vector2Int(Mathf.FloorToInt(point.x*.5f),Mathf.FloorToInt(point.z*.5f));
+            new Vector2Int(Mathf.FloorToInt(point.x/ShoreCellSize),Mathf.FloorToInt(point.z/ShoreCellSize));
 
-        bool ExposedToSea(Bounds bounds)
+        void AddShoreFoam(float foamY)
         {
-            var min=ShoreCell(bounds.min);var max=ShoreCell(bounds.max);
-            for(int x=min.x;x<=max.x;x++)
-                if(!shoreCells.Contains(new Vector2Int(x,min.y-1)) ||
-                    !shoreCells.Contains(new Vector2Int(x,max.y+1)))return true;
-            for(int z=min.y;z<=max.y;z++)
-                if(!shoreCells.Contains(new Vector2Int(min.x-1,z)) ||
-                    !shoreCells.Contains(new Vector2Int(max.x+1,z)))return true;
-            return false;
+            const int vertexLimit=11200;
+            float halfCell=ShoreCellSize*.5f;
+            var worldToLocal=transform.worldToLocalMatrix;
+            foreach(var cell in shoreCells)
+            {
+                var center=new Vector3(cell.x*ShoreCellSize+halfCell,foamY,cell.y*ShoreCellSize+halfCell);
+                foreach(var edge in shoreEdges)
+                {
+                    if(shoreCells.Contains(cell+edge))continue;
+                    int first=foamVertices.Count;
+                    if(first>=vertexLimit)return;
+                    var outward=new Vector3(edge.x,0,edge.y);
+                    var side=new Vector3(edge.y,0,-edge.x)*(halfCell+.08f);
+                    var near=center+outward*(halfCell-.18f);
+                    var far=center+outward*(halfCell+.86f);
+                    foamVertices.Add(worldToLocal.MultiplyPoint3x4(near-side));
+                    foamVertices.Add(worldToLocal.MultiplyPoint3x4(far-side));
+                    foamVertices.Add(worldToLocal.MultiplyPoint3x4(near+side));
+                    foamVertices.Add(worldToLocal.MultiplyPoint3x4(far+side));
+                    foamUv.Add(Vector2.zero);foamUv.Add(Vector2.right);
+                    foamUv.Add(Vector2.zero);foamUv.Add(Vector2.right);
+                    foamIndices.Add(first);foamIndices.Add(first+2);foamIndices.Add(first+1);
+                    foamIndices.Add(first+1);foamIndices.Add(first+2);foamIndices.Add(first+3);
+                }
+            }
         }
 
         void BindPracticals()
