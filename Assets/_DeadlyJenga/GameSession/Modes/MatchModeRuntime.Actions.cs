@@ -70,12 +70,11 @@ namespace DeadlyJenga.Modes
                 }
                 else
                 {
-                    // Resolve the swing's block effect without applying a melee hit.
+                    // Publish a contact point only if the swing reaches a surface.
                     const float bladeReach=1.4f;
                     int surfaces=(1<<Layers.Block)|(1<<Layers.Surface)|1;
-                    var point=Physics.SphereCast(origin,.16f,direction,out var contact,bladeReach,surfaces,QueryTriggerInteraction.Ignore)
-                        ? contact.point : origin+direction*bladeReach;
-                    AnnounceEquipment(id,held,EquipmentAction.Shot,origin,new[]{point});
+                    bool hitSurface=Physics.SphereCast(origin,.16f,direction,out var contact,bladeReach,surfaces,QueryTriggerInteraction.Ignore);
+                    AnnounceEquipment(id,held,EquipmentAction.Shot,origin,hitSurface?new[]{contact.point}:null);
                 }
             }
             if(target==null)return true;

@@ -29,7 +29,9 @@ namespace DeadlyJenga.CandyAudio
                 if (melee != null)
                 {
                     bool played = Emit(engine, melee, "swing", action.position, owner);
-                    if (action.endpoints != null && action.endpoints.Length > 0)
+                    // Arsenal melee publishes Impact on confirmed contact. Only the role sword
+                    // carries its confirmed contact on Shot.
+                    if (action.kind == EquipmentKind.MurderSword && action.endpoints != null && action.endpoints.Length > 0)
                     {
                         var point = action.endpoints[0];
                         played |= Emit(engine, melee, HitsPlayer(point) ? "hit-player" : "hit-block", point, owner);
