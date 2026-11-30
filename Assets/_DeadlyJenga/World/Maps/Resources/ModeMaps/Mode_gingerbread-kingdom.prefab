@@ -47,17 +47,18 @@ MonoBehaviour:
   m_EditorClassIdentifier: DeadlyJenga.World::DeadlyJenga.CastlePrototype.GingerbreadKingdom
   finishes:
   - {fileID: 2100000, guid: 0a3de2062efc4a3aa01db6fdb945870a, type: 2}
-  - {fileID: 2100000, guid: 57ebef7b626ffd24abf1f70d102ae7ca, type: 2}
+  - {fileID: 2100000, guid: 6434fd54faff4794a52834b1c5121092, type: 2}
   - {fileID: 2100000, guid: 6ae443d92162465497ce84554162e8ee, type: 2}
   - {fileID: 2100000, guid: c97f92b9234e47ee971fa884bda1f12b, type: 2}
   - {fileID: 2100000, guid: ca0bbdf66c0846418e32ff2f47812eeb, type: 2}
-  - {fileID: 2100000, guid: 35b819dfcffcb4c46ada8ebe6cd7b86b, type: 2}
-  - {fileID: 2100000, guid: 16a99a68fed6dad49ab0cbe7cf9f855d, type: 2}
-  - {fileID: 2100000, guid: e0191249fef1dff49abdeaadf39a9601, type: 2}
-  - {fileID: 2100000, guid: e9098a79d8a8aeb409a15f840c04d793, type: 2}
+  - {fileID: 2100000, guid: 97b7b863c6194f1a902ef3bb976c8879, type: 2}
+  - {fileID: 2100000, guid: 48be13ac8ca2437b87ce5ee12bba1f37, type: 2}
+  - {fileID: 2100000, guid: 05e585d541604fc1a6a75861413cabd6, type: 2}
+  - {fileID: 2100000, guid: b464dfae30aa451cb6bda01d1fbbe8df, type: 2}
   - {fileID: 2100000, guid: c59ed7af29024625a4cba5e79cde806c, type: 2}
   - {fileID: 2100000, guid: c59ed7af29024625a4cba5e79cde806c, type: 2}
   - {fileID: 2100000, guid: 282ce2729c2c4b59a6b3ba58b5e0a27d, type: 2}
+  - {fileID: 2100000, guid: c472331e02274129a47816f97cfeaa5b, type: 2}
   friction: {fileID: 13400000, guid: 194d9f5483b630840955a7f1d488ab6f, type: 2}
 --- !u!114 &3084828545915345650
 MonoBehaviour:
@@ -73,18 +74,25 @@ MonoBehaviour:
   m_EditorClassIdentifier: DeadlyJenga.Presentation::DeadlyJenga.CandyArt.ChristmasTownAtmosphere
   winterSky: {fileID: 2100000, guid: 5184c5c354e34970b1741ad549db33a4, type: 2}
   localLights: []
-  fogColor: {r: 0.07, g: 0.12, b: 0.27, a: 1}
+  fogColor: {r: 0.095, g: 0.119, b: 0.191, a: 1}
   fogStart: 80
   fogEnd: 320
-  ambientSky: {r: 0.16, g: 0.26, b: 0.52, a: 1}
-  ambientEquator: {r: 0.32, g: 0.26, b: 0.28, a: 1}
-  ambientGround: {r: 0.14, g: 0.12, b: 0.14, a: 1}
-  moonColor: {r: 0.55, g: 0.76, b: 1, a: 1}
-  moonIntensity: 0.7
-  moonAngles: {x: 38, y: -25, z: 0}
+  ambientSky: {r: 0.31, g: 0.37, b: 0.49, a: 1}
+  ambientEquator: {r: 0.40, g: 0.34, b: 0.30, a: 1}
+  ambientGround: {r: 0.21, g: 0.16, b: 0.14, a: 1}
+  moonColor: {r: 0.72, g: 0.85, b: 1, a: 1}
+  moonIntensity: 0.87
+  desktopShadowDistance: 130
+  moonAngles: {x: 23, y: -29, z: 0}
   windowGlass: {fileID: 2100000, guid: c59ed7af29024625a4cba5e79cde806c, type: 2}
-  spillColor: {r: 1, g: 0.62, b: 0.3, a: 1}
+  spillColor: {r: 1, g: 0.78, b: 0.47, a: 1}
   spillRange: 9
-  spillIntensity: 4
-  spillLights: 48
-  desktopLightCap: 32
+  spillIntensity: 8.7
+  spillLights: 64
+  placeSpillAtGlass: 1
+  desktopWindowBloom: 0.24
+  groundSpillShader: {fileID: 4800000, guid: d0f6244eb4f542ff95be26eafea94cf7, type: 3}
+  groundSpillStrength: 0.29
+  groundSpillContact: 0.19
+  vrGroundSpillCap: 10
+  desktopLightCap: 48

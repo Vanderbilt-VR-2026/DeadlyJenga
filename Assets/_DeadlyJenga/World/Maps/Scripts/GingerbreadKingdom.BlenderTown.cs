@@ -17,11 +17,12 @@ namespace DeadlyJenga.CastlePrototype
         // Survivors collide with and climb the imported pieces themselves.
         public bool UsesOriginalColliders => builtBlender;
         // The castle and Big Ben part files are authored in town coordinates, so they need no offset.
+        const string BigBenResource = "GingerbreadPhysicsBigBen";
         static readonly (string file, Vector3 offset)[] BlenderParts =
         {
             ("GingerbreadPhysicsTown", Vector3.zero),
             ("GingerbreadPhysicsCastle", Vector3.zero),
-            ("GingerbreadPhysicsBigBen", Vector3.zero),
+            (BigBenResource, Vector3.zero),
         };
         const float SettleSeconds = 2.5f;
         const float LoadMargin = 3f;
@@ -73,6 +74,7 @@ namespace DeadlyJenga.CastlePrototype
                     if (host[i] == i) built[i] = BlenderBody(part, layout.bodies, i, host, shapes);
                 for (int i = 0; i < host.Length; i++) built[i] = built[host[i]];
                 foreach (var spec in layout.statics) BlenderStatic(part, spec, shapes);
+                if (file == BigBenResource) ApplyBigBenFinish(part);
                 foreach (var j in layout.joints)
                 {
                     if (j.b >= 0 && host[j.a] == host[j.b]) continue;
@@ -110,6 +112,18 @@ namespace DeadlyJenga.CastlePrototype
             var above = transform.TransformPoint(blenderSpawn + Vector3.up * 20);
             if (Physics.Raycast(above, -transform.up, out var hit, 40, 1, QueryTriggerInteraction.Ignore))
                 blenderSpawn = transform.InverseTransformPoint(hit.point);
+        }
+
+        void ApplyBigBenFinish(Transform tower)
+        {
+            foreach (var renderer in tower.GetComponentsInChildren<MeshRenderer>())
+            {
+                var materials = renderer.sharedMaterials;
+                if (Array.IndexOf(materials, finishes[Red]) < 0) continue;
+                for (int i = 0; i < materials.Length; i++)
+                    if (materials[i] == finishes[Red]) materials[i] = finishes[Cocoa];
+                renderer.sharedMaterials = materials;
+            }
         }
 
         void Foundation(Transform part, Vector3 lo, Vector3 hi)
@@ -244,7 +258,8 @@ namespace DeadlyJenga.CastlePrototype
                 var col = shape.AddComponent<MeshCollider>(); col.convex = true; col.sharedMesh = shapes[h].mesh;
                 Shape(piece, col);
             }
-            foreach (int v in spec.visuals) Art(piece.art, shapes[v]).localPosition = shift;
+            bool roof = spec.name.IndexOf("roof slab", StringComparison.OrdinalIgnoreCase) >= 0;
+            foreach (int v in spec.visuals) Art(piece.art, shapes[v], building: true, roof: roof).localPosition = shift;
         }
 
         void Shape(GingerbreadPiece piece, Collider col)
@@ -262,17 +277,93 @@ namespace DeadlyJenga.CastlePrototype
             var go = new GameObject(spec.name) { layer = decor ? Layers.Surface : 0 };
             go.transform.SetParent(part, false);
             var col = go.AddComponent<MeshCollider>(); col.sharedMesh = shapes[spec.collider].mesh; col.sharedMaterial = friction;
-            Art(go.transform, shapes[spec.visual]);
+            Art(go.transform, shapes[spec.visual], snowbank: spec.name == "Rolling banks beneath the pine horizon");
         }
 
-        Transform Art(Transform owner, (Mesh mesh, int[] finishes) art)
+        Transform Art(Transform owner, (Mesh mesh, int[] finishes) art, bool building = false, bool snowbank = false, bool roof = false)
         {
             var go = new GameObject("Art"); go.transform.SetParent(owner, false);
+            if (snowbank) ShapeSnowbanks(art.mesh);
+            ProjectBlenderArtUvs(art.mesh);
             go.AddComponent<MeshFilter>().sharedMesh = art.mesh;
             var mats = new Material[art.finishes.Length];
-            for (int i = 0; i < mats.Length; i++) mats[i] = finishes[Mathf.Clamp(art.finishes[i], 0, finishes.Length - 1)];
+            for (int i = 0; i < mats.Length; i++)
+            {
+                int finish = art.finishes[i];
+                // The Blender building export puts white roof and wall decoration in the snow slot.
+                if (building && finish == Snow)
+                {
+                    RoundFrosting(art.mesh, i);
+                    finish = Ice;
+                }
+                else if (roof && finish == Cocoa) finish = RoofFinish;
+                mats[i] = finishes[Mathf.Clamp(finish, 0, finishes.Length - 1)];
+            }
             go.AddComponent<MeshRenderer>().sharedMaterials = mats;
             return go.transform;
+        }
+
+        static void RoundFrosting(Mesh mesh, int slot)
+        {
+            var vertices = mesh.vertices;
+            var normals = mesh.normals;
+            if (normals.Length != vertices.Length) return;
+
+            var indices = mesh.GetTriangles(slot);
+            var used = new HashSet<int>(indices);
+            var sums = new Dictionary<Vector3Int, Vector3>(used.Count);
+            foreach (int index in used)
+            {
+                var key = Vector3Int.RoundToInt(vertices[index] * 1500);
+                sums.TryGetValue(key, out var normal);
+                sums[key] = normal + normals[index];
+            }
+            var tangents = mesh.tangents;
+            foreach (int index in used)
+            {
+                var key = Vector3Int.RoundToInt(vertices[index] * 1500);
+                var smooth = sums[key].normalized;
+                if (Vector3.Dot(smooth, normals[index]) < .30f) continue;
+                normals[index] = Vector3.Slerp(normals[index], smooth, .78f);
+                if (tangents.Length != vertices.Length) continue;
+                var tangent = Vector3.ProjectOnPlane(tangents[index], normals[index]).normalized;
+                tangents[index] = new Vector4(tangent.x, tangent.y, tangent.z, tangents[index].w);
+            }
+            mesh.normals = normals;
+            if (tangents.Length == vertices.Length) mesh.tangents = tangents;
+        }
+
+        static void ShapeSnowbanks(Mesh mesh)
+        {
+            var vertices = mesh.vertices;
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                var p = vertices[i];
+                float edge = Mathf.Max(Mathf.Abs(p.x) - 38, -p.z - 37);
+                float shoulder = Mathf.SmoothStep(0, 1, edge / 8);
+                float drift = Mathf.PerlinNoise(p.x * .12f + 25, p.z * .074f + 43);
+                vertices[i].y += shoulder * drift * drift * 1.45f;
+            }
+            mesh.vertices = vertices;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+        }
+
+        static void ProjectBlenderArtUvs(Mesh mesh)
+        {
+            if (mesh.HasVertexAttribute(VertexAttribute.TexCoord0)) return;
+            var vertices = mesh.vertices;
+            var normals = mesh.normals;
+            var uv = new Vector2[vertices.Length];
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                var p = vertices[i];
+                var n = i < normals.Length ? normals[i] : Vector3.up;
+                uv[i] = Mathf.Abs(n.y) > .72f ? new Vector2(p.x, p.z) * .6f
+                    : new Vector2(Mathf.Abs(n.x) > Mathf.Abs(n.z) ? p.z : p.x, p.y) * .6f;
+            }
+            mesh.uv = uv;
+            if (normals.Length == vertices.Length) mesh.RecalculateTangents();
         }
 
         List<(Mesh, int[])> ReadBlenderMeshes(byte[] bytes)

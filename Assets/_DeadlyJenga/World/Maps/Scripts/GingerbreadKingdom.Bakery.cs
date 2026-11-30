@@ -44,7 +44,7 @@ namespace DeadlyJenga.CastlePrototype
                 float t=step*Mathf.PI/12, sin=Mathf.Sin(t);
                 return center+V(sin*sin*sin,(13*Mathf.Cos(t)-5*Mathf.Cos(2*t)-2*Mathf.Cos(3*t)-Mathf.Cos(4*t))/16,0)*scale;
             }
-            for(int i=0;i<24;i++)m.Line(Ice,Point(i),Point(i+1),scale*.16f);
+            for(int i=0;i<24;i++)m.Pipe(Ice,Point(i),Point(i+1),scale*.16f);
         }
         static readonly int[] SugarColors={Red,Gold,Green,Pink,Violet};
         static void RoofSweet(GingerbreadMesh m,Vector3 p,Quaternion tilt,int style,int row,int j)
@@ -71,7 +71,7 @@ namespace DeadlyJenga.CastlePrototype
                     float a=i*Mathf.PI*.2f,b=(i+1)*Mathf.PI*.2f;
                     m.Face(style==7?Cocoa:Pink,P(0,.13f,0),P(.34f*Mathf.Cos(b),.05f,.42f*Mathf.Sin(b)),P(.34f*Mathf.Cos(a),.05f,.42f*Mathf.Sin(a)));
                 }
-                if((row+j)%3==0)m.Line(Ice,P(-.15f,.11f,-.12f),P(.04f,.14f,-.16f),.065f);
+                if((row+j)%3==0)m.Pipe(Ice,P(-.15f,.11f,-.12f),P(.04f,.14f,-.16f),.065f);
             }
             else
             {
@@ -145,13 +145,13 @@ namespace DeadlyJenga.CastlePrototype
             size=V(Mathf.Sqrt(half*half+rise*rise),.22f,depth);
             rotation=Quaternion.Euler(0,0,-side*Mathf.Atan2(rise,half)*Mathf.Rad2Deg);
         }
-        static void Roof(GingerbreadMesh m,float w,float d,int style)
+        void Roof(GingerbreadMesh m,float w,float d,int style)
         {
             float half=w*.5f, rise=w*(.32f+.085f*(style%4)),eave=.15f;
             float front=-d*.5f;
             m.Face(Biscuit,V(-half,eave,front),V(0,rise+eave,front),V(half,eave,front));
             m.Face(Biscuit,V(half,eave,-front),V(0,rise+eave,-front),V(-half,eave,-front));
-            int topping=style==3?Caramel:style==5?Pink:style==2?Violet:Cocoa;
+            int topping=style==3?Caramel:style==5?Pink:style==2?Violet:RoofFinish;
             for(int side=-1;side<=1;side+=2)
             {
                 Vector3 slope=V(side*half,-rise,0);
@@ -174,12 +174,12 @@ namespace DeadlyJenga.CastlePrototype
                         if(style==0)continue;
 
                         if(style==3) m.Box(Biscuit,pos+V(0,.04f,az),V(slope.magnitude*.44f,.1f,.12f),rotation);
-                        else if(style==1 || style==2) m.Line(Ice,pos+V(0,.05f,az-.23f),pos+V(side*.22f,-.12f,az),.08f);
+                        else if(style==1 || style==2) m.Pipe(Ice,pos+V(0,.05f,az-.23f),pos+V(side*.22f,-.12f,az),.08f);
                         else RoofSweet(m,pos+V(0,.015f,az),rotation,style,row,j);
                     }
                 }
                 for(int end=-1;end<=1;end+=2)
-                    m.Line(Ice,V(0,rise+eave+.18f,end*d*.5f),V(side*half,eave+.16f,end*d*.5f),.18f);
+                    m.Pipe(Ice,V(0,rise+eave+.18f,end*d*.5f),V(side*half,eave+.16f,end*d*.5f),.18f);
             }
             if(style!=0)
             {
