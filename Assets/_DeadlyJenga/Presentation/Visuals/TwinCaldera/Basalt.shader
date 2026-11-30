@@ -60,7 +60,7 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 return o;
             }
 
-            float3 SurfaceData(float3 p, float3 n)
+            float3 SampleRockSurface(float3 p, float3 n)
             {
                 // Triplanar weights keep texture scale consistent across leaned fins and cut faces.
                 float3 weights = pow(abs(normalize(n)), 5);
@@ -132,7 +132,7 @@ Shader "DeadlyJenga/Caldera/Basalt"
                     fractureHeat = .097;
                 }
 
-                float3 surface = SurfaceData(p, i.localNormal);
+                float3 surface = SampleRockSurface(p, i.localNormal);
                 float3 n = ReliefNormal(face, i.world, surface.g, relief);
                 float roughness = saturate(surface.b * roughnessScale);
                 float growth = noise2(layers * float2(.23,.43) + 14);
