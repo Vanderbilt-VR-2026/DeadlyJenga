@@ -28,7 +28,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunIslands() => Start("fossil-basin", "mode-tycoon", "mode-walled-castle");
         public static void RunWalledCastle() => Start("mode-walled-castle");
         public static void RunNewMaps() => Start("mode-twin-caldera", "mode-gingerbread-kingdom", "mode-shrine-city");
-        public static void RunModeExamples() => Start("mode-twin-caldera:survival", "mode-shrine-city:hill");
+        public static void RunModeExamples() => Start("mode-twin-caldera:survival", "mode-shrine-city:hill", "mode-walled-castle::hazards");
         public static void RunNeedlefrost() => Start("mode-needlefrost-keep");
 
         static void Start(params string[] maps)
@@ -92,7 +92,8 @@ namespace DeadlyJenga.DevTools.Editor
                 var parts = scenario.Split(':');
                 var coroutines = new Stack<IEnumerator>();
                 var mode = parts.Length > 1 && parts[1].Length > 0 ? parts[1] : null;
-                coroutines.Push(Match(parts[0], mode, parts.Length > 2));
+                var scope = parts.Length > 2 ? parts[2] : null;
+                coroutines.Push(Match(parts[0], mode, scope));
                 while (coroutines.Count > 0)
                 {
                     object step;
@@ -102,7 +103,13 @@ namespace DeadlyJenga.DevTools.Editor
                         if (!sequence.MoveNext()) { coroutines.Pop(); continue; }
                         step = sequence.Current;
                     }
-                    catch (Exception e) { Check(false, e.ToString()); break; }
+                    catch (Exception e)
+                    {
+                        Check(false, e.ToString());
+                        while (coroutines.Count > 0)
+                            (coroutines.Pop() as IDisposable)?.Dispose();
+                        break;
+                    }
                     if (step is IEnumerator child) coroutines.Push(child);
                     else yield return step;
                 }
@@ -113,7 +120,7 @@ namespace DeadlyJenga.DevTools.Editor
             EditorApplication.ExitPlaymode();
         }
 
-        static IEnumerator Match(string mapId, string mode, bool movementOnly)
+        static IEnumerator Match(string mapId, string mode, string scope)
         {
             float deadline = Time.realtimeSinceStartup + 40;
             IslandLobby lobby = null;
@@ -215,8 +222,16 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(result.phase is RoundPhase.Victory or RoundPhase.Results,
                     $"live round reached {result.phase}, elapsed={result.elapsed:F1}s and winner={result.winner}");
             }
+            else if (scope == "hazards")
+            {
+                var pending = new[] { "AcidRain", "Fire", "AntiGravity", "Kraken", "PowerOutage", "Vampire" };
+                var hazards = DemoDisasters.Prefabs.Where(prefab => pending.Contains(prefab.name)).ToArray();
+                Check(hazards.Length == pending.Length, "remaining Walled Castle hazard entries are available");
+                foreach (var prefab in hazards)
+                    yield return ExerciseHazard(session, world, player, prefab);
+            }
             else
-                yield return GameplayChecks(session, selected.id, world, player, movementOnly);
+                yield return GameplayChecks(session, selected.id, world, player, scope == "move");
 
             session.Modes.ReturnToLobby();
             deadline = Time.realtimeSinceStartup + 45;
