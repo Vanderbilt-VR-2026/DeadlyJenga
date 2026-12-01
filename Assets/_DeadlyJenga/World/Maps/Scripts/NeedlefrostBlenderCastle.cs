@@ -197,10 +197,8 @@ namespace DeadlyJenga.CastlePrototype
                         AddIceRamp(pieces[index], front - heading * .9f - Vector3.up * entryRise, front, width, ice);
                     if (levelNoses && rise > .04f)
                     {
-                        // Reach the next flight's height before the capsule nose meets its vertical face.
-                        var lip = back - heading * .26f;
-                        AddIceRamp(pieces[index], front, lip, width, ice);
-                        AddIceRamp(pieces[index], lip, back + heading * .05f, width, ice);
+                        // One continuous convex tread so the capsule cannot snag on an internal lip.
+                        AddIceRamp(pieces[index], front, back + heading * .05f, width, ice, .31f);
                     }
                     else AddIceRamp(pieces[index], front, back, width, ice);
                 }
@@ -224,7 +222,7 @@ namespace DeadlyJenga.CastlePrototype
                 AddIceRamp(upper, new Vector3(6.14f, 7.59f, -21), new Vector3(7.86f, 8.43f, -21), 2.7f, ice);
                 AddIceRamp(upper, new Vector3(7.86f, 8.43f, -21), new Vector3(8.34f, 8.43f, -21), 2.7f, ice);
                 AddIceRamp(upper, new Vector3(15.66f, 8.43f, -21), new Vector3(16.14f, 8.43f, -21), 2.7f, ice);
-                AddIceRamp(upper, new Vector3(16.14f, 8.43f, -21), new Vector3(17.68f, 8.01f, -21), 2.7f, ice);
+                AddIceRamp(upper, new Vector3(16.14f, 8.43f, -21), new Vector3(17.68f, 7.61f, -21), 2.7f, ice);
             }
             var grotto = Array.Find(pieces, p => p && p.name == "East lit grotto climb");
             if (grotto)
@@ -236,20 +234,43 @@ namespace DeadlyJenga.CastlePrototype
             }
         }
 
-        void AddIceRamp(NeedlefrostPiece piece, Vector3 front, Vector3 back, float width, Material ice)
+        void AddIceRamp(NeedlefrostPiece piece, Vector3 front, Vector3 back, float width, Material ice, float levelNose = 0)
         {
             var side = Vector3.Cross(Vector3.up, back - front).normalized * (width * .5f);
             front -= piece.AuthoredLocalPosition;
             back -= piece.AuthoredLocalPosition;
-            var vertices = new Vector3[8];
-            vertices[0] = front - side; vertices[1] = front + side;
-            vertices[2] = back - side; vertices[3] = back + side;
-            for (int i = 0; i < 4; i++) vertices[i + 4] = vertices[i] - Vector3.up * .12f;
-            var mesh = new Mesh { name = "Frosted ice tread", vertices = vertices,
-                uv = new[] { Vector2.zero, Vector2.right, Vector2.up, Vector2.one,
-                    Vector2.zero, Vector2.right, Vector2.up, Vector2.one },
-                triangles = new[] { 0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4,
-                    2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5 } };
+            var heading = Vector3.ProjectOnPlane(back - front, Vector3.up).normalized;
+            var sections = levelNose > 0
+                ? new[] { front, back - heading * levelNose, back }
+                : new[] { front, back };
+            int topCount = sections.Length * 2;
+            var vertices = new Vector3[topCount * 2];
+            var uv = new Vector2[vertices.Length];
+            var indices = new List<int>(60);
+            for (int i = 0; i < sections.Length; i++)
+            {
+                int left = i * 2, right = left + 1;
+                vertices[left] = sections[i] - side;
+                vertices[right] = sections[i] + side;
+                vertices[left + topCount] = vertices[left] - Vector3.up * .12f;
+                vertices[right + topCount] = vertices[right] - Vector3.up * .12f;
+                float along = (float)i / (sections.Length - 1);
+                uv[left] = uv[left + topCount] = new Vector2(0, along);
+                uv[right] = uv[right + topCount] = new Vector2(1, along);
+                if (i == sections.Length - 1) continue;
+                indices.AddRange(new[]
+                {
+                    left, left + 2, right, right, left + 2, right + 2,
+                    left + topCount, right + topCount, left + 2 + topCount,
+                    right + topCount, right + 2 + topCount, left + 2 + topCount,
+                    left, left + topCount, left + 2, left + 2, left + topCount, left + 2 + topCount,
+                    right, right + 2, right + topCount, right + 2, right + 2 + topCount, right + topCount
+                });
+            }
+            int last = topCount - 2;
+            indices.AddRange(new[] { 0, 1, topCount, 1, 1 + topCount, topCount,
+                last, last + topCount, last + 1, last + 1, last + topCount, last + 1 + topCount });
+            var mesh = new Mesh { name = "Frosted ice tread", vertices = vertices, uv = uv, triangles = indices.ToArray() };
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
             meshes.Add(mesh);

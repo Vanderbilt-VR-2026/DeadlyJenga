@@ -273,7 +273,7 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return Walk(castle, motor, "east switchback lower", new Vector3(22.2f, 3.58f, -37), new Vector3(35.5f, 5.5f, -37));
                 yield return Walk(castle, motor, "east switchback turn", new Vector3(35.5f, 5.58f, -37), new Vector3(35.5f, 5.5f, -31));
                 yield return Walk(castle, motor, "east switchback upper", new Vector3(35.5f, 5.58f, -31), new Vector3(22.2f, 8, -31));
-                yield return Walk(castle, motor, "upper ravine crossing", new Vector3(6.2f, 8.1f, -21), new Vector3(18.05f, 8, -21));
+                yield return Walk(castle, motor, "upper ravine crossing", new Vector3(6.2f, 8.1f, -21), new Vector3(18.35f, 7.6f, -21));
                 yield return Walk(castle, motor, "east grotto stair", new Vector3(-96.07f, 4.98f, -11.99f), new Vector3(-97.97f, 6.65f, -9.88f));
             }
             else Soft(false, "A survivor motor is available for traversal");
