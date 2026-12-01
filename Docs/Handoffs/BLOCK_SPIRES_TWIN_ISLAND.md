@@ -1,6 +1,6 @@
 # Block Spires Twin Island handoff
 
-The development map is available in the Lobby's In Development tab in Demo mode as **Block Spires - Twin Island** (`block-spires-twin-island`). The existing `block-spires` catalog entry and prefab keep the 710-cube approved map and lethal sand. The candidate uses walkable sand so survivors can traverse the authored neck. Ocean elimination is enabled.
+The normal **Block Spires** row in the Lobby's Play Approved tab uses the authored 1,582-cube Twin Island prefab under the existing `block-spires` catalog ID. The sand is walkable across the neck and the ocean remains lethal. The former 710-cube prefab and lethal sand are available in Demo under **Block Spires - Classic (710 blocks)** in In Development.
 
 ## Source
 
@@ -13,12 +13,16 @@ The development map is available in the Lobby's In Development tab in Demo mode 
 
 ## Validation
 
-Static export comparison verified all placements and palettes, all 86 bearing rays, the neck floor continuity, both sets of climb steps and binary vertex/index parity for the two imported meshes. The targeted desktop fixture is `DeadlyJenga.DevTools.Editor.BlockSpiresChecks.RunTwinIsland`. It selects the exact development map through Lobby, enters Game, and checks untouched stand, both climbs and the neck, a player equipment impact, a production Meteor Shower, ocean respawn, repeated rebuild and matched render views. The preexisting 710-cube desktop evidence belongs to job `block-spires-8533cf00`.
+Static export comparison verified all placements and palettes, all 86 bearing rays, the neck floor continuity, both sets of climb steps and binary vertex/index parity for the two imported meshes. The targeted desktop fixture is `DeadlyJenga.DevTools.Editor.BlockSpiresChecks.RunTwinIsland`. It selects the normal Block Spires row through the real Play Approved Lobby browser, enters Game, and checks untouched stand, both climbs and the neck, a player equipment impact, a production Meteor Shower, ocean respawn, repeated rebuild and matched render views. The preexisting 710-cube desktop evidence belongs to job `block-spires-8533cf00`.
 
-Desktop acceptance, Quest load/performance and independent peers are open for the expansion. Keep the approved single-island map until MAIN receives exact runtime evidence and a promotion recommendation.
+The earlier development selection passed all 30 checks at `542167221892bc29e653279171232c924f0b4c50`. The production selection gets its own checked receipt. Independent peers and Quest remain unverified.
 
 ## First runtime pass
 
 HP job `block-spires-twin-b39e6614` tested `b39e661438aefac665ff3c0a67c33589b3db1f82` and exited 2 with 29 passes and one failed assertion. It verified exact Lobby selection, 0.000 m stand drift, the west 26 m and east 26 m climbs, the walkable neck, player-applied 3.00 m local collapse, 26 bodies moved by the production Meteor Shower with 1,077 supports intact, ocean respawn and both full rebuilds. Three actual PNGs were saved. Initial arrival was sampled in the air at 37.01 m before the drop-in landed. The crown frame was obstructed and the molded studs were too hard to read.
 
 The successor keeps this same layout and physics source. Its fixture observes the untouched drop-in through a grounded landing, refreshes close-range visual detail from each actual shot camera and moves the crown angle clear of the first framing obstruction. The three close-range Blender surfaces now use separate shared materials.
+
+## Promotion compatibility
+
+The standard map ID, catalog position, title, recommended mode, and existing mode eligibility are retained. Saved references to the standard ID select the expanded map. The Lobby no longer exposes the private preview ID. Both internal layout preset tokens, prefabs, and deterministic block order remain stable. The classic fixture loads the legacy Lobby entry. The catalog version uses the normal map-list fingerprint, which changes to keep builds with different map contents and indices apart. A 710-body snapshot cannot be applied to the expanded layout. Existing classic layout content remains available through the Classic entry. No network schema or Core contract changed.

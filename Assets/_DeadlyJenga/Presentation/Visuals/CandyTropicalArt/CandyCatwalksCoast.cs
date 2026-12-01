@@ -77,7 +77,7 @@ namespace DeadlyJenga.CandyArt
                 BuildReef(i,center,terrain,random,i<schools.Length);
             }
             for(int i=0;i<Islets.Length;i++) BuildIslet(i,random);
-            bool blockSpires = MatchChoices.MapId is "block-spires" or "block-spires-twin-island";
+            bool blockSpires = MatchChoices.MapId is "block-spires" or "block-spires-classic";
             if (!blockSpires) BuildPaintedHorizon();
             BuildHorizon(random);
             BuildRay();

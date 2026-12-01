@@ -48,7 +48,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key + "Twin", twin);
             SessionState.SetBool(Key + "Passed", false);
             SessionState.SetBool(Key + "Background", Application.runInBackground);
-            File.WriteAllText(Report, twin ? "Twin Island, Lobby.unity -> Game.unity, desktop staged inputs.\n"
+            File.WriteAllText(Report, twin ? "Block Spires, Play Approved Lobby.unity -> Twin Island Game.unity, desktop staged inputs.\n"
                 : "Block Spires, desktop Game.unity, staged gameplay inputs.\n");
             SessionState.SetBool(Key, true);
             EditorSceneManager.OpenScene(ProjectPath.Find(twin ? "Lobby.unity" : "Game.unity"));
@@ -104,7 +104,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator Play()
         {
-            MatchSetup.MapId = BlockSpiresLayout.Preset;
+            MatchSetup.MapId = ClassicMapId;
             MatchSetup.ModeId = "demo";
             MatchSetup.FromLobby = true;
             MatchSetup.StartLocalSession = false;

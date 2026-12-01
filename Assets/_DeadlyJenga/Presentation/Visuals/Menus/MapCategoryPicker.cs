@@ -29,7 +29,7 @@ namespace DeadlyJenga.CastlePrototype
         {
             return map?.id is "mode-sphinx-junction" or "mode-walled-castle" or "mode-tycoon"
                 or "mode-ninja-temple" or "workshop-under-the-tree" or "mode-prismatic-citadel"
-                or "mode-twin-caldera" or "mode-needlefrost-keep" or "block-spires" or "block-spires-twin-island" or "fossil-basin"
+                or "mode-twin-caldera" or "mode-needlefrost-keep" or "block-spires" or "block-spires-classic" or "fossil-basin"
                 or "tidal-circuit" or "mode-gingerbread-kingdom" or "epic-candy-mechanism-city";
         }
 

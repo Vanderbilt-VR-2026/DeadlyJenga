@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.CandyArt;
 using DeadlyJenga.Core;
@@ -11,7 +12,8 @@ namespace DeadlyJenga.DevTools.Editor
 {
     public static partial class BlockSpiresChecks
     {
-        const string TwinId = BlockSpiresTwinLayout.Preset;
+        const string StandardMapId = "block-spires";
+        const string ClassicMapId = "block-spires-classic";
 
         static IEnumerator Flatten(IEnumerator scenario)
         {
@@ -58,15 +60,17 @@ namespace DeadlyJenga.DevTools.Editor
             yield return WaitFor(() => lobby.Experience == GameExperience.Demo && lobby.CanConfigure, 15, "Developer Lobby ready");
             var room = lobby.Room;
             int demo = Array.FindIndex(room.Catalog.modes, mode => mode.id == "demo");
-            int mapIndex = Array.FindIndex(room.Catalog.maps, map => map.id == TwinId);
-            var original = room.Catalog.maps.SingleOrDefault(map => map.id == BlockSpiresLayout.Preset);
-            Check(original != null && !original.walkableIsland && BlockSpiresLayout.Build().Count == 710,
-                "Original 710-cube Block Spires remains separately selectable with lethal sand");
-            if (demo < 0 || mapIndex < 0) throw new InvalidOperationException("Twin Island or Demo missing from Lobby");
+            int mapIndex = Array.FindIndex(room.Catalog.maps, map => map.id == StandardMapId);
+            var classic = room.Catalog.maps.SingleOrDefault(map => map.id == ClassicMapId);
+            if (demo < 0 || mapIndex < 0) throw new InvalidOperationException("Standard Block Spires or Demo missing from Lobby");
+            Check(classic != null && !classic.walkableIsland && BlockSpiresLayout.Build().Count == 710 &&
+                room.Catalog.maps.All(map => map.id != BlockSpiresTwinLayout.Preset),
+                "Classic 710-cube reference retains lethal sand and the preview ID is absent from the Lobby");
             if (!lobby.SelectMode("demo")) throw new InvalidOperationException("Lobby rejected Demo");
             yield return WaitFor(() => room.ModeIndex == demo, 10, "Demo selection");
-            if (!lobby.SelectMap(TwinId)) throw new InvalidOperationException("Lobby rejected Twin Island");
-            yield return WaitFor(() => room.MapIndex == mapIndex, 10, "Twin Island selection");
+            SelectApprovedBlockSpires(lobby);
+            yield return WaitFor(() => room.MapIndex == mapIndex && lobby.MapTitle == "Block Spires", 10,
+                "Play Approved Block Spires selection");
             var setup = room.Setup;
             setup.population = 1;
             setup.hands = 0;
@@ -80,15 +84,20 @@ namespace DeadlyJenga.DevTools.Editor
             CastleGenerator map = null;
             yield return WaitFor(() => (session = Services.Session as CastlePlaySession) &&
                 session.Modes && session.Modes.Frame.phase == RoundPhase.Playing && session.Player is CastleSurvivor &&
-                (map = Services.World as CastleGenerator) && map.settings.layoutPreset == TwinId && map.Bodies.Count > 0,
+                (map = Services.World as CastleGenerator) && map.settings.layoutPreset == BlockSpiresTwinLayout.Preset && map.Bodies.Count > 0,
                 120, "Real Twin Island Demo arrival");
             var player = (CastleSurvivor)session.Player;
             session.SetMenu(false);
             session.SurvivorBots.AutoFill = false;
             session.SurvivorBots.Clear();
             session.HandBots.Clear();
-            Check(MatchChoices.MapId == TwinId && map.gameObject.scene.name == "Game",
-                "Exact Twin Island launched through Lobby into Game.unity");
+            Check(MatchChoices.MapId == StandardMapId && map.gameObject.scene.name == "Game",
+                "The normal Play Approved Block Spires row launched Twin Island in Game.unity");
+            string savedLayout = map.SaveLayout();
+            int revision = map.Revision;
+            Check(savedLayout.Contains(BlockSpiresTwinLayout.Preset) &&
+                !map.LoadLayout(savedLayout, 710, new Pose(map.transform.position, map.transform.rotation), map.transform.localScale) &&
+                map.Revision == revision, "The expanded layout keeps its serialization token and rejects a mismatched 710-body snapshot");
 
             var layout = BlockSpiresTwinLayout.Build();
             var columns = BlockSpiresTwinLayout.Columns;
@@ -193,6 +202,22 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(player.Alive && PlayerHasFloor(player), $"Rebuild leaves a live survivor on solid ground at {player.FootPosition}");
             }
             finally { GameEvents.Eliminated -= Death; }
+        }
+
+        static void SelectApprovedBlockSpires(IslandLobby lobby)
+        {
+            var view = lobby.View();
+            if (!view) throw new InvalidOperationException("Production Lobby map browser missing");
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var type = typeof(IslandLobbyView);
+            type.GetMethod("OpenPicker", flags).Invoke(view, new object[] { "maps" });
+            var approved = (List<LobbyOption>)type.GetMethod("GetActiveSectionMaps", flags).Invoke(view, null);
+            int index = approved.FindIndex(map => map.id == StandardMapId && map.title == "Block Spires" && map.available);
+            if (index < 0) throw new InvalidOperationException("Block Spires is missing from the Play Approved browser");
+            Check(approved.Count(map => map.id == StandardMapId) == 1 && approved.All(map => map.id != ClassicMapId),
+                "The Play Approved browser lists one Block Spires and keeps Classic in development");
+            type.GetMethod("Pick", flags).Invoke(view, new object[] { index });
+            type.GetMethod("ConfirmMapSelection", flags).Invoke(view, null);
         }
 
         static IEnumerator MatchedViews(CastleGenerator map, CastleSurvivor player)
