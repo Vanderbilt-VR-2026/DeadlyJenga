@@ -19,14 +19,16 @@ namespace DeadlyJenga.DevTools.Editor
     // and that the round keeps playing. Every wait counts game time, with a real-time cap.
     // Run: DeadlyJenga.DevTools.Editor.GingerbreadMatchFlowChecks.Run
     [InitializeOnLoad]
-    public static class GingerbreadMatchFlowChecks
+    public static partial class GingerbreadMatchFlowChecks
     {
         const string Key = "GingerbreadMatchFlowChecks", MapId = "mode-gingerbread-kingdom";
         static bool Imported => SessionState.GetBool(Key + "Import", true);
         static bool VisualOnly => SessionState.GetBool(Key + "VisualOnly", false);
         static bool RenderAudit => SessionState.GetBool(Key + "RenderAudit", false);
         static bool UseProductionDefault => SessionState.GetBool(Key + "UseProductionDefault", false);
-        static string Folder => RenderAudit ? "Logs/Captures/GingerbreadRenderAudit"
+        static bool WholeCoverage => SessionState.GetBool(Key + "WholeCoverage", false);
+        static string Folder => WholeCoverage ? "Logs/Captures/GingerbreadWholeTownCoverage"
+            : RenderAudit ? "Logs/Captures/GingerbreadRenderAudit"
             : UseProductionDefault ? "Logs/Captures/GingerbreadPlayableTown"
             : !Imported ? "Logs/Captures/GingerbreadStandardReference"
             : VisualOnly ? "Logs/Captures/GingerbreadImportedReference" : "Logs/Captures/GingerbreadMatchFlow";
@@ -41,19 +43,22 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunPlayableTown() => RunLayout(true, useProductionDefault: true);
 
+        public static void RunWholeTownCoverage() => RunLayout(true, useProductionDefault: true, wholeCoverage: true);
+
         public static void RunImportedReference() => RunLayout(true, visualOnly: true);
 
         public static void RunStandardReference() => RunLayout(false);
 
         public static void RunRenderAudit() => RunLayout(false, renderAudit: true);
 
-        static void RunLayout(bool imported, bool visualOnly = false, bool renderAudit = false, bool useProductionDefault = false)
+        static void RunLayout(bool imported, bool visualOnly = false, bool renderAudit = false, bool useProductionDefault = false, bool wholeCoverage = false)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Start in Edit Mode");
             SessionState.SetBool(Key + "Import", imported);
             SessionState.SetBool(Key + "VisualOnly", visualOnly);
             SessionState.SetBool(Key + "RenderAudit", renderAudit);
             SessionState.SetBool(Key + "UseProductionDefault", useProductionDefault);
+            SessionState.SetBool(Key + "WholeCoverage", wholeCoverage);
             Directory.CreateDirectory(Folder);
             var layout = imported ? "Blender physics import" : "default playable layout";
             File.WriteAllText(Report, $"Gingerbread Kingdom ({layout}): Lobby.unity -> match settings -> Game.unity round\n");
@@ -226,6 +231,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if (UseProductionDefault)
                 {
                     AuditRestoredTown(map);
+                    if (WholeCoverage) AuditWholeTown(map, "intact");
                     Check(settled, StandCheck);
                 }
             }
@@ -262,6 +268,7 @@ namespace DeadlyJenga.DevTools.Editor
             Check(AliveNow(player) && spawned.y > water + .2f && spawnOnFloor,
                 $"Survivor spawns alive on a floor ({spawned} on {spawnFloor})");
             if (UseProductionDefault) yield return WalkTownStreet(session, map);
+            if (WholeCoverage) yield return AuditUpperRoutes(session, map);
             Begin(); yield return FallAndRespawn(session, map, water); Timed("elimination and respawn");
 
             if (!Imported)
@@ -360,6 +367,15 @@ namespace DeadlyJenga.DevTools.Editor
             Check(fell >= 20 && broken >= 20, "Gameplay forces collapse the town (20+ bodies fall over 1 m, 20+ glue joints break)");
             Check(benDrop > 1 && keepDrop > 1, "Big Ben and the castle keep both come down (top drop over 1 m)");
             Check(session.Modes.Frame.phase == RoundPhase.Playing, $"The round is still Playing after the collapse ({session.Modes.Frame.phase})");
+            if (WholeCoverage)
+            {
+                int revision = map.Revision;
+                map.Rebuild();
+                yield return Wait(4);
+                Check(map.Blocks.Count == ExpectedBodies && map.Revision == revision + 1,
+                    "Second reset restores the production town after the broad collapse");
+                AuditWholeTown(map, "second-reset");
+            }
             Check(errors == 0, "No runtime errors during the lobby-to-match run");
             Line("Desktop editor only; two-player and Quest not verified.");
         }
