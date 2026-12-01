@@ -190,11 +190,11 @@ namespace DeadlyJenga.DevTools.Editor
             var bridgeEye = survivor.ViewCamera.transform.position;
             Shot("17-west-bridge-player-eye", bridgeEye, bridgeEye + direction, 62);
 
-            var floor = Pieces(map).First(p => p.name.StartsWith("Biscuit floor 3 | coverage body ", StringComparison.Ordinal));
-            var floorShape = floor.Shapes.OrderByDescending(s => s.bounds.size.x * s.bounds.size.z).First();
-            var inside = floorShape.bounds.center;
-            var heading = Vector3.ProjectOnPlane(floorShape.transform.forward, Vector3.up).normalized;
-            yield return WalkAuthoredSurface(survivor, floor, inside - heading * .75f, heading, 1.25f, "upper interior floor");
+            var tower = FacadeBuildings[0];
+            var floor = Pieces(map).Single(p => p.name == "Peppermint Stack | solid shell 02 | body 00254");
+            var inside = tower.Point(map, new Vector3(.45f, 2.31f, -2.16f));
+            var heading = map.transform.TransformDirection(tower.Direction(Vector3.right));
+            yield return WalkAuthoredSurface(survivor, floor, inside, heading, 1.05f, "Peppermint Stack upper interior floor");
             var eye = survivor.ViewCamera.transform.position;
             Shot("18-upper-interior-player-eye", eye, eye + heading + Vector3.up * .06f, 65);
             var roof = Pieces(map).Single(p => p.name == WorkshopRoof);

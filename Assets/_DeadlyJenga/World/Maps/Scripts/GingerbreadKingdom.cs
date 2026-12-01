@@ -32,7 +32,7 @@ namespace DeadlyJenga.CastlePrototype
         public float WaterHeight(Vector3 position)=>transform.position.y-5*transform.lossyScale.y;
         public bool IsSheltered(Vector3 position)=>Physics.Raycast(position+Vector3.up*.15f,Vector3.up,25,1<<Layers.Block);
         public Vector3 SafeSpawnPoint()=>builtBlender?transform.TransformPoint(blenderSpawn+V(0,.12f,0)):transform.TransformPoint(V(0,.12f,-23));
-        public string SaveLayout()=>builtBlender||UseBlenderPhysicsTown?"gingerbread-kingdom-blender-physics-v3":"gingerbread-kingdom-v2";
+        public string SaveLayout()=>builtBlender||UseBlenderPhysicsTown?"gingerbread-kingdom-blender-physics-v4":"gingerbread-kingdom-v2";
         public bool LoadLayout(string layout,int expectedBlocks,Pose origin,Vector3 scale)
         {
             if(layout!=SaveLayout() || !float.IsFinite(origin.position.sqrMagnitude) || !float.IsFinite(scale.sqrMagnitude) ||

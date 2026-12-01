@@ -48,6 +48,7 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return ApproachFacade(survivor, map, building, slug + "-inside-rear", rear, Vector3.forward, false, true);
                     AuditFacadeFaces(map, building, slug);
                 }
+                if (!FacadeOnly) AuditJoinedHouseFaces(map);
             }
             finally { survivor.Place(saved.position, saved.rotation); }
         }
@@ -121,6 +122,49 @@ namespace DeadlyJenga.DevTools.Editor
                 bool interior = SolidFaceOnRay(map, building.Name, from - n * .48f, n, .94f);
                 Line($"FACADE FACES {label}-{name}: outside={exterior} inside={interior}");
                 AuditCheck(exterior && interior, $"Authored {name} has visible faces from both playable sides at {label}");
+            }
+            if (!FacadeOnly && building.Name != "Evergreen Court")
+            {
+                float roofBase = building.Name == "Peppermint Stack" ? 11.10f : 13.32f;
+                var center = building.Point(map, new Vector3(1, roofBase + .65f, 2.90f));
+                var normal = map.transform.TransformDirection(building.Direction(Vector3.forward)).normalized;
+                var host = Pieces(map).Single(p => p.name.StartsWith(building.Name + " | baked roof", StringComparison.Ordinal));
+                bool covered = true;
+                foreach (int side in new[] { -1, 1 })
+                {
+                    var ray = new Ray(center + normal * (.35f * side), -normal * side);
+                    covered &= SolidFaceOnRay(map, building.Name, ray.origin, ray.direction, .48f) &&
+                        host.Shapes.Any(c => c.enabled && c.attachedRigidbody == host.Body && c.Raycast(ray, out _, .48f));
+                }
+                AuditCheck(covered, $"The {label} rear gable renders and blocks contact from both sides");
+            }
+        }
+
+        static void AuditJoinedHouseFaces(GingerbreadKingdom map)
+        {
+            var faces = new[]
+            {
+                ("Holly & Hearth", "rear wall", new Vector3(-2.059f, 1.48f, -7.203f), new Vector3(.317f, 0, -.9484f)),
+                ("Holly & Hearth", "door jamb", new Vector3(-4.021f, 1.48f, -11.987f), new Vector3(.317f, 0, -.9484f)),
+                ("Marzipan Row", "end wall", new Vector3(29.4f, 2.44f, 15.153f), new Vector3(.1017f, 0, .9948f)),
+                ("Marzipan Row", "side wall", new Vector3(27.656f, 2.44f, 19.529f), new Vector3(.9948f, 0, -.1017f)),
+                ("Jingle & Tinker", "side wall", new Vector3(13.262f, 1.405f, -16.028f), new Vector3(.8503f, 0, -.5263f)),
+                ("North Star Post", "upper return", new Vector3(4.328f, 2.465f, 4.541f), new Vector3(.9535f, 0, .3013f)),
+            };
+            foreach (var (owner, name, position, localNormal) in faces)
+            {
+                var host = Pieces(map).Single(p => p.name.StartsWith(owner + " | joined shell and floors", StringComparison.Ordinal) &&
+                    p.Body.mass > 10);
+                var center = map.transform.TransformPoint(position);
+                var normal = map.transform.TransformDirection(localNormal).normalized;
+                bool covered = true;
+                foreach (int side in new[] { -1, 1 })
+                {
+                    var ray = new Ray(center + normal * (.27f * side), -normal * side);
+                    covered &= SolidFaceOnRay(map, owner, ray.origin, ray.direction, .29f) &&
+                        host.Shapes.Any(c => c.enabled && c.attachedRigidbody == host.Body && c.Raycast(ray, out _, .29f));
+                }
+                AuditCheck(covered, $"Restored {owner} {name} is rendered and solid on its structural body from both sides");
             }
         }
 

@@ -35,7 +35,7 @@ namespace DeadlyJenga.DevTools.Editor
             : UseProductionDefault ? "Logs/Captures/GingerbreadPlayableTown"
             : !Imported ? "Logs/Captures/GingerbreadStandardReference"
             : VisualOnly ? "Logs/Captures/GingerbreadImportedReference" : "Logs/Captures/GingerbreadMatchFlow";
-        const int ExpectedBodies = 666;
+        const int ExpectedBodies = 463;
         static int errors; static bool failed;
         static Camera camera;
         static string Report => Folder + "/matchflow.txt";
@@ -240,7 +240,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Views(map, "intact");
                 if (UseProductionDefault)
                 {
-                    AuditRestoredTown(map);
+                    if (!FacadeOnly) AuditActiveTown(map);
                     if (WholeCoverage) AuditWholeTown(map, "intact");
                     Check(settled, StandCheck);
                 }
@@ -301,8 +301,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (UseProductionDefault)
             {
                 var localHand = session.Hand != null ? session.Hand.gameObject : camera.gameObject;
-                yield return RemoveRestoredTownSupport(map, localHand);
-                if (WholeCoverage) yield return DropWestBridge(map, localHand);
+                yield return DropWestBridge(map, localHand);
                 int revision = map.Revision;
                 map.Rebuild();
                 yield return Wait(4);
@@ -464,41 +463,17 @@ namespace DeadlyJenga.DevTools.Editor
             "Independent walls, door returns and roof slabs.0 | body 00322",
         };
 
-        static bool Restored(Rigidbody body) => body.name.Contains(CoverageBody) ||
-            body.name == WorkshopRoof || RestoredDoorReturns.Contains(body.name);
-
-        static void AuditRestoredTown(GingerbreadKingdom map)
+        static void AuditActiveTown(GingerbreadKingdom map)
         {
-            var bodies = map.Blocks.Where(Restored).ToArray();
-            var roofs = bodies.Where(b => b.name.StartsWith("Independent sloped roof slab")).ToArray();
-            var walls = bodies.Where(b => b.name.Contains("wall") || b.name.Contains("bearing piers")).ToArray();
-            var floors = bodies.Where(b => b.name.Contains("biscuit floor", StringComparison.OrdinalIgnoreCase)).ToArray();
-            Check(bodies.Length > 100 && roofs.Length == 21 && walls.Any() && floors.Any() &&
-                roofs.Any(b => b.name == WorkshopRoof) && RestoredDoorReturns.All(name => bodies.Any(b => b.name == name)),
-                $"Restored town includes {bodies.Length} independent bodies, including {roofs.Length} roofs, {walls.Length} walls and {floors.Length} floors");
-            foreach (var body in bodies)
-            {
-                var renderers = body.GetComponentsInChildren<MeshRenderer>();
-                var shapes = body.GetComponentsInChildren<Collider>();
-                bool rendered = renderers.Length > 0 && renderers.All(r =>
-                {
-                    var mesh = r.GetComponent<MeshFilter>().sharedMesh;
-                    return r.enabled && mesh && mesh.vertexCount > 0 && r.sharedMaterials.Length == mesh.subMeshCount &&
-                        r.sharedMaterials.All(m => m && m.shader.isSupported && !ShaderUtil.ShaderHasError(m.shader));
-                });
-                bool physical = !body.isKinematic && shapes.Length > 0 &&
-                    shapes.All(c => c.enabled && !c.isTrigger && c.attachedRigidbody == body) &&
-                    shapes.Any(FindSurface);
-                if (!rendered || !physical)
-                    throw new InvalidOperationException($"Restored body {body.name}: renderer/submeshes={rendered}, attached surface contact={physical}");
-            }
-            Check(true, $"All {bodies.Length} restored bodies have visible material slots, enabled compound colliders and ray contact");
-
-            var roof = roofs.First(b => b.name == WorkshopRoof);
-            var roofFrame = RestoredFrame(map, roof, true);
-            Shot("15-restored-workshop-roof", roofFrame.eye, roofFrame.target, 62);
-            var wallFrame = RestoredFrame(map, LocalSupport(map).Body, false);
-            Shot("16-restored-town-wall", wallFrame.eye, wallFrame.target, 62);
+            Check(!map.Blocks.Any(b => b.name.Contains(CoverageBody)),
+                "The hidden replacement cottages do not load in the production town");
+            var roof = map.Blocks.Single(b => b.name == WorkshopRoof);
+            Check(roof.GetComponentInChildren<MeshRenderer>() && roof.GetComponentsInChildren<Collider>().Any(FindSurface),
+                "The original Nutmeg Workshop sloped roof remains visible and solid");
+            Check(RestoredDoorReturns.All(name => map.Blocks.Any(b => b.name == name)),
+                "The previously repaired active doorway returns remain independent");
+            var frame = RestoredFrame(map, roof);
+            Shot("15-restored-workshop-roof", frame.eye, frame.target, 62);
         }
 
         static bool FindSurface(Collider shape)
@@ -512,18 +487,14 @@ namespace DeadlyJenga.DevTools.Editor
             return false;
         }
 
-        static GingerbreadPiece LocalSupport(GingerbreadKingdom map) => Pieces(map)
-            .Where(p => p.name.Contains(CoverageBody) && p.name.StartsWith("Front arch and bearing piers / floor 1", StringComparison.OrdinalIgnoreCase) && p.Body.mass > 3)
-            .OrderBy(p => Vector3.Distance(p.Body.position, map.SafeSpawnPoint())).First();
-
-        static (Vector3 eye, Vector3 target) RestoredFrame(GingerbreadKingdom map, Rigidbody subject, bool roof)
+        static (Vector3 eye, Vector3 target) RestoredFrame(GingerbreadKingdom map, Rigidbody subject)
         {
             Bounds bounds = subject.GetComponentInChildren<MeshRenderer>().bounds;
             Vector3 target = bounds.center;
             Vector3 direction = Vector3.ProjectOnPlane(map.SafeSpawnPoint() - target, Vector3.up).normalized;
             if (direction.sqrMagnitude < .01f) direction = Vector3.back;
-            float distance = Mathf.Max(roof ? 9 : 5, bounds.extents.magnitude + 3);
-            float eyeY = roof ? bounds.max.y + 3 : 1.65f;
+            float distance = Mathf.Max(9, bounds.extents.magnitude + 3);
+            float eyeY = bounds.max.y + 3;
             int mask = (1 << Layers.Block) | (1 << Layers.Surface);
             Vector3 eye = target + direction * distance;
             foreach (int angle in new[] { 0, -30, 30, -60, 60, -90, 90, 120, -120, 180 })
@@ -535,41 +506,6 @@ namespace DeadlyJenga.DevTools.Editor
                     hit.collider.attachedRigidbody == subject) return (eye, target);
             }
             return (eye, target);
-        }
-
-        static IEnumerator RemoveRestoredTownSupport(GingerbreadKingdom map, GameObject hand)
-        {
-            var support = LocalSupport(map);
-            var grab = support.Body.worldCenterOfMass;
-            var frame = RestoredFrame(map, support.Body, false);
-            var nearby = map.Blocks.Where(b => b != support.Body && Restored(b) &&
-                b.position.y > grab.y && Vector3.Distance(b.position, grab) < 7).ToArray();
-            var heights = nearby.Select(b => b.position.y).ToArray();
-            var seams = map.GetComponentsInChildren<FixedJoint>().Where(j =>
-                j.gameObject == support.gameObject || j.connectedBody == support.Body).ToArray();
-            Line($"RESTORED BEARING seams={seams.Length} break forces={string.Join(", ", seams.Select(j => j.breakForce.ToString("F0")))}");
-            Check(support.TryStartGrab(hand, grab), "The hand grabs a restored building's front bearing");
-            var outward = -support.GetComponentInChildren<BoxCollider>().transform.forward;
-            for (float start = Time.time, cap = Time.realtimeSinceStartup + 60; Time.time - start < 2 && Time.realtimeSinceStartup < cap;)
-            {
-                support.Hold(grab + outward * Mathf.Min(8, (Time.time - start) * 4));
-                yield return null;
-            }
-            support.Release();
-            for (int i = 0; i < 6 && !nearby.Where((b, index) => heights[index] - b.position.y > .5f).Any(); i++)
-            {
-                Blast(map, grab - outward * 2, hand);
-                yield return Wait(.5f);
-            }
-            yield return Wait(2);
-            float moved = Vector3.Distance(grab, support.Body.worldCenterOfMass);
-            int fell = nearby.Where((b, index) => heights[index] - b.position.y > .5f).Count();
-            Line($"RESTORED COLLAPSE {support.name}: moved={moved:F2}m nearDropped={fell}/{nearby.Length} bearingJoints={seams.Count(j => j)}/{seams.Length}");
-            Shot("25-restored-town-local-collapse", frame.eye, frame.target, 62);
-            if (WholeCoverage)
-                AuditCheck(moved > 1 && seams.All(j => !j), "Restored front bearing pulls clear of all of its authored seams");
-            else
-                Check(moved > 1 && fell > 0, "Removing a restored bearing under gameplay forces makes neighboring restored pieces fall");
         }
 
         // Drop the survivor onto the lethal snow floor beside the town: eliminated, then respawned alive on a floor for 3 s.
