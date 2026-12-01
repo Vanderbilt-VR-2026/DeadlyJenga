@@ -214,8 +214,26 @@ namespace DeadlyJenga.DevTools.Editor
             var approved = (List<LobbyOption>)type.GetMethod("GetActiveSectionMaps", flags).Invoke(view, null);
             int index = approved.FindIndex(map => map.id == StandardMapId && map.title == "Block Spires" && map.available);
             if (index < 0) throw new InvalidOperationException("Block Spires is missing from the Play Approved browser");
-            Check(approved.Count(map => map.id == StandardMapId) == 1 && approved.All(map => map.id != ClassicMapId),
-                "The Play Approved browser lists one Block Spires and keeps Classic in development");
+            var expectedApproved = new[]
+            {
+                "castle", StandardMapId, "tidal-circuit", "fossil-basin", "mode-tycoon",
+                "mode-walled-castle", "mode-twin-caldera", "mode-gingerbread-kingdom", "mode-shrine-city"
+            };
+            Check(approved.Select(map => map.id).OrderBy(id => id).SequenceEqual(expectedApproved.OrderBy(id => id)),
+                "The normal Play Approved browser contains only the current nine maps");
+            foreach (var id in expectedApproved.Where(id => id != "castle"))
+            {
+                var image = Resources.Load<Texture2D>("LobbyPreviews/" + id);
+                Check(image && image.width > image.height, $"The whole-map preview texture loads for {id}");
+            }
+
+            var picker = type.GetField("lobbyMapPicker", flags).GetValue(view);
+            var sectionMaps = picker.GetType().GetMethod("GetMapsForMainTab", flags);
+            var tabType = sectionMaps.GetParameters()[0].ParameterType;
+            var archived = (List<LobbyOption>)sectionMaps.Invoke(picker, new[] { Enum.Parse(tabType, "Archive") });
+            Check(archived.Any(map => map.id == ClassicMapId) &&
+                archived.Any(map => map.id == "mode-castle-catwalks" || map.id == "castle-catwalks"),
+                "Classic Block Spires and Castle Catwalks are available from Archive");
             type.GetMethod("Pick", flags).Invoke(view, new object[] { index });
             type.GetMethod("ConfirmMapSelection", flags).Invoke(view, null);
         }
