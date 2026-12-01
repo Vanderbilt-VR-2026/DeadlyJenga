@@ -66,6 +66,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void Run() => Start("candidate");
         public static void RunBaseline() => Start("baseline");
+        public static void CaptureBlasterPanel() => Start("blaster-panel-images");
         public static void RunBlasterPanel() => Start("blaster-panel");
         public static void RunDroppedWeapon() => Start("dropped-weapon");
 
@@ -202,9 +203,11 @@ namespace DeadlyJenga.DevTools.Editor
             close.nearClipPlane = .02f;
             close.clearFlags = CameraClearFlags.SolidColor;
             close.backgroundColor = new Color(.10f, .11f, .13f);
+            if (Label == "blaster-panel-images") close.clearFlags = CameraClearFlags.Skybox;
             try
             {
                 yield return AlienBlaster();
+                if (Label == "blaster-panel-images") yield break;
                 yield return Daggers();
                 yield return Pickups();
                 yield return Stamina();
@@ -240,6 +243,7 @@ namespace DeadlyJenga.DevTools.Editor
             CheckSideLenses(closed.GetComponent<MeshFilter>().sharedMesh, "closed");
             CheckSideLenses(open.sharedMesh, "open");
             if (capture) DescribeRenderers(model);
+            bool panelImages = Label == "blaster-panel-images";
 
             var spec = EquipmentSpecifications.Get(EquipmentKind.Blaster);
             var held = (IHeldEquipmentRuntime)runtime;
@@ -248,8 +252,18 @@ namespace DeadlyJenga.DevTools.Editor
             IEnumerator Shots(string state)
             {
                 yield return null;
-                var panel = open.gameObject.activeInHierarchy ? (Renderer)open : closed;
                 var paint = new MaterialPropertyBlock();
+                if (panelImages && state == "3-overheat-vent")
+                {
+                    float peakDeadline = Time.time + .28f;
+                    while (open.gameObject.activeInHierarchy && Time.time < peakDeadline)
+                    {
+                        open.GetPropertyBlock(paint);
+                        if (paint.GetFloat("_BlasterVentFlash") > .88f) break;
+                        yield return null;
+                    }
+                }
+                var panel = open.gameObject.activeInHierarchy ? (Renderer)open : closed;
                 panel.GetPropertyBlock(paint);
                 float remaining = paint.GetFloat("_BlasterCharge");
                 float flash = paint.GetFloat("_BlasterVentFlash");
@@ -261,6 +275,15 @@ namespace DeadlyJenga.DevTools.Editor
                 if (state == "3-overheat-vent")
                     Check(panel == open && remaining == 0 && flash > 0, "Open hatch pose flashes its side lenses red");
                 if (!capture) yield break;
+                if (panelImages)
+                {
+                    var focus = model.TransformPoint(new Vector3(0, .045f, .20f));
+                    close.transform.position = model.TransformPoint(new Vector3(.94f, .37f, .035f));
+                    close.transform.LookAt(focus, model.up);
+                    Shoot(close, "Blaster-" + state + "-side.png");
+                    ShootFirstPerson("Blaster-" + state + "-first-person.png");
+                    yield break;
+                }
                 ShootFirstPerson("Blaster-" + state + "-first-person.jpg");
                 var bounds = BoundsOf(model.gameObject);
                 // From above and behind the sight, where the player looks along the gun.
@@ -313,7 +336,7 @@ namespace DeadlyJenga.DevTools.Editor
             while (runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining > 0 && Time.time < deadline) yield return null;
             yield return new WaitForSeconds(1.5f);
             yield return Shots("4-recovered");
-            if (!capture) yield break;
+            if (!capture || panelImages) yield break;
 
             // Pickup: the same model as the world pickup draws it.
             var lying = player.transform.position + player.transform.right * 3 + Vector3.up * .6f;
@@ -757,7 +780,8 @@ namespace DeadlyJenga.DevTools.Editor
                 RenderTexture.active = rt;
                 pixels.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
                 pixels.Apply();
-                File.WriteAllBytes(Path.Combine(Output, file), pixels.EncodeToJPG(90));
+                var image = file.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? pixels.EncodeToPNG() : pixels.EncodeToJPG(90);
+                File.WriteAllBytes(Path.Combine(Output, file), image);
                 var colors = pixels.GetPixels32();
                 int magenta = 0;
                 foreach (var c in colors) if (c.r > 245 && c.g < 12 && c.b > 245) magenta++;
