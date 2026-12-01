@@ -686,7 +686,7 @@ namespace DeadlyJenga.DevTools.Editor
                     !session.Modes || session.Modes.Frame?.phase != RoundPhase.Playing ||
                     Services.World is not FossilBasinMap fossil || !fossil || fossil.Blocks.Count == 0 ||
                     session.Player == null) return;
-                Check(SceneManager.GetActiveScene().name == "Game" && MatchSetup.FromLobby &&
+                Check(session.gameObject.scene.name == "Game" && MatchSetup.FromLobby &&
                     session.Modes.Rules.mode == GameModeKind.Demo,
                     "Lobby launch reached the requested Fossil Basin demo in Game.unity");
                 lobbyStage = 3;
