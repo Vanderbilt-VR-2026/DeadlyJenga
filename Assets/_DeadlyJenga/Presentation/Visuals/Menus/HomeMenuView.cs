@@ -401,9 +401,10 @@ namespace DeadlyJenga.Presentation
             {
                 if(gazeFocus)gazeFocus.GetComponent<HomeButtonFeedback>()?.Focus(false);
                 gazeFocus=target;
+                if(target&&vr)DeadlyJenga.CandyAudio.CandyFeedback.MenuHover();
             }
             if(gazeFocus)gazeFocus.GetComponent<HomeButtonFeedback>()?.Focus(vr||MenuGamepad.UsingPointer);
-            if(target&&pressed){selectReady=false;MenuAim.Consume();target.onClick.Invoke();}
+            if(target&&pressed){selectReady=false;MenuAim.Consume();if(vr)DeadlyJenga.CandyAudio.CandyFeedback.MenuClick();target.onClick.Invoke();}
         }
         void SetSlide()
         {

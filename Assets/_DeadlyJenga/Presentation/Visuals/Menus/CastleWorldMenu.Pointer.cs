@@ -13,7 +13,7 @@ namespace DeadlyJenga.CastlePrototype
     {
         const float MenuDistance=1.68f;
         Ray pointerRay;
-        BoxCollider focus,pressedTarget;
+        BoxCollider focus,pressedTarget,hapticFocus;
         Image pointerDot,focusOutline;
         LineRenderer pointerBeam;
         float pressedUntil;
@@ -127,7 +127,8 @@ namespace DeadlyJenga.CastlePrototype
             }
             PointPlayerTablet(camera,pressed,held);
             if(!isActiveAndEnabled)return;
-            if(pressed&&focus){pressedTarget=focus;pressedUntil=Time.unscaledTime+.13f;}
+            if(pressed&&focus){pressedTarget=focus;pressedUntil=Time.unscaledTime+.13f;if(usingController)DeadlyJenga.CandyAudio.CandyFeedback.MenuClick();}
+            if(focus!=hapticFocus){hapticFocus=focus;if(focus&&usingController)DeadlyJenga.CandyAudio.CandyFeedback.MenuHover();}
             if(tabletDeveloperDetails)ApplyLabelContrast();
             PresentPointer();
             if (pressed || !pointerForegroundReady)

@@ -335,6 +335,7 @@ namespace DeadlyJenga.CastlePrototype
             foreach(var choice in choices)
                 if(choice.button&&choice.button.gameObject.activeInHierarchy)PaintCandyChoice(choice,choice==nearest,choice.button.interactable);
             PreviewMapChoice(nearest?.id);
+            HoverTick(nearest);
             if (DragRoomCodeKeyboard(ray, pressed, held, pointerDevice, distance, out float keyboardDepth))
             {
                 DrawLobbyAim(ray, keyboardDepth, true);
