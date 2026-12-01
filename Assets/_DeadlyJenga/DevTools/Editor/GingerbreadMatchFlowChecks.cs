@@ -390,8 +390,8 @@ namespace DeadlyJenga.DevTools.Editor
             try
             {
                 // The unfocused editor can reopen its menu on any frame. Keep the fixture motor input live.
-                for (float end = Time.time + 1.6f, cap = Time.realtimeSinceStartup + 60;
-                    Time.time < end && Time.realtimeSinceStartup < cap &&
+                for (float walkUntil = Time.time + 1.6f, cap = Time.realtimeSinceStartup + 60;
+                    Time.time < walkUntil && Time.realtimeSinceStartup < cap &&
                     Vector3.Dot(survivor.transform.position - start, direction) < 2.5f;)
                 {
                     survivor.InputSuspended = false;
