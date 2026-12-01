@@ -66,6 +66,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void Run() => Start("candidate");
         public static void RunBaseline() => Start("baseline");
+        public static void RunDroppedWeapon() => Start("dropped-weapon");
 
         static void Start(string label)
         {
@@ -178,6 +179,12 @@ namespace DeadlyJenga.DevTools.Editor
             player.Place(new Vector3(top.center.x, top.max.y + .03f, top.center.z), Quaternion.Euler(0, 35, 0));
             player.InputSuspended = true;
             yield return new WaitForSeconds(1);
+
+            if (Label == "dropped-weapon")
+            {
+                yield return DroppedWeapon();
+                yield break;
+            }
 
             view = session.ActiveCamera;
             rt = new RenderTexture(1280, 800, 24);
@@ -414,6 +421,43 @@ namespace DeadlyJenga.DevTools.Editor
                 close.transform.LookAt(spot);
                 Shoot(close, $"Pickup-{kind}-far.jpg");
             }
+        }
+
+        static IEnumerator DroppedWeapon()
+        {
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.name = "Dropped weapon fixture floor";
+            floor.transform.position = player.transform.position + Vector3.up * 4;
+            floor.transform.localScale = new Vector3(8, .25f, 8);
+            player.Place(floor.transform.position + Vector3.up * .15f, Quaternion.identity);
+            Physics.SyncTransforms();
+            const EquipmentKind kind = EquipmentKind.SheriffHammer;
+            Check(runtime.GiveEquipment(kind), "Fixture equips the Sheriff");
+            yield return new WaitForSeconds(.65f);
+            var existing = runtime.Frame.pickups.Select(p => p.id).ToHashSet();
+            Check(runtime.RequestDropEquipment(), "The player drops the weapon through the normal action");
+            var drop = runtime.Frame.pickups.FirstOrDefault(p => p.kind == kind && !existing.Contains(p.id));
+            Check(drop != null, "The drop creates a live weapon pickup");
+            if (drop == null) yield break;
+            yield return null;
+            CheckDropLook(drop.position, "while settling");
+            yield return new WaitForSeconds(1.1f);
+            CheckDropLook(drop.position, "once ready");
+        }
+
+        static void CheckDropLook(Vector3 point, string state)
+        {
+            var root = Object.FindObjectsByType<Transform>(FindObjectsSortMode.None)
+                .FirstOrDefault(t => t.name.StartsWith("Visual - ") && t.name.EndsWith(" pickup") &&
+                    (t.position - point).sqrMagnitude < .0025f);
+            Check(root, "Drop visual is present " + state);
+            if (!root) return;
+            var contents = root.GetComponentsInChildren<Transform>().Select(t => t.name).ToArray();
+            Check(contents.Count(name => name is "Pickup bubble shell" or "Outer pickup shell" or "Inner pickup shell") == 1,
+                "Exactly one visible bubble shell " + state);
+            Check(contents.Contains("Live equipment model"), "The weapon is visible in the bubble " + state);
+            Check(!contents.Contains("Pickup comet") && !contents.Contains("Pickup sugar lattice"),
+                "Extra outlines are hidden " + state);
         }
 
         // ---------------------------------------------------------------- Stamina
