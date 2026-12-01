@@ -90,6 +90,10 @@ namespace DeadlyJenga.CastlePrototype
             if (key.Contains("quake")) return "Rolling tremors shake every tower, rattling joints loose and toppling unstable blocks.";
             if (key.Contains("fire")) return "Ignites blocks and spreads flames across nearby structures until burned out or stopped.";
             if (key.Contains("ice") || key.Contains("frost")) return "Coats towers in slick ice and hanging icicles, making every ledge treacherous.";
+            if (key.Contains("santa")) return "A giant Santa reaches in, dragging presents away with one hand and slamming down with the other.";
+            if (key.Contains("catattack") || key.Contains("cat attack")) return "A giant tabby prowls across the room, shoving presents aside and hurting survivors it bumps into.";
+            if (key.Contains("ornament") && key.Contains("planet")) return "One colossal ornament drops from above, and its impact shatters wide sections of the room.";
+            if (key.Contains("ornament")) return "Glass ornaments rain down on the presents, smashing them on impact and scattering debris.";
             if (key.Contains("planet") || key.Contains("killer")) return "Calls down a colossal meteor whose shockwave shatters wide sections of the arena.";
             if (key.Contains("meteor")) return "Rains flaming meteors from the sky, smashing towers on impact and scattering debris.";
             if (key.Contains("outage") || key.Contains("power")) return "Cuts arena lighting into darkness while survivors scramble to hold their footing.";
