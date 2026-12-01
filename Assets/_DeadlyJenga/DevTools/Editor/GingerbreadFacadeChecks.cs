@@ -44,7 +44,7 @@ namespace DeadlyJenga.DevTools.Editor
                     var door = new Vector3(building.Door, .102f, -2.85f);
                     var rear = new Vector3(0, 2.22f, 2.85f);
                     yield return ApproachFacade(survivor, map, building, slug + "-side", side, Vector3.right, false, true);
-                    yield return ApproachFacade(survivor, map, building, slug + "-door", door, Vector3.forward, true, false);
+                    yield return ApproachFacade(survivor, map, building, slug + "-door", door, Vector3.forward, true, !FacadeOnly);
                     yield return ApproachFacade(survivor, map, building, slug + "-inside-rear", rear, Vector3.forward, false, true);
                     AuditFacadeFaces(map, building, slug);
                     if (!FacadeOnly)
@@ -79,7 +79,8 @@ namespace DeadlyJenga.DevTools.Editor
             }
 
             int mask = ~(1 << Layers.Survivor);
-            var hits = Physics.RaycastAll(start + Vector3.up * 1.24f, direction, 1.95f, mask, QueryTriggerInteraction.Ignore);
+            var approachRay = new Ray(start + Vector3.up * 1.24f, direction);
+            var hits = Physics.RaycastAll(approachRay.origin, direction, 1.95f, mask, QueryTriggerInteraction.Ignore);
             var contact = hits.OrderBy(h => h.distance).FirstOrDefault();
             bool host = contact.collider && contact.collider.attachedRigidbody &&
                 contact.collider.attachedRigidbody.name.StartsWith(building.Name, StringComparison.Ordinal);
@@ -90,7 +91,7 @@ namespace DeadlyJenga.DevTools.Editor
             survivor.externallyDriven = true;
             try
             {
-                for (float end = Time.time + .85f, cap = Time.realtimeSinceStartup + 35;
+                for (float end = Time.time + 1.2f, cap = Time.realtimeSinceStartup + 35;
                     Time.time < end && Time.realtimeSinceStartup < cap; )
                 {
                     survivor.InputSuspended = false;
@@ -108,10 +109,17 @@ namespace DeadlyJenga.DevTools.Editor
             float cross = Vector3.Dot(finish - wall, direction);
             float travel = Vector3.Dot(finish - start, direction);
             string first = contact.collider ? (contact.collider.attachedRigidbody ? contact.collider.attachedRigidbody.name : contact.collider.name) : "none";
-            Line($"FACADE MOTOR {label}: {start} -> {finish}; travel={travel:F3} cross={cross:F3} input={driver.reads} first={first}");
+            RaycastHit live = default;
+            bool face = host && contact.collider.Raycast(approachRay, out live, 1.95f);
+            float surfaceOffset = face ? Vector3.Dot(live.point - wall, direction) : float.NaN;
+            float pastSurface = face ? Vector3.Dot(finish - live.point, direction) : float.NaN;
+            Line($"FACADE MOTOR {label}: {start} -> {finish}; travel={travel:F3} cross={cross:F3} " +
+                $"input={driver.reads} first={first} liveFaceOffset={surfaceOffset:F3} pastLiveFace={pastSurface:F3}");
             bool validGround = Mathf.Abs(start.y - initial.y) < .32f && Mathf.Abs(finish.y - initial.y) < .38f;
+            bool stoppedAtFace = face && Vector3.Dot(live.normal, direction) < -.5f &&
+                Mathf.Abs(surfaceOffset) < .5f && travel > .25f && pastSurface < -.03f;
             AuditCheck(driver.reads > 2 && AliveNow(survivor) && validGround &&
-                (opening ? cross > .35f : host && travel > .25f && cross < -.03f),
+                (opening ? cross > .35f : stoppedAtFace),
                 $"Real survivor {(opening ? "walks through the authored entrance" : "stops at the authored solid wall")} at {label}");
         }
 
