@@ -30,7 +30,7 @@ namespace DeadlyJenga.CastlePrototype
                            where mode!=null&&mode.available&&(mode.id=="survival"||mode.id=="teamtickets")
                            from map in catalog.maps
                            where map!=null&&map.SupportsMode(mode.id)&&
-                               (map.id=="mode-castle-catwalks"||map.id=="workshop-under-the-tree")&&
+                               DeadlyJenga.Core.PlayApprovedMaps.Contains(map.id)&&
                                SceneUtility.GetBuildIndexByScenePath(map.scenePath)>=0
                            select new CuratedGameProfile
                            {
