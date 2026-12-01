@@ -567,6 +567,7 @@ namespace DeadlyJenga.Presentation
                 var screen=camera.WorldToViewportPoint(point);
                 if(screen.z<=0||screen.x<0||screen.x>1||screen.y<0||screen.y>1)continue;
                 float distance=Vector3.Distance(camera.transform.position,focus);
+                if(distance<2.5f)continue; // right next to you: no tag across your view
                 if(competitive&&distance>15||teamMode&&distance>65)continue;
                 bool visible=NameVisible(focus,root);
                 if(visible)plateSeen[p.id]=Time.unscaledTime;
