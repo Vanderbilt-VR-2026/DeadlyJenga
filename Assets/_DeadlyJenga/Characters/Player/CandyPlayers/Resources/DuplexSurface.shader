@@ -6,6 +6,8 @@ Shader "DeadlyJenga/DuplexSurface"
         [HideInInspector] _DstBlend("Destination Blend", Float) = 0
         [HideInInspector] _ZWrite("Depth Write", Float) = 1
         [HideInInspector] _IndicatorLevel("Indicator level", Float) = 1
+        [HideInInspector] _BlasterCharge("Blaster remaining charge", Float) = 1
+        [HideInInspector] _BlasterVentFlash("Blaster red refill flash", Float) = 0
     }
     SubShader
     {
@@ -33,6 +35,8 @@ Shader "DeadlyJenga/DuplexSurface"
 
             CBUFFER_START(UnityPerMaterial)
             half _IndicatorLevel;
+            half _BlasterCharge;
+            half _BlasterVentFlash;
             CBUFFER_END
 
             struct Attributes
@@ -72,6 +76,21 @@ Shader "DeadlyJenga/DuplexSurface"
                 output.normalOS = input.normalOS;
                 output.color = input.color;
                 output.finish = input.finish;
+                if (input.finish.w < -.5)
+                {
+                    half lit = saturate(_BlasterCharge * 5 + input.finish.w + 1);
+                    half3 blue = lerp(half3(.018, .036, .057), half3(.04, .5, 1), lit);
+                    if (_BlasterVentFlash > 0)
+                    {
+                        output.color.rgb = half3(1, .028, .008) * lerp(.08, 1, _BlasterVentFlash);
+                        output.finish.z = 2.4 * _BlasterVentFlash;
+                    }
+                    else
+                    {
+                        output.color.rgb = blue;
+                        output.finish.z = lerp(.15, 1.4, lit);
+                    }
+                }
                 output.fogFactor = ComputeFogFactor(position.positionCS.z);
                 return output;
             }

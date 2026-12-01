@@ -1058,11 +1058,11 @@ namespace DeadlyJenga.DevTools.Editor
             Check(hatch && hatch.gameObject.activeSelf &&
                 hatch.GetComponentsInChildren<SkinnedMeshRenderer>().Length == 2,
                 "Venting displays the two authored hatch blend shapes");
-            var light = blaster.Find("Blaster charge segment 0").GetComponent<Renderer>();
+            var panel = hatch ? hatch.Find("Crimson Alien cooling pose opaque")?.GetComponent<Renderer>() : null;
             var paint = new MaterialPropertyBlock();
-            light.GetPropertyBlock(paint);
-            Check(paint.GetColor("_BaseColor").r > .8f && paint.GetColor("_BaseColor").b < .2f,
-                "Charge segments are red during actual overheat");
+            if (panel) panel.GetPropertyBlock(paint);
+            Check(panel && paint.GetFloat("_BlasterVentFlash") > 0 && paint.GetFloat("_BlasterCharge") == 0,
+                "The side charge panels flash red during actual overheat");
             yield return new WaitForSeconds(1.45f);
             Check(!hatch.gameObject.activeSelf && runtime.RequestEquipmentAttack(muzzle),
                 "Hatch closes and the weapon fires again after cooling");
