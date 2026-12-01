@@ -263,7 +263,8 @@ namespace DeadlyJenga.Presentation
                 alpha=1-Mathf.Clamp01(slideTime/.65f);
                 if(alpha<=0){fadePhase=0;slideTime=0;}
             }
-            white.color=new Color(1,1,1,alpha);
+            // Dip through the menu's dark plum, not white: a white flash every few seconds is harsh in a headset.
+            white.color=new Color(.04f,.025f,.09f,alpha);
             if(backdrop)backdrop.SetFloat("_Fade",alpha);
         }
 

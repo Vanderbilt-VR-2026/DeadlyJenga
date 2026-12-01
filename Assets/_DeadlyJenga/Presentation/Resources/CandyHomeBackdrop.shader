@@ -60,7 +60,7 @@ Shader "DeadlyJenga/Candy Home Backdrop"
                 float3 hash=frac(floor(direction*2048)*.1031);
                 hash+=dot(hash,hash.yzx+33.33);
                 float noise=frac((hash.x+hash.y)*hash.z)-.5;
-                return half4(lerp(color+noise/255.0, half3(1, 1, 1), _Fade), 1);
+                return half4(lerp(color+noise/255.0, half3(.04, .025, .09), _Fade), 1);
             }
             ENDCG
         }
