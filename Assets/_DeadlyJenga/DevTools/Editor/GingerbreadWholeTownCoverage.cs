@@ -197,10 +197,16 @@ namespace DeadlyJenga.DevTools.Editor
             yield return WalkAuthoredSurface(survivor, floor, inside - heading * .75f, heading, 1.25f, "upper interior floor");
             var eye = survivor.ViewCamera.transform.position;
             Shot("18-upper-interior-player-eye", eye, eye + heading + Vector3.up * .06f, 65);
+            var roof = Pieces(map).Single(p => p.name == WorkshopRoof);
+            // Stay parallel to the long axis of the workshop slab, between the eave and ridge.
+            var roofStart = map.transform.TransformPoint(new Vector3(-21.91f, 5.35f, 46.15f));
+            var roofHeading = map.transform.TransformDirection(new Vector3(-.682f, 0, -.731f).normalized);
+            yield return WalkAuthoredSurface(survivor, roof, roofStart, roofHeading, 1.4f, "workshop sloped roof");
+            var roofEye = survivor.ViewCamera.transform.position;
+            Shot("24-workshop-roof-player-eye", roofEye, roofEye + roofHeading - Vector3.up * .3f, 63);
+
             survivor.Place(saved.position, saved.rotation);
             yield return Wait(.35f);
-
-            var roof = Pieces(map).Single(p => p.name == WorkshopRoof);
             var rear = roof.GetComponentInChildren<MeshRenderer>().bounds.center;
             ShotFromTerrain("19-workshop-rear", rear, new Vector3(-6, 0, 7));
 
