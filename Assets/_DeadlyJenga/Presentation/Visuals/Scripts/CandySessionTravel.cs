@@ -29,6 +29,7 @@ namespace DeadlyJenga.Presentation
         bool finishing,arrival,visualArrival,replayQueuedArrival;float columnHeight=150,arrivalTime,arrivalTick;
         GameObject queuedVisualArrival;
         public float FadeAmount=>fade;
+        internal static float CurrentFade=>current?current.fade:0;
         public bool Arriving=>arrival;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]

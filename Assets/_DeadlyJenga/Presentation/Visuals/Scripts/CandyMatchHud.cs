@@ -19,6 +19,7 @@ namespace DeadlyJenga.Presentation
         CandyWaypointLayer waypoints;int boardPage;
         CandyEliminationFeed eliminationFeed;
         CandyDisasterWarningCard warning;
+        CandyRoundCountdown countdown;
         Text activeDisasters;
         readonly System.Collections.Generic.List<string> disasterLabels=new(4);
         readonly System.Text.StringBuilder disasterCopy=new();
@@ -67,6 +68,7 @@ namespace DeadlyJenga.Presentation
             teams=CandyHudCards.Create(root,"Team scores",new Vector2(0,289),new Vector2(384,36),17,TextAnchor.MiddleCenter);
             status=CandyHudCards.Create(root,"Round and spectators",new Vector2(0,334),new Vector2(295,40),17,TextAnchor.MiddleCenter);
             warning=new CandyDisasterWarningCard(root);
+            countdown=new CandyRoundCountdown(root);
             activeDisasters=Label("Active disasters",new Vector2(310,170),new Vector2(382,42),TextAnchor.MiddleRight,20);
             activeDisasters.color=new Color(1,.91f,.78f);
             activeDisasters.enabled=false;
@@ -286,6 +288,7 @@ namespace DeadlyJenga.Presentation
             if(watching)
             {
                 UpdateRoundIntro(match,false);
+                countdown.Update(match,false,vr);
                 podium?.Hide();
                 board.text=teams.text=claim.text="";claimFill.enabled=false;
                 status.text=vr?"WATCHING "+spectator.WatchedName(0)+"\nRight stick switches players":"";
@@ -297,6 +300,7 @@ namespace DeadlyJenga.Presentation
             if (!Expanded || !canvas.enabled) podium?.Hide();
             else podium?.Draw();
             UpdateRoundIntro(match,canvas.enabled&&!Expanded);
+            countdown.Update(match,canvas.enabled&&!Expanded,vr);
             if(Time.unscaledTime<sampleAt)return;sampleAt=Time.unscaledTime+.2f;
             var f=match.Frame;MatchPlayerFrame own=null;foreach(var p in f.players)if(p.id==match.LocalActorId){own=p;break;}
             if(Expanded)UpdateBoard(f,own);else if(board.text.Length>0)board.text="";
