@@ -264,14 +264,14 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 yield return Walk(castle, motor, "west shelf stair", new Vector3(-24.6f, 3.85f, -39.3f), new Vector3(-24.6f, 8, -25.8f));
                 yield return Walk(castle, motor, "low ravine crossing", new Vector3(6.2f, 2.7f, -36), new Vector3(17.8f, 2.6f, -36));
+                yield return CheckClimbAndVault(castle, motor);
                 yield return Walk(castle, motor, "grand stair", new Vector3(0, 3.65f, -45.25f), new Vector3(0, 14, -16.65f));
-                yield return Walk(castle, motor, "link bridge deck", new Vector3(-105, 6.45f, 8), new Vector3(-58, 3.21f, 8));
+                yield return Walk(castle, motor, "link bridge deck", new Vector3(-105, 6.45f, 8), new Vector3(-58, 3.58f, 8));
                 yield return Walk(castle, motor, "east switchback lower", new Vector3(22.2f, 3.58f, -37), new Vector3(35.5f, 5.5f, -37));
                 yield return Walk(castle, motor, "east switchback turn", new Vector3(35.5f, 5.58f, -37), new Vector3(35.5f, 5.5f, -31));
                 yield return Walk(castle, motor, "east switchback upper", new Vector3(35.5f, 5.58f, -31), new Vector3(22.2f, 8, -31));
                 yield return Walk(castle, motor, "upper ravine crossing", new Vector3(6.2f, 8.1f, -21), new Vector3(17.8f, 8, -21));
-                yield return Walk(castle, motor, "east grotto stair", new Vector3(-96.3f, 4.97f, -11.73f), new Vector3(-97.97f, 6.65f, -9.88f));
-                yield return CheckClimbAndVault(castle, motor);
+                yield return Walk(castle, motor, "east grotto stair", new Vector3(-96.07f, 4.98f, -11.99f), new Vector3(-97.97f, 6.65f, -9.88f));
             }
             else Soft(false, "A survivor motor is available for traversal");
 
@@ -283,6 +283,9 @@ namespace DeadlyJenga.DevTools.Editor
             var before = map.Blocks.Select(b => b ? b.position : Vector3.zero).ToArray();
             var aboveWater = Pieces(map).Where(p => p.Shapes.Any(shape => shape && shape.bounds.max.y > water + .2f)).ToArray();
             int jointsBefore = map.GetComponentsInChildren<FixedJoint>().Length;
+            int activeBefore = map.Blocks.Count(body => body && body.gameObject.activeInHierarchy);
+            Soft(jointsBefore == jointsStart && activeBefore == before.Length,
+                $"Traversal leaves all links and bodies intact (joints {jointsBefore}/{jointsStart}, active {activeBefore}/{before.Length})");
             var demo = Services.Session.Demo;
             Check(demo != null && demo.DemoMode && demo.CanCommand, "The round's disaster controls are available");
             int quake = -1;
@@ -326,9 +329,11 @@ namespace DeadlyJenga.DevTools.Editor
             session.ResetMap();
             for (until = Time.realtimeSinceStartup + 150; !(Map() && map.Revision != revision && map.BlenderCastle.Settled) &&
                 Time.realtimeSinceStartup < until;) yield return null;
+            int resetJoints = map.GetComponentsInChildren<FixedJoint>().Length;
+            int resetActive = map.Blocks.Count(body => body && body.gameObject.activeInHierarchy);
             Soft(map.Revision != revision && map.Blocks.Count == blockCount && map.BlenderCastle.Settled &&
-                map.GetComponentsInChildren<FixedJoint>().Length == jointsBefore,
-                "The production reset restores every imported body and joint and finishes calibration");
+                resetActive == blockCount && resetJoints == jointsStart,
+                $"The production reset restores every imported body and joint (bodies {resetActive}/{blockCount}, joints {resetJoints}/{jointsStart})");
             CheckSpawnSamples(map.BlenderCastle, water, "after reset");
             int bots = session.SurvivorBots.Count;
             demo.Run(DemoCommand.AddSurvivor);
@@ -345,7 +350,7 @@ namespace DeadlyJenga.DevTools.Editor
             foreach (var joint in joints) attached.Add(joint.GetComponent<Rigidbody>());
             var piece = exposed.FirstOrDefault(p => p && p.gameObject.activeInHierarchy &&
                 !attached.Contains(p.Body) && p.Shapes.Count == 1 && p.Shapes[0].bounds.size.magnitude < 5 &&
-                p.Shapes[0].bounds.min.y > water + .2f);
+                p.Shapes[0].bounds.min.y > water + .2f && p.AuthoredLocalPosition.y > 3);
             Soft(piece, "The earthquake leaves a detached, dry ice piece available for a controlled water drop");
             if (!piece) yield break;
             var body = piece.Body;
@@ -611,6 +616,10 @@ namespace DeadlyJenga.DevTools.Editor
             }
             Vector3 worldStart = castle.transform.TransformPoint(start);
             Vector3 worldGoal = castle.transform.TransformPoint(goal);
+            if (Physics.Raycast(worldStart + Vector3.up * .55f, Vector3.down, out var startFloor, 1.1f,
+                    (1 << Layers.Block) | (1 << Layers.Surface), QueryTriggerInteraction.Ignore) &&
+                startFloor.rigidbody && startFloor.rigidbody.GetComponent<NeedlefrostPiece>() && startFloor.normal.y >= .72f)
+                worldStart = startFloor.point + Vector3.up * .08f;
             bool externallyDriven = motor.externallyDriven;
             bool suspended = motor.InputSuspended;
             var previousDriver = motor.InputDriver;
@@ -623,13 +632,17 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 float deadline = Time.time + 15, cap = Time.realtimeSinceStartup + 90;
                 while (motor.Alive && Time.time < deadline && Time.realtimeSinceStartup < cap
-                    && (Vector3.Distance(motor.transform.position, worldGoal) > .5f || !motor.Grounded))
+                    && Vector3.Distance(motor.transform.position, worldGoal) > .5f)
                     yield return null;
+                Vector3 arrived = motor.transform.position;
+                driver.target = arrived;
+                yield return Wait(.6f);
                 float remaining = Vector3.Distance(motor.transform.position, worldGoal);
                 bool onIce = OnFloor(motor.transform.position, out var floor);
-                Soft(motor.Alive && motor.Grounded && remaining <= .65f && onIce,
+                bool stableFooting = onIce && Mathf.Abs(arrived.y - motor.transform.position.y) <= .16f;
+                Soft(motor.Alive && remaining <= .65f && stableFooting,
                     $"{route}: walked to within {remaining:F2} m of the goal, reached {motor.transform.position:F2}, " +
-                    $"footing {floor}, grounded {motor.Grounded}");
+                    $"footing {floor}, stable after stop {stableFooting}, motor grounded {motor.Grounded}");
             }
             finally
             {

@@ -104,6 +104,7 @@ namespace DeadlyJenga.CastlePrototype
                 if (!built[i]) continue;
                 shapeBounds[i] = built[i].shapes[0].bounds;
                 foreach (var shape in built[i].shapes) shapeBounds[i].Encapsulate(shape.bounds);
+                built[i].AuthoredBottomY = shapeBounds[i].min.y;
             }
             foreach (var j in layout.joints)
             {
@@ -167,7 +168,8 @@ namespace DeadlyJenga.CastlePrototype
 
         void BuildTraversal(BodySpec[] specs, NeedlefrostPiece[] pieces, Material ice)
         {
-            void Flight(string prefix, float lastRise, Vector3 heading, float widthLimit, float entryRise = 0)
+            void Flight(string prefix, float lastRise, Vector3 heading, float widthLimit,
+                float entryRise = 0, bool levelNoses = false)
             {
                 var flight = new List<int>();
                 for (int i = 0; i < specs.Length; i++)
@@ -193,7 +195,7 @@ namespace DeadlyJenga.CastlePrototype
                     var back = top + heading * (depth * .5f) + Vector3.up * rise;
                     if (i == 0 && entryRise > 0)
                         AddIceRamp(pieces[index], front - heading * .9f - Vector3.up * entryRise, front, width, ice);
-                    if (i == flight.Count - 1 && lastRise > 0)
+                    if (levelNoses && rise > .04f)
                     {
                         // Reach the next flight's height before the capsule nose meets its vertical face.
                         var lip = back - heading * .26f;
@@ -206,8 +208,8 @@ namespace DeadlyJenga.CastlePrototype
 
             // Each ice ramp belongs to one destructible tread. A missing tread opens a real route gap.
             Flight("West shelf stair step ", 0, Vector3.forward, 3.8f);
-            Flight("Grand stair lower step ", .5f, Vector3.forward, 3.8f);
-            Flight("Grand stair upper step ", 0, Vector3.forward, 3.8f);
+            Flight("Grand stair lower step ", .5f, Vector3.forward, 3.8f, levelNoses: true);
+            Flight("Grand stair upper step ", 0, Vector3.forward, 3.8f, levelNoses: true);
             Flight("East switchback 1 step ", 0, Vector3.right, 2.5f, .5f);
             Flight("East switchback 2 step ", 0, Vector3.left, 2.5f, .5f);
             var bridge = Array.Find(pieces, p => p && p.name == "Low ravine bridge • deck");
@@ -219,8 +221,10 @@ namespace DeadlyJenga.CastlePrototype
             var upper = Array.Find(pieces, p => p && p.name == "Upper ravine bridge • deck");
             if (upper)
             {
-                AddIceRamp(upper, new Vector3(6.6f, 8.01f, -21), new Vector3(8.25f, 8.41f, -21), 2.7f, ice);
-                AddIceRamp(upper, new Vector3(15.75f, 8.41f, -21), new Vector3(17.4f, 8.01f, -21), 2.7f, ice);
+                AddIceRamp(upper, new Vector3(6.6f, 8.01f, -21), new Vector3(7.86f, 8.43f, -21), 2.7f, ice);
+                AddIceRamp(upper, new Vector3(7.86f, 8.43f, -21), new Vector3(8.34f, 8.43f, -21), 2.7f, ice);
+                AddIceRamp(upper, new Vector3(15.66f, 8.43f, -21), new Vector3(16.14f, 8.43f, -21), 2.7f, ice);
+                AddIceRamp(upper, new Vector3(16.14f, 8.43f, -21), new Vector3(17.4f, 8.01f, -21), 2.7f, ice);
             }
         }
 
@@ -248,6 +252,8 @@ namespace DeadlyJenga.CastlePrototype
             var ramp = go.AddComponent<MeshCollider>();
             ramp.convex = true;
             ramp.sharedMesh = mesh;
+            // Traversal follows the tread; overlapping lips must not replace its structural hull contacts.
+            ramp.excludeLayers = (1 << Layers.Block) | (1 << Layers.Surface);
             Shape(piece, ramp, null);
             VisualCount++;
         }

@@ -75,7 +75,7 @@ namespace DeadlyJenga.CastlePrototype
                 }
                 if (!wet && body.IsSleeping()) continue;
 
-                if (!TryBlockWaterBounds(body, wet, out var bounds))
+                if (!TryBlockWaterBounds(body, wet, out var bounds, out var imported))
                 {
                     if (wet) RestoreDryDamping(body);
                     continue;
@@ -128,7 +128,9 @@ namespace DeadlyJenga.CastlePrototype
                     }
                 }
 
-                if (bounds.max.y <= water - RetireDepth)
+                // Original submerged ice may still carry the structure after it settles. Keep
+                // its physical shape in the ocean; retire debris that entered from above.
+                if (bounds.max.y <= water - RetireDepth && (!imported || imported.AuthoredBottomY > water))
                 {
                     RestoreDryDamping(body);
                     body.gameObject.SetActive(false);
@@ -136,18 +138,19 @@ namespace DeadlyJenga.CastlePrototype
             }
         }
 
-        bool TryBlockWaterBounds(Rigidbody body, bool wet, out Bounds bounds)
+        bool TryBlockWaterBounds(Rigidbody body, bool wet, out Bounds bounds, out NeedlefrostPiece imported)
         {
             bounds = default;
-            if (BlenderCastle && body.TryGetComponent<NeedlefrostPiece>(out var piece))
+            imported = null;
+            if (BlenderCastle && body.TryGetComponent(out imported))
             {
                 // The imported coastal bearings start partly underwater. Let them carry the dry
                 // structure until they actually drop, instead of retiring them during calibration.
                 if (!BlenderCastle.Settled || !wet &&
-                    BlenderCastle.transform.TransformPoint(piece.AuthoredLocalPosition).y - body.position.y <= .45f)
+                    BlenderCastle.transform.TransformPoint(imported.AuthoredLocalPosition).y - body.position.y <= .45f)
                     return false;
                 bool found = false;
-                foreach (var child in piece.Shapes)
+                foreach (var child in imported.Shapes)
                 {
                     if (!child || !child.enabled || child.isTrigger) continue;
                     if (found) bounds.Encapsulate(child.bounds);
