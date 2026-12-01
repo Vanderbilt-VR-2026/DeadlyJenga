@@ -26,8 +26,11 @@ namespace DeadlyJenga.DevTools.Editor
         static bool VisualOnly => SessionState.GetBool(Key + "VisualOnly", false);
         static bool RenderAudit => SessionState.GetBool(Key + "RenderAudit", false);
         static bool UseProductionDefault => SessionState.GetBool(Key + "UseProductionDefault", false);
+        static bool FacadeCoverage => SessionState.GetBool(Key + "FacadeCoverage", false);
+        static bool FacadeOnly => SessionState.GetBool(Key + "FacadeOnly", false);
         static bool WholeCoverage => SessionState.GetBool(Key + "WholeCoverage", false);
-        static string Folder => WholeCoverage ? "Logs/Captures/GingerbreadWholeTownCoverage"
+        static string Folder => FacadeCoverage ? "Logs/Captures/GingerbreadFacadeChecks"
+            : WholeCoverage ? "Logs/Captures/GingerbreadWholeTownCoverage"
             : RenderAudit ? "Logs/Captures/GingerbreadRenderAudit"
             : UseProductionDefault ? "Logs/Captures/GingerbreadPlayableTown"
             : !Imported ? "Logs/Captures/GingerbreadStandardReference"
@@ -45,13 +48,18 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunWholeTownCoverage() => RunLayout(true, useProductionDefault: true, wholeCoverage: true);
 
+        public static void RunFacadeReproduction() => RunLayout(true, useProductionDefault: true, facadeCoverage: true, facadeOnly: true);
+
+        public static void RunFacadeAcceptance() => RunLayout(true, useProductionDefault: true, wholeCoverage: true, facadeCoverage: true);
+
         public static void RunImportedReference() => RunLayout(true, visualOnly: true);
 
         public static void RunStandardReference() => RunLayout(false);
 
         public static void RunRenderAudit() => RunLayout(false, renderAudit: true);
 
-        static void RunLayout(bool imported, bool visualOnly = false, bool renderAudit = false, bool useProductionDefault = false, bool wholeCoverage = false)
+        static void RunLayout(bool imported, bool visualOnly = false, bool renderAudit = false, bool useProductionDefault = false, bool wholeCoverage = false,
+            bool facadeCoverage = false, bool facadeOnly = false)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Start in Edit Mode");
             SessionState.SetBool(Key + "Import", imported);
@@ -59,6 +67,8 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key + "RenderAudit", renderAudit);
             SessionState.SetBool(Key + "UseProductionDefault", useProductionDefault);
             SessionState.SetBool(Key + "WholeCoverage", wholeCoverage);
+            SessionState.SetBool(Key + "FacadeCoverage", facadeCoverage);
+            SessionState.SetBool(Key + "FacadeOnly", facadeOnly);
             Directory.CreateDirectory(Folder);
             var layout = imported ? "Blender physics import" : "default playable layout";
             File.WriteAllText(Report, $"Gingerbread Kingdom ({layout}): Lobby.unity -> match settings -> Game.unity round\n");
@@ -234,6 +244,11 @@ namespace DeadlyJenga.DevTools.Editor
                     if (WholeCoverage) AuditWholeTown(map, "intact");
                     Check(settled, StandCheck);
                 }
+            }
+            if (FacadeCoverage)
+            {
+                yield return AuditFacades(session, map);
+                if (FacadeOnly) yield break;
             }
             SpillCount(map, "intact");
             if (VisualOnly || !Imported)
