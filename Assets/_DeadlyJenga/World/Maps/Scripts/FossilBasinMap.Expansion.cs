@@ -9,6 +9,8 @@ namespace DeadlyJenga.CastlePrototype
 {
     public sealed partial class FossilBasinMap
     {
+        const string WestSkullBridge = "Link bridge T rex switchback to brontosaurus skull";
+        const string WestTideCauseway = "Link causeway tide landing to brontosaurus";
         [Serializable] sealed class ExpansionBox { public Vector3 p, size, forward, up; }
         [Serializable] sealed class ExpansionMember { public string name, kind; public float mass; public Vector3 p; public ExpansionBox[] boxes; }
         [Serializable] sealed class ExpansionJoint { public string a, b; public Vector3 at; public float breakForce; }
@@ -60,11 +62,33 @@ namespace DeadlyJenga.CastlePrototype
             {
                 if (!byName.TryGetValue(j.a, out var a)) continue;
                 Rigidbody b = null;
-                if (j.b == "bearing" || j.b == "map") b = anchorBody;
+                float force = j.breakForce;
+                if (j.b == "bearing" || j.b == "map")
+                {
+                    // The two west connector ends sit against moving Faceoff landings.
+                    // Their original world pins held the spans up after those landings fell.
+                    if (j.a == WestSkullBridge || j.a == WestTideCauseway)
+                    {
+                        string bay = j.a == WestSkullBridge ? "R5 " : "B1 ";
+                        b = bodies.Find(body => body.name.StartsWith(bay, StringComparison.Ordinal) &&
+                            body.name.EndsWith(" deck 0", StringComparison.Ordinal));
+                        force = j.a == WestSkullBridge ? 2600f : j.breakForce;
+                        if (!b) Debug.LogError($"Fossil Basin connector {j.a} is missing its {bay.Trim()} landing");
+                    }
+                    else
+                    {
+                        b = anchorBody;
+                        // These exposed piers are sacrificial above the submerged bearing.
+                        if (j.a.StartsWith(WestTideCauseway + " pier ", StringComparison.Ordinal))
+                            force = 2600f;
+                        else if (j.a.StartsWith("Front ", StringComparison.Ordinal) &&
+                            j.a.Contains(" foot platform pier "))
+                            force = 3400f;
+                        else if (j.a.StartsWith("Link ", StringComparison.Ordinal))
+                            force = Mathf.Max(force, 18000f);
+                    }
+                }
                 else if (byName.TryGetValue(j.b, out var mb)) b = mb.Body;
-                float force = (j.b == "bearing" || j.b == "map") && j.a.StartsWith("Link ", StringComparison.Ordinal)
-                    ? Mathf.Max(j.breakForce, 18000f)
-                    : j.breakForce;
                 if (b) Socket(a.Body, b, j.at, force);
             }
         }

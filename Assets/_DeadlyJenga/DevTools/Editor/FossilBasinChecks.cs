@@ -31,6 +31,12 @@ namespace DeadlyJenga.DevTools.Editor
         static Rigidbody westRefuge;
         static Vector3 westBefore;
         static Rigidbody foot;
+        static (Rigidbody body, Vector3 start, float peak)[] westSamples;
+        static FixedJoint bridgeSeat;
+        static Rigidbody bridgeTarget;
+        static Vector3 hitStart;
+        static bool bridgeHit;
+        static int westJoints;
         static string report;
         static bool valid;
         static System.Collections.IEnumerator peer;
@@ -67,7 +73,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunFaceoff()=>Begin(false, true);
         public static void RunScenery()=>Begin(true);
         public static void RunMatchedReference()=>Begin(false, referenceOnly: true);
-        static void Begin(bool sceneryOnly, bool faceoff = false, bool referenceOnly = false)
+        public static void RunBrontoRepair()=>Begin(false, brontoRepair: true);
+        static void Begin(bool sceneryOnly, bool faceoff = false, bool referenceOnly = false, bool brontoRepair = false)
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Start in Edit Mode");
             Directory.CreateDirectory(Folder);
@@ -75,6 +82,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key+".scenery",sceneryOnly);
             SessionState.SetBool(Key+".faceoff",faceoff);
             SessionState.SetBool(Key+".reference",referenceOnly);
+            SessionState.SetBool(Key+".brontoRepair",brontoRepair);
             SessionState.SetBool(Key,true);
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
             EditorApplication.EnterPlaymode();
@@ -118,6 +126,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void Check(bool ok,string label){report+=(ok?"PASS ":"FAIL ")+label+"\n";valid&=ok;}
         static void End()
         {
+            GameEvents.Pushed -= ObserveBridgeHit;
             File.WriteAllText(Folder+"/checks.txt",report);
             Debug.Log(report);
             SessionState.SetInt(Key+".result",valid?0:2);
@@ -300,6 +309,7 @@ namespace DeadlyJenga.DevTools.Editor
                     clock=Time.fixedTime;phase++;return;
                 }
                 float dt=Time.fixedTime-clock;
+                if(SessionState.GetBool(Key+".brontoRepair",false)){StepBrontoRepair(dt);return;}
                 if(SessionState.GetBool(Key+".reference",false)){StepMatchedReference(dt);return;}
                 if(SessionState.GetBool(Key+".faceoff",false)){StepFaceoff(dt);return;}
                 if(routeBot && routeBot.Motor.Grounded && Vector3.Distance(routeBot.transform.position,BotGoal)<1.8f)botArrived=true;
@@ -472,6 +482,124 @@ namespace DeadlyJenga.DevTools.Editor
                 if(phase==6&&!peer.MoveNext()){(peer as IDisposable)?.Dispose();End();}
             }
             catch(Exception e){Check(false,e.ToString());End();}
+        }
+
+        const string SkullBridge = "Link bridge T rex switchback to brontosaurus skull";
+        const string TideCauseway = "Link causeway tide landing to brontosaurus";
+
+        static Rigidbody BodyNamed(string name) => map.Blocks.First(body => body.name == name);
+
+        static bool HasFloor(Vector3 point) => Physics.SphereCast(point + Vector3.up * .4f, .14f, Vector3.down,
+            out var hit, 1.15f, 1 << Layers.Block, QueryTriggerInteraction.Ignore) && hit.normal.y > .86f &&
+            point.y > map.WaterHeight(point) + .2f;
+
+        static bool RouteHasBearing(Rigidbody body, Vector3 start, Vector3 end)
+        {
+            var shape = body.GetComponentInChildren<BoxCollider>();
+            for (int i = 1; i <= 3; i++)
+            {
+                var p = map.transform.TransformPoint(Vector3.Lerp(start, end, i * .25f));
+                if (!shape.Raycast(new Ray(p + Vector3.up, Vector3.down), out var hit, 2) || hit.normal.y < .86f)
+                    return false;
+            }
+            return true;
+        }
+
+        static void ObserveBridgeHit(GameObject target, Vector3 _) => bridgeHit |= bridgeTarget && target == bridgeTarget.gameObject;
+
+        static void StepBrontoRepair(float dt)
+        {
+            var session = (CastlePlaySession)Services.Session;
+            if (phase == 1)
+            {
+                if (dt < 8) return;
+                float drift = map.Blocks.Select((body, i) => Vector3.Distance(body.position, initial[i])).Max();
+                Check(drift < .7f && map.Blocks.All(body => body.gameObject.activeSelf), $"untouched stand, max drift {drift:F3} m");
+                Check(HasFloor(map.SafeSpawnPoint()), "intact spawn has safe footing above tar");
+                var bridge = BodyNamed(SkullBridge);
+                var causeway = BodyNamed(TideCauseway);
+                Check(bridge.GetComponents<FixedJoint>().Any(joint => joint.connectedBody &&
+                    joint.connectedBody.name.StartsWith("R5 ") && !joint.connectedBody.isKinematic), "high link bears on the moving Rex landing");
+                Check(causeway.GetComponents<FixedJoint>().Any(joint => joint.connectedBody &&
+                    joint.connectedBody.name.StartsWith("B1 ") && !joint.connectedBody.isKinematic), "low link bears on the moving tide landing");
+                Check(RouteHasBearing(bridge, new Vector3(-30.8f,18.55f,7.25f), new Vector3(-32.45f,18.55f,7.25f)) &&
+                    RouteHasBearing(causeway, new Vector3(-25.9f,3.04f,-7.4f), new Vector3(-46.1f,3.04f,4.6f)),
+                    "both west spans retain horizontal walking surfaces at quarter, midpoint and three-quarter marks");
+                var foundation = map.GetComponentsInChildren<Rigidbody>().First(body => body.name == "Expansion Bearing Anchor");
+                Check(foundation.isKinematic && !foundation.GetComponent<Collider>() && !map.Blocks.Contains(foundation),
+                    "intentional seabed anchor is outside the destructible roster and has no walkable collider");
+                westSamples = map.Blocks.Where(body => map.transform.InverseTransformPoint(body.position).x < -30)
+                    .Select(body => (body, body.position, 0f)).ToArray();
+                Check(westSamples.Length >= 139 && westSamples.All(sample => !sample.body.isKinematic),
+                    $"all {westSamples.Length} west pieces are dynamic");
+                westJoints = westSamples.Sum(sample => sample.body.GetComponents<FixedJoint>().Length);
+                Check(DemoDisasters.ExecuteForMode(session, "Earthquake"), "stock Earthquake starts through the production session");
+                clock = Time.fixedTime;
+                phase++;
+                return;
+            }
+            if (phase == 2)
+            {
+                for (int i = 0; i < westSamples.Length; i++)
+                {
+                    ref var sample = ref westSamples[i];
+                    sample.peak = Mathf.Max(sample.peak, Vector3.Distance(sample.start, sample.body.position));
+                }
+                if (dt < 10) return;
+                float bridgeTravel = westSamples.First(sample => sample.body.name == SkullBridge).peak;
+                float causewayTravel = westSamples.First(sample => sample.body.name == TideCauseway).peak;
+                var piers = westSamples.Where(sample => sample.body.name.StartsWith(TideCauseway + " pier ")).ToArray();
+                var forefeet = westSamples.Where(sample => sample.body.name.StartsWith("Front ") && sample.body.name.Contains(" foot platform pier ")).ToArray();
+                Check(bridgeTravel > .1f && causewayTravel > .1f,
+                    $"stock quake moves both links, bridge {bridgeTravel:F3} m and causeway {causewayTravel:F3} m");
+                Check(piers.Any(sample => sample.peak > .1f) && forefeet.Any(sample => sample.peak > .1f),
+                    "stock quake moves at least one causeway pier and one exposed forefoot pier");
+                int remaining = westSamples.Sum(sample => sample.body.GetComponents<FixedJoint>().Length);
+                report += $"QUAKE {westSamples.Count(sample => sample.peak > .03f)}/{westSamples.Length} move >3 cm, joints {westJoints} -> {remaining}\n";
+                foreach (var sample in piers.Concat(forefeet))
+                    report += $"{sample.body.name}: {sample.peak:F3} m\n";
+                DemoDisasters.StopAll(session);
+                Check(HasFloor(map.SafeSpawnPoint()), "post-quake spawn selection has safe footing above tar");
+                map.Rebuild();
+                clock = Time.fixedTime;
+                phase++;
+                return;
+            }
+            if (phase == 3)
+            {
+                if (dt < 3) return;
+                Check(HasFloor(map.SafeSpawnPoint()), "rebuilt respawn selection has safe footing above tar");
+                bridgeTarget = BodyNamed(SkullBridge);
+                bridgeSeat = bridgeTarget.GetComponent<FixedJoint>();
+                hitStart = bridgeTarget.position;
+                var feet = map.transform.TransformPoint(new Vector3(-29.7f,18.79f,7.74f));
+                var heading = Vector3.ProjectOnPlane(bridgeTarget.position - feet, Vector3.up);
+                session.Player.Place(feet, Quaternion.LookRotation(heading));
+                Check(session.Modes.GiveEquipment(EquipmentKind.Blaster), "local survivor equips the stock Alien Blaster");
+                bridgeHit = false;
+                GameEvents.Pushed += ObserveBridgeHit;
+                clock = Time.fixedTime;
+                phase++;
+                return;
+            }
+            if (phase == 4)
+            {
+                if (dt < .55f) return;
+                var muzzle = ((IModeActor)session.Player).ViewPose.position;
+                var aim = (bridgeTarget.worldCenterOfMass - muzzle).normalized;
+                Check(Physics.Raycast(muzzle, aim, out var hit, 6, 1 << Layers.Block, QueryTriggerInteraction.Ignore) &&
+                    hit.rigidbody == bridgeTarget, "survivor has a clear shot at the rebuilt high link");
+                Check(session.Modes.RequestEquipmentAttack(new Pose(muzzle, Quaternion.LookRotation(aim))),
+                    "stock Alien Blaster shot accepted by match authority");
+                clock = Time.fixedTime;
+                phase++;
+                return;
+            }
+            if (dt < 2) return;
+            Check(bridgeHit, "the actual projectile impact applied the gameplay push to the high link");
+            float hitTravel = Vector3.Distance(hitStart, bridgeTarget.position);
+            Check(!bridgeSeat && hitTravel > .1f, $"targeted survivor hit releases the high link, travel {hitTravel:F3} m");
+            End();
         }
     }
 }
