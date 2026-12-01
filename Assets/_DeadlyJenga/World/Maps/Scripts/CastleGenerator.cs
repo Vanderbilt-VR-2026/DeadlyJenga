@@ -172,7 +172,9 @@ namespace DeadlyJenga.CastlePrototype
             Physics.Raycast(position + Vector3.up * .1f, Vector3.up, 500, 1 << Layers.Block, QueryTriggerInteraction.Ignore);
 
         public IReadOnlyList<Rigidbody> Blocks => Bodies;
-        public Vector3 Center => transform.position;
+        Vector3 LocalCenter => settings.layoutPreset == BlockSpiresTwinLayout.Preset
+            ? Vector3.right * BlockSpiresTwinLayout.CenterX : Vector3.zero;
+        public Vector3 Center => transform.TransformPoint(LocalCenter);
         public float TopHeight => BlenderCastle ? transform.TransformPoint(BlenderCastle.LocalBounds.max).y : magneticMap ? transform.TransformPoint(new Vector3(0, 28, 0)).y : environmentOnly ? SafeSpawnPoint().y : CuratedCtf ? transform.TransformPoint(Vector3.up * ModeMapLayout.CuratedCtfTop).y : transform.position.y + CastleLayout.HeightCourses(settings) * settings.blockSize.y;
         public float Radius => BlenderCastle ? new Vector2(BlenderCastle.LocalBounds.extents.x, BlenderCastle.LocalBounds.extents.z).magnitude * Mathf.Abs(transform.lossyScale.x) : magneticMap ? 18 * Mathf.Max(Mathf.Abs(transform.lossyScale.x), Mathf.Abs(transform.lossyScale.z)) : CuratedCtf ? ModeMapLayout.Size(settings).magnitude * .5f * Mathf.Max(Mathf.Abs(transform.lossyScale.x), Mathf.Abs(transform.lossyScale.z)) : CastleLayout.Footprint(settings) * .5f;
         public float StepHeight => CuratedCtf ? ModeMapLayout.CuratedCtfGroundY : settings.blockSize.y;
@@ -191,11 +193,11 @@ namespace DeadlyJenga.CastlePrototype
                 }
                 var footprint = magneticMap ? Vector2.one*40 : CastleLayout.FootprintSize(settings)+Vector2.one*4;
                 float height = magneticMap ? 30 : CuratedCtf ? ModeMapLayout.CuratedCtfTop : CastleLayout.HeightCourses(settings) * settings.blockSize.y;
-                var bounds = new Bounds(transform.TransformPoint(Vector3.zero), Vector3.zero);
+                var bounds = new Bounds(Center, Vector3.zero);
                 for (int x = -1; x <= 1; x += 2)
                 for (int y = 0; y <= 1; y++)
                 for (int z = -1; z <= 1; z += 2)
-                    bounds.Encapsulate(transform.TransformPoint(new Vector3(x * footprint.x * .5f, y * height, z * footprint.y * .5f)));
+                    bounds.Encapsulate(transform.TransformPoint(LocalCenter + new Vector3(x * footprint.x * .5f, y * height, z * footprint.y * .5f)));
                 return bounds;
             }
         }
@@ -430,7 +432,7 @@ namespace DeadlyJenga.CastlePrototype
             if (foundation)
             {
                 var size = CastleLayout.FootprintSize(settings)+Vector2.one*4;
-                if (settings.layoutPreset != BlockSpiresLayout.Preset || !foundation.TryGetComponent<MeshCollider>(out _))
+                if (!BlockSpiresLayout.IsBlockSpires(settings.layoutPreset) || !foundation.TryGetComponent<MeshCollider>(out _))
                     foundation.localScale = new Vector3(size.x, 1, size.y);
                 if (settings.layoutPreset == ShrineTownLayout.Preset)
                 {
@@ -543,7 +545,7 @@ namespace DeadlyJenga.CastlePrototype
                 breakawaySupports = TycoonSupports.Build(generatedRoot, Bodies, layout);
                 TycoonWater.Build(generatedRoot, Bodies, layout);
             }
-            if (Application.isPlaying && settings.layoutPreset == BlockSpiresLayout.Preset)
+            if (Application.isPlaying && BlockSpiresLayout.IsBlockSpires(settings.layoutPreset))
                 breakawaySupports = BlockSpiresLayout.BuildSupports(generatedRoot, layout, Bodies);
             if (Application.isPlaying && !breakawaySupports && groupRestingBlocks && Bodies.Count>=physicsGroupThreshold)
             {

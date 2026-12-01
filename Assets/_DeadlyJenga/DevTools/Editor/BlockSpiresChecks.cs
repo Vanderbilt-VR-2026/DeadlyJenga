@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using DeadlyJenga.CastlePrototype;
@@ -11,12 +12,13 @@ using UnityEngine;
 namespace DeadlyJenga.DevTools.Editor
 {
     [InitializeOnLoad]
-    public static class BlockSpiresChecks
+    public static partial class BlockSpiresChecks
     {
         const string Key = "BlockSpiresChecks";
         static IEnumerator steps;
         static int failures;
-        static string Report => ProjectPath.Report(Key + ".txt");
+        static string Report => ProjectPath.Report(Key + (IsTwin ? "-TwinIsland" : "") + ".txt");
+        static bool IsTwin => SessionState.GetBool(Key + "Twin", false);
         [Serializable] sealed class Scenes { public SceneSetup[] values; }
 
         static BlockSpiresChecks()
@@ -25,7 +27,10 @@ namespace DeadlyJenga.DevTools.Editor
             EditorApplication.update += Tick;
         }
 
-        public static void Run()
+        public static void Run() => Start(false);
+        public static void RunTwinIsland() => Start(true);
+
+        static void Start(bool twin)
         {
             var scenes = EditorSceneManager.GetSceneManagerSetup();
             if (scenes.Any(s => s.isLoaded && (string.IsNullOrEmpty(s.path) ||
@@ -33,14 +38,18 @@ namespace DeadlyJenga.DevTools.Editor
                 throw new InvalidOperationException("Save the open scene before running the fixture.");
             if (!EditorApplication.ExecuteMenuItem("Tools/Deadly Jenga/Validate Disaster Setup"))
                 throw new InvalidOperationException("Disaster validator unavailable.");
-            var cube = AssetDatabase.LoadAssetAtPath<Mesh>(ProjectPath.Find("Block Spires Molded Cube.asset"));
-            var beach = AssetDatabase.LoadAssetAtPath<Mesh>(ProjectPath.Find("Block Spires Sandbank.asset"));
-            if (!cube || cube.GetIndexCount(0) != 7050 || !beach || beach.GetIndexCount(0) != 5520)
+            var cube = AssetDatabase.LoadAssetAtPath<Mesh>(ProjectPath.Find(twin ? "Block Spires Twin Molded Cube.asset" : "Block Spires Molded Cube.asset"));
+            var beach = AssetDatabase.LoadAssetAtPath<Mesh>(ProjectPath.Find(twin ? "Block Spires Twin Sandbank.asset" : "Block Spires Sandbank.asset"));
+            if (!cube || cube.GetIndexCount(0) != (twin ? 7350 : 7050) || !beach || beach.GetIndexCount(0) != (twin ? 11040 : 5520))
                 throw new InvalidOperationException("Could not import the approved Blender meshes.");
             SessionState.SetString(Key + "Scenes", JsonUtility.ToJson(new Scenes { values = scenes }));
-            File.WriteAllText(Report, "Block Spires, desktop Game.unity, staged gameplay inputs.\n");
+            SessionState.SetBool(Key + "Twin", twin);
+            SessionState.SetBool(Key + "Passed", false);
+            SessionState.SetBool(Key + "Background", Application.runInBackground);
+            File.WriteAllText(Report, twin ? "Twin Island, Lobby.unity -> Game.unity, desktop staged inputs.\n"
+                : "Block Spires, desktop Game.unity, staged gameplay inputs.\n");
             SessionState.SetBool(Key, true);
-            EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
+            EditorSceneManager.OpenScene(ProjectPath.Find(twin ? "Lobby.unity" : "Game.unity"));
             EditorApplication.EnterPlaymode();
         }
 
@@ -50,11 +59,14 @@ namespace DeadlyJenga.DevTools.Editor
             if (state == PlayModeStateChange.EnteredPlayMode)
             {
                 failures = 0;
-                steps = Play();
+                if (IsTwin) Application.runInBackground = true;
+                steps = IsTwin ? Flatten(PlayTwinIsland()) : Play();
             }
             if (state == PlayModeStateChange.EnteredEditMode)
             {
                 SessionState.EraseBool(Key);
+                if (IsTwin) Application.runInBackground = SessionState.GetBool(Key + "Background", false);
+                SessionState.EraseBool(Key + "Twin");
                 var previous = JsonUtility.FromJson<Scenes>(SessionState.GetString(Key + "Scenes", "")).values;
                 if (previous.Any(scene => scene.isActive && !string.IsNullOrEmpty(scene.path)))
                     EditorSceneManager.RestoreSceneManagerSetup(previous);
@@ -253,7 +265,9 @@ namespace DeadlyJenga.DevTools.Editor
                 RenderTexture.active = target;
                 texture.ReadPixels(new Rect(0,0,1600,900),0,0);
                 texture.Apply();
-                File.WriteAllBytes(ProjectPath.Report("BlockSpires-" + name + ".png"),texture.EncodeToPNG());
+                string path = ProjectPath.Report("BlockSpires-" + name + ".png");
+                File.WriteAllBytes(path, texture.EncodeToPNG());
+                Debug.Log("CAPTURE FILE " + Path.GetFullPath(path));
             }
             finally
             {

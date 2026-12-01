@@ -75,8 +75,9 @@ namespace DeadlyJenga.CandyArt
             waterRenderer.SetPropertyBlock(properties);
         }
 
+        bool TwinSpiresCoast => MatchChoices.MapId == "block-spires-twin-island";
         bool UsesCastleCoast => Application.isPlaying && WorldOverride==null &&
-            MatchChoices.MapId is "castle" or "mode-castle-gaps" or "mode-castle-catwalks" or "mode-walled-castle" or "mode-tycoon" or "mode-castle-four-keeps" or "block-spires" or "mode-prismatic-citadel";
+            MatchChoices.MapId is "castle" or "mode-castle-gaps" or "mode-castle-catwalks" or "mode-walled-castle" or "mode-tycoon" or "mode-castle-four-keeps" or "block-spires" or "block-spires-twin-island" or "mode-prismatic-citadel";
 
         void RefreshCoast(IWorldQuery world,CandySandbar terrain,Vector3 origin,float waterLevel)
         {
@@ -195,7 +196,8 @@ namespace DeadlyJenga.CandyArt
             if(terrain&&!openWater)
             {
                 terrain.CatwalksBeach=UsesCastleCoast;
-                terrain.CompactSandbar = UsesCastleCoast && MatchChoices.MapId == "block-spires";
+                terrain.CompactSandbar = UsesCastleCoast && (MatchChoices.MapId == "block-spires" || TwinSpiresCoast);
+                terrain.TwinSandbar = UsesCastleCoast && TwinSpiresCoast;
                 terrain.CompactCastleBeach=UsesCastleCoast && MatchChoices.MapId == "mode-walled-castle";
                 terrain.AuthoredBeach = terrain.CompactSandbar && foundation ? foundation.GetComponent<MeshCollider>() : null;
                 terrain.BeachWaterOffset=waterLevel-sandTop;
