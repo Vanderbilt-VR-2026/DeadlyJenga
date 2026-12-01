@@ -47,6 +47,8 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return ApproachFacade(survivor, map, building, slug + "-door", door, Vector3.forward, true, false);
                     yield return ApproachFacade(survivor, map, building, slug + "-inside-rear", rear, Vector3.forward, false, true);
                     AuditFacadeFaces(map, building, slug);
+                    if (!FacadeOnly)
+                        yield return ApproachFacade(survivor, map, building, slug + "-door-exit", door, Vector3.back, true, false);
                 }
                 if (!FacadeOnly) AuditJoinedHouseFaces(map);
             }
@@ -144,6 +146,9 @@ namespace DeadlyJenga.DevTools.Editor
         {
             var faces = new[]
             {
+                ("Sugarplum Grocer", "front end wall", new Vector3(-18.482f, 1.415f, -24.493f), new Vector3(.268f, 0, .963f)),
+                ("Sugarplum Grocer", "rear end wall", new Vector3(-16.269f, 1.415f, -16.54f), new Vector3(.268f, 0, .963f)),
+                ("Sugarplum Grocer", "biscuit floor", new Vector3(-17.375f, .102f, -20.516f), Vector3.up),
                 ("Holly & Hearth", "rear wall", new Vector3(-2.059f, 1.48f, -7.203f), new Vector3(.317f, 0, -.9484f)),
                 ("Holly & Hearth", "door jamb", new Vector3(-4.021f, 1.48f, -11.987f), new Vector3(.317f, 0, -.9484f)),
                 ("Marzipan Row", "end wall", new Vector3(29.4f, 2.44f, 15.153f), new Vector3(.1017f, 0, .9948f)),
@@ -166,6 +171,35 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 AuditCheck(covered, $"Restored {owner} {name} is rendered and solid on its structural body from both sides");
             }
+        }
+
+        static IEnumerator PullRepairedTowerWall(GingerbreadKingdom map, GameObject hand)
+        {
+            var tower = FacadeBuildings[0];
+            var host = Pieces(map).Single(p => p.name == "Peppermint Stack | solid shell 01 | body 00253");
+            var wall = tower.Point(map, new Vector3(-tower.Width / 2, 1.27f, 1.05f));
+            var outside = map.transform.TransformDirection(tower.Direction(Vector3.left)).normalized;
+            var ray = new Ray(wall + outside, -outside);
+            var hit = host.Shapes.Select(c => c.Raycast(ray, out var contact, 1.45f) ? contact : default)
+                .Where(h => h.collider && h.collider.attachedRigidbody == host.Body).OrderBy(h => h.distance).FirstOrDefault();
+            if (!AuditCheck(hit.collider && host.TryStartGrab(hand, hit.point),
+                "The hand grips the repaired Peppermint Stack wall on its story Rigidbody"))
+                yield break;
+            var start = host.Body.position;
+            try
+            {
+                for (float begin = Time.time, end = Time.realtimeSinceStartup + 45;
+                    Time.time - begin < 2 && Time.realtimeSinceStartup < end; )
+                {
+                    host.Hold(hit.point + outside * ((Time.time - begin) * 3.5f));
+                    yield return null;
+                }
+            }
+            finally { host.Release(); }
+            var displacement = Vector3.Distance(start, host.Body.position);
+            Line($"FACADE PULL peppermint-stack: hostTravel={displacement:F3} wallHost={hit.collider.attachedRigidbody.name}");
+            AuditCheck(displacement > .5f && hit.collider.attachedRigidbody == host.Body,
+                "The repaired Peppermint Stack wall and its contact shape move together under a real hand pull");
         }
 
         static bool SolidFaceOnRay(GingerbreadKingdom map, string owner, Vector3 origin, Vector3 direction, float distance)

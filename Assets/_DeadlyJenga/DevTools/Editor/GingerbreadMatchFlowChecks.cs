@@ -302,6 +302,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 var localHand = session.Hand != null ? session.Hand.gameObject : camera.gameObject;
                 yield return DropWestBridge(map, localHand);
+                if (FacadeCoverage) yield return PullRepairedTowerWall(map, localHand);
                 int revision = map.Revision;
                 map.Rebuild();
                 yield return Wait(4);
