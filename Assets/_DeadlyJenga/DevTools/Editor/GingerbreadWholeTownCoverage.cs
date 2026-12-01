@@ -305,7 +305,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return Wait(1.4f);
             float drop = start.y - span.Body.position.y;
             float carried = Vector3.Dot(support.Body.position - prior, outward);
-            Line($"BRIDGE central bearing removed {carried:F2} m, independent deck drop {drop:F2} m");
+            Line($"BRIDGE central bearing removed {carried:F2} m, independent deck drop {drop:F2} m, deck {start} -> {span.Body.position}");
             Shot("26-west-bridge-span-drop", start + outward * 4 + Vector3.up * 2, start - Vector3.up, 63);
             AuditCheck(carried > 1 && drop > .5f, "Removing the west bridge bearing drops its independent deck");
         }
@@ -315,7 +315,7 @@ namespace DeadlyJenga.DevTools.Editor
             int mask = (1 << Layers.Block) | (1 << Layers.Surface);
             Vector3 eye = default;
             var offsets = subject ? new[] { 1f, .7f, 1.35f, 1.7f } : new[] { 1f };
-            var heights = subject ? new[] { 1.65f, 2.8f, 4f, 5.5f } : new[] { 1.65f };
+            var heights = subject ? new[] { 5.5f, 7f, 9f, 11f } : new[] { 1.65f };
             foreach (float height in heights)
                 foreach (float scale in offsets)
                     foreach (int angle in new[] { 0, 24, -24, 48, -48, 72, -72 })
@@ -327,15 +327,21 @@ namespace DeadlyJenga.DevTools.Editor
                         eye.y = ground.point.y + height;
                         if (Physics.CheckSphere(eye, .32f, mask, QueryTriggerInteraction.Ignore))
                             continue;
-                        bool blocked = Physics.Linecast(eye, Vector3.Lerp(eye, target, .8f), out var hit, mask,
-                            QueryTriggerInteraction.Ignore) && (!subject || hit.collider.attachedRigidbody != subject);
-                        if (blocked) continue;
+                        var across = Vector3.Cross(Vector3.up, target - eye).normalized;
+                        if (!ClearSightLine(eye, target, mask, subject) ||
+                            (subject && (!ClearSightLine(eye, target + across * 1.5f - Vector3.up, mask, subject) ||
+                                !ClearSightLine(eye, target - across * 1.5f - Vector3.up, mask, subject))))
+                            continue;
                         Line($"PASS Capture {name} clears the terrain at +{height:F2} m");
                         Shot(name, eye, target, 62);
                         return;
                     }
             AuditCheck(false, $"Capture {name} has a clear view above the terrain");
         }
+
+        static bool ClearSightLine(Vector3 eye, Vector3 target, int mask, Rigidbody subject) =>
+            !Physics.Linecast(eye, Vector3.Lerp(eye, target, .9f), out var hit, mask, QueryTriggerInteraction.Ignore) ||
+            (subject && hit.collider.attachedRigidbody == subject);
 
         static IEnumerator WalkAuthoredSurface(CastleSurvivor survivor, GingerbreadPiece piece, Vector3 from,
             Vector3 direction, float distance, string label)

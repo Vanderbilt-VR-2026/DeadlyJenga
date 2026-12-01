@@ -66,7 +66,11 @@ namespace DeadlyJenga.CastlePrototype
         void OnEnable()=>Services.World=this;
         void OnDisable(){if(ReferenceEquals(Services.World,this))Services.World=null;}
         void FreeMeshes(){foreach(var mesh in meshes)Destroy(mesh);meshes.Clear();}
-        void OnDestroy()=>FreeMeshes();
+        void OnDestroy()
+        {
+            if (bridgeSeat) Destroy(bridgeSeat);
+            FreeMeshes();
+        }
         static Vector3 V(float x,float y,float z)=>new Vector3(x,y,z);
         Transform Group(string label,Transform parent,Vector3 at,float yaw=0)
         {

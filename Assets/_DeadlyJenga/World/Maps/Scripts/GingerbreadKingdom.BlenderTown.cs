@@ -34,7 +34,7 @@ namespace DeadlyJenga.CastlePrototype
         const float BearingLoadMargin = 2f;
 
         [Serializable] sealed class BoxSpec { public Vector3 p, size, forward, up; }
-        [Serializable] sealed class BodySpec { public string name; public float mass; public Vector3 p; public bool independent; public BoxSpec[] boxes; public int[] hulls, visuals; }
+        [Serializable] sealed class BodySpec { public string name; public float mass; public Vector3 p; public bool independent, smoothBearingSeat; public BoxSpec[] boxes; public int[] hulls, visuals; }
         [Serializable] sealed class StaticSpec { public string name, group; public int collider, visual; }
         [Serializable] sealed class JointSpec { public int a, b, count; public bool bearingSeam; public Vector3 at; public float impulse; }
         [Serializable] sealed class LayoutSpec
@@ -43,6 +43,8 @@ namespace DeadlyJenga.CastlePrototype
             public BodySpec[] bodies; public StaticSpec[] statics; public JointSpec[] joints;
         }
         sealed class Glue { public FixedJoint joint; public float floor, cap, margin, load, twist; }
+
+        PhysicsMaterial bridgeSeat;
 
         bool builtBlender;
         Vector3 blenderSpawn;
@@ -250,6 +252,7 @@ namespace DeadlyJenga.CastlePrototype
         void AddParts(GingerbreadPiece piece, BodySpec spec, Vector3 shift, List<(Mesh mesh, int[] finishes)> shapes)
         {
             var go = piece.gameObject;
+            var material = spec.smoothBearingSeat ? WestBridgeSeat() : friction;
             foreach (var box in spec.boxes)
             {
                 var shape = new GameObject("Shape") { layer = Layers.Block };
@@ -257,22 +260,34 @@ namespace DeadlyJenga.CastlePrototype
                 shape.transform.localPosition = box.p + shift;
                 shape.transform.localRotation = Quaternion.LookRotation(box.forward, box.up);
                 var col = shape.AddComponent<BoxCollider>(); col.size = box.size;
-                Shape(piece, col);
+                Shape(piece, col, material);
             }
             foreach (int h in spec.hulls)
             {
                 var shape = new GameObject("Hull") { layer = Layers.Block };
                 shape.transform.SetParent(go.transform, false); shape.transform.localPosition = shift;
                 var col = shape.AddComponent<MeshCollider>(); col.convex = true; col.sharedMesh = shapes[h].mesh;
-                Shape(piece, col);
+                Shape(piece, col, material);
             }
             bool roof = spec.name.IndexOf("roof slab", StringComparison.OrdinalIgnoreCase) >= 0;
             foreach (int v in spec.visuals) Art(piece.art, shapes[v], building: true, roof: roof).localPosition = shift;
         }
 
-        void Shape(GingerbreadPiece piece, Collider col)
+        PhysicsMaterial WestBridgeSeat()
         {
-            col.sharedMaterial = friction;
+            if (!bridgeSeat)
+                bridgeSeat = new PhysicsMaterial("West bridge loose bearing")
+                {
+                    staticFriction = .025f,
+                    dynamicFriction = .02f,
+                    frictionCombine = PhysicsMaterialCombine.Minimum
+                };
+            return bridgeSeat;
+        }
+
+        void Shape(GingerbreadPiece piece, Collider col, PhysicsMaterial material)
+        {
+            col.sharedMaterial = material;
             // Survivors climb and stand on the moving pieces themselves.
             col.includeLayers = 1 << Layers.Survivor; col.layerOverridePriority = 12;
             piece.shapes.Add(col); Climbables.Register(col, piece);
