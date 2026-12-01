@@ -179,7 +179,7 @@ namespace DeadlyJenga.CastlePrototype
             if(match.SurvivorBots!=null)match.SurvivorBots.AutoFill=false;
             if(s.phase==GameFlowPhase.Playing)
             {
-                MatchStatus=s.playerPlaylist?"Round in progress.":"PROTOTYPE · round running · no disasters";
+                MatchStatus="Round in progress.";
                 if(!resultsNotified&&match.Modes&&match.Modes.Frame?.phase==RoundPhase.Results)
                 {resultsNotified=true;MatchResultsReached();MatchStatus="Round results · Next Round rematches; Return keeps the room.";}
                 return;

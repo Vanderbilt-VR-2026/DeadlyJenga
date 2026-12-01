@@ -115,10 +115,10 @@ namespace DeadlyJenga.CastlePrototype
                     return state.phase==GameFlowPhase.Playing?"Round in progress.":"Loading the next scene…";
                 }
                 if((state.phase==GameFlowPhase.LoadingGame||state.phase==GameFlowPhase.Playing||state.phase==GameFlowPhase.Results)&&!string.IsNullOrEmpty(MatchStatus))return MatchStatus;
-                return "PROTOTYPE · unvalidated · no disasters · "+state.phase+" · "+ReadyCount+"/"+RequiredReadyCount+" ready";
+                return ReadyCount+"/"+RequiredReadyCount+" players ready";
             }
         }
-        public string GameActionHint=>PlayerPlaylist?"Everyone in the room travels together. Leave the room to stop joining its rotation.":Experience==GameExperience.Demo?"Host: switch to Game for the prototype playlist.":
+        public string GameActionHint=>PlayerPlaylist?"Everyone in the room travels together. Leave the room to stop joining its rotation.":Experience==GameExperience.Demo?"The host picks the next game for the room.":
             State?.phase==GameFlowPhase.Results?"Next Round keeps admitted players. New guests ready in the lobby; Return keeps the room.":
             AutomaticRounds?"Ready joins continuous rounds until you unready or leave. New guests must ready.":"Ready for this selection, then the host starts. Results: Next Round rematches; Return keeps the room.";
         void Submit(string verb,string value="",bool ready=false)
