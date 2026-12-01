@@ -30,7 +30,7 @@ namespace DeadlyJenga.DevTools.Editor
             : UseProductionDefault ? "Logs/Captures/GingerbreadPlayableTown"
             : !Imported ? "Logs/Captures/GingerbreadStandardReference"
             : VisualOnly ? "Logs/Captures/GingerbreadImportedReference" : "Logs/Captures/GingerbreadMatchFlow";
-        const int ExpectedBodies = 457;
+        const int ExpectedBodies = 664;
         static int errors; static bool failed;
         static Camera camera;
         static string Report => Folder + "/matchflow.txt";
@@ -202,7 +202,11 @@ namespace DeadlyJenga.DevTools.Editor
             bool settled = standTravel.Count(t => t.drop > .5f) == 0 &&
                 standTravel.Max(t => t.d) < 1 && standJoints >= jointsStart * .97f;
             const string StandCheck = "Town stands untouched for 10 game s in the round (no body drops 0.5 m, max travel under 1 m, 97% of glue kept)";
-            if (!VisualOnly) Check(settled, StandCheck);
+            if (!settled)
+                for (int i = 0; i < standTravel.Count; i++)
+                    if (standTravel[i].drop > .5f || standTravel[i].d >= 1)
+                        Line($"STAND MOVED {map.Blocks[i].name} from {standStart[i]} to {map.Blocks[i].position}");
+            if (!VisualOnly && !UseProductionDefault) Check(settled, StandCheck);
             Materials(map);
             if (!Imported)
             {
@@ -216,7 +220,15 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 CheckDefaultClockCourt(map);
             }
-            else Views(map, "intact");
+            else
+            {
+                Views(map, "intact");
+                if (UseProductionDefault)
+                {
+                    AuditRestoredTown(map);
+                    Check(settled, StandCheck);
+                }
+            }
             SpillCount(map, "intact");
             if (VisualOnly || !Imported)
             {
@@ -249,6 +261,7 @@ namespace DeadlyJenga.DevTools.Editor
             bool spawnOnFloor = OnFloor(spawned, out var spawnFloor);
             Check(AliveNow(player) && spawned.y > water + .2f && spawnOnFloor,
                 $"Survivor spawns alive on a floor ({spawned} on {spawnFloor})");
+            if (UseProductionDefault) yield return WalkTownStreet(session, map);
             Begin(); yield return FallAndRespawn(session, map, water); Timed("elimination and respawn");
 
             if (!Imported)
@@ -263,6 +276,16 @@ namespace DeadlyJenga.DevTools.Editor
 
             // 4. Collapse through gameplay forces: hand pulls on Big Ben's supports, blaster volleys up both towers,
             // then the round's own Earthquake from the disasters menu.
+            if (UseProductionDefault)
+            {
+                yield return RemoveRestoredTownSupport(map, session.Hand != null ? session.Hand.gameObject : camera.gameObject);
+                int revision = map.Revision;
+                map.Rebuild();
+                yield return Wait(4);
+                Check(map.BuiltFromBlender && map.Blocks.Count == ExpectedBodies && map.Revision == revision + 1,
+                    "Reset restores all imported bodies after the local collapse");
+            }
+
             var ben = Pieces(map).Where(p => p.name.StartsWith("Big Ben")).ToList();
             var keep = Pieces(map).Where(p => p.name.StartsWith("Great keep")).ToList();
             Check(ben.Count > 0 && keep.Count > 0, $"Big Ben ({ben.Count}) and castle keep ({keep.Count}) pieces present");
@@ -339,6 +362,142 @@ namespace DeadlyJenga.DevTools.Editor
             Check(session.Modes.Frame.phase == RoundPhase.Playing, $"The round is still Playing after the collapse ({session.Modes.Frame.phase})");
             Check(errors == 0, "No runtime errors during the lobby-to-match run");
             Line("Desktop editor only; two-player and Quest not verified.");
+        }
+
+        sealed class StreetWalkDriver : DeadlyJenga.CastleBots.ICastleSurvivorDriver
+        {
+            public Vector3 direction;
+            public DeadlyJenga.CastleBots.CastleBotCommand ReadCommand(CastleSurvivor motor, float dt) =>
+                new DeadlyJenga.CastleBots.CastleBotCommand { move = direction, look = direction };
+        }
+
+        static IEnumerator WalkTownStreet(CastlePlaySession session, GingerbreadKingdom map)
+        {
+            var survivor = session.Survivor();
+            Check(survivor, "The town route uses the real survivor motor");
+            var start = survivor.transform.position;
+            var direction = map.transform.TransformDirection(new Vector3(-.045f, 0, 1).normalized);
+            bool driven = survivor.externallyDriven;
+            bool suspended = survivor.InputSuspended;
+            var driver = survivor.InputDriver;
+            survivor.externallyDriven = true;
+            survivor.InputDriver = new StreetWalkDriver { direction = direction };
+            try
+            {
+                // The checked editor can run without focus. Drive the motor directly during this segment.
+                survivor.InputSuspended = false;
+                yield return Wait(1.6f);
+            }
+            finally
+            {
+                survivor.InputDriver = driver;
+                survivor.externallyDriven = driven;
+                survivor.InputSuspended = suspended;
+            }
+            var end = survivor.transform.position;
+            Check(AliveNow(survivor) && OnFloor(end, out _) && Vector3.Dot(end - start, direction) > 2,
+                $"Live survivor walks from the street spawn onto the restored town approach ({start} to {end})");
+        }
+
+        const string CoverageBody = " | coverage body ";
+        const string WorkshopRoof = "Independent sloped roof slab 1.010 | body 00102";
+
+        static readonly HashSet<string> RestoredDoorReturns = new()
+        {
+            "Independent walls, door returns and roof slabs.0 | body 00298",
+            "Independent walls, door returns and roof slabs.0 | body 00301",
+            "Independent walls, door returns and roof slabs.0 | body 00312",
+            "Independent walls, door returns and roof slabs.0 | body 00322",
+        };
+
+        static bool Restored(Rigidbody body) => body.name.Contains(CoverageBody) ||
+            body.name == WorkshopRoof || RestoredDoorReturns.Contains(body.name);
+
+        static void AuditRestoredTown(GingerbreadKingdom map)
+        {
+            var bodies = map.Blocks.Where(Restored).ToArray();
+            var roofs = bodies.Where(b => b.name.StartsWith("Independent sloped roof slab")).ToArray();
+            var walls = bodies.Where(b => b.name.Contains("wall") || b.name.Contains("bearing piers")).ToArray();
+            var floors = bodies.Where(b => b.name.Contains("biscuit floor", StringComparison.OrdinalIgnoreCase)).ToArray();
+            Check(bodies.Length > 100 && roofs.Length == 21 && walls.Any() && floors.Any() &&
+                roofs.Any(b => b.name == WorkshopRoof) && RestoredDoorReturns.All(name => bodies.Any(b => b.name == name)),
+                $"Restored town includes {bodies.Length} independent bodies, including {roofs.Length} roofs, {walls.Length} walls and {floors.Length} floors");
+            foreach (var body in bodies)
+            {
+                var renderers = body.GetComponentsInChildren<MeshRenderer>();
+                var shapes = body.GetComponentsInChildren<Collider>();
+                bool rendered = renderers.Length > 0 && renderers.All(r =>
+                {
+                    var mesh = r.GetComponent<MeshFilter>().sharedMesh;
+                    return r.enabled && mesh && mesh.vertexCount > 0 && r.sharedMaterials.Length == mesh.subMeshCount &&
+                        r.sharedMaterials.All(m => m && m.shader.isSupported && !ShaderUtil.ShaderHasError(m.shader));
+                });
+                bool physical = !body.isKinematic && shapes.Length > 0 &&
+                    shapes.All(c => c.enabled && !c.isTrigger && c.attachedRigidbody == body) &&
+                    shapes.Any(FindSurface);
+                if (!rendered || !physical)
+                    throw new InvalidOperationException($"Restored body {body.name}: renderer/submeshes={rendered}, attached surface contact={physical}");
+            }
+            Check(true, $"All {bodies.Length} restored bodies have visible material slots, enabled compound colliders and ray contact");
+
+            var roof = roofs.First(b => b.name == WorkshopRoof);
+            CaptureRestored(map, "15-restored-workshop-roof", roof.GetComponentInChildren<MeshRenderer>().bounds, true);
+            var wall = LocalSupport(map).Body;
+            CaptureRestored(map, "16-restored-town-wall", wall.GetComponentInChildren<MeshRenderer>().bounds, false);
+        }
+
+        static bool FindSurface(Collider shape)
+        {
+            Bounds bounds = shape.bounds;
+            float distance = bounds.extents.magnitude + .5f;
+            foreach (var direction in new[] { Vector3.up, Vector3.right, Vector3.forward })
+                if (shape.Raycast(new Ray(bounds.center + direction * distance, -direction), out var hit, 2 * distance) &&
+                    hit.distance > 0 && hit.collider == shape)
+                    return true;
+            return false;
+        }
+
+        static GingerbreadPiece LocalSupport(GingerbreadKingdom map) => Pieces(map)
+            .Where(p => p.name.Contains(CoverageBody) && p.name.StartsWith("Front arch and bearing piers / floor 1", StringComparison.OrdinalIgnoreCase) && p.Body.mass > 3)
+            .OrderBy(p => Vector3.Distance(p.Body.position, map.SafeSpawnPoint())).First();
+
+        static void CaptureRestored(GingerbreadKingdom map, string name, Bounds bounds, bool roof)
+        {
+            var direction = Vector3.ProjectOnPlane(map.SafeSpawnPoint() - bounds.center, Vector3.up).normalized;
+            if (direction.sqrMagnitude < .01f) direction = Vector3.back;
+            var eye = bounds.center + direction * Mathf.Max(6, bounds.extents.magnitude + 3);
+            eye.y = roof ? bounds.max.y + 2 : 1.65f;
+            Shot(name, eye, bounds.center, 62);
+        }
+
+        static IEnumerator RemoveRestoredTownSupport(GingerbreadKingdom map, GameObject hand)
+        {
+            var support = LocalSupport(map);
+            var grab = support.Body.worldCenterOfMass;
+            var intactBounds = support.GetComponentInChildren<MeshRenderer>().bounds;
+            var nearby = map.Blocks.Where(b => b != support.Body && Restored(b) &&
+                b.position.y > grab.y && Vector3.Distance(b.position, grab) < 7).ToArray();
+            var heights = nearby.Select(b => b.position.y).ToArray();
+            int initialJoints = support.GetComponents<FixedJoint>().Length;
+            Check(support.TryStartGrab(hand, grab), "The hand grabs a restored building's front bearing");
+            var outward = Vector3.ProjectOnPlane(map.SafeSpawnPoint() - grab, Vector3.up).normalized;
+            for (float start = Time.time, cap = Time.realtimeSinceStartup + 60; Time.time - start < 2 && Time.realtimeSinceStartup < cap;)
+            {
+                support.Hold(grab + outward * Mathf.Min(8, (Time.time - start) * 4));
+                yield return null;
+            }
+            support.Release();
+            for (int i = 0; i < 6 && !nearby.Where((b, index) => heights[index] - b.position.y > .5f).Any(); i++)
+            {
+                Blast(map, grab - outward * 2, hand);
+                yield return Wait(.5f);
+            }
+            yield return Wait(2);
+            float moved = Vector3.Distance(grab, support.Body.worldCenterOfMass);
+            int fell = nearby.Where((b, index) => heights[index] - b.position.y > .5f).Count();
+            Line($"RESTORED COLLAPSE {support.name}: moved={moved:F2}m nearDropped={fell}/{nearby.Length} bearingJoints={support.GetComponents<FixedJoint>().Length}/{initialJoints}");
+            CaptureRestored(map, "25-restored-town-local-collapse", intactBounds, false);
+            Check(moved > 1 && fell > 0, "Removing a restored bearing under gameplay forces makes neighboring restored pieces fall");
         }
 
         // Drop the survivor onto the lethal snow floor beside the town: eliminated, then respawned alive on a floor for 3 s.

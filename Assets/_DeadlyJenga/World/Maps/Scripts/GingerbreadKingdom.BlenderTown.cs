@@ -32,7 +32,7 @@ namespace DeadlyJenga.CastlePrototype
         const float GlueStrength = 15f;
 
         [Serializable] sealed class BoxSpec { public Vector3 p, size, forward, up; }
-        [Serializable] sealed class BodySpec { public string name; public float mass; public Vector3 p; public BoxSpec[] boxes; public int[] hulls, visuals; }
+        [Serializable] sealed class BodySpec { public string name; public float mass; public Vector3 p; public bool independent; public BoxSpec[] boxes; public int[] hulls, visuals; }
         [Serializable] sealed class StaticSpec { public string name, group; public int collider, visual; }
         [Serializable] sealed class JointSpec { public int a, b, count; public Vector3 at; public float impulse; }
         [Serializable] sealed class LayoutSpec
@@ -208,7 +208,7 @@ namespace DeadlyJenga.CastlePrototype
             for (int i = 0; i < host.Length; i++) host[i] = i;
             for (int i = 0; i < host.Length; i++)
             {
-                if (bodies[i].mass > 3) continue;
+                if (bodies[i].independent || bodies[i].mass > 3) continue;
                 int best = -1;
                 foreach (var j in layout.joints)
                 {
