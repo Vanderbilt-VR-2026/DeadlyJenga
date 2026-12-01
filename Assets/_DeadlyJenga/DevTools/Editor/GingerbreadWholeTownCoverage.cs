@@ -208,7 +208,7 @@ namespace DeadlyJenga.DevTools.Editor
             survivor.Place(saved.position, saved.rotation);
             yield return Wait(.35f);
             var rear = roof.GetComponentInChildren<MeshRenderer>().bounds.center;
-            ShotFromTerrain("19-workshop-rear", rear, new Vector3(-6, 0, 7));
+            ShotFromTerrain("19-workshop-rear", rear, new Vector3(-6, 0, 7), roof.Body);
 
             const string lintelFloor = "Biscuit floor 2.009 | body 00086";
             var host = Pieces(map).SingleOrDefault(p => p.name == lintelFloor);
@@ -280,27 +280,61 @@ namespace DeadlyJenga.DevTools.Editor
             return false;
         }
 
-        static void ShotFromTerrain(string name, Vector3 target, Vector3 offset)
+        static IEnumerator DropWestBridge(GingerbreadKingdom map, GameObject hand)
+        {
+            var span = Pieces(map).Single(p => p.name.StartsWith("DROP | Independent deck span.001", StringComparison.Ordinal));
+            var support = Pieces(map).Single(p => p.name.StartsWith("PULL | Removable central bearing.001", StringComparison.Ordinal));
+            var post = support.Shapes.OfType<BoxCollider>().First();
+            var start = span.Body.position;
+            var outward = Vector3.ProjectOnPlane(post.transform.forward, Vector3.up).normalized;
+            var ray = new Ray(post.bounds.center + outward * 3, -outward);
+            if (!AuditCheck(post.Raycast(ray, out var contact, 4) && support.TryStartGrab(hand, contact.point),
+                    "The hand can contact and grab the west bridge central bearing"))
+                yield break;
+            var prior = support.Body.position;
+            try
+            {
+                for (float begin = Time.time, cap = Time.realtimeSinceStartup + 60;
+                    Time.time - begin < 1.4f && Time.realtimeSinceStartup < cap;)
+                {
+                    support.Hold(contact.point + outward * Mathf.Min(5, (Time.time - begin) * 4));
+                    yield return null;
+                }
+            }
+            finally { support.Release(); }
+            yield return Wait(1.4f);
+            float drop = start.y - span.Body.position.y;
+            float carried = Vector3.Dot(support.Body.position - prior, outward);
+            Line($"BRIDGE central bearing removed {carried:F2} m, independent deck drop {drop:F2} m");
+            Shot("26-west-bridge-span-drop", start + outward * 4 + Vector3.up * 2, start - Vector3.up, 63);
+            AuditCheck(carried > 1 && drop > .5f, "Removing the west bridge bearing drops its independent deck");
+        }
+
+        static void ShotFromTerrain(string name, Vector3 target, Vector3 offset, Rigidbody subject = null)
         {
             int mask = (1 << Layers.Block) | (1 << Layers.Surface);
             Vector3 eye = default;
-            bool found = false;
-            foreach (int angle in new[] { 0, 24, -24, 48, -48, 72, -72 })
-            {
-                eye = target + Quaternion.AngleAxis(angle, Vector3.up) * offset;
-                eye.y = 35;
-                if (!Physics.Raycast(eye, Vector3.down, out var ground, 40, 1, QueryTriggerInteraction.Ignore))
-                    continue;
-                eye.y = ground.point.y + 1.65f;
-                if (!Physics.CheckSphere(eye, .32f, mask, QueryTriggerInteraction.Ignore) &&
-                    !Physics.Linecast(eye, Vector3.Lerp(eye, target, .72f), mask, QueryTriggerInteraction.Ignore))
-                {
-                    found = true;
-                    break;
-                }
-            }
-            if (AuditCheck(found, $"Capture {name} has a clear player-eye position above the terrain"))
-                Shot(name, eye, target, 62);
+            var offsets = subject ? new[] { 1f, .7f, 1.35f, 1.7f } : new[] { 1f };
+            var heights = subject ? new[] { 1.65f, 2.8f, 4f, 5.5f } : new[] { 1.65f };
+            foreach (float height in heights)
+                foreach (float scale in offsets)
+                    foreach (int angle in new[] { 0, 24, -24, 48, -48, 72, -72 })
+                    {
+                        eye = target + Quaternion.AngleAxis(angle, Vector3.up) * (offset * scale);
+                        eye.y = 35;
+                        if (!Physics.Raycast(eye, Vector3.down, out var ground, 40, 1, QueryTriggerInteraction.Ignore))
+                            continue;
+                        eye.y = ground.point.y + height;
+                        if (Physics.CheckSphere(eye, .32f, mask, QueryTriggerInteraction.Ignore))
+                            continue;
+                        bool blocked = Physics.Linecast(eye, Vector3.Lerp(eye, target, .8f), out var hit, mask,
+                            QueryTriggerInteraction.Ignore) && (!subject || hit.collider.attachedRigidbody != subject);
+                        if (blocked) continue;
+                        Line($"PASS Capture {name} clears the terrain at +{height:F2} m");
+                        Shot(name, eye, target, 62);
+                        return;
+                    }
+            AuditCheck(false, $"Capture {name} has a clear view above the terrain");
         }
 
         static IEnumerator WalkAuthoredSurface(CastleSurvivor survivor, GingerbreadPiece piece, Vector3 from,

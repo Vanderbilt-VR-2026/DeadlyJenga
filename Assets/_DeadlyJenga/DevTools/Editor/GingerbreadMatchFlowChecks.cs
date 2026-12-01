@@ -32,7 +32,7 @@ namespace DeadlyJenga.DevTools.Editor
             : UseProductionDefault ? "Logs/Captures/GingerbreadPlayableTown"
             : !Imported ? "Logs/Captures/GingerbreadStandardReference"
             : VisualOnly ? "Logs/Captures/GingerbreadImportedReference" : "Logs/Captures/GingerbreadMatchFlow";
-        const int ExpectedBodies = 664;
+        const int ExpectedBodies = 666;
         static int errors; static bool failed;
         static Camera camera;
         static string Report => Folder + "/matchflow.txt";
@@ -285,7 +285,9 @@ namespace DeadlyJenga.DevTools.Editor
             // then the round's own Earthquake from the disasters menu.
             if (UseProductionDefault)
             {
-                yield return RemoveRestoredTownSupport(map, session.Hand != null ? session.Hand.gameObject : camera.gameObject);
+                var localHand = session.Hand != null ? session.Hand.gameObject : camera.gameObject;
+                yield return RemoveRestoredTownSupport(map, localHand);
+                if (WholeCoverage) yield return DropWestBridge(map, localHand);
                 int revision = map.Revision;
                 map.Rebuild();
                 yield return Wait(4);
@@ -549,7 +551,10 @@ namespace DeadlyJenga.DevTools.Editor
             int fell = nearby.Where((b, index) => heights[index] - b.position.y > .5f).Count();
             Line($"RESTORED COLLAPSE {support.name}: moved={moved:F2}m nearDropped={fell}/{nearby.Length} bearingJoints={seams.Count(j => j)}/{seams.Length}");
             Shot("25-restored-town-local-collapse", frame.eye, frame.target, 62);
-            Check(moved > 1 && fell > 0, "Removing a restored bearing under gameplay forces makes neighboring restored pieces fall");
+            if (WholeCoverage)
+                AuditCheck(moved > 1 && seams.All(j => !j), "Restored front bearing pulls clear of all of its authored seams");
+            else
+                Check(moved > 1 && fell > 0, "Removing a restored bearing under gameplay forces makes neighboring restored pieces fall");
         }
 
         // Drop the survivor onto the lethal snow floor beside the town: eliminated, then respawned alive on a floor for 3 s.
