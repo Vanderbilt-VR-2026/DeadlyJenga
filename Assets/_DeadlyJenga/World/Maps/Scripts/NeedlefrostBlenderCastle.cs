@@ -15,6 +15,8 @@ namespace DeadlyJenga.CastlePrototype
     {
         public static bool Enabled;
         const string LayoutFile = "NeedlefrostBlenderCastle", MeshFile = "NeedlefrostBlenderCastleMeshes";
+        const string CrownSpire = "Central keep upper • spire";
+        const string CrownBearing = "Central keep upper • body";
         const float SettleSeconds = 5f, LoadMargin = 3f, JointFloor = 15f;
         static readonly string[] LandingWords = { "landing", "court", "terrace", "deck", "plaza", "shelf slab", "refuge" };
 
@@ -37,8 +39,10 @@ namespace DeadlyJenga.CastlePrototype
         Material crownGlass, stairInlay;
         int sapphireRoofSlot, pavingSlot;
         readonly List<Vector3> landings = new();
+        readonly List<NeedlefrostPiece> spawnSupports = new();
+        readonly Collider[] spawnObstruction = new Collider[1];
         float settleAt;
-        int landingCursor;
+        int landingCursor, fallbackCursor;
         public string Source { get; private set; }
         public Bounds LocalBounds { get; private set; }
         public int JointCount => glue.Count;
@@ -85,6 +89,7 @@ namespace DeadlyJenga.CastlePrototype
                 if (WingTrim(spec.name)) { trim.Add(spec); continue; }
                 var piece = built[i] = Body(spec, shapes, friction, replica);
                 bodies.Add(piece.rigid);
+                spawnSupports.Add(piece);
                 string low = spec.name.ToLowerInvariant();
                 if (Array.Exists(LandingWords, w => low.Contains(w))) landings.Add(spec.p);
             }
@@ -162,13 +167,13 @@ namespace DeadlyJenga.CastlePrototype
 
         void BuildTraversal(BodySpec[] specs, NeedlefrostPiece[] pieces, Material ice)
         {
-            void Flight(string prefix, float lastRise)
+            void Flight(string prefix, float lastRise, Vector3 heading, float widthLimit, float entryRise = 0)
             {
                 var flight = new List<int>();
                 for (int i = 0; i < specs.Length; i++)
                     if (specs[i].name.StartsWith(prefix, StringComparison.Ordinal) && specs[i].boxes.Length == 1)
                         flight.Add(i);
-                flight.Sort((a, b) => specs[a].p.z.CompareTo(specs[b].p.z));
+                flight.Sort((a, b) => Vector3.Dot(specs[a].p, heading).CompareTo(Vector3.Dot(specs[b].p, heading)));
                 for (int i = 0; i < flight.Count; i++)
                 {
                     var index = flight[i];
@@ -181,21 +186,41 @@ namespace DeadlyJenga.CastlePrototype
                         var next = specs[flight[i + 1]];
                         rise = next.p.y + next.boxes[0].p.y + next.boxes[0].size.y * .5f + .01f - top.y;
                     }
-                    var front = top - Vector3.forward * (box.size.z * .5f);
-                    var back = top + Vector3.forward * (box.size.z * .5f) + Vector3.up * rise;
-                    AddIceRamp(pieces[index], front, back, Mathf.Min(3.8f, box.size.x - .1f), ice);
+                    bool across = Mathf.Abs(heading.x) > .5f;
+                    float depth = across ? box.size.x : box.size.z;
+                    float width = Mathf.Min(widthLimit, (across ? box.size.z : box.size.x) - .1f);
+                    var front = top - heading * (depth * .5f);
+                    var back = top + heading * (depth * .5f) + Vector3.up * rise;
+                    if (i == 0 && entryRise > 0)
+                        AddIceRamp(pieces[index], front - heading * .9f - Vector3.up * entryRise, front, width, ice);
+                    if (i == flight.Count - 1 && lastRise > 0)
+                    {
+                        // Reach the next flight's height before the capsule nose meets its vertical face.
+                        var lip = back - heading * .26f;
+                        AddIceRamp(pieces[index], front, lip, width, ice);
+                        AddIceRamp(pieces[index], lip, back + heading * .05f, width, ice);
+                    }
+                    else AddIceRamp(pieces[index], front, back, width, ice);
                 }
             }
 
             // Each ice ramp belongs to one destructible tread. A missing tread opens a real route gap.
-            Flight("West shelf stair step ", 0);
-            Flight("Grand stair lower step ", .5f);
-            Flight("Grand stair upper step ", 0);
+            Flight("West shelf stair step ", 0, Vector3.forward, 3.8f);
+            Flight("Grand stair lower step ", .5f, Vector3.forward, 3.8f);
+            Flight("Grand stair upper step ", 0, Vector3.forward, 3.8f);
+            Flight("East switchback 1 step ", 0, Vector3.right, 2.5f, .5f);
+            Flight("East switchback 2 step ", 0, Vector3.left, 2.5f, .5f);
             var bridge = Array.Find(pieces, p => p && p.name == "Low ravine bridge • deck");
             if (bridge)
             {
                 AddIceRamp(bridge, new Vector3(6.6f, 2.61f, -36), new Vector3(8.25f, 3.41f, -36), 2.7f, ice);
                 AddIceRamp(bridge, new Vector3(15.75f, 3.41f, -36), new Vector3(17.4f, 2.61f, -36), 2.7f, ice);
+            }
+            var upper = Array.Find(pieces, p => p && p.name == "Upper ravine bridge • deck");
+            if (upper)
+            {
+                AddIceRamp(upper, new Vector3(6.6f, 8.01f, -21), new Vector3(8.25f, 8.41f, -21), 2.7f, ice);
+                AddIceRamp(upper, new Vector3(15.75f, 8.41f, -21), new Vector3(17.4f, 8.01f, -21), 2.7f, ice);
             }
         }
 
@@ -329,12 +354,38 @@ namespace DeadlyJenga.CastlePrototype
             {
                 var shape = new GameObject("Hull") { layer = Layers.Block };
                 shape.transform.SetParent(go.transform, false);
-                var col = shape.AddComponent<MeshCollider>(); col.convex = true; col.sharedMesh = shapes[h].mesh;
+                var col = shape.AddComponent<MeshCollider>(); col.convex = true;
+                col.sharedMesh = CrownSeatHull(spec.name, shapes[h].mesh);
                 Shape(piece, col, friction);
             }
-            bool mainCrown = spec.name == "Central keep upper • spire";
+            bool mainCrown = spec.name == CrownSpire;
             foreach (int v in spec.visuals) Art(piece.art, shapes[v], mainCrown, spec.p);
             return piece;
+        }
+
+        Mesh CrownSeatHull(string member, Mesh mesh)
+        {
+            if (member != CrownSpire && member != CrownBearing) return mesh;
+            // The exported horizontal faces keep the crown upright after all its welds break.
+            // The narrow eastern shoulder is a compression seat; intact braces resist tipping.
+            bool spire = member == CrownSpire;
+            var bounds = mesh.bounds;
+            var vertices = mesh.vertices;
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                var point = vertices[i];
+                float fromSeat = spire ? point.y - bounds.min.y : bounds.max.y - point.y;
+                float surround = Mathf.Lerp(.13f, 1f, Mathf.Clamp01(fromSeat / (spire ? 4f : 2.8f)));
+                point.x = Mathf.Lerp(bounds.center.x + 1.3f, point.x, surround);
+                point.z = Mathf.Lerp(bounds.center.z, point.z, surround);
+                vertices[i] = point;
+            }
+            var fitted = Instantiate(mesh);
+            fitted.name = "Needlefrost • narrow crown ice seat";
+            fitted.vertices = vertices;
+            fitted.RecalculateBounds();
+            meshes.Add(fitted);
+            return fitted;
         }
 
         static void Shape(NeedlefrostPiece piece, Collider col, PhysicsMaterial friction)
@@ -542,19 +593,51 @@ namespace DeadlyJenga.CastlePrototype
         {
             feet = default;
             var physics = gameObject.scene.GetPhysicsScene();
-            int mask = (1 << Layers.Block) | (1 << Layers.Surface) | 1;
             for (int n = 0; n < landings.Count; n++)
             {
                 var top = transform.TransformPoint(landings[(landingCursor + n) % landings.Count]) + Vector3.up * 12;
-                if (!physics.Raycast(top, Vector3.down, out var hit, 30, mask, QueryTriggerInteraction.Ignore) || hit.normal.y < .85f
-                    || hit.point.y <= waterHeight + .35f || !Climbables.TryGet(hit.collider, out _)) continue;
-                var at = hit.point + Vector3.up * .08f;
-                if (physics.OverlapCapsule(at + Vector3.up * .2f, at + Vector3.up * .95f, .18f, new Collider[1], mask | (1 << Layers.Survivor), QueryTriggerInteraction.Ignore) > 0) continue;
+                if (!TrySpawnAt(physics, top, 30, waterHeight, out feet)) continue;
                 landingCursor = (landingCursor + n + 1) % landings.Count;
-                feet = at; return true;
+                return true;
+            }
+            // If a collapse removes the authored landings, use a surviving dry piece with real
+            // footing and headroom. Do not guess a floor from the original map bounds.
+            for (int n = 0; n < spawnSupports.Count; n++)
+            {
+                int index = (fallbackCursor + n) % spawnSupports.Count;
+                var piece = spawnSupports[index];
+                if (!piece || !piece.gameObject.activeInHierarchy || !StableSpawnSupport(piece.Body)) continue;
+                foreach (var shape in piece.Shapes)
+                {
+                    if (!shape || !shape.enabled) continue;
+                    var bounds = shape.bounds;
+                    if (bounds.max.y <= waterHeight + .35f || Mathf.Min(bounds.size.x, bounds.size.z) < 1) continue;
+                    var top = new Vector3(bounds.center.x, bounds.max.y + .2f, bounds.center.z);
+                    if (!TrySpawnAt(physics, top, bounds.size.y + .4f, waterHeight, out feet)) continue;
+                    fallbackCursor = (index + 1) % spawnSupports.Count;
+                    return true;
+                }
             }
             return false;
         }
+
+        bool TrySpawnAt(PhysicsScene physics, Vector3 top, float range, float waterHeight, out Vector3 feet)
+        {
+            feet = default;
+            const int mask = (1 << Layers.Block) | (1 << Layers.Surface) | 1;
+            if (!physics.Raycast(top, Vector3.down, out var hit, range, mask, QueryTriggerInteraction.Ignore) ||
+                hit.normal.y < .85f || hit.point.y <= waterHeight + .35f ||
+                !Climbables.TryGet(hit.collider, out var climbable) || !climbable.CanClimb || !StableSpawnSupport(hit.rigidbody))
+                return false;
+            var at = hit.point + Vector3.up * .08f;
+            if (physics.OverlapCapsule(at + Vector3.up * .2f, at + Vector3.up * .95f, .18f, spawnObstruction,
+                mask | (1 << Layers.Survivor), QueryTriggerInteraction.Ignore) > 0) return false;
+            feet = at;
+            return true;
+        }
+
+        static bool StableSpawnSupport(Rigidbody body) =>
+            body && (body.isKinematic || body.linearVelocity.sqrMagnitude <= 1 && body.angularVelocity.sqrMagnitude <= .25f);
 
         void OnDestroy()
         {

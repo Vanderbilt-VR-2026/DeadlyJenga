@@ -75,13 +75,11 @@ namespace DeadlyJenga.CastlePrototype
                 }
                 if (!wet && body.IsSleeping()) continue;
 
-                var shape = body.GetComponent<Collider>();
-                if (!shape || !shape.enabled || shape.isTrigger)
+                if (!TryBlockWaterBounds(body, wet, out var bounds))
                 {
                     if (wet) RestoreDryDamping(body);
                     continue;
                 }
-                var bounds = shape.bounds;
                 float water = WaterHeight(bounds.center);
                 float gap = bounds.min.y - water;
                 var velocity = body.linearVelocity;
@@ -136,6 +134,31 @@ namespace DeadlyJenga.CastlePrototype
                     body.gameObject.SetActive(false);
                 }
             }
+        }
+
+        bool TryBlockWaterBounds(Rigidbody body, bool wet, out Bounds bounds)
+        {
+            bounds = default;
+            if (BlenderCastle && body.TryGetComponent<NeedlefrostPiece>(out var piece))
+            {
+                // The imported coastal bearings start partly underwater. Let them carry the dry
+                // structure until they actually drop, instead of retiring them during calibration.
+                if (!BlenderCastle.Settled || !wet &&
+                    BlenderCastle.transform.TransformPoint(piece.AuthoredLocalPosition).y - body.position.y <= .45f)
+                    return false;
+                bool found = false;
+                foreach (var child in piece.Shapes)
+                {
+                    if (!child || !child.enabled || child.isTrigger) continue;
+                    if (found) bounds.Encapsulate(child.bounds);
+                    else { bounds = child.bounds; found = true; }
+                }
+                return found;
+            }
+            var shape = body.GetComponent<Collider>();
+            if (!shape || !shape.enabled || shape.isTrigger) return false;
+            bounds = shape.bounds;
+            return true;
         }
 
         void RestoreDryDamping(Rigidbody body)

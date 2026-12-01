@@ -267,7 +267,10 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return Walk(castle, motor, "grand stair", new Vector3(0, 3.65f, -45.25f), new Vector3(0, 14, -16.65f));
                 yield return Walk(castle, motor, "link bridge deck", new Vector3(-105, 6.45f, 8), new Vector3(-58, 3.21f, 8));
                 yield return Walk(castle, motor, "east switchback lower", new Vector3(22.2f, 3.58f, -37), new Vector3(35.5f, 5.5f, -37));
+                yield return Walk(castle, motor, "east switchback turn", new Vector3(35.5f, 5.58f, -37), new Vector3(35.5f, 5.5f, -31));
                 yield return Walk(castle, motor, "east switchback upper", new Vector3(35.5f, 5.58f, -31), new Vector3(22.2f, 8, -31));
+                yield return Walk(castle, motor, "upper ravine crossing", new Vector3(6.2f, 8.1f, -21), new Vector3(17.8f, 8, -21));
+                yield return Walk(castle, motor, "east grotto stair", new Vector3(-96.3f, 4.97f, -11.73f), new Vector3(-97.97f, 6.65f, -9.88f));
                 yield return CheckClimbAndVault(castle, motor);
             }
             else Soft(false, "A survivor motor is available for traversal");
@@ -306,9 +309,11 @@ namespace DeadlyJenga.DevTools.Editor
             int broken = jointsBefore - map.GetComponentsInChildren<FixedJoint>().Length;
             float drop = topY - (tallest ? tallest.position.y : topY);
             CrownState(crownAssembly, "after earthquake");
-            int submerged = aboveWater.Count(p => p && p.Shapes.Count > 0 &&
+            int submerged = aboveWater.Count(p => p && p.gameObject.activeInHierarchy && p.Shapes.Count > 0 &&
                 p.Shapes.All(shape => shape && shape.bounds.max.y < water));
-            Soft(submerged > 0, $"Previously exposed rigidbodies sink completely below the sea ({submerged} bodies)");
+            int retired = aboveWater.Count(p => p && !p.gameObject.activeInHierarchy);
+            Soft(submerged + retired > 0,
+                $"Previously exposed rigidbodies sink completely below the sea ({submerged} submerged, {retired} retired)");
             Line($"COLLAPSE fell>1m={fell} of {before.Length} jointsBroken={broken} of {jointsBefore} tallestTop={tallest.name} drop={drop:F2}m");
             Overview("04-collapse-overview"); Close("05-collapse-close");
             Soft(fell >= 20 && broken >= 20, "Gameplay forces collapse the castle (20+ bodies fall over 1 m, 20+ joints break)");
@@ -316,6 +321,7 @@ namespace DeadlyJenga.DevTools.Editor
             Soft(session.Modes.Frame.phase == RoundPhase.Playing, $"The round is still Playing after the collapse ({session.Modes.Frame.phase})");
             CheckSpawnSamples(castle, water, "after earthquake");
             yield return FallAndRespawn(session, map, water);
+            yield return DropDetachedPieceIntoWater(map, aboveWater, water);
             int blockCount = before.Length, revision = map.Revision;
             session.ResetMap();
             for (until = Time.realtimeSinceStartup + 150; !(Map() && map.Revision != revision && map.BlenderCastle.Settled) &&
@@ -330,6 +336,36 @@ namespace DeadlyJenga.DevTools.Editor
             Soft(session.SurvivorBots.Count > bots, "Demo round spawns a survivor bot on the reset map");
             Check(errors == 0, "No runtime errors during the lobby-to-match run");
             Line("Desktop editor only; two-player and Quest not verified.");
+        }
+
+        static IEnumerator DropDetachedPieceIntoWater(CastleGenerator map, NeedlefrostPiece[] exposed, float water)
+        {
+            var joints = map.GetComponentsInChildren<FixedJoint>();
+            var attached = new HashSet<Rigidbody>(joints.Select(j => j.connectedBody));
+            foreach (var joint in joints) attached.Add(joint.GetComponent<Rigidbody>());
+            var piece = exposed.FirstOrDefault(p => p && p.gameObject.activeInHierarchy &&
+                !attached.Contains(p.Body) && p.Shapes.Count == 1 && p.Shapes[0].bounds.size.magnitude < 5 &&
+                p.Shapes[0].bounds.min.y > water + .2f);
+            Soft(piece, "The earthquake leaves a detached, dry ice piece available for a controlled water drop");
+            if (!piece) yield break;
+            var body = piece.Body;
+            var edge = map.PlayableBounds;
+            body.position = new Vector3(edge.max.x + 35, water + 3, edge.center.z);
+            body.linearVelocity = Vector3.zero;
+            body.angularVelocity = Vector3.zero;
+            Physics.SyncTransforms();
+            body.WakeUp();
+            bool drag = false, fullySubmerged = false;
+            float end = Time.time + 8, cap = Time.realtimeSinceStartup + 90;
+            while (body.gameObject.activeInHierarchy && Time.time < end && Time.realtimeSinceStartup < cap)
+            {
+                drag |= body.linearDamping > 2f;
+                fullySubmerged |= piece.Shapes[0].bounds.max.y < water;
+                yield return null;
+            }
+            Soft(drag && fullySubmerged && !body.gameObject.activeInHierarchy,
+                $"Detached ice drop ({piece.name}) uses ocean drag, sinks completely and retires below the surface " +
+                $"(drag={drag}, submerged={fullySubmerged}, retired={!body.gameObject.activeInHierarchy})");
         }
 
         static void CheckPhysicalBodies(CastleGenerator map)
@@ -383,11 +419,26 @@ namespace DeadlyJenga.DevTools.Editor
             motor.InputSuspended = false;
             try
             {
-                var nearby = castle.transform.TransformPoint(new Vector3(25.37f, 4.05f, -37));
-                motor.Place(nearby, Quaternion.LookRotation(driver.facing));
-                yield return Wait(.25f);
-                bool ledge = motor.TryFindLedge(out var top, out var target, driver.facing) &&
-                    top.rigidbody && top.rigidbody.GetComponent<NeedlefrostPiece>();
+                Vector3 nearby = default, target = default;
+                bool ledge = false;
+                // Use the exposed side of the existing stair noses, alongside the walkable ramps.
+                foreach (float edge in new[] { 23.4f, 25.8f, 28.2f })
+                {
+                    foreach (float approach in new[] { .25f, .36f, .47f })
+                    {
+                        var point = castle.transform.TransformPoint(new Vector3(edge - approach, 6.2f, -38.42f));
+                        if (!Physics.Raycast(point, Vector3.down, out var floor, 3, 1 << Layers.Block,
+                            QueryTriggerInteraction.Ignore) || !floor.rigidbody ||
+                            !floor.rigidbody.name.StartsWith("East switchback 1 step ", StringComparison.Ordinal)) continue;
+                        nearby = floor.point + Vector3.up * .08f;
+                        motor.Place(nearby, Quaternion.LookRotation(driver.facing));
+                        yield return Wait(.2f);
+                        ledge = motor.TryFindLedge(out var top, out target, driver.facing) &&
+                            top.rigidbody && top.rigidbody.name.StartsWith("East switchback 1 step ", StringComparison.Ordinal);
+                        if (ledge) break;
+                    }
+                    if (ledge) break;
+                }
                 Soft(ledge, $"East switchback lip is a valid production ledge (target {target:F2})");
                 int vaults = motor.VaultCount;
                 if (ledge)
@@ -402,17 +453,19 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 else Soft(false, "Production vault requires the east switchback ledge");
 
-                var approach = castle.transform.TransformPoint(new Vector3(0, 14.08f, -6.40f));
-                driver.facing = castle.transform.forward;
-                motor.Place(approach, Quaternion.LookRotation(driver.facing));
+                var stair = castle.transform.TransformPoint(new Vector3(-4.58f, 4.10f, -43.7f));
+                driver.facing = -castle.transform.right;
+                motor.Place(stair, Quaternion.LookRotation(driver.facing));
                 yield return Wait(.25f);
                 var climbBase = motor.transform.position;
                 driver.climb = true;
                 yield return Wait(.85f);
                 bool climbed = motor.Climbing && motor.transform.position.y > climbBase.y + .15f;
+                string climbState = motor.ActionStatus;
                 driver.climb = false;
                 yield return Wait(.2f);
-                Soft(climbed && !motor.Climbing, $"Survivor climbs and releases the palace wall (started at {climbBase:F2})");
+                Soft(climbed && !motor.Climbing,
+                    $"Survivor climbs and releases the palace stair wall (started at {climbBase:F2}, {climbState})");
             }
             finally
             {
@@ -504,7 +557,11 @@ namespace DeadlyJenga.DevTools.Editor
         // Drop the survivor into the sea beside the castle: eliminated, then respawned alive on a floor for 3 s.
         static IEnumerator FallAndRespawn(CastlePlaySession session, CastleGenerator map, float water)
         {
+            for (float cap = Time.realtimeSinceStartup + 90; !AliveNow(session.Player) &&
+                Time.realtimeSinceStartup < cap;) yield return null;
             var player = session.Player;
+            Soft(AliveNow(player), "A live survivor is available for the deliberate ocean fall");
+            if (!AliveNow(player)) yield break;
             bool died = false;
             void OnDeath(GameObject who, GameObject source) { if (who == player.gameObject) died = true; }
             GameEvents.Eliminated += OnDeath;
@@ -566,12 +623,13 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 float deadline = Time.time + 15, cap = Time.realtimeSinceStartup + 90;
                 while (motor.Alive && Time.time < deadline && Time.realtimeSinceStartup < cap
-                    && Vector3.Distance(motor.transform.position, worldGoal) > .5f)
+                    && (Vector3.Distance(motor.transform.position, worldGoal) > .5f || !motor.Grounded))
                     yield return null;
                 float remaining = Vector3.Distance(motor.transform.position, worldGoal);
                 bool onIce = OnFloor(motor.transform.position, out var floor);
                 Soft(motor.Alive && motor.Grounded && remaining <= .65f && onIce,
-                    $"{route}: walked to within {remaining:F2} m of the goal, footing {floor}, grounded {motor.Grounded}");
+                    $"{route}: walked to within {remaining:F2} m of the goal, reached {motor.transform.position:F2}, " +
+                    $"footing {floor}, grounded {motor.Grounded}");
             }
             finally
             {
