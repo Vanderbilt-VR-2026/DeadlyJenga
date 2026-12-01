@@ -20,6 +20,7 @@ namespace DeadlyJenga.Presentation
         CandyEliminationFeed eliminationFeed;
         CandyDisasterWarningCard warning;
         CandyRoundCountdown countdown;
+        CandyRoundBanner roundBanner;
         Text activeDisasters;
         readonly System.Collections.Generic.List<string> disasterLabels=new(4);
         readonly System.Text.StringBuilder disasterCopy=new();
@@ -69,9 +70,11 @@ namespace DeadlyJenga.Presentation
             status=CandyHudCards.Create(root,"Round and spectators",new Vector2(0,334),new Vector2(295,40),17,TextAnchor.MiddleCenter);
             warning=new CandyDisasterWarningCard(root);
             countdown=new CandyRoundCountdown(root);
-            activeDisasters=Label("Active disasters",new Vector2(310,170),new Vector2(382,42),TextAnchor.MiddleRight,20);
+            roundBanner=new CandyRoundBanner(root);
+            activeDisasters=CandyHudCards.Create(root,"Active disasters",new Vector2(0,233),new Vector2(440,42),18,TextAnchor.MiddleCenter);
+            CandyHudCards.Tint(activeDisasters,CandyHudVisuals.Peach,.3f);
             activeDisasters.color=new Color(1,.91f,.78f);
-            activeDisasters.enabled=false;
+            CandyHudCards.Visible(activeDisasters,false);
             sinkWarning = CandyHudCards.Create(root, "Sinking escape warning", new Vector2(0, 130),
                 new Vector2(480, 74), 20, TextAnchor.MiddleCenter);
             CandyHudCards.Badge(sinkWarning);
@@ -114,7 +117,7 @@ namespace DeadlyJenga.Presentation
         }
         Text Label(string name,Vector2 size,Vector2 position,TextAnchor alignment,int fontSize)
         {
-            var go=new GameObject(name,typeof(RectTransform),typeof(Text),typeof(Outline));go.transform.SetParent(root,false);var t=go.GetComponent<Text>();t.font=Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");t.fontSize=fontSize;t.fontStyle=FontStyle.Bold;t.alignment=alignment;t.color=Color.white;t.supportRichText=true;t.raycastTarget=false;t.rectTransform.sizeDelta=size;t.rectTransform.anchoredPosition=position;go.GetComponent<Outline>().effectColor=new Color(.08f,.025f,.14f,.85f);return t;
+            var go=new GameObject(name,typeof(RectTransform),typeof(Text),typeof(Outline));go.transform.SetParent(root,false);var t=go.GetComponent<Text>();t.font=CandyHudCards.Font;t.fontSize=fontSize;t.fontStyle=FontStyle.Bold;t.alignment=alignment;t.color=Color.white;t.supportRichText=true;t.raycastTarget=false;t.rectTransform.sizeDelta=size;t.rectTransform.anchoredPosition=position;go.GetComponent<Outline>().effectColor=new Color(.08f,.025f,.14f,.85f);return t;
         }
         // All sources are replicated presentation views or host snapshots; no local scheduling.
         internal static string IncomingDisaster(MatchFrame frame,out float seconds,System.Collections.Generic.List<string> active=null)
@@ -284,23 +287,25 @@ namespace DeadlyJenga.Presentation
                 menuHint.text=left?"Y  ·  OPEN MENU":right?"GRIP + B  ·  OPEN MENU":"LEFT THUMB + MIDDLE  ·  MENU";
             }
             UpdateSinkFeedback(match, audioPlayer, session, watching);
-            eliminationFeed.Update(match, canvas.enabled&&!watching&&!Expanded);
+            eliminationFeed.Update(match, canvas.enabled&&!watching&&!Expanded&&match.Frame.phase!=RoundPhase.Victory);
             if(watching)
             {
                 UpdateRoundIntro(match,false);
                 countdown.Update(match,false,vr);
+                roundBanner.Update(match,false,vr);
                 podium?.Hide();
                 board.text=teams.text=claim.text="";claimFill.enabled=false;
                 status.text=vr?"WATCHING "+spectator.WatchedName(0)+"\nRight stick switches players":"";
                 CandyHudCards.Visible(status, vr);
                 foreach(var plate in plates.Values)if(plate)plate.gameObject.SetActive(false);
-                waypoints.Begin(false);waypoints.End();CandyHudCards.Visible(board,false);CandyHudCards.Visible(teams,false);warning.Hide();activeDisasters.enabled=false;CandyHudCards.Visible(objective,false);
+                waypoints.Begin(false);waypoints.End();CandyHudCards.Visible(board,false);CandyHudCards.Visible(teams,false);warning.Hide();CandyHudCards.Visible(activeDisasters,false);CandyHudCards.Visible(objective,false);
                 return;
             }
             if (!Expanded || !canvas.enabled) podium?.Hide();
             else podium?.Draw();
             UpdateRoundIntro(match,canvas.enabled&&!Expanded);
             countdown.Update(match,canvas.enabled&&!Expanded,vr);
+            roundBanner.Update(match,canvas.enabled&&!Expanded,vr);
             if(Time.unscaledTime<sampleAt)return;sampleAt=Time.unscaledTime+.2f;
             var f=match.Frame;MatchPlayerFrame own=null;foreach(var p in f.players)if(p.id==match.LocalActorId){own=p;break;}
             if(Expanded)UpdateBoard(f,own);else if(board.text.Length>0)board.text="";
@@ -310,24 +315,27 @@ namespace DeadlyJenga.Presentation
             teams.text=text.ToString();
             status.text=f.phase==RoundPhase.Playing&&f.rules.mode is (GameModeKind.Survival or GameModeKind.Infection)
                 ? CandyHudContent.Clock(f.remaining)+"  ·  "+f.survivorsLeft+" LEFT"
-                : f.phase==RoundPhase.Victory?CandyHudContent.Safe(f.winner)+" WINS!":f.phase==RoundPhase.Results?"ROUND RESULTS":CandyHudContent.Mode(f.rules.mode)+"  ·  "+(f.phase==RoundPhase.Countdown?"STARTING · ":"")+CandyHudContent.Clock(f.remaining);
+                : f.phase==RoundPhase.Victory?(f.winner=="Draw"?"DRAW!":string.IsNullOrEmpty(f.winner)||f.winner=="Nobody"?"NO SURVIVORS":CandyHudContent.Safe(f.winner)+" WINS!"):f.phase==RoundPhase.Results?"ROUND RESULTS":CandyHudContent.Mode(f.rules.mode)+"  ·  "+(f.phase==RoundPhase.Countdown?"STARTING · ":"")+CandyHudContent.Clock(f.remaining);
             if(!Expanded&&canvas.enabled&&f.phase==RoundPhase.Playing)
             {
                 disasterLabels.Clear();
                 bool survival=f.rules.mode==GameModeKind.Survival;
                 var next=IncomingDisaster(f,out float seconds,survival?disasterLabels:null);
                 warning.Show(next,seconds);
-                activeDisasters.enabled=disasterLabels.Count>0;
-                if(activeDisasters.enabled)
+                bool anyActive=disasterLabels.Count>0;
+                CandyHudCards.Visible(activeDisasters,anyActive);
+                if(anyActive)
                 {
-                    disasterCopy.Clear().Append("ACTIVE DISASTERS");
-                    foreach(var label in disasterLabels)
-                        disasterCopy.Append('\n').Append(CandyDisasterWarningCard.DisplayName(label));
+                    // Sits in the warning slot, or just under the warning card while one is up.
+                    CandyHudCards.Place(activeDisasters,new Vector2(0,warning.Showing?158:233),new Vector2(440,42));
+                    disasterCopy.Clear().Append("ACTIVE  ·  ");
+                    for(int i=0;i<disasterLabels.Count;i++)
+                        disasterCopy.Append(i>0?" · ":"").Append(CandyDisasterWarningCard.DisplayName(disasterLabels[i]));
                     var display=disasterCopy.ToString();
                     if(activeDisasters.text!=display)activeDisasters.text=display;
                 }
             }
-            else{warning.Hide();activeDisasters.enabled=false;}
+            else{warning.Hide();CandyHudCards.Visible(activeDisasters,false);}
             CandyHudCards.Visible(board,Expanded);CandyHudCards.Visible(teams,!Expanded&&f.teams.Length>0);
             bool idleSandbox = f.rules.mode == GameModeKind.Demo && f.phase == RoundPhase.Playing &&
                 f.remaining < 0 && string.IsNullOrEmpty(own?.spectating);
@@ -512,7 +520,7 @@ namespace DeadlyJenga.Presentation
             bool flags=f.rules.mode==GameModeKind.CaptureFlag;
             objective.fontSize=17;
             CandyHudCards.Place(objective,new Vector2(-462,245),new Vector2(width,110));
-            text.Clear();text.Append(f.rules.mode==GameModeKind.CaptureFlag&&f.flags.Length>2?(vr?"FLAG FOCUS · Modes menu\n":"FLAG FOCUS · G: NEXT ENEMY\n"):"<color=#61369B>Objective</color>\n");
+            text.Clear();text.Append(f.rules.mode==GameModeKind.CaptureFlag&&f.flags.Length>2?(vr?"FLAG FOCUS · Modes menu\n":"FLAG FOCUS · G: NEXT ENEMY\n"):"<color=#C9A2FF>Objective</color>\n");
             if(f.rules.mode==GameModeKind.Ninja)
             {
                 var lantern=f.lantern;
