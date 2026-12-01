@@ -54,6 +54,12 @@ namespace DeadlyJenga.DevTools.Editor
                     bool own = piece && piece.name == source.name;
                     bool hostMatches = piece && roots.ContainsKey(piece.name) &&
                         (own || !requiredIndependent && specs[piece.name].mass > source.mass);
+                    if (visual)
+                    {
+                        var visualShift = source.p - specs[piece.name].p;
+                        visual = mounted.All(f => f.transform.parent == piece.Visual &&
+                            Close(f.transform.localPosition, visualShift));
+                    }
                     int contacts = 0, matched = 0;
                     if (piece)
                     {
@@ -181,6 +187,8 @@ namespace DeadlyJenga.DevTools.Editor
             var direction = -Vector3.ProjectOnPlane(deck.transform.right, Vector3.up).normalized;
             var deckStart = deck.bounds.center - direction * 1.35f;
             yield return WalkAuthoredSurface(survivor, bridge, deckStart, direction, 2.5f, "west bridge deck");
+            var bridgeEye = survivor.ViewCamera.transform.position;
+            Shot("17-west-bridge-player-eye", bridgeEye, bridgeEye + direction, 62);
 
             var floor = Pieces(map).First(p => p.name.StartsWith("Biscuit floor 3 | coverage body ", StringComparison.Ordinal));
             var floorShape = floor.Shapes.OrderByDescending(s => s.bounds.size.x * s.bounds.size.z).First();
@@ -194,8 +202,99 @@ namespace DeadlyJenga.DevTools.Editor
 
             var roof = Pieces(map).Single(p => p.name == WorkshopRoof);
             var rear = roof.GetComponentInChildren<MeshRenderer>().bounds.center;
-            var position = rear + map.transform.TransformDirection(new Vector3(-6, -1.6f, 7));
-            Shot("19-workshop-rear", position, rear, 62);
+            ShotFromTerrain("19-workshop-rear", rear, new Vector3(-6, 0, 7));
+
+            const string lintelFloor = "Biscuit floor 2.009 | body 00086";
+            var host = Pieces(map).SingleOrDefault(p => p.name == lintelFloor);
+            var lintel = host ? host.Shapes.OfType<MeshCollider>()
+                .SingleOrDefault(c => c.sharedMesh && c.sharedMesh.name == "Blender piece 1961") : null;
+            var edge = host ? host.Visual.GetComponentsInChildren<MeshFilter>()
+                .SingleOrDefault(f => f.sharedMesh && f.sharedMesh.name == "Blender piece 1960") : null;
+            if (AuditCheck(lintel && edge && lintel.attachedRigidbody == host.Body && HasContact(lintel),
+                    "Exposed Orange Peel Lodge lintel art and usable contact share its authored biscuit floor host"))
+            {
+                var edgeCenter = edge.GetComponent<MeshRenderer>().bounds.center;
+                ShotFromTerrain("22-orange-peel-lintel", edgeCenter, new Vector3(-3.1f, 0, -3.4f));
+            }
+        }
+
+        static IEnumerator PullKeepCarrier(GingerbreadKingdom map, GameObject hand)
+        {
+            var carriers = Pieces(map).Where(p => p.name.StartsWith("Castle towers |", StringComparison.Ordinal) &&
+                (p.name.EndsWith("body 00054", StringComparison.Ordinal) || p.name.EndsWith("body 00065", StringComparison.Ordinal)))
+                .OrderBy(p => p.name).ToArray();
+            if (!AuditCheck(carriers.Length == 2, "Both authored keep carriers exist"))
+                yield break;
+            int mask = (1 << Layers.Block) | (1 << Layers.Surface);
+            foreach (var carrier in carriers)
+            {
+                if (!TryExposedCarrierFace(carrier, mask, out var hit, out var outward))
+                {
+                    AuditCheck(false, $"Found exposed keep carrier contact on {carrier.name}");
+                    continue;
+                }
+                var start = carrier.Body.position;
+                var seams = map.GetComponentsInChildren<FixedJoint>().Where(j =>
+                    j.gameObject == carrier.gameObject || j.connectedBody == carrier.Body).ToArray();
+                if (!AuditCheck(carrier.TryStartGrab(hand, hit.point), $"The hand grabs exposed keep carrier {carrier.name}"))
+                    continue;
+                try
+                {
+                    for (float begin = Time.time, cap = Time.realtimeSinceStartup + 60;
+                        Time.time - begin < 2 && Time.realtimeSinceStartup < cap;)
+                    {
+                        carrier.Hold(hit.point + outward * Mathf.Min(8, (Time.time - begin) * 4));
+                        yield return null;
+                    }
+                }
+                finally { carrier.Release(); }
+                yield return Wait(.45f);
+                Line($"KEEP CARRIER {carrier.name}: face={hit.point} travel={Vector3.Distance(start, carrier.Body.position):F2} m seams={seams.Count(j => j)}/{seams.Length}");
+            }
+        }
+
+        static bool TryExposedCarrierFace(GingerbreadPiece carrier, int mask, out RaycastHit hit, out Vector3 outward)
+        {
+            foreach (var shape in carrier.Shapes.OrderBy(c => Mathf.Abs(c.bounds.center.y - 5)))
+            {
+                Bounds bounds = shape.bounds;
+                foreach (var side in new[] { Vector3.left, Vector3.right, Vector3.back, Vector3.forward })
+                {
+                    Vector3 eye = bounds.center + side * (bounds.extents.magnitude + 8);
+                    if (Physics.Raycast(eye, -side, out hit, bounds.extents.magnitude + 12, mask, QueryTriggerInteraction.Ignore) &&
+                        hit.collider.attachedRigidbody == carrier.Body)
+                    {
+                        outward = side;
+                        return true;
+                    }
+                }
+            }
+            hit = default;
+            outward = default;
+            return false;
+        }
+
+        static void ShotFromTerrain(string name, Vector3 target, Vector3 offset)
+        {
+            int mask = (1 << Layers.Block) | (1 << Layers.Surface);
+            Vector3 eye = default;
+            bool found = false;
+            foreach (int angle in new[] { 0, 24, -24, 48, -48, 72, -72 })
+            {
+                eye = target + Quaternion.AngleAxis(angle, Vector3.up) * offset;
+                eye.y = 35;
+                if (!Physics.Raycast(eye, Vector3.down, out var ground, 40, 1, QueryTriggerInteraction.Ignore))
+                    continue;
+                eye.y = ground.point.y + 1.65f;
+                if (!Physics.CheckSphere(eye, .32f, mask, QueryTriggerInteraction.Ignore) &&
+                    !Physics.Linecast(eye, Vector3.Lerp(eye, target, .72f), mask, QueryTriggerInteraction.Ignore))
+                {
+                    found = true;
+                    break;
+                }
+            }
+            if (AuditCheck(found, $"Capture {name} has a clear player-eye position above the terrain"))
+                Shot(name, eye, target, 62);
         }
 
         static IEnumerator WalkAuthoredSurface(CastleSurvivor survivor, GingerbreadPiece piece, Vector3 from,

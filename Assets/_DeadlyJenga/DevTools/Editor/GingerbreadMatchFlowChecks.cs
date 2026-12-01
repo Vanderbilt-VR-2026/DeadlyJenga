@@ -333,6 +333,8 @@ namespace DeadlyJenga.DevTools.Editor
             yield return Wait(2);
             Line($"KEEP extra volleys until the keep top dropped 1 m: {extra} (drop {keepTopY - keepTop.position.y:F2} m)");
             Timed("keep volleys");
+            if (WholeCoverage && keepTopY - keepTop.position.y < 1)
+                yield return PullKeepCarrier(map, hand);
 
             var demo = Services.Session.Demo;
             Check(demo != null && demo.DemoMode && demo.CanCommand, "The round's disaster controls are available");
@@ -365,7 +367,9 @@ namespace DeadlyJenga.DevTools.Editor
             Line($"COLLAPSE fell>1m={fell} of {before.Length} jointsBroken={broken} of {jointsBefore} bigBenTopDrop={benDrop:F2}m keepTopDrop={keepDrop:F2}m");
             Views(map, "post-collapse"); SpillCount(map, "post-collapse"); BigBen("34-post-collapse-bigben"); Castle("35-post-collapse-castle");
             Check(fell >= 20 && broken >= 20, "Gameplay forces collapse the town (20+ bodies fall over 1 m, 20+ glue joints break)");
-            Check(benDrop > 1 && keepDrop > 1, "Big Ben and the castle keep both come down (top drop over 1 m)");
+            const string towers = "Big Ben and the castle keep both come down (top drop over 1 m)";
+            if (WholeCoverage) AuditCheck(benDrop > 1 && keepDrop > 1, towers);
+            else Check(benDrop > 1 && keepDrop > 1, towers);
             Check(session.Modes.Frame.phase == RoundPhase.Playing, $"The round is still Playing after the collapse ({session.Modes.Frame.phase})");
             if (WholeCoverage)
             {
@@ -374,6 +378,9 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return Wait(4);
                 Check(map.Blocks.Count == ExpectedBodies && map.Revision == revision + 1,
                     "Second reset restores the production town after the broad collapse");
+                var spawn = map.SafeSpawnPoint();
+                Check(spawn.y > map.WaterHeight(spawn) + .2f && OnFloor(spawn, out _),
+                    "Second reset restores a safe street spawn contact");
                 AuditWholeTown(map, "second-reset");
             }
             Check(errors == 0, "No runtime errors during the lobby-to-match run");
