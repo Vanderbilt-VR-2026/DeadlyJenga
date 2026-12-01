@@ -111,7 +111,7 @@ namespace DeadlyJenga.Presentation
                 ActionButton(entryPage.transform,"PLAY MODE","Simulate actual player experience for finished game (limited controls)",120,controls.RandomLobby);
                 ActionButton(entryPage.transform,"DEVELOPER MODE","Run the game with full controls for testing and debugging.",-33,controls.Demo);
             }
-            else ActionButton(entryPage.transform,"PLAY","Head to Mayhem Marina and jump into the next round.",45,controls.RandomLobby);
+            else PlayButton(entryPage.transform,70,controls.RandomLobby);
             quickPage=Node("Quick Play",content,new Vector2(0,-70),new Vector2(620,520)).gameObject;
             BuildQuickPlay();
             joinPage=Node("Join a session",content,new Vector2(0,-65),new Vector2(620,520)).gameObject;
@@ -453,6 +453,16 @@ namespace DeadlyJenga.Presentation
             var text=Label(rect,title,Vector2.zero,size-new Vector2(28,0),22,Color.white);text.alignment=TextAnchor.MiddleCenter;
             button.gameObject.AddComponent<HomeButtonFeedback>().Initialize(button);
             button.onClick.AddListener(()=>action());buttons.Add(button);return button;
+        }
+        // Release title screen: one big candy PLAY button.
+        void PlayButton(Transform parent,float y,Action action)
+        {
+            var button=ButtonAt(parent,"PLAY",new Vector2(0,y),new Vector2(540,170),action);
+            button.image.color=new Color(.16f,.62f,.47f,1);
+            button.GetComponent<HomeButtonFeedback>().Initialize(button);
+            var text=button.GetComponentInChildren<Text>();text.fontSize=76;text.fontStyle=FontStyle.Bold;
+            var edge=text.gameObject.AddComponent<Outline>();edge.effectColor=new Color(.04f,.2f,.15f,.9f);edge.effectDistance=new Vector2(3,-3);
+            Label(parent,"Head to Mayhem Marina and jump into the next round.",new Vector2(0,y-125),new Vector2(580,40),22,new Color(.82f,.8f,.92f)).alignment=TextAnchor.MiddleCenter;
         }
         void ActionButton(Transform parent,string title,string subtitle,float y,Action action)
         {
