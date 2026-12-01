@@ -39,6 +39,13 @@ namespace DeadlyJenga.DevTools.Editor
         static int westJoints;
         static int intactCausewayPins;
         static bool tarEliminatedPlayer;
+        static int lobbyStage, westStep;
+        static double lobbyConfigured;
+        static float lastWestTick;
+        static bool westJumpSent;
+        static int resetRevision;
+        static int bodyCountBeforeReset;
+        static bool ViaLobby => SessionState.GetBool(Key+".westLobby",false);
         static string report;
         static bool valid;
         static System.Collections.IEnumerator peer;
@@ -76,7 +83,9 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunScenery()=>Begin(true);
         public static void RunMatchedReference()=>Begin(false, referenceOnly: true);
         public static void RunBrontoRepair()=>Begin(false, brontoRepair: true);
-        static void Begin(bool sceneryOnly, bool faceoff = false, bool referenceOnly = false, bool brontoRepair = false)
+        public static void RunWestLobby()=>Begin(false, brontoRepair: true, westLobby: true);
+        static void Begin(bool sceneryOnly, bool faceoff = false, bool referenceOnly = false, bool brontoRepair = false,
+            bool westLobby = false)
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Start in Edit Mode");
             Directory.CreateDirectory(Folder);
@@ -85,8 +94,12 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key+".faceoff",faceoff);
             SessionState.SetBool(Key+".reference",referenceOnly);
             SessionState.SetBool(Key+".brontoRepair",brontoRepair);
+            SessionState.SetBool(Key+".westLobby",westLobby);
+            SessionState.SetBool(Key+".savedFromLobby",MatchSetup.FromLobby);
+            SessionState.SetString(Key+".savedMap",MatchSetup.MapId);
+            SessionState.SetString(Key+".savedMode",MatchSetup.ModeId);
             SessionState.SetBool(Key,true);
-            EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
+            EditorSceneManager.OpenScene(ProjectPath.Find(westLobby ? "Lobby.unity" : "Game.unity"));
             EditorApplication.EnterPlaymode();
         }
         static void State(PlayModeStateChange state)
@@ -105,8 +118,11 @@ namespace DeadlyJenga.DevTools.Editor
                         QualitySettings.renderPipeline = desktop;
                     }
                 }
-                MatchSetup.MapId="fossil-basin";MatchSetup.ModeId="demo";MatchSetup.FromLobby=false;
-                phase=0;valid=true;report="";deadline=EditorApplication.timeSinceStartup+120;
+                if (!ViaLobby)
+                {
+                    MatchSetup.MapId="fossil-basin";MatchSetup.ModeId="demo";MatchSetup.FromLobby=false;
+                }
+                phase=0;lobbyStage=0;valid=true;report="";deadline=EditorApplication.timeSinceStartup+120;
                 EditorApplication.update+=Step;
             }
             if(state!=PlayModeStateChange.EnteredEditMode)return;
@@ -121,6 +137,9 @@ namespace DeadlyJenga.DevTools.Editor
                 SessionState.EraseString(Key+".previousPipeline");
             }
             SessionState.EraseBool(Key);
+            MatchSetup.FromLobby=SessionState.GetBool(Key+".savedFromLobby",false);
+            MatchSetup.MapId=SessionState.GetString(Key+".savedMap",MatchSetup.MapId);
+            MatchSetup.ModeId=SessionState.GetString(Key+".savedMode",MatchSetup.ModeId);
             int code=SessionState.GetInt(Key+".result",2);
             if(string.IsNullOrEmpty(SessionState.GetString("DJWarm.id","")))EditorApplication.Exit(code);
             else {Directory.CreateDirectory("Logs/Warm");File.WriteAllText("Logs/Warm/exit.txt",code.ToString());}
@@ -130,6 +149,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             GameEvents.Pushed -= ObserveBridgeHit;
             GameEvents.Eliminated -= ObserveTarFall;
+            if (ViaLobby && walker) walker.externallyDriven = false;
             File.WriteAllText(Folder+"/checks.txt",report);
             Debug.Log(report);
             SessionState.SetInt(Key+".result",valid?0:2);
@@ -297,11 +317,17 @@ namespace DeadlyJenga.DevTools.Editor
             try
             {
                 if(EditorApplication.timeSinceStartup>deadline)throw new TimeoutException("phase "+phase+" after "+(Time.fixedTime-clock)+" s of physics");
+                if (ViaLobby && lobbyStage < 3)
+                {
+                    StepWestLobby();
+                    return;
+                }
                 if(Services.Session?.SurvivorBots==null)return;
                 if(phase==0)
                 {
                     Services.Session.HandBots?.Clear();Services.Session.SurvivorBots.AutoFill=false;Services.Session.SurvivorBots.Clear();
-                    MatchSetup.ApplyMap();map=Services.World as FossilBasinMap;
+                    if (!ViaLobby) MatchSetup.ApplyMap();
+                    map=Services.World as FossilBasinMap;
                     if(!map)throw new InvalidOperationException("Game did not select Fossil Basin");
                     initial=map.Blocks.Select(b=>b.position).ToArray();
                     if (SessionState.GetBool(Key+".brontoRepair",false))
@@ -540,14 +566,25 @@ namespace DeadlyJenga.DevTools.Editor
                 var foundation = map.GetComponentsInChildren<Rigidbody>().First(body => body.name == "Expansion Bearing Anchor");
                 Check(foundation.isKinematic && !foundation.GetComponent<Collider>() && !map.Blocks.Contains(foundation),
                     "intentional seabed anchor is outside the destructible roster and has no walkable collider");
-                westSamples = map.Blocks.Where(body => map.transform.InverseTransformPoint(body.position).x < -30)
-                    .Select(body => (body, body.position, 0f)).ToArray();
-                Check(westSamples.Length >= 139 && westSamples.All(sample => !sample.body.isKinematic),
-                    $"all {westSamples.Length} west pieces are dynamic");
-                westJoints = westSamples.Sum(sample => sample.body.GetComponents<FixedJoint>().Length);
-                Check(DemoDisasters.ExecuteForMode(session, "Earthquake"), "stock Earthquake starts through the production session");
-                clock = Time.fixedTime;
-                phase++;
+                if (ViaLobby)
+                {
+                    walker = session.Player.gameObject.GetComponent<CastleSurvivor>();
+                    Check(walker && walker.Alive && HasFloor(walker.transform.position), "Lobby-selected match spawns a live survivor on solid footing");
+                    if (!walker) { End(); return; }
+                    session.SetMenu(false);
+                    walker.externallyDriven = true;
+                    walker.InputSuspended = false;
+                    westStep = 0;
+                    StartWestLeg(new Vector3(-29.7f,18.90f,7.54f));
+                    phase = 30;
+                    return;
+                }
+                StartWestQuake(session);
+                return;
+            }
+            if (phase == 30)
+            {
+                StepWestWalk(session);
                 return;
             }
             if (phase == 2)
@@ -574,7 +611,13 @@ namespace DeadlyJenga.DevTools.Editor
                     report += $"{sample.body.name}: {sample.peak:F3} m\n";
                 DemoDisasters.StopAll(session);
                 Check(HasFloor(map.SafeSpawnPoint()), "post-quake spawn selection has safe footing above tar");
-                map.Rebuild();
+                if (ViaLobby)
+                {
+                    resetRevision = map.Revision;
+                    bodyCountBeforeReset = map.Blocks.Count;
+                    session.ResetMap();
+                }
+                else map.Rebuild();
                 clock = Time.fixedTime;
                 phase++;
                 return;
@@ -582,6 +625,10 @@ namespace DeadlyJenga.DevTools.Editor
             if (phase == 3)
             {
                 if (dt < 3) return;
+                if (ViaLobby)
+                    Check(map.Revision > resetRevision && map.Blocks.Count == bodyCountBeforeReset &&
+                        map.Blocks.All(body => body.gameObject.activeSelf) && CausewayBearingCount() == intactCausewayPins,
+                        "session reset restores the whole map and all five western causeway base joints");
                 Check(HasFloor(map.SafeSpawnPoint()), "rebuilt respawn selection has safe footing above tar");
                 bridgeTarget = BodyNamed(SkullBridge);
                 bridgeSeat = bridgeTarget.GetComponent<FixedJoint>();
@@ -629,6 +676,125 @@ namespace DeadlyJenga.DevTools.Editor
             Check(tarEliminatedPlayer, "live survivor is eliminated by the tar fall");
             Check(respawned, $"live survivor respawns above tar on solid footing at {feetAfter}");
             End();
+        }
+
+        static void StepWestLobby()
+        {
+            if (lobbyStage == 2)
+            {
+                if (Services.Session is not CastlePlaySession session || !session ||
+                    !session.Modes || session.Modes.Frame?.phase != RoundPhase.Playing ||
+                    Services.World is not FossilBasinMap fossil || !fossil || fossil.Blocks.Count == 0 ||
+                    session.Player == null) return;
+                Check(SceneManager.GetActiveScene().name == "Game" && MatchSetup.FromLobby &&
+                    session.Modes.Rules.mode == GameModeKind.Demo,
+                    "Lobby launch reached the requested Fossil Basin demo in Game.unity");
+                lobbyStage = 3;
+                return;
+            }
+            var lobby = IslandLobby.Current;
+            if (!lobby || !lobby.Room || !lobby.Room.Catalog || lobby.Player == null) return;
+            var room = lobby.Room;
+            if (lobbyStage == 0)
+            {
+                int mode = Array.FindIndex(room.Catalog.modes, item => item.id == "demo");
+                int mapIndex = Array.FindIndex(room.Catalog.maps, item => item.id == "fossil-basin");
+                Check(mode >= 0 && mapIndex >= 0, "Fossil Basin and demo are available in Lobby match settings");
+                if (mode < 0 || mapIndex < 0) { End(); return; }
+                room.SelectMode(mode);
+                room.SelectMap(mapIndex);
+                var setup = room.Setup;
+                setup.population = 1;
+                setup.hands = 0;
+                setup.rules.countdownSeconds = 0;
+                setup.rules.automaticDisasters = false;
+                room.ConfigureSetup(setup);
+                lobbyConfigured = EditorApplication.timeSinceStartup;
+                lobbyStage = 1;
+                return;
+            }
+            if (EditorApplication.timeSinceStartup < lobbyConfigured+1 || !room.CanLaunch) return;
+            Check(room.Catalog.maps[room.MapIndex].id == "fossil-basin" && room.Catalog.modes[room.ModeIndex].id == "demo",
+                "Lobby selection resolves to Fossil Basin and demo before launch");
+            room.Launch();
+            lobbyStage = 2;
+            deadline = EditorApplication.timeSinceStartup+210;
+        }
+
+        static readonly (Vector3 feet, string bearing, bool jump)[] WestRoute =
+        {
+            (new Vector3(-31.55f,18.55f,7.25f), SkullBridge, false),
+            (new Vector3(-33.15f,18.04f,7.25f), "Brontosaurus skull", false),
+            (new Vector3(-26.55f,3.04f,-7.0f), TideCauseway, false),
+            (new Vector3(-36.0f,3.04f,-1.4f), TideCauseway, false),
+            (new Vector3(-45.4f,3.04f,4.18f), TideCauseway, false),
+            (new Vector3(-46.85f,2.69f,4.23f), "Front left foot platform strip 0", false),
+            (new Vector3(-46.7f,2.69f,6.07f), "Front left foot platform strip 0", false),
+            (new Vector3(-46.7f,2.69f,8.78f), "Front right foot platform strip 0", true),
+            (new Vector3(-46.6f,2.69f,10.24f), "Front right foot platform strip 0", false)
+        };
+
+        static void StartWestLeg(Vector3 start)
+        {
+            var feet = map.transform.TransformPoint(start);
+            var heading = Vector3.ProjectOnPlane(map.transform.TransformPoint(WestRoute[westStep].feet)-feet,Vector3.up);
+            walker.Place(feet, Quaternion.LookRotation(heading));
+            lastWestTick = clock = Time.fixedTime;
+        }
+
+        static void StepWestWalk(CastlePlaySession session)
+        {
+            var target = WestRoute[westStep];
+            Vector3 goal = map.transform.TransformPoint(target.feet);
+            float elapsed = Time.fixedTime-lastWestTick;
+            lastWestTick = Time.fixedTime;
+            while (elapsed > .001f)
+            {
+                Vector3 flat = Vector3.ProjectOnPlane(goal-walker.transform.position,Vector3.up);
+                Vector3 forward = walker.MovementForward;
+                Vector3 velocityInput = Vector3.ClampMagnitude(flat * 3,1);
+                var input = new Vector2(Vector3.Dot(velocityInput,Vector3.Cross(Vector3.up,forward)),
+                    Vector3.Dot(velocityInput,forward));
+                bool jump = target.jump && !westJumpSent && walker.Grounded;
+                westJumpSent |= jump;
+                float step = Mathf.Min(.02f,elapsed);
+                walker.Simulate(input,jump,step);
+                elapsed -= step;
+            }
+            var error = walker.transform.position-goal;
+            var bearing = walker.StandingBody;
+            bool arrived = walker.Alive && walker.Grounded && bearing && bearing.name == target.bearing &&
+                Vector3.ProjectOnPlane(error,Vector3.up).magnitude <= .24f && Mathf.Abs(error.y) < .35f;
+            if (!arrived && walker.Alive && Time.fixedTime-clock < 10) return;
+            Check(arrived && (!target.jump || westJumpSent),
+                $"west route {westStep+1}/{WestRoute.Length} {target.bearing} at {walker.transform.position}, standing on {(bearing ? bearing.name : "none")}");
+            if (!arrived) { End(); return; }
+            westStep++;
+            westJumpSent = false;
+            clock = Time.fixedTime;
+            if (westStep == 2)
+            {
+                StartWestLeg(new Vector3(-25.25f,3.73f,-7.83f));
+                return;
+            }
+            if (westStep < WestRoute.Length) return;
+            walker.externallyDriven = false;
+            float drift = map.Blocks.Select((body,i) => Vector3.Distance(initial[i],body.position)).Max();
+            Check(drift < .7f && CausewayBearingCount() == intactCausewayPins,
+                $"west supports stay intact under the live survivor, max drift {drift:F3} m");
+            StartWestQuake(session);
+        }
+
+        static void StartWestQuake(CastlePlaySession session)
+        {
+            westSamples = map.Blocks.Where(body => map.transform.InverseTransformPoint(body.position).x < -30)
+                .Select(body => (body, body.position, 0f)).ToArray();
+            Check(westSamples.Length >= 139 && westSamples.All(sample => !sample.body.isKinematic),
+                $"all {westSamples.Length} west pieces are dynamic");
+            westJoints = westSamples.Sum(sample => sample.body.GetComponents<FixedJoint>().Length);
+            Check(DemoDisasters.ExecuteForMode(session,"Earthquake"), "stock Earthquake starts through the production session");
+            clock = Time.fixedTime;
+            phase = 2;
         }
     }
 }
