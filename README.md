@@ -11,6 +11,29 @@
 
 A multiplayer VR project targeting Meta Quest.
 
+## Sprint 5
+
+Sprint 5 turns the prototype into a finished game: a clean player-facing build, a complete round from start to finish, and in-game UI that matches the lobby.
+
+### A real release build
+- **Release vs developer builds.** A release APK (Development Build off) shows players only the game: one PLAY button on Home, approved maps only, no developer menus, tabs or test controls. Development builds and the editor keep every tool. `DeadlyJenga > Preview Release Build` shows the player view in the editor.
+- **Approved maps drive Play.** One list in Core (`PlayApprovedMaps`) feeds both the Play playlist and the Play Approved tab. Every Play map now has a lobby preview picture.
+
+### Game feel
+- **Round start:** a big 3 · 2 · 1 · GO! with sound and controller haptics.
+- **Round end:** a VICTORY! / DEFEAT / NAME WINS! / DRAW! card instead of a small text pill.
+- **Menus:** hover ticks and press pulses on the Home screen, lobby terminals and player tablet; the tablet's Haptics toggle now works.
+- **Comfort:** the Home slideshow no longer flashes white, and name tags hide when someone is right next to you.
+
+### In-game UI
+- Every HUD card uses the lobby's candy style: plum panels, coral trim and Fredoka text.
+- The elimination feed is a compact top-right stack that fades quickly, with your kills and your death highlighted.
+- Active disasters show as a clean pill under the disaster warning.
+
+### Performance
+- Release builds skip info-level logging.
+- Symmetric Projection is enabled for Quest multiview rendering.
+
 ## Sprint 4
 
 You can find the Sprint 4 folder [here](https://drive.google.com/drive/folders/1-7OtFqQ_BPubbSu60l3zs0-Rdr1eNa3C?usp=drive_link).
