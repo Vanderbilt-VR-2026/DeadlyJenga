@@ -25,5 +25,12 @@ namespace DeadlyJenga.Core
         }
 
         public static bool Release => !Developer;
+
+        // Release builds skip info logs. Warnings and errors still show.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ApplyLogFilter()
+        {
+            if (!Application.isEditor && Release) Debug.unityLogger.filterLogType = LogType.Warning;
+        }
     }
 }

@@ -31,6 +31,7 @@ namespace DeadlyJenga.CandyAudio
         void Awake(){engine=GetComponent<CandyAudioEngine>();var speaker=new GameObject("Studio audition (one voice)");speaker.transform.SetParent(transform,false);preview=speaker.AddComponent<AudioSource>();preview.playOnAwake=false;preview.priority=24;preview.dopplerLevel=0;preview.rolloffMode=AudioRolloffMode.Linear;}
         static bool CanAuthor()
         {
+            if (!BuildFlavor.Developer) return false;
             var active = Services.Session;
             return active == null || !active.IsVR && active.Multiplayer?.IsClient != true &&
                 DeadlyJenga.Presentation.GameExperiencePanel.Resolve(active)?.Experience != GameExperience.Game;

@@ -13,6 +13,7 @@ namespace DeadlyJenga.CastlePrototype
         float frameMs;
         Rigidbody selected;
 
+        void Awake() { if (!DeadlyJenga.Core.BuildFlavor.Developer) enabled = false; }
         void Start() { FrameCastle(); }
         public void FrameCastle()
         {
