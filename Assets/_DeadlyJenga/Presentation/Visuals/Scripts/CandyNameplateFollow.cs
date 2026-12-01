@@ -14,6 +14,7 @@ namespace DeadlyJenga.Presentation
         Transform box;
         TextMesh label;
         string fittedName;
+        Renderer text, backing;
         public void Bind(TextMesh text, Camera camera, Transform target, Vector3 focus, float height, bool useView)
         {
             eye = camera;
@@ -41,6 +42,12 @@ namespace DeadlyJenga.Presentation
                 transform.position = (actor?.ViewPose.position ?? anchor.TransformPoint(localOffset)) + Vector3.up * above;
             Vector3 direction = transform.position - eye.transform.position;
             if(direction.sqrMagnitude > .0001f) transform.rotation = Quaternion.LookRotation(direction);
+            // Someone standing right next to you doesn't need a giant tag across your view.
+            bool near = direction.sqrMagnitude < 2.2f * 2.2f;
+            if (!text) text = label.GetComponent<MeshRenderer>();
+            if (!backing && box) backing = box.GetComponent<Renderer>();
+            if (text && text.enabled == near) text.enabled = !near;
+            if (backing && backing.enabled == near) backing.enabled = !near;
         }
     }
 }
