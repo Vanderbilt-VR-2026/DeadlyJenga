@@ -80,7 +80,7 @@ namespace DeadlyJenga.CastlePrototype
                         b = anchorBody;
                         // These exposed piers are sacrificial above the submerged bearing.
                         if (j.a.StartsWith(WestTideCauseway + " pier ", StringComparison.Ordinal))
-                            force = 2600f;
+                            force = 1350f;
                         else if (j.a.StartsWith("Front ", StringComparison.Ordinal) &&
                             j.a.Contains(" foot platform pier "))
                             force = 3400f;

@@ -37,6 +37,8 @@ namespace DeadlyJenga.DevTools.Editor
         static Vector3 hitStart;
         static bool bridgeHit;
         static int westJoints;
+        static int intactCausewayPins;
+        static bool tarEliminatedPlayer;
         static string report;
         static bool valid;
         static System.Collections.IEnumerator peer;
@@ -127,6 +129,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void End()
         {
             GameEvents.Pushed -= ObserveBridgeHit;
+            GameEvents.Eliminated -= ObserveTarFall;
             File.WriteAllText(Folder+"/checks.txt",report);
             Debug.Log(report);
             SessionState.SetInt(Key+".result",valid?0:2);
@@ -301,6 +304,8 @@ namespace DeadlyJenga.DevTools.Editor
                     MatchSetup.ApplyMap();map=Services.World as FossilBasinMap;
                     if(!map)throw new InvalidOperationException("Game did not select Fossil Basin");
                     initial=map.Blocks.Select(b=>b.position).ToArray();
+                    if (SessionState.GetBool(Key+".brontoRepair",false))
+                        intactCausewayPins = CausewayBearingCount();
                     report+="Rigid members "+initial.Length+", bearing shapes "+map.GetComponentsInChildren<BoxCollider>().Length+", joints "+map.GetComponentsInChildren<Joint>().Length+"\n";
                     camera=new GameObject("Fossil Basin review camera").AddComponent<Camera>();
                     camera.enabled=false;camera.farClipPlane=400;camera.nearClipPlane=.05f;
@@ -507,6 +512,11 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void ObserveBridgeHit(GameObject target, Vector3 _) => bridgeHit |= bridgeTarget && target == bridgeTarget.gameObject;
 
+        static int CausewayBearingCount() => map.Blocks.Where(body => body.name.StartsWith(TideCauseway + " pier "))
+            .Sum(body => body.GetComponents<FixedJoint>().Count(joint => joint.connectedBody && joint.connectedBody.isKinematic));
+
+        static void ObserveTarFall(GameObject victim, GameObject _) => tarEliminatedPlayer |= victim == Services.Session.Player.gameObject;
+
         static void StepBrontoRepair(float dt)
         {
             var session = (CastlePlaySession)Services.Session;
@@ -516,6 +526,8 @@ namespace DeadlyJenga.DevTools.Editor
                 float drift = map.Blocks.Select((body, i) => Vector3.Distance(body.position, initial[i])).Max();
                 Check(drift < .7f && map.Blocks.All(body => body.gameObject.activeSelf), $"untouched stand, max drift {drift:F3} m");
                 Check(HasFloor(map.SafeSpawnPoint()), "intact spawn has safe footing above tar");
+                Check(intactCausewayPins == 5 && CausewayBearingCount() == intactCausewayPins,
+                    "all five low causeway base joints survive the untouched stand");
                 var bridge = BodyNamed(SkullBridge);
                 var causeway = BodyNamed(TideCauseway);
                 Check(bridge.GetComponents<FixedJoint>().Any(joint => joint.connectedBody &&
@@ -552,8 +564,10 @@ namespace DeadlyJenga.DevTools.Editor
                 var forefeet = westSamples.Where(sample => sample.body.name.StartsWith("Front ") && sample.body.name.Contains(" foot platform pier ")).ToArray();
                 Check(bridgeTravel > .1f && causewayTravel > .1f,
                     $"stock quake moves both links, bridge {bridgeTravel:F3} m and causeway {causewayTravel:F3} m");
-                Check(piers.Any(sample => sample.peak > .1f) && forefeet.Any(sample => sample.peak > .1f),
-                    "stock quake moves at least one causeway pier and one exposed forefoot pier");
+                int pinsAfter = CausewayBearingCount();
+                Check(pinsAfter < intactCausewayPins && piers.Any(sample => sample.peak > .1f),
+                    $"stock quake breaks a causeway base joint and moves a pier, base joints {intactCausewayPins} -> {pinsAfter}");
+                Check(forefeet.Any(sample => sample.peak > .1f), "stock quake moves an exposed forefoot pier");
                 int remaining = westSamples.Sum(sample => sample.body.GetComponents<FixedJoint>().Length);
                 report += $"QUAKE {westSamples.Count(sample => sample.peak > .03f)}/{westSamples.Length} move >3 cm, joints {westJoints} -> {remaining}\n";
                 foreach (var sample in piers.Concat(forefeet))
@@ -595,10 +609,25 @@ namespace DeadlyJenga.DevTools.Editor
                 phase++;
                 return;
             }
-            if (dt < 2) return;
-            Check(bridgeHit, "the actual projectile impact applied the gameplay push to the high link");
-            float hitTravel = Vector3.Distance(hitStart, bridgeTarget.position);
-            Check(!bridgeSeat && hitTravel > .1f, $"targeted survivor hit releases the high link, travel {hitTravel:F3} m");
+            if (phase == 5)
+            {
+                if (dt < 2) return;
+                Check(bridgeHit, "the actual projectile impact applied the gameplay push to the high link");
+                float hitTravel = Vector3.Distance(hitStart, bridgeTarget.position);
+                Check(!bridgeSeat && hitTravel > .1f, $"targeted survivor hit releases the high link, travel {hitTravel:F3} m");
+                tarEliminatedPlayer = false;
+                GameEvents.Eliminated += ObserveTarFall;
+                session.Player.Place(map.transform.TransformPoint(new Vector3(-65,.26f,-12)), Quaternion.identity);
+                clock = Time.fixedTime;
+                phase++;
+                return;
+            }
+            Vector3 feetAfter = session.Player.transform.position;
+            bool respawned = tarEliminatedPlayer && session.Player.gameObject.GetComponent<IDamageable>().Health > 0 &&
+                HasFloor(feetAfter);
+            if (!respawned && dt < 10) return;
+            Check(tarEliminatedPlayer, "live survivor is eliminated by the tar fall");
+            Check(respawned, $"live survivor respawns above tar on solid footing at {feetAfter}");
             End();
         }
     }
