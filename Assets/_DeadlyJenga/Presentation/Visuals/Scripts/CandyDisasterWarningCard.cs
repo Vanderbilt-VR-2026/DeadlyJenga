@@ -44,7 +44,7 @@ namespace DeadlyJenga.Presentation
         public CandyDisasterWarningCard(RectTransform parent)
         {
             border = Panel(parent, "Disaster warning", Peach, new Vector2(480, 108), new Vector2(0, 233), 0.8f);
-            var background = Panel(border.rectTransform, "Background", new Color32(23, 21, 43, 255),
+            var background = Panel(border.rectTransform, "Background", new Color32(31, 14, 48, 245),
                 new Vector2(477, 105), Vector2.zero, 0.8f);
 
             var thumbnail = Panel(background.rectTransform, "Art crop", Color.white,
@@ -93,6 +93,7 @@ namespace DeadlyJenga.Presentation
                 border.gameObject.SetActive(true);
         }
 
+        internal bool Showing => border.gameObject.activeSelf;
         public void Hide()
         {
             if (border.gameObject.activeSelf)
@@ -119,7 +120,7 @@ namespace DeadlyJenga.Presentation
         static Text Label(RectTransform parent, string value, Color color, int fontSize, Vector2 size, Vector2 position)
         {
             var text = Child<Text>(parent, string.IsNullOrEmpty(value) ? "Value" : value, size, position);
-            text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            text.font = CandyHudCards.Font;
             text.fontStyle = FontStyle.Bold;
             text.fontSize = fontSize;
             text.alignment = TextAnchor.MiddleLeft;

@@ -756,10 +756,10 @@ namespace DeadlyJenga.CastlePrototype
             hintCanvas=go.GetComponent<Canvas>();hintCanvas.sortingOrder=20;
             hintGroup=go.GetComponent<CanvasGroup>();hintGroup.alpha=0;
             hintGroup.blocksRaycasts=false;hintGroup.interactable=false;
-            var role=Pill(go.transform,new Vector2(252,45),new Vector2(22,-20),new Vector2(0,1),CandyHudCards.Background);
+            var role=Pill(go.transform,new Vector2(252,45),new Vector2(22,-20),new Vector2(0,1),CandyHudCards.Background);CandyHudCards.Trim(role.GetComponent<Image>(),CandyHudCards.Coral);
             roleText=Text(role,"",new Vector2(226,21),new Vector2(0,9),16);roleText.fontStyle=FontStyle.Bold;roleText.color=CandyHudCards.Ink;roleText.GetComponent<Outline>().enabled=false;
             statusText=Text(role,"",new Vector2(226,18),new Vector2(0,-9),14);statusText.color=CandyHudCards.Accent;statusText.GetComponent<Outline>().enabled=false;
-            hintStrip=Pill(go.transform,new Vector2(225,151),new Vector2(18,18),Vector2.zero,new Color(.94f,.87f,1,.96f));
+            hintStrip=Pill(go.transform,new Vector2(225,151),new Vector2(18,18),Vector2.zero,CandyHudCards.Background);CandyHudCards.Trim(hintStrip.GetComponent<Image>(),CandyHudCards.Coral);
             for(int i=0;i<3;i++)
             {
                 var card=new GameObject("Control row",typeof(RectTransform)).GetComponent<RectTransform>();
@@ -783,7 +783,7 @@ namespace DeadlyJenga.CastlePrototype
         }
         Text Text(Transform parent,string value,Vector2 size,Vector2 position,int fontSize)
         {
-            var go=new GameObject("Hint label",typeof(RectTransform),typeof(Text),typeof(Outline));go.transform.SetParent(parent,false);var text=go.GetComponent<Text>();text.font=Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");text.text=value;text.fontSize=fontSize;text.alignment=TextAnchor.MiddleLeft;text.color=new Color(.99f,.96f,1);
+            var go=new GameObject("Hint label",typeof(RectTransform),typeof(Text),typeof(Outline));go.transform.SetParent(parent,false);var text=go.GetComponent<Text>();text.font=CandyHudCards.Font;text.text=value;text.fontSize=fontSize;text.alignment=TextAnchor.MiddleLeft;text.color=new Color(.99f,.96f,1);
             var edge=go.GetComponent<Outline>();edge.effectColor=new Color(.10f,.045f,.20f,.9f);edge.effectDistance=new Vector2(1,-1);text.raycastTarget=false;text.rectTransform.sizeDelta=size;text.rectTransform.anchoredPosition=position;return text;
         }
         bool viewVR;Camera hintCamera;

@@ -299,7 +299,7 @@ namespace DeadlyJenga.Presentation
             bannerRect = (RectTransform)label.transform;
             bannerRect.sizeDelta = new Vector2(1200, 300);
             bannerText = label.GetComponent<Text>();
-            bannerText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            bannerText.font = DeadlyJenga.Presentation.CandyHudCards.Font;
             bannerText.fontStyle = FontStyle.Bold;
             bannerText.fontSize = 190;
             bannerText.alignment = TextAnchor.MiddleCenter;

@@ -97,7 +97,7 @@ namespace DeadlyJenga.Presentation
             }
             var reportPage=reportFocus.Find(allReports);
             var selectedReport=reportPage?.lost==false?reportPage:null;
-            role.text="<color=#61369B><size=18>Private role · "+own.role+"</size></color>\n"+CandyHudContent.RoleGoal(own.role)+"\n"+CandyHudContent.RoleAttack(own,vr);
+            role.text="<color=#C9A2FF><size=18>Private role · "+own.role+"</size></color>\n"+CandyHudContent.RoleGoal(own.role)+"\n"+CandyHudContent.RoleAttack(own,vr);
             if(own.role==MysteryRole.Sheriff)role.text+="\nWrong special hits: "+own.mistakes+" / "+match.Rules.mystery.sheriffMistakes;
             bool pressed=vr?CandyHudContent.SelectPressed(hudSelect):Keyboard.current?.eKey.wasPressedThisFrame==true;
             bool held=vr?CandyHudContent.SelectHeld(hudSelect):Keyboard.current?.eKey.isPressed==true;
@@ -258,7 +258,7 @@ namespace DeadlyJenga.Presentation
             var body=selected??(automatic?.reported==true?automatic:null)??allReports.FirstOrDefault();
             string instruction=vr?"Modes: next report":"B: next report";
             string header=selected==null?"Auto tracking":(selected.lost?"Past report #":"Tracking #")+BodyNumber(selected.id);
-            var text=new System.Text.StringBuilder("<color=#61369B>"+header+"</color> · "+instruction);
+            var text=new System.Text.StringBuilder("<color=#C9A2FF>"+header+"</color> · "+instruction);
             if(Time.unscaledTime<trackingLostUntil)text.Append("\nTracked body lost. Auto resumed.");
             if(body!=null)
             {
