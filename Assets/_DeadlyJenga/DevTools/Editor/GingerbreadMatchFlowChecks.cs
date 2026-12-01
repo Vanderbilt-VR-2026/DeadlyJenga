@@ -505,9 +505,11 @@ namespace DeadlyJenga.DevTools.Editor
             var nearby = map.Blocks.Where(b => b != support.Body && Restored(b) &&
                 b.position.y > grab.y && Vector3.Distance(b.position, grab) < 7).ToArray();
             var heights = nearby.Select(b => b.position.y).ToArray();
-            int initialJoints = support.GetComponents<FixedJoint>().Length;
+            var seams = map.GetComponentsInChildren<FixedJoint>().Where(j =>
+                j.gameObject == support.gameObject || j.connectedBody == support.Body).ToArray();
+            Line($"RESTORED BEARING seams={seams.Length} break forces={string.Join(", ", seams.Select(j => j.breakForce.ToString("F0")))}");
             Check(support.TryStartGrab(hand, grab), "The hand grabs a restored building's front bearing");
-            var outward = Vector3.ProjectOnPlane(map.SafeSpawnPoint() - grab, Vector3.up).normalized;
+            var outward = -support.GetComponentInChildren<BoxCollider>().transform.forward;
             for (float start = Time.time, cap = Time.realtimeSinceStartup + 60; Time.time - start < 2 && Time.realtimeSinceStartup < cap;)
             {
                 support.Hold(grab + outward * Mathf.Min(8, (Time.time - start) * 4));
@@ -522,7 +524,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return Wait(2);
             float moved = Vector3.Distance(grab, support.Body.worldCenterOfMass);
             int fell = nearby.Where((b, index) => heights[index] - b.position.y > .5f).Count();
-            Line($"RESTORED COLLAPSE {support.name}: moved={moved:F2}m nearDropped={fell}/{nearby.Length} bearingJoints={support.GetComponents<FixedJoint>().Length}/{initialJoints}");
+            Line($"RESTORED COLLAPSE {support.name}: moved={moved:F2}m nearDropped={fell}/{nearby.Length} bearingJoints={seams.Count(j => j)}/{seams.Length}");
             Shot("25-restored-town-local-collapse", frame.eye, frame.target, 62);
             Check(moved > 1 && fell > 0, "Removing a restored bearing under gameplay forces makes neighboring restored pieces fall");
         }

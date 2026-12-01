@@ -30,17 +30,19 @@ namespace DeadlyJenga.CastlePrototype
         const float LoadMargin = 3f;
         // Lightly loaded glue still holds this many times the lighter piece's weight.
         const float GlueStrength = 15f;
+        const float BearingGlueStrength = 5f;
+        const float BearingLoadMargin = 2f;
 
         [Serializable] sealed class BoxSpec { public Vector3 p, size, forward, up; }
         [Serializable] sealed class BodySpec { public string name; public float mass; public Vector3 p; public bool independent; public BoxSpec[] boxes; public int[] hulls, visuals; }
         [Serializable] sealed class StaticSpec { public string name, group; public int collider, visual; }
-        [Serializable] sealed class JointSpec { public int a, b, count; public Vector3 at; public float impulse; }
+        [Serializable] sealed class JointSpec { public int a, b, count; public bool bearingSeam; public Vector3 at; public float impulse; }
         [Serializable] sealed class LayoutSpec
         {
             public float blenderHz; public bool hasSpawn; public Vector3 spawn, bodyMin, bodyMax;
             public BodySpec[] bodies; public StaticSpec[] statics; public JointSpec[] joints;
         }
-        sealed class Glue { public FixedJoint joint; public float floor, cap, load, twist; }
+        sealed class Glue { public FixedJoint joint; public float floor, cap, margin, load, twist; }
 
         bool builtBlender;
         Vector3 blenderSpawn;
@@ -98,9 +100,13 @@ namespace DeadlyJenga.CastlePrototype
                     // Blender breaks glue on impulse per substep; PhysX breaks on force.
                     // Never stronger than Blender, and weak enough for gameplay to break.
                     float lighter = j.b >= 0 ? Mathf.Min(a.mass, b.mass) : a.mass;
-                    float cap = j.impulse * layout.blenderHz, floor = Mathf.Min(cap, GlueStrength * 9.81f * lighter);
+                    float cap = j.impulse * layout.blenderHz;
+                    // Restored front bearings need to release when pulled out from under their span.
+                    float strength = j.bearingSeam ? BearingGlueStrength : GlueStrength;
+                    float margin = j.bearingSeam ? BearingLoadMargin : LoadMargin;
+                    float floor = Mathf.Min(cap, strength * 9.81f * lighter);
                     joint.breakForce = joint.breakTorque = float.PositiveInfinity;
-                    blenderGlue.Add(new Glue { joint = joint, floor = floor, cap = cap });
+                    blenderGlue.Add(new Glue { joint = joint, floor = floor, cap = cap, margin = margin });
                 }
                 // Spawn and bounds stay in map space; the properties convert them to world space.
                 if (first && layout.hasSpawn) blenderSpawn = offset + layout.spawn;
@@ -195,8 +201,8 @@ namespace DeadlyJenga.CastlePrototype
             foreach (var g in blenderGlue)
                 if (g.joint)
                 {
-                    g.joint.breakForce = Mathf.Min(g.cap, Mathf.Max(g.floor, g.load * LoadMargin));
-                    g.joint.breakTorque = Mathf.Min(g.cap, Mathf.Max(g.floor * .75f, g.twist * LoadMargin));
+                    g.joint.breakForce = Mathf.Min(g.cap, Mathf.Max(g.floor, g.load * g.margin));
+                    g.joint.breakTorque = Mathf.Min(g.cap, Mathf.Max(g.floor * .75f, g.twist * g.margin));
                 }
         }
 
