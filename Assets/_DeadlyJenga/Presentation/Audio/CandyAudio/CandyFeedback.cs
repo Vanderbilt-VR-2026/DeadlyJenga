@@ -27,6 +27,7 @@ namespace DeadlyJenga.CandyAudio
         static void Boot()
         {
             if(instance)return;var go=new GameObject("Candy event audio and controller feedback");DontDestroyOnLoad(go);instance=go.AddComponent<CandyFeedback>();
+            instance.hapticsEnabled=PlayerPrefs.GetInt(HapticsPreference,1)!=0;
         }
         public static void Pulse(float amount,float duration=.08f)
         {if(!instance)return;instance.impulse=Mathf.Max(instance.impulse,Mathf.Clamp01(amount));instance.until=Mathf.Max(instance.until,Time.unscaledTime+Mathf.Clamp(duration,.02f,.3f));}
@@ -38,6 +39,13 @@ namespace DeadlyJenga.CandyAudio
             if (device.isValid && device.TryGetHapticCapabilities(out var capabilities) && capabilities.supportsImpulse)
                 device.SendHapticImpulse(0, Mathf.Clamp01(instance.hapticStrength * amount), Mathf.Clamp(duration, .02f, .3f));
         }
+
+        internal const string HapticsPreference="SurvivorVR.Haptics";
+        // The tablet's Haptics toggle.
+        internal static void SetEnabled(bool on){if(instance)instance.hapticsEnabled=on;}
+        // Light tick when the pointer lands on a button, and a firmer one when it is pressed.
+        internal static void MenuHover()=>Pulse(.08f,.03f);
+        internal static void MenuClick()=>Pulse(.3f,.05f);
 
         internal static void MenuPress(bool left)
         {

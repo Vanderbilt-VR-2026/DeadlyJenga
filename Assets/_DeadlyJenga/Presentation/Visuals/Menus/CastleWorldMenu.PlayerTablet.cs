@@ -280,6 +280,7 @@ namespace DeadlyJenga.CastlePrototype
         void SetTabletHaptics(bool enabled)
         {
             PlayerPrefs.SetInt("SurvivorVR.Haptics", enabled ? 1 : 0);
+            DeadlyJenga.CandyAudio.CandyFeedback.SetEnabled(enabled);
             PlayerPrefs.Save();
             tabletRefreshAt = 0;
         }
