@@ -254,6 +254,8 @@ namespace DeadlyJenga.DevTools.Editor
             // 4. Spawn where the round put the survivor, then a fall into the sea and the respawn.
             float water = map.WaterHeight(map.Center);
             CheckPhysicalBodies(map);
+            var traversalJoints = map.GetComponentsInChildren<FixedJoint>().Select(j =>
+                (joint: j, name: j.gameObject.name + " → " + j.connectedBody?.name)).ToArray();
             CheckSpawnSamples(castle, water, "intact");
             var player = session.Player;
             Vector3 spawned = player.transform.position;
@@ -284,6 +286,8 @@ namespace DeadlyJenga.DevTools.Editor
             var aboveWater = Pieces(map).Where(p => p.Shapes.Any(shape => shape && shape.bounds.max.y > water + .2f)).ToArray();
             int jointsBefore = map.GetComponentsInChildren<FixedJoint>().Length;
             int activeBefore = map.Blocks.Count(body => body && body.gameObject.activeInHierarchy);
+            if (jointsBefore != jointsStart)
+                Line("TRAVERSAL broken links: " + string.Join("; ", traversalJoints.Where(item => !item.joint).Select(item => item.name)));
             Soft(jointsBefore == jointsStart && activeBefore == before.Length,
                 $"Traversal leaves all links and bodies intact (joints {jointsBefore}/{jointsStart}, active {activeBefore}/{before.Length})");
             var demo = Services.Session.Demo;
@@ -418,7 +422,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (!motor.Alive) { Soft(false, "A live survivor is available for climb and vault"); yield break; }
             var previous = motor.InputDriver;
             bool external = motor.externallyDriven, suspended = motor.InputSuspended;
-            var driver = new LedgeDriver { facing = castle.transform.TransformDirection(Vector3.right) };
+            var driver = new LedgeDriver { facing = castle.transform.forward };
             motor.externallyDriven = true;
             motor.InputDriver = driver;
             motor.InputSuspended = false;
@@ -426,25 +430,25 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 Vector3 nearby = default, target = default;
                 bool ledge = false;
-                // Use the exposed side of the existing stair noses, alongside the walkable ramps.
-                foreach (float edge in new[] { 23.4f, 25.8f, 28.2f })
+                // Use the exposed sides of the grand stair, beyond the center walking ramp.
+                foreach (float edge in new[] { -43, -41.5f, -40f, -38.5f })
                 {
-                    foreach (float approach in new[] { .25f, .36f, .47f })
+                    foreach (float side in new[] { -3.25f, 3.25f })
                     {
-                        var point = castle.transform.TransformPoint(new Vector3(edge - approach, 6.2f, -38.42f));
+                        var point = castle.transform.TransformPoint(new Vector3(side, 7.2f, edge - .27f));
                         if (!Physics.Raycast(point, Vector3.down, out var floor, 3, 1 << Layers.Block,
                             QueryTriggerInteraction.Ignore) || !floor.rigidbody ||
-                            !floor.rigidbody.name.StartsWith("East switchback 1 step ", StringComparison.Ordinal)) continue;
+                            !floor.rigidbody.name.StartsWith("Grand stair lower step ", StringComparison.Ordinal)) continue;
                         nearby = floor.point + Vector3.up * .08f;
                         motor.Place(nearby, Quaternion.LookRotation(driver.facing));
                         yield return Wait(.2f);
                         ledge = motor.TryFindLedge(out var top, out target, driver.facing) &&
-                            top.rigidbody && top.rigidbody.name.StartsWith("East switchback 1 step ", StringComparison.Ordinal);
+                            top.rigidbody && top.rigidbody.name.StartsWith("Grand stair lower step ", StringComparison.Ordinal);
                         if (ledge) break;
                     }
                     if (ledge) break;
                 }
-                Soft(ledge, $"East switchback lip is a valid production ledge (target {target:F2})");
+                Soft(ledge, $"Grand stair side is a valid production ledge (target {target:F2})");
                 int vaults = motor.VaultCount;
                 if (ledge)
                 {
@@ -454,11 +458,11 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return Wait(1.2f);
                     Soft(started && motor.VaultCount == vaults + 1 && motor.Grounded &&
                         Vector3.Distance(motor.transform.position, target) < .45f,
-                        $"Production vault lands on the east switchback lip ({motor.transform.position:F2})");
+                        $"Production vault lands on the grand stair lip ({motor.transform.position:F2})");
                 }
-                else Soft(false, "Production vault requires the east switchback ledge");
+                else Soft(false, "Production vault requires the grand stair ledge");
 
-                var stair = castle.transform.TransformPoint(new Vector3(-4.58f, 4.10f, -43.7f));
+                var stair = castle.transform.TransformPoint(new Vector3(-4.74f, 4.10f, -43.7f));
                 driver.facing = -castle.transform.right;
                 motor.Place(stair, Quaternion.LookRotation(driver.facing));
                 yield return Wait(.25f);
@@ -638,11 +642,15 @@ namespace DeadlyJenga.DevTools.Editor
                 driver.target = arrived;
                 yield return Wait(.6f);
                 float remaining = Vector3.Distance(motor.transform.position, worldGoal);
-                bool onIce = OnFloor(motor.transform.position, out var floor);
-                bool stableFooting = onIce && Mathf.Abs(arrived.y - motor.transform.position.y) <= .16f;
+                var feet = motor.transform.position;
+                const int mask = (1 << Layers.Block) | (1 << Layers.Surface);
+                bool hit = Physics.Raycast(feet + Vector3.up * .2f, Vector3.down, out var support, .4f, mask,
+                    QueryTriggerInteraction.Ignore);
+                var floor = hit && support.rigidbody ? support.rigidbody.GetComponent<NeedlefrostPiece>() : null;
+                bool stableFooting = floor && support.normal.y >= .7f && Mathf.Abs(arrived.y - feet.y) <= .16f;
                 Soft(motor.Alive && remaining <= .65f && stableFooting,
                     $"{route}: walked to within {remaining:F2} m of the goal, reached {motor.transform.position:F2}, " +
-                    $"footing {floor}, stable after stop {stableFooting}, motor grounded {motor.Grounded}");
+                    $"footing {(floor ? floor.name : "none")}, stable after stop {stableFooting}, motor grounded {motor.Grounded}");
             }
             finally
             {

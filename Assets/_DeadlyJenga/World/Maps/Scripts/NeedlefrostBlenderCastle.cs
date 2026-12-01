@@ -221,10 +221,18 @@ namespace DeadlyJenga.CastlePrototype
             var upper = Array.Find(pieces, p => p && p.name == "Upper ravine bridge • deck");
             if (upper)
             {
-                AddIceRamp(upper, new Vector3(6.6f, 8.01f, -21), new Vector3(7.86f, 8.43f, -21), 2.7f, ice);
+                AddIceRamp(upper, new Vector3(6.14f, 7.59f, -21), new Vector3(7.86f, 8.43f, -21), 2.7f, ice);
                 AddIceRamp(upper, new Vector3(7.86f, 8.43f, -21), new Vector3(8.34f, 8.43f, -21), 2.7f, ice);
                 AddIceRamp(upper, new Vector3(15.66f, 8.43f, -21), new Vector3(16.14f, 8.43f, -21), 2.7f, ice);
                 AddIceRamp(upper, new Vector3(16.14f, 8.43f, -21), new Vector3(17.4f, 8.01f, -21), 2.7f, ice);
+            }
+            var grotto = Array.Find(pieces, p => p && p.name == "East lit grotto climb");
+            if (grotto)
+            {
+                var entrance = new Vector3(-95.58f, 4.90f, -12.53f);
+                var lip = new Vector3(-97.02f, 6.68f, -10.94f);
+                AddIceRamp(grotto, entrance, lip, 1.55f, ice);
+                AddIceRamp(grotto, lip, new Vector3(-98.05f, 6.68f, -9.79f), 1.55f, ice);
             }
         }
 
@@ -349,12 +357,19 @@ namespace DeadlyJenga.CastlePrototype
             piece.art = new GameObject("Visual").transform; piece.art.SetParent(go.transform, false);
             foreach (var box in spec.boxes)
             {
-                var shape = new GameObject("Shape") { layer = Layers.Block };
-                shape.transform.SetParent(go.transform, false);
-                shape.transform.localPosition = box.p;
-                shape.transform.localRotation = Quaternion.LookRotation(box.forward, box.up);
-                var col = shape.AddComponent<BoxCollider>(); col.size = box.size;
-                Shape(piece, col, friction);
+                var rotation = Quaternion.LookRotation(box.forward, box.up);
+                if (spec.name == "Ice block t3 0,-5")
+                {
+                    // The platform fills the last stair riser. Keep its lower bearing and
+                    // rear landing while clearing the part of its top that overlaps the steps.
+                    var half = new Vector3(box.size.x, box.size.y, box.size.z * .5f);
+                    var offset = rotation * Vector3.forward * (box.size.z * .25f);
+                    AddImportedBox(piece, box.p + offset, half, rotation, friction);
+                    const float stairCut = 1.35f;
+                    AddImportedBox(piece, box.p - offset - rotation * Vector3.up * (.5f * stairCut),
+                        half - Vector3.up * stairCut, rotation, friction);
+                }
+                else AddImportedBox(piece, box.p, box.size, rotation, friction);
             }
             foreach (int h in spec.hulls)
             {
@@ -367,6 +382,18 @@ namespace DeadlyJenga.CastlePrototype
             bool mainCrown = spec.name == CrownSpire;
             foreach (int v in spec.visuals) Art(piece.art, shapes[v], mainCrown, spec.p);
             return piece;
+        }
+
+        static void AddImportedBox(NeedlefrostPiece piece, Vector3 position, Vector3 size, Quaternion rotation,
+            PhysicsMaterial friction)
+        {
+            var shape = new GameObject("Shape") { layer = Layers.Block };
+            shape.transform.SetParent(piece.transform, false);
+            shape.transform.localPosition = position;
+            shape.transform.localRotation = rotation;
+            var collider = shape.AddComponent<BoxCollider>();
+            collider.size = size;
+            Shape(piece, collider, friction);
         }
 
         Mesh CrownSeatHull(string member, Mesh mesh)

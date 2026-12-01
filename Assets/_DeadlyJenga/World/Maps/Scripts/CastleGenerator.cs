@@ -75,7 +75,7 @@ namespace DeadlyJenga.CastlePrototype
                 }
                 if (!wet && body.IsSleeping()) continue;
 
-                if (!TryBlockWaterBounds(body, wet, out var bounds, out var imported))
+                if (!TryBlockWaterBounds(body, wet, out var bounds))
                 {
                     if (wet) RestoreDryDamping(body);
                     continue;
@@ -128,9 +128,7 @@ namespace DeadlyJenga.CastlePrototype
                     }
                 }
 
-                // Original submerged ice may still carry the structure after it settles. Keep
-                // its physical shape in the ocean; retire debris that entered from above.
-                if (bounds.max.y <= water - RetireDepth && (!imported || imported.AuthoredBottomY > water))
+                if (bounds.max.y <= water - RetireDepth)
                 {
                     RestoreDryDamping(body);
                     body.gameObject.SetActive(false);
@@ -138,16 +136,15 @@ namespace DeadlyJenga.CastlePrototype
             }
         }
 
-        bool TryBlockWaterBounds(Rigidbody body, bool wet, out Bounds bounds, out NeedlefrostPiece imported)
+        bool TryBlockWaterBounds(Rigidbody body, bool wet, out Bounds bounds)
         {
             bounds = default;
-            imported = null;
-            if (BlenderCastle && body.TryGetComponent(out imported))
+            if (BlenderCastle && body.TryGetComponent<NeedlefrostPiece>(out var imported))
             {
-                // The imported coastal bearings start partly underwater. Let them carry the dry
-                // structure until they actually drop, instead of retiring them during calibration.
-                if (!BlenderCastle.Settled || !wet &&
-                    BlenderCastle.transform.TransformPoint(imported.AuthoredLocalPosition).y - body.position.y <= .45f)
+                // The original submerged bearings already have water contact. Only apply this
+                // response to dry imported pieces entering the sea after the map settles.
+                if (!BlenderCastle.Settled || !wet && (imported.AuthoredBottomY <= waterHeight ||
+                    BlenderCastle.transform.TransformPoint(imported.AuthoredLocalPosition).y - body.position.y <= .45f))
                     return false;
                 bool found = false;
                 foreach (var child in imported.Shapes)
