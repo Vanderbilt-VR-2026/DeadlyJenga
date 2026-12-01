@@ -44,15 +44,17 @@ Shader "DeadlyJenga/Caldera/AshPlume"
                 float2 swirl=float2(noise2(p*.73+9),noise2(p*.88-7))-.5;
                 float billow=strata(p+swirl*.91);
                 float fine=noise2(p*4.2+swirl*2.4);
+                float wisps=noise2(p*8.3+swirl*4.1);
                 float rootWidth=lerp(.41,1,smoothstep(0,.26,t));
                 float x=abs(i.uv.x/rootWidth+swirl.x*.20);
-                float edge=1-smoothstep(.16+.43*billow,1,x);
+                float edge=1-smoothstep(.12+.55*billow,.83+.17*fine,x);
                 float body=edge*smoothstep(0,.016,t)*(1-smoothstep(.58,1,t));
-                float clump=smoothstep(.25,.69,billow*.82+fine*.18);
-                float density=saturate(body*(.29+.85*clump));
-                float rim=saturate(.54+billow*.48-i.uv.x*.21);
-                float3 smoke=lerp(float3(.025,.013,.035),float3(.13,.061,.111),rim);
-                smoke+=i.shape.y*float3(.97,.16,.022)*exp(-t*26)*(.51+.49*billow);
+                float clump=smoothstep(.22,.65,billow*.66+fine*.24+wisps*.10);
+                float density=saturate(body*(.31+.99*clump));
+                float shade=1-exp(-clump*1.6);
+                float rim=saturate(.28+billow*.54-i.uv.x*.29);
+                float3 smoke=lerp(float3(.011,.008,.019),float3(.081,.042,.083),rim*(1-shade*.37));
+                smoke+=i.shape.y*float3(.96,.17,.023)*exp(-t*27)*(.51+.49*billow);
                 return half4(lerp(smoke,MixFog(smoke,i.fog),.28),density);
             }
             ENDHLSL

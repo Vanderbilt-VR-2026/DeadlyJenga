@@ -18,7 +18,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunVisual4K() => MapLiveCapture.BatchMaps(new[]{Id},
             "Logs/Captures/TwinCaldera", new[] {"reference",
                 "pov|shield| -20|8|-7|-31|13|8", "pov|crossing|-11|16.4|0|16|16.4|0",
-                "skyline"}, 3840, 2160);
+                "skyline","skyline-reverse"}, 3840, 2160);
 
         static GameObject subject, observer;
         static Vector3 observerStart;
@@ -54,11 +54,12 @@ namespace DeadlyJenga.DevTools.Editor
             camera.transform.LookAt(center+new Vector3(0,5.8f,2));
         }
 
-        internal static void Skyline(Camera camera,Vector3 center)
+        internal static void Skyline(Camera camera,Vector3 center,bool reverse)
         {
+            float side=reverse?-1:1;
             camera.fieldOfView=45;
-            camera.transform.position=center+new Vector3(0,27,-47);
-            camera.transform.LookAt(center+new Vector3(6,31,66));
+            camera.transform.position=center+new Vector3(0,27,-47*side);
+            camera.transform.LookAt(center+new Vector3(6*side,31,66*side));
         }
 
         internal static void Verify(Camera cam,CastleGenerator map,string folder)

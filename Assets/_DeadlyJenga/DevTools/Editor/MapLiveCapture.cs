@@ -620,7 +620,8 @@ namespace DeadlyJenga.DevTools.Editor
                         }
                     }
                     else if(view=="reference" && id=="mode-twin-caldera") TwinCalderaChecks.Wide(camera,world.Center);
-                    else if(view=="skyline" && id=="mode-twin-caldera") TwinCalderaChecks.Skyline(camera,world.Center);
+                    else if(id=="mode-twin-caldera" && (view=="skyline" || view=="skyline-reverse"))
+                        TwinCalderaChecks.Skyline(camera,world.Center,view=="skyline-reverse");
                     else MapPictureRig.Place(camera, view, bounds, job.width / (float)job.height);
                     // "balloon": a close look at the first hot-air balloon, when the map has one (else the hero view).
                     var balloon = view == "balloon" ? GameObject.Find("Visual · hot-air balloon 1") : null;
