@@ -50,7 +50,15 @@ namespace DeadlyJenga.DevTools.Editor
                     if (!FacadeOnly)
                         yield return ApproachFacade(survivor, map, building, slug + "-door-exit", door, Vector3.back, true, false);
                 }
-                if (!FacadeOnly) AuditJoinedHouseFaces(map);
+                if (!FacadeOnly)
+                {
+                    AuditJoinedHouseFaces(map);
+                    AuditLegacyHouseFaces(map);
+                    var teaRoom = new FacadeBuilding("Side wall -1 / floor 1.012 | body 00114",
+                        new Vector3(11.534f, .03f, 9.196f), 0, 0);
+                    yield return ApproachFacade(survivor, map, teaRoom, "peppermint-tea-room-side", Vector3.zero,
+                        new Vector3(.8387f, 0, .5446f), false, true);
+                }
             }
             finally { survivor.Place(saved.position, saved.rotation); }
         }
@@ -160,17 +168,40 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 var host = Pieces(map).Single(p => p.name.StartsWith(owner + " | joined shell and floors", StringComparison.Ordinal) &&
                     p.Body.mass > 10);
-                var center = map.transform.TransformPoint(position);
-                var normal = map.transform.TransformDirection(localNormal).normalized;
-                bool covered = true;
-                foreach (int side in new[] { -1, 1 })
-                {
-                    var ray = new Ray(center + normal * (.27f * side), -normal * side);
-                    covered &= SolidFaceOnRay(map, owner, ray.origin, ray.direction, .29f) &&
-                        host.Shapes.Any(c => c.enabled && c.attachedRigidbody == host.Body && c.Raycast(ray, out _, .29f));
-                }
-                AuditCheck(covered, $"Restored {owner} {name} is rendered and solid on its structural body from both sides");
+                AuditSolidSurface(map, host, $"{owner} {name}", position, localNormal);
             }
+        }
+
+        static void AuditLegacyHouseFaces(GingerbreadKingdom map)
+        {
+            var surfaces = new[]
+            {
+                ("Side wall -1 / floor 1.012 | body 00114", "Peppermint Tea Room side wall",
+                    new Vector3(11.534f, .95f, 9.196f), new Vector3(.8387f, 0, .5446f)),
+                ("Side wall -1 / floor 2.025 | body 00017", "Cocoa Lodge upper wall",
+                    new Vector3(-11.583f, 3.09f, 5.682f), new Vector3(.891f, 0, .454f)),
+                ("Independent sloped roof slab -1.011 | body 00112", "Peppermint Tea Room upper floor",
+                    new Vector3(12.859f, 4.16f, 10.057f), Vector3.up),
+                ("Independent sloped roof slab 1.031 | body 00238", "Frosted Almond Cottage sloped roof",
+                    new Vector3(1.593f, 5.445f, -22.735f), new Vector3(.6392f, .6825f, .3543f)),
+            };
+            foreach (var (owner, label, position, normal) in surfaces)
+                AuditSolidSurface(map, Pieces(map).Single(p => p.name == owner), label, position, normal);
+        }
+
+        static void AuditSolidSurface(GingerbreadKingdom map, GingerbreadPiece host, string label,
+            Vector3 position, Vector3 localNormal)
+        {
+            var center = map.transform.TransformPoint(position);
+            var normal = map.transform.TransformDirection(localNormal).normalized;
+            bool covered = true;
+            foreach (int side in new[] { -1, 1 })
+            {
+                var ray = new Ray(center + normal * (.29f * side), -normal * side);
+                covered &= SolidFaceOnRay(map, host.name, ray.origin, ray.direction, .31f) &&
+                    host.Shapes.Any(c => c.enabled && c.attachedRigidbody == host.Body && c.Raycast(ray, out _, .31f));
+            }
+            AuditCheck(covered, $"Restored {label} is rendered and solid on its structural body from both sides");
         }
 
         static IEnumerator PullRepairedTowerWall(GingerbreadKingdom map, GameObject hand)

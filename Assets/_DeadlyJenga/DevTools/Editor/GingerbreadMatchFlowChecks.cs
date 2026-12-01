@@ -587,7 +587,9 @@ namespace DeadlyJenga.DevTools.Editor
             var renderers = map.GetComponentsInChildren<MeshRenderer>();
             int bad = renderers.Count(r => r.sharedMaterials.Any(m => !m || !m.shader || !m.shader.isSupported || m.shader.name.Contains("Error")));
             int empty = map.GetComponentsInChildren<MeshFilter>().Count(f => !f.sharedMesh || f.sharedMesh.vertexCount == 0);
-            Check(renderers.Length > (Imported ? 900 : 0) && bad == 0 && empty == 0, $"rendered materials in the match: {renderers.Length} renderers, {bad} bad materials, {empty} empty meshes");
+            // The authored coverage audit checks actual surface bindings for the production fixture.
+            int minimum = Imported ? map.Blocks.Count : 0;
+            Check(renderers.Length > minimum && bad == 0 && empty == 0, $"rendered materials in the match: {renderers.Length} renderers, {bad} bad materials, {empty} empty meshes");
         }
 
         static IEnumerator AuditRenderTiers(GingerbreadKingdom map, Vector3 survivorEye)
