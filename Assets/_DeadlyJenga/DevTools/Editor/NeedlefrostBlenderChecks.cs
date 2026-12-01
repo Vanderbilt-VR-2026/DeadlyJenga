@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using DeadlyJenga.CastleBots;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using UnityEditor;
@@ -252,6 +253,8 @@ namespace DeadlyJenga.DevTools.Editor
 
             // 4. Spawn where the round put the survivor, then a fall into the sea and the respawn.
             float water = map.WaterHeight(map.Center);
+            CheckPhysicalBodies(map);
+            CheckSpawnSamples(castle, water, "intact");
             var player = session.Player;
             Vector3 spawned = player.transform.position;
             bool spawnOnFloor = OnFloor(spawned, out var spawnFloor);
@@ -261,13 +264,21 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 yield return Walk(castle, motor, "west shelf stair", new Vector3(-24.6f, 3.85f, -39.3f), new Vector3(-24.6f, 8, -25.8f));
                 yield return Walk(castle, motor, "low ravine crossing", new Vector3(6.2f, 2.7f, -36), new Vector3(17.8f, 2.6f, -36));
+                yield return Walk(castle, motor, "grand stair", new Vector3(0, 3.65f, -45.25f), new Vector3(0, 14, -16.65f));
+                yield return Walk(castle, motor, "link bridge deck", new Vector3(-105, 6.45f, 8), new Vector3(-58, 3.21f, 8));
+                yield return Walk(castle, motor, "east switchback lower", new Vector3(22.2f, 3.58f, -37), new Vector3(35.5f, 5.5f, -37));
+                yield return Walk(castle, motor, "east switchback upper", new Vector3(35.5f, 5.58f, -31), new Vector3(22.2f, 8, -31));
+                yield return CheckClimbAndVault(castle, motor);
             }
             else Soft(false, "A survivor motor is available for traversal");
 
             // Measure the earthquake from the standing structure through the actual round command.
             var tallest = Pieces(map).OrderByDescending(p => p.Shapes.Max(shape => shape.bounds.max.y)).First().Body;
+            var crownAssembly = Pieces(map).Where(p => p.name.StartsWith("Central keep upper", StringComparison.Ordinal)).ToArray();
+            CrownState(crownAssembly, "before earthquake");
             float topY = tallest.position.y;
             var before = map.Blocks.Select(b => b ? b.position : Vector3.zero).ToArray();
+            var aboveWater = Pieces(map).Where(p => p.Shapes.Any(shape => shape && shape.bounds.max.y > water + .2f)).ToArray();
             int jointsBefore = map.GetComponentsInChildren<FixedJoint>().Length;
             var demo = Services.Session.Demo;
             Check(demo != null && demo.DemoMode && demo.CanCommand, "The round's disaster controls are available");
@@ -294,13 +305,129 @@ namespace DeadlyJenga.DevTools.Editor
             int fell = map.Blocks.Where((b, i) => b && before[i].y - b.position.y > 1).Count();
             int broken = jointsBefore - map.GetComponentsInChildren<FixedJoint>().Length;
             float drop = topY - (tallest ? tallest.position.y : topY);
+            CrownState(crownAssembly, "after earthquake");
+            int submerged = aboveWater.Count(p => p && p.Shapes.Count > 0 &&
+                p.Shapes.All(shape => shape && shape.bounds.max.y < water));
+            Soft(submerged > 0, $"Previously exposed rigidbodies sink completely below the sea ({submerged} bodies)");
             Line($"COLLAPSE fell>1m={fell} of {before.Length} jointsBroken={broken} of {jointsBefore} tallestTop={tallest.name} drop={drop:F2}m");
             Overview("04-collapse-overview"); Close("05-collapse-close");
             Soft(fell >= 20 && broken >= 20, "Gameplay forces collapse the castle (20+ bodies fall over 1 m, 20+ joints break)");
             Soft(drop > 1, $"The tallest piece comes down (drop {drop:F2} m)");
             Soft(session.Modes.Frame.phase == RoundPhase.Playing, $"The round is still Playing after the collapse ({session.Modes.Frame.phase})");
+            CheckSpawnSamples(castle, water, "after earthquake");
+            yield return FallAndRespawn(session, map, water);
+            int blockCount = before.Length, revision = map.Revision;
+            session.ResetMap();
+            for (until = Time.realtimeSinceStartup + 150; !(Map() && map.Revision != revision && map.BlenderCastle.Settled) &&
+                Time.realtimeSinceStartup < until;) yield return null;
+            Soft(map.Revision != revision && map.Blocks.Count == blockCount && map.BlenderCastle.Settled &&
+                map.GetComponentsInChildren<FixedJoint>().Length == jointsBefore,
+                "The production reset restores every imported body and joint and finishes calibration");
+            CheckSpawnSamples(map.BlenderCastle, water, "after reset");
+            int bots = session.SurvivorBots.Count;
+            demo.Run(DemoCommand.AddSurvivor);
+            yield return Wait(2);
+            Soft(session.SurvivorBots.Count > bots, "Demo round spawns a survivor bot on the reset map");
             Check(errors == 0, "No runtime errors during the lobby-to-match run");
             Line("Desktop editor only; two-player and Quest not verified.");
+        }
+
+        static void CheckPhysicalBodies(CastleGenerator map)
+        {
+            var pieces = Pieces(map).ToArray();
+            int invalid = pieces.Count(p => p.Body.isKinematic || !p.Body.useGravity || !p.Body.detectCollisions ||
+                p.Shapes.Count == 0 || p.Shapes.Any(shape => !shape || !shape.enabled || shape.isTrigger ||
+                    shape.attachedRigidbody != p.Body || !Climbables.TryGet(shape, out var climbable) ||
+                    !ReferenceEquals(climbable, p) || !climbable.CanClimb));
+            int fixedToWorld = map.GetComponentsInChildren<FixedJoint>().Count(joint => !joint.connectedBody ||
+                float.IsInfinity(joint.breakForce) || float.IsInfinity(joint.breakTorque));
+            Soft(pieces.Length == map.Blocks.Count && invalid == 0 && fixedToWorld == 0,
+                $"All {pieces.Length} imported bodies use gravity, solid climbable colliders and finite body-to-body joints (invalid bodies={invalid}, fixed joints={fixedToWorld})");
+        }
+
+        static void CheckSpawnSamples(NeedlefrostBlenderCastle castle, float water, string phase)
+        {
+            const int samples = 12;
+            int safe = 0;
+            var locations = new HashSet<Vector3Int>();
+            for (int i = 0; i < samples; i++)
+                if (castle.TrySpawn(water, out var feet) && feet.y > water + .35f && OnFloor(feet, out _))
+                {
+                    locations.Add(Vector3Int.RoundToInt(feet));
+                    safe++;
+                }
+            Soft(safe == samples && locations.Count >= 2,
+                $"Production spawn selector {phase}: {safe}/{samples} dry supported placements across {locations.Count} locations");
+        }
+
+        static void CrownState(NeedlefrostPiece[] crown, string phase)
+        {
+            var joints = crown[0].GetComponentInParent<NeedlefrostBlenderCastle>().GetComponentsInChildren<FixedJoint>();
+            foreach (var piece in crown)
+            {
+                var links = joints.Where(j => j.connectedBody == piece.Body || j.gameObject == piece.gameObject)
+                    .Select(j => (j.connectedBody == piece.Body ? j.gameObject.name : j.connectedBody.name) +
+                        $" F={j.currentForce.magnitude:F0}/{j.breakForce:F0} T={j.currentTorque.magnitude:F0}/{j.breakTorque:F0}");
+                Line($"CROWN {phase} {piece.name} position={piece.Body.position:F2} rotation={piece.Body.rotation.eulerAngles:F1} links=[{string.Join("; ", links)}]");
+            }
+        }
+
+        static IEnumerator CheckClimbAndVault(NeedlefrostBlenderCastle castle, CastleSurvivor motor)
+        {
+            if (!motor.Alive) { Soft(false, "A live survivor is available for climb and vault"); yield break; }
+            var previous = motor.InputDriver;
+            bool external = motor.externallyDriven, suspended = motor.InputSuspended;
+            var driver = new LedgeDriver { facing = castle.transform.TransformDirection(Vector3.right) };
+            motor.externallyDriven = true;
+            motor.InputDriver = driver;
+            motor.InputSuspended = false;
+            try
+            {
+                var nearby = castle.transform.TransformPoint(new Vector3(25.37f, 4.05f, -37));
+                motor.Place(nearby, Quaternion.LookRotation(driver.facing));
+                yield return Wait(.25f);
+                bool ledge = motor.TryFindLedge(out var top, out var target, driver.facing) &&
+                    top.rigidbody && top.rigidbody.GetComponent<NeedlefrostPiece>();
+                Soft(ledge, $"East switchback lip is a valid production ledge (target {target:F2})");
+                int vaults = motor.VaultCount;
+                if (ledge)
+                {
+                    // Start just above the lower tread so the normal airborne activation gate can run.
+                    motor.Place(nearby + Vector3.up * .15f, Quaternion.LookRotation(driver.facing));
+                    bool started = motor.TryStartVault();
+                    yield return Wait(1.2f);
+                    Soft(started && motor.VaultCount == vaults + 1 && motor.Grounded &&
+                        Vector3.Distance(motor.transform.position, target) < .45f,
+                        $"Production vault lands on the east switchback lip ({motor.transform.position:F2})");
+                }
+                else Soft(false, "Production vault requires the east switchback ledge");
+
+                var approach = castle.transform.TransformPoint(new Vector3(0, 14.08f, -6.40f));
+                driver.facing = castle.transform.forward;
+                motor.Place(approach, Quaternion.LookRotation(driver.facing));
+                yield return Wait(.25f);
+                var climbBase = motor.transform.position;
+                driver.climb = true;
+                yield return Wait(.85f);
+                bool climbed = motor.Climbing && motor.transform.position.y > climbBase.y + .15f;
+                driver.climb = false;
+                yield return Wait(.2f);
+                Soft(climbed && !motor.Climbing, $"Survivor climbs and releases the palace wall (started at {climbBase:F2})");
+            }
+            finally
+            {
+                motor.InputDriver = previous;
+                motor.externallyDriven = external;
+                motor.InputSuspended = suspended;
+            }
+        }
+
+        sealed class LedgeDriver : ICastleSurvivorDriver
+        {
+            public Vector3 facing;
+            public bool climb;
+            public CastleBotCommand ReadCommand(CastleSurvivor motor, float dt) =>
+                new CastleBotCommand { look = facing, move = climb ? facing : Vector3.zero, climbHeld = climb };
         }
 
         static IEnumerator AttackUpperBearing(CastlePlaySession session, CastleGenerator map)
