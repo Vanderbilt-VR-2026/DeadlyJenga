@@ -66,7 +66,7 @@ namespace DeadlyJenga.CastlePrototype
             State.phase is GameFlowPhase.Idle or GameFlowPhase.Selected or GameFlowPhase.WaitingReady &&
             Array.IndexOf(State.humanIds,room.GameExperienceLocalId)>=0 &&
             (room.LocalIsLobbyHost&&State.phase==GameFlowPhase.Idle || !LocalReady);
-        internal bool DevelopmentAllowed=>Experience==GameExperience.Demo&&!TransportRecovering;
+        internal bool DevelopmentAllowed=>Experience==GameExperience.Demo&&!TransportRecovering&&DeadlyJenga.Core.BuildFlavor.Developer;
         GameFlowState State
         {
             get

@@ -390,7 +390,7 @@ namespace DeadlyJenga.CastlePrototype
             string controls = gamepad
                 ? "ISLAND LOBBY  /  Left stick move  /  Right stick aim\nAim at a terminal button and press X"
                 : "ISLAND LOBBY  /  WASD move  /  mouse look\nE / click selects  /  " + escapeHint;
-            GUI.Box(new Rect(15,15,460,typing?95:70),controls+
+            if(DeadlyJenga.Core.BuildFlavor.Developer||typing)GUI.Box(new Rect(15,15,460,typing?95:70),controls+
                 (typing?"\nType your code  /  Enter joins  /  Backspace erases":""));
         }
         void OnDestroy()

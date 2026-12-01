@@ -113,7 +113,7 @@ namespace DeadlyJenga.CastlePrototype
 
         internal const string TabletOpenedPreference = "DeadlyJenga.PlayerTabletOpened";
 
-        bool DeveloperTabAvailable => session is ILobbyControls
+        bool DeveloperTabAvailable => DeadlyJenga.Core.BuildFlavor.Developer && session is ILobbyControls
             ? SessionPresentation.LobbyDeveloperAvailable(session)
             : DemoMode && GameExperiencePanel.Resolve(session)?.Experience != GameExperience.Game;
 

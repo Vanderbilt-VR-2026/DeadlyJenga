@@ -21,7 +21,7 @@ namespace DeadlyJenga.CastlePrototype
         }
         public static bool DemoEnabled(CastlePlaySession session)
         {
-            if (!session) return false;
+            if (!session || !BuildFlavor.Developer) return false;
             object room = IslandRoomConnection.Instance;
             if (room is IDevelopmentExperienceSource experience)
                 return experience.DevelopmentExperience;

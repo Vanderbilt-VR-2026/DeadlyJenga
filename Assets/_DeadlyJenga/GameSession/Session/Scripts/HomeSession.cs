@@ -227,7 +227,7 @@ namespace DeadlyJenga.CastlePrototype
         {
             if (!Busy && room) _ = OpenLocal(null, playLobby:true);
         }
-        public void Demo() { if (!Busy&&room) _ = OpenLocal(null); }
+        public void Demo() { if (!Busy&&room&&DeadlyJenga.Core.BuildFlavor.Developer) _ = OpenLocal(null); }
         async Task OpenLocal(string profileId, bool playLobby = false)
         {
             loading = true;

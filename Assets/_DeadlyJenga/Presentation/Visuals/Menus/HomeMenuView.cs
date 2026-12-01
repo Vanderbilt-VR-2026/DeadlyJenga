@@ -106,8 +106,12 @@ namespace DeadlyJenga.Presentation
             mainPage=Node("Home actions",content,new Vector2(0,-70),new Vector2(620,470)).gameObject;
             quick=source as IHomeQuickPlayControls;
             entryPage=Node("Choose startup experience",content,new Vector2(0,-70),new Vector2(620,470)).gameObject;
-            ActionButton(entryPage.transform,"PLAY MODE","Simulate actual player experience for finished game (limited controls)",120,controls.RandomLobby);
-            ActionButton(entryPage.transform,"DEVELOPER MODE","Run the game with full controls for testing and debugging.",-33,controls.Demo);
+            if(DeadlyJenga.Core.BuildFlavor.Developer)
+            {
+                ActionButton(entryPage.transform,"PLAY MODE","Simulate actual player experience for finished game (limited controls)",120,controls.RandomLobby);
+                ActionButton(entryPage.transform,"DEVELOPER MODE","Run the game with full controls for testing and debugging.",-33,controls.Demo);
+            }
+            else ActionButton(entryPage.transform,"PLAY","Head to Mayhem Marina and jump into the next round.",45,controls.RandomLobby);
             quickPage=Node("Quick Play",content,new Vector2(0,-70),new Vector2(620,520)).gameObject;
             BuildQuickPlay();
             joinPage=Node("Join a session",content,new Vector2(0,-65),new Vector2(620,520)).gameObject;
