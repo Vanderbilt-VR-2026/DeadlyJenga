@@ -367,8 +367,12 @@ namespace DeadlyJenga.DevTools.Editor
         sealed class StreetWalkDriver : DeadlyJenga.CastleBots.ICastleSurvivorDriver
         {
             public Vector3 direction;
-            public DeadlyJenga.CastleBots.CastleBotCommand ReadCommand(CastleSurvivor motor, float dt) =>
-                new DeadlyJenga.CastleBots.CastleBotCommand { move = direction, look = direction };
+            public int reads;
+            public DeadlyJenga.CastleBots.CastleBotCommand ReadCommand(CastleSurvivor motor, float dt)
+            {
+                reads++;
+                return new DeadlyJenga.CastleBots.CastleBotCommand { move = direction, look = direction };
+            }
         }
 
         static IEnumerator WalkTownStreet(CastlePlaySession session, GingerbreadKingdom map)
@@ -376,17 +380,23 @@ namespace DeadlyJenga.DevTools.Editor
             var survivor = session.Survivor();
             Check(survivor, "The town route uses the real survivor motor");
             var start = survivor.transform.position;
-            var direction = map.transform.TransformDirection(new Vector3(-.045f, 0, 1).normalized);
+            var direction = map.transform.TransformDirection(new Vector3(-.4f, 0, 1).normalized);
             bool driven = survivor.externallyDriven;
             bool suspended = survivor.InputSuspended;
             var driver = survivor.InputDriver;
+            var route = new StreetWalkDriver { direction = direction };
             survivor.externallyDriven = true;
-            survivor.InputDriver = new StreetWalkDriver { direction = direction };
+            survivor.InputDriver = route;
             try
             {
-                // The checked editor can run without focus. Drive the motor directly during this segment.
-                survivor.InputSuspended = false;
-                yield return Wait(1.6f);
+                // The unfocused editor can reopen its menu on any frame. Keep the fixture motor input live.
+                for (float end = Time.time + 1.6f, cap = Time.realtimeSinceStartup + 60;
+                    Time.time < end && Time.realtimeSinceStartup < cap &&
+                    Vector3.Dot(survivor.transform.position - start, direction) < 2.5f;)
+                {
+                    survivor.InputSuspended = false;
+                    yield return null;
+                }
             }
             finally
             {
@@ -395,7 +405,11 @@ namespace DeadlyJenga.DevTools.Editor
                 survivor.InputSuspended = suspended;
             }
             var end = survivor.transform.position;
-            Check(AliveNow(survivor) && OnFloor(end, out _) && Vector3.Dot(end - start, direction) > 2,
+            int mask = (1 << Layers.Block) | (1 << Layers.Surface);
+            bool blocked = Physics.CapsuleCast(end + Vector3.up * .55f, end + Vector3.up * 1.2f, .23f,
+                direction, out var obstacle, .8f, mask, QueryTriggerInteraction.Ignore);
+            Line($"STREET inputFrames={route.reads} nearbyObstacle={(blocked ? obstacle.collider.name : "none")}");
+            Check(route.reads > 5 && AliveNow(survivor) && OnFloor(end, out _) && Vector3.Dot(end - start, direction) > 2,
                 $"Live survivor walks from the street spawn onto the restored town approach ({start} to {end})");
         }
 
@@ -441,9 +455,10 @@ namespace DeadlyJenga.DevTools.Editor
             Check(true, $"All {bodies.Length} restored bodies have visible material slots, enabled compound colliders and ray contact");
 
             var roof = roofs.First(b => b.name == WorkshopRoof);
-            CaptureRestored(map, "15-restored-workshop-roof", roof.GetComponentInChildren<MeshRenderer>().bounds, true);
-            var wall = LocalSupport(map).Body;
-            CaptureRestored(map, "16-restored-town-wall", wall.GetComponentInChildren<MeshRenderer>().bounds, false);
+            var roofFrame = RestoredFrame(map, roof, true);
+            Shot("15-restored-workshop-roof", roofFrame.eye, roofFrame.target, 62);
+            var wallFrame = RestoredFrame(map, LocalSupport(map).Body, false);
+            Shot("16-restored-town-wall", wallFrame.eye, wallFrame.target, 62);
         }
 
         static bool FindSurface(Collider shape)
@@ -461,20 +476,32 @@ namespace DeadlyJenga.DevTools.Editor
             .Where(p => p.name.Contains(CoverageBody) && p.name.StartsWith("Front arch and bearing piers / floor 1", StringComparison.OrdinalIgnoreCase) && p.Body.mass > 3)
             .OrderBy(p => Vector3.Distance(p.Body.position, map.SafeSpawnPoint())).First();
 
-        static void CaptureRestored(GingerbreadKingdom map, string name, Bounds bounds, bool roof)
+        static (Vector3 eye, Vector3 target) RestoredFrame(GingerbreadKingdom map, Rigidbody subject, bool roof)
         {
-            var direction = Vector3.ProjectOnPlane(map.SafeSpawnPoint() - bounds.center, Vector3.up).normalized;
+            Bounds bounds = subject.GetComponentInChildren<MeshRenderer>().bounds;
+            Vector3 target = bounds.center;
+            Vector3 direction = Vector3.ProjectOnPlane(map.SafeSpawnPoint() - target, Vector3.up).normalized;
             if (direction.sqrMagnitude < .01f) direction = Vector3.back;
-            var eye = bounds.center + direction * Mathf.Max(6, bounds.extents.magnitude + 3);
-            eye.y = roof ? bounds.max.y + 2 : 1.65f;
-            Shot(name, eye, bounds.center, 62);
+            float distance = Mathf.Max(roof ? 9 : 5, bounds.extents.magnitude + 3);
+            float eyeY = roof ? bounds.max.y + 3 : 1.65f;
+            int mask = (1 << Layers.Block) | (1 << Layers.Surface);
+            Vector3 eye = target + direction * distance;
+            foreach (int angle in new[] { 0, -30, 30, -60, 60, -90, 90, 120, -120, 180 })
+            {
+                eye = target + Quaternion.AngleAxis(angle, Vector3.up) * direction * distance;
+                eye.y = eyeY;
+                if (Physics.CheckSphere(eye, .3f, mask, QueryTriggerInteraction.Ignore)) continue;
+                if (!Physics.Linecast(eye, target, out var hit, mask, QueryTriggerInteraction.Ignore) ||
+                    hit.collider.attachedRigidbody == subject) return (eye, target);
+            }
+            return (eye, target);
         }
 
         static IEnumerator RemoveRestoredTownSupport(GingerbreadKingdom map, GameObject hand)
         {
             var support = LocalSupport(map);
             var grab = support.Body.worldCenterOfMass;
-            var intactBounds = support.GetComponentInChildren<MeshRenderer>().bounds;
+            var frame = RestoredFrame(map, support.Body, false);
             var nearby = map.Blocks.Where(b => b != support.Body && Restored(b) &&
                 b.position.y > grab.y && Vector3.Distance(b.position, grab) < 7).ToArray();
             var heights = nearby.Select(b => b.position.y).ToArray();
@@ -496,7 +523,7 @@ namespace DeadlyJenga.DevTools.Editor
             float moved = Vector3.Distance(grab, support.Body.worldCenterOfMass);
             int fell = nearby.Where((b, index) => heights[index] - b.position.y > .5f).Count();
             Line($"RESTORED COLLAPSE {support.name}: moved={moved:F2}m nearDropped={fell}/{nearby.Length} bearingJoints={support.GetComponents<FixedJoint>().Length}/{initialJoints}");
-            CaptureRestored(map, "25-restored-town-local-collapse", intactBounds, false);
+            Shot("25-restored-town-local-collapse", frame.eye, frame.target, 62);
             Check(moved > 1 && fell > 0, "Removing a restored bearing under gameplay forces makes neighboring restored pieces fall");
         }
 
