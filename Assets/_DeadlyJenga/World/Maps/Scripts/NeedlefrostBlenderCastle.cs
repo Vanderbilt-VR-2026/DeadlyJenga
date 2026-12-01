@@ -224,7 +224,7 @@ namespace DeadlyJenga.CastlePrototype
                 AddIceRamp(upper, new Vector3(6.14f, 7.59f, -21), new Vector3(7.86f, 8.43f, -21), 2.7f, ice);
                 AddIceRamp(upper, new Vector3(7.86f, 8.43f, -21), new Vector3(8.34f, 8.43f, -21), 2.7f, ice);
                 AddIceRamp(upper, new Vector3(15.66f, 8.43f, -21), new Vector3(16.14f, 8.43f, -21), 2.7f, ice);
-                AddIceRamp(upper, new Vector3(16.14f, 8.43f, -21), new Vector3(17.4f, 8.01f, -21), 2.7f, ice);
+                AddIceRamp(upper, new Vector3(16.14f, 8.43f, -21), new Vector3(17.68f, 8.01f, -21), 2.7f, ice);
             }
             var grotto = Array.Find(pieces, p => p && p.name == "East lit grotto climb");
             if (grotto)

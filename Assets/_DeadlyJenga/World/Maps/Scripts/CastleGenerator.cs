@@ -4,7 +4,7 @@ using DeadlyJenga.Core;
 
 namespace DeadlyJenga.CastlePrototype
 {
-    public class CastleGenerator : MonoBehaviour, IWorldQuery, ISyncedWorld, IMapFootprint, IRebuildable
+    public class CastleGenerator : MonoBehaviour, IWorldQuery, ISyncedWorld, IMapFootprint, IRebuildable, ITraversalCollisionWorld
     {
         public CastleSettings settings = new CastleSettings();
         public GameObject blockPrefab;
@@ -37,6 +37,7 @@ namespace DeadlyJenga.CastlePrototype
         public int Revision { get; private set; }
         // Set when the Blender Needlefrost castle was imported instead of the live layout (validation only).
         public NeedlefrostBlenderCastle BlenderCastle { get; private set; }
+        public bool UsesOriginalColliders => BlenderCastle != null;
         bool UseBlenderCastle => NeedlefrostBlenderCastle.Enabled && !environmentOnly && !magneticMap && settings.layoutPreset == NeedlefrostLayout.Preset;
 
         [Header("World")]

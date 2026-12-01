@@ -253,6 +253,7 @@ namespace DeadlyJenga.DevTools.Editor
 
             // 4. Spawn where the round put the survivor, then a fall into the sea and the respawn.
             float water = map.WaterHeight(map.Center);
+            Check(TraversalCollision.Unified, "Survivor traversal queries use the imported rigidbody colliders");
             CheckPhysicalBodies(map);
             var traversalJoints = map.GetComponentsInChildren<FixedJoint>().Select(j =>
                 (joint: j, name: j.gameObject.name + " → " + j.connectedBody?.name)).ToArray();
@@ -272,7 +273,7 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return Walk(castle, motor, "east switchback lower", new Vector3(22.2f, 3.58f, -37), new Vector3(35.5f, 5.5f, -37));
                 yield return Walk(castle, motor, "east switchback turn", new Vector3(35.5f, 5.58f, -37), new Vector3(35.5f, 5.5f, -31));
                 yield return Walk(castle, motor, "east switchback upper", new Vector3(35.5f, 5.58f, -31), new Vector3(22.2f, 8, -31));
-                yield return Walk(castle, motor, "upper ravine crossing", new Vector3(6.2f, 8.1f, -21), new Vector3(17.8f, 8, -21));
+                yield return Walk(castle, motor, "upper ravine crossing", new Vector3(6.2f, 8.1f, -21), new Vector3(18.05f, 8, -21));
                 yield return Walk(castle, motor, "east grotto stair", new Vector3(-96.07f, 4.98f, -11.99f), new Vector3(-97.97f, 6.65f, -9.88f));
             }
             else Soft(false, "A survivor motor is available for traversal");
@@ -472,6 +473,7 @@ namespace DeadlyJenga.DevTools.Editor
                 bool climbed = motor.Climbing && motor.transform.position.y > climbBase.y + .15f;
                 string climbState = motor.ActionStatus;
                 driver.climb = false;
+                driver.jump = motor.Climbing && PlayerPrefs.GetInt("SurvivorVR.ClimbToggle", 0) != 0;
                 yield return Wait(.2f);
                 Soft(climbed && !motor.Climbing,
                     $"Survivor climbs and releases the palace stair wall (started at {climbBase:F2}, {climbState})");
@@ -487,9 +489,14 @@ namespace DeadlyJenga.DevTools.Editor
         sealed class LedgeDriver : ICastleSurvivorDriver
         {
             public Vector3 facing;
-            public bool climb;
-            public CastleBotCommand ReadCommand(CastleSurvivor motor, float dt) =>
-                new CastleBotCommand { look = facing, move = climb ? facing : Vector3.zero, climbHeld = climb };
+            public bool climb, jump;
+            public CastleBotCommand ReadCommand(CastleSurvivor motor, float dt)
+            {
+                var command = new CastleBotCommand
+                    { look = facing, move = climb ? facing : Vector3.zero, climbHeld = climb, jump = jump };
+                jump = false;
+                return command;
+            }
         }
 
         static IEnumerator AttackUpperBearing(CastlePlaySession session, CastleGenerator map)
@@ -577,7 +584,8 @@ namespace DeadlyJenga.DevTools.Editor
             try
             {
                 var b = map.BlenderCastle.LocalBounds;
-                var drop = map.transform.TransformPoint(new Vector3(b.max.x + 30, map.oceanKillHeight - 2, b.center.z));
+                var drop = map.transform.TransformPoint(new Vector3(b.max.x + 30, 0, b.center.z));
+                drop.y = water + 2f;
                 player.Place(drop, Quaternion.identity);
                 for (float end = Time.time + 8, cap = Time.realtimeSinceStartup + 120; Time.time < end && Time.realtimeSinceStartup < cap && !died;) yield return null;
                 Soft(died, $"Falling into the sea beside the castle eliminates the survivor (water {water:F2})");
