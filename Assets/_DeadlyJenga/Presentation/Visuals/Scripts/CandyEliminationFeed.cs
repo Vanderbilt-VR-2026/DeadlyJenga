@@ -8,8 +8,8 @@ namespace DeadlyJenga.Presentation
     internal sealed class CandyEliminationFeed
     {
         const int Capacity = 4;
-        const int PortraitSize = 44;
-        const float Lifetime = 5, Fade = 1.2f;
+        const int PortraitSize = 40;
+        const float Lifetime = 4, Fade = .8f;
         struct Notice
         {
             public MatchPlayerFrame victim, killer;
@@ -39,8 +39,9 @@ namespace DeadlyJenga.Presentation
             this.portraits = portraits;
             for (int i = 0; i < Capacity; i++)
             {
-                var text = CandyHudCards.Create(parent, "Elimination feed", new Vector2(-414, -65 - i * 86),
-                    new Vector2(412, 82), 22, TextAnchor.MiddleLeft);
+                // Top-right stack, newest first, like most multiplayer kill feeds.
+                var text = CandyHudCards.Create(parent, "Elimination feed", new Vector2(430, 112 - i * 82),
+                    new Vector2(380, 76), 21, TextAnchor.MiddleLeft);
                 var panel = text.transform.parent.gameObject;
                 var group = panel.AddComponent<CanvasGroup>();
                 group.blocksRaycasts = group.interactable = false;
@@ -49,12 +50,12 @@ namespace DeadlyJenga.Presentation
                 text.supportRichText = false;
                 text.font=Resources.Load<Font>("Fonts/Fredoka-Bold") ?? text.font;text.fontStyle=FontStyle.Normal;
                 text.lineSpacing=.9f;
-                var action=CandyResultsHud.Label("Elimination action",panel.transform,new Vector2(282,18),new Vector2(53,0),13);
+                var action=CandyResultsHud.Label("Elimination action",panel.transform,new Vector2(262,18),new Vector2(53,-1),13);
                 action.alignment=TextAnchor.MiddleLeft;action.color=CandyHudCards.Accent;
-                var victimName=CandyResultsHud.Label("Elimination victim",panel.transform,new Vector2(282,26),new Vector2(53,-24),22);
+                var victimName=CandyResultsHud.Label("Elimination victim",panel.transform,new Vector2(262,26),new Vector2(53,-22),21);
                 victimName.alignment=TextAnchor.MiddleLeft;victimName.color=text.color;
-                var victim = Portrait(panel.transform, text.font, -170, out var victimInitial);
-                var killer = Portrait(panel.transform, text.font, -170, out var killerInitial);
+                var victim = Portrait(panel.transform, text.font, -160, out var victimInitial);
+                var killer = Portrait(panel.transform, text.font, -160, out var killerInitial);
                 rows[i] = new Row
                 {
                     group = group, message = text, action=action, victimName=victimName, victimPortrait = victim, victimInitial = victimInitial,
@@ -139,9 +140,9 @@ namespace DeadlyJenga.Presentation
                 var notice = notices[notices.Count - 1 - i];
                 bool paired = notice.killer != null;
                 row.group.alpha = Mathf.Clamp01((notice.expires - now) / Fade);
-                row.victimPortrait.rectTransform.anchoredPosition = new Vector2(paired ? -120 : -170, 0);
-                row.message.rectTransform.offsetMin = new Vector2(paired ? 118 : 68, paired ? 48 : 5);
-                row.message.rectTransform.offsetMax = new Vector2(-12, paired ? -8 : -5);
+                row.victimPortrait.rectTransform.anchoredPosition = new Vector2(paired ? -114 : -160, 0);
+                row.message.rectTransform.offsetMin = new Vector2(paired ? 108 : 60, paired ? 46 : 5);
+                row.message.rectTransform.offsetMax = new Vector2(-12, paired ? -3 : -5);
                 row.victimName.gameObject.SetActive(paired);
                 if (row.shownVictim != notice.victim || row.shownKiller != notice.killer)
                 {
@@ -155,7 +156,11 @@ namespace DeadlyJenga.Presentation
                     }
                     else row.message.text = first + "\nwas eliminated";
                     row.action.text=paired?"ELIMINATED":"";
-                    row.group.GetComponent<Image>().color=notice.victim.id==match.LocalActorId?new Color(1,.82f,.81f,.97f):paired&&notice.killer.id==match.LocalActorId?new Color(.72f,1,.87f,.97f):new Color(.96f,.92f,1,.97f);
+                    bool died=notice.victim.id==match.LocalActorId, scored=paired&&notice.killer.id==match.LocalActorId;
+                    var face=row.group.GetComponent<Image>();
+                    face.color=died?new Color(.32f,.07f,.13f,.94f):scored?new Color(.07f,.20f,.17f,.94f):CandyHudCards.Background;
+                    CandyHudCards.Trim(face,died?CandyHudCards.Coral:scored?new Color(.35f,1f,.77f,.95f):new Color(.67f,.36f,.87f,.85f));
+                    row.action.color=died?new Color(1f,.62f,.60f):scored?new Color(.45f,1f,.80f):CandyHudCards.Accent;
                 }
                 row.killerPortrait.gameObject.SetActive(paired);
                 if (paired)
