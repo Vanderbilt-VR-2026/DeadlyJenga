@@ -105,3 +105,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::DeadlyJenga.CandyArt.CandyCrateVisual
   profile: {fileID: 11400000, guid: ff59f1d144f07e146bb9bd2b3651df8c, type: 2}
   authoredNearMesh: {fileID: 4300000, guid: f38c10961d844f74a0ad08c9be011e06, type: 2}
+  tintAuthoredFasteners: 1

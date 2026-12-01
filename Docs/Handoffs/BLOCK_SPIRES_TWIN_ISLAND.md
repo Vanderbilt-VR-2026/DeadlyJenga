@@ -8,7 +8,7 @@ The development map is available in the Lobby's In Development tab in Demo mode 
 - Owner branch: `codex/block-spires-final-sprint`. MAIN publishes the shared target.
 - Twin Island Blender layout SHA-256 `057c5a44f69cffd3829722f64ece32d3a9100226997749804d72324cf8edc57e`.
 - Studio Realism Blender layout and cube art SHA-256 `8e7e4e864718cca75167ff697c3e5cdbf7a67da01720846122d00a0b1f0ee208`.
-- The map stores all 1,582 authored placements, 86 named columns, both crowns, eight east needles and each original palette choice. Vertical breakaway supports reuse Block Spires' existing per-column model. The foundation collider contains the two Blender shoreline meshes, including the neck. The candidate uses a decimated 2,450-triangle Blender candy cube in the existing near-distance visual path, the project candy materials and the Unity coast renderer. Blender-specific lighting and shader graphs remain in the review source.
+- The map stores all 1,582 authored placements, 86 named columns, both crowns, eight east needles and each original palette choice. Vertical breakaway supports reuse Block Spires' existing per-column model. The foundation collider contains the two Blender shoreline meshes, including the neck. The candidate uses a decimated 3,750-triangle Blender candy cube with distinct body, cap and collar surfaces in the existing near-distance visual path, the project candy materials and the Unity coast renderer. Blender-specific lighting and shader graphs remain in the review source.
 - Regeneration provenance: convert Blender world `(x,y,z)` to Unity `(x,z,y)`. Reverse polygon winding unless the Blender object's transform is already reflected. Store cube colors bottom to top by authored `Bearing course`. The sand collider uses 3,680 source triangles across both halves, natural-scale local transforms and map radius centered on X=8.
 
 ## Validation
@@ -16,3 +16,9 @@ The development map is available in the Lobby's In Development tab in Demo mode 
 Static export comparison verified all placements and palettes, all 86 bearing rays, the neck floor continuity, both sets of climb steps and binary vertex/index parity for the two imported meshes. The targeted desktop fixture is `DeadlyJenga.DevTools.Editor.BlockSpiresChecks.RunTwinIsland`. It selects the exact development map through Lobby, enters Game, and checks untouched stand, both climbs and the neck, a player equipment impact, a production Meteor Shower, ocean respawn, repeated rebuild and matched render views. The preexisting 710-cube desktop evidence belongs to job `block-spires-8533cf00`.
 
 Desktop acceptance, Quest load/performance and independent peers are open for the expansion. Keep the approved single-island map until MAIN receives exact runtime evidence and a promotion recommendation.
+
+## First runtime pass
+
+HP job `block-spires-twin-b39e6614` tested `b39e661438aefac665ff3c0a67c33589b3db1f82` and exited 2 with 29 passes and one failed assertion. It verified exact Lobby selection, 0.000 m stand drift, the west 26 m and east 26 m climbs, the walkable neck, player-applied 3.00 m local collapse, 26 bodies moved by the production Meteor Shower with 1,077 supports intact, ocean respawn and both full rebuilds. Three actual PNGs were saved. Initial arrival was sampled in the air at 37.01 m before the drop-in landed. The crown frame was obstructed and the molded studs were too hard to read.
+
+The successor keeps this same layout and physics source. Its fixture observes the untouched drop-in through a grounded landing, refreshes close-range visual detail from each actual shot camera and moves the crown angle clear of the first framing obstruction. The three close-range Blender surfaces now use separate shared materials.

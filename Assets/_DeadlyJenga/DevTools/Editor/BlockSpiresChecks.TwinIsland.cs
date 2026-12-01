@@ -107,8 +107,19 @@ namespace DeadlyJenga.DevTools.Editor
                 "Every authored bearing reaches Twin Island sand");
             Check(layout.All(p => map.PlayableBounds.Contains(map.transform.TransformPoint(p.Position))),
                 "Disaster and playable bounds include every authored cube");
-            Check(player.Alive && player.FootPosition.y > 1 && PlayerHasFloor(player),
-                $"Initial Lobby launch spawn is alive and supported at {player.FootPosition}");
+            var entry = player.FootPosition;
+            bool entryDeath = false;
+            void EntryDeath(GameObject who, GameObject source) { if (who == player.gameObject) entryDeath = true; }
+            GameEvents.Eliminated += EntryDeath;
+            try
+            {
+                float landingDeadline = Time.fixedTime + 5;
+                yield return WaitFor(() => entryDeath || player.Grounded && PlayerHasFloor(player) ||
+                    Time.fixedTime >= landingDeadline, 55, "Lobby drop-in landing");
+                Check(!entryDeath && player.Alive && player.Grounded && player.FootPosition.y > 1 && PlayerHasFloor(player),
+                    $"Lobby drop-in lands live on a supported crown, entry {entry}, feet {player.FootPosition}");
+            }
+            finally { GameEvents.Eliminated -= EntryDeath; }
 
             var stable = map.Bodies.Select(b => b.position).ToArray();
             yield return GameTime(10);
@@ -120,37 +131,7 @@ namespace DeadlyJenga.DevTools.Editor
 
             if (!Application.isBatchMode || SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
             {
-                var visor = player.viewCamera;
-                var crates = map.GetComponentsInChildren<CandyCrateVisual>();
-                bool molded = false;
-                var savedPose = new Pose(visor.transform.position, visor.transform.rotation);
-                var camera = new GameObject("Twin Island matched review camera").AddComponent<Camera>();
-                camera.CopyFrom(visor);
-                camera.enabled = false;
-                try
-                {
-                    void Shot(string name, Vector3 at, Vector3 look, float lens)
-                    {
-                        camera.transform.position = map.transform.TransformPoint(at);
-                        camera.transform.LookAt(map.transform.TransformPoint(look));
-                        camera.fieldOfView = 2 * Mathf.Atan(10.125f / lens) * Mathf.Rad2Deg;
-                        visor.transform.SetPositionAndRotation(camera.transform.position, camera.transform.rotation);
-                        foreach (var crate in crates) crate.Refresh();
-                        molded |= crates.Any(c => c.TryGetComponent<MeshFilter>(out var filter) &&
-                            filter.sharedMesh && filter.sharedMesh.name == "Block Spires Twin Molded Cube");
-                        Capture(camera, "twin-" + name);
-                    }
-                    Shot("aerial", new Vector3(11,31,-30.5f), new Vector3(8,10.5f,0), 17);
-                    Shot("crown", new Vector3(-.6f,28.2f,-.2f), new Vector3(17,20.5f,.4f), 20);
-                    Shot("neck", new Vector3(7,1.35f,-5.8f), new Vector3(10,4,1.5f), 14);
-                }
-                finally
-                {
-                    visor.transform.SetPositionAndRotation(savedPose.position, savedPose.rotation);
-                    foreach (var crate in crates) crate.Refresh();
-                    UnityEngine.Object.Destroy(camera.gameObject);
-                }
-                Check(molded, "The runtime close views use the imported molded candy mesh");
+                yield return MatchedViews(map, player);
             }
 
             bool eliminated = false;
@@ -212,6 +193,61 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(player.Alive && PlayerHasFloor(player), $"Rebuild leaves a live survivor on solid ground at {player.FootPosition}");
             }
             finally { GameEvents.Eliminated -= Death; }
+        }
+
+        static IEnumerator MatchedViews(CastleGenerator map, CastleSurvivor player)
+        {
+            var visor = player.viewCamera;
+            string oldTag = visor.tag;
+            var actorVisuals = player.GetComponentsInChildren<Renderer>().Where(r => r.enabled).ToArray();
+            var crates = map.GetComponentsInChildren<CandyCrateVisual>();
+            var camera = new GameObject("Twin Island matched review camera").AddComponent<Camera>();
+            camera.CopyFrom(visor);
+            camera.depth = visor.depth - 1;
+            visor.tag = "Untagged";
+            camera.tag = "MainCamera";
+            camera.enabled = true;
+            foreach (var actorVisual in actorVisuals) actorVisual.enabled = false;
+            try
+            {
+                IEnumerator Shot(string name, Vector3 at, Vector3 look, float lens)
+                {
+                    camera.transform.position = map.transform.TransformPoint(at);
+                    camera.transform.LookAt(map.transform.TransformPoint(look));
+                    camera.fieldOfView = 2 * Mathf.Atan(10.125f / lens) * Mathf.Rad2Deg;
+
+                    float ready = Time.unscaledTime + .45f;
+                    while (Time.unscaledTime < ready) yield return null;
+                    foreach (var crate in crates) crate.Refresh();
+                    yield return null;
+                    var ray = camera.ViewportPointToRay(new Vector3(.5f, .5f, 0));
+                    var blockers = Array.ConvertAll(UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None)
+                        .Where(r => r.enabled && r.bounds.IntersectRay(ray,out float distance) && distance < 1)
+                        .Take(8).ToArray(), r => r.name);
+                    Debug.Log($"Twin Island camera {name} near center: {string.Join(", ", blockers)}");
+                    if (name == "neck")
+                    {
+                        int detailed = crates.Count(crate => Vector3.Distance(crate.transform.position, camera.transform.position) < 4 &&
+                            crate.TryGetComponent<MeshFilter>(out var filter) && filter.sharedMesh &&
+                            filter.sharedMesh.name == "Block Spires Twin Molded Cube" && crate.TryGetComponent<MeshRenderer>(out var renderer) &&
+                            renderer.sharedMaterials.Length == 3 && !renderer.forceRenderingOff);
+                        Check(detailed >= 3, $"Near neck renders rounded studs and separate candy materials on {detailed} visible-ready cubes");
+                    }
+                    Capture(camera, "twin-" + name);
+                }
+
+                yield return Shot("aerial", new Vector3(11,31,-30.5f), new Vector3(8,10.5f,0), 17);
+                yield return Shot("crown", new Vector3(.75f,28.7f,-.2f), new Vector3(17,20.5f,.4f), 20);
+                yield return Shot("neck", new Vector3(7,1.35f,-5.8f), new Vector3(10,4,1.5f), 14);
+            }
+            finally
+            {
+                foreach (var actorVisual in actorVisuals) if (actorVisual) actorVisual.enabled = true;
+                camera.tag = "Untagged";
+                camera.enabled = false;
+                visor.tag = oldTag;
+                UnityEngine.Object.Destroy(camera.gameObject);
+            }
         }
 
         static bool PlayerHasFloor(CastleSurvivor player)

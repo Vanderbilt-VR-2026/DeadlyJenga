@@ -1,6 +1,5 @@
 using System;
 using System.Collections;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using DeadlyJenga.CastlePrototype;
@@ -40,7 +39,10 @@ namespace DeadlyJenga.DevTools.Editor
                 throw new InvalidOperationException("Disaster validator unavailable.");
             var cube = AssetDatabase.LoadAssetAtPath<Mesh>(ProjectPath.Find(twin ? "Block Spires Twin Molded Cube.asset" : "Block Spires Molded Cube.asset"));
             var beach = AssetDatabase.LoadAssetAtPath<Mesh>(ProjectPath.Find(twin ? "Block Spires Twin Sandbank.asset" : "Block Spires Sandbank.asset"));
-            if (!cube || cube.GetIndexCount(0) != (twin ? 7350 : 7050) || !beach || beach.GetIndexCount(0) != (twin ? 11040 : 5520))
+            bool validCube = cube && (twin
+                ? cube.subMeshCount == 3 && Enumerable.Range(0, 3).Sum(i => (long)cube.GetIndexCount(i)) >= 10800
+                : cube.GetIndexCount(0) == 7050);
+            if (!validCube || !beach || beach.GetIndexCount(0) != (twin ? 11040 : 5520))
                 throw new InvalidOperationException("Could not import the approved Blender meshes.");
             SessionState.SetString(Key + "Scenes", JsonUtility.ToJson(new Scenes { values = scenes }));
             SessionState.SetBool(Key + "Twin", twin);
