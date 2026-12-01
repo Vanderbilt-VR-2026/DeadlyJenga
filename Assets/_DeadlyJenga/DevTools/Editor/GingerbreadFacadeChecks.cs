@@ -1,6 +1,6 @@
 using System;
 using System.Collections;
-using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
@@ -31,8 +31,21 @@ namespace DeadlyJenga.DevTools.Editor
             new("Lantern Lofts", new Vector3(15.5480f, .052f, -2.5936f), 201, 4.8f),
         };
 
+        static Dictionary<string, Vector3> facadePivots;
+
+        static Vector3 FacePoint(GingerbreadPiece host, Vector3 authored) =>
+            host.transform.TransformPoint(authored - facadePivots[host.name]);
+
+        static GingerbreadPiece StoryHost(GingerbreadKingdom map, FacadeBuilding building, int storey)
+        {
+            string name = $"{building.Name} | solid shell {storey:D2} | body ";
+            return Pieces(map).Single(p => p.name == building.Name || p.name.StartsWith(name, StringComparison.Ordinal));
+        }
+
         static IEnumerator AuditFacades(CastlePlaySession session, GingerbreadKingdom map)
         {
+            var layout = JsonUtility.FromJson<AuditLayout>(Resources.Load<TextAsset>("GingerbreadPhysicsTown").text);
+            facadePivots = layout.bodies.ToDictionary(b => b.name, b => b.p);
             var survivor = session.Survivor();
             var saved = new Pose(survivor.transform.position, survivor.transform.rotation);
             try
@@ -66,8 +79,10 @@ namespace DeadlyJenga.DevTools.Editor
         static IEnumerator ApproachFacade(CastleSurvivor survivor, GingerbreadKingdom map, FacadeBuilding building,
             string label, Vector3 target, Vector3 localDirection, bool opening, bool capture)
         {
-            Vector3 wall = building.Point(map, target);
-            Vector3 direction = map.transform.TransformDirection(building.Direction(localDirection)).normalized;
+            var wallHost = StoryHost(map, building, target.y > 2 ? 2 : 1);
+            Vector3 wall = FacePoint(wallHost, building.Origin + building.Direction(target));
+            Vector3 direction = Vector3.ProjectOnPlane(wallHost.transform.TransformDirection(
+                building.Direction(localDirection)), Vector3.up).normalized;
             Vector3 initial = wall - direction * 1.05f;
             survivor.Place(initial + Vector3.up * .05f, Quaternion.LookRotation(direction));
             yield return Wait(.22f);
@@ -82,8 +97,9 @@ namespace DeadlyJenga.DevTools.Editor
             var approachRay = new Ray(start + Vector3.up * 1.24f, direction);
             var hits = Physics.RaycastAll(approachRay.origin, direction, 1.95f, mask, QueryTriggerInteraction.Ignore);
             var contact = hits.OrderBy(h => h.distance).FirstOrDefault();
-            bool host = contact.collider && contact.collider.attachedRigidbody &&
-                contact.collider.attachedRigidbody.name.StartsWith(building.Name, StringComparison.Ordinal);
+            bool host = contact.collider && contact.collider.attachedRigidbody == wallHost.Body;
+            var hitInHost = host ? wallHost.transform.InverseTransformPoint(contact.point) : Vector3.zero;
+            var normalInHost = host ? wallHost.transform.InverseTransformDirection(contact.normal) : Vector3.zero;
             var driver = new StreetWalkDriver { direction = direction };
             var prior = survivor.InputDriver;
             bool suspended = survivor.InputSuspended, driven = survivor.externallyDriven;
@@ -109,14 +125,14 @@ namespace DeadlyJenga.DevTools.Editor
             float cross = Vector3.Dot(finish - wall, direction);
             float travel = Vector3.Dot(finish - start, direction);
             string first = contact.collider ? (contact.collider.attachedRigidbody ? contact.collider.attachedRigidbody.name : contact.collider.name) : "none";
-            RaycastHit live = default;
-            bool face = host && contact.collider.Raycast(approachRay, out live, 1.95f);
-            float surfaceOffset = face ? Vector3.Dot(live.point - wall, direction) : float.NaN;
-            float pastSurface = face ? Vector3.Dot(finish - live.point, direction) : float.NaN;
+            bool face = host && contact.collider.enabled;
+            var livePoint = wallHost.transform.TransformPoint(hitInHost);
+            float surfaceOffset = face ? Vector3.Dot(livePoint - wall, direction) : float.NaN;
+            float pastSurface = face ? Vector3.Dot(finish - livePoint, direction) : float.NaN;
             Line($"FACADE MOTOR {label}: {start} -> {finish}; travel={travel:F3} cross={cross:F3} " +
                 $"input={driver.reads} first={first} liveFaceOffset={surfaceOffset:F3} pastLiveFace={pastSurface:F3}");
             bool validGround = Mathf.Abs(start.y - initial.y) < .32f && Mathf.Abs(finish.y - initial.y) < .38f;
-            bool stoppedAtFace = face && Vector3.Dot(live.normal, direction) < -.5f &&
+            bool stoppedAtFace = face && Vector3.Dot(wallHost.transform.TransformDirection(normalInHost), direction) < -.5f &&
                 Mathf.Abs(surfaceOffset) < .5f && travel > .25f && pastSurface < -.03f;
             AuditCheck(driver.reads > 2 && AliveNow(survivor) && validGround &&
                 (opening ? cross > .35f : stoppedAtFace),
@@ -134,8 +150,9 @@ namespace DeadlyJenga.DevTools.Editor
             };
             foreach (var (name, position, normal) in sampleFaces)
             {
-                var from = building.Point(map, position);
-                var n = map.transform.TransformDirection(building.Direction(normal));
+                var host = StoryHost(map, building, position.y > 2 ? 2 : 1);
+                var from = FacePoint(host, building.Origin + building.Direction(position));
+                var n = host.transform.TransformDirection(building.Direction(normal));
                 bool exterior = SolidFaceOnRay(map, building.Name, from + n * .48f, -n, .94f);
                 bool interior = SolidFaceOnRay(map, building.Name, from - n * .48f, n, .94f);
                 Line($"FACADE FACES {label}-{name}: outside={exterior} inside={interior}");
@@ -144,9 +161,9 @@ namespace DeadlyJenga.DevTools.Editor
             if (!FacadeOnly && building.Name != "Evergreen Court")
             {
                 float roofBase = building.Name == "Peppermint Stack" ? 11.10f : 13.32f;
-                var center = building.Point(map, new Vector3(1, roofBase + .65f, 2.90f));
-                var normal = map.transform.TransformDirection(building.Direction(Vector3.forward)).normalized;
                 var host = Pieces(map).Single(p => p.name.StartsWith(building.Name + " | baked roof", StringComparison.Ordinal));
+                var center = FacePoint(host, building.Origin + building.Direction(new Vector3(1, roofBase + .65f, 2.90f)));
+                var normal = host.transform.TransformDirection(building.Direction(Vector3.forward)).normalized;
                 bool covered = true;
                 foreach (int side in new[] { -1, 1 })
                 {
@@ -200,8 +217,8 @@ namespace DeadlyJenga.DevTools.Editor
         static void AuditSolidSurface(GingerbreadKingdom map, GingerbreadPiece host, string label,
             Vector3 position, Vector3 localNormal)
         {
-            var center = map.transform.TransformPoint(position);
-            var normal = map.transform.TransformDirection(localNormal).normalized;
+            var center = FacePoint(host, position);
+            var normal = host.transform.TransformDirection(localNormal).normalized;
             bool covered = true;
             foreach (int side in new[] { -1, 1 })
             {
