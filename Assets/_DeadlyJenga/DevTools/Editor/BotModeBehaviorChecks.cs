@@ -48,6 +48,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void Run()=>Begin(new Request());
         public static void RunInfectionBatch() => RunModeBatch(GameModeKind.Infection);
         public static void RunCaptureFlagBatch() => RunModeBatch(GameModeKind.CaptureFlag);
+        public static void RunHillBatch() => RunModeBatch(GameModeKind.KingOfHill);
+        public static void RunBlockControlBatch() => RunModeBatch(GameModeKind.BlockControl);
 
         static void RunModeBatch(GameModeKind mode)
         {
@@ -56,6 +58,9 @@ namespace DeadlyJenga.DevTools.Editor
             if (Enumerable.Range(0, UnityEngine.SceneManagement.SceneManager.sceneCount)
                 .Any(i => UnityEngine.SceneManagement.SceneManager.GetSceneAt(i).isDirty))
                 throw new InvalidOperationException("Save edited scenes first.");
+            NpcFixtureEvidence.Begin(Key+"Evidence","NpcMode"+mode);
+            var original=EditorSceneManager.GetSceneManagerSetup();
+            SessionState.SetString(Key+"OriginalBatchScenes",JsonUtility.ToJson(new Scenes{scenes=original}));
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
             Begin(new Request { bots = 6, maxSeconds = 100, modes = new[] { mode } });
             SessionState.SetBool(Key + "SingleModeBatch", true);
@@ -288,7 +293,16 @@ namespace DeadlyJenga.DevTools.Editor
             if (SessionState.GetBool(Key + "SingleModeBatch", false))
             {
                 SessionState.EraseBool(Key + "SingleModeBatch");
+                var original=JsonUtility.FromJson<Scenes>(SessionState.GetString(Key+"OriginalBatchScenes",""));
+                if(original.scenes.Length==1 && string.IsNullOrEmpty(original.scenes[0].path))
+                    EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
+                else if(original.scenes.Length>0) EditorSceneManager.RestoreSceneManagerSetup(original.scenes);
+                same &= EditorSceneManager.GetSceneManagerSetup().Select(s=>s.path).SequenceEqual(original.scenes.Select(s=>s.path));
+                File.AppendAllText(Report,(same?"PASS ":"FAIL ")+"Restored editor scene list captured before the batch opened Game.\n");
                 int code = same && SessionState.GetInt(Key + "Failures", 1) == 0 ? 0 : 1;
+                File.Copy(Report,NpcFixtureEvidence.Output(Key+"Evidence","BotModeBehaviors.txt"),true);
+                if(File.Exists(Csv))File.Copy(Csv,NpcFixtureEvidence.Output(Key+"Evidence","BotModeBehaviors.csv"),true);
+                NpcFixtureEvidence.Announce(Key+"Evidence","end code="+code);
                 if (string.IsNullOrEmpty(SessionState.GetString("DJWarm.id", ""))) EditorApplication.Exit(code);
                 else
                 {
