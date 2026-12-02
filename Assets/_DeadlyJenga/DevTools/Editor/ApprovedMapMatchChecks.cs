@@ -32,6 +32,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunCastleArrivalAndRespawn() => Start("mode-walled-castle::arrival");
         public static void RunNewMaps() => Start("mode-twin-caldera", "mode-gingerbread-kingdom", "mode-shrine-city");
         public static void RunModeExamples() => Start("mode-twin-caldera:survival", "mode-shrine-city:survival", "mode-shrine-city:hill");
+        public static void RunDenseMapProfiles() => Start("mode-shrine-city:survival:profile", "mode-walled-castle::arrival");
         public static void RunFinalGaps() => Start("mode-gingerbread-kingdom::move", "mode-walled-castle::hazards");
         public static void RunPileupMaterialHazards() => Start("block-spires::material-hazards");
         public static void RunNeedlefrost() => Start("mode-needlefrost-keep");
@@ -230,6 +231,11 @@ namespace DeadlyJenga.DevTools.Editor
             if (mode != null)
             {
                 Check(session.Modes.Rules.mode == MatchModeRuntime.ParseMode(mode), "mode rules reached the live match");
+                if (scope == "profile")
+                {
+                    yield return DenseWavePerformance.SampleTimings(Report, "bushido-survival-editor", 12, world.Blocks);
+                    Note($"Profile complete at elapsed={session.Modes.Frame.elapsed:F2}s, bodies={world.Blocks.Count}");
+                }
                 if (mode == "hill")
                     Check(bounds.Contains(session.Modes.Frame.hill), "King of the Hill objective is within the live arena");
                 bool warned = false, triggered = false;
