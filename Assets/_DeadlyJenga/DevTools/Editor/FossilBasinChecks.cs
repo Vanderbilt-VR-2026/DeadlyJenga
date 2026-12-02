@@ -392,6 +392,13 @@ namespace DeadlyJenga.DevTools.Editor
                         Check(emitters.Any(s => !s.loop && s.spatialBlend == 1 && s.clip.name == "Island antiphony") &&
                             emitters.Any(s => !s.loop && s.spatialBlend == 1 && s.clip.name == "Blackwater entry"),
                             "offshore calls and entry impact have spatial clips");
+                        var cue = DeadlyJenga.CandyAudio.CandyAudioDefaults.Find(DeadlyJenga.CandyAudio.CandySound.LastLightOverTheBasin);
+                        var score = cue?.variants?.FirstOrDefault();
+                        var engine = DeadlyJenga.CandyAudio.CandyAudioEngine.Instance;
+                        Check(score && score.channels == 2 && Mathf.Abs(score.length - 180f) < .05f &&
+                            engine && engine.GetComponentsInChildren<AudioSource>().Any(s => s.clip == score && s.loop && s.isPlaying) &&
+                            emitters.Any(s => s.loop && s.isPlaying),
+                            "full Fire in the Sky loops concurrently with the map ambience");
                         var water=map.gameObject.scene.GetRootGameObjects()
                             .SelectMany(root=>root.GetComponentsInChildren<DeadlyJenga.CandyArt.CandyOceanSurface>())
                             .FirstOrDefault(o=>o.GetComponent<Renderer>().sharedMaterial==decor.tar);

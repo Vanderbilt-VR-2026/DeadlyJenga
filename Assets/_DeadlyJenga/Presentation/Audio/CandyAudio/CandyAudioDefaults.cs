@@ -11,9 +11,10 @@ namespace DeadlyJenga.CandyAudio
         {
             if (sound == CandySound.LastLightOverTheBasin)
             {
+                // Keep the original resource key and cue ID for existing banks.
                 var clip = Resources.Load<AudioClip>("CandyAudio/Extinction/Last Light Over the Basin");
                 return clip ? new CandyAudioCue { sound = sound, variants = new[] { clip }, bus = CandyBus.Music,
-                    loop = true, volume = .68f, pitch = Vector2.one, priority = 85 } : null;
+                    displayName = "Fire in the Sky", loop = true, volume = .68f, pitch = Vector2.one, priority = 85 } : null;
             }
             if (CandyTsunamiSounds.Contains(sound))
             {

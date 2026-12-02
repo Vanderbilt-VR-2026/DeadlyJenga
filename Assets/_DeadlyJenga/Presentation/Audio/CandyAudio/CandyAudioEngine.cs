@@ -156,7 +156,9 @@ namespace DeadlyJenga.CandyAudio
                     if(selected==null)return;
                 }
                 if(!Prepare(selected,cue,owner.position,local,pitch))return;
-                selected.owner=id;selected.follow=owner;selected.gain=0;selected.source.volume=0;selected.source.loop=true;selected.source.time=Random.Range(0,Mathf.Max(0,selected.source.clip.length-.05f));selected.source.Play();
+                selected.owner=id;selected.follow=owner;selected.gain=0;selected.source.volume=0;selected.source.loop=true;
+                selected.source.time = sound == CandySound.LastLightOverTheBasin ? 0 : Random.Range(0, Mathf.Max(0, selected.source.clip.length - .05f));
+                selected.source.Play();
 #if UNITY_EDITOR
                 SoundPlayed?.Invoke(cue.sound,selected.source.clip);
 #endif
