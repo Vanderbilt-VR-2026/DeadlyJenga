@@ -18,6 +18,15 @@ namespace DeadlyJenga.CandyAudio
 
         static readonly Spec[] Specs =
         {
+            S(CandySound.LowGravityWarning,   "AntiGravity", "Warning",   1, .75f, 3, 90, 29, 1, 1f),
+            S(CandySound.LowGravityOnset,     "AntiGravity", "Onset",     1, .85f, 8, 100, 26, 1, 1f),
+            S(CandySound.LowGravityHum,       "AntiGravity", "Field",     1, 1f,   6,  70, 54, 1, .1f, true),
+            S(CandySound.LowGravityBlockLift, "AntiGravity", "BlockLift", 1, .65f, 3,  27, 62, 2, .27f),
+            S(CandySound.LowGravityJump,      "AntiGravity", "Jump",      1, .75f, 3,  28, 44, 2, .2f),
+            S(CandySound.LowGravityBlockPass, "AntiGravity", "BlockPass", 1, .7f,  3,  16, 52, 2, .35f),
+            S(CandySound.LowGravityBlockBump, "AntiGravity", "BlockBump", 1, .72f, 3,  24, 58, 2, .22f),
+            S(CandySound.LowGravityRestore,   "AntiGravity", "Restore",   1, .8f,  8, 100, 26, 1, 1f),
+            S(CandySound.LowGravityLanding,   "AntiGravity", "Landing",   1, .8f,  4,  36, 44, 2, .22f),
             S(CandySound.VampireSizzle, "Vampire", "SunBurn", 1, .75f, 1, 15, 32, 1, .1f, true),
             S(CandySound.VampireShade, "Vampire", "ShadeRelief", 1, .75f, 1, 15, 31, 1, .3f),
             S(CandySound.FrostOnset,       "Icey", "Onset",       1, .85f, 7, 100, 25, 1, 2f),

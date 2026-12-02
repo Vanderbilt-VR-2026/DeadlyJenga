@@ -58,7 +58,10 @@ namespace DeadlyJenga.CandyAudio
         {
             float deadline=Time.unscaledTime+remaining;
             if(string.Equals(lastWarning,kind,StringComparison.OrdinalIgnoreCase)&&Mathf.Abs(deadline-lastWarningAt)<1.5f)return true;
-            if(!engine.Play(CandySound.DisasterWarningTone,engine.Listener.position,.86f,GetInstanceID(),local:true))return false;
+            var cue=string.Equals(kind,"AntiGravity",StringComparison.OrdinalIgnoreCase)&&
+                engine.TryGetCue(CandySound.LowGravityWarning,out _)
+                ? CandySound.LowGravityWarning : CandySound.DisasterWarningTone;
+            if(!engine.Play(cue,engine.Listener.position,.86f,GetInstanceID(),local:true))return false;
             lastWarning=kind;
             lastWarningAt=deadline;
             return true;

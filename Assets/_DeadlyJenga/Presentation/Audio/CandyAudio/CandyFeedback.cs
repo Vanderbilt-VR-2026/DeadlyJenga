@@ -120,6 +120,10 @@ namespace DeadlyJenga.CandyAudio
             var session=Services.Session;
             bool sameSession=BeginDisasterScan(e,session);
             seen.Clear();hazardCounts.Clear();
+            lowGravityBounds.Clear();
+            bool gravityAnnounced=false;
+            float gravityGain=0;
+            Transform gravityAnchor=null;
             bool rewinding=Services.Rewind?.Rewinding==true,sunExposed=false,sunShaded=false;
             foreach(var source in DisasterStates.Active)
             {
@@ -181,17 +185,28 @@ namespace DeadlyJenga.CandyAudio
                     target.started=true;
                     if(target.warned||f.age<1)PlayDisasterArrival(e,kind,anchor.position);
                 }
+                if(kind=="AntiGravity")
+                {
+                    float reduction=f.values!=null&&f.values.Length>=2?1-Mathf.Clamp(f.values[0],.05f,1):0;
+                    if(reduction>0)
+                    {
+                        lowGravityBounds.Add(new Bounds(f.center,f.size+Vector3.one*10));
+                        gravityAnnounced|=target.warned||f.age<1;
+                        float gain=(.22f+.65f*proximity)*reduction;
+                        if(gain>gravityGain){gravityGain=gain;gravityAnchor=anchor;}
+                    }
+                    continue;
+                }
                 if(kind=="AcidRain"){AcidRain(e,target,f,proximity);continue;}
                 if(kind=="Vampire")
                 {
                     sunExposed|=VampireExposed(f,out bool shaded);
                     sunShaded|=shaded;
                 }
-                CandySound? sound=f.kind=="Tornado"?CandySound.CycloneWind:f.kind=="Earthquake"?CandySound.EarthRumble:f.kind=="Fire"?CandySound.FireCrackle:f.kind=="Icey"?CandySound.FrostCreak:f.kind=="AntiGravity"?CandySound.LowGravityHum:f.kind=="PowerOutage"?CandySound.OutageHum:null;
+                CandySound? sound=f.kind=="Tornado"?CandySound.CycloneWind:f.kind=="Earthquake"?CandySound.EarthRumble:f.kind=="Fire"?CandySound.FireCrackle:f.kind=="Icey"?CandySound.FrostCreak:f.kind=="PowerOutage"?CandySound.OutageHum:null;
                 float intensity=f.kind=="Tornado"?.5f+.5f*ferocity:1;
                 if(f.values!=null&&f.values.Length>0)
                 {
-                    if(f.kind=="AntiGravity")intensity=Mathf.Clamp01(1-f.values[0])*.45f;
                     if(f.kind=="Earthquake")intensity=Mathf.Clamp01(f.values[0]/25);
                     if(f.kind=="Icey")intensity=Mathf.Clamp01(f.values[0])*.55f;
                 }
@@ -201,6 +216,7 @@ namespace DeadlyJenga.CandyAudio
                 if(proximity>.1f&&(f.kind=="Tornado"||f.kind=="Earthquake"))Pulse(proximity*.17f,.12f);
                 if(kind=="MeteorShower"||kind=="PlanetKillerMeteor")MeteorFlybys(e,key,f);
             }
+            UpdateLowGravityAudio(e,gravityAnchor,gravityGain,gravityAnnounced,sameSession);
             EndDisasterScan(e,rewinding,sunExposed,sunShaded,sameSession);
             expired.Clear();foreach(var pair in anchors)if(!seen.Contains(pair.Key))expired.Add(pair.Key);
             foreach(var key in expired)
