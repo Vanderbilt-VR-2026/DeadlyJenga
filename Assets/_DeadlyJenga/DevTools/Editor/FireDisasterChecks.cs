@@ -141,6 +141,17 @@ namespace DeadlyJenga.DevTools.Editor
             var receiverObject=new GameObject("Fire snapshot receiver");var receiver=receiverObject.AddComponent<CastleFusionSession>();receiver.enabled=false;
             Call(receiver,"ReceiveDisasters",wire);Check(DisasterStates.Active.Any(s=>!ReferenceEquals(s,scars)&&s.Capture()?.residualOnly==true&&s.Capture().burns.Length==3),"Production receiver reconstructs charred surfaces for late joiners");Call(receiver,"ResetDisasters");
             bool rejected=false;try{var bad=new DisasterFrame{kind="Fire",burns=new[]{new BlockBurnFrame{block=0,flameRemaining=999}}};Call(receiver,"ReceiveDisasters",CastleFusionWire.Compress(System.Text.Encoding.UTF8.GetBytes(JsonUtility.ToJson(new Packet{frames=new[]{bad}}))));}catch(TargetInvocationException e){rejected=e.InnerException is InvalidDataException;}Check(rejected,"Out-of-range remote burn times are rejected");
+            for(int i=0;i<3;i++)scars.Scorch(i,0);
+            var cooled=scars.Capture();
+            yield return null;
+            var later=scars.Capture();
+            Check(ReferenceEquals(cooled.burns,later.burns) && later.sampledAt>cooled.sampledAt &&
+                later.burns.Length==3 && later.burns.All(b=>b.smokeRemaining==0),
+                "Cold fire scars share the final block list across frames with current snapshot time");
+            scars.Scorch(seed,5);
+            Check(!ReferenceEquals(cooled.burns,scars.Capture().burns) && cooled.burns.All(b=>b.smokeRemaining==0) &&
+                scars.Capture().burns.Any(b=>b.block==seed && b.smokeRemaining>0),
+                "A new scorch resumes smoke without mutating a retained cold snapshot");
             var replacement=Clone(0);Object.Destroy(world.blocks[0].gameObject);world.blocks[0]=replacement;Physics.SyncTransforms();Check(scars.Capture()==null,"Map rebuild clears burned surface state");
             var finite=Object.Instantiate(prefab).GetComponent<FireHazard>();Value("neverEnd",0);finite.Configure(settings);finite.Begin();Advance(finite,.04f);int sourceId=finite.Capture().blocks[0],targetId=(sourceId+1)%3;
             world.blocks[targetId].transform.position=fixture.transform.position+new Vector3(100,2,0);Physics.SyncTransforms();Set(finite,"age",4f);Beside(targetId,sourceId);Advance(finite,1);
