@@ -22,6 +22,7 @@ namespace DeadlyJenga.DevTools.Editor
         const string Failed = "NpcMapReachabilityAudit.Failed";
         const string FinishedMap = "NpcMapReachabilityAudit.FinishedMap";
         const string Actors = "NpcMapReachabilityAudit.Actors";
+        const string ExtendedActorOrigin = "NpcMapReachabilityAudit.ExtendedActorOrigin";
         const string BatchStarted = "NpcMapReachabilityAudit.BatchStarted";
         const int ColumnsPerAxis = 24;
         const int ColumnsPerFrame = 64;
@@ -50,6 +51,7 @@ namespace DeadlyJenga.DevTools.Editor
         static double began;
         static bool configured, geometryOutputSaved;
         static bool actorPhase, actorCases;
+        static string extendedActorOrigin;
         static readonly List<Support> Supports = new List<Support>(1024);
         static List<int>[] supportedCells;
         static readonly List<string> ColumnRows = new List<string>(576);
@@ -83,6 +85,7 @@ namespace DeadlyJenga.DevTools.Editor
                     geometryOutputSaved = false;
                     actorPhase = false;
                     actorCases = SessionState.GetBool(Actors, false);
+                    extendedActorOrigin = SessionState.GetString(ExtendedActorOrigin, "");
                     began = EditorApplication.timeSinceStartup;
                     EditorApplication.update += Tick;
                 }
@@ -102,6 +105,19 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunRepresentativeBatch() => Begin(new[] { "mode-tiki-resort", "mode-territory" });
         public static void RunRepresentativeActorBatch() => Begin(new[] { "mode-tiki-resort", "mode-territory" }, true);
+
+        public static void RunBreakwaterLongRoutesBatch() => Begin(new[] { "breakwater-village" }, true,
+            extendedOrigin: "registered-safe-spawn");
+        public static void RunTidewayLongRoutesBatch() => Begin(new[] { "epic-tideway" }, true,
+            extendedOrigin: "registered-safe-spawn");
+        public static void RunDoubleLoopLongRoutesBatch() => Begin(new[] { "epic-double-loop" }, true,
+            extendedOrigin: "registered-safe-spawn");
+        public static void RunDoubleLoopLocalLongRoutesBatch() => Begin(new[] { "epic-double-loop" }, true,
+            extendedOrigin: "actual-local-foot-position");
+        public static void RunLanternRavineLongRoutesBatch() => Begin(new[] { "epic-lantern-ravine" }, true,
+            extendedOrigin: "registered-safe-spawn");
+        public static void RunCanopyBoroughLongRoutesBatch() => Begin(new[] { "epic-canopy-borough" }, true,
+            extendedOrigin: "registered-safe-spawn");
 
         // The shared worker invokes parameterless editor methods. The current catalog fits in these four-map parts.
         public static void RunCatalogPart01() => RunPart(0);
@@ -157,7 +173,7 @@ namespace DeadlyJenga.DevTools.Editor
             throw new ArgumentException($"{name} requires an integer.");
         }
 
-        static void Begin(string[] ids, bool runActors = false, ExhaustiveSelection exhaustive = null)
+        static void Begin(string[] ids, bool runActors = false, ExhaustiveSelection exhaustive = null, string extendedOrigin = "")
         {
             RequireBatchEditor();
             var catalog = Catalog();
@@ -171,6 +187,9 @@ namespace DeadlyJenga.DevTools.Editor
             if (runActors) StartActorOutput();
             StartExhaustiveOutput(exhaustive);
             SessionState.SetBool(Actors, runActors);
+            SessionState.SetString(ExtendedActorOrigin, extendedOrigin);
+            if (extendedOrigin.Length > 0)
+                Append($"LONG ACTOR REPLAY origin={extendedOrigin} simulatedLimit={LongActorSimLimitSeconds}s caseWallLimit={LongActorWallLimitSeconds}s. Only sampled destinations outside the standard simulation budget are replayed.");
             SessionState.SetFloat(BatchStarted, (float)EditorApplication.timeSinceStartup);
             SessionState.SetString(Selection, string.Join("\n", ids));
             SessionState.SetInt(Index, 0);
@@ -268,7 +287,7 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     bool expired = BatchSeconds >= BatchLimitSeconds;
                     if (expired) SessionState.SetBool(Failed, true);
-                    TickActorTrials(expired ? ActorMapLimitSeconds : seconds);
+                    TickActorTrials(expired ? SelectedActorMapLimitSeconds : seconds);
                     return;
                 }
                 if (BatchSeconds >= BatchLimitSeconds) throw new TimeoutException("Catalog audit exceeded its batch wall-clock budget.");

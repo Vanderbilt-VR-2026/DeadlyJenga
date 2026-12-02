@@ -14,7 +14,13 @@ namespace DeadlyJenga.DevTools.Editor
     {
         const double ActorMapLimitSeconds = 90;
         const double ActorWallLimitSeconds = 28;
+        const float ActorSimLimitSeconds = 24;
+        const double LongActorMapLimitSeconds = 450;
+        const double LongActorWallLimitSeconds = 125;
+        const float LongActorSimLimitSeconds = 90;
         const float StableArrivalSeconds = .2f;
+        static bool LongActorReplay => !string.IsNullOrEmpty(extendedActorOrigin);
+        static double SelectedActorMapLimitSeconds => LongActorReplay ? LongActorMapLimitSeconds : ActorMapLimitSeconds;
         static string ActorOutput => NpcFixtureEvidence.Output(Evidence, "NpcMapActorRoutes.csv");
         static string ActorTrace => NpcFixtureEvidence.Output(Evidence, "NpcMapActorTrace.txt");
         static readonly List<ActorTrial> Trials = new List<ActorTrial>(6);
@@ -29,6 +35,8 @@ namespace DeadlyJenga.DevTools.Editor
         static string closestSupport;
         static bool routeStartedMoving, closestGrounded;
         static bool leftDirectedCorridor;
+        static Vector3 lastMotionPoint;
+        static float lastMotionAt, lastApproachAt, approachDistance, longestStill, longestWithoutApproach;
 
         sealed class ActorTrial
         {
@@ -124,6 +132,11 @@ namespace DeadlyJenga.DevTools.Editor
         static bool BeginActorTrials()
         {
             if (exhaustiveSelection != null) PrepareExhaustiveWindow();
+            if (LongActorReplay)
+            {
+                Trials.RemoveAll(trial => trial.originKind != extendedActorOrigin || trial.seconds <= ActorSimLimitSeconds);
+                Append($"LONG ACTOR PLAN {selected.id} origin={extendedActorOrigin} replayCases={Trials.Count}");
+            }
             if (Trials.Count > 0) return true;
             Append($"ACTOR SUMMARY {selected.id} planned=0 pass=0 fail=0 unresolved=0 supportsWithArrival=0/{Supports.Count}; no qualified spawn-to-destination sample.");
             return false;
@@ -131,7 +144,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void TickActorTrials(double mapAge)
         {
-            if (mapAge >= ActorMapLimitSeconds)
+            if (mapAge >= SelectedActorMapLimitSeconds)
                 while (trialIndex < Trials.Count) RecordActorTrial("unresolved", "Map actor phase exceeded its wall-time budget.");
             if (trialIndex >= Trials.Count)
             {
@@ -150,7 +163,7 @@ namespace DeadlyJenga.DevTools.Editor
                     RecordActorTrial("fail", "Bot despawned after route start.");
                     return;
                 }
-                if (trial.seconds > 24)
+                if (trial.seconds > (LongActorReplay ? LongActorSimLimitSeconds : ActorSimLimitSeconds))
                 {
                     RecordActorTrial("unresolved", "Route needs more simulated walking time than the requested case budget permits.");
                     return;
@@ -197,12 +210,20 @@ namespace DeadlyJenga.DevTools.Editor
                     routeStartedMoving = true;
                     actorStarted = EditorApplication.timeSinceStartup;
                     routeStarted = nextActorTrace = Time.time;
+                    if (LongActorReplay)
+                    {
+                        lastMotionPoint = runner.transform.position;
+                        approachDistance = Vector3.Distance(lastMotionPoint, goal.feet);
+                        lastMotionAt = lastApproachAt = routeStarted;
+                        longestStill = longestWithoutApproach = 0;
+                    }
                 }
                 else if (wallElapsed >= 4 || Time.time - routeStarted >= 2)
                     RecordActorTrial("unresolved", "Bot did not settle on the independently sampled starting support.");
                 return;
             }
             float distance = Vector3.Distance(runner.transform.position, goal.feet);
+            if (LongActorReplay) ObserveLongRoute(distance);
             if (trial.checkDirectedEdge && !InDirectedCorridor(trial.origin, goal.feet, runner.transform.position))
                 leftDirectedCorridor = true;
             if (distance < closestDistance)
@@ -238,8 +259,26 @@ namespace DeadlyJenga.DevTools.Editor
                     RecordActorTrial("unresolved", "The sampled destination support changed before the deadline.");
                 else RecordActorTrial("fail", "No stable arrival within the declared simulation deadline.");
             }
-            else if (wallElapsed >= ActorWallLimitSeconds)
+            else if (wallElapsed >= (LongActorReplay ? LongActorWallLimitSeconds : ActorWallLimitSeconds))
                 RecordActorTrial("unresolved", "Editor left insufficient simulation time before the case wall limit.");
+        }
+
+        static void ObserveLongRoute(float distance)
+        {
+            float now = Time.time;
+            longestStill = Mathf.Max(longestStill, now - lastMotionAt);
+            longestWithoutApproach = Mathf.Max(longestWithoutApproach, now - lastApproachAt);
+            Vector3 feet = runner.transform.position;
+            if ((feet - lastMotionPoint).sqrMagnitude >= .15f * .15f)
+            {
+                lastMotionAt = now;
+                lastMotionPoint = feet;
+            }
+            if (distance <= approachDistance - .25f)
+            {
+                lastApproachAt = now;
+                approachDistance = distance;
+            }
         }
 
         static bool SupportStillAt(Collider expected, Vector3 point) =>
@@ -278,6 +317,8 @@ namespace DeadlyJenga.DevTools.Editor
                 FormattableString.Invariant($"{closestFeet.x:F6},{closestFeet.y:F6},{closestFeet.z:F6},{closestGrounded},{Quote(closestSupport)},{maximumExactDwell:F6}") : ",,,,,";
             float elapsed = routeStartedMoving ? Time.time - routeStarted : 0;
             File.AppendAllText(ActorOutput, FormattableString.Invariant($"{selected.id},{avatar.gameObject.scene.name},{MatchChoices.ModeId},{trial.seed},{trial.originKind},{trial.stratum},{trial.destination},{trial.hops},{trial.sampledPath},{support},{trial.seconds:F3},{status},{Quote(reason)},{elapsed:F3},{closest},{feet},{approach}\n"));
+            if (LongActorReplay && observedArrival)
+                Append(FormattableString.Invariant($"LONG ACTOR RESULT {selected.id}/{trial.originKind}/{trial.stratum} status={status} elapsed={elapsed:F3}s longestStill15cm={longestStill:F3}s longestWithout25cmCloser={longestWithoutApproach:F3}s closest={closestDistance:F3}m"));
             if (exhaustiveSelection != null) RecordExhaustiveResult(trial, status, reason);
             actorSession.SurvivorBots.Clear();
             runner = null;
