@@ -38,6 +38,10 @@ Material:
   m_SavedProperties:
     serializedVersion: 3
     m_TexEnvs:
+    - _VillagePrints:
+        m_Texture: {fileID: 2800000, guid: 028e8a9a10a340858347d0aeb9245e04, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _PaintedGlass:
         m_Texture: {fileID: 2800000, guid: 1ba2c91193a941b293dc7936581b081b, type: 3}
         m_Scale: {x: 1, y: 1}

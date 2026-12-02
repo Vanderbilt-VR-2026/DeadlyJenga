@@ -3,6 +3,7 @@ Shader "DeadlyJenga/Kingdom Sugar Glass"
     Properties
     {
         _Tint ("Amber glass", Color) = (1,.46,.09,1)
+        _VillagePrints ("Village enamel prints", 2D) = "white" {}
         _PaintedGlass ("Painted sugar glass", 2D) = "white" {}
     }
     SubShader
@@ -32,6 +33,8 @@ Shader "DeadlyJenga/Kingdom Sugar Glass"
                 float3 display:TEXCOORD3;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
+            TEXTURE2D(_VillagePrints);
+            SAMPLER(sampler_VillagePrints);
             TEXTURE2D(_PaintedGlass);
             SAMPLER(sampler_PaintedGlass);
             CBUFFER_START(UnityPerMaterial)
@@ -65,15 +68,15 @@ Shader "DeadlyJenga/Kingdom Sugar Glass"
                     // Each quadrant is an enamel design on glass. The frame and sill are solid geometry.
                     float2 tile = float2(i.display.z == 2 || i.display.z == 4, i.display.z <= 2);
                     float2 atlasUV = (tile + .015 + uv*.97)*.5;
-                    // Plain panes take a quiet swatch of the same hand-painted honey glass.
-                    if (i.display.z > 4.5) atlasUV = float2(.21,.85) + (uv-.5)*float2(.14,.12);
-                    half3 enamel = SAMPLE_TEXTURE2D(_PaintedGlass, sampler_PaintedGlass, atlasUV).rgb;
-                    color = half3(.09,.026,.008) + enamel * half3(1.52,1.24,1.04);
+                    half3 enamel;
                     if (i.display.z > 4.5)
                     {
-                        half softLight = saturate(1-length((uv-float2(.58,.45))*float2(.86,1.18)));
-                        color = lerp(color*.62, half3(1.18,.73,.30), .24+.49*softLight);
+                        float artwork = round(i.display.z) - 5;
+                        float2 panel = float2(fmod(artwork,4), 3-floor(artwork/4));
+                        enamel = SAMPLE_TEXTURE2D(_VillagePrints, sampler_VillagePrints, (panel+.026+uv*.948)*.25).rgb;
                     }
+                    else enamel = SAMPLE_TEXTURE2D(_PaintedGlass, sampler_PaintedGlass, atlasUV).rgb;
+                    color = half3(.09,.026,.008) + enamel * half3(1.43,1.20,1.02);
                     color *= .79 + .21*reveal;
                     color += .025*ridge + .014*seeds;
                 }

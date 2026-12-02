@@ -29,7 +29,8 @@ namespace DeadlyJenga.DevTools.Editor
         static bool FacadeCoverage => SessionState.GetBool(Key + "FacadeCoverage", false);
         static bool FacadeOnly => SessionState.GetBool(Key + "FacadeOnly", false);
         static bool WholeCoverage => SessionState.GetBool(Key + "WholeCoverage", false);
-        static string Folder => FacadeCoverage ? "Logs/Captures/GingerbreadFacadeChecks"
+        static string Folder => SessionState.GetBool(Key + "Bakery", false) ? "Logs/Captures/GingerbreadBakery"
+            : FacadeCoverage ? "Logs/Captures/GingerbreadFacadeChecks"
             : WholeCoverage ? "Logs/Captures/GingerbreadWholeTownCoverage"
             : RenderAudit ? "Logs/Captures/GingerbreadRenderAudit"
             : UseProductionDefault ? "Logs/Captures/GingerbreadPlayableTown"
@@ -43,6 +44,8 @@ namespace DeadlyJenga.DevTools.Editor
         static GingerbreadMatchFlowChecks() { EditorApplication.playModeStateChanged += State; }
 
         public static void Run() => RunLayout(true);
+
+        public static void RunBakeryReview() => RunLayout(true, useProductionDefault: true, bakery: true);
 
         public static void RunPlayableTown() => RunLayout(true, useProductionDefault: true);
 
@@ -59,7 +62,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunRenderAudit() => RunLayout(false, renderAudit: true);
 
         static void RunLayout(bool imported, bool visualOnly = false, bool renderAudit = false, bool useProductionDefault = false, bool wholeCoverage = false,
-            bool facadeCoverage = false, bool facadeOnly = false)
+            bool facadeCoverage = false, bool facadeOnly = false, bool bakery = false)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Start in Edit Mode");
             SessionState.SetBool(Key + "Import", imported);
@@ -69,6 +72,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key + "WholeCoverage", wholeCoverage);
             SessionState.SetBool(Key + "FacadeCoverage", facadeCoverage);
             SessionState.SetBool(Key + "FacadeOnly", facadeOnly);
+            SessionState.SetBool(Key + "Bakery", bakery);
             Directory.CreateDirectory(Folder);
             var layout = imported ? "Blender physics import" : "default playable layout";
             File.WriteAllText(Report, $"Gingerbread Kingdom ({layout}): Lobby.unity -> match settings -> Game.unity round\n");
@@ -238,7 +242,7 @@ namespace DeadlyJenga.DevTools.Editor
             else
             {
                 Views(map, "intact");
-                if (FacadeCoverage)
+                if (FacadeCoverage || SessionState.GetBool(Key + "Bakery", false))
                 {
                     ShopWindow(map, "shop-sugarplum-grocer", new Vector3(-15.4f, 1.18f, -22.29f), new Vector3(.963f, 0, -.269f));
                     ShopWindow(map, "shop-holly-and-hearth", new Vector3(.45f, 1.61f, -10.8f), new Vector3(.319f, 0, -.948f));
@@ -249,6 +253,11 @@ namespace DeadlyJenga.DevTools.Editor
                     if (WholeCoverage) AuditWholeTown(map, "intact");
                     Check(settled, StandCheck);
                 }
+            }
+            if (SessionState.GetBool(Key + "Bakery", false))
+            {
+                yield return ReviewEaves(session, map);
+                yield break;
             }
             if (FacadeCoverage)
             {
@@ -412,14 +421,64 @@ namespace DeadlyJenga.DevTools.Editor
             Line("Desktop editor only; two-player and Quest not verified.");
         }
 
+        [Serializable] sealed class EaveLayout { public EaveRoute[] sideClimbs; }
+        [Serializable] sealed class EaveRoute { public string body; public Vector3 eave, outward; }
+
+        static IEnumerator ReviewEaves(CastlePlaySession session, GingerbreadKingdom map)
+        {
+            var routes = JsonUtility.FromJson<EaveLayout>(Resources.Load<TextAsset>("GingerbreadPhysicsTown").text).sideClimbs;
+            var survivor = session.Survivor();
+            var saved = (position: survivor.transform.position, rotation: survivor.transform.rotation);
+            var previous = survivor.InputDriver;
+            bool driven = survivor.externallyDriven, suspended = survivor.InputSuspended;
+            try
+            {
+                foreach (var route in routes.GroupBy(r => r.body).Select(g => g.First())
+                    .OrderBy(r => r.eave.y).Where((r, index) => index % 13 == 0))
+                {
+                    var edge = map.transform.TransformPoint(route.eave);
+                    var normal = map.transform.TransformDirection(route.outward);
+                    var direction = -normal;
+                    var start = edge + normal * (survivor.Capsule.radius + .14f) - Vector3.up * .94f;
+                    survivor.Place(start, Quaternion.LookRotation(direction));
+                    var driver = new StreetWalkDriver { direction = direction, climb = true };
+                    survivor.externallyDriven = true;
+                    survivor.InputDriver = driver;
+                    bool held = false, landed = false;
+                    float peak = start.y;
+                    for (float until = Time.time + 4, cap = Time.realtimeSinceStartup + 42;
+                        Time.time < until && Time.realtimeSinceStartup < cap;)
+                    {
+                        survivor.InputSuspended = false;
+                        var feet = survivor.transform.position;
+                        held |= survivor.Climbing;
+                        peak = Mathf.Max(peak, feet.y);
+                        landed = held && survivor.Grounded && feet.y >= edge.y - .12f &&
+                            Vector3.Dot(feet - edge, direction) > .06f;
+                        if (landed) break;
+                        yield return null;
+                    }
+                    Check(landed, $"Side-to-roof mantle on {route.body}, grip={held}, feet peak={peak:F2}, eave={edge.y:F2}");
+                }
+            }
+            finally
+            {
+                survivor.InputDriver = previous;
+                survivor.externallyDriven = driven;
+                survivor.InputSuspended = suspended;
+                survivor.Place(saved.position, saved.rotation);
+            }
+        }
+
         sealed class StreetWalkDriver : DeadlyJenga.CastleBots.ICastleSurvivorDriver
         {
             public Vector3 direction;
             public int reads;
+            public bool climb;
             public DeadlyJenga.CastleBots.CastleBotCommand ReadCommand(CastleSurvivor motor, float dt)
             {
                 reads++;
-                return new DeadlyJenga.CastleBots.CastleBotCommand { move = direction, look = direction };
+                return new DeadlyJenga.CastleBots.CastleBotCommand { move = direction, look = direction, climbHeld = climb };
             }
         }
 
