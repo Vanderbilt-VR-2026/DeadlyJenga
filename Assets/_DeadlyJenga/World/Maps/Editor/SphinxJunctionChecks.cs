@@ -127,9 +127,21 @@ namespace DeadlyJenga.CastlePrototype.Editor
                         Check(Playing("SaloonPorch"), "Saloon porch voice plays near the storefront");
                         Services.Session.Player.Place(map.transform.TransformPoint(28,3,17),Quaternion.identity);
                     }
-                    else
+                    else if (phase == 3)
                     {
                         Check(Playing("StoneBreath"), "Stone chamber voice plays inside the pyramid");
+                        Check(!Playing("SaloonPorch") && !Playing("QuicksandEdge"), "Exterior point sources fall silent inside the distant pyramid");
+                        Services.Session.Player.Place(map.transform.TransformPoint(4,1.95f,-22.7f),Quaternion.identity);
+                    }
+                    else if (phase == 4)
+                    {
+                        Check(Playing("QuicksandEdge"), "Dry quicksand warning plays beside the causeway whorl");
+                        Services.Session.Player.Place(map.transform.TransformPoint(0,3,-1.8f),Quaternion.identity);
+                    }
+                    else
+                    {
+                        Check(!Playing("QuicksandEdge"), "Quicksand warning fades outside its six-metre radius");
+                        Check(Playing("StoneBreath"), "Stone room tone plays beneath the sphinx");
                         Finish();
                         return;
                     }

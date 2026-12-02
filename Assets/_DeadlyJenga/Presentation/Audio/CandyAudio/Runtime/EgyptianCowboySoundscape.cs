@@ -9,6 +9,8 @@ namespace DeadlyJenga.CandyAudio
         public static bool Active => current && Services.World is ISyncedWorld world && world.Root == current.transform;
         CandyAudioCue[] cues;
         Transform porch, chamber, hall;
+        // Exposed whorls along the low causeway, in the sand shader's map coordinates.
+        readonly Transform[] sandEdges = new Transform[3];
         Rigidbody train;
         int revision = -1;
         float sampledAt, speed, cover, targetCover;
@@ -16,9 +18,10 @@ namespace DeadlyJenga.CandyAudio
 
         public static CandyAudioCue[] CreateCues() => new[] {
             Cue("DuneWind", "Dune wind and drifting sand", "Open desert air softens beneath overhead cover.", .64f, 1, 1),
-            Cue("SaloonPorch", "Saloon strings and sign hinge", "Sparse acoustic plucks and timber creaks at the saloon.", .73f, 4, 23),
+            Cue("SaloonPorch", "Empty saloon porch", "Gusts catch loose canvas, swing the sign and carry sand across the boards.", .73f, 3, 12),
             Cue("StoneBreath", "Air in the stone chambers", "Hollow air and small echoes inside the sphinx and pyramid.", .70f, 4, 17),
-            Cue("TrestleSteam", "Steam exhaust and rail joints", "Travels with the locomotive while it rolls.", .87f, 6, 52)
+            Cue("TrestleSteam", "Steam exhaust and rail joints", "Travels with the locomotive while it rolls.", .87f, 6, 52),
+            Cue("QuicksandEdge", "Quicksand edge", "Dry grains fall into sinking pockets beside the causeway.", .76f, 2, 6)
         };
 
         static CandyAudioCue Cue(string clip, string title, string trigger, float volume, float near, float far)
@@ -30,6 +33,21 @@ namespace DeadlyJenga.CandyAudio
                 loop = true, minDistance = near, maxDistance = far, volume = volume, pitch = Vector2.one,
                 priority = 155
             };
+        }
+
+        void Awake()
+        {
+            sandEdges[0] = SandEdge(-22.3f, -21.5f);
+            sandEdges[1] = SandEdge(3.9f, -21.0f);
+            sandEdges[2] = SandEdge(31.9f, -17.4f);
+        }
+
+        Transform SandEdge(float x, float z)
+        {
+            var source = new GameObject("Quicksand whorl sound").transform;
+            source.SetParent(transform, false);
+            source.localPosition = new Vector3(x, -.7356f, z);
+            return source;
         }
 
         void OnEnable() { current = this; revision = -1; }
@@ -86,11 +104,12 @@ namespace DeadlyJenga.CandyAudio
                 }
                 sampledAt = Time.time;
             }
-            cover = Mathf.MoveTowards(cover, targetCover, Time.deltaTime * 1.6f);
+            cover = Mathf.MoveTowards(cover, targetCover, Time.deltaTime / 1.5f);
             Voice(engine, 0, engine.Listener, Mathf.Lerp(.94f,.30f,cover), 1, true, cover*.65f);
             Voice(engine, 1, porch, .88f);
             Voice(engine, 2, chamber, cover*.90f, 1.07f);
             Voice(engine, 2, hall, cover, .84f);
+            foreach (var edge in sandEdges) Voice(engine, 4, edge, .88f);
             if (train && train.gameObject.activeInHierarchy)
                 Voice(engine, 3, train.transform, Mathf.Clamp01((speed-.12f)/1.8f), Mathf.Lerp(.70f,1.06f,speed/2.5f));
         }
