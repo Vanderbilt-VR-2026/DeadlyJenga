@@ -316,9 +316,24 @@ namespace DeadlyJenga.CastleBots
             }
             Intent = hasGoal ? "Taking a lower-exposure route" : "Looking for reachable shelter";
         }
+#if UNITY_EDITOR
+        public float LastPlanSenseDenied { get; private set; } = -1;
+        public float LastFallbackSenseDenied { get; private set; } = -1;
+        public float LastPlanSenseGranted { get; private set; } = -1;
+#endif
         void Plan()
         {
-            if(!BotPlanningBudget.TrySense(PlanningOwner,Population.Bots.Count)){nextPlan=Time.time+.12f;return;}
+            if(!BotPlanningBudget.TrySense(PlanningOwner,Population.Bots.Count))
+            {
+#if UNITY_EDITOR
+                LastPlanSenseDenied=Time.time;
+#endif
+                nextPlan=Time.time+.12f;
+                return;
+            }
+#if UNITY_EDITOR
+            LastPlanSenseGranted=Time.time;
+#endif
             BotPlanningBudget.BeginWork();
             try { PlanWork(); }
             finally { BotPlanningBudget.EndWork(); }
@@ -414,7 +429,14 @@ namespace DeadlyJenga.CastleBots
         }
         void LocalFallback()
         {
-            if(!BotPlanningBudget.TrySense(PlanningOwner,Population.Bots.Count)){nextPlan=Time.time+.12f;return;}
+            if(!BotPlanningBudget.TrySense(PlanningOwner,Population.Bots.Count))
+            {
+#if UNITY_EDITOR
+                LastFallbackSenseDenied=Time.time;
+#endif
+                nextPlan=Time.time+.12f;
+                return;
+            }
             BotPlanningBudget.BeginWork();
             try { LocalFallbackWork(); }
             finally { BotPlanningBudget.EndWork(); }

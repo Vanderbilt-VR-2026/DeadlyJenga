@@ -23,7 +23,7 @@ namespace DeadlyJenga.DevTools.Editor
         static readonly List<FairnessObservation> FairnessSamples = new List<FairnessObservation>(64);
         static bool CanReadService => EligiblePlanner != null && LastPlannerService != null;
         static string FairnessCsv => NpcFixtureEvidence.Output(Evidence, WaveRun ? "NpcTsunamiFairness.csv" : "NpcScaleFairness.csv");
-        static float fairnessNext;
+        static float fairnessNext, previousFairnessSample;
 
         struct PendingObservation
         {
@@ -34,18 +34,19 @@ namespace DeadlyJenga.DevTools.Editor
         {
             public int Eligible, Waiting, Blocked, Idle, LongIdleHistory, BotId;
             public float SimTime, MostObservedWait, MostPlannerAge;
+            public int DeniedPlan, DeniedFallback, GrantedPlan, BlockedAfterPlanDenial;
         }
 
         static void StartFairnessOutput()
         {
-            File.WriteAllText(FairnessCsv, "population,case,seed,scene,map,mode,simulationSeconds,eligiblePlannerBots,observedPendingWithoutServiceAtLeast1s,blockedWithoutEligiblePlanner,currentUnexplainedIdleAtLeast2s,lifetimeLongestIdleAtLeast2s,maxObservedPendingGapSeconds,maxPlannerAgeSeconds,longestWaitingBotRunInstanceId\n");
+            File.WriteAllText(FairnessCsv, "population,case,seed,scene,map,mode,simulationSeconds,eligiblePlannerBots,observedPendingWithoutServiceAtLeast1s,blockedWithoutEligiblePlanner,currentUnexplainedIdleAtLeast2s,lifetimeLongestIdleAtLeast2s,maxObservedPendingGapSeconds,maxPlannerAgeSeconds,longestWaitingBotRunInstanceId,botsDeniedInitialSenseInInterval,botsDeniedFallbackSenseInInterval,botsGrantedInitialSenseInInterval,blockedAfterInitialSenseDenial\n");
         }
 
         static void ResetFairness()
         {
             PendingOwners.Clear();
             FairnessSamples.Clear();
-            fairnessNext = Time.time;
+            previousFairnessSample = fairnessNext = Time.time;
         }
 
         static void SampleFairness(IReadOnlyList<CastleBotBrain> bots)
@@ -63,6 +64,13 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 var bot = bots[i];
                 if (!bot || !bot.Motor || !bot.Motor.Alive) continue;
+                // These actors requested work before a journey planner existed, or requested local fallback.
+                bool denied = bot.LastPlanSenseDenied > previousFairnessSample;
+                if (denied) observation.DeniedPlan++;
+                if (bot.LastFallbackSenseDenied > previousFairnessSample) observation.DeniedFallback++;
+                if (bot.LastPlanSenseGranted > previousFairnessSample) observation.GrantedPlan++;
+                if (denied && bot.LastPlanSenseDenied > bot.LastPlanSenseGranted &&
+                    bot.MovementState == BotMovementState.Blocked) observation.BlockedAfterPlanDenial++;
                 int id = bot.GetInstanceID();
                 observation.MostPlannerAge = Mathf.Max(observation.MostPlannerAge, bot.PlannerAge);
                 if (bot.LongestIdle >= LongIdleSeconds) observation.LongIdleHistory++;
@@ -91,6 +99,7 @@ namespace DeadlyJenga.DevTools.Editor
                     observation.BotId = id;
                 }
             }
+            previousFairnessSample=now;
             FairnessSamples.Add(observation);
         }
 
@@ -98,12 +107,13 @@ namespace DeadlyJenga.DevTools.Editor
         {
             using var writer = File.AppendText(FairnessCsv);
             foreach (var observation in FairnessSamples)
-                writer.WriteLine(FormattableString.Invariant($"{population},{scenario},{observation.SimTime:F3},{observation.Eligible},{observation.Waiting},{observation.Blocked},{observation.Idle},{observation.LongIdleHistory},{observation.MostObservedWait:F3},{observation.MostPlannerAge:F3},{observation.BotId}"));
+                writer.WriteLine(FormattableString.Invariant($"{population},{scenario},{observation.SimTime:F3},{observation.Eligible},{observation.Waiting},{observation.Blocked},{observation.Idle},{observation.LongIdleHistory},{observation.MostObservedWait:F3},{observation.MostPlannerAge:F3},{observation.BotId},{observation.DeniedPlan},{observation.DeniedFallback},{observation.GrantedPlan},{observation.BlockedAfterPlanDenial}"));
             if (FairnessSamples.Count == 0)
             {
                 File.AppendAllText(Report, "Planner fairness unavailable: no steady simulation observation.\n");
                 return;
             }
+            File.AppendAllText(Report, FormattableString.Invariant($"Sensing per interval: max bots denied initial plan={FairnessSamples.Max(row=>row.DeniedPlan)}, denied local fallback={FairnessSamples.Max(row=>row.DeniedFallback)}, granted initial plan={FairnessSamples.Max(row=>row.GrantedPlan)}, sampled blocked after latest initial plan denial={FairnessSamples.Max(row=>row.BlockedAfterPlanDenial)}.\n"));
             File.AppendAllText(Report, FormattableString.Invariant($"Planner fairness observations={FairnessSamples.Count} maxEligible={FairnessSamples.Max(row => row.Eligible)} maxPendingWithoutService1s={FairnessSamples.Max(row => row.Waiting)} maxObservedPendingGapSeconds={FairnessSamples.Max(row => row.MostObservedWait):F3} maxPlannerAgeSeconds={FairnessSamples.Max(row => row.MostPlannerAge):F3} maxBlockedWithoutEligiblePlanner={FairnessSamples.Max(row => row.Blocked)} maxIdle2s={FairnessSamples.Max(row => row.Idle)} botsWithLifetimeIdle2s={FairnessSamples.Max(row => row.LongIdleHistory)}\n"));
         }
     }
