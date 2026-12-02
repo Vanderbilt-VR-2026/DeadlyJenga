@@ -253,7 +253,12 @@ namespace DeadlyJenga.DevTools.Editor
                     "live results have a winner or draw and a populated match report");
             }
             else if (scope == "arrival")
+            {
+                Note($"intact bodies={world.Blocks.Count}, maximumDeltaTime={Time.maximumDeltaTime:F3}, " +
+                    $"fixedDeltaTime={Time.fixedDeltaTime:F3}, timeScale={Time.timeScale:F2}");
+                yield return DenseWavePerformance.SampleTimings(Report, "castle-intact-editor", 12);
                 yield return CheckWaterRespawn(world, player);
+            }
             else if (scope == "hazards" || scope == "material-hazards")
             {
                 var pending = scope == "material-hazards"

@@ -178,7 +178,7 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return new WaitForSeconds(3);
                 var bots = session.Bots().Bots.ToArray();
                 var anchorPositions = world.Bodies.Select(body => body.position).ToArray();
-                yield return SampleTycoon($"{population}-bots", 6);
+                yield return SampleTimings(Report, $"{population}-bots", 6);
 
                 var prefab = DemoDisasters.Prefabs.First(hazard => hazard.name == "Tsunami");
                 var parameters = DemoDisasters.Parameters(prefab).Select(parameter => parameter.initial).ToArray();
@@ -187,7 +187,7 @@ namespace DeadlyJenga.DevTools.Editor
                 parameters[4] = 1;
                 UnityEngine.Random.InitState(71293);
                 Require(DemoDisasters.ExecuteForMode(session, "Tsunami", parameters), "Catalog tsunami started");
-                yield return SampleTycoon($"{population}-bots-tsunami", 21);
+                yield return SampleTimings(Report, $"{population}-bots-tsunami", 21);
                 int moved = world.Bodies.Where((body, i) => body && (body.position - anchorPositions[i]).sqrMagnitude > 1).Count();
                 Require(moved >= 12, $"{moved} Tycoon blocks moved more than one metre");
                 Require(bots.Count(bot => bot && bot.TravelDistance > 1) >= population / 2,
@@ -201,7 +201,7 @@ namespace DeadlyJenga.DevTools.Editor
                     var before = world.Bodies.Select(body => body.position).ToArray();
                     UnityEngine.Random.InitState(71293);
                     Require(DemoDisasters.ExecuteForMode(session, hazard), $"Catalog {hazard} started");
-                    yield return SampleTycoon($"{population}-bots-{hazard}", 20);
+                    yield return SampleTimings(Report, $"{population}-bots-{hazard}", 20);
                     int changed = world.Bodies.Where((body, i) => body && (body.position - before[i]).sqrMagnitude > 1).Count();
                     Require(changed > 0, $"{hazard} window displaced {changed} blocks more than one metre");
                 }
@@ -214,11 +214,12 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
-        static IEnumerator SampleTycoon(string label, float duration)
+        internal static IEnumerator SampleTimings(string reportPath, string label, float duration)
         {
             var watched = new HashSet<string> {
                 "DJ.BotDestination", "DJ.BotGeometry", "DJ.WalkingSources", "DJ.BotThreat",
-                "Main Thread", "Physics.Simulate", "BehaviourUpdate", "BehaviourFixedUpdate", "GC Allocated In Frame"
+                "Main Thread", "Render Thread", "Physics.Simulate", "Physics.SyncTransforms",
+                "BehaviourUpdate", "BehaviourFixedUpdate", "GC Allocated In Frame"
             };
             var handles = new List<ProfilerRecorderHandle>();
             ProfilerRecorderHandle.GetAvailable(handles);
@@ -240,14 +241,14 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 frames.Sort();
                 double Quantile(double p) => frames[(int)Math.Ceiling(p * frames.Count) - 1];
-                File.AppendAllText(Report, $"FRAMES {label} n={frames.Count} p50={Quantile(.5):F2} p95={Quantile(.95):F2} p99={Quantile(.99):F2} max={frames.Last():F2} ms\n");
+                File.AppendAllText(reportPath, $"FRAMES {label} n={frames.Count} p50={Quantile(.5):F2} p95={Quantile(.95):F2} p99={Quantile(.99):F2} max={frames.Last():F2} ms\n");
                 foreach (var (name, recorder) in recorders)
                 {
                     if (!recorder.Valid) continue;
                     var samples = new List<ProfilerRecorderSample>();
                     recorder.CopyTo(samples);
                     if (samples.Count == 0) continue;
-                    File.AppendAllText(Report, $"PROFILE {label} {name} n={samples.Count} mean={samples.Average(sample => (double)sample.Value):F0} max={samples.Max(sample => sample.Value)}\n");
+                    File.AppendAllText(reportPath, $"PROFILE {label} {name} n={samples.Count} mean={samples.Average(sample => (double)sample.Value):F0} max={samples.Max(sample => sample.Value)}\n");
                 }
             }
             finally
