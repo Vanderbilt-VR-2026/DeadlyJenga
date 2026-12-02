@@ -134,6 +134,7 @@ namespace DeadlyJenga.Modes
             if(Authority&&!wasAuthority)RestoreAuthorityState(frame);
             wasAuthority=Authority;
             if(Authority)ConstrainManagedParticipation();
+            if(supportCursor>=0)RefreshSupportGoals();
             if(Authority)simulation.Tick(Time.deltaTime);
             if(Authority)TickMystery(Time.deltaTime);
             TickRemoteRecovery(Time.deltaTime);
