@@ -13,7 +13,7 @@ using UnityEngine;
 namespace DeadlyJenga.DevTools.Editor
 {
     [InitializeOnLoad]
-    public static class NpcMapReachabilityAudit
+    public static partial class NpcMapReachabilityAudit
     {
         const string Pending = "NpcMapReachabilityAudit.Pending";
         const string Evidence = "NpcMapReachabilityAudit.Evidence";
@@ -21,6 +21,7 @@ namespace DeadlyJenga.DevTools.Editor
         const string Index = "NpcMapReachabilityAudit.Index";
         const string Failed = "NpcMapReachabilityAudit.Failed";
         const string FinishedMap = "NpcMapReachabilityAudit.FinishedMap";
+        const string Actors = "NpcMapReachabilityAudit.Actors";
         const int ColumnsPerAxis = 24;
         const int ColumnsPerFrame = 8;
         const float MinimumCellSize = .55f;
@@ -43,6 +44,7 @@ namespace DeadlyJenga.DevTools.Editor
         static int walkProbes, unresolvedLinks;
         static double began;
         static bool configured;
+        static bool actorPhase, actorCases;
         static readonly List<Support> Supports = new List<Support>(1024);
         static List<int>[] supportedCells;
         static readonly List<string> ColumnRows = new List<string>(576);
@@ -65,6 +67,8 @@ namespace DeadlyJenga.DevTools.Editor
                 if (state == PlayModeStateChange.EnteredPlayMode)
                 {
                     configured = false;
+                    actorPhase = false;
+                    actorCases = SessionState.GetBool(Actors, false);
                     began = EditorApplication.timeSinceStartup;
                     EditorApplication.update += Tick;
                 }
@@ -83,6 +87,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         public static void RunRepresentativeBatch() => Begin(new[] { "mode-tiki-resort", "mode-territory" });
+        public static void RunRepresentativeActorBatch() => Begin(new[] { "mode-tiki-resort", "mode-territory" }, true);
 
         // The shared worker invokes parameterless editor methods. The current catalog fits in these four-map parts.
         public static void RunCatalogPart01() => RunPart(0);
@@ -113,7 +118,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void RunPart(int part)
         {
             RequireBatchEditor();
-            Begin(CatalogIds().Skip(part * 4).Take(4).ToArray());
+            Begin(CatalogIds().Skip(part * 4).Take(4).ToArray(), true);
         }
 
         public static void RunCatalogBatch()
@@ -124,7 +129,7 @@ namespace DeadlyJenga.DevTools.Editor
             int count = ReadOption("-npcAuditCount", 3);
             if (offset < 0 || offset >= ids.Length || count < 1 || count > 4)
                 throw new ArgumentException("Use an offset within the catalog and a batch of one to four maps.");
-            Begin(ids.Skip(offset).Take(count).ToArray());
+            Begin(ids.Skip(offset).Take(count).ToArray(), true);
         }
 
         static string[] CatalogIds() => Catalog().maps.Where(map => map != null).Select(map => map.id).ToArray();
@@ -138,7 +143,7 @@ namespace DeadlyJenga.DevTools.Editor
             throw new ArgumentException($"{name} requires an integer.");
         }
 
-        static void Begin(string[] ids)
+        static void Begin(string[] ids, bool runActors = false)
         {
             RequireBatchEditor();
             var catalog = Catalog();
@@ -149,6 +154,8 @@ namespace DeadlyJenga.DevTools.Editor
             File.WriteAllText(Columns, "map,xIndex,zIndex,x,z,status,hits,accepted,rejectedSlope,rejectedClearance,case,seed,scene,mode\n");
             File.WriteAllText(Nodes, "map,node,xIndex,zIndex,x,y,z,colliderPath,rigidbody,sheltered,nearbyGripDirections,walkProbeGroup,case,seed,scene,mode\n");
             File.WriteAllText(Links, "map,sourceNode,destinationNode,status,case,seed,scene,mode\n");
+            if (runActors) StartActorOutput();
+            SessionState.SetBool(Actors, runActors);
             SessionState.SetString(Selection, string.Join("\n", ids));
             SessionState.SetInt(Index, 0);
             SessionState.SetBool(Failed, false);
@@ -225,6 +232,11 @@ namespace DeadlyJenga.DevTools.Editor
             try
             {
                 double seconds = EditorApplication.timeSinceStartup - began;
+                if (actorPhase)
+                {
+                    TickActorTrials(seconds);
+                    return;
+                }
                 if (seconds >= 60) throw new TimeoutException("Map audit exceeded its 60-second wall clock bound.");
                 if (!configured)
                 {
@@ -239,7 +251,8 @@ namespace DeadlyJenga.DevTools.Editor
                     ProbeConnections(edgeNode++);
                 if (column < supportedCells.Length || edgeNode < Supports.Count) return;
                 Save();
-                FinishMap();
+                if (actorCases && BeginActorTrials()) actorPhase = true;
+                else FinishMap();
             }
             catch (Exception error)
             {
@@ -280,6 +293,7 @@ namespace DeadlyJenga.DevTools.Editor
             ColumnRows.Clear();
             LinkRows.Clear();
             supportedCells = new List<int>[countX * countZ];
+            ResetActorTrials(session);
             int rigidBodies = world.Blocks.Count(body => body);
             int kinematic = world.Blocks.Count(body => body && body.isKinematic);
             Append(FormattableString.Invariant($"MAP {selected.id} scene={avatar.gameObject.scene.name} type={world.GetType().Name} revision={(world as ISyncedWorld)?.Revision} mode={MatchChoices.ModeId} seed={Seed} bounds={bounds} grid={countX}x{countZ} cell={cellX:F2}x{cellZ:F2} capsule={radius:F3}/{height:F3} skin={skin:F3} maxStep={step:F3} cosSlope={slope:F3} rigidBodies={rigidBodies} kinematic={kinematic}"));
@@ -454,6 +468,7 @@ namespace DeadlyJenga.DevTools.Editor
                 foreach (int node in Supports[pending.Dequeue()].walkTo)
                     if (visited.Add(node)) pending.Enqueue(node);
             Append(FormattableString.Invariant($"SPAWN-SAMPLED {selected.id} {kind} feet={floor.point:F3} node={anchor} groups={visited.Select(Root).Distinct().Count()} directedSupports={visited.Count}/{Supports.Count}"));
+            if (actorCases) PlanActorTrials(kind, floor, anchor);
         }
 
         static string Quote(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";

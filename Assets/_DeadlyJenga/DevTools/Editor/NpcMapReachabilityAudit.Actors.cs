@@ -1,0 +1,249 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using DeadlyJenga.CastleBots;
+using DeadlyJenga.CastlePrototype;
+using DeadlyJenga.Core;
+using UnityEditor;
+using UnityEngine;
+
+namespace DeadlyJenga.DevTools.Editor
+{
+    public static partial class NpcMapReachabilityAudit
+    {
+        const double ActorMapLimitSeconds = 90;
+        const double ActorWallLimitSeconds = 28;
+        const float StableArrivalSeconds = .2f;
+        static string ActorOutput => NpcFixtureEvidence.Output(Evidence, "NpcMapActorRoutes.csv");
+        static string ActorTrace => NpcFixtureEvidence.Output(Evidence, "NpcMapActorTrace.txt");
+        static readonly List<ActorTrial> Trials = new List<ActorTrial>(6);
+        static readonly List<Vector3> PlannedOrigins = new List<Vector3>(2);
+        static readonly HashSet<int> ObservedTargets = new HashSet<int>();
+        static CastlePlaySession actorSession;
+        static CastleBotBrain runner;
+        static int trialIndex, lastActorFrame, initialRespawns, passedTrials, failedTrials, unresolvedTrials;
+        static double actorStarted;
+        static float routeStarted, stableAt, closestDistance, nextActorTrace;
+        static bool routeStartedMoving;
+
+        sealed class ActorTrial
+        {
+            public string originKind, stratum;
+            public int destination, hops, seed;
+            public Collider originSupport;
+            public Vector3 origin;
+            public float seconds;
+            public string sampledPath;
+        }
+
+        static void StartActorOutput()
+        {
+            File.WriteAllText(ActorOutput, "map,scene,mode,seed,spawnKind,stratum,destinationNode,graphHops,graphPath,destinationSupport,deadlineSeconds,status,reason,elapsedSimSeconds,closestDistance,finalX,finalY,finalZ\n");
+            File.WriteAllText(ActorTrace, "One initial placement per case. Paths in the CSV describe independent directed probes; each real bot is given a destination and uses its own controller and navigation.\n");
+        }
+
+        static void ResetActorTrials(CastlePlaySession session)
+        {
+            actorSession = session;
+            Trials.Clear();
+            PlannedOrigins.Clear();
+            ObservedTargets.Clear();
+            runner = null;
+            routeStartedMoving = false;
+            trialIndex = passedTrials = failedTrials = unresolvedTrials = 0;
+            lastActorFrame = -1;
+        }
+
+        static void PlanActorTrials(string originKind, RaycastHit origin, int anchor)
+        {
+            if (PlannedOrigins.Any(point => (point - origin.point).sqrMagnitude < .0025f))
+            {
+                Append($"ACTOR ALIAS {selected.id} {originKind} shares an already planned physical spawn.");
+                return;
+            }
+            PlannedOrigins.Add(origin.point);
+            var parent = new Dictionary<int, int> { [anchor] = -1 };
+            var hops = new Dictionary<int, int> { [anchor] = 0 };
+            var queue = new Queue<int>();
+            queue.Enqueue(anchor);
+            while (queue.Count > 0)
+            {
+                int previous = queue.Dequeue();
+                foreach (int next in Supports[previous].walkTo)
+                {
+                    if (parent.ContainsKey(next)) continue;
+                    parent.Add(next, previous);
+                    hops.Add(next, hops[previous] + 1);
+                    queue.Enqueue(next);
+                }
+            }
+            int[] candidates = hops.Keys.Where(node => node != anchor &&
+                Vector3.Distance(origin.point, Supports[node].feet) > ArrivalRadius * 2)
+                .OrderBy(node => hops[node]).ThenBy(node => node).ToArray();
+            if (candidates.Length == 0)
+            {
+                Append($"ACTOR UNRESOLVED {selected.id} {originKind}: no disjoint sampled destination from this spawn.");
+                return;
+            }
+            var selectedDestinations = new HashSet<int>();
+            foreach (var choice in new[] { (name: "near", fraction: .15f), (name: "middle", fraction: .50f), (name: "far", fraction: .90f) })
+            {
+                int destination = candidates[Mathf.RoundToInt((candidates.Length - 1) * choice.fraction)];
+                if (!selectedDestinations.Add(destination)) continue;
+                var path = new List<int>();
+                for (int stepNode = destination; stepNode >= 0; stepNode = parent[stepNode]) path.Add(stepNode);
+                path.Reverse();
+                float distance = Vector3.Distance(origin.point, Supports[anchor].feet);
+                for (int i = 1; i < path.Count; i++) distance += Vector3.Distance(Supports[path[i - 1]].feet, Supports[path[i]].feet);
+                float walkSpeed = Mathf.Max(.5f, avatar.EffectiveWalkSpeed);
+                Trials.Add(new ActorTrial
+                {
+                    originKind = originKind, originSupport = origin.collider, origin = origin.point,
+                    stratum = choice.name, destination = destination, hops = hops[destination],
+                    seed = Seed + Trials.Count, seconds = Mathf.Max(9, 5 + distance * 1.7f / walkSpeed),
+                    sampledPath = string.Join(">", path)
+                });
+            }
+            Append($"ACTOR PLAN {selected.id} {originKind} sampledDestinations={selectedDestinations.Count}/{candidates.Length} waterHeight={world.WaterHeight(origin.point):F3}.");
+        }
+
+        static float ArrivalRadius => Mathf.Clamp(radius * 1.8f, .16f, .30f);
+        static float VerticalTolerance => Mathf.Clamp(step + skin * 2, .075f, .13f);
+
+        static bool BeginActorTrials()
+        {
+            if (Trials.Count > 0) return true;
+            Append($"ACTOR SUMMARY {selected.id} planned=0 pass=0 fail=0 unresolved=0 supportsWithArrival=0/{Supports.Count}; no qualified spawn-to-destination sample.");
+            return false;
+        }
+
+        static void TickActorTrials(double mapAge)
+        {
+            if (mapAge >= ActorMapLimitSeconds)
+                while (trialIndex < Trials.Count) RecordActorTrial("unresolved", "Map actor phase exceeded its wall-time budget.");
+            if (trialIndex >= Trials.Count)
+            {
+                Append($"ACTOR SUMMARY {selected.id} planned={Trials.Count} pass={passedTrials} fail={failedTrials} unresolved={unresolvedTrials} supportsWithArrival={ObservedTargets.Count}/{Supports.Count}");
+                FinishMap();
+                return;
+            }
+            if (lastActorFrame == Time.frameCount) return;
+            lastActorFrame = Time.frameCount;
+            var trial = Trials[trialIndex];
+            var goal = Supports[trial.destination];
+            if (!runner)
+            {
+                if (routeStartedMoving)
+                {
+                    RecordActorTrial("fail", "Bot despawned after route start.");
+                    return;
+                }
+                if (trial.seconds > 24)
+                {
+                    RecordActorTrial("unresolved", "Route needs more simulated walking time than the requested case budget permits.");
+                    return;
+                }
+                if (!SupportStillAt(trial.originSupport, trial.origin) || !SupportStillAt(goal.collider, goal.feet))
+                {
+                    RecordActorTrial("unresolved", "Observed spawn or destination support moved or was obstructed after sampling.");
+                    return;
+                }
+                UnityEngine.Random.InitState(trial.seed);
+                runner = actorSession.Bots().SpawnBot();
+                if (!runner)
+                {
+                    RecordActorTrial("unresolved", "Real survivor population could not spawn a bot.");
+                    return;
+                }
+                runner.Motor.InputSuspended = true;
+                runner.Motor.Teleport(trial.origin + Vector3.up * Mathf.Max(.035f, skin), Quaternion.identity);
+                initialRespawns = runner.Respawns;
+                actorStarted = EditorApplication.timeSinceStartup;
+                routeStarted = Time.time;
+                closestDistance = float.PositiveInfinity;
+                stableAt = -1;
+                return;
+            }
+
+            double wallElapsed = EditorApplication.timeSinceStartup - actorStarted;
+            if (!runner.Motor.Alive || runner.Respawning || runner.Respawns != initialRespawns)
+            {
+                RecordActorTrial(routeStartedMoving ? "fail" : "unresolved", "Bot was eliminated or respawned.");
+                return;
+            }
+            if (!routeStartedMoving)
+            {
+                if (StandingAt(trial.originSupport, trial.origin))
+                {
+                    runner.Motor.InputSuspended = false;
+                    runner.SetJourneyDestination(goal.feet, trial.seconds + 1);
+                    routeStartedMoving = true;
+                    actorStarted = EditorApplication.timeSinceStartup;
+                    routeStarted = nextActorTrace = Time.time;
+                }
+                else if (wallElapsed >= 4 || Time.time - routeStarted >= 2)
+                    RecordActorTrial("unresolved", "Bot did not settle on the independently sampled starting support.");
+                return;
+            }
+            closestDistance = Mathf.Min(closestDistance, Vector3.Distance(runner.transform.position, goal.feet));
+            if (StandingAt(goal.collider, goal.feet))
+            {
+                if (stableAt < 0) stableAt = Time.time;
+                if (Time.time - stableAt >= StableArrivalSeconds)
+                {
+                    RecordActorTrial("pass", "Stable grounded arrival on the sampled destination support.");
+                    return;
+                }
+            }
+            else stableAt = -1;
+            if (Time.time >= nextActorTrace)
+            {
+                nextActorTrace = Time.time + .5f;
+                File.AppendAllText(ActorTrace, FormattableString.Invariant($"{selected.id}/{trial.originKind}/{trial.stratum} time={Time.time - routeStarted:F3} feet={runner.transform.position:F3} destination={goal.feet:F3} closest={closestDistance:F3} grounded={runner.Motor.Grounded} intent={runner.Intent} routeFailures={runner.RouteFailures} recoveries={runner.Recoveries}\n"));
+            }
+            if (Time.time - routeStarted >= trial.seconds)
+                RecordActorTrial("fail", "No stable arrival within the declared simulation deadline.");
+            else if (wallElapsed >= ActorWallLimitSeconds)
+                RecordActorTrial("unresolved", "Editor left insufficient simulation time before the case wall limit.");
+        }
+
+        static bool SupportStillAt(Collider expected, Vector3 point) =>
+            expected && Physics.Raycast(point + Vector3.up * VerticalTolerance, Vector3.down,
+                out var hit, VerticalTolerance * 2, mask, QueryTriggerInteraction.Ignore) &&
+            hit.collider == expected && hit.normal.y >= slope && Clearance(hit.point);
+
+        static bool StandingAt(Collider expected, Vector3 point)
+        {
+            if (!runner.Motor.Grounded || runner.Motor.StandingSurface != expected) return false;
+            Vector3 offset = runner.transform.position - point;
+            return Mathf.Abs(offset.y) <= VerticalTolerance && offset.x * offset.x + offset.z * offset.z <= ArrivalRadius * ArrivalRadius;
+        }
+
+        static void RecordActorTrial(string status, string reason)
+        {
+            var trial = Trials[trialIndex++];
+            var goal = Supports[trial.destination];
+            if (status == "pass")
+            {
+                passedTrials++;
+                ObservedTargets.Add(trial.destination);
+            }
+            else if (status == "fail")
+            {
+                failedTrials++;
+                SessionState.SetBool(Failed, true);
+            }
+            else unresolvedTrials++;
+            string support = goal.collider ? Quote(PathOf(goal.collider.transform)) : Quote("despawned");
+            string closest = float.IsFinite(closestDistance) && routeStartedMoving ?
+                FormattableString.Invariant($"{closestDistance:F6}") : "";
+            string feet = runner ? FormattableString.Invariant($"{runner.transform.position.x:F6},{runner.transform.position.y:F6},{runner.transform.position.z:F6}") : ",,";
+            float elapsed = routeStartedMoving ? Time.time - routeStarted : 0;
+            File.AppendAllText(ActorOutput, FormattableString.Invariant($"{selected.id},{avatar.gameObject.scene.name},{MatchChoices.ModeId},{trial.seed},{trial.originKind},{trial.stratum},{trial.destination},{trial.hops},{trial.sampledPath},{support},{trial.seconds:F3},{status},{Quote(reason)},{elapsed:F3},{closest},{feet}\n"));
+            actorSession.SurvivorBots.Clear();
+            runner = null;
+            routeStartedMoving = false;
+        }
+    }
+}
