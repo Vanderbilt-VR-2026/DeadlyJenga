@@ -14,7 +14,7 @@ namespace DeadlyJenga.CastlePrototype
         {
             if (map == null) return false;
             string id = (map.id ?? "").ToLowerInvariant();
-            return id is "mode-castle-catwalks" or "castle-catwalks" or "castle" or "block-spires" or "tidal-circuit" or "fossil-basin"
+            return id is "castle" or "block-spires" or "tidal-circuit" or "fossil-basin"
                 or "mode-tycoon" or "mode-walled-castle" or "mode-twin-caldera" or "mode-gingerbread-kingdom"
                 or "mode-shrine-city";
         }

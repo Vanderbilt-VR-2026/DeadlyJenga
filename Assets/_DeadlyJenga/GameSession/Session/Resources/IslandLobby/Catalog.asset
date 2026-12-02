@@ -17,7 +17,7 @@ MonoBehaviour:
   art: {fileID: 11400000, guid: ff59f1d144f07e146bb9bd2b3651df8c, type: 2}
   maps:
   - id: castle
-    title: Candy Castle
+    title: Cargo
     scenePath: Assets/_DeadlyJenga/GameSession/Session/Scenes/Game.unity
     mapPrefab: {fileID: 0}
     recommendedPlayers: 10
@@ -225,7 +225,7 @@ MonoBehaviour:
     walkableIsland: 1
     supportedModes: []
   - id: tidal-circuit
-    title: Tidal Circuit
+    title: Obstacle Circuit
     scenePath: Assets/_DeadlyJenga/GameSession/Session/Scenes/Game.unity
     mapPrefab: {fileID: 100000, guid: d53e8982ad154d9b86dd18112628aa06, type: 3}
     recommendedPlayers: 12
@@ -533,7 +533,7 @@ MonoBehaviour:
     supportedModes:
     - demo
   - id: fossil-basin
-    title: Fossil Basin
+    title: Extinction Event
     scenePath: Assets/_DeadlyJenga/GameSession/Session/Scenes/Game.unity
     mapPrefab: {fileID: 1682020381547342917, guid: 8d5895aed8d34fd3b4065c97cb562aad, type: 3}
     recommendedPlayers: 6
@@ -568,13 +568,22 @@ MonoBehaviour:
     supportedModes:
     - demo
   - id: block-spires
-    title: Block Spires
+    title: Pileup
+    scenePath: Assets/_DeadlyJenga/GameSession/Session/Scenes/Game.unity
+    mapPrefab: {fileID: 4478676743504610698, guid: 9ec17cbde5254517908965c765e8a1d4, type: 3}
+    recommendedPlayers: 6
+    recommendedMode: demo
+    walkableIsland: 1
+    supportedModes: []
+  - id: block-spires-classic
+    title: Block Spires - Classic (710 blocks)
     scenePath: Assets/_DeadlyJenga/GameSession/Session/Scenes/Game.unity
     mapPrefab: {fileID: 4478676743504610698, guid: cfa211448e394c30a249803f6eb388d2, type: 3}
     recommendedPlayers: 6
     recommendedMode: demo
     walkableIsland: 0
-    supportedModes: []
+    supportedModes:
+    - demo
   modes:
   - id: demo
     title: Demo
