@@ -39,8 +39,8 @@ namespace DeadlyJenga.Presentation
             var uv = new Vector2[12];
             var triangles = new int[18];
             // Short stretches of coastline at different distances give the decks real parallax.
-            AddProfile(0, -32, 157, 82, 0, 229);
-            AddProfile(1, 73, 186, 109, 253, 489);
+            AddProfile(0, -32, 157, 110, 0, 229);
+            AddProfile(1, 38, 186, 119, 253, 489);
             AddProfile(2, -148, 138, 68, 508, 710);
             islandMesh = new Mesh { name = "Jurassic offshore silhouettes", vertices = vertices, uv = uv, triangles = triangles };
             islandMesh.RecalculateBounds();
@@ -57,7 +57,7 @@ namespace DeadlyJenga.Presentation
                 var rotation = Quaternion.Euler(0, heading, 0);
                 var center = rotation * Vector3.forward * radius + Vector3.down * .2f;
                 var side = rotation * Vector3.right * (width * .5f);
-                var rise = Vector3.up * (width * (bottom - top) / 2172f);
+                var rise = Vector3.up * (width * (bottom - top) / 2172f * 1.45f);
                 int first = index * 4;
                 vertices[first] = center - side;
                 vertices[first + 1] = center - side + rise;

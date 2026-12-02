@@ -5,7 +5,7 @@ namespace DeadlyJenga.CandyAudio
     public sealed class ExtinctionSoundscape : MonoBehaviour
     {
         // Bearings and distances match the three offshore Jurassic profiles.
-        static readonly Vector2[] Islands = { new(-32, 157), new(73, 186), new(-148, 138) };
+        static readonly Vector2[] Islands = { new(-32, 157), new(38, 186), new(-148, 138) };
         static readonly Vector3[] Banks = { new(-10, .12f, -23), new(40, .12f, 0), new(-44, .12f, 6) };
         readonly AudioSource[] shores = new AudioSource[Banks.Length];
         AudioSource air, birds, entry, snort, rake, wake, launch;

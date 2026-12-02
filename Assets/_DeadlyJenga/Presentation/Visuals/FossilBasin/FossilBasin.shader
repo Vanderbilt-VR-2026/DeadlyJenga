@@ -86,6 +86,9 @@ Shader "DeadlyJenga/Fossil Basin"
                 float shadow=GetMainLight(shadowCoord,i.world,half4(1,1,1,1)).shadowAttenuation;
                 float contact=GetScreenSpaceAmbientOcclusion(GetNormalizedScreenSpaceUV(i.pos)).indirectAmbientOcclusion;
                 float3 c=i.color.rgb;
+                // The central three skeletons use the cortical ivory palette entry (245,215,166).
+                float3 ivoryDelta=abs(c*255-float3(245,215,166));
+                float cortical=1-saturate(max(ivoryDelta.x,max(ivoryDelta.y,ivoryDelta.z)));
                 float2 grain=i.local.xz+float2(.36,.63)*i.local.y;
                 float weather=noise(grain*7);
                 float fine=noise(grain*28);
@@ -156,6 +159,18 @@ Shader "DeadlyJenga/Fossil Basin"
                 // The Blender AO node blends toward umber inside overlapping bones.
                 relief*=lerp(float3(1,1,1),float3(.29,.22,.18),cavity);
                 surface*=lerp(1,relief,bone*.90);
+                // The original faceoff uses cortical fossil under a sun and two broad area lights.
+                float sandFill=saturate(.5+.5*dot(litNormal,normalize(float3(-.33,.759,-.561))));
+                float violetFill=saturate(.5+.5*dot(litNormal,normalize(float3(.385,.682,.622))));
+                float3 corticalLight=float3(.29,.26,.30)
+                    +sandFill*float3(.53,.29,.18)+violetFill*float3(.21,.22,.34)
+                    +float3(1,.69,.43)*wrap*1.50;
+                float3 corticalSurface=float3(.77,.56,.34)*corticalLight*lerp(1,contact,.65);
+                corticalSurface*=lerp(float3(1,1,1),float3(.47,.36,.30),cavity);
+                corticalSurface*=lerp(.93,1.07,mineralRamp);
+                // A soft shoulder preserves contour on the broadest sunlit ribs.
+                corticalSurface/=1+.36*corticalSurface;
+                surface=lerp(surface,corticalSurface,cortical);
                 float lampDistanceSq=dot(i.lamp,i.lamp);
                 float lampFacing=saturate(dot(n,i.lamp)*rsqrt(max(.01,lampDistanceSq)));
                 float spill=lampFacing*(1-smoothstep(.3,3.8,lampDistanceSq))/(.65+lampDistanceSq);
