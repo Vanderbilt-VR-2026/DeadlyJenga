@@ -60,7 +60,11 @@ namespace DeadlyJenga.CandyAudio
             // Twin Caldera has a lava sea with its own soundscape, so no ocean surf there.
             float surf=CalderaSoundscape.Active?0:Mathf.Lerp(.65f,.16f,Mathf.Clamp01(height/45));
             engine.Loop(CandySound.Surf,engine.Listener,surf,true,1,(1-exposure)*.6f);
-            if(musicEnabled&&!CandyHomeMusic.Active&&!CandyLobbyMusic.Active)engine.Loop(CandySound.Music,transform,Mathf.Lerp(1,.78f,tension),true);
+            if (musicEnabled && !CandyHomeMusic.Active && !CandyLobbyMusic.Active)
+            {
+                var cue = MatchSetup.MapId == "mode-gingerbread-kingdom" ? CandySound.GingerbreadMusic : CandySound.Music;
+                engine.Loop(cue, transform, Mathf.Lerp(1, .78f, tension), true);
+            }
             tension=Mathf.MoveTowards(tension,0,Time.deltaTime*.1f);
         }
         public void Lean(Vector3 position,float amount)

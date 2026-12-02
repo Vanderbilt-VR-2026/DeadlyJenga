@@ -629,6 +629,23 @@ MonoBehaviour:
     maxDistance: 12
     loop: 1
     output: {fileID: 0}
+  - sound: 730
+    displayName: Snowfall Over the Gables
+    category: Music / Match
+    triggerNotes: Loops during Gingerbread Kingdom matches.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: e590fea3ae9440cfa66d97b4011fcdec, type: 3}
+    bus: 3
+    volume: 0.73
+    pitch: {x: 1, y: 1}
+    cooldown: 0
+    maxVoices: 1
+    priority: 32
+    minDistance: 1
+    maxDistance: 12
+    loop: 1
+    output: {fileID: 0}
   oneShotVoices: 28
   loopVoices: 12
   eventsPerSecond: 22

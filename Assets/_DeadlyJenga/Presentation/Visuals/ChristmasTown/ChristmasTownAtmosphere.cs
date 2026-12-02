@@ -88,6 +88,7 @@ namespace DeadlyJenga.CandyArt
             var clusters=new Dictionary<Vector3Int,(Renderer first,Vector3 sum,int count)>();
             foreach(var renderer in GetComponentsInChildren<MeshRenderer>())
             {
+                if (renderer.transform.parent && renderer.transform.parent.name == "Snow-laden spruce groups") continue;
                 var materials = renderer.sharedMaterials;
                 if(Array.IndexOf(materials,windowGlass)<0)continue;
                 if (placeSpillAtGlass && FindGlassSpill(renderer, materials, clusters))

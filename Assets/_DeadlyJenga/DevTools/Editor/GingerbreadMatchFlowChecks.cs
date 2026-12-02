@@ -47,6 +47,8 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunBakeryReview() => RunLayout(true, useProductionDefault: true, bakery: true);
 
+        public static void RunWinterReview() => RunLayout(true, renderAudit: true, useProductionDefault: true, bakery: true);
+
         public static void RunPlayableTown() => RunLayout(true, useProductionDefault: true);
 
         public static void RunWholeTownCoverage() => RunLayout(true, useProductionDefault: true, wholeCoverage: true);
@@ -263,6 +265,32 @@ namespace DeadlyJenga.DevTools.Editor
                 BigBen("17-clock-from-rooftops");
                 CheckWindowCollection(map);
                 CheckFinishMaps(map.GetComponentsInChildren<MeshRenderer>(), map.SafeSpawnPoint());
+                if (RenderAudit)
+                {
+                    var outside = map.SafeSpawnPoint() + Vector3.up * 1.6f;
+                    var weather = map.GetComponent<DeadlyJenga.CandyArt.KingdomSnowfall>();
+                    var roof = map.Blocks.Single(b => b.name == WorkshopRoof);
+                    var cap = roof.GetComponentsInChildren<Collider>().First(FindSurface);
+                    var under = cap.bounds.center - Vector3.up * (cap.bounds.extents.y + .3f);
+                    Check(weather && !weather.HasOpenSky(under) && weather.HasOpenSky(outside + Vector3.up * 40),
+                        "The workshop roof blocks new flakes and open sky admits them");
+                    var flakes = weather.GetComponentInChildren<ParticleSystem>();
+                    Check(flakes && flakes.particleCount > 0 && flakes.collision.enabled && flakes.collision.enableDynamicColliders,
+                        "Snow is falling with moving roof collision enabled");
+                    var score = Object.FindObjectsByType<AudioSource>(FindObjectsSortMode.None)
+                        .FirstOrDefault(a => a.clip && a.clip.name == "SnowfallOverTheGables" && a.isPlaying);
+                    Check(score && score.loop && score.timeSamples > 0 && Mathf.Abs(score.clip.length - 120) < .1f,
+                        "The full two-minute Gingerbread score is playing and looping");
+                    Shot("winter-mountain-village", outside, map.transform.TransformPoint(new Vector3(-53, 7,-109)), 58);
+                    Shot("winter-city", map.transform.TransformPoint(new Vector3(21,9,-12)), map.transform.TransformPoint(new Vector3(99,9,-10)), 62);
+                    Shot("winter-kingdom", map.transform.TransformPoint(new Vector3(11,12,21)), map.transform.TransformPoint(new Vector3(0,12,111)), 55);
+                    Check(map.Blocks.All(b => b && !b.isKinematic && b.GetComponentsInChildren<Collider>()
+                        .Any(c => c.enabled && !c.isTrigger && c.attachedRigidbody == b)), "Every production piece has a dynamic body and a bonded solid collider");
+                    Check(AliveNow(session.Player) && OnFloor(session.Player.transform.position, out _), "The actual lobby survivor spawns alive on solid ground");
+                    yield return AuditRenderTiers(map, outside);
+                    yield return WalkTownStreet(session, map);
+                    yield return FallAndRespawn(session, map, map.WaterHeight(map.Center));
+                }
                 yield return ReviewEaves(session, map);
                 yield break;
             }
