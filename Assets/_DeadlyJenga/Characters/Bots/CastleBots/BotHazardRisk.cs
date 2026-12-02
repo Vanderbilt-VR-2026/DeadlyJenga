@@ -14,8 +14,13 @@ namespace DeadlyJenga.CastleBots
         {
             readonly Vector3 center,forward,across;
             readonly float halfWidth,halfDepth,top,advance;
-            public WaveExposure(WaveFrame wave)
+            readonly IWaveSurfaceProfile profile;
+            readonly float water,height,heightRate,depth,width,crest;
+            public WaveExposure(WaveFrame wave,IWaveSurfaceProfile profile)
             {
+                this.profile=profile;
+                water=wave.waterHeight;height=wave.height;heightRate=Mathf.Max(0,wave.heightRate);
+                depth=wave.depth;width=wave.width;crest=(profile?.CrestAlong??0)*depth;
                 center=wave.center;
                 forward=Vector3.ProjectOnPlane(wave.direction,Vector3.up).normalized;
                 across=Vector3.Cross(Vector3.up,forward);
@@ -27,14 +32,29 @@ namespace DeadlyJenga.CastleBots
             }
             public float Risk(Vector3 point)
             {
-                if(point.y>top || forward.sqrMagnitude<.5f)return 0;
+                if(point.y>top+(profile==null?0:heightRate*1.5f) || forward.sqrMagnitude<.5f)return 0;
                 var delta=point-center;
                 float along=Vector3.Dot(delta,forward);
                 float sideDistance=halfWidth-Mathf.Abs(Vector3.Dot(delta,across));
                 float rearDistance=Mathf.Min(along,halfDepth)+halfDepth;
                 float ahead=along-halfDepth;
                 if(sideDistance<=0 || rearDistance<=0 || ahead>0 && ahead>=advance)return 0;
-                float exitDistance=Mathf.Min(sideDistance,Mathf.Min(rearDistance,top-point.y));
+                float ceiling=top;
+                if(profile!=null && depth>0 && width>0)
+                {
+                    // A stationary point sees the profile pass from front to back. Check present water
+                    // and the closest approach of the crest within the warning horizon.
+                    float nearest=Mathf.Clamp(crest,along-advance,along);
+                    float lateral=Vector3.Dot(delta,across)/width;
+                    float fraction=profile.SurfaceFraction(nearest/depth,lateral);
+                    float seconds=advance>0 ? (along-nearest)*1.5f/advance : 0;
+                    float predicted=(height+heightRate*seconds)*fraction;
+                    float present=nearest==along ? height*fraction : height*profile.SurfaceFraction(along/depth,lateral);
+                    float wetDepth=water+Mathf.Max(present,predicted)-point.y;
+                    if(wetDepth<=0)return 0;
+                    ceiling=point.y+wetDepth;
+                }
+                float exitDistance=Mathf.Min(sideDistance,Mathf.Min(rearDistance,ceiling-point.y));
                 float risk=6+.5f*exitDistance;
                 // Ahead of the crest, moving away buys time. Inside it, favor the nearest exit.
                 return ahead>0 ? risk*(1-ahead/advance) : risk;
@@ -147,7 +167,7 @@ namespace DeadlyJenga.CastleBots
                         Add(new Bounds(predicted,Vector3.one*diameter),7);
                     }
             }
-            foreach(var source in Tracked.Waves){var wave=source.Wave;if(wave.active)waves.Add(new WaveExposure(wave));}
+            foreach(var source in Tracked.Waves){var wave=source.Wave;if(wave.active)waves.Add(new WaveExposure(wave,source as IWaveSurfaceProfile));}
         }
         // Sample intermediate exposure even when both landings are outside the danger.
         // For nonwalking links these are conservative corridor samples, not a physics forecast.

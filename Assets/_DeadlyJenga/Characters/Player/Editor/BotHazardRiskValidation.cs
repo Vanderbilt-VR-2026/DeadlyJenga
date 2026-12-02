@@ -13,6 +13,13 @@ namespace DeadlyJenga.CastlePrototype.Editor
     {
         sealed class State:IDisasterState {public DisasterFrame frame;public int calls;public DisasterFrame Capture(){calls++;return frame;}}
         sealed class WaveStandIn:IWaveState {public WaveFrame frame;public WaveFrame Wave=>frame;}
+        sealed class ProfileWave:IWaveState,IWaveSurfaceProfile
+        {
+            public WaveFrame Wave { get; set; }
+            public float CrestAlong => 0;
+            public float SurfaceFraction(float along,float lateral) =>
+                Mathf.Clamp01(1-2*Mathf.Abs(along))*Mathf.Clamp01(1-2*Mathf.Abs(lateral));
+        }
         public static void RunBatch()
         {
             var report=new StringBuilder();int failed=0;var old=Services.World;var host=new GameObject("Temporary Core hazard standins");
@@ -83,6 +90,18 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 wave.frame.speed=0;BotHazardRisk.Reset();
                 Check(BotHazardRisk.Cost(ahead)==0 && BotHazardRisk.Cost(new Vector3(0,2,0))>0,
                     "A stationary wave penalizes its footprint without predicting forward travel");
+                var shaped=new ProfileWave {Wave=new WaveFrame{active=true,center=Vector3.zero,direction=Vector3.forward,width=20,depth=10,height=10,speed=4}};
+                Tracked.Waves.Remove(wave);Tracked.Waves.Add(shaped);
+                try
+                {
+                    BotHazardRisk.Reset();
+                    var dry=new Vector3(8,5,0);
+                    Check(BotHazardRisk.Cost(dry)==0 && BotHazardRisk.Cost(new Vector3(0,5,0))>=1,
+                        "High ground beside the tapered wave stays dry while the central crest threatens equal-height ground");
+                    Check(BotHazardRisk.Cost(new Vector3(0,5,6))>=1 && BotHazardRisk.Cost(new Vector3(0,5,-4))==0,
+                        "The approaching crest is anticipated and the departing shallow tail does not trigger evasion");
+                }
+                finally{Tracked.Waves.Remove(shaped);}
             }
             catch(Exception error){report.AppendLine("FAIL "+error);failed++;}
             finally{DisasterStates.Active.Remove(state);Tracked.Waves.Remove(wave);UnityEngine.Object.DestroyImmediate(host);Services.World=old;BotHazardRisk.Reset();}

@@ -5,7 +5,7 @@ using DeadlyJenga.Core;
 
 namespace DeadlyJenga.World.Hazards
 {
-    public sealed class TsunamiHazard : MapHazard, IWaveState, IWaveTuning, IDemoHazard
+    public sealed class TsunamiHazard : MapHazard, IWaveState, IWaveSurfaceProfile, IWaveTuning, IDemoHazard
     {
         static readonly ProfilerMarker DJTsunamiMarker = new ProfilerMarker("DJ.Tsunami");
         [Header("Shape (metres)")]
@@ -296,14 +296,21 @@ namespace DeadlyJenga.World.Hazards
 
         static float SurfaceHeight(WaveFrame wave, float along, float lateral)
         {
-            float halfWidth = wave.width * .5f, x = Mathf.Abs(lateral);
-            float t = along / wave.depth + .5f;
-            if (t <= 0 || t >= 1 || x >= halfWidth) return float.NegativeInfinity;
-            if (TsunamiProfile.Available)
-                return wave.waterHeight + wave.height * TsunamiProfile.Envelope(along / wave.depth, lateral / wave.width);
-            float shape = t < .72f ? Mathf.SmoothStep(0, 1, t / .72f) : 1 - Mathf.SmoothStep(0, 1, (t - .72f) / .28f);
-            float edge = x <= halfWidth * .85f ? 1 : 1 - Mathf.SmoothStep(0, 1, (x / halfWidth - .85f) / .15f);
-            return wave.waterHeight + wave.height * shape * edge;
+            if (Mathf.Abs(along)>=wave.depth*.5f || Mathf.Abs(lateral)>=wave.width*.5f) return float.NegativeInfinity;
+            return wave.waterHeight+wave.height*Fraction(along/wave.depth,lateral/wave.width);
+        }
+
+        float IWaveSurfaceProfile.CrestAlong => TsunamiProfile.CrestAlong;
+        float IWaveSurfaceProfile.SurfaceFraction(float along,float lateral) => Fraction(along,lateral);
+
+        static float Fraction(float along,float lateral)
+        {
+            float t=along+.5f, edgeDistance=Mathf.Abs(lateral)*2;
+            if(t<=0 || t>=1 || edgeDistance>=1)return 0;
+            if(TsunamiProfile.Available)return TsunamiProfile.Envelope(along,lateral);
+            float shape=t<.72f ? Mathf.SmoothStep(0,1,t/.72f) : 1-Mathf.SmoothStep(0,1,(t-.72f)/.28f);
+            float edge=edgeDistance<=.85f ? 1 : 1-Mathf.SmoothStep(0,1,(edgeDistance-.85f)/.15f);
+            return shape*edge;
         }
 
         protected override void EndHazard()
