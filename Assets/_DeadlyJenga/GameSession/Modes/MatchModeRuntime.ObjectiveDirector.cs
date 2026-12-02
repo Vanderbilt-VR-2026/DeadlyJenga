@@ -276,6 +276,8 @@ namespace DeadlyJenga.Modes
                 bool infected = self.frame.role == "infected";
                 bool publicBlip = infection && (!infected || livingSurvivors <= 2);
                 bool evadePredators = demo && !predator && !owner.RulesFor(actor.body).punchEnabled;
+                bool teamMode = ModeSimulation.TeamMode(owner.Rules);
+                bool playerCompetition = teamMode || infection || owner.Rules.mode is GameModeKind.KingOfHill or GameModeKind.Ninja;
                 var opponents = infection || predator ? (infected ? survivorCombatants : infectedCombatants) :
                     evadePredators ? infectedCombatants : combatants;
                 foreach (var p in opponents)
@@ -287,7 +289,7 @@ namespace DeadlyJenga.Modes
                         if ((evadePredators || !close) &&
                             !IsEnemy(p.frame.id)) continue;
                     }
-                    bool sameTeam = ModeSimulation.TeamMode(owner.Rules) && actor.team >= 0 && p.frame.team == actor.team;
+                    bool sameTeam = teamMode && actor.team >= 0 && p.frame.team == actor.team;
                     if (!infection && !predator && sameTeam) continue;
 
                     // Spawned enemies in other modes receive only normal perception and memory.
@@ -299,6 +301,8 @@ namespace DeadlyJenga.Modes
                         visibleHostiles.Add((actor.id, p.frame.id));
                     var body = publicBlip || visible ? owner.FindActor(p.frame.id)?.gameObject : null;
                     float utility=ModeBotTactics.CombatUtility(Vector3.Distance(actor.position,point),visible,p.frame.health,visible&&Sim.CarriesFlag(p.frame.id));
+                    if (!predator && visible)
+                        utility += ModeBotTactics.OpponentRoleBonus(playerCompetition, IsEnemy(p.frame.id), visible);
                     var candidate=new BotObjective { id = p.frame.id, position = point, subject = body, priority=utility };
                     int at=0;while(at<results.Count&&(results[at].priority>utility||results[at].priority==utility&&string.CompareOrdinal(results[at].id,candidate.id)<0))at++;
                     if(at<24){results.Insert(at,candidate);if(results.Count>24)results.RemoveAt(24);}

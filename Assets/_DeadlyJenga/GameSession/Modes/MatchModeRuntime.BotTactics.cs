@@ -9,6 +9,9 @@ namespace DeadlyJenga.Modes
     {
         public static float CombatUtility(float distance,bool visible,float health,bool carrier)
             => Mathf.Clamp01(1-distance/20)*.5f+(visible?.3f+Mathf.Clamp01(1-health)*.25f+(carrier?.4f:0):0);
+        // A small preference between otherwise legal, visible opponents leaves room to address an immediate threat.
+        public static float OpponentRoleBonus(bool playerCompetition, bool spawnedEnemy, bool visible)
+            => visible && (playerCompetition != spawnedEnemy) ? .12f : 0;
         public static bool Retreat(float health, bool lastLife, int enemies, int allies) => enemies > 0 && (health < .35f || lastLife && health < .65f && enemies > allies + 1);
         public static float EscortThreatUrgency(Vector3 escort, Vector3 protectedPosition, float protectedHealth, Vector3 threat)
         {

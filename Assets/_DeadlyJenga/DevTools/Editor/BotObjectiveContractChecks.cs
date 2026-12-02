@@ -287,6 +287,10 @@ namespace DeadlyJenga.DevTools.Editor
             Check(ModeBotTactics.CombatUtility(5,true,.2f,false)>ModeBotTactics.CombatUtility(5,true,1,false),"Visible weakened opponent ignored");
             Check(ModeBotTactics.CombatUtility(5,true,1,true)>ModeBotTactics.CombatUtility(5,true,1,false),"Visible flag carrier ignored");
             Check(ModeBotTactics.CombatUtility(2,true,1,false)>ModeBotTactics.CombatUtility(18,true,1,false),"Nearby visible threat ranked below distant equivalent");
+            Check(ModeBotTactics.OpponentRoleBonus(true,false,true)>ModeBotTactics.OpponentRoleBonus(true,true,true),"Equivalent enemy NPC outranked a competing participant in PvP");
+            Check(ModeBotTactics.OpponentRoleBonus(false,true,true)>ModeBotTactics.OpponentRoleBonus(false,false,true),"Equivalent participant outranked a spawned threat outside PvP");
+            Check(ModeBotTactics.OpponentRoleBonus(true,false,false)==0,"Hidden participant acquired a visible-target preference");
+            Check(ModeBotTactics.CombatUtility(2,true,1,false)>ModeBotTactics.CombatUtility(18,true,1,false)+ModeBotTactics.OpponentRoleBonus(true,false,true),"Distant match participant eclipsed a much closer immediate threat");
             lines.Add("PASS fixed punch reach, horizontal facing, shield approach and bounded observed-motion prediction.");
         }
         static void Tactics()
