@@ -43,7 +43,9 @@ namespace DeadlyJenga.Modes
             {
                 var cell = Vector3Int.RoundToInt(point);
                 if (!tacticalCells.Add(cell)) continue;
-                AddGoal(goals, $"hazard-safe:{cell.x}:{cell.y}:{cell.z}", BotObjectiveKind.Guard, point, null, .7f, 3);
+                // Keep the hazard selector's order through the director's distance and lease adjustments.
+                float priority = 5 - 2 * (tacticalCells.Count - 1);
+                AddGoal(goals, $"hazard-safe:{cell.x}:{cell.y}:{cell.z}", BotObjectiveKind.Guard, point, null, .7f, priority);
             }
         }
     }
