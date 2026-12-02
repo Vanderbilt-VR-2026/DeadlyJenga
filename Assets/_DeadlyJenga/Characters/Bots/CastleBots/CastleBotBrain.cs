@@ -229,6 +229,7 @@ namespace DeadlyJenga.CastleBots
 
         internal bool RouteHazardAcceptable(Vector3 from, Vector3 to)
         {
+            if(evadingDisaster)return Population.EscapeCorridorSafe(from,to);
             float current = Population.DisasterCost(from);
             return Population.DisasterCorridorCost(from, to) <= Mathf.Max(1, current + .15f);
         }

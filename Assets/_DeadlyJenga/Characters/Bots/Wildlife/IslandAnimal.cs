@@ -158,7 +158,7 @@ namespace DeadlyJenga.Wildlife
                 float distance = Mathf.Clamp(Speed * 3.5f, 2, 6);
                 if (!population.TryGround(feet + direction * distance, feet.y + 1, 2, out var floor)) continue;
                 float risk = BotHazardRisk.Cost(floor);
-                if (risk >= best || BotHazardRisk.CorridorCost(feet, floor) > exposure + .15f) continue;
+                if (risk >= best || !BotHazardRisk.EscapeCorridorSafe(feet,floor)) continue;
                 if (Physics.SphereCast(feet + Vector3.up * controller.height * .5f, controller.radius,
                     direction, out _, distance, IslandWildlife.GroundMask, QueryTriggerInteraction.Ignore)) continue;
                 best = risk;

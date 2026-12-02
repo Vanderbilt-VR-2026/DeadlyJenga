@@ -46,6 +46,14 @@ namespace DeadlyJenga.CastlePrototype.Editor
                     "Safe endpoints do not hide a burning segment between them");
                 Check(BotHazardRisk.CorridorCost(nearSide, nearSide + Vector3.right) == 0,
                     "A nearby corridor that avoids the burning cells remains safe");
+                var burningEdge=block.transform.position-Vector3.right;
+                var clearExit=block.transform.position+Vector3.right*2;
+                Check(BotHazardRisk.Cost(clearExit)==0 && BotHazardRisk.Cost(burningEdge)>=8 &&
+                    BotHazardRisk.CorridorCost(burningEdge,clearExit)>BotHazardRisk.Cost(burningEdge)+.15f &&
+                    BotHazardRisk.EscapeCorridorSafe(burningEdge,clearExit) &&
+                    !BotHazardRisk.EscapeCorridorSafe(clearExit,burningEdge) &&
+                    !BotHazardRisk.EscapeCorridorSafe(nearSide,farSide),
+                    "An actor already burning can exit across its support; dry actors still reject flame crossings");
                 int calls=state.calls;for(int i=0;i<1000;i++)BotHazardRisk.Cost(Vector3.zero);Check(state.calls==calls,"1000 route queries reuse shared half-second capture cache");
                 var clustered=new int[7];
                 for(int i=0;i<clustered.Length;i++)
