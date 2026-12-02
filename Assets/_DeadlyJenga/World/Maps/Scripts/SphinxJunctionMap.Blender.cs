@@ -76,7 +76,6 @@ namespace DeadlyJenga.CastlePrototype
         // The whole town, pyramid and sphinx come from the Blender export, member by member, with the
         // same bearing colliders the Blender stand and pull tests use. Only the railway is built in code.
         const string TownMarker = "Pyramid podium and hall floor";
-        readonly HashSet<Rigidbody> anchored = new();
 
         void BuildBakedTown()
         {
@@ -87,13 +86,26 @@ namespace DeadlyJenga.CastlePrototype
                 if (name.StartsWith("@", System.StringComparison.Ordinal)) continue;              // export notes, not members
                 var bounds = structure.SolidBoundsOf(name);
                 Begin(name, bounds.center.x, bounds.center.y, bounds.center.z);
-                // The podium and hall floor (exact concave colliders) and every member driven into the sand bed
-                // are fixed foundations, as in the Blender test (piles below 0.3 m there, 0.40 in map units).
+                // The Blender physics export has proxy-only boxes for these four members.
+                // Draw the sandstone to the exact bearing dimensions; End adds their existing colliders.
+                if (name.StartsWith("Forepaw extension ", System.StringComparison.Ordinal))
+                {
+                    bool pier = name.StartsWith("Forepaw extension driven pier ", System.StringComparison.Ordinal);
+                    var size = bounds.size;
+                    Box(0,0,0,size.x,size.y,size.z,pier ? Shade : Sand,false);
+                    if (pier) Box(0,size.y*.26f,0,size.x+.06f,.28f,size.z+.06f,Teal,false);
+                }
                 var body = End();
-                if (bounds.min.y < .40f) body.isKinematic = true;
+                if (bounds.min.y < .40f || name == TownMarker)
+                {
+                    // Driven piles and the podium resist weight until their embedment shears.
+                    var embedment = body.gameObject.AddComponent<FixedJoint>();
+                    embedment.breakForce = body.mass * 1500;
+                    embedment.breakTorque = body.mass * 1500;
+                    body.isKinematic = true; // authored contacts are classified before simulation starts
+                }
                 bakedMembers.Add(body);
                 byName[name] = body;
-                if (body.isKinematic) anchored.Add(body);
                 if (name.StartsWith("Plaza paving ", System.StringComparison.Ordinal) && name.EndsWith(",-2", System.StringComparison.Ordinal))
                     plazas.Add(body);
             }

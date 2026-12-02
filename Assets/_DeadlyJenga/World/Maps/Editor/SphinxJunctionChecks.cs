@@ -396,6 +396,12 @@ namespace DeadlyJenga.CastlePrototype.Editor
                     engineStart=engine.position;
                     // Inject an abrupt loss under an occupied coach separately from the preceding real support pull.
                     Services.Session.Player.Place(coach.transform.TransformPoint(0,.50f,0),coach.rotation);
+                    began=Time.fixedTime;phase=34;
+                }
+                else if(phase==34 && elapsed>.4f)
+                {
+                    Check(Services.Session.Player is IModeActor rider && rider.StandingBody==coach,
+                        "Rider has footing on the coach before track loss");
                     riderStart=coach.position;
                     var spans=map.Blocks.Where(b=>b.name.StartsWith("Railway span ",StringComparison.Ordinal))
                         .OrderBy(b=>(b.position-coach.position).sqrMagnitude).Take(2).ToArray();
@@ -406,6 +412,10 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 {
                     Check(!coach.isKinematic && coach.useGravity,"Coach loses guided motion when track disappears beneath it");
                     Check(coach.position.y<riderStart.y-.15f,"Unsupported coach drops under gravity");
+                    var riderState=Services.Session.Player as IModeActor;
+                    Check(riderState!=null && (riderState.StandingBody!=coach ||
+                        Vector3.Distance(Services.Session.Player.transform.position,coach.position)<4),
+                        "Rider does not remain attached to a remote derailed carriage");
                     Log("After under-car break: player body "+(Services.Session.Player as IModeActor)?.StandingBody+
                         ", player height "+Services.Session.Player.transform.position.y+", coach height "+coach.position.y);
                     // Release the detached carriage over open sand, clear of the surviving trestle and buildings.
@@ -459,7 +469,8 @@ namespace DeadlyJenga.CastlePrototype.Editor
                     issues.Add("Unregistered solid: "+c.name);
             foreach(var issue in issues.Distinct()) Log("  "+issue);
             Check(issues.Count==0,$"Body, visual bounds and climb grip audit: {registered.Count} members, {solids} solids, {issues.Count} issues");
-            Log($"Initial kinematic bodies including train: {fixedBodies}. Fixed scenery cannot fall while anchored.");
+            Check(fixedBodies==3,$"Only the three guided train bodies are kinematic ({fixedBodies} found)");
+            Check(map.Blocks.All(b=>b.useGravity),"All registered members use gravity when released");
         }
         static void CheckCorridor(string name,Vector3 start,Vector3 end)
         {

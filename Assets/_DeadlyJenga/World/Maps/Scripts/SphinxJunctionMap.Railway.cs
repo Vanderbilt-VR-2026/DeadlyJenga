@@ -32,6 +32,7 @@ namespace DeadlyJenga.CastlePrototype
             for(int i=0;i<nodes.Count;i++)
             {
                 var a=nodes[i]; var b=nodes[(i+1)%nodes.Count];
+                Rigidbody railBearing = null;
                 var mid=(a+b)*.5f;
                 float len=Vector3.Distance(a,b);
                 float yaw=Quaternion.LookRotation(b-a).eulerAngles.y;
@@ -47,7 +48,8 @@ namespace DeadlyJenga.CastlePrototype
                     if (structure.Has("Rail bridge " + i))
                     {
                         var bridge = AddBakedMember("Rail bridge " + i);
-                        if (structure.Has(TownMarker)) anchored.Add(bridge);
+                        if (structure.Has(TownMarker)) BraceToTown(bridge);
+                        railBearing=bridge;
                     }
                 }
                 else
@@ -79,7 +81,8 @@ namespace DeadlyJenga.CastlePrototype
                     Box(0,h+.15f,0,3.85f,.3f,i<2?2.6f:1.6f,Dark);
                     var bent=End(bottom<0);
                     // braced to the Hall of the Sun Line, or to the masonry the Blender test found it buried in
-                    if(inHall || structure != null && structure.Has("@braced Timber trestle bent "+i)) anchored.Add(bent);
+                    if(inHall || structure != null && structure.Has("@braced Timber trestle bent "+i)) BraceToTown(bent);
+                    railBearing=bent;
                 }
                 Begin("Railway span "+i,mid.x,mid.y-.155f,mid.z,yaw);
                 var forward=(b-a).normalized;
@@ -110,7 +113,10 @@ namespace DeadlyJenga.CastlePrototype
                 // spans over the sphinx ride on its braced bridges; spans inside the pyramid on the hall's braced trestles
                 if (structure != null && structure.Has(TownMarker) && (i is 3 or 4 or 16 or 17 || InsidePyramid(mid) ||
                                                                        structure.Has("@braced Railway span "+i)))
-                    anchored.Add(span);
+                {
+                    if (railBearing) Fasten(span,railBearing);
+                    else BraceToTown(span);
+                }
             }
             stationDistance=chainage[21]; mileage=stationDistance; dwell=3;
             for(int i=0;i<3;i++)
@@ -175,15 +181,36 @@ namespace DeadlyJenga.CastlePrototype
                 Beam(new(0,.75f,end*2.75f),new(0,7.3f,-end*2.75f),.27f,.27f,Dark);
             }
             var platformBent=End();
-            if (structure != null && structure.Has(TownMarker)) anchored.Add(platformBent);   // braced into the baked depot
+            if (structure != null && structure.Has(TownMarker)) BraceToTown(platformBent);   // braced into the baked depot
             Begin("Depot boarding platform",-16.35f,10.68f,12.2f);
             Box(0,0,0,3.2f,.44f,7.15f,Wood);
             for(int j=-4;j<=4;j++) Box(0,.231f,j*.81f,3.2f,.05f,.79f,Honey,false);
             foreach(int end in new[]{-1,1}) Round(0,.255f,end*2.75f,.14f,.035f,.14f,Iron);
             var platform=End();
             Fasten(platform,platformBent);
-            if (structure != null && structure.Has(TownMarker)) anchored.Add(platform);
             Stairs("Depot boarding stair",-8.74f,2.5f,14.38f,2.3f,8.4f,12,-90);
+        }
+        // Braced rail members transfer their load to a physical town member and follow its collapse.
+        void BraceToTown(Rigidbody brace)
+        {
+            Physics.SyncTransforms();
+            Rigidbody bearing=null;
+            float nearest=float.PositiveInfinity;
+            var foot=brace.position;
+            foreach (var c in brace.GetComponentsInChildren<Collider>())
+                foot.y=Mathf.Min(foot.y,c.bounds.min.y);
+            foreach (var body in bodies)
+            {
+                if (body==brace || !bakedMembers.Contains(body)) continue;
+                foreach (var c in body.GetComponentsInChildren<Collider>())
+                {
+                    float gap=c.bounds.SqrDistance(foot);
+                    if (gap>=nearest) continue;
+                    nearest=gap;
+                    bearing=body;
+                }
+            }
+            if (bearing) Fasten(brace,bearing);
         }
         int Section(float d)
         {

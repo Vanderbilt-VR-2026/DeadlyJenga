@@ -58,7 +58,6 @@ namespace DeadlyJenga.CastlePrototype
             bodies.Clear(); plazas.Clear();
             authoredSeams.Clear();
             bakedMembers.Clear();
-            anchored.Clear();
             structure = JunctionStructure.Load();
             if (structure != null && structure.Has(TownMarker))
                 BuildBakedTown();
@@ -95,7 +94,7 @@ namespace DeadlyJenga.CastlePrototype
             foreach (var rb in bodies)
             {
                 rb.GetComponent<JunctionMember>().Replica = value;
-                rb.isKinematic = value || OnRails(rb) || anchored.Contains(rb);
+                rb.isKinematic = value || OnRails(rb);
             }
         }
         void FixedUpdate()
