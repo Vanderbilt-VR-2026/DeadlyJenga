@@ -22,7 +22,7 @@ namespace DeadlyJenga.CandyArt
         {
             string id = (mapId ?? "").ToLowerInvariant();
             if (id.Contains("sphinx") || id.Contains("desert") || id.Contains("dune")) return WaveSkin.Sand;
-            if (id.Contains("christmas") || id.Contains("snow") || id.Contains("frost") || id.Contains("ice")) return WaveSkin.Snow;
+            if (CandyDisasterVisuals.IsWinterDisasterMap(id)) return WaveSkin.Snow;
             if (id.Contains("caldera") || id.Contains("volcan") || id.Contains("lava")) return WaveSkin.Lava;
             return WaveSkin.Water;
         }
