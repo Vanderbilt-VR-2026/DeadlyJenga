@@ -2,6 +2,8 @@ using System.Collections.Generic;
 using DeadlyJenga.CandyArt;
 using UnityEngine;
 using DeadlyJenga.Core;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace DeadlyJenga.Polar
 {
@@ -28,10 +30,10 @@ namespace DeadlyJenga.Polar
         // Each practical follows the closest structural bearing through collapse and reset.
         static readonly Vector3[] lampSites={new Vector3(-24,17.6f,18.8f),new Vector3(16,18.6f,14.8f),
             new Vector3(0,17.9f,12.7f),new Vector3(16,3.9f,-6.6f)};
-        static readonly Vector3[] fullCastleLamps={new Vector3(-135,13,10),new Vector3(0,14,-13.5f),
-            new Vector3(-148,18,11),new Vector3(0,20,-8.2f),new Vector3(6,5,-33),new Vector3(-72,5,-28),
-            new Vector3(12,2.8f,-31),new Vector3(-135,2.8f,-27)};
-        static readonly float[] fullCastleLight={1.35f,1.8f,1.25f,2.05f,.95f,1.1f,-.7f,-.65f};
+        static readonly Vector3[] fullCastleLamps={new Vector3(-135,13,10),new Vector3(0,15.4f,-13.5f),
+            new Vector3(-134,22,13),new Vector3(-99,8.2f,-9),new Vector3(6,5,-33),new Vector3(-72,5,-28),
+            new Vector3(13,3.6f,-36),new Vector3(-101,5.8f,-6)};
+        static readonly float[] fullCastleLight={1.55f,2.8f,2.55f,1.9f,1.25f,1.1f,-1.7f,-1.45f};
         static readonly float[] legacyLight={1,1,-1,-1};
         readonly Transform[] mounts=new Transform[8];
         readonly Vector3[] offsets=new Vector3[8];
@@ -44,6 +46,9 @@ namespace DeadlyJenga.Polar
         CandyEnvironment environment;
         bool oldLighting;
         readonly Dictionary<Renderer,bool> hidden = new Dictionary<Renderer,bool>();
+        readonly Dictionary<UniversalAdditionalCameraData,bool> desktopCameras=new();
+        Volume desktopGlow;
+        VolumeProfile glowProfile;
         float nextCheck;
 
         void OnEnable()
@@ -87,6 +92,7 @@ namespace DeadlyJenga.Polar
         void Apply()
         {
             RenderSettings.skybox=sky;
+            UpdateDesktopGlow();
             var env=CandyEnvironment.ForMap(this);
             if(!env)return;
             if(environment!=env){environment=env;oldLighting=env.applyLighting;}
@@ -96,6 +102,56 @@ namespace DeadlyJenga.Polar
                 if(!hidden.ContainsKey(r))hidden.Add(r,r.enabled);
                 r.enabled=false;
             }
+        }
+
+        bool UsesDesktopGlow() => world!=null && world.PlayableBounds.size.x>180 &&
+            Services.Session?.IsVR!=true && UniversalRenderPipeline.asset &&
+            UniversalRenderPipeline.asset.supportsHDR;
+
+        void UpdateDesktopGlow()
+        {
+            if(!UsesDesktopGlow())
+            {
+                if(desktopGlow)desktopGlow.enabled=false;
+                RestoreDesktopCameras();
+                return;
+            }
+            if(!desktopGlow)
+            {
+                var grade=new GameObject("Needlefrost practical glow",typeof(Volume));
+                grade.transform.SetParent(scenery.transform,false);
+                desktopGlow=grade.GetComponent<Volume>();
+                desktopGlow.isGlobal=true;
+                desktopGlow.priority=4;
+                glowProfile=ScriptableObject.CreateInstance<VolumeProfile>();
+                desktopGlow.sharedProfile=glowProfile;
+                var bloom=glowProfile.Add<Bloom>();
+                bloom.threshold.Override(1.06f);
+                bloom.intensity.Override(.39f);
+                bloom.scatter.Override(.59f);
+                bloom.clamp.Override(5f);
+            }
+            desktopGlow.enabled=true;
+            ConfigureDesktopCamera(Services.Session?.ActiveCamera);
+        }
+
+        public bool ConfigureDesktopCamera(Camera camera)
+        {
+            if(!camera || !desktopGlow || !desktopGlow.enabled || !UsesDesktopGlow() || !camera.allowHDR)
+                return false;
+            var data=camera.GetUniversalAdditionalCameraData();
+            if(data.renderType!=CameraRenderType.Base || (data.volumeLayerMask.value&(1<<desktopGlow.gameObject.layer))==0)
+                return false;
+            if(!desktopCameras.ContainsKey(data))desktopCameras.Add(data,data.renderPostProcessing);
+            data.renderPostProcessing=true;
+            return true;
+        }
+
+        void RestoreDesktopCameras()
+        {
+            foreach(var pair in desktopCameras)
+                if(pair.Key)pair.Key.renderPostProcessing=pair.Value;
+            desktopCameras.Clear();
         }
 
         void UpdateFoam()
@@ -208,7 +264,8 @@ namespace DeadlyJenga.Polar
             {
                 if(!mounts[i] || !mounts[i].gameObject.activeInHierarchy){lamps[i]=Vector4.zero;continue;}
                 var at=mounts[i].TransformPoint(offsets[i]);
-                lamps[i]=new Vector4(at.x,at.y,at.z,lightWeights[i]);
+                float pulse=lightWeights[i]>0 ? .96f+.04f*Mathf.Sin(Time.time*5.8f+i*2.37f) : 1;
+                lamps[i]=new Vector4(at.x,at.y,at.z,lightWeights[i]*pulse);
             }
             Shader.SetGlobalVectorArray("_NeedlefrostMoonlitLights",lamps);
         }
@@ -319,6 +376,14 @@ namespace DeadlyJenga.Polar
         {
             if(!scenery)return;
             ReleaseChandeliers();
+            RestoreDesktopCameras();
+            if(glowProfile)
+            {
+                foreach(var component in glowProfile.components)Destroy(component);
+                Destroy(glowProfile);
+            }
+            glowProfile=null;
+            desktopGlow=null;
             if(environment)environment.applyLighting=oldLighting;
             foreach(var pair in hidden)if(pair.Key)pair.Key.enabled=pair.Value;
             hidden.Clear();if(RenderSettings.skybox==sky)RenderSettings.skybox=previousSky;

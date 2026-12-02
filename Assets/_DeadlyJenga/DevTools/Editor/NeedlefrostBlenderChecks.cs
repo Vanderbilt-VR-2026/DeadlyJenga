@@ -6,6 +6,7 @@ using System.Linq;
 using DeadlyJenga.CastleBots;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
+using DeadlyJenga.Polar;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -186,6 +187,9 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return null;
                 Check(castle.Settled, "The imported joints finished calibrating");
                 yield return Wait(20);
+                var atmosphere = map.GetComponent<NeedlefrostArt>();
+                Soft(atmosphere && atmosphere.ConfigureDesktopCamera(camera),
+                    "Needlefrost desktop practical bloom reaches the capture camera");
                 Materials(map);
                 var finishes = castle.GetComponentsInChildren<MeshRenderer>().SelectMany(r => r.sharedMaterials)
                     .Where(m => m && m.HasProperty("_SurfaceFinish")).Distinct().ToArray();

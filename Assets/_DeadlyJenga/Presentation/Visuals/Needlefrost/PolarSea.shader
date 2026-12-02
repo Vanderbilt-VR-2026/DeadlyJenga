@@ -43,15 +43,17 @@ half4 frag(Vary i):SV_Target {
  float3 n=normalize(float3(-slope.x,1,-slope.y));
  float3 v=SafeNormalize(GetWorldSpaceViewDir(i.world));
  float fresnel=pow(1-saturate(dot(n,v)),4);
- float3 water=lerp(float3(.003,.008,.028),float3(.009,.034,.112),
+ float3 water=lerp(float3(.0018,.005,.022),float3(.009,.034,.112),
      saturate(.21+(.26*sin(a)+.13*sin(b))*swellLod+.39*h));
- water+=fresnel*float3(.006,.018,.055);
+ float reflectedAurora=1-smoothstep(.06,.29,abs(reflect(-v,n).y-.17));
+ water+=fresnel*(float3(.006,.018,.055)+reflectedAurora*float3(.004,.035,.049));
  float channel=exp(-abs(p.x-12)*.29)*smoothstep(-49,-37,p.y)*(1-smoothstep(8,25,p.y));
  channel+=exp(-abs(p.x+135)*.36)*smoothstep(-50,-37,p.y)*(1-smoothstep(-14,8,p.y));
  water+=channel*float3(.002,.059,.105);
- float moon=pow(saturate(dot(n,SafeNormalize(v+float3(-.28,.45,.85)))),108);
+ float moonFacing=saturate(dot(n,SafeNormalize(v+float3(-.28,.45,.85))));
+ float moon=pow(moonFacing,98);
  float silverBreaks=smoothstep(.38,.86,chop)*lerp(.73,1.15,sin(a)*.5+.5);
- water+=moon*lerp(.014,.42,silverBreaks)*float3(.34,.54,.84);
+ water+=(moon*lerp(.044,.71,silverBreaks)+pow(moonFacing,23)*.042)*float3(.41,.64,1);
  float facet=sin(c);
  float crest=smoothstep(.79,.97,facet)*smoothstep(.51,.89,chop)*smoothstep(.36,.96,sin(a)+.4*sin(b));
  water+=crest*lod*swellLod*float3(.12,.21,.34);
@@ -63,7 +65,8 @@ half4 frag(Vary i):SV_Target {
    float along=dot(offset,forward);
    float side=dot(offset,float2(-forward.y,forward.x));
    float ribbon=exp(-abs(side+sin(c)*.62)*1.25)*smoothstep(0,1.7,along)*saturate(1-along/14);
-   water+=ribbon*smoothstep(.56,.90,chop)*max(lamp.w,0)*float3(.14,.065,.019);
+   float brokenReflection=smoothstep(.42,.88,chop)*lerp(.41,1,moonFacing);
+   water+=ribbon*brokenReflection*max(lamp.w,0)*float3(.23,.106,.028);
  }
  if(_ContactFoam>.5){
    float wash=(1-i.rim)*1.04+(chop-.49)*1.44+.18*facet;
