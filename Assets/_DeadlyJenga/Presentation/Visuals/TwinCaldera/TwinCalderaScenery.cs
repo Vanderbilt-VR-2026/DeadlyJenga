@@ -10,7 +10,11 @@ namespace DeadlyJenga.CandyArt
         Mesh surface, mountains, plumes, ridges;
         Texture3D ashNoise;
 
-        void Start() => Shader.SetGlobalFloat("_CalderaLavaLevel", transform.position.y);
+        void Start()
+        {
+            Shader.SetGlobalFloat("_CalderaLavaLevel", transform.position.y);
+            if (lava) Shader.SetGlobalFloat("_CalderaCurrentWarp", lava.GetFloat("_Warp"));
+        }
 
         void Awake()
         {

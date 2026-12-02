@@ -26,6 +26,8 @@ Shader "DeadlyJenga/Caldera/Basalt"
             SAMPLER(sampler_RockSurface);
             TEXTURE2D(_Cleavage);
 
+            float _CalderaLavaLevel, _CalderaCurrentWarp;
+
             struct Input
             {
                 float4 vertex : POSITION;
@@ -43,6 +45,7 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 float3 localNormal : TEXCOORD3;
                 float kind : TEXCOORD4;
                 float3 cutEdge : TEXCOORD5;
+                float lavaBounce : TEXCOORD6;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -60,13 +63,17 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 // Anchor fracture patterns to each piece through pulls and rebuilds.
                 o.stone += float3(hash21(v.kind.yy+7),hash21(v.kind.yy+29),hash21(v.kind.yy+51))*17;
                 o.normal = TransformObjectToWorldNormal(v.normal);
+                // Sample the glowing current beside the face once per vertex.
+                float height = max(0,o.world.y-_CalderaLavaLevel);
+                float2 source = o.world.xz + o.normal.xz * min(9,2+.66*height);
+                float channel = calderaOpenChannel(source + calderaCurrentBend(source)*_CalderaCurrentWarp);
+                o.lavaBounce = (.16+.84*channel) * exp(-height*.13);
                 o.localNormal = v.normal;
                 o.kind = v.kind.x;
                 o.cutEdge = v.vertex.xyz;
                 return o;
             }
 
-            float _CalderaLavaLevel;
             float3 SampleRockSurface(float3 p, float3 n)
             {
                 // Triplanar weights keep texture scale consistent across leaned fins and cut faces.
@@ -205,7 +212,11 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 color += lip * saturate(dot(n,normalize(view+key))) * float3(.027,.032,.038) * shadow;
                 float ember = smoothstep(.11,.30,.50-shear.g)*smoothstep(.45,.72,growth);
                 color += (bevel*.36 + ember)*cut*float3(.89,.065,.004)*meltLight;
-                color += heat * float3(1.82,.28,.022);
+                float flood = i.lavaBounce * saturate(.71-.88*n.y);
+                float rim = flood * (.20 + .80*slabEdge) * (.18+.82*shelf);
+                color += flood*albedo*float3(2.8,.78,.12);
+                color += rim*float3(.56,.115,.016)*(.46+.54*exposed);
+                color += heat * float3(1.92,.39,.032);
                 float ash = calderaAsh(_WorldSpaceCameraPos,i.world);
                 float3 litAsh = lerp(float3(.057,.031,.065),float3(.13,.041,.039),contact);
                 return half4(lerp(color,litAsh,ash*.20),1);

@@ -84,14 +84,11 @@ Shader "DeadlyJenga/Caldera/Lava"
                 float2 world = i.world.xz;
                 float time = _Time.y;
                 float eye = distance(i.world,_WorldSpaceCameraPos);
-                float2 broad = world * .027;
-                float2 bend = float2(noise2(broad),noise2(broad+float2(34,17))) - .5;
+                float2 bend = calderaCurrentBend(world);
                 float2 current = world + bend * _Warp;
                 // Bounded cross-current motion prevents the spatial warp stretching with uptime.
                 float2 moving = current - _Drift.xy*time + float2(bend.y,-bend.x)*sin(time*.14)*2.4;
-                float2 ridges = float2(current.x*.020,current.y*.038);
-                float banks = abs(noise2(ridges) + (noise2(ridges*2.35+17)-.5)*.52 - .52);
-                float river = 1-smoothstep(.028,.145,banks);
+                float river = calderaOpenChannel(current);
                 float shore = min(RoundBox(world,_ShieldFoot,9),RoundBox(world,_SpireFoot,9));
                 float rim = _ShoreHeat * exp(-abs(shore)/max(.5,_ShoreFalloff));
                 float opening = saturate(river*.67+rim*.56);
@@ -149,6 +146,8 @@ Shader "DeadlyJenga/Caldera/Lava"
                 float glancing = pow(1-saturate(dot(normal,view)),4);
                 crust += glancing * float3(.060,.020,.028);
                 float emberBed=smoothstep(.37,.85,opening)*smoothstep(.42,.81,flowRibbons);
+                float core = river * smoothstep(.63,.91,temperature) * (.35+.65*flowRibbons);
+                melt += float3(1.35,.63,.083)*core;
                 float3 closeColor = lerp(crust,melt,molten);
                 closeColor += float3(.41,.022,.002)*emberBed*(.26+.74*warmEdges);
                 float farThread = smoothstep(.45,.86,flowRibbons*.58+churn*.42);

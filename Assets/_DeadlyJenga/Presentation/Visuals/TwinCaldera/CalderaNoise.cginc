@@ -13,6 +13,17 @@ float noise2(float2 p)
     return lerp(lerp(hash21(i),hash21(i+float2(1,0)),f.x),
                 lerp(hash21(i+float2(0,1)),hash21(i+1),f.x),f.y);
 }
+float2 calderaCurrentBend(float2 world)
+{
+    float2 p = world * .027;
+    return float2(noise2(p),noise2(p+float2(34,17))) - .5;
+}
+float calderaOpenChannel(float2 current)
+{
+    float2 ridges = current * float2(.020,.038);
+    float banks = abs(noise2(ridges) + (noise2(ridges*2.35+17)-.5)*.52 - .52);
+    return 1-smoothstep(.028,.145,banks);
+}
 float strata(float2 p)
 {
     return noise2(p)*.54 + noise2(p*2.13+13)*.27 + noise2(p*4.31-7)*.13 + noise2(p*9.1)*.06;
