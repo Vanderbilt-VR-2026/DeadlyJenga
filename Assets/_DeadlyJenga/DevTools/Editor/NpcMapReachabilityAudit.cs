@@ -1,0 +1,432 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using DeadlyJenga.CastlePrototype;
+using DeadlyJenga.Core;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+
+namespace DeadlyJenga.DevTools.Editor
+{
+    [InitializeOnLoad]
+    public static class NpcMapReachabilityAudit
+    {
+        const string Pending = "NpcMapReachabilityAudit.Pending";
+        const string Selection = "NpcMapReachabilityAudit.Selection";
+        const string Index = "NpcMapReachabilityAudit.Index";
+        const string Failed = "NpcMapReachabilityAudit.Failed";
+        const string FinishedMap = "NpcMapReachabilityAudit.FinishedMap";
+        const int ColumnsPerAxis = 24;
+        const int ColumnsPerFrame = 8;
+        const float MinimumCellSize = .55f;
+        const float FrameBudgetMs = 3;
+        static string Report => ProjectPath.Report("NpcMapAudit.txt");
+        static string Columns => ProjectPath.Report("NpcMapColumns.csv");
+        static string Nodes => ProjectPath.Report("NpcMapSupports.csv");
+        static string Links => ProjectPath.Report("NpcMapLinks.csv");
+        static readonly RaycastHit[] Hits = new RaycastHit[32];
+        static readonly Vector2Int[] Adjacent = { Vector2Int.right, Vector2Int.up, Vector2Int.left, Vector2Int.down };
+        static IslandLobbyCatalog.Map selected;
+        static CastleSurvivor avatar;
+        static IWorldQuery world;
+        static Bounds bounds;
+        static float radius, height, skin, slope, step, cellX, cellZ;
+        static int countX, countZ, column, edgeNode, mask, rejectedSlope, rejectedClearance, emptyColumns, overflowColumns;
+        static int walkProbes, unresolvedLinks;
+        static double began;
+        static bool configured;
+        static readonly List<Support> Supports = new List<Support>(1024);
+        static List<int>[] supportedCells;
+        static readonly List<string> ColumnRows = new List<string>(576);
+        static readonly List<string> LinkRows = new List<string>(4096);
+
+        sealed class Support
+        {
+            public Vector3 feet;
+            public Collider collider;
+            public int x, z, group, gripFaces;
+            public bool sheltered;
+            public readonly List<int> walkTo = new List<int>(4);
+        }
+
+        static NpcMapReachabilityAudit()
+        {
+            EditorApplication.playModeStateChanged += state =>
+            {
+                if (!SessionState.GetBool(Pending, false)) return;
+                if (state == PlayModeStateChange.EnteredPlayMode)
+                {
+                    configured = false;
+                    began = EditorApplication.timeSinceStartup;
+                    EditorApplication.update += Tick;
+                }
+                else if (state == PlayModeStateChange.EnteredEditMode)
+                {
+                    EditorApplication.update -= Tick;
+                    if (!SessionState.GetBool(FinishedMap, false))
+                    {
+                        Append($"UNRESOLVED {Requested()[SessionState.GetInt(Index, 0)]}: Play Mode stopped before sampling finished.");
+                        SessionState.SetBool(Failed, true);
+                    }
+                    SessionState.SetInt(Index, SessionState.GetInt(Index, 0) + 1);
+                    EditorApplication.delayCall += OpenNextMap;
+                }
+            };
+        }
+
+        public static void RunRepresentativeBatch() => Begin(new[] { "mode-tiki-resort", "mode-territory" });
+
+        public static void RunCatalogBatch()
+        {
+            RequireBatchEditor();
+            string[] ids = Catalog().maps.Where(map => map != null).Select(map => map.id).ToArray();
+            int offset = ReadOption("-npcAuditOffset", 0);
+            int count = ReadOption("-npcAuditCount", 3);
+            if (offset < 0 || offset >= ids.Length || count < 1 || count > 4)
+                throw new ArgumentException("Use an offset within the catalog and a batch of one to four maps.");
+            Begin(ids.Skip(offset).Take(count).ToArray());
+        }
+
+        static int ReadOption(string name, int fallback)
+        {
+            var args = Environment.GetCommandLineArgs();
+            int position = Array.IndexOf(args, name);
+            if (position < 0) return fallback;
+            if (position + 1 < args.Length && int.TryParse(args[position + 1], out int result)) return result;
+            throw new ArgumentException($"{name} requires an integer.");
+        }
+
+        static void Begin(string[] ids)
+        {
+            RequireBatchEditor();
+            var catalog = Catalog();
+            File.WriteAllText(Report, "Independent desktop collider samples over actual lobby catalog maps. Sample groups are a diagnostic denominator. Narrow, moving, climb, jump and unsampled paths are unresolved until independently checked.\n");
+            foreach (var map in catalog.maps.Where(map => map != null))
+                Append($"CATALOG {map.id} | {map.title} | {(ids.Contains(map.id) ? "requested" : "not requested")} | {map.recommendedMode} | {AssetDatabase.GetAssetPath(map.mapPrefab)}");
+            File.WriteAllText(Columns, "map,xIndex,zIndex,x,z,status,hits,accepted,rejectedSlope,rejectedClearance\n");
+            File.WriteAllText(Nodes, "map,node,xIndex,zIndex,x,y,z,colliderPath,rigidbody,sheltered,nearbyGripDirections,walkProbeGroup\n");
+            File.WriteAllText(Links, "map,sourceNode,destinationNode,status\n");
+            SessionState.SetString(Selection, string.Join("\n", ids));
+            SessionState.SetInt(Index, 0);
+            SessionState.SetBool(Failed, false);
+            SessionState.SetBool(Pending, true);
+            OpenNextMap();
+        }
+
+        static IslandLobbyCatalog Catalog()
+        {
+            var catalog = IslandLobbyCatalog.Runtime(Resources.Load<IslandLobbyCatalog>("IslandLobby/Catalog"));
+            if (!catalog) throw new InvalidOperationException("Runtime lobby map catalog missing.");
+            return catalog;
+        }
+
+        static void RequireBatchEditor()
+        {
+            if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
+                throw new InvalidOperationException("Use an idle batch editor.");
+        }
+
+        static string[] Requested() => SessionState.GetString(Selection, "").Split('\n');
+        static IslandLobbyCatalog.Map SelectedMap() =>
+            Catalog().maps.First(map => map != null && map.id == Requested()[SessionState.GetInt(Index, 0)]);
+
+        static string Mode(IslandLobbyCatalog.Map map)
+        {
+            var available = Catalog().modes.Where(mode => mode != null && mode.available && map.SupportsMode(mode.id)).ToArray();
+            return available.FirstOrDefault(mode => mode.id == map.recommendedMode)?.id ?? available.FirstOrDefault()?.id;
+        }
+
+        static void OpenNextMap()
+        {
+            if (SessionState.GetInt(Index, 0) >= Requested().Length)
+            {
+                SessionState.SetBool(Pending, false);
+                int code = SessionState.GetBool(Failed, false) ? 1 : 0;
+                if (string.IsNullOrEmpty(SessionState.GetString("DJWarm.id", ""))) EditorApplication.Exit(code);
+                else File.WriteAllText("Logs/Warm/exit.txt", code.ToString(CultureInfo.InvariantCulture));
+                return;
+            }
+            var map = SelectedMap();
+            string scene = string.IsNullOrWhiteSpace(map.scenePath) ? ProjectPath.Find("Game.unity") : map.scenePath;
+            if (!AssetDatabase.LoadAssetAtPath<SceneAsset>(scene) || string.IsNullOrEmpty(Mode(map)))
+            {
+                Append($"UNRESOLVED {map.id} scene unavailable or catalog has no supported available mode");
+                SessionState.SetInt(Index, SessionState.GetInt(Index, 0) + 1);
+                SessionState.SetBool(Failed, true);
+                EditorApplication.delayCall += OpenNextMap;
+                return;
+            }
+            SessionState.SetBool(FinishedMap, false);
+            EditorSceneManager.OpenScene(scene);
+            EditorApplication.EnterPlaymode();
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        static void SelectMap()
+        {
+            if (!SessionState.GetBool(Pending, false)) return;
+            var map = SelectedMap();
+            MatchSetup.FromLobby = false;
+            MatchSetup.StartLocalSession = false;
+            MatchChoices.MapId = map.id;
+            MatchChoices.ModeId = Mode(map);
+            MatchChoices.BotTarget = 0;
+            MatchChoices.HandCount = 0;
+        }
+
+        static void Tick()
+        {
+            if (!EditorApplication.isPlaying) return;
+            try
+            {
+                double seconds = EditorApplication.timeSinceStartup - began;
+                if (seconds >= 60) throw new TimeoutException("Map audit exceeded its 60-second wall clock bound.");
+                if (!configured)
+                {
+                    if (seconds < 3) return;
+                    Configure();
+                }
+                var elapsed = Stopwatch.StartNew();
+                int processed = 0;
+                while (column < supportedCells.Length && processed++ < ColumnsPerFrame && elapsed.Elapsed.TotalMilliseconds < FrameBudgetMs)
+                    Sample(column++);
+                while (column == supportedCells.Length && edgeNode < Supports.Count && elapsed.Elapsed.TotalMilliseconds < FrameBudgetMs)
+                    ProbeConnections(edgeNode++);
+                if (column < supportedCells.Length || edgeNode < Supports.Count) return;
+                Save();
+                FinishMap();
+            }
+            catch (Exception error)
+            {
+                Append($"UNRESOLVED {Requested()[SessionState.GetInt(Index, 0)]}: {error}");
+                SessionState.SetBool(Failed, true);
+                FinishMap();
+            }
+        }
+
+        static void Configure()
+        {
+            selected = SelectedMap();
+            var session = Services.Session as CastlePlaySession;
+            avatar = session?.Survivor();
+            world = Services.World;
+            if (!session || !session.HasWorldAuthority || !avatar || !avatar.Capsule || world == null ||
+                MatchSetup.SelectedMap?.id != selected.id)
+                throw new InvalidOperationException("The active lobby map and real solo survivor motor could not be verified.");
+            session.SurvivorBots.AutoFill = false;
+            session.SurvivorBots.Clear();
+            session.HandBots.Clear();
+            bounds = world.PlayableBounds;
+            if (!float.IsFinite(bounds.size.sqrMagnitude) || bounds.size.x <= 0 || bounds.size.y <= 0 || bounds.size.z <= 0)
+                throw new InvalidOperationException("World reported invalid playable bounds.");
+            mask = TraversalCollision.Mask & Physics.DefaultRaycastLayers;
+            radius = avatar.Capsule.radius;
+            height = avatar.Capsule.height;
+            skin = Mathf.Max(.025f, avatar.Capsule.skinWidth);
+            slope = Mathf.Cos(avatar.Capsule.slopeLimit * Mathf.Deg2Rad);
+            step = Mathf.Max(skin, avatar.Capsule.stepOffset);
+            countX = Mathf.Clamp(Mathf.CeilToInt(bounds.size.x / MinimumCellSize), 1, ColumnsPerAxis);
+            countZ = Mathf.Clamp(Mathf.CeilToInt(bounds.size.z / MinimumCellSize), 1, ColumnsPerAxis);
+            cellX = bounds.size.x / countX;
+            cellZ = bounds.size.z / countZ;
+            column = edgeNode = rejectedSlope = rejectedClearance = emptyColumns = overflowColumns = 0;
+            walkProbes = unresolvedLinks = 0;
+            Supports.Clear();
+            ColumnRows.Clear();
+            LinkRows.Clear();
+            supportedCells = new List<int>[countX * countZ];
+            int rigidBodies = world.Blocks.Count(body => body);
+            int kinematic = world.Blocks.Count(body => body && body.isKinematic);
+            Append(FormattableString.Invariant($"MAP {selected.id} scene={avatar.gameObject.scene.name} type={world.GetType().Name} revision={(world as ISyncedWorld)?.Revision} mode={MatchChoices.ModeId} bounds={bounds} grid={countX}x{countZ} cell={cellX:F2}x{cellZ:F2} capsule={radius:F3}/{height:F3} skin={skin:F3} maxStep={step:F3} cosSlope={slope:F3} rigidBodies={rigidBodies} kinematic={kinematic}"));
+            configured = true;
+        }
+
+        static void Sample(int i)
+        {
+            int x = i % countX;
+            int z = i / countX;
+            var origin = new Vector3(bounds.min.x + (x + .5f) * cellX, bounds.max.y + 1, bounds.min.z + (z + .5f) * cellZ);
+            int hits = Physics.RaycastNonAlloc(origin, Vector3.down, Hits, bounds.size.y + 2, mask, QueryTriggerInteraction.Ignore);
+            int beforeSlope = rejectedSlope;
+            int beforeClearance = rejectedClearance;
+            if (hits == 0) emptyColumns++;
+            if (hits == Hits.Length) overflowColumns++;
+            var cell = supportedCells[i] = new List<int>(2);
+            if (hits < Hits.Length)
+            {
+                for (int index = 0; index < hits; index++)
+                {
+                    var hit = Hits[index];
+                    if (hit.normal.y < slope || hit.point.y <= world.WaterHeight(hit.point) + skin)
+                    {
+                        rejectedSlope++;
+                        continue;
+                    }
+                    if (!Clearance(hit.point))
+                    {
+                        rejectedClearance++;
+                        continue;
+                    }
+                    if (cell.Any(node => Mathf.Abs(Supports[node].feet.y - hit.point.y) < skin)) continue;
+                    cell.Add(Supports.Count);
+                    Supports.Add(new Support { feet = hit.point, x = x, z = z, collider = hit.collider,
+                        group = Supports.Count, sheltered = world.IsSheltered(hit.point), gripFaces = NearbyGripDirections(hit.point) });
+                }
+            }
+            string state = hits == Hits.Length ? "unknown-hit-cap" : hits == 0 ? "unknown-no-hit" : cell.Count == 0 ? "filtered" : "support-sampled";
+            ColumnRows.Add(FormattableString.Invariant($"{selected.id},{x},{z},{origin.x:F4},{origin.z:F4},{state},{hits},{cell.Count},{rejectedSlope-beforeSlope},{rejectedClearance-beforeClearance}"));
+        }
+
+        static bool Clearance(Vector3 feet)
+        {
+            float probeRadius = Mathf.Min(radius * .96f, height * .45f);
+            var lower = feet + Vector3.up * (probeRadius + skin);
+            var upper = feet + Vector3.up * Mathf.Max(probeRadius + skin, height - probeRadius);
+            return !Physics.CheckCapsule(lower, upper, probeRadius, mask, QueryTriggerInteraction.Ignore);
+        }
+
+        static int NearbyGripDirections(Vector3 feet)
+        {
+            int faces = 0;
+            foreach (var direction in Adjacent)
+            {
+                var ray = new Vector3(direction.x, 0, direction.y);
+                if (Physics.Raycast(feet + Vector3.up * (height * .66f), ray, out var hit,
+                        radius + avatar.climbSeamReach, TraversalCollision.ClimbMask, QueryTriggerInteraction.Ignore) &&
+                    Climbables.TryGet(hit.collider, out var grip) && grip.CanClimb) faces++;
+            }
+            return faces;
+        }
+
+        static void ProbeConnections(int index)
+        {
+            var from = Supports[index];
+            foreach (var offset in Adjacent)
+            {
+                int x = from.x + offset.x;
+                int z = from.z + offset.y;
+                if (x < 0 || x >= countX || z < 0 || z >= countZ) continue;
+                var cell = supportedCells[z * countX + x];
+                if (cell.Count == 0) continue;
+                int nearest = cell[0];
+                foreach (int node in cell)
+                    if (Mathf.Abs(from.feet.y - Supports[node].feet.y) < Mathf.Abs(from.feet.y - Supports[nearest].feet.y))
+                        nearest = node;
+                string result = Probe(from.feet, Supports[nearest].feet);
+                LinkRows.Add($"{selected.id},{index},{nearest},{result}");
+                if (result == "walk-sampled")
+                {
+                    walkProbes++;
+                    from.walkTo.Add(nearest);
+                    Supports[Root(index)].group = Root(nearest);
+                }
+                else unresolvedLinks++;
+            }
+        }
+
+        static int Root(int index)
+        {
+            while (Supports[index].group != index)
+            {
+                Supports[index].group = Supports[Supports[index].group].group;
+                index = Supports[index].group;
+            }
+            return index;
+        }
+
+        static string Probe(Vector3 from, Vector3 to)
+        {
+            float rise = to.y - from.y;
+            float horizontal = Vector3.ProjectOnPlane(to - from, Vector3.up).magnitude;
+            int samples = Mathf.CeilToInt(horizontal / Mathf.Max(.08f, radius * .75f));
+            if (samples > 12) return "unknown-spacing";
+            if (Mathf.Abs(rise) / Mathf.Max(1, samples) > step)
+                return rise < 0 ? "unknown-drop" : "unknown-ascent";
+            float previousHeight = from.y;
+            for (int i = 1; i <= samples; i++)
+            {
+                var point = Vector3.Lerp(from, to, i / (float)samples);
+                if (!Physics.Raycast(point + Vector3.up * step, Vector3.down, out var floor,
+                        step * 2 + skin, mask, QueryTriggerInteraction.Ignore)) return "unknown-gap";
+                if (floor.normal.y < slope || Mathf.Abs(floor.point.y - previousHeight) > step ||
+                    Mathf.Abs(floor.point.y - point.y) > step || !Clearance(floor.point))
+                    return "blocked-or-nonwalk";
+                previousHeight = floor.point.y;
+            }
+            return "walk-sampled";
+        }
+
+        static void Save()
+        {
+            using (var writer = File.AppendText(Nodes))
+            {
+                for (int i = 0; i < Supports.Count; i++)
+                {
+                    var node = Supports[i];
+                    var body = node.collider.attachedRigidbody;
+                    string motion = !body ? "static" : body.isKinematic ? "kinematic" : "dynamic";
+                    writer.WriteLine(FormattableString.Invariant($"{selected.id},{i},{node.x},{node.z},{node.feet.x:F4},{node.feet.y:F4},{node.feet.z:F4},{Quote(PathOf(node.collider.transform))},{motion},{node.sheltered},{node.gripFaces},{Root(i)}"));
+                }
+            }
+            File.AppendAllLines(Columns, ColumnRows);
+            File.AppendAllLines(Links, LinkRows);
+            int groups = Enumerable.Range(0, Supports.Count).Select(Root).Distinct().Count();
+            int sheltered = Supports.Count(node => node.sheltered);
+            Append($"SAMPLED {selected.id} columns={column} hitCap={overflowColumns} noHit={emptyColumns} slopeOrWaterExclusions={rejectedSlope} clearanceExclusions={rejectedClearance} supports={Supports.Count} weakWalkProbeGroups={groups} sheltered={sheltered} outdoor={Supports.Count-sheltered} supportsWithNearbyGrip={Supports.Count(node => node.gripFaces>0)} directedWalkProbes={walkProbes} unresolvedNeighborProbes={unresolvedLinks}");
+            ReportSpawnReach("registered-safe-spawn", world.SafeSpawnPoint());
+            ReportSpawnReach("actual-local-foot-position", avatar.transform.position);
+        }
+
+        static void ReportSpawnReach(string kind, Vector3 spawn)
+        {
+            if (!Physics.Raycast(spawn + Vector3.up * .5f, Vector3.down, out var floor,
+                    1.5f, mask, QueryTriggerInteraction.Ignore) || floor.normal.y < slope ||
+                floor.point.y <= world.WaterHeight(floor.point) + skin || !Clearance(floor.point))
+            {
+                Append($"SPAWN-UNKNOWN {selected.id} {kind} at {spawn}: no nearby independently sampled standing support.");
+                return;
+            }
+            float limit = Mathf.Sqrt(cellX * cellX + cellZ * cellZ);
+            int anchor = -1;
+            float best = limit;
+            for (int i = 0; i < Supports.Count; i++)
+            {
+                var node = Supports[i];
+                float distance = Vector3.Distance(floor.point, node.feet);
+                if (distance >= best || Probe(floor.point, node.feet) != "walk-sampled") continue;
+                best = distance;
+                anchor = i;
+            }
+            if (anchor < 0)
+            {
+                Append($"SPAWN-UNKNOWN {selected.id} {kind} at {spawn}: no sampled walk-probe link to the grid.");
+                return;
+            }
+            var visited = new HashSet<int> { anchor };
+            var pending = new Queue<int>();
+            pending.Enqueue(anchor);
+            while (pending.Count > 0)
+                foreach (int node in Supports[pending.Dequeue()].walkTo)
+                    if (visited.Add(node)) pending.Enqueue(node);
+            Append(FormattableString.Invariant($"SPAWN-SAMPLED {selected.id} {kind} feet={floor.point:F3} node={anchor} groups={visited.Select(Root).Distinct().Count()} directedSupports={visited.Count}/{Supports.Count}"));
+        }
+
+        static string Quote(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
+
+        static string PathOf(Transform node) =>
+            node.parent ? PathOf(node.parent) + "/" + node.name : node.name;
+
+        static void Append(string line) => File.AppendAllText(Report, line + "\n");
+
+        static void FinishMap()
+        {
+            EditorApplication.update -= Tick;
+            SessionState.SetBool(FinishedMap, true);
+            EditorApplication.ExitPlaymode();
+        }
+    }
+}
