@@ -37,6 +37,8 @@ namespace DeadlyJenga.CastlePrototype.Editor
 
         public static void RunCloseupReference() => Start(true, true);
 
+        public static void RunStudioReview() => Start(false, true);
+
         static void Start(bool referenceOnly, bool closeupReference)
         {
             Directory.CreateDirectory(Folder);
@@ -134,6 +136,19 @@ namespace DeadlyJenga.CastlePrototype.Editor
                         else BlenderViews("intact");
                         Finish();
                         return;
+                    }
+                    if (SessionState.GetBool(CloseupReferenceKey, false))
+                    {
+                        foreach (string member in new[] { "General store frame", "Saloon timber storey 0", "Pyramid podium and hall floor", "Sphinx torso bay 06" })
+                        {
+                            var mesh = Body(member).transform.Find("Visual").GetComponent<MeshFilter>().sharedMesh;
+                            var lighting = mesh.uv2;
+                            Check(lighting.Length == mesh.vertexCount && lighting.Any(v => v.x > .20f) && lighting.Any(v => v.y > .01f),
+                                  member + " carries baked recess shade and lantern spill");
+                        }
+                        CloseupViews();
+                        Matched("C7-porch",new(-36.1f,4.05f,-8.2f),new(-41.4f,5.4f,-2.1f),64f);
+                        Matched("C8-horizon",new(-17.3f,12.6f,12.5f),new(-83f,12f,56f),65f);
                     }
                     Shot("01-overview",new(0,25,-69),new(0,5.7f,3),30);
                     Shot("02-saloon",new(-16,3.4f,-13),new(-23,6,-3),66);
