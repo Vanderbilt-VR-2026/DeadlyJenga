@@ -91,9 +91,19 @@ namespace DeadlyJenga.DevTools.Editor
             EditorSceneManager.OpenScene(ProjectPath.Find("Lobby.unity"));
             EditorApplication.EnterPlaymode();
         }
-        public static void RunPlayRotation()
+        static string DefaultRotationProfile => System.Environment.GetCommandLineArgs().Contains("-playRotationSurvival")
+            ? "play:survival/mode-castle-catwalks" : "play:teamtickets/mode-castle-catwalks";
+
+        public static void RunPlayRotation() => StartPlayRotation(DefaultRotationProfile);
+        public static void RunPlayRotationCatwalksSurvival() => StartPlayRotation("play:survival/mode-castle-catwalks");
+        public static void RunPlayRotationCatwalksTeamTickets() => StartPlayRotation("play:teamtickets/mode-castle-catwalks");
+        public static void RunPlayRotationTreeSurvival() => StartPlayRotation("play:survival/workshop-under-the-tree");
+        public static void RunPlayRotationTreeTeamTickets() => StartPlayRotation("play:teamtickets/workshop-under-the-tree");
+
+        static void StartPlayRotation(string profileId)
         {
-            File.WriteAllText(Report,"Play startup, actual match, spectator visit and return.");
+            File.WriteAllText(Report,"Play startup, actual match, spectator visit and return.\n");
+            SessionState.SetString(Key+"PlayRotationProfile",profileId);
             SessionState.SetBool(Key+"PlayRotation",true);
             SessionState.SetBool(Key,true);
             EditorSceneManager.OpenScene(ProjectPath.Find("Home.unity"));
@@ -214,21 +224,24 @@ namespace DeadlyJenga.DevTools.Editor
             Check(lobby.CanStart&&lobby.GamePhase==RoomGamePhase.Idle,"Play waits for GO");
             var provider=RoomGameExperience.Current;
             var flowField=typeof(RoomGameExperience).GetField("flow",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
-            bool survival=System.Environment.GetCommandLineArgs().Contains("-playRotationSurvival");
+            var expected=SessionState.GetString(Key+"PlayRotationProfile",DefaultRotationProfile);
+            SessionState.EraseString(Key+"PlayRotationProfile");
+            bool survival=expected.StartsWith("play:survival/",System.StringComparison.Ordinal);
+            var nextProfile=typeof(RoomGameExperience).GetMethod("NextProfile",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
+            var snapshot=((RoomGameFlow)flowField.GetValue(provider)).State;
+            bool eligible=false;
+            for(int i=0;i<64;i++)
             {
-                // Pin the test room seed so each run exercises its intended profile.
-                var profileIndex=typeof(RoomGameExperience).GetMethod("ProfileIndex",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic);
-                var snapshot=((RoomGameFlow)flowField.GetValue(provider)).State;
-                for(int i=0;i<64;i++)
-                {
-                    snapshot.roomId="play-rotation-fixture-"+i;
-                    if((int)profileIndex.Invoke(null,new object[]{snapshot.roomId,0,2})==(survival?0:1))break;
-                }
+                snapshot.roomId="play-rotation-fixture-"+i;
                 flowField.SetValue(provider,new RoomGameFlow(snapshot));
+                if((nextProfile.Invoke(provider,null) as CuratedGameProfile)?.id!=expected)continue;
+                eligible=true;
+                break;
             }
+            Check(eligible,"The production player rotation can select "+expected);
             lobby.StartOrCancel();
             Check(lobby.GamePhase==RoomGamePhase.LoadingGame,"Local GO enters loading without a countdown");
-            Check(lobby.ProfileId is "play:survival/mode-castle-catwalks" or "play:teamtickets/mode-castle-catwalks","The first selection uses the two Candy Castle profiles");
+            Check(lobby.ProfileId==expected,"GO selects "+expected);
             int size=lobby.MaximumPopulation;
             Check(size==(survival?25:32),"The selected profile fills the intended population");
             deadline=Time.realtimeSinceStartup+110;
@@ -240,6 +253,7 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return null;
             }
             Check(game&&game.Modes&&game.Modes.Frame.phase==RoundPhase.Playing,"The Play lobby launches an actual match");
+            Check("play:"+MatchChoices.ModeId+"/"+MatchChoices.MapId==expected,"The live match uses the selected map and mode");
             Check(game.Modes.Frame.players.Count(player=>player.alive)==size,"The match waits for its full real actor cohort");
             if(!survival)
             {
