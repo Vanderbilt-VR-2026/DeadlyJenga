@@ -119,9 +119,10 @@ namespace DeadlyJenga.CastlePrototype.Editor
                         if (SessionState.GetBool(Key+".SkyReview", false))
                         {
                             var sky = RenderSettings.skybox;
-                            Check(sky && sky.GetTexture("_MainTex")?.name=="PaintedDesertSunset", "New sunset panorama is bound");
+                            Check(sky && !ShaderUtil.ShaderHasError(sky.shader) && sky.GetTexture("_MainTex")?.name=="PaintedDesertSunset", "New sunset panorama is bound");
                             var ridge = map.transform.Find("Canyon outcrops and desert pyramids");
-                            Check(ridge && ridge.GetComponent<MeshRenderer>().sharedMaterial.shader.isSupported &&
+                            var rockShader = ridge ? ridge.GetComponent<MeshRenderer>().sharedMaterial.shader : null;
+                            Check(rockShader && rockShader.isSupported && !ShaderUtil.ShaderHasError(rockShader) &&
                                 !ridge.GetComponentInChildren<Collider>(), "Scenic canyon and pyramids render outside the playable geometry");
                             Check(Services.Session.Player.ViewCamera.farClipPlane > 195, "Live player camera reaches the far pyramid group");
                             Matched("B1-overview-intact",new(.9066f,49.177f,-116),new(.9066f,9.772f,3),33.398f);
