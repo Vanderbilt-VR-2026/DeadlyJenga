@@ -1,0 +1,94 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &8622632943167229231
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1979477070268002371}
+  - component: {fileID: 7259462971567610769}
+  m_Layer: 0
+  m_Name: Surtr Swordfall
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1979477070268002371
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8622632943167229231}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &7259462971567610769
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8622632943167229231}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5cf676f3731155e89c94583b2633ea7e, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: DeadlyJenga.World::DeadlyJenga.World.Hazards.MapCreatureBoss
+  type: {fileID: 11400000, guid: cf410f80e6e853fdb3304c84c12a77d9, type: 2}
+  intensity: 0.75
+  duration: 45
+  species: Surtr
+  length: 30
+  entrance:
+    clip: Ready breathing
+    index: 0
+    seconds: 2.625000
+    contact: -1.000000
+    reach: {x: 0.000000, y: 0.000000, z: 0.000000}
+  exit:
+    clip: Ready breathing
+    index: 0
+    seconds: 2.625000
+    contact: -1.000000
+    reach: {x: 0.000000, y: 0.000000, z: 0.000000}
+  sequence:
+  - clip: Sword forehand slash
+    index: 9
+    seconds: 1.541667
+    contact: 0.432432
+    reach: {x: 0.254192, y: 0.720284, z: 0.439216}
+  - clip: Walk
+    index: 4
+    seconds: 1.291667
+    contact: -1.000000
+    reach: {x: 0.000000, y: 0.000000, z: 0.000000}
+  - clip: Sword reverse slash
+    index: 10
+    seconds: 1.791667
+    contact: 0.441860
+    reach: {x: -0.450889, y: 0.462940, z: 0.320100}
+  - clip: Roar
+    index: 1
+    seconds: 2.666667
+    contact: -1.000000
+    reach: {x: 0.000000, y: 0.000000, z: 0.000000}
+  - clip: Sword overhead cleave
+    index: 11
+    seconds: 2.291667
+    contact: 0.436364
+    reach: {x: -0.045528, y: 0.437932, z: 0.434719}
+  - clip: Recoil and recover
+    index: 8
+    seconds: 1.291667
+    contact: -1.000000
+    reach: {x: 0.000000, y: 0.000000, z: 0.000000}
