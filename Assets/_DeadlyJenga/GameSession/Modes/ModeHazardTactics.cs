@@ -10,7 +10,7 @@ namespace DeadlyJenga.Modes
         public static float Risk(Vector3 feet,float height,bool sheltered,IList<DisasterFrame> hazards,IList<WaveFrame> waves)
             => Risk(feet,height,sheltered,hazards,waves,null);
         static float Risk(Vector3 feet,float height,bool sheltered,IList<DisasterFrame> hazards,IList<WaveFrame> waves,
-            IList<IWavePeakProfile> profiles)
+            IList<IWavePeakProfile> profiles, Vector3? supportContact=null)
         {
             float risk=0;
             for (int h = 0; h < hazards.Count; h++)
@@ -30,6 +30,14 @@ namespace DeadlyJenga.Modes
                         risk+=Mathf.Max(0,1-distance/Mathf.Max(2,p.size+2))*4;
                     }
             }
+            float waterRisk=WaveRisk(feet,waves,profiles);
+            // A dry actor can be thrown when water catches the unanchored block underneath.
+            if(supportContact.HasValue)waterRisk=Mathf.Max(waterRisk,WaveRisk(supportContact.Value,waves,profiles));
+            return risk+waterRisk;
+        }
+        static float WaveRisk(Vector3 feet,IList<WaveFrame> waves,IList<IWavePeakProfile> profiles)
+        {
+            float risk=0;
             for (int w = 0; w < waves.Count; w++)
             {
                 var wave = waves[w];
@@ -65,7 +73,7 @@ namespace DeadlyJenga.Modes
 
         internal static void Select(Vector3 feet, float height, IList<Vector3> candidates, IList<DisasterFrame> hazards,
             IList<WaveFrame> waves, Func<Vector3, bool> sheltered, List<Vector3> result, List<Vector3> nearest, List<Vector3> descent,
-            IList<IWavePeakProfile> profiles = null)
+            IList<IWavePeakProfile> profiles = null, Dictionary<Vector3,Vector3> supportContacts = null, Vector3? currentSupport = null)
         {
             result.Clear();
             nearest.Clear();
@@ -75,7 +83,7 @@ namespace DeadlyJenga.Modes
                 if (hazards[i].kind == "AcidRain") { rain = true; break; }
             float coverHeight=height*.55f;
             bool cover=rain && sheltered(feet+Vector3.up*coverHeight);
-            float current=Risk(feet,height,cover,hazards,waves,profiles);
+            float current=Risk(feet,height,cover,hazards,waves,profiles,currentSupport);
             if(current<.2f)
             {
                 if(rain&&cover)result.Add(feet);
@@ -122,7 +130,9 @@ namespace DeadlyJenga.Modes
             foreach(var point in nearest)
             {
                 bool covered=rain && sheltered(point+Vector3.up*coverHeight);if(rain&&!covered)continue;
-                float danger=Risk(point,height,covered,hazards,waves,profiles);if(!rain&&danger>=current-.15f)continue;
+                Vector3? contact=null;
+                if(waves.Count>0 && supportContacts!=null && supportContacts.TryGetValue(point,out var bottom))contact=bottom;
+                float danger=Risk(point,height,covered,hazards,waves,profiles,contact);if(!rain&&danger>=current-.15f)continue;
                 float score=danger*10+Vector3.Distance(feet,point)*.04f;
                 if(score<first){third=second;second=first;first=score;result.Insert(0,point);}
                 else if(score<second){third=second;second=score;result.Insert(1,point);}

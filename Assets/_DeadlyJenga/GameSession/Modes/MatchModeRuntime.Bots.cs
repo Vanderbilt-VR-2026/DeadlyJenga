@@ -9,6 +9,8 @@ namespace DeadlyJenga.Modes
         readonly List<Vector3> supportGoals=new List<Vector3>();
         List<Vector3> supportCandidates=new List<Vector3>();
         List<Vector3> pendingSupportCandidates=new List<Vector3>();
+        Dictionary<Vector3,Vector3> supportWaveContacts=new();
+        Dictionary<Vector3,Vector3> pendingWaveContacts=new();
         readonly List<Vector3> searchStages=new List<Vector3>(8);
         float nextSupportGoals;
         int supportCursor=-1,supportSampleFrame=-1,supportRevision,supportBlockCount;
@@ -19,7 +21,7 @@ namespace DeadlyJenga.Modes
             if(!ReferenceEquals(supportWorld,world))
             {
                 supportWorld=world;supportCursor=-1;nextSupportGoals=0;
-                supportCandidates.Clear();supportGoals.Clear();pendingSupportCandidates.Clear();
+                supportCandidates.Clear();supportGoals.Clear();supportWaveContacts.Clear();pendingSupportCandidates.Clear();
             }
             if(world==null || supportSampleFrame==Time.frameCount)return;
             supportSampleFrame=Time.frameCount;
@@ -29,10 +31,10 @@ namespace DeadlyJenga.Modes
             {
                 supportRevision=revision;supportBlockCount=blocks.Count;
                 nextSupportGoals=0;supportCursor=-1;
-                supportCandidates.Clear();supportGoals.Clear();
+                supportCandidates.Clear();supportGoals.Clear();supportWaveContacts.Clear();
             }
             if(supportCursor<0 && Time.time<nextSupportGoals)return;
-            if(supportCursor<0){pendingSupportCandidates.Clear();supportCursor=0;}
+            if(supportCursor<0){pendingSupportCandidates.Clear();pendingWaveContacts.Clear();supportCursor=0;}
             double deadline=Time.realtimeSinceStartupAsDouble+.001;
             int limit=Mathf.Min(blocks.Count,supportCursor+16);
             while(supportCursor<limit)
@@ -44,6 +46,7 @@ namespace DeadlyJenga.Modes
             if(supportCursor==blocks.Count)
             {
                 (supportCandidates,pendingSupportCandidates)=(pendingSupportCandidates,supportCandidates);
+                (supportWaveContacts,pendingWaveContacts)=(pendingWaveContacts,supportWaveContacts);
                 supportCursor=-1;nextSupportGoals=Time.time+5;
                 RankSupportGoals();
             }
@@ -51,6 +54,7 @@ namespace DeadlyJenga.Modes
             {
                 // Supply initial destinations while the rest of a newly loaded map is sampled.
                 supportCandidates.AddRange(pendingSupportCandidates);
+                foreach(var contact in pendingWaveContacts)supportWaveContacts[contact.Key]=contact.Value;
                 RankSupportGoals();
             }
         }
@@ -70,9 +74,12 @@ namespace DeadlyJenga.Modes
                     hit.normal.y<=.65f||hit.point.y<=world.WaterHeight(hit.point)+.2f)continue;
                 if(Physics.CheckCapsule(hit.point+Vector3.up*.38f,hit.point+Vector3.up*1.55f,.3f,
                     (1<<Layers.Block)|(1<<Layers.Surface)|1,QueryTriggerInteraction.Ignore))continue;
-                pendingSupportCandidates.Add(hit.point+Vector3.up*.05f);
+                var landing=hit.point+Vector3.up*.05f;
+                pendingSupportCandidates.Add(landing);
+                if(!body.isKinematic)pendingWaveContacts[landing]=BottomCenter(bounds);
             }
         }
+        static Vector3 BottomCenter(Bounds bounds) => new Vector3(bounds.center.x,bounds.min.y,bounds.center.z);
         void RankSupportGoals()
         {
             supportGoals.Clear();

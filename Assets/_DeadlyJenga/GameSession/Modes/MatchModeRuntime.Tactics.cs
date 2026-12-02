@@ -37,7 +37,10 @@ namespace DeadlyJenga.Modes
         {
             if(actor==null)return;
             RefreshSupportGoals();float height=Mathf.Clamp(actor.ViewPose.position.y-actor.transform.position.y,.8f,5);
-            ModeHazardTactics.Select(actor.transform.position,height,supportCandidates,tacticalHazards,tacticalWaves,Services.World.IsSheltered,tacticalPoints,nearbyRefuges,descendingRefuges,tacticalProfiles);
+            Vector3? contact=null;
+            if(tacticalWaves.Count>0 && actor.Grounded && actor.StandingBody is Rigidbody body && body && !body.isKinematic &&
+                body.TryGetComponent<Collider>(out var collider))contact=BottomCenter(collider.bounds);
+            ModeHazardTactics.Select(actor.transform.position,height,supportCandidates,tacticalHazards,tacticalWaves,Services.World.IsSheltered,tacticalPoints,nearbyRefuges,descendingRefuges,tacticalProfiles,supportWaveContacts,contact);
             tacticalCells.Clear();
             foreach (var point in tacticalPoints)
             {
