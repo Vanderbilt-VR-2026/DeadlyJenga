@@ -18,6 +18,12 @@ namespace DeadlyJenga.CandyAudio
 
         static readonly Spec[] Specs =
         {
+            S(CandySound.OutageWarning,       "PowerOutage", "Warning",       1, .75f, 2, 90, 31, 1, 1f),
+            S(CandySound.PowerDown,           "PowerOutage", "Breaker",       1, .88f, 3, 100, 24, 1, .6f),
+            S(CandySound.OutageHum,           "PowerOutage", "Blackout",      1, .94f, 6, 65, 53, 1, .1f, true),
+            S(CandySound.OutageFailedRestart, "PowerOutage", "FailedRestart", 1, .7f,  4, 42, 43, 1, 4f),
+            S(CandySound.OutageNeon,          "PowerOutage", "Neon",          1, .72f, 2, 14, 46, 1, 2f),
+            S(CandySound.PowerUp,             "PowerOutage", "Restore",       1, .88f, 3, 100, 24, 1, .6f),
             S(CandySound.LowGravityWarning,   "AntiGravity", "Warning",   1, .75f, 3, 90, 29, 1, 1f),
             S(CandySound.LowGravityOnset,     "AntiGravity", "Onset",     1, .85f, 8, 100, 26, 1, 1f),
             S(CandySound.LowGravityHum,       "AntiGravity", "Field",     1, 1f,   6,  70, 54, 1, .1f, true),

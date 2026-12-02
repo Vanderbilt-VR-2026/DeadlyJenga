@@ -29,7 +29,8 @@ namespace DeadlyJenga.CandyAudio
         FireRoar, FireIgnite, FireSugarPop, FireCollapse, FireSmoulder, TornadoBlockRip, TornadoThunder,
         FrostOnset, FrostFracture, FrostBlockImpact, FrostSkid, FrostThaw,
         LowGravityWarning, LowGravityOnset, LowGravityBlockLift, LowGravityJump,
-        LowGravityBlockPass, LowGravityBlockBump, LowGravityRestore, LowGravityLanding
+        LowGravityBlockPass, LowGravityBlockBump, LowGravityRestore, LowGravityLanding,
+        OutageWarning, OutageFailedRestart, OutageNeon
     }
     public enum CandyBus { World,Character,Ambience,Music,UI }
     [Serializable]

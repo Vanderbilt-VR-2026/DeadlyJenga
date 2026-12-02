@@ -58,9 +58,11 @@ namespace DeadlyJenga.CandyAudio
         {
             float deadline=Time.unscaledTime+remaining;
             if(string.Equals(lastWarning,kind,StringComparison.OrdinalIgnoreCase)&&Mathf.Abs(deadline-lastWarningAt)<1.5f)return true;
-            var cue=string.Equals(kind,"AntiGravity",StringComparison.OrdinalIgnoreCase)&&
-                engine.TryGetCue(CandySound.LowGravityWarning,out _)
-                ? CandySound.LowGravityWarning : CandySound.DisasterWarningTone;
+            var cue=CandySound.DisasterWarningTone;
+            if(string.Equals(kind,"AntiGravity",StringComparison.OrdinalIgnoreCase)&&
+                engine.TryGetCue(CandySound.LowGravityWarning,out _))cue=CandySound.LowGravityWarning;
+            if(string.Equals(kind,"PowerOutage",StringComparison.OrdinalIgnoreCase)&&
+                engine.TryGetCue(CandySound.OutageWarning,out _))cue=CandySound.OutageWarning;
             if(!engine.Play(cue,engine.Listener.position,.86f,GetInstanceID(),local:true))return false;
             lastWarning=kind;
             lastWarningAt=deadline;
@@ -69,7 +71,6 @@ namespace DeadlyJenga.CandyAudio
 
         void PlayDisasterArrival(CandyAudioEngine engine,string kind,Vector3 point)
         {
-            if(kind=="PowerOutage")engine.Play(CandySound.PowerDown,engine.Listener.position,.75f,GetInstanceID(),local:true);
             if(kind=="Icey")engine.Play(CandySound.FrostOnset,point,1,GetInstanceID());
             if(kind=="Earthquake")engine.Play(CandySound.EarthJolt,point,.8f,GetInstanceID());
         }
