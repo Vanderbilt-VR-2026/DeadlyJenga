@@ -247,6 +247,11 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if (FacadeCoverage)
             {
+                // Look from the cookie-paver approaches at standing eye height.
+                Shot("shop-sugarplum-grocer", map.transform.TransformPoint(new Vector3(-12.7f, 1.62f, -16.8f)),
+                    map.transform.TransformPoint(new Vector3(-18.48f, 1.45f, -24.49f)), 62);
+                Shot("shop-holly-and-hearth", map.transform.TransformPoint(new Vector3(-2.2f, 1.62f, -14.2f)),
+                    map.transform.TransformPoint(new Vector3(-4.82f, 1.48f, -10.19f)), 65);
                 yield return AuditFacades(session, map);
                 if (FacadeOnly) yield break;
             }
@@ -382,7 +387,10 @@ namespace DeadlyJenga.DevTools.Editor
             int broken = jointsBefore - map.GetComponentsInChildren<FixedJoint>().Length;
             float benDrop = benTopY - benTop.position.y, keepDrop = keepTopY - keepTop.position.y;
             Line($"COLLAPSE fell>1m={fell} of {before.Length} jointsBroken={broken} of {jointsBefore} bigBenTopDrop={benDrop:F2}m keepTopDrop={keepDrop:F2}m");
-            Views(map, "post-collapse"); SpillCount(map, "post-collapse"); BigBen("34-post-collapse-bigben"); Castle("35-post-collapse-castle");
+            Views(map, "post-collapse"); SpillCount(map, "post-collapse"); BigBen("34-post-collapse-bigben");
+            if (FacadeCoverage)
+                Shot("34b-fallen-clock-from-west", new Vector3(-22, 4, -35), new Vector3(-8, 7, -16), 67);
+            Castle("35-post-collapse-castle");
             Check(fell >= 20 && broken >= 20, "Gameplay forces collapse the town (20+ bodies fall over 1 m, 20+ glue joints break)");
             const string towers = "Big Ben and the castle keep both come down (top drop over 1 m)";
             if (WholeCoverage) AuditCheck(benDrop > 1 && keepDrop > 1, towers);
@@ -748,7 +756,7 @@ namespace DeadlyJenga.DevTools.Editor
             Shot(n + "2-" + label + "-path-to-castle", new Vector3(2, 1.7f, -14), new Vector3(7, 5, 22), 70);
             // A lit window at player height: the window piece nearest the street spawn, seen from 5 m.
             var spawn = map.SafeSpawnPoint();
-            if (VisualOnly)
+            if (VisualOnly || (FacadeCoverage && label == "intact"))
             {
                 var horizonEye = spawn + Vector3.up * 1.6f;
                 Shot("15-intact-mountain-horizon", horizonEye, horizonEye + new Vector3(-.55f, .10f, -1), 70);
