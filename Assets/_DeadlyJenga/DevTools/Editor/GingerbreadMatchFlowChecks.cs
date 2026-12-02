@@ -240,11 +240,8 @@ namespace DeadlyJenga.DevTools.Editor
                 Views(map, "intact");
                 if (FacadeCoverage)
                 {
-                    // Look from the cookie-paver approaches at standing eye height.
-                    Shot("shop-sugarplum-grocer", map.transform.TransformPoint(new Vector3(-12.7f, 1.62f, -16.8f)),
-                        map.transform.TransformPoint(new Vector3(-18.48f, 1.45f, -24.49f)), 62);
-                    Shot("shop-holly-and-hearth", map.transform.TransformPoint(new Vector3(-2.2f, 1.62f, -14.2f)),
-                        map.transform.TransformPoint(new Vector3(-4.82f, 1.48f, -10.19f)), 65);
+                    ShopWindow(map, "shop-sugarplum-grocer", new Vector3(-15.4f, 1.18f, -22.29f), new Vector3(.963f, 0, -.269f));
+                    ShopWindow(map, "shop-holly-and-hearth", new Vector3(.45f, 1.61f, -10.8f), new Vector3(.319f, 0, -.948f));
                 }
                 if (UseProductionDefault)
                 {
@@ -773,6 +770,18 @@ namespace DeadlyJenga.DevTools.Editor
             var eye = c + away * (window.bounds.extents.magnitude + 5); eye.y = Mathf.Max(1.7f, window.bounds.min.y + 1.7f);
             Shot(n + "3-" + label + "-window", eye, new Vector3(c.x, eye.y + 1, c.z), 65);
         }
+        static void ShopWindow(GingerbreadKingdom map, string name, Vector3 localCenter, Vector3 outward)
+        {
+            var center = map.transform.TransformPoint(localCenter);
+            var direction = map.transform.TransformDirection(outward).normalized;
+            var start = center + direction * .65f;
+            start.y = map.transform.position.y + 1.62f;
+            // Narrow lanes can have another shop directly across from the glass.
+            float setback = Physics.SphereCast(start, .14f, direction, out var hit, 3.4f, ~0,
+                QueryTriggerInteraction.Ignore) ? Mathf.Max(.25f, hit.distance - .2f) : 3.4f;
+            Shot(name, start + direction * setback, center, 72);
+        }
+
         static void Street(string name) => Shot(name, new Vector3(-4.8f, 1.6f, -33.2f), new Vector3(-6, 6, -5), 70);
         static void BigBen(string name) => Shot(name, new Vector3(-3, 9, -44), new Vector3(-9, 22, -14), 62);
         static void Castle(string name) => Shot(name, new Vector3(8.6f, 9, -2), new Vector3(8.6f, 14, 33), 60);

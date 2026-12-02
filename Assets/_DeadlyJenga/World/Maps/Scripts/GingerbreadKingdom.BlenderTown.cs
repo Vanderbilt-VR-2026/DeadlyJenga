@@ -365,15 +365,27 @@ namespace DeadlyJenga.CastlePrototype
             var uv = new List<Vector3>();
             mesh.GetUVs(2, uv);
             if (uv.Count == 0) uv.AddRange(new Vector3[vertices.Length]);
-            int display = buildingName.StartsWith("Sugarplum Grocer", StringComparison.Ordinal) ? 2 :
-                buildingName.StartsWith("Holly & Hearth", StringComparison.Ordinal) ? 3 :
-                buildingName.StartsWith("Lantern Lofts", StringComparison.Ordinal) ? 4 : 1;
+            // Accent panes tell a shop's story. The surrounding windows use quieter honey glass.
+            int accent = 1;
+            if (buildingName.StartsWith("Sugarplum Grocer", StringComparison.Ordinal))
+                accent = buildingName.EndsWith("00437", StringComparison.Ordinal) ? 2 : 5;
+            else if (buildingName.StartsWith("Holly & Hearth", StringComparison.Ordinal))
+                accent = buildingName.EndsWith("00426", StringComparison.Ordinal) ? 3 :
+                    buildingName.EndsWith("00428", StringComparison.Ordinal) ? 4 : 5;
+            else if (buildingName.StartsWith("Lantern Lofts", StringComparison.Ordinal))
+                accent = 4;
             foreach (int index in used)
             {
                 var box = bounds[Root(Key(index))];
                 if (box.size.y < .30f || Mathf.Max(box.size.x, box.size.z) < .25f) continue;
                 var point = vertices[index] - box.min;
                 float u = box.size.x > box.size.z ? point.x / box.size.x : point.z / box.size.z;
+                int display = accent;
+                if (display == 1 || (display == 4 && buildingName.StartsWith("Lantern Lofts", StringComparison.Ordinal)))
+                {
+                    var cell = Vector3Int.RoundToInt(box.center * 3);
+                    if (Math.Abs((cell.x + cell.z * 3 + cell.y * 7) % 4) != 0) display = 5;
+                }
                 uv[index] = new Vector3(u, point.y / box.size.y, display);
             }
             mesh.SetUVs(2, uv);
