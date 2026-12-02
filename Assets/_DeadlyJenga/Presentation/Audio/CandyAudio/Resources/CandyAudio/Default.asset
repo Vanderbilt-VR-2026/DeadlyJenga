@@ -629,6 +629,91 @@ MonoBehaviour:
     maxDistance: 12
     loop: 1
     output: {fileID: 0}
+  - sound: 730
+    displayName: Snowfall Over the Gables
+    category: Music / Match
+    triggerNotes: Loops during Gingerbread Kingdom matches.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: e590fea3ae9440cfa66d97b4011fcdec, type: 3}
+    bus: 3
+    volume: 0.73
+    pitch: {x: 1, y: 1}
+    cooldown: 0
+    maxVoices: 1
+    priority: 32
+    minDistance: 1
+    maxDistance: 12
+    loop: 1
+    output: {fileID: 0}
+  - sound: 731
+    displayName: Pine wind
+    category: Map ambience / Gingerbread Kingdom
+    triggerNotes: Outdoor wind softens and muffles below cover.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 1af1a7eda413423cbd065df6f523e132, type: 3}
+    bus: 2
+    volume: 0.9
+    pitch: {x: 1, y: 1}
+    cooldown: 0
+    maxVoices: 1
+    priority: 62
+    minDistance: 1
+    maxDistance: 16
+    loop: 1
+    output: {fileID: 0}
+  - sound: 732
+    displayName: Holly and Hearth
+    category: Map ambience / Gingerbread Kingdom
+    triggerNotes: Spatial hearth and pub interior behind the tavern door.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: eb9953e2c1214199a148214acd0cf7ae, type: 3}
+    bus: 2
+    volume: 1
+    pitch: {x: 1, y: 1}
+    cooldown: 0
+    maxVoices: 1
+    priority: 62
+    minDistance: 3
+    maxDistance: 16
+    loop: 1
+    output: {fileID: 0}
+  - sound: 733
+    displayName: Candy clock
+    category: Map ambience / Gingerbread Kingdom
+    triggerNotes: An occasional distant toll at the physical clock bell.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: f73692c000554509b00731339b076bfe, type: 3}
+    bus: 2
+    volume: 1
+    pitch: {x: 1, y: 1}
+    cooldown: 0
+    maxVoices: 1
+    priority: 62
+    minDistance: 16
+    maxDistance: 130
+    loop: 0
+    output: {fileID: 0}
+  - sound: 734
+    displayName: Sliding roof snow
+    category: Map ambience / Gingerbread Kingdom
+    triggerNotes: Occasional powder slips from a nearby roof.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: e60ba3c5ecd94d3db30aca49f958c0b8, type: 3}
+    bus: 2
+    volume: 0.95
+    pitch: {x: 1, y: 1}
+    cooldown: 0
+    maxVoices: 1
+    priority: 62
+    minDistance: 3
+    maxDistance: 22
+    loop: 0
+    output: {fileID: 0}
   oneShotVoices: 28
   loopVoices: 12
   eventsPerSecond: 22

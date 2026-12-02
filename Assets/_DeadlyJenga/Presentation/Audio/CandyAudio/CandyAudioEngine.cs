@@ -156,7 +156,7 @@ namespace DeadlyJenga.CandyAudio
                     if(selected==null)return;
                 }
                 if(!Prepare(selected,cue,owner.position,local,pitch))return;
-                selected.owner=id;selected.follow=owner;selected.gain=0;selected.source.volume=0;selected.source.loop=true;selected.source.time=Random.Range(0,Mathf.Max(0,selected.source.clip.length-.05f));selected.source.Play();
+                selected.owner=id;selected.follow=owner;selected.gain=0;selected.source.volume=0;selected.source.loop=true;selected.source.time=sound == CandySound.GingerbreadMusic ? 0 : Random.Range(0,Mathf.Max(0,selected.source.clip.length-.05f));selected.source.Play();
 #if UNITY_EDITOR
                 SoundPlayed?.Invoke(cue.sound,selected.source.clip);
 #endif
@@ -197,7 +197,7 @@ namespace DeadlyJenga.CandyAudio
                 // Stop can reach the audio thread after this frame; a released
                 // voice must not be mixed using the cue that was just cleared.
                 if(voice.cue==null){if(voice.source.isPlaying)voice.source.Stop();continue;}
-                if((CandyHomeMusic.Active||CandyLobbyMusic.Active)&&voice.cue.sound==CandySound.Music){voice.source.Stop();voice.cue=null;continue;}
+                if((CandyHomeMusic.Active||CandyLobbyMusic.Active)&&voice.cue.bus==CandyBus.Music){voice.source.Stop();voice.cue=null;continue;}
                 if(!voice.source.isPlaying)continue;
                 if(voice.looping)
                 {

@@ -209,8 +209,9 @@ namespace DeadlyJenga.CandyAudio.Editor
             if (s.StartsWith("Footstep") || s.StartsWith("Land") || s == "Jump" || s == "FallWind" || s == "PlayerSplash") return "Player / Movement";
             if (s.StartsWith("Player") || s.StartsWith("Health") || s.Contains("Death")) return "Player / Health and death";
             if (s.StartsWith("Beam") || s.StartsWith("Spawn") || s.StartsWith("Respawn") || s == "LobbyLaunch") return "Player / Travel and spawning";
+            if (s.StartsWith("Ginger") && sound != CandySound.GingerbreadMusic) return "Map ambience / Gingerbread Kingdom";
             if (s == "BeachWind" || s == "Surf") return "Map ambience / Ocean";
-            if (s == "Music") return "Music / Match";
+            if (s == "Music" || sound == CandySound.GingerbreadMusic) return "Music / Match";
             if (s == "UiClick" || s.StartsWith("Score") || s.StartsWith("Point") || s == "RoundResults" || s == "ClaimWin") return "UI / Menus and results";
             return "Player / Emotes";
         }
@@ -241,6 +242,11 @@ namespace DeadlyJenga.CandyAudio.Editor
                 CandySound.HandFlight => "Giant hand movement speed exceeds 0.5 m/s; loop gain and pitch increase with speed.",
                 CandySound.BeachWind => "Ambient loop follows the listener. Height and exposure increase wind; shelter reduces and muffles it.",
                 CandySound.Surf => "Ambient ocean loop follows the listener, becoming quieter with height and muffled under shelter.",
+                CandySound.GingerPineWind => "Outdoor wind softens and muffles below cover.",
+                CandySound.GingerTavernHearth => "Spatial hearth and pub interior behind the tavern door.",
+                CandySound.GingerClockToll => "An occasional distant toll at the physical clock bell.",
+                CandySound.GingerEaveSlip => "Occasional powder slips from a nearby roof.",
+                CandySound.GingerbreadMusic => "CandyAudioWorld plays Snowfall Over the Gables from its opening and loops during Gingerbread Kingdom matches.",
                 CandySound.Music => "Match music loop while world music is enabled and neither dedicated home nor lobby music is active. Mix follows tension.",
                 CandySound.BlockTap => "Block collision strength is at most 0.24; a small contact accent is selected.",
                 CandySound.BlockHit => "Block collision strength is above 0.24 and at most 0.72; the medium impact is selected.",
