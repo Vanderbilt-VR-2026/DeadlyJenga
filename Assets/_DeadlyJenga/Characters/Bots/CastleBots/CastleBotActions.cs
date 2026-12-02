@@ -91,6 +91,7 @@ namespace DeadlyJenga.CastleBots
             Vector3.Distance(transform.position, selectedObjective.position) <= Mathf.Max(.35f, selectedObjective.radius * .75f);
 
         static readonly Unity.Profiling.ProfilerMarker CommandMarker = new("DJ.Bot.Command");
+        static readonly Unity.Profiling.ProfilerMarker SteeringMarker = new("DJ.Bot.Steering");
         public CastleBotCommand ReadCommand(CastleSurvivor motor, float dt)
         {
             using var measure = CommandMarker.Auto();
@@ -207,6 +208,7 @@ namespace DeadlyJenga.CastleBots
         static readonly List<CastleBotBrain> nearbyBots=new List<CastleBotBrain>(16);
         Vector3 Steer(Vector3 desired,float dt)
         {
+            using var measurement = SteeringMarker.Auto();
             if(desired.sqrMagnitude<.001f){steeringVelocity=Vector3.zero;return desired;}
             Vector3 separation=Vector3.zero;int considered=0;
             var origin=transform.position;var direction=desired.normalized;

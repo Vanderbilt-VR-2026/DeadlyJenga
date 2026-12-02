@@ -496,8 +496,10 @@ namespace DeadlyJenga.CastleBots
                 support.collider == motor.StandingSurface && Mathf.Abs(support.point.y - tripDestination.y) <= .13f;
         }
 
+        static readonly Unity.Profiling.ProfilerMarker MovementCommandMarker = new("DJ.Bot.MovementCommand");
         CastleBotCommand ReadMovementCommand(CastleSurvivor motor,float dt)
         {
+            using var measurement = MovementCommandMarker.Auto();
             walkContactTime = motor.WalkingBlockedByContact && hasGoal && goal.route == CastleBotRoute.Walk
                 ? walkContactTime + dt : 0;
             bool walkingStalledAgainstEdge = walkContactTime >= .12f && Time.time - goalSince >= .12f;

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using DeadlyJenga.CandyPlayers;
 using DeadlyJenga.CastleBots;
+using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.CharacterNetwork;
 using DeadlyJenga.Core;
 using UnityEngine;
@@ -206,6 +207,69 @@ namespace DeadlyJenga.DevTools.Editor
                     RecordBones(writer, "wire", frameNumber, replica);
                 }
                 Debug.Log("PASS NPC pose witness: six local and six replicated poses preserved head, palms and remote capsule.");
+            }
+            finally
+            {
+                UnityEngine.Object.Destroy(root);
+            }
+        }
+
+        static void CheckCommandRoutes()
+        {
+            if (session.Player is not CastleSurvivor motor)
+                throw new InvalidOperationException("A live motor is required for route query parity.");
+            var root = new GameObject("NPC route query witness");
+            try
+            {
+                var origin = new Vector3(140, 180, 140);
+                void Support(string name, Vector3 center, Vector3 size, float tilt = 0)
+                {
+                    var surface = new GameObject(name) { layer = Layers.Surface };
+                    surface.transform.SetParent(root.transform);
+                    surface.transform.SetPositionAndRotation(origin + center, Quaternion.Euler(0, 0, tilt));
+                    surface.AddComponent<BoxCollider>().size = size;
+                }
+                Support("Flat", new Vector3(0, -.5f, 0), new Vector3(12, 1, 6));
+                Support("Blocked floor", new Vector3(0, -.5f, 8), new Vector3(12, 1, 6));
+                Support("Wall", new Vector3(0, 1.5f, 8), new Vector3(.15f, 3, 6));
+                Support("Slope", new Vector3(0, -.5f, 16), new Vector3(9, 1, 6), 14);
+                Support("Upper ledge", new Vector3(-3, -.5f, 24), new Vector3(6, 1, 6));
+                Support("Lower ledge", new Vector3(3.1f, -3.5f, 24), new Vector3(6, 1, 6));
+                Support("Gap left", new Vector3(-3, -.5f, 32), new Vector3(4, 1, 6));
+                Support("Gap right", new Vector3(3, -.5f, 32), new Vector3(4, 1, 6));
+                Physics.SyncTransforms();
+
+                using var writer = File.CreateText(NpcFixtureEvidence.Output(Evidence, "NpcCommandRoutes.csv"));
+                writer.WriteLine("case,fromX,fromY,fromZ,toX,toY,toZ,walkable,landable,linked,route,speed");
+                (bool walking, bool linked, CastleBotRoute route) Probe(string name, Vector3 start, Vector3 end)
+                {
+                    start += origin;
+                    end += origin;
+                    if (CastleBotNavigation.Ground(start + Vector3.up, 2, out var top)) start = top.point;
+                    if (CastleBotNavigation.Ground(end + Vector3.up, 2, out top)) end = top.point;
+                    bool walkable = CastleBotNavigation.Walkable(motor, start, end);
+                    bool landable = CastleBotNavigation.Landing(motor, end, out _);
+                    bool linked = CastleBotNavigation.TryLink(motor, start, end, out var route, out float speed);
+                    writer.WriteLine(FormattableString.Invariant(
+                        $"{name},{start.x:R},{start.y:R},{start.z:R},{end.x:R},{end.y:R},{end.z:R},{walkable},{landable},{linked},{route},{speed:R}"));
+                    return (walkable, linked, route);
+                }
+
+                var flat = Probe("flat-short", new Vector3(-2, 0, 0), new Vector3(-1.7f, 0, 0));
+                var wall = Probe("wall-short", new Vector3(-.36f, 0, 8), new Vector3(-.04f, 0, 8));
+                var drop = Probe("drop", new Vector3(-.65f, 0, 24), new Vector3(1.35f, -3, 24));
+                Probe("flat-long", new Vector3(-4, 0, 0), new Vector3(4, 0, 0));
+                Probe("wall-long", new Vector3(-4, 0, 8), new Vector3(4, 0, 8));
+                Probe("slope-forward", new Vector3(-3, -1, 16), new Vector3(3, 1, 16));
+                Probe("slope-reverse", new Vector3(3, 1, 16), new Vector3(-3, -1, 16));
+                Probe("drop-short", new Vector3(-.7f, 0, 24), new Vector3(.2f, -3, 24));
+                Probe("drop-long", new Vector3(-4, 0, 24), new Vector3(4, -3, 24));
+                Probe("jump-gap", new Vector3(-1.15f, 0, 32), new Vector3(1.2f, 0, 32));
+                Probe("jump-gap-outside-range", new Vector3(-4, 0, 32), new Vector3(4, 0, 32));
+                if (!flat.walking || !flat.linked || flat.route != CastleBotRoute.Walk || wall.walking ||
+                    !drop.linked || drop.route != CastleBotRoute.Drop)
+                    throw new InvalidOperationException($"Route fixture did not produce required flat, wall and drop outcomes: {flat}, {wall}, {drop}.");
+                Debug.Log("PASS NPC route witness: stable flat, wall, slope, jump and drop input cases recorded.");
             }
             finally
             {

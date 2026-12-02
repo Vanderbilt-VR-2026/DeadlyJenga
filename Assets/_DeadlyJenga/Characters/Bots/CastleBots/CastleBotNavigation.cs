@@ -30,6 +30,10 @@ namespace DeadlyJenga.CastleBots
     }
     public static class CastleBotNavigation
     {
+        static readonly Unity.Profiling.ProfilerMarker WalkQueryMarker = new("DJ.Bot.WalkQueries");
+        static readonly Unity.Profiling.ProfilerMarker LinkQueryMarker = new("DJ.Bot.LinkQueries");
+        static readonly Unity.Profiling.ProfilerMarker GroundRecoveryMarker = new("DJ.Bot.GroundRecovery");
+
         public static bool ShouldStageAscent(Vector3 feet,Vector3 destination,bool descendingTransit)
         {
             var delta=destination-feet;
@@ -95,6 +99,7 @@ namespace DeadlyJenga.CastleBots
         static bool FollowWalkingGround(CastleSurvivor motor, Vector3 start, Vector3 end, bool verifyHeight,
             out WalkBlock blocked, out Vector3 blockedAt)
         {
+            using var measurement = WalkQueryMarker.Auto();
             blocked = WalkBlock.None;
             blockedAt = end;
             var lateral = Vector3.ProjectOnPlane(end - start, Vector3.up);
@@ -191,6 +196,7 @@ namespace DeadlyJenga.CastleBots
         // The speed output is useful for a controlled walk-off to a lower landing.
         public static bool TryLink(CastleSurvivor motor,Vector3 start,Vector3 end,out CastleBotRoute route,out float speed)
         {
+            using var measurement = LinkQueryMarker.Auto();
             route=CastleBotRoute.Walk;speed=motor.EffectiveWalkSpeed;
             float rise=end.y-start.y,distance=Vector3.ProjectOnPlane(end-start,Vector3.up).magnitude;
             if(distance<.05f||motor.gravity<=0||motor.EffectiveWalkSpeed<=0)return false;
@@ -351,6 +357,7 @@ namespace DeadlyJenga.CastleBots
         }
         public static bool GroundStep(CastleBotBrain bot,out CastleBotLanding landing)
         {
+            using var measurement = GroundRecoveryMarker.Auto();
             landing=default;var motor=bot.Motor;
             if(!motor.Grounded||!motor.StandingSurface)return false;
             var delta=Vector3.ProjectOnPlane(bot.TripDestination-bot.transform.position,Vector3.up);if(delta.magnitude<.7f)return false;
