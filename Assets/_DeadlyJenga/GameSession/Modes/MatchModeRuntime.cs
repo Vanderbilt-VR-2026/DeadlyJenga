@@ -73,6 +73,7 @@ namespace DeadlyJenga.Modes
                 case "blockcontrol":case "red-blue":case "teams":return GameModeKind.BlockControl;
                 case "captureflag":case "capture-the-flag":case "ctf":return GameModeKind.CaptureFlag;
                 case "infection":return GameModeKind.Infection;
+                case "vip":return GameModeKind.Vip;
                 case "teamtickets":case "last-team-standing":return GameModeKind.TeamTickets;
                 case "mystery":case "murder-mystery":return GameModeKind.MurderMystery;
                 case "ninja":case "shadow-lantern":return GameModeKind.Ninja;
@@ -396,7 +397,7 @@ namespace DeadlyJenga.Modes
             return true;
         }
         static string ModeId(GameModeKind mode)
-        {switch(mode){case GameModeKind.Survival:return "survival";case GameModeKind.KingOfHill:return "hill";case GameModeKind.BlockControl:return "blockcontrol";case GameModeKind.CaptureFlag:return "ctf";case GameModeKind.Infection:return "infection";case GameModeKind.TeamTickets:return "teamtickets";case GameModeKind.MurderMystery:return "mystery";case GameModeKind.Ninja:return "ninja";default:return "demo";}}
+        {switch(mode){case GameModeKind.Survival:return "survival";case GameModeKind.KingOfHill:return "hill";case GameModeKind.BlockControl:return "blockcontrol";case GameModeKind.CaptureFlag:return "ctf";case GameModeKind.Infection:return "infection";case GameModeKind.TeamTickets:return "teamtickets";case GameModeKind.Vip:return "vip";case GameModeKind.MurderMystery:return "mystery";case GameModeKind.Ninja:return "ninja";default:return "demo";}}
         // Bots start on their avatar's first color (red). Give each new bot the least-used survivor color instead.
         Color NextBotColor()
         {

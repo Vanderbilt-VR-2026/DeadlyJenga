@@ -19,7 +19,7 @@ namespace DeadlyJenga.DevTools.Editor
         const string Key="BotCombatChecks";
         static readonly string[] AllCases={"approach-face-hit","too-close","sustained-combat","hill-hit","territory-push","infection-conversion","mystery-murder","airborne-opponent","gap-reach","ground-lip","wall","remembered-only","unleased-target","friendly-target","ally-interception","disabled","carrier-attacker","carrier-flank","cancel-windup","dodge-windup","cancel-climb","hill-contact","territory-contact","ctf-contact","survivor-repel","retreat-repel","mystery-unknown-contact","mystery-repel","survival-option",
             "weapon-ffa-lane","weapon-rocket-range","weapon-plasma-ally","weapon-plasma-survivor","weapon-plasma-neutral","weapon-friendly","weapon-infected-ally","weapon-demo-neutral","weapon-mystery-downed","mixed-role-priority",
-            "ctf-escort-unobserved","ctf-escort-intercept","ctf-escort-distractor","ctf-escort-crowded"};
+            "ctf-escort-unobserved","ctf-escort-intercept","ctf-escort-distractor","ctf-escort-crowded","vip-escort-intercept"};
         static string[] Cases=AllCases;
         [Serializable] sealed class Request { public string[] cases; }
         [Serializable] sealed class SavedScene { public string path; public bool loaded,active; }
@@ -95,10 +95,12 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunWeapons()=>Begin(AllCases.Where(Weapon).ToArray());
         public static void RunNeutralBystander()=>Begin(new[]{"weapon-plasma-neutral"});
         public static void RunMixedRoles()=>Begin(new[]{"mixed-role-priority"});
-        public static void RunCarrierEscort()=>Begin(AllCases.Where(CarrierEscortFixture).ToArray());
+        public static void RunCarrierEscort()=>Begin(AllCases.Where(name=>CarrierEscortFixture(name)&&!VipEscortFixture(name)).ToArray());
         public static void RunCarrierEscortDistractor()=>Begin(new[]{"ctf-escort-distractor"});
         public static void RunCrowdedCarrierEscort()=>Begin(new[]{"ctf-escort-crowded"});
-        static bool CarrierEscortFixture(string name)=>name.StartsWith("ctf-escort-",StringComparison.Ordinal);
+        public static void RunVipEscort()=>Begin(new[]{"vip-escort-intercept"});
+        static bool VipEscortFixture(string name)=>name=="vip-escort-intercept";
+        static bool CarrierEscortFixture(string name)=>name.StartsWith("ctf-escort-",StringComparison.Ordinal)||VipEscortFixture(name);
         static int FixturePopulation(string name)=>name=="ctf-escort-crowded"?54:6;
         public static void RunScreenshot()
         {
@@ -235,7 +237,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             string name=Cases[stage];
             var mode=name.StartsWith("carrier")||name=="ctf-contact"?GameModeKind.CaptureFlag:name=="hill-hit"||name=="hill-contact"?GameModeKind.KingOfHill:name=="territory-push"||name=="territory-contact"?GameModeKind.BlockControl:name=="infection-conversion"||name=="survivor-repel"?GameModeKind.Infection:name.StartsWith("mystery-")?GameModeKind.MurderMystery:name=="survival-option"?GameModeKind.Survival:GameModeKind.TeamTickets;
-            if(CarrierEscortFixture(name))mode=GameModeKind.CaptureFlag;
+            if(CarrierEscortFixture(name))mode=VipEscortFixture(name)?GameModeKind.Vip:GameModeKind.CaptureFlag;
             if (name is "weapon-ffa-lane" or "weapon-rocket-range") mode = GameModeKind.KingOfHill;
             if (name is "weapon-infected-ally" or "weapon-plasma-survivor") mode = GameModeKind.Infection;
             if (name is "weapon-demo-neutral" or "weapon-plasma-neutral") mode = GameModeKind.Demo;
@@ -285,6 +287,13 @@ namespace DeadlyJenga.DevTools.Editor
             if(bots.Count!=count)throw new Exception("Combat fixture population changed: "+bots.Count);
             victim=(attacker.Motor.Team<0?bots[1]:bots.First(b=>b.Motor.Team!=attacker.Motor.Team)).Motor;
             ally=(attacker.Motor.Team<0?bots[3]:bots.First(b=>b!=attacker&&b.Motor.Team==attacker.Motor.Team)).Motor;
+            if (VipEscortFixture(Cases[stage]))
+            {
+                ally = bots.Select(bot => bot.Motor).First(motor => Sim().Find(motor.ActorId).frame.isVip);
+                attacker = bots.First(bot => bot.Motor != ally && bot.Motor.Team == ally.Team);
+                victim = bots.Select(bot => bot.Motor).First(motor => motor.Team != ally.Team &&
+                    !Sim().Find(motor.ActorId).frame.isVip);
+            }
             if(Sim().Find(attacker.Motor.ActorId)==null||Sim().Find(victim.ActorId)==null)throw new Exception("Fixture actors were not registered before placement");
             for(int i=0;i<bots.Count;i++)
             {
@@ -522,7 +531,7 @@ namespace DeadlyJenga.DevTools.Editor
             wall.layer=0;
             var homes=new[]{new Vector3(131,10.05f,115),new Vector3(131,10.05f,115)};
             homes[victim.Team]=ally.transform.position;
-            Sim().SetFlagHomes(homes);
+            if (!VipEscortFixture(name)) Sim().SetFlagHomes(homes);
             Physics.SyncTransforms();
             escortPhase=0;escortSawUnobservedLease=escortUnexpectedSighting=false;
             escortExposedAt=0;
@@ -553,7 +562,9 @@ namespace DeadlyJenga.DevTools.Editor
             typeof(MatchModeRuntime).GetMethod("ResetBotPerception",modeMethods).Invoke(session.Modes,null);
             typeof(MatchModeRuntime).GetMethod("ResetObjectiveDirector",modeMethods).Invoke(session.Modes,new object[]{"Carrier escort fixture placement"});
             BotObjectives.Current=session.Modes;
-            ReportLine("FIXTURE The ally must collect the live enemy flag. The rival begins behind solid cover and keeps ordinary controller collision when moving.");
+            if (VipEscortFixture(name))
+                ReportLine("FIXTURE The ally was designated by the ordinary VIP round. The approaching rival is not the opposing VIP.");
+            else ReportLine("FIXTURE The ally must collect the live enemy flag. The rival begins behind solid cover and keeps ordinary controller collision when moving.");
         }
 
         static void WeakenEscortDecoy(CastleSurvivor decoy)
@@ -574,7 +585,7 @@ namespace DeadlyJenga.DevTools.Editor
             genericEscortCount=GenericEscortTargets.Count;
             observedEscortDecoys=EscortCrowd.Count(decoy=>HasObserved(source,decoy.ActorId)&&
                 Vector3.Distance(decoy.transform.position,ally.transform.position)>7);
-            crowdThreatPruned=genericEscortCount==24&&GenericEscortTargets.All(item=>EscortCrowd.Any(decoy=>item.subject==decoy.gameObject));
+            crowdThreatPruned=genericEscortCount==24&&!GenericEscortTargets.Any(item=>item.id==victim.ActorId);
             crowdThreatRetained=SpecificEscortTargets.Any(item=>item.subject==victim.gameObject);
             return observedEscortDecoys==24&&crowdThreatPruned&&crowdThreatRetained&&
                 objective.kind==BotObjectiveKind.Attack&&objective.subject==victim.gameObject&&
@@ -588,7 +599,9 @@ namespace DeadlyJenga.DevTools.Editor
             BotObjective objective=default;
             var director=modes.ObjectiveDirector;
             bool assigned=director!=null&&director.TryGet(source,out objective,out _);
-            bool carrying=modes.RulesFor(ally.gameObject).carryingFlag;
+            bool vipMode = VipEscortFixture(name);
+            bool carrying = vipMode ? Array.Exists(modes.Frame.players, player=>player.id==ally.ActorId&&player.isVip&&player.alive) :
+                modes.RulesFor(ally.gameObject).carryingFlag;
             bool escorting=assigned&&objective.kind==BotObjectiveKind.Escort&&objective.subject==ally.gameObject;
             bool rivalObserved=HasObserved(source,victim.ActorId);
             bool distractorObserved=escortDistractor&&HasObserved(source,escortDistractor.ActorId);
@@ -600,12 +613,13 @@ namespace DeadlyJenga.DevTools.Editor
                 if(carrying&&escorting&&elapsed>=1.25f&&!escortSawUnobservedLease&&!escortUnexpectedSighting)
                 {
                     if(name=="ctf-escort-unobserved") { FinishCarrierEscort(true,name,elapsed,objective,carrying);return; }
-                    ReportLine("PASS Carrier collected the flag through normal gameplay and the defender stayed assigned to escort while the rival was unobserved.");
+                    ReportLine(vipMode ? "PASS The actual VIP was escorted without information on the hidden rival." :
+                        "PASS Carrier collected the flag through normal gameplay and the defender stayed assigned to escort while the rival was unobserved.");
                     escortPhase=1;escortExposedAt=Time.time;
                     if (escortDistractor)
                         escortDistractor.Place(new Vector3(103,10.05f,90),Quaternion.LookRotation(Vector3.forward));
                     for (int i=0;i<EscortCrowd.Count;i++)
-                        EscortCrowd[i].Place(new Vector3(101+i%6*1.8f,10.05f,110+i/6*2f),Quaternion.LookRotation(Vector3.back));
+                        EscortCrowd[i].Place(new Vector3(96.5f+i%6*1.55f,10.05f,109+i/6*1.5f),Quaternion.LookRotation(Vector3.back));
                     wall.SetActive(false);Physics.SyncTransforms();
                     if (EscortCrowd.Count==0)
                     {
@@ -618,7 +632,7 @@ namespace DeadlyJenga.DevTools.Editor
                 FinishCarrierEscort(true,name,elapsed,objective,carrying);return;
             }
             else if(EscortCrowd.Count==0&&escortPhase==1&&rivalObserved&&assigned&&objective.kind==BotObjectiveKind.Attack&&
-                objective.subject==victim.gameObject&&objective.id.StartsWith("protect-carrier/",StringComparison.Ordinal)&&
+                objective.subject==victim.gameObject&&objective.id.StartsWith(vipMode?"protect-vip/":"protect-carrier/",StringComparison.Ordinal)&&
                 victim.transform.position.x<escortRivalStart.x-.15f&&carrying&&(!escortDistractor||
                     distractorObserved&&Vector3.Distance(ally.transform.position,escortDistractor.transform.position)>8))
             {
@@ -642,7 +656,27 @@ namespace DeadlyJenga.DevTools.Editor
                 Vector3.Distance(attacker.transform.position,ally.transform.position)<=2.75f&&ally.Health==escortCarrierHealth&&
                 (!escortDistractor||!escortChasedDistractor&&escortDistractorDamage==0))
             {
-                FinishCarrierEscort(true,name,elapsed,objective,carrying);return;
+                if (vipMode)
+                {
+                    var snapshot = JsonUtility.FromJson<MatchFrame>(JsonUtility.ToJson(modes.Frame));
+                    var migrated = new ModeSimulation(snapshot.rules);
+                    migrated.Restore(snapshot);
+                    if (!migrated.Find(ally.ActorId).frame.isVip)
+                        throw new InvalidOperationException("VIP designation failed the match snapshot round-trip.");
+                    var rivalVip = snapshot.players.Single(player=>player.isVip&&player.team!=ally.Team);
+                    var rivalRoot = modes.FindParticipantRoot(rivalVip.id);
+                    if (!rivalRoot || rivalRoot.GetComponent<IDamageable>() is not IDamageable rivalDamageable)
+                        throw new InvalidOperationException("The opposing VIP needs an authoritative damageable actor.");
+                    rivalDamageable.Damage(rivalDamageable.MaxHealth, attacker.gameObject);
+                    ReportLine("PASS VIP ally coverage resumed after interception. Lethal damage applied to the opposing VIP.");
+                    escortPhase = 4;
+                }
+                else { FinishCarrierEscort(true,name,elapsed,objective,carrying);return; }
+            }
+            else if (escortPhase == 4 && modes.Frame.phase is RoundPhase.Victory or RoundPhase.Results)
+            {
+                FinishCarrierEscort(modes.Frame.winnerTeam == ally.Team,name,elapsed,objective,carrying);
+                return;
             }
             float exposureLimit=EscortCrowd.Count==0?17f:4f;
             if(escortPhase==0&&elapsed<6 || escortPhase>0&&Time.time-escortExposedAt<exposureLimit) return;

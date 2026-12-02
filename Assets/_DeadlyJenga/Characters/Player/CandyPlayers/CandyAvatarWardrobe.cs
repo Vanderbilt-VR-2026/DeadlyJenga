@@ -520,7 +520,7 @@ namespace DeadlyJenga.CandyPlayers
         {
             using var measurement = PalettePoseMarker.Auto();
             properties??=new MaterialPropertyBlock();
-            bool teamed=actor!=null&&actor.Team>=0&&rules!=null&&(rules.mode==GameModeKind.Demo&&rules.teamCount>=2||rules.mode==GameModeKind.CaptureFlag||rules.mode==GameModeKind.TeamTickets||rules.mode==GameModeKind.BlockControl);
+            bool teamed=actor!=null&&actor.Team>=0&&rules!=null&&(rules.mode==GameModeKind.Demo&&rules.teamCount>=2||rules.mode==GameModeKind.CaptureFlag||rules.mode==GameModeKind.TeamTickets||rules.mode==GameModeKind.BlockControl||rules.mode==GameModeKind.Vip);
             if (approvedOriginal)
             {
                 RefreshApprovedSkin(rig, teamed ? actor.Color : (Color?)null);

@@ -25,9 +25,61 @@ namespace DeadlyJenga.CastlePrototype.Editor
         public static void RunBatch()
         {
             results.Clear();
-            try{Names();Survival();Capture();Flags();FlagRecovery();Infection();InfectionColors();SearchGeometry();HazardTactics();Tickets();Hill();Migration();Schedules();TuningAndHealth();ObjectiveEligibility();Performance();results.Add("NOT VERIFIED: headset frame time, real Fusion peers, XR punch gestures, headset passthrough.");}
+            try{Names();Survival();Capture();Flags();FlagRecovery();Infection();InfectionColors();SearchGeometry();HazardTactics();Tickets();Vip();Hill();Migration();Schedules();TuningAndHealth();ObjectiveEligibility();Performance();results.Add("NOT VERIFIED: headset frame time, real Fusion peers, XR punch gestures, headset passthrough.");}
             catch(Exception e){results.Add("FAIL "+e);throw;}
             finally{Directory.CreateDirectory("Logs/Validation");File.WriteAllLines("Logs/Validation/ModeRounds.txt",results);}
+        }
+        public static void RunVip()
+        {
+            results.Clear();
+            try { Vip(); }
+            catch (Exception error) { results.Add("FAIL " + error); throw; }
+            finally
+            {
+                Directory.CreateDirectory("Logs/Validation");
+                File.WriteAllLines("Logs/Validation/VipRound.txt", results);
+            }
+        }
+        static void Vip()
+        {
+            var sim = Populate(GameModeKind.Vip, 8);
+            sim.StartRound();
+            Step(sim, 2.2f);
+            var frame = sim.Snapshot();
+            var first = Array.Find(frame.players, p => p.isVip && p.team == 0);
+            var second = Array.Find(frame.players, p => p.isVip && p.team == 1);
+            Check(first != null && second != null && Array.FindAll(frame.players, p => p.isVip).Length == 2,
+                "VIP countdown designates one living survivor per team");
+            var ordinary = Array.Find(frame.players, p => p.team == 0 && !p.isVip);
+            Check(sim.Kill(ordinary.id, second.id) == EliminationOutcome.Respawn && sim.Phase == RoundPhase.Playing,
+                "A regular survivor respawns without ending VIP");
+            sim.HandPower(first.id, 10);
+            Check(sim.Find(first.id).frame.role == "survivor", "A VIP cannot leave the round as a giant hand");
+            var wire = JsonUtility.FromJson<MatchFrame>(JsonUtility.ToJson(sim.Snapshot()));
+            var restored = new ModeSimulation(wire.rules);
+            restored.Restore(wire);
+            Check(restored.Find(first.id).frame.isVip && restored.Find(second.id).frame.isVip,
+                "Both designated identities survive match JSON and authority restore");
+            Check(restored.Kill(first.id, second.id) == EliminationOutcome.Spectator &&
+                restored.Phase == RoundPhase.Victory && restored.WinnerTeam == 1 &&
+                restored.ScoreForTeam(0) == 0 && restored.Find(first.id).frame.isVip,
+                "Defeating a VIP immediately wins and retains the defeated identity in results");
+            restored.StartRound();
+            Check(!restored.Find(first.id).frame.isVip && !restored.Find(second.id).frame.isVip,
+                "The rematch rotates VIP selection");
+            var active = Array.Find(sim.Snapshot().players, p => p.isVip && p.team == 0);
+            sim.Remove(active.id);
+            var replacement = Array.Find(sim.Snapshot().players, p => p.isVip && p.team == 0);
+            Check(replacement != null && replacement.id != active.id && sim.Phase == RoundPhase.Playing,
+                "A disconnected VIP is replaced by an eligible teammate");
+            var timed = Populate(GameModeKind.Vip, 4);
+            var rules = timed.Rules.Copy(); rules.roundSeconds = 10; timed.Tune(rules);
+            timed.StartRound(); Step(timed, 2.2f);
+            var injured = Array.Find(timed.Snapshot().players, p => p.isVip && p.team == 1);
+            timed.Observe(injured.id, Vector3.zero, Quaternion.identity, 1, .25f, true, -1);
+            Step(timed, 10);
+            Check(timed.Phase == RoundPhase.Victory && timed.WinnerTeam == 0 && timed.ScoreForTeam(1) == 25,
+                "The timeout chooses the team with greater remaining VIP health");
         }
         static void Names()
         {

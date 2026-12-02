@@ -119,6 +119,7 @@ namespace DeadlyJenga.Modes
             {
                 hazards.Clear(); mysteries.Clear(); hostileCache.Clear(); enemyCache.Clear(); visibleHostiles.Clear();
                 escortThreats.Clear();
+                observedVips.Clear();
                 activeCarriers.Clear();
                 if (owner.Rules.mode == GameModeKind.CaptureFlag)
                     foreach (var flag in Sim.Flags)
@@ -126,6 +127,12 @@ namespace DeadlyJenga.Modes
                         var carrier = Sim.Find(flag.carrier);
                         if (carrier != null && carrier.present && carrier.frame.alive && !carrier.frame.dying)
                             activeCarriers.Add(carrier.frame);
+                    }
+                if (owner.Rules.mode == GameModeKind.Vip)
+                    for (int team = 0; team < 2; team++)
+                    {
+                        var vip = Sim.VipForTeam(team);
+                        if (vip != null && vip.alive && !vip.dying) activeCarriers.Add(vip);
                     }
                 combatants.Clear(); infectedCombatants.Clear(); survivorCombatants.Clear(); livingSurvivors = 0;
                 foreach (var p in Sim.CombatParticipants)
@@ -341,6 +348,9 @@ namespace DeadlyJenga.Modes
                     if (!predator && visible)
                         utility += ModeBotTactics.OpponentRoleBonus(playerCompetition, IsEnemy(p.frame.id), visible);
                     var candidate=new BotObjective { id = p.frame.id, position = point, subject = body, priority=utility };
+                    if (owner.Rules.mode == GameModeKind.Vip && p.frame.isVip)
+                        observedVips[actor.id] = new BotDirectorTarget { id = candidate.id, position = point,
+                            subject = body, utility = utility };
                     if (defendersTargets != null && visible && body)
                     {
                         float urgency = -1;

@@ -76,9 +76,10 @@ namespace DeadlyJenga.Modes
             readonly List<MatchPlayerFrame> activeCarriers=new();
             readonly List<List<BotDirectorTarget>> escortLists=new();
             readonly Dictionary<string,List<BotDirectorTarget>> escortThreats=new();
+            readonly Dictionary<string,BotDirectorTarget> observedVips=new();
             readonly Dictionary<string,(BotDirectorTarget target,float until)> escapes=new Dictionary<string,(BotDirectorTarget,float)>();
-            static readonly string[] tacticQueries={"hill-threats","block-threats","home-threats","escort-threats","close-threats","owned-blocks","escape-routes","unarmed-escape-routes","regroup","patrol","mystery-refuge"};
-            static readonly string[] tacticConditions={"threat-near","needs-retreat","visited","target-infected","target-revived","body-reported","sheriff-promoted","block-refreshed"};
+            static readonly string[] tacticQueries={"hill-threats","block-threats","home-threats","escort-threats","close-threats","owned-blocks","escape-routes","unarmed-escape-routes","regroup","patrol","mystery-refuge","friendly-vip","opposing-vip"};
+            static readonly string[] tacticConditions={"threat-near","needs-retreat","visited","target-infected","target-revived","body-reported","sheriff-promoted","block-refreshed","is-vip"};
 
             void PruneTacticalMemory()
             {
@@ -93,6 +94,7 @@ namespace DeadlyJenga.Modes
             {
                 switch(name)
                 {
+                    case "is-vip": return Sim.Find(actor.id)?.frame.isVip == true;
                     case "threat-near": Known(actor);foreach(var h in knownHostiles)if((h.position-actor.position).sqrMagnitude<144)return true;return false;
                     case "needs-retreat":
                         Known(actor);int enemies=0,allies=0;foreach(var h in knownHostiles)if((h.position-actor.position).sqrMagnitude<100)enemies++;
@@ -165,6 +167,21 @@ namespace DeadlyJenga.Modes
                             Add(results,pair.Value.ToString(),point,pair.Key.gameObject,0,.25f);
                             var item=results[results.Count-1];item.utility=owner.Rules.claimDecaySeconds>0?Mathf.Clamp01(Sim.EmptySecondsOf(pair.Value)/owner.Rules.claimDecaySeconds)*1.5f:0;results[results.Count-1]=item;
                             if(results.Count>=12)break;
+                        }
+                        return;
+                    case "friendly-vip":
+                        if (owner.Rules.mode != GameModeKind.Vip) return;
+                        var friendlyVip = Sim.VipForTeam(actor.team);
+                        if (friendlyVip != null && friendlyVip.id != actor.id && friendlyVip.alive && !friendlyVip.dying)
+                            Add(results, friendlyVip.id, friendlyVip.position, owner.FindActor(friendlyVip.id)?.gameObject);
+                        return;
+                    case "opposing-vip":
+                        if (owner.Rules.mode != GameModeKind.Vip || !owner.RulesFor(actor.body).punchEnabled) return;
+                        Known(actor);
+                        if (observedVips.TryGetValue(actor.id, out var opponent))
+                        {
+                            // Attack leases require a visible contact.
+                            if (opponent.subject) results.Add(opponent);
                         }
                         return;
                     case "escort-threats":

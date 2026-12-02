@@ -57,6 +57,7 @@ namespace DeadlyJenga.Modes
         {
             get
             {
+                if (Rules.mode == GameModeKind.Vip) return "VIP health";
                 switch(Rules.metric){case ScoreMetric.AverageHeight:return "Average height";case ScoreMetric.CurrentHeight:return "Height";case ScoreMetric.HillTime:return "Hill time";case ScoreMetric.BlocksOwned:return "Blocks owned";case ScoreMetric.TeamPoints:return Rules.mode==GameModeKind.CaptureFlag?"Team captures":Rules.mode==GameModeKind.TeamTickets?"Team lives remaining":"Team points";case ScoreMetric.InfectedKills:return "Infections";case ScoreMetric.Eliminations:return "Eliminations";case ScoreMetric.FlagCaptures:return "Captures";case ScoreMetric.BlocksClaimed:return "Blocks claimed";case ScoreMetric.AliveStatus:return "Status";case ScoreMetric.LanternPoints:return "Lantern points";default:return "Time alive";}
             }
         }
@@ -70,7 +71,7 @@ namespace DeadlyJenga.Modes
             var top=privateRound?Array.Empty<MatchPlayerFrame>():TopTen();if(Rules.mode==GameModeKind.Infection&&top.Length>5)Array.Resize(ref top,5);
             foreach(var f in top)foreach(var row in rows)if(row.id==f.id){row.rank=f.rank;break;}
             var claimFrames=new List<BlockClaimFrame>();foreach(var c in claims.Values)claimFrames.Add(new BlockClaimFrame{block=c.frame.block,owner=c.frame.owner,claimant=c.frame.claimant,progress=c.frame.progress,emptySeconds=c.emptySeconds});
-            var teamFrames=new MatchTeamFrame[teams.Count];for(int i=0;i<teams.Count;i++){var t=teams[i];teamFrames[i]=new MatchTeamFrame{id=t.id,name=t.name,color=t.color,points=t.points,ownedBlocks=t.ownedBlocks,captures=t.captures,tickets=t.tickets};}
+            var teamFrames=new MatchTeamFrame[teams.Count];for(int i=0;i<teams.Count;i++){var t=teams[i];teamFrames[i]=new MatchTeamFrame{id=t.id,name=t.name,color=t.color,points=Rules.mode==GameModeKind.Vip?TeamScore(t):t.points,ownedBlocks=t.ownedBlocks,captures=t.captures,tickets=t.tickets};}
             var flagFrames=new FlagFrame[flags.Count];for(int i=0;i<flags.Count;i++){var f=flags[i];flagFrames[i]=new FlagFrame{team=f.team,home=f.home,position=f.position,carrier=f.carrier,atHome=f.atHome};}
             return new MatchFrame{revision=++sequence,phase=Phase,rules=Rules.Copy(),metricLabel=MetricLabel,winner=Winner,winnerTeam=WinnerTeam,
                 elapsed=Elapsed,remaining=Phase==RoundPhase.Countdown?Mathf.Max(0,Rules.countdownSeconds-phaseTime):Rules.roundSeconds<=0?-1:Mathf.Max(0,Rules.roundSeconds-Elapsed),hill=Hill,survivorsLeft=alive,

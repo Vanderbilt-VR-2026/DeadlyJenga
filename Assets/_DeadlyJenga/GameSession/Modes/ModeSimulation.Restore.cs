@@ -25,6 +25,7 @@ namespace DeadlyJenga.Modes
                 if(string.IsNullOrEmpty(source.id)||players.ContainsKey(source.id)||players.Count>=256)continue;
                 var p=new Participant();players.Add(source.id,p);p.frame.id=source.id;p.frame.bot=source.bot;p.frame.local=source.local;
                 var f=p.frame;f.name=source.name;p.noun=ModeNames.NounOf(source.name);f.team=source.team;f.color=source.color;f.alive=source.alive;f.role=source.role;
+                f.isVip = Rules.mode == GameModeKind.Vip && source.isVip;
                 f.survivorColor=source.survivorColor.a>0?source.survivorColor:source.role=="infected"?ModeNames.Colors[1]:source.color;
                 f.position=source.position;f.viewPosition=source.viewPosition;f.viewRotation=source.viewRotation;
                 f.health=source.health;f.metric=source.metric;f.survivalSeconds=source.survivalSeconds;f.averageHeight=source.averageHeight;f.height=source.height;f.kills=source.kills;f.spectating=source.spectating;
@@ -48,6 +49,7 @@ namespace DeadlyJenga.Modes
                 }
             }
             Elapsed=frame.elapsed;Hill=frame.hill;Winner=frame.winner;WinnerTeam=frame.winnerTeam;Phase=frame.phase;
+            RestoreVipDesignations();
             phaseTime=Phase==RoundPhase.Countdown?Mathf.Max(0,Rules.countdownSeconds-frame.remaining):0;sequence=frame.revision;
         }
         public void UpdateFlagSupport(int team,float height)
