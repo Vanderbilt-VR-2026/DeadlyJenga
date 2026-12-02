@@ -21,7 +21,8 @@ namespace DeadlyJenga.DevTools.Editor
             "weapon-ffa-lane","weapon-rocket-range","weapon-plasma-ally","weapon-plasma-survivor","weapon-friendly","weapon-infected-ally","weapon-mystery-downed"};
         static string[] Cases=AllCases;
         [Serializable] sealed class Request { public string[] cases; }
-        [Serializable] sealed class Scenes { public SceneSetup[] scenes; }
+        [Serializable] sealed class SavedScene { public string path; public bool loaded,active; }
+        [Serializable] sealed class Scenes { public SavedScene[] scenes; }
         sealed class Target : IBotObjectives,IBotObjectiveExecution
         {
             public GameObject source,victim;public bool enabled=true,memoryOnly,authorized=true;public Vector3 remembered;
@@ -73,10 +74,12 @@ namespace DeadlyJenga.DevTools.Editor
             if(EditorApplication.isPlayingOrWillChangePlaymode||SpectatorVideoCapture.Busy)throw new InvalidOperationException("Combat checks require an idle Editor.");
             var scenes=EditorSceneManager.GetSceneManagerSetup();
             if(scenes.Any(s=>string.IsNullOrEmpty(s.path))||Enumerable.Range(0,UnityEngine.SceneManagement.SceneManager.sceneCount).Any(i=>UnityEngine.SceneManagement.SceneManager.GetSceneAt(i).isDirty))throw new InvalidOperationException("Save edited scenes first.");
+            if(scenes.Count(s=>s.isLoaded&&s.isActive)!=1)throw new InvalidOperationException("Combat checks require a saved active scene to restore.");
             if(selected==null||selected.Length==0||selected.Any(s=>!AllCases.Contains(s)))throw new ArgumentException("Choose valid combat case names.");
             if(selected.Length>AllCases.Length)throw new ArgumentException("Split repeated combat cases into separate runs.");
             SessionState.SetString(Key+"Cases",JsonUtility.ToJson(new Request{cases=selected}));
-            SessionState.SetString(Key+"Scenes",JsonUtility.ToJson(new Scenes{scenes=scenes}));
+            SessionState.SetString(Key+"Scenes",JsonUtility.ToJson(new Scenes{scenes=scenes.Select(s=>new SavedScene
+                {path=s.path,loaded=s.isLoaded,active=s.isActive}).ToArray()}));
             SessionState.SetString(Key+"Choices",JsonUtility.ToJson(SpectatorRecordingPlan.Current()));
             SessionState.SetBool(Key+"Lobby",MatchSetup.FromLobby);SessionState.SetBool(Key+"Local",MatchSetup.StartLocalSession);
             SessionState.SetInt(Key+"Role",(int)MysteryChoices.RequestedRole);
@@ -94,21 +97,38 @@ namespace DeadlyJenga.DevTools.Editor
             if(state!=PlayModeStateChange.EnteredEditMode||!SessionState.GetBool(Key+"Restore",false))return;
             ValidationRunGate.Release(Key);
             SessionState.SetBool(Key,false);SessionState.SetBool(Key+"Restore",false);
-            EditorSceneManager.RestoreSceneManagerSetup(JsonUtility.FromJson<Scenes>(SessionState.GetString(Key+"Scenes","")).scenes);
-            SpectatorVideoCapture.ApplyChoices(JsonUtility.FromJson<SpectatorRecordingPlan>(SessionState.GetString(Key+"Choices","")));
-            MatchSetup.FromLobby=SessionState.GetBool(Key+"Lobby",false);MatchSetup.StartLocalSession=SessionState.GetBool(Key+"Local",false);
-            MysteryChoices.RequestedRole=(MysteryRole)SessionState.GetInt(Key+"Role",0);
-            File.AppendAllText(Report,"PASS Original scene setup and match choices restored.\n");
             bool screenshot = SessionState.GetBool(Key+"Screenshot",false);
             SessionState.SetBool(Key+"Screenshot",false);
             int result = SessionState.GetInt(Key+"Exit",2);
-            if (!string.IsNullOrEmpty(SessionState.GetString("DJWarm.id","")))
+            try
             {
-                Directory.CreateDirectory("Logs/Warm");
-                File.WriteAllText("Logs/Warm/exit.txt",result.ToString());
+                SpectatorVideoCapture.ApplyChoices(JsonUtility.FromJson<SpectatorRecordingPlan>(SessionState.GetString(Key+"Choices","")));
+                MatchSetup.FromLobby=SessionState.GetBool(Key+"Lobby",false);MatchSetup.StartLocalSession=SessionState.GetBool(Key+"Local",false);
+                MysteryChoices.RequestedRole=(MysteryRole)SessionState.GetInt(Key+"Role",0);
+                var saved = JsonUtility.FromJson<Scenes>(SessionState.GetString(Key+"Scenes",""));
+                EditorSceneManager.RestoreSceneManagerSetup(saved.scenes.Select(s=>new SceneSetup
+                    {path=s.path,isLoaded=s.loaded,isActive=s.active}).ToArray());
+                ReportLine("PASS Original scene setup and match choices restored.");
             }
-            else if (screenshot || Application.isBatchMode)
-                EditorApplication.Exit(result);
+            catch (Exception e)
+            {
+                result = 2;
+                ReportLine("FAIL could not restore combat fixture editor state: " + e);
+            }
+            finally
+            {
+                if (!string.IsNullOrEmpty(SessionState.GetString("DJWarm.id","")))
+                {
+                    Directory.CreateDirectory("Logs/Warm");
+                    File.WriteAllText("Logs/Warm/exit.txt",result.ToString());
+                }
+                else if (screenshot || Application.isBatchMode) EditorApplication.Exit(result);
+            }
+        }
+        static void ReportLine(string line)
+        {
+            Debug.Log(line);
+            File.AppendAllText(Report,line+"\n");
         }
         static void Poll()
         {
@@ -310,6 +330,13 @@ namespace DeadlyJenga.DevTools.Editor
             string reason = attacker.WeaponReason;
             sawWithheld |= name == "weapon-rocket-range" ? reason.StartsWith("Outside effective range",StringComparison.Ordinal) :
                 expectsShot ? reason.StartsWith("Withhold fire",StringComparison.Ordinal) : reason == "Target unavailable";
+            if (Time.time >= nextCsv)
+            {
+                nextCsv = Time.time + .1f;
+                var feet = attacker.transform.position;
+                File.AppendAllText(Csv,string.Join(",",name,F(elapsed),"Weapon",reason.Replace(',',';'),F(feet.x),F(feet.y),F(feet.z),
+                    F(victim.Health),attacker.WeaponShotsAttempted-weaponAttempts,attacker.WeaponShotsAccepted-weaponAccepted,sawWithheld?1:0)+"\n");
+            }
             bool clean = attacker.WeaponShotsAttempted == weaponAttempts && damageEvents == 0 && pushes == 0;
             if (expectsShot && !changed && elapsed >= 2)
             {
@@ -337,10 +364,10 @@ namespace DeadlyJenga.DevTools.Editor
         static void FinishWeapon(bool pass,string name,float elapsed)
         {
             if (!pass) failures++;
-            File.AppendAllText(Report,(pass?"PASS ":"FAIL ")+name+" seconds="+F(elapsed)+" held="+sawWithheld+
+            ReportLine((pass?"PASS ":"FAIL ")+name+" seconds="+F(elapsed)+" held="+sawWithheld+
                 " changed="+changed+" attempts="+(attacker.WeaponShotsAttempted-weaponAttempts)+" accepted="+
                 (attacker.WeaponShotsAccepted-weaponAccepted)+" damageEvents="+damageEvents+" allyPushes="+pushes+
-                " sourceTeam="+attacker.Motor.Team+" targetTeam="+victim.Team+" reason="+attacker.WeaponReason+"\n");
+                " sourceTeam="+attacker.Motor.Team+" targetTeam="+victim.Team+" reason="+attacker.WeaponReason);
             fixtureMystery = null;
             Next();
         }

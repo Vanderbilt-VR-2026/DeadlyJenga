@@ -46,7 +46,7 @@ namespace DeadlyJenga.DevTools.Editor
             assertions = 0; lines.Clear(); LastPassed = false;
             try
             {
-                Validation(); Allocation(); Lifecycle(); Blockage(); Holding(); Delivery(); Tactics(); Combat(); Contact(); TargetUtility(); CtfStaffing(); Assets();
+                Validation(); Allocation(); Lifecycle(); Blockage(); Holding(); Delivery(); Tactics(); Combat(); Contact(); TargetUtility(); CtfStaffing(); EscortAndPredator(); InfectionSearch(); Assets();
                 lines.Add("PASS " + assertions + " assertions. These are director/contract tests, not motor, Quest or multiplayer tests.");
                 LastPassed = true;
             }
@@ -199,6 +199,65 @@ namespace DeadlyJenga.DevTools.Editor
             facts.homeUtility=11;rejected=false;try{director.Tick(6,actors);}catch(InvalidOperationException){rejected=true;}
             Check(rejected,"Unbounded target utility accepted");
             lines.Add("PASS query-specific utility ranking, reassignment and finite bounded facts.");
+        }
+        sealed class EscortAndPredatorFacts : IBotModeFacts
+        {
+            public bool escort, predatorObserved, unarmed, disaster;
+            public bool SupportsQuery(string name)=>true;
+            public bool SupportsCondition(string name)=>true;
+            public bool SupportsInteraction(string name)=>name=="collect-pickup";
+            public bool Test(string name,BotDirectorActor actor,BotDirectorTarget target)=>name=="threat-near"&&predatorObserved;
+            public void Query(string name,BotDirectorActor actor,List<BotDirectorTarget> results)
+            {
+                if (name=="hazard-refuge"&&disaster) results.Add(new BotDirectorTarget{id="refuge",position=Vector3.left*3});
+                if (name=="unarmed-escape-routes"&&unarmed&&predatorObserved) results.Add(new BotDirectorTarget{id="retreat",position=Vector3.left*5});
+                if (name=="hostiles"&&!unarmed) results.Add(new BotDirectorTarget{id="spar-partner",position=Vector3.right*5});
+                if (name!="escort-threats"||!escort) return;
+                var carrier = Vector3.right*7.9f;
+                foreach (var (id, distance, priority) in new[]{("rival",12f,.35f),("distractor",2.5f,.52f),("far-decoy",-6f,.9f)})
+                {
+                    var threat = Vector3.right*distance;
+                    float urgency = ModeBotTactics.EscortThreatUrgency(actor.position,carrier,.2f,threat);
+                    if (urgency>=0) results.Add(new BotDirectorTarget{id=id,position=threat,utility=priority+urgency*2});
+                }
+            }
+        }
+
+        static void EscortAndPredator()
+        {
+            var facts = new EscortAndPredatorFacts{escort=true};
+            var actors = Actors(1);
+            var ctf = new BotObjectiveDirector(BotModeDefinition.FromJson(Resources.Load<TextAsset>("BotModes/CaptureFlag").text),facts);
+            ctf.Tick(0,actors);
+            Check(ctf.TryGet("bot-0",out var goal,out _)&&goal.id=="protect-carrier/rival","Escort chose the easier distractor over the visible carrier threat");
+            Check(ModeBotTactics.EscortThreatUrgency(Vector3.zero,Vector3.right*9,.1f,Vector3.right*9)<0,"Escort overcommitted to a carrier outside protection range");
+            Check(ModeBotTactics.EscortThreatUrgency(Vector3.zero,Vector3.right*7,.1f,Vector3.right*12)>
+                ModeBotTactics.EscortThreatUrgency(Vector3.zero,Vector3.right*7,1,Vector3.right*12),"Carrier injury did not raise threat urgency");
+
+            facts.escort=false;facts.unarmed=true;
+            var demo = new BotObjectiveDirector(BotModeDefinition.FromJson(Resources.Load<TextAsset>("BotModes/Demo").text),facts);
+            demo.Tick(0,actors);Check(!demo.TryGet("bot-0",out _,out _),"Unarmed Demo fled without a perceived predator");
+            facts.predatorObserved=true;demo.Tick(1,actors);
+            Check(demo.TryGet("bot-0",out goal,out _)&&goal.id=="evade-predator/retreat","Unarmed Demo ignored the observed predator escape opportunity");
+            facts.disaster=true;demo.Tick(2,actors);
+            Check(demo.TryGet("bot-0",out goal,out _)&&goal.id=="survive/refuge","A predator distracted the bot from immediate disaster refuge");
+            facts.unarmed=facts.disaster=false;demo.Tick(3,actors);
+            Check(demo.TryGet("bot-0",out goal,out _)&&goal.id=="spar/spar-partner","Armed Demo lost its permitted spar assignment");
+            lines.Add("PASS protected flag carrier, bounded escort interception and unarmed Demo predator safety allocation.");
+        }
+
+        static void InfectionSearch()
+        {
+            var intermediate = new Vector3(4,4,0);
+            var overshoot = new Vector3(8,9,0);
+            var flank = new Vector3(-5,.25f,0);
+            var result = new List<Vector3>();
+            ModeSearchGeometry.Select(Vector3.zero,new[]{overshoot,intermediate,flank},false,result);
+            Check(result.Count==2&&result.Contains(intermediate)&&!result.Contains(overshoot)&&result.Contains(flank),
+                "Infected search omitted intermediate ascent or lateral escape from a blocked approach");
+            ModeSearchGeometry.Select(Vector3.zero,new[]{flank},false,result);
+            Check(result.Count==1&&result[0]==flank,"Infected search abandoned a same-level connector when no higher stage was visible");
+            lines.Add("PASS infected search favors intermediate ascent and offers a same-level alternative.");
         }
         static void Contact()
         {

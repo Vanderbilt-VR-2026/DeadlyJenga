@@ -49,10 +49,27 @@ namespace DeadlyJenga.Modes
                 var offset=point-feet;float rise=offset.y;offset.y=0;float distance=offset.magnitude;
                 if(rise<1.5f||rise>10.5f||distance>24)continue;
                 int sector=Mathf.Clamp(Mathf.FloorToInt((Mathf.Atan2(offset.z,offset.x)+Mathf.PI)/(Mathf.PI*.25f)),0,7);
-                float score=rise*.12f-distance*.04f;
+                float score=AscentUtility(rise,distance);
                 if(!found[sector]||score>scores[sector]){found[sector]=true;scores[sector]=score;best[sector]=point;}
             }
             for(int i=0;i<8;i++)if(found[i])result.Add(best[i]);
+            if(result.Count>=8)return;
+            System.Array.Clear(found,0,found.Length);
+
+            // A floor can wrap around a wall before the next climb becomes discoverable.
+            foreach(var point in supports)
+            {
+                var offset=point-feet;float rise=offset.y;offset.y=0;float distance=offset.magnitude;
+                if(rise< -1||rise>=1.5f||distance<2.5f||distance>12)continue;
+                int sector=Mathf.Clamp(Mathf.FloorToInt((Mathf.Atan2(offset.z,offset.x)+Mathf.PI)/(Mathf.PI*.25f)),0,7);
+                float score=-Mathf.Abs(distance-5)-Mathf.Abs(rise);
+                if(!found[sector]||score>scores[sector]){found[sector]=true;scores[sector]=score;best[sector]=point;}
+            }
+            int lateralLimit = result.Count == 0 ? 8 : Mathf.Min(8, result.Count+2);
+            for(int i=0;i<8&&result.Count<lateralLimit;i++)if(found[i])result.Add(best[i]);
         }
+
+        public static float AscentUtility(float rise,float horizontalDistance)
+            => .7f - Mathf.Abs(rise-4)*.095f-horizontalDistance*.035f;
     }
 }

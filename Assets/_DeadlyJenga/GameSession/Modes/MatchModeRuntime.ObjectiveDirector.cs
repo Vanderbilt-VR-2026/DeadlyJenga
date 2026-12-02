@@ -218,7 +218,21 @@ namespace DeadlyJenga.Modes
                                 rules.fallDamage?Mathf.Max(1,rules.fallDamageStart*.9f):36,owner.searchStages);
                         }
                         else ModeSearchGeometry.Select(actor.position, owner.supportCandidates, false, owner.searchStages);
-                        for (int i = 0; i < owner.searchStages.Count; i++) Add(results, PointId(owner.searchStages[i]), owner.searchStages[i]);
+                        for (int i = 0; i < owner.searchStages.Count; i++)
+                        {
+                            Vector3 point = owner.searchStages[i];
+                            if (name != "infection-search") { Add(results, PointId(point), point); continue; }
+
+                            // Minor motion/settling within the same search area should preserve the lease and cooldown.
+                            var cell = new Vector3(Mathf.Round(point.x*.8f), Mathf.Round(point.y*.8f), Mathf.Round(point.z*.8f));
+                            string id = PointId(cell*1.25f);
+                            bool duplicate = false;
+                            foreach (var prior in results) if (prior.id==id) { duplicate = true; break; }
+                            if (duplicate) continue;
+                            var delta = point-actor.position;
+                            results.Add(new BotDirectorTarget { id=id, position=point,
+                                utility=ModeSearchGeometry.AscentUtility(delta.y,Vector3.ProjectOnPlane(delta,Vector3.up).magnitude) });
+                        }
                         if(results.Count==0)SafeSupports(actor,results,true); return;
                     case "unowned-blocks":
                         foreach (var pair in owner.blockIds)
