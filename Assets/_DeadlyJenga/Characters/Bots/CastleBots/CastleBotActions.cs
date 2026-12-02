@@ -130,7 +130,7 @@ namespace DeadlyJenga.CastleBots
                 else Transition(BotActionKind.Travel, "Powered flight");
                 PublishExecution();return command;
             }
-            var action=BotActionKind.Explore;
+            var action=directedJourney && Time.time < tripUntil ? BotActionKind.Travel : BotActionKind.Explore;
             // The Core enum order is not a behavior contract.
             if(hasObjective)action=selectedObjective.kind switch
             { BotObjectiveKind.Guard=>BotActionKind.Guard, BotObjectiveKind.Escort=>BotActionKind.Escort,
