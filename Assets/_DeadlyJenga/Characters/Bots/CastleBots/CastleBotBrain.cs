@@ -44,7 +44,7 @@ namespace DeadlyJenga.CastleBots
         readonly List<Vector3> recentStops=new List<Vector3>();
         readonly List<float> stopTimes=new List<float>();
         Vector3 tripDestination;
-        float tripUntil,nextVaultProbe,dropSpeed,nextLowStepJump;
+        float tripUntil,nextVaultProbe,dropSpeed,nextLowStepJump,walkContactTime;
         int tripNumber;
         bool directedJourney, holdingDirectedDestination, resumeRequestedTravel;
         Vector3 requestedDestination;
@@ -494,6 +494,9 @@ namespace DeadlyJenga.CastleBots
 
         CastleBotCommand ReadMovementCommand(CastleSurvivor motor,float dt)
         {
+            walkContactTime = motor.WalkingBlockedByContact && hasGoal && goal.route == CastleBotRoute.Walk
+                ? walkContactTime + dt : 0;
+            bool walkingStalledAgainstEdge = walkContactTime >= .12f && Time.time - goalSince >= .12f;
             holdingDirectedDestination = false;
             if(!isActiveAndEnabled||Respawning||!Population)return default;
             UpdateObjectives();
@@ -697,21 +700,25 @@ namespace DeadlyJenga.CastleBots
                     if(Vector3.Angle(transform.forward,direction)>20)return command;
                     pace=Mathf.Clamp(dropSpeed/Mathf.Max(.1f,motor.EffectiveWalkSpeed),.08f,1);
                 }
-                else if (!safeAhead)
+                else if (!safeAhead || walkingStalledAgainstEdge)
                 {
-                    if (walkingBlock == CastleBotNavigation.WalkBlock.Capsule && Time.time >= nextLowStepJump &&
+                    if ((walkingStalledAgainstEdge || walkingBlock == CastleBotNavigation.WalkBlock.Capsule) &&
+                        Time.time >= nextLowStepJump &&
                         CastleBotNavigation.TryLowStepJump(this, transform.position, direction, distance, out var step))
                     {
                         goal = step;
                         stepJumpLaunched = false;
                         dropSpeed = motor.EffectiveWalkSpeed;
                         goalSince = Time.time;
+                        walkContactTime = 0;
                         nextLowStepJump = Time.time + 1.25f;
                         nextSense = 0;
                         if (diagnostics) LastRouteChange = $"Broke walking corridor with a supported step jump to {step.Point:F3}";
                         return command;
                     }
-                    if (diagnostics) LastRouteChange = $"Walking preview {walkingBlock} at {walkingBlockedAt:F3} toward {goal.Point:F3}";
+                    if (diagnostics) LastRouteChange = walkingStalledAgainstEdge
+                        ? $"Motor walk stalled at {transform.position:F3} toward {goal.Point:F3}"
+                        : $"Walking preview {walkingBlock} at {walkingBlockedAt:F3} toward {goal.Point:F3}";
                     hasGoal=false;journey.Clear();nextPlan=Time.time+.1f;return command;
                 }
                 else

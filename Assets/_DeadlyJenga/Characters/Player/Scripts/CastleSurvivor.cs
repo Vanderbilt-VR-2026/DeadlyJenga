@@ -285,8 +285,11 @@ namespace DeadlyJenga.CastlePrototype
             SetSinking(false); punchHandReady = false;peakFallSpeed=0;
             LandedAt = float.NegativeInfinity;
         }
+        internal bool WalkingBlockedByContact { get; private set; }
+
         public void Simulate(Vector2 input, bool jumpPressed, float dt,bool climbHeld=false)
         {
+            WalkingBlockedByContact = false;
             if (UpdateSpectatorParticipation() || dt <= 0 || !Capsule.enabled) return;
             RefreshCapsuleLayers();
             RecoverUnifiedOverlap();
@@ -385,6 +388,12 @@ namespace DeadlyJenga.CastlePrototype
             Vector3 preMovePos = transform.position;
             var flags = Capsule.Move((movement+slopeVelocity)*dt + Vector3.up * fall);
             Vector3 actualMoved = transform.position - preMovePos; actualMoved.y = 0;
+            if (Grounded && (flags & CollisionFlags.Sides) != 0)
+            {
+                var intended = Vector3.ProjectOnPlane(movement + slopeVelocity, Vector3.up) * dt;
+                if (intended.sqrMagnitude > .000001f)
+                    WalkingBlockedByContact = Vector3.Dot(actualMoved, intended) < intended.sqrMagnitude * .2f;
+            }
             float actualSpeed = actualMoved.magnitude / Mathf.Max(dt, .0001f);
             if (Grounded && Sprinting && input.y > .3f && actualSpeed < .4f && movement.sqrMagnitude > 1f && Time.time >= hoverUntil)
             {
