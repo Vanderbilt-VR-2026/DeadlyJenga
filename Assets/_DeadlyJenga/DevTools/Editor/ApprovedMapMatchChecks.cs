@@ -30,6 +30,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunIslands() => Start("fossil-basin", "mode-tycoon", "mode-walled-castle");
         public static void RunWalledCastle() => Start("mode-walled-castle");
         public static void RunCastleArrivalAndRespawn() => Start("mode-walled-castle::arrival");
+        public static void RunCastleCcdContrast() => Start("mode-walled-castle::arrival", "mode-walled-castle::discrete");
         public static void RunNewMaps() => Start("mode-twin-caldera", "mode-gingerbread-kingdom", "mode-shrine-city");
         public static void RunModeExamples() => Start("mode-twin-caldera:survival", "mode-shrine-city:survival", "mode-shrine-city:hill");
         public static void RunDenseMapProfiles() => Start("mode-shrine-city:survival:profile", "mode-walled-castle::arrival");
@@ -283,11 +284,14 @@ namespace DeadlyJenga.DevTools.Editor
                     !string.IsNullOrWhiteSpace(report.Title) && report.Rows.Count > 0,
                     "live results have a winner or draw and a populated match report");
             }
-            else if (scope == "arrival")
+            else if (scope == "arrival" || scope == "discrete")
             {
                 Note($"intact bodies={world.Blocks.Count}, maximumDeltaTime={Time.maximumDeltaTime:F3}, " +
                     $"fixedDeltaTime={Time.fixedDeltaTime:F3}, timeScale={Time.timeScale:F2}");
-                yield return DenseWavePerformance.SampleTimings(Report, "castle-intact-editor", 12, world.Blocks);
+                if (scope == "discrete")
+                    yield return SampleCastleWithoutCcd(world);
+                else
+                    yield return DenseWavePerformance.SampleTimings(Report, "castle-intact-editor", 12, world.Blocks);
                 yield return CheckWaterRespawn(world, player);
             }
             else if (scope == "hazards" || scope == "material-hazards")
@@ -308,6 +312,24 @@ namespace DeadlyJenga.DevTools.Editor
             while (!(IslandLobby.Current && Services.Session is IslandLobby) && Time.realtimeSinceStartup < deadline)
                 yield return null;
             Check(IslandLobby.Current && Services.Session is IslandLobby, "match returns through the real lobby flow");
+        }
+
+        static IEnumerator SampleCastleWithoutCcd(IWorldQuery world)
+        {
+            var changed = world.Blocks.Where(body => body && !body.isKinematic &&
+                    body.collisionDetectionMode != CollisionDetectionMode.Discrete)
+                .Select(body => (body, mode: body.collisionDetectionMode)).ToArray();
+            try
+            {
+                foreach (var (body, _) in changed) body.collisionDetectionMode = CollisionDetectionMode.Discrete;
+                Note($"Diagnostic sampled {changed.Length} dynamic bodies with continuous collision temporarily disabled");
+                yield return DenseWavePerformance.SampleTimings(Report, "castle-discrete-diagnostic", 12, world.Blocks);
+            }
+            finally
+            {
+                foreach (var (body, mode) in changed)
+                    if (body && !body.isKinematic) body.collisionDetectionMode = mode;
+            }
         }
 
         static IEnumerator CheckWaterRespawn(IWorldQuery world, CastleSurvivor player)
