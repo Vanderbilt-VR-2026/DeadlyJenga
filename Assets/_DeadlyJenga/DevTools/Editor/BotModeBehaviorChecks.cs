@@ -162,7 +162,8 @@ namespace DeadlyJenga.DevTools.Editor
             switch(mode)
             {
                 case GameModeKind.Demo:return session.Bots().Bots.Any(b=>b.TravelDistance>4);
-                case GameModeKind.Survival:return (!request.liveWave || waveEnded && escapedWave.Any(bot=>bot && bot.Motor.Alive && bot.Respawns==0)) &&
+                case GameModeKind.Survival:return (!request.liveWave || waveEnded && escapedWave.Any(bot=>bot && bot.Motor.Alive && bot.Respawns==0 &&
+                    (!request.waveAtSpawnHeight || waveTrials[bot].ReducedPeak))) &&
                     frame.players.Any(p=>p.bot&&p.alive&&p.survivalSeconds>=20);
                 case GameModeKind.KingOfHill:return maxHill>=1;
                 case GameModeKind.BlockControl:return owned>=2&&frame.teams.Any(t=>t.points>1);
@@ -234,7 +235,7 @@ namespace DeadlyJenga.DevTools.Editor
             if(request.liveWave)
             {
                 waveLaunched=waveObserved=waveEnded=false;
-                waveOrigins.Clear();escapedWave.Clear();
+                waveTrials.Clear();escapedWave.Clear();
                 waveExposed.Clear();wavePushed.Clear();peakWaveSurface=float.NegativeInfinity;
                 if(!session.Modes.Rules.deathEnabled)throw new InvalidOperationException("Survival wave requires normal death rules.");
             }
@@ -242,10 +243,31 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         static bool waveLaunched,waveObserved,waveEnded;
-        static readonly Dictionary<CastleBotBrain,Vector3> waveOrigins=new();
+        sealed class WaveTrial
+        {
+            public string actorId;
+            public Vector3 origin;
+            public Bounds originalBody;
+            public float originalPeak,actualPeak;
+            public bool witnessedBeforePush;
+            public bool ReducedPeak => witnessedBeforePush && originalPeak-actualPeak>=.25f;
+        }
+        static readonly Dictionary<CastleBotBrain,WaveTrial> waveTrials=new();
         static readonly HashSet<CastleBotBrain> escapedWave=new();
         static readonly HashSet<CastleBotBrain> waveExposed=new(),wavePushed=new();
         static float peakWaveSurface;
+        static float Submersion(Bounds body)
+        {
+            float depth=0;
+            foreach(var source in Tracked.Waves)
+            {
+                var wave=source.Wave;
+                if(!wave.active)continue;
+                float surface=DeadlyJenga.World.Hazards.TsunamiHazard.SurfaceHeight(wave,body.center);
+                depth=Mathf.Max(depth,Mathf.Clamp01((surface-body.min.y)/Mathf.Max(.1f,body.size.y)));
+            }
+            return depth;
+        }
         static void OnWavePush(GameObject who,Vector3 force)
         {
             if(waveLaunched && !waveEnded && force.sqrMagnitude>0 && who && who.TryGetComponent<CastleBotBrain>(out var bot))
@@ -295,7 +317,9 @@ namespace DeadlyJenga.DevTools.Editor
                 if(waveObserved&&!waveEnded)
                 {
                     waveEnded=true;
-                    File.AppendAllText(Report,$"WAVE ENDED peak surface Y={peakWaveSurface:F2}, exposed actors={waveExposed.Count}, exposed actors commanding escape={waveOrigins.Count}, actors pushed={wavePushed.Count}, actors reaching lower risk before a push={escapedWave.Count}\n");
+                    File.AppendAllText(Report,$"WAVE ENDED peak surface Y={peakWaveSurface:F2}, exposed actors={waveExposed.Count}, exposed actors commanding escape={waveTrials.Count}, actors pushed={wavePushed.Count}, actors reaching lower risk before a push={escapedWave.Count}\n");
+                    foreach(var trial in waveTrials.Values)
+                        File.AppendAllText(Report,$"WATER actor={trial.actorId} stationary peak={trial.originalPeak:F3} actual peak={trial.actualPeak:F3} reduced before push={trial.witnessedBeforePush} reduced peak={trial.ReducedPeak}\n");
                 }
                 return;
             }
@@ -307,12 +331,19 @@ namespace DeadlyJenga.DevTools.Editor
                 float risk=BotHazardRisk.Cost(feet);
                 if(risk>=1 && waveExposed.Add(bot))
                     File.AppendAllText(Report,$"EXPOSED actor={bot.GetComponent<IModeActor>().ActorId} elapsed={Time.time-began:F2} feet={feet:F2} risk={risk:F2} grounded={bot.Motor.Grounded} action={bot.CurrentAction}\n");
-                if(!bot.Motor.Grounded || wavePushed.Contains(bot) || escapedWave.Contains(bot))continue;
-                if(!waveOrigins.TryGetValue(bot,out var start))
+                if(!waveTrials.TryGetValue(bot,out var trial))
                 {
-                    if(risk>=1 && bot.CurrentAction==BotActionKind.Evade && bot.DesiredSpeed>=.1f)waveOrigins.Add(bot,feet);
+                    if(risk<1 || !bot.Motor.Grounded || wavePushed.Contains(bot) || bot.CurrentAction!=BotActionKind.Evade || bot.DesiredSpeed<.1f)continue;
+                    trial=new WaveTrial{actorId=bot.GetComponent<IModeActor>().ActorId,origin=feet,originalBody=bot.Motor.Capsule.bounds};
+                    waveTrials.Add(bot,trial);
                 }
-                else if((feet-start).sqrMagnitude>=1 && BotHazardRisk.Cost(start)-risk>.15f)
+                float stationary=Submersion(trial.originalBody),actual=Submersion(bot.Motor.Capsule.bounds);
+                trial.originalPeak=Mathf.Max(trial.originalPeak,stationary);
+                trial.actualPeak=Mathf.Max(trial.actualPeak,actual);
+                var start=trial.origin;
+                if(!bot.Motor.Grounded || wavePushed.Contains(bot) || (feet-start).sqrMagnitude<1)continue;
+                if(stationary-actual>=.25f)trial.witnessedBeforePush=true;
+                if(!escapedWave.Contains(bot) && BotHazardRisk.Cost(start)-risk>.15f)
                 {
                     escapedWave.Add(bot);
                     File.AppendAllText(Report,$"ESCAPE actor={bot.GetComponent<IModeActor>().ActorId} elapsed={Time.time-began:F2} start={start:F2} feet={feet:F2} risk at stationary start={BotHazardRisk.Cost(start):F2} current risk={risk:F2}\n");
