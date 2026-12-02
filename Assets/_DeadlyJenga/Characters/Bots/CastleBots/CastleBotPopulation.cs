@@ -42,7 +42,7 @@ namespace DeadlyJenga.CastleBots
         public string Status {get;private set;}="";
         readonly List<CastleBotBrain> bots=new List<CastleBotBrain>();
         readonly List<CastleBotLanding> spawnSites=new List<CastleBotLanding>();
-        FallingBlockThreats hazards=new FallingBlockThreats();
+        readonly FallingBlockThreats hazards=new FallingBlockThreats();
         readonly Collider[] nearbySurvivors=new Collider[16];
         CastleBotPersonality[] profiles;
         bool ownsProfiles;
@@ -189,41 +189,52 @@ namespace DeadlyJenga.CastleBots
             UpdateFallingBlockThreats();
         }
 
-        FallingBlockThreats pendingHazards=new FallingBlockThreats();
         IWorldQuery hazardWorld;
-        int hazardIndex;
+        int hazardIndex, hazardRevision, hazardBlockCount;
         bool scanningHazards;
         void UpdateFallingBlockThreats()
         {
+            if(bots.Count==0)
+            {
+                if(hazardWorld!=null){hazards.Clear();hazardWorld=null;}
+                return;
+            }
             var world=Session.world;
-            if(!ReferenceEquals(hazardWorld,world))
+            var blocks=world.Blocks;
+            int revision=(world as ISyncedWorld)?.Revision??0;
+            if(!ReferenceEquals(hazardWorld,world)||revision!=hazardRevision||blocks.Count<hazardBlockCount)
             {
                 hazardWorld=world;
+                hazardRevision=revision;
                 hazards.Clear();
                 scanningHazards=false;
                 nextHazards=0;
             }
-            if(bots.Count==0)return;
+            hazardBlockCount=blocks.Count;
             if(!scanningHazards)
             {
                 if(Time.time<nextHazards)return;
                 nextHazards=Time.time+.2f;
                 hazardIndex=0;
-                pendingHazards.Clear();
                 scanningHazards=true;
             }
 
-            var blocks=world.Blocks;
             int end=Mathf.Min(hazardIndex+96,blocks.Count);
             for(;hazardIndex<end;hazardIndex++)
             {
                 var body=blocks[hazardIndex];
-                if(!body||body.IsSleeping())continue;
-                var velocity=body.linearVelocity;
-                if(velocity.y<-.8f)pendingHazards.Add(body.position+velocity*.35f);
+                if(body&&!body.IsSleeping())
+                {
+                    var velocity=body.linearVelocity;
+                    if(velocity.y<-.8f)
+                    {
+                        hazards.UpdatePrediction(hazardIndex,body.position+velocity*.35f);
+                        continue;
+                    }
+                }
+                if(hazards.Any)hazards.RemovePrediction(hazardIndex);
             }
             if(hazardIndex<blocks.Count)return;
-            (hazards,pendingHazards)=(pendingHazards,hazards);
             scanningHazards=false;
         }
         internal float DisasterCost(Vector3 point) => BotHazardRisk.Cost(point) + hazards.Cost(point);
@@ -250,7 +261,7 @@ namespace DeadlyJenga.CastleBots
         readonly List<Vector3> nearbyCrowdPositions = new();
         readonly List<Vector3> nearbyHandPositions = new();
         int nearbyDisasterFrame = -1, nearbyHazardVersion;
-        FallingBlockThreats nearbyDebris;
+        int nearbyDebrisVersion;
         bool nearbyHumanHandActive, nearbyDisasterReady, nearbyCrowdReady, nearbyHasDisaster;
         Vector3 nearbyHumanHand;
 
@@ -270,12 +281,12 @@ namespace DeadlyJenga.CastleBots
             nearbyDisasterReady = true;
             int version = BotHazardRisk.PreparePointSampling();
             nearbyHasDisaster = BotHazardRisk.HasSampledRisk || hazards.Any;
-            if (nearbyDisasterFrame != Time.frameCount || nearbyHazardVersion != version || nearbyDebris != hazards)
+            if (nearbyDisasterFrame != Time.frameCount || nearbyHazardVersion != version || nearbyDebrisVersion != hazards.Version)
             {
                 nearbyDisasterCosts.Clear();
                 nearbyDisasterFrame = Time.frameCount;
                 nearbyHazardVersion = version;
-                nearbyDebris = hazards;
+                nearbyDebrisVersion = hazards.Version;
             }
         }
 

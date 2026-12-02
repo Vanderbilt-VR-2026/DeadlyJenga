@@ -99,9 +99,47 @@ namespace DeadlyJenga.CastlePrototype.Editor
             fallingBlock.useGravity = false;
             fallingBlock.linearVelocity = Vector3.down;
             Physics.SyncTransforms();
+            CheckProgressiveDebrisScan();
             sawEvasion = clearedPath = false;
             started = EditorApplication.timeSinceStartup;
             nextTrace = 0;
+        }
+
+        static void CheckProgressiveDebrisScan()
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var scan = (Action)typeof(CastleBotPopulation).GetMethod("UpdateFallingBlockThreats",flags)
+                .CreateDelegate(typeof(Action),population);
+            var risk = (Func<Vector3,float>)typeof(CastleBotPopulation).GetMethod("DisasterCost",flags)
+                .CreateDelegate(typeof(Func<Vector3,float>),population);
+            int originalCount = world.blocks.Count;
+            while (world.blocks.Count < 192) world.blocks.Add(null);
+            var tailFeet = debrisOrigin + Vector3.left * 8;
+            var tail = Box("Late scan block",tailFeet+Vector3.up*6,Vector3.one,Quaternion.identity);
+            try
+            {
+                tail.isKinematic = false;
+                tail.useGravity = false;
+                tail.linearVelocity = Vector3.down;
+                scan();
+                if (risk(debrisOrigin) <= 1 || risk(tailFeet) >= 1)
+                    throw new InvalidOperationException("The first scan must publish the observed block and leave the tail unscanned.");
+                scan();
+                if (risk(tailFeet) >= 1)
+                    throw new InvalidOperationException("A scan exceeded its 96-block slice.");
+                scan();
+                if (risk(tailFeet) <= 1 || risk(debrisOrigin) <= 1)
+                    throw new InvalidOperationException("Finishing the scan lost a descending block.");
+            }
+            finally
+            {
+                world.blocks.RemoveRange(originalCount,world.blocks.Count-originalCount);
+                UnityEngine.Object.DestroyImmediate(tail.gameObject);
+            }
+            scan();
+            if (risk(tailFeet) >= 1)
+                throw new InvalidOperationException("Removed blocks left stale exposure after the world shrank.");
+            report.AppendLine("PASS Two real descending bodies in a 193-entry list appear on their observed slices. Removed geometry clears its exposure.");
         }
 
         static void TickDebris()
