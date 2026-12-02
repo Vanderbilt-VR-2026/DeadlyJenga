@@ -155,6 +155,8 @@ namespace DeadlyJenga.DevTools.Editor
                 int moved=session.Bots().Bots.Count(b=>b.TravelDistance>2);
                 bool pass=outcome&&(request.mysteryInteractions&&mode==GameModeKind.MurderMystery||moved>=Mathf.Max(1,request.bots/2))&&session.Bots().Bots.All(b=>b.UnexplainedIdleSeconds<Mathf.Max(10,elapsed*.6f));
                 if(!pass)failures++;
+                if(request.liveFire && fireActor)
+                    File.AppendAllText(Report,$"FIRE VERDICT original={fireActor.GetComponent<IModeActor>().ActorId} fireActive={fireSource&&fireSource.Active} escaped={fireEscaped} recovered={fireRecovered} health={fireActor.Motor.Health:F2} worstStationaryEvadeLoss={worstFireLoss:P1}\n");
                 if(request.liveWave)
                 {
                     File.AppendAllText(Report,$"WAVE VERDICT phase={frame.phase} outcome={outcome} waveEnded={waveEnded} survival20={frame.players.Count(p=>p.bot&&p.alive&&p.survivalSeconds>=20)}\n");
@@ -178,7 +180,8 @@ namespace DeadlyJenga.DevTools.Editor
             switch(mode)
             {
                 case GameModeKind.Demo:return session.Bots().Bots.Any(b=>b.TravelDistance>4);
-                case GameModeKind.Survival:return (!request.liveFire || fireRecovered && fireActor && fireActor.Motor.Alive && fireActor.Respawns==0) && (!request.liveWave || waveEnded && escapedWave.Any(bot=>bot && bot.Motor.Alive && bot.Respawns==0 &&
+                case GameModeKind.Survival:return (!request.liveFire || fireRecovered && (!fireSource || !fireSource.Active) && worstFireLoss<.25f && fireActor && fireActor.Motor.Alive && fireActor.Respawns==0 &&
+                    frame.players.Any(p=>p.id==fireActor.GetComponent<IModeActor>().ActorId && p.alive && p.survivalSeconds>=20)) && (!request.liveWave || waveEnded && escapedWave.Any(bot=>bot && bot.Motor.Alive && bot.Respawns==0 &&
                     (!request.waveAtSpawnHeight || waveTrials[bot].ReducedPeak && !waveCohort.Values.Any(member=>member.LeftDryGround)))) &&
                     frame.players.Any(p=>p.bot&&p.alive&&p.survivalSeconds>=20);
                 case GameModeKind.KingOfHill:return maxHill>=1;
@@ -252,6 +255,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 fireActor=null;fireSource=null;fireIndex=-1;fireCommand=fireEscaped=fireRecovered=firePushed=false;
                 fireClearSince=-1;lastFireDamageAt=-1;nextFireSample=0;
+                fireStillSince=-1;worstFireLoss=0;
                 if(!session.Modes.Rules.deathEnabled)throw new InvalidOperationException("Fire trial requires ordinary death rules.");
             }
             if(request.liveWave)
@@ -270,6 +274,8 @@ namespace DeadlyJenga.DevTools.Editor
         static Vector3 fireStart;
         static bool fireCommand,fireEscaped,fireRecovered,firePushed;
         static float fireClearSince,lastFireDamageAt,nextFireSample;
+        static Vector3 fireStillPosition;
+        static float fireStillSince,fireStillPeak,worstFireLoss;
 
         static void OnFirePush(GameObject who,Vector3 force)
         {
@@ -306,6 +312,19 @@ namespace DeadlyJenga.DevTools.Editor
                 throw new InvalidOperationException("Original actor died during the spreading fire.");
             if(fireEscaped)
             {
+                var position=fireActor.transform.position;
+                float health=fireActor.Motor.Health / Mathf.Max(1,fireActor.Motor.MaxHealth);
+                if(!fireSource || !fireSource.Active || fireActor.CurrentAction!=BotActionKind.Evade)
+                    fireStillSince=-1;
+                else if(fireStillSince<0 || (position-fireStillPosition).sqrMagnitude>.25f)
+                {
+                    fireStillSince=Time.time;fireStillPosition=position;fireStillPeak=health;
+                }
+                else
+                {
+                    fireStillPeak=Mathf.Max(fireStillPeak,health);
+                    if(Time.time-fireStillSince>=5)worstFireLoss=Mathf.Max(worstFireLoss,fireStillPeak-health);
+                }
                 // A safe landing can ignite after the first escape. Observe continuing damage and footing.
                 bool safe=BotHazardRisk.Cost(fireActor.transform.position)<1;
                 if(!safe)fireClearSince=-1;
