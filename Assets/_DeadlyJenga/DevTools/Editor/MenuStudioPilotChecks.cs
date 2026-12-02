@@ -28,6 +28,7 @@ namespace DeadlyJenga.DevTools.Editor
         static double deadline;
         static int lastFrame;
         static MenuStudioDefinition document;
+        static MenuStudioWindow editPreview;
         static string Root => Path.GetFullPath(Path.GetDirectoryName(Application.dataPath));
 
         static bool WarmAuthorized => Application.isBatchMode &&
@@ -75,6 +76,22 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 Application.logMessageReceived += Log;
                 ModelChecks();
+                editPreview = ScriptableObject.CreateInstance<MenuStudioWindow>();
+                editPreview.CreateGUI();
+                string smoke = editPreview.SmokeCheck();
+                Check(smoke.StartsWith("PASS", StringComparison.Ordinal), "Editor window smoke: " + smoke);
+                EditorApplication.delayCall += FinishEditChecks;
+            }
+            catch (Exception e) { AbortEditChecks(e); }
+        }
+
+        static void FinishEditChecks()
+        {
+            try
+            {
+                PreviewChecks(editPreview);
+                Object.DestroyImmediate(editPreview);
+                editPreview = null;
                 if (runtimeErrors != 0) SessionState.SetBool(Key + "Failed", true);
                 File.AppendAllText(Report, "Edit Mode error logs: " + runtimeErrors + "\n");
                 Application.logMessageReceived -= Log;
@@ -94,17 +111,20 @@ namespace DeadlyJenga.DevTools.Editor
                 EditorSceneManager.OpenScene(ProjectPath.Find("Lobby.unity"));
                 EditorApplication.EnterPlaymode();
             }
-            catch (Exception e)
-            {
-                Application.logMessageReceived -= Log;
-                failed = true;
-                File.AppendAllText(Report, "FAIL Edit Mode setup: " + e + "\nCOMPLETE failed=True runtimeNotRun=True\n");
-                SessionState.SetBool(Key, false);
-                ValidationRunGate.Release(Key);
-                SignalWarm(1);
-                if (WarmAuthorized) return;
-                throw;
-            }
+            catch (Exception e) { AbortEditChecks(e); }
+        }
+
+        static void AbortEditChecks(Exception error)
+        {
+            if (editPreview) Object.DestroyImmediate(editPreview);
+            editPreview = null;
+            Application.logMessageReceived -= Log;
+            failed = true;
+            File.AppendAllText(Report, "FAIL Edit Mode setup: " + error + "\nCOMPLETE failed=True runtimeNotRun=True\n");
+            SessionState.SetBool(Key, false);
+            ValidationRunGate.Release(Key);
+            SignalWarm(1);
+            if (!WarmAuthorized) Debug.LogException(error);
         }
 
         static void Tick()
@@ -299,42 +319,6 @@ namespace DeadlyJenga.DevTools.Editor
                 Reject(original, d => d.controls.Single(c => c.bindingKey == "studio.details.open").position = d.controls.Single(c => c.bindingKey == "lobby.map.confirm").position, "Ambiguous same-page actionable overlap rejected");
                 HeadingChecks(original);
                 PersistedDraftChecks();
-                var window = ScriptableObject.CreateInstance<MenuStudioWindow>();
-                try
-                {
-                    window.SetDocument(copy);
-                    window.CreateGUI();
-                    string smoke = window.SmokeCheck();
-                    Check(smoke.StartsWith("PASS", StringComparison.Ordinal), "Editor window smoke: " + smoke);
-                    Texture2D previewImage = null;
-                    try
-                    {
-                        if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
-                            throw new InvalidOperationException("No graphics device; preview pixels remain unverified.");
-                        previewImage = window.RenderPreview(640, 360);
-                        Check(previewImage && previewImage.width == 640 && previewImage.height == 360, "Isolated renderer returns an actual preview texture");
-                        var pixels = previewImage.GetPixels32();
-                        int min = 765, max = 0;
-                        foreach (var pixel in pixels)
-                        {
-                            int light = pixel.r + pixel.g + pixel.b;
-                            min = Mathf.Min(min, light);
-                            max = Mathf.Max(max, light);
-                        }
-                        Check(max - min > 15, "Isolated preview has nonuniform rendered content; full visual quality remains reviewable separately");
-                        File.WriteAllBytes(ProjectPath.Report("MenuStudioPilot-Preview.png"), previewImage.EncodeToPNG());
-                    }
-                    catch (Exception error)
-                    {
-                        SessionState.SetBool(Key + "Failed", true);
-                        File.AppendAllText(Report, "FAIL Preview pixels: " + error.Message + ". Continuing to independent Lobby assertions.\n");
-                    }
-                    finally { if (previewImage) Object.DestroyImmediate(previewImage); }
-                }
-                finally
-                {
-                    if (window) Object.DestroyImmediate(window);
-                }
                 Check(ReferenceEquals(Services.Session, originalSession) && ReferenceEquals(Services.World, originalWorld), "Model authoring did not replace session or world services");
             }
             finally
@@ -342,6 +326,80 @@ namespace DeadlyJenga.DevTools.Editor
                 Undo.ClearUndo(original);
                 Object.DestroyImmediate(copy);
                 Object.DestroyImmediate(original);
+            }
+        }
+
+        static void PreviewChecks(MenuStudioWindow window)
+        {
+            Texture2D preview = null;
+            try
+            {
+                if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                    throw new InvalidOperationException("No graphics device; preview pixels remain unverified.");
+                preview = window.RenderPreview(640, 360, SaveRawPreview);
+                if (preview) SavePreview(preview, "Preview");
+                File.AppendAllText(Report, "PREVIEW " + window.PreviewDiagnostics() + "\n");
+                Check(preview && preview.width == 640 && preview.height == 360, "Isolated renderer returns an actual preview texture");
+                int range = PixelRange(preview);
+                if (range <= 15)
+                {
+                    Texture2D probe = null;
+                    try
+                    {
+                        probe = window.RenderCameraProbe(640, 360);
+                        if (probe) SavePreview(probe, "CameraProbe");
+                    }
+                    catch (Exception error) { File.AppendAllText(Report, "Camera probe unavailable: " + error.Message + "\n"); }
+                    finally { if (probe) Object.DestroyImmediate(probe); }
+                }
+                Check(range > 15, "Isolated preview has nonuniform rendered content; full visual quality remains reviewable separately");
+            }
+            catch (Exception error)
+            {
+                SessionState.SetBool(Key + "Failed", true);
+                File.AppendAllText(Report, "FAIL Preview pixels: " + error.Message + ". Continuing to independent Lobby assertions.\n");
+            }
+            finally { if (preview) Object.DestroyImmediate(preview); }
+        }
+
+        static int PixelRange(Texture2D image)
+        {
+            int min = 765, max = 0;
+            foreach (var pixel in image.GetPixels32())
+            {
+                int light = pixel.r + pixel.g + pixel.b;
+                min = Mathf.Min(min, light);
+                max = Mathf.Max(max, light);
+            }
+            return max - min;
+        }
+
+        static void SavePreview(Texture2D image, string label)
+        {
+            var path = ProjectPath.Report("MenuStudioPilot-" + label + ".png");
+            File.WriteAllBytes(path, image.EncodeToPNG());
+            File.AppendAllText(Report, $"PREVIEW {label} pixel range={PixelRange(image)} file={path}\n");
+            Debug.Log("CAPTURE FILE " + path);
+        }
+
+        static void SaveRawPreview(RenderTexture target)
+        {
+            var active = RenderTexture.active;
+            var readable = RenderTexture.GetTemporary(target.width, target.height, 0, RenderTextureFormat.ARGB32);
+            var image = new Texture2D(target.width, target.height, TextureFormat.RGB24, false);
+            try
+            {
+                Graphics.Blit(target, readable);
+                RenderTexture.active = readable;
+                image.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0);
+                image.Apply();
+                SavePreview(image, "RawTarget");
+            }
+            finally
+            {
+                RenderTexture.active = active;
+                RenderTexture.ReleaseTemporary(readable);
+                Object.DestroyImmediate(image);
             }
         }
 
@@ -434,7 +492,29 @@ namespace DeadlyJenga.DevTools.Editor
         static void Set(object target, string name, object value) => target.GetType().GetField(name, Flags).SetValue(target, value);
         static object Call(object target, string name, params object[] args) => target.GetType().GetMethod(name, Flags).Invoke(target, args);
         static Button Button(IslandLobbyView view, string id) => view.GetComponentsInChildren<Button>(true).Single(b => b.name == id);
+        static object Choice(IslandLobbyView view, string id) =>
+            ((IEnumerable)Field(view, "choices")).Cast<object>().Single(c => (string)Field(c, "id") == id);
         static string Page(IslandLobbyView view) => (string)Field(view, "setupPage");
+        static void OpenMaps(IslandLobbyView view)
+        {
+            bool marina = (Object)Field(view, "marina");
+            Call(view, marina ? "OpenMarinaDetail" : "OpenPicker", "maps");
+            Sync(view);
+        }
+
+        static bool VisibleConfirmTitle(IslandLobbyView view, string expected)
+        {
+            var choice = Choice(view, "map-select");
+            var label = (Text)Field(choice, "label");
+            var button = (Button)Field(choice, "button");
+            var visible = (Func<bool>)Field(choice, "visible");
+            var title = (Func<string>)Field(choice, "title");
+            File.AppendAllText(Report, $"CONFIRM page={Page(view)} active={button.gameObject.activeInHierarchy} " +
+                $"guard={visible?.Invoke()} labelActive={label.isActiveAndEnabled} actual='{label.text}' " +
+                $"resolved='{title?.Invoke()}' expected='{expected}'\n");
+            return button.gameObject.activeInHierarchy && (visible?.Invoke() ?? true) && label.isActiveAndEnabled &&
+                label.transform.IsChildOf(button.transform) && label.text == expected;
+        }
         static void Sync(IslandLobbyView view)
         {
             Call(view, "UpdateStations");
@@ -503,10 +583,10 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(view.ApplyMenuStudioDefinition(document), "New registered kind materializes through the unchanged production adapter");
                 Check(decorations == 2 && view.GetComponentsInChildren<Transform>(true).Count(t => t.name == duplicate.id) == 1, "Both custom summary instances run their registered decorator exactly once");
 
-                File.AppendAllText(Report, "SETUP SEAM: OpenPicker(maps) sets deterministic page state. Following assertions use production Point synthetic rays.\n");
-                Call(view, "OpenPicker", "maps");
-                Sync(view);
-                Check(Button(view, "map-select").GetComponentInChildren<Text>(true).text == authoredConfirm.title, "Visible confirm uses the authored title after production refresh");
+                File.AppendAllText(Report, "SETUP SEAM: production terminal opener mounts the visible maps page. Following assertions use production Point synthetic rays.\n");
+                OpenMaps(view);
+                Check(VisibleConfirmTitle(view, authoredConfirm.title), "Visible confirm uses the authored title after production refresh");
+                yield return null; // The Marina opener consumes input for its frame.
                 var details = (ILobbyDetails)lobby;
                 string committed = details.SelectedMapId;
                 Check(!Button(view, "map-select").interactable, "Confirm is disabled with no staged map");
@@ -595,11 +675,10 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 finally { Set(confirmChoice, "action", confirmAction); }
                 Check(view.ApplyMenuStudioDefinition(null), "Removing the opt-in definition restores the legacy adapter");
-                Call(view, "OpenPicker", "maps");
-                Sync(view);
+                OpenMaps(view);
                 yield return null;
                 Check(!view.ActiveMenuStudioDefinition && !view.MenuStudioDetailsOpen, "Rollback removes the active document and details state");
-                Check(Vector2.Distance(confirm.sizeDelta, new Vector2(240, 84)) < .1f && Button(view, "map-select").GetComponentInChildren<Text>(true).text == "SELECT", "Rollback restores legacy confirm size and title");
+                Check(Vector2.Distance(confirm.sizeDelta, new Vector2(240, 84)) < .1f && VisibleConfirmTitle(view, "SELECT"), "Rollback restores legacy confirm size and title");
                 Check(!view.GetComponentsInChildren<Button>(true).Any(b => b.name == authoredOpen.id || b.name == "studio-details-close"), "Rollback removes authored action instances without leaving stale hit targets");
                 yield return null;
                 Check(runtimeErrors == 0, "No runtime errors in the pilot runtime assertions");

@@ -31,6 +31,7 @@ namespace DeadlyJenga.DevTools.Editor
         Vector2 dragStart, originalPosition, originalSize;
         bool resizing;
         float previewWorldHeight = 940;
+        const float PreviewScale = .01f;
         static readonly string[] Parents = { "map-actions", "details-actions" };
         static readonly Color Ink = new Color(.065f, .075f, .11f);
 
@@ -52,12 +53,26 @@ namespace DeadlyJenga.DevTools.Editor
             if (rootVisualElement.childCount > 0) Refresh();
         }
 
-        void OnEnable() { minSize = new Vector2(1050, 680); Undo.undoRedoPerformed += OnUndo; }
+        void OnEnable()
+        {
+            minSize = new Vector2(1050, 680);
+            saveChangesMessage = "Save the Menu Studio draft before closing?";
+            UpdateUnsavedState();
+            Undo.undoRedoPerformed += OnUndo;
+        }
         void OnDisable() { Undo.undoRedoPerformed -= OnUndo; DisposePreview(); }
         void OnDestroy() => DisposeDraft();
         void OnUndo() { previewDirty = true; if (tree != null) Refresh(); }
 
         internal MenuStudioDefinition WorkingDraft => document;
+
+        void UpdateUnsavedState() => hasUnsavedChanges = document && EditorJsonUtility.ToJson(document) != savedDraft;
+
+        public override void SaveChanges()
+        {
+            Save();
+            if (!hasUnsavedChanges) base.SaveChanges();
+        }
 
         void DisposeDraft()
         {
@@ -66,7 +81,7 @@ namespace DeadlyJenga.DevTools.Editor
             DestroyImmediate(document);
         }
 
-        bool CanReplaceDraft() => !document || EditorJsonUtility.ToJson(document) == savedDraft ||
+        bool CanReplaceDraft() => !hasUnsavedChanges ||
             EditorUtility.DisplayDialog("Discard unsaved draft?", "Save the draft first to keep your edits.", "Discard edits", "Keep editing");
 
         public void CreateGUI()
@@ -146,6 +161,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         void Refresh()
         {
+            UpdateUnsavedState();
             if (tree == null || !document) return;
             assetField?.SetValueWithoutNotify(sourceAsset);
             enableField?.SetValueWithoutNotify(document.enabledInLobby);
@@ -201,6 +217,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             if (!document) return;
             Undo.RecordObject(document, description); change(); EditorUtility.SetDirty(document); previewDirty = true;
+            UpdateUnsavedState();
             RefreshTree(); RefreshGraph(); RefreshValidation(); preview.MarkDirtyRepaint();
             if (rebuild) RefreshInspector();
         }
@@ -326,6 +343,7 @@ namespace DeadlyJenga.DevTools.Editor
             AssetDatabase.SaveAssetIfDirty(sourceAsset);
             savedSource = EditorJsonUtility.ToJson(sourceAsset);
             savedDraft = EditorJsonUtility.ToJson(document);
+            UpdateUnsavedState();
             if (tree != null) Refresh();
             return true;
         }
@@ -342,14 +360,17 @@ namespace DeadlyJenga.DevTools.Editor
             try
             {
                 renderer = new PreviewRenderUtility();
-                renderer.camera.orthographic = true; renderer.camera.orthographicSize = 470;
-                renderer.camera.transform.position = new Vector3(0, 0, -100);
+                renderer.camera.orthographic = true;
+                renderer.camera.transform.position = new Vector3(0, 0, -1);
                 renderer.camera.transform.rotation = Quaternion.identity;
-                renderer.camera.nearClipPlane = .1f; renderer.camera.farClipPlane = 200;
+                renderer.camera.nearClipPlane = .01f; renderer.camera.farClipPlane = 10;
                 renderer.camera.clearFlags = CameraClearFlags.SolidColor; renderer.camera.backgroundColor = Ink;
-                previewRoot = new GameObject("Menu Studio isolated preview", typeof(RectTransform), typeof(Canvas));
+                previewRoot = new GameObject("Menu Studio isolated preview", typeof(RectTransform));
+                previewRoot.SetActive(false);
+                renderer.AddSingleGO(previewRoot);
                 previewRoot.hideFlags = HideFlags.HideAndDontSave;
-                var canvas = previewRoot.GetComponent<Canvas>(); canvas.renderMode = RenderMode.WorldSpace;
+                previewRoot.transform.localScale = Vector3.one * PreviewScale;
+                var canvas = previewRoot.AddComponent<Canvas>(); canvas.renderMode = RenderMode.WorldSpace;
                 canvas.worldCamera = renderer.camera;
                 ((RectTransform)previewRoot.transform).sizeDelta = new Vector2(1800, 900);
                 var content = MenuStudioPreview.Build(document, previewRoot.transform, page);
@@ -359,7 +380,8 @@ namespace DeadlyJenga.DevTools.Editor
                     if (data != null) child.gameObject.SetActive(data.parentId == page);
                 }
                 MenuStudioPreview.ApplyState(content, previewState);
-                renderer.AddSingleGO(previewRoot); Canvas.ForceUpdateCanvases();
+                previewRoot.SetActive(true);
+                Canvas.ForceUpdateCanvases();
             }
             catch (Exception e) { previewError = e.Message; DisposePreview(); }
             previewDirty = false;
@@ -373,7 +395,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (previewDirty) BuildPreview();
             if (!string.IsNullOrEmpty(previewError)) { EditorGUI.HelpBox(rect, "Preview unavailable: " + previewError, MessageType.Warning); return; }
             if (renderer == null) return;
-            renderer.camera.orthographicSize = previewWorldHeight * .5f;
+            renderer.camera.orthographicSize = previewWorldHeight * PreviewScale * .5f;
             if (Event.current.type == EventType.Repaint)
             {
                 renderer.BeginPreview(rect, GUIStyle.none);
@@ -428,6 +450,7 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 else moved.position = originalPosition + new Vector2(delta.x, -delta.y);
                 EditorUtility.SetDirty(document); previewDirty = true; preview.MarkDirtyRepaint(); input.Use();
+                UpdateUnsavedState();
             }
             else if (input.type == EventType.MouseUp && !string.IsNullOrEmpty(dragId))
             {
@@ -445,17 +468,56 @@ namespace DeadlyJenga.DevTools.Editor
             return string.IsNullOrEmpty(previewError) ? "PASS: document, selection, graph, inspector and isolated uGUI preview created; hardware not tested" : "FAIL: " + previewError;
         }
 
-        public Texture2D RenderPreview(int width = 1280, int height = 720)
+        public Texture2D RenderPreview(int width = 1280, int height = 720) => RenderPreview(width, height, null);
+
+        internal Texture2D RenderPreview(int width, int height, Action<RenderTexture> readRawTarget)
         {
             if (!document) throw new InvalidOperationException("Select a draft before rendering a preview.");
             width = Mathf.Clamp(width, 64, 4096); height = Mathf.Clamp(height, 64, 4096);
             previewWorldHeight = Mathf.Max(940, 1880f / (width / (float)height));
             if (previewDirty || renderer == null) BuildPreview();
             if (renderer == null) throw new InvalidOperationException("Preview unavailable: " + previewError);
-            renderer.camera.orthographicSize = previewWorldHeight * .5f;
+            renderer.camera.orthographicSize = previewWorldHeight * PreviewScale * .5f;
             renderer.BeginStaticPreview(new Rect(0, 0, width, height));
-            PreparePreviewFrame(); renderer.Render(true, false);
+            try
+            {
+                PreparePreviewFrame();
+                renderer.Render(true, false);
+                readRawTarget?.Invoke(renderer.camera.targetTexture);
+            }
+            catch
+            {
+                var discarded = renderer.EndStaticPreview();
+                if (discarded) DestroyImmediate(discarded);
+                throw;
+            }
             return renderer.EndStaticPreview();
+        }
+
+        internal Texture2D RenderCameraProbe(int width, int height)
+        {
+            var shader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (!shader) throw new InvalidOperationException("The URP unlit probe shader is unavailable.");
+            var marker = new GameObject("Preview camera probe", typeof(MeshFilter), typeof(MeshRenderer));
+            var mesh = new Mesh();
+            var material = new Material(shader);
+            try
+            {
+                renderer.AddSingleGO(marker);
+                marker.transform.position = new Vector3(0, 0, -.2f);
+                mesh.vertices = new[] { new Vector3(-2, -1), new Vector3(-2, 1), new Vector3(2, 1), new Vector3(2, -1) };
+                mesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+                marker.GetComponent<MeshFilter>().sharedMesh = mesh;
+                material.SetColor("_BaseColor", Color.magenta);
+                marker.GetComponent<MeshRenderer>().sharedMaterial = material;
+                return RenderPreview(width, height);
+            }
+            finally
+            {
+                DestroyImmediate(marker);
+                DestroyImmediate(mesh);
+                DestroyImmediate(material);
+            }
         }
 
         void PreparePreviewFrame()
@@ -465,7 +527,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (!target || !previewRoot) throw new InvalidOperationException("The isolated preview target is missing.");
             camera.pixelRect = new Rect(0, 0, target.width, target.height);
             camera.aspect = target.width / (float)target.height;
-            camera.orthographicSize = previewWorldHeight * .5f;
+            camera.orthographicSize = previewWorldHeight * PreviewScale * .5f;
             var rootRect = (RectTransform)previewRoot.transform;
             UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(rootRect);
             foreach (var graphic in previewRoot.GetComponentsInChildren<UnityEngine.UI.Graphic>(false))
@@ -493,7 +555,9 @@ namespace DeadlyJenga.DevTools.Editor
                 if (mesh) vertices += mesh.vertexCount;
             }
             var camera = renderer.camera;
-            return "scene=" + previewRoot.scene.name + "; camera=" + camera.cameraType + "; pixels=" + camera.pixelWidth + "x" + camera.pixelHeight + "; graphics=" + graphics.Length + "; vertices=" + vertices;
+            return "scene=" + previewRoot.scene.handle + "; cameraScene=" + camera.gameObject.scene.handle +
+                "; camera=" + camera.cameraType + "; pixels=" + camera.pixelWidth + "x" + camera.pixelHeight +
+                "; graphics=" + graphics.Length + "; vertices=" + vertices + "; device=" + SystemInfo.graphicsDeviceType;
         }
     }
 }
