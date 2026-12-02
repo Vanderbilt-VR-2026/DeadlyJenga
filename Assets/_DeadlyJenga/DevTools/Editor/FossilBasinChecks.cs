@@ -197,6 +197,8 @@ namespace DeadlyJenga.DevTools.Editor
                 $"desktop sun shadows cover the matched overview ({pipeline?.name}, {pipeline?.shadowCascadeCount} cascades, {pipeline?.shadowDistance} m)");
             float drift=map.Blocks.Select((body,i)=>Vector3.Distance(body.position,initial[i])).Max();
             Check(drift<.7f,"reference scene settled; maximum body travel "+drift);
+            BlenderShot("M15-rooftop-pterosaurs",new Vector3(46,52,-23),new Vector3(47,49,-4),45);
+            BlenderShot("M16-brontosaurus-gangway",new Vector3(-26,20,-2),new Vector3(-40,17,7),52);
             CaptureMegalodon();
             MatchedShots("");
             BlenderShot("M09-rib-balcony-fight",new Vector3(-10.73f,24.03f,2.97f),new Vector3(2.6f,23.8f,8.1f),62);

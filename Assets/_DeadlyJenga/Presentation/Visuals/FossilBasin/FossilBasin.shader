@@ -42,6 +42,11 @@ Shader "DeadlyJenga/Fossil Basin"
                 float2 i=floor(p),f=frac(p);f=f*f*(3-2*f);
                 return lerp(lerp(hash(i),hash(i+float2(1,0)),f.x),lerp(hash(i+float2(0,1)),hash(i+1),f.x),f.y);
             }
+            float paletteMatch(float3 rgb, float3 entry)
+            {
+                float3 delta=abs(rgb*255-entry);
+                return 1-saturate(max(delta.x,max(delta.y,delta.z)));
+            }
             float3 boneNormal(float3 normal, float3 dx, float3 dy, float height)
             {
                 float3 tangentX=cross(dy,normal);
@@ -87,8 +92,10 @@ Shader "DeadlyJenga/Fossil Basin"
                 float contact=GetScreenSpaceAmbientOcclusion(GetNormalizedScreenSpaceUV(i.pos)).indirectAmbientOcclusion;
                 float3 c=i.color.rgb;
                 // The central three skeletons use the cortical ivory palette entry (245,215,166).
-                float3 ivoryDelta=abs(c*255-float3(245,215,166));
-                float cortical=1-saturate(max(ivoryDelta.x,max(ivoryDelta.y,ivoryDelta.z)));
+                float cortical=paletteMatch(c,float3(245,215,166));
+                float exhibitBone=paletteMatch(c,float3(238,214,172));
+                float tooth=paletteMatch(c,float3(250,236,205));
+                float cartilage=paletteMatch(c,float3(214,186,146));
                 float2 grain=i.local.xz+float2(.36,.63)*i.local.y;
                 float weather=noise(grain*7);
                 float fine=noise(grain*28);
@@ -162,16 +169,20 @@ Shader "DeadlyJenga/Fossil Basin"
                 // The original faceoff uses cortical fossil under a sun and two broad area lights.
                 float sandFill=saturate(.5+.5*dot(litNormal,normalize(float3(-.33,.759,-.561))));
                 float violetFill=saturate(.5+.5*dot(litNormal,normalize(float3(.385,.682,.622))));
-                float3 corticalLight=float3(.29,.26,.30)
+                float3 fossilLight=float3(.29,.26,.30)
                     +sandFill*float3(.53,.29,.18)+violetFill*float3(.21,.22,.34)
                     +float3(1,.69,.43)*wrap*1.50;
-                float3 corticalSurface=float3(.77,.56,.34)*corticalLight*lerp(1,contact,.65);
-                corticalSurface*=lerp(float3(1,1,1),float3(.47,.36,.30),cavity);
-                corticalSurface*=lerp(.93,1.07,mineralRamp);
+                // Keep the different Blender pigments under the same sun, sand bounce and sky fill.
+                float3 fossilPigment=lerp(float3(.77,.56,.34),mineralColor,exhibitBone);
+                fossilPigment=lerp(fossilPigment,lerp(float3(.70,.62,.48),float3(.90,.84,.70),mineralRamp),tooth);
+                fossilPigment=lerp(fossilPigment,lerp(float3(.42,.35,.27),float3(.66,.57,.44),mineralRamp),cartilage);
+                float3 fossilSurface=fossilPigment*fossilLight*lerp(1,contact,.65);
+                fossilSurface*=lerp(float3(1,1,1),float3(.47,.36,.30),cavity);
+                fossilSurface*=lerp(.93,1.07,mineralRamp);
                 // A soft shoulder preserves contour on the broadest sunlit ribs.
-                corticalSurface/=1+.36*corticalSurface;
+                fossilSurface/=1+.36*fossilSurface;
                 // Match the warm ivory exposure in the Blender faceoff overview.
-                surface=lerp(surface,corticalSurface*float3(.78,.68,.82),cortical);
+                surface=lerp(surface,fossilSurface*float3(.78,.68,.82),saturate(cortical+exhibitBone+tooth+cartilage));
                 float lampDistanceSq=dot(i.lamp,i.lamp);
                 float lampFacing=saturate(dot(n,i.lamp)*rsqrt(max(.01,lampDistanceSq)));
                 float spill=lampFacing*(1-smoothstep(.3,3.8,lampDistanceSq))/(.65+lampDistanceSq);
