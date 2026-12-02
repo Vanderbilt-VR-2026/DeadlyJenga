@@ -296,7 +296,7 @@ namespace DeadlyJenga.CastlePrototype
             {
                 Vaulting=false;vaultSurface=null;vaultTime=0;ClearSprint();ActionStatus="Vault cancelled";
             }
-            bool climbToggle = PlayerPrefs.GetInt("SurvivorVR.ClimbToggle", 0) != 0;
+            bool climbToggle = !externallyDriven && PlayerPrefs.GetInt("SurvivorVR.ClimbToggle", 0) != 0;
             bool canClimbNow = (climbHeld || (climbToggle && (jumpPressed || toggleClimbActive))) && !InputSuspended && !CarryingFlag && (modeRules?.canClimb ?? true);
             if (ManualVRClimb || !Sinking || Vaulting || InputSuspended || !Alive || !externallyDriven && !vrInputFocused)
                 sinkVaultPending = false;
@@ -311,7 +311,7 @@ namespace DeadlyJenga.CastlePrototype
                 sinkVaultPending = false;
                 jumpPressed = true;
             }
-            if (ManualVRClimb ? UpdateGripClimb(dt) : UpdateClimb(Vector2.ClampMagnitude(input,1),canClimbNow,dt,jumpPressed))
+            if (ManualVRClimb ? UpdateGripClimb(dt) : UpdateClimb(Vector2.ClampMagnitude(input,1),canClimbNow,dt,jumpPressed,climbToggle))
             {
                 sinkVaultPending = false;
                 return;

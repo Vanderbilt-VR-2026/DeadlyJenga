@@ -22,6 +22,15 @@ namespace DeadlyJenga.CastlePrototype.Editor
         {
             EditorApplication.playModeStateChanged+=state=>
             {
+                if(state==PlayModeStateChange.EnteredEditMode && SessionState.GetBool(Key+"Returning",false))
+                {
+                    SessionState.EraseBool(Key+"Returning");
+                    string scene=SessionState.GetString(Key+"Scene","");
+                    if(!string.IsNullOrEmpty(scene))EditorSceneManager.OpenScene(scene);
+                    Directory.CreateDirectory("Logs/Warm");
+                    File.WriteAllText("Logs/Warm/exit.txt",SessionState.GetInt(Key+"Exit",1).ToString());
+                    return;
+                }
                 if(!SessionState.GetBool(Key,false))return;
                 if(state==PlayModeStateChange.EnteredPlayMode)
                 {started=EditorApplication.timeSinceStartup;Application.logMessageReceived+=Log;EditorApplication.update+=Wait;}
@@ -32,6 +41,7 @@ namespace DeadlyJenga.CastlePrototype.Editor
         public static void RunBatch()
         {
             File.WriteAllText(ProjectPath.Report("SurvivorControls.txt"),"Tower player controls: awaiting Play Mode\n");
+            SessionState.SetString(Key+"Scene",UnityEngine.SceneManagement.SceneManager.GetActiveScene().path);
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
             SessionState.SetBool(Key,true);EditorApplication.EnterPlaymode();
         }
@@ -100,7 +110,26 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 motor.Teleport(new Vector3(1000,1002,1000.82f),Quaternion.identity);
                 for(int i=0;i<12;i++)motor.Simulate(Vector2.zero,false,.02f,true);
                 Check(!motor.Climbing,"Holding jump against a climbable face cannot latch in VR");
-                motor.externallyDriven=true;motor.RefreshMode();motor.Teleport(new Vector3(1010,1010,1010),Quaternion.identity);
+                motor.externallyDriven=true;motor.RefreshMode();
+                const string toggle="SurvivorVR.ClimbToggle";
+                bool hadToggle=PlayerPrefs.HasKey(toggle);
+                int oldToggle=PlayerPrefs.GetInt(toggle);
+                try
+                {
+                    PlayerPrefs.SetInt(toggle,1);
+                    motor.Teleport(new Vector3(1000,1002,1000.65f),Quaternion.identity);
+                    motor.Simulate(Vector2.zero,true,.02f,false);
+                    Check(!motor.Climbing,"A bot's jump command stays a jump with human toggle climbing enabled");
+                    for(int i=0;i<12&&!motor.Climbing;i++)motor.Simulate(Vector2.zero,false,.02f,true);
+                    Check(motor.Climbing,"A held bot grip latches the climbable face");
+                    motor.Simulate(Vector2.zero,false,.02f,false);
+                    Check(!motor.Climbing,"Releasing the bot grip detaches with human toggle climbing enabled");
+                }
+                finally
+                {
+                    if(hadToggle)PlayerPrefs.SetInt(toggle,oldToggle);else PlayerPrefs.DeleteKey(toggle);
+                }
+                motor.Teleport(new Vector3(1010,1010,1010),Quaternion.identity);
                 position=motor.transform.position;motor.Simulate(Vector2.up,false,.1f);
                 Check(Mathf.Abs((motor.transform.position-position).z-motor.walkSpeed*.1f)<.003f,"Externally driven survivor keeps its original movement speed");
                 Check(!errors,"No runtime errors during control and traversal checks");passed=true;
@@ -111,7 +140,17 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 Object.DestroyImmediate(fixture);Application.logMessageReceived-=Log;SessionState.SetBool(Key,false);
                 report.AppendLine(passed?"COMPLETE: Quest tracking and comfort still require device testing.":"FAILED");
                 File.WriteAllText(ProjectPath.Report("SurvivorControls.txt"),report.ToString());
-                if(Application.isBatchMode)EditorApplication.Exit(passed?0:1);else EditorApplication.ExitPlaymode();
+                if(Guid.TryParseExact(SessionState.GetString("DJWarm.id",""),"N",out var id))
+                {
+                    string directory=Path.Combine("Logs","Validation","SurvivorControls",id.ToString("N"));
+                    Directory.CreateDirectory(directory);
+                    File.WriteAllText(Path.Combine(directory,"SurvivorControls.txt"),report.ToString());
+                    Debug.Log("NPC EVIDENCE end "+directory);
+                    SessionState.SetBool(Key+"Returning",true);
+                    SessionState.SetInt(Key+"Exit",passed ? 0 : 1);
+                    EditorApplication.ExitPlaymode();
+                }
+                else if(Application.isBatchMode)EditorApplication.Exit(passed?0:1);else EditorApplication.ExitPlaymode();
             }
         }
     }

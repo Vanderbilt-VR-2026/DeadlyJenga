@@ -326,7 +326,7 @@ namespace DeadlyJenga.CastlePrototype
             slopeVelocity+=Vector3.ProjectOnPlane(velocityChange,Vector3.up);verticalSpeed+=velocityChange.y;
             climbStun=.4f;climbCooldown=Mathf.Max(climbCooldown,.85f);climbMustRelease=true;Grounded=false;support=null;jumped=true;lastGrounded=-100;
         }
-        bool UpdateClimb(Vector2 input,bool held,float dt,bool jumpPressed=false)
+        bool UpdateClimb(Vector2 input,bool held,float dt,bool jumpPressed,bool climbToggle)
         {
             if(PowerupUnlimitedStamina)GripRemaining=1;
             climbCooldown=Mathf.Max(0,climbCooldown-dt);climbStun=Mathf.Max(0,climbStun-dt);
@@ -335,7 +335,6 @@ namespace DeadlyJenga.CastlePrototype
             {
                 // Rest on secure ground only. Dropping/regrabbing or changing blocks never refills grip.
                 RecoverGrip(dt);
-                bool climbToggle=PlayerPrefs.GetInt("SurvivorVR.ClimbToggle",0)!=0;
                 bool climbIntent=climbToggle?(jumpPressed||held||climbHold>=.15f):(held&&climbHold>=.18f);
                 if(!climbingEnabled||(modeRules!=null&&!modeRules.canClimb)||!climbIntent||climbMustRelease||climbCooldown>0||climbStun>0||Vaulting||GripRemaining<.12f)return false;
                 var facing=Vector3.ProjectOnPlane(viewCamera.transform.forward,Vector3.up).normalized;
@@ -345,7 +344,7 @@ namespace DeadlyJenga.CastlePrototype
                 Climbing=true;if(climbToggle)toggleClimbActive=true;Grounded=false;support=null;verticalSpeed=0;slopeVelocity=Vector3.zero;vrClimbVelocity=Vector3.zero;climbElapsed=climbGait=climbFaceMissing=0;climbMovingHand=-1;
                 PlantClimbHand(0);PlantClimbHand(1);climbHandFrom[0]=climbHandLocal[0];climbHandFrom[1]=climbHandLocal[1];climbHandReach[0]=climbHandReach[1]=1;ActionStatus="Scramble";
             }
-            bool isToggle=PlayerPrefs.GetInt("SurvivorVR.ClimbToggle",0)!=0&&toggleClimbActive;
+            bool isToggle=climbToggle&&toggleClimbActive;
             if(isToggle)
             {
                 if(jumpPressed&&climbElapsed>.15f){ReleaseClimb("Jumped to drop",false);return false;}
