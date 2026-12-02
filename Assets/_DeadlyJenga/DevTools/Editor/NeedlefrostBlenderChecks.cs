@@ -227,6 +227,9 @@ namespace DeadlyJenga.DevTools.Editor
                 View("moonlit-05-upper-gallery", new Vector3(-129, 21, 4), new Vector3(-135, 23, 16), 65);
                 View("moonlit-06-castle-and-brig", new Vector3(-64, 59, -131), new Vector3(-48, 39, 0), 58);
                 View("moonlit-07-link-paving", new Vector3(-97, 7.16f, 8), new Vector3(-64, 4.6f, 8), 63);
+                // Outward views at survivor eye height on the link deck and west shelf approach.
+                View("moonlit-08-horizon-link-bridge", new Vector3(-97, 7.16f, 8), new Vector3(-76, 14, 95), 72);
+                View("moonlit-09-horizon-west-shelf", new Vector3(-24.6f, 5.50f, -39.3f), new Vector3(-42, 9, -138), 72);
                 yield break;
             }
 
