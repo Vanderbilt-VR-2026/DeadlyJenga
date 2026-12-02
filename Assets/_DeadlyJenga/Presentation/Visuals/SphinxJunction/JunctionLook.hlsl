@@ -24,9 +24,10 @@ float3 JunctionSkyRay(float3 originWS, float3 directionWS)
 float3 JunctionPanorama(TEXTURE2D_PARAM(painting, paintingSampler), float3 direction, float mip)
 {
     float latitude = asin(clamp(direction.y, -.99999, .99999));
-    float u = frac(.5 + (atan2(direction.x, direction.z) + .21) * .15915494);
-    u += .074 * sin((u - .5) * 6.2831853);
-    float2 uv = float2(.06 + .94 * u, saturate(.154 + .90 * latitude));
+    // The original painting places its dune line near 45% of the texture height.
+    // Keep the low painted sun in the southwest, aligned with the map lighting.
+    float u = frac(.585 + atan2(direction.x, direction.z) * .15915494);
+    float2 uv = float2(.06 + .94 * u, saturate(.425 + .54 * latitude));
     float3 sky = SAMPLE_TEXTURE2D_LOD(painting, paintingSampler, uv, mip).rgb;
     if (uv.x > .94)
     {

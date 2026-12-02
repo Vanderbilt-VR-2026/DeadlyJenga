@@ -169,7 +169,10 @@ namespace DeadlyJenga.CastlePrototype.Editor
                         if (SessionState.GetBool(Key+".SkyReview", false))
                         {
                             var sky = RenderSettings.skybox;
-                            Check(sky && !ShaderUtil.ShaderHasError(sky.shader) && sky.GetTexture("_MainTex")?.name=="PaintedDesertSunset", "New sunset panorama is bound");
+                            var panorama = sky ? sky.GetTexture("_MainTex") : null;
+                            Check(panorama && panorama.name == "CanyonSunset4K" && panorama.width == 4096 &&
+                                panorama.height == 2048 && !ShaderUtil.ShaderHasError(sky.shader),
+                                "Original canyon and pyramid sunset is bound at 4096 x 2048");
                             var ridge = map.transform.Find("Canyon outcrops and desert pyramids");
                             var rockShader = ridge ? ridge.GetComponent<MeshRenderer>().sharedMaterial.shader : null;
                             Check(rockShader && rockShader.isSupported && !ShaderUtil.ShaderHasError(rockShader) &&
