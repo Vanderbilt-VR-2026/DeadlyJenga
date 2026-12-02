@@ -15,13 +15,14 @@ namespace DeadlyJenga.DevTools.Editor
     public static class NpcRouteChecks
     {
         const string Pending = "NpcRouteChecks.Pending";
+        const string Evidence = "NpcRouteChecks.Evidence";
         const string PlanKey = "NpcRouteChecks.Plan";
         const string IndexKey = "NpcRouteChecks.Index";
         const string FailureKey = "NpcRouteChecks.Failures";
         const string FinishedKey = "NpcRouteChecks.FinishedCase";
         const float StableSeconds = .2f;
-        static string Report => ProjectPath.Report("NpcRoutes.txt");
-        static string Inventory => ProjectPath.Report("NpcRouteInventory.txt");
+        static string Report => NpcFixtureEvidence.Output(Evidence, "NpcRoutes.txt");
+        static string Inventory => NpcFixtureEvidence.Output(Evidence, "NpcRouteInventory.txt");
 
         [Serializable]
         sealed class Plan
@@ -33,7 +34,7 @@ namespace DeadlyJenga.DevTools.Editor
         sealed class Route
         {
             public string id, mapId, evidence, mapRelativeTo;
-            public bool flagCarrier;
+            public bool flagCarrier = false;
             public int seed;
             public Waypoint start;
             public Waypoint[] legs;
@@ -99,6 +100,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunInventoryBatch()
         {
             RequireIdleBatch();
+            NpcFixtureEvidence.Begin(Evidence, "NpcRouteInventory");
             WriteInventory(Array.Empty<Route>());
             CompleteBatch(0);
         }
@@ -153,9 +155,10 @@ namespace DeadlyJenga.DevTools.Editor
         {
             var plan = JsonUtility.FromJson<Plan>(json);
             Validate(plan);
+            NpcFixtureEvidence.Begin(Evidence, "NpcRoutes");
             WriteInventory(plan.routes);
             File.WriteAllText(Report, "Desktop solo Game.unity using lobby catalog map selection and real survivor bot movement. One initial placement per case; subsequent legs are continuous.\n");
-            File.WriteAllText(ProjectPath.Report("NpcRoutePlanUsed.json"), json);
+            File.WriteAllText(NpcFixtureEvidence.Output(Evidence, "NpcRoutePlanUsed.json"), json);
             SessionState.SetString(PlanKey, json);
             SessionState.SetInt(IndexKey, 0);
             SessionState.SetInt(FailureKey, 0);
@@ -315,7 +318,7 @@ namespace DeadlyJenga.DevTools.Editor
             initialRespawns = bot.Respawns;
             placed = true;
             ResetDeadline();
-            Log($"CASE {current.id} map={current.mapId} profile=Demo world={Services.World.GetType().Name} seed={current.seed} evidence={current.evidence}");
+            Log($"CASE {current.id} map={current.mapId} scene={session.gameObject.scene.name} mode={MatchChoices.ModeId} profile=normal world={Services.World.GetType().Name} seed={current.seed} evidence={current.evidence}");
         }
 
         static void ResolveLandmarks()
@@ -394,6 +397,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void CompleteBatch(int result)
         {
+            NpcFixtureEvidence.Announce(Evidence, $"end code={result}");
             if (string.IsNullOrEmpty(SessionState.GetString("DJWarm.id", ""))) EditorApplication.Exit(result);
             else File.WriteAllText("Logs/Warm/exit.txt", result.ToString(CultureInfo.InvariantCulture));
         }

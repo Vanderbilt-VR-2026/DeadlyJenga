@@ -16,6 +16,7 @@ namespace DeadlyJenga.DevTools.Editor
     public static class NpcMapReachabilityAudit
     {
         const string Pending = "NpcMapReachabilityAudit.Pending";
+        const string Evidence = "NpcMapReachabilityAudit.Evidence";
         const string Selection = "NpcMapReachabilityAudit.Selection";
         const string Index = "NpcMapReachabilityAudit.Index";
         const string Failed = "NpcMapReachabilityAudit.Failed";
@@ -24,10 +25,13 @@ namespace DeadlyJenga.DevTools.Editor
         const int ColumnsPerFrame = 8;
         const float MinimumCellSize = .55f;
         const float FrameBudgetMs = 3;
-        static string Report => ProjectPath.Report("NpcMapAudit.txt");
-        static string Columns => ProjectPath.Report("NpcMapColumns.csv");
-        static string Nodes => ProjectPath.Report("NpcMapSupports.csv");
-        static string Links => ProjectPath.Report("NpcMapLinks.csv");
+        const int MaximumLinkSamples = 48;
+        const int Seed = 20261202;
+        static string Report => NpcFixtureEvidence.Output(Evidence, "NpcMapAudit.txt");
+        static string Columns => NpcFixtureEvidence.Output(Evidence, "NpcMapColumns.csv");
+        static string Nodes => NpcFixtureEvidence.Output(Evidence, "NpcMapSupports.csv");
+        static string Links => NpcFixtureEvidence.Output(Evidence, "NpcMapLinks.csv");
+        static string Scenario => $"{selected.id},{Seed},{avatar.gameObject.scene.name},{MatchChoices.ModeId}";
         static readonly RaycastHit[] Hits = new RaycastHit[32];
         static readonly Vector2Int[] Adjacent = { Vector2Int.right, Vector2Int.up, Vector2Int.left, Vector2Int.down };
         static IslandLobbyCatalog.Map selected;
@@ -138,12 +142,13 @@ namespace DeadlyJenga.DevTools.Editor
         {
             RequireBatchEditor();
             var catalog = Catalog();
+            NpcFixtureEvidence.Begin(Evidence, "NpcMapAudit");
             File.WriteAllText(Report, "Independent desktop collider samples over actual lobby catalog maps. Sample groups are a diagnostic denominator. Narrow, moving, climb, jump and unsampled paths are unresolved until independently checked.\n");
             foreach (var map in catalog.maps.Where(map => map != null))
                 Append($"CATALOG {map.id} | {map.title} | {(ids.Contains(map.id) ? "requested" : "not requested")} | {map.recommendedMode} | {AssetDatabase.GetAssetPath(map.mapPrefab)}");
-            File.WriteAllText(Columns, "map,xIndex,zIndex,x,z,status,hits,accepted,rejectedSlope,rejectedClearance\n");
-            File.WriteAllText(Nodes, "map,node,xIndex,zIndex,x,y,z,colliderPath,rigidbody,sheltered,nearbyGripDirections,walkProbeGroup\n");
-            File.WriteAllText(Links, "map,sourceNode,destinationNode,status\n");
+            File.WriteAllText(Columns, "map,xIndex,zIndex,x,z,status,hits,accepted,rejectedSlope,rejectedClearance,case,seed,scene,mode\n");
+            File.WriteAllText(Nodes, "map,node,xIndex,zIndex,x,y,z,colliderPath,rigidbody,sheltered,nearbyGripDirections,walkProbeGroup,case,seed,scene,mode\n");
+            File.WriteAllText(Links, "map,sourceNode,destinationNode,status,case,seed,scene,mode\n");
             SessionState.SetString(Selection, string.Join("\n", ids));
             SessionState.SetInt(Index, 0);
             SessionState.SetBool(Failed, false);
@@ -180,6 +185,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 SessionState.SetBool(Pending, false);
                 int code = SessionState.GetBool(Failed, false) ? 1 : 0;
+                NpcFixtureEvidence.Announce(Evidence, $"end code={code}");
                 if (string.IsNullOrEmpty(SessionState.GetString("DJWarm.id", ""))) EditorApplication.Exit(code);
                 else File.WriteAllText("Logs/Warm/exit.txt", code.ToString(CultureInfo.InvariantCulture));
                 return;
@@ -210,6 +216,7 @@ namespace DeadlyJenga.DevTools.Editor
             MatchChoices.ModeId = Mode(map);
             MatchChoices.BotTarget = 0;
             MatchChoices.HandCount = 0;
+            UnityEngine.Random.InitState(Seed);
         }
 
         static void Tick()
@@ -275,7 +282,7 @@ namespace DeadlyJenga.DevTools.Editor
             supportedCells = new List<int>[countX * countZ];
             int rigidBodies = world.Blocks.Count(body => body);
             int kinematic = world.Blocks.Count(body => body && body.isKinematic);
-            Append(FormattableString.Invariant($"MAP {selected.id} scene={avatar.gameObject.scene.name} type={world.GetType().Name} revision={(world as ISyncedWorld)?.Revision} mode={MatchChoices.ModeId} bounds={bounds} grid={countX}x{countZ} cell={cellX:F2}x{cellZ:F2} capsule={radius:F3}/{height:F3} skin={skin:F3} maxStep={step:F3} cosSlope={slope:F3} rigidBodies={rigidBodies} kinematic={kinematic}"));
+            Append(FormattableString.Invariant($"MAP {selected.id} scene={avatar.gameObject.scene.name} type={world.GetType().Name} revision={(world as ISyncedWorld)?.Revision} mode={MatchChoices.ModeId} seed={Seed} bounds={bounds} grid={countX}x{countZ} cell={cellX:F2}x{cellZ:F2} capsule={radius:F3}/{height:F3} skin={skin:F3} maxStep={step:F3} cosSlope={slope:F3} rigidBodies={rigidBodies} kinematic={kinematic}"));
             configured = true;
         }
 
@@ -312,7 +319,7 @@ namespace DeadlyJenga.DevTools.Editor
                 }
             }
             string state = hits == Hits.Length ? "unknown-hit-cap" : hits == 0 ? "unknown-no-hit" : cell.Count == 0 ? "filtered" : "support-sampled";
-            ColumnRows.Add(FormattableString.Invariant($"{selected.id},{x},{z},{origin.x:F4},{origin.z:F4},{state},{hits},{cell.Count},{rejectedSlope-beforeSlope},{rejectedClearance-beforeClearance}"));
+            ColumnRows.Add(FormattableString.Invariant($"{selected.id},{x},{z},{origin.x:F4},{origin.z:F4},{state},{hits},{cell.Count},{rejectedSlope-beforeSlope},{rejectedClearance-beforeClearance},{Scenario}"));
         }
 
         static bool Clearance(Vector3 feet)
@@ -351,7 +358,7 @@ namespace DeadlyJenga.DevTools.Editor
                     if (Mathf.Abs(from.feet.y - Supports[node].feet.y) < Mathf.Abs(from.feet.y - Supports[nearest].feet.y))
                         nearest = node;
                 string result = Probe(from.feet, Supports[nearest].feet);
-                LinkRows.Add($"{selected.id},{index},{nearest},{result}");
+                LinkRows.Add($"{selected.id},{index},{nearest},{result},{Scenario}");
                 if (result == "walk-sampled")
                 {
                     walkProbes++;
@@ -377,7 +384,7 @@ namespace DeadlyJenga.DevTools.Editor
             float rise = to.y - from.y;
             float horizontal = Vector3.ProjectOnPlane(to - from, Vector3.up).magnitude;
             int samples = Mathf.CeilToInt(horizontal / Mathf.Max(.08f, radius * .75f));
-            if (samples > 12) return "unknown-spacing";
+            if (samples > MaximumLinkSamples) return "unknown-spacing";
             if (Mathf.Abs(rise) / Mathf.Max(1, samples) > step)
                 return rise < 0 ? "unknown-drop" : "unknown-ascent";
             float previousHeight = from.y;
@@ -403,7 +410,7 @@ namespace DeadlyJenga.DevTools.Editor
                     var node = Supports[i];
                     var body = node.collider.attachedRigidbody;
                     string motion = !body ? "static" : body.isKinematic ? "kinematic" : "dynamic";
-                    writer.WriteLine(FormattableString.Invariant($"{selected.id},{i},{node.x},{node.z},{node.feet.x:F4},{node.feet.y:F4},{node.feet.z:F4},{Quote(PathOf(node.collider.transform))},{motion},{node.sheltered},{node.gripFaces},{Root(i)}"));
+                    writer.WriteLine(FormattableString.Invariant($"{selected.id},{i},{node.x},{node.z},{node.feet.x:F4},{node.feet.y:F4},{node.feet.z:F4},{Quote(PathOf(node.collider.transform))},{motion},{node.sheltered},{node.gripFaces},{Root(i)},{Scenario}"));
                 }
             }
             File.AppendAllLines(Columns, ColumnRows);
