@@ -2,6 +2,7 @@ Shader "DeadlyJenga/Caldera/Basalt"
 {
     Properties
     {
+        [NoScaleOffset] _Cleavage("Sheared basalt albedo, relief, roughness", 2D) = "gray" {}
         [NoScaleOffset] _RockSurface("Basalt albedo, relief, roughness", 2D) = "gray" {}
     }
     SubShader
@@ -23,6 +24,7 @@ Shader "DeadlyJenga/Caldera/Basalt"
 
             TEXTURE2D(_RockSurface);
             SAMPLER(sampler_RockSurface);
+            TEXTURE2D(_Cleavage);
 
             struct Input
             {
@@ -92,7 +94,7 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 float3 face = normalize(i.normal);
                 float3 p = i.stone * .23 + float3(.37,.12,.71);
-                float3 rock = float3(.087,.059,.083);
+                float3 rock = float3(.065,.062,.070);
                 float fractureHeat = .32;
                 float relief = .17;
                 float roughnessScale = 1;
@@ -138,9 +140,15 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 }
 
                 float3 surface = SampleRockSurface(p, i.localNormal);
-                float3 companion = SampleRockSurface(p * .28 + float3(1.7,6.2,3.9), i.localNormal);
-                surface = lerp(surface, companion, .21);
-                float3 n = ReliefNormal(face, i.world, surface.g, relief);
+                // Select the dominant material plane per flat-shaded face. The sample
+                // stays with the slab when a support is pulled or the deck rotates.
+                float3 axis = abs(i.localNormal);
+                float2 cutUV = axis.y >= max(axis.x,axis.z) ? p.xz : (axis.x > axis.z ? p.zy : p.xy);
+                cutUV += .034 * float2(mineral,noise2(layers*.48));
+                float3 shear = SAMPLE_TEXTURE2D(_Cleavage,sampler_RockSurface,cutUV*1.73).rgb;
+                float reliefMap = surface.g*.32 + shear.g*.68;
+                surface = lerp(surface,shear,.60);
+                float3 n = ReliefNormal(face, i.world, reliefMap, relief*.70);
                 float roughness = saturate(surface.b * roughnessScale);
                 float growth = noise2(layers * float2(.23,.43) + 14);
                 float exposed = smoothstep(.22,.57,surface.g);
@@ -157,17 +165,17 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 edgeDistance += abs(normalize(i.localNormal)) * .65;
                 float bevel = 1-smoothstep(.006,.050,min(edgeDistance.x,min(edgeDistance.y,edgeDistance.z)));
                 float cut = smoothstep(.28,.56,surface.r);
-                float skyLight = saturate(n.y * .52 + .48);
-                float meltLight = (.17 + 2.75 * exp(-max(0, i.world.y - _CalderaLavaLevel) * .085))
-                    * saturate(.29 - n.y * .90);
+                float skyLight = saturate(face.y * .64 + .37);
+                float meltLight = (.16 + 2.38 * exp(-max(0, i.world.y - _CalderaLavaLevel) * .085))
+                    * saturate(.15 - face.y * .98 + .07*(n.y-face.y));
                 meltLight *= .70+.40*noise2(i.world.xz*.057+float2(_Time.y*.026,0));
                 float horizonLight = saturate(dot(n,horizon));
-                float3 light = (float3(.066,.052,.102) + skyLight * float3(.34,.37,.49)) * (.52+.48*exposed)
-                    + keyLight * float3(1.13,.66,.49) + meltLight * float3(2.62,.47,.067)
+                float3 light = (float3(.045,.041,.054) + skyLight * float3(.34,.37,.49)) * (.52+.48*exposed)
+                    + keyLight * float3(1.13,.66,.49) + meltLight * float3(2.54,.27,.047)
                     + horizonLight * float3(.37,.13,.18);
                 float glint = pow(saturate(dot(n, normalize(view + key))), lerp(104,13,roughness));
                 float edge = pow(1-saturate(dot(face,view)),4);
-                float3 reflected = glint * shadow * (.14 - .12 * roughness) * float3(.84,.65,.70)
+                float3 reflected = glint * shadow * (.080 - .069 * roughness) * float3(.84,.65,.70)
                     + (.018 + .042 * (1-roughness)) * edge * light * exposed;
                 float fissure = (1 - smoothstep(.22,.39,surface.g))*smoothstep(.34,.63,mineral);
                 float contact = exp(-max(0,i.world.y - _CalderaLavaLevel) * .48);
@@ -177,13 +185,16 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 float upward = smoothstep(.22,.83,face.y);
                 albedo *= lerp(float3(.61,.58,.64),float3(1.15,1.19,1.24),upward);
                 float3 color = albedo * light * (.48+.69*cleavage) + reflected;
-                color += coolFill * float3(.055,.070,.11) * (cut*.68+bevel*.89) * (.22+.78*shadow);
+                color += coolFill * float3(.029,.035,.047) * (cut*.68+bevel*.89) * (.22+.78*shadow);
                 color *= lerp(.63,1.0,shadow);
-                color += bevel * cut * float3(.27,.069,.022) * meltLight;
+                float lip = smoothstep(.55,.70,shear.g);
+                color += lip * saturate(dot(n,normalize(view+key))) * float3(.027,.032,.038) * shadow;
+                float ember = smoothstep(.11,.30,.50-shear.g)*smoothstep(.45,.72,growth);
+                color += (bevel*.36 + ember)*cut*float3(.70,.061,.004)*meltLight;
                 color += heat * float3(1.82,.28,.022);
                 float ash = calderaAsh(_WorldSpaceCameraPos,i.world);
                 float3 litAsh = lerp(float3(.057,.031,.065),float3(.13,.041,.039),contact);
-                return half4(lerp(color,litAsh,ash*.57),1);
+                return half4(lerp(color,litAsh,ash*.33),1);
             }
             ENDHLSL
         }

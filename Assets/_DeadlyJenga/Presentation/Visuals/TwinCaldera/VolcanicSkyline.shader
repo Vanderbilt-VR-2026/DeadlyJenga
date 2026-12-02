@@ -67,7 +67,7 @@ Shader "DeadlyJenga/Caldera/VolcanicSkyline"
                 float3 surface=SAMPLE_TEXTURE2D(_RockSurface,sampler_RockSurface,strataUV).rgb;
                 float coarse=strata(float2(i.world.x+i.world.z,height*2.7)*.018);
                 float relief=eroded*.72+surface.g*.23+coarse*.16;
-                float reliefStrength=8.3*(1-smoothstep(340,1550,i.dist)*.59)
+                float reliefStrength=4.2*(1-smoothstep(340,1550,i.dist)*.59)
                     *smoothstep(3,21,radialLength);
                 n=ErodedNormal(i.world,n,relief,reliefStrength);
                 float key=saturate(dot(n,float3(-.66,.40,-.63)));
@@ -96,7 +96,10 @@ Shader "DeadlyJenga/Caldera/VolcanicSkyline"
                 rock += floorGlow*float3(.024,.006,.002)*eroded;
                 rock += float3(.042,.049,.070)*key*porosity*eroded;
                 float haze=1-exp(-i.dist*.00073);
-                rock=lerp(rock,float3(.092,.036,.066),haze*.58);
+                // Ash between the map and the outer range veils the high-contrast
+                // gullies behind the crossing while the nearer vents stay distinct.
+                float veil=smoothstep(420,860,i.dist);
+                rock=lerp(rock,float3(.074,.033,.051),max(haze*.55,veil*.86));
                 return half4(lerp(rock,MixFog(rock,i.fog),.20),1);
             }
             ENDHLSL

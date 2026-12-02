@@ -59,13 +59,14 @@ Shader "DeadlyJenga/Caldera/AshPlume"
                     float radial=length(offset);
                     float skip=radial-width*1.52;
                     if(skip>.009){travelled+=max(.006,skip*.62);continue;}
-                    float3 flow=q*16+seed*19;
+                    float3 flow=q*24+seed*19;
                     flow.y-=_Time.y*(.17+seed*.11);
                     float3 warp=float3(cloudNoise(flow*.53+9),cloudNoise(flow*.53+27),cloudNoise(flow*.53-11))-.5;
                     flow+=warp*2.1;
                     float coarse=cloudNoise(flow);
                     float fine=cloudNoise(flow*2.56+.85*coarse);
-                    float fluff=coarse*.60+fine*.28+cloudNoise(flow*5.11)*.12;
+                    float curl=abs(fine*2-1);
+                    float fluff=coarse*.54+curl*.30+cloudNoise(flow*5.11)*.16;
                     // Expanding, overlapping billows round off both the shoulder and the crown.
                     float waist=.014+.065*h;
                     float stem=length(offset)/waist;
@@ -87,7 +88,7 @@ Shader "DeadlyJenga/Caldera/AshPlume"
                     float density=saturate((edge-nearest)*3.4)*smoothstep(-.012,.012,q.y)
                         *(1-smoothstep(.88,1.0,h));
                     float stepSize=lerp(.005,.021,h);
-                    float opacity=1-exp(-density*stepSize/(width*.62));
+                    float opacity=1-exp(-density*stepSize/(width*.32));
                     if(opacity>.001)
                     {
                         if(firstHit<0) firstHit=travelled;
@@ -95,8 +96,8 @@ Shader "DeadlyJenga/Caldera/AshPlume"
                             +float3(coarse-.5,fine-.5,cloudNoise(flow+7)-.5)*1.4);
                         float lightDensity=cloudNoise(flow+sun*1.37);
                         float exposure=saturate(.23+.69*dot(normal,sun)+.83*(fluff-lightDensity));
-                        float3 ash=float3(.029,.028,.043)+exposure*lightColor*float3(.35,.28,.28);
-                        ash+=float3(1.5,.23,.023)*exp(-h*17)*i.shape.w*(.50+.50*coarse);
+                        float3 ash=float3(.012,.013,.020)+pow(exposure,1.7)*lightColor*float3(.21,.21,.24) + saturate(normal.y)*float3(.013,.018,.029);
+                        ash+=float3(1.80,.19,.014)*exp(-h*22)*i.shape.w*(.50+.50*coarse);
                         float haze=1-exp(-distance(i.vent.xyz,_WorldSpaceCameraPos)*.00073);
                         ash=lerp(ash,float3(.092,.036,.066),haze*.58);
                         color+=(1-alpha)*opacity*ash;

@@ -130,7 +130,7 @@ Shader "DeadlyJenga/Caldera/Lava"
                 float cooling = smoothstep(.28,.74,age + .29 * flowRibbons - .36 * opening);
                 float islands = smoothstep(.27,.69,churn*.62 + age*.38 + .12*noise2(moving*.83));
                 float molten = max(cracks * (1 - .68 * cooling), stripped * islands * (.33+.50*warmEdges));
-                float detail = 1-smoothstep(90,340,eye);
+                float detail = 1-smoothstep(135,580,eye);
                 float grain = noise2(moving*3.6);
                 float temperature = .30 + .24*opening + .21*churn + .22*flowRibbons;
                 float2 foam = moving*.7;
@@ -140,15 +140,17 @@ Shader "DeadlyJenga/Caldera/Lava"
                 float bubbleDistance = length(frac(foam)-.5);
                 float pop = (1-smoothstep(.018,.055,abs(bubbleDistance-bubbleRadius)))*(1-pulse);
                 temperature += .14*pop*detail*smoothstep(.47,.75,opening);
-                float3 melt = HeatColor(temperature);
+                float3 melt = HeatColor(temperature)*float3(1.18,.69,.50);
                 float3 crust = float3(.030,.012,.021) * (.55+.66*grain+.47*age);
                 crust += HeatColor(.14+warmEdges*.23) * warmEdges * .22;
                 float3 normal = normalize(i.normal+float3(grain-.5,0,churn-.5)*.18*detail);
                 float3 view = normalize(_WorldSpaceCameraPos-i.world);
                 float glancing = pow(1-saturate(dot(normal,view)),4);
-                crust += glancing * float3(.16,.031,.049);
+                crust += glancing * float3(.060,.020,.028);
                 float3 closeColor = lerp(crust,melt,molten);
-                float3 farColor = lerp(float3(.098,.016,.025),HeatColor(.35+.26*opening),.18+.51*opening);
+                float farThread = smoothstep(.45,.86,flowRibbons*.58+churn*.42);
+                float3 farColor = lerp(float3(.058,.010,.019),HeatColor(.43+.31*opening)*float3(1,.57,.36),
+                    .10 + opening*(.19+.63*farThread));
                 float3 color = lerp(farColor,closeColor,detail);
                 float ash = calderaAsh(_WorldSpaceCameraPos,i.world);
                 color = lerp(color,float3(.19,.048,.053),ash*.26);
@@ -160,7 +162,7 @@ Shader "DeadlyJenga/Caldera/Lava"
                     float3 horizon = SAMPLE_TEXTURE2D_LOD(_SkyPanorama,sampler_SkyPanorama,
                         float2(uv.x,calderaHorizonLatitude),1).rgb;
                     sky = lerp(sky,horizon,calderaHorizonBlend(-view.y));
-                    color = lerp(color,sky*calderaSkyTint(-view.y),smoothstep(160,655,eye));
+                    color = lerp(color,sky*calderaSkyTint(-view.y),smoothstep(260,1150,eye));
                 }
                 return half4(color,1);
             }

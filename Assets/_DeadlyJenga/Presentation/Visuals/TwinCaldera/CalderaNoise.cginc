@@ -39,7 +39,7 @@ float2 calderaSkyUV(float3 direction)
 float3 calderaSkyTint(float elevation)
 {
     float bank = smoothstep(0,.58,elevation);
-    return lerp(float3(.77,.64,.80),float3(.56,.55,.95),bank);
+    return lerp(float3(.94,.58,.54),float3(.40,.36,.53),bank);
 }
 
 float2 calderaWrapGradient(float2 gradient)
