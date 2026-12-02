@@ -34,6 +34,8 @@ namespace DeadlyJenga.CastlePrototype.Editor
         static Vector3[] initial;
         public static void Run() => Start(false, false);
 
+        public static event Action<SphinxJunctionMap,Action<bool,string>> Traverse;
+
         public static void RunPhysicsAudit() => Start(false, false, physicsAudit: true);
 
         public static void RunMatchedReference() => Start(true, false);
@@ -425,12 +427,16 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 }
                 else if(phase==32 && elapsed>3.2f)
                 {
-                    Check(!coach.gameObject.activeSelf && coach.position.y<map.WaterHeight(coach.position),
+                    var endPosition=coach.transform.position;
+                    Log($"Sand drop: active={coach.gameObject.activeSelf}, position={endPosition:F2}, sand={map.WaterHeight(endPosition):F2}, cleanup={map.Center.y-14:F2}");
+                    Check(!coach.gameObject.activeSelf && endPosition.y<map.WaterHeight(endPosition),
                         "Derailed coach falls through open sand and reaches debris cleanup");
                     map.Rebuild(); began=Time.fixedTime; phase=33;
                 }
                 else if(phase==33 && elapsed>5)
                 {
+                    Check(Traverse!=null,"Player traversal checks are registered");
+                    Traverse?.Invoke(map,Check);
                     var restored=Body("Copper Canyon locomotive");
                     Check(restored.isKinematic && Vector3.Distance(restored.position,engineStart)>1,
                         "Reset reassembles and restarts the train after derailment");

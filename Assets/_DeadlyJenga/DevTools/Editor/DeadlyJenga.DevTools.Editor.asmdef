@@ -4,6 +4,7 @@
         "DeadlyJenga.Core",
         "DeadlyJenga.Core.Editor",
         "DeadlyJenga.World",
+        "DeadlyJenga.Maps.Editor",
         "DeadlyJenga.Characters",
         "DeadlyJenga.Presentation",
         "DeadlyJenga.Presentation.Editor",

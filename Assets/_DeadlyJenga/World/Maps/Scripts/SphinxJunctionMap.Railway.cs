@@ -228,7 +228,9 @@ namespace DeadlyJenga.CastlePrototype
         bool Intact(float d)
         {
             int i=Section(d); var span=track[i];
-            return span.gameObject.activeSelf && Vector3.Distance(span.transform.localPosition,seats[i])<.28f && span.transform.up.y>.98f;
+            var expectedRotation=Quaternion.LookRotation(nodes[(i+1)%nodes.Count]-nodes[i]);
+            return span.gameObject.activeSelf && Vector3.Distance(span.transform.localPosition,seats[i])<.28f &&
+                Quaternion.Angle(span.transform.localRotation,expectedRotation)<11.5f;
         }
         bool OnRails(Rigidbody rb)
         {
