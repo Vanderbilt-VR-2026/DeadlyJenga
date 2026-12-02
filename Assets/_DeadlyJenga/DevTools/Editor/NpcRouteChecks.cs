@@ -178,7 +178,7 @@ namespace DeadlyJenga.DevTools.Editor
             Validate(plan);
             NpcFixtureEvidence.Begin(Evidence, "NpcRoutes");
             WriteInventory(plan.routes);
-            File.WriteAllText(Report, "Desktop solo Game.unity using lobby catalog map selection and real survivor bot movement. One initial placement per case; subsequent legs are continuous.\n");
+            File.WriteAllText(Report, "Desktop solo actual lobby catalog scene and real survivor bot movement. One initial placement per case; subsequent legs are continuous.\n");
             File.WriteAllText(NpcFixtureEvidence.Output(Evidence, "NpcRoutePlanUsed.json"), json);
             SessionState.SetString(PlanKey, json);
             SessionState.SetInt(IndexKey, 0);
@@ -223,8 +223,11 @@ namespace DeadlyJenga.DevTools.Editor
                 if (route == null || string.IsNullOrWhiteSpace(route.id) || string.IsNullOrWhiteSpace(route.evidence) ||
                     route.legs == null || route.legs.Length == 0)
                     throw new ArgumentException("Every case needs an ID, independent geometry or player evidence, and at least one leg.");
-                if (!catalog.maps.Any(map => map != null && map.id == route.mapId && map.SupportsMode("demo")))
+                var map = catalog.maps.FirstOrDefault(entry => entry != null && entry.id == route.mapId);
+                if (map == null || !map.SupportsMode("demo"))
                     throw new ArgumentException($"Route {route.id} needs a catalog map that supports Demo.");
+                if (!AssetDatabase.LoadAssetAtPath<SceneAsset>(SceneFor(map)))
+                    throw new ArgumentException($"Route {route.id} cannot load the catalog scene for {route.mapId}.");
                 if (route.flagCarrier)
                     throw new ArgumentException($"Route {route.id} requests flag carrying. This Demo fixture uses normal match rules; exercise actual flag possession in a CTF fixture.");
                 ValidateWaypoint(route.id, route.start);
@@ -259,9 +262,14 @@ namespace DeadlyJenga.DevTools.Editor
         static void OpenGame()
         {
             SessionState.SetBool(FinishedKey, false);
-            EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
+            string mapId = CurrentRoute().mapId;
+            var map = Catalog().maps.First(entry => entry != null && entry.id == mapId);
+            EditorSceneManager.OpenScene(SceneFor(map));
             EditorApplication.EnterPlaymode();
         }
+
+        static string SceneFor(IslandLobbyCatalog.Map map) =>
+            string.IsNullOrWhiteSpace(map.scenePath) ? ProjectPath.Find("Game.unity") : map.scenePath;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void SetMatchChoices()
