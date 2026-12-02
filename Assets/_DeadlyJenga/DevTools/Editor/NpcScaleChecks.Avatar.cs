@@ -24,12 +24,15 @@ namespace DeadlyJenga.DevTools.Editor
         static int activePursuits, peakPursuits, damageEvents;
         static CastleBotBrain pursuitFirst, pursuitSecond;
         static float witnessFirstHealth, witnessSecondHealth, witnessClosest, witnessAt;
-        static int witnessDamage, witnessInitialStrikes;
+        static int witnessDamage, witnessInitialPunches, witnessInitialWeaponUses;
         static bool witnessHasLease;
         static bool PursuitContactObserved => SustainedPursuers.Count > 0 && witnessHasLease && witnessDamage > 0 &&
-            WitnessStrikes > 0 && (pursuitFirst.Motor.Health < witnessFirstHealth || pursuitSecond.Motor.Health < witnessSecondHealth);
-        static int WitnessStrikes => pursuitFirst && pursuitSecond
-            ? pursuitFirst.PunchesAccepted + pursuitSecond.PunchesAccepted - witnessInitialStrikes : 0;
+            (WitnessPunches > 0 || WitnessWeaponUses > 0) &&
+            (pursuitFirst.Motor.Health < witnessFirstHealth || pursuitSecond.Motor.Health < witnessSecondHealth);
+        static int WitnessPunches => pursuitFirst && pursuitSecond
+            ? pursuitFirst.PunchesAccepted + pursuitSecond.PunchesAccepted - witnessInitialPunches : 0;
+        static int WitnessWeaponUses => pursuitFirst && pursuitSecond
+            ? pursuitFirst.WeaponShotsAccepted + pursuitSecond.WeaponShotsAccepted - witnessInitialWeaponUses : 0;
 
         struct Pursuit
         {
@@ -49,7 +52,7 @@ namespace DeadlyJenga.DevTools.Editor
             pursuitFirst = pursuitSecond = null;
             witnessClosest = float.PositiveInfinity;
             witnessAt = -1f;
-            witnessDamage = witnessInitialStrikes = 0;
+            witnessDamage = witnessInitialPunches = witnessInitialWeaponUses = 0;
             witnessHasLease = false;
             GameEvents.Damaged -= ObservePursuitDamage;
             GameEvents.Damaged += ObservePursuitDamage;
@@ -79,7 +82,8 @@ namespace DeadlyJenga.DevTools.Editor
             Physics.SyncTransforms();
             witnessFirstHealth = pursuitFirst.Motor.Health;
             witnessSecondHealth = pursuitSecond.Motor.Health;
-            witnessInitialStrikes = pursuitFirst.PunchesAccepted + pursuitSecond.PunchesAccepted;
+            witnessInitialPunches = pursuitFirst.PunchesAccepted + pursuitSecond.PunchesAccepted;
+            witnessInitialWeaponUses = pursuitFirst.WeaponShotsAccepted + pursuitSecond.WeaponShotsAccepted;
             witnessAt = Time.time;
             File.AppendAllText(Report, FormattableString.Invariant(
                 $"Witness starts 4.25m apart after warmup with 98 ordinary live bots. Teams {pursuitFirst.Motor.Team}/{pursuitSecond.Motor.Team}.\n"));
@@ -132,11 +136,12 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void SavePursuit(IReadOnlyList<CastleBotBrain> bots)
         {
-            int strikes = bots.Sum(bot => bot.PunchesAccepted);
+            int punches = bots.Sum(bot => bot.PunchesAccepted);
+            int weaponUses = bots.Sum(bot => bot.WeaponShotsAccepted);
             bool passed = PursuitContactObserved;
             valid &= passed;
             string result = FormattableString.Invariant(
-                $"{(passed ? "PASS" : "FAIL")} Team Tickets pursuit at 100: peakAttackLeases={peakPursuits} sustainedPursuers={SustainedPursuers.Count} longestSampledProgressSeconds={longestPursuit:F3} acceptedPunches={strikes} botDamageEvents={damageEvents} witnessLease={witnessHasLease} witnessClosestMetres={witnessClosest:F3} witnessPunches={WitnessStrikes} witnessDamageEvents={witnessDamage}.");
+                $"{(passed ? "PASS" : "FAIL")} Team Tickets pursuit at 100: peakAttackLeases={peakPursuits} sustainedPursuers={SustainedPursuers.Count} longestSampledProgressSeconds={longestPursuit:F3} acceptedPunches={punches} acceptedWeaponUses={weaponUses} botDamageEvents={damageEvents} witnessLease={witnessHasLease} witnessClosestMetres={witnessClosest:F3} witnessPunches={WitnessPunches} witnessWeaponUses={WitnessWeaponUses} witnessDamageEvents={witnessDamage}.");
             File.AppendAllText(Report, result + "\n");
             Debug.Log(result);
         }
