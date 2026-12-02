@@ -1,6 +1,7 @@
 using Unity.Profiling;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Pool;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 
@@ -317,11 +318,13 @@ namespace DeadlyJenga.CastleBots
         {
             stage=default;if(!BotPlanningBudget.TrySense(bot.PlanningOwner,bot.Population.Bots.Count))return false;
             var graph=Geometry(bot.Population.Session.world);var feet=bot.transform.position;
-            var candidates=new List<CastleBotLanding>();
+            using var candidateLease = ListPool<CastleBotLanding>.Get(out var candidates);
+            float maximumRise = bot.Motor.jumpHeight + bot.Motor.vaultMaxRise - .15f;
+            float maximumDistance = Mathf.Clamp(bot.Population.Session.world.PlayableBounds.size.magnitude * .6f, 30, 80);
             foreach(var node in graph.nodes)
             {
                 var p=node.Point;float rise=p.y-feet.y;float distance=Vector3.ProjectOnPlane(p-feet,Vector3.up).magnitude;
-                if(rise<.6f||rise>bot.Motor.jumpHeight+bot.Motor.vaultMaxRise-.15f||distance<3||distance>Mathf.Clamp(bot.Population.Session.world.PlayableBounds.size.magnitude*.6f,30,80))continue;
+                if(rise<.6f||rise>maximumRise||distance<3||distance>maximumDistance)continue;
                 bool visited=false;foreach(var old in recent)if((old-p).sqrMagnitude<9){visited=true;break;}if(visited)continue;
                 var candidate=node;candidate.score=distance+Vector3.ProjectOnPlane(destination-p,Vector3.up).magnitude;candidates.Add(candidate);
             }
@@ -353,7 +356,7 @@ namespace DeadlyJenga.CastleBots
         static bool AscendingCorridor(CastleBotBrain bot,Snapshot graph,Vector3 start,Vector3 destination)
         {
             var cursor=start;float required=Mathf.Min(destination.y-.2f,start.y+5.5f);
-            var options=new List<CastleBotLanding>();
+            using var optionLease = ListPool<CastleBotLanding>.Get(out var options);
             for(int step=0;step<3;step++)
             {
                 options.Clear();var cell=Cell(cursor);
@@ -411,7 +414,7 @@ namespace DeadlyJenga.CastleBots
                     }
                 }
             }
-            var lower=new List<CastleBotLanding>();
+            using var lowerLease = ListPool<CastleBotLanding>.Get(out var lower);
             float maximumDrop=CastleBotNavigation.MaximumDrop(bot.Motor,true);
             foreach(var node in graph.nodes)
             {
@@ -422,7 +425,8 @@ namespace DeadlyJenga.CastleBots
                 lower.Add(candidate);
             }
             lower.Sort((a,b)=>a.score.CompareTo(b.score));
-            var launchPoints=new List<Vector3>{feet};
+            using var launchLease = ListPool<Vector3>.Get(out var launchPoints);
+            launchPoints.Add(feet);
             var feetCell=Cell(feet);
             for(int x=-3;x<=3;x++)for(int y=-1;y<=1;y++)for(int z=-3;z<=3;z++)
             {
@@ -435,7 +439,7 @@ namespace DeadlyJenga.CastleBots
                 }
             }
             int links=0;
-            var inspected=new List<Vector3>(12);
+            using var inspectedLease = ListPool<Vector3>.Get(out var inspected);
             int candidatesChecked=0;
             foreach(var candidate in lower)
             {
