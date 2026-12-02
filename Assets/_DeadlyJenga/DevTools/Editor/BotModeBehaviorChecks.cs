@@ -21,7 +21,7 @@ namespace DeadlyJenga.DevTools.Editor
         const string Key="BotModeBehaviorChecks";
         [Serializable] public sealed class Request
         {
-            public int bots=10,maxSeconds=300;
+            public int bots=10,maxSeconds=300,waveSeed;
             public bool ascentFixture, mysteryInteractions, liveWave, waveAtSpawnHeight, liveFire;
             public GameModeKind[] modes={GameModeKind.Demo,GameModeKind.Survival,GameModeKind.KingOfHill,GameModeKind.BlockControl,GameModeKind.TeamTickets,GameModeKind.Infection,GameModeKind.MurderMystery,GameModeKind.CaptureFlag};
         }
@@ -55,13 +55,14 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunSurvivalWaveBatch() => RunModeBatch(GameModeKind.Survival,true);
         public static void RunSurvivalHighWaveBatch() => RunModeBatch(GameModeKind.Survival,true,true);
 
+        public static void RunSeededSurvivalWaveBatch() => RunModeBatch(GameModeKind.Survival,true,true,waveSeed:20261202);
         public static void RunSurvivalFireBatch() => RunModeBatch(GameModeKind.Survival,liveFire:true);
 
-        static void RunModeBatch(GameModeKind mode,bool liveWave=false,bool waveAtSpawnHeight=false,bool liveFire=false)
+        static void RunModeBatch(GameModeKind mode,bool liveWave=false,bool waveAtSpawnHeight=false,bool liveFire=false,int waveSeed=0)
         {
             if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Use an idle batch editor for a single-mode acceptance run.");
-            Begin(new Request { bots = 6, maxSeconds = 100, modes = new[] { mode }, liveWave=liveWave, waveAtSpawnHeight=waveAtSpawnHeight, liveFire=liveFire },true);
+            Begin(new Request { bots = 6, maxSeconds = 100, modes = new[] { mode }, liveWave=liveWave, waveAtSpawnHeight=waveAtSpawnHeight, liveFire=liveFire, waveSeed=waveSeed },true);
         }
 
         static void Begin(Request input,bool singleModeBatch=false)
@@ -168,7 +169,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 case GameModeKind.Demo:return session.Bots().Bots.Any(b=>b.TravelDistance>4);
                 case GameModeKind.Survival:return (!request.liveFire || fireEscaped && fireActor && fireActor.Motor.Alive && fireActor.Respawns==0) && (!request.liveWave || waveEnded && escapedWave.Any(bot=>bot && bot.Motor.Alive && bot.Respawns==0 &&
-                    (!request.waveAtSpawnHeight || waveTrials[bot].ReducedPeak))) &&
+                    (!request.waveAtSpawnHeight || waveTrials[bot].ReducedPeak && !waveCohort.Values.Any(member=>member.LeftDryGround)))) &&
                     frame.players.Any(p=>p.bot&&p.alive&&p.survivalSeconds>=20);
                 case GameModeKind.KingOfHill:return maxHill>=1;
                 case GameModeKind.BlockControl:return owned>=2&&frame.teams.Any(t=>t.points>1);
@@ -246,7 +247,7 @@ namespace DeadlyJenga.DevTools.Editor
             if(request.liveWave)
             {
                 waveLaunched=waveObserved=waveEnded=false;
-                waveTrials.Clear();escapedWave.Clear();
+                waveTrials.Clear();waveCohort.Clear();escapedWave.Clear();
                 waveExposed.Clear();wavePushed.Clear();peakWaveSurface=float.NegativeInfinity;
                 if(!session.Modes.Rules.deathEnabled)throw new InvalidOperationException("Survival wave requires normal death rules.");
             }
@@ -318,6 +319,14 @@ namespace DeadlyJenga.DevTools.Editor
             public bool witnessedBeforePush;
             public bool ReducedPeak => witnessedBeforePush && originalPeak-actualPeak>=.25f;
         }
+        sealed class WaveMember
+        {
+            public Bounds launchBody;
+            public float stationaryPeak,actualPeak,beforePushPeak;
+            public bool commanded;
+            public bool LeftDryGround => commanded && stationaryPeak<=.01f && beforePushPeak>=.25f;
+        }
+        static readonly Dictionary<CastleBotBrain,WaveMember> waveCohort=new();
         static readonly Dictionary<CastleBotBrain,WaveTrial> waveTrials=new();
         static readonly HashSet<CastleBotBrain> escapedWave=new();
         static readonly HashSet<CastleBotBrain> waveExposed=new(),wavePushed=new();
@@ -350,13 +359,19 @@ namespace DeadlyJenga.DevTools.Editor
             var world=Services.World;
             float high=session.Bots().Bots.Max(bot=>bot.transform.position.y);
             float requested=parameters[height].Clamp(high-world.WaterHeight(world.Center)+5);
+            var randomState=UnityEngine.Random.state;
             try
             {
+                if(request.waveSeed!=0)UnityEngine.Random.InitState(request.waveSeed);
                 demo.SetDisasterValue(index,height,requested);
                 File.AppendAllText(Report,$"CHALLENGE normal spawn high Y={high:F2}, chosen wave height={requested:F2}, original setting={original:F2}.\n");
                 return demo.LaunchDisaster(index);
             }
-            finally {demo.SetDisasterValue(index,height,original);}
+            finally
+            {
+                if(request.waveSeed!=0)UnityEngine.Random.state=randomState;
+                demo.SetDisasterValue(index,height,original);
+            }
         }
         static void ObserveWave()
         {
@@ -368,6 +383,9 @@ namespace DeadlyJenga.DevTools.Editor
                 while(index<demo.DisasterCount && !string.Equals(demo.DisasterLabel(index),"Tsunami",StringComparison.OrdinalIgnoreCase))index++;
                 if(index==demo.DisasterCount)throw new InvalidOperationException("Live tsunami unavailable on Survival map.");
                 waveLaunched=true;
+                foreach(var bot in session.Bots().Bots)
+                    if(bot && bot.Motor.Alive && bot.Respawns==0)
+                        waveCohort.Add(bot,new WaveMember{launchBody=bot.Motor.Capsule.bounds});
                 File.AppendAllText(Report,"LIVE WAVE "+LaunchWave(demo,index)+"; death enabled; ordinary spawns and motor input.\n");
             }
             bool active=false;
@@ -375,6 +393,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 var wave=source.Wave;
                 if(!wave.active)continue;
+                if(!waveObserved)File.AppendAllText(Report,$"WAVE direction={wave.direction:F4} width={wave.width:F2} depth={wave.depth:F2} heading seed={request.waveSeed} (0 uses ordinary random heading).\n");
                 active=true;
                 peakWaveSurface=Mathf.Max(peakWaveSurface,wave.waterHeight+wave.height);
             }
@@ -384,12 +403,29 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     waveEnded=true;
                     File.AppendAllText(Report,$"WAVE ENDED peak surface Y={peakWaveSurface:F2}, exposed actors={waveExposed.Count}, exposed actors commanding escape={waveTrials.Count}, actors pushed={wavePushed.Count}, actors reaching lower risk before a push={escapedWave.Count}\n");
+                    foreach(var entry in waveCohort)
+                    {
+                        var member=entry.Value;
+                        File.AppendAllText(Report,$"COHORT launch={member.launchBody.center:F2} stationary peak={member.stationaryPeak:F3} actual peak={member.actualPeak:F3} commanded={member.commanded} pre-push peak after command={member.beforePushPeak:F3} left dry ground={member.LeftDryGround}\n");
+                    }
                     foreach(var trial in waveTrials.Values)
                         File.AppendAllText(Report,$"WATER actor={trial.actorId} stationary peak={trial.originalPeak:F3} actual peak={trial.actualPeak:F3} reduced before push={trial.witnessedBeforePush} reduced peak={trial.ReducedPeak}\n");
                 }
                 return;
             }
             waveObserved=true;
+            foreach(var entry in waveCohort)
+            {
+                var member=entry.Value;
+                member.stationaryPeak=Mathf.Max(member.stationaryPeak,Submersion(member.launchBody));
+                var bot=entry.Key;
+                if(!bot || !bot.Motor.Alive || bot.Respawns!=0)continue;
+                float actual=Submersion(bot.Motor.Capsule.bounds);
+                member.actualPeak=Mathf.Max(member.actualPeak,actual);
+                if(wavePushed.Contains(bot))continue;
+                if(bot.CurrentAction==BotActionKind.Evade && bot.DesiredSpeed>.1f)member.commanded=true;
+                if(member.commanded)member.beforePushPeak=Mathf.Max(member.beforePushPeak,actual);
+            }
             foreach(var bot in session.Bots().Bots)
             {
                 if(!bot || !bot.Motor.Alive || bot.Respawns!=0)continue;
