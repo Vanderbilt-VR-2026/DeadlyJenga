@@ -45,6 +45,7 @@ namespace DeadlyJenga.DevTools.Editor
         sealed class Waypoint
         {
             public string region, supportPathSuffix, supportNameEnding, supportAncestorPrefix;
+            [NonSerialized] public Collider resolvedSupport;
             public Vector3 feet;
             public float radius, verticalTolerance, seconds;
         }
@@ -428,10 +429,14 @@ namespace DeadlyJenga.DevTools.Editor
                 float tolerance = waypoint.verticalTolerance;
                 int mask = checkCourse ? TraversalCollision.Mask : (1 << Layers.Surface) | (1 << Layers.Block);
                 if (!Physics.Raycast(waypoint.feet + Vector3.up * tolerance, Vector3.down, out var hit, tolerance * 2,
-                        mask, QueryTriggerInteraction.Ignore) ||
-                    (checkCourse ? !HasAncestor(hit.transform, waypoint.supportAncestorPrefix) :
-                        !hit.collider.name.EndsWith(waypoint.supportNameEnding, StringComparison.Ordinal)))
-                    throw new InvalidOperationException($"Independent support probe for {waypoint.region} missed the expected collider at {waypoint.feet}.");
+                        mask, QueryTriggerInteraction.Ignore))
+                    throw new InvalidOperationException($"Independent support ray for {waypoint.region} hit nothing at {waypoint.feet}.");
+                Transform owner = hit.transform;
+                if (checkCourse && Climbables.TryGet(hit.collider, out var climbable) && climbable.Body)
+                    owner = climbable.Body.transform;
+                if (checkCourse ? !HasAncestor(owner, waypoint.supportAncestorPrefix) :
+                    !hit.collider.name.EndsWith(waypoint.supportNameEnding, StringComparison.Ordinal))
+                    throw new InvalidOperationException($"Independent support probe for {waypoint.region} at {hit.point:F3} hit {HierarchyPath(hit.transform)} owned by {HierarchyPath(owner)}.");
                 if (checkCourse)
                 {
                     var motor = bot.Motor;
@@ -440,7 +445,8 @@ namespace DeadlyJenga.DevTools.Editor
                     var upper = hit.point + Vector3.up * (motor.StandingHeight - radius + .03f);
                     if (hit.normal.y < .9f || Physics.CheckCapsule(lower, upper, radius, mask, QueryTriggerInteraction.Ignore))
                         throw new InvalidOperationException($"Independent stance check blocked for {waypoint.region} at {hit.point}.");
-                    Log($"SUPPORT {current.id} region={waypoint.region} feet={hit.point:F3} collider={HierarchyPath(hit.transform)}");
+                    Log($"SUPPORT {current.id} region={waypoint.region} feet={hit.point:F3} collider={HierarchyPath(hit.transform)} owner={HierarchyPath(owner)}");
+                    waypoint.resolvedSupport = hit.collider;
                 }
                 waypoint.feet.y = hit.point.y;
                 waypoint.supportPathSuffix = HierarchyPath(hit.collider.transform);
@@ -460,6 +466,7 @@ namespace DeadlyJenga.DevTools.Editor
             Vector3 separation = runner.transform.position - waypoint.feet;
             if (Mathf.Abs(separation.y) > waypoint.verticalTolerance ||
                 separation.x * separation.x + separation.z * separation.z > waypoint.radius * waypoint.radius) return false;
+            if (waypoint.resolvedSupport) return runner.Motor.StandingSurface == waypoint.resolvedSupport;
             string path = HierarchyPath(runner.Motor.StandingSurface.transform);
             return path.Equals(waypoint.supportPathSuffix, StringComparison.Ordinal) ||
                 path.EndsWith("/" + waypoint.supportPathSuffix, StringComparison.Ordinal);
