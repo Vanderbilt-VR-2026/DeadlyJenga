@@ -228,7 +228,9 @@ namespace DeadlyJenga.DevTools.Editor
             if (Time.time >= nextActorTrace)
             {
                 nextActorTrace = Time.time + .5f;
-                File.AppendAllText(ActorTrace, FormattableString.Invariant($"{selected.id}/{trial.originKind}/{trial.stratum} time={Time.time - routeStarted:F3} feet={runner.transform.position:F3} destination={goal.feet:F3} closest={closestDistance:F3} grounded={runner.Motor.Grounded} intent={runner.Intent} routeFailures={runner.RouteFailures} recoveries={runner.Recoveries}\n"));
+                string traceKey = trial.exhaustiveKey ?? $"{selected.id}/{trial.originKind}/{trial.stratum}";
+                string support = runner.Motor.StandingSurface ? PathOf(runner.Motor.StandingSurface.transform) : "none";
+                File.AppendAllText(ActorTrace, FormattableString.Invariant($"{traceKey} time={Time.time - routeStarted:F3} feet={runner.transform.position:F3} destination={goal.feet:F3} trip={runner.TripDestination:F3} objective={runner.ObjectiveId} closest={closestDistance:F3} grounded={runner.Motor.Grounded} support={support} intent={runner.Intent} routeChange={runner.LastRouteChange} routeFailures={runner.RouteFailures} recoveries={runner.Recoveries}\n"));
             }
             if (Time.time - routeStarted >= trial.seconds)
             {

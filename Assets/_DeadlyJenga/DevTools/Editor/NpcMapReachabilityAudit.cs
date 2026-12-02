@@ -24,7 +24,7 @@ namespace DeadlyJenga.DevTools.Editor
         const string Actors = "NpcMapReachabilityAudit.Actors";
         const string BatchStarted = "NpcMapReachabilityAudit.BatchStarted";
         const int ColumnsPerAxis = 24;
-        const int ColumnsPerFrame = 8;
+        const int ColumnsPerFrame = 64;
         const float MinimumCellSize = .55f;
         const float FrameBudgetMs = 3;
         const int MaximumLinkSamples = 48;
@@ -45,7 +45,7 @@ namespace DeadlyJenga.DevTools.Editor
         static int countX, countZ, column, edgeNode, mask, rejectedSlope, rejectedClearance, emptyColumns, overflowColumns;
         static int walkProbes, unresolvedLinks;
         static double began;
-        static bool configured;
+        static bool configured, geometryOutputSaved;
         static bool actorPhase, actorCases;
         static readonly List<Support> Supports = new List<Support>(1024);
         static List<int>[] supportedCells;
@@ -69,6 +69,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if (state == PlayModeStateChange.EnteredPlayMode)
                 {
                     configured = false;
+                    geometryOutputSaved = false;
                     actorPhase = false;
                     actorCases = SessionState.GetBool(Actors, false);
                     began = EditorApplication.timeSinceStartup;
@@ -273,12 +274,17 @@ namespace DeadlyJenga.DevTools.Editor
                 while (column == supportedCells.Length && edgeNode < Supports.Count && elapsed.Elapsed.TotalMilliseconds < FrameBudgetMs)
                     ProbeConnections(edgeNode++);
                 if (column < supportedCells.Length || edgeNode < Supports.Count) return;
-                Save();
+                SaveGeometry(true);
                 if (actorCases && BeginActorTrials()) actorPhase = true;
                 else FinishMap();
             }
             catch (Exception error)
             {
+                if (configured && !geometryOutputSaved)
+                {
+                    try { SaveGeometry(false); }
+                    catch (Exception outputError) { Append($"UNRESOLVED partial geometry output: {outputError.Message}"); }
+                }
                 Append($"UNRESOLVED {Requested()[SessionState.GetInt(Index, 0)]}: {error}");
                 SessionState.SetBool(Failed, true);
                 FinishMap();
@@ -440,7 +446,7 @@ namespace DeadlyJenga.DevTools.Editor
             return "walk-sampled";
         }
 
-        static void Save()
+        static void SaveGeometry(bool complete)
         {
             using (var writer = File.AppendText(Nodes))
             {
@@ -453,10 +459,24 @@ namespace DeadlyJenga.DevTools.Editor
                 }
             }
             File.AppendAllLines(Columns, ColumnRows);
+            if (!complete)
+            {
+                using var columns = File.AppendText(Columns);
+                for (int i = ColumnRows.Count; i < supportedCells.Length; i++)
+                {
+                    int x = i % countX;
+                    int z = i / countX;
+                    float worldX = bounds.min.x + (x + .5f) * cellX;
+                    float worldZ = bounds.min.z + (z + .5f) * cellZ;
+                    columns.WriteLine(FormattableString.Invariant($"{selected.id},{x},{z},{worldX:F4},{worldZ:F4},unknown-budget,0,0,0,0,{Scenario}"));
+                }
+            }
             File.AppendAllLines(Links, LinkRows);
+            geometryOutputSaved = true;
             int groups = Enumerable.Range(0, Supports.Count).Select(Root).Distinct().Count();
             int sheltered = Supports.Count(node => node.sheltered);
-            Append($"SAMPLED {selected.id} columns={column} hitCap={overflowColumns} noHit={emptyColumns} slopeOrWaterExclusions={rejectedSlope} clearanceExclusions={rejectedClearance} supports={Supports.Count} weakWalkProbeGroups={groups} sheltered={sheltered} outdoor={Supports.Count-sheltered} supportsWithNearbyGrip={Supports.Count(node => node.gripFaces>0)} directedWalkProbes={walkProbes} unresolvedNeighborProbes={unresolvedLinks}");
+            Append($"{(complete ? "SAMPLED" : "PARTIAL")} {selected.id} columns={ColumnRows.Count} unknownBudgetColumns={supportedCells.Length - ColumnRows.Count} hitCap={overflowColumns} noHit={emptyColumns} slopeOrWaterExclusions={rejectedSlope} clearanceExclusions={rejectedClearance} supports={Supports.Count} weakWalkProbeGroups={groups} sheltered={sheltered} outdoor={Supports.Count-sheltered} supportsWithNearbyGrip={Supports.Count(node => node.gripFaces>0)} directedWalkProbes={walkProbes} unresolvedNeighborProbes={unresolvedLinks} supportSourcesNotProbed={Supports.Count - edgeNode}");
+            if (!complete) return;
             if (exhaustiveSelection?.tikiPier == true)
             {
                 var layout = (world as Component)?.transform.Find("Collision");
