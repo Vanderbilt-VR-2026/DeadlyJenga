@@ -75,11 +75,11 @@ namespace DeadlyJenga.Presentation
             view.shell = PickupPart(view.orb, "Pickup bubble shell", BubbleSphere, CandyPickupArt.Bubble);
             view.shell.transform.localScale = Vector3.one * (radius * 2);
             view.core = PickupPart(view.orb, "Pickup sugar lattice", CandyPickupArt.Lattice, CandyPickupArt.Sparkle).transform;
-            view.core.localScale = Vector3.one * (radius * .9f);
+            view.core.localScale = Vector3.one * (radius * .78f);
 
-            view.spinA = PickupComet(view.orb, CandyPickupArt.CometCyan, radius * .93f);
+            view.spinA = PickupComet(view.orb, CandyPickupArt.CometCyan, radius * .72f);
             view.tiltA = Quaternion.Euler(24, 0, 10);
-            view.spinB = PickupComet(view.orb, CandyPickupArt.CometPink, radius * .86f);
+            view.spinB = PickupComet(view.orb, CandyPickupArt.CometPink, radius * .64f);
             view.tiltB = Quaternion.Euler(-38, 50, -20);
 
             var sparkles = IdleSparkles(view.orb, "Pickup sugar sparkles", 36, 18, new Vector2(1.2f, 2.4f),
@@ -167,6 +167,14 @@ namespace DeadlyJenga.Presentation
             pickupBlock ??= new MaterialPropertyBlock();
             float glow = focused ? 1.55f : 1;
             bool jump = view.look == PickupLook.Jump;
+            if (view.look == PickupLook.Weapon)
+            {
+                // The orbit ribbons and lattice read as a second outline against the dropped bubble.
+                bool showAccents = !view.dropped;
+                view.spinA.gameObject.SetActive(showAccents);
+                view.spinB.gameObject.SetActive(showAccents);
+                view.core.gameObject.SetActive(showAccents);
+            }
             if (view.shell)
             {
                 var high = jump ? CandyPickupArt.Magenta : view.dropped ? DroppedColor : CandyPickupArt.Cyan;
@@ -203,6 +211,7 @@ namespace DeadlyJenga.Presentation
             if (!view.orb.gameObject.activeSelf) return;
             if (view.look == PickupLook.Weapon)
             {
+                if (view.dropped) return;
                 view.spinA.localRotation = view.tiltA * Quaternion.Euler(0, -time * 95 - id * 37, 0);
                 view.spinB.localRotation = view.tiltB * Quaternion.Euler(0, -time * 68 + id * 53, 0);
                 view.core.localRotation = Quaternion.Euler(0, time * 6, 0);
