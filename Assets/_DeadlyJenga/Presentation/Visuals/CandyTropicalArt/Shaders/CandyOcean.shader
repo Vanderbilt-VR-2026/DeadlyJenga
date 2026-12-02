@@ -12,7 +12,9 @@ Shader "Candy Tropical/Ocean"
         _Speed("Ripple flow",Float)=.42
         _Glints("Sun sparkle",Range(0,1))=.3
         _Shine("Candy gloss",Range(0,1))=.85
+        _OffshoreFade("Offshore atmospheric fade",Range(0,1))=0
         _SurfaceCalm("Reflection ripple damping",Range(0,1))=0
+        _PanoramaSun("Painted sun direction and reflection strength",Vector)=(0,1,0,0)
         _FoamStrength("Gentle crest foam",Range(0,1))=.2
         _WaveHeight("Wave height (metres)",Range(0,.5))=.32
         _WaveSpeed("Rolling wave speed",Range(0,2))=.9
@@ -68,7 +70,8 @@ Shader "Candy Tropical/Ocean"
             float4x4 _CoastReflectionVP;
             float3 _CoastSun;
             float _RippleScale,_Speed,_Glints,_Shine,_FoamStrength;
-            float _SurfaceCalm;
+            float _SurfaceCalm,_OffshoreFade;
+            float4 _PanoramaSun;
             float4 _SurgeOrigin, _SurgeDirection;
             float _SurgeWidth, _SurgeDepth, _SurgeHeight;
             float _WaveHeight,_WaveSpeed,_WaveChop,_WaveExtent,_Submersion,_SandTop,_SandDepth,_Plateau,_WaterHeight,_HasTerrain,_CoastalDetail;
@@ -370,7 +373,18 @@ Shader "Candy Tropical/Ocean"
                     color+=sky*(sheen*(.055+.05*fresnel)+brightCrest*.025)*_Shine*deep;
                     spec+=pow(nh,20)*_Glints*.13;
                 }
-                color+=light.color*spec*_Shine*light.shadowAttenuation;
+                // The painted sunset supplies the direct reflection on the Extinction Event tar.
+                color+=light.color*spec*_Shine*light.shadowAttenuation*(1-.92*_OffshoreFade);
+                if (_PanoramaSun.w > 0 && !pool)
+                {
+                    // Reflect the visible disc in the painted sky using the animated water normal.
+                    float3 sunDir=normalize(_PanoramaSun.xyz);
+                    float heading=dot(reflected.xz,sunDir.xz)/max(.001,length(reflected.xz)*length(sunDir.xz));
+                    float band=exp2(-140*(1-saturate(heading))-38*abs(reflected.y-sunDir.y));
+                    float haze=(1-smoothstep(.015,.21,view.y))*smoothstep(40,260,distanceToEye);
+                    color=lerp(color,_Horizon.rgb,haze*.37);
+                    color+=float3(1,.43,.095)*band*_PanoramaSun.w*light.shadowAttenuation;
+                }
                 // No thresholded white speckles or repeating crossed sparkle pattern.
                 float foam=pool?0:CandySurgeWhitecaps(i.world.xz);
                 if(!pool&&_CoastalDetail>.5)
@@ -391,6 +405,14 @@ Shader "Candy Tropical/Ocean"
                 }
                 color=MixFog(color,i.fog);
                 float alpha=lerp(.19,.99,deep);alpha=max(alpha,saturate(fresnel*.82+foam));
+                if (_OffshoreFade > 0 && !pool)
+                {
+                    // The panorama carries the distant sea beyond the mesh and camera clip.
+                    float depthToEye=-TransformWorldToView(i.world).z;
+                    float offshore=max(smoothstep(100,285,distanceToEye),
+                        smoothstep(.60,.94,depthToEye/_ProjectionParams.z));
+                    alpha*=1-_OffshoreFade*offshore;
+                }
                 if(pool)alpha*=poolEdge*_SoakingPool.z;
                 return half4(color,alpha);
             }

@@ -45,7 +45,33 @@ namespace DeadlyJenga.CandyAudio.Editor
             AddDirect(entries, CandyDirectAudio.Lobby, "Lobby / Ready Set Splash", "Music / Menus", "CandyLobbyMusic",
                 "Loops while the local player is present in the lobby. Pauses when the player leaves for the match.", "CandyMenuMusic/ReadySetSplash-Lobby");
             AddDirect(entries, CandyDirectAudio.Gulls, "Marina gull calls", "Map ambience / Marina", "MarinaGullAmbience",
-                "Marina-only calls from four positions. First call after 5 seconds, then roughly every 13–21 seconds while the local player is in the lobby.", "CandyAudio/MarinaGullCalls");
+                "Marina-only calls from four positions. First call after 5 seconds, then roughly every 13–21 seconds while the local player is in the lobby.", "CandyAudio/MarinaGullCalls", CandyBus.Ambience, false);
+            entries.Add(new CandySoundEntry {
+                id = CandyDirectAudio.BlackwaterCall, direct = true, title = "Spinosaurus territorial call",
+                category = "Map ambience / Extinction Event", symbol = "FossilBasinSwimmer.SamplePose",
+                trigger = "From the muzzle as the swimming animal rears and opens its jaw, once per patrol.",
+                fallback = () => new CandyAudioCue { sound = CandyDirectAudio.BlackwaterCall, bus = CandyBus.Ambience,
+                    volume = 1, pitch = Vector2.one, variants = new[] { AssetDatabase.LoadAssetAtPath<AudioClip>(
+                        AssetDatabase.GUIDToAssetPath("97ea9652c205411b93fc8ed3cb13280a")) } }
+            });
+
+            AddDirect(entries, CandyDirectAudio.EstuarineAir, "Dusk canopy and birdsong", "Map ambience / Extinction Event",
+                "ExtinctionSoundscape.Update", "Palm rustle, soft coos and short canopy whistles above the shore.", "CandyAudio/Extinction/Dusk air", CandyBus.Ambience, true);
+            AddDirect(entries, CandyDirectAudio.TarShore, "Tar at the footings", "Map ambience / Extinction Event",
+                "ExtinctionSoundscape.Update", "Gentle overlapping laps and droplets at the three low shore stations.", "CandyAudio/Extinction/Tar shore", CandyBus.Ambience, true);
+            AddDirect(entries, CandyDirectAudio.IslandCalls, "Offshore answering calls", "Map ambience / Extinction Event",
+                "ExtinctionSoundscape.Update", "Hollow low calls and a high answering whistle rotate between the three Jurassic islands.", "CandyAudio/Extinction/Island antiphony", CandyBus.Ambience, false);
+            AddDirect(entries, CandyDirectAudio.BlackwaterEntry, "Spinosaurus water entry", "Map ambience / Extinction Event",
+                "ExtinctionSoundscape.WaterEntry", "The snout or chest enters the water at speed.", "CandyAudio/Extinction/Blackwater entry", CandyBus.Ambience, false);
+
+            AddDirect(entries, CandyDirectAudio.SpinoSnort, "Spino surfacing snort", "Map ambience / Extinction Event",
+                "FossilBasinSwimmer.SamplePose", "Muzzle clears the surface.", "CandyAudio/Extinction/Spino surfacing snort", CandyBus.Ambience, false);
+            AddDirect(entries, CandyDirectAudio.SpinoRake, "Spino claw rake", "Map ambience / Extinction Event",
+                "FossilBasinSwimmer.SamplePose", "A claw strokes through the surface.", "CandyAudio/Extinction/Spino claw rake", CandyBus.Ambience, false);
+            AddDirect(entries, CandyDirectAudio.SpinoWake, "Spino sail wake", "Map ambience / Extinction Event",
+                "FossilBasinSwimmer.SamplePose", "Quiet wake during fin-only swimming.", "CandyAudio/Extinction/Spino sail wake", CandyBus.Ambience, true);
+            AddDirect(entries, CandyDirectAudio.SpinoLaunch, "Spino breach launch", "Map ambience / Extinction Event",
+                "FossilBasinSwimmer.SamplePose", "Underwater thrust before the breach.", "CandyAudio/Extinction/Spino breach launch", CandyBus.Ambience, false);
 
             foreach (EquipmentKind kind in Enum.GetValues(typeof(EquipmentKind)))
             {
@@ -166,11 +192,11 @@ namespace DeadlyJenga.CandyAudio.Editor
             Add("stamina", "empty", "The local survivor reaches stamina exhaustion.", "CandyPlayerAudio.ObserveStamina");
         }
 
-        static void AddDirect(List<CandySoundEntry> entries, CandySound id, string title, string category, string symbol, string trigger, string resource)
+        static void AddDirect(List<CandySoundEntry> entries, CandySound id, string title, string category, string symbol, string trigger, string resource, CandyBus bus = CandyBus.Music, bool loop = true)
         {
             entries.Add(new CandySoundEntry { id = id, title = title, category = category, symbol = symbol, direct = true, trigger = trigger,
                 fallback = () => new CandyAudioCue { sound = id, variants = new[] { Resources.Load<AudioClip>(resource) }, volume = 1,
-                    pitch = Vector2.one, bus = id == CandyDirectAudio.Gulls ? CandyBus.Ambience : CandyBus.Music, loop = id != CandyDirectAudio.Gulls } });
+                    pitch = Vector2.one, bus = bus, loop = loop } });
         }
         static void AddWeapon(List<CandySoundEntry> entries, EquipmentKind kind, EquipmentAction action, bool wide)
         {
@@ -184,6 +210,7 @@ namespace DeadlyJenga.CandyAudio.Editor
 
         static string Category(CandySound sound)
         {
+            if (sound == CandySound.LastLightOverTheBasin) return "Music / Extinction Event";
             string s = sound.ToString();
             if (s.StartsWith("Kraken")) return "Disasters / Kraken";
             if (s.StartsWith("Wave") || s == "PuddleDrain") return "Disasters / Tsunami";
@@ -247,6 +274,7 @@ namespace DeadlyJenga.CandyAudio.Editor
                 CandySound.GingerClockToll => "An occasional distant toll at the physical clock bell.",
                 CandySound.GingerEaveSlip => "Occasional powder slips from a nearby roof.",
                 CandySound.GingerbreadMusic => "CandyAudioWorld plays Snowfall Over the Gables from its opening and loops during Gingerbread Kingdom matches.",
+                CandySound.LastLightOverTheBasin => "Fire in the Sky plays from its opening and loops alongside the island soundscape while match music is enabled.",
                 CandySound.Music => "Match music loop while world music is enabled and neither dedicated home nor lobby music is active. Mix follows tension.",
                 CandySound.BlockTap => "Block collision strength is at most 0.24; a small contact accent is selected.",
                 CandySound.BlockHit => "Block collision strength is above 0.24 and at most 0.72; the medium impact is selected.",

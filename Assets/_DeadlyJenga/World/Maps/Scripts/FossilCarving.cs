@@ -13,12 +13,25 @@ namespace DeadlyJenga.CastlePrototype
         readonly List<int> indices = new();
         readonly FossilMember member;
         readonly Vector3 pivot;
+        public Vector3? LanternCenter { get; set; }
         public FossilCarving(FossilMember member, Vector3 pivot) { this.member = member; this.pivot = pivot; }
         public void Finish(Material material)
         {
             var mesh = new Mesh { name = member.name };
             mesh.SetVertices(verts); mesh.SetColors(colors); mesh.SetTriangles(indices, 0);
             mesh.SetNormals(normals); mesh.RecalculateBounds(); member.mesh = mesh;
+            if (LanternCenter.HasValue)
+            {
+                // Keep the light pool attached to its own removable landing.
+                var center = LanternCenter.Value - pivot;
+                var offsets = new List<Vector4>(verts.Count);
+                foreach (var vertex in verts)
+                {
+                    var delta = center - vertex;
+                    offsets.Add(new Vector4(delta.x, delta.y, delta.z, 1));
+                }
+                mesh.SetUVs(2, offsets);
+            }
             member.art = new GameObject("Visual").transform;
             member.art.SetParent(member.transform, false);
             member.art.gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
