@@ -244,12 +244,12 @@ namespace DeadlyJenga.CastlePrototype
             var piece = go.AddComponent<GingerbreadPiece>(); piece.rigid = rb;
             piece.art = new GameObject("Visual").transform; piece.art.SetParent(go.transform, false);
             for (int i = 0; i < all.Length; i++)
-                if (host[i] == index) AddParts(piece, all[i], all[i].p - spec.p, shapes);
+                if (host[i] == index) AddParts(piece, all[i], all[i].p - spec.p, shapes, part.name == "GingerbreadPhysicsTown");
             pieces.Add(rb);
             return piece;
         }
 
-        void AddParts(GingerbreadPiece piece, BodySpec spec, Vector3 shift, List<(Mesh mesh, int[] finishes)> shapes)
+        void AddParts(GingerbreadPiece piece, BodySpec spec, Vector3 shift, List<(Mesh mesh, int[] finishes)> shapes, bool townWindows)
         {
             var go = piece.gameObject;
             var material = spec.smoothBearingSeat ? WestBridgeSeat() : friction;
@@ -270,7 +270,7 @@ namespace DeadlyJenga.CastlePrototype
                 Shape(piece, col, material);
             }
             bool roof = spec.name.IndexOf("roof slab", StringComparison.OrdinalIgnoreCase) >= 0;
-            foreach (int v in spec.visuals) Art(piece.art, shapes[v], building: true, roof: roof, buildingName: spec.name).localPosition = shift;
+            foreach (int v in spec.visuals) Art(piece.art, shapes[v], building: true, roof: roof, buildingName: townWindows ? spec.name : null).localPosition = shift;
         }
 
         PhysicsMaterial WestBridgeSeat()
@@ -321,7 +321,7 @@ namespace DeadlyJenga.CastlePrototype
                 }
                 else if (building && (finish == Pink || finish == Violet || finish == Red))
                     SmoothConfection(art.mesh, i);
-                else if (building && finish == Glow)
+                else if (building && finish == Glow && buildingName != null)
                     MapWindowPanes(art.mesh, i, buildingName);
                 else if (roof && finish == Cocoa) finish = RoofFinish;
                 mats[i] = finishes[Mathf.Clamp(finish, 0, finishes.Length - 1)];
@@ -366,7 +366,8 @@ namespace DeadlyJenga.CastlePrototype
             mesh.GetUVs(2, uv);
             if (uv.Count == 0) uv.AddRange(new Vector3[vertices.Length]);
             int display = buildingName.StartsWith("Sugarplum Grocer", StringComparison.Ordinal) ? 2 :
-                buildingName.StartsWith("Holly & Hearth", StringComparison.Ordinal) ? 3 : 1;
+                buildingName.StartsWith("Holly & Hearth", StringComparison.Ordinal) ? 3 :
+                buildingName.StartsWith("Lantern Lofts", StringComparison.Ordinal) ? 4 : 1;
             foreach (int index in used)
             {
                 var box = bounds[Root(Key(index))];

@@ -238,6 +238,14 @@ namespace DeadlyJenga.DevTools.Editor
             else
             {
                 Views(map, "intact");
+                if (FacadeCoverage)
+                {
+                    // Look from the cookie-paver approaches at standing eye height.
+                    Shot("shop-sugarplum-grocer", map.transform.TransformPoint(new Vector3(-12.7f, 1.62f, -16.8f)),
+                        map.transform.TransformPoint(new Vector3(-18.48f, 1.45f, -24.49f)), 62);
+                    Shot("shop-holly-and-hearth", map.transform.TransformPoint(new Vector3(-2.2f, 1.62f, -14.2f)),
+                        map.transform.TransformPoint(new Vector3(-4.82f, 1.48f, -10.19f)), 65);
+                }
                 if (UseProductionDefault)
                 {
                     if (!FacadeOnly) AuditActiveTown(map);
@@ -247,11 +255,6 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if (FacadeCoverage)
             {
-                // Look from the cookie-paver approaches at standing eye height.
-                Shot("shop-sugarplum-grocer", map.transform.TransformPoint(new Vector3(-12.7f, 1.62f, -16.8f)),
-                    map.transform.TransformPoint(new Vector3(-18.48f, 1.45f, -24.49f)), 62);
-                Shot("shop-holly-and-hearth", map.transform.TransformPoint(new Vector3(-2.2f, 1.62f, -14.2f)),
-                    map.transform.TransformPoint(new Vector3(-4.82f, 1.48f, -10.19f)), 65);
                 yield return AuditFacades(session, map);
                 if (FacadeOnly) yield break;
             }

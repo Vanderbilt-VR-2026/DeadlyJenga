@@ -1,6 +1,10 @@
 Shader "DeadlyJenga/Kingdom Sugar Glass"
 {
-    Properties { _Tint ("Amber glass", Color) = (1,.46,.09,1) }
+    Properties
+    {
+        _Tint ("Amber glass", Color) = (1,.46,.09,1)
+        _PaintedGlass ("Painted sugar glass", 2D) = "white" {}
+    }
     SubShader
     {
         Tags { "RenderType"="Opaque" "RenderPipeline"="UniversalPipeline" }
@@ -28,6 +32,8 @@ Shader "DeadlyJenga/Kingdom Sugar Glass"
                 float3 display:TEXCOORD3;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
+            TEXTURE2D(_PaintedGlass);
+            SAMPLER(sampler_PaintedGlass);
             CBUFFER_START(UnityPerMaterial)
             float4 _Tint;
             CBUFFER_END
@@ -56,33 +62,12 @@ Shader "DeadlyJenga/Kingdom Sugar Glass"
                 {
                     float2 uv = saturate(i.display.xy);
                     float reveal = smoothstep(0, .12, min(min(uv.x, 1-uv.x), min(uv.y, 1-uv.y)));
-                    float lamp = exp2(-8 * dot(uv-float2(.62,.57), uv-float2(.62,.57)));
-                    color = lerp(half3(.38,.12,.035), half3(1.30,.78,.32), .28 + .68*lamp);
-                    color *= .66 + .34 * reveal;
-                    if (i.display.z > 1.5 && i.display.z < 2.5)
-                    {
-                        // Two rows of preserve jars, each with a shoulder and a short lid.
-                        float2 jar = float2(frac(uv.x*5)-.5, frac(uv.y*3.5));
-                        float radius = lerp(.30,.19,smoothstep(.46,.62,jar.y));
-                        float jars = (1-smoothstep(radius-.03,radius+.03,abs(jar.x))) *
-                            smoothstep(.12,.16,jar.y)*(1-smoothstep(.65,.69,jar.y));
-                        float shelf = 1-smoothstep(.09,.14,jar.y);
-                        color *= lerp(half3(1,1,1), half3(.58,.27,.14), max(jars,shelf)*(1-smoothstep(.53,.59,uv.y)));
-                    }
-                    else if (i.display.z > 2.5)
-                    {
-                        float2 hearth = (uv-float2(.5,.23))*float2(2.6,3.2);
-                        float arch = 1-smoothstep(.93,1,length(hearth));
-                        color *= 1-.65*arch;
-                        float coals = exp2(-10*dot(hearth,hearth*float2(.5,2)));
-                        color += half3(1,.32,.046)*coals;
-                    }
-                    else
-                    {
-                        float hem = .10 + .18*uv.y*uv.y;
-                        float curtain = 1-smoothstep(hem,hem+.025,min(uv.x,1-uv.x));
-                        color *= lerp(half3(1,1,1),half3(.56,.32,.24),curtain);
-                    }
+                    // Each quadrant is an enamel design on glass. The frame and sill are solid geometry.
+                    float2 tile = float2(i.display.z == 2 || i.display.z == 4, i.display.z <= 2);
+                    float2 atlasUV = (tile + .015 + uv*.97)*.5;
+                    half3 enamel = SAMPLE_TEXTURE2D(_PaintedGlass, sampler_PaintedGlass, atlasUV).rgb;
+                    color = half3(.09,.026,.008) + enamel * half3(1.52,1.24,1.04);
+                    color *= .79 + .21*reveal;
                     color += .025*ridge + .014*seeds;
                 }
                 color+=half3(.27,.30,.34)*edge;
