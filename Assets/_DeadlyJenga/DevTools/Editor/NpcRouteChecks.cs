@@ -46,6 +46,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             public string region, supportPathSuffix, supportNameEnding, supportAncestorPrefix;
             [NonSerialized] public Collider resolvedSupport;
+            public bool useHill;
             public Vector3 feet;
             public float radius, verticalTolerance, seconds;
         }
@@ -213,6 +214,20 @@ namespace DeadlyJenga.DevTools.Editor
         static Waypoint Course(string name, int course, float x, float y, float z, float seconds) =>
             new Waypoint { region = name, supportAncestorPrefix = $"Keep_Course{course:00}_",
                 feet = new Vector3(x, y, z), radius = .42f, verticalTolerance = .28f, seconds = seconds };
+
+        public static void RunCrownSummitJourneyBatch()
+        {
+            RequireIdleBatch();
+            var summit = Course("Crown Summit hill", 31, 0, 64, 0, 75);
+            summit.useHill = true;
+            RunPlan(JsonUtility.ToJson(new Plan { routes = new[]
+            {
+                new Route { id = "crown-single-summit-journey", mapId = "mode-koth", modeId = "hill",
+                    evidence = "The real Hill frame chooses the summit. The original bot receives only that destination from the checked course 18 bridge.",
+                    seed = 20261210, start = Course("East bridge at the upper keep", 18, 3.35f, 38, 0, 8),
+                    legs = new[] { summit }, isolateTravel = true }
+            } }));
+        }
 
         static string ModeFor(Route route) => string.IsNullOrWhiteSpace(route.modeId) ? "demo" : route.modeId;
 
@@ -424,6 +439,7 @@ namespace DeadlyJenga.DevTools.Editor
             foreach (var waypoint in new[] { current.start }.Concat(current.legs))
             {
                 if (coordinates) waypoint.feet = coordinates.TransformPoint(waypoint.feet);
+                if (waypoint.useHill) waypoint.feet = MatchRuntime.Current.Frame.hill;
                 bool checkCourse = !string.IsNullOrWhiteSpace(waypoint.supportAncestorPrefix);
                 if (!checkCourse && string.IsNullOrWhiteSpace(waypoint.supportNameEnding)) continue;
                 float tolerance = waypoint.verticalTolerance;
