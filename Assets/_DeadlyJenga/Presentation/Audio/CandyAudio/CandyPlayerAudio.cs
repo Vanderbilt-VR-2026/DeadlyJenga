@@ -12,6 +12,7 @@ namespace DeadlyJenga.CandyAudio
         float stepTravel,nextStep,fallSpeed,airtime,nextGrunt,previousGrip,nextGripWarning;
         bool staminaObserved,staminaEmpty;
         float previousIceSpeed,nextIceSkid;
+        int airborneGravityCycle;
         bool triggerWasHeld;EquipmentKind triggerKind;float nextGripBuzz,nextBreath,nextHeal,lastHealth,nextHurt;IDamageable damageable;
         // Approved climbing grab (25 Nov 2026), with the older plant sound as a fallback.
         void Grab(Vector3 position,float gain,float pitch=1)
@@ -38,7 +39,7 @@ namespace DeadlyJenga.CandyAudio
         {
             var engine=CandyAudioEngine.Instance;if(!engine||!motorBehaviour||CandyJaguarAudio.IsJaguar(this))return;
             var p=transform.position;var d=p-previous;previous=p;float dt=Mathf.Max(.001f,Time.deltaTime);
-            if(d.magnitude>4){previousIceSpeed=0;stepTravel=0;fallSpeed=0;airtime=0;grounded=motor.Grounded;Sound(CandySound.Respawn,p,.45f);return;}
+            if(d.magnitude>4){airborneGravityCycle=0;previousIceSpeed=0;stepTravel=0;fallSpeed=0;airtime=0;grounded=motor.Grounded;Sound(CandySound.Respawn,p,.45f);return;}
             bool nearby=CandyAudioWorld.Near(p,70);
             // VR controller buzz for the local player only (desktop has no haptic device, so this is a no-op there).
             bool feel=motor.IsLocal&&playerView!=null&&playerView.ControlledHere&&playerView.IsVR;
@@ -79,7 +80,9 @@ namespace DeadlyJenga.CandyAudio
             {
                 // Approved landing weights (25 Nov 2026): soft pat, hard thump, heavy drop with candy debris.
                 string landing=fallSpeed>12?"land-heavy":fallSpeed>5?"land-hard":"land-soft";
-                if(!CandyWeaponSuite.PlayExtra("move",landing,p,GetInstanceID()))
+                bool gravityLanding=fallSpeed>5&&CandyFeedback.IsLowGravityLanding(airborneGravityCycle)&&
+                    engine.Play(CandySound.LowGravityLanding,p,Mathf.Clamp(fallSpeed/10,.55f,1),GetInstanceID(),local:motor.IsLocal);
+                if(!gravityLanding&&!CandyWeaponSuite.PlayExtra("move",landing,p,GetInstanceID()))
                     Sound(fallSpeed>5?CandySound.LandHard:CandySound.LandSoft,p,Mathf.Clamp(.2f+fallSpeed/12,.2f,1));
                 stepTravel=0;
                 if(feel)CandyFeedback.Pulse(Mathf.Clamp(.12f+fallSpeed/18,.12f,.8f),Mathf.Lerp(.05f,.16f,Mathf.Clamp01(fallSpeed/14)));
@@ -87,7 +90,9 @@ namespace DeadlyJenga.CandyAudio
             }
             if(grounded&&!motor.Grounded&&motor.VerticalSpeed>2&&!motor.Vaulting&&nearby)
             {
-                Sound(CandySound.Jump,p,.45f);
+                if(CandyFeedback.LowGravityCycleAt(p)==0||
+                    !engine.Play(CandySound.LowGravityJump,p,.8f,GetInstanceID(),local:motor.IsLocal))
+                    Sound(CandySound.Jump,p,.45f);
                 if(feel)CandyFeedback.Pulse(.12f,.04f);
                 if(Vector3.ProjectOnPlane(d,Vector3.up).magnitude/dt>6f)CandyWeaponSuite.PlayExtra("move","whoosh",p,GetInstanceID());
                 if(Boosted(jumpBoost))CandyWeaponSuite.PlayExtra("jump-powerup","jump",p,GetInstanceID());
@@ -104,8 +109,14 @@ namespace DeadlyJenga.CandyAudio
             previousIceSpeed=iceTravel?ground:0;
             if(nearby&&Boosted(speedBoost)&&ground>.8f&&!motor.Climbing)
                 CandyWeaponSuite.Loop("speed-powerup","run-loop",transform,Mathf.Clamp01(ground/9),motor.IsLocal,Mathf.Lerp(.85f,1.2f,Mathf.Clamp01(ground/12)));
-            if(!motor.Grounded&&!motor.Vaulting&&!motor.Climbing){fallSpeed=Mathf.Max(fallSpeed,-motor.VerticalSpeed);airtime+=dt;}
-            else{fallSpeed=0;airtime=0;}
+            if(!motor.Grounded&&!motor.Vaulting&&!motor.Climbing)
+            {
+                fallSpeed=Mathf.Max(fallSpeed,-motor.VerticalSpeed);airtime+=dt;
+                int cycle=CandyFeedback.LowGravityCycleAt(p);
+                if(cycle!=0)airborneGravityCycle=cycle;
+                else if(!CandyFeedback.IsLowGravityLanding(airborneGravityCycle))airborneGravityCycle=0;
+            }
+            else{airborneGravityCycle=0;fallSpeed=0;airtime=0;}
             if(motor.VerticalSpeed<-3&&!motor.Vaulting&&!motor.Climbing&&nearby)
                 CandyWeaponSuite.Loop("move","fall-wind-loop",transform,Mathf.Clamp01((-motor.VerticalSpeed-3)/16),motor.IsLocal,Mathf.Lerp(.8f,1.2f,Mathf.Clamp01(-motor.VerticalSpeed/25)));
             if(motor.Grounded&&!motor.Vaulting&&!motor.Climbing&&nearby)
