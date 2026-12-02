@@ -185,6 +185,9 @@ namespace DeadlyJenga.DevTools.Editor
             session.SetMenu(false); if (session.Social != null) session.Social.VoiceEnabled = false;
             if (SessionState.GetBool(Key + "Score", false))
             {
+                // A warm editor runs behind other windows. Exercise the focused player's mix.
+                var engine = CandyAudio.CandyAudioEngine.Instance;
+                engine.SendMessage("OnApplicationFocus", true);
                 var score = CandyAudio.IceCastleAmbience.Score;
                 var clip = score.variants[0];
                 Check(clip && Mathf.Abs(clip.length - 158.91f) < .1f && score.bus == CandyAudio.CandyBus.Music,
@@ -196,10 +199,10 @@ namespace DeadlyJenga.DevTools.Editor
                 var voice = Playing().Single();
                 Check(voice.loop && voice.spatialBlend == 0 && voice.time < 20, "One local score plays from the opening");
                 int sample = voice.timeSamples;
-                for (until = Time.realtimeSinceStartup + 10; voice.timeSamples <= sample && Time.realtimeSinceStartup < until;)
+                for (until = Time.realtimeSinceStartup + 10; (voice.timeSamples <= sample || voice.volume == 0) && Time.realtimeSinceStartup < until;)
                     yield return null;
                 Line($"AUDIO samples {sample} -> {voice.timeSamples}, DSP {AudioSettings.dspTime:F2}, volume {voice.volume:F3}, playing {voice.isPlaying}, virtual {voice.isVirtual}");
-                Soft(voice.clip == clip && voice.timeSamples > sample, "Frost Race playback advances");
+                Soft(voice.clip == clip && voice.timeSamples > sample && voice.volume > 0, "Frost Race playback advances");
                 session.Modes.ReturnToLobby();
                 for (until = Time.realtimeSinceStartup + 40; (!IslandLobby.Current || Playing().Length > 0) && Time.realtimeSinceStartup < until;)
                     yield return null;
