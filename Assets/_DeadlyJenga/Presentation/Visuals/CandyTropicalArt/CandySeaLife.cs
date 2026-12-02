@@ -1,3 +1,4 @@
+using WaterSound = DeadlyJenga.CandyAudio.CreatureSoundRig.WaterSound;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -23,7 +24,11 @@ namespace DeadlyJenga.CandyArt
         HumpbackWhale whale;
         readonly CreaturePose[] pod = new CreaturePose[4];
         readonly CreaturePose[] greatWhales = new CreaturePose[2];
-        int encounter;
+        int encounter, podCaller;
+        float previousPodTime, whaleBreak, whaleImpact;
+        string whaleAction;
+        // Seconds from the start of each approved breach recording to the surface transient.
+        static readonly float[] BreachLead = { .767f, .65f, .456f, .508f };
         CreaturePose activeWhale;
         static readonly string[] DolphinSpecies = { "Silkfin", "Skipper", "Pebble", "Riptide" };
         SeaLifeSplash splash;
@@ -192,7 +197,9 @@ namespace DeadlyJenga.CandyArt
             const float Duration = 2.1f, Length = 20f, Height = 7f, Spacing = 3.6f;
             if (dolphinStart < 0 && time >= nextDolphins)
             {
-                dolphinStart = time;
+                dolphinStart = time + .8f;
+                previousPodTime = time - .001f;
+                podCaller = (podCaller+1)%pod.Length;
                 float reach = new Vector2(dolphinFrom.x, dolphinFrom.z).magnitude;
                 if (dolphinFrom == Vector3.zero || reach < far * .7f || reach > far * 1.5f || Random.value < .5f)
                 {
@@ -208,12 +215,18 @@ namespace DeadlyJenga.CandyArt
                 float t = (time - dolphinStart - i * .28f) / Duration;
                 var d = dolphins[i];
                 var offset = side * ((i - 1) * Spacing) + dolphinDir * (i == 1 ? 2.5f : 0);
+                float launchTime=dolphinStart+i*.28f;
+                if(pod[i] && previousPodTime<launchTime-BreachLead[i] && time>=launchTime-BreachLead[i])
+                    pod[i].WaterSound(WaterSound.Breach,World(dolphinFrom+offset));
+                if(pod[i] && i==podCaller && previousPodTime<launchTime+Duration*.48f && time>=launchTime+Duration*.48f)
+                    pod[i].WaterSound(WaterSound.Call,World(dolphinFrom+offset+dolphinDir*(Length*.48f)+Vector3.up*Height));
                 bool airborne = t >= 0 && t <= 1;
                 if (airborne != d.gameObject.activeSelf)
                 {
                     var at = World(dolphinFrom + offset + dolphinDir * (t < .5f ? 0 : Length));
                     splash.Crown(at, transform.TransformDirection(dolphinDir), 1.8f, .9f, 26, 7f, .9f);
                     splash.Foam(at, 1.5f, 3, 4f, 4f);
+                    if(!airborne && pod[i])pod[i].WaterSound(WaterSound.Splash,at);
                     d.gameObject.SetActive(airborne);
                 }
                 if (!airborne) { if (t < 0) anyAirborne = true; continue; }
@@ -230,6 +243,7 @@ namespace DeadlyJenga.CandyArt
                 }
                 else d.localRotation = Quaternion.LookRotation(velocity.normalized);
             }
+            previousPodTime=time;
             if (!anyAirborne)
             {
                 dolphinStart = -1;
@@ -265,6 +279,9 @@ namespace DeadlyJenga.CandyArt
             {
                 activeWhale=greatWhales[encounter%2];
                 encounter++;
+                whaleAction=encounter%3==0?"Full breach":encounter%3==1?"Surface, blow and fluke dive":"Fluke-first tail flip";
+                whaleBreak=activeWhale?activeWhale.CueTime(whaleAction,"Surface break",0):0;
+                whaleImpact=activeWhale?activeWhale.CueTime(whaleAction,"Water impact",.97f):.97f;
                 whaleStart = time;
                 lastWhaleT = -1;
                 whalePoint = SwimPoint(Random.Range(far * 1.05f, far * 1.45f));
@@ -286,6 +303,12 @@ namespace DeadlyJenga.CandyArt
             bool inView = f > -.25f && f < 1.4f;
             if(activeWhale)
             {
+                float surfaceAt=Swell+Air*whaleBreak, impactAt=Swell+Air*whaleImpact;
+                float riseLead=activeWhale==greatWhales[0]?1.1f:1.5f;
+                if(Crossed(Mathf.Max(0,surfaceAt-riseLead)))activeWhale.WaterSound(WaterSound.Rise,launch);
+                if(Crossed(surfaceAt-.05f))activeWhale.WaterSound(WaterSound.Blow,launch);
+                if(Crossed(impactAt-.06f))activeWhale.WaterSound(WaterSound.Slap,hit);
+                if(Crossed(impactAt+.48f))activeWhale.WaterSound(WaterSound.Dive,hit);
                 activeWhale.gameObject.SetActive(inView);
                 if(inView)
                 {
@@ -293,7 +316,7 @@ namespace DeadlyJenga.CandyArt
                     float height=L*(-.21f+.46f*Mathf.Sin(phase*Mathf.PI)-.24f*Mathf.Max(0,f-1)*3);
                     activeWhale.transform.localPosition=whalePoint+whaleYaw*Vector3.forward*(.25f*L*phase)+Vector3.up*height;
                     activeWhale.transform.localRotation=whaleYaw;
-                    activeWhale.Sample(encounter%3==0?"Full breach":encounter%3==1?"Surface, blow and fluke dive":"Fluke-first tail flip",phase);
+                    activeWhale.Sample(whaleAction,phase);
                 }
             }
             else if(whale!=null)
@@ -308,7 +331,7 @@ namespace DeadlyJenga.CandyArt
             }
 
             // Launch: a wall of white water bursts up around the rising body and sheets off it.
-            if (Crossed(Swell+Air*(activeWhale?activeWhale.CueTime("Surface break",0):0)))
+            if (Crossed(Swell+Air*whaleBreak))
             {
                 splash.Crown(launch, dir, .12f * L, .1f * L, 160, 18f, 1.4f);
                 splash.Column(launch, .07f * L, 70, 22f, 1.6f);
@@ -320,7 +343,7 @@ namespace DeadlyJenga.CandyArt
 
             // The belly-flop: two great curtains of spray along the body, a white wall in the middle,
             // a cloud of mist that hangs in the air, and a wide foam slick that spreads and fades.
-            if (Crossed(Swell + Air * (activeWhale?activeWhale.CueTime("Water impact",.97f):.97f)))
+            if (Crossed(Swell + Air * whaleImpact))
             {
                 splash.Crown(hit, dir, .5f * L, .16f * L, 420, 26f, 1.8f);
                 splash.Column(hit, .2f * L, 90, 20f, 2.2f);

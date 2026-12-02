@@ -27,16 +27,16 @@ namespace DeadlyJenga.DevTools.Editor
         static bool checkedBanks;
         static void RecordClip(DeadlyJenga.CandyAudio.CandySound sound,AudioClip clip)
         {
-            if((int)sound>=38000 && (int)sound<=38037 && clip)playedClips.Add(clip.name);
+            if((int)sound>=38000 && (int)sound<=38074 && clip)playedClips.Add(clip.name);
         }
         static void CheckAudioBanks()
         {
             var banks=Resources.LoadAll<DeadlyJenga.CandyAudio.CandyAudioBank>("CreatureSounds");
             var cues=banks.SelectMany(b=>b.cues).ToArray();
-            Check(banks.Length==8 && cues.Length==38 && cues.Select(c=>c.sound).Distinct().Count()==38,"Creature audio bank identity");
+            Check(banks.Length==20 && cues.Length==75 && cues.Select(c=>c.sound).Distinct().Count()==75,"Creature audio bank identity");
             var clips=cues.SelectMany(c=>c.variants).ToArray();
-            Check(clips.Length==52 && clips.All(c=>c && c.length>.1f),"Approved creature recordings failed to import");
-            Debug.Log("PASS eight creature sound rigs, 38 trigger entries and 52 imported audio clips");
+            Check(clips.Length==91 && clips.All(c=>c && c.length>.1f),"Approved creature recordings failed to import");
+            Debug.Log("PASS 20 creature sound rigs, 75 trigger entries and 91 imported audio clips");
         }
         static bool observed;
         static TestDummy witness;
@@ -117,7 +117,7 @@ namespace DeadlyJenga.DevTools.Editor
                     observed|=witness && witness.Health<witness.MaxHealth;
                 }
                 if(!observed || Time.time-start<2)return;
-                string expected=species switch {"Khetri"=>"Talon-Sand-Strike","Calico"=>"04-Cowboy-Cow-Sand-Walk-LOOP","Rimeback"=>"06-Yeti-Ice-Punch-Travelling-Cracks",_=>null};
+                string expected=species switch {"Khetri"=>"Talon-Sand-Strike","Calico"=>"04-Cowboy-Cow-Sand-Walk-LOOP","Rimeback"=>"06-Yeti-Ice-Punch-Travelling-Cracks","Surtr"=>"Surtr_sword-slash","Crumbquake"=>"Crumbquake_fist-hit",_=>null};
                 if(expected!=null && !playedClips.Contains(expected))return;
                 Debug.Log("PASS "+Maps[index]+" "+species+" "+visual.Current.name);
                 boss.End();boss=null;if(witness)Object.Destroy(witness.gameObject);

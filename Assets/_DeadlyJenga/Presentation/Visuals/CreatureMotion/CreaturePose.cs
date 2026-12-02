@@ -32,9 +32,17 @@ namespace DeadlyJenga.Presentation
             view.audioRig=DeadlyJenga.CandyAudio.CreatureSoundRig.Create(species,go.transform);
             return view;
         }
+        public void WaterSound(DeadlyJenga.CandyAudio.CreatureSoundRig.WaterSound action,Vector3 at)
+            =>audioRig?.Water(action,at);
         public float CueTime(string cue,float fallback)
         {
             foreach(var e in clip.events)if(e.name==cue)return e.time;
+            return fallback;
+        }
+        public float CueTime(string motion,string cue,float fallback)
+        {
+            var action=Array.Find(asset.clips,c=>c.name==motion);
+            if(action!=null)foreach(var e in action.events)if(e.name==cue)return e.time;
             return fallback;
         }
         public void SampleIndex(int index,float phase)
@@ -56,7 +64,7 @@ namespace DeadlyJenga.Presentation
             int lower=Mathf.FloorToInt(frame), rows=clip.poses.height/clip.count;
             properties.SetVector("_Frames",new Vector4(lower*rows,Mathf.Min(clip.count-1,lower+1)*rows,frame-lower,1f/clip.poses.height));
             surface.SetPropertyBlock(properties);
-            audioRig?.Sample(motion,phase,contactTime,surfaceTime,voiceTime);
+            audioRig?.Sample(motion,phase,contactTime,surfaceTime,voiceTime,clip.duration);
         }
     }
 }

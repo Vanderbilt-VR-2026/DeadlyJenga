@@ -45,7 +45,44 @@ namespace DeadlyJenga.CandyAudio
             GullCall = 38034,
             GullFlock = 38035,
             GullFlyby = 38036,
-            GullFlap = 38037
+            GullFlap = 38037,
+            SurtrForgeBreath = 38038,
+            SurtrSwordWindup = 38039,
+            SurtrSwordSlash = 38040,
+            SurtrOverheadImpact = 38041,
+            CrumbquakeSnowEmergence = 38042,
+            CrumbquakeIcingCreak = 38043,
+            CrumbquakeFistHit = 38044,
+            CrumbquakeFootstep = 38045,
+            CrumbquakeRetreat = 38046,
+            CopperwingBatFlapFlyby = 38047,
+            CopperwingBatChatter = 38048,
+            SnowyOwlWingPass = 38049,
+            SnowyOwlHoot = 38050,
+            LemonPeepWingFlutter = 38051,
+            LemonPeepChirp = 38052,
+            CrowWingPass = 38053,
+            CrowCaw = 38054,
+            PebbleCall = 38055,
+            PebbleBreach = 38056,
+            PebbleReentrySplash = 38057,
+            SkipperCall = 38058,
+            SkipperBreach = 38059,
+            SkipperReentrySplash = 38060,
+            SilkfinCall = 38061,
+            SilkfinBreach = 38062,
+            SilkfinReentrySplash = 38063,
+            RiptideCall = 38064,
+            RiptideBreach = 38065,
+            RiptideReentrySplash = 38066,
+            SunveilBlow = 38067,
+            SunveilSurfacing = 38068,
+            SunveilFlukeSlap = 38069,
+            SunveilSubmerge = 38070,
+            PolarisBlow = 38071,
+            PolarisSurfacing = 38072,
+            PolarisFlukeSlap = 38073,
+            PolarisSubmerge = 38074
         }
         readonly Transform owner;
         readonly string species;
@@ -95,13 +132,85 @@ namespace DeadlyJenga.CandyAudio
             if(Time.time<nextPass || !engine.Listener || (engine.Listener.position-owner.position).sqrMagnitude>distance*distance)return;
             nextPass=Time.time+Random.Range(8f,14f);Play(cue);
         }
-        public void Sample(string motion,float t,float contact,float surface,float voice)
+        // Start early enough for the recording's transient to land on the Blender marker.
+        void AtMarker(Cue cue,float marker,float leadSeconds,float duration)
+        {
+            float begin=marker-leadSeconds/duration;
+            if(Crossed(Mathf.Max(0,begin)))
+                engine.PlayCueFrom(cues[cue],owner.position,1,owner.GetInstanceID(),1,false,
+                    Mathf.Max(0,(phase-begin)*duration));
+        }
+        void Bird(string motion,Cue wings,Cue call)
+        {
+            if(motion=="Powered flight" || motion.StartsWith("Bank"))
+                Pass(wings,cues[wings].maxDistance);
+            if(CallDue())Play(call);
+        }
+        public enum WaterSound { Call, Breach, Splash, Blow, Rise, Slap, Dive }
+        public void Water(WaterSound action,Vector3 at)
+        {
+            engine=CandyAudioEngine.Instance;
+            if(!engine)return;
+            Cue cue=(species,action) switch
+            {
+                ("Pebble",WaterSound.Call)=>Cue.PebbleCall,
+                ("Pebble",WaterSound.Breach)=>Cue.PebbleBreach,
+                ("Pebble",WaterSound.Splash)=>Cue.PebbleReentrySplash,
+                ("Skipper",WaterSound.Call)=>Cue.SkipperCall,
+                ("Skipper",WaterSound.Breach)=>Cue.SkipperBreach,
+                ("Skipper",WaterSound.Splash)=>Cue.SkipperReentrySplash,
+                ("Silkfin",WaterSound.Call)=>Cue.SilkfinCall,
+                ("Silkfin",WaterSound.Breach)=>Cue.SilkfinBreach,
+                ("Silkfin",WaterSound.Splash)=>Cue.SilkfinReentrySplash,
+                ("Riptide",WaterSound.Call)=>Cue.RiptideCall,
+                ("Riptide",WaterSound.Breach)=>Cue.RiptideBreach,
+                ("Riptide",WaterSound.Splash)=>Cue.RiptideReentrySplash,
+                ("Sunveil",WaterSound.Blow)=>Cue.SunveilBlow,
+                ("Sunveil",WaterSound.Rise)=>Cue.SunveilSurfacing,
+                ("Sunveil",WaterSound.Slap)=>Cue.SunveilFlukeSlap,
+                ("Sunveil",WaterSound.Dive)=>Cue.SunveilSubmerge,
+                ("Polaris",WaterSound.Blow)=>Cue.PolarisBlow,
+                ("Polaris",WaterSound.Rise)=>Cue.PolarisSurfacing,
+                ("Polaris",WaterSound.Slap)=>Cue.PolarisFlukeSlap,
+                ("Polaris",WaterSound.Dive)=>Cue.PolarisSubmerge,
+                _=>0
+            };
+            if(cue!=0)engine.PlayCue(cues[cue],at,owner:owner.GetInstanceID());
+        }
+        public void Sample(string motion,float t,float contact,float surface,float voice,float duration)
         {
             engine=CandyAudioEngine.Instance;
             if(!engine || !engine.bank || !owner.gameObject.activeInHierarchy)return;
             entered=motion!=lastMotion;phase=Mathf.Clamp01(t);restarted=!entered && lastPhase>phase+.5f;
             switch(species)
             {
+                case "Surtr":
+                    if(motion.StartsWith("Sword"))
+                    {
+                        AtMarker(Cue.SurtrSwordWindup,contact,1.7f,duration);
+                        AtMarker(Cue.SurtrSwordSlash,contact,.2f,duration);
+                        if(motion=="Sword overhead cleave")AtMarker(Cue.SurtrOverheadImpact,contact,.18f,duration);
+                    }
+                    else if(entered && (motion=="Ready breathing" || motion=="Roar"))Play(Cue.SurtrForgeBreath);
+                    break;
+                case "Crumbquake":
+                    if(motion=="Emerge from snow")AtMarker(Cue.CrumbquakeSnowEmergence,surface,2.3f,duration);
+                    else if(motion=="Return beneath snow")AtMarker(Cue.CrumbquakeRetreat,surface,2.45f,duration);
+                    else if(motion.StartsWith("Punch") || motion.StartsWith("Two-hand"))
+                    {
+                        if(entered)Play(Cue.CrumbquakeIcingCreak);
+                        AtMarker(Cue.CrumbquakeFistHit,contact,.05f,duration);
+                    }
+                    else if(motion.StartsWith("Walk"))
+                    {
+                        AtMarker(Cue.CrumbquakeFootstep,.18f,.03f,duration);
+                        AtMarker(Cue.CrumbquakeFootstep,.68f,.03f,duration);
+                    }
+                    break;
+                case "Copperwing Bat": Bird(motion,Cue.CopperwingBatFlapFlyby,Cue.CopperwingBatChatter);break;
+                case "Snowy Owl": Bird(motion,Cue.SnowyOwlWingPass,Cue.SnowyOwlHoot);break;
+                case "Lemon Peep": Bird(motion,Cue.LemonPeepWingFlutter,Cue.LemonPeepChirp);break;
+                case "Crow": Bird(motion,Cue.CrowWingPass,Cue.CrowCaw);break;
                 case "Khetri":
                     if(motion.StartsWith("Divebomb"))
                     {
