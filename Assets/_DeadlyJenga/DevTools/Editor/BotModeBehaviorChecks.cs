@@ -155,6 +155,16 @@ namespace DeadlyJenga.DevTools.Editor
                 int moved=session.Bots().Bots.Count(b=>b.TravelDistance>2);
                 bool pass=outcome&&(request.mysteryInteractions&&mode==GameModeKind.MurderMystery||moved>=Mathf.Max(1,request.bots/2))&&session.Bots().Bots.All(b=>b.UnexplainedIdleSeconds<Mathf.Max(10,elapsed*.6f));
                 if(!pass)failures++;
+                if(request.liveWave)
+                {
+                    File.AppendAllText(Report,$"WAVE VERDICT phase={frame.phase} outcome={outcome} waveEnded={waveEnded} survival20={frame.players.Count(p=>p.bot&&p.alive&&p.survivalSeconds>=20)}\n");
+                    foreach(var pair in waveTrials)
+                    {
+                        var bot=pair.Key;
+                        var player=frame.players.FirstOrDefault(p=>p.id==pair.Value.actorId);
+                        File.AppendAllText(Report,$"WAVE ACTOR {pair.Value.actorId} escaped={escapedWave.Contains(bot)} reducedPeak={pair.Value.ReducedPeak} motorAlive={bot&&bot.Motor.Alive} respawns={(bot?bot.Respawns:-1)} modeAlive={player?.alive} role={player?.role} survivalSeconds={player?.survivalSeconds:F3}\n");
+                    }
+                }
                 File.AppendAllText(Report,(pass?"PASS ":"FAIL ")+mode+" seconds="+F(elapsed)+" bots="+session.SurvivorBots.Count+" moved="+moved+" hillSeconds="+F(maxHill)+" owned="+owned+" captures="+captures+" infected="+initialInfected+"->"+peakInfected+" botKills="+botKills+" damageEvents="+damage+" damagedBots="+damaged.Count+" actions="+string.Join("|",actionNames.OrderBy(s=>s))+"\n");
                 var director=session.Modes.ObjectiveDirector;
                 if(director!=null)foreach(var e in director.History)File.AppendAllText(Report,"  "+e.actor+" "+e.objective+" "+e.outcome+" "+e.reason+"\n");
