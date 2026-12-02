@@ -8,6 +8,7 @@ namespace DeadlyJenga.Modes
     {
         readonly List<DisasterFrame> tacticalHazards=new List<DisasterFrame>();
         readonly List<WaveFrame> tacticalWaves=new List<WaveFrame>();
+        readonly List<IWavePeakProfile> tacticalProfiles=new();
         readonly List<Vector3> tacticalPoints=new List<Vector3>();
         readonly HashSet<Vector3Int> tacticalCells = new HashSet<Vector3Int>();
         readonly List<Vector3> nearbyRefuges = new List<Vector3>(49);
@@ -18,15 +19,21 @@ namespace DeadlyJenga.Modes
             if(actor==null||Services.World==null)return false;
             if(Time.time>=nextTacticalSample)
             {
-                nextTacticalSample=Time.time+.5f;tacticalHazards.Clear();tacticalWaves.Clear();
+                nextTacticalSample=Time.time+.5f;tacticalHazards.Clear();tacticalWaves.Clear();tacticalProfiles.Clear();
                 foreach(var source in DisasterStates.Active){var f=source.Capture();if(f!=null&&!f.residualOnly)tacticalHazards.Add(f);}
                 if(disasters.Pending=="AcidRain")
                     tacticalHazards.Add(new DisasterFrame{kind="AcidRain",warning=disasters.WarningRemaining(simulation.Elapsed)});
-                foreach(var source in Tracked.Waves)tacticalWaves.Add(source.Wave);
+                foreach(var source in Tracked.Waves)
+                {
+                    var wave=source.Wave;
+                    if(!wave.active)continue;
+                    tacticalWaves.Add(wave);
+                    tacticalProfiles.Add(source as IWavePeakProfile);
+                }
             }
             if(tacticalHazards.Count==0&&tacticalWaves.Count==0)return false;
             RefreshSupportGoals();float height=Mathf.Clamp(actor.ViewPose.position.y-actor.transform.position.y,.8f,5);
-            ModeHazardTactics.Select(actor.transform.position,height,supportCandidates,tacticalHazards,tacticalWaves,Services.World.IsSheltered,tacticalPoints,nearbyRefuges,descendingRefuges);
+            ModeHazardTactics.Select(actor.transform.position,height,supportCandidates,tacticalHazards,tacticalWaves,Services.World.IsSheltered,tacticalPoints,nearbyRefuges,descendingRefuges,tacticalProfiles);
             tacticalCells.Clear();
             foreach (var point in tacticalPoints)
             {

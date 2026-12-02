@@ -8,6 +8,9 @@ namespace DeadlyJenga.Modes
     public static class ModeHazardTactics
     {
         public static float Risk(Vector3 feet,float height,bool sheltered,IList<DisasterFrame> hazards,IList<WaveFrame> waves)
+            => Risk(feet,height,sheltered,hazards,waves,null);
+        static float Risk(Vector3 feet,float height,bool sheltered,IList<DisasterFrame> hazards,IList<WaveFrame> waves,
+            IList<IWavePeakProfile> profiles)
         {
             float risk=0;
             for (int h = 0; h < hazards.Count; h++)
@@ -30,6 +33,22 @@ namespace DeadlyJenga.Modes
             for (int w = 0; w < waves.Count; w++)
             {
                 var wave = waves[w];
+                var profile = profiles?[w];
+                if (wave.active && profile != null && wave.depth > 0 && wave.width > 0)
+                {
+                    var forward = Vector3.ProjectOnPlane(wave.direction,Vector3.up).normalized;
+                    var offset = feet - wave.center;
+                    float normalizedAlong = Vector3.Dot(offset,forward) / wave.depth;
+                    float lateral = Vector3.Dot(offset,Vector3.Cross(Vector3.up,forward)) / wave.width;
+                    float travel = Mathf.Max(0,wave.speed) * 8 / wave.depth;
+                    if (forward.sqrMagnitude < .5f || Mathf.Abs(lateral) >= .5f || normalizedAlong <= -.5f || normalizedAlong - travel >= .5f) continue;
+                    float crest = profile.PeakAlong(normalizedAlong-travel,normalizedAlong,lateral);
+                    float lead = wave.speed > 0 ? Mathf.Clamp((normalizedAlong-crest)*wave.depth/wave.speed,0,1.5f) : 0;
+                    float surface = wave.waterHeight + (wave.height + Mathf.Max(0,wave.heightRate)*lead)*profile.SurfaceFraction(crest,lateral);
+                    float depthAboveFeet = surface - feet.y;
+                    if (depthAboveFeet > 0) risk += 3 + depthAboveFeet * .5f;
+                    continue;
+                }
                 if(!wave.active||wave.warningRemaining>8||feet.y>wave.waterHeight+wave.height+.5f)continue;
                 var delta=feet-wave.center;var direction=Vector3.ProjectOnPlane(wave.direction,Vector3.up).normalized;
                 float along=Vector3.Dot(delta,direction),across=Vector3.ProjectOnPlane(delta-direction*along,Vector3.up).magnitude;
@@ -43,7 +62,8 @@ namespace DeadlyJenga.Modes
         }
 
         internal static void Select(Vector3 feet, float height, IList<Vector3> candidates, IList<DisasterFrame> hazards,
-            IList<WaveFrame> waves, Func<Vector3, bool> sheltered, List<Vector3> result, List<Vector3> nearest, List<Vector3> descent)
+            IList<WaveFrame> waves, Func<Vector3, bool> sheltered, List<Vector3> result, List<Vector3> nearest, List<Vector3> descent,
+            IList<IWavePeakProfile> profiles = null)
         {
             result.Clear();
             nearest.Clear();
@@ -53,7 +73,7 @@ namespace DeadlyJenga.Modes
                 if (hazards[i].kind == "AcidRain") { rain = true; break; }
             float coverHeight=height*.55f;
             bool cover=rain && sheltered(feet+Vector3.up*coverHeight);
-            float current=Risk(feet,height,cover,hazards,waves);
+            float current=Risk(feet,height,cover,hazards,waves,profiles);
             if(current<.2f)
             {
                 if(rain&&cover)result.Add(feet);
@@ -75,7 +95,7 @@ namespace DeadlyJenga.Modes
             foreach(var point in nearest)
             {
                 bool covered=rain && sheltered(point+Vector3.up*coverHeight);if(rain&&!covered)continue;
-                float danger=Risk(point,height,covered,hazards,waves);if(!rain&&danger>=current-.15f)continue;
+                float danger=Risk(point,height,covered,hazards,waves,profiles);if(!rain&&danger>=current-.15f)continue;
                 float score=danger*10+Vector3.Distance(feet,point)*.04f;
                 if(score<best){best=score;result.Insert(0,point);}
                 else if(result.Count<3)result.Add(point);

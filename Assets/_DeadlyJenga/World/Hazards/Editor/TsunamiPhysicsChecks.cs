@@ -25,6 +25,10 @@ namespace DeadlyJenga.World.Hazards.Editor
             for(int side=0;side<29;side++)
             {
                 float lateral=(side+.3f)/29-.5f;
+                const float insideFront=.49999997f;
+                if(TsunamiProfile.Available)
+                    Require(Mathf.Abs(TsunamiHazard.SurfaceHeight(sliced,new Vector3(lateral,0,insideFront))-
+                        TsunamiProfile.Envelope(insideFront,lateral))<.0001f,"Water surface lost the last interior mesh column");
                 for(int span=0;span<9;span++)
                 {
                     float from=-.6f+span*.07f,to=from+.4f;

@@ -307,7 +307,7 @@ namespace DeadlyJenga.World.Hazards
         static float Fraction(float along,float lateral)
         {
             float t=along+.5f, edgeDistance=Mathf.Abs(lateral)*2;
-            if(t<=0 || t>=1 || edgeDistance>=1)return 0;
+            if(Mathf.Abs(along)>=.5f || edgeDistance>=1)return 0;
             if(TsunamiProfile.Available)return TsunamiProfile.Envelope(along,lateral);
             float shape=t<.72f ? Mathf.SmoothStep(0,1,t/.72f) : 1-Mathf.SmoothStep(0,1,(t-.72f)/.28f);
             float edge=edgeDistance<=.85f ? 1 : 1-Mathf.SmoothStep(0,1,(edgeDistance-.85f)/.15f);
