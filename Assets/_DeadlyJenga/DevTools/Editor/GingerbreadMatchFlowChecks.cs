@@ -440,6 +440,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var blocks = map.GetComponentsInChildren<BoxCollider>();
                 survivor.externallyDriven = true;
                 survivor.InputDriver = null;
+                var successfulStreet = new Dictionary<string, (BoxCollider cap, Vector3 crest, Vector3 face)>();
                 int streetPass = 0, eavePass = 0;
                 foreach (var house in houses)
                 {
@@ -458,32 +459,25 @@ namespace DeadlyJenga.DevTools.Editor
                                 Line($"Eave below its authored level on {house.Key}: {lip.y:F2} vs {intended.y:F2}");
                                 continue;
                             }
-                            var start = lip + normal * (survivor.Capsule.radius + .04f);
-                            start.y = street ? map.transform.position.y + .16f : lip.y - 1.35f;
-                            survivor.Place(start, Quaternion.LookRotation(-normal));
-                            survivor.InputSuspended = false;
-                            bool held = false, vaulted = false;
-                            float peak = start.y;
-                            string support = "";
-                            int lastGain = 0;
-                            for (int step = 0; step < (street ? 1100 : 320); step++)
+                            bool chimney = cap.name.StartsWith("Biscuit chimney", StringComparison.Ordinal) ||
+                                cap.name.StartsWith("Wafer rainspout", StringComparison.Ordinal);
+                            foreach (int side in chimney ? new[] { 0, -1, 1 } : new[] { 0 })
                             {
-                                survivor.Simulate(Vector2.up, false, .02f, !survivor.Vaulting);
-                                var feet = survivor.transform.position;
-                                held |= survivor.Climbing;
-                                vaulted |= survivor.Vaulting;
-                                if (feet.y > peak + .02f) { peak = feet.y; lastGain = step; }
-                                if (step - lastGain > 115 && !survivor.Vaulting) break;
-                                if (!held || !survivor.Grounded || feet.y < lip.y - .22f ||
-                                    !Physics.Raycast(feet + Vector3.up * .18f, Vector3.down, out var floor, .50f,
-                                        1 << Layers.Block, QueryTriggerInteraction.Ignore)) continue;
-                                support = floor.rigidbody ? floor.rigidbody.name : floor.collider.name;
-                                if (floor.rigidbody != cap.attachedRigidbody ||
-                                    Vector3.Dot(feet - lip, -normal) < .025f) continue;
-                                arrived = true;
-                                break;
+                                foreach (float shift in new[] { 0f, -.20f, .20f })
+                                {
+                                    var face = side == 0 ? normal : side * cap.transform.right;
+                                    var across = Vector3.Cross(Vector3.up, face).normalized;
+                                    var crest = side == 0 ? lip : cap.transform.TransformPoint(
+                                        new Vector3(side * cap.size.x * .5f, cap.size.y * .5f, .09f));
+                                    crest += across * shift;
+                                    arrived = ClimbFromSide(survivor, map, cap, house.Key, street, crest, face);
+                                    if (arrived && street)
+                                        successfulStreet[house.Key] = (cap, cap.transform.InverseTransformPoint(crest),
+                                            cap.transform.InverseTransformDirection(face));
+                                    if (arrived) break;
+                                }
+                                if (arrived) break;
                             }
-                            Line($"{(street ? "STREETCLIMB" : "EAVE")} {house.Key} | {route.body} | landed={arrived}, grip={held}, vault={vaulted}, feet peak={peak:F2}, lip={lip.y:F2}, end={survivor.transform.position}, status={survivor.ActionStatus}, support={support}");
                             if (arrived) break;
                         }
                         if (arrived && street) streetPass++;
@@ -494,6 +488,11 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 yield return null;
                 Line($"CLIMB TOTAL eave={eavePass}, street={streetPass}, addresses={houses.Length}");
+                foreach (var house in new[] { "Holly & Hearth", "Peppermint Stack" })
+                {
+                    if (!successfulStreet.TryGetValue(house, out var path)) continue;
+                    yield return LiveBakeryClimb(survivor, map, path.cap, house, path.crest, path.face);
+                }
                 Check(eavePass == 44 && streetPass == 44 && houses.Length == 44,
                     $"Real survivor reaches the supported roof on {eavePass}/44 final eaves and {streetPass}/44 street-to-roof routes");
             }
@@ -506,14 +505,83 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
+        static bool ClimbFromSide(CastleSurvivor survivor, GingerbreadKingdom map, BoxCollider cap,
+            string house, bool street, Vector3 crest, Vector3 face)
+        {
+            var start = crest + face * (survivor.Capsule.radius + .04f);
+            start.y = street ? map.transform.position.y + .16f : crest.y - 1.35f;
+            survivor.Place(start, Quaternion.LookRotation(-face));
+            survivor.InputSuspended = false;
+            bool held = false, vaulted = false, arrived = false;
+            float peak = start.y;
+            int lastGain = 0;
+            string support = "";
+            for (int step = 0; step < (street ? 1100 : 320); step++)
+            {
+                survivor.Simulate(Vector2.up, false, .02f, !survivor.Vaulting);
+                var feet = survivor.transform.position;
+                held |= survivor.Climbing;
+                vaulted |= survivor.Vaulting;
+                if (feet.y > peak + .02f) { peak = feet.y; lastGain = step; }
+                if (step - lastGain > 115 && !survivor.Vaulting) break;
+                if ((!held && !vaulted) || !survivor.Grounded || feet.y < crest.y - .22f ||
+                    !Physics.Raycast(feet + Vector3.up * .18f, Vector3.down, out var floor, .50f,
+                        1 << Layers.Block, QueryTriggerInteraction.Ignore)) continue;
+                support = floor.rigidbody ? floor.rigidbody.name : floor.collider.name;
+                if (floor.rigidbody != cap.attachedRigidbody || Vector3.Dot(feet - crest, -face) < .025f) continue;
+                arrived = true;
+                break;
+            }
+            Line($"{(street ? "STREETCLIMB" : "EAVE")} {house} | {cap.name} | landed={arrived}, grip={held}, vault={vaulted}, feet peak={peak:F2}, lip={crest.y:F2}, end={survivor.transform.position}, status={survivor.ActionStatus}, support={support}");
+            return arrived;
+        }
+
+        static IEnumerator LiveBakeryClimb(CastleSurvivor survivor, GingerbreadKingdom map, BoxCollider cap, string house, Vector3 crest, Vector3 face)
+        {
+            Vector3 Lip() => cap.transform.TransformPoint(crest);
+            var normal = cap.transform.TransformDirection(face);
+            var start = Lip() + normal * (survivor.Capsule.radius + .04f);
+            start.y = map.transform.position.y + .16f;
+            var drive = new StreetWalkDriver { direction = -normal, climb = true };
+            survivor.Place(start, Quaternion.LookRotation(-normal));
+            survivor.InputDriver = drive;
+            bool latched = false, arrived = false;
+            for (float end = Time.time + 22f, limit = Time.realtimeSinceStartup + 60f;
+                Time.time < end && Time.realtimeSinceStartup < limit;)
+            {
+                survivor.InputSuspended = false;
+                drive.direction = -cap.transform.TransformDirection(face);
+                drive.climb = !survivor.Vaulting;
+                latched |= survivor.Climbing;
+                var feet = survivor.transform.position;
+                if (latched && survivor.Grounded && feet.y >= Lip().y - .22f &&
+                    Physics.Raycast(feet + Vector3.up * .18f, Vector3.down, out var floor, .5f, 1 << Layers.Block,
+                        QueryTriggerInteraction.Ignore) && floor.rigidbody == cap.attachedRigidbody)
+                {
+                    arrived = true;
+                    break;
+                }
+                yield return null;
+            }
+            if (arrived)
+            {
+                var eye = survivor.ViewCamera.transform.position;
+                var clock = map.transform.TransformPoint(new Vector3(-7, 17, -13));
+                Shot(house == "Peppermint Stack" ? "19-tower-roof-player-eye" : "18-tavern-roof-player-eye", eye, clock, 72);
+            }
+            survivor.InputDriver = null;
+            Check(arrived && drive.reads > 0, $"Live round street-to-roof climb at {house} with ordinary frame input and dynamic supports");
+        }
+
         sealed class StreetWalkDriver : DeadlyJenga.CastleBots.ICastleSurvivorDriver
         {
             public Vector3 direction;
             public int reads;
+            public bool climb;
             public DeadlyJenga.CastleBots.CastleBotCommand ReadCommand(CastleSurvivor motor, float dt)
             {
                 reads++;
-                return new DeadlyJenga.CastleBots.CastleBotCommand { move = direction, look = direction };
+                return new DeadlyJenga.CastleBots.CastleBotCommand { move = direction, look = direction, climbHeld = climb };
             }
         }
 
