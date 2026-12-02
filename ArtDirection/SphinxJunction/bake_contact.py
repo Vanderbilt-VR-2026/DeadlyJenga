@@ -6,6 +6,7 @@ Only visible triangles from the structure export participate in the bake.
 import io
 import math
 import struct
+import sys
 import zlib
 from pathlib import Path
 
@@ -93,16 +94,29 @@ for i in range(12):
 
 magic, count = unpack("<IH")
 assert magic == 0x4a53424c
-records = []
+only = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+records = {}
+if only:
+    existing = io.BytesIO(zlib.decompress(target.read_bytes(), -15))
+    for _ in range(struct.unpack("<I", existing.read(4))[0]):
+        name = existing.read(struct.unpack("<H", existing.read(2))[0])
+        vertices = struct.unpack("<I", existing.read(4))[0]
+        records[name] = existing.read(2 * vertices)
+    assert not existing.read(1)
 for _ in range(count):
     name, vertices, faces, lamps = read_member()
+    if only and name.decode() not in only:
+        continue
+    records.pop(name, None)
     if len(faces) < 12 or name.startswith(b"@"):
         continue
     values = bake(vertices, faces, lamps)
     if max(values) > 7:
-        records.append(struct.pack("<H", len(name)) + name + struct.pack("<I", len(values) // 2) + values)
+        records[name] = values
 assert not reader.read(1)
-data = struct.pack("<I", len(records)) + b"".join(records)
+data = struct.pack("<I", len(records)) + b"".join(
+    struct.pack("<H", len(name)) + name + struct.pack("<I", len(values) // 2) + values
+    for name, values in sorted(records.items()))
 # Store the raw DEFLATE stream read by System.IO.Compression.DeflateStream.
 target.write_bytes(zlib.compress(data, 9)[2:-4])
 print(f"Baked {len(records)} members, {len(data)} bytes before compression")

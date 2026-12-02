@@ -18,6 +18,7 @@ Shader "DeadlyJenga/Sphinx Junction/Painted masonry"
  float4 _JunctionStoreSpill, _JunctionSheriffSpill;
  float4 _JunctionSaloonSpill, _JunctionSphinxSpillLeft, _JunctionSphinxSpillRight, _JunctionHallSpill;
  TEXTURE2D(_JunctionSurfaceDetail); SAMPLER(sampler_JunctionSurfaceDetail);
+ TEXTURE2D(_JunctionGlassPanorama); SAMPLER(sampler_JunctionGlassPanorama);
  float _JunctionSurfaceStrength;
  struct Vary {float4 pos:SV_POSITION; float3 w:TEXCOORD0; float3 n:TEXCOORD1; float3 c:COLOR; float3 local:TEXCOORD2; float3 localNormal:TEXCOORD3; float2 contact:TEXCOORD4; float3 chamber:TEXCOORD5; UNITY_VERTEX_OUTPUT_STEREO};
  Vary vert(Input i) {Vary o; UNITY_SETUP_INSTANCE_ID(i); UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
@@ -110,6 +111,11 @@ Shader "DeadlyJenga/Sphinx Junction/Painted masonry"
      float border = 1 - smoothstep(.05, .10, min(bandY,1-bandY));
      float3 pigment = lerp(float3(.025,.195,.18),float3(.73,.39,.095),max(border,petals));
      albedo = lerp(albedo,pigment,band * (.77 + .14*noise));
+     // Reflected light reveals the green underside of the general-store canopy.
+     float3 porchOffset = i.w - _JunctionStoreSpill.xyz;
+     float soffit = step(.01,_JunctionStoreSpill.w) * (1-smoothstep(8,22,dot(porchOffset,porchOffset)))
+                  * smoothstep(.48,.9,-normal.y) * smoothstep(-.38,.10,porchOffset.y);
+     albedo = lerp(albedo,float3(.035,.19,.132)*(.86+.26*noise),soffit*.90);
 
      float3 direct, ambient;
      JunctionLightTerms(normal, i.w, direct, ambient);
@@ -139,12 +145,15 @@ Shader "DeadlyJenga/Sphinx Junction/Painted masonry"
      // The diffuse response includes a little neutral fill, especially on dark red wood.
      float3 bounceTint = lerp(albedo, sqrt(max(albedo, 0.0)), .46);
      light += bounceTint * (spill + i.contact.y * float3(2.8, 1.68, .72));
+     light += soffit * PorchSpill(_JunctionStoreSpill, i.w, normal) * float3(.83,1.08,.69);
      if (all(abs(i.c * 255.0 - float3(242, 214, 168)) < 1.5))
      {
          float3 reflected = reflect(-GetWorldSpaceNormalizeViewDir(i.w), normal);
-         float sky = smoothstep(-.15, .38, reflected.y);
-         light = light * .20 + lerp(float3(.065, .035, .025), float3(.22, .21, .31), sky)
-               * (.34 + .66 * grazing);
+         float3 localRay = normalize(mul((float3x3)_JunctionWorldToMap, reflected));
+         float elevation = asin(clamp(localRay.y,-.9999,.9999));
+         float2 uv = float2(1.2864-.5900*atan2(localRay.z,localRay.x),.5+atan(3.6*tan(elevation))*.31831);
+         float3 reflection = SAMPLE_TEXTURE2D_LOD(_JunctionGlassPanorama,sampler_JunctionGlassPanorama,uv,2).rgb;
+         light = light*.14 + float3(.64,.34,.14) + reflection*(.26+.50*grazing);
      }
      return light + emission;
  }

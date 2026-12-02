@@ -274,10 +274,12 @@ namespace DeadlyJenga.CandyArt
         {
             Shader.SetGlobalTexture(SurfaceDetail, surfaceDetail ? surfaceDetail : Texture2D.grayTexture);
             Shader.SetGlobalFloat(SurfaceStrength, surfaceDetail ? 1 : 0);
+            Shader.SetGlobalTexture("_JunctionGlassPanorama", panorama ? panorama : Texture2D.grayTexture);
         }
 
         void OnDisable()
         {
+            Shader.SetGlobalTexture("_JunctionGlassPanorama", Texture2D.grayTexture);
             Shader.SetGlobalVector(StoreSpill, Vector4.zero);
             Shader.SetGlobalVector(SheriffSpill, Vector4.zero);
             Shader.SetGlobalVector(SaloonSpill, Vector4.zero);

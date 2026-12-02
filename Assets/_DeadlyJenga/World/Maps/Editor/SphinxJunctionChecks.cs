@@ -132,6 +132,7 @@ namespace DeadlyJenga.CastlePrototype.Editor
                                   Shader.GetGlobalVector("_JunctionHallSpill").w > 0,
                                   "Saloon, sphinx chamber and pyramid hall lamps are bound");
                             CloseupViews();
+                            Matched("B1-overview-intact",new(.9066f,49.177f,-116),new(.9066f,9.772f,3),33.398f);
                         }
                         else BlenderViews("intact");
                         Finish();
@@ -147,8 +148,6 @@ namespace DeadlyJenga.CastlePrototype.Editor
                                   member + " carries baked recess shade and lantern spill");
                         }
                         CloseupViews();
-                        Matched("C7-porch",new(-36.1f,4.05f,-8.2f),new(-41.4f,5.4f,-2.1f),64f);
-                        Matched("C8-horizon",new(-17.3f,12.6f,12.5f),new(-83f,12f,56f),65f);
                     }
                     Shot("01-overview",new(0,25,-69),new(0,5.7f,3),30);
                     Shot("02-saloon",new(-16,3.4f,-13),new(-23,6,-3),66);
@@ -414,6 +413,8 @@ namespace DeadlyJenga.CastlePrototype.Editor
             var hallEye = new Vector3(30.8f, 17.7f, 4.55f);
             CaptureBlender("C5-pyramid-hall", hallEye, new Vector3(34.986f, 11.868f, 5.15f) - hallEye, 22f);
             CaptureBlender("C6-depot", new(-18.9716f, 9.9f, 13.7153f), new(.99841f, -.05595f, -.00646f), 29f);
+            Matched("C7-porch",new(-36.1f,4.05f,-8.2f),new(-41.4f,5.4f,-2.1f),64f);
+            Matched("C8-horizon",new(-1,3.46f,-22.9f),new(-65,7,-75),65f);
         }
 
         static void CaptureBlender(string name, Vector3 eye, Vector3 forward, float lens)
