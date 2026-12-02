@@ -145,7 +145,7 @@ namespace DeadlyJenga.DevTools.Editor
             throw new ArgumentException($"{name} requires an integer.");
         }
 
-        static void Begin(string[] ids, bool runActors = false)
+        static void Begin(string[] ids, bool runActors = false, ExhaustiveSelection exhaustive = null)
         {
             RequireBatchEditor();
             var catalog = Catalog();
@@ -157,6 +157,7 @@ namespace DeadlyJenga.DevTools.Editor
             File.WriteAllText(Nodes, "map,node,xIndex,zIndex,x,y,z,colliderPath,rigidbody,sheltered,nearbyGripDirections,walkProbeGroup,case,seed,scene,mode\n");
             File.WriteAllText(Links, "map,sourceNode,destinationNode,status,case,seed,scene,mode\n");
             if (runActors) StartActorOutput();
+            StartExhaustiveOutput(exhaustive);
             SessionState.SetBool(Actors, runActors);
             SessionState.SetFloat(BatchStarted, (float)EditorApplication.timeSinceStartup);
             SessionState.SetString(Selection, string.Join("\n", ids));
@@ -316,6 +317,7 @@ namespace DeadlyJenga.DevTools.Editor
             LinkRows.Clear();
             supportedCells = new List<int>[countX * countZ];
             ResetActorTrials(session);
+            RestoreExhaustiveSelection();
             int rigidBodies = world.Blocks.Count(body => body);
             int kinematic = world.Blocks.Count(body => body && body.isKinematic);
             Append(FormattableString.Invariant($"MAP {selected.id} scene={avatar.gameObject.scene.name} type={world.GetType().Name} revision={(world as ISyncedWorld)?.Revision} mode={MatchChoices.ModeId} seed={Seed} bounds={bounds} grid={countX}x{countZ} cell={cellX:F2}x{cellZ:F2} capsule={radius:F3}/{height:F3} skin={skin:F3} maxStep={step:F3} cosSlope={slope:F3} rigidBodies={rigidBodies} kinematic={kinematic}"));
@@ -335,6 +337,7 @@ namespace DeadlyJenga.DevTools.Editor
             var cell = supportedCells[i] = new List<int>(2);
             if (hits < Hits.Length)
             {
+                if (hits > 1 && exhaustiveSelection != null) Array.Sort(Hits, 0, hits, PinnedHitOrder.Instance);
                 for (int index = 0; index < hits; index++)
                 {
                     var hit = Hits[index];
@@ -454,8 +457,17 @@ namespace DeadlyJenga.DevTools.Editor
             int groups = Enumerable.Range(0, Supports.Count).Select(Root).Distinct().Count();
             int sheltered = Supports.Count(node => node.sheltered);
             Append($"SAMPLED {selected.id} columns={column} hitCap={overflowColumns} noHit={emptyColumns} slopeOrWaterExclusions={rejectedSlope} clearanceExclusions={rejectedClearance} supports={Supports.Count} weakWalkProbeGroups={groups} sheltered={sheltered} outdoor={Supports.Count-sheltered} supportsWithNearbyGrip={Supports.Count(node => node.gripFaces>0)} directedWalkProbes={walkProbes} unresolvedNeighborProbes={unresolvedLinks}");
-            ReportSpawnReach("registered-safe-spawn", world.SafeSpawnPoint());
-            ReportSpawnReach("actual-local-foot-position", avatar.transform.position);
+            if (exhaustiveSelection?.tikiPier == true)
+            {
+                var layout = (world as Component)?.transform.Find("Collision");
+                if (!layout) throw new InvalidOperationException("The Tiki pier fixture cannot resolve the authored collision layout.");
+                ReportSpawnReach("validated-tiki-pier-start", layout.TransformPoint(new Vector3(0, 0, -13)));
+            }
+            else
+            {
+                ReportSpawnReach("registered-safe-spawn", world.SafeSpawnPoint());
+                ReportSpawnReach("actual-local-foot-position", avatar.transform.position);
+            }
         }
 
         static void ReportSpawnReach(string kind, Vector3 spawn)
@@ -473,6 +485,7 @@ namespace DeadlyJenga.DevTools.Editor
             for (int i = 0; i < Supports.Count; i++)
             {
                 var node = Supports[i];
+                if (!InExhaustiveScope(node.feet)) continue;
                 float distance = Vector3.Distance(floor.point, node.feet);
                 if (distance >= best || Probe(floor.point, node.feet) != "walk-sampled") continue;
                 best = distance;
@@ -488,7 +501,7 @@ namespace DeadlyJenga.DevTools.Editor
             pending.Enqueue(anchor);
             while (pending.Count > 0)
                 foreach (int node in Supports[pending.Dequeue()].walkTo)
-                    if (visited.Add(node)) pending.Enqueue(node);
+                    if (InExhaustiveScope(Supports[node].feet) && visited.Add(node)) pending.Enqueue(node);
             Append(FormattableString.Invariant($"SPAWN-SAMPLED {selected.id} {kind} feet={floor.point:F3} node={anchor} groups={visited.Select(Root).Distinct().Count()} directedSupports={visited.Count}/{Supports.Count}"));
             if (actorCases) PlanActorTrials(kind, floor, anchor);
         }

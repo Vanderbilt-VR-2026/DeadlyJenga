@@ -28,6 +28,7 @@ namespace DeadlyJenga.DevTools.Editor
         static Vector3 closestFeet;
         static string closestSupport;
         static bool routeStartedMoving, closestGrounded;
+        static bool leftDirectedCorridor;
 
         sealed class ActorTrial
         {
@@ -37,6 +38,8 @@ namespace DeadlyJenga.DevTools.Editor
             public Vector3 origin;
             public float seconds;
             public string sampledPath;
+            public string exhaustiveKey;
+            public bool checkDirectedEdge;
         }
 
         static void StartActorOutput()
@@ -74,11 +77,16 @@ namespace DeadlyJenga.DevTools.Editor
                 int previous = queue.Dequeue();
                 foreach (int next in Supports[previous].walkTo)
                 {
-                    if (parent.ContainsKey(next)) continue;
+                    if (parent.ContainsKey(next) || !InExhaustiveScope(Supports[next].feet)) continue;
                     parent.Add(next, previous);
                     hops.Add(next, hops[previous] + 1);
                     queue.Enqueue(next);
                 }
+            }
+            if (exhaustiveSelection != null)
+            {
+                PlanExhaustiveTrials(originKind, origin, anchor, parent, hops);
+                return;
             }
             int[] candidates = hops.Keys.Where(node => node != anchor &&
                 Vector3.Distance(origin.point, Supports[node].feet) > ArrivalRadius * 2)
@@ -115,6 +123,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static bool BeginActorTrials()
         {
+            if (exhaustiveSelection != null) PrepareExhaustiveWindow();
             if (Trials.Count > 0) return true;
             Append($"ACTOR SUMMARY {selected.id} planned=0 pass=0 fail=0 unresolved=0 supportsWithArrival=0/{Supports.Count}; no qualified spawn-to-destination sample.");
             return false;
@@ -168,6 +177,7 @@ namespace DeadlyJenga.DevTools.Editor
                 closestSupport = null;
                 closestGrounded = false;
                 maximumExactDwell = 0;
+                leftDirectedCorridor = false;
                 stableAt = -1;
                 return;
             }
@@ -193,6 +203,8 @@ namespace DeadlyJenga.DevTools.Editor
                 return;
             }
             float distance = Vector3.Distance(runner.transform.position, goal.feet);
+            if (trial.checkDirectedEdge && !InDirectedCorridor(trial.origin, goal.feet, runner.transform.position))
+                leftDirectedCorridor = true;
             if (distance < closestDistance)
             {
                 closestDistance = distance;
@@ -206,7 +218,9 @@ namespace DeadlyJenga.DevTools.Editor
                 maximumExactDwell = Mathf.Max(maximumExactDwell, Time.time - stableAt);
                 if (maximumExactDwell >= StableArrivalSeconds)
                 {
-                    RecordActorTrial("pass", "Stable grounded arrival on the sampled destination support.");
+                    if (leftDirectedCorridor)
+                        RecordActorTrial("fail", "Arrived by leaving the independently probed directed corridor.");
+                    else RecordActorTrial("pass", "Stable grounded arrival on the sampled destination support.");
                     return;
                 }
             }
@@ -217,7 +231,11 @@ namespace DeadlyJenga.DevTools.Editor
                 File.AppendAllText(ActorTrace, FormattableString.Invariant($"{selected.id}/{trial.originKind}/{trial.stratum} time={Time.time - routeStarted:F3} feet={runner.transform.position:F3} destination={goal.feet:F3} closest={closestDistance:F3} grounded={runner.Motor.Grounded} intent={runner.Intent} routeFailures={runner.RouteFailures} recoveries={runner.Recoveries}\n"));
             }
             if (Time.time - routeStarted >= trial.seconds)
-                RecordActorTrial("fail", "No stable arrival within the declared simulation deadline.");
+            {
+                if (!SupportStillAt(goal.collider, goal.feet))
+                    RecordActorTrial("unresolved", "The sampled destination support changed before the deadline.");
+                else RecordActorTrial("fail", "No stable arrival within the declared simulation deadline.");
+            }
             else if (wallElapsed >= ActorWallLimitSeconds)
                 RecordActorTrial("unresolved", "Editor left insufficient simulation time before the case wall limit.");
         }
@@ -258,6 +276,7 @@ namespace DeadlyJenga.DevTools.Editor
                 FormattableString.Invariant($"{closestFeet.x:F6},{closestFeet.y:F6},{closestFeet.z:F6},{closestGrounded},{Quote(closestSupport)},{maximumExactDwell:F6}") : ",,,,,";
             float elapsed = routeStartedMoving ? Time.time - routeStarted : 0;
             File.AppendAllText(ActorOutput, FormattableString.Invariant($"{selected.id},{avatar.gameObject.scene.name},{MatchChoices.ModeId},{trial.seed},{trial.originKind},{trial.stratum},{trial.destination},{trial.hops},{trial.sampledPath},{support},{trial.seconds:F3},{status},{Quote(reason)},{elapsed:F3},{closest},{feet},{approach}\n"));
+            if (exhaustiveSelection != null) RecordExhaustiveResult(trial, status, reason);
             actorSession.SurvivorBots.Clear();
             runner = null;
             routeStartedMoving = false;
