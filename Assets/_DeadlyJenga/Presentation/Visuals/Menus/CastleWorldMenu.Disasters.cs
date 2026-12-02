@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.UI;
 using DeadlyJenga.Core;
+using DeadlyJenga.Presentation;
 
 namespace DeadlyJenga.CastlePrototype
 {
@@ -48,7 +49,10 @@ namespace DeadlyJenga.CastlePrototype
             {buttons[i].gameObject.SetActive(true);labels[i].text=text;targets[i].enabled=enabled;var r=(RectTransform)buttons[i].transform;r.anchoredPosition=new Vector2(0,y);r.sizeDelta=new Vector2(480,44);targets[i].size=new Vector3(480,44,4);labels[i].rectTransform.anchoredPosition=Vector2.zero;labels[i].rectTransform.sizeDelta=new Vector2(460,44);labels[i].fontSize=22;labels[i].alignment=TextAnchor.MiddleCenter;}
             {
                 var definitions=Demo.DisasterParameters(disasterSelection);var values=Demo.DisasterValues(disasterSelection);
-                heading.text=Demo.DisasterLabel(disasterSelection).ToUpperInvariant()+"\n<size=16><color=#f2e8f8>"+Demo.DisasterDescription(disasterSelection)+"</color></size>";
+                string label = Demo.DisasterLabel(disasterSelection);
+                string name = CandyDisasterWarningCard.DisplayName(label);
+                string copy = CandyDisasterWarningCard.Description(label, Demo.DisasterDescription(disasterSelection));
+                heading.text=name.ToUpperInvariant()+"\n<size=16><color=#f2e8f8>"+copy+"</color></size>";
                 heading.rectTransform.anchoredPosition=new Vector2(0,236);
                 heading.fontSize=26;
                 heading.rectTransform.sizeDelta=new Vector2(920,82);

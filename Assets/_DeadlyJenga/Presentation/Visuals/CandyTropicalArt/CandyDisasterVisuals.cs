@@ -17,6 +17,13 @@ namespace DeadlyJenga.CandyArt
         readonly List<Matrix4x4> orange=new List<Matrix4x4>(),yellow=new List<Matrix4x4>(),purple=new List<Matrix4x4>(),blue=new List<Matrix4x4>(),green=new List<Matrix4x4>();
         MaterialPropertyBlock block;
         CandyEnvironment environment;
+        internal static bool IsWinterDisasterMap(string id)
+        {
+            // The live lobby's Gingerbread Kingdom ID has no winter keyword.
+            return id=="mode-gingerbread-kingdom" || id=="gingerbread-kingdom" ||
+                id.Contains("christmas") || id.Contains("snow") || id.Contains("frost") || id.Contains("ice");
+        }
+
         void Awake()
         {
             environment=GetComponent<CandyEnvironment>();sphere=Sphere();InitializeObjects();InitializeFire();InitializeEarthquake();
