@@ -67,17 +67,47 @@ namespace DeadlyJenga.CastleBots
         }
         public static bool Landing(CastleSurvivor motor,Vector3 point,out RaycastHit hit)
             =>Ground(point+Vector3.up*.18f,.38f,out hit)&&Mathf.Abs(hit.point.y-point.y)<.13f&&Room(motor,hit.point+Vector3.up*.035f);
-        public static bool Walkable(CastleSurvivor motor,Vector3 start,Vector3 end)
+        public static bool Walkable(CastleSurvivor motor, Vector3 start, Vector3 end)
+            => FollowWalkingGround(motor, start, end, true);
+
+        internal static bool WalkingStep(CastleSurvivor motor, Vector3 start, Vector3 end)
+            => FollowWalkingGround(motor, start, end, false);
+
+        static bool FollowWalkingGround(CastleSurvivor motor, Vector3 start, Vector3 end, bool verifyHeight)
         {
-            float distance=Vector3.ProjectOnPlane(end-start,Vector3.up).magnitude;
-            int count=Mathf.Max(1,Mathf.CeilToInt(distance/.4f));float previous=start.y;
-            for(int i=1;i<=count;i++)
+            var lateral = Vector3.ProjectOnPlane(end - start, Vector3.up);
+            float distance = lateral.magnitude;
+            int count = Mathf.Max(1, Mathf.CeilToInt(distance / .4f));
+            if (count > 64) return false;
+            System.Span<Vector3> support = stackalloc Vector3[count + 1];
+            support[0] = start;
+            float maxAngle = Mathf.Min(motor.slopeGripAngle + 8, 52);
+            float normalY = Mathf.Cos(maxAngle * Mathf.Deg2Rad);
+            float maxRise = Mathf.Max(.18f, distance / count * Mathf.Tan(maxAngle * Mathf.Deg2Rad) + .1f);
+            float floorSkin = Mathf.Max(.065f, motor.Capsule.skinWidth * 3);
+            int mask = QueryMask;
+            for (int i = 1; i <= count; i++)
             {
-                var p=Vector3.Lerp(start,end,(float)i/count);
-                if(!Ground(p+Vector3.up*.25f,.55f,out var hit)||Mathf.Abs(hit.point.y-previous)>Mathf.Max(.18f,distance/count*1.5f))return false;
-                previous=hit.point.y;
+                var probe = start + lateral * (i / (float)count);
+                probe.y = support[i - 1].y + maxRise + .03f;
+                if (!Physics.Raycast(probe, Vector3.down, out var hit, maxRise * 2 + .03f, mask, QueryTriggerInteraction.Ignore) ||
+                    hit.normal.y < normalY)
+                    return false;
+                support[i] = hit.point;
             }
-            return ClearSegment(motor,start+Vector3.up*.06f,end+Vector3.up*.06f);
+            if (verifyHeight && Mathf.Abs(support[count].y - end.y) > .14f) return false;
+
+            // A single sweep covers straight flats and slopes. At a slope
+            // transition, trace the support contour instead of cutting through it.
+            var lift = Vector3.up * floorSkin;
+            var finish = support[count];
+            bool straight = true;
+            for (int i = 1; i < count && straight; i++)
+                straight = Mathf.Abs(support[i].y - Mathf.Lerp(start.y, finish.y, i / (float)count)) <= .035f;
+            if (straight && ClearSegment(motor, start + lift, finish + lift)) return true;
+            for (int i = 1; i <= count; i++)
+                if (!ClearSegment(motor, support[i - 1] + lift, support[i] + lift)) return false;
+            return true;
         }
         public static bool ClearSegment(CastleSurvivor motor,Vector3 start,Vector3 end)
         {

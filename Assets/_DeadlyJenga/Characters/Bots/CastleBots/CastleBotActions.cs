@@ -220,11 +220,11 @@ namespace DeadlyJenga.CastleBots
             var candidate=Vector3.ClampMagnitude(desired+Vector3.ClampMagnitude(separation,.5f),desired.magnitude);
             float step=Mathf.Max(.2f,Motor.EffectiveWalkSpeed*dt*1.5f);
             var end=transform.position+candidate.normalized*step;
-            var testedEnd=end;bool walkable=CastleBotNavigation.Walkable(Motor,transform.position,end);
+            var testedEnd=end;bool walkable=CastleBotNavigation.WalkingStep(Motor,transform.position,end);
             if(walkable)desired=candidate;
             steeringVelocity=Vector3.MoveTowards(steeringVelocity,desired,dt*8);
             end=transform.position+steeringVelocity.normalized*step;
-            if(!(end.Equals(testedEnd)?walkable:CastleBotNavigation.Walkable(Motor,transform.position,end)))steeringVelocity=desired;
+            if(!(end.Equals(testedEnd)?walkable:CastleBotNavigation.WalkingStep(Motor,transform.position,end)))steeringVelocity=desired;
             return steeringVelocity;
         }
         void SmoothWalkingRoute()
