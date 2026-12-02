@@ -60,10 +60,10 @@ namespace DeadlyJenga.CandyArt
             plumes.SetUVs(1,plumeShape);
             plumes.SetTriangles(plumeTriangles,0);
             var part = Show("Ash plumes", plumes, plumeMaterial);
-            const int size = 32;
-            var values = new byte[size * size * size];
+            const int latticeSize = 32;
+            var values = new byte[latticeSize * latticeSize * latticeSize];
             new System.Random(2307).NextBytes(values);
-            ashNoise = new Texture3D(size, size, size, TextureFormat.R8, false)
+            ashNoise = new Texture3D(latticeSize, latticeSize, latticeSize, TextureFormat.R8, false)
             {
                 name = "Caldera ash density lattice", wrapMode = TextureWrapMode.Repeat,
                 filterMode = FilterMode.Bilinear
