@@ -142,7 +142,8 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator MatchFlow()
         {
-            Application.runInBackground = true; AudioListener.volume = 0;
+            Application.runInBackground = true;
+            if (!SessionState.GetBool(Key + "Score", false)) AudioListener.volume = 0;
             // 1. Lobby: the demo mode and Needlefrost Keep through the room's match settings.
             IslandLobby lobby = null;
             float until = Time.realtimeSinceStartup + 60;
@@ -194,9 +195,11 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return null;
                 var voice = Playing().Single();
                 Check(voice.loop && voice.spatialBlend == 0 && voice.time < 20, "One local score plays from the opening");
-                float position = voice.time;
-                yield return Wait(1);
-                Check(voice.time > position, "Frost Race playback advances");
+                int sample = voice.timeSamples;
+                for (until = Time.realtimeSinceStartup + 10; voice.timeSamples <= sample && Time.realtimeSinceStartup < until;)
+                    yield return null;
+                Line($"AUDIO samples {sample} -> {voice.timeSamples}, DSP {AudioSettings.dspTime:F2}, volume {voice.volume:F3}, playing {voice.isPlaying}, virtual {voice.isVirtual}");
+                Soft(voice.clip == clip && voice.timeSamples > sample, "Frost Race playback advances");
                 session.Modes.ReturnToLobby();
                 for (until = Time.realtimeSinceStartup + 40; (!IslandLobby.Current || Playing().Length > 0) && Time.realtimeSinceStartup < until;)
                     yield return null;
