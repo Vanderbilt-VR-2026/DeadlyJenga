@@ -10,8 +10,9 @@ namespace DeadlyJenga.Modes
         public static float Risk(Vector3 feet,float height,bool sheltered,IList<DisasterFrame> hazards,IList<WaveFrame> waves)
         {
             float risk=0;
-            foreach(var f in hazards)
+            for (int h = 0; h < hazards.Count; h++)
             {
+                var f = hazards[h];
                 if(f.warning>4)continue;
                 if(f.kind=="AcidRain"&&!sheltered)risk+=3;
                 if(f.kind=="Tornado")
@@ -26,8 +27,9 @@ namespace DeadlyJenga.Modes
                         risk+=Mathf.Max(0,1-distance/Mathf.Max(2,p.size+2))*4;
                     }
             }
-            foreach(var wave in waves)
+            for (int w = 0; w < waves.Count; w++)
             {
+                var wave = waves[w];
                 if(!wave.active||wave.warningRemaining>8||feet.y>wave.waterHeight+wave.height+.5f)continue;
                 var delta=feet-wave.center;var direction=Vector3.ProjectOnPlane(wave.direction,Vector3.up).normalized;
                 float along=Vector3.Dot(delta,direction),across=Vector3.ProjectOnPlane(delta-direction*along,Vector3.up).magnitude;
@@ -37,19 +39,29 @@ namespace DeadlyJenga.Modes
         }
         public static void Select(Vector3 feet,float height,IList<Vector3> candidates,IList<DisasterFrame> hazards,IList<WaveFrame> waves,Func<Vector3,bool> sheltered,List<Vector3> result)
         {
-            result.Clear();bool rain=false;foreach(var f in hazards)if(f.kind=="AcidRain")rain=true;
+            Select(feet, height, candidates, hazards, waves, sheltered, result, new List<Vector3>(49), new List<Vector3>(21));
+        }
+
+        internal static void Select(Vector3 feet, float height, IList<Vector3> candidates, IList<DisasterFrame> hazards,
+            IList<WaveFrame> waves, Func<Vector3, bool> sheltered, List<Vector3> result, List<Vector3> nearest, List<Vector3> descent)
+        {
+            result.Clear();
+            nearest.Clear();
+            descent.Clear();
+            bool rain = false;
+            for (int i = 0; i < hazards.Count; i++)
+                if (hazards[i].kind == "AcidRain") { rain = true; break; }
             float coverHeight=height*.55f;
-            bool cover=sheltered(feet+Vector3.up*coverHeight);
+            bool cover=rain && sheltered(feet+Vector3.up*coverHeight);
             float current=Risk(feet,height,cover,hazards,waves);
             if(current<.2f)
             {
                 if(rain&&cover)result.Add(feet);
                 if(!rain||cover)return;
             }
-            var nearest=new List<Vector3>(48);
-            var descent=new List<Vector3>(20);
-            foreach(var p in candidates)
+            for (int i = 0; i < candidates.Count; i++)
             {
+                var p = candidates[i];
                 var d=p-feet;
                 float lateral=d.x*d.x+d.z*d.z;
                 if(d.y>12||d.y< (rain?-42:-12)||lateral>(rain?40*40:24*24))continue;
@@ -62,7 +74,7 @@ namespace DeadlyJenga.Modes
             float best=float.PositiveInfinity;
             foreach(var point in nearest)
             {
-                bool covered=sheltered(point+Vector3.up*coverHeight);if(rain&&!covered)continue;
+                bool covered=rain && sheltered(point+Vector3.up*coverHeight);if(rain&&!covered)continue;
                 float danger=Risk(point,height,covered,hazards,waves);if(!rain&&danger>=current-.15f)continue;
                 float score=danger*10+Vector3.Distance(feet,point)*.04f;
                 if(score<best){best=score;result.Insert(0,point);}
@@ -76,7 +88,10 @@ namespace DeadlyJenga.Modes
                 {
                     var delta=point-feet;
                     if(-delta.y>11||delta.sqrMagnitude>18*18||delta.x*delta.x+delta.z*delta.z<1)continue;
-                    if(result.Exists(prior=>(prior-point).sqrMagnitude<9))continue;
+                    bool overlaps = false;
+                    foreach (var prior in result)
+                        if ((prior - point).sqrMagnitude < 9) { overlaps = true; break; }
+                    if (overlaps) continue;
                     result.Add(point);
                     if(result.Count==3)break;
                 }

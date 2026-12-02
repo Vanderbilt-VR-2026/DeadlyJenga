@@ -54,6 +54,7 @@ namespace DeadlyJenga.CastleBots
         int serial;
         public BotWalkingRoutes WalkingRoutes { get; } = new BotWalkingRoutes();
         readonly Dictionary<Vector3Int,List<CastleBotBrain>> crowdCells=new Dictionary<Vector3Int,List<CastleBotBrain>>();
+        readonly Stack<List<CastleBotBrain>> freeCrowdLists = new Stack<List<CastleBotBrain>>();
         float crowdAt;
         static Vector3Int CrowdCell(Vector3 point)=>new Vector3Int(Mathf.FloorToInt(point.x/2),Mathf.FloorToInt(point.y/2),Mathf.FloorToInt(point.z/2));
         public void Initialize(BotWorld session)
@@ -105,32 +106,49 @@ namespace DeadlyJenga.CastleBots
                 }
                 spawnSites.Sort((a,b)=>b.score.CompareTo(a.score));
             }
-            if(spawnSites.Count==0)
-            {
-                for(int sample=0;sample<32;sample++)
-                {
-                    float angle=sample*2.399963f;float radius=1.5f+sample%5;
-                    var candidate=map.SafeSpawnPoint()+new Vector3(Mathf.Sin(angle)*radius,0,Mathf.Cos(angle)*radius);
-                    if(!CastleBotNavigation.Landing(bot.Motor,candidate,out var ground))continue;
-                    var point=ground.point+Vector3.up*.06f;
-                    if(bots.Any(other=>other&&other!=bot&&!other.Respawning&&(other.transform.position-point).sqrMagnitude<1))continue;
-                    bot.Motor.Teleport(point,Quaternion.Euler(0,sample*137.5f,0));return true;
-                }
-            }
             foreach(var site in spawnSites)
             {
                 if(!site.surface||!site.surface.gameObject.activeInHierarchy||site.body&&!site.body.isKinematic&&site.body.linearVelocity.magnitude>1)continue;
                 var p=site.Point;
                 if(!CastleBotNavigation.Landing(bot.Motor,p,out var hit))continue;
                 p=hit.point+Vector3.up*.06f;
-                float r=bot.Motor.Capsule.radius+.18f;
-                int count=Physics.OverlapCapsuleNonAlloc(p+Vector3.up*r,p+Vector3.up*bot.Motor.StandingHeight,r,nearbySurvivors,1<<Layers.Survivor,QueryTriggerInteraction.Ignore);
-                bool occupied=count>=nearbySurvivors.Length;
-                for(int i=0;i<count;i++)if(nearbySurvivors[i]!=bot.Motor.Capsule)occupied=true;
-                if(occupied||bots.Any(b=>b&&b!=bot&&!b.Respawning&&Vector3.Distance(b.transform.position,p)<.7f))continue;
+                if (SpawnOccupied(bot, p) || BotNear(p, bot, .7f)) continue;
                 var direction=Vector3.ProjectOnPlane(Session.world.Center-p,Vector3.up);
                 bot.Motor.Teleport(p,direction.sqrMagnitude>.01f?Quaternion.LookRotation(direction):Quaternion.identity);return true;
             }
+            // A map may still have blocks even when every block top is full or unstable.
+            var spawn = map.SafeSpawnPoint();
+            for (int sample = 0; sample < 33; sample++)
+            {
+                float angle = sample * 2.399963f;
+                float radius = sample == 32 ? 0 : 1.5f + sample % 5;
+                var candidate = spawn + new Vector3(Mathf.Sin(angle) * radius, 0, Mathf.Cos(angle) * radius);
+                if (!CastleBotNavigation.Landing(bot.Motor, candidate, out var ground)) continue;
+                var point = ground.point + Vector3.up * .06f;
+                if (BotNear(point, bot, 1f) || SpawnOccupied(bot, point)) continue;
+                bot.Motor.Teleport(point, Quaternion.Euler(0, sample * 137.5f, 0));
+                return true;
+            }
+            return false;
+        }
+        bool SpawnOccupied(CastleBotBrain bot, Vector3 point)
+        {
+            float radius = bot.Motor.Capsule.radius + .18f;
+            int count = Physics.OverlapCapsuleNonAlloc(point + Vector3.up * radius,
+                point + Vector3.up * bot.Motor.StandingHeight, radius, nearbySurvivors,
+                1 << Layers.Survivor, QueryTriggerInteraction.Ignore);
+            if (count == nearbySurvivors.Length) return true;
+            for (int i = 0; i < count; i++)
+                if (nearbySurvivors[i] != bot.Motor.Capsule) return true;
+            return false;
+        }
+
+        bool BotNear(Vector3 point, CastleBotBrain self, float distance)
+        {
+            float squared = distance * distance;
+            foreach (var other in bots)
+                if (other && other != self && !other.Respawning &&
+                    (other.transform.position - point).sqrMagnitude < squared) return true;
             return false;
         }
         // ISurvivorBotPopulation (Count, Capacity, Status, SelectedName, CyclePersonality, SelectPreset,
@@ -232,12 +250,20 @@ namespace DeadlyJenga.CastleBots
             if(Time.time>=crowdAt)
             {
                 crowdAt=Time.time+.2f;
-                if(crowdCells.Count>256)crowdCells.Clear();
-                foreach(var list in crowdCells.Values)list.Clear();
+                foreach (var bucket in crowdCells.Values)
+                {
+                    bucket.Clear();
+                    freeCrowdLists.Push(bucket);
+                }
+                crowdCells.Clear();
                 foreach(var bot in bots)
                 {
                     if(!bot||bot.Respawning)continue;var key=CrowdCell(bot.transform.position);
-                    if(!crowdCells.TryGetValue(key,out var list))crowdCells[key]=list=new List<CastleBotBrain>();
+                    if (!crowdCells.TryGetValue(key, out var list))
+                    {
+                        list = freeCrowdLists.Count > 0 ? freeCrowdLists.Pop() : new List<CastleBotBrain>();
+                        crowdCells.Add(key, list);
+                    }
                     list.Add(bot);
                 }
             }

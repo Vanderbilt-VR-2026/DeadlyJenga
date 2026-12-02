@@ -10,6 +10,8 @@ namespace DeadlyJenga.Modes
         readonly List<WaveFrame> tacticalWaves=new List<WaveFrame>();
         readonly List<Vector3> tacticalPoints=new List<Vector3>();
         readonly HashSet<Vector3Int> tacticalCells = new HashSet<Vector3Int>();
+        readonly List<Vector3> nearbyRefuges = new List<Vector3>(49);
+        readonly List<Vector3> descendingRefuges = new List<Vector3>(21);
         float nextTacticalSample;
         bool CollectHazardTactics(IModeActor actor,List<BotObjective> goals)
         {
@@ -24,7 +26,7 @@ namespace DeadlyJenga.Modes
             }
             if(tacticalHazards.Count==0&&tacticalWaves.Count==0)return false;
             RefreshSupportGoals();float height=Mathf.Clamp(actor.ViewPose.position.y-actor.transform.position.y,.8f,5);
-            ModeHazardTactics.Select(actor.transform.position,height,supportCandidates,tacticalHazards,tacticalWaves,Services.World.IsSheltered,tacticalPoints);
+            ModeHazardTactics.Select(actor.transform.position,height,supportCandidates,tacticalHazards,tacticalWaves,Services.World.IsSheltered,tacticalPoints,nearbyRefuges,descendingRefuges);
             tacticalCells.Clear();
             foreach (var point in tacticalPoints)
             {
