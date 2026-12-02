@@ -37,7 +37,7 @@ Material:
     - _RippleScale: 1.62
     - _SandDepth: 3.2
     - _SandTop: 0
-    - _Shine: 0.92
+    - _Shine: 0.79
     - _Speed: 0.34
     - _SurfaceCalm: 0.85
     - _Submersion: 0.2
@@ -47,7 +47,7 @@ Material:
     - _WaveHeight: 0.18
     - _WaveSpeed: 0.9
     m_Colors:
-    - _PanoramaSun: {r: -.866, g: .025, b: .499, a: .84}
+    - _PanoramaSun: {r: -.866, g: .025, b: .499, a: .38}
     - _Deep: {r: .057, g: .022, b: .055, a: 1}
     - _Foam: {r: .67, g: .43, b: .68, a: 1}
     - _Horizon: {r: .31, g: .13, b: .23, a: 1}

@@ -113,7 +113,7 @@ Shader "DeadlyJenga/Fossil Basin"
                 float3 mineralColor=lerp(float3(.50,.47,.40),float3(.78,.73,.62),mineralRamp);
                 float broadFade=1-smoothstep(.34,1.1,length(fwidth(grain))*7);
                 float fineFade=1-smoothstep(.34,1.1,length(fwidth(grain))*28);
-                float height=(weather-.5)*.036*broadFade+(fine-.5)*.014*fineFade;
+                float height=(weather-.5)*.052*broadFade+(fine-.5)*.020*fineFade;
                 float3 dx=ddx(i.world),dy=ddy(i.world);
                 float3 reliefNormal=boneNormal(n,dx,dy,height);
                 // Negative normal divergence marks recessed parts of the curved bone.
@@ -130,9 +130,9 @@ Shader "DeadlyJenga/Fossil Basin"
                 float wrap=saturate((ndl+.50)/1.50)*(.40+.60*shadow);
                 float3 keyColor=lerp(float3(1.15,.79,.49),float3(.77,.72,.77),bone);
                 float cavity=1-i.color.a;
-                float3 bounce=bone*lerp(float3(.155,.17,.21),float3(.225,.21,.20),skyward);
+                float3 bounce=bone*lerp(float3(.105,.115,.15),float3(.215,.20,.18),skyward);
                 bounce*=1-.60*cavity;
-                float3 lit=pigment*((ambient+bounce)*lerp(1,contact,.88)+lerp(key,wrap,bone*.48)*keyColor*lerp(1,contact,.22))*(.94+.09*patina);
+                float3 lit=pigment*((ambient+bounce)*lerp(1,contact,.88)+lerp(key,wrap,bone*.30)*keyColor*lerp(1,contact,.22))*(.94+.09*patina);
                 float glossy=lerp(.06,.085,bone)*pow(saturate(dot(litNormal,normalize(light-ray))),lerp(24,32,bone))*shadow;
                 float3 surface=lit+glossy*float3(1,.7,.45);
                 // Roll off lit ivory above the shade range, preserving its color ratios.
@@ -142,9 +142,9 @@ Shader "DeadlyJenga/Fossil Basin"
                 surface*=1-bone*rolloff/max(peak,.001);
                 // Keep the mineral variation visible through the highlight shoulder.
                 float nearDetail=1-smoothstep(15,46,length(i.world-GetCameraPositionWS()));
-                float3 relief=lerp(1,mineralColor/float3(.64,.60,.51),lerp(.18,.64,nearDetail));
-                relief*=(1-.28*crevice-.10*(1-shadow))*(1-.52*cavity);
-                surface*=lerp(1,relief,bone*.74);
+                float3 relief=lerp(1,mineralColor/float3(.64,.60,.51),lerp(.24,.80,nearDetail));
+                relief*=(1-.42*crevice-.12*(1-shadow))*(1-.66*cavity);
+                surface*=lerp(1,relief,bone*.90);
                 float lampDistanceSq=dot(i.lamp,i.lamp);
                 float lampFacing=saturate(dot(n,i.lamp)*rsqrt(max(.01,lampDistanceSq)));
                 float spill=lampFacing*(1-smoothstep(.3,3.8,lampDistanceSq))/(.65+lampDistanceSq);

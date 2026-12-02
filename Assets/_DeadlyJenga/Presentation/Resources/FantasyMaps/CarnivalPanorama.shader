@@ -33,8 +33,9 @@ Shader "DeadlyJenga/Carnival Panorama"
     if (_MarineHaze > 0)
     {
      // Extend the sky just above the painted shoreline into a continuous offshore haze.
-     float3 sunset=SAMPLE_TEXTURE2D(_MainTex,sampler_MainTex,float2(uv.x,.498)).rgb;
-     float3 haze=lerp(sunset,float3(.18,.076,.14),.66);
+     // A continuous angular gradient avoids stretching silhouettes and texture seams into columns.
+     float sunward=.5+.5*dot(d.xz,float2(-.866,.5));
+     float3 haze=lerp(float3(.135,.052,.105),float3(.38,.135,.115),sunward*sunward);
      float3 sea=lerp(haze,float3(.065,.023,.052),smoothstep(0,.20,-d.y));
      color=lerp(color,sea,_MarineHaze*(1-smoothstep(.006,.055,d.y)));
     }

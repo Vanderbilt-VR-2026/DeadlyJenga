@@ -373,7 +373,8 @@ Shader "Candy Tropical/Ocean"
                     color+=sky*(sheen*(.055+.05*fresnel)+brightCrest*.025)*_Shine*deep;
                     spec+=pow(nh,20)*_Glints*.13;
                 }
-                color+=light.color*spec*_Shine*light.shadowAttenuation;
+                // The painted sunset supplies the direct reflection on the Extinction Event tar.
+                color+=light.color*spec*_Shine*light.shadowAttenuation*(1-.92*_OffshoreFade);
                 if (_PanoramaSun.w > 0 && !pool)
                 {
                     // Reflect the visible disc in the painted sky using the animated water normal.
