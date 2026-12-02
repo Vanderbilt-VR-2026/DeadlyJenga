@@ -96,6 +96,20 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 return normalize(geometric - gradient * sign(area) * strength / max(abs(area), 1e-6));
             }
 
+            // The two glowing inner banks are broad sources. Rough, squared-off
+            // faces scatter them; smoother facets return a brighter moving glint.
+            float BankHighlight(float2 bank, float3 world, float3 normal, float3 view, float rough)
+            {
+                float3 delta = float3(bank.x,_CalderaLavaLevel+.35,bank.y)-world;
+                float range2 = max(dot(delta,delta),.01);
+                float3 lightDir = delta*rsqrt(range2);
+                float facing = saturate((dot(normal,lightDir)+.18)/1.18);
+                float3 halfDir = normalize(lightDir+view+float3(0,.0001,0));
+                float gloss = pow(saturate(dot(halfDir,normal)),lerp(46,9,rough));
+                float falloff = 1/(1+range2*.013);
+                return falloff*facing*(.07+gloss*(1.4-.75*rough));
+            }
+
             half4 frag(Data i) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
@@ -225,6 +239,9 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 float fresnel = .12+.88*pow(1-saturate(dot(n,view)),3);
                 float reflection = channel*visibility*polish*fresnel;
                 color += reflection*float3(2.05,.55,.071);
+                float bankGlint = BankHighlight(float2(-11,-7),i.world,n,view,roughness)
+                    + BankHighlight(float2(12,8),i.world,n,view,roughness);
+                color += bankGlint*(.24+.76*shelf)*(1-.72*recess)*float3(2.15,.58,.073);
                 // A broken bevel can collect direct spill even outside the reflection.
                 float spill = i.lavaBounce*saturate(.53-.88*n.y)*slabEdge;
                 color += spill*(.21+.79*shelf)*float3(.31,.065,.009);
