@@ -56,6 +56,11 @@ namespace DeadlyJenga.CastlePrototype.Editor
             sim.HandPower(first.id, 10);
             Check(sim.Find(first.id).frame.role == "survivor", "A VIP cannot leave the round as a giant hand");
             var wire = JsonUtility.FromJson<MatchFrame>(JsonUtility.ToJson(sim.Snapshot()));
+            Check(ModeFrameValidation.Frame(wire, 0), "The authority validator accepts the VIP match snapshot");
+            var invalidVip = Array.Find(wire.players, p => p.team == 0 && !p.isVip);
+            invalidVip.isVip = true;
+            Check(!ModeFrameValidation.Frame(wire, 0), "The wire rejects two VIPs on the same team");
+            invalidVip.isVip = false;
             var restored = new ModeSimulation(wire.rules);
             restored.Restore(wire);
             Check(restored.Find(first.id).frame.isVip && restored.Find(second.id).frame.isVip,
@@ -64,6 +69,9 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 restored.Phase == RoundPhase.Victory && restored.WinnerTeam == 1 &&
                 restored.ScoreForTeam(0) == 0 && restored.Find(first.id).frame.isVip,
                 "Defeating a VIP immediately wins and retains the defeated identity in results");
+            restored.Observe(first.id, Vector3.zero, Quaternion.identity, 1, 1, true, -1);
+            Check(Array.Find(restored.Snapshot().players, p => p.id == first.id).health == 0,
+                "An eliminated VIP stays at zero displayed health if its body is reset during results");
             restored.StartRound();
             Check(!restored.Find(first.id).frame.isVip && !restored.Find(second.id).frame.isVip,
                 "The rematch rotates VIP selection");
@@ -72,6 +80,11 @@ namespace DeadlyJenga.CastlePrototype.Editor
             var replacement = Array.Find(sim.Snapshot().players, p => p.isVip && p.team == 0);
             Check(replacement != null && replacement.id != active.id && sim.Phase == RoundPhase.Playing,
                 "A disconnected VIP is replaced by an eligible teammate");
+            var duel = Populate(GameModeKind.Vip, 2);
+            duel.StartRound(); Step(duel, 2.2f);
+            duel.Remove(Array.Find(duel.Snapshot().players, p => p.isVip && p.team == 0).id);
+            Check(duel.Phase == RoundPhase.Victory && duel.WinnerTeam == 1,
+                "Leaving as the last VIP-eligible teammate forfeits the active round");
             var timed = Populate(GameModeKind.Vip, 4);
             var rules = timed.Rules.Copy(); rules.roundSeconds = 10; timed.Tune(rules);
             timed.StartRound(); Step(timed, 2.2f);

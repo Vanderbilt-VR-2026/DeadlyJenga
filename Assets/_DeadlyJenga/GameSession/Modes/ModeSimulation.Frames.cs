@@ -27,6 +27,13 @@ namespace DeadlyJenga.Modes
                 default:return f.survivalSeconds;
             }
         }
+        MatchPlayerFrame CopyScoredFrame(Participant participant)
+        {
+            var frame = participant.frame.Copy();
+            frame.metric = Score(participant);
+            if (frame.isVip && !frame.alive) frame.health = 0;
+            return frame;
+        }
         int Compare(Participant a,Participant b)
         {
             int score=Score(b).CompareTo(Score(a));
@@ -42,7 +49,7 @@ namespace DeadlyJenga.Modes
                 if(i<10){top.Insert(i,p);if(top.Count>10)top.RemoveAt(10);}
             }
             var result=new MatchPlayerFrame[top.Count];
-            for(int i=0;i<result.Length;i++){result[i]=top[i].frame.Copy();result[i].metric=Score(top[i]);result[i].rank=i+1;}
+            for(int i=0;i<result.Length;i++){result[i]=CopyScoredFrame(top[i]);result[i].rank=i+1;}
             return result;
         }
         MatchPlayerFrame[] InfectedLeaders()
@@ -65,7 +72,7 @@ namespace DeadlyJenga.Modes
         {
             foreach(var participant in players.Values)if(!participant.frame.name.StartsWith(ModeNames.NameFor(participant.frame.color,participant.noun),StringComparison.Ordinal))Rename(participant);
             var rows=new List<MatchPlayerFrame>();int alive=0;
-            foreach(var p in players.Values)if(p.present){var f=p.frame.Copy();f.handPowerRemaining=Mathf.Max(0,p.powerUntil-Elapsed);f.handReturnRole=p.previousRole;f.heightObservedSeconds=p.observedSeconds;f.metric=Score(p);f.rank=0;rows.Add(f);if(f.alive&&f.role!="infected")alive++;}
+            foreach(var p in players.Values)if(p.present){var f=CopyScoredFrame(p);f.handPowerRemaining=Mathf.Max(0,p.powerUntil-Elapsed);f.handReturnRole=p.previousRole;f.heightObservedSeconds=p.observedSeconds;f.rank=0;rows.Add(f);if(f.alive&&f.role!="infected")alive++;}
             bool privateRound=Rules.mode==GameModeKind.MurderMystery&&Phase!=RoundPhase.Victory&&Phase!=RoundPhase.Results;
             if(privateRound)foreach(var row in rows){row.kills=row.deaths=0;row.metric=0;}
             var top=privateRound?Array.Empty<MatchPlayerFrame>():TopTen();if(Rules.mode==GameModeKind.Infection&&top.Length>5)Array.Resize(ref top,5);
