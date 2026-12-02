@@ -65,6 +65,7 @@ namespace DeadlyJenga.CastlePrototype
             UpdateKeyboardTouches();
             UpdateCandyDesign();
             RefreshLobbyPortrait();
+            UpdateMenuStudio();
         }
         void FitTerminal(RectTransform screen,Vector2 size,float x,float y)
         {

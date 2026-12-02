@@ -31,7 +31,7 @@ namespace DeadlyJenga.CandyAudio
                 anchors.Clear();
                 scheduledWarning=lastWarning=null;
                 lastWarningAt=lastAcidTick=-100;
-                wasRewinding=wasSunExposed=waveWarning=false;
+                wasRewinding=wasSunExposed=false;
                 lastMeteorContact.Clear();
             }
 
@@ -43,22 +43,21 @@ namespace DeadlyJenga.CandyAudio
             if(string.IsNullOrEmpty(pending))scheduledWarning=null;
             else if(pending!=scheduledWarning&&Warn(engine,pending,frame.disasterWarningRemaining))scheduledWarning=pending;
 
-            foreach(var wave in Tracked.Waves)
-            {
-                if(wave==null||!wave.Wave.active||wave.Wave.warningRemaining<=0)continue;
-                if(!waveWarning)waveWarning=Warn(engine,"Tsunami",wave.Wave.warningRemaining);
-                return same;
-            }
-            waveWarning=false;
             return same;
         }
-        bool waveWarning;
 
         bool Warn(CandyAudioEngine engine,string kind,float remaining)
         {
+            var cue = kind switch
+            {
+                var name when string.Equals(name, "AntiGravity", StringComparison.OrdinalIgnoreCase) => CandySound.LowGravityWarning,
+                var name when string.Equals(name, "PowerOutage", StringComparison.OrdinalIgnoreCase) => CandySound.OutageWarning,
+                _ => CandySound.DisasterWarningTone
+            };
+            if (cue == CandySound.DisasterWarningTone || !engine.TryGetCue(cue, out _)) return true;
             float deadline=Time.unscaledTime+remaining;
             if(string.Equals(lastWarning,kind,StringComparison.OrdinalIgnoreCase)&&Mathf.Abs(deadline-lastWarningAt)<1.5f)return true;
-            if(!engine.Play(CandySound.DisasterWarningTone,engine.Listener.position,.86f,GetInstanceID(),local:true))return false;
+            if(!engine.Play(cue,engine.Listener.position,.86f,GetInstanceID(),local:true))return false;
             lastWarning=kind;
             lastWarningAt=deadline;
             return true;
@@ -66,7 +65,7 @@ namespace DeadlyJenga.CandyAudio
 
         void PlayDisasterArrival(CandyAudioEngine engine,string kind,Vector3 point)
         {
-            if(kind=="PowerOutage")engine.Play(CandySound.PowerDown,engine.Listener.position,.75f,GetInstanceID(),local:true);
+            if(kind=="Icey")engine.Play(CandySound.FrostOnset,point,1,GetInstanceID());
             if(kind=="Earthquake")engine.Play(CandySound.EarthJolt,point,.8f,GetInstanceID());
         }
 
@@ -114,8 +113,9 @@ namespace DeadlyJenga.CandyAudio
             return instance.acidBounds.Contains(point)&&Services.World?.IsSheltered(point)!=true?.28f:1;
         }
 
-        bool VampireExposed(DisasterFrame frame)
+        bool VampireExposed(DisasterFrame frame,out bool shaded)
         {
+            shaded=false;
             var who=Services.Session?.Player?.gameObject;
             if(!who||Services.Session.PlayingHand)return false;
             var actor=who.GetComponent<IModeActor>();
@@ -124,7 +124,8 @@ namespace DeadlyJenga.CandyAudio
             if(!new Bounds(frame.center,frame.size+Vector3.one*10).Contains(eye))return false;
             float elevation=(frame.values!=null&&frame.values.Length>2?frame.values[2]:45)*Mathf.Deg2Rad;
             var towardSun=new Vector3(.6f*Mathf.Cos(elevation),Mathf.Sin(elevation),.8f*Mathf.Cos(elevation));
-            return !Physics.Raycast(eye,towardSun,1000,1<<Layers.Block,QueryTriggerInteraction.Ignore);
+            shaded=Physics.Raycast(eye,towardSun,1000,1<<Layers.Block,QueryTriggerInteraction.Ignore);
+            return !shaded;
         }
 
         void Tornado(CandyAudioEngine engine,HazardAudio target,DisasterFrame frame,float proximity,float ferocity)
@@ -232,13 +233,20 @@ namespace DeadlyJenga.CandyAudio
             lastMeteorContact[frame.kind]=last;
         }
 
-        void EndDisasterScan(CandyAudioEngine engine,bool rewinding,bool sunExposed,bool sameSession)
+        void EndDisasterScan(CandyAudioEngine engine,bool rewinding,bool sunExposed,bool sunShaded,bool sameSession)
         {
             if(rewinding&&!wasRewinding)engine.Play(CandySound.RewindStart,engine.Listener.position,.8f,GetInstanceID(),local:true);
             if(rewinding)engine.Loop(CandySound.RewindBed,engine.Listener,.46f,true);
             if(!rewinding&&wasRewinding&&sameSession)engine.Play(CandySound.RewindRelease,engine.Listener.position,.7f,GetInstanceID(),local:true);
-            if(sunExposed!=wasSunExposed&&sameSession)
-                engine.Play(sunExposed?CandySound.VampireSizzle:CandySound.VampireShade,engine.Listener.position,.55f,GetInstanceID(),local:true);
+            if(sunExposed)
+            {
+                if(engine.TryGetCue(CandySound.VampireSizzle,out var burn)&&burn.loop)
+                    engine.Loop(CandySound.VampireSizzle,engine.Listener,.68f,local:true);
+                else if(!wasSunExposed&&sameSession)
+                    engine.Play(CandySound.VampireSizzle,engine.Listener.position,.55f,GetInstanceID(),local:true);
+            }
+            else if(sameSession&&wasSunExposed&&sunShaded)
+                engine.Play(CandySound.VampireShade,engine.Listener.position,.68f,GetInstanceID(),local:true);
             wasRewinding=rewinding;
             wasSunExposed=sunExposed;
             expired.Clear();

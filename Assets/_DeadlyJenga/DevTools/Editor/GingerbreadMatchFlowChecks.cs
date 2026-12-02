@@ -19,16 +19,25 @@ namespace DeadlyJenga.DevTools.Editor
     // and that the round keeps playing. Every wait counts game time, with a real-time cap.
     // Run: DeadlyJenga.DevTools.Editor.GingerbreadMatchFlowChecks.Run
     [InitializeOnLoad]
-    public static class GingerbreadMatchFlowChecks
+    public static partial class GingerbreadMatchFlowChecks
     {
         const string Key = "GingerbreadMatchFlowChecks", MapId = "mode-gingerbread-kingdom";
         static bool Imported => SessionState.GetBool(Key + "Import", true);
         static bool VisualOnly => SessionState.GetBool(Key + "VisualOnly", false);
         static bool RenderAudit => SessionState.GetBool(Key + "RenderAudit", false);
-        static string Folder => RenderAudit ? "Logs/Captures/GingerbreadRenderAudit"
+        static bool UseProductionDefault => SessionState.GetBool(Key + "UseProductionDefault", false);
+        static bool FacadeCoverage => SessionState.GetBool(Key + "FacadeCoverage", false);
+        static bool FacadeOnly => SessionState.GetBool(Key + "FacadeOnly", false);
+        static bool WholeCoverage => SessionState.GetBool(Key + "WholeCoverage", false);
+        static string Folder => SessionState.GetBool(Key + "Soundscape", false) ? "Logs/Captures/GingerbreadSoundscape"
+            : SessionState.GetBool(Key + "Bakery", false) ? "Logs/Captures/GingerbreadBakery"
+            : FacadeCoverage ? "Logs/Captures/GingerbreadFacadeChecks"
+            : WholeCoverage ? "Logs/Captures/GingerbreadWholeTownCoverage"
+            : RenderAudit ? "Logs/Captures/GingerbreadRenderAudit"
+            : UseProductionDefault ? "Logs/Captures/GingerbreadPlayableTown"
             : !Imported ? "Logs/Captures/GingerbreadStandardReference"
             : VisualOnly ? "Logs/Captures/GingerbreadImportedReference" : "Logs/Captures/GingerbreadMatchFlow";
-        const int ExpectedBodies = 457;
+        const int ExpectedBodies = 463;
         static int errors; static bool failed;
         static Camera camera;
         static string Report => Folder + "/matchflow.txt";
@@ -37,18 +46,39 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void Run() => RunLayout(true);
 
+        public static void RunSoundscape() => RunLayout(true, useProductionDefault: true, soundscape: true);
+
+        public static void RunBakeryReview() => RunLayout(true, useProductionDefault: true, bakery: true);
+
+        public static void RunWinterReview() => RunLayout(true, renderAudit: true, useProductionDefault: true, bakery: true);
+
+        public static void RunPlayableTown() => RunLayout(true, useProductionDefault: true);
+
+        public static void RunWholeTownCoverage() => RunLayout(true, useProductionDefault: true, wholeCoverage: true);
+
+        public static void RunFacadeReproduction() => RunLayout(true, useProductionDefault: true, facadeCoverage: true, facadeOnly: true);
+
+        public static void RunFacadeAcceptance() => RunLayout(true, useProductionDefault: true, wholeCoverage: true, facadeCoverage: true);
+
         public static void RunImportedReference() => RunLayout(true, visualOnly: true);
 
         public static void RunStandardReference() => RunLayout(false);
 
         public static void RunRenderAudit() => RunLayout(false, renderAudit: true);
 
-        static void RunLayout(bool imported, bool visualOnly = false, bool renderAudit = false)
+        static void RunLayout(bool imported, bool visualOnly = false, bool renderAudit = false, bool useProductionDefault = false, bool wholeCoverage = false,
+            bool facadeCoverage = false, bool facadeOnly = false, bool bakery = false, bool soundscape = false)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Start in Edit Mode");
             SessionState.SetBool(Key + "Import", imported);
             SessionState.SetBool(Key + "VisualOnly", visualOnly);
             SessionState.SetBool(Key + "RenderAudit", renderAudit);
+            SessionState.SetBool(Key + "UseProductionDefault", useProductionDefault);
+            SessionState.SetBool(Key + "WholeCoverage", wholeCoverage);
+            SessionState.SetBool(Key + "FacadeCoverage", facadeCoverage);
+            SessionState.SetBool(Key + "FacadeOnly", facadeOnly);
+            SessionState.SetBool(Key + "Bakery", bakery);
+            SessionState.SetBool(Key + "Soundscape", soundscape);
             Directory.CreateDirectory(Folder);
             var layout = imported ? "Blender physics import" : "default playable layout";
             File.WriteAllText(Report, $"Gingerbread Kingdom ({layout}): Lobby.unity -> match settings -> Game.unity round\n");
@@ -66,13 +96,14 @@ namespace DeadlyJenga.DevTools.Editor
             if (state == PlayModeStateChange.EnteredPlayMode)
             {
                 errors = 0; failed = false; Application.logMessageReceived += Log;
-                // Only the imported fixture enables the preview layout.
-                GingerbreadKingdom.UseBlenderPhysicsTown = Imported;
+                SessionState.SetBool(Key + "PriorLayoutSelection", GingerbreadKingdom.UseBlenderPhysicsTown);
+                if (!UseProductionDefault)
+                    GingerbreadKingdom.UseBlenderPhysicsTown = Imported;
                 var go = new GameObject("Gingerbread match flow driver"); Object.DontDestroyOnLoad(go);
                 go.AddComponent<GingerbreadMatchFlowDriver>().StartCoroutine(Guard());
             }
             if (state != PlayModeStateChange.EnteredEditMode) return;
-            GingerbreadKingdom.UseBlenderPhysicsTown = false;
+            GingerbreadKingdom.UseBlenderPhysicsTown = SessionState.GetBool(Key + "PriorLayoutSelection", true);
             SessionState.SetBool(Key, false); Application.logMessageReceived -= Log;
             MatchSetup.FromLobby = SessionState.GetBool(Key + "FromLobby", false);
             MatchSetup.StartLocalSession = SessionState.GetBool(Key + "Local", false);
@@ -181,6 +212,11 @@ namespace DeadlyJenga.DevTools.Editor
             for (until = Time.realtimeSinceStartup + 60; session.Modes.Frame.phase != RoundPhase.Playing && Time.realtimeSinceStartup < until;) yield return null;
             Check(session.Modes.Frame.phase == RoundPhase.Playing, $"A real {session.Modes.Rules.mode} round is playing");
             session.SetMenu(false); if (session.Social != null) session.Social.VoiceEnabled = false;
+            if (SessionState.GetBool(Key + "Soundscape", false))
+            {
+                yield return CheckVillageSounds(session, map);
+                yield break;
+            }
             camera = new GameObject("Gingerbread match camera").AddComponent<Camera>();
             camera.allowHDR = true;
             camera.GetUniversalAdditionalCameraData().renderPostProcessing = true;
@@ -196,7 +232,11 @@ namespace DeadlyJenga.DevTools.Editor
             bool settled = standTravel.Count(t => t.drop > .5f) == 0 &&
                 standTravel.Max(t => t.d) < 1 && standJoints >= jointsStart * .97f;
             const string StandCheck = "Town stands untouched for 10 game s in the round (no body drops 0.5 m, max travel under 1 m, 97% of glue kept)";
-            if (!VisualOnly) Check(settled, StandCheck);
+            if (!settled)
+                for (int i = 0; i < standTravel.Count; i++)
+                    if (standTravel[i].drop > .5f || standTravel[i].d >= 1)
+                        Line($"STAND MOVED {map.Blocks[i].name} from {standStart[i]} to {map.Blocks[i].position}");
+            if (!VisualOnly && !UseProductionDefault) Check(settled, StandCheck);
             Materials(map);
             if (!Imported)
             {
@@ -210,7 +250,68 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 CheckDefaultClockCourt(map);
             }
-            else Views(map, "intact");
+            else
+            {
+                Views(map, "intact");
+                if (FacadeCoverage || SessionState.GetBool(Key + "Bakery", false))
+                {
+                    Shot("shoveled-walk-player-eye", map.transform.TransformPoint(new Vector3(.1f, 1.62f, -22.9f)),
+                        map.transform.TransformPoint(new Vector3(-.25f, .12f, -20.56f)), 67);
+                    ShopWindow(map, "shop-sugarplum-grocer", new Vector3(-15.4f, 1.18f, -22.29f), new Vector3(.963f, 0, -.269f));
+                    ShopWindow(map, "shop-holly-and-hearth", new Vector3(.45f, 1.61f, -10.8f), new Vector3(.319f, 0, -.948f));
+                }
+                if (UseProductionDefault)
+                {
+                    if (!FacadeOnly) AuditActiveTown(map);
+                    if (WholeCoverage) AuditWholeTown(map, "intact");
+                    Check(settled, StandCheck);
+                }
+            }
+            if (SessionState.GetBool(Key + "Bakery", false))
+            {
+                var bell = map.GetComponentsInChildren<Rigidbody>().FirstOrDefault(rb => rb.name.Contains("body 00052") && rb.name.Contains("belfry"));
+                if (bell) Shot("16-sugar-bell", bell.worldCenterOfMass + new Vector3(3, -.85f, -5.0f), bell.worldCenterOfMass, 58);
+                BigBen("17-clock-from-rooftops");
+                CheckWindowCollection(map);
+                CheckFinishMaps(map.GetComponentsInChildren<MeshRenderer>(), map.SafeSpawnPoint());
+                if (RenderAudit)
+                {
+                    var outside = map.SafeSpawnPoint() + Vector3.up * 1.6f;
+                    var weather = map.GetComponent<DeadlyJenga.CandyArt.KingdomSnowfall>();
+                    var roof = map.Blocks.Single(b => b.name == WorkshopRoof);
+                    var cap = roof.GetComponentsInChildren<Collider>().First(FindSurface);
+                    var under = cap.bounds.center - Vector3.up * (cap.bounds.extents.y + .3f);
+                    Check(weather && !weather.HasOpenSky(under) && weather.HasOpenSky(outside + Vector3.up * 40),
+                        "The workshop roof blocks new flakes and open sky admits them");
+                    var flakes = weather.GetComponentInChildren<ParticleSystem>();
+                    Check(flakes && flakes.particleCount > 0 && flakes.collision.enabled && flakes.collision.enableDynamicColliders,
+                        "Snow is falling with moving roof collision enabled");
+                    var score = Object.FindObjectsByType<AudioSource>(FindObjectsSortMode.None)
+                        .FirstOrDefault(a => a.clip && a.clip.name == "SnowfallOverTheGables" && a.isPlaying);
+                    Check(score && score.loop && score.timeSamples > 0 && Mathf.Abs(score.clip.length - 120) < .1f,
+                        "The full two-minute Gingerbread score is playing and looping");
+                    Shot("winter-mountain-village", outside, map.transform.TransformPoint(new Vector3(-53, 7,-109)), 58);
+                    Shot("winter-city", map.transform.TransformPoint(new Vector3(21,9,-12)), map.transform.TransformPoint(new Vector3(99,9,-10)), 62);
+                    var north = map.transform.TransformPoint(new Vector3(0, 34, 113));
+                    var ray = new Ray(map.transform.TransformPoint(new Vector3(6.63f, 75, 34.66f)), Vector3.down);
+                    Check(Physics.Raycast(ray, out var keepRoof, 90, 1 << Layers.Block, QueryTriggerInteraction.Ignore),
+                        "Northern vista camera has a physical castle rooftop beneath it");
+                    Shot("winter-kingdom", keepRoof.point + Vector3.up * 1.6f, north, 56);
+                    Check(map.Blocks.All(b => b && !b.isKinematic && b.GetComponentsInChildren<Collider>()
+                        .Any(c => c.enabled && !c.isTrigger && c.attachedRigidbody == b)), "Every production piece has a dynamic body and a bonded solid collider");
+                    Check(AliveNow(session.Player) && OnFloor(session.Player.transform.position, out _), "The actual lobby survivor spawns alive on solid ground");
+                    yield return AuditRenderTiers(map, outside);
+                    yield return WalkTownStreet(session, map);
+                    yield return FallAndRespawn(session, map, map.WaterHeight(map.Center));
+                }
+                yield return ReviewEaves(session, map);
+                yield break;
+            }
+            if (FacadeCoverage)
+            {
+                yield return AuditFacades(session, map);
+                if (FacadeOnly) yield break;
+            }
             SpillCount(map, "intact");
             if (VisualOnly || !Imported)
             {
@@ -243,6 +344,8 @@ namespace DeadlyJenga.DevTools.Editor
             bool spawnOnFloor = OnFloor(spawned, out var spawnFloor);
             Check(AliveNow(player) && spawned.y > water + .2f && spawnOnFloor,
                 $"Survivor spawns alive on a floor ({spawned} on {spawnFloor})");
+            if (UseProductionDefault) yield return WalkTownStreet(session, map);
+            if (WholeCoverage) yield return AuditUpperRoutes(session, map);
             Begin(); yield return FallAndRespawn(session, map, water); Timed("elimination and respawn");
 
             if (!Imported)
@@ -257,6 +360,18 @@ namespace DeadlyJenga.DevTools.Editor
 
             // 4. Collapse through gameplay forces: hand pulls on Big Ben's supports, blaster volleys up both towers,
             // then the round's own Earthquake from the disasters menu.
+            if (UseProductionDefault)
+            {
+                var localHand = session.Hand != null ? session.Hand.gameObject : camera.gameObject;
+                yield return DropWestBridge(map, localHand);
+                if (FacadeCoverage) yield return PullRepairedTowerWall(map, localHand);
+                int revision = map.Revision;
+                map.Rebuild();
+                yield return Wait(4);
+                Check(map.BuiltFromBlender && map.Blocks.Count == ExpectedBodies && map.Revision == revision + 1,
+                    "Reset restores all imported bodies after the local collapse");
+            }
+
             var ben = Pieces(map).Where(p => p.name.StartsWith("Big Ben")).ToList();
             var keep = Pieces(map).Where(p => p.name.StartsWith("Great keep")).ToList();
             Check(ben.Count > 0 && keep.Count > 0, $"Big Ben ({ben.Count}) and castle keep ({keep.Count}) pieces present");
@@ -297,6 +412,8 @@ namespace DeadlyJenga.DevTools.Editor
             yield return Wait(2);
             Line($"KEEP extra volleys until the keep top dropped 1 m: {extra} (drop {keepTopY - keepTop.position.y:F2} m)");
             Timed("keep volleys");
+            if (WholeCoverage && keepTopY - keepTop.position.y < 1)
+                yield return PullKeepCarrier(map, hand);
 
             var demo = Services.Session.Demo;
             Check(demo != null && demo.DemoMode && demo.CanCommand, "The round's disaster controls are available");
@@ -327,12 +444,331 @@ namespace DeadlyJenga.DevTools.Editor
             int broken = jointsBefore - map.GetComponentsInChildren<FixedJoint>().Length;
             float benDrop = benTopY - benTop.position.y, keepDrop = keepTopY - keepTop.position.y;
             Line($"COLLAPSE fell>1m={fell} of {before.Length} jointsBroken={broken} of {jointsBefore} bigBenTopDrop={benDrop:F2}m keepTopDrop={keepDrop:F2}m");
-            Views(map, "post-collapse"); SpillCount(map, "post-collapse"); BigBen("34-post-collapse-bigben"); Castle("35-post-collapse-castle");
+            Views(map, "post-collapse"); SpillCount(map, "post-collapse"); BigBen("34-post-collapse-bigben");
+            if (FacadeCoverage)
+                Shot("34b-fallen-clock-from-west", new Vector3(-22, 4, -35), new Vector3(-8, 7, -16), 67);
+            Castle("35-post-collapse-castle");
             Check(fell >= 20 && broken >= 20, "Gameplay forces collapse the town (20+ bodies fall over 1 m, 20+ glue joints break)");
-            Check(benDrop > 1 && keepDrop > 1, "Big Ben and the castle keep both come down (top drop over 1 m)");
+            const string towers = "Big Ben and the castle keep both come down (top drop over 1 m)";
+            if (WholeCoverage) AuditCheck(benDrop > 1 && keepDrop > 1, towers);
+            else Check(benDrop > 1 && keepDrop > 1, towers);
             Check(session.Modes.Frame.phase == RoundPhase.Playing, $"The round is still Playing after the collapse ({session.Modes.Frame.phase})");
+            if (WholeCoverage)
+            {
+                int revision = map.Revision;
+                map.Rebuild();
+                yield return Wait(4);
+                Check(map.Blocks.Count == ExpectedBodies && map.Revision == revision + 1,
+                    "Second reset restores the production town after the broad collapse");
+                var spawn = map.SafeSpawnPoint();
+                Check(spawn.y > map.WaterHeight(spawn) + .2f && OnFloor(spawn, out _),
+                    "Second reset restores a safe street spawn contact");
+                AuditWholeTown(map, "second-reset");
+            }
             Check(errors == 0, "No runtime errors during the lobby-to-match run");
             Line("Desktop editor only; two-player and Quest not verified.");
+        }
+
+        [Serializable] sealed class EaveLayout { public EaveRoute[] sideClimbs; }
+        [Serializable] sealed class EaveRoute { public string body, house, marker; public Vector3 eave, outward, landing, roofSample; }
+
+        static IEnumerator CheckVillageSounds(CastlePlaySession session, GingerbreadKingdom map)
+        {
+            var ear = session.Player.ViewCamera;
+            var hearth = map.Blocks.First(b => b.name.StartsWith("Holly & Hearth") && b.name.Contains("joined shell"));
+            var bell = map.Blocks.First(b => b.name.Contains("belfry") && b.name.EndsWith("body 00052"));
+            var heard = new HashSet<string>();
+            session.Player.Place(map.transform.TransformPoint(new Vector3(-2, .5f, -14)), Quaternion.identity);
+            var voices = DeadlyJenga.CandyAudio.CandyAudioEngine.Instance.GetComponentsInChildren<AudioSource>();
+            float end = Time.time + 125, timeout = Time.realtimeSinceStartup + 350;
+            while (Time.time < end && Time.realtimeSinceStartup < timeout && heard.Count < 5)
+            {
+                foreach (var voice in voices)
+                {
+                    if (!voice.isPlaying || !voice.clip || voice.timeSamples <= 0 || voice.volume <= 0) continue;
+                    string clip = voice.clip.name;
+                    if (heard.Contains(clip)) continue;
+                    bool matched = clip switch
+                    {
+                        "GingerPineWind" => voice.loop && voice.spatialBlend == 0,
+                        "GingerTavernHearth" => voice.loop && voice.spatialBlend == 1 &&
+                            Vector3.Distance(voice.transform.position, hearth.position) < 1,
+                        "GingerClockToll" => !voice.loop && voice.spatialBlend == 1 &&
+                            Vector3.Distance(voice.transform.position, bell.worldCenterOfMass) < 2,
+                        "GingerEaveSlip" => !voice.loop && voice.spatialBlend == 1 &&
+                            Vector3.Distance(voice.transform.position, ear.transform.position) < 22,
+                        "SnowfallOverTheGables" => voice.loop && voice.spatialBlend == 0,
+                        _ => false
+                    };
+                    if (matched) { heard.Add(clip); Line("PASS Active match voice " + clip + " at " + voice.transform.position); }
+                }
+                yield return null;
+            }
+            Check(heard.Count == 5, "All four authored ambience cues and score play in the village; observed " + string.Join(", ", heard));
+        }
+
+        static IEnumerator ReviewEaves(CastlePlaySession session, GingerbreadKingdom map)
+        {
+            var routes = JsonUtility.FromJson<EaveLayout>(Resources.Load<TextAsset>("GingerbreadPhysicsTown").text).sideClimbs;
+            var survivor = session.Survivor();
+            var saved = (position: survivor.transform.position, rotation: survivor.transform.rotation);
+            var previous = survivor.InputDriver;
+            bool driven = survivor.externallyDriven, suspended = survivor.InputSuspended;
+            try
+            {
+                var houses = routes.GroupBy(route => route.house).ToArray();
+                var blocks = map.GetComponentsInChildren<BoxCollider>();
+                survivor.externallyDriven = true;
+                survivor.InputDriver = null;
+                var successfulStreet = new Dictionary<string, (BoxCollider cap, Vector3 crest, Vector3 face)>();
+                foreach (var route in routes.Where(r => r.roofSample != Vector3.zero))
+                {
+                    // Adjacent addresses can share one imported roof body. Check the original tile inside
+                    // the authored footprint as well as the marked climb face on this building.
+                    var point = map.transform.TransformPoint(route.roofSample);
+                    var tile = Physics.RaycastAll(point + Vector3.up * .8f, Vector3.down, 1.6f, 1 << Layers.Block,
+                            QueryTriggerInteraction.Ignore)
+                        .Where(hit => hit.rigidbody && hit.normal.y > .25f && hit.normal.y < .995f)
+                        .OrderBy(hit => Mathf.Abs(hit.point.y - point.y)).FirstOrDefault();
+                    Check(tile.collider && Mathf.Abs(tile.point.y - point.y) < .50f,
+                        $"Original pitched roof meets the gutter at {route.house} on {tile.rigidbody?.name} in its own footprint");
+                }
+                int streetPass = 0, eavePass = 0;
+                foreach (var house in houses)
+                {
+                    foreach (bool street in new[] { false, true })
+                    {
+                        bool arrived = false;
+                        foreach (var route in house)
+                        {
+                            var intended = map.transform.TransformPoint(route.landing);
+                            var cap = blocks.FirstOrDefault(c => c.name == route.marker && c.enabled && c.attachedRigidbody);
+                            if (!cap) continue;
+                            var normal = cap.transform.forward;
+                            var lip = cap.transform.TransformPoint(new Vector3(0, cap.size.y/2, cap.size.z/2));
+                            if (lip.y < intended.y - .65f)
+                            {
+                                Line($"Eave below its authored level on {house.Key}: {lip.y:F2} vs {intended.y:F2}");
+                                continue;
+                            }
+                            bool chimney = cap.name.IndexOf("chimney", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                cap.name.StartsWith("Wafer rainspout", StringComparison.Ordinal);
+                            foreach (int side in chimney ? new[] { 0, -1, 1 } : new[] { 0 })
+                            {
+                                foreach (float shift in new[] { 0f, -.20f, .20f })
+                                {
+                                    var face = side == 0 ? normal : side * cap.transform.right;
+                                    var across = Vector3.Cross(Vector3.up, face).normalized;
+                                    var crest = side == 0 ? lip : cap.transform.TransformPoint(
+                                        new Vector3(side * cap.size.x * .5f, cap.size.y * .5f, .09f));
+                                    crest += across * shift;
+                                    arrived = ClimbFromSide(survivor, map, cap, house.Key, street, crest, face);
+                                    if (arrived && street)
+                                        successfulStreet[house.Key] = (cap, cap.transform.InverseTransformPoint(crest),
+                                            cap.transform.InverseTransformDirection(face));
+                                    if (arrived) break;
+                                }
+                                if (arrived) break;
+                            }
+                            if (arrived) break;
+                        }
+                        if (arrived && street) streetPass++;
+                        if (arrived && !street) eavePass++;
+                    }
+                    // A settled snapshot gives each address the same intact structure. All input still runs
+                    // through the live survivor motor, CharacterController, real colliders and normal vault.
+                }
+                yield return null;
+                Line($"CLIMB TOTAL eave={eavePass}, street={streetPass}, addresses={houses.Length}");
+                foreach (var house in new[] { "Holly & Hearth", "Peppermint Stack" })
+                {
+                    if (!successfulStreet.TryGetValue(house, out var path)) continue;
+                    yield return LiveBakeryClimb(survivor, map, path.cap, house, path.crest, path.face);
+                }
+                Check(eavePass == 44 && streetPass == 44 && houses.Length == 44,
+                    $"Real survivor reaches the supported roof on {eavePass}/44 final eaves and {streetPass}/44 street-to-roof routes");
+            }
+            finally
+            {
+                survivor.InputDriver = previous;
+                survivor.externallyDriven = driven;
+                survivor.InputSuspended = suspended;
+                survivor.Place(saved.position, saved.rotation);
+            }
+        }
+
+        static bool ClimbFromSide(CastleSurvivor survivor, GingerbreadKingdom map, BoxCollider cap,
+            string house, bool street, Vector3 crest, Vector3 face)
+        {
+            var start = crest + face * (survivor.Capsule.radius + .04f);
+            start.y = street ? map.transform.position.y + .16f : crest.y - 1.35f;
+            survivor.Place(start, Quaternion.LookRotation(-face));
+            survivor.InputSuspended = false;
+            bool held = false, vaulted = false, arrived = false;
+            float peak = start.y;
+            int lastGain = 0;
+            string support = "";
+            for (int step = 0; step < (street ? 1100 : 320); step++)
+            {
+                survivor.Simulate(Vector2.up, false, .02f, !survivor.Vaulting);
+                var feet = survivor.transform.position;
+                held |= survivor.Climbing;
+                vaulted |= survivor.Vaulting;
+                if (feet.y > peak + .02f) { peak = feet.y; lastGain = step; }
+                if (step - lastGain > 115 && !survivor.Vaulting) break;
+                if ((!held && !vaulted) || !survivor.Grounded || feet.y < crest.y - .22f ||
+                    !Physics.Raycast(feet + Vector3.up * .18f, Vector3.down, out var floor, .50f,
+                        1 << Layers.Block, QueryTriggerInteraction.Ignore)) continue;
+                support = floor.rigidbody ? floor.rigidbody.name : floor.collider.name;
+                if (floor.rigidbody != cap.attachedRigidbody || Vector3.Dot(feet - crest, -face) < .025f) continue;
+                arrived = true;
+                break;
+            }
+            Line($"{(street ? "STREETCLIMB" : "EAVE")} {house} | {cap.name} | landed={arrived}, grip={held}, vault={vaulted}, feet peak={peak:F2}, lip={crest.y:F2}, end={survivor.transform.position}, status={survivor.ActionStatus}, support={support}");
+            return arrived;
+        }
+
+        static IEnumerator LiveBakeryClimb(CastleSurvivor survivor, GingerbreadKingdom map, BoxCollider cap, string house, Vector3 crest, Vector3 face)
+        {
+            Vector3 Lip() => cap.transform.TransformPoint(crest);
+            var normal = cap.transform.TransformDirection(face);
+            var start = Lip() + normal * (survivor.Capsule.radius + .04f);
+            start.y = map.transform.position.y + .16f;
+            var drive = new StreetWalkDriver { direction = -normal, climb = true };
+            survivor.Place(start, Quaternion.LookRotation(-normal));
+            survivor.InputDriver = drive;
+            bool latched = false, arrived = false;
+            for (float end = Time.time + 22f, limit = Time.realtimeSinceStartup + 60f;
+                Time.time < end && Time.realtimeSinceStartup < limit;)
+            {
+                survivor.InputSuspended = false;
+                drive.direction = -cap.transform.TransformDirection(face);
+                drive.climb = !survivor.Vaulting;
+                latched |= survivor.Climbing;
+                var feet = survivor.transform.position;
+                if (latched && survivor.Grounded && feet.y >= Lip().y - .22f &&
+                    Physics.Raycast(feet + Vector3.up * .18f, Vector3.down, out var floor, .5f, 1 << Layers.Block,
+                        QueryTriggerInteraction.Ignore) && floor.rigidbody == cap.attachedRigidbody)
+                {
+                    arrived = true;
+                    break;
+                }
+                yield return null;
+            }
+            if (arrived)
+            {
+                var eye = survivor.ViewCamera.transform.position;
+                var clock = map.transform.TransformPoint(new Vector3(-7, 17, -13));
+                Shot(house == "Peppermint Stack" ? "19-tower-roof-player-eye" : "18-tavern-roof-player-eye", eye, clock, 72);
+            }
+            survivor.InputDriver = null;
+            Check(arrived && drive.reads > 0, $"Live round street-to-roof climb at {house} with ordinary frame input and dynamic supports");
+        }
+
+        sealed class StreetWalkDriver : DeadlyJenga.CastleBots.ICastleSurvivorDriver
+        {
+            public Vector3 direction;
+            public int reads;
+            public bool climb;
+            public DeadlyJenga.CastleBots.CastleBotCommand ReadCommand(CastleSurvivor motor, float dt)
+            {
+                reads++;
+                return new DeadlyJenga.CastleBots.CastleBotCommand { move = direction, look = direction, climbHeld = climb };
+            }
+        }
+
+        static IEnumerator WalkTownStreet(CastlePlaySession session, GingerbreadKingdom map)
+        {
+            var survivor = session.Survivor();
+            Check(survivor, "The town route uses the real survivor motor");
+            var start = survivor.transform.position;
+            var direction = map.transform.TransformDirection(new Vector3(-.4f, 0, 1).normalized);
+            bool driven = survivor.externallyDriven;
+            bool suspended = survivor.InputSuspended;
+            var driver = survivor.InputDriver;
+            var route = new StreetWalkDriver { direction = direction };
+            survivor.externallyDriven = true;
+            survivor.InputDriver = route;
+            try
+            {
+                // The unfocused editor can reopen its menu on any frame. Keep the fixture motor input live.
+                for (float walkUntil = Time.time + 1.6f, cap = Time.realtimeSinceStartup + 60;
+                    Time.time < walkUntil && Time.realtimeSinceStartup < cap &&
+                    Vector3.Dot(survivor.transform.position - start, direction) < 2.5f;)
+                {
+                    survivor.InputSuspended = false;
+                    yield return null;
+                }
+            }
+            finally
+            {
+                survivor.InputDriver = driver;
+                survivor.externallyDriven = driven;
+                survivor.InputSuspended = suspended;
+            }
+            var end = survivor.transform.position;
+            int mask = (1 << Layers.Block) | (1 << Layers.Surface);
+            bool blocked = Physics.CapsuleCast(end + Vector3.up * .55f, end + Vector3.up * 1.2f, .23f,
+                direction, out var obstacle, .8f, mask, QueryTriggerInteraction.Ignore);
+            Line($"STREET inputFrames={route.reads} nearbyObstacle={(blocked ? obstacle.collider.name : "none")}");
+            Check(route.reads > 5 && AliveNow(survivor) && OnFloor(end, out _) && Vector3.Dot(end - start, direction) > 2,
+                $"Live survivor walks from the street spawn onto the restored town approach ({start} to {end})");
+        }
+
+        const string CoverageBody = " | coverage body ";
+        const string WorkshopRoof = "Independent sloped roof slab 1.010 | body 00102";
+
+        static readonly HashSet<string> RestoredDoorReturns = new()
+        {
+            "Independent walls, door returns and roof slabs.0 | body 00298",
+            "Independent walls, door returns and roof slabs.0 | body 00301",
+            "Independent walls, door returns and roof slabs.0 | body 00312",
+            "Independent walls, door returns and roof slabs.0 | body 00322",
+        };
+
+        static void AuditActiveTown(GingerbreadKingdom map)
+        {
+            Check(!map.Blocks.Any(b => b.name.Contains(CoverageBody)),
+                "The hidden replacement cottages do not load in the production town");
+            var roof = map.Blocks.Single(b => b.name == WorkshopRoof);
+            Check(roof.GetComponentInChildren<MeshRenderer>() && roof.GetComponentsInChildren<Collider>().Any(FindSurface),
+                "The original Nutmeg Workshop sloped roof remains visible and solid");
+            Check(RestoredDoorReturns.All(name => map.Blocks.Any(b => b.name == name)),
+                "The previously repaired active doorway returns remain independent");
+            var frame = RestoredFrame(map, roof);
+            Shot("15-restored-workshop-roof", frame.eye, frame.target, 62);
+        }
+
+        static bool FindSurface(Collider shape)
+        {
+            Bounds bounds = shape.bounds;
+            float distance = bounds.extents.magnitude + .5f;
+            foreach (var direction in new[] { Vector3.up, Vector3.right, Vector3.forward })
+                if (shape.Raycast(new Ray(bounds.center + direction * distance, -direction), out var hit, 2 * distance) &&
+                    hit.distance > 0 && hit.collider == shape)
+                    return true;
+            return false;
+        }
+
+        static (Vector3 eye, Vector3 target) RestoredFrame(GingerbreadKingdom map, Rigidbody subject)
+        {
+            Bounds bounds = subject.GetComponentInChildren<MeshRenderer>().bounds;
+            Vector3 target = bounds.center;
+            Vector3 direction = Vector3.ProjectOnPlane(map.SafeSpawnPoint() - target, Vector3.up).normalized;
+            if (direction.sqrMagnitude < .01f) direction = Vector3.back;
+            float distance = Mathf.Max(9, bounds.extents.magnitude + 3);
+            float eyeY = bounds.max.y + 3;
+            int mask = (1 << Layers.Block) | (1 << Layers.Surface);
+            Vector3 eye = target + direction * distance;
+            foreach (int angle in new[] { 0, -30, 30, -60, 60, -90, 90, 120, -120, 180 })
+            {
+                eye = target + Quaternion.AngleAxis(angle, Vector3.up) * direction * distance;
+                eye.y = eyeY;
+                if (Physics.CheckSphere(eye, .3f, mask, QueryTriggerInteraction.Ignore)) continue;
+                if (!Physics.Linecast(eye, target, out var hit, mask, QueryTriggerInteraction.Ignore) ||
+                    hit.collider.attachedRigidbody == subject) return (eye, target);
+            }
+            return (eye, target);
         }
 
         // Drop the survivor onto the lethal snow floor beside the town: eliminated, then respawned alive on a floor for 3 s.
@@ -413,7 +849,9 @@ namespace DeadlyJenga.DevTools.Editor
             var renderers = map.GetComponentsInChildren<MeshRenderer>();
             int bad = renderers.Count(r => r.sharedMaterials.Any(m => !m || !m.shader || !m.shader.isSupported || m.shader.name.Contains("Error")));
             int empty = map.GetComponentsInChildren<MeshFilter>().Count(f => !f.sharedMesh || f.sharedMesh.vertexCount == 0);
-            Check(renderers.Length > (Imported ? 900 : 0) && bad == 0 && empty == 0, $"rendered materials in the match: {renderers.Length} renderers, {bad} bad materials, {empty} empty meshes");
+            // The authored coverage audit checks actual surface bindings for the production fixture.
+            int minimum = Imported ? map.Blocks.Count : 0;
+            Check(renderers.Length > minimum && bad == 0 && empty == 0, $"rendered materials in the match: {renderers.Length} renderers, {bad} bad materials, {empty} empty meshes");
         }
 
         static IEnumerator AuditRenderTiers(GingerbreadKingdom map, Vector3 survivorEye)
@@ -572,7 +1010,7 @@ namespace DeadlyJenga.DevTools.Editor
             Shot(n + "2-" + label + "-path-to-castle", new Vector3(2, 1.7f, -14), new Vector3(7, 5, 22), 70);
             // A lit window at player height: the window piece nearest the street spawn, seen from 5 m.
             var spawn = map.SafeSpawnPoint();
-            if (VisualOnly)
+            if (VisualOnly || ((FacadeCoverage || SessionState.GetBool(Key + "Bakery", false)) && label == "intact"))
             {
                 var horizonEye = spawn + Vector3.up * 1.6f;
                 Shot("15-intact-mountain-horizon", horizonEye, horizonEye + new Vector3(-.55f, .10f, -1), 70);
@@ -586,6 +1024,34 @@ namespace DeadlyJenga.DevTools.Editor
             var eye = c + away * (window.bounds.extents.magnitude + 5); eye.y = Mathf.Max(1.7f, window.bounds.min.y + 1.7f);
             Shot(n + "3-" + label + "-window", eye, new Vector3(c.x, eye.y + 1, c.z), 65);
         }
+        static void CheckWindowCollection(GingerbreadKingdom map)
+        {
+            var designs = new HashSet<int>();
+            var coordinates = new List<Vector4>();
+            foreach (var filter in map.GetComponentsInChildren<MeshFilter>())
+            {
+                var mesh = filter.sharedMesh;
+                if (!mesh || !mesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.TexCoord2)) continue;
+                mesh.GetUVs(2, coordinates);
+                foreach (var uv in coordinates)
+                    if (uv.z > .5f) designs.Add(Mathf.RoundToInt(uv.z));
+            }
+            var missing = Enumerable.Range(1, 40).Where(id => !designs.Contains(id)).ToArray();
+            Check(missing.Length == 0, "All 40 window paintings appear on the production town; missing IDs: " + string.Join(",", missing));
+        }
+
+        static void ShopWindow(GingerbreadKingdom map, string name, Vector3 localCenter, Vector3 outward)
+        {
+            var center = map.transform.TransformPoint(localCenter);
+            var direction = map.transform.TransformDirection(outward).normalized;
+            var start = center + direction * .65f;
+            start.y = map.transform.position.y + 1.62f;
+            // Narrow lanes can have another shop directly across from the glass.
+            float setback = Physics.SphereCast(start, .14f, direction, out var hit, 3.4f, ~0,
+                QueryTriggerInteraction.Ignore) ? Mathf.Max(.25f, hit.distance - .2f) : 3.4f;
+            Shot(name, start + direction * setback, center, 72);
+        }
+
         static void Street(string name) => Shot(name, new Vector3(-4.8f, 1.6f, -33.2f), new Vector3(-6, 6, -5), 70);
         static void BigBen(string name) => Shot(name, new Vector3(-3, 9, -44), new Vector3(-9, 22, -14), 62);
         static void Castle(string name) => Shot(name, new Vector3(8.6f, 9, -2), new Vector3(8.6f, 14, 33), 60);

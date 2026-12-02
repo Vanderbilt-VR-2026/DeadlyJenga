@@ -33,6 +33,7 @@ namespace DeadlyJenga.CandyPlayers
         static readonly string[] SheriffArtParts = { "Cobalt Sheriff and ivory grip", "Sheriff cylinder" };
         static readonly string[] SwordArtParts = { "Garnet Murderer Sword" };
         static readonly string[] RocketArtParts = { "Charcoal lollipop launcher" };
+        static readonly string[] PeppermintBatParts = { "Peppermint Slugger" };
         static readonly string[] AxeArtParts = { "Battle-worn Storm Axe" };
         static readonly string[] MarshmallowArtParts = { "Roasted marshmallow and fork" };
         static readonly string[] SawShooterArtParts =
@@ -156,7 +157,7 @@ namespace DeadlyJenga.CandyPlayers
                 var shader = Resources.Load<Shader>("DuplexSurface");
                 if (asset && shader && shader.isSupported)
                 {
-                    try { meshes = ReadWeaponMeshes(asset.bytes, 0x54524157, names, readable: weapon == EquipmentKind.Blaster); }
+                    try { meshes = ReadWeaponMeshes(asset.bytes, 0x54524157, names, readable: weapon == EquipmentKind.Blaster, tagBlasterLights: weapon == EquipmentKind.Blaster); }
                     catch (Exception error) when (error is IOException || error is InvalidDataException)
                     { Debug.LogWarning($"Could not read the {resource} model. {error.Message}"); }
                 }
@@ -285,7 +286,7 @@ namespace DeadlyJenga.CandyPlayers
             duplexGlass.EnableKeyword("_DUPLEX_GLASS");
         }
 
-        static (Mesh, byte, bool)[] ReadWeaponMeshes(byte[] data, uint magic, string[] names, int requiredSections = 0, bool readable = false)
+        static (Mesh, byte, bool)[] ReadWeaponMeshes(byte[] data, uint magic, string[] names, int requiredSections = 0, bool readable = false, bool tagBlasterLights = false)
         {
             using var reader = new BinaryReader(new MemoryStream(data, false));
             if (reader.ReadUInt32() != magic)
@@ -319,7 +320,16 @@ namespace DeadlyJenga.CandyPlayers
                         positions[vertex] = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
                         normals[vertex] = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
                         colors[vertex] = new Color(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
-                        finish.Add(new Vector4(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle()));
+                        var surface = new Vector4(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+                        // The authored panel lenses have a distinct finish on both hatch poses.
+                        // Only tag those lenses. The hatch circuitry is independently emissive.
+                        if (tagBlasterLights && layer == 0 && Mathf.Abs(positions[vertex].x) > .095f &&
+                            Mathf.Abs(surface.x - .12f) < .001f && surface.z > 1)
+                        {
+                            int segment = Mathf.RoundToInt((positions[vertex].z - .014f) / .023f);
+                            surface.w = -1 - segment;
+                        }
+                        finish.Add(surface);
                     }
 
                     var indices = new int[indexCount];

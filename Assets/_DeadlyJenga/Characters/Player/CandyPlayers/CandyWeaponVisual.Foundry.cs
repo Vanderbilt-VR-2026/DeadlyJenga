@@ -151,6 +151,7 @@ namespace DeadlyJenga.CandyPlayers
         bool BuildFoundry(Transform root,EquipmentKind kind)
         {
             if (kind == EquipmentKind.Dagger && DaggerV2Preview && TryBuildDaggerV2(root)) return true;
+            if (kind == EquipmentKind.CompactSidearm && TryBuildJawbreaker(root)) return true;
             if (kind == EquipmentKind.GrenadeLauncher &&
                 TryBuildReviewedWeapon(root, kind, "SugarCorpsLauncher", SugarCorpsLauncherParts)) return true;
             if (kind == EquipmentKind.SawStaff &&
@@ -159,6 +160,8 @@ namespace DeadlyJenga.CandyPlayers
                 TryBuildReviewedWeapon(root, kind, "BlackBrassChaingun", ChaingunArtParts)) return true;
             if (kind == EquipmentKind.RocketLauncher &&
                 TryBuildReviewedWeapon(root, kind, "CharcoalLollipopLauncher", RocketArtParts)) return true;
+            if (kind == EquipmentKind.BarbedBat &&
+                TryBuildReviewedWeapon(root, kind, "PeppermintSlugger", PeppermintBatParts)) return true;
             if (kind == EquipmentKind.LaserAxe && (TryBuildBakedStormAxe(root) ||
                 TryBuildReviewedWeapon(root, kind, "BattlewornStormAxe", AxeArtParts))) return true;
             if (kind == EquipmentKind.Chainsaw &&

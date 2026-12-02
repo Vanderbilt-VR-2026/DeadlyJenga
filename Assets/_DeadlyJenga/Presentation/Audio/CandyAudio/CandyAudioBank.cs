@@ -6,7 +6,10 @@ namespace DeadlyJenga.CandyAudio
 {
     public enum CandySound
     {
-        BlockTap,BlockHit,BlockSmash,BlockScrape,StructureLean,BlockSplash,PlayerSplash,
+        WaterparkRiver=490, WaterparkWheel=491, WaterparkBucket=492,
+        WaterparkTipBell=493, WaterparkLatch=494, WaterparkWheelStop=495, WaterparkBreach=496, WaterparkMusic=497,
+        WaterparkFlumeRun=498, WaterparkDeckStep=499, WaterparkStairStep=500, WaterparkCoast=501, WaterparkCut=502,
+        BlockTap=0,BlockHit,BlockSmash,BlockScrape,StructureLean,BlockSplash,PlayerSplash,
         RubberSlide,RubberTouch,FootstepCandy,FootstepSand,Jump,LandSoft,LandHard,VaultGrunt,ClimbGrunt,ClimbPlant,ClimbRelease,
         FallWind,BeachWind,HandFlight,Surf,Music,Spawn,Respawn,UiClick,GripWarning,
         FriendlyWave,TotallyMeantThat,Phew,WhatWasThat,GolfClap,JustChilling,NopeNopeNope,TinyVictoryDance,
@@ -26,7 +29,14 @@ namespace DeadlyJenga.CandyAudio
         PlanetImpact, TornadoPass, TornadoPressure, RewindStart, RewindRelease, VampireShade, RewindBed,
         WaveDrawback, WaveCrest, WaveLipCrash, WaveSprayRain, WaveSweptBlocks, WaveBarrel,
         AcidSplat, AcidThunder, EarthCrack, EarthGroan, EarthRattle, EarthAftershock,
-        FireRoar, FireIgnite, FireSugarPop, FireCollapse, FireSmoulder, TornadoBlockRip, TornadoThunder
+        FireRoar, FireIgnite, FireSugarPop, FireCollapse, FireSmoulder, TornadoBlockRip, TornadoThunder,
+        FrostOnset, FrostFracture, FrostBlockImpact, FrostSkid, FrostThaw,
+        LowGravityWarning, LowGravityOnset, LowGravityBlockLift, LowGravityJump,
+        LowGravityBlockPass, LowGravityBlockBump, LowGravityRestore, LowGravityLanding,
+        OutageWarning, OutageFailedRestart, OutageNeon,
+        LastLightOverTheBasin = 718,
+        GingerbreadMusic = 730,
+        GingerPineWind = 731, GingerTavernHearth = 732, GingerClockToll = 733, GingerEaveSlip = 734
     }
     public enum CandyBus { World,Character,Ambience,Music,UI }
     [Serializable]

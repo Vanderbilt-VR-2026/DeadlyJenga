@@ -110,15 +110,15 @@ Shader "DeadlyJenga/Gingerbread Kingdom/Surface"
                 #if defined(_KINGDOM_PINE)
                     intensity *= .20;
                 #elif defined(_KINGDOM_CANDY)
-                    intensity *= .42;
+                    intensity *= .70;
                 #endif
-                    half3 warmth = half3(1, .64, .31);
+                    half3 warmth = half3(1, .55, .22);
 
                     BRDFData brdf;
                     InitializeBRDFData(surface, brdf);
                     color.rgb += LightingPhysicallyBased(brdf, warmth, lightDir, intensity * max(.38, coherence),
                         input.normalWS, input.viewDirectionWS);
-                    color.rgb += surface.albedo * warmth * intensity * .14;
+                    color.rgb += surface.albedo * warmth * intensity * .25;
                 }
                 color.rgb += moonlight * (1 - saturate(localWarmth));
                 return color;

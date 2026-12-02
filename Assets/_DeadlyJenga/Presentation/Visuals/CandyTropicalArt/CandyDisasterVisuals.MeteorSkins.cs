@@ -15,7 +15,7 @@ namespace DeadlyJenga.CandyArt
         public static MeteorSkin MeteorSkinForMap(string mapId)
         {
             string id = (mapId ?? "").ToLowerInvariant();
-            return id.Contains("christmas") || id.Contains("snow") || id.Contains("frost") || id.Contains("ice") ? MeteorSkin.Ice : MeteorSkin.Rock;
+            return IsWinterDisasterMap(id) ? MeteorSkin.Ice : MeteorSkin.Rock;
         }
 
         bool IcyMeteors() => (MeteorSkinOverride ?? MeteorSkinForMap(MatchChoices.MapId)) == MeteorSkin.Ice;

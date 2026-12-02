@@ -27,7 +27,7 @@ namespace DeadlyJenga.Presentation
             public Transform[] heatBars;
             public Transform coolingPose, coolBody, coolGlass;
             public SkinnedMeshRenderer[] ventParts;
-            public Renderer[] blasterChargeBars;
+            public Renderer blasterChargePanel, blasterVentChargePanel;
             public float searchAfter, heat, lastShot, hatchOpen, nextSteam;
             public bool venting, reloading;
             public int spikerRounds = -1;
@@ -302,9 +302,10 @@ namespace DeadlyJenga.Presentation
                                     effect.coolGlass = child.Find("Crimson Alien Blaster body glass");
                                     effect.ventParts = effect.coolingPose
                                         ? effect.coolingPose.GetComponentsInChildren<SkinnedMeshRenderer>(true) : null;
-                                    effect.blasterChargeBars = new Renderer[5];
-                                    for (int i = 0; i < effect.blasterChargeBars.Length; i++)
-                                        effect.blasterChargeBars[i] = child.Find("Blaster charge segment " + i)?.GetComponent<Renderer>();
+                                    effect.blasterChargePanel = effect.coolBody
+                                        ? effect.coolBody.GetComponent<Renderer>() : null;
+                                    effect.blasterVentChargePanel = effect.coolingPose
+                                        ? effect.coolingPose.Find("Crimson Alien cooling pose opaque")?.GetComponent<Renderer>() : null;
                                 }
                                 if (item.kind == EquipmentKind.ChainGun && child.Find("Heat bar 1"))
                                 {
@@ -406,29 +407,26 @@ namespace DeadlyJenga.Presentation
             effect.heat = Mathf.MoveTowards(effect.heat, state.charge, Time.deltaTime * 3.2f);
             effect.hatchOpen = Mathf.MoveTowards(effect.hatchOpen, venting ? 1 : 0, Time.deltaTime * (venting ? 6 : 4));
             PresentBlasterHatch(effect, active ? effect.hatchOpen : 0);
-            if (effect.blasterChargeBars != null)
-            {
-                chargePaint ??= new MaterialPropertyBlock();
-                for (int i = 0; i < effect.blasterChargeBars.Length; i++)
-                {
-                    var bar = effect.blasterChargeBars[i];
-                    if (!bar) continue;
-                    float charge = Mathf.Clamp01((1 - effect.heat) * effect.blasterChargeBars.Length - i);
-                    var color = venting ? new Color(1, .028f, .008f) :
-                        Color.Lerp(new Color(.018f, .036f, .057f), new Color(.025f, .44f, 1), charge);
-                    bar.GetPropertyBlock(chargePaint);
-                    chargePaint.SetColor("_BaseColor", color);
-                    // Spent lights keep a faint glow so they read as empty slots, not holes.
-                    chargePaint.SetColor("_EmissionColor", venting ? color * 2.4f :
-                        Color.Lerp(new Color(.02f, .06f, .12f), color * 2.1f, charge));
-                    bar.SetPropertyBlock(chargePaint);
-                }
-            }
+            float remaining = venting ? 0 : Mathf.Clamp01(1 - effect.heat);
+            float flash = venting ? .05f + .95f * (1 + Mathf.Cos(Time.time * 8 * Mathf.PI)) * .5f : 0;
+            var panel = effect.coolingPose && effect.coolingPose.gameObject.activeSelf
+                ? effect.blasterVentChargePanel : effect.blasterChargePanel;
+            PaintBlasterPanel(panel, remaining, flash);
             if (venting && effect.hatchOpen > .43f && Time.time >= effect.nextSteam)
             {
                 EmitSteam(effect);
                 effect.nextSteam = Time.time + .24f;
             }
+        }
+
+        void PaintBlasterPanel(Renderer panel, float remaining, float flash)
+        {
+            if (!panel) return;
+            chargePaint ??= new MaterialPropertyBlock();
+            panel.GetPropertyBlock(chargePaint);
+            chargePaint.SetFloat("_BlasterCharge", remaining);
+            chargePaint.SetFloat("_BlasterVentFlash", flash);
+            panel.SetPropertyBlock(chargePaint);
         }
 
         static void PresentBlasterHatch(WeaponEffect effect, float opening)

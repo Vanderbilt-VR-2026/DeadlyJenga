@@ -5,6 +5,7 @@ Shader "Candy Tropical/Catwalks Coast"
         [HideInInspector] _CoastStyle("Coast surface",Float)=0
         [HideInInspector] _CoastWater("Water elevation",Float)=0
         [HideInInspector] _CoastMotion("Swim motion",Float)=0
+        _WaterparkIslandPaint("Waterpark island palette",Float)=0
         [NoScaleOffset] _CoastHorizon("Painted island chain",2D)="black"{}
         [NoScaleOffset] _CoastGranite("Island granite",2D)="gray"{}
         [NoScaleOffset] _CoastCanopy("Island canopy",2D)="gray"{}
@@ -28,6 +29,7 @@ Shader "Candy Tropical/Catwalks Coast"
             #include "CandyCoastCaustics.hlsl"
             #define CANDY_COAST_MARINE_ONLY
             #include "CandyCoastPanorama.hlsl"
+            float _WaterparkIslandPaint;
             TEXTURE2D(_CoastHorizon); SAMPLER(sampler_CoastHorizon);
             TEXTURE2D(_CoastGranite); SAMPLER(sampler_CoastGranite);
             TEXTURE2D(_CoastCanopy); SAMPLER(sampler_CoastCanopy);
@@ -113,6 +115,16 @@ Shader "Candy Tropical/Catwalks Coast"
                     float detail=1-smoothstep(32,119,distanceToEye);
                     color*=lerp(half3(.61,.78,.78),half3(1,1,1),coastalBand);
                     color*=1+detail*(strata*.09*(1-saturate(normal.y))+fleck*.055);
+                }
+                if (_WaterparkIslandPaint>.5 && ((_CoastStyle>1.5 && _CoastStyle<2.5) || (_CoastStyle>3.5 && _CoastStyle<4.5)))
+                {
+                    // Sample the painted palette by surface type while preserving mesh relief and grain.
+                    half leaf=smoothstep(.003,.065,i.color.g-i.color.r);
+                    half light=saturate(diffuse*.72+normal.y*.14+.14);
+                    half3 stone=lerp(half3(.25,.16,.22),half3(.92,.60,.39),light);
+                    half3 grove=lerp(half3(.038,.15,.13),half3(.48,.64,.16),light);
+                    half blend=.47*smoothstep(.06,1.1,i.world.y-_CoastWater);
+                    color=lerp(color,lerp(stone,grove,leaf),blend);
                 }
                 if(_CoastStyle>4.5)
                 {

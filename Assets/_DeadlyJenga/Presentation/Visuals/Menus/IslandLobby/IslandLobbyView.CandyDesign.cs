@@ -144,6 +144,8 @@ namespace DeadlyJenga.CastlePrototype
                 choice.focusGlow.effectColor=new Color(edge.r,edge.g,edge.b,focused?(pressed?.85f:.45f):0);
 
             }
+            if(choice.studioAppearance)
+            {choice.studioAppearance.ApplyState(hover,pressed,usable);return;}
             if(choice.physical)
             {choice.label.color=usable?(choice.keyColor.grayscale>.6f?CandyInk:CandyCream):CandyMuted;return;}
             if(!choice.candy)
@@ -205,7 +207,11 @@ namespace DeadlyJenga.CastlePrototype
                         if(mapCardIds[i]!=opt.id)
                         {
                             mapCardIds[i]=opt.id;
-                            SetSquareThumbnail(thumbnail,MapPreviewImages.Get(opt.id),MapThumbSize);
+                            var preview = MapPreviewImages.Get(opt.id);
+                            if (MapCategoryPicker.IsPlayApproved(opt) && opt.id != "castle")
+                                SetBlownUpPicture(thumbnail, preview, MapThumbSize, MapThumbSize);
+                            else
+                                SetSquareThumbnail(thumbnail, preview, MapThumbSize);
                         }
                         bool isStaged=(stagedSelectedMapId??Details?.SelectedMapId)==opt.id;
                         choice.faceColor=isStaged?new Color(.28f,.18f,.38f):new Color(.19f,.14f,.29f);

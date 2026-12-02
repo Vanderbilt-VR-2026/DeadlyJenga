@@ -83,6 +83,8 @@ namespace DeadlyJenga.Presentation
                 EmitSpikerFragments(point, tint);
                 return;
             }
+            DeadlyJenga.CandyAudio.CandyWeaponSuite.TryHandlingSound("spikers", "stick", contact.Position,
+                contact.anchor.GetInstanceID());
             var spike = Visual("Visual - embedded Spiker crystal", ProjectileMesh(EquipmentKind.DualUzi), contact.Position, tint);
             PlaceEmbeddedNeedle(spike, contact.Position, (contact.anchor.localToWorldMatrix * contact.localFrame).rotation);
             var sparks = spike.gameObject.AddComponent<ParticleSystem>();
@@ -167,17 +169,19 @@ namespace DeadlyJenga.Presentation
                 rocketPaperMaterial=new Material(shader){name="White lollipop paper",color=new Color(.92f,.90f,.87f)};
             }
             rocketCandyTint ??= new MaterialPropertyBlock();
-            const float scale=.66f;
+            // Match the held lollipop so the flash follows the same stick after release.
+            const float scale=.66f, candyDiameter=.65f, candySeat=.027f, stickLength=1.40f, stickFront=.046f;
+            float candyCenter = candySeat + candyDiameter * .5f;
             var sphere=Resources.GetBuiltinResource<Mesh>("Sphere.fbx");
-            ModelPiece(root,"Round candy projectile",sphere,rocketCandyMaterial,Vector3.forward*(.203f*scale),Vector3.one*(.352f*scale));
+            ModelPiece(root,"Round candy projectile",sphere,rocketCandyMaterial,Vector3.forward*(candyCenter*scale),Vector3.one*(candyDiameter*scale));
             var cylinder=Resources.GetBuiltinResource<Mesh>("Cylinder.fbx");
-            var seam=ModelPiece(root,"Candy seam",cylinder,rocketCandyMaterial,Vector3.forward*(.203f*scale),new Vector3(.367f,.022f,.367f)*scale);
+            var seam=ModelPiece(root,"Candy seam",cylinder,rocketCandyMaterial,Vector3.forward*(candyCenter*scale),new Vector3(.677f,.038f,.677f)*scale);
             seam.localRotation=Quaternion.Euler(90,0,0);
-            var stick=ModelPiece(root,"Paper stick",cylinder,rocketPaperMaterial,Vector3.back*(.265f*scale),new Vector3(.045f,.292f,.045f)*scale);
+            var stick=ModelPiece(root,"Paper stick",cylinder,rocketPaperMaterial,Vector3.forward*((stickFront-stickLength*.5f)*scale),new Vector3(.045f,stickLength*.5f,.045f)*scale);
             stick.localRotation=Quaternion.Euler(90,0,0);
             var exhaust=new GameObject("Lollipop stick-tip exhaust").transform;
             exhaust.SetParent(root,false);
-            exhaust.localPosition=Vector3.back*(.557f*scale);
+            exhaust.localPosition=Vector3.forward*((stickFront-stickLength)*scale);
             ModelPiece(exhaust,"Pulsing candy thrust",sphere,ordnanceHot,Vector3.back*.151f,new Vector3(.105f,.105f,.34f));
         }
 
@@ -358,7 +362,7 @@ namespace DeadlyJenga.Presentation
             EquipmentKind.Blaster => new(0,.125f,.57f),
             EquipmentKind.SheriffHammer => new(0,.12f,.53f),
             EquipmentKind.DualRifle => new(0,.15f,alternate?.73f:1f),
-            EquipmentKind.CompactSidearm => new(0,.145f,.517f),
+            EquipmentKind.CompactSidearm => new(0,.145f,.653f),
             EquipmentKind.StockPistol => StockPistolMuzzle,
             EquipmentKind.DualUzi => new(0,.12f,.51f),
             EquipmentKind.ChainGun => new(0,-.235f,1f),

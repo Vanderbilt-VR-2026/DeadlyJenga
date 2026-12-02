@@ -318,6 +318,10 @@ namespace DeadlyJenga.DevTools.Editor
             var sparks=emitters.FirstOrDefault(p=>p.name=="Barbed Bat contact sparks");
             var chips=emitters.FirstOrDefault(p=>p.name=="Barbed Bat candy chips");
             Check(sparks && chips,"Both pooled Barbed Bat contact emitters attached");
+            var heldBat = player.transform.Find("Visual - BarbedBat/Peppermint Slugger opaque");
+            var heldMesh = heldBat ? heldBat.GetComponent<MeshFilter>().sharedMesh : null;
+            Check(heldMesh && Mathf.Abs(heldMesh.bounds.size.z - 1.086f) < .02f,
+                "The approved Peppermint Slugger mounts at the original bat length");
             var origin=player.ViewPose.position+Vector3.forward*.35f;
             var aim=Quaternion.LookRotation(target.transform.position+Vector3.up*.55f-origin);
             int before=runtime.Frame.equipmentSequence;
@@ -358,6 +362,14 @@ namespace DeadlyJenga.DevTools.Editor
             Check(!runtime.Frame.equipmentActions.Any(e=>e.id>before&&e.kind==kind&&e.action==EquipmentAction.Impact),
                 "Air swing publishes no impact");
             Check(sparks.particleCount==0&&chips.particleCount==0,"Air swing leaves both impact emitters clear");
+
+            var pickupPoint = player.transform.position + Vector3.right * 4 + Vector3.up * .7f;
+            runtime.RegisterPickup(new PickupSource { Kind = kind, Position = pickupPoint, Duration = 5 });
+            yield return new WaitForSeconds(.45f);
+            Check(heldMesh && Object.FindObjectsByType<MeshFilter>(FindObjectsSortMode.None).Any(filter =>
+                    filter.sharedMesh == heldMesh && (filter.transform.position - pickupPoint).sqrMagnitude < 1 &&
+                    filter.GetComponentsInParent<Transform>().Any(t => t.name == "Live equipment model")),
+                "World pickup displays the same Peppermint Slugger mesh as the held bat");
         }
 
         static IEnumerator CosmeticWeapons(MatchModeRuntime runtime,CastleSurvivor player,CastleSurvivor target)
@@ -418,6 +430,13 @@ namespace DeadlyJenga.DevTools.Editor
             Check(runtime.GiveEquipment(pistol),"Compact sidearm equips under its own weapon identity");
             yield return new WaitForSeconds(.26f);
             CheckPalette(player,pistol,"SidearmGlossLight");
+            var jawbreaker = player.transform.Find("Visual - " + pistol);
+            var feed = jawbreaker.Find("Animated ammunition assembly");
+            Check(feed && feed.Find("Jawbreaker magazine opaque"), "Jawbreaker magazine is mounted to the existing reload assembly");
+            Check(EquipmentModelData.Parts.TryGetValue(pistol, out var pickupParts) &&
+                pickupParts.Any(part => part.mesh.name == "Jawbreaker pistol opaque") &&
+                pickupParts.Any(part => part.mesh.name == "Jawbreaker magazine opaque"),
+                "World pickups include the approved Jawbreaker body and magazine");
             var rig=player.GetComponent<CandyPlayerAvatar>().Rig;
             var previous=rig.BaseAppearanceColor;
             try
@@ -475,7 +494,15 @@ namespace DeadlyJenga.DevTools.Editor
                 part.GetPropertyBlock(block);
                 return block.GetColor("_BaseColor");
             }
-            Color light=Read(lightFinish),dark=Read("CosmeticDark"),normal=Read(kind==EquipmentKind.CompactSidearm?"SidearmGlossBase":"CosmeticBase");
+            var tintPart = parts.FirstOrDefault(item => item.sharedMaterial &&
+                item.sharedMaterial.shader.name == "DeadlyJenga/CandyTintSurface");
+            if (kind == EquipmentKind.CompactSidearm)
+                Check(tintPart && tintPart.name == "Jawbreaker pistol opaque", "The approved Jawbreaker is the default PvP Pistol");
+            if (tintPart) tintPart.GetPropertyBlock(block);
+            Color light = tintPart ? block.GetColor("_ShadeLight") : Read(lightFinish);
+            Color dark = tintPart ? block.GetColor("_ShadeDark") : Read("CosmeticDark");
+            Color normal = tintPart ? block.GetColor("_ShadeBase") :
+                Read(kind == EquipmentKind.CompactSidearm ? "SidearmGlossBase" : "CosmeticBase");
             var expected=player.GetComponent<CandyPlayerAvatar>().Rig.BaseAppearanceColor;
             var shadeType=typeof(CandyWeaponVisual).Assembly.GetType("DeadlyJenga.CandyPlayers.CandyCosmeticShade");
             var palette=shadeType.GetMethod("PlayerShade");
@@ -504,7 +531,12 @@ namespace DeadlyJenga.DevTools.Editor
             }
             Check(loaded,"A lollipop is visible in the muzzle");
             var tint=new MaterialPropertyBlock();
+            if (!loaded) yield break;
             var candy=loaded.transform.Find("Round lollipop").GetComponent<MeshRenderer>();
+            var paper = loaded.transform.Find("White bore-fit stick");
+            Check(paper && Mathf.Abs(paper.localScale.y * 2 - 1.40f) < .01f &&
+                Mathf.Abs(candy.transform.localScale.x - .65f) < .01f,
+                "The held round matches the long stick and larger candy from Blender");
             candy.GetPropertyBlock(tint);
             Check(tint.GetColor("_BaseColor")==RocketCandy.ColorFor(start.rocketCandyVariant),
                 "The equipped avatar shows the authoritative loaded color");
@@ -556,9 +588,16 @@ namespace DeadlyJenga.DevTools.Editor
             Check(loaded.activeInHierarchy&&loaded.transform.localPosition.z>1.22f&&
                 tint.GetColor("_BaseColor")==RocketCandy.ColorFor(incoming.rocketCandyVariant),
                 "The replacement color is already visible as the avatar brings the round to the muzzle");
+            Check(Vector3.Dot(loaded.transform.parent.forward, Vector3.up) > .65f,
+                "The desktop survivor lowers the launcher into the upright reload stance");
+            float midLoad = loaded.transform.localPosition.z;
             deadline=Time.realtimeSinceStartup+6;
             while(runtime.EquipmentFor(actor).reloadRemaining>0&&Time.realtimeSinceStartup<deadline)
                 yield return null;
+            yield return null;
+            Check(loaded.activeInHierarchy && midLoad - loaded.transform.localPosition.z > .20f &&
+                Mathf.Abs(loaded.transform.localPosition.z - 1.065f) < .01f,
+                "The long round travels down the muzzle and seats at the end of the reload");
             var reloaded=runtime.EquipmentFor(actor);
             Check(reloaded.rounds==1&&reloaded.reloadRemaining==0&&
                 reloaded.rocketCandyVariant==incoming.rocketCandyVariant,"One new lollipop seats with the chosen color");
@@ -1043,11 +1082,11 @@ namespace DeadlyJenga.DevTools.Editor
             Check(hatch && hatch.gameObject.activeSelf &&
                 hatch.GetComponentsInChildren<SkinnedMeshRenderer>().Length == 2,
                 "Venting displays the two authored hatch blend shapes");
-            var light = blaster.Find("Blaster charge segment 0").GetComponent<Renderer>();
+            var panel = hatch ? hatch.Find("Crimson Alien cooling pose opaque")?.GetComponent<Renderer>() : null;
             var paint = new MaterialPropertyBlock();
-            light.GetPropertyBlock(paint);
-            Check(paint.GetColor("_BaseColor").r > .8f && paint.GetColor("_BaseColor").b < .2f,
-                "Charge segments are red during actual overheat");
+            if (panel) panel.GetPropertyBlock(paint);
+            Check(panel && paint.GetFloat("_BlasterVentFlash") > 0 && paint.GetFloat("_BlasterCharge") == 0,
+                "The side charge panels flash red during actual overheat");
             yield return new WaitForSeconds(1.45f);
             Check(!hatch.gameObject.activeSelf && runtime.RequestEquipmentAttack(muzzle),
                 "Hatch closes and the weapon fires again after cooling");
@@ -1077,7 +1116,7 @@ namespace DeadlyJenga.DevTools.Editor
             Check(runtime.GiveEquipment(EquipmentKind.RocketLauncher), "Real round equips the lollipop launcher");
             yield return new WaitForSeconds(.75f);
             var stick = player.transform.Find("Visual - RocketLauncher/Front-loaded lollipop/White bore-fit stick");
-            Check(stick && stick.localScale.y >= .28f && stick.localScale.x < .05f,
+            Check(stick && Mathf.Abs(stick.localScale.y * 2 - 1.40f) < .01f && stick.localScale.x < .05f,
                 "The deployed lollipop has a long slim loading shaft");
 
             Check(runtime.GiveEquipment(EquipmentKind.DualUzi), "Real round equips both Spikers");
@@ -1451,13 +1490,30 @@ namespace DeadlyJenga.DevTools.Editor
                         Check(candy&&candy.gameObject.activeInHierarchy,"One lollipop is visible in the muzzle");
                         var seated=candy.localPosition;
                         state.rounds=0;
-                        state.reloadRemaining=spec.reloadSeconds*.70f;
+                        state.reloadRemaining=spec.reloadSeconds*.96f;
                         visual.Present(state,frame,true);
                         Check(!candy.gameObject.activeSelf,"RPG muzzle stays empty before the next lollipop arrives");
                         state.reloadRemaining=spec.reloadSeconds*.45f;
                         visual.Present(state,frame,true);
                         Check(candy.gameObject.activeInHierarchy&&candy.localPosition.z>seated.z+.025f,
                             "The next lollipop enters through the front of the muzzle");
+                        const float firstStroke = 20f / 90, lastStroke = 68f / 90;
+                        const float beat = (lastStroke - firstStroke) / 5;
+                        float TravelAt(float phase)
+                        {
+                            state.reloadRemaining = spec.reloadSeconds * (1 - phase);
+                            visual.Present(state, frame, true);
+                            return candy.localPosition.z - seated.z;
+                        }
+                        for (int stroke = 0; stroke < 5; stroke++)
+                        {
+                            float start = firstStroke + stroke * beat;
+                            float before = TravelAt(start + .05f * beat);
+                            float pushed = TravelAt(start + .65f * beat);
+                            float reset = TravelAt(start + .95f * beat);
+                            Check(before - pushed > .20f && Mathf.Abs(reset - pushed) < .002f,
+                                $"Lollipop advances on push {stroke + 1}, then holds on the hand reset");
+                        }
                         state.rounds=1;
                         state.reloadRemaining=0;
                         visual.Present(state,frame,true);
@@ -1522,6 +1578,12 @@ namespace DeadlyJenga.DevTools.Editor
                                 "Changing dominant hand keeps the crystal art on its correct hand");
                             state.leftHanded = !state.leftHanded;
                             visual.Present(state,frame,true);
+                            state.reloadRemaining=spec.reloadSeconds*(1 - .52f * .70f);
+                            visual.Present(state,frame,true);
+                            var risingCrystal = model.Find("Crystal 1");
+                            Check(risingCrystal.gameObject.activeSelf && risingCrystal.localScale.y > 0 &&
+                                risingCrystal.localScale.y < 1 && !model.Find("Crystal 5").gameObject.activeSelf,
+                                "New crystals grow through the sockets in sequence as the cell seats");
                             state.reloadRemaining=spec.reloadSeconds*.76f;
                             visual.Present(state,frame,true);
                             Check(feed.localPosition.sqrMagnitude>.001f&&pairedFeed.localPosition.sqrMagnitude<.001f,

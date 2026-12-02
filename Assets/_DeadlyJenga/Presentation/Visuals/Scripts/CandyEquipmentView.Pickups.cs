@@ -173,7 +173,7 @@ namespace DeadlyJenga.Presentation
 
             string detail = swap ? "Leaves " + Name(oldKind).ToUpperInvariant() + " here" : "";
             if (pickup.rounds >= 0)
-                detail += (swap ? "  ·  " : "") + pickup.rounds + " rounds";
+                detail += (swap ? "  Â·  " : "") + pickup.rounds + " rounds";
             pickupTagSwap.enabled = showDetails;
             pickupTagSwap.text = detail;
             pickupTagPanel.rectTransform.sizeDelta = new Vector2(TagWidth, TagHeight + extra);
@@ -206,8 +206,8 @@ namespace DeadlyJenga.Presentation
         {
             var tint = swap ? SwapInk : ink;
             pickupTagAction.color = tint;
-            pickupTagAction.text = bothHandsBusy ? "Holster to swap" : needsHolster ? action + " · Use free hand" :
-                vr ? action + " · " + input : "· " + action.ToUpperInvariant();
+            pickupTagAction.text = bothHandsBusy ? "Holster to swap" : needsHolster ? action + " Â· Use free hand" :
+                vr ? action + " Â· " + input : "Â· " + action.ToUpperInvariant();
             pickupTagKeycap.enabled = pickupTagKey.enabled = !vr;
             pickupTagKey.text = vr ? "" : input;
             float keyWidth = vr ? 0 : Mathf.Max(42, pickupTagKey.preferredWidth + 14);
@@ -323,6 +323,14 @@ namespace DeadlyJenga.Presentation
             var look = GetPowerupLook(view.kind);
             var tint = power ? (focused ? Color.Lerp(look.Upper, Color.white, .25f) : look.Lower) :
                 focused ? FocusColor : view.dropped ? DroppedColor : ReadyColor;
+            if (ready && !power && view.kind != EquipmentKind.None &&
+                MatchRuntime.Current?.Frame.phase == RoundPhase.Playing)
+            {
+                if (!view.ready && distance < 18 * 18)
+                    DeadlyJenga.CandyAudio.CandyWeaponSuite.TryHandlingSound("pickup", "spawn", pickup.position, pickup.id);
+                if (distance < 10 * 10)
+                    DeadlyJenga.CandyAudio.CandyWeaponSuite.TryHandlingLoop("pickup", "idle-loop", view.root, .45f);
+            }
             view.ready = ready;
             view.expiresIn = pickup.expiresIn;
             if (view.fx) view.fx.gameObject.SetActive(!resting && distance < 30 * 30);
@@ -374,8 +382,9 @@ namespace DeadlyJenga.Presentation
                     {
                         bool vertical = view.kind == EquipmentKind.Jump;
                         view.outerOrb.localRotation = vertical ? Quaternion.Euler(0, turn, 0) : Quaternion.Euler(15, turn, 8);
-                        view.innerOrb.localRotation = vertical ? Quaternion.Euler(0, -turn * .63f, 0) :
-                            Quaternion.Euler(-26, -turn * .63f, 34);
+                        if (view.innerOrb)
+                            view.innerOrb.localRotation = vertical ? Quaternion.Euler(0, -turn * .63f, 0) :
+                                Quaternion.Euler(-26, -turn * .63f, 34);
                     }
                 }
             }
@@ -391,7 +400,7 @@ namespace DeadlyJenga.Presentation
             var facing=anchor.position-eye.transform.position;
             if(facing.sqrMagnitude>.0001f)anchor.rotation=Quaternion.LookRotation(facing);
             string detail=resting?"Ready in "+Mathf.CeilToInt(pickup.availableIn)+"s":
-                !ready?"Dropped · ready shortly":view.dropped?"Dropped gear":pickup.station?"Weapon station":"";
+                !ready?"Dropped Â· ready shortly":view.dropped?"Dropped gear":pickup.station?"Weapon station":"";
             if(focused&&pickup.rounds>=0)detail=pickup.rounds+" rounds";
             string label=Name(pickup.kind)+(detail.Length>0?"\n"+detail:"");
             if(view.label.text!=label)view.label.text=view.labelShadow.text=label;
@@ -436,11 +445,9 @@ namespace DeadlyJenga.Presentation
             if (BuildWeaponBubble(view, modelRadius)) return;
             if (!EnsureOrbAssets()) return;
             view.orbRadius = Mathf.Max(.42f, (modelRadius + .025f) / .82f);
-            view.orb = new GameObject("Layered weapon pickup orb").transform;
+            view.orb = new GameObject("Fallback weapon pickup orb").transform;
             view.orb.SetParent(view.root, false);
             view.outerOrb = CreateOrbShell(view.orb, "Outer pickup shell", Vector3.one * (view.orbRadius * 2), .78f, 0);
-            view.innerOrb = CreateOrbShell(view.orb, "Inner pickup shell", Vector3.one * (view.orbRadius * 1.79f), .66f, 1);
-            view.innerOrb.localPosition = new Vector3(.014f, -.012f, .009f);
         }
 
         void BuildPowerupOrb(PickupVisual view)

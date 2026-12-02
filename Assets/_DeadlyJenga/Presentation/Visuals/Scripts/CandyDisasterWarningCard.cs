@@ -1,6 +1,9 @@
 using System;
 using System.Linq;
+using DeadlyJenga.CandyAudio;
 using DeadlyJenga.CastlePrototype;
+using DeadlyJenga.CandyArt;
+using DeadlyJenga.Core;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -11,16 +14,58 @@ namespace DeadlyJenga.Presentation
         static readonly System.Collections.Generic.Dictionary<string, Texture2D> Images = new();
         internal static Texture2D GetImage(string label)
         {
-            var key=ImageKey(label);
+            var key = ImageKey(label);
             if(!Images.TryGetValue(key,out var image))
                 Images[key]=image=Resources.Load<Texture2D>("DisasterWarnings/"+key);
             return image;
         }
-        static string ImageKey(string label)
+        static string ImageKey(string label) => ImageKey(label, MatchChoices.MapId);
+
+        internal static string ImageKey(string label, string mapId)
         {
-            var key=new string((label??"").Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
-            return key switch { "antigravity"=>"lowgravity", "planetkillermeteor"=>"meteorplanetkiller", _=>key };
+            var key = new string((label ?? "").Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+            return key switch
+            {
+                "antigravity" => "lowgravity",
+                "tsunami" => CandyTsunamiVisuals.SkinForMap(mapId) switch
+                {
+                    CandyTsunamiVisuals.WaveSkin.Sand => "sandtsunami",
+                    CandyTsunamiVisuals.WaveSkin.Snow => "snowtsunami",
+                    CandyTsunamiVisuals.WaveSkin.Lava => "lavatsunami",
+                    _ => key
+                },
+                "acidrain" => CandyDisasterVisuals.RainSkinForMap(mapId) switch
+                {
+                    CandyDisasterVisuals.RainSkin.Lava => "lavarain",
+                    CandyDisasterVisuals.RainSkin.DryIce => "dryicerain",
+                    _ => key
+                },
+                "meteorshower" => CandyDisasterVisuals.MeteorSkinForMap(mapId) == CandyDisasterVisuals.MeteorSkin.Ice
+                    ? "icemeteorshower" : key,
+                "planetkillermeteor" or "meteorplanetkiller" => CandyDisasterVisuals.MeteorSkinForMap(mapId) == CandyDisasterVisuals.MeteorSkin.Ice
+                    ? "iceplanetkiller" : "meteorplanetkiller",
+                _ => key
+            };
         }
+
+        internal static string Description(string label, string fallback = null) => ImageKey(label) switch
+        {
+            "lowgravity" => "Gravity weakens across the arena. Loose blocks fall slowly and survivors spend longer in the air.",
+            "sandtsunami" => "A towering wall of sand sweeps across the dunes, carrying away exposed survivors and loose blocks.",
+            "snowtsunami" => "A wall of avalanche snow rushes across the map, sweeping survivors and loose blocks off low ground.",
+            "lavatsunami" => "A towering wave of molten rock surges across the arena, sweeping away anyone caught low.",
+            "lavarain" => "Molten drops shower the arena. Take cover to escape the heat.",
+            "dryicerain" => "Frozen pellets pelt the arena and spill cold fog across the ground. Get under cover to avoid damage.",
+            "icemeteorshower" => "Frozen meteors bombard the arena, smashing structures and scattering icy debris.",
+            "iceplanetkiller" => "One enormous ice meteor hurtles toward the arena. Its impact can shatter whole sections of the map.",
+            "catattack" => "A giant tabby prowls the room, shoving presents aside and hurting survivors it bumps into.",
+            "evilsanta" => "A giant Santa grabs presents with one hand and slams the tower with the other.",
+            "ornamentshower" => "Glass ornaments rain down, smashing presents and scattering shards where they hit.",
+            "planetkillerornament" => "One colossal ornament drops from above, smashing through a wide section of the room.",
+            "flyingdragon" => "A dragon swoops over the rooftops, knocking loose blocks and setting its targets ablaze.",
+            "dragonattack" => "A bronze dragon claws at the towers from the ground and blasts whatever stays in reach with fire.",
+            _ => fallback
+        };
 
         static readonly Color32 Peach = new(255, 208, 136, 255);
         static readonly Color32 Ivory = new(255, 248, 237, 255);
@@ -30,21 +75,35 @@ namespace DeadlyJenga.Presentation
         {
             "acidrain" => "Acid Rain",
             "lowgravity" => "Low Gravity",
+            "sandtsunami" => "Sand Tsunami",
+            "snowtsunami" => "Snow Tsunami",
+            "lavatsunami" => "Lava Tsunami",
+            "lavarain" => "Lava Rain",
+            "dryicerain" => "Dry-Ice Rain",
             "meteorshower" => "Meteor Shower",
             "meteorplanetkiller" => "Planet Killer Meteor",
+            "icemeteorshower" => "Ice Meteor Shower",
+            "iceplanetkiller" => "Ice Planet Killer",
+            "catattack" => "Cat Attack",
+            "evilsanta" => "Evil Santa",
+            "ornamentshower" => "Ornament Shower",
+            "planetkillerornament" => "Planet Killer Ornament",
+            "flyingdragon" => "Flying Dragon",
+            "dragonattack" => "Dragon Attack",
             "poweroutage" => "Power Outage",
             "timeslip" => "Time Slip",
             _ => CandyHudContent.Safe(label, 39)
         };
 
-        readonly Text eyebrow, title, countdown;
+        readonly Text eyebrow, title, countdown, description;
+        readonly Image background;
         string currentLabel;
         int displayedSeconds;
 
         public CandyDisasterWarningCard(RectTransform parent)
         {
             border = Panel(parent, "Disaster warning", Peach, new Vector2(480, 108), new Vector2(0, 233), 0.8f);
-            var background = Panel(border.rectTransform, "Background", new Color32(23, 21, 43, 255),
+            background = Panel(border.rectTransform, "Background", new Color32(23, 21, 43, 255),
                 new Vector2(477, 105), Vector2.zero, 0.8f);
 
             var thumbnail = Panel(background.rectTransform, "Art crop", Color.white,
@@ -59,6 +118,12 @@ namespace DeadlyJenga.Presentation
             title.resizeTextMaxSize = 29;
             countdown = Label(background.rectTransform, "", Peach, 27, new Vector2(77, 45), new Vector2(188, 0));
             countdown.alignment = TextAnchor.MiddleRight;
+            description = Label(background.rectTransform, "", Ivory, 15, new Vector2(444, 36), new Vector2(0, -50));
+            description.gameObject.name = "Description";
+            description.fontStyle = FontStyle.Normal;
+            description.alignment = TextAnchor.MiddleCenter;
+            description.horizontalOverflow = HorizontalWrapMode.Wrap;
+            UpdateDescription(null);
             Hide();
         }
 
@@ -70,16 +135,18 @@ namespace DeadlyJenga.Presentation
                 return;
             }
 
+            bool newWarning = false;
             if (!string.Equals(currentLabel, label, StringComparison.Ordinal))
             {
+                var name = DisplayName(label);
+                newWarning = !string.Equals(title.text, name, StringComparison.OrdinalIgnoreCase);
                 currentLabel = label;
                 art.texture = GetImage(label);
                 bool illustrated = art.texture != null;
                 art.transform.parent.gameObject.SetActive(illustrated);
-                PlaceCopy(eyebrow, illustrated);
-                PlaceCopy(title, illustrated);
+                UpdateDescription(Description(label), illustrated);
 
-                title.text = DisplayName(label);
+                title.text = name;
             }
 
             int remaining = Mathf.CeilToInt(seconds);
@@ -89,8 +156,24 @@ namespace DeadlyJenga.Presentation
                 countdown.text = remaining + " s";
             }
 
-            if (!border.gameObject.activeSelf)
-                border.gameObject.SetActive(true);
+            bool opening = !border.gameObject.activeSelf;
+            if (opening) border.gameObject.SetActive(true);
+            if (opening || newWarning) CandySoundSuite.Local(CandySound.DisasterWarningTone);
+        }
+
+        void UpdateDescription(string copy, bool illustrated = true)
+        {
+            bool hasCopy = !string.IsNullOrEmpty(copy);
+            description.text = copy ?? "";
+            description.gameObject.SetActive(hasCopy);
+            float extra = hasCopy ? 40 : 0;
+            border.rectTransform.sizeDelta = new Vector2(480, 108 + extra);
+            border.rectTransform.anchoredPosition = new Vector2(0, 233 - extra * .5f);
+            background.rectTransform.sizeDelta = new Vector2(477, 105 + extra);
+            art.transform.parent.GetComponent<RectTransform>().anchoredPosition = new Vector2(-163, extra * .5f);
+            PlaceCopy(eyebrow, illustrated, 17 + extra * .5f);
+            PlaceCopy(title, illustrated, -11 + extra * .5f);
+            countdown.rectTransform.anchoredPosition = new Vector2(188, extra * .5f);
         }
 
         public void Hide()
@@ -99,10 +182,10 @@ namespace DeadlyJenga.Presentation
                 border.gameObject.SetActive(false);
         }
 
-        static void PlaceCopy(Text text, bool illustrated)
+        static void PlaceCopy(Text text, bool illustrated, float y)
         {
             var rect = text.rectTransform;
-            rect.anchoredPosition = new Vector2(illustrated ? 26 : -50, rect.anchoredPosition.y);
+            rect.anchoredPosition = new Vector2(illustrated ? 26 : -50, y);
             rect.sizeDelta = new Vector2(illustrated ? 217 : 369, rect.sizeDelta.y);
         }
 

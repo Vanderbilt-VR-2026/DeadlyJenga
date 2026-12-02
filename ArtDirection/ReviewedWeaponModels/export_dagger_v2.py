@@ -1,6 +1,8 @@
-"""Export the PvP Dagger v2 Blender study (rock-candy blade) for an in-game comparison.
+"""Export the rock-candy dagger or the Jawbreaker pistol.
 
 blender -b "PvP Dagger body overhaul.blend" --python export_dagger_v2.py -- <destination.bytes>
+
+For the pistol, open "PvP Pistol v3 A Jawbreaker.blend" and append --jawbreaker after the destination.
 
 Same WART layout as export_weapon_art.py, but colours carry player-tint data for the
 DeadlyJenga/CandyTintSurface shader instead of final colours:
@@ -14,9 +16,14 @@ from pathlib import Path
 
 import bpy
 
-destination = sys.argv[sys.argv.index("--") + 1]
+arguments = sys.argv[sys.argv.index("--") + 1:]
+destination = arguments[0]
+jawbreaker = "--jawbreaker" in arguments[1:]
 ZONES = {"Light": 0, "Base": 1, "Dark": 2, "Fixed": 3}
-root = bpy.data.objects["PvP Dagger - body overhaul"]
+root = bpy.data.objects["PvP Pistol v3 A - Jawbreaker hand-cannon" if jawbreaker else "PvP Dagger - body overhaul"]
+magazine = bpy.data.objects["Animated ammunition assembly (magazine)"] if jawbreaker else None
+if jawbreaker and magazine.parent != root:
+    raise ValueError("The approved magazine must be attached to the pistol root.")
 matrix = root.matrix_world.inverted()
 
 
@@ -41,7 +48,10 @@ def surface(material):
     crystal = bsdf.inputs["Transmission Weight"].default_value > .3
     zone_a = ZONES[material.get("tint_zone", "Fixed")]
     zone_b = ZONES[material.get("tint_zone2", material.get("tint_zone", "Fixed"))]
-    fixed = material.node_tree.nodes["Tint"].outputs[0].default_value[:3] if zone_a == 3 else None
+    fixed = None
+    if zone_a == ZONES["Fixed"]:
+        tint = material.node_tree.nodes.get("Tint")
+        fixed = (tint.outputs[0] if tint else bsdf.inputs["Base Color"]).default_value[:3]
     return crystal, fixed, (metal, smooth, zone_a, zone_b)
 
 
@@ -49,11 +59,19 @@ def xyz(v):
     return (v.x, v.z, v.y)
 
 
-parts = {0: ({}, []), 1: ({}, [])}
+parts = {}
+if jawbreaker:
+    for name in ("Pulled taffy grip", "Rounded taffy heel"):
+        grip = bpy.data.objects[name]
+        modifier = grip.modifiers.new("Runtime taffy folds", "DECIMATE")
+        modifier.ratio = .16
+    bpy.context.view_layer.update()
 graph = bpy.context.evaluated_depsgraph_get()
-for obj in sorted(root.children, key=lambda o: o.name):
+objects = root.children_recursive if jawbreaker else root.children
+for obj in sorted(objects, key=lambda o: o.name):
     if obj.type not in {"MESH", "CURVE"} or obj.hide_render:
         continue
+    assembly = int(magazine is not None and obj.parent == magazine)
     model = obj.evaluated_get(graph)
     mesh = model.to_mesh()
     mesh.calc_loop_triangles()
@@ -63,7 +81,7 @@ for obj in sorted(root.children, key=lambda o: o.name):
         material = mesh.materials[triangle.material_index]
         crystal, fixed, finish = surface(material)
         blend, multiply = layers(material)
-        vertices, indices = parts[1 if crystal else 0]
+        vertices, indices = parts.setdefault((assembly, int(crystal)), ({}, []))
         for loop in reversed(triangle.loops):
             def attr(name, default=1.0):
                 data = mesh.color_attributes.get(name) if name else None
@@ -97,11 +115,11 @@ for obj in bpy.data.objects:
         print("BOUNDS", obj.name, owner.name if owner else "-", low, high, flush=True)
 
 with Path(destination).open("wb") as output:
-    sections = [(layer, data) for layer, data in parts.items() if data[1]]
+    sections = [(section, data) for section, data in sorted(parts.items()) if data[1]]
     output.write(struct.pack("<4sI", b"WART", len(sections)))
-    for layer, (vertices, indices) in sections:
-        print("LAYER", layer, len(vertices), len(indices) // 3, flush=True)
-        output.write(struct.pack("<BBII", 0, layer, len(vertices), len(indices)))
+    for (assembly, layer), (vertices, indices) in sections:
+        print("SECTION", assembly, layer, len(vertices), len(indices) // 3, flush=True)
+        output.write(struct.pack("<BBII", assembly, layer, len(vertices), len(indices)))
         for vertex in vertices:
             output.write(struct.pack("<14f", *vertex))
         output.write(struct.pack(f"<{len(indices)}I", *indices))

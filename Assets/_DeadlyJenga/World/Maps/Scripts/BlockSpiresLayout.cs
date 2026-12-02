@@ -6,6 +6,7 @@ namespace DeadlyJenga.CastlePrototype
     public static class BlockSpiresLayout
     {
         public const string Preset = "block-spires";
+        internal static bool IsBlockSpires(string preset) => preset is Preset or BlockSpiresTwinLayout.Preset;
         public const int Summit = 27;
         public const float Edge = 1f;
         public const float Pitch = 1.025f;

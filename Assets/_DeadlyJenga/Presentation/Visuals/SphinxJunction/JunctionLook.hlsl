@@ -9,6 +9,34 @@ float4x4 _JunctionWorldToMap;   // world to map space, set every frame by Juncti
 // Map space (Unity metres) to the Blender frame the art was made in (x and height are larger there).
 float3 JunctionToBlender(float3 m) { return float3(m.x * 1.103, m.z, m.y * 1.142 - .16); }
 
+float3 JunctionSkyRay(float3 originWS, float3 directionWS)
+{
+    float3 direction=normalize(mul((float3x3)_JunctionWorldToMap,directionWS));
+    float3 eye=mul(_JunctionWorldToMap,float4(originWS,1)).xyz;
+    // The far desert lies beyond the freestanding ridges. The higher clouds
+    // keep their direction as the player crosses the island.
+    float along=dot(eye,direction);
+    float travel=-along+sqrt(max(1,along*along+290.0*290.0-dot(eye,eye)));
+    float3 horizon=normalize(eye+direction*travel);
+    return normalize(lerp(horizon,direction,smoothstep(.12,.58,direction.y)));
+}
+
+float3 JunctionPanorama(TEXTURE2D_PARAM(painting, paintingSampler), float3 direction, float mip)
+{
+    float latitude = asin(clamp(direction.y, -.99999, .99999));
+    // The original painting places its dune line near 45% of the texture height.
+    // Keep the low painted sun in the southwest, aligned with the map lighting.
+    float u = frac(.585 + atan2(direction.x, direction.z) * .15915494);
+    float2 uv = float2(.06 + .94 * u, saturate(.425 + .54 * latitude));
+    float3 sky = SAMPLE_TEXTURE2D_LOD(painting, paintingSampler, uv, mip).rgb;
+    if (uv.x > .94)
+    {
+        float3 east = SAMPLE_TEXTURE2D_LOD(painting, paintingSampler, float2(uv.x-.94,uv.y), mip).rgb;
+        sky = lerp(sky, east, smoothstep(.94,1,uv.x));
+    }
+    return lerp(sky,float3(.048,.058,.165),smoothstep(.71,1.14,latitude));
+}
+
 // Scene light (linear) to display colour (linear, ready for the sRGB target). The game runs without
 // post-process tonemapping, so this is the only tone curve these surfaces get.
 float3 JunctionAgx(float3 c)

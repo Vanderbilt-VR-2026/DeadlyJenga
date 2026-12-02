@@ -23,9 +23,10 @@ namespace DeadlyJenga.CandyAudio
             float volume,float near,int priority,int voices,bool loop=false)
         {
             if(cues.ContainsKey(sound))return;
-            var first=Resources.Load<AudioClip>("CandyAudio/Kraken/"+file+"-01");
+            var reviewed=Resources.Load<AudioClip>("CandyAudio/KrakenReviewed/"+file+"-01");
+            var first=reviewed?reviewed:Resources.Load<AudioClip>("CandyAudio/Kraken/"+file+"-01");
             if(!first)return;
-            var second=loop?null:Resources.Load<AudioClip>("CandyAudio/Kraken/"+file+"-02");
+            var second=reviewed||loop?null:Resources.Load<AudioClip>("CandyAudio/Kraken/"+file+"-02");
             cues.Add(sound,new CandyAudioCue {
                 sound=sound,variants=second?new[]{first,second}:new[]{first},
                 bus=CandyBus.World,loop=loop,volume=volume,priority=priority,maxVoices=voices,
