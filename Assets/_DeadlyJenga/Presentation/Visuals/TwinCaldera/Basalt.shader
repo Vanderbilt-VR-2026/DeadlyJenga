@@ -16,10 +16,7 @@ Shader "DeadlyJenga/Caldera/Basalt"
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_instancing
-            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
-            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "CalderaNoise.cginc"
 
             TEXTURE2D(_RockSurface);
@@ -45,9 +42,14 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 float3 localNormal : TEXCOORD3;
                 float kind : TEXCOORD4;
                 float3 cutEdge : TEXCOORD5;
-                float lavaBounce : TEXCOORD6;
+                float4 lavaBanks : TEXCOORD6;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
+
+            float channelAt(float2 world)
+            {
+                return calderaOpenChannel(world + calderaCurrentBend(world)*_CalderaCurrentWarp);
+            }
 
             Data vert(Input v)
             {
@@ -63,11 +65,14 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 // Anchor fracture patterns to each piece through pulls and rebuilds.
                 o.stone += float3(hash21(v.kind.yy+7),hash21(v.kind.yy+29),hash21(v.kind.yy+51))*17;
                 o.normal = TransformObjectToWorldNormal(v.normal);
-                // Sample the glowing current beside the face once per vertex.
-                float height = max(0,o.world.y-_CalderaLavaLevel);
-                float2 source = o.world.xz + o.normal.xz * min(9,2+.66*height);
-                float channel = calderaOpenChannel(source + calderaCurrentBend(source)*_CalderaCurrentWarp);
-                o.lavaBounce = (.16+.84*channel) * exp(-height*.13);
+                // Four patches on the lava plane. Their relative brightness determines
+                // which side catches light, even as a fallen piece spins.
+                float h = max(0,o.world.y-_CalderaLavaLevel);
+                float r = 3 + .72*h;
+                float2 dx = float2(r,0), dz = dx.yx;
+                float2 at = o.world.xz;
+                o.lavaBanks = (.055 + float4(channelAt(at+dx),channelAt(at-dx),
+                    channelAt(at+dz),channelAt(at-dz))) / (1 + .085*h + .002*h*h);
                 o.localNormal = v.normal;
                 o.kind = v.kind.x;
                 o.cutEdge = v.vertex.xyz;
@@ -161,67 +166,36 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 float3 n = ReliefNormal(face, i.world, reliefMap + .18*shelf - .12*recess, relief*.82);
                 float roughness = saturate(surface.b * roughnessScale);
                 float growth = noise2(layers * float2(.23,.43) + 14);
-                float exposed = smoothstep(.22,.57,surface.g);
                 float3 albedo = rock * (.32 + surface.r * 1.37) * (.62 + .61 * mineral)
                     * (.78 + .44 * growth);
                 float3 view = normalize(_WorldSpaceCameraPos - i.world);
-                float3 key = GetMainLight().direction;
-                const float3 horizon = float3(-.35,.079,.935);
-                float shadow = MainLightRealtimeShadow(TransformWorldToShadowCoord(i.world));
-                shadow = lerp(shadow, 1, GetMainLightShadowFade(i.world));
-                float keyLight = saturate(dot(n, key)) * shadow;
-                // Give exposed corners a grazing sky reflection with a broken mineral lip.
-                float3 edgeDistance = .5 - abs(i.cutEdge);
-                edgeDistance += abs(normalize(i.localNormal)) * .65;
-                float bevel = 1-smoothstep(.006,.050,min(edgeDistance.x,min(edgeDistance.y,edgeDistance.z)));
-                float slabEdge = 1-smoothstep(.02,.29,min(edgeDistance.x,min(edgeDistance.y,edgeDistance.z)));
-                float cut = smoothstep(.28,.56,surface.r);
-                float skyLight = saturate(face.y * .64 + .37);
-                float meltLight = (.16 + 2.38 * exp(-max(0, i.world.y - _CalderaLavaLevel) * .085))
-                    * saturate(.15 - face.y * .98 + .07*(n.y-face.y));
-                meltLight *= (.32+.74*slabEdge) * (.64+.60*shear.r) * (.70+.40*noise2(i.world.xz*.057+float2(_Time.y*.026,0)));
-                // Below an overhang only outward-facing broken ledges catch the strong lava reflection.
-                float underside = saturate(-face.y);
-                meltLight *= 1 - underside*(.67-.25*slabEdge);
-                float horizonLight = saturate(dot(n,horizon));
-                float3 light = (float3(.014,.012,.021) + skyLight * float3(.095,.115,.17)) * (.52+.48*exposed)
-                    + keyLight * float3(.29,.28,.36) + meltLight * float3(2.54,.27,.047)
-                    + horizonLight * float3(.15,.048,.055);
-                float glint = pow(saturate(dot(n, normalize(view + key))), lerp(104,13,roughness));
-                float edge = pow(1-saturate(dot(face,view)),4);
-                float3 reflected = glint * shadow * (.080 - .069 * roughness) * float3(.84,.65,.70)
-                    + (.018 + .042 * (1-roughness)) * edge * light * exposed;
-                float fissure = (1 - smoothstep(.22,.39,surface.g))*smoothstep(.34,.63,mineral);
-                float contact = exp(-max(0,i.world.y - _CalderaLavaLevel) * .48);
-                float heat = fissure * fractureHeat * (.022 + contact * 1.65);
-                float coolFill = saturate(dot(n,normalize(float3(-.65,.67,.35))));
-                float cleavage = smoothstep(.21,.55,surface.r);
-                float upward = smoothstep(.22,.83,face.y);
-                albedo *= lerp(float3(.61,.58,.64),float3(1.15,1.19,1.24),upward);
-                float deckShade = lerp(1,.48,upward);
-                float3 color = albedo * light * (.48+.69*cleavage) * deckShade + reflected;
-                color *= 1-.46*recess;
-                float skyCatch = saturate(dot(n,normalize(float3(-.48,.56,.67))));
-                float3 skyReflection = float3(.023,.028,.044) * skyCatch * (.23+.77*shadow);
-                color += skyReflection*(shelf+.30*slabEdge)*(1-.70*upward);
-                float upright = saturate(1-abs(face.y)*1.6);
-                color += upright * float3(.008,.005,.009) * (.20+.80*shelf) * (.40+.60*skyCatch);
-                color += coolFill * float3(.015,.020,.031) * (cut*.68+bevel*.89) * (.22+.78*shadow);
-                color *= lerp(.63,1.0,shadow);
-                float lip = smoothstep(.55,.70,shear.g);
-                color += lip * saturate(dot(n,normalize(view+key))) * float3(.018,.021,.028) * shadow;
-                float ember = smoothstep(.11,.30,.50-shear.g)*smoothstep(.45,.72,growth);
-                color += (bevel*.36 + ember)*cut*float3(.89,.065,.004)*meltLight;
-                float flood = i.lavaBounce * saturate(.71-.88*n.y);
-                float rim = flood * (.20 + .80*slabEdge) * (.18+.82*shelf);
-                // Broad red bounce reaches the face; hottest orange gathers on the broken edge.
-                float shimmer = .87+.13*sin(_Time.y*1.25 + 4.8*growth + i.world.x*.16);
-                color += flood*albedo*float3(3.1,.67,.065)*shimmer;
-                color += rim*float3(1.18,.24,.017)*shimmer*(.46+.54*exposed);
-                color += heat * float3(1.92,.39,.032);
+                // Grazing lava light reaches chipped edges, while broad upper faces
+                // receive only a small secondary reflection from the adjacent basalt.
+                float3 distances = .5 - abs(i.cutEdge) + abs(normalize(i.localNormal))*.65;
+                float edge = 1-smoothstep(.012,.20,min(distances.x,min(distances.y,distances.z)));
+                float h = max(0,i.world.y-_CalderaLavaLevel);
+                float slope = (.7+h)/(3+.72*h);
+                float4 facing = saturate((float4(n.x,-n.x,n.z,-n.z)-n.y*slope)*rsqrt(1+slope*slope));
+                float irradiance = dot(i.lavaBanks,facing)*.39;
+                float energy = dot(i.lavaBanks,float4(.25,.25,.25,.25));
+                float3 source = normalize(float3(i.lavaBanks.x-i.lavaBanks.y,
+                    -max(.04,energy*2*slope),i.lavaBanks.z-i.lavaBanks.w));
+                float3 halfway = normalize(view + source + float3(0,.0001,0));
+                float sheen = pow(saturate(dot(n,halfway)),lerp(54,11,roughness));
+                float pulse = .93+.07*sin(_Time.y*1.18 + growth*5 + i.world.x*.13);
+                float broken = (.28+.72*shelf)*(1-.69*recess);
+                float secondary = energy*(.033+.09*edge);
+                float3 color = albedo*(irradiance+secondary)*float3(2.35,.47,.058);
+                color += irradiance*(edge*.79 + sheen*(1-.70*roughness))*
+                    broken*float3(.97,.20,.016);
+                color += secondary*edge*broken*float3(.21,.041,.006);
+                color *= pulse;
+                float contact = exp(-h*.51);
+                float fissure = (1-smoothstep(.22,.39,surface.g))*smoothstep(.34,.63,mineral);
+                color += fissure*contact*fractureHeat*float3(2.5,.46,.026);
                 float ash = calderaAsh(_WorldSpaceCameraPos,i.world);
-                float3 litAsh = lerp(float3(.022,.012,.029),float3(.11,.026,.012),contact);
-                return half4(lerp(color,litAsh,ash*.20),1);
+                float3 litAsh = float3(.034,.006,.001)*energy;
+                return half4(lerp(color,litAsh,ash*.16),1);
             }
             ENDHLSL
         }

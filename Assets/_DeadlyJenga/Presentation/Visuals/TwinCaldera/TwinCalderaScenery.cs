@@ -249,7 +249,7 @@ namespace DeadlyJenga.CandyArt
         readonly Light key, priorSun;
         readonly Color sky, equator, ground, lightColor;
         readonly AmbientMode ambientMode;
-        readonly float ambientIntensity, lightIntensity, shadowStrength;
+        readonly float reflectionIntensity, ambientIntensity, lightIntensity, shadowStrength;
         readonly Quaternion lightRotation;
         readonly LightShadows lightShadows;
 
@@ -262,9 +262,11 @@ namespace DeadlyJenga.CandyArt
             equator=RenderSettings.ambientEquatorColor;
             ground=RenderSettings.ambientGroundColor;
             ambientIntensity=RenderSettings.ambientIntensity;
+            reflectionIntensity=RenderSettings.reflectionIntensity;
+            RenderSettings.reflectionIntensity=0;
             RenderSettings.ambientMode=AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor=new Color(.095f,.10f,.16f);
-            RenderSettings.ambientEquatorColor=new Color(.070f,.035f,.056f);
+            RenderSettings.ambientSkyColor=Color.black;
+            RenderSettings.ambientEquatorColor=new Color(.046f,.010f,.001f);
             RenderSettings.ambientGroundColor=new Color(.39f,.098f,.018f);
             RenderSettings.ambientIntensity=.48f;
             if (!key) return;
@@ -275,8 +277,8 @@ namespace DeadlyJenga.CandyArt
             shadowStrength=key.shadowStrength;
             RenderSettings.sun=key;
             key.transform.rotation=Quaternion.LookRotation(new Vector3(.66f,-.40f,.63f));
-            key.color=new Color(.70f,.72f,1f);
-            key.intensity=.35f;
+            key.color=new Color(1f,.24f,.032f);
+            key.intensity=0f;
             key.shadowStrength=.93f;
             key.shadows=LightShadows.Soft;
         }
@@ -289,6 +291,7 @@ namespace DeadlyJenga.CandyArt
             RenderSettings.ambientEquatorColor=equator;
             RenderSettings.ambientGroundColor=ground;
             RenderSettings.ambientIntensity=ambientIntensity;
+            RenderSettings.reflectionIntensity=reflectionIntensity;
             if (!key) return;
             key.color=lightColor;
             key.intensity=lightIntensity;
