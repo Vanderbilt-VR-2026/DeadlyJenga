@@ -39,7 +39,7 @@ namespace DeadlyJenga.CastleBots
             var key=(Cell(point),Mathf.RoundToInt(motor.StandingHeight*1000),Mathf.RoundToInt(motor.Capsule.radius*1000),supportId);
             if(landings.TryGetValue(key,out var entry)&&Time.time<entry.until)return entry.valid;
             bool valid = CastleBotNavigation.Landing(motor, point, out var hit) &&
-                (supportId == 0 || (support.body ? hit.rigidbody == support.body : hit.transform == support.surface));
+                (supportId == 0 || support.Matches(hit));
             if(landings.Count>16000)landings.Clear();
             landings[key]=new LandingEntry{valid=valid,until=Time.time+.4f};
             return valid;

@@ -194,11 +194,8 @@ namespace DeadlyJenga.CastleBots
         {
             if(!hasGoal||!goal.surface||!goal.surface.gameObject.activeInHierarchy)return false;
             if(goal.body&&!goal.body.isKinematic&&goal.body.linearVelocity.magnitude>2)return false;
-            return CastleBotNavigation.Landing(Motor,goal.Point,out var hit) && MatchesSurface(goal, hit);
+            return CastleBotNavigation.Landing(Motor,goal.Point,out var hit) && goal.Matches(hit);
         }
-        static bool MatchesSurface(CastleBotLanding landing, RaycastHit hit)
-            => landing.body ? hit.rigidbody == landing.body : hit.transform == landing.surface;
-
         internal bool IsCoolingClimb(Vector3 from, CastleBotLanding landing)
             => Time.time < failedClimbUntil && landing.surface &&
                 (landing.body && failedClimbSurface && landing.body.transform == failedClimbSurface ||
@@ -299,7 +296,7 @@ namespace DeadlyJenga.CastleBots
                 Vector3 point = candidate.Point;
                 float risk = Population.DisasterCost(point);
                 if (risk >= exposure - .15f || !RouteHazardAcceptable(feet, point)) continue;
-                if (!CastleBotNavigation.Landing(Motor, point, out var top) || !MatchesSurface(candidate, top)) continue;
+                if (!CastleBotNavigation.Landing(Motor, point, out var top) || !candidate.Matches(top)) continue;
                 if (!CastleBotNavigation.TryLink(Motor, feet, top.point, out var route, out float speed)) continue;
                 if (route == CastleBotRoute.Climb && IsCoolingClimb(feet, candidate)) continue;
                 float score = risk * 4 + Vector3.Distance(feet, point) * .12f +
@@ -369,10 +366,10 @@ namespace DeadlyJenga.CastleBots
                     Activity="Taking a descending exit route";
                     if(RouteHazardAcceptable(transform.position, approach)&&RouteHazardAcceptable(approach, departure)&&CastleBotNavigation.Landing(Motor,departure,out var exitTop)&&CastleBotNavigation.Landing(Motor,approach,out var launchTop)&&CastleBotNavigation.Walkable(Motor,transform.position,launchTop.point)&&CastleBotNavigation.TryLink(Motor,launchTop.point,exitTop.point,out var exitRoute,out dropSpeed))
                     {
-                        var exit=new CastleBotLanding{surface=exitTop.transform,body=exitTop.rigidbody,local=exitTop.transform.InverseTransformPoint(exitTop.point),route=exitRoute};
+                        var exit=CastleBotLanding.FromHit(exitTop,exitRoute);
                         journey.Clear();
                         if(Vector3.Distance(transform.position,launchTop.point)<.08f)goal=exit;
-                        else {goal=new CastleBotLanding{surface=launchTop.transform,body=launchTop.rigidbody,local=launchTop.transform.InverseTransformPoint(launchTop.point),route=CastleBotRoute.Walk};journey.Enqueue(exit);}
+                        else {goal=CastleBotLanding.FromHit(launchTop);journey.Enqueue(exit);}
                         hasGoal=true;goalSince=Time.time;return;
                     }
                 }
@@ -395,8 +392,7 @@ namespace DeadlyJenga.CastleBots
             }
             else if (!CastleBotNavigation.Walkable(Motor, feet, top.point)) return false;
 
-            var landing = new CastleBotLanding { surface = top.transform, body = top.rigidbody, route = route,
-                local = top.transform.InverseTransformPoint(top.point) };
+            var landing = CastleBotLanding.FromHit(top, route);
             if (route == CastleBotRoute.Climb && IsCoolingClimb(feet, landing)) return false;
             goal = landing;
             hasGoal = true;
@@ -410,7 +406,7 @@ namespace DeadlyJenga.CastleBots
             while(journey.Count>0)
             {
                 var candidate=journey.Dequeue();
-                if(!candidate.surface||!CastleBotNavigation.Landing(Motor,candidate.Point,out var top)||!MatchesSurface(candidate,top)){if(diagnostics)LastRouteChange="discard missing/covered waypoint "+candidate.Point;continue;}
+                if(!candidate.surface||!CastleBotNavigation.Landing(Motor,candidate.Point,out var top)||!candidate.Matches(top)){if(diagnostics)LastRouteChange="discard missing/covered waypoint "+candidate.Point;continue;}
                 float stagingTolerance=candidate.route==CastleBotRoute.Walk&&journey.Count>0&&journey.Peek().route!=CastleBotRoute.Walk?.025f:.3f;
                 if(Vector3.Distance(candidate.Point,transform.position)<stagingTolerance)continue;
                 if(!CastleBotNavigation.TryLink(Motor,transform.position,top.point,out var route,out dropSpeed))
@@ -450,7 +446,7 @@ namespace DeadlyJenga.CastleBots
             foreach(var candidate in candidates)
             {
                 if(checkedRoutes++>=32)break;
-                if (!CastleBotNavigation.Landing(Motor, candidate.Point, out var top) || !MatchesSurface(candidate, top)) continue;
+                if (!CastleBotNavigation.Landing(Motor, candidate.Point, out var top) || !candidate.Matches(top)) continue;
                 if (!RouteHazardAcceptable(transform.position, top.point)) continue;
                 if (!CastleBotNavigation.Route(Motor, top.point, Abilities, out var route)) continue;
                 if (route == CastleBotRoute.Climb && IsCoolingClimb(transform.position, candidate)) continue;
@@ -637,7 +633,7 @@ namespace DeadlyJenga.CastleBots
             var destination=goal.Point;var delta=Vector3.ProjectOnPlane(destination-transform.position,Vector3.up);float distance=delta.magnitude;
             float arrival=goal.route==CastleBotRoute.Walk&&journey.Count>0&&journey.Peek().route!=CastleBotRoute.Walk?.025f:.12f;
             bool groundedAtWaypoint = motor.Grounded && (goal.route != CastleBotRoute.StepJump ||
-                motor.StandingSurface && (goal.body ? motor.StandingSurface.attachedRigidbody == goal.body :
+                motor.StandingSurface && (goal.body ? motor.StandingBody == goal.body :
                     motor.StandingSurface.transform == goal.surface));
             if(distance<arrival&&Mathf.Abs(destination.y-transform.position.y)<.3f&&groundedAtWaypoint)
             {

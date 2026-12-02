@@ -14,6 +14,19 @@ namespace DeadlyJenga.CastleBots
         public float score;
         public CastleBotRoute route;
         public Vector3 Point=>surface?surface.TransformPoint(local):Vector3.zero;
+
+        internal static Rigidbody SupportBody(RaycastHit hit)
+            => Climbables.TryGet(hit.collider, out var owner) ? owner.Body : hit.rigidbody;
+
+        internal bool Matches(RaycastHit hit)
+            => body ? SupportBody(hit) == body : hit.transform == surface;
+
+        internal static CastleBotLanding FromHit(RaycastHit hit, CastleBotRoute route = CastleBotRoute.Walk)
+        {
+            var body = SupportBody(hit);
+            var anchor = body ? body.transform : hit.transform;
+            return new CastleBotLanding { surface = anchor, body = body, local = anchor.InverseTransformPoint(hit.point), route = route };
+        }
     }
     public static class CastleBotNavigation
     {
@@ -151,8 +164,7 @@ namespace DeadlyJenga.CastleBots
                     !ClearSegment(motor, lift, across) ||
                     !ClearSegment(motor, across, hit.point + Vector3.up * .065f))
                     continue;
-                landing = new CastleBotLanding { surface = hit.transform, body = hit.rigidbody,
-                    local = hit.transform.InverseTransformPoint(hit.point), route = CastleBotRoute.StepJump };
+                landing = CastleBotLanding.FromHit(hit, CastleBotRoute.StepJump);
                 return true;
             }
             return false;
@@ -354,7 +366,7 @@ namespace DeadlyJenga.CastleBots
                     if(!bot.RouteHazardAcceptable(bot.transform.position,floor.point)||!Room(motor,floor.point+Vector3.up*.04f)||!Walkable(motor,bot.transform.position,floor.point))continue;
                     float score=bot.JourneyProgress(floor.point)-Mathf.Abs(angle)*.004f-bot.Population.ThreatCost(floor.point)-bot.RecentStopCost(floor.point)*2-bot.Population.Crowding(floor.point,bot);
                     if(score<=best)continue;best=score;found=true;
-                    landing=new CastleBotLanding{surface=floor.transform,body=floor.rigidbody,local=floor.transform.InverseTransformPoint(floor.point),route=CastleBotRoute.Walk};
+                    landing=CastleBotLanding.FromHit(floor);
                 }
             }
             return found;
@@ -441,8 +453,8 @@ namespace DeadlyJenga.CastleBots
                 var direction=Quaternion.Euler(0,angle,0)*toward;
                 var probe=feet+direction*2.5f;
                 if(!Ground(probe+Vector3.up*.8f,1.5f,out var terrain))continue;
-                var surface = terrain.transform;
-                var body=terrain.rigidbody;
+                var landing = CastleBotLanding.FromHit(terrain);
+                var body=landing.body;
                 float score;
                 if(escaping)
                 {
@@ -450,7 +462,8 @@ namespace DeadlyJenga.CastleBots
                     score=EscapeScore(terrain.point,2.5f,danger);
                 }
                 else score=Progress(terrain.point)-Mathf.Abs(angle)*.01f-population.NearbyThreatCost(terrain.point);
-                candidates.Add(new CastleBotLanding{surface=surface,body=body,local=surface.InverseTransformPoint(terrain.point),score=score});
+                landing.score = score;
+                candidates.Add(landing);
             }
             var blocks = session.world.Blocks;
             foreach(var rb in broadPhase ? GatherNearbyBodies(blocks, feet, above, below) : blocks)
