@@ -283,11 +283,11 @@ namespace DeadlyJenga.DevTools.Editor
                         "The full two-minute Gingerbread score is playing and looping");
                     Shot("winter-mountain-village", outside, map.transform.TransformPoint(new Vector3(-53, 7,-109)), 58);
                     Shot("winter-city", map.transform.TransformPoint(new Vector3(21,9,-12)), map.transform.TransformPoint(new Vector3(99,9,-10)), 62);
-                    var rearParapet = map.Blocks.Where(b => b.transform.position.z > map.transform.position.z + 36)
-                        .OrderByDescending(b => b.worldCenterOfMass.z).First();
-                    var rearSupport = rearParapet.GetComponentsInChildren<Collider>().First(c => c.enabled && !c.isTrigger);
-                    var rearEye = rearSupport.bounds.center + Vector3.up * (rearSupport.bounds.extents.y + 1.6f);
-                    Shot("winter-kingdom", rearEye, map.transform.TransformPoint(new Vector3(0,12,111)), 56);
+                    var north = map.transform.TransformPoint(new Vector3(0, 34, 113));
+                    var ray = new Ray(map.transform.TransformPoint(new Vector3(6.63f, 75, 34.66f)), Vector3.down);
+                    Check(Physics.Raycast(ray, out var keepRoof, 90, 1 << Layers.Block, QueryTriggerInteraction.Ignore),
+                        "Northern vista camera has a physical castle rooftop beneath it");
+                    Shot("winter-kingdom", keepRoof.point + Vector3.up * 1.6f, north, 56);
                     Check(map.Blocks.All(b => b && !b.isKinematic && b.GetComponentsInChildren<Collider>()
                         .Any(c => c.enabled && !c.isTrigger && c.attachedRigidbody == b)), "Every production piece has a dynamic body and a bonded solid collider");
                     Check(AliveNow(session.Player) && OnFloor(session.Player.transform.position, out _), "The actual lobby survivor spawns alive on solid ground");
