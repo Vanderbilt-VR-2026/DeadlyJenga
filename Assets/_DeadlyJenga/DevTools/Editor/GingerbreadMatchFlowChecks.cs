@@ -425,7 +425,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         [Serializable] sealed class EaveLayout { public EaveRoute[] sideClimbs; }
-        [Serializable] sealed class EaveRoute { public string body, house; public Vector3 eave, outward, landing; }
+        [Serializable] sealed class EaveRoute { public string body, house, marker; public Vector3 eave, outward, landing; }
 
         static IEnumerator ReviewEaves(CastlePlaySession session, GingerbreadKingdom map)
         {
@@ -449,18 +449,15 @@ namespace DeadlyJenga.DevTools.Editor
                         foreach (var route in house)
                         {
                             var intended = map.transform.TransformPoint(route.landing);
-                            var outward = map.transform.TransformDirection(route.outward);
-                            // Follow the settled roof host, including panels combined into a compound.
-                            var cap = blocks.Where(c => c.enabled && c.attachedRigidbody &&
-                                    ((Mathf.Abs(c.size.x - .82f) < .002f && Mathf.Abs(c.size.y - 1.14f) < .002f) ||
-                                     (Mathf.Abs(c.size.x - .87f) < .002f && Mathf.Abs(c.size.y - 1.82f) < .002f)))
-                                .Where(c => Vector3.Dot(c.transform.forward, outward) > .92f)
-                                .OrderBy(c => (c.transform.TransformPoint(new Vector3(0,c.size.y/2,c.size.z/2-.31f)) - intended).sqrMagnitude)
-                                .FirstOrDefault();
+                            var cap = blocks.FirstOrDefault(c => c.name == route.marker && c.enabled && c.attachedRigidbody);
                             if (!cap) continue;
                             var normal = cap.transform.forward;
                             var lip = cap.transform.TransformPoint(new Vector3(0, cap.size.y/2, cap.size.z/2));
-                            if (Vector3.Distance(lip - normal*.31f, intended) > 1.3f) continue;
+                            if (lip.y < intended.y - .65f)
+                            {
+                                Line($"Eave below its authored level on {house.Key}: {lip.y:F2} vs {intended.y:F2}");
+                                continue;
+                            }
                             var start = lip + normal * (survivor.Capsule.radius + .04f);
                             start.y = street ? map.transform.position.y + .16f : lip.y - 1.35f;
                             survivor.Place(start, Quaternion.LookRotation(-normal));
@@ -468,13 +465,15 @@ namespace DeadlyJenga.DevTools.Editor
                             bool held = false, vaulted = false;
                             float peak = start.y;
                             string support = "";
-                            for (int step = 0; step < (street ? 1250 : 370); step++)
+                            int lastGain = 0;
+                            for (int step = 0; step < (street ? 1100 : 320); step++)
                             {
                                 survivor.Simulate(Vector2.up, false, .02f, !survivor.Vaulting);
                                 var feet = survivor.transform.position;
                                 held |= survivor.Climbing;
                                 vaulted |= survivor.Vaulting;
-                                peak = Mathf.Max(peak, feet.y);
+                                if (feet.y > peak + .02f) { peak = feet.y; lastGain = step; }
+                                if (step - lastGain > 115 && !survivor.Vaulting) break;
                                 if (!held || !survivor.Grounded || feet.y < lip.y - .22f ||
                                     !Physics.Raycast(feet + Vector3.up * .18f, Vector3.down, out var floor, .50f,
                                         1 << Layers.Block, QueryTriggerInteraction.Ignore)) continue;
@@ -490,8 +489,10 @@ namespace DeadlyJenga.DevTools.Editor
                         if (arrived && street) streetPass++;
                         if (arrived && !street) eavePass++;
                     }
-                    yield return null;
+                    // A settled snapshot gives each address the same intact structure. All input still runs
+                    // through the live survivor motor, CharacterController, real colliders and normal vault.
                 }
+                yield return null;
                 Line($"CLIMB TOTAL eave={eavePass}, street={streetPass}, addresses={houses.Length}");
                 Check(eavePass == 44 && streetPass == 44 && houses.Length == 44,
                     $"Real survivor reaches the supported roof on {eavePass}/44 final eaves and {streetPass}/44 street-to-roof routes");

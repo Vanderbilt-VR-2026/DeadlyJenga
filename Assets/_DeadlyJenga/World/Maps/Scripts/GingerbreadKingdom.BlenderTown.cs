@@ -34,7 +34,7 @@ namespace DeadlyJenga.CastlePrototype
         const float BearingGlueStrength = 5f;
         const float BearingLoadMargin = 2f;
 
-        [Serializable] sealed class BoxSpec { public Vector3 p, size, forward, up; }
+        [Serializable] sealed class BoxSpec { public Vector3 p, size, forward, up; public string climbRoute; }
         [Serializable] sealed class BodySpec { public string name; public float mass; public Vector3 p; public bool independent, smoothBearingSeat; public BoxSpec[] boxes; public int[] hulls, visuals; }
         [Serializable] sealed class StaticSpec { public string name, group; public int collider, visual; }
         [Serializable] sealed class JointSpec { public int a, b, count; public bool bearingSeam; public Vector3 at; public float impulse; }
@@ -256,7 +256,7 @@ namespace DeadlyJenga.CastlePrototype
             var material = spec.smoothBearingSeat ? WestBridgeSeat() : friction;
             foreach (var box in spec.boxes)
             {
-                var shape = new GameObject("Shape") { layer = Layers.Block };
+                var shape = new GameObject(string.IsNullOrEmpty(box.climbRoute) ? "Shape" : box.climbRoute) { layer = Layers.Block };
                 shape.transform.SetParent(go.transform, false);
                 shape.transform.localPosition = box.p + shift;
                 shape.transform.localRotation = Quaternion.LookRotation(box.forward, box.up);
