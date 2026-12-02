@@ -18,6 +18,8 @@ namespace DeadlyJenga.CandyAudio
 
         static readonly Spec[] Specs =
         {
+            S(CandySound.VampireSizzle, "Vampire", "SunBurn", 1, .75f, 1, 15, 32, 1, .1f, true),
+            S(CandySound.VampireShade, "Vampire", "ShadeRelief", 1, .75f, 1, 15, 31, 1, .3f),
             S(CandySound.FrostOnset,       "Icey", "Onset",       1, .85f, 7, 100, 25, 1, 2f),
             S(CandySound.FrostCreak,       "Icey", "Ambience",    1, .9f,  5,  70, 55, 1, .1f, true),
             S(CandySound.FrostFracture,    "Icey", "Fracture",    1, .65f, 3,  34, 55, 2, .65f),

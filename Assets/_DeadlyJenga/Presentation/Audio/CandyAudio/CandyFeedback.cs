@@ -120,7 +120,7 @@ namespace DeadlyJenga.CandyAudio
             var session=Services.Session;
             bool sameSession=BeginDisasterScan(e,session);
             seen.Clear();hazardCounts.Clear();
-            bool rewinding=Services.Rewind?.Rewinding==true,sunExposed=false;
+            bool rewinding=Services.Rewind?.Rewinding==true,sunExposed=false,sunShaded=false;
             foreach(var source in DisasterStates.Active)
             {
                 if(source==null)continue;
@@ -182,7 +182,11 @@ namespace DeadlyJenga.CandyAudio
                     if(target.warned||f.age<1)PlayDisasterArrival(e,kind,anchor.position);
                 }
                 if(kind=="AcidRain"){AcidRain(e,target,f,proximity);continue;}
-                if(kind=="Vampire")sunExposed|=VampireExposed(f);
+                if(kind=="Vampire")
+                {
+                    sunExposed|=VampireExposed(f,out bool shaded);
+                    sunShaded|=shaded;
+                }
                 CandySound? sound=f.kind=="Tornado"?CandySound.CycloneWind:f.kind=="Earthquake"?CandySound.EarthRumble:f.kind=="Fire"?CandySound.FireCrackle:f.kind=="Icey"?CandySound.FrostCreak:f.kind=="AntiGravity"?CandySound.LowGravityHum:f.kind=="PowerOutage"?CandySound.OutageHum:null;
                 float intensity=f.kind=="Tornado"?.5f+.5f*ferocity:1;
                 if(f.values!=null&&f.values.Length>0)
@@ -197,7 +201,7 @@ namespace DeadlyJenga.CandyAudio
                 if(proximity>.1f&&(f.kind=="Tornado"||f.kind=="Earthquake"))Pulse(proximity*.17f,.12f);
                 if(kind=="MeteorShower"||kind=="PlanetKillerMeteor")MeteorFlybys(e,key,f);
             }
-            EndDisasterScan(e,rewinding,sunExposed,sameSession);
+            EndDisasterScan(e,rewinding,sunExposed,sunShaded,sameSession);
             expired.Clear();foreach(var pair in anchors)if(!seen.Contains(pair.Key))expired.Add(pair.Key);
             foreach(var key in expired)
             {
