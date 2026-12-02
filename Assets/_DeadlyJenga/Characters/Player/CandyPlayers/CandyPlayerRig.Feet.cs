@@ -15,7 +15,7 @@ namespace DeadlyJenga.CandyPlayers
         static readonly Unity.Profiling.ProfilerMarker FootPoseMarker = new("DJ.Avatar.Feet");
 
         // Works out where each foot should be. Returns how far the pelvis should drop (world units, zero or negative).
-        float PlanFeet(bool planted, float scale, float stride, float run)
+        float PlanFeet(bool planted, float scale, float stride, float run, in Matrix4x4 rigToWorld)
         {
             using var measurement = FootPoseMarker.Auto();
             float drop = 0f;
@@ -26,7 +26,7 @@ namespace DeadlyJenga.CandyPlayers
                 feetWeight[side] = 0f;
                 feetTilt[side] = Quaternion.identity;
                 if (!planted) continue;
-                Vector3 foot = transform.TransformPoint(feetLocal[side]);
+                Vector3 foot = rigToWorld.MultiplyPoint3x4(feetLocal[side]);
                 if (!ProbeGround(foot, scale, out Vector3 point, out Vector3 normal)) continue;
                 // A swing foot is in the air, so it keeps the animated lift instead of snapping down.
                 feetWeight[side] = 1f - Mathf.Clamp01((feetLocal[side].y - AnkleHeight) / SwingLift);

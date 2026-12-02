@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using DeadlyJenga.CandyPlayers;
+using DeadlyJenga.CastleBots;
 using DeadlyJenga.CharacterNetwork;
 using DeadlyJenga.Core;
 using UnityEngine;
@@ -12,7 +15,82 @@ namespace DeadlyJenga.DevTools.Editor
     {
         static readonly FieldInfo BreathSeed = typeof(CandyPlayerRig).GetField("breathSeed", BindingFlags.Instance | BindingFlags.NonPublic);
         static readonly FieldInfo BodyYawReady = typeof(CandyPlayerRig).GetField("bodyYawReady", BindingFlags.Instance | BindingFlags.NonPublic);
+        static readonly FieldInfo CurrentObjective = typeof(CastleBotBrain).GetField("selectedObjective", BindingFlags.Instance | BindingFlags.NonPublic);
         const float PoseStep = 1f / 72f;
+        const float PursuitSampleInterval = .25f;
+        static readonly Dictionary<CastleBotBrain, Pursuit> Pursuits = new Dictionary<CastleBotBrain, Pursuit>(100);
+        static readonly HashSet<CastleBotBrain> SustainedPursuers = new HashSet<CastleBotBrain>();
+        static float nextPursuitSample, longestPursuit;
+        static int activePursuits, peakPursuits, damageEvents;
+
+        struct Pursuit
+        {
+            public long assignment;
+            public float start, observedAt, initialRange;
+            public Vector3 origin;
+        }
+
+        static void BeginPursuit()
+        {
+            if (CurrentObjective == null) throw new InvalidOperationException("Cannot read the production bot's selected objective.");
+            Pursuits.Clear();
+            SustainedPursuers.Clear();
+            nextPursuitSample = Time.time;
+            longestPursuit = 0;
+            activePursuits = peakPursuits = damageEvents = 0;
+            GameEvents.Damaged -= ObservePursuitDamage;
+            GameEvents.Damaged += ObservePursuitDamage;
+        }
+
+        static void ObservePursuitDamage(GameObject victim, float damage)
+        {
+            if (damage > 0 && victim && victim.GetComponent<CastleBotBrain>()) damageEvents++;
+        }
+
+        static void SamplePursuit(IReadOnlyList<CastleBotBrain> bots)
+        {
+            float now = Time.time;
+            if (now < nextPursuitSample) return;
+            nextPursuitSample = now + PursuitSampleInterval;
+            activePursuits = 0;
+            foreach (var bot in bots)
+            {
+                if (!bot) continue;
+                if (bot.ObjectiveAssignment == 0 ||
+                    CurrentObjective.GetValue(bot) is not BotObjective objective ||
+                    objective.kind != BotObjectiveKind.Attack || !objective.subject)
+                {
+                    Pursuits.Remove(bot);
+                    continue;
+                }
+
+                activePursuits++;
+                Vector3 position = bot.transform.position;
+                float range = Vector3.Distance(position, objective.subject.transform.position);
+                if (!Pursuits.TryGetValue(bot, out var row) || row.assignment != bot.ObjectiveAssignment ||
+                    now - row.observedAt > PursuitSampleInterval + Time.maximumDeltaTime + .05f)
+                    row = new Pursuit { assignment = bot.ObjectiveAssignment, start = now, initialRange = range, origin = position };
+                row.observedAt = now;
+                if (row.initialRange - range >= .5f && Vector3.Distance(position, row.origin) >= .5f)
+                {
+                    longestPursuit = Mathf.Max(longestPursuit, now - row.start);
+                    if (now - row.start >= 1f) SustainedPursuers.Add(bot);
+                }
+                Pursuits[bot] = row;
+            }
+            peakPursuits = Mathf.Max(peakPursuits, activePursuits);
+        }
+
+        static void SavePursuit(IReadOnlyList<CastleBotBrain> bots)
+        {
+            int strikes = bots.Sum(bot => bot.PunchesAccepted);
+            bool passed = SustainedPursuers.Count > 0 && strikes > 0 && damageEvents > 0;
+            valid &= passed;
+            string result = FormattableString.Invariant(
+                $"{(passed ? "PASS" : "FAIL")} Team Tickets pursuit at 100: peakAttackLeases={peakPursuits} sustainedPursuers={SustainedPursuers.Count} longestSampledProgressSeconds={longestPursuit:F3} acceptedPunches={strikes} botDamageEvents={damageEvents}.");
+            File.AppendAllText(Report, result + "\n");
+            Debug.Log(result);
+        }
 
         static void CheckAvatarPose()
         {

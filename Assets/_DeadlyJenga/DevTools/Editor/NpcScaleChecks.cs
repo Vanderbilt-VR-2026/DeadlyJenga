@@ -21,7 +21,8 @@ namespace DeadlyJenga.DevTools.Editor
         const string FinishKey = "NpcScaleChecks.ExitCode";
         const string WaveKey = "NpcScaleChecks.Tsunami";
         const string AvatarKey = "NpcScaleChecks.Avatar";
-        static bool WaveRun, AvatarRun;
+        const string PursuitKey = "NpcScaleChecks.Pursuit";
+        static bool WaveRun, AvatarRun, PursuitRun;
         static readonly int[] WavePopulation = { 100 };
         static int[] Workloads => WaveRun || AvatarRun ? WavePopulation : Populations;
         const int Seed = 20261202;
@@ -43,8 +44,8 @@ namespace DeadlyJenga.DevTools.Editor
         static readonly List<ProfilerRecorderHandle> AvailableMarkers = new List<ProfilerRecorderHandle>(512);
         static readonly List<FrameSample> Samples = new List<FrameSample>(4096);
         static readonly int[] CollectionCounts = new int[GC.MaxGeneration + 1];
-        static string Report => NpcFixtureEvidence.Output(Evidence, WaveRun ? "NpcTsunamiScale.txt" : AvatarRun ? "NpcAvatarScale.txt" : "NpcScale.txt");
-        static string Csv => NpcFixtureEvidence.Output(Evidence, WaveRun ? "NpcTsunamiFrames.csv" : AvatarRun ? "NpcAvatarFrames.csv" : "NpcScaleFrames.csv");
+        static string Report => NpcFixtureEvidence.Output(Evidence, WaveRun ? "NpcTsunamiScale.txt" : PursuitRun ? "NpcPursuitScale.txt" : AvatarRun ? "NpcAvatarScale.txt" : "NpcScale.txt");
+        static string Csv => NpcFixtureEvidence.Output(Evidence, WaveRun ? "NpcTsunamiFrames.csv" : PursuitRun ? "NpcPursuitFrames.csv" : AvatarRun ? "NpcAvatarFrames.csv" : "NpcScaleFrames.csv");
         static CastlePlaySession session;
         static ProfilerRecorder mainThread, physics, fixedScripts, allocated;
         static double started, lastAt, runStarted, warmupFinishedAt, preparationSeconds;
@@ -81,6 +82,7 @@ namespace DeadlyJenga.DevTools.Editor
                     {
                         WaveRun = SessionState.GetBool(WaveKey, false);
                         AvatarRun = SessionState.GetBool(AvatarKey, false);
+                        PursuitRun = SessionState.GetBool(PursuitKey, false);
                         File.AppendAllText(Report, "INCOMPLETE: Play Mode stopped before measurement finished.\n");
                         NpcFixtureEvidence.Announce(Evidence, "end code=1");
                     }
@@ -98,6 +100,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if (state != PlayModeStateChange.EnteredPlayMode || !SessionState.GetBool(Pending, false)) return;
                 WaveRun = SessionState.GetBool(WaveKey, false);
                 AvatarRun = SessionState.GetBool(AvatarKey, false);
+                PursuitRun = SessionState.GetBool(PursuitKey, false);
                 session = null;
                 stage = -1;
                 valid = true;
@@ -111,18 +114,21 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunTsunamiBatch() => Begin(true);
 
         public static void RunAvatarBatch() => Begin(false, true);
+        public static void RunPursuitBatch() => Begin(false, true, true);
 
-        static void Begin(bool tsunami, bool avatar = false)
+        static void Begin(bool tsunami, bool avatar = false, bool pursuit = false)
         {
             if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Use an idle batch editor.");
             WaveRun = tsunami;
             AvatarRun = avatar;
+            PursuitRun = pursuit;
             SessionState.SetBool(AvatarKey, avatar);
+            SessionState.SetBool(PursuitKey, pursuit);
             SessionState.SetBool(WaveKey, tsunami);
             SessionState.EraseInt(FinishKey);
-            NpcFixtureEvidence.Begin(Evidence, tsunami ? "NpcTsunamiScale" : avatar ? "NpcAvatarScale" : "NpcScale");
-            File.WriteAllText(Report, $"Desktop Game.unity, Territory, normal survivor controllers, voice and hand bots off. Death disabled to hold the requested workload. Tsunami stress={tsunami}. Started UTC {DateTime.UtcNow:O}.\n");
+            NpcFixtureEvidence.Begin(Evidence, tsunami ? "NpcTsunamiScale" : pursuit ? "NpcPursuitScale" : avatar ? "NpcAvatarScale" : "NpcScale");
+            File.WriteAllText(Report, $"Desktop Game.unity, Territory, normal survivor controllers, voice and hand bots off. Death disabled to hold the requested workload. Tsunami stress={tsunami}, team pursuit={pursuit}. Started UTC {DateTime.UtcNow:O}.\n");
             File.WriteAllText(Csv, "population,frame,elapsedSeconds,skippedObservationFrames,alive,intervalMs,mainThreadNs,physicsNs,fixedScriptsNs,allocatedBytes,activeWave,phase,preparationSeconds,case,seed,scene,map,mode,botGeometryNs,botNearbyNs,botNeighborsNs,avatarPoseNs,botThreatNs,combatNs,motorUpdateNs,motorSyncNs,botCommandNs" + (AvatarRun ? ",avatarFeetNs,avatarFingersNs,avatarPaletteNs" : "") + "\n");
             StartFairnessOutput();
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
@@ -182,6 +188,7 @@ namespace DeadlyJenga.DevTools.Editor
                     steadyObserved++;
                     steadySkipped += skipped;
                     SampleFairness(bots);
+                    if (PursuitRun) SamplePursuit(bots);
                 }
                 else
                 {
@@ -250,7 +257,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             var map = UnityEngine.Object.Instantiate(prefab);
             map.GetComponentsInChildren<MonoBehaviour>().OfType<IRebuildable>().First().Rebuild();
-            var rules = ModeDefaults.Create(GameModeKind.Demo);
+            var rules = ModeDefaults.Create(PursuitRun ? GameModeKind.TeamTickets : GameModeKind.Demo);
             rules.automaticDisasters = false;
             rules.countdownSeconds = 0;
             rules.roundSeconds = 0;
@@ -293,6 +300,7 @@ namespace DeadlyJenga.DevTools.Editor
             MatchRuntime.Current.StartRound();
             Samples.Clear();
             ResetFairness();
+            if (PursuitRun) BeginPursuit();
             waveRequested = false; waveFrames = 0; firstActiveWave = 0;
             launchFrame = -1; launchResult = "not launched";
             warmupFinishedAt = double.NaN;
@@ -354,8 +362,9 @@ namespace DeadlyJenga.DevTools.Editor
                 }
             }
             Debug.Log(FormattableString.Invariant($"NPC SCALE {(complete ? "VALID" : "INCOMPLETE")} population={population} alive={minimumAlive} steadyFrames={steadyObserved} steadySeconds={steadySeconds:F3}"));
-            string scenario = $"{(WaveRun ? "territory-tsunami" : "territory-steady")},{Seed + population},{session.gameObject.scene.name},mode-territory,{MatchRuntime.Current.Rules.mode}";
+            string scenario = $"{(WaveRun ? "territory-tsunami" : PursuitRun ? "territory-pursuit" : "territory-steady")},{Seed + population},{session.gameObject.scene.name},mode-territory,{MatchRuntime.Current.Rules.mode}";
             SaveFairness(population, scenario);
+            if (PursuitRun) SavePursuit(bots);
             using var writer = File.AppendText(Csv);
             foreach (var sample in Samples)
                 writer.WriteLine(FormattableString.Invariant($"{population},{sample.Frame},{sample.Age:F6},{sample.Skipped},{sample.Alive},{sample.Interval:F6},{sample.MainThread},{sample.Physics},{sample.FixedScripts},{sample.Allocated},{sample.ActiveWave},{(sample.Steady ? "steady" : "warmup")},{preparationSeconds:F6},{scenario},{sample.BotGeometry},{sample.BotNearby},{sample.BotNeighbors},{sample.AvatarPose},{sample.BotThreat},{sample.Combat},{sample.MotorUpdate},{sample.MotorSync},{sample.BotCommand}") + (AvatarRun ? $",{sample.AvatarFeet},{sample.AvatarFingers},{sample.AvatarPalette}" : ""));
@@ -381,6 +390,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void Finish()
         {
             EditorApplication.update -= Tick;
+            if (PursuitRun) GameEvents.Damaged -= ObservePursuitDamage;
             SessionState.SetBool(Pending, false);
             if (mainThread.Valid) mainThread.Dispose();
             if (physics.Valid) physics.Dispose();

@@ -55,6 +55,10 @@ namespace DeadlyJenga.CandyPlayers
             }
         }
         public void RefreshPalette(CandyPlayerRig rig){if(wardrobe)wardrobe.RefreshPalette(rig);}
+        internal void RefreshPalette(CandyPlayerRig rig, IModeActor actor, ModeRules rules)
+        {
+            if(wardrobe)wardrobe.RefreshPalette(rig,actor,rules);
+        }
         public void Tint(CandyPlayerRig rig)
         {
             if (!rig.bodyRenderer) return;

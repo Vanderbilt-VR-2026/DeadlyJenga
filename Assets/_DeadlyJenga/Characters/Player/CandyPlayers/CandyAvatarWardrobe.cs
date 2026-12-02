@@ -512,9 +512,14 @@ namespace DeadlyJenga.CandyPlayers
 
         public void RefreshPalette(CandyPlayerRig rig)
         {
+            var actor=rig.GetComponentInParent<IModeActor>();
+            RefreshPalette(rig,actor,actor!=null?MatchRuntime.Current?.RulesFor(actor.gameObject):null);
+        }
+
+        internal void RefreshPalette(CandyPlayerRig rig, IModeActor actor, ModeRules rules)
+        {
             using var measurement = PalettePoseMarker.Auto();
             properties??=new MaterialPropertyBlock();
-            var actor=rig.GetComponentInParent<IModeActor>();var rules=actor!=null?MatchRuntime.Current?.RulesFor(actor.gameObject):null;
             bool teamed=actor!=null&&actor.Team>=0&&rules!=null&&(rules.mode==GameModeKind.Demo&&rules.teamCount>=2||rules.mode==GameModeKind.CaptureFlag||rules.mode==GameModeKind.TeamTickets||rules.mode==GameModeKind.BlockControl);
             if (approvedOriginal)
             {
