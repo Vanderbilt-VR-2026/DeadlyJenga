@@ -79,6 +79,18 @@ float InlayMedallion(float2 fromCenter)
 half4 frag(Vary i):SV_Target {
  UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
  float3 n=normalize(i.normal), v=normalize(GetWorldSpaceViewDir(i.world));
+ if(i.uv.x < -30.5 && i.uv.x >= -32.1 && _SurfaceFinish==1)
+ {
+   float2 rockUv=SurfaceCoordinates(i.local,i.localNormal);
+   float grain=SAMPLE_TEXTURE2D(_Grain,sampler_Grain,rockUv*.085).g;
+   float moon=saturate(dot(n,normalize(float3(-.55,.8,-.45))));
+   float snow=smoothstep(.41,.78,n.y+(grain-.5)*.53+i.local.y*.002);
+   float3 rock=lerp(float3(.021,.046,.099),float3(.073,.129,.196),grain);
+   float3 shelf=lerp(float3(.035,.14,.25),float3(.18,.34,.48),grain);
+   float3 land=lerp(i.uv.x < -31.5?shelf:rock,float3(.51,.68,.85),snow)*(.43+.63*moon);
+   float mist=.15+.16*i.uv.y+.19*(1-smoothstep(0,11,i.local.y));
+   return half4(lerp(land,float3(.059,.119,.227),mist),1);
+ }
  float2 uv=_SurfaceFinish<.5?SurfaceCoordinates(i.world,n):SurfaceCoordinates(i.local,i.localNormal);
  float3 strata=SAMPLE_TEXTURE2D(_Grain,sampler_Grain,uv*.32).rgb;
  float top=saturate((n.y-.08)*1.2);

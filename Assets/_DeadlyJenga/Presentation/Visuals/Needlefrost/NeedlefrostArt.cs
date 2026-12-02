@@ -364,6 +364,7 @@ namespace DeadlyJenga.Polar
         static Mesh Icebergs(Rect exclusion,List<Vector3[]> surfStrips)
         {
             var vertices=new List<Vector3>();var indices=new List<int>();
+            var surface=new List<Vector2>();
             surfStrips.Clear();
             void Face(Vector3 a,Vector3 b,Vector3 c)
             {
@@ -414,7 +415,64 @@ namespace DeadlyJenga.Polar
                     surfStrips.Add(surf);
                 }
             }
-            var mesh=new Mesh{name="Weathered offshore ridges"};mesh.SetVertices(vertices);mesh.SetTriangles(indices,0);mesh.RecalculateNormals();return mesh;
+            // Existing near-field ice uses the glacier finish. Distant summits use a hazier palette.
+            for(int i=0;i<vertices.Count;i++)surface.Add(Vector2.zero);
+            AddOuterIslands(exclusion,vertices,indices,surface);
+            var mesh=new Mesh{name="Weathered offshore ridges"};mesh.SetVertices(vertices);mesh.SetUVs(0,surface);
+            mesh.SetTriangles(indices,0);mesh.RecalculateNormals();return mesh;
+        }
+
+        static void AddOuterIslands(Rect coast,List<Vector3> vertices,List<int> indices,List<Vector2> surface)
+        {
+            var origin=new Vector3(coast.center.x,OceanLevel,coast.center.y);
+            float coastRadius=coast.size.magnitude*.5f;
+            void Island(float degrees,float distance,float length,float depth,float height,int seed,bool tabular=false)
+            {
+                float angle=degrees*Mathf.Deg2Rad;
+                var offshore=new Vector3(Mathf.Sin(angle),0,Mathf.Cos(angle));
+                var along=new Vector3(offshore.z,0,-offshore.x);
+                var centre=origin+offshore*(coastRadius+distance);
+                const int segments=24,rows=7;
+                var points=new Vector3[segments+1,rows];
+                for(int x=0;x<=segments;x++)
+                {
+                    float u=(float)x/segments;
+                    float taper=Mathf.Pow(Mathf.Max(0,Mathf.Sin(u*Mathf.PI)),.58f);
+                    float ridge=Mathf.PerlinNoise(seed+u*5.4f,.38f);
+                    float split=Mathf.Abs(Mathf.Sin(u*13.7f+seed));
+                    float summit=tabular?.70f+ridge*.12f:.21f+ridge*.83f+split*.25f;
+                    float spine=(ridge-.5f)*.62f;
+                    for(int z=0;z<rows;z++)
+                    {
+                        float v=2f*z/(rows-1)-1;
+                        float shoulder=Mathf.Clamp01(1-Mathf.Abs(v-spine)/(v>spine?1-spine:1+spine));
+                        float cut=tabular?Mathf.Clamp01(shoulder*3.8f):Mathf.Pow(shoulder,.86f);
+                        float striation=Mathf.PerlinNoise(seed+u*13,z*.81f)-.5f;
+                        points[x,z]=centre+along*((u-.5f)*length)+offshore*(v*(.12f+.88f*taper)*depth*.5f+ridge*depth*.15f)
+                            +Vector3.up*(taper*cut*height*(summit+striation*(tabular?.045f:.23f))-1.8f);
+                    }
+                }
+                void Triangle(Vector3 a,Vector3 b,Vector3 c)
+                {
+                    int first=vertices.Count;
+                    vertices.Add(a);vertices.Add(b);vertices.Add(c);
+                    indices.Add(first);indices.Add(first+1);indices.Add(first+2);
+                    var kind=new Vector2(tabular?-32:-31,Mathf.Clamp01(distance/470f));
+                    surface.Add(kind);surface.Add(kind);surface.Add(kind);
+                }
+                for(int x=0;x<segments;x++)
+                for(int z=0;z<rows-1;z++)
+                {
+                    Triangle(points[x,z],points[x,z+1],points[x+1,z]);
+                    Triangle(points[x+1,z],points[x,z+1],points[x+1,z+1]);
+                }
+            }
+            Island(34,290,148,51,51,27);
+            Island(52,248,49,23,13,49,true);
+            Island(128,372,104,44,40,81);
+            Island(203,267,136,56,44,36);
+            Island(187,212,43,21,12,14,true);
+            Island(282,337,93,48,36,65);
         }
 
         void OnDisable()

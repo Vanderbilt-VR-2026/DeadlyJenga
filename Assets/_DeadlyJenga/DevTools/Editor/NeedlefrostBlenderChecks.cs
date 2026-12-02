@@ -230,6 +230,8 @@ namespace DeadlyJenga.DevTools.Editor
                 // Outward views at survivor eye height on the link deck and west shelf approach.
                 View("moonlit-08-horizon-link-bridge", new Vector3(-97, 7.16f, 8), new Vector3(-76, 14, 95), 72);
                 View("moonlit-09-horizon-west-shelf", new Vector3(-24.6f, 5.50f, -39.3f), new Vector3(-42, 9, -138), 72);
+                yield return Wait(6);
+                View("moonlit-10-horizon-bridge-later", new Vector3(-97, 7.16f, 8), new Vector3(-76, 14, 95), 72);
                 yield break;
             }
 
