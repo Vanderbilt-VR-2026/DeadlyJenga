@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using DeadlyJenga.CandyArt;
 using UnityEngine;
 using DeadlyJenga.Core;
+using DeadlyJenga.NinjaArt;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 
@@ -50,6 +51,9 @@ namespace DeadlyJenga.Polar
         readonly Dictionary<UniversalAdditionalCameraData,bool> desktopCameras=new();
         Volume desktopGlow;
         VolumeProfile glowProfile;
+        Mesh practicalHalos;
+        MeshFilter haloFilter;
+        Material haloMaterial;
         float nextCheck;
 
         void OnEnable()
@@ -165,6 +169,7 @@ namespace DeadlyJenga.Polar
                 RefreshIcebergs();
                 BindPracticals();
                 BindChandeliers();
+                BindLanternHalos();
                 foreach(var body in world.Blocks)
                 {
                     if(!body)continue;
@@ -257,6 +262,45 @@ namespace DeadlyJenga.Polar
                 }
                 if(mounts[i])offsets[i]=mounts[i].InverseTransformPoint(at);
             }
+        }
+
+        void BindLanternHalos()
+        {
+            if(world.PlayableBounds.size.x<=180)return;
+            if(!haloMaterial)
+            {
+                var shader=Resources.Load<Shader>("NinjaScenery/NinjaGlow");
+                if(!shader)return;
+                haloMaterial=new Material(shader){name="Needlefrost lantern halos"};
+                haloMaterial.SetFloat("_NearFade",.40f);
+                haloMaterial.SetFloat("_FarFade",95);
+                haloMaterial.SetFloat("_FogDim",0);
+                haloMaterial.SetFloat("_Intensity",1.14f);
+                haloFilter=Render("Needlefrost lantern halos",null,haloMaterial);
+            }
+            if(practicalHalos)Destroy(practicalHalos);
+            haloFilter.sharedMesh=null;
+            var glow=new NinjaGlowMesh();
+            int count=0;
+            // These named emitters are stationary authored lanterns. Use their actual render bounds.
+            foreach(var renderer in GetComponentsInChildren<MeshRenderer>())
+            {
+                var owner=renderer.transform.parent;
+                if(renderer.name!="Art" || !owner || owner.name.IndexOf("chandelier",System.StringComparison.OrdinalIgnoreCase)>=0)
+                    continue;
+                string label=owner.name;
+                bool bridge=label.StartsWith("Link lantern ",System.StringComparison.Ordinal) &&
+                    label.EndsWith(" glass",System.StringComparison.Ordinal);
+                bool flame=label.IndexOf("flame",System.StringComparison.OrdinalIgnoreCase)>=0;
+                if((!bridge && !flame) || owner.GetComponentInParent<Rigidbody>())continue;
+                Bounds bounds=renderer.bounds;
+                if(!renderer.enabled || bounds.size.sqrMagnitude<.01f)continue;
+                var center=scenery.transform.InverseTransformPoint(bounds.center);
+                float radius=Mathf.Clamp(bounds.extents.magnitude*2.5f,.45f,1.65f);
+                glow.Halo(center,radius,new Color(1,.38f,.095f,.70f),count*.47f+1);
+                if(++count==40)break;
+            }
+            if(glow.Count>0)haloFilter.sharedMesh=practicalHalos=glow.Build("Imported lantern halos",1.8f);
         }
 
         void UpdatePracticals()
@@ -389,6 +433,7 @@ namespace DeadlyJenga.Polar
             foreach(var pair in hidden)if(pair.Key)pair.Key.enabled=pair.Value;
             hidden.Clear();if(RenderSettings.skybox==sky)RenderSettings.skybox=previousSky;
             Destroy(scenery);Destroy(seaMesh);Destroy(bergMesh);Destroy(foamMesh);Destroy(sky);Destroy(sea);Destroy(foam);Destroy(offshoreIce);
+            Destroy(practicalHalos);Destroy(haloMaterial);
         }
     }
 }

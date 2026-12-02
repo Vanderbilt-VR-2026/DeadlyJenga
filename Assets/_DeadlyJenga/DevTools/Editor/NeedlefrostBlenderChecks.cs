@@ -190,6 +190,11 @@ namespace DeadlyJenga.DevTools.Editor
                 var atmosphere = map.GetComponent<NeedlefrostArt>();
                 Soft(atmosphere && atmosphere.ConfigureDesktopCamera(camera),
                     "Needlefrost desktop practical bloom reaches the capture camera");
+                var halos = map.GetComponentsInChildren<MeshFilter>()
+                    .FirstOrDefault(filter => filter.name == "Needlefrost lantern halos");
+                Soft(halos && halos.sharedMesh && halos.sharedMesh.vertexCount >= 24 &&
+                    halos.sharedMesh.vertexCount <= 160 && halos.GetComponent<MeshRenderer>().sharedMaterial.shader.isSupported,
+                    "Authored lantern halos render as one bounded, stereo-capable batch");
                 Materials(map);
                 var finishes = castle.GetComponentsInChildren<MeshRenderer>().SelectMany(r => r.sharedMaterials)
                     .Where(m => m && m.HasProperty("_SurfaceFinish")).Distinct().ToArray();
