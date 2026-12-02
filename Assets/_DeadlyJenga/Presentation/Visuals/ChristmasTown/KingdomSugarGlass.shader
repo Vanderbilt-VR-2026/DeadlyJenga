@@ -22,7 +22,7 @@ Shader "DeadlyJenga/Kingdom Sugar Glass"
             {
                 float4 positionOS:POSITION;
                 float3 normalOS:NORMAL;
-                float3 display:TEXCOORD2;
+                float4 display:TEXCOORD2;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
             struct Output
@@ -31,7 +31,7 @@ Shader "DeadlyJenga/Kingdom Sugar Glass"
                 float3 world:TEXCOORD0;
                 half3 normal:TEXCOORD1;
                 half fog:TEXCOORD2;
-                float3 display:TEXCOORD3;
+                float4 display:TEXCOORD3;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
             TEXTURE2D(_VillagePrints);
@@ -65,21 +65,32 @@ Shader "DeadlyJenga/Kingdom Sugar Glass"
                 if (i.display.z > .5)
                 {
                     float2 uv = saturate(i.display.xy);
-                    float reveal = smoothstep(0, .12, min(min(uv.x, 1-uv.x), min(uv.y, 1-uv.y)));
-                    // Each quadrant is an enamel design on glass. The frame and sill are solid geometry.
+                    // Measure in pane heights so the painted motif keeps its original proportions.
+                    float aspect = max(.01, i.display.w);
+                    float size = min(.43, aspect * .84);
+                    float2 printUV = float2((uv.x-.5)*aspect/size+.5, (uv.y-.055)/size);
+                    float2 margin = min(printUV, 1-printUV);
+                    float ink = smoothstep(0, .12, min(margin.x, margin.y));
+                    float2 sampleUV = saturate(printUV);
                     float2 tile = float2(i.display.z == 2 || i.display.z == 4, i.display.z <= 2);
-                    float2 atlasUV = (tile + .015 + uv*.97)*.5;
+                    float2 atlasUV = (tile + .015 + sampleUV*.97)*.5;
                     half3 enamel;
                     if (i.display.z > 4.5)
                     {
                         float artwork = round(i.display.z) - 5;
                         float2 panel = float2(fmod(artwork,4), 3-floor(artwork/4));
-                        enamel = SAMPLE_TEXTURE2D(_VillagePrints, sampler_VillagePrints, (panel+.026+uv*.948)*.25).rgb;
+                        enamel = SAMPLE_TEXTURE2D(_VillagePrints, sampler_VillagePrints, (panel+.026+sampleUV*.948)*.25).rgb;
                     }
                     else enamel = SAMPLE_TEXTURE2D(_PaintedGlass, sampler_PaintedGlass, atlasUV).rgb;
-                    color = half3(.09,.026,.008) + enamel * half3(1.43,1.20,1.02);
-                    color *= .79 + .21*reveal;
-                    color += .025*ridge + .014*seeds;
+                    float distanceToEdge = min(min(uv.x,1-uv.x)*aspect, min(uv.y,1-uv.y));
+                    float border = .043*min(aspect,1);
+                    half light = saturate(.75-.45*length((uv-float2(.48,.38))*float2(1,1.2))+.035*ridge);
+                    half3 glass = lerp(half3(.46,.16,.037), half3(1.10,.69,.26), light);
+                    color = lerp(glass, half3(.065,.022,.008)+enamel*half3(1.36,1.16,1.01), ink);
+                    half3 casing = lerp(half3(.105,.039,.018), half3(.58,.29,.095),
+                                        smoothstep(.16,.52,distanceToEdge/border));
+                    color = lerp(casing,color,smoothstep(.72,1.25,distanceToEdge/border));
+                    color += .010*seeds;
                 }
                 color+=half3(.27,.30,.34)*edge;
                 return half4(MixFog(color,i.fog),1);

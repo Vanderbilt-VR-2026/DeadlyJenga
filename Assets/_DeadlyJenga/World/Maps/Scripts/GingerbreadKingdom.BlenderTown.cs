@@ -367,9 +367,9 @@ namespace DeadlyJenga.CastlePrototype
                 box.Encapsulate(vertices[index]);
                 bounds[root] = box;
             }
-            var uv = new List<Vector3>();
+            var uv = new List<Vector4>();
             mesh.GetUVs(2, uv);
-            if (uv.Count == 0) uv.AddRange(new Vector3[vertices.Length]);
+            if (uv.Count == 0) uv.AddRange(new Vector4[vertices.Length]);
             int seed = 17;
             foreach (char c in buildingName) seed = unchecked(seed * 31 + c);
             foreach (var pane in used.GroupBy(index => Root(Key(index))))
@@ -415,7 +415,7 @@ namespace DeadlyJenga.CastlePrototype
                 foreach (int index in pane)
                 {
                     float u = (Vector3.Dot(vertices[index] - middle, across) - min) / (max - min);
-                    uv[index] = new Vector3(u, (vertices[index].y - box.min.y) / box.size.y, display);
+                    uv[index] = new Vector4(u, (vertices[index].y - box.min.y) / box.size.y, display, (max - min) / box.size.y);
                 }
             }
             mesh.SetUVs(2, uv);

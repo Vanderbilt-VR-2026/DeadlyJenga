@@ -244,6 +244,8 @@ namespace DeadlyJenga.DevTools.Editor
                 Views(map, "intact");
                 if (FacadeCoverage || SessionState.GetBool(Key + "Bakery", false))
                 {
+                    Shot("shoveled-walk-player-eye", map.transform.TransformPoint(new Vector3(.1f, 1.62f, -22.9f)),
+                        map.transform.TransformPoint(new Vector3(-.25f, .12f, -20.56f)), 67);
                     ShopWindow(map, "shop-sugarplum-grocer", new Vector3(-15.4f, 1.18f, -22.29f), new Vector3(.963f, 0, -.269f));
                     ShopWindow(map, "shop-holly-and-hearth", new Vector3(.45f, 1.61f, -10.8f), new Vector3(.319f, 0, -.948f));
                 }
