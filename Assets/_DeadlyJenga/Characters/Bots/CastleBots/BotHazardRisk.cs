@@ -19,7 +19,7 @@ namespace DeadlyJenga.CastleBots
         readonly struct WaveExposure
         {
             readonly Vector3 center,forward,across;
-            readonly float halfWidth,halfDepth,top,advance;
+            readonly float halfWidth,halfDepth,top,advance,warningSeconds;
             readonly IWaveSurfaceProfile profile;
             readonly float water,height,heightRate,depth,width,crest;
             public WaveExposure(WaveFrame wave,IWaveSurfaceProfile profile)
@@ -33,8 +33,9 @@ namespace DeadlyJenga.CastleBots
                 halfWidth=wave.width*.5f+1;
                 halfDepth=wave.depth*.5f+1;
                 top=wave.waterHeight+wave.height+1;
-                // Allow time for a shared hazard refresh, a planning turn and a movement decision.
-                advance=Mathf.Max(0,wave.speed)*1.5f;
+                // A shaped crest can rule out dry ground and give time for several legal climbs.
+                warningSeconds=profile!=null ? 8f : 1.5f;
+                advance=Mathf.Max(0,wave.speed)*warningSeconds;
             }
             public float Risk(Vector3 point)
             {
@@ -53,7 +54,7 @@ namespace DeadlyJenga.CastleBots
                     float nearest=Mathf.Clamp(crest,along-advance,along);
                     float lateral=Vector3.Dot(delta,across)/width;
                     float fraction=profile.SurfaceFraction(nearest/depth,lateral);
-                    float seconds=advance>0 ? (along-nearest)*1.5f/advance : 0;
+                    float seconds=advance>0 ? Mathf.Min(1.5f,(along-nearest)*warningSeconds/advance) : 0;
                     float predicted=(height+heightRate*seconds)*fraction;
                     float present=nearest==along ? height*fraction : height*profile.SurfaceFraction(along/depth,lateral);
                     float wetDepth=water+Mathf.Max(present,predicted)-point.y;

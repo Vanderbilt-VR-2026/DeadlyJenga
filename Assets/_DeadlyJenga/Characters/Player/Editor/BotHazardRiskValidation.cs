@@ -102,6 +102,12 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 try
                 {
                     BotHazardRisk.Reset();
+                    var climbApproach=new Vector3(0,5,20);
+                    Check(BotHazardRisk.Cost(climbApproach)>=1 &&
+                        BotHazardRisk.Cost(climbApproach+Vector3.right*8)==0 &&
+                        BotHazardRisk.Cost(climbApproach+Vector3.up*6)==0 &&
+                        BotHazardRisk.Cost(new Vector3(0,5,40))==0,
+                        "Shaped crest gives a five-second climb warning limited to wet ground and bounded travel");
                     var dry=new Vector3(8,5,0);
                     Check(BotHazardRisk.Cost(dry)==0 && BotHazardRisk.Cost(new Vector3(0,5,0))>=1,
                         "High ground beside the tapered wave stays dry while the central crest threatens equal-height ground");
