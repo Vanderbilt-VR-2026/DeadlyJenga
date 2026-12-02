@@ -24,6 +24,7 @@ namespace DeadlyJenga.DevTools.Editor
         const string Actors = "NpcMapReachabilityAudit.Actors";
         const string ExtendedActorOrigin = "NpcMapReachabilityAudit.ExtendedActorOrigin";
         const string ExtendedActorStratum = "NpcMapReachabilityAudit.ExtendedActorStratum";
+        const string MovingActors = "NpcMapReachabilityAudit.MovingActors";
         const string BatchStarted = "NpcMapReachabilityAudit.BatchStarted";
         const int ColumnsPerAxis = 24;
         const int ColumnsPerFrame = 64;
@@ -52,6 +53,7 @@ namespace DeadlyJenga.DevTools.Editor
         static double began;
         static bool configured, geometryOutputSaved;
         static bool actorPhase, actorCases;
+        static bool movingActorCases;
         static string extendedActorOrigin, extendedActorStratum;
         static readonly List<Support> Supports = new List<Support>(1024);
         static List<int>[] supportedCells;
@@ -62,6 +64,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             public Vector3 feet;
             public Collider collider;
+            public SupportPose pose;
             public int x, z, group, gripFaces;
             public bool sheltered, localRefinement;
             public readonly List<int> walkTo = new List<int>(4);
@@ -86,6 +89,7 @@ namespace DeadlyJenga.DevTools.Editor
                     geometryOutputSaved = false;
                     actorPhase = false;
                     actorCases = SessionState.GetBool(Actors, false);
+                    movingActorCases = SessionState.GetBool(MovingActors, false);
                     extendedActorOrigin = SessionState.GetString(ExtendedActorOrigin, "");
                     extendedActorStratum = SessionState.GetString(ExtendedActorStratum, "");
                     began = EditorApplication.timeSinceStartup;
@@ -94,6 +98,7 @@ namespace DeadlyJenga.DevTools.Editor
                 else if (state == PlayModeStateChange.EnteredEditMode)
                 {
                     EditorApplication.update -= Tick;
+                    RestoreMovingObjective();
                     if (!SessionState.GetBool(FinishedMap, false))
                     {
                         Append($"UNRESOLVED {Requested()[SessionState.GetInt(Index, 0)]}: Play Mode stopped before sampling finished.");
@@ -182,7 +187,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         static void Begin(string[] ids, bool runActors = false, ExhaustiveSelection exhaustive = null,
-            string extendedOrigin = "", string extendedStratum = "")
+            string extendedOrigin = "", string extendedStratum = "", bool movingActors = false)
         {
             RequireBatchEditor();
             var catalog = Catalog();
@@ -194,8 +199,10 @@ namespace DeadlyJenga.DevTools.Editor
             File.WriteAllText(Nodes, "map,node,xIndex,zIndex,x,y,z,colliderPath,rigidbody,sheltered,nearbyGripDirections,walkProbeGroup,case,seed,scene,mode,sampling\n");
             File.WriteAllText(Links, "map,sourceNode,destinationNode,status,case,seed,scene,mode\n");
             if (runActors) StartActorOutput();
+            if (movingActors) StartMovingActorOutput();
             StartExhaustiveOutput(exhaustive);
             SessionState.SetBool(Actors, runActors);
+            SessionState.SetBool(MovingActors, movingActors);
             SessionState.SetString(ExtendedActorOrigin, extendedOrigin);
             SessionState.SetString(ExtendedActorStratum, extendedStratum);
             if (extendedOrigin.Length > 0)
@@ -414,6 +421,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             int index = Supports.Count;
             Supports.Add(new Support { feet = hit.point, x = x, z = z, collider = hit.collider, group = index,
+                pose = movingActorCases ? new SupportPose(hit.collider, hit.point) : default,
                 sheltered = world.IsSheltered(hit.point), gripFaces = NearbyGripDirections(hit.point),
                 localRefinement = localRefinement });
             return index;
@@ -659,6 +667,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void FinishMap()
         {
+            RestoreMovingObjective();
             EditorApplication.update -= Tick;
             SessionState.SetBool(FinishedMap, true);
             EditorApplication.ExitPlaymode();

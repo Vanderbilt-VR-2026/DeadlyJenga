@@ -51,6 +51,7 @@ namespace DeadlyJenga.DevTools.Editor
             public int destination, hops, seed;
             public Collider originSupport;
             public Vector3 origin;
+            public SupportPose originPose;
             public float seconds;
             public string sampledPath;
             public string exhaustiveKey;
@@ -69,6 +70,7 @@ namespace DeadlyJenga.DevTools.Editor
             Trials.Clear();
             PlannedOrigins.Clear();
             ObservedTargets.Clear();
+            observedMotionTrial = -1;
             runner = null;
             routeStartedMoving = false;
             trialIndex = passedTrials = failedTrials = unresolvedTrials = 0;
@@ -125,6 +127,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Trials.Add(new ActorTrial
                 {
                     originKind = originKind, originSupport = origin.collider, origin = origin.point,
+                    originPose = movingActorCases ? new SupportPose(origin.collider, origin.point) : default,
                     stratum = choice.name, destination = destination, hops = hops[destination],
                     seed = Seed + Trials.Count, seconds = Mathf.Max(9, 5 + distance * 1.7f / walkSpeed),
                     sampledPath = string.Join(">", path)
@@ -164,6 +167,13 @@ namespace DeadlyJenga.DevTools.Editor
             lastActorFrame = Time.frameCount;
             var trial = Trials[trialIndex];
             var goal = Supports[trial.destination];
+            if (movingActorCases && !UpdateMovingSupports(trial, goal, out string motionFailure))
+            {
+                RecordActorTrial("unresolved", motionFailure);
+                return;
+            }
+            Vector3 originFeet = movingActorCases ? liveStart : trial.origin;
+            Vector3 goalFeet = movingActorCases ? liveGoal : goal.feet;
             if (!runner)
             {
                 if (routeStartedMoving)
@@ -176,9 +186,11 @@ namespace DeadlyJenga.DevTools.Editor
                     RecordActorTrial("unresolved", "Route needs more simulated walking time than the requested case budget permits.");
                     return;
                 }
-                if (!SupportStillAt(trial.originSupport, trial.origin) || !SupportStillAt(goal.collider, goal.feet))
+                if (!SupportStillAt(trial.originSupport, originFeet) || !SupportStillAt(goal.collider, goalFeet))
                 {
-                    RecordActorTrial("unresolved", "Observed spawn or destination support moved or was obstructed after sampling.");
+                    RecordActorTrial("unresolved", movingActorCases
+                        ? "Live origin or destination support was obstructed at actor release."
+                        : "Observed spawn or destination support moved or was obstructed after sampling.");
                     return;
                 }
                 UnityEngine.Random.InitState(trial.seed);
@@ -189,7 +201,7 @@ namespace DeadlyJenga.DevTools.Editor
                     return;
                 }
                 runner.Motor.InputSuspended = true;
-                runner.Motor.Teleport(trial.origin + Vector3.up * Mathf.Max(.035f, skin), Quaternion.identity);
+                runner.Motor.Teleport(originFeet + Vector3.up * Mathf.Max(.035f, skin), Quaternion.identity);
                 initialRespawns = runner.Respawns;
                 actorStarted = EditorApplication.timeSinceStartup;
                 routeStarted = Time.time;
@@ -211,17 +223,18 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if (!routeStartedMoving)
             {
-                if (StandingAt(trial.originSupport, trial.origin))
+                if (StandingAt(trial.originSupport, originFeet))
                 {
                     runner.Motor.InputSuspended = false;
-                    runner.SetJourneyDestination(goal.feet, trial.seconds + 1);
+                    if (movingActorCases) BeginMovingObjective(goal.pose, trial.seconds + 1);
+                    else runner.SetJourneyDestination(goalFeet, trial.seconds + 1);
                     routeStartedMoving = true;
                     actorStarted = EditorApplication.timeSinceStartup;
                     routeStarted = nextActorTrace = Time.time;
                     if (LongActorReplay)
                     {
                         lastMotionPoint = runner.transform.position;
-                        approachDistance = Vector3.Distance(lastMotionPoint, goal.feet);
+                        approachDistance = Vector3.Distance(lastMotionPoint, goalFeet);
                         lastMotionAt = lastApproachAt = routeStarted;
                         longestStill = longestWithoutApproach = 0;
                     }
@@ -230,7 +243,7 @@ namespace DeadlyJenga.DevTools.Editor
                     RecordActorTrial("unresolved", "Bot did not settle on the independently sampled starting support.");
                 return;
             }
-            float distance = Vector3.Distance(runner.transform.position, goal.feet);
+            float distance = Vector3.Distance(runner.transform.position, goalFeet);
             if (LongActorReplay) ObserveLongRoute(distance);
             if (trial.checkDirectedEdge && !InDirectedCorridor(trial.origin, goal.feet, runner.transform.position))
                 leftDirectedCorridor = true;
@@ -241,7 +254,7 @@ namespace DeadlyJenga.DevTools.Editor
                 closestGrounded = runner.Motor.Grounded;
                 closestSupport = runner.Motor.StandingSurface ? PathOf(runner.Motor.StandingSurface.transform) : "none";
             }
-            if (StandingAt(goal.collider, goal.feet))
+            if (StandingAt(goal.collider, goalFeet))
             {
                 if (stableAt < 0) stableAt = Time.time;
                 maximumExactDwell = Mathf.Max(maximumExactDwell, Time.time - stableAt);
@@ -259,11 +272,11 @@ namespace DeadlyJenga.DevTools.Editor
                 nextActorTrace = Time.time + .5f;
                 string traceKey = trial.exhaustiveKey ?? $"{selected.id}/{trial.originKind}/{trial.stratum}";
                 string support = runner.Motor.StandingSurface ? PathOf(runner.Motor.StandingSurface.transform) : "none";
-                File.AppendAllText(ActorTrace, FormattableString.Invariant($"{traceKey} time={Time.time - routeStarted:F3} feet={runner.transform.position:F3} destination={goal.feet:F3} trip={runner.TripDestination:F3} objective={runner.ObjectiveId} closest={closestDistance:F3} grounded={runner.Motor.Grounded} support={support} intent={runner.Intent} routeChange={runner.LastRouteChange} routeFailures={runner.RouteFailures} recoveries={runner.Recoveries}\n"));
+                File.AppendAllText(ActorTrace, FormattableString.Invariant($"{traceKey} time={Time.time - routeStarted:F3} feet={runner.transform.position:F3} destination={goalFeet:F3} trip={runner.TripDestination:F3} objective={runner.ObjectiveId} closest={closestDistance:F3} grounded={runner.Motor.Grounded} support={support} intent={runner.Intent} routeChange={runner.LastRouteChange} routeFailures={runner.RouteFailures} recoveries={runner.Recoveries}\n"));
             }
             if (Time.time - routeStarted >= trial.seconds)
             {
-                if (!SupportStillAt(goal.collider, goal.feet))
+                if (!SupportStillAt(goal.collider, goalFeet))
                     RecordActorTrial("unresolved", "The sampled destination support changed before the deadline.");
                 else RecordActorTrial("fail", "No stable arrival within the declared simulation deadline.");
             }
@@ -328,6 +341,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (LongActorReplay && observedArrival)
                 Append(FormattableString.Invariant($"LONG ACTOR RESULT {selected.id}/{trial.originKind}/{trial.stratum} status={status} elapsed={elapsed:F3}s longestStill15cm={longestStill:F3}s longestWithout25cmCloser={longestWithoutApproach:F3}s closest={closestDistance:F3}m"));
             if (exhaustiveSelection != null) RecordExhaustiveResult(trial, status, reason);
+            if (movingActorCases) RecordMovingResult(trial, status, reason);
             actorSession.SurvivorBots.Clear();
             runner = null;
             routeStartedMoving = false;
