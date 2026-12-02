@@ -624,6 +624,15 @@ namespace DeadlyJenga.DevTools.Editor
                 arrived = true;
                 break;
             }
+            if (house == "Nutmeg Workshop" && street)
+            {
+                var feet = survivor.transform.position;
+                var host = cap.attachedRigidbody;
+                var hasFloor = Physics.Raycast(feet + Vector3.up * .18f, Vector3.down, out var hit,
+                    1.2f, (1 << Layers.Block) | (1 << Layers.Surface), QueryTriggerInteraction.Ignore);
+                var floorName = hasFloor ? hit.collider.name : "none";
+                Line($"NUTMEG marker={cap.name} host={host.name} hostPos={host.position:F3} hostRot={host.rotation.eulerAngles:F2} start={start:F3} crest={crest:F3} face={face:F3} grounded={survivor.Grounded} inward={Vector3.Dot(feet - crest, -face):F3} floor={floorName} floorBody={hit.rigidbody?.name} floorDistance={hit.distance:F3}");
+            }
             Line($"{(street ? "STREETCLIMB" : "EAVE")} {house} | {cap.name} | landed={arrived}, grip={held}, vault={vaulted}, feet peak={peak:F2}, lip={crest.y:F2}, end={survivor.transform.position}, status={survivor.ActionStatus}, support={support}");
             return arrived;
         }
