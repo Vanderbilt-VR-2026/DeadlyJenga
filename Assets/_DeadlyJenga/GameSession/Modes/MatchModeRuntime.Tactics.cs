@@ -14,9 +14,9 @@ namespace DeadlyJenga.Modes
         readonly List<Vector3> nearbyRefuges = new List<Vector3>(49);
         readonly List<Vector3> descendingRefuges = new List<Vector3>(21);
         float nextTacticalSample;
-        bool CollectHazardTactics(IModeActor actor,List<BotObjective> goals)
+        bool HasTacticalHazards()
         {
-            if(actor==null||Services.World==null)return false;
+            if(Services.World==null)return false;
             if(Time.time>=nextTacticalSample)
             {
                 nextTacticalSample=Time.time+.5f;tacticalHazards.Clear();tacticalWaves.Clear();tacticalProfiles.Clear();
@@ -31,7 +31,11 @@ namespace DeadlyJenga.Modes
                     tacticalProfiles.Add(source as IWavePeakProfile);
                 }
             }
-            if(tacticalHazards.Count==0&&tacticalWaves.Count==0)return false;
+            return tacticalHazards.Count>0||tacticalWaves.Count>0;
+        }
+        void CollectHazardTactics(IModeActor actor,List<BotObjective> goals)
+        {
+            if(actor==null)return;
             RefreshSupportGoals();float height=Mathf.Clamp(actor.ViewPose.position.y-actor.transform.position.y,.8f,5);
             ModeHazardTactics.Select(actor.transform.position,height,supportCandidates,tacticalHazards,tacticalWaves,Services.World.IsSheltered,tacticalPoints,nearbyRefuges,descendingRefuges,tacticalProfiles);
             tacticalCells.Clear();
@@ -41,7 +45,6 @@ namespace DeadlyJenga.Modes
                 if (!tacticalCells.Add(cell)) continue;
                 AddGoal(goals, $"hazard-safe:{cell.x}:{cell.y}:{cell.z}", BotObjectiveKind.Guard, point, null, .7f, 3);
             }
-            return tacticalPoints.Count>0;
         }
     }
 }

@@ -100,6 +100,7 @@ namespace DeadlyJenga.Modes
             MysteryPublicFrame publicMystery;
             readonly List<BotObjective> legacy = new List<BotObjective>();
             readonly Dictionary<string, List<BotObjective>> hazards = new Dictionary<string, List<BotObjective>>();
+            readonly List<List<BotObjective>> refugeLists = new();
             readonly Dictionary<string, List<BotObjective>> mysteries = new Dictionary<string, List<BotObjective>>();
             readonly Dictionary<string, List<BotObjective>> hostileCache = new Dictionary<string, List<BotObjective>>();
             readonly List<List<BotObjective>> hostileLists = new List<List<BotObjective>>();
@@ -166,22 +167,34 @@ namespace DeadlyJenga.Modes
             public void Query(string name, BotDirectorActor actor, List<BotDirectorTarget> results)
             {
                 var self = Sim.Find(actor.id); if (self == null) return;
-                var home = Own(actor.team);
                 if (LanternQuery(name, actor, results)) return;
                 switch (name)
                 {
                     case "pickups": PickupQuery(actor,results);return;
                     case "hazard-refuge":
-                        if (!hazards.TryGetValue(actor.id, out var refuge)) { refuge = new List<BotObjective>(); owner.CollectHazardTactics(owner.FindActor(actor.id), refuge); hazards[actor.id] = refuge; }
+                        if (!owner.HasTacticalHazards()) return;
+                        if (!hazards.TryGetValue(actor.id, out var refuge))
+                        {
+                            int slot=hazards.Count;
+                            if(slot==refugeLists.Count)refugeLists.Add(new List<BotObjective>(3));
+                            refuge=refugeLists[slot];
+                            refuge.Clear();
+                            owner.CollectHazardTactics(owner.FindActor(actor.id),refuge);
+                            hazards.Add(actor.id,refuge);
+                        }
                         AddLegacy(refuge, results); return;
                     case "hill": Add(results, "hill", Sim.Hill, null, 0, owner.Rules.hillRadius); return;
-                    case "home": if (home != null) Add(results, home.team.ToString(), home.home); return;
+                    case "home":
+                        var baseFlag = Own(actor.team);
+                        if (baseFlag != null) Add(results, baseFlag.team.ToString(), baseFlag.home);
+                        return;
                     case "return-enemy-flag": case "return-own-flag":
-                        if (home == null) return;
+                        var returnFlag = Own(actor.team);
+                        if (returnFlag == null) return;
                         foreach (var f in Sim.Flags)
                             if (f.carrier == actor.id && (name == "return-own-flag") == (f.team == actor.team))
                             {
-                                Add(results, f.team.ToString(), home.home, null, Sim.CapturesBy(actor.id));
+                                Add(results, f.team.ToString(), returnFlag.home, null, Sim.CapturesBy(actor.id));
                             }
                         return;
                     case "enemy-bases": foreach (var f in Sim.Flags) if (f.team != actor.team) Add(results, f.team.ToString(), f.home); return;
@@ -205,6 +218,7 @@ namespace DeadlyJenga.Modes
                         }
                         return;
                     case "stolen-flag-search":
+                        var home = Own(actor.team);
                         if (home == null || home.atHome || home.carrier == null) return;
                         var thief = Sim.Find(home.carrier);
                         if (thief == null || thief.frame.team == actor.team || owner.ObserveOpponent(self.frame, thief.frame, out _)) return;
