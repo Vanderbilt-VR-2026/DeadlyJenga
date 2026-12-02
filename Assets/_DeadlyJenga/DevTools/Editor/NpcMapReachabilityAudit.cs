@@ -25,6 +25,7 @@ namespace DeadlyJenga.DevTools.Editor
         const string ExtendedActorOrigin = "NpcMapReachabilityAudit.ExtendedActorOrigin";
         const string ExtendedActorStratum = "NpcMapReachabilityAudit.ExtendedActorStratum";
         const string MovingActors = "NpcMapReachabilityAudit.MovingActors";
+        const string GeometrySeconds = "NpcMapReachabilityAudit.GeometrySeconds";
         const string BatchStarted = "NpcMapReachabilityAudit.BatchStarted";
         const int ColumnsPerAxis = 24;
         const int ColumnsPerFrame = 64;
@@ -33,6 +34,7 @@ namespace DeadlyJenga.DevTools.Editor
         const int MaximumImmediateProbeSamples = 48;
         const int Seed = 20261202;
         const double BatchLimitSeconds = 500;
+        const int StandardGeometrySeconds = 60;
         static string Report => NpcFixtureEvidence.Output(Evidence, "NpcMapAudit.txt");
         static string Columns => NpcFixtureEvidence.Output(Evidence, "NpcMapColumns.csv");
         static string Nodes => NpcFixtureEvidence.Output(Evidence, "NpcMapSupports.csv");
@@ -54,6 +56,7 @@ namespace DeadlyJenga.DevTools.Editor
         static bool configured, geometryOutputSaved;
         static bool actorPhase, actorCases;
         static bool movingActorCases;
+        static int geometryLimitSeconds;
         static string extendedActorOrigin, extendedActorStratum;
         static readonly List<Support> Supports = new List<Support>(1024);
         static List<int>[] supportedCells;
@@ -90,6 +93,7 @@ namespace DeadlyJenga.DevTools.Editor
                     actorPhase = false;
                     actorCases = SessionState.GetBool(Actors, false);
                     movingActorCases = SessionState.GetBool(MovingActors, false);
+                    geometryLimitSeconds = SessionState.GetInt(GeometrySeconds, StandardGeometrySeconds);
                     extendedActorOrigin = SessionState.GetString(ExtendedActorOrigin, "");
                     extendedActorStratum = SessionState.GetString(ExtendedActorStratum, "");
                     began = EditorApplication.timeSinceStartup;
@@ -128,6 +132,10 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunTidewayFarRouteBatch() => RunFarActorRoute("epic-tideway");
         public static void RunLanternRavineFarRouteBatch() => RunFarActorRoute("epic-lantern-ravine");
         public static void RunCanopyBoroughFarRouteBatch() => RunFarActorRoute("epic-canopy-borough");
+        public static void RunPivotingCausewayBatch() => Begin(new[] { "sparse-prototype-pivoting-causeway" }, true);
+        public static void RunMapDrafterEvan1Batch() => Begin(new[] { "MapDrafterEvan1" }, true, geometrySeconds: 250);
+        public static void RunCollapseOuterBypassBatch() => Begin(new[] { CollapseReplayMap }, true,
+            extendedOrigin: "actual-local-foot-position", extendedStratum: "far");
 
         static void RunFarActorRoute(string map) =>
             Begin(new[] { map }, true, extendedOrigin: "registered-safe-spawn", extendedStratum: "far");
@@ -187,7 +195,8 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         static void Begin(string[] ids, bool runActors = false, ExhaustiveSelection exhaustive = null,
-            string extendedOrigin = "", string extendedStratum = "", bool movingActors = false)
+            string extendedOrigin = "", string extendedStratum = "", bool movingActors = false,
+            int geometrySeconds = StandardGeometrySeconds)
         {
             RequireBatchEditor();
             var catalog = Catalog();
@@ -203,6 +212,9 @@ namespace DeadlyJenga.DevTools.Editor
             StartExhaustiveOutput(exhaustive);
             SessionState.SetBool(Actors, runActors);
             SessionState.SetBool(MovingActors, movingActors);
+            SessionState.SetInt(GeometrySeconds, geometrySeconds);
+            if (geometrySeconds != StandardGeometrySeconds)
+                Append($"GEOMETRY REPLAY single-map budget={geometrySeconds}s frame-budget={FrameBudgetMs}ms.");
             SessionState.SetString(ExtendedActorOrigin, extendedOrigin);
             SessionState.SetString(ExtendedActorStratum, extendedStratum);
             if (extendedOrigin.Length > 0)
@@ -311,7 +323,8 @@ namespace DeadlyJenga.DevTools.Editor
                     return;
                 }
                 if (BatchSeconds >= BatchLimitSeconds) throw new TimeoutException("Catalog audit exceeded its batch wall-clock budget.");
-                if (seconds >= 60) throw new TimeoutException("Map audit exceeded its 60-second wall clock bound.");
+                if (seconds >= geometryLimitSeconds)
+                    throw new TimeoutException($"Map audit exceeded its {geometryLimitSeconds}-second wall clock bound.");
                 if (!configured)
                 {
                     if (seconds < 3) return;
@@ -573,9 +586,10 @@ namespace DeadlyJenga.DevTools.Editor
             }
             else
             {
-                ReportSpawnReach("registered-safe-spawn", LongActorReplay && TryPinnedCityRoute(out var route)
-                    ? route.origin : world.SafeSpawnPoint());
-                ReportSpawnReach("actual-local-foot-position", avatar.transform.position);
+                const string registered = "registered-safe-spawn";
+                const string local = "actual-local-foot-position";
+                ReportSpawnReach(registered, TryPinnedOrigin(registered, out var registeredFeet) ? registeredFeet : world.SafeSpawnPoint());
+                ReportSpawnReach(local, TryPinnedOrigin(local, out var localFeet) ? localFeet : avatar.transform.position);
             }
         }
 

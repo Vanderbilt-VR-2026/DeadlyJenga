@@ -23,7 +23,8 @@ namespace DeadlyJenga.DevTools.Editor
         const float StableArrivalSeconds = .2f;
         static bool LongActorReplay => !string.IsNullOrEmpty(extendedActorOrigin);
         static bool SingleLongActorReplay => !string.IsNullOrEmpty(extendedActorStratum);
-        static double SelectedActorMapLimitSeconds => LongActorReplay ? LongActorMapLimitSeconds : ActorMapLimitSeconds;
+        static double SelectedActorMapLimitSeconds => LongActorReplay ? LongActorMapLimitSeconds
+            : geometryLimitSeconds == StandardGeometrySeconds ? ActorMapLimitSeconds : geometryLimitSeconds + ActorMapLimitSeconds;
         static float SelectedActorSimLimitSeconds => SingleLongActorReplay ? SingleLongActorSimLimitSeconds
             : LongActorReplay ? LongActorSimLimitSeconds : ActorSimLimitSeconds;
         static double SelectedActorWallLimitSeconds => SingleLongActorReplay ? SingleLongActorWallLimitSeconds
@@ -48,6 +49,13 @@ namespace DeadlyJenga.DevTools.Editor
             ("near", .15f), ("middle", .50f), ("far", .90f)
         };
         const string PinnedCitySource = "630a3dae8bf7af1d51ba6d1c0662da36eb436617";
+        const string CollapseReplayMap = "sparse-prototype-collapse-created-route";
+        const string CollapseReplaySource = "e29bdeb4c0cb0041ef6d8c9b06b8899b30432768";
+        const int CollapseReplaySeed = 20261207;
+        const float CollapseReplayMinSeconds = 40;
+        static readonly Vector3 CollapseReplayOrigin = new(-12, .4f, 7);
+        static readonly Vector3 CollapseReplayGoal = new(9.375f, .4f, -6.875f);
+        static bool IsCollapseReplay => LongActorReplay && selected.id == CollapseReplayMap;
         // These points and seeds come from catalog parts 08 and 10.
         static readonly Dictionary<string, (Vector3 origin, Vector3[] destinations)> PinnedCityRoutes = new()
         {
@@ -64,6 +72,20 @@ namespace DeadlyJenga.DevTools.Editor
 
         static bool TryPinnedCityRoute(out (Vector3 origin, Vector3[] destinations) route) =>
             PinnedCityRoutes.TryGetValue(selected.id, out route);
+
+        static bool TryPinnedOrigin(string kind, out Vector3 origin)
+        {
+            origin = default;
+            if (!LongActorReplay || kind != extendedActorOrigin) return false;
+            if (IsCollapseReplay)
+            {
+                origin = CollapseReplayOrigin;
+                return true;
+            }
+            if (!TryPinnedCityRoute(out var city)) return false;
+            origin = city.origin;
+            return true;
+        }
 
         sealed class ActorTrial
         {
@@ -135,11 +157,18 @@ namespace DeadlyJenga.DevTools.Editor
             }
             var selectedDestinations = new HashSet<int>();
             bool usePinned = TryPinnedCityRoute(out var pinned) && LongActorReplay && originKind == extendedActorOrigin;
+            bool useCollapse = IsCollapseReplay && originKind == extendedActorOrigin;
             for (int stratum = 0; stratum < RouteStrata.Length; stratum++)
             {
                 var choice = RouteStrata[stratum];
-                int destination = usePinned ? LocatePinnedCityTarget(candidates, pinned.destinations[stratum], choice.name)
-                    : candidates[Mathf.RoundToInt((candidates.Length - 1) * choice.fraction)];
+                if (useCollapse && choice.name != extendedActorStratum) continue;
+                int destination = candidates[Mathf.RoundToInt((candidates.Length - 1) * choice.fraction)];
+                if (usePinned)
+                    destination = LocatePinnedTarget(candidates, pinned.destinations[stratum], choice.name,
+                        $"Mode_{selected.id}(Clone)/Shore matched continuous city terrain", PinnedCitySource);
+                else if (useCollapse)
+                    destination = LocatePinnedTarget(candidates, CollapseReplayGoal, choice.name,
+                        "Concept_collapse-created-route(Clone)/Concept island geometry/Continuous island and outer bypass", CollapseReplaySource);
                 if (destination < 0) continue;
                 if (!selectedDestinations.Add(destination)) continue;
                 var path = new List<int>();
@@ -153,23 +182,22 @@ namespace DeadlyJenga.DevTools.Editor
                     originKind = originKind, originSupport = origin.collider, origin = origin.point,
                     originPose = movingActorCases ? new SupportPose(origin.collider, origin.point) : default,
                     stratum = choice.name, destination = destination, hops = hops[destination],
-                    seed = Seed + (usePinned ? stratum : Trials.Count),
-                    seconds = Mathf.Max(9, 5 + distance * 1.7f / walkSpeed),
+                    seed = useCollapse ? CollapseReplaySeed : Seed + (usePinned ? stratum : Trials.Count),
+                    seconds = Mathf.Max(useCollapse ? CollapseReplayMinSeconds : 9, 5 + distance * 1.7f / walkSpeed),
                     sampledPath = string.Join(">", path)
                 });
             }
             Append($"ACTOR PLAN {selected.id} {originKind} sampledDestinations={selectedDestinations.Count}/{candidates.Length} waterHeight={world.WaterHeight(origin.point):F3}.");
         }
 
-        static int LocatePinnedCityTarget(int[] reachable, Vector3 position, string stratum)
+        static int LocatePinnedTarget(int[] reachable, Vector3 position, string stratum, string support, string source)
         {
-            string support = $"Mode_{selected.id}(Clone)/Shore matched continuous city terrain";
             int target = reachable.Where(node => (Supports[node].feet - position).sqrMagnitude < .01f * .01f &&
                 Supports[node].collider && PathOf(Supports[node].collider.transform) == support).DefaultIfEmpty(-1).First();
             if (target < 0)
                 Append(FormattableString.Invariant($"LONG ACTOR UNRESOLVED {selected.id}/{stratum} pinnedTarget={position:F4} support={support}: exact endpoint missing from the current directed reachable sample."));
             else
-                Append(FormattableString.Invariant($"LONG ACTOR PIN {selected.id}/{stratum} source={PinnedCitySource} target={position:F4} node={target}"));
+                Append(FormattableString.Invariant($"LONG ACTOR PIN {selected.id}/{stratum} source={source} target={position:F4} node={target}"));
             return target;
         }
 
@@ -181,7 +209,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (exhaustiveSelection != null) PrepareExhaustiveWindow();
             if (LongActorReplay)
             {
-                bool pinned = TryPinnedCityRoute(out _);
+                bool pinned = IsCollapseReplay || TryPinnedCityRoute(out _);
                 Trials.RemoveAll(trial => trial.originKind != extendedActorOrigin || (!pinned && trial.seconds <= ActorSimLimitSeconds) ||
                     (SingleLongActorReplay && trial.stratum != extendedActorStratum));
                 Append($"LONG ACTOR PLAN {selected.id} origin={extendedActorOrigin} replayCases={Trials.Count}");
