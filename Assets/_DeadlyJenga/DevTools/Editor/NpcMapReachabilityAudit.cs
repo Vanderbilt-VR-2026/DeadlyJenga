@@ -22,12 +22,14 @@ namespace DeadlyJenga.DevTools.Editor
         const string Failed = "NpcMapReachabilityAudit.Failed";
         const string FinishedMap = "NpcMapReachabilityAudit.FinishedMap";
         const string Actors = "NpcMapReachabilityAudit.Actors";
+        const string BatchStarted = "NpcMapReachabilityAudit.BatchStarted";
         const int ColumnsPerAxis = 24;
         const int ColumnsPerFrame = 8;
         const float MinimumCellSize = .55f;
         const float FrameBudgetMs = 3;
         const int MaximumLinkSamples = 48;
         const int Seed = 20261202;
+        const double BatchLimitSeconds = 500;
         static string Report => NpcFixtureEvidence.Output(Evidence, "NpcMapAudit.txt");
         static string Columns => NpcFixtureEvidence.Output(Evidence, "NpcMapColumns.csv");
         static string Nodes => NpcFixtureEvidence.Output(Evidence, "NpcMapSupports.csv");
@@ -156,6 +158,7 @@ namespace DeadlyJenga.DevTools.Editor
             File.WriteAllText(Links, "map,sourceNode,destinationNode,status,case,seed,scene,mode\n");
             if (runActors) StartActorOutput();
             SessionState.SetBool(Actors, runActors);
+            SessionState.SetFloat(BatchStarted, (float)EditorApplication.timeSinceStartup);
             SessionState.SetString(Selection, string.Join("\n", ids));
             SessionState.SetInt(Index, 0);
             SessionState.SetBool(Failed, false);
@@ -188,13 +191,18 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void OpenNextMap()
         {
-            if (SessionState.GetInt(Index, 0) >= Requested().Length)
+            int next = SessionState.GetInt(Index, 0);
+            var requested = Requested();
+            if (next < requested.Length && BatchSeconds >= BatchLimitSeconds - 30)
             {
-                SessionState.SetBool(Pending, false);
-                int code = SessionState.GetBool(Failed, false) ? 1 : 0;
-                NpcFixtureEvidence.Announce(Evidence, $"end code={code}");
-                if (string.IsNullOrEmpty(SessionState.GetString("DJWarm.id", ""))) EditorApplication.Exit(code);
-                else File.WriteAllText("Logs/Warm/exit.txt", code.ToString(CultureInfo.InvariantCulture));
+                foreach (string skipped in requested.Skip(next))
+                    Append($"UNRESOLVED {skipped}: batch wall-clock budget expired before this map loaded.");
+                SessionState.SetBool(Failed, true);
+                next = requested.Length;
+            }
+            if (next >= requested.Length)
+            {
+                FinishBatch();
                 return;
             }
             var map = SelectedMap();
@@ -210,6 +218,17 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(FinishedMap, false);
             EditorSceneManager.OpenScene(scene);
             EditorApplication.EnterPlaymode();
+        }
+
+        static double BatchSeconds => EditorApplication.timeSinceStartup - SessionState.GetFloat(BatchStarted, 0);
+
+        static void FinishBatch()
+        {
+            SessionState.SetBool(Pending, false);
+            int code = SessionState.GetBool(Failed, false) ? 1 : 0;
+            NpcFixtureEvidence.Announce(Evidence, $"end code={code}");
+            if (string.IsNullOrEmpty(SessionState.GetString("DJWarm.id", ""))) EditorApplication.Exit(code);
+            else File.WriteAllText("Logs/Warm/exit.txt", code.ToString(CultureInfo.InvariantCulture));
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -234,9 +253,12 @@ namespace DeadlyJenga.DevTools.Editor
                 double seconds = EditorApplication.timeSinceStartup - began;
                 if (actorPhase)
                 {
-                    TickActorTrials(seconds);
+                    bool expired = BatchSeconds >= BatchLimitSeconds;
+                    if (expired) SessionState.SetBool(Failed, true);
+                    TickActorTrials(expired ? ActorMapLimitSeconds : seconds);
                     return;
                 }
+                if (BatchSeconds >= BatchLimitSeconds) throw new TimeoutException("Catalog audit exceeded its batch wall-clock budget.");
                 if (seconds >= 60) throw new TimeoutException("Map audit exceeded its 60-second wall clock bound.");
                 if (!configured)
                 {
