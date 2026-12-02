@@ -6,6 +6,7 @@ using System.Linq;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using DeadlyJenga.Modes;
+using DeadlyJenga.World.Hazards;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -38,6 +39,7 @@ namespace DeadlyJenga.DevTools.Editor
             Start("mode-shrine-city:survival:profile", "mode-shrine-city:hill", "mode-shrine-city::move");
         public static void RunFinalGaps() => Start("mode-gingerbread-kingdom::move", "mode-walled-castle::hazards");
         public static void RunPileupMaterialHazards() => Start("block-spires::material-hazards");
+        public static void RunWaterparkWaveContacts() => Start("mode-tycoon::wave-1", "mode-tycoon::wave-2");
         public static void RunNeedlefrost() => Start("mode-needlefrost-keep");
 
         public static void RunCompetitiveCargo1() => StartCompetitive("castle", 0);
@@ -294,6 +296,8 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return DenseWavePerformance.SampleTimings(Report, "castle-intact-editor", 12, world.Blocks);
                 yield return CheckWaterRespawn(world, player);
             }
+            else if (scope == "wave-1" || scope == "wave-2")
+                yield return CheckWaterparkWave(session, world, player);
             else if (scope == "hazards" || scope == "material-hazards")
             {
                 var pending = scope == "material-hazards"
@@ -400,6 +404,110 @@ namespace DeadlyJenga.DevTools.Editor
                 $"Only {gameElapsed:F2}s of {seconds:F2}s game time elapsed in {wallElapsed:F1}s wall time.");
             if (wallElapsed > 7 && wallElapsed > 10 * gameElapsed)
                 Note($"Slow simulation window: {gameElapsed:F2}s game time in {wallElapsed:F1}s wall time.");
+        }
+
+        static bool TryPlaceOnWaterparkPlankBay(CastleGenerator map, CastleSurvivor player)
+        {
+            int mask = (1 << Layers.Block) | (1 << Layers.Surface);
+            foreach (float x in new[] { 13f, -13f, 26f, -26f })
+            {
+                Vector3 top = map.transform.TransformPoint(x, 7, -37);
+                if (!Physics.Raycast(top + Vector3.up * 4, Vector3.down, out var hit, 5,
+                    mask, QueryTriggerInteraction.Ignore) || hit.normal.y < .85f ||
+                    Mathf.Abs(hit.point.y - top.y) > .5f || hit.point.y < map.WaterHeight(hit.point) + .5f)
+                    continue;
+                if (Physics.CheckCapsule(hit.point + Vector3.up * .45f, hit.point + Vector3.up * 1.55f,
+                    .3f, mask, QueryTriggerInteraction.Ignore)) continue;
+                player.Teleport(hit.point + Vector3.up * .08f, player.transform.rotation);
+                return true;
+            }
+            return false;
+        }
+
+        static IEnumerator CheckWaterparkWave(CastlePlaySession session, IWorldQuery world, CastleSurvivor player)
+        {
+            var prefab = DemoDisasters.Prefabs.FirstOrDefault(item => item && item.name == "Tsunami");
+            if (!Check(world is CastleGenerator && prefab && prefab.GetComponent<TsunamiHazard>(),
+                "Waterpark uses the authored world and exposes the production Tsunami")) yield break;
+            if (!Check(TryPlaceOnWaterparkPlankBay((CastleGenerator)world, player),
+                "found an unobstructed dry Waterpark Plank Bay below the wave crest")) yield break;
+            yield return Wait(1);
+            if (!Check(player.Alive && player.Grounded && player.StandingSurface,
+                $"live survivor is grounded on {player.StandingSurface} at {player.FootPosition}")) yield break;
+
+            var structure = world.Blocks.Where(body => body).ToDictionary(body => body.gameObject, body => body.position);
+            yield return Wait(1);
+            if (!Check(structure.Count > 0 && world.Blocks.Count(body => body &&
+                structure.TryGetValue(body.gameObject, out var start) && (body.position - start).sqrMagnitude > 1) < 12,
+                "original Waterpark layout is present without comparable pre-wave movement")) yield break;
+
+            var settings = DemoDisasters.Parameters(prefab).Select(parameter => parameter.initial).ToArray();
+            settings[0] = 23;
+            settings[2] = 27;
+            settings[4] = 1;
+            var randomState = UnityEngine.Random.state;
+            bool started;
+            try
+            {
+                UnityEngine.Random.InitState(71293);
+                started = DemoDisasters.ExecuteForMode(session, prefab.name, settings);
+            }
+            finally { UnityEngine.Random.state = randomState; }
+            if (!Check(started, "Tsunami activated through normal mode routing")) yield break;
+
+            var wave = session.GetComponentsInChildren<TsunamiHazard>().FirstOrDefault(item => item.Active);
+            if (!Check(wave && Tracked.Waves.Contains(wave), "the live wave registered with the game"))
+            {
+                DemoDisasters.StopAll(session);
+                yield break;
+            }
+            var direction = wave.Wave.direction;
+            var pushDirection = (direction * wave.pushAcceleration + Vector3.up * wave.liftAcceleration).normalized;
+            var pushed = new HashSet<GameObject>();
+            int playerContacts = 0, ended = 0;
+            float carry = 0;
+            Vector3 contact = default;
+            void OnPush(GameObject actor, Vector3 force)
+            {
+                if (!wave || !wave.Active || Vector3.Dot(force.normalized, pushDirection) < .99f) return;
+                if (actor == player.gameObject && player.Alive &&
+                    TsunamiHazard.SurfaceHeight(wave.Wave, player.FootPosition) > player.FootPosition.y)
+                {
+                    if (playerContacts == 0) contact = player.FootPosition;
+                    playerContacts++;
+                }
+                else if (structure.ContainsKey(actor)) pushed.Add(actor);
+            }
+            var type = wave.Type;
+            void OnEnd(HazardType hazard, Vector3 point) { if (hazard == type) ended++; }
+            GameEvents.Pushed += OnPush;
+            GameEvents.HazardEnded += OnEnd;
+            try
+            {
+                int shifted = 0;
+                float deadline = Time.realtimeSinceStartup + 60;
+                while ((carry < .25f || shifted < 12) && Time.realtimeSinceStartup < deadline && wave && wave.Active)
+                {
+                    if (player.Alive && playerContacts > 0)
+                        carry = Mathf.Max(carry, Vector3.Dot(player.FootPosition - contact, direction));
+                    shifted = world.Blocks.Count(body => body && pushed.Contains(body.gameObject) &&
+                        (body.position - structure[body.gameObject]).sqrMagnitude > 1);
+                    yield return null;
+                }
+                Check(playerContacts > 0 && carry >= .25f,
+                    $"live survivor received {playerContacts} wet wave pushes and moved {carry:F2}m downstream");
+                Check(shifted >= 12, $"wave pushed {pushed.Count} original Waterpark bodies and moved {shifted} over 1m");
+            }
+            finally
+            {
+                GameEvents.Pushed -= OnPush;
+                DemoDisasters.StopAll(session);
+                GameEvents.HazardEnded -= OnEnd;
+            }
+            yield return null;
+            yield return null;
+            Check(!wave && !Tracked.Waves.Contains(wave) && ended == 1,
+                $"wave instance and live registration cleared with {ended} end event");
         }
 
         static IEnumerator ExerciseHazard(CastlePlaySession session, IWorldQuery world, CastleSurvivor player, GameObject prefab)
