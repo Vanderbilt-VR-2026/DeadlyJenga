@@ -619,7 +619,7 @@ namespace DeadlyJenga.DevTools.Editor
                     if (escortDistractor)
                         escortDistractor.Place(new Vector3(103,10.05f,90),Quaternion.LookRotation(Vector3.forward));
                     for (int i=0;i<EscortCrowd.Count;i++)
-                        EscortCrowd[i].Place(new Vector3(96.5f+i%6*1.55f,10.05f,109+i/6*1.5f),Quaternion.LookRotation(Vector3.back));
+                        EscortCrowd[i].Place(new Vector3(100.15f+i%6*1.55f,10.05f,109+i/6*1.5f),Quaternion.LookRotation(Vector3.back));
                     wall.SetActive(false);Physics.SyncTransforms();
                     if (EscortCrowd.Count==0)
                     {

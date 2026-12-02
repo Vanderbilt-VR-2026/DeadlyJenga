@@ -47,7 +47,7 @@
       "id": "protect-vip",
       "query": "escort-threats",
       "skill": "Attack",
-      "tier": 1,
+      "tier": 2,
       "maximum": 2,
       "utility": 4,
       "radius": 1.1,
