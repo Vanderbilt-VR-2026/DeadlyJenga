@@ -21,6 +21,7 @@ namespace DeadlyJenga.CandyArt
         static readonly Color Rock = new(.51f,.39f,.28f);
         static readonly Color[] Coral = { new(1f,.12f,.27f), new(1f,.54f,.055f), new(.60f,.25f,.88f) };
         static readonly Color Grass = new(.28f,.61f,.29f);
+        readonly bool waterpark;
         readonly GameObject root;
         readonly Material material;
         readonly Texture2D waterSpectrum;
@@ -45,6 +46,7 @@ namespace DeadlyJenga.CandyArt
 
         public CandyCatwalksCoast(Transform owner, CandySandbar terrain, Vector3 origin, float waterLevel, Shader shader, IWorldQuery world, Renderer waterRenderer, Renderer sandRenderer)
         {
+            waterpark = MatchChoices.MapId == "mode-tycoon";
             water = waterLevel;
             root = new GameObject("Catwalks coast Â· visual only");
             root.transform.SetParent(owner,false);
@@ -54,6 +56,7 @@ namespace DeadlyJenga.CandyArt
             panorama=Resources.Load<Texture2D>("CandyScenery/CatwalksDayPanorama");
             caustics=Resources.Load<Texture2D>("CandyScenery/CatwalksRefractedLight");
             sandGrain=Resources.Load<Texture2D>("CandyScenery/CatwalksSandGrain");
+            if (waterpark) material.SetFloat("_WaterparkIslandPaint",1);
             if(caustics) material.SetTexture("_CoastCaustics",caustics);
             var granite=Resources.Load<Texture2D>("CandyScenery/CastleIslandGranite");
             var canopy=Resources.Load<Texture2D>("CandyScenery/CastleIslandCanopy");
@@ -79,6 +82,7 @@ namespace DeadlyJenga.CandyArt
             for(int i=0;i<Islets.Length;i++) BuildIslet(i,random);
             bool blockSpires = MatchChoices.MapId is "block-spires" or "block-spires-classic";
             if (!blockSpires) BuildPaintedHorizon();
+            if (waterpark) BuildWaterparkCoast();
             BuildHorizon(random);
             BuildRay();
             if (!blockSpires) boats=new CandyBenchyFleet(root.transform);
@@ -265,6 +269,7 @@ namespace DeadlyJenga.CandyArt
             var mesh=new ArtMesh();
             Vector3 center=new(island.x,-.11f,island.y);
             float height=index==1?3.4f:1.65f;
+            if (waterpark) height *= 1.45f;
             float seed=index*1.3f+1;
             var occluders=new List<(Vector2 center, Vector2 extent)>();
             Vector3 Ground(float x,float z)
@@ -282,6 +287,20 @@ namespace DeadlyJenga.CandyArt
                 var tint=Color.Lerp(limestone,new Color(.24f,.27f,.14f),Range(random,0,.72f));
                 mesh.Stone(foot,new Vector3(size,size*Range(random,.56f,1.24f),size*.83f),tint,angle);
                 occluders.Add((new Vector2(foot.x,foot.z),new Vector2(size,size*.83f)));
+            }
+            if (waterpark)
+            {
+                // Granite shoulders emerge through the canopy on the uphill side of each cay.
+                for (int i=0;i<5;i++)
+                {
+                    float a=seed+i*.62f;
+                    var foot=Ground(Mathf.Cos(a)*island.z*.32f,Mathf.Sin(a)*island.w*.32f);
+                    float size=height*(.72f-.075f*i);
+                    mesh.Stone(foot-Vector3.up*.18f,new Vector3(size,size*1.18f,size*.8f),
+                        Color.Lerp(new Color(.74f,.44f,.31f),new Color(.96f,.74f,.53f),i*.22f),a);
+                    mesh.Ellipsoid(foot+Vector3.up*size*.91f,new Vector3(size*.82f,size*.39f,size*.67f),
+                        new Color(.26f,.46f,.095f),8,4);
+                }
             }
             int palms=index==1?7:index==0?3:4;
             for(int i=0;i<palms;i++)
@@ -373,6 +392,37 @@ namespace DeadlyJenga.CandyArt
                 strip.Triangle(a+1,a+3,a+2);
             }
             Draw("Painted distant island chain and lighthouse",strip,3);
+        }
+
+        void BuildWaterparkCoast()
+        {
+            var artwork=Resources.Load<Texture2D>("CandyScenery/WaterparkOuterCoast");
+            if (!artwork) return;
+            var strips=new ArtMesh();
+            // Atlas rows have individual waterlines. Sink each baseline slightly below the sea.
+            AppendArc(30,-16,390,33,155,282);
+            AppendArc(220,169,552,94,325,626);
+            AppendArc(295,252,478,56,696,930);
+            Draw("Waterpark outer coast · palm keys, twin spires and sea arch",strips,3,horizon:artwork);
+
+            void AppendArc(float start,float end,float radius,float height,int top,int baseline)
+            {
+                float v0=1f-(float)baseline/artwork.height;
+                float v1=1f-(float)top/artwork.height;
+                const int spans=32;
+                for (int i=0;i<=spans;i++)
+                {
+                    float t=(float)i/spans;
+                    float a=Mathf.Lerp(start,end,t)*Mathf.Deg2Rad;
+                    Vector3 point=new(Mathf.Cos(a)*radius,-.8f,Mathf.Sin(a)*radius);
+                    int bottom=strips.Point(point,Color.white,new Vector2(t,v0));
+                    strips.Point(point+Vector3.up*height,Color.white,new Vector2(t,v1));
+                    if (i==0) continue;
+                    int k=bottom-2;
+                    strips.Triangle(k,k+1,k+2);
+                    strips.Triangle(k+1,k+3,k+2);
+                }
+            }
         }
 
         void BuildHorizon(System.Random random)
@@ -505,7 +555,7 @@ namespace DeadlyJenga.CandyArt
             rayCenter=new Vector3(reefs[0].x-root.transform.position.x+6.3f,-1.14f,reefs[0].y-root.transform.position.z);
         }
 
-        GameObject Draw(string name, ArtMesh source, float style, bool animated=false)
+        GameObject Draw(string name, ArtMesh source, float style, bool animated=false, Texture2D horizon=null)
         {
             var mesh=source.Build(name);
             meshes.Add(mesh);
@@ -519,6 +569,7 @@ namespace DeadlyJenga.CandyArt
             renderer.lightProbeUsage=LightProbeUsage.Off;
             renderer.reflectionProbeUsage=ReflectionProbeUsage.Off;
             var properties=new MaterialPropertyBlock();
+            if (horizon) properties.SetTexture("_CoastHorizon",horizon);
             properties.SetFloat("_CoastStyle",style);
             properties.SetFloat("_CoastWater",water);
             properties.SetFloat("_CoastMotion",animated?1:0);

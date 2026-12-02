@@ -134,6 +134,7 @@ namespace DeadlyJenga.CastlePrototype
                     AddFaceoffDressing(c, bay.name, stones);
                     var fore = stones.OrderBy(item => item.p.z).First();
                     var lamp = fore.p + Vector3.up * (fore.size.y * .5f);
+                    c.LanternCenter = lamp + Vector3.up * .33f;
                     c.Box(lamp + Vector3.up * .09f, new Vector3(.28f,.18f,.28f), Timber, Flat, false);
                     c.Box(lamp + Vector3.up * .33f, new Vector3(.2f,.3f,.2f), new Color32(255,216,122,255), Flat, false);
                     c.Box(lamp + Vector3.up * .51f, new Vector3(.25f,.06f,.25f), Brass, Flat, false);
@@ -248,7 +249,10 @@ namespace DeadlyJenga.CastlePrototype
             var bytes = Resources.Load<TextAsset>("FossilBasinFaceoffMeshes").bytes;
             using var compressed = new GZipStream(new MemoryStream(bytes), CompressionMode.Decompress);
             using var reader = new BinaryReader(compressed);
-            if (reader.ReadInt32() != bones.Length) throw new InvalidDataException("Fossil Basin mesh and layout counts differ");
+            // A negative member count marks the export with one cavity byte per vertex.
+            int meshCount = reader.ReadInt32();
+            bool hasCavity = meshCount < 0;
+            if (meshCount != bones.Length && meshCount != -bones.Length) throw new InvalidDataException("Fossil Basin mesh and layout counts differ");
             var parts = new Dictionary<string, FossilMember>(StringComparer.Ordinal);
             var feetAt = new Dictionary<FossilMember, Vector3>();
             foreach (var bone in bones)
@@ -260,7 +264,7 @@ namespace DeadlyJenga.CastlePrototype
                 });
                 member.fossil = bone.name.StartsWith("Rex", StringComparison.Ordinal) ? 2 :
                     bone.name.StartsWith("Triceratops", StringComparison.Ordinal) ? 3 : 1;
-                FillFaceoffMesh(member.mesh, reader);
+                FillFaceoffMesh(member.mesh, reader, hasCavity);
                 parts.Add(bone.name, member);
                 if (bone.name.Contains(" tarsals"))
                 {
@@ -272,7 +276,7 @@ namespace DeadlyJenga.CastlePrototype
                 ConnectFaceoffSkeleton(kind, parts, feetAt);
         }
 
-        static void FillFaceoffMesh(Mesh mesh, BinaryReader reader)
+        static void FillFaceoffMesh(Mesh mesh, BinaryReader reader, bool hasCavity)
         {
             int vertexCount = reader.ReadInt32(), indexCount = reader.ReadInt32();
             var vertices = new Vector3[vertexCount];
@@ -284,6 +288,7 @@ namespace DeadlyJenga.CastlePrototype
                 vertices[i] = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
                 normals[i] = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
                 colors[i] = Ivory;
+                if (hasCavity) colors[i].a = reader.ReadByte();
             }
             for (int i = 0; i < indexCount; i++) indices[i] = reader.ReadInt32();
             if (vertexCount > 65535) mesh.indexFormat = IndexFormat.UInt32;

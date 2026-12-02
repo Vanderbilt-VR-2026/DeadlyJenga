@@ -48,7 +48,10 @@ def surface(material):
     crystal = bsdf.inputs["Transmission Weight"].default_value > .3
     zone_a = ZONES[material.get("tint_zone", "Fixed")]
     zone_b = ZONES[material.get("tint_zone2", material.get("tint_zone", "Fixed"))]
-    fixed = material.node_tree.nodes["Tint"].outputs[0].default_value[:3] if zone_a == 3 else None
+    fixed = None
+    if zone_a == ZONES["Fixed"]:
+        tint = material.node_tree.nodes.get("Tint")
+        fixed = (tint.outputs[0] if tint else bsdf.inputs["Base Color"]).default_value[:3]
     return crystal, fixed, (metal, smooth, zone_a, zone_b)
 
 
@@ -57,6 +60,12 @@ def xyz(v):
 
 
 parts = {}
+if jawbreaker:
+    for name in ("Pulled taffy grip", "Rounded taffy heel"):
+        grip = bpy.data.objects[name]
+        modifier = grip.modifiers.new("Runtime taffy folds", "DECIMATE")
+        modifier.ratio = .16
+    bpy.context.view_layer.update()
 graph = bpy.context.evaluated_depsgraph_get()
 objects = root.children_recursive if jawbreaker else root.children
 for obj in sorted(objects, key=lambda o: o.name):

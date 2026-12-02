@@ -22,7 +22,8 @@ namespace DeadlyJenga.CastlePrototype.Editor
         static double deadline;
         static int phase;
         static bool failed, passengerCarried, sandEliminated;
-        static Rigidbody coach;
+        static AudioSource scoreVoice;
+        static Rigidbody coach, releasedPier;
         static GameObject bot;
         static Vector3 riderStart;
         static bool passedPortal;
@@ -33,15 +34,28 @@ namespace DeadlyJenga.CastlePrototype.Editor
         static Vector3[] initial;
         public static void Run() => Start(false, false);
 
+        public static event Action<SphinxJunctionMap,Action<bool,string>> Traverse;
+
+        public static void RunPhysicsAudit() => Start(false, false, physicsAudit: true);
+
         public static void RunMatchedReference() => Start(true, false);
 
         public static void RunCloseupReference() => Start(true, true);
 
-        static void Start(bool referenceOnly, bool closeupReference)
+        public static void RunStudioReview() => Start(false, true);
+
+        public static void RunSkyReview() => Start(true, false, true);
+
+        public static void RunSoundscapeReview() => Start(false, false, false, true);
+
+        static void Start(bool referenceOnly, bool closeupReference, bool skyReview = false, bool audioReview = false, bool physicsAudit = false)
         {
             Directory.CreateDirectory(Folder);
             File.WriteAllText(ProjectPath.Report("SphinxJunction.txt"),"Game.unity / Demo / Sphinx Junction\n");
             SessionState.SetBool(Key,true);
+            SessionState.SetBool(Key+".AudioReview",audioReview);
+            SessionState.SetBool(Key+".PhysicsAudit",physicsAudit);
+            SessionState.SetBool(Key+".SkyReview",skyReview);
             SessionState.SetBool(ReferenceOnlyKey, referenceOnly);
             SessionState.SetBool(CloseupReferenceKey, closeupReference);
             SessionState.SetInt(Key+"Exit",2);
@@ -69,6 +83,8 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 {
                     EditorApplication.update-=Tick;
                     SessionState.EraseBool(Key);
+                    SessionState.EraseBool(Key+".AudioReview");
+                    SessionState.EraseBool(Key+".SkyReview");
                     SessionState.EraseBool(ReferenceOnlyKey);
                     SessionState.EraseBool(CloseupReferenceKey);
                     int code=SessionState.GetInt(Key+"Exit",2);
@@ -103,6 +119,51 @@ namespace DeadlyJenga.CastlePrototype.Editor
                     began=Time.fixedTime;phase++;return;
                 }
                 float elapsed=Time.fixedTime-began;
+                if (SessionState.GetBool(Key+".AudioReview",false))
+                {
+                    if (elapsed < (phase == 1 ? 6 : 1.4f)) return;
+                    if (phase == 1)
+                    {
+                        var music = UnityEngine.Object.FindObjectsByType<AudioSource>(FindObjectsSortMode.None)
+                            .Where(source => source.isPlaying && source.clip && source.clip.name == "DuskSwagger").ToArray();
+                        scoreVoice = music.FirstOrDefault();
+                        Check(music.Length == 1 && scoreVoice.loop && scoreVoice.volume > .001f &&
+                            scoreVoice.spatialBlend == 0 && scoreVoice.clip.channels == 2 && scoreVoice.clip.length > 120,
+                            "One full-length stereo Dusk Swagger score plays on a non-spatial loop");
+                        if (scoreVoice) scoreVoice.time = scoreVoice.clip.length - .4f;
+                        Check(Playing("DuneWind"), "Desert wind plays on the live listener");
+                        Check(Playing("TrestleSteam") && Vector3.Distance(engine.position,engineStart)>1, "Moving locomotive plays its spatial steam loop");
+                        Services.Session.Player.Place(map.transform.TransformPoint(-21,3,-2),Quaternion.identity);
+                    }
+                    else if (phase == 2)
+                    {
+                        Check(scoreVoice && scoreVoice.isPlaying && scoreVoice.time < 10,
+                            "Score crosses its loop boundary during play");
+                        Check(Playing("SaloonPorch"), "Saloon porch voice plays near the storefront");
+                        Services.Session.Player.Place(map.transform.TransformPoint(28,3,17),Quaternion.identity);
+                    }
+                    else if (phase == 3)
+                    {
+                        Check(Playing("StoneBreath"), "Stone chamber voice plays inside the pyramid");
+                        Check(!Playing("SaloonPorch") && !Playing("QuicksandEdge"), "Exterior point sources fall silent inside the distant pyramid");
+                        Services.Session.Player.Place(map.transform.TransformPoint(4,1.95f,-22.7f),Quaternion.identity);
+                    }
+                    else if (phase == 4)
+                    {
+                        Check(Playing("QuicksandEdge"), "Dry quicksand warning plays beside the causeway whorl");
+                        Services.Session.Player.Place(map.transform.TransformPoint(0,3,-1.8f),Quaternion.identity);
+                    }
+                    else
+                    {
+                        Check(!Playing("QuicksandEdge"), "Quicksand warning fades outside its six-metre radius");
+                        Check(Playing("StoneBreath"), "Stone room tone plays beneath the sphinx");
+                        Finish();
+                        return;
+                    }
+                    began=Time.fixedTime;
+                    phase++;
+                    return;
+                }
                 if(phase==1 && Services.Session.Player is IModeActor actor && actor.StandingBody==coach &&
                     Vector3.Distance(Services.Session.Player.transform.position,riderStart)>.8f) passengerCarried=true;
                 if(phase==1 && elapsed>5)
@@ -110,6 +171,30 @@ namespace DeadlyJenga.CastlePrototype.Editor
                     Services.Session.Player.Place(map.SafeSpawnPoint(),Quaternion.identity);
                     if (SessionState.GetBool(ReferenceOnlyKey, false))
                     {
+                        if (SessionState.GetBool(Key+".SkyReview", false))
+                        {
+                            var sky = RenderSettings.skybox;
+                            var panorama = sky ? sky.GetTexture("_MainTex") : null;
+                            Check(panorama && panorama.name == "CanyonSunset4K" && panorama.width == 4096 &&
+                                panorama.height == 2048 && !ShaderUtil.ShaderHasError(sky.shader),
+                                "Original canyon and pyramid sunset is bound at 4096 x 2048");
+                            var ridge = map.transform.Find("Canyon outcrops and desert pyramids");
+                            var rockShader = ridge ? ridge.GetComponent<MeshRenderer>().sharedMaterial.shader : null;
+                            Check(rockShader && rockShader.isSupported && !ShaderUtil.ShaderHasError(rockShader) &&
+                                !ridge.GetComponentInChildren<Collider>(), "Scenic canyon and pyramids render outside the playable geometry");
+                            Check(Services.Session.Player.ViewCamera.farClipPlane > 195, "Live player camera reaches the far pyramid group");
+                            Matched("B1-overview-intact",new(.9066f,49.177f,-116),new(.9066f,9.772f,3),33.398f);
+                            Matched("C8-horizon",new(-1,3.46f,-22.9f),new(-65,7,-75),65f);
+                            Matched("Sky-rail-overlook",new(-18,12.6f,19),new(-67,18,140),55);
+                            var probe = map.transform.TransformPoint(new Vector3(32,64,26));
+                            if (!Physics.Raycast(probe,-map.transform.up,out var terrace,80,1<<Layers.Block,QueryTriggerInteraction.Ignore))
+                                throw new InvalidOperationException("No bearing at the upper pyramid camera");
+                            var terraceEye = map.transform.InverseTransformPoint(terrace.point) + Vector3.up*1.55f;
+                            Matched("Sky-pyramid-summit",terraceEye,new(24,14,146),56);
+                            Matched("Sky-open-desert",new(20,4,-20),new(96,10,-109),60);
+                            Finish();
+                            return;
+                        }
                         Check(Shader.GetGlobalVector("_JunctionStoreSpill").w > 0 &&
                               Shader.GetGlobalVector("_JunctionSheriffSpill").w > 0,
                               "Both storefront light pools are bound to the live map");
@@ -130,10 +215,22 @@ namespace DeadlyJenga.CastlePrototype.Editor
                                   Shader.GetGlobalVector("_JunctionHallSpill").w > 0,
                                   "Saloon, sphinx chamber and pyramid hall lamps are bound");
                             CloseupViews();
+                            Matched("B1-overview-intact",new(.9066f,49.177f,-116),new(.9066f,9.772f,3),33.398f);
                         }
                         else BlenderViews("intact");
                         Finish();
                         return;
+                    }
+                    if (SessionState.GetBool(CloseupReferenceKey, false))
+                    {
+                        foreach (string member in new[] { "General store frame", "Saloon timber storey 0", "Pyramid podium and hall floor", "Sphinx torso bay 06" })
+                        {
+                            var mesh = Body(member).transform.Find("Visual").GetComponent<MeshFilter>().sharedMesh;
+                            var lighting = mesh.uv2;
+                            Check(lighting.Length == mesh.vertexCount && lighting.Any(v => v.x > .20f) && lighting.Any(v => v.y > .01f),
+                                  member + " carries baked recess shade and lantern spill");
+                        }
+                        CloseupViews();
                     }
                     Shot("01-overview",new(0,25,-69),new(0,5.7f,3),30);
                     Shot("02-saloon",new(-16,3.4f,-13),new(-23,6,-3),66);
@@ -291,6 +388,69 @@ namespace DeadlyJenga.CastlePrototype.Editor
                     int count=map.Blocks.Count,revision=map.Revision;
                     map.Rebuild();
                     Check(map.Blocks.Count==count && map.Revision>revision,"Reset restored all registered bodies");
+                    if (!SessionState.GetBool(Key+".PhysicsAudit",false)) { Finish(); return; }
+                    began=Time.fixedTime; phase=30;
+                }
+                else if(phase==30 && elapsed>.5f)
+                {
+                    AuditMembers();
+                    engine=Body("Copper Canyon locomotive"); coach=Body("Sunset passenger coach 1");
+                    engineStart=engine.position;
+                    // Inject an abrupt loss under an occupied coach separately from the preceding real support pull.
+                    Services.Session.Player.Place(coach.transform.TransformPoint(0,.50f,0),coach.rotation);
+                    began=Time.fixedTime;phase=34;
+                }
+                else if(phase==34 && elapsed>.4f)
+                {
+                    Check(Services.Session.Player is IModeActor rider && rider.StandingBody==coach,
+                        "Rider has footing on the coach before track loss");
+                    riderStart=coach.position;
+                    var spans=map.Blocks.Where(b=>b.name.StartsWith("Railway span ",StringComparison.Ordinal))
+                        .OrderBy(b=>(b.position-coach.position).sqrMagnitude).Take(2).ToArray();
+                    foreach(var span in spans) span.gameObject.SetActive(false);
+                    began=Time.fixedTime;phase=31;
+                }
+                else if(phase==31 && elapsed>1.2f)
+                {
+                    Check(!coach.isKinematic && coach.useGravity,"Coach loses guided motion when track disappears beneath it");
+                    Check(coach.position.y<riderStart.y-.15f,"Unsupported coach drops under gravity");
+                    var riderState=Services.Session.Player as IModeActor;
+                    Check(riderState!=null && (riderState.StandingBody!=coach ||
+                        Vector3.Distance(Services.Session.Player.transform.position,coach.position)<4),
+                        "Rider does not remain attached to a remote derailed carriage");
+                    Log("After under-car break: player body "+(Services.Session.Player as IModeActor)?.StandingBody+
+                        ", player height "+Services.Session.Player.transform.position.y+", coach height "+coach.position.y);
+                    // Release the detached carriage over open sand, clear of the surviving trestle and buildings.
+                    var drop=map.transform.TransformPoint(40,4,-39);
+                    coach.position=drop;coach.linearVelocity=Vector3.zero;coach.WakeUp();
+                    releasedPier=Body("Forepaw extension driven pier 1");
+                    var seat=releasedPier.GetComponent<JunctionMember>();
+                    seat.Push(Vector3.right*2,map.gameObject);
+                    Check(!releasedPier.isKinematic && !seat.Seated,"A struck forepaw foundation releases to gravity");
+                    releasedPier.position=drop+map.transform.right*6;releasedPier.linearVelocity=Vector3.zero;
+                    Physics.SyncTransforms();
+                    var obstructions=Physics.RaycastAll(drop+Vector3.up*2,Vector3.down,35,~0,QueryTriggerInteraction.Ignore);
+                    Log("Open-sand drop column: "+string.Join(", ",obstructions.Where(h=>h.rigidbody!=coach)
+                        .Select(h=>h.collider.name+" at y="+h.point.y.ToString("F2"))));
+                    began=Time.fixedTime;phase=32;
+                }
+                else if(phase==32 && elapsed>3.2f)
+                {
+                    var endPosition=coach.transform.position;
+                    Log($"Sand drop: active={coach.gameObject.activeSelf}, position={endPosition:F2}, sand={map.WaterHeight(endPosition):F2}, cleanup={map.Center.y-14:F2}");
+                    Check(!coach.gameObject.activeSelf && endPosition.y<map.WaterHeight(endPosition),
+                        "Derailed coach falls through open sand and reaches debris cleanup");
+                    Check(!releasedPier.gameObject.activeSelf && releasedPier.transform.position.y<map.WaterHeight(releasedPier.transform.position),
+                        "Unseated foundation sinks and reaches cleanup in open sand");
+                    map.Rebuild(); began=Time.fixedTime; phase=33;
+                }
+                else if(phase==33 && elapsed>5)
+                {
+                    Check(Traverse!=null,"Player traversal checks are registered");
+                    Traverse?.Invoke(map,Check);
+                    var restored=Body("Copper Canyon locomotive");
+                    Check(restored.isKinematic && Vector3.Distance(restored.position,engineStart)>1,
+                        "Reset reassembles and restarts the train after derailment");
                     Finish();
                 }
             }
@@ -298,6 +458,38 @@ namespace DeadlyJenga.CastlePrototype.Editor
         }
         static void Shot(string name,Vector3 eye,Vector3 target,float fov)
             =>UnderneathTreeLookdev.Shoot(Path.Combine(Folder,name+".png"),map.transform.TransformPoint(eye),map.transform.TransformPoint(target),fov,name=="01-overview"?1774:1600,name=="01-overview"?887:900);
+        static void AuditMembers()
+        {
+            var issues=new System.Collections.Generic.List<string>();
+            var registered=new System.Collections.Generic.HashSet<Rigidbody>(map.Blocks);
+            int fixedBodies=0, solids=0;
+            foreach(var body in map.Blocks)
+            {
+                if(body.isKinematic) fixedBodies++;
+                var member=body.GetComponent<JunctionMember>();
+                var filter=member && member.Visual ? member.Visual.GetComponent<MeshFilter>() : null;
+                var renderer=filter ? filter.GetComponent<MeshRenderer>() : null;
+                if(!renderer || !renderer.enabled || !renderer.sharedMaterial || !filter.sharedMesh || filter.sharedMesh.vertexCount==0)
+                    issues.Add(body.name+" lacks visible mesh/material");
+                var colliders=body.GetComponentsInChildren<Collider>().Where(c=>c.enabled && !c.isTrigger).ToArray();
+                if(colliders.Length==0) issues.Add(body.name+" lacks a solid collider");
+                foreach(var c in colliders)
+                {
+                    solids++;
+                    if(c.attachedRigidbody!=body || !Climbables.TryGet(c,out var grip) || !grip.CanClimb || grip.Body!=body)
+                        issues.Add(body.name+" missing body or climb grip on "+c.name);
+                    if(renderer && !renderer.bounds.Intersects(c.bounds)) issues.Add(body.name+" collider outside visual bounds");
+                }
+            }
+            foreach(var c in map.GetComponentsInChildren<Collider>())
+                if(c.enabled && !c.isTrigger && (!c.attachedRigidbody || !registered.Contains(c.attachedRigidbody)))
+                    issues.Add("Unregistered solid: "+c.name);
+            foreach(var issue in issues.Distinct()) Log("  "+issue);
+            Check(issues.Count==0,$"Body, visual bounds and climb grip audit: {registered.Count} members, {solids} solids, {issues.Count} issues");
+            int seated = map.Blocks.Count(b=>b.GetComponent<JunctionMember>().Seated && b.GetComponent<JunctionMember>().CanGrab(map.gameObject));
+            Check(fixedBodies==3+seated,$"All {fixedBodies-3} seated structural members expose a releasable grip");
+            Check(map.Blocks.All(b=>b.useGravity),"All registered members use gravity when released");
+        }
         static void CheckCorridor(string name,Vector3 start,Vector3 end)
         {
             int steps=Mathf.CeilToInt(Vector3.Distance(start,end)/.25f);
@@ -399,6 +591,8 @@ namespace DeadlyJenga.CastlePrototype.Editor
             var hallEye = new Vector3(30.8f, 17.7f, 4.55f);
             CaptureBlender("C5-pyramid-hall", hallEye, new Vector3(34.986f, 11.868f, 5.15f) - hallEye, 22f);
             CaptureBlender("C6-depot", new(-18.9716f, 9.9f, 13.7153f), new(.99841f, -.05595f, -.00646f), 29f);
+            Matched("C7-porch",new(-36.1f,4.05f,-8.2f),new(-41.4f,5.4f,-2.1f),64f);
+            Matched("C8-horizon",new(-1,3.46f,-22.9f),new(-65,7,-75),65f);
         }
 
         static void CaptureBlender(string name, Vector3 eye, Vector3 forward, float lens)
@@ -428,6 +622,9 @@ namespace DeadlyJenga.CastlePrototype.Editor
             Check(pull.TryStartGrab(map.gameObject,grip),"Grabbed "+name);
         }
         static void Log(string line){File.AppendAllText(ProjectPath.Report("SphinxJunction.txt"),line+"\n");Debug.Log(line);}   // the runner counts PASS/FAIL in the Unity log
+        static bool Playing(string clip) => UnityEngine.Object.FindObjectsByType<AudioSource>(FindObjectsSortMode.None)
+            .Any(source => source.clip && source.clip.name == clip && source.isPlaying && source.loop && source.volume > .001f);
+
         static void Check(bool pass,string what){Log((pass?"PASS ":"FAIL ")+what);failed|=!pass;}
         static void Finish()
         {

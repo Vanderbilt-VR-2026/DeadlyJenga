@@ -9,6 +9,7 @@ namespace DeadlyJenga.CastlePrototype
         readonly List<Vector3> nodes = new();
         readonly List<float> chainage = new();
         readonly List<Rigidbody> track = new();
+        readonly List<JunctionMember> seatsToCheck = new();
         readonly List<Vector3> seats = new();
         readonly List<Rigidbody> train = new();
         readonly bool[] derailed = new bool[3];
@@ -32,6 +33,7 @@ namespace DeadlyJenga.CastlePrototype
             for(int i=0;i<nodes.Count;i++)
             {
                 var a=nodes[i]; var b=nodes[(i+1)%nodes.Count];
+                Rigidbody railBearing = null;
                 var mid=(a+b)*.5f;
                 float len=Vector3.Distance(a,b);
                 float yaw=Quaternion.LookRotation(b-a).eulerAngles.y;
@@ -47,7 +49,8 @@ namespace DeadlyJenga.CastlePrototype
                     if (structure.Has("Rail bridge " + i))
                     {
                         var bridge = AddBakedMember("Rail bridge " + i);
-                        if (structure.Has(TownMarker)) anchored.Add(bridge);
+                        if (structure.Has(TownMarker)) BraceToTown(bridge);
+                        railBearing=bridge;
                     }
                 }
                 else
@@ -79,7 +82,8 @@ namespace DeadlyJenga.CastlePrototype
                     Box(0,h+.15f,0,3.85f,.3f,i<2?2.6f:1.6f,Dark);
                     var bent=End(bottom<0);
                     // braced to the Hall of the Sun Line, or to the masonry the Blender test found it buried in
-                    if(inHall || structure != null && structure.Has("@braced Timber trestle bent "+i)) anchored.Add(bent);
+                    if(inHall || structure != null && structure.Has("@braced Timber trestle bent "+i)) BraceToTown(bent);
+                    railBearing=bent;
                 }
                 Begin("Railway span "+i,mid.x,mid.y-.155f,mid.z,yaw);
                 var forward=(b-a).normalized;
@@ -90,7 +94,17 @@ namespace DeadlyJenga.CastlePrototype
                 model.SetTrackMiters(len,-Vector3.Dot(entry,right)/Vector3.Dot(entry,forward),
                     -Vector3.Dot(exit,right)/Vector3.Dot(exit,forward));
                 Box(0,0,0,4.04f,.31f,len-.06f,Wood);
-                for(int j=0;j<8;j++) Box(0,.19f,(j-3.5f)*len/8,3.53f,.11f,len/8-.04f,Shade,false);
+                for(int j=0;j<8;j++)
+                {
+                    float tie = (j-3.5f)*len/8;
+                    float wear = Mathf.PerlinNoise(i*.73f,j*.59f);
+                    Box(0,.19f,tie,3.53f,.11f,len/8-.04f,Color.Lerp(Wood,Shade,.3f+.5f*wear),false);
+                    for(int side=-1;side<=1;side+=2)
+                    {
+                        Box(side*.59f,.253f,tie,.29f,.032f,.20f,Iron,false);
+                        Box(side*.69f,.28f,tie,.052f,.036f,.067f,Dark,false);
+                    }
+                }
                 for(int s=-1;s<=1;s+=2) Box(s*.59f,.32f,0,.105f,.18f,len,Iron,false);
                 for(int j=-1;j<=1;j+=2) Box(1.94f,.55f,j*len*.38f,.13f,1.1f,.13f,Wood);
                 Box(1.94f,1.04f,0,.13f,.14f,len,Wood);
@@ -100,7 +114,10 @@ namespace DeadlyJenga.CastlePrototype
                 // spans over the sphinx ride on its braced bridges; spans inside the pyramid on the hall's braced trestles
                 if (structure != null && structure.Has(TownMarker) && (i is 3 or 4 or 16 or 17 || InsidePyramid(mid) ||
                                                                        structure.Has("@braced Railway span "+i)))
-                    anchored.Add(span);
+                {
+                    if (railBearing) SeatOn(span,railBearing);
+                    else BraceToTown(span);
+                }
             }
             stationDistance=chainage[21]; mileage=stationDistance; dwell=3;
             for(int i=0;i<3;i++)
@@ -118,14 +135,21 @@ namespace DeadlyJenga.CastlePrototype
                     Round(0,1.91f,1.08f,.35f,.85f,.35f,Dark,1.55f);
                     Round(0,2.33f,1.08f,.69f,.18f,.69f,Iron);
                     Round(0,1.67f,-.06f,.52f,.36f,.52f,Gold,.86f);
-                    Round(0,1.62f,1.76f,.53f,.46f,.37f,Amber);
+                    var headlightAxis = Quaternion.Euler(90,0,0);
+                    model.Shape(new(0,1.62f,1.73f),new(.57f,.36f,.57f),Iron,16,1,headlightAxis,false);
+                    model.Shape(new(0,1.62f,1.91f),new(.53f,.065f,.53f),Gold,16,1,headlightAxis,false);
+                    model.Shape(new(0,1.62f,1.952f),new(.43f,.045f,.43f),Hex(0xffbf59),16,.96f,headlightAxis,false);
                     for(int bar=-3;bar<=3;bar++)
                         Beam(new(bar*.23f,.54f,1.78f),new(bar*.22f,.04f,2.36f-Mathf.Abs(bar)*.08f),.08f,.09f,Gold);
                     for(int side=-1;side<=1;side+=2)
                     {
                         Box(side*.93f,.05f,0,.09f,.10f,2.67f,Gold,false);
                         for(int axle=-1;axle<=1;axle++)
+                        {
                             model.Shape(new(side*.917f,.05f,axle*1.31f),new(.29f,.08f,.29f),Gold,10,1,Quaternion.Euler(0,0,90),false);
+                            model.Shape(new(side*.96f,.05f,axle*1.31f),new(.105f,.035f,.105f),Iron,8,1,Quaternion.Euler(0,0,90),false);
+                        }
+                        Box(side*.68f,.68f,.54f,.065f,.065f,1.94f,Gold,false);
                     }
                 }
                 float cab=i==0?-1.27f:0, length=i==0?1.35f:3.61f;
@@ -143,6 +167,7 @@ namespace DeadlyJenga.CastlePrototype
                 {
                     for(int j=-1;j<=1;j++) Box(s*.77f,1.27f,cab+j*length*.45f,.12f,1.6f,.13f,Red);
                     Box(s*.77f,.7f,cab,.14f,.46f,length*.66f,Teal);
+                    Box(s*.85f,.89f,cab,.03f,.045f,length*.66f,Gold,false);
                 }
                 Box(0,2.12f,cab,1.95f,.21f,length+.25f,Red);
                 Box(0,2.24f,cab,1.88f,.08f,length+.18f,Gold,false);
@@ -157,15 +182,43 @@ namespace DeadlyJenga.CastlePrototype
                 Beam(new(0,.75f,end*2.75f),new(0,7.3f,-end*2.75f),.27f,.27f,Dark);
             }
             var platformBent=End();
-            if (structure != null && structure.Has(TownMarker)) anchored.Add(platformBent);   // braced into the baked depot
+            if (structure != null && structure.Has(TownMarker)) BraceToTown(platformBent);   // braced into the baked depot
             Begin("Depot boarding platform",-16.35f,10.68f,12.2f);
             Box(0,0,0,3.2f,.44f,7.15f,Wood);
             for(int j=-4;j<=4;j++) Box(0,.231f,j*.81f,3.2f,.05f,.79f,Honey,false);
             foreach(int end in new[]{-1,1}) Round(0,.255f,end*2.75f,.14f,.035f,.14f,Iron);
             var platform=End();
-            Fasten(platform,platformBent);
-            if (structure != null && structure.Has(TownMarker)) anchored.Add(platform);
+            if(structure != null && structure.Has(TownMarker)) SeatOn(platform,platformBent);
+            else Fasten(platform,platformBent);
             Stairs("Depot boarding stair",-8.74f,2.5f,14.38f,2.3f,8.4f,12,-90);
+        }
+        // Braced rail members transfer their load to a physical town member and follow its collapse.
+        void BraceToTown(Rigidbody brace)
+        {
+            Physics.SyncTransforms();
+            Rigidbody bearing=null;
+            float nearest=float.PositiveInfinity;
+            var foot=brace.position;
+            foreach (var c in brace.GetComponentsInChildren<Collider>())
+                foot.y=Mathf.Min(foot.y,c.bounds.min.y);
+            foreach (var body in bodies)
+            {
+                if (body==brace || !bakedMembers.Contains(body)) continue;
+                foreach (var c in body.GetComponentsInChildren<Collider>())
+                {
+                    float gap=c.bounds.SqrDistance(foot);
+                    if (gap>=nearest) continue;
+                    nearest=gap;
+                    bearing=body;
+                }
+            }
+            if (bearing) SeatOn(brace,bearing);
+        }
+        void SeatOn(Rigidbody body,Rigidbody bearing)
+        {
+            var member=body.GetComponent<JunctionMember>();
+            member.Seat(bearing);
+            seatsToCheck.Add(member);
         }
         int Section(float d)
         {
@@ -183,7 +236,9 @@ namespace DeadlyJenga.CastlePrototype
         bool Intact(float d)
         {
             int i=Section(d); var span=track[i];
-            return span.gameObject.activeSelf && Vector3.Distance(span.transform.localPosition,seats[i])<.28f && span.transform.up.y>.98f;
+            var expectedRotation=Quaternion.LookRotation(nodes[(i+1)%nodes.Count]-nodes[i]);
+            return span.gameObject.activeSelf && Vector3.Distance(span.transform.localPosition,seats[i])<.28f &&
+                Quaternion.Angle(span.transform.localRotation,expectedRotation)<11.5f;
         }
         bool OnRails(Rigidbody rb)
         {

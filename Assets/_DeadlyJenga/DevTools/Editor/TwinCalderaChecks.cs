@@ -18,7 +18,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunVisual4K() => MapLiveCapture.BatchMaps(new[]{Id},
             "Logs/Captures/TwinCaldera", new[] {"reference",
                 "pov|shield| -20|8|-7|-31|13|8", "pov|crossing|-11|16.4|0|16|16.4|0",
-                "skyline"}, 3840, 2160);
+                "skyline","skyline-reverse","eruption","vent-parallax"}, 3840, 2160);
 
         static GameObject subject, observer;
         static Vector3 observerStart;
@@ -49,16 +49,17 @@ namespace DeadlyJenga.DevTools.Editor
 
         internal static void Wide(Camera camera,Vector3 center)
         {
-            camera.fieldOfView=33;
-            camera.transform.position=center+new Vector3(-.7f,31.5f,-91);
-            camera.transform.LookAt(center+new Vector3(0,5.8f,2));
+            camera.fieldOfView=40;
+            camera.transform.position=center+new Vector3(-.7f,32.5f,-106);
+            camera.transform.LookAt(center+new Vector3(0,16f,2));
         }
 
-        internal static void Skyline(Camera camera,Vector3 center)
+        internal static void Skyline(Camera camera,Vector3 center,bool reverse)
         {
+            float side=reverse?-1:1;
             camera.fieldOfView=45;
-            camera.transform.position=center+new Vector3(0,27,-47);
-            camera.transform.LookAt(center+new Vector3(6,31,66));
+            camera.transform.position=center+new Vector3(0,27,-47*side);
+            camera.transform.LookAt(center+new Vector3(6*side,31,66*side));
         }
 
         internal static void Verify(Camera cam,CastleGenerator map,string folder)
@@ -74,6 +75,15 @@ namespace DeadlyJenga.DevTools.Editor
             try
             {
                 GameEvents.Eliminated-=OnEliminated;
+                var ambience = UnityEngine.Object.FindFirstObjectByType<DeadlyJenga.CandyAudio.CalderaSoundscape>();
+                var sources = ambience ? ambience.GetComponents<AudioSource>() : Array.Empty<AudioSource>();
+                foreach (string title in new[] { "RagnarokSoundscape", "FireGiantCrosses" })
+                {
+                    var source = sources.SingleOrDefault(s => s.clip && s.clip.name == title);
+                    Check(source && source.clip.channels == 2 && source.clip.length > 75 && source.loop,
+                        title + " stereo loop assigned");
+                    Check(source && source.isPlaying, title + " playing on the map");
+                }
                 Check(lavaKilled,"survivor bot eliminated by the active map below the lava surface");
                 Check(observer && observerStart.y>0,"survival bot spawned above lava at "+observerStart);
                 if(observer)report.Add("Live bot position after settling "+observer.transform.position);

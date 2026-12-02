@@ -42,7 +42,7 @@ namespace DeadlyJenga.CastlePrototype
                 points[i] = fromMap * (part.Points[i] - origin);
             if (part.Hidden)
             {
-                HiddenHull(points, part.Concave);
+                HiddenHull(points, part);
                 AddBakedVolume(points);
                 return;
             }
@@ -63,16 +63,22 @@ namespace DeadlyJenga.CastlePrototype
             volume += size.x * size.y * size.z * .45f;
         }
         // A designed collider: solid, but the drawn stone beside it keeps its seams.
-        void HiddenHull(Vector3[] points, bool concave)
+        void HiddenHull(Vector3[] points, JunctionStructure.Part part)
         {
             var hull = new Mesh { name = root.name + " bearing hull" };
             hull.SetVertices(points);
-            var indices = new int[points.Length - points.Length % 3];
-            for (int i = 0; i < indices.Length; i++) indices[i] = i;
+            var indices = new int[part.Triangles.Length * 3];
+            for (int i = 0; i < part.Triangles.Length; i++)
+            {
+                var triangle = part.Triangles[i];
+                indices[i*3] = triangle.A;
+                indices[i*3+1] = triangle.B;
+                indices[i*3+2] = triangle.C;
+            }
             hull.SetTriangles(indices, 0);
-            this.concave |= concave;
+            concave |= part.Concave;
             var convex = root.AddComponent<MeshCollider>();
-            convex.convex = !concave;
+            convex.convex = !part.Concave;
             convex.sharedMesh = hull;
             convex.includeLayers = 1 << DeadlyJenga.Core.Layers.Survivor;
             convex.layerOverridePriority = 12;

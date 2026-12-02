@@ -23,5 +23,6 @@ Run Blender in background mode with export_weapon_art.py and pass the mode and d
 The approved editable source is `Gameplay Refinements/PvP Pistol v3 A Jawbreaker.blend`.
 Run Blender in background mode with `export_dagger_v2.py`. After the script's `--` separator,
 pass the destination `PvpPistolJawbreaker.bytes` and then `--jawbreaker`.
+The pulled raspberry-taffy grip, rounded magazine heel, vanilla trigger and sugar-coated muzzle sleeve accompany the solid cherry body.
 The tinted hard candy, fixed cream and translucent sight beads share the dagger's URP shader.
 The export separates the reload magazine and excludes the reference model, character, lights and cameras.

@@ -49,14 +49,6 @@ namespace DeadlyJenga.CastlePrototype
             var water = Detail(transform, RiverWaterName);
             var lift = vertical * RiverWaterDepth;
             water.Quad(Across(p, wall, 0) + lift, Across(p, wall, 1) + lift, Across(p, 1 - wall, 1) + lift, Across(p, 1 - wall, 0) + lift, 1);
-            // A few foam flecks drift on the surface.
-            for (int i = 0; i < 5; i++)
-            {
-                float u = .25f + .5f * Mathf.Repeat(i * .618f, 1), v = (i + .5f) / 5;
-                var c = Across(p, u, v) + lift + vertical * .01f;
-                var dx = Vector3.right * (.28f / size.x); var dz = Vector3.forward * (.12f / size.z);
-                water.Quad(c - dx - dz, c - dx + dz, c + dx + dz, c + dx - dz, 2);
-            }
             if (p.Finish == TycoonDeckFinish.RiverPump)
             {
                 float s = (p.Openings & TycoonRailOpening.Front) != 0 ? -1 : 1;
