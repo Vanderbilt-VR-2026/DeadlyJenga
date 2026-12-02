@@ -31,7 +31,7 @@ namespace DeadlyJenga.CastleBots
         bool hasGoal;
         float nextPlan,nextSense,waitUntil,nextJump,respawnAt,progressAt,goalSince;
         Vector3 progressPosition;
-        bool safeAhead, usingShortWalkingPreview;
+        bool safeAhead, usingShortWalkingPreview, stepJumpLaunched;
         CastleBotNavigation.WalkBlock walkingBlock;
         Vector3 walkingBlockedAt;
         bool playfulHop;
@@ -44,7 +44,7 @@ namespace DeadlyJenga.CastleBots
         readonly List<Vector3> recentStops=new List<Vector3>();
         readonly List<float> stopTimes=new List<float>();
         Vector3 tripDestination;
-        float tripUntil,nextVaultProbe,dropSpeed;
+        float tripUntil,nextVaultProbe,dropSpeed,nextLowStepJump;
         int tripNumber;
         bool directedJourney, holdingDirectedDestination;
         bool evadingDisaster, scanningDisasterLandings;
@@ -579,7 +579,10 @@ namespace DeadlyJenga.CastleBots
             if(goal.route==CastleBotRoute.Walk&&journey.Count>0&&!PrecisionTraversal)SmoothWalkingRoute();
             var destination=goal.Point;var delta=Vector3.ProjectOnPlane(destination-transform.position,Vector3.up);float distance=delta.magnitude;
             float arrival=goal.route==CastleBotRoute.Walk&&journey.Count>0&&journey.Peek().route!=CastleBotRoute.Walk?.025f:.12f;
-            if(distance<arrival&&Mathf.Abs(destination.y-transform.position.y)<.3f&&motor.Grounded)
+            bool groundedAtWaypoint = motor.Grounded && (goal.route != CastleBotRoute.StepJump ||
+                motor.StandingSurface && (goal.body ? motor.StandingSurface.attachedRigidbody == goal.body :
+                    motor.StandingSurface.transform == goal.surface));
+            if(distance<arrival&&Mathf.Abs(destination.y-transform.position.y)<.3f&&groundedAtWaypoint)
             {
                 Arrived();return command;
             }
@@ -612,26 +615,50 @@ namespace DeadlyJenga.CastleBots
             {
                 if(Time.time<waitUntil)return command;
                 // A finished vault may leave us a short walk from the sampled top point.
-                if (goal.route != CastleBotRoute.Walk && Mathf.Abs(destination.y-transform.position.y)<.18f &&
+                if (goal.route != CastleBotRoute.Walk && goal.route != CastleBotRoute.StepJump && Mathf.Abs(destination.y-transform.position.y)<.18f &&
                     CastleBotNavigation.Walkable(motor, transform.position, destination))
                 {
                     goal.route = CastleBotRoute.Walk;
                     nextSense = 0;
                 }
-                bool needsJump=goal.route==CastleBotRoute.Jump||goal.route==CastleBotRoute.Vault;
+                bool needsJump=goal.route is CastleBotRoute.Jump or CastleBotRoute.Vault or CastleBotRoute.StepJump;
                 if(needsJump)
                 {
+                    if (goal.route == CastleBotRoute.StepJump && stepJumpLaunched)
+                    {
+                        if (diagnostics) LastRouteChange = "Step jump landed short of its waypoint";
+                        hasGoal = false;
+                        journey.Clear();
+                        nextPlan = Time.time + .2f;
+                        return command;
+                    }
                     // Keep the climb goal while turning. Discarding it here makes the
                     // idle/social gaze turn back toward the human before alignment finishes.
                     if(Time.time<nextJump||Vector3.Angle(transform.forward,direction)>=25){Intent="Lining up jump";return command;}
-                    command.jump=true;pace=Mathf.Clamp(dropSpeed/Mathf.Max(.1f,motor.EffectiveWalkSpeed),.08f,1);nextJump=Time.time+.1f;Jumps++;Intent="Jumping";
+                    command.jump=true;stepJumpLaunched = goal.route == CastleBotRoute.StepJump;pace=Mathf.Clamp(dropSpeed/Mathf.Max(.1f,motor.EffectiveWalkSpeed),.08f,1);nextJump=Time.time+.1f;Jumps++;Intent="Jumping";
                 }
                 else if(goal.route==CastleBotRoute.Drop)
                 {
                     if(Vector3.Angle(transform.forward,direction)>20)return command;
                     pace=Mathf.Clamp(dropSpeed/Mathf.Max(.1f,motor.EffectiveWalkSpeed),.08f,1);
                 }
-                else if(!safeAhead){if(diagnostics)LastRouteChange=$"Walking preview {walkingBlock} at {walkingBlockedAt:F3} toward {goal.Point:F3}";hasGoal=false;journey.Clear();nextPlan=Time.time+.1f;return command;}
+                else if (!safeAhead)
+                {
+                    if (walkingBlock == CastleBotNavigation.WalkBlock.Capsule && Time.time >= nextLowStepJump &&
+                        CastleBotNavigation.TryLowStepJump(this, transform.position, direction, distance, out var step))
+                    {
+                        goal = step;
+                        stepJumpLaunched = false;
+                        dropSpeed = motor.EffectiveWalkSpeed;
+                        goalSince = Time.time;
+                        nextLowStepJump = Time.time + 1.25f;
+                        nextSense = 0;
+                        if (diagnostics) LastRouteChange = $"Broke walking corridor with a supported step jump to {step.Point:F3}";
+                        return command;
+                    }
+                    if (diagnostics) LastRouteChange = $"Walking preview {walkingBlock} at {walkingBlockedAt:F3} toward {goal.Point:F3}";
+                    hasGoal=false;journey.Clear();nextPlan=Time.time+.1f;return command;
+                }
                 else
                 {
                     float maxStep = usingShortWalkingPreview ? Mathf.Min(distance, .11f) : distance;
@@ -642,7 +669,9 @@ namespace DeadlyJenga.CastleBots
             {
                 pace=1;
                 // Use the ordinary second jump press only when its real ledge query succeeds.
-                if(Time.time>=nextJump&&Time.time>=nextVaultProbe)
+                if (goal.route == CastleBotRoute.StepJump)
+                    pace = Mathf.Clamp01(distance / Mathf.Max(.001f, motor.EffectiveWalkSpeed * dt));
+                else if(Time.time>=nextJump&&Time.time>=nextVaultProbe)
                 {
                     nextVaultProbe=Time.time+.06f;
                     if(motor.TryFindLedge(out _,out var ledge)&&Mathf.Abs(ledge.y-destination.y)<.4f){command.jump=true;nextJump=Time.time+.12f;Intent="Catching a ledge";}

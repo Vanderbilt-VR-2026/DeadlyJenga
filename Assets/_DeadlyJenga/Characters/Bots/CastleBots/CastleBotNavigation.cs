@@ -5,7 +5,7 @@ using DeadlyJenga.Core;
 
 namespace DeadlyJenga.CastleBots
 {
-    public enum CastleBotRoute { Walk, Jump, Vault, Ability, Drop, Climb }
+    public enum CastleBotRoute { Walk, Jump, Vault, Ability, Drop, Climb, StepJump }
     public struct CastleBotLanding
     {
         public Transform surface;
@@ -121,6 +121,43 @@ namespace DeadlyJenga.CastleBots
                 { blocked = WalkBlock.Capsule; blockedAt = support[i]; return false; }
             return true;
         }
+        internal static bool TryLowStepJump(CastleBotBrain bot, Vector3 from, Vector3 toward, float distance,
+            out CastleBotLanding landing)
+        {
+            landing = default;
+            var motor = bot.Motor;
+            if (motor.jumpHeight <= .25f || MatchRuntime.Current?.RulesFor(motor.gameObject)?.canJump == false)
+                return false;
+            float stride = Mathf.Max(.42f, motor.Capsule.radius * 3);
+            float range = Mathf.Min(distance, Mathf.Max(.72f, stride * 1.5f));
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                float forward = Mathf.Min(range, stride + attempt * .17f);
+                if (forward < .15f) return false;
+                var probe = from + toward * forward;
+                if (!Ground(probe + Vector3.up * .48f, .62f, out var hit) || hit.normal.y < .8f)
+                    continue;
+                float rise = hit.point.y - from.y;
+                if (rise < motor.Capsule.stepOffset + .04f || rise > Mathf.Min(.38f, motor.jumpHeight * .35f))
+                    continue;
+                if (!bot.RouteHazardAcceptable(from, hit.point) ||
+                    !Room(motor, hit.point + Vector3.up * .035f)) continue;
+
+                // Plan the clear lift and crossing over the riser. The ordinary
+                // jump may be cut short by the motor's ceiling collision afterwards.
+                var lift = from + Vector3.up * (rise + .14f);
+                var across = hit.point + Vector3.up * .14f;
+                if (!ClearSegment(motor, from + Vector3.up * .065f, lift) ||
+                    !ClearSegment(motor, lift, across) ||
+                    !ClearSegment(motor, across, hit.point + Vector3.up * .065f))
+                    continue;
+                landing = new CastleBotLanding { surface = hit.transform, body = hit.rigidbody,
+                    local = hit.transform.InverseTransformPoint(hit.point), route = CastleBotRoute.StepJump };
+                return true;
+            }
+            return false;
+        }
+
         public static bool ClearSegment(CastleSurvivor motor,Vector3 start,Vector3 end)
         {
             var d=end-start;float r=motor.Capsule.radius*.9f;
