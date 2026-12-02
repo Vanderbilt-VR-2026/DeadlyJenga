@@ -195,7 +195,7 @@ namespace DeadlyJenga.CandyAudio.Editor
                 CandySound.WaterparkStairStep => "A grounded step on a sloping Waterpark route sounds hollow underfoot.",
                 CandySound.WaterparkCoast => "Low shore surf with distant gulls and a whistle recedes with elevation.",
                 CandySound.WaterparkCut => "The first new water breach cracks open at its spilling edge.",
-                CandySound.WaterparkMusic => "Switchback Social plays from the opening and loops during Waterpark matches.",
+                CandySound.WaterparkMusic => "Typhoon Ride plays from the opening and loops during Waterpark matches.",
                 CandySound.WaterparkTipBell => "Three bell strokes and a wooden groan sound as the summit bucket begins to tip.",
                 CandySound.WaterparkLatch => "A hollow latch catches when the bucket swings back upright.",
                 CandySound.WaterparkWheelStop => "The wheel inlet loses supply and its ratchet chatters to a stop.",

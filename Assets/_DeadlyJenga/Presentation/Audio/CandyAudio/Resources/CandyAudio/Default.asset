@@ -749,12 +749,12 @@ MonoBehaviour:
     loop: 1
     output: {fileID: 0}
   - sound: 497
-    displayName: Switchback Social
+    displayName: Typhoon Ride
     category: Music / Match
     triggerNotes: The full Waterpark score starts at the opening and loops during Waterpark matches.
     enabled: 1
     variants:
-    - {fileID: 8300000, guid: 0cb4a462c44e4349b439283e04403fca, type: 3}
+    - {fileID: 8300000, guid: 4e8e33a40cff45ceb2aa1df97fc25532, type: 3}
     bus: 3
     volume: 0.7
     pitch: {x: 1, y: 1}

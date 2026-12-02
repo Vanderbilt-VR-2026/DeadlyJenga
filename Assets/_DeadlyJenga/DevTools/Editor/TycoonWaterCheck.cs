@@ -249,14 +249,14 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if (!audio.TryGetCue(CandySound.WaterparkMusic, out var music) || music.bus != CandyBus.Music ||
                 music.variants.Length != 1 || !music.variants[0] || music.variants[0].channels != 2 ||
-                Mathf.Abs(music.variants[0].length - 128f) > .1f ||
+                music.variants[0].name != "TyphoonRide" || Mathf.Abs(music.variants[0].length - 155.4833f) > .1f ||
                 music.variants[0].loadType != AudioClipLoadType.Streaming)
                 throw new InvalidOperationException("Waterpark full stereo score is missing or incorrectly imported");
             var sources = audio.GetComponentsInChildren<AudioSource>();
             if (sources.Count(s => s.clip == music.variants[0] && s.isPlaying && s.loop && s.spatialBlend == 0) != 1 ||
                 audio.TryGetCue(CandySound.Music, out var generic) && sources.Any(s => s.isPlaying && generic.variants.Contains(s.clip)))
-                throw new InvalidOperationException("Waterpark must play one Switchback Social loop as its match music");
-            Report("Waterpark match is playing the full 128-second stereo Switchback Social score.");
+                throw new InvalidOperationException("Waterpark must play one Typhoon Ride loop as its match music");
+            Report("Waterpark match is playing the full 155-second stereo Typhoon Ride score.");
             float drift = 0;
             for (int i = 0; i < bodies.Length; i++)
             {
