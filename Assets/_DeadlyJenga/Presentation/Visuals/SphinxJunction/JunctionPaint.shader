@@ -150,9 +150,7 @@ Shader "DeadlyJenga/Sphinx Junction/Painted masonry"
      {
          float3 reflected = reflect(-GetWorldSpaceNormalizeViewDir(i.w), normal);
          float3 localRay = normalize(mul((float3x3)_JunctionWorldToMap, reflected));
-         float elevation = asin(clamp(localRay.y,-.9999,.9999));
-         float2 uv = float2(1.2864-.5900*atan2(localRay.z,localRay.x),.5+atan(3.6*tan(elevation))*.31831);
-         float3 reflection = SAMPLE_TEXTURE2D_LOD(_JunctionGlassPanorama,sampler_JunctionGlassPanorama,uv,2).rgb;
+         float3 reflection = JunctionPanorama(TEXTURE2D_ARGS(_JunctionGlassPanorama,sampler_JunctionGlassPanorama),localRay,2);
          light = light*.14 + float3(.64,.34,.14) + reflection*(.26+.50*grazing);
      }
      return light + emission;

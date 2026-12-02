@@ -12,17 +12,9 @@ Shader "DeadlyJenga/Sphinx Junction/Canyon sunset" {
  V vert(A i){V o; UNITY_SETUP_INSTANCE_ID(i);UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);o.p=TransformObjectToHClip(i.p.xyz);o.d=i.p.xyz;return o;}
  half4 frag(V i):SV_Target
  {
-  // In Blender the panorama is painted on a 235 m sphere around the map centre. Find where this
-  // view ray meets that sphere and read the same spot of the image (its UVs repeat 3.7 times around).
-  float3 eye=JunctionToBlender(mul(_JunctionWorldToMap,float4(_WorldSpaceCameraPos,1)).xyz);
-  float3 m=mul((float3x3)_JunctionWorldToMap,normalize(i.d));
-  float3 d=normalize(float3(m.x*1.103,m.z,m.y*1.142));
-  float b=dot(eye,d), c=dot(eye,eye)-235.0*235.0;
-  float3 p=eye+d*(-b+sqrt(max(b*b-c,0)));
-  float azimuth=atan2(p.y,p.x)*57.29578, elevation=asin(clamp(p.z/235.0,-1,1));
-  float2 uv=float2(1.2864-.010297*azimuth,.5+atan(3.6*tan(elevation))*.3183099);
-  float3 sky=SAMPLE_TEXTURE2D_LOD(_MainTex,sampler_MainTex,uv,0).rgb*1.18;
-  return half4(JunctionAgx(sky),1);
+  UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+  float3 direction=normalize(mul((float3x3)_JunctionWorldToMap,i.d));
+  return half4(JunctionPanorama(TEXTURE2D_ARGS(_MainTex,sampler_MainTex),direction,0),1);
  }
  ENDHLSL
  }}}

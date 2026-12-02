@@ -9,6 +9,21 @@ float4x4 _JunctionWorldToMap;   // world to map space, set every frame by Juncti
 // Map space (Unity metres) to the Blender frame the art was made in (x and height are larger there).
 float3 JunctionToBlender(float3 m) { return float3(m.x * 1.103, m.z, m.y * 1.142 - .16); }
 
+float3 JunctionPanorama(TEXTURE2D_PARAM(painting, paintingSampler), float3 direction, float mip)
+{
+    float latitude = asin(clamp(direction.y, -.99999, .99999));
+    float u = frac(.5 + (atan2(direction.x, direction.z) + .21) * .15915494);
+    u += .074 * sin((u - .5) * 6.2831853);
+    float2 uv = float2(.06 + .94 * u, saturate(.154 + .90 * latitude));
+    float3 sky = SAMPLE_TEXTURE2D_LOD(painting, paintingSampler, uv, mip).rgb;
+    if (uv.x > .94)
+    {
+        float3 east = SAMPLE_TEXTURE2D_LOD(painting, paintingSampler, float2(uv.x-.94,uv.y), mip).rgb;
+        sky = lerp(sky, east, smoothstep(.94,1,uv.x));
+    }
+    return lerp(sky,float3(.048,.058,.165),smoothstep(.71,1.14,latitude));
+}
+
 // Scene light (linear) to display colour (linear, ready for the sRGB target). The game runs without
 // post-process tonemapping, so this is the only tone curve these surfaces get.
 float3 JunctionAgx(float3 c)

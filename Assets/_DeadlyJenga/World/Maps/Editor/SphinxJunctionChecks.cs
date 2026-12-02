@@ -39,11 +39,14 @@ namespace DeadlyJenga.CastlePrototype.Editor
 
         public static void RunStudioReview() => Start(false, true);
 
-        static void Start(bool referenceOnly, bool closeupReference)
+        public static void RunSkyReview() => Start(true, false, true);
+
+        static void Start(bool referenceOnly, bool closeupReference, bool skyReview = false)
         {
             Directory.CreateDirectory(Folder);
             File.WriteAllText(ProjectPath.Report("SphinxJunction.txt"),"Game.unity / Demo / Sphinx Junction\n");
             SessionState.SetBool(Key,true);
+            SessionState.SetBool(Key+".SkyReview",skyReview);
             SessionState.SetBool(ReferenceOnlyKey, referenceOnly);
             SessionState.SetBool(CloseupReferenceKey, closeupReference);
             SessionState.SetInt(Key+"Exit",2);
@@ -71,6 +74,7 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 {
                     EditorApplication.update-=Tick;
                     SessionState.EraseBool(Key);
+                    SessionState.EraseBool(Key+".SkyReview");
                     SessionState.EraseBool(ReferenceOnlyKey);
                     SessionState.EraseBool(CloseupReferenceKey);
                     int code=SessionState.GetInt(Key+"Exit",2);
@@ -112,6 +116,22 @@ namespace DeadlyJenga.CastlePrototype.Editor
                     Services.Session.Player.Place(map.SafeSpawnPoint(),Quaternion.identity);
                     if (SessionState.GetBool(ReferenceOnlyKey, false))
                     {
+                        if (SessionState.GetBool(Key+".SkyReview", false))
+                        {
+                            var sky = RenderSettings.skybox;
+                            Check(sky && sky.GetTexture("_MainTex")?.name=="PaintedDesertSunset", "New sunset panorama is bound");
+                            var ridge = map.transform.Find("Canyon outcrops and desert pyramids");
+                            Check(ridge && ridge.GetComponent<MeshRenderer>().sharedMaterial.shader.isSupported &&
+                                !ridge.GetComponentInChildren<Collider>(), "Scenic canyon and pyramids render outside the playable geometry");
+                            Check(Services.Session.Player.ViewCamera.farClipPlane > 195, "Live player camera reaches the far pyramid group");
+                            Matched("B1-overview-intact",new(.9066f,49.177f,-116),new(.9066f,9.772f,3),33.398f);
+                            Matched("C8-horizon",new(-1,3.46f,-22.9f),new(-65,7,-75),65f);
+                            Matched("Sky-rail-overlook",new(-18,12.6f,19),new(-67,18,140),55);
+                            Matched("Sky-pyramid-summit",new(33,28,19),new(48,14,146),56);
+                            Matched("Sky-open-desert",new(20,4,-20),new(96,10,-109),60);
+                            Finish();
+                            return;
+                        }
                         Check(Shader.GetGlobalVector("_JunctionStoreSpill").w > 0 &&
                               Shader.GetGlobalVector("_JunctionSheriffSpill").w > 0,
                               "Both storefront light pools are bound to the live map");

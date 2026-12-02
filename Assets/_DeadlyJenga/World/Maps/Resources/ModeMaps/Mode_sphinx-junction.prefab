@@ -58,7 +58,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f0515e00dd3744ee8925f1e9f30dca65, type: 3}
   m_Name:
   m_EditorClassIdentifier: DeadlyJenga.Presentation::DeadlyJenga.CandyArt.JunctionDusk
-  panorama: {fileID: 2800000, guid: 0edcb479710b448ba47ad1aba553ab8b, type: 3}
+  panorama: {fileID: 2800000, guid: 28948aae7bb24b32bfa3ba935cad6b7c, type: 3}
+  skylineShader: {fileID: 4800000, guid: 9bf87f5dda3d49a6940a01cc411c4bfd, type: 3}
   skyShader: {fileID: 4800000, guid: 35d89fe8e3e645628e5c048d03e266a3, type: 3}
   sandShader: {fileID: 4800000, guid: 5caaad502d904a22b062844f2a058f25, type: 3}
   sandAlbedo: {fileID: 2800000, guid: 0b502b46d4114d90bb37ea3fb8945b40, type: 3}

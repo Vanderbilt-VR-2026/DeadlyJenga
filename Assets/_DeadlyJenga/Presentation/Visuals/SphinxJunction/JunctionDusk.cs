@@ -10,6 +10,7 @@ namespace DeadlyJenga.CandyArt
     public sealed class JunctionDusk : MonoBehaviour
     {
         public Texture panorama;
+        public Shader skylineShader;
         public Shader skyShader, sandShader;
         public Texture sandAlbedo;   // the Blender sand colour, baked over its 185 m disc
         static readonly int WorldToMap=Shader.PropertyToID("_JunctionWorldToMap");
@@ -193,6 +194,7 @@ namespace DeadlyJenga.CandyArt
             sheet.transform.localScale=new Vector3(33.6f,1,37);
             sheet.GetComponent<Renderer>().sharedMaterial=sand;
             AddDistantDunes();
+            JunctionSkyline.Place(transform, skylineShader);
         }
 
         void AddDistantDunes()
