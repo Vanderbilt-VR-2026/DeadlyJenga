@@ -261,6 +261,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var bell = map.GetComponentsInChildren<Rigidbody>().FirstOrDefault(rb => rb.name.Contains("body 00052") && rb.name.Contains("belfry"));
                 if (bell) Shot("16-sugar-bell", bell.worldCenterOfMass + new Vector3(3, -.85f, -5.0f), bell.worldCenterOfMass, 58);
                 BigBen("17-clock-from-rooftops");
+                CheckWindowCollection(map);
                 CheckFinishMaps(map.GetComponentsInChildren<MeshRenderer>(), map.SafeSpawnPoint());
                 yield return ReviewEaves(session, map);
                 yield break;
@@ -947,6 +948,22 @@ namespace DeadlyJenga.DevTools.Editor
             var eye = c + away * (window.bounds.extents.magnitude + 5); eye.y = Mathf.Max(1.7f, window.bounds.min.y + 1.7f);
             Shot(n + "3-" + label + "-window", eye, new Vector3(c.x, eye.y + 1, c.z), 65);
         }
+        static void CheckWindowCollection(GingerbreadKingdom map)
+        {
+            var designs = new HashSet<int>();
+            var coordinates = new List<Vector4>();
+            foreach (var filter in map.GetComponentsInChildren<MeshFilter>())
+            {
+                var mesh = filter.sharedMesh;
+                if (!mesh || !mesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.TexCoord2)) continue;
+                mesh.GetUVs(2, coordinates);
+                foreach (var uv in coordinates)
+                    if (uv.z > .5f) designs.Add(Mathf.RoundToInt(uv.z));
+            }
+            var missing = Enumerable.Range(1, 40).Where(id => !designs.Contains(id)).ToArray();
+            Check(missing.Length == 0, "All 40 window paintings appear on the production town; missing IDs: " + string.Join(",", missing));
+        }
+
         static void ShopWindow(GingerbreadKingdom map, string name, Vector3 localCenter, Vector3 outward)
         {
             var center = map.transform.TransformPoint(localCenter);

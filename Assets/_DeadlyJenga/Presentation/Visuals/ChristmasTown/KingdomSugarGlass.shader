@@ -73,8 +73,12 @@ Shader "DeadlyJenga/Kingdom Sugar Glass"
                     if (i.display.z > 4.5)
                     {
                         float artwork = round(i.display.z) - 5;
-                        float2 panel = float2(fmod(artwork,4), 3-floor(artwork/4));
-                        enamel = SAMPLE_TEXTURE2D(_VillagePrints, sampler_VillagePrints, (panel+.026+uv*.948)*.25).rgb;
+                        float2 panel = float2(fmod(artwork, 6), 5-floor(artwork/6));
+                        // A centered horizontal crop and a sill-anchored vertical crop keep
+                        // the painting proportional on tall lancets and wide transoms alike.
+                        float aspect = max(.01, i.display.w);
+                        float2 cropUV = float2(.5 + (uv.x-.5)*min(aspect,1), uv.y*min(1/aspect,1));
+                        enamel = SAMPLE_TEXTURE2D(_VillagePrints, sampler_VillagePrints, (panel+.016+cropUV*.968)/6).rgb;
                     }
                     else enamel = SAMPLE_TEXTURE2D(_PaintedGlass, sampler_PaintedGlass, atlasUV).rgb;
                     color = half3(.09,.026,.008) + enamel * half3(1.43,1.20,1.02);

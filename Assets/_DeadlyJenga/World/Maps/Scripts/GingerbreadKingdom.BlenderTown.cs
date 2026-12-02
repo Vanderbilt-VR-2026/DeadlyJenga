@@ -403,19 +403,29 @@ namespace DeadlyJenga.CastlePrototype
                 if (max - min < .20f || (landmark && depth > .14f * (max - min))) continue;
                 var cell = Vector3Int.RoundToInt(box.center * 5);
                 uint pattern = (uint)(seed ^ cell.x * 73856093 ^ cell.y * 19349663 ^ cell.z * 83492791);
-                int display = 5 + (int)(pattern % 16);
-                if (buildingName.StartsWith("Sugarplum Grocer", StringComparison.Ordinal))
-                    display = buildingName.EndsWith("00437", StringComparison.Ordinal) ? 2 : 9 + (int)(pattern % 4);
-                else if (buildingName.StartsWith("Holly & Hearth", StringComparison.Ordinal))
-                    display = buildingName.EndsWith("00426", StringComparison.Ordinal) ? 3 :
-                        buildingName.EndsWith("00428", StringComparison.Ordinal) ? 4 : 5 + (int)(pattern % 4);
-                else if (buildingName.StartsWith("North Star Post", StringComparison.Ordinal)) display = 17 + (int)(pattern % 4);
-                else if (buildingName.StartsWith("Lantern Lofts", StringComparison.Ordinal)) display = 13 + (int)(pattern % 4);
-                if (landmark) display = 17 + (int)(pattern % 3);
+                float aspect = (max - min) / box.size.y;
+                int display;
+                if (buildingName.StartsWith("Sugarplum Grocer", StringComparison.Ordinal) && buildingName.EndsWith("00437", StringComparison.Ordinal))
+                    display = 2;
+                else if (buildingName.StartsWith("Holly & Hearth", StringComparison.Ordinal) && buildingName.EndsWith("00426", StringComparison.Ordinal))
+                    display = 3;
+                else if (buildingName.StartsWith("Holly & Hearth", StringComparison.Ordinal) && buildingName.EndsWith("00428", StringComparison.Ordinal))
+                    display = 4;
+                else if (aspect < .72f || aspect > 1.65f)
+                    display = 31 + (int)(pattern % 10); // Central subjects tolerate deep side or top crops.
+                else
+                {
+                    display = 5 + (int)(pattern % 26);
+                    if (pattern % 29 == 0) display = 1; // Lace and holly.
+                    else if (pattern % 3 == 0 && buildingName.StartsWith("Sugarplum Grocer", StringComparison.Ordinal))
+                        display = 9 + (int)((pattern / 3) % 4);
+                    else if (pattern % 3 == 0 && buildingName.StartsWith("Holly & Hearth", StringComparison.Ordinal))
+                        display = 5 + (int)((pattern / 3) % 4);
+                }
                 foreach (int index in pane)
                 {
                     float u = (Vector3.Dot(vertices[index] - middle, across) - min) / (max - min);
-                    uv[index] = new Vector4(u, (vertices[index].y - box.min.y) / box.size.y, display, (max - min) / box.size.y);
+                    uv[index] = new Vector4(u, (vertices[index].y - box.min.y) / box.size.y, display, aspect);
                 }
             }
             mesh.SetUVs(2, uv);
