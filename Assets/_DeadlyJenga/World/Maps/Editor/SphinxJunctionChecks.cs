@@ -34,6 +34,8 @@ namespace DeadlyJenga.CastlePrototype.Editor
         static Vector3[] initial;
         public static void Run() => Start(false, false);
 
+        public static void RunPhysicsAudit() => Start(false, false, physicsAudit: true);
+
         public static void RunMatchedReference() => Start(true, false);
 
         public static void RunCloseupReference() => Start(true, true);
@@ -44,12 +46,13 @@ namespace DeadlyJenga.CastlePrototype.Editor
 
         public static void RunSoundscapeReview() => Start(false, false, false, true);
 
-        static void Start(bool referenceOnly, bool closeupReference, bool skyReview = false, bool audioReview = false)
+        static void Start(bool referenceOnly, bool closeupReference, bool skyReview = false, bool audioReview = false, bool physicsAudit = false)
         {
             Directory.CreateDirectory(Folder);
             File.WriteAllText(ProjectPath.Report("SphinxJunction.txt"),"Game.unity / Demo / Sphinx Junction\n");
             SessionState.SetBool(Key,true);
             SessionState.SetBool(Key+".AudioReview",audioReview);
+            SessionState.SetBool(Key+".PhysicsAudit",physicsAudit);
             SessionState.SetBool(Key+".SkyReview",skyReview);
             SessionState.SetBool(ReferenceOnlyKey, referenceOnly);
             SessionState.SetBool(CloseupReferenceKey, closeupReference);
@@ -383,6 +386,44 @@ namespace DeadlyJenga.CastlePrototype.Editor
                     int count=map.Blocks.Count,revision=map.Revision;
                     map.Rebuild();
                     Check(map.Blocks.Count==count && map.Revision>revision,"Reset restored all registered bodies");
+                    if (!SessionState.GetBool(Key+".PhysicsAudit",false)) { Finish(); return; }
+                    began=Time.fixedTime; phase=30;
+                }
+                else if(phase==30 && elapsed>.5f)
+                {
+                    AuditMembers();
+                    engine=Body("Copper Canyon locomotive"); coach=Body("Sunset passenger coach 1");
+                    engineStart=engine.position;
+                    // Inject an abrupt loss under an occupied coach separately from the preceding real support pull.
+                    Services.Session.Player.Place(coach.transform.TransformPoint(0,.50f,0),coach.rotation);
+                    riderStart=coach.position;
+                    var spans=map.Blocks.Where(b=>b.name.StartsWith("Railway span ",StringComparison.Ordinal))
+                        .OrderBy(b=>(b.position-coach.position).sqrMagnitude).Take(2).ToArray();
+                    foreach(var span in spans) span.gameObject.SetActive(false);
+                    began=Time.fixedTime;phase=31;
+                }
+                else if(phase==31 && elapsed>1.2f)
+                {
+                    Check(!coach.isKinematic && coach.useGravity,"Coach loses guided motion when track disappears beneath it");
+                    Check(coach.position.y<riderStart.y-.15f,"Unsupported coach drops under gravity");
+                    Log("After under-car break: player body "+(Services.Session.Player as IModeActor)?.StandingBody+
+                        ", player height "+Services.Session.Player.transform.position.y+", coach height "+coach.position.y);
+                    // Release the detached carriage over open sand, clear of the surviving trestle and buildings.
+                    var drop=map.transform.TransformPoint(40,4,-39);
+                    coach.position=drop;coach.linearVelocity=Vector3.zero;coach.WakeUp();
+                    began=Time.fixedTime;phase=32;
+                }
+                else if(phase==32 && elapsed>3.2f)
+                {
+                    Check(!coach.gameObject.activeSelf && coach.position.y<map.WaterHeight(coach.position),
+                        "Derailed coach falls through open sand and reaches debris cleanup");
+                    map.Rebuild(); began=Time.fixedTime; phase=33;
+                }
+                else if(phase==33 && elapsed>5)
+                {
+                    var restored=Body("Copper Canyon locomotive");
+                    Check(restored.isKinematic && Vector3.Distance(restored.position,engineStart)>1,
+                        "Reset reassembles and restarts the train after derailment");
                     Finish();
                 }
             }
@@ -390,6 +431,36 @@ namespace DeadlyJenga.CastlePrototype.Editor
         }
         static void Shot(string name,Vector3 eye,Vector3 target,float fov)
             =>UnderneathTreeLookdev.Shoot(Path.Combine(Folder,name+".png"),map.transform.TransformPoint(eye),map.transform.TransformPoint(target),fov,name=="01-overview"?1774:1600,name=="01-overview"?887:900);
+        static void AuditMembers()
+        {
+            var issues=new System.Collections.Generic.List<string>();
+            var registered=new System.Collections.Generic.HashSet<Rigidbody>(map.Blocks);
+            int fixedBodies=0, solids=0;
+            foreach(var body in map.Blocks)
+            {
+                if(body.isKinematic) fixedBodies++;
+                var member=body.GetComponent<JunctionMember>();
+                var filter=member && member.Visual ? member.Visual.GetComponent<MeshFilter>() : null;
+                var renderer=filter ? filter.GetComponent<MeshRenderer>() : null;
+                if(!renderer || !renderer.enabled || !renderer.sharedMaterial || !filter.sharedMesh || filter.sharedMesh.vertexCount==0)
+                    issues.Add(body.name+" lacks visible mesh/material");
+                var colliders=body.GetComponentsInChildren<Collider>().Where(c=>c.enabled && !c.isTrigger).ToArray();
+                if(colliders.Length==0) issues.Add(body.name+" lacks a solid collider");
+                foreach(var c in colliders)
+                {
+                    solids++;
+                    if(c.attachedRigidbody!=body || !Climbables.TryGet(c,out var grip) || !grip.CanClimb || grip.Body!=body)
+                        issues.Add(body.name+" missing body or climb grip on "+c.name);
+                    if(renderer && !renderer.bounds.Intersects(c.bounds)) issues.Add(body.name+" collider outside visual bounds");
+                }
+            }
+            foreach(var c in map.GetComponentsInChildren<Collider>())
+                if(c.enabled && !c.isTrigger && (!c.attachedRigidbody || !registered.Contains(c.attachedRigidbody)))
+                    issues.Add("Unregistered solid: "+c.name);
+            foreach(var issue in issues.Distinct()) Log("  "+issue);
+            Check(issues.Count==0,$"Body, visual bounds and climb grip audit: {registered.Count} members, {solids} solids, {issues.Count} issues");
+            Log($"Initial kinematic bodies including train: {fixedBodies}. Fixed scenery cannot fall while anchored.");
+        }
         static void CheckCorridor(string name,Vector3 start,Vector3 end)
         {
             int steps=Mathf.CeilToInt(Vector3.Distance(start,end)/.25f);
