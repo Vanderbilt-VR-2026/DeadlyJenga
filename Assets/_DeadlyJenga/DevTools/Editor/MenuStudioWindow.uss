@@ -1,0 +1,27 @@
+.studio-section { padding-top: 12px; padding-bottom: 10px; padding-left: 12px; color: rgb(222, 230, 240); -unity-font-style: bold; }
+Button { color: rgb(225, 232, 241); background-color: rgb(43, 51, 70); border-color: rgb(64, 76, 97); }
+Button:hover { background-color: rgb(56, 73, 87); }
+.studio-muted { color: rgb(140, 156, 177); font-size: 11px; -unity-font-style: normal; padding-top: 5px; white-space: normal; }
+#studio-header { padding: 15px; background-color: rgb(24, 29, 42); align-items: center; }
+#studio-title { font-size: 20px; -unity-font-style: bold; color: rgb(130, 236, 206); }
+#studio-subtitle { padding-left: 20px; color: rgb(166, 177, 198); font-size: 12px; }
+#studio-toolbar { padding: 8px; background-color: rgb(31, 37, 50); }
+#studio-toolbar Button { margin-left: 6px; min-height: 26px; }
+#studio-body { padding-top: 8px; }
+#studio-tree-panel { width: 235px; min-width: 205px; padding: 8px; background-color: rgb(23, 28, 40); }
+#studio-tree { flex-grow: 1; margin-top: 12px; }
+#studio-tree Button { height: 38px; -unity-text-align: middle-left; margin-bottom: 5px; border-radius: 4px; white-space: normal; }
+#studio-center { min-width: 430px; padding-left: 12px; padding-right: 12px; }
+#studio-inspector { width: 310px; min-width: 280px; padding: 10px; background-color: rgb(23, 28, 40); }
+#studio-inspector Foldout { margin-top: 12px; margin-bottom: 8px; }
+#studio-inspector Label { white-space: normal; }
+#studio-graph { min-height: 140px; background-color: rgb(28, 34, 48); border-radius: 8px; padding: 10px; }
+#studio-graph-lane { align-items: center; justify-content: center; flex-grow: 1; }
+.studio-node { min-height: 72px; flex-grow: 1; border-radius: 7px; white-space: normal; background-color: rgb(47, 54, 74); color: rgb(228, 233, 243); }
+.studio-wire { width: 78px; -unity-text-align: middle-center; color: rgb(130, 236, 206); }
+.studio-selected { border-left-width: 2px; border-top-width: 2px; border-bottom-width: 2px; border-right-width: 2px; border-color: rgb(130, 236, 206); background-color: rgb(42, 73, 73); }
+#studio-states { margin-bottom: 6px; }
+#studio-states Button { flex-grow: 1; height: 25px; }
+#studio-preview { min-height: 210px; background-color: rgb(15, 19, 28); border-radius: 8px; }
+#studio-validation { height: 110px; min-height: 75px; background-color: rgb(30, 36, 48); padding: 10px; }
+#studio-control-actions Button { flex-grow: 1; height: 28px; }
