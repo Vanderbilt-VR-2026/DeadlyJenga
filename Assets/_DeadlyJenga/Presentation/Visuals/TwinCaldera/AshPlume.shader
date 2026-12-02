@@ -96,12 +96,12 @@ Shader "DeadlyJenga/Caldera/AshPlume"
                             +float3(coarse-.5,fine-.5,cloudNoise(flow+7)-.5)*1.4);
                         float lightDensity=cloudNoise(flow+sun*1.37);
                         float exposure=saturate(.23+.69*dot(normal,sun)+.83*(fluff-lightDensity));
-                        float3 ash=float3(.012,.013,.020)+pow(exposure,1.7)*lightColor*float3(.21,.21,.24) + saturate(normal.y)*float3(.013,.018,.029);
-                        float ventLight = exp(-h*16)*i.shape.w*(.39+.61*coarse);
-                        ash+=float3(2.12,.47,.045)*ventLight;
+                        float3 ash=float3(.005,.006,.011)+pow(exposure,1.7)*lightColor*float3(.21,.21,.24) + saturate(normal.y)*float3(.007,.009,.018);
+                        float ventLight = exp(-h*11)*i.shape.w*(.39+.61*coarse);
+                        ash+=float3(2.63,.59,.041)*ventLight;
                         ash += float3(.32,.032,.006)*exp(-h*5.7)*saturate(dot(normal,-sun)*.6+.35);
                         float haze=1-exp(-distance(i.vent.xyz,_WorldSpaceCameraPos)*.00073);
-                        ash=lerp(ash,float3(.092,.036,.066),haze*.58);
+                        ash=lerp(ash,float3(.038,.016,.026),haze*.58);
                         color+=(1-alpha)*opacity*ash;
                         alpha+=(1-alpha)*opacity;
                     }

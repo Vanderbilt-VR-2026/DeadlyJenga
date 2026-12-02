@@ -184,9 +184,9 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 float underside = saturate(-face.y);
                 meltLight *= 1 - underside*(.67-.25*slabEdge);
                 float horizonLight = saturate(dot(n,horizon));
-                float3 light = (float3(.045,.041,.054) + skyLight * float3(.34,.37,.49)) * (.52+.48*exposed)
-                    + keyLight * float3(1.13,.66,.49) + meltLight * float3(2.54,.27,.047)
-                    + horizonLight * float3(.37,.13,.18);
+                float3 light = (float3(.014,.012,.021) + skyLight * float3(.095,.115,.17)) * (.52+.48*exposed)
+                    + keyLight * float3(.29,.28,.36) + meltLight * float3(2.54,.27,.047)
+                    + horizonLight * float3(.15,.048,.055);
                 float glint = pow(saturate(dot(n, normalize(view + key))), lerp(104,13,roughness));
                 float edge = pow(1-saturate(dot(face,view)),4);
                 float3 reflected = glint * shadow * (.080 - .069 * roughness) * float3(.84,.65,.70)
@@ -202,23 +202,25 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 float3 color = albedo * light * (.48+.69*cleavage) * deckShade + reflected;
                 color *= 1-.46*recess;
                 float skyCatch = saturate(dot(n,normalize(float3(-.48,.56,.67))));
-                float3 skyReflection = float3(.040,.051,.071) * skyCatch * (.23+.77*shadow);
+                float3 skyReflection = float3(.023,.028,.044) * skyCatch * (.23+.77*shadow);
                 color += skyReflection*(shelf+.30*slabEdge)*(1-.70*upward);
                 float upright = saturate(1-abs(face.y)*1.6);
-                color += upright * float3(.019,.012,.017) * (.20+.80*shelf) * (.40+.60*skyCatch);
-                color += coolFill * float3(.029,.035,.047) * (cut*.68+bevel*.89) * (.22+.78*shadow);
+                color += upright * float3(.008,.005,.009) * (.20+.80*shelf) * (.40+.60*skyCatch);
+                color += coolFill * float3(.015,.020,.031) * (cut*.68+bevel*.89) * (.22+.78*shadow);
                 color *= lerp(.63,1.0,shadow);
                 float lip = smoothstep(.55,.70,shear.g);
-                color += lip * saturate(dot(n,normalize(view+key))) * float3(.027,.032,.038) * shadow;
+                color += lip * saturate(dot(n,normalize(view+key))) * float3(.018,.021,.028) * shadow;
                 float ember = smoothstep(.11,.30,.50-shear.g)*smoothstep(.45,.72,growth);
                 color += (bevel*.36 + ember)*cut*float3(.89,.065,.004)*meltLight;
                 float flood = i.lavaBounce * saturate(.71-.88*n.y);
                 float rim = flood * (.20 + .80*slabEdge) * (.18+.82*shelf);
-                color += flood*albedo*float3(2.8,.78,.12);
-                color += rim*float3(.56,.115,.016)*(.46+.54*exposed);
+                // Broad red bounce reaches the face; hottest orange gathers on the broken edge.
+                float shimmer = .87+.13*sin(_Time.y*1.25 + 4.8*growth + i.world.x*.16);
+                color += flood*albedo*float3(3.1,.67,.065)*shimmer;
+                color += rim*float3(1.18,.24,.017)*shimmer*(.46+.54*exposed);
                 color += heat * float3(1.92,.39,.032);
                 float ash = calderaAsh(_WorldSpaceCameraPos,i.world);
-                float3 litAsh = lerp(float3(.057,.031,.065),float3(.13,.041,.039),contact);
+                float3 litAsh = lerp(float3(.022,.012,.029),float3(.11,.026,.012),contact);
                 return half4(lerp(color,litAsh,ash*.20),1);
             }
             ENDHLSL

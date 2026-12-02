@@ -78,7 +78,7 @@ Shader "DeadlyJenga/Caldera/VolcanicSkyline"
                 albedo*=.54+.54*eroded;
                 float ashMask=saturate(i.paint.g)*smoothstep(.37,.88,n.y)*(.45+.55*coarse);
                 albedo=lerp(albedo,float3(.09,.063,.079),ashMask*.65);
-                float3 light=float3(.32,.29,.47)+key*float3(.91,.57,.45)
+                float3 light=float3(.10,.09,.16)+key*float3(.32,.21,.21)
                     +rim*float3(.44,.18,.12)+floorGlow*float3(.44,.092,.025);
                 float3 rock=albedo*light;
                 // Narrow hot cores run through branching tongues of cooler slag.
@@ -88,20 +88,20 @@ Shader "DeadlyJenga/Caldera/VolcanicSkyline"
                 lava *= lerp(.32,1.28,smoothstep(.19,.78,branches + .24*gullies));
                 float channel=smoothstep(.12,.56,lava);
                 float core=smoothstep(.42,.91,lava);
-                float3 heat=lerp(float3(.49,.037,.004),float3(2.32,.61,.042),core);
+                float3 heat=lerp(float3(.49,.037,.004),float3(3.0,.91,.060),core);
                 heat*=.79+streak*.35;
                 float finger = 1-smoothstep(.018,.085,abs(gullies-.48));
                 float tributary = finger*smoothstep(.08,.51,i.paint.r)*(1-core);
                 rock = lerp(rock,heat,max(channel,tributary*.81));
                 rock += floorGlow*float3(.024,.006,.002)*eroded;
-                rock += float3(.042,.049,.070)*key*porosity*eroded;
+                rock += float3(.018,.019,.032)*key*porosity*eroded;
                 float haze=1-exp(-i.dist*.00073);
                 // Ash between the map and the outer range veils the high-contrast
                 // gullies behind the crossing while the nearer vents stay distinct.
                 float veil=smoothstep(420,860,i.dist);
-                rock=lerp(rock,float3(.074,.033,.051),max(haze*.55,veil*.86));
+                rock=lerp(rock,float3(.026,.012,.021),max(haze*.55,veil*.86));
                 float stormHeight=smoothstep(10,170,height);
-                float3 northMist=lerp(float3(.092,.032,.043),float3(.048,.024,.040),stormHeight);
+                float3 northMist=lerp(float3(.042,.015,.019),float3(.018,.010,.021),stormHeight);
                 rock=lerp(rock,northMist,i.paint.b*(.59+.20*stormHeight));
                 return half4(lerp(rock,MixFog(rock,i.fog),.12),1);
             }

@@ -65,7 +65,7 @@ Shader "DeadlyJenga/Caldera/AshSky"
                     float elevation = saturate((d.y+.012)/.162);
                     float2 ridgeUV = float2(uv.x,.501+elevation*.498);
                     float4 ridge = tex2Dgrad(_RidgeAtlas,ridgeUV,ridgeDx,ridgeDy);
-                    sky = lerp(sky,ridge.rgb,ridge.a*.83);
+                    sky = lerp(sky,ridge.rgb*float3(.43,.33,.43),ridge.a*.83);
                 }
                 return half4(sky,1);
             }

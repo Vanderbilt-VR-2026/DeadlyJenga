@@ -75,6 +75,15 @@ namespace DeadlyJenga.DevTools.Editor
             try
             {
                 GameEvents.Eliminated-=OnEliminated;
+                var ambience = UnityEngine.Object.FindFirstObjectByType<DeadlyJenga.CandyAudio.CalderaSoundscape>();
+                var sources = ambience ? ambience.GetComponents<AudioSource>() : Array.Empty<AudioSource>();
+                foreach (string title in new[] { "RagnarokSoundscape", "FireGiantCrosses" })
+                {
+                    var source = sources.SingleOrDefault(s => s.clip && s.clip.name == title);
+                    Check(source && source.clip.channels == 2 && source.clip.length > 75 && source.loop,
+                        title + " stereo loop assigned");
+                    Check(source && source.isPlaying, title + " playing on the map");
+                }
                 Check(lavaKilled,"survivor bot eliminated by the active map below the lava surface");
                 Check(observer && observerStart.y>0,"survival bot spawned above lava at "+observerStart);
                 if(observer)report.Add("Live bot position after settling "+observer.transform.position);

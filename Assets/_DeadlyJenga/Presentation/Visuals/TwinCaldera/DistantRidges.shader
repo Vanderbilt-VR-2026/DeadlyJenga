@@ -55,6 +55,7 @@ Shader "DeadlyJenga/Caldera/DistantRidges"
                 half4 ridge = SAMPLE_TEXTURE2D(_RidgeAtlas,sampler_RidgeAtlas,i.ridge.xy);
                 float edge = min(i.ridge.z,1-i.ridge.z);
                 ridge.a *= smoothstep(0,.15,edge)*.86;
+                ridge.rgb *= float3(.43,.33,.43);
                 return ridge;
             }
             ENDHLSL

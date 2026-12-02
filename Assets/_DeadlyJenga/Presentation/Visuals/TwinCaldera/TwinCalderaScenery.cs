@@ -26,6 +26,19 @@ namespace DeadlyJenga.CandyArt
             surface.name = "Lava surface";
             Show("Lava ocean", surface, lava).transform.localScale = new Vector3(size,1,size);
             BuildDistantRidges();
+            // Spill onto passing characters and debris at the two inner banks.
+            foreach (var bank in new[] { new Vector3(-11,2,-7), new Vector3(12,2,8) })
+            {
+                var glow = new GameObject("Molten channel light");
+                glow.transform.SetParent(transform,false);
+                glow.transform.localPosition = bank;
+                var light = glow.AddComponent<Light>();
+                light.type = LightType.Point;
+                light.color = new Color(1f,.29f,.045f);
+                light.intensity = 3.1f;
+                light.range = 18;
+                light.shadows = LightShadows.None;
+            }
 
             // The twelve eroded volcanoes and their ash plumes, exported from Blender.
             var data = Resources.Load<TextAsset>("TwinCaldera/CalderaVolcanoes");
@@ -250,10 +263,10 @@ namespace DeadlyJenga.CandyArt
             ground=RenderSettings.ambientGroundColor;
             ambientIntensity=RenderSettings.ambientIntensity;
             RenderSettings.ambientMode=AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor=new Color(.27f,.30f,.49f);
-            RenderSettings.ambientEquatorColor=new Color(.16f,.10f,.19f);
-            RenderSettings.ambientGroundColor=new Color(.26f,.09f,.04f);
-            RenderSettings.ambientIntensity=.72f;
+            RenderSettings.ambientSkyColor=new Color(.095f,.10f,.16f);
+            RenderSettings.ambientEquatorColor=new Color(.070f,.035f,.056f);
+            RenderSettings.ambientGroundColor=new Color(.39f,.098f,.018f);
+            RenderSettings.ambientIntensity=.48f;
             if (!key) return;
             lightColor=key.color;
             lightIntensity=key.intensity;
@@ -262,8 +275,8 @@ namespace DeadlyJenga.CandyArt
             shadowStrength=key.shadowStrength;
             RenderSettings.sun=key;
             key.transform.rotation=Quaternion.LookRotation(new Vector3(.66f,-.40f,.63f));
-            key.color=new Color(1f,.61f,.46f);
-            key.intensity=1.05f;
+            key.color=new Color(.70f,.72f,1f);
+            key.intensity=.35f;
             key.shadowStrength=.93f;
             key.shadows=LightShadows.Soft;
         }

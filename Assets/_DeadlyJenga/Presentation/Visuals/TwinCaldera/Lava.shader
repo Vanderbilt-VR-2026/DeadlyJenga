@@ -139,15 +139,15 @@ Shader "DeadlyJenga/Caldera/Lava"
                 float pop = (1-smoothstep(.018,.055,abs(bubbleDistance-bubbleRadius)))*(1-pulse);
                 temperature += .14*pop*detail*smoothstep(.47,.75,opening);
                 float3 melt = HeatColor(temperature)*float3(1.31,.54,.30);
-                float3 crust = float3(.030,.012,.021) * (.55+.66*grain+.47*age);
+                float3 crust = float3(.013,.005,.010) * (.55+.66*grain+.47*age);
                 crust += HeatColor(.14+warmEdges*.23) * warmEdges * .22;
                 float3 normal = normalize(i.normal+float3(grain-.5,0,churn-.5)*.18*detail);
                 float3 view = normalize(_WorldSpaceCameraPos-i.world);
                 float glancing = pow(1-saturate(dot(normal,view)),4);
-                crust += glancing * float3(.060,.020,.028);
+                crust += glancing * float3(.022,.009,.014);
                 float emberBed=smoothstep(.37,.85,opening)*smoothstep(.42,.81,flowRibbons);
                 float core = river * smoothstep(.63,.91,temperature) * (.35+.65*flowRibbons);
-                melt += float3(1.35,.63,.083)*core;
+                melt += float3(1.65,.85,.12)*core;
                 float3 closeColor = lerp(crust,melt,molten);
                 closeColor += float3(.41,.022,.002)*emberBed*(.26+.74*warmEdges);
                 float farThread = smoothstep(.45,.86,flowRibbons*.58+churn*.42);
@@ -155,7 +155,7 @@ Shader "DeadlyJenga/Caldera/Lava"
                     .10 + opening*(.19+.63*farThread));
                 float3 color = lerp(farColor,closeColor,detail);
                 float ash = calderaAsh(_WorldSpaceCameraPos,i.world);
-                color = lerp(color,float3(.19,.048,.053),ash*.26);
+                color = lerp(color,float3(.10,.020,.019),ash*.23);
                 color = lerp(color,MixFog(color,i.fog),.42);
                 if (eye > 160)
                 {
