@@ -592,13 +592,13 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
-        static bool EmptyBatch(SceneSetup[] scenes) => scenes.Length==0 ||
+        internal static bool EmptyBatch(SceneSetup[] scenes) => scenes.Length==0 ||
             scenes.Length==1 && string.IsNullOrEmpty(scenes[0].path);
 
         static string DescribeScenes(SceneSetup[] scenes) => "["+string.Join(", ",scenes.Select(s=>
             (string.IsNullOrEmpty(s.path)?"<untitled>":s.path)+" loaded="+s.isLoaded+" active="+s.isActive))+"]";
 
-        static bool RestoreBatchScenes(SceneSetup[] original,out SceneSetup[] observed)
+        internal static bool RestoreBatchScenes(SceneSetup[] original,out SceneSetup[] observed)
         {
             if(EmptyBatch(original))
             {

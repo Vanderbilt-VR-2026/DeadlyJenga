@@ -110,8 +110,16 @@ namespace DeadlyJenga.DevTools.Editor
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode||SpectatorVideoCapture.Busy)throw new InvalidOperationException("Combat checks require an idle Editor.");
             var scenes=EditorSceneManager.GetSceneManagerSetup();
-            if(scenes.Any(s=>string.IsNullOrEmpty(s.path))||Enumerable.Range(0,UnityEngine.SceneManagement.SceneManager.sceneCount).Any(i=>UnityEngine.SceneManagement.SceneManager.GetSceneAt(i).isDirty))throw new InvalidOperationException("Save edited scenes first.");
-            if(scenes.Count(s=>s.isLoaded&&s.isActive)!=1)throw new InvalidOperationException("Combat checks require a saved active scene to restore.");
+            bool worker = Application.isBatchMode || !string.IsNullOrEmpty(SessionState.GetString("DJWarm.id",""));
+            bool emptyWorker = worker && BotModeBehaviorChecks.EmptyBatch(scenes);
+            for (int i=0;i<UnityEngine.SceneManagement.SceneManager.sceneCount;i++)
+            {
+                var scene=UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
+                if (scene.isDirty || string.IsNullOrEmpty(scene.path) && (!emptyWorker || scene.rootCount!=0))
+                    throw new InvalidOperationException("Save edited scenes first.");
+            }
+            if (!emptyWorker && (scenes.Any(s=>string.IsNullOrEmpty(s.path)) || scenes.Count(s=>s.isLoaded&&s.isActive)!=1))
+                throw new InvalidOperationException("Combat checks require a saved active scene to restore.");
             if(selected==null||selected.Length==0||selected.Any(s=>!AllCases.Contains(s)))throw new ArgumentException("Choose valid combat case names.");
             if(selected.Length>AllCases.Length)throw new ArgumentException("Split repeated combat cases into separate runs.");
             SessionState.SetString(Key+"Cases",JsonUtility.ToJson(new Request{cases=selected}));
@@ -143,8 +151,10 @@ namespace DeadlyJenga.DevTools.Editor
                 MatchSetup.FromLobby=SessionState.GetBool(Key+"Lobby",false);MatchSetup.StartLocalSession=SessionState.GetBool(Key+"Local",false);
                 MysteryChoices.RequestedRole=(MysteryRole)SessionState.GetInt(Key+"Role",0);
                 var saved = JsonUtility.FromJson<Scenes>(SessionState.GetString(Key+"Scenes",""));
-                EditorSceneManager.RestoreSceneManagerSetup(saved.scenes.Select(s=>new SceneSetup
-                    {path=s.path,isLoaded=s.loaded,isActive=s.active}).ToArray());
+                var original=saved.scenes.Select(s=>new SceneSetup
+                    {path=s.path,isLoaded=s.loaded,isActive=s.active}).ToArray();
+                if (!BotModeBehaviorChecks.RestoreBatchScenes(original,out _))
+                    throw new InvalidOperationException("Restored scene setup differs from the initial setup.");
                 ReportLine("PASS Original scene setup and match choices restored.");
             }
             catch (Exception e)
