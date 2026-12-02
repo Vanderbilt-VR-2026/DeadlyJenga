@@ -62,7 +62,7 @@ namespace DeadlyJenga.CandyAudio
             engine.Loop(CandySound.Surf,engine.Listener,surf,true,1,(1-exposure)*.6f);
             if (musicEnabled && !CandyHomeMusic.Active && !CandyLobbyMusic.Active)
             {
-                var cue = MatchSetup.MapId == "mode-gingerbread-kingdom" ? CandySound.GingerbreadMusic : CandySound.Music;
+                var cue = MatchChoices.MapId == "mode-gingerbread-kingdom" ? CandySound.GingerbreadMusic : CandySound.Music;
                 engine.Loop(cue, transform, Mathf.Lerp(1, .78f, tension), true);
             }
             tension=Mathf.MoveTowards(tension,0,Time.deltaTime*.1f);
