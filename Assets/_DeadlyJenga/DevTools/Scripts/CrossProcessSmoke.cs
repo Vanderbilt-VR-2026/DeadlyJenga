@@ -682,8 +682,7 @@ namespace DeadlyJenga.CastlePrototype
             recordingStart = false;
             var times = new List<double>(4000);
             int disconnected = 0, hitchSeconds = 0, minHumans = room.HumanCount;
-            CrossProcessFrameEvidence.BeginMatchHold();
-            double previous = Time.realtimeSinceStartupAsDouble, end = previous + seconds, nextSecond = previous + 1;
+            double previous = CrossProcessFrameEvidence.BeginMatchHold(), end = previous + seconds, nextSecond = previous + 1;
             double worstInSecond = 0;
             while (previous < end)
             {

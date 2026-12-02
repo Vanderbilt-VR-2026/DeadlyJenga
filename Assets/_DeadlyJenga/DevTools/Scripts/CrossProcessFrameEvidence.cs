@@ -78,18 +78,19 @@ namespace DeadlyJenga.CastlePrototype
             if(admissionProbe && !admissionProbe.finished && admissionProbe.frames==null)
                 admissionProbe.Begin(Time.realtimeSinceStartupAsDouble);
         }
-        internal static void BeginMatchHold()
+        internal static double BeginMatchHold()
         {
+            if(holdProbe && !holdProbe.finished && holdProbe.frames==null)
+                holdProbe.Begin(Time.realtimeSinceStartupAsDouble);
+            double boundary=Time.realtimeSinceStartupAsDouble;
             if(admissionProbe && !admissionProbe.admissionEnded && admissionProbe.frames!=null)
             {
-                double now=Time.realtimeSinceStartupAsDouble;
                 if(admissionProbe.count<admissionProbe.Capacity)
-                    admissionProbe.Sample(now,(now-admissionProbe.previous)*1000);
+                    admissionProbe.Sample(boundary,(boundary-admissionProbe.previous)*1000);
                 admissionProbe.admissionEnded=true;
                 foreach(var entry in admissionProbe.recorders)entry.recorder.Stop();
             }
-            if(holdProbe && !holdProbe.finished && holdProbe.frames==null)
-                holdProbe.Begin(Time.realtimeSinceStartupAsDouble);
+            return boundary;
         }
         internal static void ObserveMatchFrame(double now,double elapsedMilliseconds)
         {
