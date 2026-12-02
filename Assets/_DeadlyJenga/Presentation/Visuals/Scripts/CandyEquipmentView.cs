@@ -19,7 +19,8 @@ namespace DeadlyJenga.Presentation
             static readonly Color Dark = new Color(.10f, .08f, .17f, .86f);
 
             readonly Image pill, modeBadge, reloadTrack, reloadFill;
-            readonly Text value, mode, caption;
+            readonly Image hintPlate;
+            readonly Text value, mode, caption, hint;
             EquipmentKind lastKind;
             bool wasDrawn, lastAlternate;
             float hintUntil, modeUntil;
@@ -43,6 +44,12 @@ namespace DeadlyJenga.Presentation
                 Place(reloadTrack.rectTransform, 0, -12, 142, 6);
                 reloadFill.rectTransform.anchorMin = reloadFill.rectTransform.anchorMax = new Vector2(0, .5f);
                 reloadFill.rectTransform.pivot = new Vector2(0, .5f);
+                hintPlate = Plate(pill.rectTransform, "Weapon controls background", Dark);
+                hint = Label(hintPlate.rectTransform, "Weapon controls", 16, TextAnchor.MiddleCenter);
+                hint.resizeTextForBestFit = true;
+                hint.resizeTextMinSize = 13;
+                hint.resizeTextMaxSize = 16;
+                hintPlate.gameObject.SetActive(false);
                 pill.gameObject.SetActive(false);
             }
 
@@ -54,11 +61,14 @@ namespace DeadlyJenga.Presentation
                 float now = Time.unscaledTime;
                 if (kind != lastKind || drawn != wasDrawn)
                 {
-                    hintUntil = now + 2.25f;
+                    hintUntil = now + (drawn ? 4.5f : 2.25f);
                     modeUntil = 0;
                 }
                 else if (alternate != lastAlternate && drawn)
+                {
                     modeUntil = now + .8f;
+                    hintUntil = now + 4.5f;
+                }
                 lastKind = kind;
                 wasDrawn = drawn;
                 lastAlternate = alternate;
@@ -84,7 +94,7 @@ namespace DeadlyJenga.Presentation
                 if (!drawn)
                 {
                     value.fontSize = 17;
-                    value.text = (vr ? equipment.leftHanded ? "Y" : "B" : "V") + "  DRAW";
+                    value.text = DrawButton(equipment, vr, vr ? null : MenuGamepad.Current) + "  DRAW";
                 }
                 else if (reloading)
                 {
@@ -111,7 +121,8 @@ namespace DeadlyJenga.Presentation
                     if (flashMode) value.color = Lavender;
                 }
 
-                pill.rectTransform.sizeDelta = new Vector2(width, low || reloading ? 58 : 48);
+                float height = low || reloading ? 58 : 48;
+                pill.rectTransform.sizeDelta = new Vector2(width, height);
                 float rightEdge = vr ? 492 : 588;
                 pill.rectTransform.anchoredPosition = new Vector2(rightEdge - width * .5f, -225);
                 Place(value.rectTransform, showMode ? -44 : 0, low || reloading ? 9 : 0, showMode ? 116 : width - 16, 32);
@@ -125,6 +136,41 @@ namespace DeadlyJenga.Presentation
                     mode.text = firingMode;
                     mode.color = flashMode ? Dark : Lavender;
                 }
+                hintPlate.gameObject.SetActive(drawn && now < hintUntil);
+                if (hintPlate.gameObject.activeSelf)
+                {
+                    hint.text = ControlHint(equipment, spec, vr);
+                    float hintWidth = Mathf.Clamp(Mathf.CeilToInt(hint.preferredWidth) + 24, 130, 450);
+                    Place(hintPlate.rectTransform, (width - hintWidth) * .5f, -height * .5f - 19, hintWidth, 28);
+                    Place(hint.rectTransform, 0, 0, hintWidth - 16, 24);
+                }
+            }
+
+            static string DrawButton(EquipmentState equipment, bool vr, Gamepad pad) =>
+                vr ? (equipment.leftHanded ? "Y" : "B") : pad?.buttonNorth.displayName ?? "V";
+
+            static string ControlHint(EquipmentState equipment, EquipmentSpecification spec, bool vr)
+            {
+                var pad = vr ? null : MenuGamepad.Current;
+                string triggerButton = vr ? "Trigger" : pad == null ? "Click" : pad.rightTrigger.shortDisplayName ?? "RT";
+                string action = spec.melee && !(spec.modeSwitch && equipment.shotgun)
+                    ? vr ? "Swing" : triggerButton + " swing"
+                    : triggerButton + " fire";
+                string controls = action + " · " + DrawButton(equipment, vr, pad) + " holster";
+                if (spec.modeSwitch)
+                {
+                    string modeButton = pad?.rightShoulder.shortDisplayName ?? "R";
+                    if (vr)
+                    {
+                        PhysicalControllers(out bool left, out bool right);
+                        modeButton = left == right ? "Off-hand trigger" : equipment.leftHanded ? "Grip + X" : "Grip + A";
+                    }
+                    controls += " · " + modeButton + " mode";
+                }
+                if (vr && (equipment.kind is EquipmentKind.Blaster or EquipmentKind.DualRifle or EquipmentKind.SheriffHammer ||
+                    equipment.kind == EquipmentKind.LaserAxe && equipment.shotgun))
+                    controls += " · Grip aim";
+                return controls;
             }
 
             static string Mode(EquipmentKind kind, bool alternate) => kind switch
