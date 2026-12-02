@@ -79,26 +79,44 @@ namespace DeadlyJenga.Modes
                 if(rain&&cover)result.Add(feet);
                 if(!rain||cover)return;
             }
+            bool seekWaveExit=!rain && waves.Count>0;
+            var across=seekWaveExit ? Vector3.Cross(Vector3.up,waves[0].direction).normalized : Vector3.zero;
+            Vector3 left=feet,right=feet,high=feet;
+            float leftExtent=0,rightExtent=0;
             for (int i = 0; i < candidates.Count; i++)
             {
                 var p = candidates[i];
                 var d=p-feet;
                 float lateral=d.x*d.x+d.z*d.z;
                 if(d.y>12||d.y< (rain?-42:-12)||lateral>(rain?40*40:24*24))continue;
+                if(seekWaveExit)
+                {
+                    float side=Vector3.Dot(d,across);
+                    if(side<leftExtent){leftExtent=side;left=p;}
+                    if(side>rightExtent){rightExtent=side;right=p;}
+                    if(p.y>high.y)high=p;
+                }
                 var list=rain&&d.y< -4?descent:nearest;
-                int cap=list==descent?20:28;
+                int cap=list==descent?20:seekWaveExit?25:28;
                 int at=0;while(at<list.Count&&(list[at]-feet).sqrMagnitude<d.sqrMagnitude)at++;
                 if(at<cap){list.Insert(at,p);if(list.Count>cap)list.RemoveAt(cap);}
             }
             nearest.AddRange(descent);
-            float best=float.PositiveInfinity;
+            if(seekWaveExit)
+            {
+                if(leftExtent<0 && !nearest.Contains(left))nearest.Add(left);
+                if(rightExtent>0 && !nearest.Contains(right))nearest.Add(right);
+                if(high.y>feet.y && !nearest.Contains(high))nearest.Add(high);
+            }
+            float first=float.PositiveInfinity,second=float.PositiveInfinity,third=float.PositiveInfinity;
             foreach(var point in nearest)
             {
                 bool covered=rain && sheltered(point+Vector3.up*coverHeight);if(rain&&!covered)continue;
                 float danger=Risk(point,height,covered,hazards,waves,profiles);if(!rain&&danger>=current-.15f)continue;
                 float score=danger*10+Vector3.Distance(feet,point)*.04f;
-                if(score<best){best=score;result.Insert(0,point);}
-                else if(result.Count<3)result.Add(point);
+                if(score<first){third=second;second=first;first=score;result.Insert(0,point);}
+                else if(score<second){third=second;second=score;result.Insert(1,point);}
+                else if(score<third){third=score;result.Insert(2,point);}
                 if(result.Count>3)result.RemoveAt(3);
             }
             if(rain && !cover && result.Count==0)
