@@ -45,7 +45,7 @@ namespace DeadlyJenga.CandyAudio.Editor
             AddDirect(entries, CandyDirectAudio.Lobby, "Lobby / Ready Set Splash", "Music / Menus", "CandyLobbyMusic",
                 "Loops while the local player is present in the lobby. Pauses when the player leaves for the match.", "CandyMenuMusic/ReadySetSplash-Lobby");
             AddDirect(entries, CandyDirectAudio.Gulls, "Marina gull calls", "Map ambience / Marina", "MarinaGullAmbience",
-                "Marina-only calls from four positions. First call after 5 seconds, then roughly every 13–21 seconds while the local player is in the lobby.", "CandyAudio/MarinaGullCalls");
+                "Marina-only calls from four positions. First call after 5 seconds, then roughly every 13–21 seconds while the local player is in the lobby.", "CandyAudio/MarinaGullCalls", CandyBus.Ambience, false);
             entries.Add(new CandySoundEntry {
                 id = CandyDirectAudio.BlackwaterCall, direct = true, title = "Spinosaurus territorial call",
                 category = "Map ambience / Extinction Event", symbol = "FossilBasinSwimmer.SamplePose",
@@ -54,6 +54,15 @@ namespace DeadlyJenga.CandyAudio.Editor
                     volume = 1, pitch = Vector2.one, variants = new[] { AssetDatabase.LoadAssetAtPath<AudioClip>(
                         AssetDatabase.GUIDToAssetPath("97ea9652c205411b93fc8ed3cb13280a")) } }
             });
+
+            AddDirect(entries, CandyDirectAudio.EstuarineAir, "Dusk air and insects", "Map ambience / Extinction Event",
+                "ExtinctionSoundscape.Update", "Continuous estuary air above the tar.", "CandyAudio/Extinction/Dusk air", CandyBus.Ambience, true);
+            AddDirect(entries, CandyDirectAudio.TarShore, "Tar at the footings", "Map ambience / Extinction Event",
+                "ExtinctionSoundscape.Update", "Spatial laps and bubbles at the three low shore stations.", "CandyAudio/Extinction/Tar shore", CandyBus.Ambience, true);
+            AddDirect(entries, CandyDirectAudio.IslandCalls, "Offshore answering calls", "Map ambience / Extinction Event",
+                "ExtinctionSoundscape.Update", "A distant call rotates between the three Jurassic islands.", "CandyAudio/Extinction/Island antiphony", CandyBus.Ambience, false);
+            AddDirect(entries, CandyDirectAudio.BlackwaterEntry, "Spinosaurus water entry", "Map ambience / Extinction Event",
+                "ExtinctionSoundscape.WaterEntry", "The snout or chest enters the water at speed.", "CandyAudio/Extinction/Blackwater entry", CandyBus.Ambience, false);
 
             foreach (EquipmentKind kind in Enum.GetValues(typeof(EquipmentKind)))
             {
@@ -174,11 +183,11 @@ namespace DeadlyJenga.CandyAudio.Editor
             Add("stamina", "empty", "The local survivor reaches stamina exhaustion.", "CandyPlayerAudio.ObserveStamina");
         }
 
-        static void AddDirect(List<CandySoundEntry> entries, CandySound id, string title, string category, string symbol, string trigger, string resource)
+        static void AddDirect(List<CandySoundEntry> entries, CandySound id, string title, string category, string symbol, string trigger, string resource, CandyBus bus = CandyBus.Music, bool loop = true)
         {
             entries.Add(new CandySoundEntry { id = id, title = title, category = category, symbol = symbol, direct = true, trigger = trigger,
                 fallback = () => new CandyAudioCue { sound = id, variants = new[] { Resources.Load<AudioClip>(resource) }, volume = 1,
-                    pitch = Vector2.one, bus = id == CandyDirectAudio.Gulls ? CandyBus.Ambience : CandyBus.Music, loop = id != CandyDirectAudio.Gulls } });
+                    pitch = Vector2.one, bus = bus, loop = loop } });
         }
         static void AddWeapon(List<CandySoundEntry> entries, EquipmentKind kind, EquipmentAction action, bool wide)
         {

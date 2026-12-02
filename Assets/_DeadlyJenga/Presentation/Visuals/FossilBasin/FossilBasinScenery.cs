@@ -25,6 +25,7 @@ namespace DeadlyJenga.Presentation
 
         void Awake()
         {
+            gameObject.AddComponent<DeadlyJenga.CandyAudio.ExtinctionSoundscape>();
             if (islandProfiles) BuildIslandProfiles();
             if (!swimmerModel || !swimmerSkin) return;
             animal = new GameObject("Circling Spinosaurus");

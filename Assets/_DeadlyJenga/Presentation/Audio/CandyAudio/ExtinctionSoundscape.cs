@@ -1,0 +1,101 @@
+using UnityEngine;
+
+namespace DeadlyJenga.CandyAudio
+{
+    public sealed class ExtinctionSoundscape : MonoBehaviour
+    {
+        // Bearings and distances match the three offshore Jurassic profiles.
+        static readonly Vector2[] Islands = { new(-32, 157), new(73, 186), new(-148, 138) };
+        static readonly Vector3[] Banks = { new(-10, .12f, -23), new(40, .12f, 0), new(-44, .12f, 6) };
+        readonly AudioSource[] shores = new AudioSource[Banks.Length];
+        AudioSource air, birds, entry;
+        int island;
+        float nextCall, nextImpact;
+        bool focused = true;
+        internal static ExtinctionSoundscape Active { get; private set; }
+
+        AudioSource Source(string label, string file, CandySound cue, bool loop, float near, float far)
+        {
+            var child = new GameObject(label);
+            child.transform.SetParent(transform, false);
+            var source = child.AddComponent<AudioSource>();
+            source.playOnAwake = false;
+            source.clip = CandyDirectAudio.Clip(cue, Resources.Load<AudioClip>("CandyAudio/Extinction/" + file));
+            source.loop = loop;
+            source.spatialBlend = near > 0 ? 1 : 0;
+            source.dopplerLevel = 0;
+            source.minDistance = Mathf.Max(1, near);
+            source.maxDistance = far;
+            source.rolloffMode = AudioRolloffMode.Linear;
+            source.priority = loop ? 160 : 140;
+            return source;
+        }
+
+        void Awake()
+        {
+            air = Source("Estuary air", "Dusk air", CandyDirectAudio.EstuarineAir, true, 0, 1);
+            for (int i = 0; i < shores.Length; i++)
+            {
+                var source = Source("Tar at footing " + i, "Tar shore", CandyDirectAudio.TarShore, true, 3, 32);
+                source.transform.localPosition = Banks[i];
+                source.spread = 70;
+                shores[i] = source;
+            }
+            birds = Source("Offshore calls", "Island antiphony", CandyDirectAudio.IslandCalls, false, 20, 290);
+            entry = Source("Swimmer water impact", "Blackwater entry", CandyDirectAudio.BlackwaterEntry, false, 9, 115);
+        }
+
+        void OnEnable() { Active = this; nextCall = Time.time + 4.2f; }
+        void OnDisable()
+        {
+            if (Active == this) Active = null;
+            air.Stop(); birds.Stop(); entry.Stop();
+            foreach (var shore in shores) shore.Stop();
+        }
+        void OnApplicationFocus(bool value) => focused = value;
+        float Mix
+        {
+            get
+            {
+                var engine = CandyAudioEngine.Instance;
+                return focused ? (engine && engine.bank ? engine.bank.master * engine.bank.ambience : .24f) : 0;
+            }
+        }
+        static void Loop(AudioSource source, float volume, float offset)
+        {
+            source.volume = volume;
+            if (!source.clip || source.isPlaying || volume <= 0) return;
+            source.time = offset * source.clip.length;
+            source.Play();
+        }
+
+        void Update()
+        {
+            float mix = Mix;
+            Loop(air, mix * .55f * CandyDirectAudio.Gain(CandyDirectAudio.EstuarineAir), 0);
+            float shoreGain = mix * .82f * CandyDirectAudio.Gain(CandyDirectAudio.TarShore);
+            for (int i = 0; i < shores.Length; i++) Loop(shores[i], shoreGain, .13f + .31f * i);
+            birds.volume = mix * .76f * CandyDirectAudio.Gain(CandyDirectAudio.IslandCalls);
+            entry.volume = mix * CandyDirectAudio.Gain(CandyDirectAudio.BlackwaterEntry);
+            if (Time.time < nextCall || !birds.clip || birds.volume <= 0) return;
+            var location = Islands[island];
+            birds.transform.localPosition = Quaternion.Euler(0, location.x, 0) * Vector3.forward * location.y + Vector3.up * 8;
+            birds.pitch = .92f + island * .075f;
+            birds.Play();
+            nextCall = Time.time + 21 + island * 4;
+            island = (island + 1) % Islands.Length;
+        }
+
+        internal void WaterEntry(Vector3 point, float speed)
+        {
+            if (Time.time < nextImpact || !entry.clip || Mix <= 0) return;
+            float gain = Mix * CandyDirectAudio.Gain(CandyDirectAudio.BlackwaterEntry);
+            if (gain <= 0) return;
+            entry.transform.position = point;
+            entry.volume = gain;
+            entry.pitch = Mathf.Lerp(1.08f, .88f, Mathf.InverseLerp(2, 14, speed));
+            entry.PlayOneShot(entry.clip, Mathf.Lerp(.3f, 1, Mathf.InverseLerp(2, 14, speed)));
+            nextImpact = Time.time + 1.4f;
+        }
+    }
+}

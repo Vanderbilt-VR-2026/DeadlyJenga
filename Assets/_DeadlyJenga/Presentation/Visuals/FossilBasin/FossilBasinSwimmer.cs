@@ -118,6 +118,8 @@ namespace DeadlyJenga.Presentation
                             point.y = world.WaterHeight(point);
                             float width = i == 1 ? 3.4f : i < 2 || i == 4 ? 1.4f : .65f;
                             effects.EmitAnimalSplash(point, width * map.lossyScale.x, velocity);
+                            if (i < 2 && velocity.y < -2f)
+                                ExtinctionSoundscape.Active?.WaterEntry(point, -velocity.y);
                             lastBurst[i] = seconds;
                             WaterImpacts++;
                         }

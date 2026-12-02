@@ -383,6 +383,15 @@ namespace DeadlyJenga.DevTools.Editor
                     if(SessionState.GetBool(Key+".scenery",false))
                     {
                         var decor=map.GetComponent<DeadlyJenga.Presentation.FossilBasinScenery>();
+                        var ambience = map.GetComponent<DeadlyJenga.CandyAudio.ExtinctionSoundscape>();
+                        var emitters = ambience ? map.GetComponentsInChildren<AudioSource>()
+                            .Where(source => source.transform.parent == map.transform && source.clip).ToArray() : Array.Empty<AudioSource>();
+                        Check(emitters.Count(s => s.loop && s.spatialBlend == 0 && s.clip.name == "Dusk air") == 1 &&
+                            emitters.Count(s => s.loop && s.spatialBlend == 1 && s.clip.name == "Tar shore") == 3,
+                            "dusk bed and three positional tar shores bound");
+                        Check(emitters.Any(s => !s.loop && s.spatialBlend == 1 && s.clip.name == "Island antiphony") &&
+                            emitters.Any(s => !s.loop && s.spatialBlend == 1 && s.clip.name == "Blackwater entry"),
+                            "offshore calls and entry impact have spatial clips");
                         var water=map.gameObject.scene.GetRootGameObjects()
                             .SelectMany(root=>root.GetComponentsInChildren<DeadlyJenga.CandyArt.CandyOceanSurface>())
                             .FirstOrDefault(o=>o.GetComponent<Renderer>().sharedMaterial==decor.tar);
