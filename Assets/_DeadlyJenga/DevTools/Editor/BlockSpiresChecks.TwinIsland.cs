@@ -212,8 +212,8 @@ namespace DeadlyJenga.DevTools.Editor
             var type = typeof(IslandLobbyView);
             type.GetMethod("OpenPicker", flags).Invoke(view, new object[] { "maps" });
             var approved = (List<LobbyOption>)type.GetMethod("GetActiveSectionMaps", flags).Invoke(view, null);
-            int index = approved.FindIndex(map => map.id == StandardMapId && map.title == "Block Spires" && map.available);
-            if (index < 0) throw new InvalidOperationException("Block Spires is missing from the Play Approved browser");
+            int index = approved.FindIndex(map => map.id == StandardMapId && map.title == "Pileup" && map.available);
+            if (index < 0) throw new InvalidOperationException("Pileup is missing from the Play Approved browser");
             var expectedApproved = new[]
             {
                 "castle", StandardMapId, "tidal-circuit", "fossil-basin", "mode-tycoon",
@@ -223,7 +223,13 @@ namespace DeadlyJenga.DevTools.Editor
                 "The normal Play Approved browser contains only the current nine maps");
             var renamedMaps = new[]
             {
-                (Id: "castle", Title: "Pileup"),
+                (Id: "castle", Title: "Cargo"),
+                (Id: StandardMapId, Title: "Pileup"),
+                (Id: "tidal-circuit", Title: "Obstacle Circuit"),
+                (Id: "mode-tycoon", Title: "Waterpark"),
+                (Id: "mode-needlefrost-keep", Title: "Ice Castle"),
+                (Id: "mode-shrine-city", Title: "Bushido"),
+                (Id: "mode-gingerbread-kingdom", Title: "Gingerbread Kingdom"),
                 (Id: "mode-twin-caldera", Title: "Ragnarok"),
                 (Id: "fossil-basin", Title: "Extinction Event"),
                 (Id: "mode-walled-castle", Title: "Castle"),
