@@ -151,6 +151,7 @@ namespace DeadlyJenga.CandyPlayers
         bool BuildFoundry(Transform root,EquipmentKind kind)
         {
             if (kind == EquipmentKind.Dagger && DaggerV2Preview && TryBuildDaggerV2(root)) return true;
+            if (kind == EquipmentKind.CompactSidearm && TryBuildJawbreaker(root)) return true;
             if (kind == EquipmentKind.GrenadeLauncher &&
                 TryBuildReviewedWeapon(root, kind, "SugarCorpsLauncher", SugarCorpsLauncherParts)) return true;
             if (kind == EquipmentKind.SawStaff &&

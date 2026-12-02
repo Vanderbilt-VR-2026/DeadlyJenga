@@ -8,6 +8,7 @@ using DeadlyJenga.Core;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 using Object = UnityEngine.Object;
 
 namespace DeadlyJenga.DevTools.Editor
@@ -20,7 +21,15 @@ namespace DeadlyJenga.DevTools.Editor
     [InitializeOnLoad]
     public static class GingerbreadMatchFlowChecks
     {
-        const string Key = "GingerbreadMatchFlowChecks", MapId = "mode-gingerbread-kingdom", Folder = "Logs/Captures/GingerbreadMatchFlow";
+        const string Key = "GingerbreadMatchFlowChecks", MapId = "mode-gingerbread-kingdom";
+        static bool Imported => SessionState.GetBool(Key + "Import", true);
+        static bool VisualOnly => SessionState.GetBool(Key + "VisualOnly", false);
+        static bool RenderAudit => SessionState.GetBool(Key + "RenderAudit", false);
+        static bool UseProductionDefault => SessionState.GetBool(Key + "UseProductionDefault", false);
+        static string Folder => RenderAudit ? "Logs/Captures/GingerbreadRenderAudit"
+            : UseProductionDefault ? "Logs/Captures/GingerbreadPlayableTown"
+            : !Imported ? "Logs/Captures/GingerbreadStandardReference"
+            : VisualOnly ? "Logs/Captures/GingerbreadImportedReference" : "Logs/Captures/GingerbreadMatchFlow";
         const int ExpectedBodies = 457;
         static int errors; static bool failed;
         static Camera camera;
@@ -28,11 +37,26 @@ namespace DeadlyJenga.DevTools.Editor
 
         static GingerbreadMatchFlowChecks() { EditorApplication.playModeStateChanged += State; }
 
-        public static void Run()
+        public static void Run() => RunLayout(true);
+
+        public static void RunPlayableTown() => RunLayout(true, useProductionDefault: true);
+
+        public static void RunImportedReference() => RunLayout(true, visualOnly: true);
+
+        public static void RunStandardReference() => RunLayout(false);
+
+        public static void RunRenderAudit() => RunLayout(false, renderAudit: true);
+
+        static void RunLayout(bool imported, bool visualOnly = false, bool renderAudit = false, bool useProductionDefault = false)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Start in Edit Mode");
+            SessionState.SetBool(Key + "Import", imported);
+            SessionState.SetBool(Key + "VisualOnly", visualOnly);
+            SessionState.SetBool(Key + "RenderAudit", renderAudit);
+            SessionState.SetBool(Key + "UseProductionDefault", useProductionDefault);
             Directory.CreateDirectory(Folder);
-            File.WriteAllText(Report, "Gingerbread Kingdom (Blender physics import) normal match flow: Lobby.unity -> match settings -> Game.unity round\n");
+            var layout = imported ? "Blender physics import" : "default playable layout";
+            File.WriteAllText(Report, $"Gingerbread Kingdom ({layout}): Lobby.unity -> match settings -> Game.unity round\n");
             SessionState.SetBool(Key, true);
             SessionState.SetBool(Key + "FromLobby", MatchSetup.FromLobby);
             SessionState.SetBool(Key + "Local", MatchSetup.StartLocalSession);
@@ -47,13 +71,14 @@ namespace DeadlyJenga.DevTools.Editor
             if (state == PlayModeStateChange.EnteredPlayMode)
             {
                 errors = 0; failed = false; Application.logMessageReceived += Log;
-                // The test switch: Game.unity builds Gingerbread from the Blender physics files instead of the authored town.
-                GingerbreadKingdom.UseBlenderPhysicsTown = true;
+                SessionState.SetBool(Key + "PriorLayoutSelection", GingerbreadKingdom.UseBlenderPhysicsTown);
+                if (!UseProductionDefault)
+                    GingerbreadKingdom.UseBlenderPhysicsTown = Imported;
                 var go = new GameObject("Gingerbread match flow driver"); Object.DontDestroyOnLoad(go);
                 go.AddComponent<GingerbreadMatchFlowDriver>().StartCoroutine(Guard());
             }
             if (state != PlayModeStateChange.EnteredEditMode) return;
-            GingerbreadKingdom.UseBlenderPhysicsTown = false;
+            GingerbreadKingdom.UseBlenderPhysicsTown = SessionState.GetBool(Key + "PriorLayoutSelection", true);
             SessionState.SetBool(Key, false); Application.logMessageReceived -= Log;
             MatchSetup.FromLobby = SessionState.GetBool(Key + "FromLobby", false);
             MatchSetup.StartLocalSession = SessionState.GetBool(Key + "Local", false);
@@ -112,7 +137,7 @@ namespace DeadlyJenga.DevTools.Editor
             Line($"TIME {label} game={g:F1}s real={r:F1}s speed={(r > 0 ? g / r : 0):F2}x");
         }
 
-        static GingerbreadKingdom Map() { var m = Services.World as GingerbreadKingdom; return m && m.BuiltFromBlender && m.Blocks.Count > 0 ? m : null; }
+        static GingerbreadKingdom Map() { var m = Services.World as GingerbreadKingdom; return m && m.BuiltFromBlender == Imported && m.Blocks.Count > 0 ? m : null; }
         // Alive = present, active and (when it has health) above zero health.
         static bool AliveNow(IPlayableCharacter p) => NetworkActors.Alive(p) && p.gameObject.activeInHierarchy && (!(p.gameObject.GetComponent<IDamageable>() is IDamageable d) || d.Health > 0);
         static IEnumerable<GingerbreadPiece> Pieces(GingerbreadKingdom map) => map.Blocks.Where(b => b).Select(b => b.GetComponent<GingerbreadPiece>()).Where(p => p);
@@ -154,11 +179,17 @@ namespace DeadlyJenga.DevTools.Editor
             for (until = Time.realtimeSinceStartup + 120; !(map = Map()) && Time.realtimeSinceStartup < until;) yield return null;
             Timed("launch to built map");
             Line($"IMPORT UseBlenderPhysicsTown={GingerbreadKingdom.UseBlenderPhysicsTown} BuiltFromBlender={(map ? map.BuiltFromBlender : false)} bodies={(map ? map.Blocks.Count : 0)} map={MatchSetup.MapId} layout={(map ? map.SaveLayout() : "none")}");
-            Check(map && map.Blocks.Count == ExpectedBodies, $"Game.unity builds Gingerbread from the lobby choice with the Blender import ({ExpectedBodies} bodies)");
+            Check(map, "Game.unity builds the requested Gingerbread layout");
+            if (Imported)
+                Check(map.Blocks.Count == ExpectedBodies, $"Blender import has {ExpectedBodies} bodies");
+            else
+                Check(map.SaveLayout() == "gingerbread-kingdom-v2", "Game.unity selected the default Gingerbread layout");
             for (until = Time.realtimeSinceStartup + 60; session.Modes.Frame.phase != RoundPhase.Playing && Time.realtimeSinceStartup < until;) yield return null;
             Check(session.Modes.Frame.phase == RoundPhase.Playing, $"A real {session.Modes.Rules.mode} round is playing");
             session.SetMenu(false); if (session.Social != null) session.Social.VoiceEnabled = false;
             camera = new GameObject("Gingerbread match camera").AddComponent<Camera>();
+            camera.allowHDR = true;
+            camera.GetUniversalAdditionalCameraData().renderPostProcessing = true;
             camera.enabled = false; camera.farClipPlane = 500; camera.nearClipPlane = .05f;
             int jointsStart = map.GetComponentsInChildren<FixedJoint>().Length;
             Line($"MATCH mode={session.Modes.Rules.mode} bodies={map.Blocks.Count} joints={jointsStart} starting overlaps ignored={map.StartingOverlapCount} bots={session.SurvivorBots?.Members?.Count() ?? 0}");
@@ -168,11 +199,48 @@ namespace DeadlyJenga.DevTools.Editor
             var standTravel = map.Blocks.Select((b, i) => (d: Vector3.Distance(b.position, standStart[i]), drop: standStart[i].y - b.position.y)).ToList();
             int standJoints = map.GetComponentsInChildren<FixedJoint>().Length;
             Line($"STAND dropped>0.5m={standTravel.Count(t => t.drop > .5f)} maxTravel={standTravel.Max(t => t.d):F3}m joints={standJoints} of {jointsStart}");
-            Check(standTravel.Count(t => t.drop > .5f) == 0 && standTravel.Max(t => t.d) < 1 && standJoints >= jointsStart * .97f,
-                "Town stands untouched for 10 game s in the round (no body drops 0.5 m, max travel under 1 m, 97% of glue kept)");
+            bool settled = standTravel.Count(t => t.drop > .5f) == 0 &&
+                standTravel.Max(t => t.d) < 1 && standJoints >= jointsStart * .97f;
+            const string StandCheck = "Town stands untouched for 10 game s in the round (no body drops 0.5 m, max travel under 1 m, 97% of glue kept)";
+            if (!VisualOnly) Check(settled, StandCheck);
             Materials(map);
-            Views(map, "intact");
+            if (!Imported)
+            {
+                var playerCamera = session.Player.ViewCamera;
+                Check(playerCamera, "The default map has a live survivor camera");
+                if (!RenderAudit)
+                {
+                    Overview("10-standard-overview");
+                    Shot("11-standard-player-eye", playerCamera.transform.position, new Vector3(0, 3, -8), 65);
+                    Shot("12-standard-clock-court", new Vector3(-4.4f, 1.6f, -8), new Vector3(0, 2, -8), 70);
+                }
+                CheckDefaultClockCourt(map);
+            }
+            else Views(map, "intact");
             SpillCount(map, "intact");
+            if (VisualOnly || !Imported)
+            {
+                var ground = map.GetComponentsInChildren<MeshRenderer>();
+                Check(ground.Any(r => r.name == "Ground window spill" && r.enabled && r.sharedMaterial.shader.isSupported),
+                    "The Gingerbread ground pools render with a supported shader");
+                Check(ground.Any(r => r.sharedMaterials.Any(m => m && m.name == "Moonlit Snow" &&
+                        m.mainTexture && m.mainTexture.name == "Moonlit snow surface")),
+                    "The Moonlit Sugar snow surface is assigned on the selected map layout");
+                var windowField = Shader.GetGlobalTexture("_KingdomWindowField") as Texture3D;
+                var surfaceShader = Shader.Find("DeadlyJenga/Gingerbread Kingdom/Surface");
+                Check(windowField && Shader.GetGlobalFloat("_KingdomWindowStrength") > 0 &&
+                    surfaceShader && surfaceShader.isSupported && !ShaderUtil.ShaderHasError(surfaceShader),
+                    "The Gingerbread surface shader and directional window field loaded");
+                CheckFinishMaps(ground, map.SafeSpawnPoint());
+                CheckWinterSky();
+            }
+            if (RenderAudit) yield return AuditRenderTiers(map, session.Player.ViewCamera.transform.position);
+            if (VisualOnly)
+            {
+                // An unstable piece still fails the fixture, but retain the frames for art review.
+                Check(settled, StandCheck);
+                yield break;
+            }
 
             // 3. Spawn where the round put the survivor, then a fall onto the lethal snow floor and the respawn.
             float water = map.WaterHeight(map.Center);
@@ -182,6 +250,16 @@ namespace DeadlyJenga.DevTools.Editor
             Check(AliveNow(player) && spawned.y > water + .2f && spawnOnFloor,
                 $"Survivor spawns alive on a floor ({spawned} on {spawnFloor})");
             Begin(); yield return FallAndRespawn(session, map, water); Timed("elimination and respawn");
+
+            if (!Imported)
+            {
+                int bodies = map.Blocks.Count;
+                int revision = map.Revision;
+                map.Rebuild();
+                Check(!map.BuiltFromBlender && map.Blocks.Count == bodies && map.Revision == revision + 1,
+                    "Reset rebuilds the default layout with the same body count");
+                yield break;
+            }
 
             // 4. Collapse through gameplay forces: hand pulls on Big Ben's supports, blaster volleys up both towers,
             // then the round's own Earthquake from the disasters menu.
@@ -320,7 +398,20 @@ namespace DeadlyJenga.DevTools.Editor
         static void SpillCount(GingerbreadKingdom map, string label)
         {
             var lights = map.GetComponentsInChildren<Light>(true).Where(l => l.type == LightType.Point).ToList();
-            Line($"SPILL {label}: point lights={lights.Count} enabled={lights.Count(l => l.enabled && l.gameObject.activeInHierarchy)} (desktop; VR cap is lower)");
+            int pools = map.GetComponentsInChildren<MeshRenderer>().Count(r => r.name == "Ground window spill" && r.enabled);
+            Line($"SPILL {label}: point lights={lights.Count} enabled={lights.Count(l => l.enabled && l.gameObject.activeInHierarchy)} ground pools={pools} (desktop)");
+        }
+
+        static void CheckDefaultClockCourt(GingerbreadKingdom map)
+        {
+            var clock = map.transform.Find("Sugar valley/Clock Court | Gingerbread Big Ben");
+            Check(clock && clock.GetComponentInChildren<MeshFilter>(), "Default Clock Court tower renders");
+            foreach (var direction in new[] { clock.right, clock.forward })
+            {
+                var center = clock.position + clock.up * .85f;
+                Check(!Physics.Raycast(center - direction * 2.25f, direction, 4.5f, ~0, QueryTriggerInteraction.Ignore),
+                    "Clock Court remains clear along " + direction);
+            }
         }
 
         static void Materials(GingerbreadKingdom map)
@@ -328,7 +419,124 @@ namespace DeadlyJenga.DevTools.Editor
             var renderers = map.GetComponentsInChildren<MeshRenderer>();
             int bad = renderers.Count(r => r.sharedMaterials.Any(m => !m || !m.shader || !m.shader.isSupported || m.shader.name.Contains("Error")));
             int empty = map.GetComponentsInChildren<MeshFilter>().Count(f => !f.sharedMesh || f.sharedMesh.vertexCount == 0);
-            Check(renderers.Length > 900 && bad == 0 && empty == 0, $"rendered materials in the match: {renderers.Length} renderers, {bad} bad materials, {empty} empty meshes");
+            Check(renderers.Length > (Imported ? 900 : 0) && bad == 0 && empty == 0, $"rendered materials in the match: {renderers.Length} renderers, {bad} bad materials, {empty} empty meshes");
+        }
+
+        static IEnumerator AuditRenderTiers(GingerbreadKingdom map, Vector3 survivorEye)
+        {
+            var desktop = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(ProjectPath.Find("PC_RPAsset.asset"));
+            var mobile = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(ProjectPath.Find("Mobile_RPAsset.asset"));
+            Check(desktop && mobile, "Both shipping render pipeline assets are available");
+            var oldPipeline = QualitySettings.renderPipeline;
+            try
+            {
+                foreach (var (tier, pipeline) in new[] { ("desktop", desktop), ("mobile", mobile) })
+                {
+                    QualitySettings.renderPipeline = pipeline;
+                    yield return null;
+                    Check(UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline == pipeline, "The " + tier + " pipeline is active");
+                    var data = camera.GetUniversalAdditionalCameraData();
+                    bool desktopTier = pipeline == desktop;
+                    camera.allowHDR = desktopTier && pipeline.supportsHDR;
+                    data.renderPostProcessing = desktopTier;
+                    Line($"RENDER {tier} api={SystemInfo.graphicsDeviceType} target={EditorUserBuildSettings.activeBuildTarget} hdr={camera.allowHDR} stereo={camera.stereoEnabled}");
+                    Materials(map);
+                    CheckWinterSky();
+                    Overview("audit-" + tier + "-overview");
+                    Shot("audit-" + tier + "-survivor", survivorEye, new Vector3(0, 3, -8), 65);
+                    Shot("audit-" + tier + "-clock-court", new Vector3(-4.4f, 1.6f, -8), new Vector3(0, 2, -8), 70);
+                    foreach (string view in new[] { "overview", "survivor", "clock-court" })
+                        AuditPixels("audit-" + tier + "-" + view);
+                }
+            }
+            finally
+            {
+                QualitySettings.renderPipeline = oldPipeline;
+            }
+        }
+
+        static void AuditPixels(string view)
+        {
+            var image = new Texture2D(2, 2);
+            try
+            {
+                Check(image.LoadImage(File.ReadAllBytes(Path.Combine(Folder, view + ".png"))), view + " rendered a readable frame");
+                var pixels = image.GetPixels32();
+                int pink = 0, white = 0, dark = 0;
+                foreach (var c in pixels)
+                {
+                    if (c.r >= 248 && c.b >= 248 && c.g <= 12) pink++;
+                    if (c.r >= 249 && c.g >= 249 && c.b >= 249) white++;
+                    if (c.r <= 8 && c.g <= 8 && c.b <= 8) dark++;
+                }
+                float count = pixels.Length;
+                Line($"PIXELS {view} pink={pink / count:P3} clippedWhite={white / count:P3} nearBlack={dark / count:P3}");
+                Check(pink / count < .0005f && white / count < .18f && dark / count < .65f,
+                    view + " shows no pink shader coverage, broad whiteout, or missing frame");
+            }
+            finally
+            {
+                Object.Destroy(image);
+            }
+        }
+
+        static void CheckWinterSky()
+        {
+            var sky = RenderSettings.skybox;
+            Check(sky && sky.IsKeywordEnabled("_WINTER_MOUNTAINS") && !ShaderUtil.ShaderHasError(sky.shader),
+                "The Gingerbread mountain skybox is active and its shader compiled");
+            int expected = EditorUserBuildSettings.activeBuildTarget == BuildTarget.Android ? 2048 : 4096;
+            foreach (var (slot, aspect) in new[] { ("_MountainPanorama", 2), ("_NightPanorama", 2), ("_MoonFace", 1) })
+            {
+                var texture = sky.GetTexture(slot);
+                var importer = AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(texture)) as TextureImporter;
+                Check(texture && importer, slot + " is bound");
+                importer.GetSourceTextureWidthAndHeight(out int width, out int height);
+                Line($"SKY {slot} source={width}x{height} editor={texture.width}x{texture.height} target={EditorUserBuildSettings.activeBuildTarget}");
+                Check(width == 4096 && height == 4096 / aspect && texture.width == expected && texture.height == expected / aspect,
+                    slot + " loads at the target resolution");
+            }
+        }
+
+        static void CheckFinishMaps(MeshRenderer[] renderers, Vector3 spawn)
+        {
+            var surfaces = renderers.SelectMany(r => r.sharedMaterials).Where(m => m).Distinct().ToArray();
+            foreach (string finish in new[] { "Moonlit Roof Tile", "Moonlit Icing", "Moonlit Biscuit", "Cherry Hard Candy" })
+            {
+                var material = surfaces.FirstOrDefault(m => m.name == finish);
+                Check(material, finish + " is bound to visible geometry");
+                if (!material) continue;
+                foreach (string slot in new[] { "_BaseMap", "_BumpMap" })
+                {
+                    var texture = material.GetTexture(slot);
+                    var path = AssetDatabase.GetAssetPath(texture);
+                    var importer = AssetImporter.GetAtPath(path) as TextureImporter;
+                    Check(importer && texture, finish + " has a texture in " + slot);
+                    if (!importer || !texture) continue;
+                    importer.GetSourceTextureWidthAndHeight(out int width, out int height);
+                    int Target(string platform)
+                    {
+                        var settings = importer.GetPlatformTextureSettings(platform);
+                        return settings.overridden ? settings.maxTextureSize : importer.GetDefaultPlatformTextureSettings().maxTextureSize;
+                    }
+                    int pc = Target("Standalone"), android = Target("Android");
+                    File.AppendAllText(Report, $"TEXTURE {finish} {slot} {System.IO.Path.GetFileName(path)} " +
+                        $"source={width}x{height} editor={texture.width}x{texture.height} " +
+                        $"editorTarget={EditorUserBuildSettings.activeBuildTarget} standaloneCap={pc} androidCap={android}\n");
+                    int target = EditorUserBuildSettings.activeBuildTarget == BuildTarget.Android ? android : pc;
+                    Check(width == 4096 && height == 4096 && pc == 4096 && android == 1024 &&
+                        texture.width == target && texture.height == target, finish + " imports its authored 4K " + slot + " at the target tier");
+                }
+            }
+
+            var roof = renderers.Where(r => r.sharedMaterials.Any(m => m && m.name == "Moonlit Roof Tile"))
+                .OrderBy(r => (r.bounds.center - spawn).sqrMagnitude).FirstOrDefault();
+            if (!roof) return;
+            var center = roof.bounds.center;
+            var direction = Vector3.ProjectOnPlane(spawn - center, Vector3.up).normalized;
+            var eye = center + direction * Mathf.Max(5.5f, roof.bounds.extents.magnitude + 2);
+            eye.y = spawn.y + 1.6f;
+            Shot(Imported ? "14-intact-roof-material" : "13-standard-roof-material", eye, center, 54);
         }
 
         static void Shot(string name, Vector3 eye, Vector3 look, float fov)
@@ -344,11 +552,19 @@ namespace DeadlyJenga.DevTools.Editor
             var view = Services.Session?.ActiveCamera; if (view) roots.Add(view.transform.root);
             // Anything else right in front of the lens (the menu panel) is hidden too.
             var near = Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None).Where(r => r.bounds.SqrDistance(eye) < 16);
-            var frames = roots.SelectMany(t => t.GetComponentsInChildren<Renderer>()).Concat(near)
+            var pickups = VisualOnly
+                ? Object.FindObjectsByType<DeadlyJenga.Presentation.CandyEquipmentView>(FindObjectsSortMode.None)
+                    .SelectMany(p => p.GetComponentsInChildren<Transform>())
+                    .Where(t => t.name.StartsWith("Visual - ", System.StringComparison.Ordinal) &&
+                        t.name.EndsWith(" pickup", System.StringComparison.Ordinal))
+                    .SelectMany(t => t.GetComponentsInChildren<Renderer>())
+                : Enumerable.Empty<Renderer>();
+            var frames = roots.SelectMany(t => t.GetComponentsInChildren<Renderer>()).Concat(near).Concat(pickups)
                 .Where(r => r.enabled && !r.GetComponentInParent<GingerbreadKingdom>()).Distinct().ToList();
             foreach (var c in canvases) c.enabled = false;
             foreach (var r in frames) r.enabled = false;
-            try { MapLiveCapture.RenderNow(camera, 1440, 960, path); }
+            int width = RenderAudit ? 1440 : VisualOnly || !Imported ? 3840 : 1440;
+            try { MapLiveCapture.RenderNow(camera, width, width * 2 / 3, path); }
             finally { foreach (var c in canvases) if (c) c.enabled = true; foreach (var r in frames) if (r) r.enabled = true; }
             Debug.Log("CAPTURE FILE " + path);
         }
@@ -362,6 +578,11 @@ namespace DeadlyJenga.DevTools.Editor
             Shot(n + "2-" + label + "-path-to-castle", new Vector3(2, 1.7f, -14), new Vector3(7, 5, 22), 70);
             // A lit window at player height: the window piece nearest the street spawn, seen from 5 m.
             var spawn = map.SafeSpawnPoint();
+            if (VisualOnly)
+            {
+                var horizonEye = spawn + Vector3.up * 1.6f;
+                Shot("15-intact-mountain-horizon", horizonEye, horizonEye + new Vector3(-.55f, .10f, -1), 70);
+            }
             var window = map.GetComponentsInChildren<MeshRenderer>()
                 .Where(r => r.sharedMaterials.Any(m => m && m.name.Contains("amber")))
                 .OrderBy(r => Vector3.Distance(r.bounds.center, spawn)).FirstOrDefault();

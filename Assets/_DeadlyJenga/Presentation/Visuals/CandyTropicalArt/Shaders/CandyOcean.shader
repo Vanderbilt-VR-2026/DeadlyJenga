@@ -13,6 +13,7 @@ Shader "Candy Tropical/Ocean"
         _Glints("Sun sparkle",Range(0,1))=.3
         [HideInInspector] _TycoonDayFinish("Tycoon daylight finish",Float)=0
         _Shine("Candy gloss",Range(0,1))=.85
+        _SurfaceCalm("Reflection ripple damping",Range(0,1))=0
         _FoamStrength("Gentle crest foam",Range(0,1))=.2
         _WaveHeight("Wave height (metres)",Range(0,.5))=.32
         _WaveSpeed("Rolling wave speed",Range(0,2))=.9
@@ -68,6 +69,7 @@ Shader "Candy Tropical/Ocean"
             float4x4 _CoastReflectionVP;
             float3 _CoastSun;
             float _RippleScale,_Speed,_Glints,_Shine,_FoamStrength,_TycoonDayFinish;
+            float _SurfaceCalm;
             float4 _SurgeOrigin, _SurgeDirection;
             float _SurgeWidth, _SurgeDepth, _SurgeHeight;
             float _WaveHeight,_WaveSpeed,_WaveChop,_WaveExtent,_Submersion,_SandTop,_SandDepth,_Plateau,_WaterHeight,_HasTerrain,_CoastalDetail;
@@ -348,7 +350,8 @@ Shader "Candy Tropical/Ocean"
                     float2 shape=float2(cos(waveA)*(1-smoothstep(.26,1.8,fwidth(waveA))),cos(waveB)*(1-smoothstep(.26,1.8,fwidth(waveB))));
                     slope+=shape*.098*(1-smoothstep(190,490,distanceToEye))*lerp(.27,1,deep);
                 }
-                float3 n=normalize(i.normal+float3(slope.x,0,slope.y));
+                slope*=lerp(1,.31,_SurfaceCalm);
+                float3 n=normalize(lerp(i.normal,float3(0,1,0),_SurfaceCalm*.65)+float3(slope.x,0,slope.y));
                 float3 view=normalize(_WorldSpaceCameraPos-i.world);Light light=GetMainLight();
                 if(r<1.4)light.shadowAttenuation=MainLightRealtimeShadow(TransformWorldToShadowCoord(i.world));
                 float fresnel=.025+.975*pow(1-saturate(dot(n,view)),5);
@@ -364,7 +367,7 @@ Shader "Candy Tropical/Ocean"
                 {
                     float face=dot(slope,normalize(view.xz+float2(.0001,0)));
                     float sheen=smoothstep(.035,.14,face)*(1-smoothstep(.32,.66,abs(view.y)));
-                    float brightCrest=smoothstep(.78,1.3,crest);
+                    float brightCrest=smoothstep(.78,1.3,crest)*(1-.8*_SurfaceCalm);
                     color*=1+crest*.058*deep;
                     color+=sky*(sheen*(.055+.05*fresnel)+brightCrest*.025)*_Shine*deep;
                     spec+=pow(nh,20)*_Glints*.13;

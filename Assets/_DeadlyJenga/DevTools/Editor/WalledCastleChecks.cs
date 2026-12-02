@@ -28,13 +28,17 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
-        public static void Run()
+        public static void Run() => Start(false);
+        public static void CapturePalette() => Start(true);
+
+        static void Start(bool paletteOnly)
         {
             var setup = EditorSceneManager.GetSceneManagerSetup();
             if (setup.Any(s => s.isLoaded && SceneManager.GetSceneByPath(s.path).isDirty))
                 throw new InvalidOperationException("The open scene has unsaved work.");
             SessionState.SetString(Key+"Scenes", JsonUtility.ToJson(new Setup { scenes=setup }));
             SessionState.SetBool(Key, true);
+            SessionState.SetBool(Key+"PaletteOnly", paletteOnly);
             SessionState.SetInt(Key+"Code", 0);
             File.WriteAllText(Report, "Walled Castle / Game.unity / solo Demo\n");
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
@@ -61,6 +65,7 @@ namespace DeadlyJenga.DevTools.Editor
                     EditorApplication.delayCall += () => new GameObject(Key).AddComponent<CastleVariantDriver>().StartCoroutine(Guard());
                 if (state != PlayModeStateChange.EnteredEditMode) return;
                 SessionState.EraseBool(Key);
+                SessionState.EraseBool(Key+"PaletteOnly");
                 var setup = JsonUtility.FromJson<Setup>(SessionState.GetString(Key+"Scenes","")).scenes;
                 if (setup.Any(s => s.isLoaded && s.isActive)) EditorSceneManager.RestoreSceneManagerSetup(setup);
                 else EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -116,38 +121,6 @@ namespace DeadlyJenga.DevTools.Editor
             Check(bodies.Length == layout.Count && bodies.All(b => !b.isKinematic && b.useGravity),
                 "Dynamic bodies "+bodies.Length+" / colliders "+map.GetComponentsInChildren<Collider>().Length);
             int Index(Vector3 p) => Enumerable.Range(0,layout.Count).OrderBy(i=>(layout[i].Position-p).sqrMagnitude).First();
-            var routes = new Travel();
-            BotObjectives.Current = routes;
-            var journeys = new[] {
-                (new Vector3(0,0,-37.7f),new Vector3(0,.9f,-34.55f)),
-                (new Vector3(-20.7f,0,-16.6f),new Vector3(-20.3f,3,-24.8f)),
-                (new Vector3(20.7f,0,-16.6f),new Vector3(20.7f,3,-25.6f)),
-                (new Vector3(0,0,-18.8f),new Vector3(0,.9f,-13)),
-                (new Vector3(24f,12.08f,-12f),new Vector3(24f,12.0f,3f)),
-                (new Vector3(3.9f,12.0f,17.5f),new Vector3(5.0f,14.1f,14.1f)),
-            };
-            var bots = new List<CastleBotBrain>();
-            for (int i=0;i<journeys.Length;i++)
-            {
-                var bot = session.SurvivorBots.SpawnOne().GetComponent<CastleBotBrain>();
-                bots.Add(bot);
-                bot.Motor.Teleport(World(journeys[i].Item1)+Vector3.up*.08f,Quaternion.identity);
-                routes.tasks[bot.gameObject] = new BotObjective { id="castle-route-"+i,kind=BotObjectiveKind.Travel,
-                    position=World(journeys[i].Item2), radius=.65f, priority=3 };
-            }
-            bool[] reached = new bool[bots.Count];
-            var frameTimes = new List<float>();
-            float start = Time.fixedTime;
-            while (Time.fixedTime < start + 18)
-            {
-                frameTimes.Add(Time.unscaledDeltaTime * 1000);
-                for(int i=0;i<bots.Count;i++)
-                    if (Vector3.Distance(bots[i].transform.position,World(journeys[i].Item2))<1 && bots[i].Motor.Grounded) reached[i]=true;
-                yield return null;
-            }
-            frameTimes.Sort();
-            if (frameTimes.Count > 0)
-                File.AppendAllText(Report,$"Desktop traffic: {frameTimes.Count} frames, p50 {frameTimes[frameTimes.Count/2]:F2}ms, p95 {frameTimes[(frameTimes.Count-1)*95/100]:F2}ms, {bodies.Count(b=>!b.IsSleeping())} awake.\n");
             IEnumerator Shot(string name, Vector3 eye, Vector3 target, float fov)
             {
                 var go = new GameObject("Walled Castle review camera");
@@ -191,6 +164,49 @@ namespace DeadlyJenga.DevTools.Editor
                     UnityEngine.Object.Destroy(rt);
                 }
             }
+            if (SessionState.GetBool(Key+"PaletteOnly", false))
+            {
+                for (int i = 0; i < 12; i++)
+                    yield return new WaitForFixedUpdate();
+                Check(map.foundation && map.foundation.TryGetComponent<Collider>(out var ground) &&
+                    ground.bounds.max.y - map.WaterHeight(map.transform.position) >= .45f,
+                    "Foundation is above calm water with wave clearance");
+                yield return Shot("palette-overview",new(12,48,-85),new(0,5,0),42);
+                yield break;
+            }
+
+            var routes = new Travel();
+            BotObjectives.Current = routes;
+            var journeys = new[] {
+                (new Vector3(0,0,-37.7f),new Vector3(0,.9f,-34.55f)),
+                (new Vector3(-20.7f,0,-16.6f),new Vector3(-20.3f,3,-24.8f)),
+                (new Vector3(20.7f,0,-16.6f),new Vector3(20.7f,3,-25.6f)),
+                (new Vector3(0,0,-18.8f),new Vector3(0,.9f,-13)),
+                (new Vector3(24f,12.08f,-12f),new Vector3(24f,12.0f,3f)),
+                (new Vector3(3.9f,12.0f,17.5f),new Vector3(5.0f,14.1f,14.1f)),
+            };
+            var bots = new List<CastleBotBrain>();
+            for (int i=0;i<journeys.Length;i++)
+            {
+                var bot = session.SurvivorBots.SpawnOne().GetComponent<CastleBotBrain>();
+                bots.Add(bot);
+                bot.Motor.Teleport(World(journeys[i].Item1)+Vector3.up*.08f,Quaternion.identity);
+                routes.tasks[bot.gameObject] = new BotObjective { id="castle-route-"+i,kind=BotObjectiveKind.Travel,
+                    position=World(journeys[i].Item2), radius=.65f, priority=3 };
+            }
+            bool[] reached = new bool[bots.Count];
+            var frameTimes = new List<float>();
+            float start = Time.fixedTime;
+            while (Time.fixedTime < start + 18)
+            {
+                frameTimes.Add(Time.unscaledDeltaTime * 1000);
+                for(int i=0;i<bots.Count;i++)
+                    if (Vector3.Distance(bots[i].transform.position,World(journeys[i].Item2))<1 && bots[i].Motor.Grounded) reached[i]=true;
+                yield return null;
+            }
+            frameTimes.Sort();
+            if (frameTimes.Count > 0)
+                File.AppendAllText(Report,$"Desktop traffic: {frameTimes.Count} frames, p50 {frameTimes[frameTimes.Count/2]:F2}ms, p95 {frameTimes[(frameTimes.Count-1)*95/100]:F2}ms, {bodies.Count(b=>!b.IsSleeping())} awake.\n");
             yield return Shot("01-wide",new(12,48,-85),new(0,5,0),42);
             yield return Shot("02-street",new(-12.8f,1.3f,-21),new(-12,4,4),68);
             yield return Shot("03-rampart",new(24,10.3f,-22),new(24,9.6f,21),72);

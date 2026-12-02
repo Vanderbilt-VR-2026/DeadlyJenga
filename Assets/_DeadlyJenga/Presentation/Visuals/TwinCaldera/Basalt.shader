@@ -1,50 +1,187 @@
 Shader "DeadlyJenga/Caldera/Basalt"
 {
- SubShader
- {
-  Tags { "RenderType"="Opaque" "RenderPipeline"="UniversalPipeline" }
-  Pass
-  {
-   HLSLPROGRAM
-   #pragma vertex vert
-   #pragma fragment frag
-   #pragma multi_compile_instancing
-   #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-   #include "CalderaNoise.cginc"
-   struct Input { float4 vertex:POSITION; float3 normal:NORMAL; float2 kind:TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
-   struct Data { float4 pos:SV_POSITION; float3 stone:TEXCOORD0; float3 normal:TEXCOORD1; float3 world:TEXCOORD2; float kind:TEXCOORD3; UNITY_VERTEX_OUTPUT_STEREO };
-   Data vert(Input v)
-   {
-    UNITY_SETUP_INSTANCE_ID(v); Data o; UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-    o.world=TransformObjectToWorld(v.vertex.xyz); o.pos=TransformWorldToHClip(o.world);
-    o.stone=v.vertex.xyz*float3(length(unity_ObjectToWorld._m00_m10_m20),length(unity_ObjectToWorld._m01_m11_m21),length(unity_ObjectToWorld._m02_m12_m22));
-    o.normal=TransformObjectToWorldNormal(v.normal);o.kind=v.kind.x;return o;
-   }
-   half4 frag(Data i):SV_Target
-   {
-    float3 n=normalize(i.normal);
-    float2 p=float2(i.stone.x+i.stone.z*.63,i.stone.y+i.stone.z*.84-i.stone.x*.18);
-    float grain=strata(p*2.8); float layers=strata(p*float2(.45,1.6));
-    float shade=saturate(dot(n,normalize(float3(-.48,.84,-.54)))*.55+.5);
-    // Rock kind from the mesh: 0 plum basalt, 1 blue-grey columns, 2 pale tuff,
-    // 3 obsidian glass, 4 rust scoria, 5 magma-veined boulder.
-    float3 dark=float3(.023,.011,.035), lit=float3(.29,.125,.21); float veins=1, glow=1;
-    if(i.kind>.5&&i.kind<1.5){dark=float3(.020,.024,.032);lit=float3(.23,.25,.29);veins=.35;glow=.7;}
-    else if(i.kind<2.5&&i.kind>1.5){dark=float3(.10,.085,.07);lit=float3(.56,.49,.40);veins=.12;glow=.45;}
-    else if(i.kind<3.5&&i.kind>2.5){dark=float3(.004,.004,.007);lit=float3(.075,.07,.095);veins=.6;glow=.8;}
-    else if(i.kind<4.5&&i.kind>3.5){dark=float3(.05,.016,.008);lit=float3(.42,.16,.07);veins=.7;glow=1.1;}
-    else if(i.kind>4.5){dark=float3(.015,.008,.006);lit=float3(.17,.07,.05);veins=2.6;glow=1.6;}
-    float3 rock=lerp(dark,lit,shade*(.38+layers*.8));
-    rock*=.62+grain*.8;
-    float fracture=abs(noise2(p*.7+layers*1.2)-.50);
-    float vein=(1-smoothstep(.001,.018,fracture))*smoothstep(.47,.68,layers)*veins;
-    float heat=(.18+1.3*exp(-max(0,i.world.y)*.17)+.6*saturate(-n.y))*glow;
-    rock+=heat*(float3(.24,.036,.004)*(1-shade)+vein*float3(1.65,.25,.012));
-    // Obsidian catches a sharp glassy highlight from the sky.
-    if(i.kind>2.5&&i.kind<3.5) rock+=pow(saturate(dot(n,normalize(float3(-.3,.9,-.3)))),24)*float3(.35,.3,.4);
-    return half4(rock,1);
-   }
-   ENDHLSL
-  }
- }
+    Properties
+    {
+        [NoScaleOffset] _RockSurface("Basalt albedo, relief, roughness", 2D) = "gray" {}
+    }
+    SubShader
+    {
+        Tags { "RenderType"="Opaque" "RenderPipeline"="UniversalPipeline" }
+        Pass
+        {
+            Tags { "LightMode"="UniversalForward" }
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma multi_compile_instancing
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "CalderaNoise.cginc"
+
+            TEXTURE2D(_RockSurface);
+            SAMPLER(sampler_RockSurface);
+
+            struct Input
+            {
+                float4 vertex : POSITION;
+                float3 normal : NORMAL;
+                float2 kind : TEXCOORD0;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct Data
+            {
+                float4 pos : SV_POSITION;
+                float3 stone : TEXCOORD0;
+                float3 normal : TEXCOORD1;
+                float3 world : TEXCOORD2;
+                float3 localNormal : TEXCOORD3;
+                float kind : TEXCOORD4;
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            Data vert(Input v)
+            {
+                UNITY_SETUP_INSTANCE_ID(v);
+                Data o;
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                o.world = TransformObjectToWorld(v.vertex.xyz);
+                o.pos = TransformWorldToHClip(o.world);
+                o.stone = v.vertex.xyz * float3(
+                    length(unity_ObjectToWorld._m00_m10_m20),
+                    length(unity_ObjectToWorld._m01_m11_m21),
+                    length(unity_ObjectToWorld._m02_m12_m22));
+                o.normal = TransformObjectToWorldNormal(v.normal);
+                o.localNormal = v.normal;
+                o.kind = v.kind.x;
+                return o;
+            }
+
+            float3 SampleRockSurface(float3 p, float3 n)
+            {
+                // Triplanar weights keep texture scale consistent across leaned fins and cut faces.
+                float3 weights = pow(abs(normalize(n)), 5);
+                weights /= max(.001, dot(weights, float3(1,1,1)));
+                float3 x = SAMPLE_TEXTURE2D(_RockSurface, sampler_RockSurface, p.zy).rgb;
+                float3 y = SAMPLE_TEXTURE2D(_RockSurface, sampler_RockSurface, p.xz).rgb;
+                float3 z = SAMPLE_TEXTURE2D(_RockSurface, sampler_RockSurface, p.xy).rgb;
+                return x * weights.x + y * weights.y + z * weights.z;
+            }
+
+            float3 ReliefNormal(float3 geometric, float3 world, float height, float strength)
+            {
+                float3 dx = ddx(world);
+                float3 dy = ddy(world);
+                float3 tangent = cross(dy, geometric);
+                float3 bitangent = cross(geometric, dx);
+                float area = dot(dx, tangent);
+                float3 gradient = tangent * ddx(height) + bitangent * ddy(height);
+                return normalize(geometric - gradient * sign(area) * strength / max(abs(area), 1e-6));
+            }
+
+            half4 frag(Data i) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+                float3 face = normalize(i.normal);
+                float3 p = i.stone * .43;
+                float3 rock = float3(.087,.059,.083);
+                float fractureHeat = .32;
+                float relief = .17;
+                float roughnessScale = 1;
+                float2 layers = float2(i.stone.x + i.stone.z * .63, i.stone.y);
+                float mineral = noise2(layers * float2(.64,2.2));
+                if (i.kind > 4.5)
+                {
+                    rock = float3(.073,.036,.028);
+                    p *= 1.27;
+                    relief = .23;
+                    fractureHeat = 1.55;
+                }
+                else if (i.kind > 3.5)
+                {
+                    rock = float3(.18,.056,.029);
+                    p *= 2.12;
+                    relief = .28;
+                    roughnessScale = 1.16;
+                    fractureHeat = .37;
+                }
+                else if (i.kind > 2.5)
+                {
+                    rock = float3(.027,.025,.042);
+                    p *= float3(.88,.63,.88);
+                    relief = .052;
+                    roughnessScale = .51;
+                    fractureHeat = .19;
+                }
+                else if (i.kind > 1.5)
+                {
+                    rock = float3(.21,.165,.126);
+                    p *= float3(1.06,1.56,1.06);
+                    relief = .24;
+                    roughnessScale = 1.13;
+                    fractureHeat = .047;
+                }
+                else if (i.kind > .5)
+                {
+                    rock = float3(.065,.078,.114);
+                    p *= float3(1.25,.62,1.25);
+                    relief = .12;
+                    fractureHeat = .097;
+                }
+
+                float3 surface = SampleRockSurface(p, i.localNormal);
+                float3 n = ReliefNormal(face, i.world, surface.g, relief);
+                float roughness = saturate(surface.b * roughnessScale);
+                float growth = noise2(layers * float2(.23,.43) + 14);
+                float exposed = smoothstep(.22,.57,surface.g);
+                float3 albedo = rock * (.32 + surface.r * 1.37) * (.62 + .61 * mineral)
+                    * (.78 + .44 * growth);
+                float3 view = normalize(_WorldSpaceCameraPos - i.world);
+                float3 key = GetMainLight().direction;
+                const float3 horizon = float3(-.35,.079,.935);
+                float shadow = MainLightRealtimeShadow(TransformWorldToShadowCoord(i.world));
+                shadow = lerp(shadow, 1, GetMainLightShadowFade(i.world));
+                float keyLight = saturate(dot(n, key)) * shadow;
+                float skyLight = saturate(n.y * .52 + .48);
+                float meltLight = (.075 + 1.9 * exp(-max(0, i.world.y) * .17))
+                    * saturate(.42 - n.y * .68);
+                meltLight *= .70+.40*noise2(i.world.xz*.057+float2(_Time.y*.026,0));
+                float horizonLight = saturate(dot(n,horizon));
+                float3 light = (float3(.105,.080,.19) + skyLight * float3(.28,.26,.46)) * (.52+.48*exposed)
+                    + keyLight * float3(1.13,.66,.49) + meltLight * float3(2.04,.40,.075)
+                    + horizonLight * float3(.37,.13,.18);
+                float glint = pow(saturate(dot(n, normalize(view + key))), lerp(104,13,roughness));
+                float edge = pow(1-saturate(dot(face,view)),4);
+                float3 reflected = glint * shadow * (.14 - .12 * roughness) * float3(.84,.65,.70)
+                    + (.018 + .042 * (1-roughness)) * edge * light * exposed;
+                float fissure = (1 - smoothstep(.22,.39,surface.g))*smoothstep(.34,.63,mineral);
+                float contact = exp(-max(0,i.world.y) * .74);
+                float heat = fissure * fractureHeat * (.022 + contact * 1.65);
+                float3 color = albedo * light + reflected + heat * float3(1.82,.28,.022);
+                float ash = calderaAsh(_WorldSpaceCameraPos,i.world);
+                float3 litAsh = lerp(float3(.057,.031,.065),float3(.13,.041,.039),contact);
+                return half4(lerp(color,litAsh,ash*.57),1);
+            }
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "ShadowCaster"
+            Tags { "LightMode"="ShadowCaster" }
+            ZWrite On
+            ZTest LEqual
+            ColorMask 0
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex ShadowPassVertex
+            #pragma fragment ShadowPassFragment
+            #pragma multi_compile_instancing
+            #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
+            #include "Packages/com.unity.render-pipelines.universal/Shaders/ShadowCasterPass.hlsl"
+            ENDHLSL
+        }
+    }
 }

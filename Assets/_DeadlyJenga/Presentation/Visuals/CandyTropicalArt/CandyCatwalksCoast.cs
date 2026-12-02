@@ -80,11 +80,12 @@ namespace DeadlyJenga.CandyArt
                 BuildReef(i,center,terrain,random,i<schools.Length);
             }
             for(int i=0;i<Islets.Length;i++) BuildIslet(i,random);
-            if (MatchChoices.MapId != "block-spires") BuildPaintedHorizon();
+            bool blockSpires = MatchChoices.MapId is "block-spires" or "block-spires-classic";
+            if (!blockSpires) BuildPaintedHorizon();
             if (waterpark) BuildWaterparkCoast();
             BuildHorizon(random);
             BuildRay();
-            if (MatchChoices.MapId != "block-spires") boats=new CandyBenchyFleet(root.transform);
+            if (!blockSpires) boats=new CandyBenchyFleet(root.transform);
         }
 
         internal void SetWaterProperties(MaterialPropertyBlock properties)

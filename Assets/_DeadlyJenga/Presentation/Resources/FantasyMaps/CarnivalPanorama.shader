@@ -1,6 +1,6 @@
 Shader "DeadlyJenga/Carnival Panorama"
 {
- Properties { _MainTex("360 degree panorama",2D)="white" {} _Exposure("Exposure",Range(.25,2))=1 _Rotation("Rotation",Range(0,360))=0 }
+ Properties { _MainTex("360 degree panorama",2D)="white" {} _Exposure("Exposure",Range(.25,2))=1 _Rotation("Rotation",Range(0,360))=0 _HighlightRolloff("Highlight rolloff",Range(0,1))=0 }
  SubShader {
   Tags {"Queue"="Background" "RenderType"="Background" "PreviewType"="Skybox" "RenderPipeline"="UniversalPipeline"}
   Cull Off ZWrite Off
@@ -13,7 +13,7 @@ Shader "DeadlyJenga/Carnival Panorama"
    #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
    TEXTURE2D(_MainTex);SAMPLER(sampler_MainTex);
    CBUFFER_START(UnityPerMaterial)
-   float _Exposure,_Rotation;
+   float _Exposure,_Rotation,_HighlightRolloff;
    CBUFFER_END
    struct A {float4 positionOS:POSITION;UNITY_VERTEX_INPUT_INSTANCE_ID};
    struct V {float4 positionCS:SV_POSITION;float3 direction:TEXCOORD0;UNITY_VERTEX_OUTPUT_STEREO};
@@ -29,6 +29,8 @@ Shader "DeadlyJenga/Carnival Panorama"
     color=lerp(color,SAMPLE_TEXTURE2D(_MainTex,sampler_MainTex,float2(1-uv.x,texUV.y)).rgb,blend);
     float cap=1-smoothstep(0,.018,min(uv.y,1-uv.y));
     color=lerp(color,SAMPLE_TEXTURE2D(_MainTex,sampler_MainTex,float2(.5,texUV.y)).rgb,cap);
+    float peak=max(color.r,max(color.g,color.b));
+    color/=1+_HighlightRolloff*max(0,peak-.52);
     return half4(color*_Exposure,1);
    }
    ENDHLSL

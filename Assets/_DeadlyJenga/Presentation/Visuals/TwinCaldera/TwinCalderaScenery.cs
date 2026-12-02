@@ -28,7 +28,7 @@ namespace DeadlyJenga.CandyArt
             var triangles = new List<int>();
             var plumeVertices = new List<Vector3>();
             var plumeUv = new List<Vector2>();
-            var plumeShape = new List<Vector2>();
+            var plumeShape = new List<Vector3>();
             var plumeTriangles = new List<int>();
             foreach (var raw in data.text.Split('\n'))
             {
@@ -85,12 +85,13 @@ namespace DeadlyJenga.CandyArt
         }
 
         // One ash column: a bent vertical strip that drifts downwind as it rises.
-        static void AddPlume(string[] f, List<Vector3> vertices, List<Vector2> uv, List<Vector2> shape, List<int> triangles)
+        static void AddPlume(string[] f, List<Vector3> vertices, List<Vector2> uv, List<Vector3> shape, List<int> triangles)
         {
             var b = f[2].Split(',');
             var crater = new Vector3(Read(b[0]), Read(b[1]), Read(b[2]));
             float height = Read(f[3]), r0 = Read(f[4]), r1 = Read(f[5]), glow = Read(f[8]);
             var wind = new Vector3(Read(f[6]), 0, Read(f[7]));
+            float seed = crater.x * .013f + crater.z * .007f;
             const int Segments = 12;
             int start = vertices.Count;
             for (int s = 0; s <= Segments; s++)
@@ -100,7 +101,7 @@ namespace DeadlyJenga.CandyArt
                 float width = Mathf.Lerp(r0, r1, Mathf.Pow(t, .7f)) * 1.25f;
                 for (int side = -1; side <= 1; side += 2)
                 {
-                    vertices.Add(axis); uv.Add(new Vector2(side, t)); shape.Add(new Vector2(width, glow));
+                    vertices.Add(axis); uv.Add(new Vector2(side, t)); shape.Add(new Vector3(width, glow, seed));
                 }
                 if (s == 0) continue;
                 int k = start + s*2;
@@ -126,6 +127,60 @@ namespace DeadlyJenga.CandyArt
             if (surface) Destroy(surface);
             if (mountains) Destroy(mountains);
             if (plumes) Destroy(plumes);
+        }
+    }
+
+    internal sealed class TwinCalderaLighting
+    {
+        readonly Light key, priorSun;
+        readonly Color sky, equator, ground, lightColor;
+        readonly AmbientMode ambientMode;
+        readonly float ambientIntensity, lightIntensity, shadowStrength;
+        readonly Quaternion lightRotation;
+        readonly LightShadows lightShadows;
+
+        internal TwinCalderaLighting(Light key)
+        {
+            this.key=key;
+            priorSun=RenderSettings.sun;
+            ambientMode=RenderSettings.ambientMode;
+            sky=RenderSettings.ambientSkyColor;
+            equator=RenderSettings.ambientEquatorColor;
+            ground=RenderSettings.ambientGroundColor;
+            ambientIntensity=RenderSettings.ambientIntensity;
+            RenderSettings.ambientMode=AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor=new Color(.27f,.30f,.49f);
+            RenderSettings.ambientEquatorColor=new Color(.16f,.10f,.19f);
+            RenderSettings.ambientGroundColor=new Color(.26f,.09f,.04f);
+            RenderSettings.ambientIntensity=.72f;
+            if (!key) return;
+            lightColor=key.color;
+            lightIntensity=key.intensity;
+            lightRotation=key.transform.rotation;
+            lightShadows=key.shadows;
+            shadowStrength=key.shadowStrength;
+            RenderSettings.sun=key;
+            key.transform.rotation=Quaternion.LookRotation(new Vector3(.66f,-.40f,.63f));
+            key.color=new Color(1f,.61f,.46f);
+            key.intensity=1.05f;
+            key.shadowStrength=.93f;
+            key.shadows=LightShadows.Soft;
+        }
+
+        internal void Restore()
+        {
+            RenderSettings.sun=priorSun;
+            RenderSettings.ambientMode=ambientMode;
+            RenderSettings.ambientSkyColor=sky;
+            RenderSettings.ambientEquatorColor=equator;
+            RenderSettings.ambientGroundColor=ground;
+            RenderSettings.ambientIntensity=ambientIntensity;
+            if (!key) return;
+            key.color=lightColor;
+            key.intensity=lightIntensity;
+            key.transform.rotation=lightRotation;
+            key.shadows=lightShadows;
+            key.shadowStrength=shadowStrength;
         }
     }
 }

@@ -84,6 +84,13 @@ namespace DeadlyJenga.CandyAudio
             if(death)state.lastDeath=now;else state.lastPain=now;
             bool local=who&&Services.Session?.Player!=null&&who.transform.root==Services.Session.Player.transform.root;
             int seed=who?who.GetInstanceID():0;
+            var engine=CandyAudioEngine.Instance;
+            var deathCue=death?CandyWeaponSuite.DescribeHandling("body","death"):null;
+            if(engine&&deathCue!=null)
+            {
+                if(engine.PlayCue(deathCue,position,gain,seed,1,local))DeathCues++;
+                return;
+            }
             if(CandyAudioEngine.Instance&&CandyAudioEngine.Instance.Play(death?CandySound.PlayerDeath:CandySound.PlayerPain,position,gain,seed,.94f+Mathf.Abs(seed%13)*.01f,local))
             {if(death)DeathCues++;else PainCues++;}
         }

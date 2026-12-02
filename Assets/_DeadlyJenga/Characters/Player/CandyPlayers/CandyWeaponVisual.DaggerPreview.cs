@@ -11,9 +11,12 @@ namespace DeadlyJenga.CandyPlayers
     public sealed partial class CandyWeaponVisual
     {
         static readonly string[] DaggerV2Parts = { "PvP Dagger v2" };
+        static readonly string[] JawbreakerParts = { "Jawbreaker pistol", "Jawbreaker magazine" };
         static bool daggerV2Preview = true, daggerV2Loaded;
         static (Mesh mesh, byte part, bool glass)[] daggerV2;
-        static Material daggerV2Candy, daggerV2Crystal;
+        static bool jawbreakerLoaded;
+        static (Mesh mesh, byte part, bool glass)[] jawbreaker;
+        static Material tintCandy, tintCrystal;
 
         public static bool DaggerV2Preview
         {
@@ -35,36 +38,62 @@ namespace DeadlyJenga.CandyPlayers
             if (!daggerV2Loaded)
             {
                 daggerV2Loaded = true;
-                var asset = Resources.Load<TextAsset>("PvpDaggerV2");
-                var shader = Resources.Load<Shader>("CandyTintSurface");
-                if (asset && shader && shader.isSupported)
-                {
-                    try
-                    {
-                        daggerV2 = ReadWeaponMeshes(asset.bytes, 0x54524157, DaggerV2Parts, readable: true);
-                        daggerV2Candy = new Material(shader) { name = "Candy tint surface", enableInstancing = true };
-                        daggerV2Crystal = new Material(daggerV2Candy) { name = "Candy tint crystal", renderQueue = (int)RenderQueue.Transparent };
-                        daggerV2Crystal.SetOverrideTag("RenderType", "Transparent");
-                        daggerV2Crystal.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
-                        daggerV2Crystal.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
-                        daggerV2Crystal.SetInt("_ZWrite", 0);
-                        daggerV2Crystal.EnableKeyword("_CANDY_CRYSTAL");
-                    }
-                    catch (Exception error) when (error is IOException || error is InvalidDataException)
-                    { Debug.LogWarning("Could not read the PvP Dagger v2 study. " + error.Message); }
-                }
+                daggerV2 = LoadCandyTintModel("PvpDaggerV2", DaggerV2Parts);
             }
             if (daggerV2 == null) return false;
-            foreach (var piece in daggerV2)
-            {
-                var go = new GameObject(piece.mesh.name, typeof(MeshFilter), typeof(MeshRenderer));
-                go.transform.SetParent(root, false);
-                go.GetComponent<MeshFilter>().sharedMesh = piece.mesh;
-                var renderer = go.GetComponent<MeshRenderer>();
-                renderer.sharedMaterial = piece.glass ? daggerV2Crystal : daggerV2Candy;
-                renderer.shadowCastingMode = piece.glass ? ShadowCastingMode.Off : ShadowCastingMode.On;
-            }
+            foreach (var piece in daggerV2) MountCandyTintPiece(root, piece.mesh, piece.glass);
             return true;
+        }
+
+        bool TryBuildJawbreaker(Transform root)
+        {
+            if (!jawbreakerLoaded)
+            {
+                jawbreakerLoaded = true;
+                jawbreaker = LoadCandyTintModel("PvpPistolJawbreaker", JawbreakerParts, 3);
+            }
+            if (jawbreaker == null) return false;
+            var magazine = MakeFeedAssembly(root);
+            foreach (var piece in jawbreaker)
+                MountCandyTintPiece(piece.part == 1 ? magazine : root, piece.mesh, piece.glass);
+            return true;
+        }
+
+        static (Mesh mesh, byte part, bool glass)[] LoadCandyTintModel(string resource, string[] parts, int sections = 0)
+        {
+            var asset = Resources.Load<TextAsset>(resource);
+            var shader = Resources.Load<Shader>("CandyTintSurface");
+            if (!asset || !shader || !shader.isSupported) return null;
+            try
+            {
+                var pieces = ReadWeaponMeshes(asset.bytes, 0x54524157, parts, sections, readable: true);
+                if (!tintCandy)
+                {
+                    tintCandy = new Material(shader) { name = "Candy tint surface", enableInstancing = true };
+                    tintCrystal = new Material(tintCandy) { name = "Candy tint crystal", renderQueue = (int)RenderQueue.Transparent };
+                    tintCrystal.SetOverrideTag("RenderType", "Transparent");
+                    tintCrystal.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                    tintCrystal.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                    tintCrystal.SetInt("_ZWrite", 0);
+                    tintCrystal.EnableKeyword("_CANDY_CRYSTAL");
+                }
+                return pieces;
+            }
+            catch (Exception error) when (error is IOException || error is InvalidDataException)
+            {
+                Debug.LogWarning("Could not read " + resource + ". " + error.Message);
+                return null;
+            }
+        }
+
+        static void MountCandyTintPiece(Transform root, Mesh mesh, bool glass)
+        {
+            var go = new GameObject(mesh.name, typeof(MeshFilter), typeof(MeshRenderer));
+            go.transform.SetParent(root, false);
+            go.GetComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = go.GetComponent<MeshRenderer>();
+            renderer.sharedMaterial = glass ? tintCrystal : tintCandy;
+            renderer.shadowCastingMode = glass ? ShadowCastingMode.Off : ShadowCastingMode.On;
         }
 
         // The tint shader takes all three player shades at once.

@@ -3,8 +3,8 @@ using UnityEngine;
 
 namespace DeadlyJenga.CandyAudio
 {
-    // Recorded sound suites for acid rain (also lava and dry-ice rain), earthquake, fire and tornado
-    // (Resources/CandyAudio/<Disaster>), approved by Evan from the preview page on 25 Nov. They replace the
+    // Recorded sound suites for acid rain (also lava and dry-ice rain), earthquake, fire, tornado and Icey
+    // (Resources/CandyAudio/<Disaster>), approved by Evan in preview and chat. They replace the
     // synthesized placeholders in CandyDisasterSounds and add the new triggers. A cue in the audio bank still overrides.
     static class CandyDisasterSuite
     {
@@ -18,6 +18,12 @@ namespace DeadlyJenga.CandyAudio
 
         static readonly Spec[] Specs =
         {
+            S(CandySound.FrostOnset,       "Icey", "Onset",       1, .85f, 7, 100, 25, 1, 2f),
+            S(CandySound.FrostCreak,       "Icey", "Ambience",    1, .9f,  5,  70, 55, 1, .1f, true),
+            S(CandySound.FrostFracture,    "Icey", "Fracture",    1, .65f, 3,  34, 55, 2, .65f),
+            S(CandySound.FrostBlockImpact, "Icey", "BlockImpact", 1, .75f, 4,  48, 48, 2, .32f),
+            S(CandySound.FrostSkid,        "Icey", "Skid",        1, .8f,  2,  16, 50, 1, 1.1f),
+            S(CandySound.FrostThaw,        "Icey", "Thaw",        1, .85f, 7,  85, 35, 1, 2f),
             S(CandySound.AcidSizzle,      "AcidRain",   "RainBed",         1, .7f,  6,  120, 40, 1, .1f, true),
             S(CandySound.AcidRoofRain,    "AcidRain",   "RoofRain",        1, .6f,  3,  40,  45, 1, .1f, true),
             S(CandySound.AcidBurn,        "AcidRain",   "Burn",            3, .85f, 1,  15,  30, 1, .5f),

@@ -110,8 +110,60 @@ namespace DeadlyJenga.CandyAudio.Editor
                 if (!string.IsNullOrWhiteSpace(cue.category)) entry.category = cue.category;
                 if (!string.IsNullOrWhiteSpace(cue.triggerNotes)) entry.trigger = cue.triggerNotes;
             }
+            AddHandling(entries);
             IndexSources(entries);
             return entries.OrderBy(e => e.category).ThenBy(e => e.title).ToList();
+        }
+
+        static void AddHandling(List<CandySoundEntry> entries)
+        {
+            void Add(string weapon, string cue, string trigger, string symbol = "CandyWeaponSuite.PlayHandling")
+            {
+                var sound = CandySignatureSounds.Id("suite/" + weapon + "_" + cue);
+                var existing = entries.Find(entry => entry.id == sound);
+                if (existing == null)
+                {
+                    existing = new CandySoundEntry { id = sound };
+                    entries.Add(existing);
+                }
+                existing.title ??= Label((weapon + " " + cue).Replace('-', ' '));
+                existing.category ??= "Combat / Approved handling";
+                existing.trigger = trigger;
+                existing.symbol = symbol;
+                existing.fallback = () => CandyWeaponSuite.DescribeHandling(weapon, cue);
+            }
+
+            foreach (var weapon in new[] { "chaingun", "compact-sidearm", "needle-drill", "rpg", "saw-shooter",
+                "sheriff", "spikers", "stock-pistol", "storm-axe", "sugar-corps", "wrist-laser" })
+                Add(weapon, "reload", "Accepted magazine reload begins.");
+            Add("alien-blaster", "reload", "The Blaster starts its heat vent.", "CandyPlayerAudio");
+            Add("duplex", "reload", "Audition only. Duplex has no magazine reload action.");
+            foreach (var weapon in new[] { "duplex", "saw-shooter", "stock-pistol", "storm-axe" })
+                Add(weapon, "mode", "An accepted weapon mode switch changes the model.");
+            Add("weapon", "draw", "A weapon is drawn.");
+            Add("weapon", "holster", "A weapon is holstered.");
+            Add("weapon", "swap", "A weapon is swapped.");
+            Add("weapon", "drop", "A living player drops a weapon.");
+            Add("weapon", "dry-fire", "Audition only. Empty trigger attempts have no presentation event.");
+            Add("weapon", "bash-hit", "An accepted bash contacts a target.");
+            Add("weapon", "bash-whiff", "An accepted bash misses.");
+            Add("iron-suit", "ignition", "Equipping the Iron Suit starts its powered state.");
+            Add("iron-suit", "shutdown", "Holstering the Iron Suit ends its powered state.");
+            Add("iron-suit", "thrust-loop", "Loops while the drawn Iron Suit is thrusting.", "CandyPoweredSuitFeedback");
+            Add("needle-drill", "spin-loop", "Loops while the drawn drill trigger is held.", "CandyPlayerAudio");
+            Add("spikers", "stick", "A Spiker crystal embeds in a surface.", "CandyArsenalEffects.Spike");
+            Add("storm-axe", "charge", "The drawn axe enters its powered bolt mode.", "CandyPlayerAudio.ObserveAxeAudio");
+            Add("storm-axe", "charged-loop", "Spatial electricity while the drawn axe is in bolt mode.", "CandyPlayerAudio.ObserveAxeAudio");
+            Add("storm-axe", "player-crackle", "Quiet owner-only crackle while the drawn axe is in bolt mode.", "CandyPlayerAudio.ObserveAxeAudio");
+            Add("chaingun", "overheat", "Audition only. The Chaingun has a spin-up state and no overheat event.");
+            Add("chaingun", "cool-vent", "Audition only. The Chaingun has no cooling vent event.");
+            Add("sugar-corps", "bounce", "Audition only. The launcher detonates on contact and emits no bounce event.");
+            Add("pickup", "spawn", "A nearby weapon pickup becomes ready.", "CandyEquipmentView.ShowPickup");
+            Add("pickup", "idle-loop", "Loops near an available weapon pickup until collection or despawn.", "CandyEquipmentView.ShowPickup");
+            Add("body", "death", "The survivor enters their death reaction.", "CandyPlayerReactions.Cue");
+            Add("climb", "creak-loop", "Local grip strain rises below 35% stamina during a climb and fades when the player releases or vaults.", "CandyPlayerAudio.ObserveStamina");
+            Add("stamina", "drain-loop", "Loops while the local survivor loses stamina outside the strained-grip loop.", "CandyPlayerAudio.ObserveStamina");
+            Add("stamina", "empty", "The local survivor reaches stamina exhaustion.", "CandyPlayerAudio.ObserveStamina");
         }
 
         static void AddDirect(List<CandySoundEntry> entries, CandySound id, string title, string category, string symbol, string trigger, string resource)
@@ -234,7 +286,12 @@ namespace DeadlyJenga.CandyAudio.Editor
                 CandySound.EarthRumble => "Continuous bed for an active earthquake.",
                 CandySound.EarthJolt => "Initial earthquake jolt when the disaster starts.",
                 CandySound.FireCrackle => "Fire disaster crackle loop while fire is active.",
-                CandySound.FrostCreak => "Ice disaster ambience while Icey is active.",
+                CandySound.FrostOnset => "Plays once when Icey first becomes active on this client.",
+                CandySound.FrostCreak => "Recorded wind and ice loop while Icey is active. Level follows proximity and slipperiness.",
+                CandySound.FrostFracture => "Medium block collision above 0.24 normalized impact strength during Icey. Plays at the contact.",
+                CandySound.FrostBlockImpact => "Heavy block collision above 0.72 normalized impact strength during Icey. Plays at the contact.",
+                CandySound.FrostSkid => "Local grounded survivor slows while still moving during Icey. Suppressed while climbing, vaulting, or input is paused.",
+                CandySound.FrostThaw => "Plays once when active Icey disappears in the same session.",
                 CandySound.LowGravityHum => "Low-gravity disaster ambience while AntiGravity is active.",
                 CandySound.PowerDown => "PowerOutage begins.", CandySound.PowerUp => "PowerOutage ends.",
                 CandySound.OutageHum => "Low electrical bed during PowerOutage.",

@@ -67,6 +67,7 @@ namespace DeadlyJenga.CandyAudio
         void PlayDisasterArrival(CandyAudioEngine engine,string kind,Vector3 point)
         {
             if(kind=="PowerOutage")engine.Play(CandySound.PowerDown,engine.Listener.position,.75f,GetInstanceID(),local:true);
+            if(kind=="Icey")engine.Play(CandySound.FrostOnset,point,1,GetInstanceID());
             if(kind=="Earthquake")engine.Play(CandySound.EarthJolt,point,.8f,GetInstanceID());
         }
 

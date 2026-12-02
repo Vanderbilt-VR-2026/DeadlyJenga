@@ -131,6 +131,7 @@ namespace DeadlyJenga.CandyAudio
         // Same as Loop, for cues built at runtime (such as the approved weapon suite).
         public void LoopCue(CandyAudioCue cue,Transform owner,float intensity,bool local=false,float pitch=1,float muffling=0)
         {
+            if(cue!=null&&cues.TryGetValue(cue.sound,out var authored))cue=authored;
             if(!bank||!owner||intensity<.005f||cue==null||!cue.enabled||cue.variants==null||cue.variants.Length==0||!Audible(cue,owner.position,local))return;
             var sound=cue.sound;
             int id=owner.GetInstanceID();Voice selected=null;

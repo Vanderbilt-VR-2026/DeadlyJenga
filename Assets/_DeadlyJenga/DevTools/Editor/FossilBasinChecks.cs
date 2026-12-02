@@ -8,6 +8,8 @@ using DeadlyJenga.CastleBots;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace DeadlyJenga.DevTools.Editor
 {
@@ -64,12 +66,15 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunFull()=>Begin(false,false);
         public static void RunFaceoff()=>Begin(false, true);
         public static void RunScenery()=>Begin(true);
-        static void Begin(bool sceneryOnly, bool faceoff = false)
+        public static void RunMatchedReference()=>Begin(false, referenceOnly: true);
+        static void Begin(bool sceneryOnly, bool faceoff = false, bool referenceOnly = false)
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Start in Edit Mode");
             Directory.CreateDirectory(Folder);
+            SessionState.EraseInt(Key+".result");
             SessionState.SetBool(Key+".scenery",sceneryOnly);
             SessionState.SetBool(Key+".faceoff",faceoff);
+            SessionState.SetBool(Key+".reference",referenceOnly);
             SessionState.SetBool(Key,true);
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
             EditorApplication.EnterPlaymode();
@@ -79,11 +84,32 @@ namespace DeadlyJenga.DevTools.Editor
             if(!SessionState.GetBool(Key,false))return;
             if(state==PlayModeStateChange.EnteredPlayMode)
             {
+                if (SessionState.GetBool(Key+".reference",false))
+                {
+                    var desktop = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(
+                        ProjectPath.Find("PC_RPAsset.asset"));
+                    if (desktop)
+                    {
+                        SessionState.SetInt(Key+".previousQuality", QualitySettings.GetQualityLevel());
+                        SessionState.SetString(Key+".previousPipeline", AssetDatabase.GetAssetPath(QualitySettings.renderPipeline));
+                        QualitySettings.renderPipeline = desktop;
+                    }
+                }
                 MatchSetup.MapId="fossil-basin";MatchSetup.ModeId="demo";MatchSetup.FromLobby=false;
                 phase=0;valid=true;report="";deadline=EditorApplication.timeSinceStartup+120;
                 EditorApplication.update+=Step;
             }
             if(state!=PlayModeStateChange.EnteredEditMode)return;
+            int previousQuality = SessionState.GetInt(Key+".previousQuality",-1);
+            if (previousQuality >= 0)
+            {
+                QualitySettings.SetQualityLevel(previousQuality,true);
+                string previousPipeline = SessionState.GetString(Key+".previousPipeline","");
+                QualitySettings.renderPipeline = string.IsNullOrEmpty(previousPipeline)
+                    ? null : AssetDatabase.LoadAssetAtPath<RenderPipelineAsset>(previousPipeline);
+                SessionState.EraseInt(Key+".previousQuality");
+                SessionState.EraseString(Key+".previousPipeline");
+            }
             SessionState.EraseBool(Key);
             int code=SessionState.GetInt(Key+".result",2);
             if(string.IsNullOrEmpty(SessionState.GetString("DJWarm.id","")))EditorApplication.Exit(code);
@@ -112,6 +138,31 @@ namespace DeadlyJenga.DevTools.Editor
             BlenderShot("M05-camp-eye"+suffix,new Vector3(-3.9f,2.35f,-20.14f),new Vector3(-.573f,12.308f,-3.118f),55.14f);
             BlenderShot("M06-rib-eye"+suffix,new Vector3(-13.1f,21.65f,6.4f),new Vector3(6.77f,22.394f,8.55f),57.26f);
             BlenderShot("M08-waterline"+suffix,new Vector3(-7,.7f,-34),new Vector3(-3,6,0),58);
+        }
+        static void CaptureMegalodon()=>BlenderShot("M07-megalodon-skull",new Vector3(34,13.6f,-9.6f),new Vector3(39.8f,11.9f,-4),49.55f);
+        static void CaptureExpansionSunViews()
+        {
+            Shot("24-expansion-tower-east",new Vector3(72,20,-34),new Vector3(48,14,-4),56);
+            Shot("25-expansion-bronto-west",new Vector3(-28,22,-26),new Vector3(-53,10,7),56);
+        }
+        static void StepMatchedReference(float dt)
+        {
+            if(dt<=3)return;
+            var skull=map.Blocks.FirstOrDefault(body=>body.name=="Shark skull and upper teeth");
+            var renderer=skull?skull.GetComponentInChildren<MeshRenderer>():null;
+            Check(renderer&&renderer.sharedMaterial&&renderer.sharedMaterial.shader.isSupported&&
+                renderer.sharedMaterial.shader.name=="DeadlyJenga/Fossil Basin","Megalodon uses supported Fossil lighting");
+            Check(renderer && renderer.sharedMaterial && renderer.sharedMaterial.FindPass("DepthNormals") >= 0,
+                "Fossil surfaces provide depth normals for contact shading");
+            var pipeline = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+            Check(pipeline && pipeline.shadowCascadeCount == 4 && pipeline.shadowDistance >= 115,
+                $"desktop sun shadows cover the matched overview ({pipeline?.name}, {pipeline?.shadowCascadeCount} cascades, {pipeline?.shadowDistance} m)");
+            float drift=map.Blocks.Select((body,i)=>Vector3.Distance(body.position,initial[i])).Max();
+            Check(drift<.7f,"reference scene settled; maximum body travel "+drift);
+            CaptureMegalodon();
+            MatchedShots("");
+            CaptureExpansionSunViews();
+            End();
         }
         static void StepFaceoff(float dt)
         {
@@ -150,8 +201,8 @@ namespace DeadlyJenga.DevTools.Editor
                 bots.Running=true;Check(bots.SpawnOne(),"survivor bot spawn");
                 Shot("21-faceoff-wide",new Vector3(-4,25,-84),new Vector3(-4,12,1),37);
                 Shot("22-faceoff-camp",new Vector3(1,2.38f,-20),new Vector3(-9,10,-6),64);
-                Shot("24-expansion-tower-east",new Vector3(72,20,-34),new Vector3(48,14,-4),56);
-                Shot("25-expansion-bronto-west",new Vector3(-28,22,-26),new Vector3(-53,10,7),56);
+                CaptureExpansionSunViews();
+                CaptureMegalodon();
                 MatchedShots("");
                 float maxDrift=map.Blocks.Select((b,i)=>Vector3.Distance(b.position,initial[i])).Max();
                 Check(maxDrift<.7f,"unloaded maximum body travel "+maxDrift);
@@ -249,6 +300,7 @@ namespace DeadlyJenga.DevTools.Editor
                     clock=Time.fixedTime;phase++;return;
                 }
                 float dt=Time.fixedTime-clock;
+                if(SessionState.GetBool(Key+".reference",false)){StepMatchedReference(dt);return;}
                 if(SessionState.GetBool(Key+".faceoff",false)){StepFaceoff(dt);return;}
                 if(routeBot && routeBot.Motor.Grounded && Vector3.Distance(routeBot.transform.position,BotGoal)<1.8f)botArrived=true;
                 if(phase==1&&dt>.05f)

@@ -15,9 +15,14 @@ Shader "DeadlyJenga/Sphinx Junction/Painted masonry"
  #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
  #include "JunctionLook.hlsl"
  struct Input {float4 p:POSITION; float3 n:NORMAL; float4 c:COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID};
- struct Vary {float4 pos:SV_POSITION; float3 w:TEXCOORD0; float3 n:TEXCOORD1; float3 c:COLOR; float3 local:TEXCOORD2; UNITY_VERTEX_OUTPUT_STEREO};
+ float4 _JunctionStoreSpill, _JunctionSheriffSpill;
+ float4 _JunctionSaloonSpill, _JunctionSphinxSpillLeft, _JunctionSphinxSpillRight, _JunctionHallSpill;
+ TEXTURE2D(_JunctionSurfaceDetail); SAMPLER(sampler_JunctionSurfaceDetail);
+ float _JunctionSurfaceStrength;
+ struct Vary {float4 pos:SV_POSITION; float3 w:TEXCOORD0; float3 n:TEXCOORD1; float3 c:COLOR; float3 local:TEXCOORD2; float3 localNormal:TEXCOORD3; UNITY_VERTEX_OUTPUT_STEREO};
  Vary vert(Input i) {Vary o; UNITY_SETUP_INSTANCE_ID(i); UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
- o.w=TransformObjectToWorld(i.p.xyz); o.pos=TransformWorldToHClip(o.w); o.n=TransformObjectToWorldNormal(i.n); o.c=i.c.rgb; o.local=i.p.xyz; return o;}
+ o.w=TransformObjectToWorld(i.p.xyz); o.pos=TransformWorldToHClip(o.w); o.n=TransformObjectToWorldNormal(i.n); o.c=i.c.rgb; o.local=i.p.xyz; o.localNormal=i.n;
+ return o;}
  float hash31(float3 p) { return frac(sin(dot(p,float3(127.1,311.7,74.7)))*43758.5453); }
  float grain(float3 p) {
  float3 c=floor(p),f=frac(p); f=f*f*(3-2*f);
@@ -35,12 +40,97 @@ Shader "DeadlyJenga/Sphinx Junction/Painted masonry"
  +Glow(c,float3(255,90,26),float3(12,.84,.12))              // glowing coals
  +Glow(c,float3(242,181,60),float3(.4,.17,.012))            // heaped gold
  +Glow(c,float3(54,183,176),float3(.018,.38,.32))           // sun-pool water
+ +Glow(c,float3(242,214,168),float3(.95,.51,.27))           // warm interiors seen through storefront glass
  +Glow(c,float3(239,230,208),float3(.6,.41,.21));           // candle wax
  }
+
+ float PorchSpill(float4 lamp, float3 position, float3 normal)
+ {
+     float3 offset = lamp.xyz - position;
+     float distanceSquared = dot(offset, offset);
+     if (distanceSquared >= lamp.w) return 0.0;
+     float fade = 1.0 - distanceSquared / lamp.w;
+     float facing = saturate(dot(normal, offset) * rsqrt(max(distanceSquared, .0001)));
+     // A small diffuse bounce holds the nearby floor and trim in the same pool.
+     return fade * fade * lerp(.08, 1.0, facing) / (distanceSquared + .46);
+ }
+
+ float3 SurfacePattern(Vary i, float fade)
+ {
+     float3 uv = i.local * .45;
+     float3 gx = ddx(uv), gy = ddy(uv);
+     if (fade <= 0.0) return 0.0;
+     float3 weights = abs(normalize(i.localNormal));
+     weights *= weights;
+     weights *= weights;
+     weights /= max(dot(weights, float3(1.0, 1.0, 1.0)), .0001);
+     float3 x = SAMPLE_TEXTURE2D_GRAD(_JunctionSurfaceDetail, sampler_JunctionSurfaceDetail, uv.zy, gx.zy, gy.zy).rgb;
+     float3 y = SAMPLE_TEXTURE2D_GRAD(_JunctionSurfaceDetail, sampler_JunctionSurfaceDetail, uv.xz, gx.xz, gy.xz).rgb;
+     float3 z = SAMPLE_TEXTURE2D_GRAD(_JunctionSurfaceDetail, sampler_JunctionSurfaceDetail, uv.xy, gx.xy, gy.xy).rgb;
+     return (x * weights.x + y * weights.y + z * weights.z - .5) * fade;
+ }
+
+ float3 ReliefNormal(float3 position, float3 normal, float height)
+ {
+     float3 dx = ddx(position), dy = ddy(position);
+     float3 u = cross(dy, normal), v = cross(normal, dx);
+     float det = dot(dx, u);
+     float3 slope = (ddx(height) * u + ddy(height) * v) * sign(det) / max(abs(det), 1e-8);
+     slope *= min(1.0, .23 / max(length(slope), .0001));
+     return normalize(normal - slope);
+ }
+
+ float3 SunsetFinish(Vary i, float3 normal, float3 albedo, float noise, float3 emission)
+ {
+     // The bake carries material colours but no roughness or weathering. Use the
+     // sandstone and turquoise colour families to restore those surface differences.
+     float solid = 1.0 - saturate(4.0 * max(emission.r, max(emission.g, emission.b)));
+     float stone = solid * smoothstep(.12, .26, i.c.g - i.c.b)
+                         * smoothstep(.44, .64, i.c.g) * smoothstep(.64, .81, i.c.r);
+     float teal = solid * smoothstep(.04, .29, min(i.c.g, i.c.b) - i.c.r);
+     float timber = solid * (1.0 - stone) * smoothstep(.07, .25, i.c.r - i.c.g) * smoothstep(.24, .46, i.c.r);
+     float distanceToEye = distance(i.w, GetCameraPositionWS());
+     float fade = _JunctionSurfaceStrength * (1.0 - smoothstep(14.0, 36.0, distanceToEye));
+     float3 detail = SurfacePattern(i, fade);
+     float grainDetail = dot(detail, float3(stone, timber, teal));
+     normal = ReliefNormal(i.w, normal, .016 * grainDetail);
+     float course = i.local.y * 13.0 + i.local.x * .39 + i.local.z * .29;
+     float strata = sin(course + noise * 1.9) * (1.0 - smoothstep(.45, 1.9, fwidth(course)));
+     albedo *= 1.0 + grainDetail * .61 + stone * (.095 * strata + .16 * (noise - .5))
+                   + teal * .14 * (noise - .5);
+
+     float3 direct, ambient;
+     JunctionLightTerms(normal, i.w, direct, ambient);
+     float3 mapPosition = mul(_JunctionWorldToMap, float4(i.w, 1.0)).xyz;
+     float shadow = JunctionPyramidShade(JunctionToBlender(mapPosition));
+     direct *= 1.0 - .81 * shadow;
+     ambient *= 1.0 - .17 * shadow;
+     // Cooler skylight holds detail in the shaded trim while amber light sculpts
+     // the front of the landmarks. Keep the established lamp and window colours.
+     float3 dusk = ambient * float3(.92, 1.13, 1.30) + float3(.008, .014, .020);
+     float3 sun = direct * float3(1.035, .96, .89);
+     float3 light = albedo * lerp(direct + ambient, sun + dusk, solid);
+     float grazing = 1.0 - saturate(dot(normal, GetWorldSpaceNormalizeViewDir(i.w)));
+     light += sun * (grazing * grazing) * (stone * .026 + teal * .12);
+     float street = 1.08 * PorchSpill(_JunctionStoreSpill, i.w, normal)
+                  + .87 * PorchSpill(_JunctionSheriffSpill, i.w, normal);
+     float chamber = PorchSpill(_JunctionSphinxSpillLeft, i.w, normal) + PorchSpill(_JunctionSphinxSpillRight, i.w, normal);
+     float hall = PorchSpill(_JunctionHallSpill, i.w, normal);
+     float saloon = PorchSpill(_JunctionSaloonSpill, i.w, normal);
+     float3 spill = float3(1.0, .62, .28) * (street + 4.8 * hall)
+                  + float3(1.0, .57, .19) * (2.4 * chamber)
+                  + float3(1.0, .50, .18) * (1.9 * saloon);
+     light += albedo * spill;
+     return light + emission;
+ }
+
  float4 frag(Vary i,bool front:SV_IsFrontFace):SV_Target {
+ UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
  // vertex colours are the Blender material colours, stored as sRGB bytes
- float3 albedo=SRGBToLinear(i.c)*(.97+.06*grain(i.local*6.3));
- float3 light=JunctionLight(albedo,normalize(i.n)*(front?1:-1),i.w)+JunctionGlow(i.c);
+ float noise = grain(i.local * 6.3);
+ float3 albedo = SRGBToLinear(i.c) * (.97 + .06 * noise);
+ float3 normal = normalize(i.n) * (front ? 1 : -1);
+ float3 light = SunsetFinish(i, normal, albedo, noise, JunctionGlow(i.c));
  return float4(JunctionAgx(light),1);
  }
  ENDHLSL

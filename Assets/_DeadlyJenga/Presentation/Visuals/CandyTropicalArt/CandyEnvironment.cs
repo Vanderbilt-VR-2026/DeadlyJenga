@@ -17,6 +17,7 @@ namespace DeadlyJenga.CandyArt
         bool openWater,coastReady,showingCaldera;
         bool priorWaterHidden,priorSandHidden;
         Material priorSky;
+        TwinCalderaLighting calderaLighting;
         Material tycoonSky, tycoonSkySource;
         static readonly Vector3 TycoonSun = new Vector3(48, -48, 0);
 
@@ -39,9 +40,11 @@ namespace DeadlyJenga.CandyArt
         {
             if(!showingCaldera)return;
             showingCaldera=false;
-            waterRenderer.forceRenderingOff=priorWaterHidden;
-            sandRenderer.forceRenderingOff=priorSandHidden;
+            if(waterRenderer)waterRenderer.forceRenderingOff=priorWaterHidden;
+            if(sandRenderer)sandRenderer.forceRenderingOff=priorSandHidden;
             RenderSettings.skybox=priorSky;
+            calderaLighting?.Restore();
+            calderaLighting=null;
             if(seaLife)seaLife.gameObject.SetActive(true);
         }
         DeadlyJenga.Presentation.FossilBasinScenery fossilBasin;
@@ -97,8 +100,9 @@ namespace DeadlyJenga.CandyArt
             waterRenderer.SetPropertyBlock(properties);
         }
 
+        bool TwinSpiresCoast => MatchChoices.MapId == "block-spires";
         bool UsesCastleCoast => Application.isPlaying && WorldOverride==null &&
-            MatchChoices.MapId is "castle" or "mode-castle-gaps" or "mode-castle-catwalks" or "mode-walled-castle" or "mode-tycoon" or "mode-castle-four-keeps" or "block-spires" or "mode-prismatic-citadel";
+            MatchChoices.MapId is "castle" or "mode-castle-gaps" or "mode-castle-catwalks" or "mode-walled-castle" or "mode-tycoon" or "mode-castle-four-keeps" or "block-spires" or "block-spires-classic" or "mode-prismatic-citadel";
 
         void RefreshCoast(IWorldQuery world,CandySandbar terrain,Vector3 origin,float waterLevel)
         {
@@ -139,6 +143,7 @@ namespace DeadlyJenga.CandyArt
             var world=WorldOverride??DeadlyJenga.Core.Services.World;
             if (WorldOverride==null && world is Component candidate && candidate.gameObject.scene!=gameObject.scene)
             {
+                RestoreCaldera();
                 if(catwalksCoast!=null) ReleaseCoast();
                 return;
             }
@@ -152,6 +157,14 @@ namespace DeadlyJenga.CandyArt
                     priorSandHidden=sandRenderer.forceRenderingOff;
                     priorSky=RenderSettings.skybox;
                     showingCaldera=true;
+                    var key=sun ? sun : RenderSettings.sun;
+                    if (!key)
+                    {
+                        var baseline=FindAnyObjectByType<CandyArtBaseline>();
+                        if (baseline && baseline.gameObject.scene==gameObject.scene)
+                            key=baseline.sun;
+                    }
+                    calderaLighting=new TwinCalderaLighting(key);
                     if(seaLife)seaLife.gameObject.SetActive(false);
                     arrivalReadyWorld=world;
                     arrivalReadyFrame=Time.frameCount;
@@ -208,7 +221,8 @@ namespace DeadlyJenga.CandyArt
             if(terrain&&!openWater)
             {
                 terrain.CatwalksBeach=UsesCastleCoast;
-                terrain.CompactSandbar = UsesCastleCoast && MatchChoices.MapId == "block-spires";
+                terrain.CompactSandbar = UsesCastleCoast && (TwinSpiresCoast || MatchChoices.MapId == "block-spires-classic");
+                terrain.TwinSandbar = UsesCastleCoast && TwinSpiresCoast;
                 terrain.CompactCastleBeach=UsesCastleCoast && MatchChoices.MapId == "mode-walled-castle";
                 terrain.AuthoredBeach = terrain.CompactSandbar && foundation ? foundation.GetComponent<MeshCollider>() : null;
                 terrain.BeachWaterOffset=waterLevel-sandTop;
@@ -298,8 +312,10 @@ namespace DeadlyJenga.CandyArt
             RenderSettings.ambientIntensity=1;
             if(sun)
             {
-                sun.transform.rotation=tycoonDay?Quaternion.Euler(TycoonSun):coastDay
-                    ? Quaternion.LookRotation(-CandyCatwalksCoast.SunDirection)
+                sun.transform.rotation=fossilBasin
+                    ? Quaternion.LookRotation(-DeadlyJenga.Presentation.FossilBasinScenery.SunDirection)
+                    : tycoonDay ? Quaternion.Euler(TycoonSun)
+                    : coastDay ? Quaternion.LookRotation(-CandyCatwalksCoast.SunDirection)
                     : Quaternion.Euler(profile.sunEuler);
                 sun.color=tycoonDay?new Color(1f,.96f,.89f):coastDay?new Color(1f,.94f,.83f):profile.sunColor;
                 sun.intensity=profile.sunIntensity*(tycoonDay?.85f:coastDay?1.12f:1);

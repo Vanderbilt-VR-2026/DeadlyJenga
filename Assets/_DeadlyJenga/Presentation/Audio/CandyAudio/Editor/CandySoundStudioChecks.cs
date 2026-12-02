@@ -41,6 +41,48 @@ namespace DeadlyJenga.CandyAudio.Editor
             catch (Exception error) { Fail(error); }
         }
 
+        // Checks the approved recordings after Unity imports them, including bank overrides.
+        public static void RunTsunamiDefaults()
+        {
+            string report = ProjectPath.Report("TsunamiAudio.txt");
+            File.WriteAllText(report, "Approved tsunami recording bindings; imported asset checks, not gameplay or headset evidence.\n");
+            int result = 0;
+            try
+            {
+                var bank = Resources.Load<CandyAudioBank>("CandyAudio/Default");
+                if (!bank) throw new InvalidOperationException("Default audio bank missing");
+                var sounds = new[] { CandySound.WaveDrawback, CandySound.WaveRoar, CandySound.WaveCrest,
+                    CandySound.WaveLipCrash, CandySound.WaveImpact, CandySound.WaveSprayRain,
+                    CandySound.WaveSweptBlocks, CandySound.WaveBarrel, CandySound.WaveSubmerged, CandySound.PuddleDrain };
+                var files = new[] { "Drawback", "ApproachRoar", "CrestLoop", "LipCrash", "TowerSlam",
+                    "SprayRain", "SweptBlocks", "BarrelLoop", "UnderwaterLoop", "Aftermath" };
+                var counts = new[] { 1, 1, 1, 3, 3, 1, 2, 1, 1, 1 };
+                var loops = new[] { false, true, true, false, false, true, false, true, true, false };
+                for (int i = 0; i < sounds.Length; i++)
+                {
+                    var cue = CandySoundCatalog.Authored(bank, sounds[i]) ?? CandyAudioDefaults.Find(sounds[i]);
+                    if (cue == null || !cue.enabled || cue.volume <= 0 || cue.loop != loops[i] ||
+                        cue.variants == null || cue.variants.Length != counts[i])
+                        throw new InvalidOperationException("Incorrect effective cue: " + sounds[i]);
+                    for (int j = 0; j < counts[i]; j++)
+                    {
+                        var expected = Resources.Load<AudioClip>("CandyAudio/Tsunami/" + files[i] + "-" + (j + 1).ToString("00"));
+                        if (!expected || expected.samples <= 0 || expected.frequency <= 0 || cue.variants[j] != expected)
+                            throw new InvalidOperationException("Missing or overridden approved recording: " + sounds[i] + " variant " + j);
+                    }
+                    File.AppendAllText(report, "PASS " + sounds[i] + ": approved variants=" + counts[i] + ", loop=" + cue.loop + "\n");
+                }
+                File.AppendAllText(report, "COMPLETE 10 cues / 15 recordings\n");
+            }
+            catch (Exception error) { result = 2; File.AppendAllText(report, "FAIL " + error + "\n"); }
+            if (SessionState.GetString("DJWarm.id", "") != "")
+            {
+                Directory.CreateDirectory("Logs/Warm");
+                File.WriteAllText("Logs/Warm/exit.txt", result.ToString());
+            }
+            else if (Application.isBatchMode) EditorApplication.Exit(result);
+        }
+
         static void Check(bool condition, string message)
         {
             if (!condition) throw new InvalidOperationException(message);
@@ -56,6 +98,13 @@ namespace DeadlyJenga.CandyAudio.Editor
             Check(Enum.GetValues(typeof(CandySound)).Cast<CandySound>().All(id => entries.Any(e => e.id == id)), "Every named cue is cataloged");
             Check(entries.All(e => !string.IsNullOrWhiteSpace(e.trigger) && !string.IsNullOrWhiteSpace(e.category)), "All entries have trigger explanations and categories");
             Check(entries.Any(e => e.category == "Disasters / Kraken") && entries.Any(e => e.category == "Combat / Dagger"), "Kraken and weapon-specific routes exist");
+            var handling = entries.Where(e => e.category == "Combat / Approved handling").ToArray();
+            Check(handling.Length == 41, "All 41 approved handling, climbing, death and stamina cues are cataloged");
+            Check(handling.All(e => {
+                var cue = e.fallback?.Invoke();
+                return cue?.variants?.Length == 4 && cue.variants.All(clip => clip && clip.length > 0)
+                    && cue.variants.Distinct().Count() == 4;
+            }), "All 164 approved takes import as distinct playable clips");
             var issues = CandyStudioAssets.Validate(bank);
             Check(issues.Count == 0, "Existing project bank validates: " + string.Join("; ", issues));
             File.AppendAllText(Report, "Catalog: " + entries.Count + " routes, " + entries.Sum(e => e.uses.Count) + " indexed source references\n");

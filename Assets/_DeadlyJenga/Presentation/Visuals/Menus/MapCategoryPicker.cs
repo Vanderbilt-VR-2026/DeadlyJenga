@@ -14,11 +14,14 @@ namespace DeadlyJenga.CastlePrototype
         {
             if (map == null) return false;
             string id = (map.id ?? "").ToLowerInvariant();
-            return id == "castle-catwalks" || id == "castle";
+            return id is "castle" or "block-spires" or "tidal-circuit" or "fossil-basin"
+                or "mode-tycoon" or "mode-walled-castle" or "mode-twin-caldera" or "mode-gingerbread-kingdom"
+                or "mode-shrine-city";
         }
 
         internal static bool IsInDevelopment(LobbyOption map)
         {
+            if (IsPlayApproved(map)) return false;
             return IsCurrentMap(map) || map?.id is "mode-vanderbilt" or "mode-cant-catch-me" or "mode-ninja-temple-original" or "mode-shrine-city";
         }
 

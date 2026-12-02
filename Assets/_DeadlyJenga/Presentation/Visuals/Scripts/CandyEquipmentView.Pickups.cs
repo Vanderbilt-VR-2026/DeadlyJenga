@@ -323,6 +323,14 @@ namespace DeadlyJenga.Presentation
             var look = GetPowerupLook(view.kind);
             var tint = power ? (focused ? Color.Lerp(look.Upper, Color.white, .25f) : look.Lower) :
                 focused ? FocusColor : view.dropped ? DroppedColor : ReadyColor;
+            if (ready && !power && view.kind != EquipmentKind.None &&
+                MatchRuntime.Current?.Frame.phase == RoundPhase.Playing)
+            {
+                if (!view.ready && distance < 18 * 18)
+                    DeadlyJenga.CandyAudio.CandyWeaponSuite.TryHandlingSound("pickup", "spawn", pickup.position, pickup.id);
+                if (distance < 10 * 10)
+                    DeadlyJenga.CandyAudio.CandyWeaponSuite.TryHandlingLoop("pickup", "idle-loop", view.root, .45f);
+            }
             view.ready = ready;
             view.expiresIn = pickup.expiresIn;
             if (view.fx) view.fx.gameObject.SetActive(!resting && distance < 30 * 30);

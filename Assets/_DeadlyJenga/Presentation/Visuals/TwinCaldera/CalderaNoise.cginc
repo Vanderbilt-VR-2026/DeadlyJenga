@@ -17,4 +17,41 @@ float strata(float2 p)
 {
     return noise2(p)*.54 + noise2(p*2.13+13)*.27 + noise2(p*4.31-7)*.13 + noise2(p*9.1)*.06;
 }
+
+// Integrated density of a low ash layer along the view ray.
+float calderaAsh(float3 eye, float3 world)
+{
+    float low = max(0,min(eye.y,world.y));
+    float high = max(0,max(eye.y,world.y));
+    float heightSpan = (high-low)*.064;
+    float averageDensity = exp(-low*.064)
+        * (heightSpan > .005 ? (1-exp(-heightSpan))/max(heightSpan,.005) : 1);
+    return 1-exp(-distance(eye,world)*averageDensity*.009);
+}
+
+float2 calderaSkyUV(float3 direction)
+{
+    const float inversePi = .3183098862;
+    return float2(atan2(direction.x,direction.z)*(.5*inversePi),
+        asin(clamp(direction.y,-1,1))*inversePi)+.5;
+}
+
+float3 calderaSkyTint(float elevation)
+{
+    float bank = smoothstep(0,.58,elevation);
+    return lerp(float3(.77,.64,.80),float3(.56,.55,.95),bank);
+}
+
+float2 calderaWrapGradient(float2 gradient)
+{
+    gradient.x -= round(gradient.x);
+    return gradient;
+}
+
+const float calderaHorizonLatitude = .488;
+
+float calderaHorizonBlend(float elevation)
+{
+    return smoothstep(-.068,0,elevation)*(1-smoothstep(.008,.096,elevation));
+}
 #endif

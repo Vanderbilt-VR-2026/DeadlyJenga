@@ -17,6 +17,7 @@ namespace DeadlyJenga.CandyArt
         public Texture2D HeightMap=>heights;
         public Vector2 HalfSize{get;private set;}
         internal bool CompactSandbar { get; set; }
+        internal bool TwinSandbar { get; set; }
         internal MeshCollider AuthoredBeach { get; set; }
         internal bool CatwalksBeach { get; set; }
         internal bool CompactCastleBeach { get; set; }
@@ -119,6 +120,7 @@ namespace DeadlyJenga.CandyArt
             Hash(CompactCastleBeach ? 1 : 0);
             if(CatwalksBeach) Hash(BeachWaterOffset);
             if(AuthoredBeach) Hash(AuthoredBeach.GetInstanceID());
+            if(TwinSandbar) Hash(1);
             if(owned&&heights&&hash==signature)return;
             Release();feet.Clear();float half=shape!=null?shape.FootprintHalfSize:profile.islandRadius*.65f;
             // A softly oval natural island has room at its shoulders while covering the castle's corners.
@@ -168,6 +170,15 @@ namespace DeadlyJenga.CandyArt
         }
         public float ShapeDistance(Vector2 p)
         {
+            if (TwinSandbar)
+            {
+                // Distance to the union of the two Blender shelves. The imported collider
+                // remains the source of truth for the emerged sand and the neck.
+                Vector2 radii = new(10.25f, 8.45f);
+                float west = new Vector2((p.x + 8) / radii.x, p.y / radii.y).magnitude;
+                float east = new Vector2((p.x - 8) / radii.x, p.y / radii.y).magnitude;
+                return (Mathf.Min(west, east) - 1) * radii.y;
+            }
             Vector2 half=coastHalf;
             Vector2 q=new Vector2(Mathf.Abs(p.x)/half.x,Mathf.Abs(p.y)/half.y);
             float coast=(Mathf.Pow(q.x*q.x*q.x+q.y*q.y*q.y,1f/3)-1)*Mathf.Min(half.x,half.y);

@@ -204,6 +204,8 @@ namespace DeadlyJenga.CandyAudio
                 var state=anchors[key];
                 if(sameSession&&state.started&&key.StartsWith("PowerOutage:"))
                     e.Play(CandySound.PowerUp,e.Listener.position,.75f,GetInstanceID(),local:true);
+                if(sameSession&&state.started&&state.anchor&&key.StartsWith("Icey:"))
+                    e.Play(CandySound.FrostThaw,state.anchor.position,1,state.anchor.GetInstanceID());
                 if(state.anchor)Destroy(state.anchor.gameObject);
                 anchors.Remove(key);
             }
