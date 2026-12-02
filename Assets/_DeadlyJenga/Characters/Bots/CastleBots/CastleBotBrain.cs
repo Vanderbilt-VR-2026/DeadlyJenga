@@ -53,6 +53,9 @@ namespace DeadlyJenga.CastleBots
         bool evadingDisaster, scanningDisasterLandings;
         int disasterLandingCursor, disasterProbeRing;
         Vector3 disasterScanOrigin;
+        CastleBotLanding refuge, intermediate;
+        float intermediateSpeed;
+        bool checkingSecondLeg, followingIntermediate, resumeRefuge;
         float nextDisasterPlan, clearDisasterSince = -1;
         Vector3 climbStart, failedClimbStart, failedClimbEnd;
         float trackedClimbSince = -1, failedClimbUntil, nextClimbLandingCheck;
@@ -243,6 +246,8 @@ namespace DeadlyJenga.CastleBots
             if (!evadingDisaster)
             {
                 evadingDisaster = true;
+                refuge = default;
+                checkingSecondLeg = followingIntermediate = resumeRefuge = false;
                 disasterProbeRing = 0;
                 nextDisasterPlan = 0;
                 planner = null;
@@ -251,13 +256,16 @@ namespace DeadlyJenga.CastleBots
                 waitUntil = 0;
             }
             if (Time.time < nextDisasterPlan) return;
-            if (hasGoal && GoalSafe() && Population.DisasterCost(goal.Point) < exposure - .15f &&
+            if (hasGoal && GoalSafe() && (Population.DisasterCost(goal.Point) < exposure - .15f ||
+                followingIntermediate && refuge.surface && Population.DisasterCost(refuge.Point)<exposure-.15f &&
+                Population.DisasterCost(goal.Point)<=exposure+.01f) &&
                 RouteHazardAcceptable(feet, goal.Point))
             {
                 nextDisasterPlan = Time.time + .25f;
                 return;
             }
             hasGoal = false;
+            followingIntermediate = false;
             int owner = PlanningOwner;
             int population = Population.Bots.Count;
             BotPlanningBudget.BeginWork();
@@ -272,12 +280,16 @@ namespace DeadlyJenga.CastleBots
                     }
                     if ((feet - disasterScanOrigin).sqrMagnitude > .64f) disasterProbeRing = 0;
                     CastleBotNavigation.EscapeLandings(this, candidates, disasterProbeRing);
+                    if(resumeRefuge && refuge.surface)candidates.Insert(0,refuge);
+                    resumeRefuge=false;
+                    refuge = default;
+                    checkingSecondLeg = false;
                     disasterScanOrigin = feet;
                     disasterLandingCursor = 0;
                     scanningDisasterLandings = true;
                 }
                 FindDisasterLanding(feet, exposure, owner, population);
-                if (hasGoal || disasterLandingCursor >= candidates.Count)
+                if (hasGoal || !checkingSecondLeg && disasterLandingCursor >= candidates.Count)
                 {
                     // A broad flat support may have no safe sample on the first ring.
                     disasterProbeRing = hasGoal ? 0 : (disasterProbeRing + 1) % 3;
@@ -291,6 +303,21 @@ namespace DeadlyJenga.CastleBots
         void FindDisasterLanding(Vector3 feet, float exposure, int owner, int population)
         {
             float best = float.PositiveInfinity;
+            if(checkingSecondLeg)
+            {
+                if(!BotPlanningBudget.TryEdge(owner,population))return;
+                checkingSecondLeg=false;
+                if(intermediate.surface && refuge.surface && Population.DisasterCost(refuge.Point)<exposure-.15f &&
+                    Population.DisasterCost(intermediate.Point)<=exposure+.01f &&
+                    RouteHazardAcceptable(intermediate.Point,refuge.Point) &&
+                    CastleBotNavigation.TryLink(Motor,intermediate.Point,refuge.Point,out _,out _))
+                {
+                    goal=intermediate;dropSpeed=intermediateSpeed;goalSince=Time.time;nextSense=0;
+                    hasGoal=followingIntermediate=true;
+                    Intent="Crossing exposed footing toward reachable shelter";
+                    return;
+                }
+            }
             // Resume past rejected high-ranked landings on subsequent ticks; all checks share the frame budget.
             for (int work = 0; work < 4 && disasterLandingCursor < candidates.Count; work++)
             {
@@ -299,10 +326,24 @@ namespace DeadlyJenga.CastleBots
                 if (!candidate.surface) continue;
                 Vector3 point = candidate.Point;
                 float risk = Population.DisasterCost(point);
-                if (risk >= exposure - .15f || !RouteHazardAcceptable(feet, point)) continue;
+                bool lower=risk<exposure-.15f;
+                if(!lower && (hasGoal || !refuge.surface || risk>exposure+.01f ||
+                    Vector3.Distance(point,refuge.Point)+.5f>=Vector3.Distance(feet,refuge.Point)))continue;
                 if (!CastleBotNavigation.Landing(Motor, point, out var top) || !candidate.Matches(top)) continue;
-                if (!CastleBotNavigation.TryLink(Motor, feet, top.point, out var route, out float speed)) continue;
+                if (!RouteHazardAcceptable(feet,top.point) ||
+                    !CastleBotNavigation.TryLink(Motor, feet, top.point, out var route, out float speed))
+                {
+                    if(lower && !refuge.surface)refuge=candidate;
+                    continue;
+                }
                 if (route == CastleBotRoute.Climb && IsCoolingClimb(feet, candidate)) continue;
+                if(!lower)
+                {
+                    intermediate=candidate;intermediate.local=intermediate.surface.InverseTransformPoint(top.point);
+                    intermediate.route=route;intermediateSpeed=speed;
+                    checkingSecondLeg=true;
+                    return;
+                }
                 float score = risk * 4 + Vector3.Distance(feet, point) * .12f +
                     Population.Crowding(point, this) + (route == CastleBotRoute.Walk ? 0 : .35f);
                 if (score >= best) continue;
@@ -470,7 +511,12 @@ namespace DeadlyJenga.CastleBots
             if(recentStops.Count>=16){recentStops.RemoveAt(0);stopTimes.RemoveAt(0);}
             recentStops.Add(transform.position);stopTimes.Add(Time.time);
             hasGoal=false;
-            if (evadingDisaster) { nextDisasterPlan = 0; return; }
+            if (evadingDisaster)
+            {
+                resumeRefuge=followingIntermediate;
+                nextDisasterPlan = 0;
+                return;
+            }
             if(journey.Count>0&&TakeWaypoint())return;
             bool completed=Time.time>=tripUntil||Vector3.Distance(transform.position,tripDestination)<(directedJourney?.35f:2);
             if(completed&&!directedJourney&&!hasObjective&&Population.ThreatCost(transform.position)<.3f)
