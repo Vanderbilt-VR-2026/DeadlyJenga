@@ -46,6 +46,21 @@ namespace DeadlyJenga.DevTools.Editor
         }
         [MenuItem("Tools/Deadly Jenga/Validation/Check All Mode Bot Behaviors")]
         public static void Run()=>Begin(new Request());
+        public static void RunInfectionBatch() => RunModeBatch(GameModeKind.Infection);
+        public static void RunCaptureFlagBatch() => RunModeBatch(GameModeKind.CaptureFlag);
+
+        static void RunModeBatch(GameModeKind mode)
+        {
+            if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
+                throw new InvalidOperationException("Use an idle batch editor for a single-mode acceptance run.");
+            if (Enumerable.Range(0, UnityEngine.SceneManagement.SceneManager.sceneCount)
+                .Any(i => UnityEngine.SceneManagement.SceneManager.GetSceneAt(i).isDirty))
+                throw new InvalidOperationException("Save edited scenes first.");
+            EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
+            Begin(new Request { bots = 6, maxSeconds = 100, modes = new[] { mode } });
+            SessionState.SetBool(Key + "SingleModeBatch", true);
+        }
+
         static void Begin(Request input)
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode||SpectatorVideoCapture.Busy)throw new InvalidOperationException("Bot mode checks require an idle Editor.");
@@ -258,6 +273,7 @@ namespace DeadlyJenga.DevTools.Editor
             Application.logMessageReceived-=OnLog;GameEvents.Damaged-=OnDamage;GameEvents.Eliminated-=OnEliminated;
             Time.timeScale=SessionState.GetFloat(Key+"Scale",1);Time.captureFramerate=SessionState.GetInt(Key+"Capture",0);Application.targetFrameRate=SessionState.GetInt(Key+"Target",-1);
             failures+=runtimeErrors;
+            SessionState.SetInt(Key + "Failures", failures);
             SessionState.SetBool(Key,false);SessionState.SetBool(Key+"Restore",true);try{File.AppendAllText(Report,"Finished failures="+failures+" runtimeErrors="+runtimeErrors+". Desktop only.\n");}
             finally{request=null;EditorApplication.ExitPlaymode();}
         }
@@ -269,6 +285,17 @@ namespace DeadlyJenga.DevTools.Editor
             MatchSetup.FromLobby=SessionState.GetBool(Key+"Lobby",false);MatchSetup.StartLocalSession=SessionState.GetBool(Key+"Local",false);MysteryChoices.RequestedRole=(MysteryRole)SessionState.GetInt(Key+"Role",0);
             bool same=EditorSceneManager.GetSceneManagerSetup().Select(s=>s.path).SequenceEqual(scenes.scenes.Select(s=>s.path));
             File.AppendAllText(Report,(same?"PASS ":"FAIL ")+"Original scene setup restored; match choices reapplied.\n");
+            if (SessionState.GetBool(Key + "SingleModeBatch", false))
+            {
+                SessionState.EraseBool(Key + "SingleModeBatch");
+                int code = same && SessionState.GetInt(Key + "Failures", 1) == 0 ? 0 : 1;
+                if (string.IsNullOrEmpty(SessionState.GetString("DJWarm.id", ""))) EditorApplication.Exit(code);
+                else
+                {
+                    Directory.CreateDirectory("Logs/Warm");
+                    File.WriteAllText("Logs/Warm/exit.txt", code.ToString(CultureInfo.InvariantCulture));
+                }
+            }
         }
     }
 }

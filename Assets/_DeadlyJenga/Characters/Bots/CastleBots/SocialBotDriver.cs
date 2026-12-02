@@ -52,7 +52,12 @@ namespace DeadlyJenga.CastleBots
 
         public CastleBotCommand ReadCommand(CastleSurvivor motor, float dt)
         {
-            var command = Brain.ReadCommand(motor, dt); if (!tuned || !Brain.AcceptsSocialMovement) return command;
+            var command = Brain.ReadCommand(motor, dt);
+            if (!tuned || !Brain.AcceptsSocialMovement)
+            {
+                previousMove = command.move;
+                return command;
+            }
             // Keep ballistic/ledge commands exact. Skill only smooths safe grounded walking.
             if (motor.Grounded && !motor.Vaulting && !command.jump && !motor.Climbing && !Brain.PrecisionTraversal)
             {
