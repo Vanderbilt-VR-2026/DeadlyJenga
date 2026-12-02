@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace DeadlyJenga.Core
 {
-    public enum GameModeKind { Demo, Survival, KingOfHill, BlockControl, CaptureFlag, Infection, TeamTickets, MurderMystery, Ninja }
+    public enum GameModeKind { Demo, Survival, KingOfHill, BlockControl, CaptureFlag, Infection, TeamTickets, MurderMystery, Ninja, Vip }
     public enum IslandRule { Sink, Lethal, Walkable }
     public enum SpawnRule { Top, Rim, TeamPoles }
     public enum RoundPhase { Waiting, Countdown, Playing, Victory, Results }
@@ -77,6 +77,7 @@ namespace DeadlyJenga.Core
         public Color color = Color.white;
         public Color survivorColor;
         public bool alive, bot, local, dying;
+        public bool isVip;
         public float deathProgress;
         public float deathRemaining, handPowerRemaining, heightObservedSeconds;
         public string pendingOutcome, handReturnRole;
