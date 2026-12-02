@@ -19,7 +19,7 @@ namespace DeadlyJenga.DevTools.Editor
         const string Key="BotCombatChecks";
         static readonly string[] AllCases={"approach-face-hit","too-close","sustained-combat","hill-hit","territory-push","infection-conversion","mystery-murder","airborne-opponent","gap-reach","ground-lip","wall","remembered-only","unleased-target","friendly-target","ally-interception","disabled","carrier-attacker","carrier-flank","cancel-windup","dodge-windup","cancel-climb","hill-contact","territory-contact","ctf-contact","survivor-repel","retreat-repel","mystery-unknown-contact","mystery-repel","survival-option",
             "weapon-ffa-lane","weapon-rocket-range","weapon-plasma-ally","weapon-plasma-survivor","weapon-friendly","weapon-infected-ally","weapon-demo-neutral","weapon-mystery-downed","mixed-role-priority",
-            "ctf-escort-unobserved","ctf-escort-intercept"};
+            "ctf-escort-unobserved","ctf-escort-intercept","ctf-escort-distractor"};
         static string[] Cases=AllCases;
         [Serializable] sealed class Request { public string[] cases; }
         [Serializable] sealed class SavedScene { public string path; public bool loaded,active; }
@@ -76,6 +76,10 @@ namespace DeadlyJenga.DevTools.Editor
         static bool escortSawUnobservedLease, escortUnexpectedSighting;
         static float escortExposedAt, escortCarrierHealth;
         static Vector3 escortRivalStart;
+        static CastleSurvivor escortDistractor;
+        static float escortDistractorHealth;
+        static int escortDistractorDamage;
+        static bool escortChasedDistractor;
         static string Report=>ProjectPath.Report("BotCombat.txt");
         static string Csv=>ProjectPath.Report("BotCombat.csv");
         static bool Weapon(string name) => name.StartsWith("weapon-",StringComparison.Ordinal);
@@ -85,6 +89,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunWeapons()=>Begin(AllCases.Where(Weapon).ToArray());
         public static void RunMixedRoles()=>Begin(new[]{"mixed-role-priority"});
         public static void RunCarrierEscort()=>Begin(AllCases.Where(CarrierEscortFixture).ToArray());
+        public static void RunCarrierEscortDistractor()=>Begin(new[]{"ctf-escort-distractor"});
         static bool CarrierEscortFixture(string name)=>name.StartsWith("ctf-escort-",StringComparison.Ordinal);
         public static void RunScreenshot()
         {
@@ -305,7 +310,7 @@ namespace DeadlyJenga.DevTools.Editor
             if(Cases[stage]=="ground-lip")PrepareGroundProbe();
             if (Weapon(Cases[stage])) PrepareWeapon(Cases[stage]);
             if (Cases[stage]=="mixed-role-priority") PrepareMixedRoles();
-            if (CarrierEscortFixture(Cases[stage])) PrepareCarrierEscort();
+            if (CarrierEscortFixture(Cases[stage])) PrepareCarrierEscort(Cases[stage]);
             if(Production(Cases[stage]))
             {
                 attacker.Spawned(false);BotObjectives.Current=session.Modes;
@@ -466,7 +471,7 @@ namespace DeadlyJenga.DevTools.Editor
             Next();
         }
 
-        static void PrepareCarrierEscort()
+        static void PrepareCarrierEscort(string name)
         {
             if (!session.Modes.Authority || ally.Team != attacker.Motor.Team || victim.Team < 0 || victim.Team == ally.Team)
                 throw new InvalidOperationException("Carrier escort fixture needs a teammate and a rival on the host");
@@ -484,6 +489,19 @@ namespace DeadlyJenga.DevTools.Editor
             escortPhase=0;escortSawUnobservedLease=escortUnexpectedSighting=false;
             escortExposedAt=0;
             escortCarrierHealth=ally.Health;
+            escortDistractor=null;
+            escortDistractorHealth=0;
+            escortDistractorDamage=0;
+            escortChasedDistractor=false;
+            if (name=="ctf-escort-distractor")
+            {
+                escortDistractor=session.Bots().Bots.Select(bot=>bot.Motor).First(motor=>motor!=victim&&motor.Team==victim.Team);
+                escortDistractor.Damage(escortDistractor.MaxHealth*.9f,null);
+                escortDistractorDamage=0;
+                escortDistractorHealth=escortDistractor.Health;
+                if (escortDistractorHealth<=0||escortDistractorHealth>escortDistractor.MaxHealth*.2f)
+                    throw new InvalidOperationException("The competing target needs to be alive and one hit from defeat.");
+            }
             attacker.Spawned(false);
             // Remove pre-placement perceptions, then allow only the real director to observe the staged actors.
             const BindingFlags modeMethods=BindingFlags.Instance|BindingFlags.NonPublic;
@@ -503,6 +521,8 @@ namespace DeadlyJenga.DevTools.Editor
             bool carrying=modes.RulesFor(ally.gameObject).carryingFlag;
             bool escorting=assigned&&objective.kind==BotObjectiveKind.Escort&&objective.subject==ally.gameObject;
             bool rivalObserved=HasObserved(source,victim.ActorId);
+            bool distractorObserved=escortDistractor&&HasObserved(source,escortDistractor.ActorId);
+            escortChasedDistractor|=escortDistractor&&assigned&&objective.kind==BotObjectiveKind.Attack&&objective.subject==escortDistractor.gameObject;
             if(escortPhase==0)
             {
                 escortSawUnobservedLease|=assigned&&objective.kind==BotObjectiveKind.Attack&&objective.subject==victim.gameObject;
@@ -512,17 +532,23 @@ namespace DeadlyJenga.DevTools.Editor
                     if(name=="ctf-escort-unobserved") { FinishCarrierEscort(true,name,elapsed,objective,carrying);return; }
                     ReportLine("PASS Carrier collected the flag through normal gameplay and the defender stayed assigned to escort while the rival was unobserved.");
                     escortPhase=1;escortExposedAt=Time.time;
+                    if (escortDistractor)
+                        escortDistractor.Place(new Vector3(103,10.05f,90),Quaternion.LookRotation(Vector3.forward));
                     wall.SetActive(false);Physics.SyncTransforms();
                     victim.InputDriver=new ApproachCarrierDriver(ally);victim.InputSuspended=false;
                 }
             }
             else if(escortPhase==1&&rivalObserved&&assigned&&objective.kind==BotObjectiveKind.Attack&&
                 objective.subject==victim.gameObject&&objective.id.StartsWith("protect-carrier/",StringComparison.Ordinal)&&
-                victim.transform.position.x<escortRivalStart.x-.15f&&carrying)
+                victim.transform.position.x<escortRivalStart.x-.15f&&carrying&&(!escortDistractor||
+                    distractorObserved&&Vector3.Distance(ally.transform.position,escortDistractor.transform.position)>8))
             {
                 escortPhase=2;
                 attacker.enabled=true;attacker.Motor.InputDriver=attacker;attacker.Motor.InputSuspended=false;
                 ReportLine("PASS Escort changed to the real protect-carrier attack lease when the visible rival moved toward the carrier.");
+                if (escortDistractor)
+                    ReportLine("PASS The escort ignored the simultaneously observed rival at "+F(escortDistractorHealth)+
+                        " health while responding to the direct carrier threat.");
             }
             else if(escortPhase==2&&damageEvents>0&&attacker.PunchesAccepted>0&&carrying)
             {
@@ -534,7 +560,8 @@ namespace DeadlyJenga.DevTools.Editor
                 ReportLine("PASS Ordinary escort combat damaged the rival. The rival left and the carrier changed position for the coverage check.");
             }
             else if(escortPhase==3&&escorting&&carrying&&attacker.ObjectiveId==objective.id&&
-                Vector3.Distance(attacker.transform.position,ally.transform.position)<=2.75f&&ally.Health==escortCarrierHealth)
+                Vector3.Distance(attacker.transform.position,ally.transform.position)<=2.75f&&ally.Health==escortCarrierHealth&&
+                (!escortDistractor||!escortChasedDistractor&&escortDistractorDamage==0))
             {
                 FinishCarrierEscort(true,name,elapsed,objective,carrying);return;
             }
@@ -549,7 +576,9 @@ namespace DeadlyJenga.DevTools.Editor
                 " objective="+objective.id+" unobservedAttack="+escortSawUnobservedLease+" leakedSight="+escortUnexpectedSighting+
                 " rivalDamage="+damageEvents+" acceptedPunches="+attacker.PunchesAccepted+
                 " coverageDistance="+F(Vector3.Distance(attacker.transform.position,ally.transform.position))+
-                " carrierHealth="+F(ally.Health));
+                " carrierHealth="+F(ally.Health)+(escortDistractor?
+                    " distractorHealth="+F(escortDistractor.Health)+" distractorChased="+escortChasedDistractor+
+                    " distractorDamage="+escortDistractorDamage:""));
             Next();
         }
         static GameObject Support(Vector3 position,Vector3 scale)
@@ -671,7 +700,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void Punch(CastleSurvivor actor,Vector3 origin,Vector3 direction,float speed)
         {float t=Time.time-began;if(firstPunch<0)firstPunch=t;if(Time.time-lastPunch<actor.punchCooldown-.01f)cadence=false;lastPunch=Time.time;}
         static void Damage(GameObject actor,float amount)
-        {if(victim&&actor==victim.gameObject){damageEvents++;if(attacker&&victim.transform.position.y-attacker.transform.position.y>.65f)airDamage=true;}if(mixedEnemy&&actor==mixedEnemy.gameObject)mixedEnemyDamage++;}
+        {if(victim&&actor==victim.gameObject){damageEvents++;if(attacker&&victim.transform.position.y-attacker.transform.position.y>.65f)airDamage=true;}if(mixedEnemy&&actor==mixedEnemy.gameObject)mixedEnemyDamage++;if(escortDistractor&&actor==escortDistractor.gameObject)escortDistractorDamage++;}
         static void Push(GameObject actor,Vector3 force){if(ally&&actor==ally.gameObject)pushes++;if(victim&&actor==victim.gameObject)victimPushes++;}
         static string F(float value)=>value.ToString("F3",System.Globalization.CultureInfo.InvariantCulture);
         static void Log(string message,string trace,LogType type)
