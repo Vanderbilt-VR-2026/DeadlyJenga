@@ -446,8 +446,8 @@ namespace DeadlyJenga.CastlePrototype
                     yield return Until(() => IslandLobby.Current && NetworkActors.Alive(IslandLobby.Current.Player), "Host enters usable lobby", 90);
                     var opened = room.Host();
                     yield return Until(() => opened.IsCompleted && room.IsHost && !room.Busy, "Host opens a Fusion room", 90, () => room.Status);
-                    int population = BotsAfterWorldReady ? 1 : players + ScaleArg("--dj-match-bots", 8);
-                    yield return ChooseDemoCastle(IslandLobby.Current, population);
+                    int population = BotsAfterWorldReady ? 1 : players + ScaleArg("--dj-match-bots", VipMatch ? 10 : 8);
+                    yield return ChooseScaleMatch(IslandLobby.Current, population);
                 }
                 else
                 {
@@ -517,7 +517,8 @@ namespace DeadlyJenga.CastlePrototype
                             () => $"ready={readyPlayers}/{players}; {MarinaState()}");
                     }
                 }
-                yield return CheckMatch(room, players, ScaleArg("--dj-match-bots", 8), holdSeconds);
+                if (VipMatch) yield return CheckVipMatch(room,players,ScaleArg("--dj-match-bots",10),holdSeconds);
+                else yield return CheckMatch(room, players, ScaleArg("--dj-match-bots", 8), holdSeconds);
             }
             else
             {
@@ -535,7 +536,7 @@ namespace DeadlyJenga.CastlePrototype
             }
             // Each player starts its hold after local readiness, so loading skews the end times.
             var complete = Mark(role + "-scale-hold-complete");
-            File.WriteAllText(complete + ".pending", "ready");
+            File.WriteAllText(complete + ".pending", VipMatch ? string.Join("\n",vipSamples) : "ready");
             File.Move(complete + ".pending", complete);
             int completed = 0;
             double nextCheck = 0;
@@ -550,6 +551,13 @@ namespace DeadlyJenga.CastlePrototype
                 return completed == players;
             },
                 $"All {players} players finish their local holds before any deliberate leave", 90);
+            if (VipMatch)
+            {
+                var agreed=new HashSet<string>(vipSamples,StringComparer.Ordinal);
+                foreach(var path in Directory.EnumerateFiles(folder,"*-scale-hold-complete"))
+                    agreed.IntersectWith(File.ReadAllLines(path));
+                Require(agreed.Count>=3,$"VIP teams and designated actor IDs agree across peers in {agreed.Count} distinct simulation seconds");
+            }
             var leave = room.Leave();
             yield return Until(() => leave.IsCompleted, "Process leaves the room", 30);
         }
@@ -561,15 +569,49 @@ namespace DeadlyJenga.CastlePrototype
         static bool EarlyMatchLaunch => Environment.GetCommandLineArgs().Contains("--dj-match-early-launch");
 
         // Chosen while the host is alone: a joined guest standing in a lobby slot blocks terminal changes.
-        IEnumerator ChooseDemoCastle(IslandLobby lobby, int population)
+        static bool VipMatch => Environment.GetCommandLineArgs().Contains("--dj-vip-match");
+        readonly List<string> vipSamples=new List<string>();
+
+        IEnumerator ChooseScaleMatch(IslandLobby lobby, int population)
         {
             MatchSetup.BotTarget = population;
             yield return Until(() => lobby.CanConfigure, "Host terminal is configurable", 60,
                 () => $"canStart={lobby.CanStart} status={IslandRoomConnection.Instance.Status}");
-            lobby.SelectMode("demo");
-            yield return Until(() => lobby.SelectedModeId == "demo", "Terminal selects Demo mode", 30);
-            lobby.SelectMap("castle");
-            yield return Until(() => lobby.SelectedMapId == "castle", "Terminal selects Castle map", 30);
+            string mode=VipMatch?"vip":"demo", map=VipMatch?"mode-tickets":"castle";
+            lobby.SelectMode(mode);
+            yield return Until(() => lobby.SelectedModeId == mode, "Terminal selects "+mode, 30);
+            lobby.SelectMap(map);
+            yield return Until(() => lobby.SelectedMapId == map, "Terminal selects "+map, 30);
+        }
+
+        IEnumerator CheckVipMatch(IslandRoomConnection room,int humans,int bots,float seconds)
+        {
+            if(room.IsHost)IslandLobby.Current.StartOrCancel();
+            CastlePlaySession session=null;
+            yield return Until(()=> (session=FindFirstObjectByType<CastlePlaySession>()) && session.Network &&
+                !session.Network.WaitingForWorld && session.Modes && session.Modes.Frame?.rules?.mode==GameModeKind.Vip &&
+                session.Modes.Frame.phase==RoundPhase.Playing &&
+                session.Modes.Frame.players.Count(p=>p.bot)==bots,"VIP round starts with requested bot population",150);
+            vipSamples.Clear();
+            int lastSecond=-1;
+            double end=Time.realtimeSinceStartupAsDouble+seconds;
+            while(Time.realtimeSinceStartupAsDouble<end)
+            {
+                if(!room.Connected || room.HumanCount!=humans) Require(false,"VIP peers remain connected");
+                var frame=session.Modes.Frame;
+                int tick=Mathf.FloorToInt(frame.elapsed);
+                if(frame.phase==RoundPhase.Playing && tick!=lastSecond)
+                {
+                    lastSecond=tick;
+                    var vips=frame.players.Where(p=>p.isVip).OrderBy(p=>p.team).ToArray();
+                    Require(vips.Length==2 && vips[0].team==0 && vips[1].team==1 &&
+                        !string.IsNullOrEmpty(vips[0].id) && !string.IsNullOrEmpty(vips[1].id) && vips[0].id!=vips[1].id,
+                        $"One designated VIP per team at simulation second {tick}");
+                    vipSamples.Add($"{frame.eliminationEpoch}|{tick}|{vips[0].id}|{vips[1].id}");
+                }
+                yield return null;
+            }
+            Require(vipSamples.Count>=3,"Observed live VIP designations across the match");
         }
 
         IEnumerator CheckMatch(IslandRoomConnection room, int players, int bots, float seconds)
