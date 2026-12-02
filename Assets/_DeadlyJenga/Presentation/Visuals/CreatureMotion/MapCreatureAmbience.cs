@@ -65,7 +65,9 @@ namespace DeadlyJenga.Presentation
             foreach(var a in actors)
             {
                 float t=Time.time+a.phase, radius=Mathf.Max(3,a.radius);
-                a.angle+=Time.deltaTime*a.speed/radius;
+                bool brisk=!a.bear && !a.flying && !a.weed && Mathf.Repeat(t,24)<7;
+                bool rest=a.bear && a.onLand && Mathf.Repeat(t,18)<6;
+                if(!rest)a.angle+=Time.deltaTime*a.speed*(brisk?2.8f:1f)/radius;
                 var flat=new Vector3(Mathf.Cos(a.angle),0,Mathf.Sin(a.angle));
                 var heading=new Vector3(-flat.z,0,flat.x)*Mathf.Sign(a.speed);
                 var pos=world.Center+flat*(radius+1.6f*Mathf.Sin(t*.16f));
@@ -88,7 +90,7 @@ namespace DeadlyJenga.Presentation
                     float phase=Mathf.Repeat(t,23);
                     clip=phase<12?"Swim in place · route cycle":phase<17?"Fast swim":phase<20?"Head dip":"Resurface";
                     pos.y=water-.85f+.12f*Mathf.Sin(t*1.6f);
-                    if(a.onLand){pos.y=a.offset;heading=Vector3.ProjectOnPlane(heading,a.groundNormal);clip="Walk in place · route cycle";}
+                    if(a.onLand){pos.y=a.offset;heading=Vector3.ProjectOnPlane(heading,a.groundNormal);clip=rest?"Stand and breathe":"Walk in place · route cycle";}
                 }
                 else
                 {
@@ -104,7 +106,7 @@ namespace DeadlyJenga.Presentation
                     pos.y=a.offset;
                     heading=Vector3.ProjectOnPlane(heading,a.groundNormal).normalized;
                     clip=a.weed?(Mathf.Sin(t*.55f)>.82f?"Gust and hop":"Steady roll"):
-                        heading.y>.15f?"Climb incline":heading.y<-.15f?"Descend incline":"Walk in place · route cycle";
+                        brisk?(a.pose.name=="Midnight Marshal"?"Brisk trot":"Brisk pace"):heading.y>.15f?"Climb incline":heading.y<-.15f?"Descend incline":"Walk in place · route cycle";
                 }
                 a.pose.transform.SetPositionAndRotation(pos,Quaternion.LookRotation(heading,a.groundNormal));
                 if(a.pose.gameObject.activeSelf)

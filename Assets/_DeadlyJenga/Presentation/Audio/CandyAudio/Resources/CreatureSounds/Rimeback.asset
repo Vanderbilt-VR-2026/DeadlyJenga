@@ -1,0 +1,151 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d9ed8ea72fde5e6478fc9e0574d88975, type: 3}
+  m_Name: Rimeback
+  m_EditorClassIdentifier:
+  cues:
+  - sound: 38026
+    displayName: Rimeback / Approach
+    category: Wildlife / Rimeback
+    triggerNotes: Submerged approach
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 352ccb3a4e9457c997e54beab63247ef, type: 3}
+    bus: 1
+    volume: 0.85
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 0.1
+    maxVoices: 1
+    priority: 82
+    minDistance: 8
+    maxDistance: 130
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38027
+    displayName: Rimeback / Breach
+    category: Wildlife / Rimeback
+    triggerNotes: Surface crossing on emergence
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 6b2b5357e8c05475bce1954656b68d6b, type: 3}
+    bus: 1
+    volume: 0.85
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 0.1
+    maxVoices: 1
+    priority: 82
+    minDistance: 8
+    maxDistance: 130
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38028
+    displayName: Rimeback / Breath
+    category: Wildlife / Rimeback
+    triggerNotes: Ready or anger display breath loop
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: be634e7a6e79551880eef044a29d86be, type: 3}
+    bus: 1
+    volume: 0.85
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 0.1
+    maxVoices: 1
+    priority: 82
+    minDistance: 8
+    maxDistance: 130
+    loop: 1
+    output: {fileID: 0}
+  - sound: 38029
+    displayName: Rimeback / Roar
+    category: Wildlife / Rimeback
+    triggerNotes: Voice marker in roar
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: c40dc90221345cc08b84297998a4356c, type: 3}
+    bus: 1
+    volume: 0.85
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 0.1
+    maxVoices: 1
+    priority: 82
+    minDistance: 8
+    maxDistance: 130
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38030
+    displayName: Rimeback / Drum
+    category: Wildlife / Rimeback
+    triggerNotes: Chest beating display
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: ae7d4ff35fa45e1abf158bcb03acb5a6, type: 3}
+    bus: 1
+    volume: 0.85
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 0.1
+    maxVoices: 1
+    priority: 82
+    minDistance: 8
+    maxDistance: 130
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38031
+    displayName: Rimeback / Punch
+    category: Wildlife / Rimeback
+    triggerNotes: Fist or slam contact with travelling ice cracks
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: b9e39d74d3665db0bc1ba565fcd10b93, type: 3}
+    bus: 1
+    volume: 0.85
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 0.1
+    maxVoices: 1
+    priority: 82
+    minDistance: 8
+    maxDistance: 130
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38032
+    displayName: Rimeback / Step
+    category: Wildlife / Rimeback
+    triggerNotes: Heavy planted foot
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 1054944e1b2a5e73a47d6b7338f8a5cd, type: 3}
+    bus: 1
+    volume: 0.85
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 0.1
+    maxVoices: 1
+    priority: 82
+    minDistance: 8
+    maxDistance: 130
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38033
+    displayName: Rimeback / Return
+    category: Wildlife / Rimeback
+    triggerNotes: Return beneath the water
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 611c55d61b765263b965000b6b610c11, type: 3}
+    bus: 1
+    volume: 0.85
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 0.1
+    maxVoices: 1
+    priority: 82
+    minDistance: 8
+    maxDistance: 130
+    loop: 0
+    output: {fileID: 0}

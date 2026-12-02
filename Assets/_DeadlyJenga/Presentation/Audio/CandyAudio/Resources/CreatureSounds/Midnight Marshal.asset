@@ -1,0 +1,84 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d9ed8ea72fde5e6478fc9e0574d88975, type: 3}
+  m_Name: Midnight Marshal
+  m_EditorClassIdentifier:
+  cues:
+  - sound: 38011
+    displayName: Midnight Marshal / Gallop
+    category: Wildlife / Midnight Marshal
+    triggerNotes: Galloping across sand
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: a90427c7b34e54c78ca10a8ad321e497, type: 3}
+    - {fileID: 8300000, guid: c920d3d235675a1cbb0f9cc1e80fc677, type: 3}
+    bus: 2
+    volume: 0.68
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 1.1
+    maxVoices: 2
+    priority: 178
+    minDistance: 3
+    maxDistance: 76
+    loop: 1
+    output: {fileID: 0}
+  - sound: 38012
+    displayName: Midnight Marshal / Neigh
+    category: Wildlife / Midnight Marshal
+    triggerNotes: Carrying call during travel
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 336710cba6f95b2486c4bc6144c9a03c, type: 3}
+    bus: 2
+    volume: 0.68
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 1.1
+    maxVoices: 2
+    priority: 178
+    minDistance: 3
+    maxDistance: 76
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38013
+    displayName: Midnight Marshal / Nicker
+    category: Wildlife / Midnight Marshal
+    triggerNotes: Quiet greeting during travel
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 10955273dc1451f0b85478b21ef29c61, type: 3}
+    bus: 2
+    volume: 0.68
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 1.1
+    maxVoices: 2
+    priority: 178
+    minDistance: 3
+    maxDistance: 76
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38014
+    displayName: Midnight Marshal / Snort
+    category: Wildlife / Midnight Marshal
+    triggerNotes: Startled blow during travel
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: cd1fc5c3a769577d8af17f1da96bbb10, type: 3}
+    bus: 2
+    volume: 0.68
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 1.1
+    maxVoices: 2
+    priority: 178
+    minDistance: 3
+    maxDistance: 76
+    loop: 0
+    output: {fileID: 0}

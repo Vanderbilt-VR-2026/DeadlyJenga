@@ -23,6 +23,21 @@ namespace DeadlyJenga.DevTools.Editor
         static MapCreatureBoss boss;
         static double deadline;
         static string error;
+        static readonly System.Collections.Generic.HashSet<string> playedClips=new();
+        static bool checkedBanks;
+        static void RecordClip(DeadlyJenga.CandyAudio.CandySound sound,AudioClip clip)
+        {
+            if((int)sound>=38000 && (int)sound<=38037 && clip)playedClips.Add(clip.name);
+        }
+        static void CheckAudioBanks()
+        {
+            var banks=Resources.LoadAll<DeadlyJenga.CandyAudio.CandyAudioBank>("CreatureSounds");
+            var cues=banks.SelectMany(b=>b.cues).ToArray();
+            Check(banks.Length==8 && cues.Length==38 && cues.Select(c=>c.sound).Distinct().Count()==38,"Creature audio bank identity");
+            var clips=cues.SelectMany(c=>c.variants).ToArray();
+            Check(clips.Length==52 && clips.All(c=>c && c.length>.1f),"Approved creature recordings failed to import");
+            Debug.Log("PASS eight creature sound rigs, 38 trigger entries and 52 imported audio clips");
+        }
         static bool observed;
         static TestDummy witness;
         static float start;
@@ -46,7 +61,7 @@ namespace DeadlyJenga.DevTools.Editor
                     Directory.CreateDirectory("Logs/Warm");File.WriteAllText("Logs/Warm/exit.txt",SessionState.GetInt(Key+".result",1).ToString());SessionState.EraseInt(Key+".result");
                 }
                 if(s!=PlayModeStateChange.EnteredPlayMode || !SessionState.GetBool(Key,false))return;
-                index=0;boss=null;error=null;deadline=EditorApplication.timeSinceStartup+360;
+                index=0;boss=null;error=null;checkedBanks=false;playedClips.Clear();DeadlyJenga.CandyAudio.CandyAudioEngine.SoundPlayed+=RecordClip;deadline=EditorApplication.timeSinceStartup+360;
                 Application.logMessageReceived+=OnLog;EditorApplication.update+=Tick;
             };
         }
@@ -63,6 +78,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(Services.Session is not CastlePlaySession session || Services.World==null || Services.World.Blocks.Count==0)return;
                 var maps=(IDemoMapControls)session.Demo;
                 if(maps.CurrentMapId!=Maps[index] || !session.GetComponentInChildren<CreaturePose>(true))return;
+                if(!checkedBanks){CheckAudioBanks();checkedBanks=true;}
                 string species=Bosses[index];
                 if(!boss)
                 {
@@ -101,6 +117,8 @@ namespace DeadlyJenga.DevTools.Editor
                     observed|=witness && witness.Health<witness.MaxHealth;
                 }
                 if(!observed || Time.time-start<2)return;
+                string expected=species switch {"Khetri"=>"Talon-Sand-Strike","Calico"=>"04-Cowboy-Cow-Sand-Walk-LOOP","Rimeback"=>"06-Yeti-Ice-Punch-Travelling-Cracks",_=>null};
+                if(expected!=null && !playedClips.Contains(expected))return;
                 Debug.Log("PASS "+Maps[index]+" "+species+" "+visual.Current.name);
                 boss.End();boss=null;if(witness)Object.Destroy(witness.gameObject);
                 if(++index==Maps.Length){Finish(0);return;}
@@ -109,6 +127,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
         static void Finish(int code)
         {
+            DeadlyJenga.CandyAudio.CandyAudioEngine.SoundPlayed-=RecordClip;
             Application.logMessageReceived-=OnLog;EditorApplication.update-=Tick;SessionState.SetBool(Key,false);
             if(string.IsNullOrEmpty(SessionState.GetString("DJWarm.id","")))EditorApplication.Exit(code);
             else{SessionState.SetInt(Key+".result",code);EditorApplication.ExitPlaymode();}

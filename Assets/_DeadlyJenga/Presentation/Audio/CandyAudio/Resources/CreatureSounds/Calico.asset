@@ -1,0 +1,107 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d9ed8ea72fde5e6478fc9e0574d88975, type: 3}
+  m_Name: Calico
+  m_EditorClassIdentifier:
+  cues:
+  - sound: 38006
+    displayName: Calico / Moo
+    category: Wildlife / Calico
+    triggerNotes: Walking or watching the arena
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: d755f53f14b954b8be9ce9de79c473f8, type: 3}
+    - {fileID: 8300000, guid: 9749daa3f56f5455a7a99c332f627133, type: 3}
+    - {fileID: 8300000, guid: eab5aead9f235290871a4caf18895939, type: 3}
+    - {fileID: 8300000, guid: 769534d2f1655a77aa4dcc5a8a6c6b64, type: 3}
+    - {fileID: 8300000, guid: add9bfd2838d5c93babef1ceb771fde8, type: 3}
+    - {fileID: 8300000, guid: 415aced3b71d56e2a5f7c92e1057df62, type: 3}
+    - {fileID: 8300000, guid: 348bc770261754ef9ebc4d9ff8d4c8ae, type: 3}
+    - {fileID: 8300000, guid: 0e3bdf384ea55c959b442d504e542cc7, type: 3}
+    bus: 1
+    volume: 0.85
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 0.1
+    maxVoices: 1
+    priority: 82
+    minDistance: 8
+    maxDistance: 130
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38007
+    displayName: Calico / Bellow
+    category: Wildlife / Calico
+    triggerNotes: Occasional agitated call
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 6e2c36fcef4c51b1b7e0a7925c205cf8, type: 3}
+    bus: 1
+    volume: 0.85
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 0.1
+    maxVoices: 1
+    priority: 82
+    minDistance: 8
+    maxDistance: 130
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38008
+    displayName: Calico / Huff
+    category: Wildlife / Calico
+    triggerNotes: Setting off
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: de64b7e7cccc5e098a789a26c51700e8, type: 3}
+    bus: 1
+    volume: 0.85
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 0.1
+    maxVoices: 1
+    priority: 82
+    minDistance: 8
+    maxDistance: 130
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38009
+    displayName: Calico / Walk
+    category: Wildlife / Calico
+    triggerNotes: Sand walking loop
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: f209b8018c2d5a9ca9ba3ea5735f1b6c, type: 3}
+    bus: 1
+    volume: 0.85
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 0.1
+    maxVoices: 1
+    priority: 82
+    minDistance: 8
+    maxDistance: 130
+    loop: 1
+    output: {fileID: 0}
+  - sound: 38010
+    displayName: Calico / Idle
+    category: Wildlife / Calico
+    triggerNotes: Standing and looking around loop
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: a6d8fab3b57f5b329840e9685c56e08a, type: 3}
+    bus: 1
+    volume: 0.85
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 0.1
+    maxVoices: 1
+    priority: 82
+    minDistance: 8
+    maxDistance: 130
+    loop: 1
+    output: {fileID: 0}

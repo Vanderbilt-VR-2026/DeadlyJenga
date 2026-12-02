@@ -7,6 +7,9 @@ namespace DeadlyJenga.Presentation
     {
         static Material paint;
         CreatureMotionAsset asset;
+        DeadlyJenga.CandyAudio.CreatureSoundRig audioRig;
+        float contactTime,surfaceTime,voiceTime;
+        void OnDisable()=>audioRig?.ResetPose();
         MeshRenderer surface;
         MaterialPropertyBlock properties;
         CreatureMotionAsset.Clip clip;
@@ -26,6 +29,7 @@ namespace DeadlyJenga.Presentation
             view.properties=new MaterialPropertyBlock();
             view.properties.SetVector("_PoseLow",model.low);view.properties.SetVector("_PoseSpan",model.span);
             view.Sample(model.clips[0].name,0);
+            view.audioRig=DeadlyJenga.CandyAudio.CreatureSoundRig.Create(species,go.transform);
             return view;
         }
         public float CueTime(string cue,float fallback)
@@ -43,12 +47,16 @@ namespace DeadlyJenga.Presentation
             {
                 clip=Array.Find(asset.clips,c=>c.name==motion);
                 if(clip==null) throw new ArgumentException(asset.name+" lacks motion "+motion);
+                contactTime=CueTime("Block contact",CueTime("Strike / skim",2));
+                surfaceTime=CueTime("Surface crossing",2);
+                voiceTime=CueTime("Voice cue",2);
                 properties.SetTexture("_PoseTex",clip.poses);
             }
             float frame=Mathf.Clamp01(phase)*(clip.count-1);
             int lower=Mathf.FloorToInt(frame), rows=clip.poses.height/clip.count;
             properties.SetVector("_Frames",new Vector4(lower*rows,Mathf.Min(clip.count-1,lower+1)*rows,frame-lower,1f/clip.poses.height));
             surface.SetPropertyBlock(properties);
+            audioRig?.Sample(motion,phase,contactTime,surfaceTime,voiceTime);
         }
     }
 }
