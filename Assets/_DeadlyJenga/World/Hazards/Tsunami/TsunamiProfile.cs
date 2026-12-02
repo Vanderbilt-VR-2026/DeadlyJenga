@@ -76,7 +76,7 @@ namespace DeadlyJenga.World.Hazards
                     float leftA=Sample(row,i-1),leftB=Sample(row+1,i-1);
                     float rightA=Sample(row,i+1),rightB=Sample(row+1,i+1);
                     // Linear interpolation cannot create a peak where both rows slope the same way.
-                    if(a<leftA && b<leftB || a<rightA && b<rightB)continue;
+                    if(DominatedBy(a,b,leftA,leftB) || DominatedBy(a,b,rightA,rightB))continue;
                     if(a==leftA && a==rightA && b==leftB && b==rightB)continue;
                     columns.Add(i);
                 }
@@ -84,6 +84,9 @@ namespace DeadlyJenga.World.Hazards
             }
             return rows;
         }
+        static bool DominatedBy(float a,float b,float neighborA,float neighborB) =>
+            a<=neighborA && b<=neighborB && (a<neighborA || b<neighborB);
+
         static float Sample(int lateral, int along) => data.envelope[lateral * data.alongSamples + along];
 
         static void Load()
