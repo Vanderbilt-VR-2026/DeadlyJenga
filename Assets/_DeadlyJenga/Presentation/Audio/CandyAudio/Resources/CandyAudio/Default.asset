@@ -683,7 +683,7 @@ MonoBehaviour:
   - sound: 493
     displayName: Waterpark Tip Bell
     category: Map ambience / Waterpark
-    triggerNotes: A two-note bell sounds as the summit bucket begins to tip.
+    triggerNotes: Three bell strokes and a wooden groan sound as the summit bucket begins to tip.
     enabled: 1
     variants:
     - {fileID: 8300000, guid: 2b022d493c0f4d829e128a613b1aa179, type: 3}
@@ -764,6 +764,91 @@ MonoBehaviour:
     minDistance: 2
     maxDistance: 65
     loop: 1
+    output: {fileID: 0}
+  - sound: 498
+    displayName: Waterpark FlumeRun
+    category: Map ambience / Waterpark
+    triggerNotes: Supplied open slide panels carry a bright running stream. Dry panels fall silent.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: bb02b9ea42234c248f5fba520ba5c86c, type: 3}
+    bus: 2
+    volume: 0.56
+    pitch: {x: 1, y: 1}
+    cooldown: 0
+    maxVoices: 1
+    priority: 166
+    minDistance: 3
+    maxDistance: 32
+    loop: 1
+    output: {fileID: 0}
+  - sound: 499
+    displayName: Waterpark DeckStep
+    category: Map ambience / Waterpark
+    triggerNotes: Grounded Waterpark footsteps slap against the wet deck.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: a23017a00e924926857927ac5c8256f5, type: 3}
+    bus: 1
+    volume: 0.58
+    pitch: {x: 1, y: 1}
+    cooldown: 0.12
+    maxVoices: 4
+    priority: 128
+    minDistance: 3
+    maxDistance: 24
+    loop: 0
+    output: {fileID: 0}
+  - sound: 500
+    displayName: Waterpark StairStep
+    category: Map ambience / Waterpark
+    triggerNotes: A grounded step on a sloping Waterpark route sounds hollow underfoot.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: abb99d2222e44056a7cc0f28341b351e, type: 3}
+    bus: 1
+    volume: 0.6
+    pitch: {x: 1, y: 1}
+    cooldown: 0.12
+    maxVoices: 4
+    priority: 128
+    minDistance: 3
+    maxDistance: 24
+    loop: 0
+    output: {fileID: 0}
+  - sound: 501
+    displayName: Waterpark Coast
+    category: Map ambience / Waterpark
+    triggerNotes: Low shore surf with distant gulls and a whistle recedes with elevation.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 186baf2e6da548b0b048b279246061d4, type: 3}
+    bus: 2
+    volume: 0.52
+    pitch: {x: 1, y: 1}
+    cooldown: 0
+    maxVoices: 1
+    priority: 166
+    minDistance: 3
+    maxDistance: 32
+    loop: 1
+    output: {fileID: 0}
+  - sound: 502
+    displayName: Waterpark Cut
+    category: Map ambience / Waterpark
+    triggerNotes: The first new water breach cracks open at its spilling edge.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 994e3953eed4441cb7c05681c6d433ab, type: 3}
+    bus: 2
+    volume: 0.69
+    pitch: {x: 1, y: 1}
+    cooldown: 0.12
+    maxVoices: 4
+    priority: 128
+    minDistance: 3
+    maxDistance: 32
+    loop: 0
     output: {fileID: 0}
   oneShotVoices: 28
   loopVoices: 12

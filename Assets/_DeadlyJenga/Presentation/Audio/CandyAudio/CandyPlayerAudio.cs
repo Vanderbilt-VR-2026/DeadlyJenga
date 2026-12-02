@@ -100,7 +100,12 @@ namespace DeadlyJenga.CandyAudio
                     stepTravel=0;nextStep=Time.time+.19f;
                     var cue=CandySound.FootstepCandy;
                     if(Physics.Raycast(p+Vector3.up*.2f,Vector3.down,out var hit,.65f,1<<Layers.Surface,QueryTriggerInteraction.Ignore))
-                    {if(hit.collider.TryGetComponent<CandyAudioSurface>(out var surface)&&surface.surface==CandySurface.Sand)cue=CandySound.FootstepSand;}
+                    {
+                        if (hit.collider.TryGetComponent<CandyAudioSurface>(out var surface) && surface.surface == CandySurface.Sand)
+                            cue = CandySound.FootstepSand;
+                        else if (MatchChoices.MapId == "mode-tycoon" && Services.World != null)
+                            cue = Vector3.Dot(hit.normal, Vector3.up) < .97f ? CandySound.WaterparkStairStep : CandySound.WaterparkDeckStep;
+                    }
                     else cue=CandySound.FootstepSand;
                     Sound(cue,p,Mathf.Clamp(Vector3.ProjectOnPlane(d,Vector3.up).magnitude/dt/7,.15f,.65f),Mathf.Clamp(1/motor.Scale*.5f,.85f,1.2f));
                     if(Boosted(speedBoost))CandyWeaponSuite.PlayExtra("speed-powerup","footstep",p,GetInstanceID());

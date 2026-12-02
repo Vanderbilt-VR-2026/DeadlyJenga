@@ -104,6 +104,7 @@ namespace DeadlyJenga.CastlePrototype
                 }
             }
             FinishMesh(palette);
+            if (profile.Finish == TycoonDeckFinish.Flume) mesh.name = "Waterpark open flume";
             if (river) BuildRiverWater(profile, palette);
             if (profile.Finish == TycoonDeckFinish.Bucket) BuildTippingBucket(size, palette);
             if (profile.Finish == TycoonDeckFinish.Bucket) BuildSharkSign(size);

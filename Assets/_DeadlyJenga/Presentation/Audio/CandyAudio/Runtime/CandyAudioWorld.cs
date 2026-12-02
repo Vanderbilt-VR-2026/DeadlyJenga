@@ -62,7 +62,9 @@ namespace DeadlyJenga.CandyAudio
             engine.Loop(CandySound.BeachWind,engine.Listener,Mathf.Lerp(.12f,.7f,exposure)*Mathf.Lerp(.7f,1,Mathf.Clamp01(height/35)),true,1,1-exposure);
             // Twin Caldera has a lava sea with its own soundscape, so no ocean surf there.
             float surf=CalderaSoundscape.Active?0:Mathf.Lerp(.65f,.16f,Mathf.Clamp01(height/45));
-            engine.Loop(CandySound.Surf,engine.Listener,surf,true,1,(1-exposure)*.6f);
+            var coast = MatchChoices.MapId == "mode-tycoon" && Services.World != null
+                ? CandySound.WaterparkCoast : CandySound.Surf;
+            engine.Loop(coast,engine.Listener,surf,true,1,(1-exposure)*.6f);
             if (musicEnabled && !CandyHomeMusic.Active && !CandyLobbyMusic.Active)
             {
                 var track = MatchChoices.MapId == "mode-tycoon" && Services.World != null &&

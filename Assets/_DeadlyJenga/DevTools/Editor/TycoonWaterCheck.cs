@@ -151,7 +151,7 @@ namespace DeadlyJenga.DevTools.Editor
             public CueProbe(CandyAudioEngine engine)
             {
                 foreach (var id in new[] { CandySound.WaterparkTipBell, CandySound.WaterparkLatch,
-                    CandySound.WaterparkBreach, CandySound.WaterparkWheelStop })
+                    CandySound.WaterparkBreach, CandySound.WaterparkCut, CandySound.WaterparkWheelStop })
                 {
                     if (!engine.TryGetCue(id, out var cue)) throw new InvalidOperationException("Missing cue " + id);
                     ranges[cue] = cue.maxDistance;
@@ -282,6 +282,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Fail("River cut did not spill from both ends");
             yield return Wait(1.5f);
             probe.Require(CandySound.WaterparkBreach);
+            probe.Require(CandySound.WaterparkCut);
             Capture(world, "04-River-cut-spilling", new Vector3(16, 12, -72), new Vector3(0, 3, -49));
 
             // 2. Break the green slide mid-run: everything after the cut dries, the panel before spills.
