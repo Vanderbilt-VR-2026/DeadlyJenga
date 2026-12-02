@@ -31,7 +31,9 @@ namespace DeadlyJenga.CastleBots
         bool hasGoal;
         float nextPlan,nextSense,waitUntil,nextJump,respawnAt,progressAt,goalSince;
         Vector3 progressPosition;
-        bool safeAhead;
+        bool safeAhead, usingShortWalkingPreview;
+        CastleBotNavigation.WalkBlock walkingBlock;
+        Vector3 walkingBlockedAt;
         bool playfulHop;
         float hopStarted,armPhase;
         Vector3 previousVisualFeet;
@@ -531,7 +533,11 @@ namespace DeadlyJenga.CastleBots
             if(!evadingDisaster&&Time.time>=nextPlan&&motor.Grounded)
             {
                 nextPlan=Time.time+Personality.decisionInterval*variation;
-                if(hasGoal&&(!GoalSafe()||planner==null&&Time.time-goalSince>7)){hasGoal=false;journey.Clear();planner=null;}
+                if (hasGoal && (!GoalSafe() || planner == null && Time.time - goalSince > 7))
+                {
+                    if (diagnostics) LastRouteChange = "Landing invalid or waypoint timed out at " + goal.Point;
+                    hasGoal=false;journey.Clear();planner=null;
+                }
                 if(danger&&hasGoal&&Population.ThreatCost(goal.Point)>Population.ThreatCost(transform.position)){hasGoal=false;journey.Clear();planner=null;tripUntil=0;}
                 if(!hasGoal&&planner==null)Plan();
             }
@@ -566,8 +572,19 @@ namespace DeadlyJenga.CastleBots
                 // A safe staging point can be close to a lip. Never probe beyond
                 // that point and mistake the intended gap for an unsafe approach.
                 float lookAhead=Mathf.Min(distance,Mathf.Max(.15f,motor.EffectiveWalkSpeed*.15f));
+                var feet = transform.position;
+                usingShortWalkingPreview = false;
                 safeAhead = !motor.Grounded || goal.route != CastleBotRoute.Walk ||
-                    CastleBotNavigation.WalkingStep(motor, transform.position, transform.position + direction * lookAhead);
+                    CastleBotNavigation.WalkingStep(motor, feet, feet + direction * lookAhead, out walkingBlock, out walkingBlockedAt);
+                if (!safeAhead && lookAhead > .22f)
+                {
+                    // At a crest or lip, a distant probe can see a different floor.
+                    // Advance only across the locally confirmed segment and recheck.
+                    safeAhead = CastleBotNavigation.WalkingStep(motor, feet, feet + direction * .22f,
+                        out walkingBlock, out walkingBlockedAt);
+                    usingShortWalkingPreview = safeAhead;
+                    nextSense = Time.time + .025f;
+                }
             }
             float pace=Mathf.Min(1,Personality.pace*variation);
             if(diagnostics)DebugState+=" route="+goal.route+" distance="+distance+" rise="+(destination.y-transform.position.y)+" ahead="+safeAhead+" angle="+Vector3.Angle(transform.forward,direction);
@@ -594,8 +611,12 @@ namespace DeadlyJenga.CastleBots
                     if(Vector3.Angle(transform.forward,direction)>20)return command;
                     pace=Mathf.Clamp(dropSpeed/Mathf.Max(.1f,motor.EffectiveWalkSpeed),.08f,1);
                 }
-                else if(!safeAhead){if(diagnostics)LastRouteChange="cancelWalk, footprint corridor blocked toward "+goal.Point;hasGoal=false;journey.Clear();nextPlan=Time.time+.1f;return command;}
-                else pace=Mathf.Min(pace,distance/Mathf.Max(.001f,motor.EffectiveWalkSpeed*dt));
+                else if(!safeAhead){if(diagnostics)LastRouteChange=$"Walking preview {walkingBlock} at {walkingBlockedAt:F3} toward {goal.Point:F3}";hasGoal=false;journey.Clear();nextPlan=Time.time+.1f;return command;}
+                else
+                {
+                    float maxStep = usingShortWalkingPreview ? Mathf.Min(distance, .11f) : distance;
+                    pace = Mathf.Min(pace, maxStep / Mathf.Max(.001f, motor.EffectiveWalkSpeed * dt));
+                }
             }
             else
             {

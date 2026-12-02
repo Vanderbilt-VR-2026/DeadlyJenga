@@ -308,7 +308,8 @@ namespace DeadlyJenga.DevTools.Editor
                 if (Time.time >= nextTrace)
                 {
                     nextTrace = Time.time + .5f;
-                    Log(FormattableString.Invariant($"TRACE {current.id} leg={legIndex} seconds={Time.time - started:F3} feet={bot.transform.position:F3} grounded={bot.Motor.Grounded} climbing={bot.Motor.Climbing} grip={bot.Motor.GripRemaining:F3} jumps={bot.Jumps} climbs={bot.Climbs} vaults={bot.Motor.VaultCount} recoveries={bot.Recoveries} routeFailures={bot.RouteFailures} plannerAge={bot.PlannerAge:F3} state={bot.MovementState} goal={bot.Goal:F3}"));
+                    string support = bot.Motor.StandingSurface ? HierarchyPath(bot.Motor.StandingSurface.transform) : "none";
+                    Log(FormattableString.Invariant($"TRACE {current.id} leg={legIndex} seconds={Time.time - started:F3} feet={bot.transform.position:F3} grounded={bot.Motor.Grounded} support={support} climbing={bot.Motor.Climbing} grip={bot.Motor.GripRemaining:F3} jumps={bot.Jumps} climbs={bot.Climbs} vaults={bot.Motor.VaultCount} recoveries={bot.Recoveries} routeFailures={bot.RouteFailures} plannerAge={bot.PlannerAge:F3} state={bot.MovementState} intent={bot.Intent} goal={bot.Goal:F3} trip={bot.TripDestination:F3} plannedTarget={waypoint.feet:F3} routeChange={bot.LastRouteChange} routeSearch={bot.LastRouteSearch} diagnostic={bot.DebugState}"));
                 }
                 if (Time.time - started >= waypoint.seconds || EditorApplication.timeSinceStartup - wallStarted >= waypoint.seconds * 3 + 5)
                     throw new TimeoutException($"No stable arrival at {waypoint.region} on {waypoint.supportPathSuffix} within the declared deadline.");
@@ -334,6 +335,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (session.Social != null) session.Social.VoiceEnabled = false;
             bot = session.Bots().SpawnBot();
             if (!bot) throw new InvalidOperationException("Survivor bot could not spawn.");
+            bot.diagnostics = true;
             bot.Motor.InputSuspended = true;
             bot.Motor.Teleport(current.start.feet + Vector3.up * .035f, Quaternion.identity);
             initialRespawns = bot.Respawns;
