@@ -19,6 +19,7 @@ namespace DeadlyJenga.Presentation
         readonly float[] lastBurst = new float[5];
         CandyWaterSandEffects effects;
         AudioSource voice;
+        ExtinctionSoundscape soundscape;
         float elapsed, sampledAt = float.NaN;
         public int WaterImpacts { get; private set; }
         public float PatrolSeconds => elapsed;
@@ -28,6 +29,7 @@ namespace DeadlyJenga.Presentation
         internal void Initialize(GameObject model, Material material, AudioClip call)
         {
             map = transform.parent;
+            soundscape = map.GetComponent<ExtinctionSoundscape>();
             world = map.GetComponent<IWorldQuery>();
             var body = Instantiate(model, transform, false);
             var nodes = body.GetComponentsInChildren<Transform>(true);
@@ -66,7 +68,7 @@ namespace DeadlyJenga.Presentation
         }
 
         void LateUpdate() => SamplePose(elapsed + Time.deltaTime);
-        void OnDisable() { sampledAt = float.NaN; if (voice) voice.Stop(); }
+        void OnDisable() { sampledAt = float.NaN; if (voice) voice.Stop(); if (soundscape) soundscape.StopPatrol(); }
 
         public void SamplePose(float seconds)
         {
@@ -94,11 +96,12 @@ namespace DeadlyJenga.Presentation
             animationPlayer.Sample();
             patrol.enabled = false;
             bool continuous = dt > 0 && dt <= .5f;
+            if (!continuous && soundscape) soundscape.StopPatrol();
+            soundscape?.Patrol(phase, dt, contacts[0].position, at);
             if (continuous && phase >= 17.06f && phase - dt < 17.06f && voice.clip)
             {
-                var audio = CandyAudioEngine.Instance;
                 voice.volume = CandyDirectAudio.Gain(CandyDirectAudio.BlackwaterCall) *
-                    (audio && audio.bank ? audio.bank.master * audio.bank.ambience : .24f);
+                    (soundscape ? soundscape.Mix : .24f);
                 voice.Play();
             }
             for (int i = 0; i < contacts.Length; ++i)
@@ -112,15 +115,17 @@ namespace DeadlyJenga.Presentation
                     if (Mathf.Abs(velocity.y) > 1.2f)
                     {
                         if (!effects && Services.Session is Component session) effects = session.GetComponent<CandyWaterSandEffects>();
+                        var point = Vector3.Lerp(previous[i], p, gaps[i] / (gaps[i] - gap));
+                        point.y = world.WaterHeight(point);
+                        if ((i == 2 || i == 3) && phase >= 9 && phase <= 14 && velocity.y < 0)
+                            soundscape?.ClawStroke(point, i == 2);
+                        if (i < 2 && phase >= 28 && phase <= 30 && velocity.y < -2)
+                            soundscape?.WaterEntry(point, -velocity.y);
+                        lastBurst[i] = seconds;
                         if (effects)
                         {
-                            var point = Vector3.Lerp(previous[i], p, gaps[i] / (gaps[i] - gap));
-                            point.y = world.WaterHeight(point);
                             float width = i == 1 ? 3.4f : i < 2 || i == 4 ? 1.4f : .65f;
                             effects.EmitAnimalSplash(point, width * map.lossyScale.x, velocity);
-                            if (i < 2 && velocity.y < -2f)
-                                ExtinctionSoundscape.Active?.WaterEntry(point, -velocity.y);
-                            lastBurst[i] = seconds;
                             WaterImpacts++;
                         }
                     }

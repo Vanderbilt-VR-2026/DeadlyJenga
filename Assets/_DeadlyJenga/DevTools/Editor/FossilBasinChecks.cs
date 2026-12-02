@@ -29,6 +29,10 @@ namespace DeadlyJenga.DevTools.Editor
         static Camera camera;
         static int breachFrame, initialWaterImpacts;
         static float nextBreachFrame;
+        static AudioSource[] animalSources;
+        static readonly System.Collections.Generic.HashSet<string> heard = new();
+        static readonly string[] animalClips = { "Spino sail wake", "Spino surfacing snort", "Spino claw rake",
+            "Blackwater territorial call", "Spino breach launch", "Blackwater entry" };
         static Vector3 grab,footBefore,towerBefore,brontoBefore;
         static Rigidbody westRefuge;
         static Vector3 westBefore;
@@ -357,6 +361,8 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     var swimmer = map.GetComponentInChildren<DeadlyJenga.Presentation.FossilBasinSwimmer>();
                     float seconds = swimmer.PatrolSeconds;
+                    foreach (var source in animalSources)
+                        if (source.isPlaying && source.volume > 0) heard.Add(source.clip.name);
                     if (seconds < nextBreachFrame) return;
                     var at = swimmer.transform.position;
                     var eye = at + (map.Center - at).normalized * 21 + Vector3.up * 3;
@@ -365,6 +371,8 @@ namespace DeadlyJenga.DevTools.Editor
                     MapLiveCapture.RenderNow(camera, 640, 360, Folder + "/Breach-" + (breachFrame++).ToString("D3") + ".png");
                     nextBreachFrame = seconds + .09f;
                     if (seconds < 30.4f) return;
+                    foreach (string name in animalClips)
+                        Check(heard.Contains(name), "spatial patrol source played: " + name);
                     Check(swimmer.WaterImpacts > initialWaterImpacts, "animated body crossings emitted live water effects");
                     Check(breachFrame >= 8, "sampled live breach sequence across approach and entry: " + breachFrame);
                     End();
@@ -427,7 +435,10 @@ namespace DeadlyJenga.DevTools.Editor
                                 var eye = at + (map.Center - at).normalized * 21 + Vector3.up * 3;
                                 Shot(sample.Item2, eye, at + Vector3.up * (sample.Item1 == 27.9f ? 5 : 1.5f), 54);
                             }
-                            swimmer.SamplePose(25.4f);
+                            animalSources = map.GetComponentsInChildren<AudioSource>()
+                                .Where(s => s.clip && s.spatialBlend == 1 && animalClips.Contains(s.clip.name)).ToArray();
+                            heard.Clear();
+                            swimmer.SamplePose(0);
                             breachFrame = 0;
                             initialWaterImpacts = swimmer.WaterImpacts;
                             nextBreachFrame = 25.4f;

@@ -64,6 +64,15 @@ namespace DeadlyJenga.CandyAudio.Editor
             AddDirect(entries, CandyDirectAudio.BlackwaterEntry, "Spinosaurus water entry", "Map ambience / Extinction Event",
                 "ExtinctionSoundscape.WaterEntry", "The snout or chest enters the water at speed.", "CandyAudio/Extinction/Blackwater entry", CandyBus.Ambience, false);
 
+            AddDirect(entries, CandyDirectAudio.SpinoSnort, "Spino surfacing snort", "Map ambience / Extinction Event",
+                "FossilBasinSwimmer.SamplePose", "Muzzle clears the surface.", "CandyAudio/Extinction/Spino surfacing snort", CandyBus.Ambience, false);
+            AddDirect(entries, CandyDirectAudio.SpinoRake, "Spino claw rake", "Map ambience / Extinction Event",
+                "FossilBasinSwimmer.SamplePose", "A claw strokes through the surface.", "CandyAudio/Extinction/Spino claw rake", CandyBus.Ambience, false);
+            AddDirect(entries, CandyDirectAudio.SpinoWake, "Spino sail wake", "Map ambience / Extinction Event",
+                "FossilBasinSwimmer.SamplePose", "Quiet wake during fin-only swimming.", "CandyAudio/Extinction/Spino sail wake", CandyBus.Ambience, true);
+            AddDirect(entries, CandyDirectAudio.SpinoLaunch, "Spino breach launch", "Map ambience / Extinction Event",
+                "FossilBasinSwimmer.SamplePose", "Underwater thrust before the breach.", "CandyAudio/Extinction/Spino breach launch", CandyBus.Ambience, false);
+
             foreach (EquipmentKind kind in Enum.GetValues(typeof(EquipmentKind)))
             {
                 if (kind <= EquipmentKind.PoweredArmor || kind == EquipmentKind.FlyingHand) continue;

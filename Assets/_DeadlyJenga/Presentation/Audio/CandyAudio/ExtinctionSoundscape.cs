@@ -8,7 +8,7 @@ namespace DeadlyJenga.CandyAudio
         static readonly Vector2[] Islands = { new(-32, 157), new(73, 186), new(-148, 138) };
         static readonly Vector3[] Banks = { new(-10, .12f, -23), new(40, .12f, 0), new(-44, .12f, 6) };
         readonly AudioSource[] shores = new AudioSource[Banks.Length];
-        AudioSource air, birds, entry;
+        AudioSource air, birds, entry, snort, rake, wake, launch;
         int island;
         float nextCall, nextImpact;
         bool focused = true;
@@ -42,6 +42,10 @@ namespace DeadlyJenga.CandyAudio
                 shores[i] = source;
             }
             birds = Source("Offshore calls", "Island antiphony", CandyDirectAudio.IslandCalls, false, 20, 290);
+            snort = Source("Spino surfacing snort", "Spino surfacing snort", CandyDirectAudio.SpinoSnort, false, 7, 85);
+            rake = Source("Spino claw rake", "Spino claw rake", CandyDirectAudio.SpinoRake, false, 6, 65);
+            wake = Source("Spino sail wake", "Spino sail wake", CandyDirectAudio.SpinoWake, true, 5, 58);
+            launch = Source("Spino breach launch", "Spino breach launch", CandyDirectAudio.SpinoLaunch, false, 10, 115);
             entry = Source("Swimmer water impact", "Blackwater entry", CandyDirectAudio.BlackwaterEntry, false, 9, 115);
         }
 
@@ -50,10 +54,11 @@ namespace DeadlyJenga.CandyAudio
         {
             if (Active == this) Active = null;
             air.Stop(); birds.Stop(); entry.Stop();
+            StopPatrol();
             foreach (var shore in shores) shore.Stop();
         }
         void OnApplicationFocus(bool value) => focused = value;
-        float Mix
+        internal float Mix
         {
             get
             {
@@ -84,6 +89,47 @@ namespace DeadlyJenga.CandyAudio
             birds.Play();
             nextCall = Time.time + 21 + island * 4;
             island = (island + 1) % Islands.Length;
+        }
+
+        internal void StopPatrol()
+        {
+            snort.Stop();
+            rake.Stop();
+            wake.Stop();
+            launch.Stop();
+            entry.Stop();
+        }
+
+        internal void Patrol(float phase, float dt, Vector3 muzzle, Vector3 surface)
+        {
+            snort.transform.position = muzzle;
+            wake.transform.position = surface;
+            float swim = phase < 6.4f ? Mathf.Clamp01((6.4f - phase) * 2)
+                : Mathf.Min(Mathf.Clamp01((phase - 20) * 2), Mathf.Clamp01((26.15f - phase) * 2))
+                + Mathf.Clamp01(phase - 30.8f);
+            float level = swim * Mix * CandyDirectAudio.Gain(CandyDirectAudio.SpinoWake);
+            if (level > 0) Loop(wake, level, 0);
+            else if (wake.isPlaying) wake.Stop();
+            if (dt <= 0 || dt > .5f || float.IsNaN(dt)) return;
+            if (phase >= 6.4f && phase - dt < 6.4f) Play(snort, CandyDirectAudio.SpinoSnort);
+            if (phase >= 26.15f && phase - dt < 26.15f)
+            {
+                launch.transform.position = surface;
+                Play(launch, CandyDirectAudio.SpinoLaunch);
+            }
+        }
+
+        void Play(AudioSource source, CandySound cue)
+        {
+            source.volume = Mix * CandyDirectAudio.Gain(cue);
+            if (source.clip && source.volume > 0) source.Play();
+        }
+
+        internal void ClawStroke(Vector3 point, bool right)
+        {
+            rake.transform.position = point;
+            rake.pitch = right ? .94f : 1.06f;
+            Play(rake, CandyDirectAudio.SpinoRake);
         }
 
         internal void WaterEntry(Vector3 point, float speed)
