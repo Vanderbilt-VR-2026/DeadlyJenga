@@ -37,6 +37,7 @@ namespace DeadlyJenga.DevTools.Editor
         static string Scenario => $"{selected.id},{Seed},{avatar.gameObject.scene.name},{MatchChoices.ModeId}";
         static readonly RaycastHit[] Hits = new RaycastHit[32];
         static readonly Vector2Int[] Adjacent = { Vector2Int.right, Vector2Int.up, Vector2Int.left, Vector2Int.down };
+        static readonly float[] LocalProbeRadii = { .65f, 1.3f };
         static IslandLobbyCatalog.Map selected;
         static CastleSurvivor avatar;
         static IWorldQuery world;
@@ -57,7 +58,7 @@ namespace DeadlyJenga.DevTools.Editor
             public Vector3 feet;
             public Collider collider;
             public int x, z, group, gripFaces;
-            public bool sheltered;
+            public bool sheltered, localRefinement;
             public readonly List<int> walkTo = new List<int>(4);
         }
 
@@ -155,7 +156,7 @@ namespace DeadlyJenga.DevTools.Editor
             foreach (var map in catalog.maps.Where(map => map != null))
                 Append($"CATALOG {map.id} | {map.title} | {(ids.Contains(map.id) ? "requested" : "not requested")} | {map.recommendedMode} | {AssetDatabase.GetAssetPath(map.mapPrefab)}");
             File.WriteAllText(Columns, "map,xIndex,zIndex,x,z,status,hits,accepted,rejectedSlope,rejectedClearance,case,seed,scene,mode\n");
-            File.WriteAllText(Nodes, "map,node,xIndex,zIndex,x,y,z,colliderPath,rigidbody,sheltered,nearbyGripDirections,walkProbeGroup,case,seed,scene,mode\n");
+            File.WriteAllText(Nodes, "map,node,xIndex,zIndex,x,y,z,colliderPath,rigidbody,sheltered,nearbyGripDirections,walkProbeGroup,case,seed,scene,mode,sampling\n");
             File.WriteAllText(Links, "map,sourceNode,destinationNode,status,case,seed,scene,mode\n");
             if (runActors) StartActorOutput();
             StartExhaustiveOutput(exhaustive);
@@ -358,13 +359,20 @@ namespace DeadlyJenga.DevTools.Editor
                         continue;
                     }
                     if (cell.Any(node => Mathf.Abs(Supports[node].feet.y - hit.point.y) < skin)) continue;
-                    cell.Add(Supports.Count);
-                    Supports.Add(new Support { feet = hit.point, x = x, z = z, collider = hit.collider,
-                        group = Supports.Count, sheltered = world.IsSheltered(hit.point), gripFaces = NearbyGripDirections(hit.point) });
+                    cell.Add(AddSupport(hit, x, z));
                 }
             }
             string state = hits == Hits.Length ? "unknown-hit-cap" : hits == 0 ? "unknown-no-hit" : cell.Count == 0 ? "filtered" : "support-sampled";
             ColumnRows.Add(FormattableString.Invariant($"{selected.id},{x},{z},{origin.x:F4},{origin.z:F4},{state},{hits},{cell.Count},{rejectedSlope-beforeSlope},{rejectedClearance-beforeClearance},{Scenario}"));
+        }
+
+        static int AddSupport(RaycastHit hit, int x, int z, bool localRefinement = false)
+        {
+            int index = Supports.Count;
+            Supports.Add(new Support { feet = hit.point, x = x, z = z, collider = hit.collider, group = index,
+                sheltered = world.IsSheltered(hit.point), gripFaces = NearbyGripDirections(hit.point),
+                localRefinement = localRefinement });
+            return index;
         }
 
         static bool Clearance(Vector3 feet)
@@ -448,6 +456,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void SaveGeometry(bool complete)
         {
+            if (complete) ProbeSpawns();
             using (var writer = File.AppendText(Nodes))
             {
                 for (int i = 0; i < Supports.Count; i++)
@@ -455,7 +464,7 @@ namespace DeadlyJenga.DevTools.Editor
                     var node = Supports[i];
                     var body = node.collider.attachedRigidbody;
                     string motion = !body ? "static" : body.isKinematic ? "kinematic" : "dynamic";
-                    writer.WriteLine(FormattableString.Invariant($"{selected.id},{i},{node.x},{node.z},{node.feet.x:F4},{node.feet.y:F4},{node.feet.z:F4},{Quote(PathOf(node.collider.transform))},{motion},{node.sheltered},{node.gripFaces},{Root(i)},{Scenario}"));
+                    writer.WriteLine(FormattableString.Invariant($"{selected.id},{i},{node.x},{node.z},{node.feet.x:F4},{node.feet.y:F4},{node.feet.z:F4},{Quote(PathOf(node.collider.transform))},{motion},{node.sheltered},{node.gripFaces},{Root(i)},{Scenario},{(node.localRefinement ? "spawn-local" : "raster")}"));
                 }
             }
             File.AppendAllLines(Columns, ColumnRows);
@@ -475,8 +484,12 @@ namespace DeadlyJenga.DevTools.Editor
             geometryOutputSaved = true;
             int groups = Enumerable.Range(0, Supports.Count).Select(Root).Distinct().Count();
             int sheltered = Supports.Count(node => node.sheltered);
-            Append($"{(complete ? "SAMPLED" : "PARTIAL")} {selected.id} columns={ColumnRows.Count} unknownBudgetColumns={supportedCells.Length - ColumnRows.Count} hitCap={overflowColumns} noHit={emptyColumns} slopeOrWaterExclusions={rejectedSlope} clearanceExclusions={rejectedClearance} supports={Supports.Count} weakWalkProbeGroups={groups} sheltered={sheltered} outdoor={Supports.Count-sheltered} supportsWithNearbyGrip={Supports.Count(node => node.gripFaces>0)} directedWalkProbes={walkProbes} unresolvedNeighborProbes={unresolvedLinks} supportSourcesNotProbed={Supports.Count - edgeNode}");
-            if (!complete) return;
+            int coarseSupports = Supports.Count(node => !node.localRefinement);
+            Append($"{(complete ? "SAMPLED" : "PARTIAL")} {selected.id} columns={ColumnRows.Count} unknownBudgetColumns={supportedCells.Length - ColumnRows.Count} hitCap={overflowColumns} noHit={emptyColumns} slopeOrWaterExclusions={rejectedSlope} clearanceExclusions={rejectedClearance} supports={Supports.Count} coarseSupports={coarseSupports} spawnRefinedSupports={Supports.Count - coarseSupports} weakWalkProbeGroups={groups} sheltered={sheltered} outdoor={Supports.Count-sheltered} supportsWithNearbyGrip={Supports.Count(node => node.gripFaces>0)} directedWalkProbes={walkProbes} unresolvedNeighborProbes={unresolvedLinks} supportSourcesNotProbed={coarseSupports - edgeNode}");
+        }
+
+        static void ProbeSpawns()
+        {
             if (exhaustiveSelection?.tikiPier == true)
             {
                 var layout = (world as Component)?.transform.Find("Collision");
@@ -511,6 +524,8 @@ namespace DeadlyJenga.DevTools.Editor
                 best = distance;
                 anchor = i;
             }
+            if (actorCases && exhaustiveSelection == null && (anchor < 0 || Supports[anchor].walkTo.Count == 0))
+                anchor = RefineSpawn(kind, floor, anchor);
             if (anchor < 0)
             {
                 Append($"SPAWN-UNKNOWN {selected.id} {kind} at {spawn}: no sampled walk-probe link to the grid.");
@@ -524,6 +539,48 @@ namespace DeadlyJenga.DevTools.Editor
                     if (InExhaustiveScope(Supports[node].feet) && visited.Add(node)) pending.Enqueue(node);
             Append(FormattableString.Invariant($"SPAWN-SAMPLED {selected.id} {kind} feet={floor.point:F3} node={anchor} groups={visited.Select(Root).Distinct().Count()} directedSupports={visited.Count}/{Supports.Count}"));
             if (actorCases) PlanActorTrials(kind, floor, anchor);
+        }
+
+        static int RefineSpawn(string kind, RaycastHit floor, int coarseAnchor)
+        {
+            int localAnchor = coarseAnchor >= 0 && Vector3.Distance(floor.point, Supports[coarseAnchor].feet) < .035f ?
+                coarseAnchor : AddSupport(floor, -1, -1, true);
+            if (coarseAnchor >= 0 && coarseAnchor != localAnchor)
+            {
+                AddLocalLink(coarseAnchor, localAnchor, Probe(Supports[coarseAnchor].feet, floor.point));
+                AddLocalLink(localAnchor, coarseAnchor, Probe(floor.point, Supports[coarseAnchor].feet));
+            }
+            int accepted = 0;
+            foreach (float distance in LocalProbeRadii)
+                for (int direction = 0; direction < 8; direction++)
+                {
+                    float angle = direction * Mathf.PI / 4;
+                    Vector3 expected = floor.point + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * distance;
+                    if (!Physics.Raycast(expected + Vector3.up * .3f, Vector3.down, out var target, .6f,
+                            mask, QueryTriggerInteraction.Ignore) || target.normal.y < slope ||
+                        target.point.y <= world.WaterHeight(target.point) + skin || !Clearance(target.point))
+                        continue;
+                    string outbound = Probe(floor.point, target.point);
+                    if (outbound != "walk-sampled") continue;
+                    int candidate = AddSupport(target, -1, -1, true);
+                    accepted++;
+                    AddLocalLink(localAnchor, candidate, outbound);
+                    AddLocalLink(candidate, localAnchor, Probe(target.point, floor.point));
+                }
+            Append($"SPAWN LOCAL {selected.id} {kind} groundedAnchor={localAnchor} verifiedOutwardProbes={accepted}/16 radius=1.3m. Raster connectivity elsewhere remains unresolved.");
+            return localAnchor;
+        }
+
+        static void AddLocalLink(int from, int to, string status)
+        {
+            LinkRows.Add($"{selected.id},{from},{to},{status},{Scenario}");
+            if (status == "walk-sampled")
+            {
+                Supports[from].walkTo.Add(to);
+                Supports[Root(from)].group = Root(to);
+                walkProbes++;
+            }
+            else unresolvedLinks++;
         }
 
         static string Quote(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
