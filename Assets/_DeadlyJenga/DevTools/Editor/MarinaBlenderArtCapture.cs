@@ -27,7 +27,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void Run()
         {
             Directory.CreateDirectory(Output);
-            File.WriteAllText(Path.Combine(Output,"report.txt"),"Marina Blender canopy, real Lobby.unity Play Mode, desktop only. No headset or network claim.\n");
+            File.WriteAllText(Path.Combine(Output,"report.txt"),"Marina studio shop, local plants, canopy and wardrobe, real Lobby.unity Play Mode, desktop only. No headset or network claim.\n");
             SessionState.SetInt(Key+"Legacy",PlayerPrefs.GetInt(IslandLobby.LegacyLobbyPreference,-1));
             PlayerPrefs.DeleteKey(IslandLobby.LegacyLobbyPreference);
             SessionState.SetBool(Key,true);
@@ -106,10 +106,49 @@ namespace DeadlyJenga.DevTools.Editor
                 Capture(m.TransformPoint(new Vector3(-22,20,-22)),m.TransformPoint(new Vector3(0,6,4)),39.7f,tag+"-aerial.png");
             }
             All("unity");
-            marina.BlenderArt.gameObject.SetActive(false);if(net)net.gameObject.SetActive(true);
-            yield return Wait(.5f);
+            marina.BlenderArt.gameObject.SetActive(false);
+            if(net) net.gameObject.SetActive(true);
             All("old");
-            marina.BlenderArt.gameObject.SetActive(true);if(net)net.gameObject.SetActive(false);
+            marina.BlenderArt.gameObject.SetActive(true);
+            if(net) net.gameObject.SetActive(false);
+            var visual = m.Find("Visual · Mayhem Marina");
+            var shop = visual.Find("Seaside Souvenirs (studio)");
+            Check(shop && shop.childCount > 0, "Furnished studio shop loaded in normal Lobby");
+            if (!shop) yield break;
+            var floorRenderer = shop.Find("SS Floor planks")?.GetComponent<Renderer>();
+            Check(floorRenderer && floorRenderer.sharedMaterial.GetTexture("_BaseMap")
+                && floorRenderer.sharedMaterial.GetTexture("_MetallicGlossMap"), "Baked oak and finish maps are bound");
+            Check(shop.Find("SS Carrara marble") && shop.Find("SS Wallpaper stripes"), "Marble and damask meshes present");
+            var leaves = System.Array.Find(visual.GetComponentsInChildren<Renderer>(),
+                r => r.sharedMaterial && r.sharedMaterial.name == "LB Leaf");
+            Check(leaves && leaves.sharedMaterial.GetTexture("_BaseMap"), "Local plants use baked Blender foliage");
+            var track = visual.GetComponentInChildren<MarinaPodTrack>();
+            Check(track && track.transform.childCount == 14, "All fourteen live suit pods present");
+            if (track && track.transform.childCount > 0)
+            {
+                var pod = track.transform.GetChild(0);
+                var previous = pod.localPosition;
+                yield return Wait(.6f);
+                Check(Vector3.Distance(previous,pod.localPosition) > .01f, "Suit vault advances during Play Mode");
+            }
+            var collision = lobby.transform.Find("Island floor (sand shape)").GetComponent<MeshCollider>();
+            bool Hit(Vector3 at, Vector3 dir, float distance) => collision.Raycast(
+                new Ray(m.TransformPoint(at),m.TransformDirection(dir)),out _,distance);
+            Check(!Hit(new Vector3(6.8f,3f,4.1f),Vector3.right,2.8f), "Shop doorway open through the former glass line");
+            Check(Hit(new Vector3(8.7f,2.5f,4.1f),Vector3.down,1), "Shop entrance has walkable floor");
+            Check(Hit(new Vector3(14f,2.45f,4.1f),Vector3.right,2), "Checkout counter aligns with collision");
+            Capture(m.TransformPoint(new Vector3(2.35f,3.51f,6.1f)),m.TransformPoint(new Vector3(7.95f,4.16f,3.8f)),54,"studio-storefront.png");
+            Capture(m.TransformPoint(new Vector3(8.35f,3.46f,4.1f)),m.TransformPoint(new Vector3(15.35f,3.11f,4.1f)),65,"studio-interior.png");
+            Capture(m.TransformPoint(new Vector3(-15,3.1f,14)),m.TransformPoint(new Vector3(-17.5f,5,20.5f)),60,"studio-palms.png");
+            var view = lobby.View();
+            lobby.Player.Place(view.WardrobePosition,m.rotation * MayhemMarina.StyleScreenFacing);
+            view.SetWardrobeOpen(true);
+            yield return null;
+            Check(view.WardrobeOpen, "Wardrobe opens at its existing interaction point");
+            view.SetWardrobeOpen(false);
+            yield return null;
+            Check(!view.WardrobeOpen, "Wardrobe closes and returns to lobby");
+
         }
 
         static void Capture(Vector3 eye,Vector3 target,float fov,string filename)

@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 
 namespace DeadlyJenga.CandyArt.Marina
 {
-    public enum MarinaFinish { Ivory, Stone, Wood, DarkWood, Coral, Teal, Red, Green, Purple, Leaf, LeafLight, Sand, Rock, Metal, Brass, Glow, CreamFabric, MintFabric, CoralFabric, Glass, CandyCream, CandyCoral, CandyLilac, CandyMint, CandyGrape, CanopyLining, NetCloth }
+    public enum MarinaFinish { Ivory, Stone, Wood, DarkWood, Coral, Teal, Red, Green, Purple, Leaf, LeafLight, Sand, Rock, Metal, Brass, Glow, CreamFabric, MintFabric, CoralFabric, Glass, CandyCream, CandyCoral, CandyLilac, CandyMint, CandyGrape, CanopyLining, NetCloth, StudioLeaf, StudioLeafLight, StudioBark, StudioBarkRings }
 
     // Static art is combined by finish. The lobby receives a separate simplified solid mesh.
     public sealed class MarinaMesh : IDisposable
@@ -26,7 +26,24 @@ namespace DeadlyJenga.CandyArt.Marina
         public int RenderTriangles {get;private set;}
         public int CollisionTriangles=>collision.indices.Count/3;
         public Mesh CollisionMesh {get;private set;}
-        Batch Get(MarinaFinish finish){if(!batches.TryGetValue(finish,out var b))batches[finish]=b=new Batch();return b;}
+        public bool UseLocalPlantFinishes { get; set; }
+        public Material StudioLeaf, StudioLeafLight, StudioBark, StudioBarkRings;
+
+        Batch Get(MarinaFinish finish)
+        {
+            if (UseLocalPlantFinishes)
+                finish = finish switch
+                {
+                    MarinaFinish.Leaf => MarinaFinish.StudioLeaf,
+                    MarinaFinish.LeafLight => MarinaFinish.StudioLeafLight,
+                    MarinaFinish.Wood => MarinaFinish.StudioBark,
+                    MarinaFinish.DarkWood => MarinaFinish.StudioBarkRings,
+                    _ => finish
+                };
+            if (!batches.TryGetValue(finish, out var batch))
+                batches[finish] = batch = new Batch();
+            return batch;
+        }
         static void Quad(Batch b,Vector3 a,Vector3 c,Vector3 d,Vector3 e,Vector3 n)
         {
             Vector3 u=(c-a).normalized,v=(d-a).normalized;
@@ -36,6 +53,37 @@ namespace DeadlyJenga.CandyArt.Marina
             b.Vertex(e,n,new Vector2(Vector3.Dot(e,u),Vector3.Dot(e,v))*.25f);
             b.Triangle(s,s+1,s+2,n);b.Triangle(s+1,s+3,s+2,n);
         }
+        public void SolidBox(Vector3 center, Vector3 size)
+        {
+            Vector3 h = size * .5f;
+            void Face(Vector3 normal, Vector3 a, Vector3 b)
+            {
+                var c = center + Vector3.Scale(normal, h);
+                Quad(collision, c-a-b, c+a-b, c-a+b, c+a+b, normal);
+            }
+            foreach (float side in new[] {-1f, 1f})
+            {
+                Face(Vector3.up*side, Vector3.right*h.x, Vector3.forward*h.z);
+                Face(Vector3.right*side, Vector3.up*h.y, Vector3.forward*h.z);
+                Face(Vector3.forward*side, Vector3.right*h.x, Vector3.up*h.y);
+            }
+        }
+
+        public void SolidDisk(Vector3 center, float radius, float height)
+        {
+            var up = Vector3.up * height;
+            for (int i=0; i<32; i++)
+            {
+                Vector3 Rim(int k) => center + Quaternion.Euler(0,k*360f/32,0) * Vector3.forward * radius;
+                var a=Rim(i); var b=Rim(i+1);
+                Quad(collision,a,b,a+up,b+up,((a+b)*.5f-center).normalized);
+                int top=collision.Vertex(center+up,Vector3.up,Vector2.zero);
+                collision.Vertex(a+up,Vector3.up,Vector2.zero);
+                collision.Vertex(b+up,Vector3.up,Vector2.zero);
+                collision.Triangle(top,top+1,top+2,Vector3.up);
+            }
+        }
+
         public void Box(Vector3 center,Vector3 size,MarinaFinish finish,float bevel=.07f,bool solid=false,Quaternion? rotation=null)
         {
             var b=Get(finish);var q=rotation??Quaternion.identity;Vector3 half=size*.5f;
@@ -212,8 +260,17 @@ namespace DeadlyJenga.CandyArt.Marina
             foreach(var entry in batches)
             {
                 var mesh=Make(entry.Value,"Marina ÃƒÆ’Ã¢â‚¬Å¡· "+entry.Key);meshes.Add(mesh);RenderTriangles+=mesh.triangles.Length/3;
+                if (entry.Key is MarinaFinish.StudioBark or MarinaFinish.StudioBarkRings) mesh.RecalculateTangents();
                 var go=new GameObject(mesh.name,typeof(MeshFilter),typeof(MeshRenderer));go.transform.SetParent(root,false);go.GetComponent<MeshFilter>().sharedMesh=mesh;
-                var material=MaterialFor(entry.Key);materials.Add(material);
+                var material = entry.Key switch
+                {
+                    MarinaFinish.StudioLeaf => StudioLeaf,
+                    MarinaFinish.StudioLeafLight => StudioLeafLight,
+                    MarinaFinish.StudioBark => StudioBark,
+                    MarinaFinish.StudioBarkRings => StudioBarkRings,
+                    _ => null
+                };
+                if (!material) { material = MaterialFor(entry.Key); materials.Add(material); }
                 var renderer=go.GetComponent<MeshRenderer>();
                 renderer.sharedMaterial=material;
                 if(entry.Key==MarinaFinish.Sand&&material.HasProperty("_WaterHeight"))

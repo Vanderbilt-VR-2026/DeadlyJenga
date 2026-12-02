@@ -1,0 +1,147 @@
+using System;
+using System.IO;
+using System.IO.Compression;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace DeadlyJenga.CandyArt.Marina
+{
+    public sealed partial class MayhemMarina
+    {
+        const string StudioPath = "MayhemMarina/Studio/";
+        [Serializable] sealed class StudioLayout
+        {
+            public Finish[] materials;
+            public int meshCount;
+            public Shape[] boxes;
+            public Practical[] lights;
+        }
+        [Serializable] sealed class Finish
+        {
+            public string name, texture, normal, mask;
+            public float[] color, glow;
+            public float alpha, rough, metal, strength;
+        }
+        [Serializable] sealed class Shape { public string name; public float[] p, size; }
+        [Serializable] sealed class Practical { public string name; public float[] p, color; public float watts; }
+
+        StudioLayout studio;
+
+
+        static Vector3 Position(float[] p) => new Vector3(p[0], p[1], p[2]);
+        static Color Tint(float[] p) => new Color(p[0], p[1], p[2]).gamma;
+
+        bool LoadStudio()
+        {
+            if (!UseBlenderArt) return false;
+            var layout = Resources.Load<TextAsset>(StudioPath + "StudioLayout");
+            var data = Resources.Load<TextAsset>(StudioPath + "StudioMesh");
+            if (!layout || !data) return false;
+            var recipe = JsonUtility.FromJson<StudioLayout>(layout.text);
+            var root = new GameObject("Seaside Souvenirs (studio)").transform;
+            root.SetParent(visual, false);
+            using var input = new GZipStream(new MemoryStream(data.bytes), CompressionMode.Decompress);
+            using var reader = new BinaryReader(input);
+            for (int i = 0; i < recipe.materials.Length; i++)
+            {
+                var finish = recipe.materials[i];
+                var material = StudioMaterial(finish);
+                extraMaterials.Add(material);
+                if (finish.name == "LB Wood") mesh.StudioBark = material;
+                if (finish.name == "LB DarkWood") mesh.StudioBarkRings = material;
+                if (i >= recipe.meshCount)
+                {
+                    if (finish.name == "LB Leaf") mesh.StudioLeaf = material;
+                    if (finish.name == "LB LeafLight") mesh.StudioLeafLight = material;
+                    continue;
+                }
+                var meshPart = ReadStudioBatch(reader, finish.name);
+                extraMeshes.Add(meshPart);
+                var go = new GameObject(finish.name, typeof(MeshFilter), typeof(MeshRenderer));
+                go.transform.SetParent(root, false);
+                go.GetComponent<MeshFilter>().sharedMesh = meshPart;
+                go.GetComponent<MeshRenderer>().sharedMaterial = material;
+            }
+            studio = recipe;
+            foreach (var lamp in studio.lights)
+                Accent(lamp.name, Position(lamp.p), Tint(lamp.color), Mathf.Sqrt(lamp.watts) * .20f,
+                    lamp.name.StartsWith("Ship lantern") ? 2.5f : 5f);
+            return true;
+        }
+
+        static Mesh ReadStudioBatch(BinaryReader reader, string name)
+        {
+            int vertices = reader.ReadInt32(), indices = reader.ReadInt32();
+            var mesh = new Mesh { name = name };
+            mesh.SetVertexBufferParams(vertices, new VertexAttributeDescriptor(VertexAttribute.Position),
+                new VertexAttributeDescriptor(VertexAttribute.Normal),
+                new VertexAttributeDescriptor(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 2));
+            var vertexBytes = reader.ReadBytes(checked(vertices * 32));
+            mesh.SetVertexBufferData(vertexBytes, 0, 0, vertexBytes.Length);
+            var indexBytes = reader.ReadBytes(checked(indices * 4));
+            mesh.SetIndexBufferParams(indices, IndexFormat.UInt32);
+            mesh.SetIndexBufferData(indexBytes, 0, 0, indexBytes.Length);
+            mesh.subMeshCount = 1;
+            mesh.SetSubMesh(0, new SubMeshDescriptor(0, indices));
+            mesh.RecalculateBounds();
+            mesh.RecalculateTangents();
+            mesh.UploadMeshData(true);
+            return mesh;
+        }
+
+        static Material StudioMaterial(Finish finish)
+        {
+            var material = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = finish.name };
+            var tint = Tint(finish.color);
+            if (!string.IsNullOrEmpty(finish.texture))
+            {
+                material.SetTexture("_BaseMap", Resources.Load<Texture2D>(StudioPath + finish.texture));
+                tint = Color.white;
+            }
+            if (!string.IsNullOrEmpty(finish.normal))
+            {
+                material.SetTexture("_BumpMap", Resources.Load<Texture2D>(StudioPath + finish.normal));
+                material.EnableKeyword("_NORMALMAP");
+            }
+            if (!string.IsNullOrEmpty(finish.mask))
+            {
+                material.SetTexture("_MetallicGlossMap", Resources.Load<Texture2D>(StudioPath + finish.mask));
+                material.EnableKeyword("_METALLICSPECGLOSSMAP");
+            }
+            tint.a = finish.alpha;
+            material.SetColor("_BaseColor", tint);
+            material.SetFloat("_Metallic", finish.metal);
+            material.SetFloat("_Smoothness", string.IsNullOrEmpty(finish.mask) ? 1 - finish.rough : 1);
+            if (finish.strength > 0 && Position(finish.glow).sqrMagnitude > 0)
+            {
+                material.EnableKeyword("_EMISSION");
+                material.SetColor("_EmissionColor", Tint(finish.glow) * finish.strength);
+            }
+            if (finish.alpha < .99f)
+            {
+                material.SetFloat("_Surface", 1);
+                material.SetFloat("_ZWrite", 0);
+                material.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+                material.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+                material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                material.SetOverrideTag("RenderType", "Transparent");
+                material.renderQueue = (int)RenderQueue.Transparent;
+            }
+            return material;
+        }
+
+        void StudioShop(Vector3 floor)
+        {
+            foreach (var shape in studio.boxes)
+            {
+                var center = Position(shape.p);
+                var size = Position(shape.size);
+                if (shape.name.StartsWith("Centrepiece tier"))
+                    mesh.SolidDisk(center - Vector3.up * size.y * .5f, size.x * .5f, size.y);
+                else
+                    mesh.SolidBox(center, size);
+            }
+            HeroVault(floor, 90, false);
+        }
+    }
+}

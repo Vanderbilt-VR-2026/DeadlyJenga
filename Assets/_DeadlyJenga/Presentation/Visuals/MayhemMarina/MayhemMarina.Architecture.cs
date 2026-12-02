@@ -234,6 +234,12 @@ namespace DeadlyJenga.CandyArt.Marina
             float Top(Vector3 p)=>MarinaMesh.CurvedRoofHeight(roof,17.1f,roofDepth,2.08f,p.x,p.z)-.2f;
             float floor=CinemaFloor+.25f;
             GlassRun(new Vector3(-7.9f,0,BackGlassZ),new Vector3(EastGlassX,0,BackGlassZ),floor,Top,true);
+            if (studio != null)
+            {
+                GlassRun(new Vector3(EastGlassX,0,CinemaFront+.05f),new Vector3(EastGlassX,0,ShopDoorZ-ShopWidth*.5f),floor,Top,true);
+                GlassRun(new Vector3(EastGlassX,0,ShopDoorZ+ShopWidth*.5f),new Vector3(EastGlassX,0,BackGlassZ),floor,Top,true);
+                return;
+            }
             GlassRun(new Vector3(EastGlassX,0,CinemaFront+.05f),new Vector3(EastGlassX,0,ShopDoorZ-ShopDoorHalf),floor,Top,true);
             GlassRun(new Vector3(EastGlassX,0,ShopDoorZ+ShopDoorHalf),new Vector3(EastGlassX,0,BackGlassZ),floor,Top,true);
             GlassRun(new Vector3(EastGlassX,0,ShopDoorZ-ShopDoorHalf),new Vector3(EastGlassX,0,ShopDoorZ+ShopDoorHalf),CinemaFloor+3.1f,Top,false);
@@ -275,9 +281,13 @@ namespace DeadlyJenga.CandyArt.Marina
         void GiftShopWing()
         {
             var floor=new Vector3(EastGlassX+.05f+ShopPorch+ShopDepth*.5f,CinemaFloor,ShopDoorZ);
+            if (studio != null) floor.x = EastGlassX + ShopDepth * .5f;
             float x0=EastGlassX-.25f,x1=floor.x+ShopDepth*.5f+.4f,z0=ShopDoorZ-ShopWidth*.5f-.5f,z1=ShopDoorZ+ShopWidth*.5f+5.8f;
             mesh.Box(new Vector3((x0+x1)*.5f,(CinemaFloor-.01f+.3f)*.5f,(z0+z1)*.5f),new Vector3(x1-x0,CinemaFloor-.01f-.3f,z1-z0),F.Stone,.06f,true);
-            GiftShop(floor,90);
+            if (studio != null)
+                StudioShop(floor);
+            else
+                GiftShop(floor,90);
         }
         static readonly Vector3 ProjectorLens = new(-1.35f,5.49f,5.75f);
         static readonly Vector3 ProjectionSurface = new(0,3.85f,10.91f);
