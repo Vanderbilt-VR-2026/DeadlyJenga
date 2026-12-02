@@ -5,7 +5,7 @@ using DeadlyJenga.Core;
 
 namespace DeadlyJenga.World.Hazards
 {
-    public sealed class TsunamiHazard : MapHazard, IWaveState, IWaveSurfaceProfile, IWaveTuning, IDemoHazard
+    public sealed class TsunamiHazard : MapHazard, IWaveState, IWavePeakProfile, IWaveTuning, IDemoHazard
     {
         static readonly ProfilerMarker DJTsunamiMarker = new ProfilerMarker("DJ.Tsunami");
         [Header("Shape (metres)")]
@@ -300,6 +300,7 @@ namespace DeadlyJenga.World.Hazards
             return wave.waterHeight+wave.height*Fraction(along/wave.depth,lateral/wave.width);
         }
 
+        float IWavePeakProfile.PeakAlong(float fromAlong,float toAlong,float lateral) => TsunamiProfile.PeakAlong(fromAlong,toAlong,lateral);
         float IWaveSurfaceProfile.CrestAlong => TsunamiProfile.CrestAlong;
         float IWaveSurfaceProfile.SurfaceFraction(float along,float lateral) => Fraction(along,lateral);
 

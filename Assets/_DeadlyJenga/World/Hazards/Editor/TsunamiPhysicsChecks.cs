@@ -21,6 +21,23 @@ namespace DeadlyJenga.World.Hazards.Editor
         [MenuItem("Tools/Deadly Jenga/Test Tsunami Forces")]
         public static void Run()
         {
+            var sliced=new WaveFrame{center=Vector3.zero,direction=Vector3.forward,width=1,depth=1,height=1};
+            for(int side=0;side<29;side++)
+            {
+                float lateral=(side+.3f)/29-.5f;
+                for(int span=0;span<9;span++)
+                {
+                    float from=-.6f+span*.07f,to=from+.4f;
+                    float peak=TsunamiProfile.PeakAlong(from,to,lateral);
+                    float height=TsunamiHazard.SurfaceHeight(sliced,new Vector3(lateral,0,peak));
+                    for(int tick=0;tick<=64;tick++)
+                    {
+                        float along=Mathf.Lerp(from,to,tick/64f);
+                        float sample=TsunamiHazard.SurfaceHeight(sliced,new Vector3(lateral,0,along));
+                        Require(sample<=height+.0001f,"Forecast missed a higher part of the physical wave");
+                    }
+                }
+            }
             var oldWorld = Services.World; var oldSession = Services.Session;
             Services.Session = null;
             var root = new GameObject("Temporary tsunami force check");

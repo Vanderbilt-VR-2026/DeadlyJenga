@@ -51,12 +51,14 @@ namespace DeadlyJenga.CastleBots
                 {
                     // A stationary point sees the profile pass from front to back. Check present water
                     // and the closest approach of the crest within the warning horizon.
-                    float nearest=Mathf.Clamp(crest,along-advance,along);
-                    float lateral=Vector3.Dot(delta,across)/width;
-                    float fraction=profile.SurfaceFraction(nearest/depth,lateral);
-                    float seconds=advance>0 ? Mathf.Min(1.5f,(along-nearest)*warningSeconds/advance) : 0;
+                    float currentAlong=along/depth, lateral=Vector3.Dot(delta,across)/width;
+                    float peakAlong=advance>0 && profile is IWavePeakProfile shaped
+                        ? shaped.PeakAlong((along-advance)/depth,currentAlong,lateral)
+                        : Mathf.Clamp(crest,along-advance,along)/depth;
+                    float fraction=profile.SurfaceFraction(peakAlong,lateral);
+                    float seconds=advance>0 ? Mathf.Clamp((currentAlong-peakAlong)*depth*warningSeconds/advance,0,1.5f) : 0;
                     float predicted=(height+heightRate*seconds)*fraction;
-                    float present=nearest==along ? height*fraction : height*profile.SurfaceFraction(along/depth,lateral);
+                    float present=peakAlong==currentAlong ? height*fraction : height*profile.SurfaceFraction(currentAlong,lateral);
                     float wetDepth=water+Mathf.Max(present,predicted)-point.y;
                     if(wetDepth<=0)return 0;
                     ceiling=point.y+wetDepth;
