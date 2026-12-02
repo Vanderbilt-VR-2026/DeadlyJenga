@@ -34,6 +34,9 @@ namespace DeadlyJenga.CastlePrototype.Editor
         static int stage,failures,carrierStepVaults,carrierStepClimbs;
         static double nextTrace;
         static bool staticCourse, touchedRelay;
+        static Rigidbody fallingBlock;
+        static Vector3 debrisOrigin;
+        static bool sawEvasion, clearedPath;
         static Transform relay, staticTarget;
         static readonly StringBuilder report=new StringBuilder();
         static BotNavigationValidation()
@@ -44,6 +47,12 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 {
                     SessionState.EraseBool(Key+"ParityExit");
                     int code=SessionState.GetInt(Key+"ParityCode",1);
+                    if (SessionState.GetBool(Key+"Debris", false))
+                    {
+                        SessionState.EraseBool(Key+"Debris");
+                        string scene = SessionState.GetString(Key+"Scene", "");
+                        if (!string.IsNullOrEmpty(scene)) EditorSceneManager.OpenScene(scene);
+                    }
                     if(!string.IsNullOrEmpty(SessionState.GetString("DJWarm.id","")))
                     {
                         Directory.CreateDirectory("Logs/Warm");File.WriteAllText("Logs/Warm/exit.txt",code.ToString());
@@ -53,6 +62,12 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 }
                 if(state!=PlayModeStateChange.EnteredPlayMode||!SessionState.GetBool(Key,false))return;
                 if(SessionState.GetBool(Key+"Parity",false)){CheckNearbyParity();return;}
+                if (SessionState.GetBool(Key+"Debris",false))
+                {
+                    try { BeginDebrisTrial(); EditorApplication.update += TickDebris; }
+                    catch (Exception error) { FinishDebris(error.ToString()); }
+                    return;
+                }
                 EditorApplication.update+=Tick;
                 try{if (SessionState.GetBool(Key+"Static", false)) BuildStaticCourse(); else Build();}catch(Exception error){report.AppendLine(error.ToString());failures++;Finish();}
             };
@@ -60,6 +75,74 @@ namespace DeadlyJenga.CastlePrototype.Editor
         public static void RunBatch() => Begin(false);
         public static void RunStaticLedgesBatch() => Begin(true);
         public static void RunNearbyParityBatch() => Begin(false,true);
+        public static void RunFallingBlockBatch()
+        {
+            if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
+                throw new InvalidOperationException("Use an idle batch editor for the falling-block trial.");
+            SessionState.SetBool(Key+"Debris",true);
+            Begin(false);
+        }
+
+        static void BeginDebrisTrial()
+        {
+            Build();
+            var floor = new Vector3(0, 0, -15);
+            world.playableBounds = new Bounds(floor, new Vector3(26,18,18));
+            Box("Debris trial floor", floor, new Vector3(22,.5f,12), Quaternion.identity);
+            debrisOrigin = floor + Vector3.up * .31f;
+            goal = debrisOrigin + Vector3.right * 8;
+            bot.Motor.Teleport(debrisOrigin, Quaternion.identity);
+            bot.SetJourneyDestination(goal, 60);
+            fallingBlock = Box("Descending block", debrisOrigin + Vector3.up * 6,
+                new Vector3(1.5f,.5f,1.5f), Quaternion.identity);
+            fallingBlock.isKinematic = false;
+            fallingBlock.useGravity = false;
+            fallingBlock.linearVelocity = Vector3.down;
+            Physics.SyncTransforms();
+            sawEvasion = clearedPath = false;
+            started = EditorApplication.timeSinceStartup;
+            nextTrace = 0;
+        }
+
+        static void TickDebris()
+        {
+            try
+            {
+                if (!bot || !fallingBlock || !bot.Motor.Alive || bot.Respawning || bot.Respawns > 0)
+                    throw new InvalidOperationException("Lost the original live bot or descending block.");
+                float lateral = Vector3.ProjectOnPlane(bot.transform.position-debrisOrigin,Vector3.up).magnitude;
+                if (bot.CurrentAction == BotActionKind.Evade) sawEvasion = true;
+                if (sawEvasion && lateral >= 2 && fallingBlock.position.y > debrisOrigin.y + bot.Motor.Height)
+                    clearedPath = true;
+                if (Time.time >= nextTrace)
+                {
+                    nextTrace = Time.time + .25f;
+                    report.AppendLine($"t={Time.time:F2} feet={bot.transform.position:F2} debris={fallingBlock.position:F2} action={bot.CurrentAction} trip={bot.TripDestination:F2}");
+                }
+                if (clearedPath && bot.CurrentAction != BotActionKind.Evade && bot.Motor.Grounded &&
+                    Vector3.Distance(bot.transform.position,goal) < .7f)
+                { FinishDebris(null); return; }
+                if (EditorApplication.timeSinceStartup - started > 55)
+                    FinishDebris($"Timed out. Observed evasion={sawEvasion}, cleared before impact={clearedPath}, distance to original goal={Vector3.Distance(bot.transform.position,goal):F2}");
+            }
+            catch (Exception error) { FinishDebris(error.ToString()); }
+        }
+
+        static void FinishDebris(string failure)
+        {
+            EditorApplication.update -= TickDebris;
+            report.AppendLine(failure == null ? "PASS Evaded the descending block before head height and reached the original directed destination on foot." : "FAIL " + failure);
+            string id = SessionState.GetString("DJWarm.id","");
+            if (!Guid.TryParseExact(id,"N",out _)) id = Guid.NewGuid().ToString("N");
+            string directory = Path.Combine("Logs","Validation","NpcFallingBlock",id);
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(Path.Combine(directory,"NpcFallingBlock.txt"),report.ToString());
+            Debug.Log("NPC EVIDENCE end "+directory);
+            SessionState.SetBool(Key,false);
+            SessionState.SetBool(Key+"ParityExit",true);
+            SessionState.SetInt(Key+"ParityCode",failure == null ? 0 : 1);
+            EditorApplication.ExitPlaymode();
+        }
         static void Begin(bool withStaticLedges,bool parity=false)
         {
             SessionState.SetBool(Key+"Static",withStaticLedges);
