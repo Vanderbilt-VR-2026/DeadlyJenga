@@ -15,14 +15,19 @@ namespace DeadlyJenga.CastlePrototype
             using var measurement=RecoveryMarker.Auto();
             recoveryFrame=Time.frameCount;
             if(!recoveryCapsule){recoveryCapsule=gameObject.AddComponent<CapsuleCollider>();recoveryCapsule.enabled=false;}
-            recoveryCapsule.center=Capsule.center;recoveryCapsule.radius=Capsule.radius*.98f;recoveryCapsule.height=Capsule.height;
+            var localCenter=Capsule.center;
+            float radius=Capsule.radius,height=Capsule.height;
+            if(!recoveryCapsule.center.Equals(localCenter))recoveryCapsule.center=localCenter;
+            if(recoveryCapsule.radius!=radius*.98f)recoveryCapsule.radius=radius*.98f;
+            if(recoveryCapsule.height!=height)recoveryCapsule.height=height;
+            float half=Mathf.Max(0,height*.5f-radius);
             for(int pass=0;pass<4;pass++)
             {
-                var center=transform.TransformPoint(Capsule.center);float half=Mathf.Max(0,Capsule.height*.5f-Capsule.radius);
+                var center=transform.TransformPoint(localCenter);
                 int count;
                 do
                 {
-                    count=Physics.OverlapCapsuleNonAlloc(center-Vector3.up*half,center+Vector3.up*half,Capsule.radius,recoveryContacts,1<<Layers.Block,QueryTriggerInteraction.Ignore);
+                    count=Physics.OverlapCapsuleNonAlloc(center-Vector3.up*half,center+Vector3.up*half,radius,recoveryContacts,1<<Layers.Block,QueryTriggerInteraction.Ignore);
                     if(count<recoveryContacts.Length||recoveryContacts.Length>=256)break;
                     System.Array.Resize(ref recoveryContacts,recoveryContacts.Length*2);
                 }while(true);
