@@ -256,7 +256,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 Note($"intact bodies={world.Blocks.Count}, maximumDeltaTime={Time.maximumDeltaTime:F3}, " +
                     $"fixedDeltaTime={Time.fixedDeltaTime:F3}, timeScale={Time.timeScale:F2}");
-                yield return DenseWavePerformance.SampleTimings(Report, "castle-intact-editor", 12);
+                yield return DenseWavePerformance.SampleTimings(Report, "castle-intact-editor", 12, world.Blocks);
                 yield return CheckWaterRespawn(world, player);
             }
             else if (scope == "hazards" || scope == "material-hazards")

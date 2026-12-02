@@ -214,12 +214,14 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
-        internal static IEnumerator SampleTimings(string reportPath, string label, float duration)
+        internal static IEnumerator SampleTimings(string reportPath, string label, float duration,
+            IReadOnlyList<Rigidbody> bodies = null)
         {
             var watched = new HashSet<string> {
                 "DJ.BotDestination", "DJ.BotGeometry", "DJ.WalkingSources", "DJ.BotThreat",
                 "Main Thread", "Render Thread", "Physics.Simulate", "Physics.SyncTransforms",
-                "BehaviourUpdate", "BehaviourFixedUpdate", "GC Allocated In Frame"
+                "BehaviourUpdate", "BehaviourFixedUpdate", "GC Allocated In Frame",
+                "Physics.Processing", "Physics.FetchResults", "Physics.ProcessReports"
             };
             var handles = new List<ProfilerRecorderHandle>();
             ProfilerRecorderHandle.GetAvailable(handles);
@@ -232,13 +234,40 @@ namespace DeadlyJenga.DevTools.Editor
                 var frames = new List<double>();
                 double last = Time.realtimeSinceStartupAsDouble;
                 double until = last + duration;
+                var physicsSamples = new List<string>();
+                var positions = bodies?.Select(body => body ? body.position : Vector3.zero).ToArray();
+                double lastFixedTime = Time.fixedTimeAsDouble;
+                double nextBodySample = last;
                 while (last < until)
                 {
                     yield return null;
                     double now = Time.realtimeSinceStartupAsDouble;
-                    frames.Add((now - last) * 1000);
+                    double elapsedMs = (now - last) * 1000;
+                    frames.Add(elapsedMs);
                     last = now;
+                    double fixedTime = Time.fixedTimeAsDouble;
+                    if (bodies != null && (now >= nextBodySample || elapsedMs >= 100))
+                    {
+                        int fixedSteps = Mathf.RoundToInt((float)((fixedTime - lastFixedTime) / Time.fixedDeltaTime));
+                        int dynamicBodies = 0, awakeBodies = 0;
+                        float peakDriftSquared = 0, peakSpeedSquared = 0;
+                        for (int index = 0; index < positions.Length; index++)
+                        {
+                            var body = bodies[index];
+                            if (!body || body.isKinematic) continue;
+                            dynamicBodies++;
+                            if (!body.IsSleeping()) awakeBodies++;
+                            peakDriftSquared = Mathf.Max(peakDriftSquared, (body.position - positions[index]).sqrMagnitude);
+                            peakSpeedSquared = Mathf.Max(peakSpeedSquared, body.linearVelocity.sqrMagnitude);
+                        }
+                        physicsSamples.Add($"BODY {label} frame={Time.frameCount} fixedSteps={fixedSteps} " +
+                            $"wall={elapsedMs:F2}ms awake={awakeBodies}/{dynamicBodies} " +
+                            $"peakSpeed={Mathf.Sqrt(peakSpeedSquared):F3}m/s peakDrift={Mathf.Sqrt(peakDriftSquared):F3}m");
+                        nextBodySample = now + 1;
+                    }
+                    lastFixedTime = fixedTime;
                 }
+                File.AppendAllLines(reportPath, physicsSamples);
                 frames.Sort();
                 double Quantile(double p) => frames[(int)Math.Ceiling(p * frames.Count) - 1];
                 File.AppendAllText(reportPath, $"FRAMES {label} n={frames.Count} p50={Quantile(.5):F2} p95={Quantile(.95):F2} p99={Quantile(.99):F2} max={frames.Last():F2} ms\n");
