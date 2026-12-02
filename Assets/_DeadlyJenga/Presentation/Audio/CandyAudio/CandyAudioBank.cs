@@ -28,7 +28,8 @@ namespace DeadlyJenga.CandyAudio
         AcidSplat, AcidThunder, EarthCrack, EarthGroan, EarthRattle, EarthAftershock,
         FireRoar, FireIgnite, FireSugarPop, FireCollapse, FireSmoulder, TornadoBlockRip, TornadoThunder,
         FrostOnset, FrostFracture, FrostBlockImpact, FrostSkid, FrostThaw,
-        GingerbreadMusic = 730
+        GingerbreadMusic = 730,
+        GingerPineWind = 731, GingerTavernHearth = 732, GingerClockToll = 733, GingerEaveSlip = 734
     }
     public enum CandyBus { World,Character,Ambience,Music,UI }
     [Serializable]

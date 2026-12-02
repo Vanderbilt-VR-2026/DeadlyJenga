@@ -55,11 +55,14 @@ namespace DeadlyJenga.CandyAudio
                 if(Physics.Raycast(p,Vector3.up,4,mask,QueryTriggerInteraction.Ignore))blocked++;
                 exposure=1-blocked/5f;
             }
-            float height=Mathf.Max(0,engine.Listener.position.y-WaterHeight);
-            engine.Loop(CandySound.BeachWind,engine.Listener,Mathf.Lerp(.12f,.7f,exposure)*Mathf.Lerp(.7f,1,Mathf.Clamp01(height/35)),true,1,1-exposure);
-            // Twin Caldera has a lava sea with its own soundscape, so no ocean surf there.
-            float surf=CalderaSoundscape.Active?0:Mathf.Lerp(.65f,.16f,Mathf.Clamp01(height/45));
-            engine.Loop(CandySound.Surf,engine.Listener,surf,true,1,(1-exposure)*.6f);
+            if (!GingerbreadSoundscape.Active)
+            {
+                float height=Mathf.Max(0,engine.Listener.position.y-WaterHeight);
+                engine.Loop(CandySound.BeachWind,engine.Listener,Mathf.Lerp(.12f,.7f,exposure)*Mathf.Lerp(.7f,1,Mathf.Clamp01(height/35)),true,1,1-exposure);
+                // Twin Caldera has a lava sea with its own soundscape, so no ocean surf there.
+                float surf=CalderaSoundscape.Active?0:Mathf.Lerp(.65f,.16f,Mathf.Clamp01(height/45));
+                engine.Loop(CandySound.Surf,engine.Listener,surf,true,1,(1-exposure)*.6f);
+            }
             if (musicEnabled && !CandyHomeMusic.Active && !CandyLobbyMusic.Active)
             {
                 var cue = MatchChoices.MapId == "mode-gingerbread-kingdom" ? CandySound.GingerbreadMusic : CandySound.Music;

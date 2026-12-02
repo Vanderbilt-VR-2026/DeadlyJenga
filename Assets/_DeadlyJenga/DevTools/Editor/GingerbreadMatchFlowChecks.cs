@@ -29,7 +29,8 @@ namespace DeadlyJenga.DevTools.Editor
         static bool FacadeCoverage => SessionState.GetBool(Key + "FacadeCoverage", false);
         static bool FacadeOnly => SessionState.GetBool(Key + "FacadeOnly", false);
         static bool WholeCoverage => SessionState.GetBool(Key + "WholeCoverage", false);
-        static string Folder => SessionState.GetBool(Key + "Bakery", false) ? "Logs/Captures/GingerbreadBakery"
+        static string Folder => SessionState.GetBool(Key + "Soundscape", false) ? "Logs/Captures/GingerbreadSoundscape"
+            : SessionState.GetBool(Key + "Bakery", false) ? "Logs/Captures/GingerbreadBakery"
             : FacadeCoverage ? "Logs/Captures/GingerbreadFacadeChecks"
             : WholeCoverage ? "Logs/Captures/GingerbreadWholeTownCoverage"
             : RenderAudit ? "Logs/Captures/GingerbreadRenderAudit"
@@ -44,6 +45,8 @@ namespace DeadlyJenga.DevTools.Editor
         static GingerbreadMatchFlowChecks() { EditorApplication.playModeStateChanged += State; }
 
         public static void Run() => RunLayout(true);
+
+        public static void RunSoundscape() => RunLayout(true, useProductionDefault: true, soundscape: true);
 
         public static void RunBakeryReview() => RunLayout(true, useProductionDefault: true, bakery: true);
 
@@ -64,7 +67,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunRenderAudit() => RunLayout(false, renderAudit: true);
 
         static void RunLayout(bool imported, bool visualOnly = false, bool renderAudit = false, bool useProductionDefault = false, bool wholeCoverage = false,
-            bool facadeCoverage = false, bool facadeOnly = false, bool bakery = false)
+            bool facadeCoverage = false, bool facadeOnly = false, bool bakery = false, bool soundscape = false)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Start in Edit Mode");
             SessionState.SetBool(Key + "Import", imported);
@@ -75,6 +78,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key + "FacadeCoverage", facadeCoverage);
             SessionState.SetBool(Key + "FacadeOnly", facadeOnly);
             SessionState.SetBool(Key + "Bakery", bakery);
+            SessionState.SetBool(Key + "Soundscape", soundscape);
             Directory.CreateDirectory(Folder);
             var layout = imported ? "Blender physics import" : "default playable layout";
             File.WriteAllText(Report, $"Gingerbread Kingdom ({layout}): Lobby.unity -> match settings -> Game.unity round\n");
@@ -208,6 +212,11 @@ namespace DeadlyJenga.DevTools.Editor
             for (until = Time.realtimeSinceStartup + 60; session.Modes.Frame.phase != RoundPhase.Playing && Time.realtimeSinceStartup < until;) yield return null;
             Check(session.Modes.Frame.phase == RoundPhase.Playing, $"A real {session.Modes.Rules.mode} round is playing");
             session.SetMenu(false); if (session.Social != null) session.Social.VoiceEnabled = false;
+            if (SessionState.GetBool(Key + "Soundscape", false))
+            {
+                yield return CheckVillageSounds(session, map);
+                yield break;
+            }
             camera = new GameObject("Gingerbread match camera").AddComponent<Camera>();
             camera.allowHDR = true;
             camera.GetUniversalAdditionalCameraData().renderPostProcessing = true;
@@ -462,6 +471,41 @@ namespace DeadlyJenga.DevTools.Editor
 
         [Serializable] sealed class EaveLayout { public EaveRoute[] sideClimbs; }
         [Serializable] sealed class EaveRoute { public string body, house, marker; public Vector3 eave, outward, landing, roofSample; }
+
+        static IEnumerator CheckVillageSounds(CastlePlaySession session, GingerbreadKingdom map)
+        {
+            var ear = session.Player.ViewCamera;
+            var hearth = map.Blocks.First(b => b.name.StartsWith("Holly & Hearth") && b.name.Contains("joined shell"));
+            var bell = map.Blocks.First(b => b.name.Contains("belfry") && b.name.EndsWith("body 00052"));
+            var heard = new HashSet<string>();
+            session.Player.Place(map.transform.TransformPoint(new Vector3(-2, .5f, -14)), Quaternion.identity);
+            var voices = DeadlyJenga.CandyAudio.CandyAudioEngine.Instance.GetComponentsInChildren<AudioSource>();
+            float end = Time.time + 125, timeout = Time.realtimeSinceStartup + 350;
+            while (Time.time < end && Time.realtimeSinceStartup < timeout && heard.Count < 5)
+            {
+                foreach (var voice in voices)
+                {
+                    if (!voice.isPlaying || !voice.clip || voice.timeSamples <= 0 || voice.volume <= 0) continue;
+                    string clip = voice.clip.name;
+                    if (heard.Contains(clip)) continue;
+                    bool matched = clip switch
+                    {
+                        "GingerPineWind" => voice.loop && voice.spatialBlend == 0,
+                        "GingerTavernHearth" => voice.loop && voice.spatialBlend == 1 &&
+                            Vector3.Distance(voice.transform.position, hearth.position) < 1,
+                        "GingerClockToll" => !voice.loop && voice.spatialBlend == 1 &&
+                            Vector3.Distance(voice.transform.position, bell.worldCenterOfMass) < 2,
+                        "GingerEaveSlip" => !voice.loop && voice.spatialBlend == 1 &&
+                            Vector3.Distance(voice.transform.position, ear.transform.position) < 22,
+                        "SnowfallOverTheGables" => voice.loop && voice.spatialBlend == 0,
+                        _ => false
+                    };
+                    if (matched) { heard.Add(clip); Line("PASS Active match voice " + clip + " at " + voice.transform.position); }
+                }
+                yield return null;
+            }
+            Check(heard.Count == 5, "All four authored ambience cues and score play in the village; observed " + string.Join(", ", heard));
+        }
 
         static IEnumerator ReviewEaves(CastlePlaySession session, GingerbreadKingdom map)
         {
