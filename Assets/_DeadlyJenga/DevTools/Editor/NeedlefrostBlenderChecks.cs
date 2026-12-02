@@ -196,10 +196,18 @@ namespace DeadlyJenga.DevTools.Editor
                     halos.sharedMesh.vertexCount <= 160 && halos.GetComponent<MeshRenderer>().sharedMaterial.shader.isSupported,
                     "Authored lantern halos render as one bounded, stereo-capable batch");
                 Materials(map);
-                var finishes = castle.GetComponentsInChildren<MeshRenderer>().SelectMany(r => r.sharedMaterials)
-                    .Where(m => m && m.HasProperty("_SurfaceFinish")).Distinct().ToArray();
-                Soft(finishes.Select(m => m.GetFloat("_SurfaceFinish")).Where(value => value > 0).Distinct().Count() == 13,
-                    "The rendered import uses all thirteen Moonlit Sapphire finishes");
+                var importedMaterials = castle.GetComponentsInChildren<MeshRenderer>().SelectMany(r => r.sharedMaterials)
+                    .Where(m => m).Distinct().ToArray();
+                var finishes = importedMaterials.Where(m => m.HasProperty("_SurfaceFinish")).ToArray();
+                var surfaceIds = finishes.Select(m => m.GetFloat("_SurfaceFinish")).Where(value => value > 0).ToHashSet();
+                Soft(surfaceIds.SetEquals(Enumerable.Range(1, 13).Where(id => id != 9).Select(id => (float)id)),
+                    "The rendered import keeps all twelve architectural and environment finishes");
+                bool figureMaterial = importedMaterials.Any(m => m.name.Contains("PC figure ", StringComparison.Ordinal) ||
+                    m.name.Contains("PC villager ", StringComparison.Ordinal));
+                Soft(!figureMaterial && !castle.transform.Find("Court survivor • hood") && !castle.transform.Find("Gate survivor • hood"),
+                    "Decorative survivor and villager props are absent, including both brass hoods");
+                Soft(map.Blocks.Count == 2959 && castle.JointCount == 3951,
+                    "Removing the decorative figures preserves the imported body and joint counts");
                 Soft(finishes.Any(m => m.name == "Needlefrost • main crown sapphire" && m.GetFloat("_SurfaceFinish") == 10),
                     "The tallest spire uses the faceted sapphire crown finish");
                 var linkDeck = castle.transform.Find("Link bridge deck");

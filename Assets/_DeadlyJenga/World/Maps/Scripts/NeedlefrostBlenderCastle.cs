@@ -38,6 +38,7 @@ namespace DeadlyJenga.CastlePrototype
         readonly List<Material> materials = new();
         Material crownGlass, stairInlay;
         int sapphireRoofSlot, pavingSlot;
+        bool[] figurePalette;
         readonly List<Vector3> landings = new();
         readonly List<NeedlefrostPiece> spawnSupports = new();
         readonly Collider[] spawnObstruction = new Collider[1];
@@ -69,6 +70,9 @@ namespace DeadlyJenga.CastlePrototype
         {
             Source = layout.source;
             settleAt = Time.time + SettleSeconds;
+            figurePalette = Array.ConvertAll(layout.palette, colour =>
+                colour.name.StartsWith("PC figure ", StringComparison.Ordinal) ||
+                colour.name.StartsWith("PC villager ", StringComparison.Ordinal));
             foreach (var c in layout.palette) materials.Add(Paint(ice, c));
             sapphireRoofSlot = Array.FindIndex(layout.palette, c => c.name == "PC • sapphire spire");
             pavingSlot = Array.FindIndex(layout.palette, c => c.name == "Rime • walking surface");
@@ -94,8 +98,14 @@ namespace DeadlyJenga.CastlePrototype
                 if (Array.Exists(LandingWords, w => low.Contains(w))) landings.Add(spec.p);
             }
             AttachRoofTrim(trim, built, shapes);
-            foreach (var spec in layout.statics) Static(spec, shapes, friction);
-            StaticCount = layout.statics.Length;
+            foreach (var spec in layout.statics)
+            {
+                if (spec.collider < 0 && (spec.name == "Court survivor • hood" || spec.name == "Gate survivor • hood" ||
+                    (spec.visuals.Length > 0 && Array.TrueForAll(spec.visuals, index => IsFigureMesh(shapes[index].Item2)))))
+                    continue;
+                Static(spec, shapes, friction);
+                StaticCount++;
+            }
             FitBearingSeats(built, ice, friction);
             Physics.SyncTransforms();
             var shapeBounds = new Bounds[built.Length];
@@ -465,8 +475,9 @@ namespace DeadlyJenga.CastlePrototype
             foreach (int v in spec.visuals) Art(go.transform, shapes[v]);
         }
 
-        Transform Art(Transform owner, (Mesh mesh, int[] colours) art, bool mainCrown = false, Vector3? authoredPosition = null)
+        void Art(Transform owner, (Mesh mesh, int[] colours) art, bool mainCrown = false, Vector3? authoredPosition = null)
         {
+            if (IsFigureMesh(art.colours)) return;
             var go = new GameObject("Art"); go.transform.SetParent(owner, false);
             if (authoredPosition.HasValue && pavingSlot >= 0 && Array.IndexOf(art.colours, pavingSlot) >= 0 &&
                 materials[pavingSlot].HasProperty("_SurfaceFinish"))
@@ -480,8 +491,10 @@ namespace DeadlyJenga.CastlePrototype
             }
             go.AddComponent<MeshRenderer>().sharedMaterials = mats;
             VisualCount++;
-            return go.transform;
         }
+
+        bool IsFigureMesh(int[] colours) => colours.Length > 0 &&
+            Array.TrueForAll(colours, slot => slot >= 0 && slot < figurePalette.Length && figurePalette[slot]);
 
         static void MapCourtyardPaving(Mesh mesh, Vector3 authoredPosition)
         {
