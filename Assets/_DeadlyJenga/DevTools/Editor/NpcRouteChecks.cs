@@ -33,7 +33,8 @@ namespace DeadlyJenga.DevTools.Editor
         [Serializable]
         sealed class Route
         {
-            public string id, mapId, evidence, mapRelativeTo;
+            public string id, mapId, evidence, mapRelativeTo, modeId;
+            public bool directClimb, isolateTravel;
             public bool flagCarrier = false;
             public int seed;
             public Waypoint start;
@@ -43,13 +44,29 @@ namespace DeadlyJenga.DevTools.Editor
         [Serializable]
         sealed class Waypoint
         {
-            public string region, supportPathSuffix, supportNameEnding;
+            public string region, supportPathSuffix, supportNameEnding, supportAncestorPrefix;
             public Vector3 feet;
             public float radius, verticalTolerance, seconds;
         }
 
         static Route current;
         static CastleBotBrain bot;
+        static IBotObjectives previousObjectives;
+        static DirectClimbInput directInput;
+
+        sealed class DirectClimbInput : ICastleSurvivorDriver
+        {
+            public Waypoint Target;
+
+            public CastleBotCommand ReadCommand(CastleSurvivor motor, float dt)
+            {
+                if (Target == null || OnSupport(bot, Target)) return default;
+                var delta = Target.feet - motor.transform.position;
+                Vector3 direction = Vector3.ProjectOnPlane(delta, Vector3.up).normalized;
+                bool climbing = motor.Climbing || delta.y > .2f;
+                return new CastleBotCommand { look = direction, move = direction, climbHeld = climbing };
+            }
+        }
         static int legIndex, lastFrame, initialRespawns;
         static float started, stableSince, nextTrace;
         static double wallStarted;
@@ -64,6 +81,8 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     current = CurrentRoute();
                     bot = null;
+                    directInput = null;
+                    previousObjectives = null;
                     placed = false;
                     legIndex = -1;
                     lastFrame = -1;
@@ -168,6 +187,34 @@ namespace DeadlyJenga.DevTools.Editor
             RunPlan(JsonUtility.ToJson(new Plan { routes = new[] { route } }));
         }
 
+        public static void RunCrownUpperTraversalBatch()
+        {
+            RequireIdleBatch();
+            const string authored = "ModeMapLayout builds a course 18 X bridge and alternating 6×2×2 keep courses. Each intended contact is checked for the named authored course, floor clearance and ground support before the actors move.";
+            var bridge = Course("East bridge at the upper keep", 18, 3.35f, 38, 0, 8);
+            var first = Course("East tread", 19, 2, 40, 0, 15);
+            var nextLaunch = Course("Exposed edge of the east tread", 19, 1.26f, 40, .6f, 8);
+            var rotated = Course("North tread of the next rotated course", 20, .65f, 42, 1.4f, 15);
+            RunPlan(JsonUtility.ToJson(new Plan { routes = new[]
+            {
+                new Route { id = "crown-motor-bridge-to-first-tread", mapId = "mode-koth", modeId = "hill",
+                    evidence = authored, seed = 20261210, start = bridge, legs = new[] { first },
+                    directClimb = true, isolateTravel = true },
+                new Route { id = "crown-motor-rotated-tread", mapId = "mode-koth", modeId = "hill",
+                    evidence = authored, seed = 20261211, start = nextLaunch, legs = new[] { rotated },
+                    directClimb = true, isolateTravel = true },
+                new Route { id = "crown-planner-two-upper-links", mapId = "mode-koth", modeId = "hill",
+                    evidence = authored, seed = 20261210, start = bridge, legs = new[] { first, rotated },
+                    isolateTravel = true }
+            } }));
+        }
+
+        static Waypoint Course(string name, int course, float x, float y, float z, float seconds) =>
+            new Waypoint { region = name, supportAncestorPrefix = $"Keep_Course{course:00}_",
+                feet = new Vector3(x, y, z), radius = .42f, verticalTolerance = .28f, seconds = seconds };
+
+        static string ModeFor(Route route) => string.IsNullOrWhiteSpace(route.modeId) ? "demo" : route.modeId;
+
         static Waypoint Landmark(string name, string supportNameEnding, float x, float y, float z, float seconds) =>
             new Waypoint { region = name, supportNameEnding = supportNameEnding, feet = new Vector3(x, y, z),
                 radius = .8f, verticalTolerance = .3f, seconds = seconds };
@@ -224,8 +271,8 @@ namespace DeadlyJenga.DevTools.Editor
                     route.legs == null || route.legs.Length == 0)
                     throw new ArgumentException("Every case needs an ID, independent geometry or player evidence, and at least one leg.");
                 var map = catalog.maps.FirstOrDefault(entry => entry != null && entry.id == route.mapId);
-                if (map == null || !map.SupportsMode("demo"))
-                    throw new ArgumentException($"Route {route.id} needs a catalog map that supports Demo.");
+                if (map == null || !map.SupportsMode(ModeFor(route)))
+                    throw new ArgumentException($"Route {route.id} needs a catalog map that supports {ModeFor(route)}.");
                 if (!AssetDatabase.LoadAssetAtPath<SceneAsset>(SceneFor(map)))
                     throw new ArgumentException($"Route {route.id} cannot load the catalog scene for {route.mapId}.");
                 if (route.flagCarrier)
@@ -250,7 +297,8 @@ namespace DeadlyJenga.DevTools.Editor
         static void ValidateWaypoint(string route, Waypoint waypoint)
         {
             if (waypoint == null || string.IsNullOrWhiteSpace(waypoint.region) ||
-                (string.IsNullOrWhiteSpace(waypoint.supportPathSuffix) && string.IsNullOrWhiteSpace(waypoint.supportNameEnding)) ||
+                (string.IsNullOrWhiteSpace(waypoint.supportPathSuffix) && string.IsNullOrWhiteSpace(waypoint.supportNameEnding) &&
+                    string.IsNullOrWhiteSpace(waypoint.supportAncestorPrefix)) ||
                 !float.IsFinite(waypoint.feet.x) || !float.IsFinite(waypoint.feet.y) || !float.IsFinite(waypoint.feet.z) ||
                 !(waypoint.radius > 0 && waypoint.verticalTolerance > 0 && waypoint.seconds > StableSeconds && waypoint.seconds <= 120))
                 throw new ArgumentException($"Route {route} has an invalid waypoint. Provide a named region, support collider path or name ending, feet position, positive tolerances, and a deadline up to 120 seconds.");
@@ -278,7 +326,7 @@ namespace DeadlyJenga.DevTools.Editor
             var route = CurrentRoute();
             MatchSetup.FromLobby = false;
             MatchSetup.StartLocalSession = false;
-            MatchChoices.ModeId = "demo";
+            MatchChoices.ModeId = ModeFor(route);
             MatchChoices.MapId = route.mapId;
             MatchChoices.BotTarget = 0;
             MatchChoices.HandCount = 0;
@@ -300,8 +348,11 @@ namespace DeadlyJenga.DevTools.Editor
                 if (!bot || !bot.Motor.Alive || bot.Respawning || bot.Respawns != initialRespawns)
                     throw new InvalidOperationException("Runner died, despawned or respawned during the case.");
 
+                if (legIndex >= 0 && directInput != null && !ReferenceEquals(bot.Motor.InputDriver, directInput))
+                    throw new InvalidOperationException("A different driver replaced the ordinary motor probe.");
                 Waypoint waypoint = legIndex < 0 ? current.start : current.legs[legIndex];
-                if (OnSupport(bot, waypoint))
+                bool movementEnabled = !current.isolateTravel || MatchRuntime.Current.RulesFor(bot.gameObject)?.moveScale > 0;
+                if (OnSupport(bot, waypoint) && (legIndex >= 0 || movementEnabled))
                 {
                     if (stableSince < 0) stableSince = Time.time;
                     if (Time.time - stableSince >= StableSeconds)
@@ -336,20 +387,30 @@ namespace DeadlyJenga.DevTools.Editor
                 Services.World == null || MatchSetup.SelectedMap?.id != current.mapId)
                 throw new InvalidOperationException("The selected solo catalog map or bot runtime did not initialize.");
             Time.timeScale = 1;
-            ResolveLandmarks();
             session.SurvivorBots.AutoFill = false;
+            if (current.isolateTravel)
+            {
+                previousObjectives = BotObjectives.Current;
+                BotObjectives.Current = null;
+            }
             session.SurvivorBots.Clear();
             session.HandBots.Clear();
             if (session.Social != null) session.Social.VoiceEnabled = false;
             bot = session.Bots().SpawnBot();
             if (!bot) throw new InvalidOperationException("Survivor bot could not spawn.");
+            ResolveLandmarks();
+            if (current.directClimb)
+            {
+                directInput = new DirectClimbInput();
+                bot.Motor.InputDriver = directInput;
+            }
             bot.diagnostics = true;
             bot.Motor.InputSuspended = true;
             bot.Motor.Teleport(current.start.feet + Vector3.up * .035f, Quaternion.identity);
             initialRespawns = bot.Respawns;
             placed = true;
             ResetDeadline();
-            Log($"CASE {current.id} map={current.mapId} scene={session.gameObject.scene.name} mode={MatchChoices.ModeId} profile=normal world={Services.World.GetType().Name} seed={current.seed} evidence={current.evidence}");
+            Log($"CASE {current.id} map={current.mapId} scene={session.gameObject.scene.name} mode={MatchChoices.ModeId} runtimeMode={MatchRuntime.Current.Rules.mode} profile=normal driver={(current.directClimb ? "ordinary motor climb inputs" : "bot planner")} assignmentsIsolated={current.isolateTravel} world={Services.World.GetType().Name} seed={current.seed} evidence={current.evidence}");
         }
 
         static void ResolveLandmarks()
@@ -362,16 +423,35 @@ namespace DeadlyJenga.DevTools.Editor
             foreach (var waypoint in new[] { current.start }.Concat(current.legs))
             {
                 if (coordinates) waypoint.feet = coordinates.TransformPoint(waypoint.feet);
-                if (string.IsNullOrWhiteSpace(waypoint.supportNameEnding)) continue;
+                bool checkCourse = !string.IsNullOrWhiteSpace(waypoint.supportAncestorPrefix);
+                if (!checkCourse && string.IsNullOrWhiteSpace(waypoint.supportNameEnding)) continue;
                 float tolerance = waypoint.verticalTolerance;
-                int mask = (1 << Layers.Surface) | (1 << Layers.Block);
+                int mask = checkCourse ? TraversalCollision.Mask : (1 << Layers.Surface) | (1 << Layers.Block);
                 if (!Physics.Raycast(waypoint.feet + Vector3.up * tolerance, Vector3.down, out var hit, tolerance * 2,
                         mask, QueryTriggerInteraction.Ignore) ||
-                    !hit.collider.name.EndsWith(waypoint.supportNameEnding, StringComparison.Ordinal))
-                    throw new InvalidOperationException($"Independent support probe for {waypoint.region} missed expected collider ending in {waypoint.supportNameEnding} at {waypoint.feet}.");
+                    (checkCourse ? !HasAncestor(hit.transform, waypoint.supportAncestorPrefix) :
+                        !hit.collider.name.EndsWith(waypoint.supportNameEnding, StringComparison.Ordinal)))
+                    throw new InvalidOperationException($"Independent support probe for {waypoint.region} missed the expected collider at {waypoint.feet}.");
+                if (checkCourse)
+                {
+                    var motor = bot.Motor;
+                    float radius = motor.Capsule.radius * .96f;
+                    var lower = hit.point + Vector3.up * (radius + .055f);
+                    var upper = hit.point + Vector3.up * (motor.StandingHeight - radius + .03f);
+                    if (hit.normal.y < .9f || Physics.CheckCapsule(lower, upper, radius, mask, QueryTriggerInteraction.Ignore))
+                        throw new InvalidOperationException($"Independent stance check blocked for {waypoint.region} at {hit.point}.");
+                    Log($"SUPPORT {current.id} region={waypoint.region} feet={hit.point:F3} collider={HierarchyPath(hit.transform)}");
+                }
                 waypoint.feet.y = hit.point.y;
                 waypoint.supportPathSuffix = HierarchyPath(hit.collider.transform);
             }
+        }
+
+        static bool HasAncestor(Transform support, string prefix)
+        {
+            for (var ancestor = support; ancestor; ancestor = ancestor.parent)
+                if (ancestor.name.StartsWith(prefix, StringComparison.Ordinal)) return true;
+            return false;
         }
 
         static bool OnSupport(CastleBotBrain runner, Waypoint waypoint)
@@ -405,7 +485,13 @@ namespace DeadlyJenga.DevTools.Editor
             }
             var waypoint = current.legs[legIndex];
             bot.Motor.InputSuspended = false;
-            bot.SetJourneyDestination(waypoint.feet, waypoint.seconds + 1);
+            if (directInput != null) directInput.Target = waypoint;
+            else bot.SetJourneyDestination(waypoint.feet, waypoint.seconds + 1);
+            if (current.isolateTravel)
+            {
+                bool linked = CastleBotNavigation.TryLink(bot.Motor, bot.transform.position, waypoint.feet, out var route, out _);
+                Log($"LINK {current.id} leg={legIndex} nativeEstimate={linked} route={route} from={bot.transform.position:F3} to={waypoint.feet:F3}");
+            }
             ResetDeadline();
         }
 
@@ -418,6 +504,9 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void FinishCase(bool success)
         {
+            if (current.isolateTravel && BotObjectives.Current == null)
+                BotObjectives.Current = previousObjectives;
+            previousObjectives = null;
             if (!success) SessionState.SetInt(FailureKey, SessionState.GetInt(FailureKey, 0) + 1);
             SessionState.SetBool(FinishedKey, true);
             EditorApplication.update -= Tick;
