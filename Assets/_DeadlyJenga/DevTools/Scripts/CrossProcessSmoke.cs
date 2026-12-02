@@ -661,13 +661,17 @@ namespace DeadlyJenga.CastlePrototype
             SampleBots();
             var times = new List<double>(4000);
             int disconnected = 0, hitchSeconds = 0, minHumans = room.HumanCount;
+            CrossProcessFrameEvidence.BeginMatchHold();
             double previous = Time.realtimeSinceStartupAsDouble, end = previous + seconds, nextSecond = previous + 1;
             double worstInSecond = 0;
             while (previous < end)
             {
                 yield return null;
                 double now = Time.realtimeSinceStartupAsDouble, ms = (now - previous) * 1000;
-                times.Add(ms); worstInSecond = System.Math.Max(worstInSecond, ms); previous = now;
+                times.Add(ms);
+                CrossProcessFrameEvidence.ObserveMatchFrame(now, ms);
+                worstInSecond = System.Math.Max(worstInSecond, ms);
+                previous = now;
                 if (now >= nextSecond)
                 {
                     nextSecond += 1;
@@ -678,6 +682,7 @@ namespace DeadlyJenga.CastlePrototype
                     worstInSecond = 0;
                 }
             }
+            CrossProcessFrameEvidence.FinishMatchHold();
             SampleBots();
             var sorted = times.OrderBy(ms => ms).ToArray();
             double Percentile(float fraction) => sorted[Mathf.Clamp(Mathf.CeilToInt(sorted.Length * fraction) - 1, 0, sorted.Length - 1)];
