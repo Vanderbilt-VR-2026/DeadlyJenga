@@ -107,6 +107,10 @@ namespace DeadlyJenga.CastleBots
             readonly bool burning;
             public ExposureRegion(Bounds bounds,float cost,bool burning)
             {this.bounds=bounds;this.cost=cost;this.burning=burning;}
+            public float CrossingCost(in Ray ray, float distance)
+            {
+                return bounds.IntersectRay(ray, out float hit) && hit >= 0 && hit <= distance ? cost : 0;
+            }
             public float Risk(Vector3 point)
             {
                 if(!burning)return cost;
@@ -125,12 +129,16 @@ namespace DeadlyJenga.CastleBots
         static Vector3Int Cell(Vector3 p)=>new Vector3Int(Mathf.FloorToInt(p.x/CellSize),Mathf.FloorToInt(p.y/CellSize),Mathf.FloorToInt(p.z/CellSize));
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         public static void Reset(){refreshAt=-1;sampledWorld=null;sampleVersion++;cells.Clear();fires.Clear();tornadoes.Clear();waves.Clear();largeRegions.Clear();breaths.Clear();}
-        static void Add(Bounds bounds,float cost,bool burning=false)
+        static void Add(Bounds bounds,float cost,bool burning,(Vector3Int min,Vector3Int max)? playableCells)
         {
             var min=Cell(bounds.min);var max=Cell(bounds.max);
             // Very large meteors cover the arena, so bound raster work to its playable volume.
-            var world=Services.World;
-            if(world!=null){var area=world.PlayableBounds;area.Expand(8);min=Vector3Int.Max(min,Cell(area.min));max=Vector3Int.Min(max,Cell(area.max));}
+            if(playableCells.HasValue)
+            {
+                var area=playableCells.Value;
+                min=Vector3Int.Max(min,area.min);
+                max=Vector3Int.Min(max,area.max);
+            }
             if(min.x>max.x || min.y>max.y || min.z>max.z)return;
             var region=new ExposureRegion(bounds,cost,burning);
             long volume=(long)(max.x-min.x+1)*(max.y-min.y+1)*(max.z-min.z+1);
@@ -162,6 +170,17 @@ namespace DeadlyJenga.CastleBots
             refreshAt = Time.time + .5f;
             sampleVersion++;
             cells.Clear();fires.Clear(); tornadoes.Clear(); waves.Clear(); largeRegions.Clear(); breaths.Clear();
+            (Vector3Int min,Vector3Int max)? playableCells=null;
+            void IndexRegion(Bounds bounds,float cost,bool burning)
+            {
+                if(world!=null && !playableCells.HasValue)
+                {
+                    var area=world.PlayableBounds;
+                    area.Expand(8);
+                    playableCells=(Cell(area.min),Cell(area.max));
+                }
+                Add(bounds,cost,burning,playableCells);
+            }
             foreach(var source in DisasterStates.Active)
             {
                 var frame=source.Capture();if(frame==null)continue;
@@ -175,7 +194,7 @@ namespace DeadlyJenga.CastleBots
                         // Queries use feet. An overhead flame can touch a standing survivor's head.
                         const float standingHeight=1.7f, fireContact=.3f, existingMargin=.6f;
                         bounds.SetMinMax(bounds.min-Vector3.up*(standingHeight+fireContact-existingMargin),bounds.max);
-                        Add(bounds,8,true);
+                        IndexRegion(bounds,8,true);
                     }
                 else if(frame.kind=="Tornado")tornadoes.Add(frame);
                 else if((frame.kind=="FlyingDragon"||frame.kind=="DragonAttack") && frame.points?.Length >= 2)
@@ -189,7 +208,7 @@ namespace DeadlyJenga.CastleBots
                     foreach(var point in frame.points)
                     {
                         var predicted=point.position+point.velocity*.5f;float diameter=Mathf.Max(2,point.size+3);
-                        Add(new Bounds(predicted,Vector3.one*diameter),7);
+                        IndexRegion(new Bounds(predicted,Vector3.one*diameter),7,false);
                     }
             }
             foreach(var source in Tracked.Waves){var wave=source.Wave;if(wave.active)waves.Add(new WaveExposure(wave,source as IWaveSurfaceProfile));}
@@ -203,9 +222,11 @@ namespace DeadlyJenga.CastleBots
             if (!HasSampledRisk &&
                 (debris == null || !debris.Any)) return 0;
             float distance=Vector3.Distance(start,end);
-            var ray=fires.Count>0 && distance>0 ? new Ray(start,(end-start)/distance) : default;
+            var ray=(fires.Count>0 || largeRegions.Count>0) && distance>0 ? new Ray(start,(end-start)/distance) : default;
             int segments = Mathf.Clamp(Mathf.CeilToInt(distance / 1.5f), 2, 8);
             float peak = 0;
+            if (distance > 0)
+                foreach (var region in largeRegions) peak = Mathf.Max(peak, region.CrossingCost(ray, distance));
             foreach (var breath in breaths) peak = Mathf.Max(peak, breath.Risk(start, end));
             for (int i = 1; i <= segments; i++)
             {

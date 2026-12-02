@@ -56,6 +56,16 @@ namespace DeadlyJenga.CastlePrototype.Editor
                         BotHazardRisk.Cost(nearerEdge)>=8 && BotHazardRisk.CorridorCost(center,nearerEdge)<=BotHazardRisk.Cost(center)+.15f,
                         "A bot can reduce exposure in successive steps across a burning platform of width "+width);
                 }
+                block.transform.localScale=new Vector3(.2f,80,80);
+                Physics.SyncTransforms();BotHazardRisk.Reset();
+                var wallStart=block.transform.position-Vector3.right*12.5f;
+                var wallEnd=wallStart+Vector3.right*40;
+                Check(BotHazardRisk.Cost(wallStart)==0 && BotHazardRisk.Cost(wallEnd)==0 &&
+                    BotHazardRisk.CorridorCost(wallStart,wallEnd)>=8 &&
+                    BotHazardRisk.CorridorCost(wallEnd,wallStart)>=8 &&
+                    BotHazardRisk.CorridorCost(wallStart,wallStart+Vector3.right*10)==0 &&
+                    BotHazardRisk.CorridorCost(wallStart+Vector3.forward*42,wallEnd+Vector3.forward*42)==0,
+                    "A thin arena-scale burning wall rejects crossings between samples in either direction while preserving clear paths");
                 block.SetActive(false);BotHazardRisk.Reset();
                 Check(BotHazardRisk.Cost(block.transform.position)==0 && BotHazardRisk.Cost(Vector3.zero)==0,
                     "An unloaded burning block leaves no danger at its old position or the world origin");
