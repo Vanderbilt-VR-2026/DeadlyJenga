@@ -47,6 +47,29 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 Check(BotHazardRisk.CorridorCost(nearSide, nearSide + Vector3.right) == 0,
                     "A nearby corridor that avoids the burning cells remains safe");
                 int calls=state.calls;for(int i=0;i<1000;i++)BotHazardRisk.Cost(Vector3.zero);Check(state.calls==calls,"1000 route queries reuse shared half-second capture cache");
+                var clustered=new int[7];
+                for(int i=0;i<clustered.Length;i++)
+                {
+                    var burning=UnityEngine.Object.Instantiate(block,host.transform);
+                    burning.transform.localScale=Vector3.one*.2f;
+                    burning.transform.position=new Vector3(8.5f+i*.35f,2,8.8f);
+                    clustered[i]=world.blocks.Count;
+                    world.blocks.Add(burning.GetComponent<Rigidbody>());
+                }
+                Physics.SyncTransforms();
+                state.frame.blocks=clustered;BotHazardRisk.Reset();
+                bool everyBlockBurns=true;
+                foreach(int index in clustered)
+                    everyBlockBurns &= BotHazardRisk.Cost(world.blocks[index].position)>=8;
+                var side=new Vector3(9.5f,2,10.5f);
+                Check(everyBlockBurns && BotHazardRisk.Cost(side)==0 &&
+                    BotHazardRisk.Cost(new Vector3(9.5f,3.5f,8.8f))==0 &&
+                    BotHazardRisk.CorridorCost(side,side+Vector3.forward)==0 &&
+                    BotHazardRisk.CorridorCost(side,side-Vector3.forward*3)>=8,
+                    "Seven burning blocks in one cell preserve side and overhead clearance and reject a crossing");
+                state.frame.blocks=new[]{0};BotHazardRisk.Reset();
+                Check(BotHazardRisk.Cost(new Vector3(8.5f,2,8.8f))==0,
+                    "A refreshed fire index releases old overlapping bounds");
                 foreach(float width in new[]{24f,80f})
                 {
                     block.transform.localScale=new Vector3(width,1,width);
