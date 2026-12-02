@@ -132,6 +132,29 @@ namespace DeadlyJenga.DevTools.Editor
                 target.transform.position=center+away*6;
                 yield return Until(()=>Vector3.Distance(tame.transform.position,target.transform.position)<3.3f,"Companion resumes following after the danger clears",30);
                 Check(wild.GetComponent<CharacterController>().isGrounded && tame.GetComponent<CharacterController>().isGrounded,"Both animals finish on supported ground");
+                Vector3 start=tame.transform.position;
+                Vector3 forward=Vector3.ProjectOnPlane(center-start,Vector3.up).normalized;
+                if(forward.sqrMagnitude<.5f)forward=Vector3.forward;
+                Vector3 side=Vector3.Cross(Vector3.up,forward);
+                var wall=GameObject.CreatePrimitive(PrimitiveType.Cube);
+                try
+                {
+                    wall.name="Temporary obstruction between companion and owner";
+                    wall.layer=Layers.Surface;
+                    wall.transform.SetPositionAndRotation(start+forward*3+Vector3.up,Quaternion.LookRotation(forward));
+                    wall.transform.localScale=new Vector3(3.2f,2,.5f);
+                    target.transform.position=start+forward*8;
+                    Physics.SyncTransforms();
+                    bool roundedWall=false;
+                    yield return Until(()=>
+                    {
+                        Vector3 delta=tame.transform.position-start;
+                        if(Mathf.Abs(Vector3.Dot(delta,forward)-3)<.55f && Mathf.Abs(Vector3.Dot(delta,side))>1.6f)roundedWall=true;
+                        return roundedWall && Vector3.Distance(tame.transform.position,target.transform.position)<3.3f &&
+                            tame.GetComponent<CharacterController>().isGrounded;
+                    },"Companion walks around a new solid obstruction and rejoins its owner",45);
+                }
+                finally {Object.Destroy(wall);}
             }
             finally {Tracked.Waves.Remove(wave);BotHazardRisk.Reset();}
         }
