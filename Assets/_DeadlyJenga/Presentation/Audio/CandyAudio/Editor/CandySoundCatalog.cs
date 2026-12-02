@@ -55,12 +55,12 @@ namespace DeadlyJenga.CandyAudio.Editor
                         AssetDatabase.GUIDToAssetPath("97ea9652c205411b93fc8ed3cb13280a")) } }
             });
 
-            AddDirect(entries, CandyDirectAudio.EstuarineAir, "Dusk air and insects", "Map ambience / Extinction Event",
-                "ExtinctionSoundscape.Update", "Continuous estuary air above the tar.", "CandyAudio/Extinction/Dusk air", CandyBus.Ambience, true);
+            AddDirect(entries, CandyDirectAudio.EstuarineAir, "Dusk canopy and birdsong", "Map ambience / Extinction Event",
+                "ExtinctionSoundscape.Update", "Palm rustle, soft coos and short canopy whistles above the shore.", "CandyAudio/Extinction/Dusk air", CandyBus.Ambience, true);
             AddDirect(entries, CandyDirectAudio.TarShore, "Tar at the footings", "Map ambience / Extinction Event",
-                "ExtinctionSoundscape.Update", "Spatial laps and bubbles at the three low shore stations.", "CandyAudio/Extinction/Tar shore", CandyBus.Ambience, true);
+                "ExtinctionSoundscape.Update", "Gentle overlapping laps and droplets at the three low shore stations.", "CandyAudio/Extinction/Tar shore", CandyBus.Ambience, true);
             AddDirect(entries, CandyDirectAudio.IslandCalls, "Offshore answering calls", "Map ambience / Extinction Event",
-                "ExtinctionSoundscape.Update", "A distant call rotates between the three Jurassic islands.", "CandyAudio/Extinction/Island antiphony", CandyBus.Ambience, false);
+                "ExtinctionSoundscape.Update", "Hollow low calls and a high answering whistle rotate between the three Jurassic islands.", "CandyAudio/Extinction/Island antiphony", CandyBus.Ambience, false);
             AddDirect(entries, CandyDirectAudio.BlackwaterEntry, "Spinosaurus water entry", "Map ambience / Extinction Event",
                 "ExtinctionSoundscape.WaterEntry", "The snout or chest enters the water at speed.", "CandyAudio/Extinction/Blackwater entry", CandyBus.Ambience, false);
 
