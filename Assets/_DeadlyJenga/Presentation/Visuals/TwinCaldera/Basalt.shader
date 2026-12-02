@@ -174,6 +174,8 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 float heat = fissure * fractureHeat * (.022 + contact * 1.65);
                 float coolFill = saturate(dot(n,normalize(float3(-.65,.67,.35))));
                 float cleavage = smoothstep(.21,.55,surface.r);
+                float upward = smoothstep(.22,.83,face.y);
+                albedo *= lerp(float3(.61,.58,.64),float3(1.15,1.19,1.24),upward);
                 float3 color = albedo * light * (.48+.69*cleavage) + reflected;
                 color += coolFill * float3(.055,.070,.11) * (cut*.68+bevel*.89) * (.22+.78*shadow);
                 color *= lerp(.63,1.0,shadow);

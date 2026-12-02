@@ -57,24 +57,45 @@ Shader "DeadlyJenga/Caldera/AshPlume"
                     width*=1+.14*sin(h*(15+8*seed)+seed*29);
                     float2 offset=q.xz-axis;
                     float radial=length(offset);
-                    float skip=radial-width*1.24;
+                    float skip=radial-width*1.52;
                     if(skip>.009){travelled+=max(.006,skip*.62);continue;}
-                    float3 flow=(q+seed*9)*lerp(29,10,h);
+                    float3 flow=q*16+seed*19;
                     flow.y-=_Time.y*(.17+seed*.11);
+                    float3 warp=float3(cloudNoise(flow*.53+9),cloudNoise(flow*.53+27),cloudNoise(flow*.53-11))-.5;
+                    flow+=warp*2.1;
                     float coarse=cloudNoise(flow);
                     float fine=cloudNoise(flow*2.56+.85*coarse);
-                    float fluff=coarse*.69+fine*.31;
-                    float density=saturate((.78+(.5-fluff)*1.1-radial/width)*3.2)
-                        *smoothstep(-.012,.012,q.y)*(1-smoothstep(.72+.20*coarse,1.0,h));
-                    float stepSize=lerp(.006,.031,h);
+                    float fluff=coarse*.60+fine*.28+cloudNoise(flow*5.11)*.12;
+                    // Expanding, overlapping billows round off both the shoulder and the crown.
+                    float waist=.014+.065*h;
+                    float stem=length(offset)/waist;
+                    float nearest=stem;
+                    float3 rounded=float3(offset.x/waist,.12,offset.y/waist);
+                    [unroll] for(int l=0;l<5;l++)
+                    {
+                        float layer=(l+1)*.165;
+                        float phase=seed*31+l*2.4;
+                        float2 shift=i.shape.xy*layer*layer+
+                            float2(sin(phase),cos(phase*1.3))*layer*i.shape.z*.29;
+                        float radius=i.shape.z*(.13+layer*.77);
+                        float3 sphere=float3((q.x-shift.x)/radius,(q.y-layer)/(.095+.067*layer),
+                            (q.z-shift.y)/radius);
+                        float dist=length(sphere);
+                        if(dist<nearest){nearest=dist;rounded=sphere;}
+                    }
+                    float edge=1.00+(fluff-.50)*1.72;
+                    float density=saturate((edge-nearest)*3.4)*smoothstep(-.012,.012,q.y)
+                        *(1-smoothstep(.88,1.0,h));
+                    float stepSize=lerp(.005,.021,h);
                     float opacity=1-exp(-density*stepSize/(width*.62));
                     if(opacity>.001)
                     {
                         if(firstHit<0) firstHit=travelled;
-                        float3 normal=normalize(float3(offset.x/width,.28+h*.35,offset.y/width)
+                        float3 normal=normalize(rounded
                             +float3(coarse-.5,fine-.5,cloudNoise(flow+7)-.5)*1.4);
-                        float exposure=saturate(.18+.80*dot(normal,sun)+.40*(.5-fluff));
-                        float3 ash=float3(.050,.036,.053)+exposure*lightColor*float3(.22,.19,.21);
+                        float lightDensity=cloudNoise(flow+sun*1.37);
+                        float exposure=saturate(.23+.69*dot(normal,sun)+.83*(fluff-lightDensity));
+                        float3 ash=float3(.029,.028,.043)+exposure*lightColor*float3(.35,.28,.28);
                         ash+=float3(1.5,.23,.023)*exp(-h*17)*i.shape.w*(.50+.50*coarse);
                         float haze=1-exp(-distance(i.vent.xyz,_WorldSpaceCameraPos)*.00073);
                         ash=lerp(ash,float3(.092,.036,.066),haze*.58);

@@ -620,10 +620,10 @@ namespace DeadlyJenga.DevTools.Editor
                         }
                     }
                     else if(view=="reference" && id=="mode-twin-caldera") TwinCalderaChecks.Wide(camera,world.Center);
-                    else if(id=="mode-twin-caldera" && view=="eruption")
+                    else if(id=="mode-twin-caldera" && (view=="eruption" || view=="vent-parallax"))
                     {
                         camera.fieldOfView=58;
-                        camera.transform.position=world.Center+new Vector3(0,38,47);
+                        camera.transform.position=world.Center+(view=="eruption" ? new Vector3(0,38,47) : new Vector3(-75,41,24));
                         camera.transform.LookAt(world.Center+new Vector3(-14,118,-290));
                     }
                     else if(id=="mode-twin-caldera" && (view=="skyline" || view=="skyline-reverse"))
