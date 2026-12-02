@@ -51,7 +51,7 @@ namespace DeadlyJenga.CastleBots
             else {recovering=false;transitAscending=false;SetRouteDestination(objective,60);}
             nextDeparture=0;progressHeight=transform.position.y;objectiveProgressAt=Time.time;
         }
-        public bool AcceptsSocialMovement => !evadingDisaster && !suitAvoidingDisaster && !hasObjective && (MatchRuntime.Current==null||MatchRuntime.Current.Rules.mode==GameModeKind.Demo);
+        public bool AcceptsSocialMovement => !evadingDisaster && !suitAvoidingDisaster && !hasObjective && (!directedJourney || Time.time >= tripUntil) && (MatchRuntime.Current==null||MatchRuntime.Current.Rules.mode==GameModeKind.Demo);
         public BotActionKind CurrentAction { get; private set; }
         public BotMovementState MovementState { get; private set; }
         public string StationaryReason { get; private set; } = "Starting";
@@ -108,6 +108,14 @@ namespace DeadlyJenga.CastleBots
             traversalProgress.Observe(transform.position,motor.Grounded,Time.time,Mathf.Clamp(motor.EffectiveWalkSpeed*.04f,.03f,.12f));
             PrepareBotWeapon();
             var command=ReadMovementCommand(motor,dt);
+            if (holdingDirectedDestination)
+            {
+                Transition(BotActionKind.Travel, "Directed arrival");
+                MovementState = BotMovementState.Holding;
+                StationaryReason = Intent;
+                idleFor = DesiredSpeed = 0;
+                return command;
+            }
             bool flying = (!evadingDisaster || suitFlying) && TryBotSuitFlight(ref command);
             bool avoidingDisaster = evadingDisaster || suitAvoidingDisaster;
             bool fighting = !avoidingDisaster && ReadCombatCommand(ref command);

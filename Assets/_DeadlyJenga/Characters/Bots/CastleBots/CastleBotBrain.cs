@@ -46,7 +46,7 @@ namespace DeadlyJenga.CastleBots
         Vector3 tripDestination;
         float tripUntil,nextVaultProbe,dropSpeed;
         int tripNumber;
-        bool directedJourney;
+        bool directedJourney, holdingDirectedDestination;
         bool evadingDisaster, scanningDisasterLandings;
         int disasterLandingCursor;
         Vector3 disasterScanOrigin;
@@ -294,7 +294,7 @@ namespace DeadlyJenga.CastleBots
             hasGoal=false;
             if(journey.Count>0&&TakeWaypoint())return;
             if(planner!=null)return;
-            if(Time.time>=tripUntil||Vector3.Distance(transform.position,tripDestination)<(directedJourney?.35f:2))
+            if (Time.time >= tripUntil || (!directedJourney && Vector3.Distance(transform.position, tripDestination) < 2))
             {
                 if(!ObjectiveDestination(out tripDestination))
                 {
@@ -415,7 +415,7 @@ namespace DeadlyJenga.CastleBots
             if (evadingDisaster) { nextDisasterPlan = 0; return; }
             if(journey.Count>0&&TakeWaypoint())return;
             bool completed=Time.time>=tripUntil||Vector3.Distance(transform.position,tripDestination)<(directedJourney?.35f:2);
-            if(completed&&!hasObjective&&Population.ThreatCost(transform.position)<.3f)
+            if(completed&&!directedJourney&&!hasObjective&&Population.ThreatCost(transform.position)<.3f)
             {
                 float choose=Mathf.PerlinNoise(Seed+tripNumber,tripNumber*.731f);
                 float restChance=Mathf.Lerp(.7f,.15f,Personality.journeyDrive);
@@ -428,8 +428,19 @@ namespace DeadlyJenga.CastleBots
             }
             WanderDirection=Quaternion.Euler(0,47+Seed%90,0)*WanderDirection;
         }
+        bool AtDirectedDestination(CastleSurvivor motor)
+        {
+            if (!directedJourney || hasObjective || evadingDisaster || Time.time >= tripUntil ||
+                !motor.Grounded || motor.Climbing || !motor.StandingSurface) return false;
+            var offset = transform.position - tripDestination;
+            if (Mathf.Abs(offset.y) > .12f || offset.x * offset.x + offset.z * offset.z > .14f * .14f) return false;
+            return CastleBotNavigation.Ground(tripDestination + Vector3.up * .18f, .38f, out var support) &&
+                support.collider == motor.StandingSurface && Mathf.Abs(support.point.y - tripDestination.y) <= .13f;
+        }
+
         CastleBotCommand ReadMovementCommand(CastleSurvivor motor,float dt)
         {
+            holdingDirectedDestination = false;
             if(!isActiveAndEnabled||Respawning||!Population)return default;
             UpdateObjectives();
             if(motor.Climbing&&!wasObjectiveClimbing)Climbs++;
@@ -438,6 +449,15 @@ namespace DeadlyJenga.CastleBots
             var command=new CastleBotCommand();
             if(motor.Vaulting){Intent="Vaulting";return command;}
             UpdateDisasterResponse();
+            if (AtDirectedDestination(motor))
+            {
+                holdingDirectedDestination = true;
+                hasGoal = false;
+                planner = null;
+                journey.Clear();
+                Intent = "Holding on the requested support";
+                return command;
+            }
             if (evadingDisaster && !hasGoal) return command;
             if (hasGoal && motor.Grounded && !motor.Climbing && Time.time >= nextSense &&
                 !RouteHazardAcceptable(transform.position, goal.Point))
