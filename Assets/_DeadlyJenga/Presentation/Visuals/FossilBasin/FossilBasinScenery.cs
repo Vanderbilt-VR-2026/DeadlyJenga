@@ -10,7 +10,8 @@ namespace DeadlyJenga.Presentation
         internal static readonly Vector3 SunDirection = new(-.677f, .388f, -.626f);
         public Material sky,tar;
         public Material islandProfiles;
-        public Mesh swimmerModel;
+        public GameObject swimmerModel;
+        public AudioClip swimmerCall;
         public Material swimmerSkin;
 
         GameObject animal;
@@ -28,7 +29,7 @@ namespace DeadlyJenga.Presentation
             if (!swimmerModel || !swimmerSkin) return;
             animal = new GameObject("Circling Spinosaurus");
             animal.transform.SetParent(transform, false);
-            animal.AddComponent<FossilBasinSwimmer>().Initialize(swimmerModel, swimmerSkin);
+            animal.AddComponent<FossilBasinSwimmer>().Initialize(swimmerModel, swimmerSkin, swimmerCall);
         }
 
         void BuildIslandProfiles()

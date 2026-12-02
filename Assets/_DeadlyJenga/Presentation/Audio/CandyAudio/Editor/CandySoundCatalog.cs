@@ -46,6 +46,14 @@ namespace DeadlyJenga.CandyAudio.Editor
                 "Loops while the local player is present in the lobby. Pauses when the player leaves for the match.", "CandyMenuMusic/ReadySetSplash-Lobby");
             AddDirect(entries, CandyDirectAudio.Gulls, "Marina gull calls", "Map ambience / Marina", "MarinaGullAmbience",
                 "Marina-only calls from four positions. First call after 5 seconds, then roughly every 13–21 seconds while the local player is in the lobby.", "CandyAudio/MarinaGullCalls");
+            entries.Add(new CandySoundEntry {
+                id = CandyDirectAudio.BlackwaterCall, direct = true, title = "Spinosaurus territorial call",
+                category = "Map ambience / Extinction Event", symbol = "FossilBasinSwimmer.SamplePose",
+                trigger = "From the muzzle as the swimming animal rears and opens its jaw, once per patrol.",
+                fallback = () => new CandyAudioCue { sound = CandyDirectAudio.BlackwaterCall, bus = CandyBus.Ambience,
+                    volume = 1, pitch = Vector2.one, variants = new[] { AssetDatabase.LoadAssetAtPath<AudioClip>(
+                        AssetDatabase.GUIDToAssetPath("97ea9652c205411b93fc8ed3cb13280a")) } }
+            });
 
             foreach (EquipmentKind kind in Enum.GetValues(typeof(EquipmentKind)))
             {

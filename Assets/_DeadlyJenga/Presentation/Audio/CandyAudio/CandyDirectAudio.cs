@@ -6,6 +6,7 @@ namespace DeadlyJenga.CandyAudio
     public static class CandyDirectAudio
     {
         public const CandySound Home = (CandySound)710, Lobby = (CandySound)711, Gulls = (CandySound)712;
+        public const CandySound BlackwaterCall = (CandySound)713;
         static CandyAudioBank fallback;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void Reset() => fallback = null;

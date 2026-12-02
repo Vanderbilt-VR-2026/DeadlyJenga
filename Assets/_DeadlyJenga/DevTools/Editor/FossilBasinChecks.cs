@@ -27,6 +27,8 @@ namespace DeadlyJenga.DevTools.Editor
         static FossilMember[] outerPosts;
         static int pullIndex;
         static Camera camera;
+        static int breachFrame, initialWaterImpacts;
+        static float nextBreachFrame;
         static Vector3 grab,footBefore,towerBefore,brontoBefore;
         static Rigidbody westRefuge;
         static Vector3 westBefore;
@@ -351,6 +353,23 @@ namespace DeadlyJenga.DevTools.Editor
                 if(SessionState.GetBool(Key+".brontoRepair",false)){StepBrontoRepair(dt);return;}
                 if(SessionState.GetBool(Key+".reference",false)){StepMatchedReference(dt);return;}
                 if(SessionState.GetBool(Key+".faceoff",false)){StepFaceoff(dt);return;}
+                if (phase == 3 && SessionState.GetBool(Key+".scenery", false))
+                {
+                    var swimmer = map.GetComponentInChildren<DeadlyJenga.Presentation.FossilBasinSwimmer>();
+                    float seconds = swimmer.PatrolSeconds;
+                    if (seconds < nextBreachFrame) return;
+                    var at = swimmer.transform.position;
+                    var eye = at + (map.Center - at).normalized * 21 + Vector3.up * 3;
+                    camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(at + Vector3.up * 3 - eye));
+                    camera.fieldOfView = 54;
+                    MapLiveCapture.RenderNow(camera, 640, 360, Folder + "/Breach-" + (breachFrame++).ToString("D3") + ".png");
+                    nextBreachFrame = seconds + .09f;
+                    if (seconds < 30.4f) return;
+                    Check(swimmer.WaterImpacts > initialWaterImpacts, "animated body crossings emitted live water effects");
+                    Check(breachFrame >= 8, "sampled live breach sequence across approach and entry: " + breachFrame);
+                    End();
+                    return;
+                }
                 if(routeBot && routeBot.Motor.Grounded && Vector3.Distance(routeBot.transform.position,BotGoal)<1.8f)botArrived=true;
                 if(phase==1&&dt>.05f)
                 {
@@ -373,24 +392,31 @@ namespace DeadlyJenga.DevTools.Editor
                         Wide("07-jurassic-wide");
                         Shot("08-jurassic-waterline",new Vector3(1,2.2f,-12.2f),new Vector3(-27,4,28),66);
                         var swimmer=map.GetComponentInChildren<DeadlyJenga.Presentation.FossilBasinSwimmer>();
-                        Check(swimmer && swimmer.GetComponent<MeshFilter>().sharedMesh==decor.swimmerModel &&
-                            swimmer.GetComponent<MeshRenderer>().sharedMaterial==decor.swimmerSkin &&
-                            decor.swimmerSkin.shader.isSupported, "live Spinosaurus mesh and shader");
-                        if(swimmer)
+                        var skin = swimmer ? swimmer.GetComponentInChildren<SkinnedMeshRenderer>() : null;
+                        Check(skin && skin.sharedMesh && skin.bones.Length >= 18 &&
+                            skin.sharedMaterial == decor.swimmerSkin && skin.sharedMaterial.shader.isSupported,
+                            "Blender skinned Spinosaurus and production hide");
+                        if (swimmer && skin)
                         {
                             Check(!swimmer.GetComponentInChildren<Collider>() && !swimmer.GetComponentInChildren<Rigidbody>(),
                                 "orbit has no gameplay collision or physics bodies");
-                            foreach(var sample in new[]{(4f,"09-sail"),(12f,"10-surfacing"),(28f,"11-breach")})
+                            foreach (var sample in new[] { (4f,"09-sail"), (10.8f,"10-claw-rake"), (17.6f,"11-rear-call"),
+                                (27.9f,"12-breach-apex"), (29.2f,"13-nose-entry") })
                             {
                                 swimmer.SamplePose(sample.Item1);
-                                var at=swimmer.transform.position;
-                                float waterY=map.WaterHeight(at);
-                                float height=at.y-waterY;
-                                Check(sample.Item1==28f ? height>4f : height<0f, sample.Item2+" root height "+height);
-                                var waterline=new Vector3(at.x,waterY,at.z);
-                                var eye=Vector3.Lerp(map.Center,waterline,.38f)+Vector3.up*2.2f;
-                                Shot(sample.Item2,eye,waterline+Vector3.up*(sample.Item1==28f?5f:1f),67);
+                                var at = swimmer.transform.position;
+                                float height = swimmer.PelvisPosition.y - map.WaterHeight(at);
+                                if (sample.Item1 == 27.9f) Check(height > 4, "baked pelvis clears water at apex: " + height);
+                                if (sample.Item1 == 4 || sample.Item1 == 29.2f) Check(height < 0, "pelvis submerged at " + sample.Item2);
+                                var eye = at + (map.Center - at).normalized * 21 + Vector3.up * 3;
+                                Shot(sample.Item2, eye, at + Vector3.up * (sample.Item1 == 27.9f ? 5 : 1.5f), 54);
                             }
+                            swimmer.SamplePose(25.4f);
+                            breachFrame = 0;
+                            initialWaterImpacts = swimmer.WaterImpacts;
+                            nextBreachFrame = 25.4f;
+                            phase = 3;
+                            return;
                         }
                         End();return;
                     }
