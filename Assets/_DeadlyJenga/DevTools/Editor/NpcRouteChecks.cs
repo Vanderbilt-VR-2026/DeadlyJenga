@@ -147,6 +147,27 @@ namespace DeadlyJenga.DevTools.Editor
             RunPlan(JsonUtility.ToJson(plan));
         }
 
+        public static void RunTidalBoardwalkBatch()
+        {
+            RequireIdleBatch();
+            var route = new Route
+            {
+                id = "tidal-west-boardwalk",
+                mapId = "tidal-circuit",
+                seed = 20261205,
+                evidence = "TidalCircuitChecks.FollowRoute drives the actual survivor motor through these points. TidalCircuitMap.Layout authors the supporting members at the same positions.",
+                start = Landmark("Near west island", "Near west island", -23.7f, 1.25f, -22, 6),
+                legs = new[]
+                {
+                    Landmark("Near west turn", "Near west turn", -15.9f, 1.4f, -22, 16),
+                    Landmark("Near center west", "Near center west", -7.3f, 1.65f, -20, 17),
+                    Landmark("Near center", "Near center", .5f, 1.46f, -18.4f, 16),
+                    Landmark("Near center east", "Near center east", 8, 1.3f, -19.5f, 16)
+                }
+            };
+            RunPlan(JsonUtility.ToJson(new Plan { routes = new[] { route } }));
+        }
+
         static Waypoint Landmark(string name, string supportNameEnding, float x, float y, float z, float seconds) =>
             new Waypoint { region = name, supportNameEnding = supportNameEnding, feet = new Vector3(x, y, z),
                 radius = .8f, verticalTolerance = .3f, seconds = seconds };
