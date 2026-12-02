@@ -221,6 +221,18 @@ namespace DeadlyJenga.DevTools.Editor
             };
             Check(approved.Select(map => map.id).OrderBy(id => id).SequenceEqual(expectedApproved.OrderBy(id => id)),
                 "The normal Play Approved browser contains only the current nine maps");
+            var renamedMaps = new[]
+            {
+                (Id: "castle", Title: "Pileup"),
+                (Id: "mode-twin-caldera", Title: "Ragnarok"),
+                (Id: "fossil-basin", Title: "Extinction Event"),
+                (Id: "mode-walled-castle", Title: "Castle"),
+                (Id: "mode-sphinx-junction", Title: "Egyptian Cowboy")
+            };
+            var lobbyMaps = lobby.Maps;
+            foreach (var (id, title) in renamedMaps)
+                Check(lobbyMaps.Any(map => map.id == id && map.title == title), $"Lobby map {id} is displayed as {title}");
+
             foreach (var id in expectedApproved.Where(id => id != "castle"))
             {
                 var image = Resources.Load<Texture2D>("LobbyPreviews/" + id);

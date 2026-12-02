@@ -17,7 +17,7 @@ MonoBehaviour:
   art: {fileID: 11400000, guid: ff59f1d144f07e146bb9bd2b3651df8c, type: 2}
   maps:
   - id: castle
-    title: Candy Castle
+    title: Pileup
     scenePath: Assets/_DeadlyJenga/GameSession/Session/Scenes/Game.unity
     mapPrefab: {fileID: 0}
     recommendedPlayers: 10
@@ -533,7 +533,7 @@ MonoBehaviour:
     supportedModes:
     - demo
   - id: fossil-basin
-    title: Fossil Basin
+    title: Extinction Event
     scenePath: Assets/_DeadlyJenga/GameSession/Session/Scenes/Game.unity
     mapPrefab: {fileID: 1682020381547342917, guid: 8d5895aed8d34fd3b4065c97cb562aad, type: 3}
     recommendedPlayers: 6
