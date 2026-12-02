@@ -141,6 +141,43 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
+        // Keep the solo fixture listener in place while observing dispatch from all four landmarks.
+        // Only the instantiated test bank's hearing radius changes; audio still goes through the pool.
+        sealed class CueProbe : IDisposable
+        {
+            readonly Dictionary<CandyAudioCue, float> ranges = new Dictionary<CandyAudioCue, float>();
+            readonly HashSet<CandySound> heard = new HashSet<CandySound>();
+
+            public CueProbe(CandyAudioEngine engine)
+            {
+                foreach (var id in new[] { CandySound.WaterparkTipBell, CandySound.WaterparkLatch,
+                    CandySound.WaterparkBreach, CandySound.WaterparkWheelStop })
+                {
+                    if (!engine.TryGetCue(id, out var cue)) throw new InvalidOperationException("Missing cue " + id);
+                    ranges[cue] = cue.maxDistance;
+                }
+                foreach (var cue in ranges.Keys) cue.maxDistance = 1000;
+                CandyAudioEngine.SoundPlayed += Observe;
+            }
+
+            void Observe(CandySound id, AudioClip clip)
+            {
+                if (clip && ranges.Keys.Any(cue => cue.sound == id) && heard.Add(id))
+                    Report("Audio dispatched: " + id + " / " + clip.name);
+            }
+
+            public void Require(CandySound id)
+            {
+                if (!heard.Contains(id)) Fail("Mechanism never dispatched " + id);
+            }
+
+            public void Dispose()
+            {
+                CandyAudioEngine.SoundPlayed -= Observe;
+                foreach (var pair in ranges) pair.Key.maxDistance = pair.Value;
+            }
+        }
+
         static IEnumerator Steps()
         {
             CastleGenerator world = null;
@@ -219,6 +256,11 @@ namespace DeadlyJenga.DevTools.Editor
             if (water.ActiveSpills != 0) throw new InvalidOperationException("Spill appeared while idle");
             Report($"Idle 8 s: all {bodies.Length} pieces pinned, peak drift {drift:F4} m, no spills.");
 
+            using var probe = new CueProbe(audio);
+            yield return Wait(17);
+            probe.Require(CandySound.WaterparkTipBell);
+            probe.Require(CandySound.WaterparkLatch);
+
             // 1. Knock a front river panel out. Both cut ends keep flowing from the pump and spill.
             Knock(world, bodies[front], -world.transform.forward * 9 + Vector3.up * 3);
             yield return WaitFor(bodies[front], () => !water.IsIntact(front), 6, "front river panel never left its place");
@@ -229,6 +271,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (!water.IsFed(left) || !water.IsFed(right) || water.ActiveSpills < 2)
                 Fail("River cut did not spill from both ends");
             yield return Wait(1.5f);
+            probe.Require(CandySound.WaterparkBreach);
             Capture(world, "04-River-cut-spilling", new Vector3(16, 12, -72), new Vector3(0, 3, -49));
 
             // 2. Break the green slide mid-run: everything after the cut dries, the panel before spills.
@@ -266,6 +309,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return WaitFor(bodies[stand_], () => !water.IsIntact(stand_), 6, "wheel never left its stand");
             yield return Wait(4);
             Report($"Wheel cut: speed={wheel.Speed:F2}; inlet running={wheel.InletRunning}");
+            probe.Require(CandySound.WaterparkWheelStop);
             if (wheel.Speed > .5f || wheel.InletRunning) Fail("Wheel kept running without supply");
 
             // 5. Knock the summit bucket deck: it finishes any dump in progress, then hangs empty.
