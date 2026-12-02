@@ -114,7 +114,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(WaveKey, tsunami);
             SessionState.EraseInt(FinishKey);
             NpcFixtureEvidence.Begin(Evidence, tsunami ? "NpcTsunamiScale" : "NpcScale");
-            File.WriteAllText(Report, $"Desktop Game.unity, Territory, normal survivor controllers, voice and hand bots off. Tsunami stress={tsunami}. Started UTC {DateTime.UtcNow:O}.\n");
+            File.WriteAllText(Report, $"Desktop Game.unity, Territory, normal survivor controllers, voice and hand bots off. Death disabled to hold the requested workload. Tsunami stress={tsunami}. Started UTC {DateTime.UtcNow:O}.\n");
             File.WriteAllText(Csv, "population,frame,elapsedSeconds,skippedObservationFrames,alive,intervalMs,mainThreadNs,physicsNs,fixedScriptsNs,allocatedBytes,activeWave,phase,preparationSeconds,case,seed,scene,map,mode,botGeometryNs,botNearbyNs,botNeighborsNs,avatarPoseNs,botThreatNs,combatNs,motorUpdateNs,motorSyncNs,botCommandNs\n");
             StartFairnessOutput();
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));

@@ -21,7 +21,7 @@ namespace DeadlyJenga.DevTools.Editor
         [Serializable] public sealed class Request
         {
             public int bots=10,maxSeconds=300;
-            public bool ascentFixture, mysteryInteractions;
+            public bool ascentFixture, mysteryInteractions, liveWave;
             public GameModeKind[] modes={GameModeKind.Demo,GameModeKind.Survival,GameModeKind.KingOfHill,GameModeKind.BlockControl,GameModeKind.TeamTickets,GameModeKind.Infection,GameModeKind.MurderMystery,GameModeKind.CaptureFlag};
         }
         [Serializable] sealed class Scenes { public SceneSetup[] scenes; }
@@ -50,8 +50,9 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunCaptureFlagBatch() => RunModeBatch(GameModeKind.CaptureFlag);
         public static void RunHillBatch() => RunModeBatch(GameModeKind.KingOfHill);
         public static void RunBlockControlBatch() => RunModeBatch(GameModeKind.BlockControl);
+        public static void RunSurvivalWaveBatch() => RunModeBatch(GameModeKind.Survival,true);
 
-        static void RunModeBatch(GameModeKind mode)
+        static void RunModeBatch(GameModeKind mode,bool liveWave=false)
         {
             if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Use an idle batch editor for a single-mode acceptance run.");
@@ -62,7 +63,7 @@ namespace DeadlyJenga.DevTools.Editor
             var original=EditorSceneManager.GetSceneManagerSetup();
             SessionState.SetString(Key+"OriginalBatchScenes",JsonUtility.ToJson(new Scenes{scenes=original}));
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
-            Begin(new Request { bots = 6, maxSeconds = 100, modes = new[] { mode } });
+            Begin(new Request { bots = 6, maxSeconds = 100, modes = new[] { mode }, liveWave=liveWave });
             SessionState.SetBool(Key + "SingleModeBatch", true);
         }
 
@@ -117,6 +118,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(pendingInteractionAt>0){if(Time.time<pendingInteractionAt)return;pendingInteractionAt=0;SetupMysteryInteraction();began=nextSample=Time.time;return;}
                 if(pendingMurderAt>0){if(Time.time<pendingMurderAt)return;pendingMurderAt=0;PrepareSheriffBody();began=nextSample=Time.time;return;}
                 var frame=session.Modes.Frame;var mode=request.modes[stage];
+                if(request.liveWave) ObserveWave();
                 peakInfected=Mathf.Max(peakInfected,frame.players.Count(p=>p.bot&&p.role=="infected"));
                 owned=Mathf.Max(owned,frame.teams.Sum(t=>t.ownedBlocks));captures=Mathf.Max(captures,frame.teams.Sum(t=>t.captures));
                 if(mode==GameModeKind.KingOfHill)maxHill=Mathf.Max(maxHill,frame.players.Where(p=>p.bot).Select(p=>p.metric).DefaultIfEmpty().Max());
@@ -152,7 +154,8 @@ namespace DeadlyJenga.DevTools.Editor
             switch(mode)
             {
                 case GameModeKind.Demo:return session.Bots().Bots.Any(b=>b.TravelDistance>4);
-                case GameModeKind.Survival:return frame.players.Any(p=>p.bot&&p.alive&&p.survivalSeconds>=20);
+                case GameModeKind.Survival:return (!request.liveWave || waveEnded && escapedWave.Any(bot=>bot && bot.Motor.Alive && bot.Respawns==0)) &&
+                    frame.players.Any(p=>p.bot&&p.alive&&p.survivalSeconds>=20);
                 case GameModeKind.KingOfHill:return maxHill>=1;
                 case GameModeKind.BlockControl:return owned>=2&&frame.teams.Any(t=>t.points>1);
                 case GameModeKind.TeamTickets:return frame.players.Any(p=>p.bot&&p.kills>0)&&damage>0;
@@ -220,7 +223,58 @@ namespace DeadlyJenga.DevTools.Editor
             }
             began=Time.time;nextSample=began;owned=captures=botKills=damage=0;maxHill=0;initialInfected=mode==GameModeKind.Infection?1:0;peakInfected=initialInfected;
             damaged.Clear();actionNames.Clear();
+            if(request.liveWave)
+            {
+                waveLaunched=waveObserved=waveEnded=false;
+                waveOrigins.Clear();escapedWave.Clear();
+                if(!session.Modes.Rules.deathEnabled)throw new InvalidOperationException("Survival wave requires normal death rules.");
+            }
             File.AppendAllText(Report,"BEGIN "+mode+" bots="+request.bots+"\n");
+        }
+
+        static bool waveLaunched,waveObserved,waveEnded;
+        static readonly Dictionary<CastleBotBrain,Vector3> waveOrigins=new();
+        static readonly HashSet<CastleBotBrain> escapedWave=new();
+        static void ObserveWave()
+        {
+            if(!waveLaunched)
+            {
+                if(Time.time-began<3)return;
+                var demo=session.Demo;
+                int index=0;
+                while(index<demo.DisasterCount && !string.Equals(demo.DisasterLabel(index),"Tsunami",StringComparison.OrdinalIgnoreCase))index++;
+                if(index==demo.DisasterCount)throw new InvalidOperationException("Live tsunami unavailable on Survival map.");
+                waveLaunched=true;
+                File.AppendAllText(Report,"LIVE WAVE "+demo.LaunchDisaster(index)+"; death enabled; ordinary spawns and motor input.\n");
+            }
+            bool active=false;
+            foreach(var source in Tracked.Waves)if(source.Wave.active){active=true;break;}
+            if(!active)
+            {
+                if(waveObserved&&!waveEnded)
+                {
+                    waveEnded=true;
+                    File.AppendAllText(Report,$"WAVE ENDED exposed actors with voluntary grounded evasion={waveOrigins.Count}, actors reaching lower risk={escapedWave.Count}\n");
+                }
+                return;
+            }
+            waveObserved=true;
+            foreach(var bot in session.Bots().Bots)
+            {
+                if(!bot || !bot.Motor.Alive || bot.Respawns!=0 || !bot.Motor.Grounded ||
+                    bot.CurrentAction!=BotActionKind.Evade || bot.DesiredSpeed<.1f || escapedWave.Contains(bot))continue;
+                Vector3 feet=bot.transform.position;
+                float risk=BotHazardRisk.Cost(feet);
+                if(!waveOrigins.TryGetValue(bot,out var start))
+                {
+                    if(risk>=1)waveOrigins.Add(bot,feet);
+                }
+                else if((feet-start).sqrMagnitude>=1 && BotHazardRisk.Cost(start)-risk>.15f)
+                {
+                    escapedWave.Add(bot);
+                    File.AppendAllText(Report,$"ESCAPE actor={bot.GetComponent<IModeActor>().ActorId} elapsed={Time.time-began:F2} start={start:F2} feet={feet:F2} risk at stationary start={BotHazardRisk.Cost(start):F2} current risk={risk:F2}\n");
+                }
+            }
         }
         static ModeSimulation Simulation()=>(ModeSimulation)typeof(MatchModeRuntime).GetField("simulation",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(session.Modes);
         static MysterySimulation Mystery()=>(MysterySimulation)typeof(MatchModeRuntime).GetField("mystery",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(session.Modes);
