@@ -37,7 +37,7 @@ namespace DeadlyJenga.CastlePrototype
                     var hit=recoveryContacts[i];if(!hit||!hit.enabled)continue;
                     var pose=RecoveryContactPose(hit);
                     if(Physics.ComputePenetration(recoveryCapsule,transform.position,transform.rotation,hit,pose.position,pose.rotation,out var direction,out float distance)&&distance>.002f)
-                    {Capsule.Move(direction*Mathf.Min(distance+.002f,2));moved=true;}
+                    {MoveCapsule(direction*Mathf.Min(distance+.002f,2));moved=true;}
                 }
                 if(!moved)break;
             }

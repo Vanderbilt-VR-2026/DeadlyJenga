@@ -32,7 +32,7 @@ namespace DeadlyJenga.CastlePrototype
             var direction=viewCamera.transform.forward*walking.y+viewCamera.transform.right*walking.x;
             if(rise)direction+=Vector3.up;
             if(!IsVR&&UnityEngine.InputSystem.Keyboard.current?.leftCtrlKey.isPressed==true)direction+=Vector3.down;
-            Capsule.Move(Vector3.ClampMagnitude(direction,1)*speed*Mathf.Min(seconds,.05f));
+            MoveCapsule(Vector3.ClampMagnitude(direction,1)*speed*Mathf.Min(seconds,.05f));
             ActionStatus=fast?"God flight: FAST":"God flight: SLOW";
         }
 

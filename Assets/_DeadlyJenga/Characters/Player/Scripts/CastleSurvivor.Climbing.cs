@@ -202,7 +202,7 @@ namespace DeadlyJenga.CastlePrototype
             climbElapsed += dt;
             ClearSprint();
             Vector3 beforeMove = transform.position;
-            Capsule.Move(correction);
+            MoveCapsule(correction);
             if (!Climbing) return false;
             Vector3 stepVelocity = (transform.position - beforeMove) / dt;
             float sampleWeight = vrReleaseSmoothing > 0f ? 1f - Mathf.Exp(-dt / vrReleaseSmoothing) : 1f;
@@ -356,7 +356,7 @@ namespace DeadlyJenga.CastlePrototype
             Vector3 carried=climbBlock.Anchor.TransformPoint(climbLocalFeet);
             Vector3 carry=carried-climbWorldFeet;
             if(carry.magnitude>climbBreakSpeed*dt+.06f){ReleaseClimb("Block moved abruptly — grip broken",true);return false;}
-            Capsule.Move(carry);
+            MoveCapsule(carry);
             if(!Climbing)return false;
             var up=Vector3.ProjectOnPlane(Vector3.up,climbNormal).normalized;
             var right=Vector3.Cross(climbNormal,up).normalized;
@@ -402,7 +402,7 @@ namespace DeadlyJenga.CastlePrototype
             climbNormal=face.normal;
             float gap=Vector3.Dot(Feet+Vector3.up*(StandingHeight*.65f)-face.point,climbNormal);
             Vector3 adhesion=-climbNormal*Mathf.Clamp((gap-(Capsule.radius+.035f*playerScale))*12,-.6f,1.2f);
-            var before=Feet;Capsule.Move((along+adhesion)*dt);
+            var before=Feet;MoveCapsule((along+adhesion)*dt);
             if(!Climbing)return false; // Another moving block can break grip during the sweep.
             climbGait+=(Feet-before).magnitude/Mathf.Max(.1f,StandingHeight*.45f);
             int moving=(Mathf.FloorToInt(climbGait)%2);

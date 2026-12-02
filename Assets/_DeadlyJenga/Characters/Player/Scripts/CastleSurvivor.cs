@@ -157,6 +157,13 @@ namespace DeadlyJenga.CastlePrototype
         }
         static readonly Unity.Profiling.ProfilerMarker MotorUpdateMarker = new("DJ.Survivor.Update");
         static readonly Unity.Profiling.ProfilerMarker MotorSyncMarker = new("DJ.Survivor.SyncTransforms");
+        static readonly Unity.Profiling.ProfilerMarker ProbeGroundMarker = new("DJ.Survivor.ProbeGround");
+        static readonly Unity.Profiling.ProfilerMarker MoveCapsuleMarker = new("DJ.Survivor.MoveCapsule");
+        CollisionFlags MoveCapsule(Vector3 motion)
+        {
+            using var measure = MoveCapsuleMarker.Auto();
+            return Capsule.Move(motion);
+        }
         void RefreshCapsuleLayers()
         {
             int required = TraversalCollision.CapsuleExclusions;
@@ -324,7 +331,7 @@ namespace DeadlyJenga.CastlePrototype
             {
                 Vector3 next = support.TransformPoint(supportLocal);
                 Vector3 carry = next - supportWorld;
-                if (carry.magnitude < 2) Capsule.Move(carry);
+                if (carry.magnitude < 2) MoveCapsule(carry);
             }
             ProbeGround();
             ApplyFallImpact();
@@ -386,7 +393,7 @@ namespace DeadlyJenga.CastlePrototype
             if(!float.IsPositiveInfinity(fallLimit))peakFallSpeed=Mathf.Min(peakFallSpeed,fallLimit);
             float fall = verticalSpeed * dt - .5f * effectiveGravity * dt * dt;
             Vector3 preMovePos = transform.position;
-            var flags = Capsule.Move((movement+slopeVelocity)*dt + Vector3.up * fall);
+            var flags = MoveCapsule((movement+slopeVelocity)*dt + Vector3.up * fall);
             Vector3 actualMoved = transform.position - preMovePos; actualMoved.y = 0;
             if (Grounded && (flags & CollisionFlags.Sides) != 0)
             {
@@ -418,6 +425,7 @@ namespace DeadlyJenga.CastlePrototype
         }
         void ProbeGround()
         {
+            using var measure = ProbeGroundMarker.Auto();
             bool wasGrounded=Grounded;
             if(verticalSpeed>0)
             {
@@ -600,7 +608,7 @@ namespace DeadlyJenga.CastlePrototype
             float preparation=localVR?.06f:.18f,liftEnd=localVR?.62f:.65f;
             Vector3 desired=t<preparation?vaultStart:t<liftEnd?Vector3.Lerp(vaultStart,lifted,Mathf.SmoothStep(0,1,(t-preparation)/(liftEnd-preparation))):
                 Vector3.Lerp(lifted,end,Mathf.SmoothStep(0,1,(t-liftEnd)/(1-liftEnd)));
-            Capsule.Move(desired - transform.position);
+            MoveCapsule(desired - transform.position);
             if (t >= 1) { Vaulting = false; verticalSpeed = -1; ActionStatus = Vector3.Distance(transform.position,end)<.12f?"Vault complete":"Vault blocked — movement stopped";ProbeGround(); }
         }
     }
