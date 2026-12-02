@@ -22,12 +22,20 @@ namespace DeadlyJenga.DevTools.Editor
         static readonly HashSet<CastleBotBrain> SustainedPursuers = new HashSet<CastleBotBrain>();
         static float nextPursuitSample, longestPursuit;
         static int activePursuits, peakPursuits, damageEvents;
+        static CastleBotBrain pursuitFirst, pursuitSecond;
+        static float witnessFirstHealth, witnessSecondHealth, witnessClosest, witnessAt;
+        static int witnessDamage, witnessInitialStrikes;
+        static bool witnessHasLease;
+        static bool PursuitContactObserved => SustainedPursuers.Count > 0 && witnessHasLease && witnessDamage > 0 &&
+            WitnessStrikes > 0 && (pursuitFirst.Motor.Health < witnessFirstHealth || pursuitSecond.Motor.Health < witnessSecondHealth);
+        static int WitnessStrikes => pursuitFirst && pursuitSecond
+            ? pursuitFirst.PunchesAccepted + pursuitSecond.PunchesAccepted - witnessInitialStrikes : 0;
 
         struct Pursuit
         {
             public long assignment;
             public float start, observedAt, initialRange;
-            public Vector3 origin;
+            public Vector3 origin, initialHeading;
         }
 
         static void BeginPursuit()
@@ -38,13 +46,43 @@ namespace DeadlyJenga.DevTools.Editor
             nextPursuitSample = Time.time;
             longestPursuit = 0;
             activePursuits = peakPursuits = damageEvents = 0;
+            pursuitFirst = pursuitSecond = null;
+            witnessClosest = float.PositiveInfinity;
+            witnessAt = -1f;
+            witnessDamage = witnessInitialStrikes = 0;
+            witnessHasLease = false;
             GameEvents.Damaged -= ObservePursuitDamage;
             GameEvents.Damaged += ObservePursuitDamage;
         }
 
         static void ObservePursuitDamage(GameObject victim, float damage)
         {
-            if (damage > 0 && victim && victim.GetComponent<CastleBotBrain>()) damageEvents++;
+            if (damage <= 0 || !victim || !victim.TryGetComponent<CastleBotBrain>(out var bot)) return;
+            damageEvents++;
+            if (bot == pursuitFirst || bot == pursuitSecond) witnessDamage++;
+        }
+
+        static void PlacePursuitWitness(IReadOnlyList<CastleBotBrain> bots)
+        {
+            pursuitFirst = bots.FirstOrDefault(bot => bot && bot.Motor.Team >= 0);
+            if (!pursuitFirst) throw new InvalidOperationException("Team Tickets did not assign teams to the registered bots.");
+            pursuitSecond = bots.FirstOrDefault(bot => bot && bot.Motor.Team >= 0 && bot.Motor.Team != pursuitFirst.Motor.Team);
+            if (!pursuitSecond) throw new InvalidOperationException("No opposing Team Tickets actor is available.");
+
+            // Start two opposing actors on a shared floor with their normal controllers, objectives and collision.
+            var start = new Vector3(100, 10.05f, 100);
+            var floor = new GameObject("Pursuit witness floor") { layer = Layers.Surface };
+            floor.transform.position = start + new Vector3(2f, -.55f, 0);
+            floor.AddComponent<BoxCollider>().size = new Vector3(20, 1, 18);
+            pursuitFirst.Motor.Place(start, Quaternion.LookRotation(Vector3.right));
+            pursuitSecond.Motor.Place(start + Vector3.right * 4.25f, Quaternion.LookRotation(Vector3.left));
+            Physics.SyncTransforms();
+            witnessFirstHealth = pursuitFirst.Motor.Health;
+            witnessSecondHealth = pursuitSecond.Motor.Health;
+            witnessInitialStrikes = pursuitFirst.PunchesAccepted + pursuitSecond.PunchesAccepted;
+            witnessAt = Time.time;
+            File.AppendAllText(Report, FormattableString.Invariant(
+                $"Witness starts 4.25m apart after warmup with 98 ordinary live bots. Teams {pursuitFirst.Motor.Team}/{pursuitSecond.Motor.Team}.\n"));
         }
 
         static void SamplePursuit(IReadOnlyList<CastleBotBrain> bots)
@@ -52,6 +90,8 @@ namespace DeadlyJenga.DevTools.Editor
             float now = Time.time;
             if (now < nextPursuitSample) return;
             nextPursuitSample = now + PursuitSampleInterval;
+            if (witnessAt < 0f) PlacePursuitWitness(bots);
+            witnessClosest = Mathf.Min(witnessClosest, Vector3.Distance(pursuitFirst.transform.position, pursuitSecond.transform.position));
             activePursuits = 0;
             foreach (var bot in bots)
             {
@@ -65,13 +105,22 @@ namespace DeadlyJenga.DevTools.Editor
                 }
 
                 activePursuits++;
+                bool witness = bot == pursuitFirst || bot == pursuitSecond;
+                witnessHasLease |= (bot == pursuitFirst && objective.subject == pursuitSecond.gameObject) ||
+                    (bot == pursuitSecond && objective.subject == pursuitFirst.gameObject);
+                if (witness) continue;
                 Vector3 position = bot.transform.position;
-                float range = Vector3.Distance(position, objective.subject.transform.position);
+                Vector3 delta = objective.subject.transform.position - position;
+                float range = delta.magnitude;
                 if (!Pursuits.TryGetValue(bot, out var row) || row.assignment != bot.ObjectiveAssignment ||
                     now - row.observedAt > PursuitSampleInterval + Time.maximumDeltaTime + .05f)
-                    row = new Pursuit { assignment = bot.ObjectiveAssignment, start = now, initialRange = range, origin = position };
+                    row = new Pursuit
+                    {
+                        assignment = bot.ObjectiveAssignment, start = now, initialRange = range,
+                        origin = position, initialHeading = delta.normalized
+                    };
                 row.observedAt = now;
-                if (row.initialRange - range >= .5f && Vector3.Distance(position, row.origin) >= .5f)
+                if (row.initialRange - range >= .5f && Vector3.Dot(position - row.origin, row.initialHeading) >= .5f)
                 {
                     longestPursuit = Mathf.Max(longestPursuit, now - row.start);
                     if (now - row.start >= 1f) SustainedPursuers.Add(bot);
@@ -84,10 +133,10 @@ namespace DeadlyJenga.DevTools.Editor
         static void SavePursuit(IReadOnlyList<CastleBotBrain> bots)
         {
             int strikes = bots.Sum(bot => bot.PunchesAccepted);
-            bool passed = SustainedPursuers.Count > 0 && strikes > 0 && damageEvents > 0;
+            bool passed = PursuitContactObserved;
             valid &= passed;
             string result = FormattableString.Invariant(
-                $"{(passed ? "PASS" : "FAIL")} Team Tickets pursuit at 100: peakAttackLeases={peakPursuits} sustainedPursuers={SustainedPursuers.Count} longestSampledProgressSeconds={longestPursuit:F3} acceptedPunches={strikes} botDamageEvents={damageEvents}.");
+                $"{(passed ? "PASS" : "FAIL")} Team Tickets pursuit at 100: peakAttackLeases={peakPursuits} sustainedPursuers={SustainedPursuers.Count} longestSampledProgressSeconds={longestPursuit:F3} acceptedPunches={strikes} botDamageEvents={damageEvents} witnessLease={witnessHasLease} witnessClosestMetres={witnessClosest:F3} witnessPunches={WitnessStrikes} witnessDamageEvents={witnessDamage}.");
             File.AppendAllText(Report, result + "\n");
             Debug.Log(result);
         }

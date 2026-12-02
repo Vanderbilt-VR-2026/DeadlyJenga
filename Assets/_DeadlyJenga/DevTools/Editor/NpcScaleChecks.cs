@@ -205,9 +205,10 @@ namespace DeadlyJenga.DevTools.Editor
                 lastFrame = frame;
                 bool enoughSteady = steady && now - warmupFinishedAt >= SampleSeconds && steadyObserved >= MinimumSampleFrames;
                 bool enoughWave = !WaveRun || waveFrames >= 2 && Time.time - firstActiveWave >= 6;
+                bool enoughPursuit = !PursuitRun || PursuitContactObserved;
                 bool runLimit = now - runStarted >= RunLimitSeconds;
-                bool stageLimit = now - started + preparationSeconds >= (WaveRun ? WaveLimitSeconds : StageLimitSeconds);
-                if ((!enoughSteady || !enoughWave) && !stageLimit && !runLimit) return;
+                bool stageLimit = now - started + preparationSeconds >= (WaveRun || PursuitRun ? WaveLimitSeconds : StageLimitSeconds);
+                if ((!enoughSteady || !enoughWave || !enoughPursuit) && !stageLimit && !runLimit) return;
                 if (WaveRun)
                     File.AppendAllText(Report, $"Launch frame={launchFrame} result={launchResult}. Observed active tsunami frames={waveFrames}, first active simulation time={firstActiveWave:F3}.\n");
 
@@ -271,7 +272,7 @@ namespace DeadlyJenga.DevTools.Editor
             fixedScripts = ProfilerRecorder.StartNew(ProfilerCategory.Scripts, "BehaviourFixedUpdate", 1);
             allocated = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame", 1);
             RegisterAiRecorders();
-            File.AppendAllText(Report, $"Unity={Application.unityVersion} CPU={SystemInfo.processorType} graphics={SystemInfo.graphicsDeviceType} blocks={Services.World.Blocks.Count} seed={Seed}+population fixedDelta={Time.fixedDeltaTime} warmupMinimum={WarmupSeconds}s/{WarmupFrames} frames sampleMinimum={SampleSeconds}s/{MinimumSampleFrames} frames stageLimit={(WaveRun ? WaveLimitSeconds : StageLimitSeconds)}s\n");
+            File.AppendAllText(Report, $"Unity={Application.unityVersion} CPU={SystemInfo.processorType} graphics={SystemInfo.graphicsDeviceType} blocks={Services.World.Blocks.Count} seed={Seed}+population fixedDelta={Time.fixedDeltaTime} warmupMinimum={WarmupSeconds}s/{WarmupFrames} frames sampleMinimum={SampleSeconds}s/{MinimumSampleFrames} frames stageLimit={(WaveRun || PursuitRun ? WaveLimitSeconds : StageLimitSeconds)}s\n");
         }
 
         static void LaunchWave()
