@@ -265,10 +265,10 @@ namespace DeadlyJenga.CandyArt
             reflectionIntensity=RenderSettings.reflectionIntensity;
             RenderSettings.reflectionIntensity=0;
             RenderSettings.ambientMode=AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor=Color.black;
-            RenderSettings.ambientEquatorColor=new Color(.046f,.010f,.001f);
-            RenderSettings.ambientGroundColor=new Color(.39f,.098f,.018f);
-            RenderSettings.ambientIntensity=.48f;
+            RenderSettings.ambientSkyColor=new Color(.27f,.116f,.041f);
+            RenderSettings.ambientEquatorColor=new Color(.42f,.18f,.055f);
+            RenderSettings.ambientGroundColor=new Color(.62f,.245f,.057f);
+            RenderSettings.ambientIntensity=.78f;
             if (!key) return;
             lightColor=key.color;
             lightIntensity=key.intensity;

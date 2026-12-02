@@ -169,8 +169,8 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 float3 albedo = rock * (.32 + surface.r * 1.37) * (.62 + .61 * mineral)
                     * (.78 + .44 * growth);
                 float3 view = normalize(_WorldSpaceCameraPos - i.world);
-                // Grazing lava light reaches chipped edges, while broad upper faces
-                // receive only a small secondary reflection from the adjacent basalt.
+                // Local currents make sharp highlights; the surrounding lava sea also
+                // lights the slopes and those slopes reflect onto upper decks.
                 float3 distances = .5 - abs(i.cutEdge) + abs(normalize(i.localNormal))*.65;
                 float edge = 1-smoothstep(.012,.20,min(distances.x,min(distances.y,distances.z)));
                 float h = max(0,i.world.y-_CalderaLavaLevel);
@@ -196,6 +196,19 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 float warmEdge = (edge*.85 + .15*lip) * (.19+.81*lip);
                 float reflectedHeat = sqrt(energy)*warmEdge*(.13+.87*crown);
                 color += reflectedHeat * float3(.23,.042,.003);
+                // Approximate broad interreflection from lit basalt around the player.
+                // The sea subtends a large angle even at summit height. Deep mineral
+                // cuts admit less of that returning light than raised cleavage faces.
+                float seaAngle = rsqrt(1 + h*h*.0007);
+                float reflectedField = seaAngle*(.68+.72*sqrt(energy));
+                float3 bankDirection = normalize(float3(i.lavaBanks.x-i.lavaBanks.y+.035,
+                    .38, i.lavaBanks.z-i.lavaBanks.w-.025));
+                float wrap = .66+.34*dot(n,bankDirection);
+                float cavity = (1-.60*recess)*(.82+.18*shelf);
+                color += albedo*reflectedField*wrap*cavity*float3(2.65,.85,.19);
+                // Polished fracture lips catch the reflection at grazing angles.
+                float bankSheen = pow(saturate(dot(n,normalize(view+bankDirection))),lerp(38,8,roughness));
+                color += reflectedField*broken*(.26*bankSheen+.12*edge)*float3(.42,.14,.032);
                 color *= pulse;
                 float contact = exp(-h*.51);
                 float fissure = (1-smoothstep(.22,.39,surface.g))*smoothstep(.34,.63,mineral);
