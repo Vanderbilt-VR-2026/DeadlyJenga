@@ -18,7 +18,7 @@ namespace DeadlyJenga.DevTools.Editor
     {
         const string Key="BotCombatChecks";
         static readonly string[] AllCases={"approach-face-hit","too-close","sustained-combat","hill-hit","territory-push","infection-conversion","mystery-murder","airborne-opponent","gap-reach","ground-lip","wall","remembered-only","unleased-target","friendly-target","ally-interception","disabled","carrier-attacker","carrier-flank","cancel-windup","dodge-windup","cancel-climb","hill-contact","territory-contact","ctf-contact","survivor-repel","retreat-repel","mystery-unknown-contact","mystery-repel","survival-option",
-            "weapon-ffa-lane","weapon-rocket-range","weapon-plasma-ally","weapon-plasma-survivor","weapon-friendly","weapon-infected-ally","weapon-demo-neutral","weapon-mystery-downed","mixed-role-priority",
+            "weapon-ffa-lane","weapon-rocket-range","weapon-plasma-ally","weapon-plasma-survivor","weapon-plasma-neutral","weapon-friendly","weapon-infected-ally","weapon-demo-neutral","weapon-mystery-downed","mixed-role-priority",
             "ctf-escort-unobserved","ctf-escort-intercept","ctf-escort-distractor","ctf-escort-crowded"};
         static string[] Cases=AllCases;
         [Serializable] sealed class Request { public string[] cases; }
@@ -93,6 +93,7 @@ namespace DeadlyJenga.DevTools.Editor
         [MenuItem("Tools/Deadly Jenga/Validation/Check Bot Combat")]
         public static void Run()=>Begin(AllCases);
         public static void RunWeapons()=>Begin(AllCases.Where(Weapon).ToArray());
+        public static void RunNeutralBystander()=>Begin(new[]{"weapon-plasma-neutral"});
         public static void RunMixedRoles()=>Begin(new[]{"mixed-role-priority"});
         public static void RunCarrierEscort()=>Begin(AllCases.Where(CarrierEscortFixture).ToArray());
         public static void RunCarrierEscortDistractor()=>Begin(new[]{"ctf-escort-distractor"});
@@ -227,7 +228,7 @@ namespace DeadlyJenga.DevTools.Editor
             if(CarrierEscortFixture(name))mode=GameModeKind.CaptureFlag;
             if (name is "weapon-ffa-lane" or "weapon-rocket-range") mode = GameModeKind.KingOfHill;
             if (name is "weapon-infected-ally" or "weapon-plasma-survivor") mode = GameModeKind.Infection;
-            if (name == "weapon-demo-neutral") mode = GameModeKind.Demo;
+            if (name is "weapon-demo-neutral" or "weapon-plasma-neutral") mode = GameModeKind.Demo;
             if (name == "weapon-mystery-downed") mode = GameModeKind.MurderMystery;
             var rules=ModeSimulation.Defaults(mode);
             fixtureMode=mode;
@@ -339,6 +340,14 @@ namespace DeadlyJenga.DevTools.Editor
         }
         static void PrepareWeapon(string name)
         {
+            if(name=="weapon-plasma-neutral")
+            {
+                victim.Place(new Vector3(130,10.05f,120),Quaternion.identity);
+                var enemy=(session.SurvivorBots as IEnemyPopulation)?.SpawnEnemy(new EnemySpawnSettings());
+                if(!enemy || !enemy.TryGetComponent(out CastleBotBrain brain))
+                    throw new InvalidOperationException("Neutral bystander fixture requires a spawned enemy NPC");
+                brain.enabled=false;victim=brain.Motor;victim.InputDriver=null;victim.InputSuspended=true;
+            }
             if (name == "weapon-friendly") victim = ally;
             if (name == "weapon-infected-ally") victim = session.Bots().Bots[1].Motor;
             target.victim = victim.gameObject;
@@ -346,7 +355,7 @@ namespace DeadlyJenga.DevTools.Editor
             float distance = name == "weapon-rocket-range" ? 38 : 6;
             victim.Place(new Vector3(100+distance,10.05f,100),Quaternion.LookRotation(Vector3.left));
             if (name == "weapon-ffa-lane") ally.Place(new Vector3(103,10.05f,100),Quaternion.identity);
-            bool plasma = name is "weapon-plasma-ally" or "weapon-plasma-survivor";
+            bool plasma = name is "weapon-plasma-ally" or "weapon-plasma-survivor" or "weapon-plasma-neutral";
             if (plasma) ally.Place(new Vector3(106,10.05f,101.2f),Quaternion.identity);
 
             if (name == "weapon-mystery-downed")
@@ -373,7 +382,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void SampleWeapon(string name,float elapsed)
         {
-            bool expectsShot = name is "weapon-ffa-lane" or "weapon-rocket-range" or "weapon-plasma-ally" or "weapon-plasma-survivor";
+            bool expectsShot = name is "weapon-ffa-lane" or "weapon-rocket-range" or "weapon-plasma-ally" or "weapon-plasma-survivor" or "weapon-plasma-neutral";
             string reason = attacker.WeaponReason;
             sawWithheld |= name == "weapon-rocket-range" ? reason.StartsWith("Outside effective range",StringComparison.Ordinal) :
                 expectsShot ? reason.StartsWith("Withhold fire",StringComparison.Ordinal) : reason == "Target unavailable";
@@ -401,6 +410,9 @@ namespace DeadlyJenga.DevTools.Editor
                 "weapon-ffa-lane" or "weapon-rocket-range" => attacker.Motor.Team == -1 && victim.Team == -1,
                 "weapon-plasma-ally" => attacker.Motor.Team >= 0 && ally.Team == attacker.Motor.Team && victim.Team != attacker.Motor.Team,
                 "weapon-plasma-survivor" => attacker.Motor.Team == -1 && ally.Team == -1 && victim.Team == -2,
+                "weapon-plasma-neutral" => victim.GetComponent<IEnemyActor>()?.IsEnemy==true &&
+                    ((IBotRelationshipRuntime)session.Modes).RelationshipFor(attacker.gameObject,victim.gameObject)==BotRelationship.Hostile &&
+                    ((IBotRelationshipRuntime)session.Modes).RelationshipFor(attacker.gameObject,ally.gameObject)==BotRelationship.Neutral,
                 "weapon-friendly" => attacker.Motor.Team >= 0 && victim.Team == attacker.Motor.Team,
                 "weapon-infected-ally" => attacker.Motor.Team == -2 && victim.Team == -2,
                 "weapon-demo-neutral" => attacker.Motor.Team == -1 && victim.Team == -1 &&
