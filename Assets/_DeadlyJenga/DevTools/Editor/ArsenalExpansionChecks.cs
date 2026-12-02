@@ -1829,6 +1829,35 @@ namespace DeadlyJenga.DevTools.Editor
             var state = runtime.EquipmentFor(runtime.LocalActorId);
             Check(state.spikerLeftSpent == 7 && state.spikerRightSpent == 7 && state.rounds == 46,
                 "Each Spiker spends seven shots and the combined count remains correct");
+            var specification = EquipmentSpecifications.Get(EquipmentKind.DualUzi);
+            float deadline = Time.realtimeSinceStartup + 45;
+            int spentPairs = 0;
+            while (spentPairs < 23 && Time.realtimeSinceStartup < deadline)
+            {
+                var front = player.ViewPose.position + Vector3.forward * .6f;
+                bool left = paired.RequestHandAttack(new Pose(front + Vector3.left * .2f, Quaternion.identity), true);
+                bool right = paired.RequestHandAttack(new Pose(front + Vector3.right * .2f, Quaternion.identity), false);
+                if (!left || !right) break;
+                spentPairs++;
+                if (spentPairs == 23) break;
+                float ready = Time.time + specification.cooldown + .02f;
+                while (Time.time < ready && Time.realtimeSinceStartup < deadline) yield return null;
+            }
+            state = runtime.EquipmentFor(runtime.LocalActorId);
+            bool reloading = spentPairs == 23 && state.spikerLeftSpent == 30 && state.spikerRightSpent == 30 &&
+                state.rounds == 0 && state.reloadRemaining > 0;
+            Check(reloading, "Depleting both real Spikers starts the authoritative paired reload");
+            if (!reloading) yield break;
+
+            deadline = Time.realtimeSinceStartup + 20;
+            while (state.reloadRemaining > 0 && Time.realtimeSinceStartup < deadline)
+            {
+                yield return null;
+                state = runtime.EquipmentFor(runtime.LocalActorId);
+            }
+            Check(state.reloadRemaining == 0 && state.rounds == specification.magazine &&
+                state.spikerLeftSpent == 0 && state.spikerRightSpent == 0,
+                "The live reload replenishes both Spikers and clears both spent counts");
         }
 
         static bool WeaponEffectMesh(Component owner, string name)
