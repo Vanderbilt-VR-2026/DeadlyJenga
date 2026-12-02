@@ -14,9 +14,10 @@ namespace DeadlyJenga.CastleBots
         static float refreshAt=-1;
         static IWorldQuery sampledWorld;
         static int sampledRevision;
+        static int sampleVersion;
         static Vector3Int Cell(Vector3 p)=>new Vector3Int(Mathf.FloorToInt(p.x/CellSize),Mathf.FloorToInt(p.y/CellSize),Mathf.FloorToInt(p.z/CellSize));
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        public static void Reset(){refreshAt=-1;sampledWorld=null;cells.Clear();tornadoes.Clear();waves.Clear();largeRegions.Clear();}
+        public static void Reset(){refreshAt=-1;sampledWorld=null;sampleVersion++;cells.Clear();tornadoes.Clear();waves.Clear();largeRegions.Clear();}
         static void Add(Bounds bounds,float cost)
         {
             var min=Cell(bounds.min);var max=Cell(bounds.max);
@@ -35,6 +36,7 @@ namespace DeadlyJenga.CastleBots
             sampledWorld = world;
             sampledRevision = revision;
             refreshAt = Time.time + .5f;
+            sampleVersion++;
             cells.Clear(); tornadoes.Clear(); waves.Clear(); largeRegions.Clear();
             foreach(var source in DisasterStates.Active)
             {
@@ -77,7 +79,13 @@ namespace DeadlyJenga.CastleBots
             Refresh();
             return SampledCost(point);
         }
-        static float SampledCost(Vector3 point)
+        internal static int PreparePointSampling()
+        {
+            Refresh();
+            return sampleVersion;
+        }
+        internal static bool HasSampledRisk => cells.Count != 0 || largeRegions.Count != 0 || tornadoes.Count != 0 || waves.Count != 0;
+        internal static float SampledCost(Vector3 point)
         {
             float risk=cells.TryGetValue(Cell(point),out float cell)?cell:0;
             foreach(var region in largeRegions)if(region.Contains(point))risk=Mathf.Max(risk,7);

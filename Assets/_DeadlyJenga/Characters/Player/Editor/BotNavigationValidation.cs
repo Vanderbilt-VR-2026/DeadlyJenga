@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using System.Text;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -38,19 +40,131 @@ namespace DeadlyJenga.CastlePrototype.Editor
         {
             EditorApplication.playModeStateChanged+=state=>
             {
+                if(state==PlayModeStateChange.EnteredEditMode&&SessionState.GetBool(Key+"ParityExit",false))
+                {
+                    SessionState.EraseBool(Key+"ParityExit");
+                    int code=SessionState.GetInt(Key+"ParityCode",1);
+                    if(!string.IsNullOrEmpty(SessionState.GetString("DJWarm.id","")))
+                    {
+                        Directory.CreateDirectory("Logs/Warm");File.WriteAllText("Logs/Warm/exit.txt",code.ToString());
+                    }
+                    else if(Application.isBatchMode)EditorApplication.Exit(code);
+                    return;
+                }
                 if(state!=PlayModeStateChange.EnteredPlayMode||!SessionState.GetBool(Key,false))return;
+                if(SessionState.GetBool(Key+"Parity",false)){CheckNearbyParity();return;}
                 EditorApplication.update+=Tick;
                 try{if (SessionState.GetBool(Key+"Static", false)) BuildStaticCourse(); else Build();}catch(Exception error){report.AppendLine(error.ToString());failures++;Finish();}
             };
         }
         public static void RunBatch() => Begin(false);
         public static void RunStaticLedgesBatch() => Begin(true);
-        static void Begin(bool withStaticLedges)
+        public static void RunNearbyParityBatch() => Begin(false,true);
+        static void Begin(bool withStaticLedges,bool parity=false)
         {
             SessionState.SetBool(Key+"Static",withStaticLedges);
+            SessionState.SetBool(Key+"Parity",parity);
             SessionState.SetString(Key+"Scene",UnityEngine.SceneManagement.SceneManager.GetActiveScene().path);
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
+            if(!parity)EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
             SessionState.SetBool(Key,true);EditorApplication.EnterPlaymode();
+        }
+
+        sealed class NearbyWave : IWaveState
+        {
+            public WaveFrame Wave => new WaveFrame{active=true,direction=Vector3.forward,width=12,depth=6,height=3,speed=4};
+        }
+
+        static void CheckNearbyParity()
+        {
+            int code=1;
+            var oldWorld=Services.World;
+            var wave=new NearbyWave();
+            try
+            {
+                Build();Services.World=world;
+                bot.Personality.exploration=.6f;
+                for(int i=0;i<4;i++)
+                {
+                    var neighbour=population.SpawnBot();
+                    if(!neighbour)throw new InvalidOperationException("Could not populate nearby parity crowd");
+                    neighbour.Motor.Teleport(new Vector3(i*.35f-.65f,.31f,2+i*.35f),Quaternion.identity);
+                }
+                var moving=Box("Moving support",new Vector3(2.6f,.4f,3),new Vector3(2,.7f,2.4f),Quaternion.Euler(0,18,0));
+                moving.isKinematic=false;moving.linearVelocity=new Vector3(1,-2,.2f);moving.angularVelocity=Vector3.forward*.7f;
+                Tracked.Waves.Add(wave);BotHazardRisk.Reset();Physics.SyncTransforms();
+
+                var optimized=new List<CastleBotLanding>();var reference=new List<CastleBotLanding>();
+                for(int i=0;i<2;i++)
+                {
+                    bool escaping=i==1;
+                    if(escaping)typeof(CastleBotNavigation).GetMethod("EscapeLandings",BindingFlags.Static|BindingFlags.NonPublic)
+                        .Invoke(null,new object[]{bot,optimized});
+                    else CastleBotNavigation.Nearby(bot,optimized);
+                    ReferenceNearby(bot,reference,escaping);
+                    if(optimized.Count!=reference.Count||optimized.Count<7)throw new InvalidOperationException($"Nearby candidate count differs: {optimized.Count}/{reference.Count}");
+                    for(int j=0;j<optimized.Count;j++)
+                    {
+                        var a=optimized[j];var b=reference[j];
+                        if(a.surface!=b.surface||a.body!=b.body||!a.local.Equals(b.local)||!a.score.Equals(b.score)||a.route!=b.route)
+                            throw new InvalidOperationException($"Nearby rank {j} differs: {(escaping?"escape":"ordinary")} {a.score:R}/{b.score:R}");
+                    }
+                    string result=$"PASS {(escaping?"escape":"ordinary")} Nearby parity: {optimized.Count} exact candidate identities, points, scores and order with crowds, moving support and wave risk.";
+                    Debug.Log(result);report.AppendLine(result);
+                }
+                code=0;
+            }
+            catch(Exception error){Debug.LogError(error);report.AppendLine("FAIL "+error);}
+            finally
+            {
+                Tracked.Waves.Remove(wave);Services.World=oldWorld;BotHazardRisk.Reset();
+                File.WriteAllText(ProjectPath.Report("BotNearbyParity.txt"),report.ToString());
+                SessionState.SetBool(Key,false);SessionState.SetBool(Key+"Parity",false);
+                SessionState.SetBool(Key+"ParityExit",true);SessionState.SetInt(Key+"ParityCode",code);
+                EditorApplication.ExitPlaymode();
+            }
+        }
+
+        static void ReferenceNearby(CastleBotBrain actor,List<CastleBotLanding> candidates,bool escaping)
+        {
+            var motor=actor.Motor;var feet=motor.transform.position;var pop=actor.Population;var personality=actor.Personality;
+            float maxDrop=CastleBotNavigation.MaximumDrop(motor);
+            float maxRise=Mathf.Max(motor.jumpHeight+motor.vaultMaxRise-.15f,motor.climbSpeed*motor.climbGripSeconds*.65f);
+            var toward=Vector3.ProjectOnPlane(actor.TripDestination-feet,Vector3.up).normalized;
+            if(toward.sqrMagnitude<.1f)toward=actor.WanderDirection;
+            var disaster=(Func<Vector3,float>)typeof(CastleBotPopulation).GetMethod("DisasterCost",BindingFlags.Instance|BindingFlags.NonPublic)
+                .CreateDelegate(typeof(Func<Vector3,float>),pop);
+            candidates.Clear();
+            for(int bearing=0;bearing<(escaping?12:5);bearing++)
+            {
+                float angle=escaping?bearing*30:bearing==0?0:(bearing%2==0?1:-1)*((bearing+1)/2)*35;
+                var probe=feet+(Quaternion.Euler(0,angle,0)*toward)*2.5f;
+                if(!CastleBotNavigation.Ground(probe+Vector3.up*.8f,1.5f,out var terrain))continue;
+                candidates.Add(new CastleBotLanding{surface=terrain.transform,body=terrain.rigidbody,local=terrain.transform.InverseTransformPoint(terrain.point),
+                    score=escaping?-disaster(terrain.point):actor.JourneyProgress(terrain.point)-Mathf.Abs(angle)*.01f-pop.ThreatCost(terrain.point)});
+            }
+            var bodies=(IReadOnlyList<Rigidbody>)typeof(CastleBotNavigation).GetMethod("GatherNearbyBodies",BindingFlags.Static|BindingFlags.NonPublic)
+                .Invoke(null,new object[]{world.Blocks,feet,Mathf.Max(6,maxRise),maxDrop+1});
+            var points=new List<Vector3>();
+            foreach(var body in bodies)
+            {
+                if(!body||!body.gameObject.activeInHierarchy||!BotGeometrySamples.Near(body,feet,Mathf.Max(6,maxRise),maxDrop+1,9))continue;
+                BotGeometrySamples.Fill(body,points);
+                foreach(var point in points)
+                {
+                    float distance=Vector3.ProjectOnPlane(point-feet,Vector3.up).magnitude,rise=point.y-feet.y;
+                    if(distance<.3f||distance>7||rise>maxRise||rise< -maxDrop)continue;
+                    float danger=body.linearVelocity.magnitude*.8f+body.angularVelocity.magnitude*2;
+                    float threat=pop.ThreatCost(point),crowd=pop.Crowding(point,actor);
+                    float score=-distance*.08f-danger*(1+personality.survivalPriority*3)-threat*(1+personality.survivalPriority*2)-crowd;
+                    if(escaping)score=-disaster(point)*3-danger*4-crowd-distance*.1f;
+                    else score+=actor.JourneyProgress(point)*1.1f-actor.RecentStopCost(point)*2-actor.RevisitCost(body)*.3f;
+                    score+=Mathf.PerlinNoise(point.x*.25f+actor.Seed,point.z*.25f+Time.time*.025f)*personality.exploration*1.4f;
+                    score+=Vector3.Dot((point-feet).normalized,actor.WanderDirection)*.4f;
+                    if(pop.Session.Player.gameObject.activeInHierarchy)score-=Mathf.Min(10,Vector3.Distance(point,pop.Session.Player.transform.position))*.025f*personality.sociability;
+                    candidates.Add(new CastleBotLanding{surface=body.transform,body=body,local=body.transform.InverseTransformPoint(point),score=score});
+                }
+            }
+            candidates.Sort((a,b)=>b.score.CompareTo(a.score));
         }
         static Rigidbody Box(string name,Vector3 position,Vector3 scale,Quaternion rotation)
         {

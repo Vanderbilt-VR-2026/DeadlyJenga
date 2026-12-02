@@ -232,11 +232,93 @@ namespace DeadlyJenga.CastleBots
         {
             using var measurement = DJBotThreatMarker.Auto();
             float cost=DisasterCost(point)+(Session!=null&&Session.HandBots?Session.HandBots.ThreatCost(point):0);
-            if(Session!=null&&Session.PlayingHand&&Session.Hand.gameObject.activeInHierarchy)
-            {
-                Vector3 position=handBridge&&handBridge.PhysicalHand&&handBridge.PhysicalHand.IsInteractive?handBridge.PhysicalHand.bodies[0].position:Session.Hand.motor.transform.position;
+            if (TryHumanHandThreat(out var position))
                 cost+=Mathf.Max(0,7-Vector3.Distance(point,position))*.5f;
+            return cost;
+        }
+        bool TryHumanHandThreat(out Vector3 position)
+        {
+            position = default;
+            if (Session == null || !Session.PlayingHand || !Session.Hand.gameObject.activeInHierarchy) return false;
+            position = handBridge && handBridge.PhysicalHand && handBridge.PhysicalHand.IsInteractive
+                ? handBridge.PhysicalHand.bodies[0].position : Session.Hand.motor.transform.position;
+            return true;
+        }
+
+        readonly Dictionary<Vector3, float> nearbyDisasterCosts = new(512);
+        readonly Dictionary<Vector3Int, (int start, int end)> nearbyCrowdRanges = new();
+        readonly List<Vector3> nearbyCrowdPositions = new();
+        readonly List<Vector3> nearbyHandPositions = new();
+        int nearbyDisasterFrame = -1, nearbyHazardVersion;
+        FallingBlockThreats nearbyDebris;
+        bool nearbyHumanHandActive, nearbyDisasterReady, nearbyCrowdReady, nearbyHasDisaster;
+        Vector3 nearbyHumanHand;
+
+        internal void BeginNearbyScoring(bool escaping)
+        {
+            nearbyDisasterReady = nearbyCrowdReady = false;
+            nearbyCrowdRanges.Clear();
+            nearbyCrowdPositions.Clear();
+            if (escaping) return;
+            nearbyHandPositions.Clear();
+            if (Session.HandBots) Session.HandBots.CaptureThreatPositions(nearbyHandPositions);
+            nearbyHumanHandActive = TryHumanHandThreat(out nearbyHumanHand);
+        }
+
+        void PrepareNearbyDisaster()
+        {
+            nearbyDisasterReady = true;
+            int version = BotHazardRisk.PreparePointSampling();
+            nearbyHasDisaster = BotHazardRisk.HasSampledRisk || hazards.Any;
+            if (nearbyDisasterFrame != Time.frameCount || nearbyHazardVersion != version || nearbyDebris != hazards)
+            {
+                nearbyDisasterCosts.Clear();
+                nearbyDisasterFrame = Time.frameCount;
+                nearbyHazardVersion = version;
+                nearbyDebris = hazards;
             }
+        }
+
+        internal float NearbyDisasterCost(Vector3 point)
+        {
+            if (!nearbyDisasterReady) PrepareNearbyDisaster();
+            if (!nearbyHasDisaster) return 0;
+            if (nearbyDisasterCosts.TryGetValue(point, out float cost)) return cost;
+            cost = BotHazardRisk.SampledCost(point) + hazards.Cost(point);
+            if (nearbyDisasterCosts.Count < 4096) nearbyDisasterCosts.Add(point, cost);
+            return cost;
+        }
+
+        internal float NearbyThreatCost(Vector3 point)
+        {
+            using var measurement = DJBotThreatMarker.Auto();
+            float hands = 0;
+            foreach (var position in nearbyHandPositions)
+                hands += Mathf.Max(0,7-Vector3.Distance(point,position))*.5f;
+            float cost = NearbyDisasterCost(point) + hands;
+            if (nearbyHumanHandActive)
+                cost += Mathf.Max(0,7-Vector3.Distance(point,nearbyHumanHand))*.5f;
+            return cost;
+        }
+
+        internal float NearbyCrowding(Vector3 point, CastleBotBrain self)
+        {
+            if (!nearbyCrowdReady) { RefreshCrowd(); nearbyCrowdReady = true; }
+            var cell = CrowdCell(point);
+            if (!nearbyCrowdRanges.TryGetValue(cell, out var range))
+            {
+                int start = nearbyCrowdPositions.Count;
+                // Preserve the live scorer's cell/member order for identical floating-point sums.
+                for (int x=-1; x<=1; x++) for (int y=-1; y<=1; y++) for (int z=-1; z<=1; z++)
+                    if (crowdCells.TryGetValue(cell+new Vector3Int(x,y,z),out var list))
+                        foreach (var bot in list)
+                            if (bot && bot != self && !bot.Respawning) nearbyCrowdPositions.Add(bot.transform.position);
+                range = (start, nearbyCrowdPositions.Count);
+                nearbyCrowdRanges.Add(cell, range);
+            }
+            float cost = 0;
+            for(int i=range.start;i<range.end;i++)
+                cost += Mathf.Max(0,1.2f-Vector3.Distance(nearbyCrowdPositions[i],point));
             return cost;
         }
         // Bots in the 2 m crowd cell around a point and its neighbours (refreshed 5 times a second).
