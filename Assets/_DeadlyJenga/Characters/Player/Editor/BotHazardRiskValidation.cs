@@ -37,6 +37,24 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 Check(BotHazardRisk.Cost(new Vector3(0,10,0))>0&&BotHazardRisk.Cost(new Vector3(20,10,0))==0,"Meteor risk predicts incoming trajectory without map-wide penalties");
                 state.frame=new DisasterFrame{kind="Tornado",center=Vector3.zero,values=new[]{20f,10f,1f,12f}};BotHazardRisk.Reset();
                 Check(BotHazardRisk.Cost(new Vector3(2,3,2))>BotHazardRisk.Cost(new Vector3(25,3,25)),"Tornado risk declines beyond actual pull reach");
+                foreach (var dragon in new[]{"DragonAttack", "FlyingDragon"})
+                {
+                    var mouth = new Vector3(0, .8f, 0);
+                    var impact = mouth + Vector3.forward * 10;
+                    var points = new[]{new DisasterPoint{size=4}, new DisasterPoint{id=1,position=mouth,velocity=impact}};
+                    state.frame = new DisasterFrame{kind=dragon, points=points};
+                    BotHazardRisk.Reset();
+                    var crossing = new Vector3(0, 0, 5);
+                    Check(BotHazardRisk.Cost(crossing) > 0 && BotHazardRisk.Cost(crossing+Vector3.up*4) == 0 &&
+                        BotHazardRisk.Cost(Vector3.forward*13) == 0, dragon+" breath ends at the published impact and leaves overhead routes safe");
+                    Check(BotHazardRisk.CorridorCost(crossing-Vector3.right*3,crossing+Vector3.right*47)>0 &&
+                        BotHazardRisk.CorridorCost(Vector3.back*3,Vector3.forward*20)>0 &&
+                        BotHazardRisk.CorridorCost(crossing+Vector3.right*3,crossing+Vector3.right*47)==0,
+                        dragon+" rejects lateral and parallel crossings while preserving a clear corridor");
+                    points[1] = new DisasterPoint{id=0,position=mouth,velocity=impact,size=1};
+                    BotHazardRisk.Reset();
+                    Check(BotHazardRisk.Cost(crossing)==0, dragon+" steam and inactive breath allow normal travel");
+                }
                 state.frame=null;wave.frame=new WaveFrame{active=true,center=Vector3.zero,direction=Vector3.forward,width=10,depth=2,height=5,speed=10,waterHeight=0};BotHazardRisk.Reset();
                 Check(BotHazardRisk.Cost(new Vector3(0,2,4))>0&&BotHazardRisk.Cost(new Vector3(0,8,4))==0&&BotHazardRisk.Cost(new Vector3(15,2,4))==0,"Wave risk favors lateral escape and high ground above the crest");
                 var inWave = new Vector3(0, 2, 4);

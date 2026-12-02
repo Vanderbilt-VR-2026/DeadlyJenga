@@ -10,6 +10,37 @@ namespace DeadlyJenga.CastleBots
         static readonly Dictionary<Vector3Int,float> cells=new Dictionary<Vector3Int,float>();
         static readonly List<DisasterFrame> tornadoes=new List<DisasterFrame>();
         static readonly List<WaveFrame> waves=new List<WaveFrame>();
+        static readonly List<DragonBreath> breaths=new List<DragonBreath>();
+        readonly struct DragonBreath
+        {
+            readonly Vector3 mouth, direction;
+            readonly float length, clearance;
+            public DragonBreath(Vector3 mouth, Vector3 end, float scale)
+            {
+                this.mouth = mouth;
+                var span = end - mouth;
+                length = span.magnitude;
+                direction = length > .001f ? span / length : Vector3.zero;
+                clearance = Mathf.Clamp(scale * .075f, .1f, .6f) + .8f;
+            }
+            public float Risk(Vector3 feet, Vector3 destination)
+            {
+                // Compare the finite flame to the moving actor's torso, including short crossings.
+                var offset = feet + Vector3.up * .8f - mouth;
+                var route = destination - feet;
+                float routeLengthSq = route.sqrMagnitude;
+                float along = Vector3.Dot(offset, direction);
+                float speedAlong = Vector3.Dot(route, direction);
+                var lateral = route - direction * speedAlong;
+                float travel = lateral.sqrMagnitude > .000001f
+                    ? Mathf.Clamp01(-Vector3.Dot(offset - direction * along, lateral) / lateral.sqrMagnitude) : 0;
+                float flame = Mathf.Clamp(along + travel * speedAlong, 0, length);
+                if (routeLengthSq > .000001f)
+                    travel = Mathf.Clamp01(Vector3.Dot(direction * flame - offset, route) / routeLengthSq);
+                float distanceSq = (offset + route * travel - direction * flame).sqrMagnitude;
+                return distanceSq < clearance * clearance ? 8 * (1 - distanceSq / (clearance * clearance)) : 0;
+            }
+        }
         static readonly List<Bounds> largeRegions=new List<Bounds>();
         static float refreshAt=-1;
         static IWorldQuery sampledWorld;
@@ -17,7 +48,7 @@ namespace DeadlyJenga.CastleBots
         static int sampleVersion;
         static Vector3Int Cell(Vector3 p)=>new Vector3Int(Mathf.FloorToInt(p.x/CellSize),Mathf.FloorToInt(p.y/CellSize),Mathf.FloorToInt(p.z/CellSize));
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        public static void Reset(){refreshAt=-1;sampledWorld=null;sampleVersion++;cells.Clear();tornadoes.Clear();waves.Clear();largeRegions.Clear();}
+        public static void Reset(){refreshAt=-1;sampledWorld=null;sampleVersion++;cells.Clear();tornadoes.Clear();waves.Clear();largeRegions.Clear();breaths.Clear();}
         static void Add(Bounds bounds,float cost)
         {
             var min=Cell(bounds.min);var max=Cell(bounds.max);
@@ -37,7 +68,7 @@ namespace DeadlyJenga.CastleBots
             sampledRevision = revision;
             refreshAt = Time.time + .5f;
             sampleVersion++;
-            cells.Clear(); tornadoes.Clear(); waves.Clear(); largeRegions.Clear();
+            cells.Clear(); tornadoes.Clear(); waves.Clear(); largeRegions.Clear(); breaths.Clear();
             foreach(var source in DisasterStates.Active)
             {
                 var frame=source.Capture();if(frame==null)continue;
@@ -48,6 +79,13 @@ namespace DeadlyJenga.CastleBots
                         var collider=body.GetComponent<Collider>();if(!collider)continue;var b=collider.bounds;b.Expand(1.2f);Add(b,8);
                     }
                 else if(frame.kind=="Tornado")tornadoes.Add(frame);
+                else if((frame.kind=="FlyingDragon"||frame.kind=="DragonAttack") && frame.points?.Length >= 2)
+                {
+                    var flame = frame.points[1];
+                    // For dragon breath the public velocity field carries the first impact position.
+                    if (flame.id == 1 && (flame.velocity-flame.position).sqrMagnitude > .000001f)
+                        breaths.Add(new DragonBreath(flame.position, flame.velocity, frame.points[0].size));
+                }
                 else if((frame.kind=="MeteorShower"||frame.kind=="PlanetKillerMeteor")&&frame.points!=null)
                     foreach(var point in frame.points)
                     {
@@ -63,10 +101,11 @@ namespace DeadlyJenga.CastleBots
         internal static float CorridorCost(Vector3 start, Vector3 end, FallingBlockThreats debris)
         {
             Refresh();
-            if (cells.Count == 0 && largeRegions.Count == 0 && tornadoes.Count == 0 && waves.Count == 0 &&
+            if (!HasSampledRisk &&
                 (debris == null || !debris.Any)) return 0;
             int segments = Mathf.Clamp(Mathf.CeilToInt(Vector3.Distance(start, end) / 1.5f), 2, 8);
             float peak = 0;
+            foreach (var breath in breaths) peak = Mathf.Max(peak, breath.Risk(start, end));
             for (int i = 1; i <= segments; i++)
             {
                 Vector3 point = Vector3.Lerp(start, end, (float)i / segments);
@@ -84,10 +123,11 @@ namespace DeadlyJenga.CastleBots
             Refresh();
             return sampleVersion;
         }
-        internal static bool HasSampledRisk => cells.Count != 0 || largeRegions.Count != 0 || tornadoes.Count != 0 || waves.Count != 0;
+        internal static bool HasSampledRisk => cells.Count != 0 || largeRegions.Count != 0 || tornadoes.Count != 0 || waves.Count != 0 || breaths.Count != 0;
         internal static float SampledCost(Vector3 point)
         {
             float risk=cells.TryGetValue(Cell(point),out float cell)?cell:0;
+            foreach (var breath in breaths) risk = Mathf.Max(risk, breath.Risk(point, point));
             foreach(var region in largeRegions)if(region.Contains(point))risk=Mathf.Max(risk,7);
             foreach(var tornado in tornadoes)
             {
