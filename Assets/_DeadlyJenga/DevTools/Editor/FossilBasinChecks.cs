@@ -195,6 +195,12 @@ namespace DeadlyJenga.DevTools.Editor
             MatchedShots("");
             BlenderShot("M09-rib-balcony-fight",new Vector3(-10.73f,24.03f,2.97f),new Vector3(2.6f,23.8f,8.1f),62);
             BlenderShot("M10-catwalk-sunset",new Vector3(17.45f,16.98f,7.2f),new Vector3(-8.38f,19.2f,22.11f),62);
+            BlenderShot("M11-camp-offshore-cay",new Vector3(-3.9f,2.35f,-20.14f),new Vector3(-20f,4f,-42f),62);
+            var islands = map.transform.Find("Jurassic offshore islands");
+            var profiles = islands ? islands.GetComponent<MeshRenderer>() : null;
+            Check(profiles && profiles.enabled && profiles.sharedMaterial && profiles.sharedMaterial.mainTexture &&
+                islands.GetComponent<MeshFilter>().sharedMesh.vertexCount == 12,
+                "three offshore island profiles rendered by one textured mesh");
             CaptureExpansionSunViews();
             End();
         }
