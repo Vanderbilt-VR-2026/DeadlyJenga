@@ -125,12 +125,12 @@ namespace DeadlyJenga.CastleBots
                 bool aboveClear=!Physics.SphereCast(center,Motor.Capsule.radius*.82f,Vector3.up,out _,1.35f,solids,QueryTriggerInteraction.Ignore);
                 bool floor=Physics.Raycast(feet+Vector3.up*.2f,Vector3.down,out var landing,9,solids,QueryTriggerInteraction.Ignore)&&
                     landing.normal.y>.65f&&landing.point.y>(Services.World?.WaterHeight(landing.point)??float.NegativeInfinity)+.05f;
-                float exposure = BotHazardRisk.Cost(feet);
-                float routeExposure = BotHazardRisk.CorridorCost(feet, feet + suitVelocity * .65f);
+                float exposure = Population.DisasterCost(feet);
+                float routeExposure = Population.DisasterCorridorCost(feet, feet + suitVelocity * .65f);
                 if (evadingDisaster || exposure >= 1 || routeExposure >= 1 || suitAvoidingDisaster)
                 {
                     suitAvoidingDisaster = true;
-                    if (floor && BotHazardRisk.CorridorCost(feet, landing.point) < 1)
+                    if (floor && Population.DisasterCorridorCost(feet, landing.point) < 1)
                     {
                         if (feet.y - landing.point.y < .8f)
                         {
@@ -198,9 +198,9 @@ namespace DeadlyJenga.CastleBots
                 if (Physics.SphereCast(center, Motor.Capsule.radius * .82f, direction,
                     out _, length, solids, QueryTriggerInteraction.Ignore)) continue;
                 Vector3 destination = feet + direction * length;
-                float risk = BotHazardRisk.CorridorCost(feet, destination);
+                float risk = Population.DisasterCorridorCost(feet, destination);
                 if (risk > Mathf.Max(1, exposure + .15f)) continue;
-                float score = risk * 2 + BotHazardRisk.Cost(destination) * 3 + (i == 8 ? .25f : 0);
+                float score = risk * 2 + Population.DisasterCost(destination) * 3 + (i == 8 ? .25f : 0);
                 if (score >= best) continue;
                 best = score;
                 bestVelocity = direction * (i == 8 ? 2 : 3.6f);

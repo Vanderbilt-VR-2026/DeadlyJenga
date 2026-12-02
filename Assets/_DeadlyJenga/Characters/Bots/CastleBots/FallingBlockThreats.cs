@@ -9,6 +9,7 @@ namespace DeadlyJenga.CastleBots
         const float CellSize = 3;
         readonly Dictionary<Vector2Int, List<Vector3>> cells = new Dictionary<Vector2Int, List<Vector3>>();
         readonly Stack<List<Vector3>> spare = new Stack<List<Vector3>>();
+        internal bool Any => cells.Count != 0;
         static Vector2Int Cell(Vector3 p) => new Vector2Int(Mathf.FloorToInt(p.x / CellSize), Mathf.FloorToInt(p.z / CellSize));
         public void Clear()
         {
@@ -24,6 +25,7 @@ namespace DeadlyJenga.CastleBots
         }
         public float Cost(Vector3 point)
         {
+            if (!Any) return 0;
             float cost = 0; var cell = Cell(point);
             for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++)
             {

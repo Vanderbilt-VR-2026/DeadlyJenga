@@ -314,7 +314,7 @@ namespace DeadlyJenga.CastleBots
                     float step=Mathf.Min(delta.magnitude-.35f,length==0?2.5f:length==1?1.2f:.6f);
                     var probe=bot.transform.position+Quaternion.Euler(0,angle,0)*delta.normalized*step;
                     if(!Ground(probe+Vector3.up*.5f,1,out var floor)||Mathf.Abs(floor.point.y-bot.transform.position.y)>.25f)continue;
-                    if(!CastleBotBrain.RouteHazardAcceptable(bot.transform.position,floor.point)||!Room(motor,floor.point+Vector3.up*.04f)||!Walkable(motor,bot.transform.position,floor.point))continue;
+                    if(!bot.RouteHazardAcceptable(bot.transform.position,floor.point)||!Room(motor,floor.point+Vector3.up*.04f)||!Walkable(motor,bot.transform.position,floor.point))continue;
                     float score=bot.JourneyProgress(floor.point)-Mathf.Abs(angle)*.004f-bot.Population.ThreatCost(floor.point)-bot.RecentStopCost(floor.point)*2-bot.Population.Crowding(floor.point,bot);
                     if(score<=best)continue;best=score;found=true;
                     landing=new CastleBotLanding{surface=floor.transform,body=floor.rigidbody,local=floor.transform.InverseTransformPoint(floor.point),route=CastleBotRoute.Walk};
@@ -388,7 +388,7 @@ namespace DeadlyJenga.CastleBots
                 var direction=Quaternion.Euler(0,angle,0)*toward;
                 var probe=feet+direction*2.5f;
                 if(!Ground(probe+Vector3.up*.8f,1.5f,out var terrain))continue;
-                candidates.Add(new CastleBotLanding{surface=terrain.transform,body=terrain.rigidbody,local=terrain.transform.InverseTransformPoint(terrain.point),score=escaping?-BotHazardRisk.Cost(terrain.point):bot.JourneyProgress(terrain.point)-Mathf.Abs(angle)*.01f-bot.Population.ThreatCost(terrain.point)});
+                candidates.Add(new CastleBotLanding{surface=terrain.transform,body=terrain.rigidbody,local=terrain.transform.InverseTransformPoint(terrain.point),score=escaping?-bot.Population.DisasterCost(terrain.point):bot.JourneyProgress(terrain.point)-Mathf.Abs(angle)*.01f-bot.Population.ThreatCost(terrain.point)});
             }
             foreach(var rb in broadPhase ? GatherNearbyBodies(bot.Population.Session.world.Blocks, feet, Mathf.Max(6, maximumRise), maximumDrop + 1) : bot.Population.Session.world.Blocks)
             {
@@ -405,7 +405,7 @@ namespace DeadlyJenga.CastleBots
                     // No unconditional reward for climbing: local fallbacks should not pin every bot to the roof.
                     float score=-distance*.08f-danger*(1+personality.survivalPriority*3)-threat*(1+personality.survivalPriority*2)-crowd;
                     if (escaping)
-                        score = -BotHazardRisk.Cost(p) * 3 - danger * 4 - crowd - distance * .1f;
+                        score = -bot.Population.DisasterCost(p) * 3 - danger * 4 - crowd - distance * .1f;
                     else
                         score+=bot.JourneyProgress(p)*1.1f-bot.RecentStopCost(p)*2-bot.RevisitCost(rb)*.3f;
                     score+=Mathf.PerlinNoise(p.x*.25f+bot.Seed,p.z*.25f+Time.time*.025f)*personality.exploration*1.4f;

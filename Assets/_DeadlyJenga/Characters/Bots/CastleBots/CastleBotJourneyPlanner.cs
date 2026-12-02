@@ -600,7 +600,7 @@ namespace DeadlyJenga.CastleBots
                 if(!linked&&expanding<0&&Vector3.Distance(bot.transform.position,start)<.15f)
                     linked=CastleBotNavigation.Route(bot.Motor,to,bot.Abilities,out kind);
                 if (!linked || kind == CastleBotRoute.Climb && bot.IsCoolingClimb(from, graph.nodes[next]) ||
-                    !CastleBotBrain.RouteHazardAcceptable(from, to)) continue;
+                    !bot.RouteHazardAcceptable(from, to)) continue;
                 float cost=discovered[expanding].cost+Vector3.Distance(from,to)*.15f+.15f;
                 if(kind!=CastleBotRoute.Walk)cost+=.3f+(1-bot.Personality.bravery)*.3f;
                 cost+=bot.Population.Crowding(to,bot)*.5f;

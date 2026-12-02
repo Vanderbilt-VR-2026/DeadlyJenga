@@ -57,14 +57,19 @@ namespace DeadlyJenga.CastleBots
         }
         // Sample intermediate exposure even when both landings are outside the danger.
         // For nonwalking links these are conservative corridor samples, not a physics forecast.
-        public static float CorridorCost(Vector3 start, Vector3 end)
+        public static float CorridorCost(Vector3 start, Vector3 end) => CorridorCost(start, end, null);
+        internal static float CorridorCost(Vector3 start, Vector3 end, FallingBlockThreats debris)
         {
             Refresh();
-            if (cells.Count == 0 && largeRegions.Count == 0 && tornadoes.Count == 0 && waves.Count == 0) return 0;
+            if (cells.Count == 0 && largeRegions.Count == 0 && tornadoes.Count == 0 && waves.Count == 0 &&
+                (debris == null || !debris.Any)) return 0;
             int segments = Mathf.Clamp(Mathf.CeilToInt(Vector3.Distance(start, end) / 1.5f), 2, 8);
             float peak = 0;
             for (int i = 1; i <= segments; i++)
-                peak = Mathf.Max(peak, SampledCost(Vector3.Lerp(start, end, (float)i / segments)));
+            {
+                Vector3 point = Vector3.Lerp(start, end, (float)i / segments);
+                peak = Mathf.Max(peak, SampledCost(point) + (debris?.Cost(point) ?? 0));
+            }
             return peak;
         }
         public static float Cost(Vector3 point)

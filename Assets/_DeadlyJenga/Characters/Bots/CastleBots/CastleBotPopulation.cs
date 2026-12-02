@@ -226,16 +226,17 @@ namespace DeadlyJenga.CastleBots
             (hazards,pendingHazards)=(pendingHazards,hazards);
             scanningHazards=false;
         }
+        internal float DisasterCost(Vector3 point) => BotHazardRisk.Cost(point) + hazards.Cost(point);
+        internal float DisasterCorridorCost(Vector3 start, Vector3 end) => BotHazardRisk.CorridorCost(start, end, hazards);
         public float ThreatCost(Vector3 point)
         {
             using var measurement = DJBotThreatMarker.Auto();
-            float cost=BotHazardRisk.Cost(point)+(Session!=null&&Session.HandBots?Session.HandBots.ThreatCost(point):0);
+            float cost=DisasterCost(point)+(Session!=null&&Session.HandBots?Session.HandBots.ThreatCost(point):0);
             if(Session!=null&&Session.PlayingHand&&Session.Hand.gameObject.activeInHierarchy)
             {
                 Vector3 position=handBridge&&handBridge.PhysicalHand&&handBridge.PhysicalHand.IsInteractive?handBridge.PhysicalHand.bodies[0].position:Session.Hand.motor.transform.position;
                 cost+=Mathf.Max(0,7-Vector3.Distance(point,position))*.5f;
             }
-            cost+=hazards.Cost(point);
             return cost;
         }
         // Bots in the 2 m crowd cell around a point and its neighbours (refreshed 5 times a second).

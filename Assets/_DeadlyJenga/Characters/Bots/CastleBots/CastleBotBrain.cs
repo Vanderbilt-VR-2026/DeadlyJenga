@@ -186,17 +186,17 @@ namespace DeadlyJenga.CastleBots
             nextPlan = Time.time + .2f;
         }
 
-        internal static bool RouteHazardAcceptable(Vector3 from, Vector3 to)
+        internal bool RouteHazardAcceptable(Vector3 from, Vector3 to)
         {
-            float current = BotHazardRisk.Cost(from);
-            return BotHazardRisk.CorridorCost(from, to) <= Mathf.Max(1, current + .15f);
+            float current = Population.DisasterCost(from);
+            return Population.DisasterCorridorCost(from, to) <= Mathf.Max(1, current + .15f);
         }
 
         void UpdateDisasterResponse()
         {
             if (!Motor.Grounded || Motor.Climbing || Motor.Vaulting) return;
             Vector3 feet = transform.position;
-            float exposure = BotHazardRisk.Cost(feet);
+            float exposure = Population.DisasterCost(feet);
             if (exposure < 1)
             {
                 if (!evadingDisaster) return;
@@ -219,7 +219,7 @@ namespace DeadlyJenga.CastleBots
                 waitUntil = 0;
             }
             if (Time.time < nextDisasterPlan) return;
-            if (hasGoal && GoalSafe() && BotHazardRisk.Cost(goal.Point) < exposure - .15f &&
+            if (hasGoal && GoalSafe() && Population.DisasterCost(goal.Point) < exposure - .15f &&
                 RouteHazardAcceptable(feet, goal.Point))
             {
                 nextDisasterPlan = Time.time + .25f;
@@ -263,7 +263,7 @@ namespace DeadlyJenga.CastleBots
                 var candidate = candidates[disasterLandingCursor++];
                 if (!candidate.surface) continue;
                 Vector3 point = candidate.Point;
-                float risk = BotHazardRisk.Cost(point);
+                float risk = Population.DisasterCost(point);
                 if (risk >= exposure - .15f || !RouteHazardAcceptable(feet, point)) continue;
                 if (!CastleBotNavigation.Landing(Motor, point, out var top) || !MatchesSurface(candidate, top)) continue;
                 if (!CastleBotNavigation.TryLink(Motor, feet, top.point, out var route, out float speed)) continue;
@@ -538,7 +538,7 @@ namespace DeadlyJenga.CastleBots
                     if (diagnostics) LastRouteChange = "Landing invalid or waypoint timed out at " + goal.Point;
                     hasGoal=false;journey.Clear();planner=null;
                 }
-                if(danger&&hasGoal&&Population.ThreatCost(goal.Point)>Population.ThreatCost(transform.position)){hasGoal=false;journey.Clear();planner=null;tripUntil=0;}
+                if(danger&&hasGoal&&Population.ThreatCost(goal.Point)>Population.ThreatCost(transform.position)){hasGoal=false;journey.Clear();planner=null;if(!directedJourney&&!hasObjective)tripUntil=0;}
                 if(!hasGoal&&planner==null)Plan();
             }
             if(hasGoal&&(!goal.surface||!goal.surface.gameObject.activeInHierarchy))
