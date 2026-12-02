@@ -48,8 +48,8 @@ namespace DeadlyJenga.CandyAudio.Editor
                 "Marina-only calls from four positions. First call after 5 seconds, then roughly every 13–21 seconds while the local player is in the lobby.", "CandyAudio/MarinaGullCalls");
 
             string[] polarTitles = { "Floe coast", "Blue grotto", "Palace glass" };
-            string[] polarTriggers = { "Wind and breaking waves across Ice Castle, muffled under cover.",
-                "Water and echoing drops beneath low ice cover.", "Sparse glass resonances in covered upper galleries." };
+            string[] polarTriggers = { "Wind and surf recede under cover and carry further near the two water channels.",
+                "Retired grotto audition. Manual preview only.", "Retired palace audition. Manual preview only." };
             for (int i = 0; i < IceCastleAmbience.Layers.Length; i++)
             {
                 int layer = i;

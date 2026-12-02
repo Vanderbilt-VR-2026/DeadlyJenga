@@ -23,20 +23,17 @@ namespace DeadlyJenga.CandyAudio
         {
             var ear = engine.Listener;
             var p = map.InverseTransformPoint(ear.position);
-            float enclosed = sheltered ? 1 : 0;
-            float low = 1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(5, 12, p.y));
-            float coast = Mathf.Lerp(.90f, .31f, enclosed);
-            Layer(0, coast, enclosed * .48f);
-            Layer(1, enclosed * low * .76f, 0);
-            Layer(2, enclosed * (1-low) * .66f, 0);
-
-            void Layer(int index, float level, float muffle)
-            {
-                if (level < .005f) return;
-                var fallback = Describe(index);
-                var cue = engine.TryGetCue(fallback.sound, out var authored) ? authored : fallback;
-                engine.LoopCue(cue, ear, level, true, muffling: muffle);
-            }
+            // The two water channels run under the eastern and western approaches.
+            float distance = Mathf.Min(ChannelDistance(p, 12, 8), ChannelDistance(p, -135, -14));
+            float nearWater = 1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(3, 21, distance));
+            float level = sheltered ? Mathf.Lerp(.23f, .57f, nearWater) : Mathf.Lerp(.78f, .90f, nearWater);
+            float muffle = sheltered ? Mathf.Lerp(.58f, .22f, nearWater) : 0;
+            var fallback = Describe(0);
+            var cue = engine.TryGetCue(fallback.sound, out var authored) ? authored : fallback;
+            engine.LoopCue(cue, ear, level, true, muffling: muffle);
         }
+
+        static float ChannelDistance(Vector3 point, float x, float endZ)
+            => Vector3.Distance(point, new Vector3(x, .08f, Mathf.Clamp(point.z, -49, endZ)));
     }
 }
