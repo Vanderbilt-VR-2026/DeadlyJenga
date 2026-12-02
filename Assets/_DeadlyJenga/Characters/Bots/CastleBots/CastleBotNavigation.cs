@@ -133,9 +133,19 @@ namespace DeadlyJenga.CastleBots
             bool straight = true;
             for (int i = 1; i < count && straight; i++)
                 straight = Mathf.Abs(support[i].y - Mathf.Lerp(start.y, finish.y, i / (float)count)) <= .035f;
-            if (straight && ClearSegment(motor, start + lift, finish + lift)) return true;
+            var sweep = new RouteCapsuleSweep(motor);
+            if (straight)
+            {
+                if (sweep.Clear(start + lift, finish + lift)) return true;
+                if (count == 1)
+                {
+                    blocked = WalkBlock.Capsule;
+                    blockedAt = finish;
+                    return false;
+                }
+            }
             for (int i = 1; i <= count; i++)
-                if (!ClearSegment(motor, support[i - 1] + lift, support[i] + lift))
+                if (!sweep.Clear(support[i - 1] + lift, support[i] + lift))
                 { blocked = WalkBlock.Capsule; blockedAt = support[i]; return false; }
             return true;
         }
@@ -175,11 +185,30 @@ namespace DeadlyJenga.CastleBots
             return false;
         }
 
-        public static bool ClearSegment(CastleSurvivor motor,Vector3 start,Vector3 end)
+        readonly struct RouteCapsuleSweep
         {
-            var d=end-start;float r=motor.Capsule.radius*.9f;
-            return d.sqrMagnitude<.00001f||!Physics.CapsuleCast(start+Vector3.up*(r+.025f),start+Vector3.up*(motor.StandingHeight-r),r,d.normalized,d.magnitude,QueryMask,QueryTriggerInteraction.Ignore);
+            readonly float radius;
+            readonly Vector3 bottomOffset, topOffset;
+            readonly int mask;
+
+            internal RouteCapsuleSweep(CastleSurvivor motor)
+            {
+                radius = motor.Capsule.radius * .9f;
+                bottomOffset = Vector3.up * (radius + .025f);
+                topOffset = Vector3.up * (motor.StandingHeight - radius);
+                mask = QueryMask;
+            }
+
+            internal bool Clear(Vector3 start, Vector3 end)
+            {
+                var delta = end - start;
+                return delta.sqrMagnitude < .00001f || !Physics.CapsuleCast(start + bottomOffset,
+                    start + topOffset, radius, delta.normalized, delta.magnitude, mask, QueryTriggerInteraction.Ignore);
+            }
         }
+
+        public static bool ClearSegment(CastleSurvivor motor,Vector3 start,Vector3 end)
+            => new RouteCapsuleSweep(motor).Clear(start,end);
         public static bool Route(CastleSurvivor motor,Vector3 end,ICastleBotTraversalAbility[] abilities,out CastleBotRoute route)
         {
             if(TryLink(motor,motor.transform.position,end,out route,out _))return true;
@@ -198,7 +227,8 @@ namespace DeadlyJenga.CastleBots
         {
             using var measurement = LinkQueryMarker.Auto();
             route=CastleBotRoute.Walk;speed=motor.EffectiveWalkSpeed;
-            float rise=end.y-start.y,distance=Vector3.ProjectOnPlane(end-start,Vector3.up).magnitude;
+            var flat=Vector3.ProjectOnPlane(end-start,Vector3.up);
+            float rise=end.y-start.y,distance=flat.magnitude;
             if(distance<.05f||motor.gravity<=0||motor.EffectiveWalkSpeed<=0)return false;
             if(Mathf.Abs(rise)<Mathf.Max(.18f,distance*1.4f)&&Walkable(motor,start,end))return true;
             bool TryClimb(out CastleBotRoute climbRoute,out float climbSpeed)
@@ -210,20 +240,33 @@ namespace DeadlyJenga.CastleBots
                 return TryClimb(out route,out speed);
             if(rise< -MaximumDrop(motor,true))return false;
             var rules=MatchRuntime.Current?.RulesFor(motor.gameObject);
-            if(rise<-.3f&&DropArc(motor,start,end,out speed)){route=CastleBotRoute.Drop;return true;}
-            if(rise<-.3f&&(rules==null||rules.canVault)&&DropCatch(motor,start,end,out speed)){route=CastleBotRoute.Drop;return true;}
+            var sweep = new RouteCapsuleSweep(motor);
+            if (rise < -.3f)
+            {
+                var direction = flat.normalized;
+                if (TryFindDropEdge(start, direction, distance, out float edge))
+                {
+                    float exit = edge + motor.Capsule.radius + .04f;
+                    if (DropArc(motor,start,end,direction,distance,exit,in sweep,out speed) ||
+                        (rules == null || rules.canVault) && DropCatch(motor,start,end,flat,exit,in sweep,out speed))
+                    {
+                        route = CastleBotRoute.Drop;
+                        return true;
+                    }
+                }
+            }
             if(rules!=null&&!rules.canJump)return TryClimb(out route,out speed);
             speed=motor.EffectiveWalkSpeed;
             float v=Mathf.Sqrt(2*motor.gravity*motor.jumpHeight),disc=v*v-2*motor.gravity*rise;
             if(disc>=0)
             {
                 float duration=(v+Mathf.Sqrt(disc))/motor.gravity;
-                if(distance<=motor.EffectiveWalkSpeed*duration*.96f&&JumpArc(motor,start,end,duration,v))
+                if(distance<=motor.EffectiveWalkSpeed*duration*.96f&&JumpArc(motor,start,end,duration,v,in sweep))
                 {route=CastleBotRoute.Jump;speed=distance/duration;return true;}
             }
             // A real face may be out of reach at takeoff but reachable near the apex.
             // Search the actual airborne intercept instead of requiring a ground-level face.
-            if((rules==null||rules.canVault)&&VaultIntercept(motor,start,end,v,out float interceptSpeed)){route=CastleBotRoute.Vault;speed=interceptSpeed;return true;}
+            if((rules==null||rules.canVault)&&VaultIntercept(motor,start,end,v,in sweep,out float interceptSpeed)){route=CastleBotRoute.Vault;speed=interceptSpeed;return true;}
             return TryClimb(out route,out speed);
         }
         public static bool ClimbLink(CastleSurvivor motor,Vector3 start,Vector3 end,out RaycastHit face)
@@ -260,18 +303,18 @@ namespace DeadlyJenga.CastleBots
                 (motor.ClimbPermission == null || motor.ClimbPermission(owner)) &&
                 (MatchRuntime.Current == null || MatchRuntime.Current.CanClimb(motor.gameObject, owner));
         }
-        static bool JumpArc(CastleSurvivor motor,Vector3 start,Vector3 end,float duration,float v)
+        static bool JumpArc(CastleSurvivor motor,Vector3 start,Vector3 end,float duration,float v,in RouteCapsuleSweep sweep)
         {
             var last=start+Vector3.up*.06f;
             int steps=Mathf.Clamp(Mathf.CeilToInt(Vector3.Distance(start,end)/.3f),8,24);
             for(int i=1;i<=steps;i++)
             {
                 float t=duration*i/steps;var p=Vector3.Lerp(start,end,(float)i/steps);p.y=start.y+v*t-.5f*motor.gravity*t*t+.06f;
-                if(!ClearSegment(motor,last,p))return false;last=p;
+                if(!sweep.Clear(last,p))return false;last=p;
             }
             return true;
         }
-        static bool VaultIntercept(CastleSurvivor motor,Vector3 start,Vector3 end,float v,out float speed)
+        static bool VaultIntercept(CastleSurvivor motor,Vector3 start,Vector3 end,float v,in RouteCapsuleSweep sweep,out float speed)
         {
             speed=0;
             var flat=Vector3.ProjectOnPlane(end-start,Vector3.up);var direction=flat.normalized;
@@ -294,24 +337,31 @@ namespace DeadlyJenga.CastleBots
                 for(int i=1;i<=steps;i++)
                 {
                     float time=t*i/steps;var p=Vector3.Lerp(start,intercept,(float)i/steps);p.y=start.y+v*time-.5f*motor.gravity*time*time+.06f;
-                    if(!ClearSegment(motor,last,p)){clear=false;break;}last=p;
+                    if(!sweep.Clear(last,p)){clear=false;break;}last=p;
                 }
                 var inside=face.point+direction*(motor.Capsule.radius+.12f);inside.y=top.point.y+.04f;
                 var lifted=new Vector3(intercept.x,inside.y+.06f,intercept.z);
-                if(clear&&Room(motor,inside)&&ClearSegment(motor,intercept+Vector3.up*.06f,lifted)&&ClearSegment(motor,lifted,inside+Vector3.up*.06f)){speed=horizontal/t;return true;}
+                if(clear&&Room(motor,inside)&&sweep.Clear(intercept+Vector3.up*.06f,lifted)&&sweep.Clear(lifted,inside+Vector3.up*.06f)){speed=horizontal/t;return true;}
             }
             return false;
         }
-        static bool DropArc(CastleSurvivor motor,Vector3 start,Vector3 end,out float speed)
+        static bool TryFindDropEdge(Vector3 start, Vector3 direction, float distance, out float edge)
         {
-            speed=0;var flat=Vector3.ProjectOnPlane(end-start,Vector3.up);float distance=flat.magnitude;var dir=flat.normalized;
-            float edge=0;bool found=false;
-            for(float d=.1f;d<distance;d+=.12f)
+            for (float d = .1f; d < distance; d += .12f)
             {
-                if(!Ground(start+dir*d+Vector3.up*.2f,.42f,out var hit)||Mathf.Abs(hit.point.y-start.y)>.2f){edge=Mathf.Max(0,d-.12f);found=true;break;}
+                if (Ground(start + direction * d + Vector3.up * .2f, .42f, out var hit) &&
+                    Mathf.Abs(hit.point.y - start.y) <= .2f) continue;
+                edge = Mathf.Max(0, d - .12f);
+                return true;
             }
-            if(!found)return false;
-            float clearEdge=edge+motor.Capsule.radius+.04f,fallTime=Mathf.Sqrt(2*(start.y-end.y)/motor.gravity);
+            edge = 0;
+            return false;
+        }
+
+        static bool DropArc(CastleSurvivor motor,Vector3 start,Vector3 end,Vector3 dir,float distance,
+            float clearEdge,in RouteCapsuleSweep sweep,out float speed)
+        {
+            float fallTime=Mathf.Sqrt(2*(start.y-end.y)/motor.gravity);
             speed=(distance-clearEdge)/Mathf.Max(.01f,fallTime);
             if(speed<.35f||speed>motor.EffectiveWalkSpeed*.96f)return false;
             float leaveTime=clearEdge/speed,total=leaveTime+fallTime;var last=start+Vector3.up*.06f;
@@ -319,20 +369,17 @@ namespace DeadlyJenga.CastleBots
             for(int i=1;i<=steps;i++)
             {
                 float t=total*i/steps,fall=Mathf.Max(0,t-leaveTime);var p=start+dir*(speed*t);p.y=start.y-.5f*motor.gravity*fall*fall+.06f;
-                if(!ClearSegment(motor,last,p))return false;last=p;
+                if(!sweep.Clear(last,p))return false;last=p;
             }
             return true;
         }
-        static bool DropCatch(CastleSurvivor motor,Vector3 start,Vector3 end,out float speed)
+        static bool DropCatch(CastleSurvivor motor,Vector3 start,Vector3 end,Vector3 flat,
+            float exit,in RouteCapsuleSweep sweep,out float speed)
         {
-            speed=0;var flat=Vector3.ProjectOnPlane(end-start,Vector3.up);var dir=flat.normalized;
+            speed=0;var dir=flat.normalized;
             if(!Ground(end+Vector3.up*.18f,.4f,out var top))return false;
             var faceStart=new Vector3(start.x,top.point.y-.1f,start.z);
             if(!Physics.Raycast(faceStart,dir,out var face,flat.magnitude+.05f,QueryMask,QueryTriggerInteraction.Ignore)||face.collider!=top.collider||Mathf.Abs(face.normal.y)>.35f)return false;
-            float exit=-1;
-            for(float d=.1f;d<flat.magnitude;d+=.12f)
-                if(!Ground(start+dir*d+Vector3.up*.2f,.42f,out var hit)||Mathf.Abs(hit.point.y-start.y)>.2f){exit=Mathf.Max(0,d-.12f)+motor.Capsule.radius+.04f;break;}
-            if(exit<0)return false;
             float catchDistance=Vector3.Dot(face.point-start,dir)-motor.Capsule.radius-.06f;
             if(catchDistance<=exit+.08f)return false;
             for(int sample=0;sample<3;sample++)
@@ -346,12 +393,12 @@ namespace DeadlyJenga.CastleBots
                 for(int i=1;i<=steps;i++)
                 {
                     float t=total*i/steps,fall=Mathf.Max(0,t-leave);var p=start+dir*(trialSpeed*t);p.y=start.y-.5f*motor.gravity*fall*fall+.06f;
-                    if(!ClearSegment(motor,last,p)){clear=false;break;}last=p;
+                    if(!sweep.Clear(last,p)){clear=false;break;}last=p;
                 }
                 var intercept=start+dir*catchDistance;intercept.y=top.point.y-rise;
                 var inside=face.point+dir*(motor.Capsule.radius+.12f);inside.y=top.point.y+.04f;
                 var lifted=new Vector3(intercept.x,inside.y+.06f,intercept.z);
-                if(clear&&Room(motor,inside)&&ClearSegment(motor,intercept+Vector3.up*.06f,lifted)&&ClearSegment(motor,lifted,inside+Vector3.up*.06f)){speed=trialSpeed;return true;}
+                if(clear&&Room(motor,inside)&&sweep.Clear(intercept+Vector3.up*.06f,lifted)&&sweep.Clear(lifted,inside+Vector3.up*.06f)){speed=trialSpeed;return true;}
             }
             return false;
         }
@@ -360,19 +407,28 @@ namespace DeadlyJenga.CastleBots
             using var measurement = GroundRecoveryMarker.Auto();
             landing=default;var motor=bot.Motor;
             if(!motor.Grounded||!motor.StandingSurface)return false;
-            var delta=Vector3.ProjectOnPlane(bot.TripDestination-bot.transform.position,Vector3.up);if(delta.magnitude<.7f)return false;
+            var feet=bot.transform.position;
+            var delta=Vector3.ProjectOnPlane(bot.TripDestination-feet,Vector3.up);
+            float distance=delta.magnitude;
+            if(distance<.7f)return false;
+            var direction=delta.normalized;
             float best=float.NegativeInfinity;bool found=false;
             for(int bearing=0;bearing<9;bearing++)
             {
                 float angle=bearing==0?0:(bearing%2==0?1:-1)*((bearing+1)/2)*40;
+                var heading=Quaternion.Euler(0,angle,0)*direction;
+                float lastStep=-1;
                 for(int length=0;length<3;length++)
                 {
-                    float step=Mathf.Min(delta.magnitude-.35f,length==0?2.5f:length==1?1.2f:.6f);
-                    var probe=bot.transform.position+Quaternion.Euler(0,angle,0)*delta.normalized*step;
-                    if(!Ground(probe+Vector3.up*.5f,1,out var floor)||Mathf.Abs(floor.point.y-bot.transform.position.y)>.25f)continue;
-                    if(!bot.RouteHazardAcceptable(bot.transform.position,floor.point)||!Room(motor,floor.point+Vector3.up*.04f)||!Walkable(motor,bot.transform.position,floor.point))continue;
+                    float step=Mathf.Min(distance-.35f,length==0?2.5f:length==1?1.2f:.6f);
+                    if(step==lastStep)continue;
+                    lastStep=step;
+                    var probe=feet+heading*step;
+                    if(!Ground(probe+Vector3.up*.5f,1,out var floor)||Mathf.Abs(floor.point.y-feet.y)>.25f)continue;
                     float score=bot.JourneyProgress(floor.point)-Mathf.Abs(angle)*.004f-bot.Population.ThreatCost(floor.point)-bot.RecentStopCost(floor.point)*2-bot.Population.Crowding(floor.point,bot);
-                    if(score<=best)continue;best=score;found=true;
+                    if(score<=best||!bot.RouteHazardAcceptable(feet,floor.point)||
+                        !Room(motor,floor.point+Vector3.up*.04f)||!Walkable(motor,feet,floor.point))continue;
+                    best=score;found=true;
                     landing=CastleBotLanding.FromHit(floor);
                 }
             }
