@@ -1777,16 +1777,49 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(WeaponEffectMesh(player, "Storm Axe blade current"), "The mounted Storm Axe renders the exported blade and haft current");
                 var axeMuzzle = new Pose(player.ViewPose.position + Vector3.forward * .50f, Quaternion.identity);
                 Check(runtime.RequestEquipmentAttack(axeMuzzle), "Authority accepts the Storm Axe swing");
-                bool release = false, airborne = false, contact = false;
+                bool release = false, airborne = false, contact = false, wielder = false, wallBurst = false;
                 float axeDeadline = Time.realtimeSinceStartup + 2;
-                while ((!release || !airborne || !contact) && Time.realtimeSinceStartup < axeDeadline)
+                while ((!release || !airborne || !contact || !wielder) && Time.realtimeSinceStartup < axeDeadline)
                 {
                     yield return null;
                     release |= WeaponEffectMesh(effects, "Storm Axe release");
                     airborne |= WeaponEffectMesh(effects, "Storm Axe airborne tearing slash");
                     contact |= WeaponEffectMesh(effects, "Storm Axe electrical contact");
+                    wielder |= HasStormLine("Storm wielder current");
+                    wallBurst |= HasStormLine("Storm deck shock ring");
                 }
                 Check(release && airborne && contact, "The live swing renders the exported release, airborne slash and contact stages");
+                Check(wielder && !wallBurst, "The real wall hit shows player current without a deck burst");
+
+                yield return new WaitForSeconds(EquipmentSpecifications.Get(EquipmentKind.LaserAxe).cooldown + .1f);
+                wall.transform.position = new Vector3(150, 14, 175);
+                Physics.SyncTransforms();
+                Check(runtime.RequestEquipment(true, false, true), "Storm Axe can enter its live bolt mode");
+                yield return new WaitForSeconds(.45f);
+                int beforeDeck = runtime.Frame.equipmentSequence;
+                var deckAim = new Pose(player.ViewPose.position + Vector3.forward * .5f,
+                    Quaternion.LookRotation((Vector3.forward + Vector3.down).normalized));
+                Check(runtime.RequestEquipmentAttack(deckAim), "Authority accepts a bolt aimed at the fixture deck");
+                float deckHeight = floor.transform.position.y + floor.transform.localScale.y * .5f;
+                bool deckImpact = false, deckBurst = false;
+                axeDeadline = Time.realtimeSinceStartup + 2;
+                while ((!deckImpact || !deckBurst) && Time.realtimeSinceStartup < axeDeadline)
+                {
+                    yield return null;
+                    deckImpact |= runtime.Frame.equipmentActions.Any(action => action.id > beforeDeck &&
+                        action.kind == EquipmentKind.LaserAxe && action.action == EquipmentAction.Impact &&
+                        Mathf.Abs(action.position.y - deckHeight) < .03f);
+                    deckBurst |= HasStormLine("Storm deck shock ring");
+                }
+                Check(deckImpact && deckBurst, "A real deck contact triggers the separate Storm Axe ring");
+                runtime.RequestEquipment(false, false, false);
+                yield return null;
+                yield return null;
+                Check(!HasStormLine("Storm wielder current") && !HasStormLine("Storm deck shock ring"),
+                    "Holstering clears Storm Axe player current and deck effects");
+
+                bool HasStormLine(string prefix) => effects.GetComponentsInChildren<LineRenderer>()
+                    .Any(line => line.enabled && line.name.StartsWith(prefix, StringComparison.Ordinal));
             }
             finally
             {
