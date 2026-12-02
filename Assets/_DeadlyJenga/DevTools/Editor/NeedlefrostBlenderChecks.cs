@@ -38,8 +38,9 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunUpperBearing() => StartFixture(standOnly: false, upperBearing: true);
 
         public static void RunMoonlitArt() => StartFixture(standOnly: false, artOnly: true);
+        public static void RunSoundscape() => StartFixture(standOnly: false, soundOnly: true);
 
-        static void StartFixture(bool standOnly, bool upperBearing = false, bool artOnly = false)
+        static void StartFixture(bool standOnly, bool upperBearing = false, bool artOnly = false, bool soundOnly = false)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Start in Edit Mode");
             Directory.CreateDirectory(Folder);
@@ -48,6 +49,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key + "StandOnly", standOnly);
             SessionState.SetBool(Key + "UpperBearing", upperBearing);
             SessionState.SetBool(Key + "MoonlitArt", artOnly);
+            SessionState.SetBool(Key + "Soundscape", soundOnly);
             SessionState.SetBool(Key + "FromLobby", MatchSetup.FromLobby);
             SessionState.SetBool(Key + "Local", MatchSetup.StartLocalSession);
             MatchSetup.StartLocalSession = false;
@@ -178,6 +180,22 @@ namespace DeadlyJenga.DevTools.Editor
             for (until = Time.realtimeSinceStartup + 60; session.Modes.Frame.phase != RoundPhase.Playing && Time.realtimeSinceStartup < until;) yield return null;
             Check(session.Modes.Frame.phase == RoundPhase.Playing, $"A real {session.Modes.Rules.mode} round is playing");
             session.SetMenu(false); if (session.Social != null) session.Social.VoiceEnabled = false;
+            if (SessionState.GetBool(Key + "Soundscape", false))
+            {
+                for (int i = 0; i < CandyAudio.IceCastleAmbience.Layers.Length; i++)
+                {
+                    var cue = CandyAudio.IceCastleAmbience.Describe(i);
+                    Check(cue.loop && cue.bus == CandyAudio.CandyBus.Ambience &&
+                        cue.variants[0] && cue.variants[0].length >= 17, "Loaded Ice Castle loop " + CandyAudio.IceCastleAmbience.Layers[i]);
+                }
+                var coast = CandyAudio.IceCastleAmbience.Describe(0).variants[0];
+                bool PlayingCoast() => CandyAudio.CandyAudioEngine.Instance &&
+                    CandyAudio.CandyAudioEngine.Instance.GetComponentsInChildren<AudioSource>().Any(s => s.clip == coast && s.loop && s.isPlaying);
+                for (until = Time.realtimeSinceStartup + 12; !PlayingCoast() && Time.realtimeSinceStartup < until;)
+                    yield return null;
+                Check(PlayingCoast(), "Ice Castle coast is playing through the match audio engine");
+                yield break;
+            }
             camera = new GameObject("Needlefrost check camera").AddComponent<Camera>();
             camera.enabled = false; camera.farClipPlane = 1500; camera.nearClipPlane = .05f;
 

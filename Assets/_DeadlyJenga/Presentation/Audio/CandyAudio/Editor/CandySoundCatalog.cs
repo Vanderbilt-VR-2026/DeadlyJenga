@@ -47,6 +47,16 @@ namespace DeadlyJenga.CandyAudio.Editor
             AddDirect(entries, CandyDirectAudio.Gulls, "Marina gull calls", "Map ambience / Marina", "MarinaGullAmbience",
                 "Marina-only calls from four positions. First call after 5 seconds, then roughly every 13–21 seconds while the local player is in the lobby.", "CandyAudio/MarinaGullCalls");
 
+            string[] polarTitles = { "Floe coast", "Blue grotto", "Palace glass" };
+            string[] polarTriggers = { "Wind and breaking waves across Ice Castle, muffled under cover.",
+                "Water and echoing drops beneath low ice cover.", "Sparse glass resonances in covered upper galleries." };
+            for (int i = 0; i < IceCastleAmbience.Layers.Length; i++)
+            {
+                int layer = i;
+                entries.Add(new CandySoundEntry { id = CandySignatureSounds.Id("ice-castle/" + IceCastleAmbience.Layers[i]),
+                    title = polarTitles[i], category = "Maps / Ice Castle", symbol = "IceCastleAmbience.Mix",
+                    trigger = polarTriggers[i], fallback = () => IceCastleAmbience.Describe(layer) });
+            }
             foreach (EquipmentKind kind in Enum.GetValues(typeof(EquipmentKind)))
             {
                 if (kind <= EquipmentKind.PoweredArmor || kind == EquipmentKind.FlyingHand) continue;
