@@ -57,6 +57,7 @@ namespace DeadlyJenga.CastlePrototype
             if (!finish) finish = new Material(finishShader);
             bodies.Clear(); plazas.Clear();
             authoredSeams.Clear();
+            seatsToCheck.Clear();
             bakedMembers.Clear();
             structure = JunctionStructure.Load();
             if (structure != null && structure.Has(TownMarker))
@@ -94,12 +95,16 @@ namespace DeadlyJenga.CastlePrototype
             foreach (var rb in bodies)
             {
                 rb.GetComponent<JunctionMember>().Replica = value;
-                rb.isKinematic = value || OnRails(rb);
+                var member=rb.GetComponent<JunctionMember>();
+                if(!value && member.Seated && member.SeatDisplaced) member.ReleaseSeat();
+                rb.isKinematic = value || OnRails(rb) || member.Seated;
             }
         }
         void FixedUpdate()
         {
             if (!built || replica || Services.Session is IWorldAuthority a && !a.HasWorldAuthority) return;
+            foreach(var seat in seatsToCheck)
+                if(seat.Seated && seat.BearingMoved) seat.ReleaseSeat();
             DriveTrain();
             if (Time.fixedTime < cleanup) return;
             cleanup = Time.fixedTime + .18f;

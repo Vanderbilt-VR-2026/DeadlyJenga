@@ -23,6 +23,16 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 motor.externallyDriven = true;
                 motor.InputSuspended = false;
+                var coach=map.Blocks.First(b=>b.name=="Sunset passenger coach 1");
+                var outward=Quaternion.LookRotation(Vector3.ProjectOnPlane(coach.transform.right,Vector3.up));
+                motor.Teleport(coach.transform.TransformPoint(0,2.31f,0),outward);
+                motor.viewCamera.transform.rotation=outward;
+                for(int i=0;i<20;i++) motor.Simulate(Vector2.zero,false,.02f);
+                bool onCoach=motor.StandingBody==coach;
+                for(int i=0;i<53;i++) motor.Simulate(Vector2.up,false,.02f);
+                check(onCoach && motor.StandingBody!=coach && coach.transform.InverseTransformPoint(motor.FootPosition).x>1.1f,
+                    "Survivor can walk off the coach roof and release its moving support");
+
                 var east = map.transform.TransformDirection(Vector3.right);
                 var start = map.transform.TransformPoint(-2,1.90f,-22.7f);
                 motor.Teleport(start,Quaternion.LookRotation(east));

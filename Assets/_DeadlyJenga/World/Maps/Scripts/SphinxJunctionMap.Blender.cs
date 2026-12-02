@@ -98,11 +98,7 @@ namespace DeadlyJenga.CastlePrototype
                 var body = End();
                 if (bounds.min.y < .40f || name == TownMarker)
                 {
-                    // Driven piles and the podium resist weight until their embedment shears.
-                    var embedment = body.gameObject.AddComponent<FixedJoint>();
-                    embedment.breakForce = body.mass * 1500;
-                    embedment.breakTorque = body.mass * 1500;
-                    body.isKinematic = true; // authored contacts are classified before simulation starts
+                    body.GetComponent<JunctionMember>().Seat(null);
                 }
                 bakedMembers.Add(body);
                 byName[name] = body;

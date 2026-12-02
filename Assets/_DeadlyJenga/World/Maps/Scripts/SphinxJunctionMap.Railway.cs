@@ -9,6 +9,7 @@ namespace DeadlyJenga.CastlePrototype
         readonly List<Vector3> nodes = new();
         readonly List<float> chainage = new();
         readonly List<Rigidbody> track = new();
+        readonly List<JunctionMember> seatsToCheck = new();
         readonly List<Vector3> seats = new();
         readonly List<Rigidbody> train = new();
         readonly bool[] derailed = new bool[3];
@@ -114,7 +115,7 @@ namespace DeadlyJenga.CastlePrototype
                 if (structure != null && structure.Has(TownMarker) && (i is 3 or 4 or 16 or 17 || InsidePyramid(mid) ||
                                                                        structure.Has("@braced Railway span "+i)))
                 {
-                    if (railBearing) Fasten(span,railBearing);
+                    if (railBearing) SeatOn(span,railBearing);
                     else BraceToTown(span);
                 }
             }
@@ -187,7 +188,8 @@ namespace DeadlyJenga.CastlePrototype
             for(int j=-4;j<=4;j++) Box(0,.231f,j*.81f,3.2f,.05f,.79f,Honey,false);
             foreach(int end in new[]{-1,1}) Round(0,.255f,end*2.75f,.14f,.035f,.14f,Iron);
             var platform=End();
-            Fasten(platform,platformBent);
+            if(structure != null && structure.Has(TownMarker)) SeatOn(platform,platformBent);
+            else Fasten(platform,platformBent);
             Stairs("Depot boarding stair",-8.74f,2.5f,14.38f,2.3f,8.4f,12,-90);
         }
         // Braced rail members transfer their load to a physical town member and follow its collapse.
@@ -210,7 +212,13 @@ namespace DeadlyJenga.CastlePrototype
                     bearing=body;
                 }
             }
-            if (bearing) Fasten(brace,bearing);
+            if (bearing) SeatOn(brace,bearing);
+        }
+        void SeatOn(Rigidbody body,Rigidbody bearing)
+        {
+            var member=body.GetComponent<JunctionMember>();
+            member.Seat(bearing);
+            seatsToCheck.Add(member);
         }
         int Section(float d)
         {

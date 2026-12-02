@@ -23,7 +23,7 @@ namespace DeadlyJenga.CastlePrototype.Editor
         static int phase;
         static bool failed, passengerCarried, sandEliminated;
         static AudioSource scoreVoice;
-        static Rigidbody coach;
+        static Rigidbody coach, releasedPier;
         static GameObject bot;
         static Vector3 riderStart;
         static bool passedPortal;
@@ -423,6 +423,15 @@ namespace DeadlyJenga.CastlePrototype.Editor
                     // Release the detached carriage over open sand, clear of the surviving trestle and buildings.
                     var drop=map.transform.TransformPoint(40,4,-39);
                     coach.position=drop;coach.linearVelocity=Vector3.zero;coach.WakeUp();
+                    releasedPier=Body("Forepaw extension driven pier 1");
+                    var seat=releasedPier.GetComponent<JunctionMember>();
+                    seat.Push(Vector3.right*2,map.gameObject);
+                    Check(!releasedPier.isKinematic && !seat.Seated,"A struck forepaw foundation releases to gravity");
+                    releasedPier.position=drop+map.transform.right*6;releasedPier.linearVelocity=Vector3.zero;
+                    Physics.SyncTransforms();
+                    var obstructions=Physics.RaycastAll(drop+Vector3.up*2,Vector3.down,35,~0,QueryTriggerInteraction.Ignore);
+                    Log("Open-sand drop column: "+string.Join(", ",obstructions.Where(h=>h.rigidbody!=coach)
+                        .Select(h=>h.collider.name+" at y="+h.point.y.ToString("F2"))));
                     began=Time.fixedTime;phase=32;
                 }
                 else if(phase==32 && elapsed>3.2f)
@@ -431,6 +440,8 @@ namespace DeadlyJenga.CastlePrototype.Editor
                     Log($"Sand drop: active={coach.gameObject.activeSelf}, position={endPosition:F2}, sand={map.WaterHeight(endPosition):F2}, cleanup={map.Center.y-14:F2}");
                     Check(!coach.gameObject.activeSelf && endPosition.y<map.WaterHeight(endPosition),
                         "Derailed coach falls through open sand and reaches debris cleanup");
+                    Check(!releasedPier.gameObject.activeSelf && releasedPier.transform.position.y<map.WaterHeight(releasedPier.transform.position),
+                        "Unseated foundation sinks and reaches cleanup in open sand");
                     map.Rebuild(); began=Time.fixedTime; phase=33;
                 }
                 else if(phase==33 && elapsed>5)
@@ -475,7 +486,8 @@ namespace DeadlyJenga.CastlePrototype.Editor
                     issues.Add("Unregistered solid: "+c.name);
             foreach(var issue in issues.Distinct()) Log("  "+issue);
             Check(issues.Count==0,$"Body, visual bounds and climb grip audit: {registered.Count} members, {solids} solids, {issues.Count} issues");
-            Check(fixedBodies==3,$"Only the three guided train bodies are kinematic ({fixedBodies} found)");
+            int seated = map.Blocks.Count(b=>b.GetComponent<JunctionMember>().Seated && b.GetComponent<JunctionMember>().CanGrab(map.gameObject));
+            Check(fixedBodies==3+seated,$"All {fixedBodies-3} seated structural members expose a releasable grip");
             Check(map.Blocks.All(b=>b.useGravity),"All registered members use gravity when released");
         }
         static void CheckCorridor(string name,Vector3 start,Vector3 end)
