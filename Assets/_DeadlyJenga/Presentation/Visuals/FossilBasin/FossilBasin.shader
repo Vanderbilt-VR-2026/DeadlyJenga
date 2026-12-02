@@ -2,6 +2,7 @@ Shader "DeadlyJenga/Fossil Basin"
 {
     Properties
     {
+        [NoScaleOffset] _MineralField("Mineral pigment and fine relief", 2D)="gray" {}
         _Surface("Surface", Float)=0
         [HideInInspector] _Cull("Cull", Float)=0
     }
@@ -24,6 +25,7 @@ Shader "DeadlyJenga/Fossil Basin"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             struct In { float4 pos:POSITION; float3 normal:NORMAL; half4 color:COLOR; float4 lamp:TEXCOORD2; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct Out { float4 pos:SV_POSITION; float3 world:TEXCOORD0; half3 normal:TEXCOORD1; half4 color:COLOR; float3 local:TEXCOORD2; float3 lamp:TEXCOORD3; UNITY_VERTEX_OUTPUT_STEREO };
+            TEXTURE2D(_MineralField); SAMPLER(sampler_MineralField);
             CBUFFER_START(UnityPerMaterial)
             float _Surface;
             CBUFFER_END
@@ -109,11 +111,16 @@ Shader "DeadlyJenga/Fossil Basin"
                 pigment=SRGBToLinear(pigment);
                 #endif
                 // The Blender material uses object-space mineral color at 3.5 and bump at 28.
-                float mineralRamp=smoothstep(.3,.7,.72*noise(grain*3.5)+.28*weather);
+                // Member-local coordinates keep the weathering attached when a fossil falls.
+                float3 weights=abs(TransformWorldToObjectNormal(n));
+                weights*=weights;
+                weights/=max(.001,weights.x+weights.y+weights.z);
+                float2 field=SAMPLE_TEXTURE2D(_MineralField,sampler_MineralField,i.local.yz).rg*weights.x
+                    +SAMPLE_TEXTURE2D(_MineralField,sampler_MineralField,i.local.zx).rg*weights.y
+                    +SAMPLE_TEXTURE2D(_MineralField,sampler_MineralField,i.local.xy).rg*weights.z;
+                float mineralRamp=saturate((field.r-.30)/.40);
                 float3 mineralColor=lerp(float3(.50,.47,.40),float3(.78,.73,.62),mineralRamp);
-                float broadFade=1-smoothstep(.34,1.1,length(fwidth(grain))*7);
-                float fineFade=1-smoothstep(.34,1.1,length(fwidth(grain))*28);
-                float height=(weather-.5)*.052*broadFade+(fine-.5)*.020*fineFade;
+                float height=(field.r-.5)*.013+(field.g-.5)*.032;
                 float3 dx=ddx(i.world),dy=ddy(i.world);
                 float3 reliefNormal=boneNormal(n,dx,dy,height);
                 // Negative normal divergence marks recessed parts of the curved bone.
@@ -128,10 +135,12 @@ Shader "DeadlyJenga/Fossil Basin"
                 ambient*=1-max(clay*(1-glass),teal)*(.20*(1-saturate(ndl))+.18*(1-shadow));
                 // Bones wrap the light softly, so their shaded side stays cream.
                 float wrap=saturate((ndl+.50)/1.50)*(.40+.60*shadow);
-                float3 keyColor=lerp(float3(1.15,.79,.49),float3(.77,.72,.77),bone);
+                float3 keyColor=lerp(float3(1.23,.82,.53),float3(.91,.75,.65),bone);
+                // Sunset bounce on deck edges and fill underneath the galleries.
+                ambient+=clay*float3(.095,.050,.035)*skyward+teal*float3(.034,.095,.10);
                 float cavity=1-i.color.a;
-                float3 bounce=bone*lerp(float3(.105,.115,.15),float3(.215,.20,.18),skyward);
-                bounce*=1-.60*cavity;
+                float3 bounce=bone*lerp(float3(.265,.18,.165),float3(.32,.23,.20),skyward);
+                bounce*=1-.70*cavity;
                 float3 lit=pigment*((ambient+bounce)*lerp(1,contact,.88)+lerp(key,wrap,bone*.30)*keyColor*lerp(1,contact,.22))*(.94+.09*patina);
                 float glossy=lerp(.06,.085,bone)*pow(saturate(dot(litNormal,normalize(light-ray))),lerp(24,32,bone))*shadow;
                 float3 surface=lit+glossy*float3(1,.7,.45);
@@ -143,7 +152,9 @@ Shader "DeadlyJenga/Fossil Basin"
                 // Keep the mineral variation visible through the highlight shoulder.
                 float nearDetail=1-smoothstep(15,46,length(i.world-GetCameraPositionWS()));
                 float3 relief=lerp(1,mineralColor/float3(.64,.60,.51),lerp(.24,.80,nearDetail));
-                relief*=(1-.42*crevice-.12*(1-shadow))*(1-.66*cavity);
+                relief*=1-.22*crevice-.08*(1-shadow);
+                // The Blender AO node blends toward umber inside overlapping bones.
+                relief*=lerp(float3(1,1,1),float3(.29,.22,.18),cavity);
                 surface*=lerp(1,relief,bone*.90);
                 float lampDistanceSq=dot(i.lamp,i.lamp);
                 float lampFacing=saturate(dot(n,i.lamp)*rsqrt(max(.01,lampDistanceSq)));
