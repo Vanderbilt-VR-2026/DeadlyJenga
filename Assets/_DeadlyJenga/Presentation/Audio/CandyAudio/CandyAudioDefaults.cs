@@ -9,6 +9,12 @@ namespace DeadlyJenga.CandyAudio
     {
         public static CandyAudioCue Find(CandySound sound)
         {
+            if (sound == CandySound.LastLightOverTheBasin)
+            {
+                var clip = Resources.Load<AudioClip>("CandyAudio/Extinction/Last Light Over the Basin");
+                return clip ? new CandyAudioCue { sound = sound, variants = new[] { clip }, bus = CandyBus.Music,
+                    loop = true, volume = .68f, pitch = Vector2.one, priority = 85 } : null;
+            }
             if (CandyTsunamiSounds.Contains(sound))
             {
                 var tsunami = new Dictionary<CandySound, CandyAudioCue>();
@@ -41,6 +47,7 @@ namespace DeadlyJenga.CandyAudio
 
         public static void AddMissing(Dictionary<CandySound, CandyAudioCue> cues)
         {
+            Add(new[] { CandySound.LastLightOverTheBasin }, Find);
             Add(CandyBreathing.Sounds, CandyBreathing.DefaultCue);
             CandyMeteorSounds.AddDefaults(cues);
             CandyTsunamiSounds.AddDefaults(cues);

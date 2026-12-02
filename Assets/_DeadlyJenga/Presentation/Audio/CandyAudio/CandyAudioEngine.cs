@@ -197,7 +197,7 @@ namespace DeadlyJenga.CandyAudio
                 // Stop can reach the audio thread after this frame; a released
                 // voice must not be mixed using the cue that was just cleared.
                 if(voice.cue==null){if(voice.source.isPlaying)voice.source.Stop();continue;}
-                if((CandyHomeMusic.Active||CandyLobbyMusic.Active)&&voice.cue.sound==CandySound.Music){voice.source.Stop();voice.cue=null;continue;}
+                if((CandyHomeMusic.Active||CandyLobbyMusic.Active)&&(voice.cue.sound==CandySound.Music || voice.cue.sound==CandySound.LastLightOverTheBasin)){voice.source.Stop();voice.cue=null;continue;}
                 if(!voice.source.isPlaying)continue;
                 if(voice.looping)
                 {

@@ -201,6 +201,7 @@ namespace DeadlyJenga.CandyAudio.Editor
 
         static string Category(CandySound sound)
         {
+            if (sound == CandySound.LastLightOverTheBasin) return "Music / Extinction Event";
             string s = sound.ToString();
             if (s.StartsWith("Kraken")) return "Disasters / Kraken";
             if (s.StartsWith("Wave") || s == "PuddleDrain") return "Disasters / Tsunami";
@@ -258,6 +259,7 @@ namespace DeadlyJenga.CandyAudio.Editor
                 CandySound.HandFlight => "Giant hand movement speed exceeds 0.5 m/s; loop gain and pitch increase with speed.",
                 CandySound.BeachWind => "Ambient loop follows the listener. Height and exposure increase wind; shelter reduces and muffles it.",
                 CandySound.Surf => "Ambient ocean loop follows the listener, becoming quieter with height and muffled under shelter.",
+                CandySound.LastLightOverTheBasin => "Original extinction-event orchestral loop while match music is enabled on Extinction Event.",
                 CandySound.Music => "Match music loop while world music is enabled and neither dedicated home nor lobby music is active. Mix follows tension.",
                 CandySound.BlockTap => "Block collision strength is at most 0.24; a small contact accent is selected.",
                 CandySound.BlockHit => "Block collision strength is above 0.24 and at most 0.72; the medium impact is selected.",
