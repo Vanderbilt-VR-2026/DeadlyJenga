@@ -134,8 +134,17 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunCanopyBoroughFarRouteBatch() => RunFarActorRoute("epic-canopy-borough");
         public static void RunPivotingCausewayBatch() => Begin(new[] { "sparse-prototype-pivoting-causeway" }, true);
         public static void RunMapDrafterEvan1Batch() => Begin(new[] { "MapDrafterEvan1" }, true, geometrySeconds: 250);
+        public static void RunFossilBasinCatalogBatch() => Begin(new[] { "fossil-basin" }, true);
+        public static void RunBlockSpiresCatalogBatch() => Begin(new[] { "block-spires" }, true);
+        public static void RunNeedlefrostKeepCatalogBatch() => Begin(new[] { "mode-needlefrost-keep" }, true);
         public static void RunCollapseOuterBypassBatch() => Begin(new[] { CollapseReplayMap }, true,
             extendedOrigin: "actual-local-foot-position", extendedStratum: "far");
+        public static void RunCargoFailedRouteBatch() => Begin(new[] { "castle" }, true,
+            extendedOrigin: "actual-local-foot-position", extendedStratum: "far");
+        public static void RunDrafter2FailedRoutesBatch() => Begin(new[] { "MapDrafterEvan2" }, true,
+            extendedOrigin: "registered-safe-spawn");
+        public static void RunCrownStudyFailedRoutesBatch() => Begin(new[] { "sparse-crown-study" }, true,
+            extendedOrigin: "registered-safe-spawn");
 
         static void RunFarActorRoute(string map) =>
             Begin(new[] { map }, true, extendedOrigin: "registered-safe-spawn", extendedStratum: "far");

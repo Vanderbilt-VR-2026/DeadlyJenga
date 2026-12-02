@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using DeadlyJenga.CastleBots;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
@@ -45,52 +46,77 @@ namespace DeadlyJenga.DevTools.Editor
         static bool leftDirectedCorridor;
         static Vector3 lastMotionPoint;
         static float lastMotionAt, lastApproachAt, approachDistance, longestStill, longestWithoutApproach;
+        static readonly FieldInfo PopulationSerial = typeof(CastleBotPopulation).GetField("serial",
+            BindingFlags.Instance | BindingFlags.NonPublic);
         static readonly (string name, float fraction)[] RouteStrata = {
             ("near", .15f), ("middle", .50f), ("far", .90f)
         };
         const string PinnedCitySource = "630a3dae8bf7af1d51ba6d1c0662da36eb436617";
+        const string OriginalCatalogSource = "53f88594909db0da648787e39287b7a9cb261655";
         const string CollapseReplayMap = "sparse-prototype-collapse-created-route";
-        const string CollapseReplaySource = "e29bdeb4c0cb0041ef6d8c9b06b8899b30432768";
-        const int CollapseReplaySeed = 20261207;
-        const float CollapseReplayMinSeconds = 40;
-        static readonly Vector3 CollapseReplayOrigin = new(-12, .4f, 7);
-        static readonly Vector3 CollapseReplayGoal = new(9.375f, .4f, -6.875f);
-        static bool IsCollapseReplay => LongActorReplay && selected.id == CollapseReplayMap;
-        // These points and seeds come from catalog parts 08 and 10.
-        static readonly Dictionary<string, (Vector3 origin, Vector3[] destinations)> PinnedCityRoutes = new()
+
+        sealed class PinnedRoutes
         {
-            { "epic-tideway", (new Vector3(-56.5f, .33f, -56.5f), new[] {
+            public readonly string source, support;
+            public readonly Vector3 origin;
+            public readonly (string name, Vector3 feet, int seed, int serial, float minimumSeconds)[] targets;
+
+            public PinnedRoutes(string source, string support, Vector3 origin,
+                params (string name, Vector3 feet, int seed, int serial, float minimumSeconds)[] targets)
+            {
+                this.source = source;
+                this.support = support;
+                this.origin = origin;
+                this.targets = targets;
+            }
+        }
+
+        // Origins, destinations, support paths and seeds come from the original catalog reports.
+        static readonly Dictionary<string, PinnedRoutes> PinnedReplays = new()
+        {
+            { "epic-tideway", PinCity("epic-tideway", new Vector3(-56.5f, .33f, -56.5f),
                 new Vector3(23.0541f, .33f, -23.1440f), new Vector3(69.0830f, .33f, -145.6256f),
-                new Vector3(176.4838f, .33f, 38.0969f) }) },
-            { "epic-lantern-ravine", (new Vector3(-102, .33f, -133), new[] {
+                new Vector3(176.4838f, .33f, 38.0969f)) },
+            { "epic-lantern-ravine", PinCity("epic-lantern-ravine", new Vector3(-102, .33f, -133),
                 new Vector3(-38.3179f, .33f, -130.3154f), new Vector3(38.3970f, .33f, -145.6256f),
-                new Vector3(23.0541f, .33f, 7.4764f) }) },
-            { "epic-canopy-borough", (new Vector3(22.320f, .33f, 67.678f), new[] {
+                new Vector3(23.0541f, .33f, 7.4764f)) },
+            { "epic-canopy-borough", PinCity("epic-canopy-borough", new Vector3(22.320f, .33f, 67.678f),
                 new Vector3(39.0219f, .33f, 163.2028f), new Vector3(-148.0932f, .33f, 85.4020f),
-                new Vector3(-54.5356f, .33f, -132.4404f) }) }
+                new Vector3(-54.5356f, .33f, -132.4404f)) },
+            { "castle", new PinnedRoutes(OriginalCatalogSource,
+                "Shared survivor collision body/Candy Physics Block(Clone) [survivor surface]", new Vector3(4.449f, 59.899f, 4.468f),
+                ("far", new Vector3(6.4350f, 59.9030f, 2.1450f), 20261207, 5, 25)) },
+            { "MapDrafterEvan2", new PinnedRoutes(OriginalCatalogSource,
+                "Shared survivor collision body/MagneticCubePlaceholder(Clone) [survivor surface]", new Vector3(-13, 28, -13),
+                ("middle", new Vector3(-12.7500f, 28, -6.7500f), 20261203, 2, 30),
+                ("far", new Vector3(-8.2500f, 28, -6.7500f), 20261204, 3, 30)) },
+            { "sparse-crown-study", new PinnedRoutes(OriginalCatalogSource,
+                "Shared survivor collision body/CastleBlock(Clone) [survivor surface]", new Vector3(.006f, 18.995f, -13.997f),
+                ("near", new Vector3(3.7750f, 18.9957f, -14.3375f), 20261202, 1, 30),
+                ("middle", new Vector3(6.2917f, 18.9963f, -14.3375f), 20261203, 2, 30),
+                ("far", new Vector3(8.8083f, 18.9969f, -14.3375f), 20261204, 3, 30)) },
+            { CollapseReplayMap, new PinnedRoutes("e29bdeb4c0cb0041ef6d8c9b06b8899b30432768",
+                "Concept_collapse-created-route(Clone)/Concept island geometry/Continuous island and outer bypass", new Vector3(-12, .4f, 7),
+                ("far", new Vector3(9.375f, .4f, -6.875f), 20261207, 6, 40)) }
         };
 
-        static bool TryPinnedCityRoute(out (Vector3 origin, Vector3[] destinations) route) =>
-            PinnedCityRoutes.TryGetValue(selected.id, out route);
+        static PinnedRoutes PinCity(string map, Vector3 origin, Vector3 near, Vector3 middle, Vector3 far) =>
+            new PinnedRoutes(PinnedCitySource, $"Mode_{map}(Clone)/Shore matched continuous city terrain", origin,
+                ("near", near, Seed, 0, 9), ("middle", middle, Seed + 1, 0, 9), ("far", far, Seed + 2, 0, 9));
 
         static bool TryPinnedOrigin(string kind, out Vector3 origin)
         {
             origin = default;
-            if (!LongActorReplay || kind != extendedActorOrigin) return false;
-            if (IsCollapseReplay)
-            {
-                origin = CollapseReplayOrigin;
-                return true;
-            }
-            if (!TryPinnedCityRoute(out var city)) return false;
-            origin = city.origin;
+            if (!LongActorReplay || kind != extendedActorOrigin || !PinnedReplays.TryGetValue(selected.id, out var pinned))
+                return false;
+            origin = pinned.origin;
             return true;
         }
 
         sealed class ActorTrial
         {
             public string originKind, stratum;
-            public int destination, hops, seed;
+            public int destination, hops, seed, serial;
             public Collider originSupport;
             public Vector3 origin;
             public SupportPose originPose;
@@ -155,22 +181,29 @@ namespace DeadlyJenga.DevTools.Editor
                 Append($"ACTOR UNRESOLVED {selected.id} {originKind}: no disjoint sampled destination from this spawn.");
                 return;
             }
-            var selectedDestinations = new HashSet<int>();
-            bool usePinned = TryPinnedCityRoute(out var pinned) && LongActorReplay && originKind == extendedActorOrigin;
-            bool useCollapse = IsCollapseReplay && originKind == extendedActorOrigin;
-            for (int stratum = 0; stratum < RouteStrata.Length; stratum++)
+            int firstTrial = Trials.Count;
+            if (LongActorReplay && originKind == extendedActorOrigin && PinnedReplays.TryGetValue(selected.id, out var pinned))
             {
-                var choice = RouteStrata[stratum];
-                if (useCollapse && choice.name != extendedActorStratum) continue;
-                int destination = candidates[Mathf.RoundToInt((candidates.Length - 1) * choice.fraction)];
-                if (usePinned)
-                    destination = LocatePinnedTarget(candidates, pinned.destinations[stratum], choice.name,
-                        $"Mode_{selected.id}(Clone)/Shore matched continuous city terrain", PinnedCitySource);
-                else if (useCollapse)
-                    destination = LocatePinnedTarget(candidates, CollapseReplayGoal, choice.name,
-                        "Concept_collapse-created-route(Clone)/Concept island geometry/Continuous island and outer bypass", CollapseReplaySource);
-                if (destination < 0) continue;
-                if (!selectedDestinations.Add(destination)) continue;
+                foreach (var target in pinned.targets)
+                {
+                    if (SingleLongActorReplay && target.name != extendedActorStratum) continue;
+                    int destination = LocatePinnedTarget(candidates, target.feet, target.name, pinned.support, pinned.source);
+                    if (destination >= 0) AddTrial(target.name, destination, target.seed, target.minimumSeconds, target.serial);
+                }
+            }
+            else
+            {
+                var selectedDestinations = new HashSet<int>();
+                foreach (var choice in RouteStrata)
+                {
+                    int destination = candidates[Mathf.RoundToInt((candidates.Length - 1) * choice.fraction)];
+                    if (selectedDestinations.Add(destination)) AddTrial(choice.name, destination, Seed + Trials.Count, 9);
+                }
+            }
+            Append($"ACTOR PLAN {selected.id} {originKind} sampledDestinations={Trials.Count - firstTrial}/{candidates.Length} waterHeight={world.WaterHeight(origin.point):F3}.");
+
+            void AddTrial(string stratum, int destination, int seed, float minimumSeconds, int serial = 0)
+            {
                 var path = new List<int>();
                 for (int stepNode = destination; stepNode >= 0; stepNode = parent[stepNode]) path.Add(stepNode);
                 path.Reverse();
@@ -181,13 +214,11 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     originKind = originKind, originSupport = origin.collider, origin = origin.point,
                     originPose = movingActorCases ? new SupportPose(origin.collider, origin.point) : default,
-                    stratum = choice.name, destination = destination, hops = hops[destination],
-                    seed = useCollapse ? CollapseReplaySeed : Seed + (usePinned ? stratum : Trials.Count),
-                    seconds = Mathf.Max(useCollapse ? CollapseReplayMinSeconds : 9, 5 + distance * 1.7f / walkSpeed),
+                    stratum = stratum, destination = destination, hops = hops[destination], seed = seed, serial = serial,
+                    seconds = Mathf.Max(minimumSeconds, 5 + distance * 1.7f / walkSpeed),
                     sampledPath = string.Join(">", path)
                 });
             }
-            Append($"ACTOR PLAN {selected.id} {originKind} sampledDestinations={selectedDestinations.Count}/{candidates.Length} waterHeight={world.WaterHeight(origin.point):F3}.");
         }
 
         static int LocatePinnedTarget(int[] reachable, Vector3 position, string stratum, string support, string source)
@@ -209,11 +240,11 @@ namespace DeadlyJenga.DevTools.Editor
             if (exhaustiveSelection != null) PrepareExhaustiveWindow();
             if (LongActorReplay)
             {
-                bool pinned = IsCollapseReplay || TryPinnedCityRoute(out _);
+                bool pinned = PinnedReplays.TryGetValue(selected.id, out var replays);
                 Trials.RemoveAll(trial => trial.originKind != extendedActorOrigin || (!pinned && trial.seconds <= ActorSimLimitSeconds) ||
                     (SingleLongActorReplay && trial.stratum != extendedActorStratum));
                 Append($"LONG ACTOR PLAN {selected.id} origin={extendedActorOrigin} replayCases={Trials.Count}");
-                int expected = SingleLongActorReplay ? 1 : RouteStrata.Length;
+                int expected = SingleLongActorReplay ? 1 : replays?.targets.Length ?? 0;
                 if (pinned && Trials.Count != expected)
                 {
                     Append($"LONG ACTOR UNRESOLVED {selected.id}: missing {expected - Trials.Count}/{expected} requested pinned routes.");
@@ -265,13 +296,25 @@ namespace DeadlyJenga.DevTools.Editor
                         : "Observed spawn or destination support moved or was obstructed after sampling.");
                     return;
                 }
+                var population = actorSession.Bots();
+                if (trial.serial > 0)
+                {
+                    if (PopulationSerial?.FieldType != typeof(int) || population.Count != 0)
+                    {
+                        RecordActorTrial("unresolved", "Cannot reproduce the original actor spawn serial in an empty test population.");
+                        return;
+                    }
+                    PopulationSerial.SetValue(population, trial.serial - 1);
+                }
                 UnityEngine.Random.InitState(trial.seed);
-                runner = actorSession.Bots().SpawnBot();
+                runner = population.SpawnBot();
                 if (!runner)
                 {
                     RecordActorTrial("unresolved", "Real survivor population could not spawn a bot.");
                     return;
                 }
+                if (trial.serial > 0)
+                    Append(FormattableString.Invariant($"LONG ACTOR INSTANCE {selected.id}/{trial.originKind}/{trial.stratum} reconstructedOriginalSerial={trial.serial} liveSerial={PopulationSerial.GetValue(population)} rngSeed={trial.seed} brainSeed={runner.Seed:F3}"));
                 runner.Motor.InputSuspended = true;
                 runner.Motor.Teleport(originFeet + Vector3.up * Mathf.Max(.035f, skin), Quaternion.identity);
                 initialRespawns = runner.Respawns;
