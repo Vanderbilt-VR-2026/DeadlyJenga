@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using DeadlyJenga.Core;
 using UnityEngine;
 
 namespace DeadlyJenga.CastlePrototype
