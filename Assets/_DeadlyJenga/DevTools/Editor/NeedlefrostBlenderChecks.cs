@@ -194,6 +194,7 @@ namespace DeadlyJenga.DevTools.Editor
                 for (until = Time.realtimeSinceStartup + 12; !PlayingCoast() && Time.realtimeSinceStartup < until;)
                     yield return null;
                 Check(PlayingCoast(), "Ice Castle coast is playing through the match audio engine");
+                yield return ActionSounds(map, session.Player as CastleSurvivor);
                 yield break;
             }
             camera = new GameObject("Needlefrost check camera").AddComponent<Camera>();
@@ -654,6 +655,48 @@ namespace DeadlyJenga.DevTools.Editor
             var piece = hit && info.rigidbody ? info.rigidbody.GetComponent<NeedlefrostPiece>() : null;
             name = piece ? piece.name : hit ? info.collider.name : "nothing";
             return piece && info.normal.y > .7f;
+        }
+
+        static IEnumerator ActionSounds(CastleGenerator map, CastleSurvivor motor)
+        {
+            Check(motor, "Ice Castle action sounds have a survivor listener");
+            var castle = map.BlenderCastle;
+            var heard = new HashSet<AudioClip>();
+            void Record(CandyAudio.CandySound id, AudioClip clip) => heard.Add(clip);
+            bool Heard(CandyAudio.IceCastleAmbience.Action action) =>
+                heard.Contains(CandyAudio.IceCastleAmbience.DescribeAction(action).variants[0]);
+            CandyAudio.CandyAudioEngine.SoundPlayed += Record;
+            GameObject probe = null;
+            try
+            {
+                motor.Place(castle.transform.TransformPoint(new Vector3(-93,7,8)), Quaternion.identity);
+                yield return Wait(34);
+                Soft(Heard(CandyAudio.IceCastleAmbience.Action.Sail), "Spatial sail gust reached the listener at link bridge");
+                Soft(Heard(CandyAudio.IceCastleAmbience.Action.Rope), "Spatial rigging response reached the listener at link bridge");
+                yield return Walk(castle, motor, "grand stair audio", new Vector3(0,3.65f,-45.25f), new Vector3(0,14,-16.65f));
+                Soft(Heard(CandyAudio.IceCastleAmbience.Action.Stair), "Grounded traversal played the frosted footstep");
+
+                // Drop a copy of the real slab hull in clear water to exercise the production water-entry observer.
+                var source = castle.GetComponentsInChildren<Rigidbody>().First(b => b.name.EndsWith(" • Slab", StringComparison.Ordinal));
+                var original = source.GetComponentInChildren<MeshCollider>();
+                probe = new GameObject(source.name);
+                probe.transform.position = castle.transform.TransformPoint(new Vector3(10,14,-65));
+                var body = probe.AddComponent<Rigidbody>();
+                body.isKinematic = true;
+                var hull = probe.AddComponent<MeshCollider>();
+                hull.sharedMesh = original.sharedMesh;
+                hull.convex = true;
+                probe.AddComponent<CandyAudio.CandyBlockAudio>();
+                yield return Wait(1.4f);
+                body.isKinematic = false;
+                yield return Wait(4);
+                Soft(Heard(CandyAudio.IceCastleAmbience.Action.Slab), "Falling slab hull crossed the waterline and played its splash");
+            }
+            finally
+            {
+                CandyAudio.CandyAudioEngine.SoundPlayed -= Record;
+                if (probe) Object.Destroy(probe);
+            }
         }
 
         static IEnumerator Walk(NeedlefrostBlenderCastle castle, CastleSurvivor motor, string route, Vector3 start, Vector3 goal)

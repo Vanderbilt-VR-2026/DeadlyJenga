@@ -6,6 +6,24 @@ namespace DeadlyJenga.CandyAudio
     {
         public static readonly string[] Layers = { "FloeCoast", "BlueGrotto", "PalaceGlass" };
         static readonly CandyAudioCue[] defaults = new CandyAudioCue[3];
+        public enum Action { Sail, Rope, Stair, Slab }
+        static readonly string[] clips = { "BrigCanvas", "BrigRope", "FrostedStep", "SlabSplash" };
+        static readonly CandyAudioCue[] actions = new CandyAudioCue[clips.Length];
+
+        public static CandyAudioCue DescribeAction(Action action)
+        {
+            int i = (int)action;
+            if (actions[i] != null) return actions[i];
+            bool ship = action == Action.Sail || action == Action.Rope;
+            return actions[i] = new CandyAudioCue {
+                sound = CandySignatureSounds.Id("ice-castle/" + clips[i]),
+                variants = new[] { Resources.Load<AudioClip>("CandyAudio/IceCastle/" + clips[i]) },
+                bus = ship ? CandyBus.Ambience : action == Action.Stair ? CandyBus.Character : CandyBus.World,
+                volume = ship ? .68f : .85f, priority = ship ? 160 : 100, pitch = Vector2.one,
+                minDistance = ship ? 5 : 2, maxDistance = action == Action.Slab ? 65 : ship ? 45 : 22,
+                maxVoices = ship ? 1 : 4, cooldown = action == Action.Stair ? .12f : .3f
+            };
+        }
 
         public static CandyAudioCue Describe(int index)
         {

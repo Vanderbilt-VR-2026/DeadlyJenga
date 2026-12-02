@@ -57,6 +57,17 @@ namespace DeadlyJenga.CandyAudio.Editor
                     title = polarTitles[i], category = "Maps / Ice Castle", symbol = "IceCastleAmbience.Mix",
                     trigger = polarTriggers[i], fallback = () => IceCastleAmbience.Describe(layer) });
             }
+            string[] actionTitles = { "Brig canvas fills", "Brig rigging takes load", "Frosted stair step", "Coastal slab enters water" };
+            string[] actionTriggers = { "Periodic local gust at the imported sail.", "Rigging strains shortly after a sail gust.",
+                "Grounded stride on an imported stair step or frosted tread.", "A falling glacier slab crosses the waterline." };
+            foreach (IceCastleAmbience.Action action in Enum.GetValues(typeof(IceCastleAmbience.Action)))
+            {
+                var cue = IceCastleAmbience.DescribeAction(action);
+                entries.Add(new CandySoundEntry { id = cue.sound, title = actionTitles[(int)action], category = "Maps / Ice Castle",
+                    symbol = action == IceCastleAmbience.Action.Stair ? "CandyPlayerAudio.LateUpdate" :
+                        action == IceCastleAmbience.Action.Slab ? "CandyAudioWorld.Splash" : "CandyAudioWorld.ShipSounds",
+                    trigger = actionTriggers[(int)action], fallback = () => cue });
+            }
             foreach (EquipmentKind kind in Enum.GetValues(typeof(EquipmentKind)))
             {
                 if (kind <= EquipmentKind.PoweredArmor || kind == EquipmentKind.FlyingHand) continue;
