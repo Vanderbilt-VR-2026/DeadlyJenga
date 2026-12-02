@@ -32,6 +32,9 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 DisasterStates.Active.Add(state);Tracked.Waves.Add(wave);
                 state.frame=new DisasterFrame{kind="Fire",blocks=new[]{0}};BotHazardRisk.Reset();
                 Check(BotHazardRisk.Cost(block.transform.position)>0&&BotHazardRisk.Cost(new Vector3(-20,2,-20))==0,"Burning block cells penalize nearby footing, not distant safe platforms");
+                Check(BotHazardRisk.Cost(block.transform.position-Vector3.up*2.2f)>0 &&
+                    BotHazardRisk.Cost(block.transform.position-Vector3.up*3f)==0,
+                    "Fire touching the standing survivor overhead is distinguished from a clear underpass");
                 var neighboringFooting=block.transform.position+Vector3.right*1.7f;
                 Check(BotHazardRisk.Cost(neighboringFooting)==0 &&
                     BotHazardRisk.Cost(block.transform.position+Vector3.right*.75f)>0,

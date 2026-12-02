@@ -168,7 +168,7 @@ namespace DeadlyJenga.DevTools.Editor
             switch(mode)
             {
                 case GameModeKind.Demo:return session.Bots().Bots.Any(b=>b.TravelDistance>4);
-                case GameModeKind.Survival:return (!request.liveFire || fireEscaped && fireActor && fireActor.Motor.Alive && fireActor.Respawns==0) && (!request.liveWave || waveEnded && escapedWave.Any(bot=>bot && bot.Motor.Alive && bot.Respawns==0 &&
+                case GameModeKind.Survival:return (!request.liveFire || fireRecovered && fireActor && fireActor.Motor.Alive && fireActor.Respawns==0) && (!request.liveWave || waveEnded && escapedWave.Any(bot=>bot && bot.Motor.Alive && bot.Respawns==0 &&
                     (!request.waveAtSpawnHeight || waveTrials[bot].ReducedPeak && !waveCohort.Values.Any(member=>member.LeftDryGround)))) &&
                     frame.players.Any(p=>p.bot&&p.alive&&p.survivalSeconds>=20);
                 case GameModeKind.KingOfHill:return maxHill>=1;
@@ -240,8 +240,8 @@ namespace DeadlyJenga.DevTools.Editor
             damaged.Clear();actionNames.Clear();
             if(request.liveFire)
             {
-                fireActor=null;fireSource=null;fireIndex=-1;fireCommand=fireEscaped=firePushed=false;
-                fireClearSince=-1;nextFireSample=0;
+                fireActor=null;fireSource=null;fireIndex=-1;fireCommand=fireEscaped=fireRecovered=firePushed=false;
+                fireClearSince=-1;lastFireDamageAt=-1;nextFireSample=0;
                 if(!session.Modes.Rules.deathEnabled)throw new InvalidOperationException("Fire trial requires ordinary death rules.");
             }
             if(request.liveWave)
@@ -258,8 +258,8 @@ namespace DeadlyJenga.DevTools.Editor
         static FireHazard fireSource;
         static int fireIndex;
         static Vector3 fireStart;
-        static bool fireCommand,fireEscaped,firePushed;
-        static float fireClearSince,nextFireSample;
+        static bool fireCommand,fireEscaped,fireRecovered,firePushed;
+        static float fireClearSince,lastFireDamageAt,nextFireSample;
 
         static void OnFirePush(GameObject who,Vector3 force)
         {
@@ -268,7 +268,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void ObserveFire()
         {
-            if(fireEscaped || Time.time-began<3 || Time.time<nextFireSample)return;
+            if(Time.time-began<3 || Time.time<nextFireSample)return;
             nextFireSample=Time.time+.1f;
             if(fireIndex<0)
             {
@@ -292,7 +292,17 @@ namespace DeadlyJenga.DevTools.Editor
                 if(!fireActor && Time.time-began>15)throw new InvalidOperationException("No surviving grounded bot on an indexed block.");
                 return;
             }
-            if(!fireActor || !fireActor.Motor.Alive || fireActor.Respawns!=0)throw new InvalidOperationException("Original actor died before escaping the fire.");
+            if(!fireActor || !fireActor.Motor.Alive || fireActor.Respawns!=0)
+                throw new InvalidOperationException("Original actor died during the spreading fire.");
+            if(fireEscaped)
+            {
+                // A safe landing can ignite after the first escape. Observe continuing damage and footing.
+                bool safe=BotHazardRisk.Cost(fireActor.transform.position)<1;
+                if(!safe)fireClearSince=-1;
+                else if(fireClearSince<0)fireClearSince=Time.time;
+                fireRecovered=safe && fireActor.Motor.Grounded && Time.time-Mathf.Max(fireClearSince,lastFireDamageAt)>=5;
+                return;
+            }
             var frame=fireSource ? fireSource.Capture() : null;
             if(frame?.blocks==null || Array.IndexOf(frame.blocks,fireIndex)<0)
                 throw new InvalidOperationException("Original support stopped burning before witnessed escape.");
@@ -305,7 +315,7 @@ namespace DeadlyJenga.DevTools.Editor
             if(!clear){fireClearSince=-1;return;}
             if(fireClearSince<0)fireClearSince=Time.time;
             if(Time.time-fireClearSince<1)return;
-            fireEscaped=true;
+            fireEscaped=true;fireClearSince=Time.time;
             File.AppendAllText(Report,$"FIRE escaped under motor control; start={fireStart:F2} grounded={feet:F2} elapsed={Time.time-began:F2} original block still burning.\n");
         }
 
@@ -499,7 +509,16 @@ namespace DeadlyJenga.DevTools.Editor
             if((type==LogType.Error||type==LogType.Exception||type==LogType.Assert)&&(message.StartsWith("Bot objective contract failed")||stack.Contains("Assets/_DeadlyJenga")||stack.Contains("Assets\\_DeadlyJenga")))
             {runtimeErrors++;File.AppendAllText(Report,"RUNTIME ERROR "+message+"\n");}
         }
-        static void OnDamage(GameObject who,float amount){if(who&&who.GetComponent<IModeActor>()?.IsBot==true){damage++;damaged.Add(who.GetInstanceID());}}
+        static void OnDamage(GameObject who,float amount)
+        {
+            if(!who || who.GetComponent<IModeActor>()?.IsBot!=true)return;
+            damage++;damaged.Add(who.GetInstanceID());
+            if(request.liveFire && fireActor && who==fireActor.gameObject && amount>0)
+            {
+                lastFireDamageAt=Time.time;
+                fireRecovered=false;
+            }
+        }
         static void OnEliminated(GameObject who,GameObject source){if(who&&who.GetComponent<IModeActor>()?.IsBot==true&&source&&source.GetComponent<IModeActor>()?.IsBot==true)botKills++;}
         static string F(float value)=>value.ToString("F3",CultureInfo.InvariantCulture);
         static void Finish()

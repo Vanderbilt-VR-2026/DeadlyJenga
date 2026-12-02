@@ -166,7 +166,13 @@ namespace DeadlyJenga.CastleBots
                     foreach(int index in frame.blocks)
                     {
                         if(index<0||index>=world.Blocks.Count)continue;var body=world.Blocks[index];if(!body || !body.gameObject.activeInHierarchy)continue;
-                        var collider=body.GetComponent<Collider>();if(!collider || !collider.enabled)continue;var b=collider.bounds;b.Expand(1.2f);Add(b,8,true);
+                        var collider=body.GetComponent<Collider>();if(!collider || !collider.enabled)continue;
+                        var bounds=collider.bounds;
+                        bounds.Expand(1.2f);
+                        // Queries use feet. An overhead flame can touch a standing survivor's head.
+                        const float standingHeight=1.7f, fireContact=.3f, existingMargin=.6f;
+                        bounds.SetMinMax(bounds.min-Vector3.up*(standingHeight+fireContact-existingMargin),bounds.max);
+                        Add(bounds,8,true);
                     }
                 else if(frame.kind=="Tornado")tornadoes.Add(frame);
                 else if((frame.kind=="FlyingDragon"||frame.kind=="DragonAttack") && frame.points?.Length >= 2)
