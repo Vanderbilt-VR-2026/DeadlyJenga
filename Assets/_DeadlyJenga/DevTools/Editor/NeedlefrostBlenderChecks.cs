@@ -38,9 +38,10 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunUpperBearing() => StartFixture(standOnly: false, upperBearing: true);
 
         public static void RunMoonlitArt() => StartFixture(standOnly: false, artOnly: true);
+        public static void RunScore() => StartFixture(standOnly: false, scoreOnly: true);
         public static void RunSoundscape() => StartFixture(standOnly: false, soundOnly: true);
 
-        static void StartFixture(bool standOnly, bool upperBearing = false, bool artOnly = false, bool soundOnly = false)
+        static void StartFixture(bool standOnly, bool upperBearing = false, bool artOnly = false, bool soundOnly = false, bool scoreOnly = false)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Start in Edit Mode");
             Directory.CreateDirectory(Folder);
@@ -50,6 +51,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key + "UpperBearing", upperBearing);
             SessionState.SetBool(Key + "MoonlitArt", artOnly);
             SessionState.SetBool(Key + "Soundscape", soundOnly);
+            SessionState.SetBool(Key + "Score", scoreOnly);
             SessionState.SetBool(Key + "FromLobby", MatchSetup.FromLobby);
             SessionState.SetBool(Key + "Local", MatchSetup.StartLocalSession);
             MatchSetup.StartLocalSession = false;
@@ -180,6 +182,27 @@ namespace DeadlyJenga.DevTools.Editor
             for (until = Time.realtimeSinceStartup + 60; session.Modes.Frame.phase != RoundPhase.Playing && Time.realtimeSinceStartup < until;) yield return null;
             Check(session.Modes.Frame.phase == RoundPhase.Playing, $"A real {session.Modes.Rules.mode} round is playing");
             session.SetMenu(false); if (session.Social != null) session.Social.VoiceEnabled = false;
+            if (SessionState.GetBool(Key + "Score", false))
+            {
+                var score = CandyAudio.IceCastleAmbience.Score;
+                var clip = score.variants[0];
+                Check(clip && Mathf.Abs(clip.length - 158.91f) < .1f && score.bus == CandyAudio.CandyBus.Music,
+                    "Full Frost Race recording imported on the Music bus");
+                AudioSource[] Playing() => CandyAudio.CandyAudioEngine.Instance.GetComponentsInChildren<AudioSource>()
+                    .Where(source => source.clip == clip && source.isPlaying).ToArray();
+                for (until = Time.realtimeSinceStartup + 15; Playing().Length == 0 && Time.realtimeSinceStartup < until;)
+                    yield return null;
+                var voice = Playing().Single();
+                Check(voice.loop && voice.spatialBlend == 0 && voice.time < 20, "One local score plays from the opening");
+                float position = voice.time;
+                yield return Wait(1);
+                Check(voice.time > position, "Frost Race playback advances");
+                session.Modes.ReturnToLobby();
+                for (until = Time.realtimeSinceStartup + 40; (!IslandLobby.Current || Playing().Length > 0) && Time.realtimeSinceStartup < until;)
+                    yield return null;
+                Check(IslandLobby.Current && Playing().Length == 0, "Returning to Lobby releases Frost Race");
+                yield break;
+            }
             if (SessionState.GetBool(Key + "Soundscape", false))
             {
                 for (int i = 0; i < CandyAudio.IceCastleAmbience.Layers.Length; i++)

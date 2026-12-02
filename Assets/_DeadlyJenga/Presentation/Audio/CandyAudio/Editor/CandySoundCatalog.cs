@@ -47,6 +47,10 @@ namespace DeadlyJenga.CandyAudio.Editor
             AddDirect(entries, CandyDirectAudio.Gulls, "Marina gull calls", "Map ambience / Marina", "MarinaGullAmbience",
                 "Marina-only calls from four positions. First call after 5 seconds, then roughly every 13–21 seconds while the local player is in the lobby.", "CandyAudio/MarinaGullCalls");
 
+            entries.Add(new CandySoundEntry { id = CandySignatureSounds.Id("ice-castle/FrostRace"),
+                title = "Frost Race (full score)", category = "Maps / Ice Castle", symbol = "CandyAudioWorld.Update",
+                trigger = "Starts at the opening in an Ice Castle match and repeats on the Music bus.",
+                fallback = () => IceCastleAmbience.Score });
             string[] polarTitles = { "Floe coast", "Blue grotto", "Palace glass" };
             string[] polarTriggers = { "Wind and surf recede under cover and carry further near the two water channels.",
                 "Retired grotto audition. Manual preview only.", "Retired palace audition. Manual preview only." };

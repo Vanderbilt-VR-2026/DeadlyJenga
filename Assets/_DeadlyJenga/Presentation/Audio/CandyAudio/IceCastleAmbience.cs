@@ -6,6 +6,13 @@ namespace DeadlyJenga.CandyAudio
     {
         public static readonly string[] Layers = { "FloeCoast", "BlueGrotto", "PalaceGlass" };
         static readonly CandyAudioCue[] defaults = new CandyAudioCue[3];
+        static CandyAudioCue score;
+        public static CandyAudioCue Score => score ??= new CandyAudioCue {
+            sound = CandySignatureSounds.Id("ice-castle/FrostRace"),
+            variants = new[] { Resources.Load<AudioClip>("CandyAudio/IceCastle/FrostRace") },
+            bus = CandyBus.Music, loop = true, priority = 90, pitch = Vector2.one, maxVoices = 1
+        };
+
         public enum Action { Sail, Rope, Stair, Slab }
         static readonly string[] clips = { "BrigCanvas", "BrigRope", "FrostedStep", "SlabSplash" };
         static readonly CandyAudioCue[] actions = new CandyAudioCue[clips.Length];

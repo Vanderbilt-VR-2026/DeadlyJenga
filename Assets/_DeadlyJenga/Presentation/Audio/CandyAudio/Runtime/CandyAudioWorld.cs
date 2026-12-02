@@ -81,7 +81,17 @@ namespace DeadlyJenga.CandyAudio
                 float surf=CalderaSoundscape.Active?0:Mathf.Lerp(.65f,.16f,Mathf.Clamp01(height/45));
                 engine.Loop(CandySound.Surf,engine.Listener,surf,true,1,(1-exposure)*.6f);
             }
-            if(musicEnabled&&!CandyHomeMusic.Active&&!CandyLobbyMusic.Active)engine.Loop(CandySound.Music,transform,Mathf.Lerp(1,.78f,tension),true);
+            if (musicEnabled && !CandyHomeMusic.Active && !CandyLobbyMusic.Active)
+            {
+                float level = Mathf.Lerp(1, .78f, tension);
+                if (PolarActive)
+                {
+                    var score = IceCastleAmbience.Score;
+                    if (engine.TryGetCue(score.sound, out var authored)) score = authored;
+                    engine.LoopCue(score, polarMap.transform, level, local: true, startAtBeginning: true);
+                }
+                else engine.Loop(CandySound.Music, transform, level, true);
+            }
             tension=Mathf.MoveTowards(tension,0,Time.deltaTime*.1f);
         }
         public void Lean(Vector3 position,float amount)
