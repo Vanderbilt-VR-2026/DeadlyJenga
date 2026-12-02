@@ -623,8 +623,14 @@ namespace DeadlyJenga.CandyPlayers
             {
                 var crystal = assembly.parent.Find(names[i + 2]);
                 // The cell energizes each socket as it seats. Grow from the crystal's base.
-                float growth = reloading ? Ease(.62f + i * .047f, .77f + i * .047f, phase) : 1;
-                bool visible = reloading ? growth > .001f : i < lit;
+                float growth = i < lit ? 1f : 0f;
+                if (reloading)
+                {
+                    float outgoing = growth * (1 - Ease(.06f, .38f, phase));
+                    float incoming = Ease(.62f + i * .047f, .77f + i * .047f, phase);
+                    growth = Mathf.Max(outgoing, incoming);
+                }
+                bool visible = growth > .001f;
                 crystal.gameObject.SetActive(visible);
                 crystal.localScale = Vector3.one;
                 crystal.localPosition = Vector3.zero;

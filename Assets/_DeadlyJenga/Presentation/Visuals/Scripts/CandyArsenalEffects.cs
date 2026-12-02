@@ -23,6 +23,7 @@ namespace DeadlyJenga.Presentation
             public EquipmentKind kind;
             public Transform model;
             public StormStroke stormCharge;
+            public WielderCurrent current;
             public LineRenderer heatLine;
             public Transform[] heatBars;
             public Transform coolingPose, coolBody, coolGlass;
@@ -94,6 +95,7 @@ namespace DeadlyJenga.Presentation
         {
             if (action.kind == EquipmentKind.LaserAxe)
             {
+                StormWielderAction(action);
                 if (action.action == EquipmentAction.Shot) PresentStormShot(action);
                 return;
             }
@@ -328,7 +330,11 @@ namespace DeadlyJenga.Presentation
                     UpdateBlasterVenting(effect, item);
                     continue;
                 }
-                if (item.kind == EquipmentKind.LaserAxe) UpdateStormCharge(effect, item);
+                if (item.kind == EquipmentKind.LaserAxe)
+                {
+                    UpdateStormCharge(effect, item);
+                    UpdateWielderCurrent(effect, item, match);
+                }
                 bool reload=item.drawn&&item.reloadRemaining>0;
                 bool shotHeat=UsesShotHeat(item.kind);
                 if(!shotHeat)
@@ -531,6 +537,7 @@ namespace DeadlyJenga.Presentation
         {
             if (effect.kind == EquipmentKind.Blaster) PresentBlasterHatch(effect, 0);
             if(effect.heatLine)Destroy(effect.heatLine.gameObject);
+            ReleaseWielderCurrent(effect.current);
             if (effect.stormCharge?.filter) Destroy(effect.stormCharge.filter.gameObject);
         }
 
