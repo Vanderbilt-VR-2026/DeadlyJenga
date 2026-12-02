@@ -257,7 +257,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void ModelChecks()
         {
-            File.AppendAllText(Report, "PHASE stable Edit Mode: transient documents only; no assets saved, commands dispatched or Services replaced.\n");
+            File.AppendAllText(Report, "PHASE stable Edit Mode: transient documents and disposable persistence assets; no gameplay commands dispatched or Services replaced.\n");
             var originalSession = Services.Session;
             var originalWorld = Services.World;
             var original = MenuStudioDefinition.CreateDefault();
@@ -297,6 +297,8 @@ namespace DeadlyJenga.DevTools.Editor
                 Reject(original, d => d.schemaVersion++, "Unknown schema version requires explicit migration");
                 Reject(original, d => d.controls.Single(c => c.bindingKey == "lobby.map.confirm").parentId = "details-actions", "Cross-context confirm binding rejected");
                 Reject(original, d => d.controls.Single(c => c.bindingKey == "studio.details.open").position = d.controls.Single(c => c.bindingKey == "lobby.map.confirm").position, "Ambiguous same-page actionable overlap rejected");
+                HeadingChecks(original);
+                PersistedDraftChecks();
                 var window = ScriptableObject.CreateInstance<MenuStudioWindow>();
                 try
                 {
@@ -340,6 +342,91 @@ namespace DeadlyJenga.DevTools.Editor
                 Undo.ClearUndo(original);
                 Object.DestroyImmediate(copy);
                 Object.DestroyImmediate(original);
+            }
+        }
+
+        static void HeadingChecks(MenuStudioDefinition source)
+        {
+            var overlapping = Clone(source);
+            GameObject preview = null;
+            try
+            {
+                var summary = overlapping.controls.Single(c => c.kind == "selection-summary");
+                summary.position = new Vector2(0, 320);
+                summary.size = new Vector2(500, 100);
+                Check(overlapping.Validate().Any(error => error.Contains("retained Details heading")), "Details heading rejects the reported overlapping summary");
+                preview = MenuStudioPreview.Build(source, null, "details-actions");
+                CheckDetailsHeading(preview.GetComponentsInChildren<Text>(true).Single(t => t.name == "Details heading"), "Isolated Details preview");
+            }
+            finally
+            {
+                if (preview) Object.DestroyImmediate(preview);
+                Object.DestroyImmediate(overlapping);
+            }
+        }
+
+        static void CheckDetailsHeading(Text label, string context)
+        {
+            var rect = label.rectTransform;
+            Check(label.text == "MAP DETAILS" && rect.anchoredPosition == new Vector2(0, 335) &&
+                rect.sizeDelta == new Vector2(1600, 56) && !label.raycastTarget, context + " has the retained heading and non-interactive geometry");
+        }
+
+        static void PersistedDraftChecks()
+        {
+            string assetPath = AssetDatabase.GenerateUniqueAssetPath("Assets/MenuStudioPilotCheckDraft.asset");
+            string picturePath = AssetDatabase.GenerateUniqueAssetPath("Assets/MenuStudioPilotCheckPicture.asset");
+            string fullAssetPath = Path.Combine(Root, assetPath);
+            MenuStudioWindow window = null;
+            try
+            {
+                var picture = new Texture2D(2, 2);
+                AssetDatabase.CreateAsset(picture, picturePath);
+                var source = MenuStudioDefinition.CreateDefault();
+                string confirmId = source.controls.Single(c => c.bindingKey == "lobby.map.confirm").id;
+                AssetDatabase.CreateAsset(source, assetPath);
+                AssetDatabase.SaveAssetIfDirty(source);
+                byte[] before = File.ReadAllBytes(fullAssetPath);
+
+                window = ScriptableObject.CreateInstance<MenuStudioWindow>();
+                window.SetDocument(source);
+                var draft = window.WorkingDraft;
+                var confirm = draft.controls.Single(c => c.id == confirmId);
+                Vector2 size = confirm.size;
+                confirm.size = new Vector2(-1, 80);
+                confirm.title = "INVALID DRAFT";
+                draft.enabledInLobby = true;
+                EditorUtility.SetDirty(draft);
+                Check(!EditorUtility.IsDirty(source) && !source.enabledInLobby && source.controls.Single(c => c.id == confirmId).size == size,
+                    "Invalid edits and draft opt-in do not touch the persisted source object");
+                Check(!window.TrySaveDraft(null, out _), "Invalid draft cannot be explicitly applied");
+                AssetDatabase.SaveAssetIfDirty(source);
+                Check(before.SequenceEqual(File.ReadAllBytes(fullAssetPath)), "An external save of the source cannot persist invalid draft edits");
+
+                confirm.size = size;
+                confirm.title = "SAVED PILOT CHECK";
+                draft.enabledInLobby = false;
+                confirm.picture = picture;
+                Check(window.TrySaveDraft(null, out _), "Valid draft explicitly saves to the same asset");
+                Check(!before.SequenceEqual(File.ReadAllBytes(fullAssetPath)), "Explicit save changed the persisted file");
+                Object.DestroyImmediate(window);
+                window = null;
+                AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+                var reimported = AssetDatabase.LoadAssetAtPath<MenuStudioDefinition>(assetPath);
+                window = ScriptableObject.CreateInstance<MenuStudioWindow>();
+                window.SetDocument(reimported);
+                var reopened = window.WorkingDraft;
+                var saved = reopened.controls.Single(c => c.id == confirmId);
+                Check(!reopened.enabledInLobby && saved.title == "SAVED PILOT CHECK" &&
+                    saved.bindingKey == "lobby.map.confirm" && saved.picture &&
+                    AssetDatabase.GetAssetPath(saved.picture) == picturePath,
+                    "Saved draft reopened after reimport with identity, binding, picture reference and opt-in intact");
+            }
+            finally
+            {
+                if (window) Object.DestroyImmediate(window);
+                if (AssetDatabase.LoadMainAssetAtPath(assetPath)) AssetDatabase.DeleteAsset(assetPath);
+                if (AssetDatabase.LoadMainAssetAtPath(picturePath)) AssetDatabase.DeleteAsset(picturePath);
             }
         }
 
@@ -473,6 +560,7 @@ namespace DeadlyJenga.DevTools.Editor
                     Aim(view, open, true);
                     Sync(view);
                     Check(view.MenuStudioDetailsOpen && opens == 1, "Production ray activates Details exactly once");
+                    CheckDetailsHeading(view.GetComponentsInChildren<Text>(true).Single(t => t.name == "Details heading" && t.gameObject.activeInHierarchy), "Live Lobby Details");
                     for (int i = 0; i < 3; i++) { Aim(view, open, false, true); yield return null; }
                     Check(opens == 1, "Held synthetic ray does not repeat the Details action");
                     Check((string)Field(view, "stagedSelectedMapId") == staged && details.SelectedMapId == committed, "Details preserves staged and committed map state");

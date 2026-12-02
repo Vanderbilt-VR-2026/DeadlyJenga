@@ -26,6 +26,8 @@ namespace DeadlyJenga.Presentation
     [CreateAssetMenu(menuName = "Deadly Jenga/Menu Studio/Map + Mode pilot")]
     public sealed class MenuStudioDefinition : ScriptableObject
     {
+        internal static readonly Rect DetailsHeadingBounds = new Rect(-800, 307, 1600, 56);
+
         public bool enabledInLobby;
         public int schemaVersion = 1;
         public List<MenuStudioControl> controls = new List<MenuStudioControl>();
@@ -106,6 +108,8 @@ namespace DeadlyJenga.Presentation
                     errors.Add(control.id + ": overlaps retained Deselect or Cancel.");
                 if (control.parentId == "details-actions" && bounds.Overlaps(new Rect(-210, -360, 420, 90)))
                     errors.Add(control.id + ": overlaps the required return control.");
+                if (control.parentId == "details-actions" && bounds.Overlaps(DetailsHeadingBounds))
+                    errors.Add(control.id + ": overlaps the retained Details heading.");
             }
             if (confirms != 1) errors.Add("Exactly one existing Confirm command is required.");
             for (int i = 0; i < controls.Count; i++)

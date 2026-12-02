@@ -12,6 +12,9 @@ namespace DeadlyJenga.DevTools.Editor
     public sealed class MenuStudioWindow : EditorWindow
     {
         [SerializeField] MenuStudioDefinition document;
+        [SerializeField] MenuStudioDefinition sourceAsset;
+        [SerializeField] string savedSource;
+        [SerializeField] string savedDraft;
         [SerializeField] string selectedId;
         [SerializeField] string page = "map-actions";
         string search = "", previewState = "normal";
@@ -36,7 +39,14 @@ namespace DeadlyJenga.DevTools.Editor
 
         public void SetDocument(MenuStudioDefinition value)
         {
-            document = value;
+            var replacement = value ? Instantiate(value) : MenuStudioDefinition.CreateDefault();
+            if (value) replacement.name = value.name;
+            replacement.hideFlags = HideFlags.HideInHierarchy | HideFlags.DontSaveInBuild;
+            DisposeDraft();
+            document = replacement;
+            sourceAsset = value && AssetDatabase.Contains(value) ? value : null;
+            savedSource = sourceAsset ? EditorJsonUtility.ToJson(sourceAsset) : null;
+            savedDraft = EditorJsonUtility.ToJson(document);
             selectedId = document && document.controls != null ? document.controls.FirstOrDefault(c => c != null)?.id : null;
             previewDirty = true;
             if (rootVisualElement.childCount > 0) Refresh();
@@ -44,7 +54,20 @@ namespace DeadlyJenga.DevTools.Editor
 
         void OnEnable() { minSize = new Vector2(1050, 680); Undo.undoRedoPerformed += OnUndo; }
         void OnDisable() { Undo.undoRedoPerformed -= OnUndo; DisposePreview(); }
+        void OnDestroy() => DisposeDraft();
         void OnUndo() { previewDirty = true; if (tree != null) Refresh(); }
+
+        internal MenuStudioDefinition WorkingDraft => document;
+
+        void DisposeDraft()
+        {
+            if (!document || AssetDatabase.Contains(document)) return;
+            Undo.ClearUndo(document);
+            DestroyImmediate(document);
+        }
+
+        bool CanReplaceDraft() => !document || EditorJsonUtility.ToJson(document) == savedDraft ||
+            EditorUtility.DisplayDialog("Discard unsaved draft?", "Save the draft first to keep your edits.", "Discard edits", "Keep editing");
 
         public void CreateGUI()
         {
@@ -60,15 +83,18 @@ namespace DeadlyJenga.DevTools.Editor
             header.Add(new Label("MENU STUDIO") { name = "studio-title" });
             header.Add(new Label("MAP + MODE  /  ISOLATED PILOT") { name = "studio-subtitle" });
             var toolbar = Row("studio-toolbar");
-            var asset = new ObjectField("Document") { objectType = typeof(MenuStudioDefinition), value = document, allowSceneObjects = false };
+            var asset = new ObjectField("Saved document") { objectType = typeof(MenuStudioDefinition), value = sourceAsset, allowSceneObjects = false };
             assetField = asset;
             asset.style.flexGrow = 1;
-            asset.RegisterValueChangedCallback(e => SetDocument(e.newValue as MenuStudioDefinition));
+            asset.RegisterValueChangedCallback(e =>
+            {
+                if (CanReplaceDraft()) SetDocument(e.newValue as MenuStudioDefinition);
+                else asset.SetValueWithoutNotify(sourceAsset);
+            });
             toolbar.Add(asset);
             toolbar.Add(ActionButton("New draft", () =>
             {
-                if (document && EditorUtility.IsDirty(document) && !EditorUtility.DisplayDialog("Start a new draft?", "The current draft has unsaved changes. Save it first if you want to keep them.", "Start new draft", "Keep editing")) return;
-                SetDocument(MenuStudioDefinition.CreateDefault()); CreateGUI();
+                if (CanReplaceDraft()) SetDocument(null);
             }));
             toolbar.Add(ActionButton("Save draft…", Save));
             toolbar.Add(ActionButton("Undo", Undo.PerformUndo));
@@ -76,7 +102,7 @@ namespace DeadlyJenga.DevTools.Editor
             toolbar.Add(ActionButton("Validate", Refresh));
             rootVisualElement.Add(header); rootVisualElement.Add(toolbar);
             var optIn = new Foldout { text = "Try this draft in Lobby — explicit opt-in", value = false };
-            optIn.Add(new HelpBox("Runtime loads only the asset named MapModePilot under a Resources/MenuStudio folder. Save your valid draft there explicitly, enable the checkbox below, then save and re-enter Lobby. Saving elsewhere keeps it as an authoring draft. No runtime asset is created by opening this window.", HelpBoxMessageType.Info));
+            optIn.Add(new HelpBox("To try this in Lobby, select the existing MapModePilot asset under Resources/MenuStudio. Enable the checkbox in the draft, save explicitly, then re-enter Lobby. Unity's global save does not apply Menu Studio drafts.", HelpBoxMessageType.Info));
             var enable = new Toggle("Enable this document in Lobby") { value = document && document.enabledInLobby };
             enableField = enable;
             enable.SetEnabled(!EditorApplication.isPlaying);
@@ -106,7 +132,7 @@ namespace DeadlyJenga.DevTools.Editor
             inspector = new ScrollView { name = "studio-inspector" };
             body.Add(left); body.Add(center); body.Add(inspector); rootVisualElement.Add(body);
             diagnostics = new ScrollView { name = "studio-validation" }; rootVisualElement.Add(diagnostics);
-            if (!document) SetDocument(MenuStudioDefinition.CreateDefault());
+            if (!document || AssetDatabase.Contains(document)) SetDocument(document);
             Refresh();
         }
 
@@ -121,9 +147,9 @@ namespace DeadlyJenga.DevTools.Editor
         void Refresh()
         {
             if (tree == null || !document) return;
-            assetField?.SetValueWithoutNotify(document);
+            assetField?.SetValueWithoutNotify(sourceAsset);
             enableField?.SetValueWithoutNotify(document.enabledInLobby);
-            if (pathField != null) pathField.text = AssetDatabase.Contains(document) ? "Current asset: " + AssetDatabase.GetAssetPath(document) : "Current document: unsaved draft. Save draft… chooses its destination.";
+            if (pathField != null) pathField.text = sourceAsset ? "Save destination: " + AssetDatabase.GetAssetPath(sourceAsset) : "New draft. Save draft… chooses its destination.";
             RefreshTree(); RefreshGraph(); RefreshInspector(); RefreshValidation(); previewDirty = true;
             preview.MarkDirtyRepaint();
         }
@@ -257,12 +283,51 @@ namespace DeadlyJenga.DevTools.Editor
         void Save()
         {
             if (!document) return;
-            if (document.Validate().Count > 0) { EditorUtility.DisplayDialog("Draft has validation errors", "Fix the issues shown below before saving this candidate.", "OK"); return; }
-            if (AssetDatabase.Contains(document)) { AssetDatabase.SaveAssetIfDirty(document); return; }
-            string path = EditorUtility.SaveFilePanelInProject("Save Menu Studio draft", "MapModePilot", "asset", "Saving a draft does not enable production. Runtime opt-in remains separate.");
-            if (string.IsNullOrEmpty(path)) return;
-            if (AssetDatabase.LoadMainAssetAtPath(path)) { EditorUtility.DisplayDialog("Asset already exists", "Choose a new asset name. Menu Studio never overwrites another draft.", "OK"); return; }
-            AssetDatabase.CreateAsset(document, path); AssetDatabase.SaveAssetIfDirty(document); CreateGUI();
+            string path = null;
+            if (!sourceAsset && document.Validate().Count == 0)
+            {
+                path = EditorUtility.SaveFilePanelInProject("Save Menu Studio draft", "MapModeDraft", "asset", "Choose a new asset for this draft.");
+                if (string.IsNullOrEmpty(path)) return;
+            }
+            if (!TrySaveDraft(path, out var error)) EditorUtility.DisplayDialog("Draft could not be saved", error, "OK");
+        }
+
+        internal bool TrySaveDraft(string newPath, out string error)
+        {
+            error = null;
+            if (!document || document.Validate().Count != 0)
+                error = "Fix the validation issues before saving.";
+            else if (sourceAsset && (EditorUtility.IsDirty(sourceAsset) || EditorJsonUtility.ToJson(sourceAsset) != savedSource))
+                error = "The saved document changed outside Menu Studio. Reopen it before applying a draft.";
+            else if (!sourceAsset && (string.IsNullOrEmpty(newPath) || AssetDatabase.LoadMainAssetAtPath(newPath) ||
+                System.IO.File.Exists(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Application.dataPath), newPath))))
+                error = "Choose a new asset path. Other documents cannot be overwritten.";
+            if (error != null) return false;
+
+            if (sourceAsset)
+            {
+                EditorUtility.CopySerializedManagedFieldsOnly(document, sourceAsset);
+                EditorUtility.SetDirty(sourceAsset);
+            }
+            else
+            {
+                var created = Instantiate(document);
+                created.name = System.IO.Path.GetFileNameWithoutExtension(newPath);
+                created.hideFlags = HideFlags.None;
+                try { AssetDatabase.CreateAsset(created, newPath); }
+                finally { if (!AssetDatabase.Contains(created)) DestroyImmediate(created); }
+                if (!created)
+                {
+                    error = "Unity could not create the draft asset.";
+                    return false;
+                }
+                sourceAsset = created;
+            }
+            AssetDatabase.SaveAssetIfDirty(sourceAsset);
+            savedSource = EditorJsonUtility.ToJson(sourceAsset);
+            savedDraft = EditorJsonUtility.ToJson(document);
+            if (tree != null) Refresh();
+            return true;
         }
 
         void DisposePreview()

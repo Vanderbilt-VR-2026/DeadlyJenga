@@ -39,6 +39,28 @@ namespace DeadlyJenga.Presentation
 
     public static class MenuStudioRenderer
     {
+        internal static Text AddDetailsHeading(Transform parent, Font font)
+        {
+            var heading = new GameObject("Details heading", typeof(RectTransform), typeof(Text));
+            heading.transform.SetParent(parent, false);
+            var label = heading.GetComponent<Text>();
+            var bounds = MenuStudioDefinition.DetailsHeadingBounds;
+            label.rectTransform.anchoredPosition = bounds.center;
+            label.rectTransform.sizeDelta = bounds.size;
+            label.text = "MAP DETAILS";
+            label.font = font;
+            label.fontSize = 40;
+            label.resizeTextForBestFit = true;
+            label.resizeTextMinSize = 20;
+            label.resizeTextMaxSize = 40;
+            label.alignment = TextAnchor.MiddleCenter;
+            label.horizontalOverflow = HorizontalWrapMode.Wrap;
+            label.verticalOverflow = VerticalWrapMode.Truncate;
+            label.color = new Color(.25f, .96f, .76f);
+            label.raycastTarget = false;
+            return label;
+        }
+
         public static void ApplyLayout(RectTransform rect, BoxCollider collider, Text label, MenuStudioControl control)
         {
             rect.anchoredPosition3D = new Vector3(control.position.x, control.position.y, 0);
@@ -73,8 +95,11 @@ namespace DeadlyJenga.Presentation
                 AddPreviewControl(root.transform, new MenuStudioControl { id = "retained-deselect", title = "DESELECT", position = new Vector2(-520, -315), size = new Vector2(240, 84) });
                 AddPreviewControl(root.transform, new MenuStudioControl { id = "retained-cancel", title = "CANCEL", position = new Vector2(-265, -315), size = new Vector2(240, 84) });
             }
-            else
+            else if (parentId == "details-actions")
+            {
+                MenuStudioRenderer.AddDetailsHeading(root.transform, PreviewFont());
                 AddPreviewControl(root.transform, new MenuStudioControl { id = "required-return", title = "BACK TO MAPS", position = new Vector2(0, -315), size = new Vector2(420, 90) });
+            }
             foreach (var control in document.controls.OrderBy(control => control.order))
             {
                 if (control.parentId != parentId) continue;
@@ -87,11 +112,13 @@ namespace DeadlyJenga.Presentation
             var go = new GameObject(control.id, typeof(RectTransform), typeof(Image)); go.transform.SetParent(parent, false);
             var face = go.GetComponent<Image>(); face.sprite = DeadlyJenga.CastlePrototype.CandyHudVisuals.Pill; face.type = Image.Type.Sliced; face.raycastTarget = false;
             var textGo = new GameObject("Title", typeof(RectTransform), typeof(Text)); textGo.transform.SetParent(go.transform, false);
-            var label = textGo.GetComponent<Text>(); label.font = Resources.Load<Font>("Fonts/Fredoka-Bold") ?? Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); label.raycastTarget = false;
+            var label = textGo.GetComponent<Text>(); label.font = PreviewFont(); label.raycastTarget = false;
             label.text = control.bindingKey == "studio.summary" ? control.title + " - SAMPLE MAP" : control.title;
             MenuStudioRenderer.ApplyLayout((RectTransform)go.transform, null, label, control);
             MenuStudioRenderer.Attach((RectTransform)go.transform, label, control);
         }
+
+        static Font PreviewFont() => Resources.Load<Font>("Fonts/Fredoka-Bold") ?? Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         public static void ApplyState(GameObject root, string state)
         {
             if (!root) return;

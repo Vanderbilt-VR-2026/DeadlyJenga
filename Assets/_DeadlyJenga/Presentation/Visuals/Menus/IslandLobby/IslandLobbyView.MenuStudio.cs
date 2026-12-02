@@ -71,8 +71,7 @@ namespace DeadlyJenga.CastlePrototype
 
             menuStudioDetails = CandyPanel(candySetupContent, "Menu Studio details page", 0, 0, 1800, 800, CandyInk);
             menuStudioObjects.Add(menuStudioDetails.gameObject);
-            var heading = CandyReadout(menuStudioDetails, "Details heading", "MAP DETAILS", 0, 335, 1600, 56, 40);
-            heading.color = CandyMint;
+            MenuStudioRenderer.AddDetailsHeading(menuStudioDetails, menuStudioConfirm.label.font);
             var back = CandyAdd(menuStudioDetails, "studio-details-close", () => "BACK TO MAPS", 0, -315, 420, 90,
                 () => SetMenuStudioDetails(false), () => true, () => menuStudioDetailsOpen && setupPage == "maps");
             menuStudioChoices.Add(back);
