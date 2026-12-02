@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using DeadlyJenga.CastleBots;
@@ -75,7 +76,7 @@ namespace DeadlyJenga.DevTools.Editor
                     {
                         File.AppendAllText(Report, "FAIL Play Mode stopped before the current case finished.\n");
                         SessionState.SetBool(Pending, false);
-                        EditorApplication.delayCall += () => EditorApplication.Exit(1);
+                        EditorApplication.delayCall += () => CompleteBatch(1);
                         return;
                     }
                     int next = SessionState.GetInt(IndexKey, 0) + 1;
@@ -89,7 +90,7 @@ namespace DeadlyJenga.DevTools.Editor
                         SessionState.SetBool(Pending, false);
                         int failures = SessionState.GetInt(FailureKey, 0);
                         File.AppendAllText(Report, $"\nCases={next}, failures={failures}. Review trace and independent route inventory before making broader traversal claims.\n");
-                        EditorApplication.delayCall += () => EditorApplication.Exit(failures == 0 ? 0 : 1);
+                        EditorApplication.delayCall += () => CompleteBatch(failures == 0 ? 0 : 1);
                     }
                 }
             };
@@ -99,7 +100,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             RequireIdleBatch();
             WriteInventory(Array.Empty<Route>());
-            EditorApplication.Exit(0);
+            CompleteBatch(0);
         }
 
         public static void RunPlanBatch()
@@ -136,8 +137,8 @@ namespace DeadlyJenga.DevTools.Editor
                     new Route { id = "tiki-lookouts-east-to-west", mapId = tiki, mapRelativeTo = "Collision",
                         evidence = lookoutEvidence, seed = 20261203, start = eastRamp,
                         legs = new[] { eastLookout, bridge, westLookout, westRamp } },
-                    new Route { id = "tiki-pier-out-and-back-carrier", mapId = tiki, mapRelativeTo = "Collision",
-                        evidence = pierEvidence, seed = 20261204, flagCarrier = true, start = pier,
+                    new Route { id = "tiki-pier-out-and-back", mapId = tiki, mapRelativeTo = "Collision",
+                        evidence = pierEvidence, seed = 20261204, start = pier,
                         legs = new[] { landing, pier } }
                 }
             };
@@ -200,6 +201,8 @@ namespace DeadlyJenga.DevTools.Editor
                     throw new ArgumentException("Every case needs an ID, independent geometry or player evidence, and at least one leg.");
                 if (!catalog.maps.Any(map => map != null && map.id == route.mapId && map.SupportsMode("demo")))
                     throw new ArgumentException($"Route {route.id} needs a catalog map that supports Demo.");
+                if (route.flagCarrier)
+                    throw new ArgumentException($"Route {route.id} requests flag carrying. This Demo fixture uses normal match rules; exercise actual flag possession in a CTF fixture.");
                 ValidateWaypoint(route.id, route.start);
                 Waypoint previous = route.start;
                 foreach (var goal in route.legs)
@@ -308,12 +311,11 @@ namespace DeadlyJenga.DevTools.Editor
             bot = session.Bots().SpawnBot();
             if (!bot) throw new InvalidOperationException("Survivor bot could not spawn.");
             bot.Motor.InputSuspended = true;
-            if (current.flagCarrier) bot.Motor.ConfigureActions(false, true, .65f, .55f);
             bot.Motor.Teleport(current.start.feet + Vector3.up * .035f, Quaternion.identity);
             initialRespawns = bot.Respawns;
             placed = true;
             ResetDeadline();
-            Log($"CASE {current.id} map={current.mapId} profile={(current.flagCarrier ? "flag-carrier motor" : "default")} world={Services.World.GetType().Name} seed={current.seed} evidence={current.evidence}");
+            Log($"CASE {current.id} map={current.mapId} profile=Demo world={Services.World.GetType().Name} seed={current.seed} evidence={current.evidence}");
         }
 
         static void ResolveLandmarks()
@@ -389,5 +391,11 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         static void Log(string text) => File.AppendAllText(Report, text + "\n");
+
+        static void CompleteBatch(int result)
+        {
+            if (string.IsNullOrEmpty(SessionState.GetString("DJWarm.id", ""))) EditorApplication.Exit(result);
+            else File.WriteAllText("Logs/Warm/exit.txt", result.ToString(CultureInfo.InvariantCulture));
+        }
     }
 }

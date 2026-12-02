@@ -232,7 +232,7 @@ namespace DeadlyJenga.CastleBots
             if(state.roleIssued&&state.kind==EquipmentKind.MurderSword)
             {
                 var delta=target.transform.position+Vector3.up*.6f-Motor.ViewPose.position;
-                bool striking=!Motor.CarryingFlag&&!Motor.Climbing&&!Motor.Vaulting&&Motor.Grounded&&BotCombatPolicy.InReach(Motor.ViewPose.position,target.transform.position+Vector3.up*.6f)&&!Physics.Raycast(Motor.ViewPose.position,delta.normalized,delta.magnitude,CombatMask|1,QueryTriggerInteraction.Ignore);
+                bool striking=!Motor.CarryingFlag&&!Motor.Climbing&&!Motor.Vaulting&&Motor.Grounded&&BotCombatPolicy.InReach(Motor.ViewPose.position,target.transform.position+Vector3.up*.6f)&&!Physics.Raycast(Motor.ViewPose.position,delta.normalized,delta.magnitude,CombatMask,QueryTriggerInteraction.Ignore);
                 if(striking&&!state.drawn)runtime.SetBotWeapon(gameObject,true,false);
                 else if(!striking)HolsterBotWeapon(state,"Conceal sword until striking distance");
                 return false;
@@ -264,7 +264,7 @@ namespace DeadlyJenga.CastleBots
                 }
                 var delta=sample-eye.position;
                 bool inView=delta.sqrMagnitude<16||Vector3.Dot(eye.rotation*Vector3.forward,delta.normalized)>-.15f;
-                bool visible=inView&&!Physics.Raycast(eye.position,delta.normalized,delta.magnitude,CombatMask|1,QueryTriggerInteraction.Ignore);
+                bool visible=inView&&!Physics.Raycast(eye.position,delta.normalized,delta.magnitude,CombatMask,QueryTriggerInteraction.Ignore);
                 if(visible)
                 {
                     float dt=now-gunSeenAt;
@@ -464,7 +464,7 @@ namespace DeadlyJenga.CastleBots
             var delta = target - impact;
             float distance = delta.magnitude;
             return distance > .05f && Physics.Raycast(impact, delta / distance, distance - .03f,
-                CombatMask | 1, QueryTriggerInteraction.Ignore);
+                CombatMask, QueryTriggerInteraction.Ignore);
         }
 
         bool ShotLaneClear(Vector3 start,Vector3 end,IModeActor target,out bool hitTarget)
@@ -475,7 +475,7 @@ namespace DeadlyJenga.CastleBots
             hitTarget=false;
             impact=end;
             var delta=end-start;
-            const int shotMask = CombatMask | (1 << Layers.Survivor) | 1;
+            const int shotMask = CombatMask | (1 << Layers.Survivor);
             int count=radius>0
                 ? Physics.SphereCastNonAlloc(start,radius,delta.normalized,gunHits,delta.magnitude,shotMask,QueryTriggerInteraction.Collide)
                 : Physics.RaycastNonAlloc(start,delta.normalized,gunHits,delta.magnitude,shotMask,QueryTriggerInteraction.Collide);

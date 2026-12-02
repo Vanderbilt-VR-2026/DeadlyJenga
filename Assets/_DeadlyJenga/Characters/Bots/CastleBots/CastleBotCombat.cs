@@ -24,7 +24,7 @@ namespace DeadlyJenga.CastleBots
 
     public sealed partial class CastleBotBrain
     {
-        const int CombatMask=(1<<Layers.Block)|(1<<Layers.Surface);
+        const int CombatMask = 1 | (1 << Layers.Block) | (1 << Layers.Surface);
         static readonly Unity.Profiling.ProfilerMarker CombatMarker=new Unity.Profiling.ProfilerMarker("DeadlyJenga.Bots.Combat");
         public BotCombatState CombatState { get; private set; }
         public int PunchAttempts { get; private set; }

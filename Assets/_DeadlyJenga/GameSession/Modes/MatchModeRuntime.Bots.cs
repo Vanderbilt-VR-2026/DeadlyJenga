@@ -45,7 +45,7 @@ namespace DeadlyJenga.Modes
         static bool VisibleTo(Vector3 from,Vector3 target)
         {
             Vector3 delta=target+Vector3.up*.6f-(from+Vector3.up*.6f);
-            return delta.sqrMagnitude<30*30&&!Physics.Raycast(from+Vector3.up*.6f,delta.normalized,delta.magnitude,(1<<Layers.Block)|(1<<Layers.Surface),QueryTriggerInteraction.Ignore);
+            return delta.sqrMagnitude<30*30&&!Physics.Raycast(from+Vector3.up*.6f,delta.normalized,delta.magnitude,1|(1<<Layers.Block)|(1<<Layers.Surface),QueryTriggerInteraction.Ignore);
         }
         static void AddGoal(List<BotObjective> goals,string id,BotObjectiveKind kind,Vector3 point,GameObject subject,float radius,float priority)
         {goals.Add(new BotObjective{id=id,kind=kind,position=point,subject=subject,radius=radius,priority=priority,expiresAt=Time.time+1});}
