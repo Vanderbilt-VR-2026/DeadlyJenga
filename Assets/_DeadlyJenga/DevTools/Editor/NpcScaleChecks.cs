@@ -257,6 +257,7 @@ namespace DeadlyJenga.DevTools.Editor
             rules.deathEnabled = false;
             rules.island = IslandRule.Walkable;
             MatchRuntime.Current.Configure(rules);
+            if (AvatarRun) CheckAvatarPose();
 
             mainThread = ProfilerRecorder.StartNew(ProfilerCategory.Internal, "Main Thread", 1);
             physics = ProfilerRecorder.StartNew(ProfilerCategory.Physics, "Physics.Simulate", 1);
