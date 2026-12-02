@@ -9,7 +9,37 @@ namespace DeadlyJenga.CastleBots
         const float CellSize=4;
         static readonly Dictionary<Vector3Int,float> cells=new Dictionary<Vector3Int,float>();
         static readonly List<DisasterFrame> tornadoes=new List<DisasterFrame>();
-        static readonly List<WaveFrame> waves=new List<WaveFrame>();
+        static readonly List<WaveExposure> waves=new List<WaveExposure>();
+        readonly struct WaveExposure
+        {
+            readonly Vector3 center,forward,across;
+            readonly float halfWidth,halfDepth,top,advance;
+            public WaveExposure(WaveFrame wave)
+            {
+                center=wave.center;
+                forward=Vector3.ProjectOnPlane(wave.direction,Vector3.up).normalized;
+                across=Vector3.Cross(Vector3.up,forward);
+                halfWidth=wave.width*.5f+1;
+                halfDepth=wave.depth*.5f+1;
+                top=wave.waterHeight+wave.height+1;
+                // Allow time for a shared hazard refresh, a planning turn and a movement decision.
+                advance=Mathf.Max(0,wave.speed)*1.5f;
+            }
+            public float Risk(Vector3 point)
+            {
+                if(point.y>top || forward.sqrMagnitude<.5f)return 0;
+                var delta=point-center;
+                float along=Vector3.Dot(delta,forward);
+                float sideDistance=halfWidth-Mathf.Abs(Vector3.Dot(delta,across));
+                float rearDistance=Mathf.Min(along,halfDepth)+halfDepth;
+                float ahead=along-halfDepth;
+                if(sideDistance<=0 || rearDistance<=0 || ahead>0 && ahead>=advance)return 0;
+                float exitDistance=Mathf.Min(sideDistance,Mathf.Min(rearDistance,top-point.y));
+                float risk=6+.5f*exitDistance;
+                // Ahead of the crest, moving away buys time. Inside it, favor the nearest exit.
+                return ahead>0 ? risk*(1-ahead/advance) : risk;
+            }
+        }
         static readonly List<DragonBreath> breaths=new List<DragonBreath>();
         readonly struct DragonBreath
         {
@@ -93,7 +123,7 @@ namespace DeadlyJenga.CastleBots
                         Add(new Bounds(predicted,Vector3.one*diameter),7);
                     }
             }
-            foreach(var source in Tracked.Waves){var wave=source.Wave;if(wave.active)waves.Add(wave);}
+            foreach(var source in Tracked.Waves){var wave=source.Wave;if(wave.active)waves.Add(new WaveExposure(wave));}
         }
         // Sample intermediate exposure even when both landings are outside the danger.
         // For nonwalking links these are conservative corridor samples, not a physics forecast.
@@ -135,19 +165,7 @@ namespace DeadlyJenga.CastleBots
                 float distance=Vector3.ProjectOnPlane(point-tornado.center,Vector3.up).magnitude;
                 if(distance<reach+2)risk+=Mathf.Max(0,1-distance/(reach+2))*7;
             }
-            foreach(var wave in waves)
-            {
-                if(point.y>wave.waterHeight+wave.height+1)continue;
-                var forward=Vector3.ProjectOnPlane(wave.direction,Vector3.up).normalized;if(forward.sqrMagnitude<.5f)continue;
-                var delta=point-wave.center;float along=Vector3.Dot(delta,forward),across=Mathf.Abs(Vector3.Dot(delta,Vector3.Cross(Vector3.up,forward)));
-                float sideDistance = wave.width * .5f + 1 - across;
-                float rearDistance = along + wave.depth * .5f + 1;
-                if (sideDistance <= 0 || rearDistance <= 0 || along >= wave.depth * .5f + wave.speed * .6f + 1) continue;
-                // Even a landing still inside the wave can make progress toward a safe exit.
-                float climbDistance = wave.waterHeight + wave.height + 1 - point.y;
-                float escapeDistance = Mathf.Min(sideDistance, Mathf.Min(rearDistance, climbDistance));
-                risk += 6 + .5f * escapeDistance;
-            }
+            foreach(var wave in waves)risk+=wave.Risk(point);
             return risk;
         }
     }

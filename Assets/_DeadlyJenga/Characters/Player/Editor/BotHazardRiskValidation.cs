@@ -65,6 +65,12 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 Check(BotHazardRisk.Cost(inWave) > BotHazardRisk.Cost(lateralExit) &&
                     BotHazardRisk.CorridorCost(inWave, lateralExit) <= BotHazardRisk.Cost(inWave),
                     "Lateral escape reduces exposure without crossing a worse wave segment");
+                var ahead=new Vector3(0,2,12);
+                Check(BotHazardRisk.Cost(ahead)>1 && BotHazardRisk.Cost(ahead+Vector3.forward*2)<BotHazardRisk.Cost(ahead)-.15f &&
+                    BotHazardRisk.Cost(ahead+Vector3.forward*6)==0,"A visible advancing wave gives advance warning and distinguishes time gained by moving away");
+                wave.frame.speed=0;BotHazardRisk.Reset();
+                Check(BotHazardRisk.Cost(ahead)==0 && BotHazardRisk.Cost(new Vector3(0,2,0))>0,
+                    "A stationary wave penalizes its footprint without predicting forward travel");
             }
             catch(Exception error){report.AppendLine("FAIL "+error);failed++;}
             finally{DisasterStates.Active.Remove(state);Tracked.Waves.Remove(wave);UnityEngine.Object.DestroyImmediate(host);Services.World=old;BotHazardRisk.Reset();}

@@ -21,7 +21,7 @@ namespace DeadlyJenga.DevTools.Editor
         [Serializable] public sealed class Request
         {
             public int bots=10,maxSeconds=300;
-            public bool ascentFixture, mysteryInteractions, liveWave;
+            public bool ascentFixture, mysteryInteractions, liveWave, waveAtSpawnHeight;
             public GameModeKind[] modes={GameModeKind.Demo,GameModeKind.Survival,GameModeKind.KingOfHill,GameModeKind.BlockControl,GameModeKind.TeamTickets,GameModeKind.Infection,GameModeKind.MurderMystery,GameModeKind.CaptureFlag};
         }
         [Serializable] sealed class SavedScene { public string path; public bool loaded,active; }
@@ -52,12 +52,13 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunHillBatch() => RunModeBatch(GameModeKind.KingOfHill);
         public static void RunBlockControlBatch() => RunModeBatch(GameModeKind.BlockControl);
         public static void RunSurvivalWaveBatch() => RunModeBatch(GameModeKind.Survival,true);
+        public static void RunSurvivalHighWaveBatch() => RunModeBatch(GameModeKind.Survival,true,true);
 
-        static void RunModeBatch(GameModeKind mode,bool liveWave=false)
+        static void RunModeBatch(GameModeKind mode,bool liveWave=false,bool waveAtSpawnHeight=false)
         {
             if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Use an idle batch editor for a single-mode acceptance run.");
-            Begin(new Request { bots = 6, maxSeconds = 100, modes = new[] { mode }, liveWave=liveWave },true);
+            Begin(new Request { bots = 6, maxSeconds = 100, modes = new[] { mode }, liveWave=liveWave, waveAtSpawnHeight=waveAtSpawnHeight },true);
         }
 
         static void Begin(Request input,bool singleModeBatch=false)
@@ -110,6 +111,7 @@ namespace DeadlyJenga.DevTools.Editor
                     request=JsonUtility.FromJson<Request>(SessionState.GetString(Key+"Request",""));stage=-1;failures=runtimeErrors=0;ready=false;pendingRound=pendingStage=false;pendingInteractionAt=0;boot=EditorApplication.timeSinceStartup;
                     Time.captureFramerate=60;Time.timeScale=1;Application.targetFrameRate=60;
                     Application.logMessageReceived+=OnLog;GameEvents.Damaged+=OnDamage;GameEvents.Eliminated+=OnEliminated;
+                    if(request.liveWave)GameEvents.Pushed+=OnWavePush;
                 }
                 if(!ready)
                 {
@@ -233,6 +235,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 waveLaunched=waveObserved=waveEnded=false;
                 waveOrigins.Clear();escapedWave.Clear();
+                waveExposed.Clear();wavePushed.Clear();peakWaveSurface=float.NegativeInfinity;
                 if(!session.Modes.Rules.deathEnabled)throw new InvalidOperationException("Survival wave requires normal death rules.");
             }
             File.AppendAllText(Report,"BEGIN "+mode+" bots="+request.bots+"\n");
@@ -241,6 +244,32 @@ namespace DeadlyJenga.DevTools.Editor
         static bool waveLaunched,waveObserved,waveEnded;
         static readonly Dictionary<CastleBotBrain,Vector3> waveOrigins=new();
         static readonly HashSet<CastleBotBrain> escapedWave=new();
+        static readonly HashSet<CastleBotBrain> waveExposed=new(),wavePushed=new();
+        static float peakWaveSurface;
+        static void OnWavePush(GameObject who,Vector3 force)
+        {
+            if(waveLaunched && !waveEnded && force.sqrMagnitude>0 && who && who.TryGetComponent<CastleBotBrain>(out var bot))
+                wavePushed.Add(bot);
+        }
+        static string LaunchWave(IDemoControls demo,int index)
+        {
+            if(!request.waveAtSpawnHeight)return demo.LaunchDisaster(index);
+            var parameters=demo.DisasterParameters(index);
+            int height=0;
+            while(height<parameters.Count && parameters[height].id!="height")height++;
+            if(height==parameters.Count)throw new InvalidOperationException("Tsunami height setting unavailable.");
+            float original=demo.DisasterValues(index)[height];
+            var world=Services.World;
+            float high=session.Bots().Bots.Max(bot=>bot.transform.position.y);
+            float requested=parameters[height].Clamp(high-world.WaterHeight(world.Center)+5);
+            try
+            {
+                demo.SetDisasterValue(index,height,requested);
+                File.AppendAllText(Report,$"CHALLENGE normal spawn high Y={high:F2}, chosen wave height={requested:F2}, original setting={original:F2}.\n");
+                return demo.LaunchDisaster(index);
+            }
+            finally {demo.SetDisasterValue(index,height,original);}
+        }
         static void ObserveWave()
         {
             if(!waveLaunched)
@@ -251,29 +280,37 @@ namespace DeadlyJenga.DevTools.Editor
                 while(index<demo.DisasterCount && !string.Equals(demo.DisasterLabel(index),"Tsunami",StringComparison.OrdinalIgnoreCase))index++;
                 if(index==demo.DisasterCount)throw new InvalidOperationException("Live tsunami unavailable on Survival map.");
                 waveLaunched=true;
-                File.AppendAllText(Report,"LIVE WAVE "+demo.LaunchDisaster(index)+"; death enabled; ordinary spawns and motor input.\n");
+                File.AppendAllText(Report,"LIVE WAVE "+LaunchWave(demo,index)+"; death enabled; ordinary spawns and motor input.\n");
             }
             bool active=false;
-            foreach(var source in Tracked.Waves)if(source.Wave.active){active=true;break;}
+            foreach(var source in Tracked.Waves)
+            {
+                var wave=source.Wave;
+                if(!wave.active)continue;
+                active=true;
+                peakWaveSurface=Mathf.Max(peakWaveSurface,wave.waterHeight+wave.height);
+            }
             if(!active)
             {
                 if(waveObserved&&!waveEnded)
                 {
                     waveEnded=true;
-                    File.AppendAllText(Report,$"WAVE ENDED exposed actors with voluntary grounded evasion={waveOrigins.Count}, actors reaching lower risk={escapedWave.Count}\n");
+                    File.AppendAllText(Report,$"WAVE ENDED peak surface Y={peakWaveSurface:F2}, exposed actors={waveExposed.Count}, exposed actors commanding escape={waveOrigins.Count}, actors pushed={wavePushed.Count}, actors reaching lower risk before a push={escapedWave.Count}\n");
                 }
                 return;
             }
             waveObserved=true;
             foreach(var bot in session.Bots().Bots)
             {
-                if(!bot || !bot.Motor.Alive || bot.Respawns!=0 || !bot.Motor.Grounded ||
-                    bot.CurrentAction!=BotActionKind.Evade || bot.DesiredSpeed<.1f || escapedWave.Contains(bot))continue;
+                if(!bot || !bot.Motor.Alive || bot.Respawns!=0)continue;
                 Vector3 feet=bot.transform.position;
                 float risk=BotHazardRisk.Cost(feet);
+                if(risk>=1 && waveExposed.Add(bot))
+                    File.AppendAllText(Report,$"EXPOSED actor={bot.GetComponent<IModeActor>().ActorId} elapsed={Time.time-began:F2} feet={feet:F2} risk={risk:F2} grounded={bot.Motor.Grounded} action={bot.CurrentAction}\n");
+                if(!bot.Motor.Grounded || wavePushed.Contains(bot) || escapedWave.Contains(bot))continue;
                 if(!waveOrigins.TryGetValue(bot,out var start))
                 {
-                    if(risk>=1)waveOrigins.Add(bot,feet);
+                    if(risk>=1 && bot.CurrentAction==BotActionKind.Evade && bot.DesiredSpeed>=.1f)waveOrigins.Add(bot,feet);
                 }
                 else if((feet-start).sqrMagnitude>=1 && BotHazardRisk.Cost(start)-risk>.15f)
                 {
@@ -336,6 +373,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             if(restoring)return;restoring=true;
             Application.logMessageReceived-=OnLog;GameEvents.Damaged-=OnDamage;GameEvents.Eliminated-=OnEliminated;
+            GameEvents.Pushed-=OnWavePush;
             Time.timeScale=SessionState.GetFloat(Key+"Scale",1);Time.captureFramerate=SessionState.GetInt(Key+"Capture",0);Application.targetFrameRate=SessionState.GetInt(Key+"Target",-1);
             failures+=runtimeErrors;
             SessionState.SetInt(Key + "Failures", failures);
