@@ -9,6 +9,7 @@ namespace DeadlyJenga.CastlePrototype
     public sealed class CastleSurfaceGroup : MonoBehaviour
     {
         static readonly Dictionary<int, Dictionary<Vector3Int, List<CastleSurfaceGroup>>> scenes = new();
+        static readonly Unity.Profiling.ProfilerMarker SurfaceSyncMarker = new("DJ.TraversalSurfaceSync");
         static bool dirty;
         const int Capacity = 32;
         int sceneId, members;
@@ -21,7 +22,7 @@ namespace DeadlyJenga.CastlePrototype
         {
             if(!dirty)return;
             dirty=false;
-            Physics.SyncTransforms();
+            using (SurfaceSyncMarker.Auto()) Physics.SyncTransforms();
         }
 
         public static CastleSurfaceGroup Acquire(Scene scene, Vector3 position)

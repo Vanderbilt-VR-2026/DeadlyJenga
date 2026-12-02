@@ -219,6 +219,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             var watched = new HashSet<string> {
                 "DJ.BotDestination", "DJ.BotGeometry", "DJ.WalkingSources", "DJ.BotThreat",
+                "DJ.SurvivorMotorSync", "DJ.TraversalSurfaceSync", "DJ.UnifiedRecovery",
                 "Main Thread", "Render Thread", "Physics.Simulate", "Physics.SyncTransforms",
                 "BehaviourUpdate", "BehaviourFixedUpdate", "GC Allocated In Frame",
                 "Physics.Processing", "Physics.FetchResults", "Physics.ProcessReports"
@@ -277,7 +278,8 @@ namespace DeadlyJenga.DevTools.Editor
                     var samples = new List<ProfilerRecorderSample>();
                     recorder.CopyTo(samples);
                     if (samples.Count == 0) continue;
-                    File.AppendAllText(reportPath, $"PROFILE {label} {name} n={samples.Count} mean={samples.Average(sample => (double)sample.Value):F0} max={samples.Max(sample => sample.Value)}\n");
+                    File.AppendAllText(reportPath, $"PROFILE {label} {name} n={samples.Count} calls={samples.Sum(sample => (long)sample.Count)} " +
+                        $"mean={samples.Average(sample => (double)sample.Value):F0} max={samples.Max(sample => sample.Value)}\n");
                 }
             }
             finally

@@ -157,7 +157,7 @@ namespace DeadlyJenga.CastlePrototype
         }
         void Update()
         {
-            Capsule.excludeLayers=TraversalCollision.CapsuleExclusions;
+            RefreshCapsuleExclusions();
             RefreshMode();
             if(developerGodMode&&!CanSetGodMode)SetGodMode(false);
             if(UpdateSpectatorParticipation())return;
@@ -272,13 +272,21 @@ namespace DeadlyJenga.CastlePrototype
             SetSinking(false); punchHandReady = false;peakFallSpeed=0;
             LandedAt = float.NegativeInfinity;
         }
+        static readonly Unity.Profiling.ProfilerMarker MotorSyncMarker = new("DJ.SurvivorMotorSync");
+
+        void RefreshCapsuleExclusions()
+        {
+            int exclusions = TraversalCollision.CapsuleExclusions;
+            if (Capsule.excludeLayers.value != exclusions) Capsule.excludeLayers = exclusions;
+        }
+
         public void Simulate(Vector2 input, bool jumpPressed, float dt,bool climbHeld=false)
         {
             if (UpdateSpectatorParticipation() || dt <= 0 || !Capsule.enabled) return;
-            Capsule.excludeLayers=TraversalCollision.CapsuleExclusions;
+            RefreshCapsuleExclusions();
             RecoverUnifiedOverlap();
             peakFallSpeed=Mathf.Max(peakFallSpeed,-verticalSpeed);
-            Physics.SyncTransforms();
+            using (MotorSyncMarker.Auto()) Physics.SyncTransforms();
             if(Vaulting&&(InputSuspended||!externallyDriven&&!vrInputFocused))
             {
                 Vaulting=false;vaultSurface=null;vaultTime=0;ClearSprint();ActionStatus="Vault cancelled";
