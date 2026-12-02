@@ -11,6 +11,7 @@ Shader "DeadlyJenga/Kingdom Sugar Glass"
         Tags { "RenderType"="Opaque" "RenderPipeline"="UniversalPipeline" }
         Pass
         {
+            Cull Off
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
@@ -55,7 +56,7 @@ Shader "DeadlyJenga/Kingdom Sugar Glass"
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 half3 n=normalize(i.normal);
                 half3 view=GetWorldSpaceNormalizeViewDir(i.world);
-                half edge=Pow4(1-saturate(dot(n,view)));
+                half edge=Pow4(1-saturate(abs(dot(n,view))));
                 float2 pane=abs(n.x)>abs(n.z) ? i.world.zy : i.world.xy;
                 float ridge=sin(pane.x*12+sin(pane.y*4)*1.9);
                 float seeds=sin(pane.x*28+pane.y*35)*cos(pane.y*27-pane.x*14);

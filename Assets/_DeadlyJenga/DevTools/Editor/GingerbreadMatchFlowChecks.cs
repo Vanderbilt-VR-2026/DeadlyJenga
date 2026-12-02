@@ -256,6 +256,9 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if (SessionState.GetBool(Key + "Bakery", false))
             {
+                var bell = map.GetComponentsInChildren<Rigidbody>().FirstOrDefault(rb => rb.name.Contains("body 00052") && rb.name.Contains("belfry"));
+                if (bell) Shot("16-sugar-bell", bell.worldCenterOfMass + new Vector3(3, -.85f, -5.0f), bell.worldCenterOfMass, 58);
+                BigBen("17-clock-from-rooftops");
                 yield return ReviewEaves(session, map);
                 yield break;
             }
@@ -422,7 +425,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         [Serializable] sealed class EaveLayout { public EaveRoute[] sideClimbs; }
-        [Serializable] sealed class EaveRoute { public string body; public Vector3 eave, outward; }
+        [Serializable] sealed class EaveRoute { public string body, house; public Vector3 eave, outward, landing; }
 
         static IEnumerator ReviewEaves(CastlePlaySession session, GingerbreadKingdom map)
         {
@@ -433,33 +436,46 @@ namespace DeadlyJenga.DevTools.Editor
             bool driven = survivor.externallyDriven, suspended = survivor.InputSuspended;
             try
             {
-                foreach (var route in routes.GroupBy(r => r.body).Select(g => g.First())
-                    .OrderBy(r => r.eave.y).Where((r, index) => index % 13 == 0))
+                int passed = 0;
+                var houses = routes.GroupBy(route => route.house).ToArray();
+                survivor.externallyDriven = true;
+                survivor.InputDriver = null;
+                foreach (var house in houses)
                 {
-                    var edge = map.transform.TransformPoint(route.eave);
-                    var normal = map.transform.TransformDirection(route.outward);
-                    var direction = -normal;
-                    var start = edge + normal * (survivor.Capsule.radius + .14f) - Vector3.up * .94f;
-                    survivor.Place(start, Quaternion.LookRotation(direction));
-                    var driver = new StreetWalkDriver { direction = direction, climb = true };
-                    survivor.externallyDriven = true;
-                    survivor.InputDriver = driver;
-                    bool held = false, landed = false;
-                    float peak = start.y;
-                    for (float until = Time.time + 4, cap = Time.realtimeSinceStartup + 42;
-                        Time.time < until && Time.realtimeSinceStartup < cap;)
+                    bool arrived = false;
+                    foreach (var route in house)
                     {
+                        var lip = map.transform.TransformPoint(route.landing);
+                        var normal = map.transform.TransformDirection(route.outward);
+                        var edge = map.transform.TransformPoint(route.eave);
+                        var start = edge + normal * (survivor.Capsule.radius + .18f) - Vector3.up * .93f;
+                        survivor.Place(start, Quaternion.LookRotation(-normal));
                         survivor.InputSuspended = false;
-                        var feet = survivor.transform.position;
-                        held |= survivor.Climbing;
-                        peak = Mathf.Max(peak, feet.y);
-                        landed = held && survivor.Grounded && feet.y >= edge.y - .12f &&
-                            Vector3.Dot(feet - edge, direction) > .06f;
-                        if (landed) break;
-                        yield return null;
+                        bool held = false, vaulted = false;
+                        float peak = start.y;
+                        string support = "";
+                        for (int step = 0; step < 260; step++)
+                        {
+                            survivor.Simulate(Vector2.up, false, .02f, !vaulted);
+                            var feet = survivor.transform.position;
+                            held |= survivor.Climbing;
+                            vaulted |= survivor.Vaulting;
+                            peak = Mathf.Max(peak, feet.y);
+                            if (!held || !survivor.Grounded || feet.y < lip.y - .24f ||
+                                !Physics.Raycast(feet + Vector3.up * .18f, Vector3.down, out var floor, .50f,
+                                    1 << Layers.Block, QueryTriggerInteraction.Ignore)) continue;
+                            support = floor.rigidbody ? floor.rigidbody.name : floor.collider.name;
+                            if (Vector3.Dot(feet - edge, -normal) < -.12f) continue;
+                            arrived = true;
+                            break;
+                        }
+                        Line($"EAVE {house.Key} | {route.body} | landed={arrived}, grip={held}, vault={vaulted}, feet peak={peak:F2}, lip={lip.y:F2}, end={survivor.transform.position}, support={support}");
+                        if (arrived) break;
                     }
-                    Check(landed, $"Side-to-roof mantle on {route.body}, grip={held}, feet peak={peak:F2}, eave={edge.y:F2}");
+                    if (arrived) passed++;
+                    yield return null;
                 }
+                Check(passed == houses.Length && passed == 44, $"Side wall to supported rooftop with the real survivor motor on {passed}/{houses.Length} houses");
             }
             finally
             {
@@ -474,11 +490,10 @@ namespace DeadlyJenga.DevTools.Editor
         {
             public Vector3 direction;
             public int reads;
-            public bool climb;
             public DeadlyJenga.CastleBots.CastleBotCommand ReadCommand(CastleSurvivor motor, float dt)
             {
                 reads++;
-                return new DeadlyJenga.CastleBots.CastleBotCommand { move = direction, look = direction, climbHeld = climb };
+                return new DeadlyJenga.CastleBots.CastleBotCommand { move = direction, look = direction };
             }
         }
 
@@ -815,7 +830,7 @@ namespace DeadlyJenga.DevTools.Editor
             Shot(n + "2-" + label + "-path-to-castle", new Vector3(2, 1.7f, -14), new Vector3(7, 5, 22), 70);
             // A lit window at player height: the window piece nearest the street spawn, seen from 5 m.
             var spawn = map.SafeSpawnPoint();
-            if (VisualOnly || (FacadeCoverage && label == "intact"))
+            if (VisualOnly || ((FacadeCoverage || SessionState.GetBool(Key + "Bakery", false)) && label == "intact"))
             {
                 var horizonEye = spawn + Vector3.up * 1.6f;
                 Shot("15-intact-mountain-horizon", horizonEye, horizonEye + new Vector3(-.55f, .10f, -1), 70);
