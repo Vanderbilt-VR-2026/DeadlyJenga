@@ -170,7 +170,8 @@ Shader "DeadlyJenga/Fossil Basin"
                 corticalSurface*=lerp(.93,1.07,mineralRamp);
                 // A soft shoulder preserves contour on the broadest sunlit ribs.
                 corticalSurface/=1+.36*corticalSurface;
-                surface=lerp(surface,corticalSurface,cortical);
+                // Match the warm ivory exposure in the Blender faceoff overview.
+                surface=lerp(surface,corticalSurface*float3(.78,.68,.82),cortical);
                 float lampDistanceSq=dot(i.lamp,i.lamp);
                 float lampFacing=saturate(dot(n,i.lamp)*rsqrt(max(.01,lampDistanceSq)));
                 float spill=lampFacing*(1-smoothstep(.3,3.8,lampDistanceSq))/(.65+lampDistanceSq);
