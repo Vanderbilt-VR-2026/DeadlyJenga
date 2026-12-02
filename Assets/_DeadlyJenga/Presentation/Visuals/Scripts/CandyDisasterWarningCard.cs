@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using DeadlyJenga.CandyAudio;
 using DeadlyJenga.CastlePrototype;
 using UnityEngine;
 using UnityEngine.UI;
@@ -70,8 +71,11 @@ namespace DeadlyJenga.Presentation
                 return;
             }
 
+            bool newWarning = false;
             if (!string.Equals(currentLabel, label, StringComparison.Ordinal))
             {
+                var name = DisplayName(label);
+                newWarning = !string.Equals(title.text, name, StringComparison.OrdinalIgnoreCase);
                 currentLabel = label;
                 art.texture = GetImage(label);
                 bool illustrated = art.texture != null;
@@ -79,7 +83,7 @@ namespace DeadlyJenga.Presentation
                 PlaceCopy(eyebrow, illustrated);
                 PlaceCopy(title, illustrated);
 
-                title.text = DisplayName(label);
+                title.text = name;
             }
 
             int remaining = Mathf.CeilToInt(seconds);
@@ -89,8 +93,9 @@ namespace DeadlyJenga.Presentation
                 countdown.text = remaining + " s";
             }
 
-            if (!border.gameObject.activeSelf)
-                border.gameObject.SetActive(true);
+            bool opening = !border.gameObject.activeSelf;
+            if (opening) border.gameObject.SetActive(true);
+            if (opening || newWarning) CandySoundSuite.Local(CandySound.DisasterWarningTone);
         }
 
         public void Hide()

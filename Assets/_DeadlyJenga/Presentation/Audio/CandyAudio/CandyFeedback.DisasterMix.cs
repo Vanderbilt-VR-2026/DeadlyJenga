@@ -31,7 +31,7 @@ namespace DeadlyJenga.CandyAudio
                 anchors.Clear();
                 scheduledWarning=lastWarning=null;
                 lastWarningAt=lastAcidTick=-100;
-                wasRewinding=wasSunExposed=waveWarning=false;
+                wasRewinding=wasSunExposed=false;
                 lastMeteorContact.Clear();
             }
 
@@ -43,26 +43,20 @@ namespace DeadlyJenga.CandyAudio
             if(string.IsNullOrEmpty(pending))scheduledWarning=null;
             else if(pending!=scheduledWarning&&Warn(engine,pending,frame.disasterWarningRemaining))scheduledWarning=pending;
 
-            foreach(var wave in Tracked.Waves)
-            {
-                if(wave==null||!wave.Wave.active||wave.Wave.warningRemaining<=0)continue;
-                if(!waveWarning)waveWarning=Warn(engine,"Tsunami",wave.Wave.warningRemaining);
-                return same;
-            }
-            waveWarning=false;
             return same;
         }
-        bool waveWarning;
 
         bool Warn(CandyAudioEngine engine,string kind,float remaining)
         {
+            var cue = kind switch
+            {
+                var name when string.Equals(name, "AntiGravity", StringComparison.OrdinalIgnoreCase) => CandySound.LowGravityWarning,
+                var name when string.Equals(name, "PowerOutage", StringComparison.OrdinalIgnoreCase) => CandySound.OutageWarning,
+                _ => CandySound.DisasterWarningTone
+            };
+            if (cue == CandySound.DisasterWarningTone || !engine.TryGetCue(cue, out _)) return true;
             float deadline=Time.unscaledTime+remaining;
             if(string.Equals(lastWarning,kind,StringComparison.OrdinalIgnoreCase)&&Mathf.Abs(deadline-lastWarningAt)<1.5f)return true;
-            var cue=CandySound.DisasterWarningTone;
-            if(string.Equals(kind,"AntiGravity",StringComparison.OrdinalIgnoreCase)&&
-                engine.TryGetCue(CandySound.LowGravityWarning,out _))cue=CandySound.LowGravityWarning;
-            if(string.Equals(kind,"PowerOutage",StringComparison.OrdinalIgnoreCase)&&
-                engine.TryGetCue(CandySound.OutageWarning,out _))cue=CandySound.OutageWarning;
             if(!engine.Play(cue,engine.Listener.position,.86f,GetInstanceID(),local:true))return false;
             lastWarning=kind;
             lastWarningAt=deadline;

@@ -248,7 +248,7 @@ namespace DeadlyJenga.CandyAudio.Editor
                 CandySound.VampireShade => "One-shot when the exposed local survivor moves into the shade cast by blocks during Vampire.",
                 CandySound.RewindStart => "Rewind state changes from inactive to active.", CandySound.RewindBed => "Loop while rewind is active.",
                 CandySound.RewindRelease => "Rewind finishes in the same session.",
-                CandySound.DisasterWarningTone => "Accepted upcoming disaster warning; see the countdown/announcement gate in CandyFeedback.DisasterMix.",
+                CandySound.DisasterWarningTone => "Plays once when the local incoming disaster card opens or switches to a new warning. Countdown refreshes are silent.",
                 CandySound.WaveRoar => "Nearby tsunami body roar, scaled by wave proximity.",
                 CandySound.WaveDrawback => "Once per tsunami when its warning starts: the sea draining off the island.",
                 CandySound.WaveCrest => "Loop at the crest while the wave is close to the listener.",
