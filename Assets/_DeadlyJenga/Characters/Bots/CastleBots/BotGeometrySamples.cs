@@ -231,8 +231,22 @@ namespace DeadlyJenga.CastleBots
                             if(pattern[axis]!=0)
                             {
                                 int longAxis=pattern[axis]/32-1,steps=pattern[axis]%32;
+                                int shortAxis=a==longAxis?b:a;
                                 for(int step=0;step<=steps;step++)
-                                {var p=center;p[axis]+=size[axis]*.5f*sign;p[longAxis]+=size[longAxis]*Mathf.Lerp(-.4f,.4f,step/(float)steps);face.points.Add(p);}
+                                {
+                                    if(step*2==steps)continue;
+                                    var p=center;p[axis]+=size[axis]*.5f*sign;p[longAxis]+=size[longAxis]*Mathf.Lerp(-.4f,.4f,step/(float)steps);face.points.Add(p);
+                                }
+                                // Crossing beams can leave usable approaches near their middle corners.
+                                for(int edge=-1;edge<=1;edge+=2)
+                                for(int side=-1;side<=1;side+=2)
+                                {
+                                    var p=center;
+                                    p[axis]+=size[axis]*.5f*sign;
+                                    p[longAxis]+=size[longAxis]*side*.11f;
+                                    p[shortAxis]+=size[shortAxis]*edge*.37f;
+                                    face.points.Add(p);
+                                }
                             }
                         }
                         boxSamples[key]=faces;

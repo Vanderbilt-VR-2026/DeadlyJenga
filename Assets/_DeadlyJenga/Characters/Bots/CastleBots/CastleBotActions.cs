@@ -173,13 +173,16 @@ namespace DeadlyJenga.CastleBots
                 MovementState=planner!=null?BotMovementState.Planning:BotMovementState.Blocked;
                 StationaryReason=planner!=null?"Route request pending":"No usable local route";
                 if(idleFor>2)UnexplainedIdleSeconds+=dt;
-                if(idleFor>1.5f&&(planner==null||planner.Age>2.2f)&&Time.time>=nextRecoveryAttempt)RecoverMovement();
+                // A new waypoint needs time to turn and begin before the blocked watchdog runs.
+                if(idleFor>1.5f&&(!hasGoal||Time.time-goalSince>1.5f)&&
+                    (planner==null||planner.Age>2.2f)&&Time.time>=nextRecoveryAttempt)RecoverMovement();
             }
             // Detect pacing as well as immobility. Traversals get their own completion deadline.
             if(Time.time>=progressSampleAt && motor.Grounded && !TacticalHold)
             {
                 float distance=Vector3.Distance(transform.position,tripDestination);
-                if(progressSampleAt>0&&hasObjective&&!evadingDisaster&&distance>3&&distance>=progressDistance-.25f&&Time.time>=nextRecoveryAttempt)RecoverMovement();
+                if(progressSampleAt>0&&hasObjective&&!evadingDisaster&&distance>3&&distance>=progressDistance-.25f&&
+                    (!hasGoal||Time.time-goalSince>1.5f)&&Time.time>=nextRecoveryAttempt)RecoverMovement();
                 progressDistance=distance;progressSampleAt=Time.time+8;
             }
             PublishExecution();
