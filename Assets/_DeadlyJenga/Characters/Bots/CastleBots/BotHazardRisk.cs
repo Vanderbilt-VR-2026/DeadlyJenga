@@ -10,10 +10,11 @@ namespace DeadlyJenga.CastleBots
         struct HazardCell
         {
             public float cost;
-            public int firstFire,secondFire;
+            public int firstFire,secondFire,thirdFire,overflowFire;
         }
         static readonly Dictionary<Vector3Int,HazardCell> cells=new();
         static readonly List<ExposureRegion> fires=new();
+        static readonly List<Bounds> overflowFireBounds=new();
         static readonly List<DisasterFrame> tornadoes=new List<DisasterFrame>();
         static readonly List<WaveExposure> waves=new List<WaveExposure>();
         readonly struct WaveExposure
@@ -128,7 +129,7 @@ namespace DeadlyJenga.CastleBots
         static int sampleVersion;
         static Vector3Int Cell(Vector3 p)=>new Vector3Int(Mathf.FloorToInt(p.x/CellSize),Mathf.FloorToInt(p.y/CellSize),Mathf.FloorToInt(p.z/CellSize));
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        public static void Reset(){refreshAt=-1;sampledWorld=null;sampleVersion++;cells.Clear();fires.Clear();tornadoes.Clear();waves.Clear();largeRegions.Clear();breaths.Clear();}
+        public static void Reset(){refreshAt=-1;sampledWorld=null;sampleVersion++;cells.Clear();fires.Clear();overflowFireBounds.Clear();tornadoes.Clear();waves.Clear();largeRegions.Clear();breaths.Clear();}
         static void Add(Bounds bounds,float cost,bool burning,(Vector3Int min,Vector3Int max)? playableCells)
         {
             var min=Cell(bounds.min);var max=Cell(bounds.max);
@@ -151,12 +152,23 @@ namespace DeadlyJenga.CastleBots
                 cells.TryGetValue(key,out var cell);
                 if(burning && cell.firstFire==0)cell.firstFire=fireIndex;
                 else if(burning && cell.secondFire==0)cell.secondFire=fireIndex;
-                else
+                else if(burning && cell.thirdFire==0)cell.thirdFire=fireIndex;
+                else if(burning)
                 {
-                    // In dense overlapping fires retain a conservative cell cost with bounded query work.
-                    float risk=burning ? region.Risk(new Vector3((x+.5f)*CellSize,0,(z+.5f)*CellSize)) : cost;
-                    cell.cost=Mathf.Max(cell.cost,risk);
+                    // Preserve clear space above, below and beside crowded fires with one extra bounds test.
+                    if(cell.overflowFire==0)
+                    {
+                        overflowFireBounds.Add(bounds);
+                        cell.overflowFire=overflowFireBounds.Count;
+                    }
+                    else
+                    {
+                        var combined=overflowFireBounds[cell.overflowFire-1];
+                        combined.Encapsulate(bounds);
+                        overflowFireBounds[cell.overflowFire-1]=combined;
+                    }
                 }
+                else cell.cost=Mathf.Max(cell.cost,cost);
                 cells[key]=cell;
             }
         }
@@ -169,7 +181,7 @@ namespace DeadlyJenga.CastleBots
             sampledRevision = revision;
             refreshAt = Time.time + .5f;
             sampleVersion++;
-            cells.Clear();fires.Clear(); tornadoes.Clear(); waves.Clear(); largeRegions.Clear(); breaths.Clear();
+            cells.Clear();fires.Clear();overflowFireBounds.Clear(); tornadoes.Clear(); waves.Clear(); largeRegions.Clear(); breaths.Clear();
             (Vector3Int min,Vector3Int max)? playableCells=null;
             void IndexRegion(Bounds bounds,float cost,bool burning)
             {
@@ -262,6 +274,13 @@ namespace DeadlyJenga.CastleBots
                 risk=cell.cost;
                 if(cell.firstFire>0)risk=Mathf.Max(risk,FireCost(cell.firstFire,point,ray,rayLength));
                 if(cell.secondFire>0)risk=Mathf.Max(risk,FireCost(cell.secondFire,point,ray,rayLength));
+                if(cell.thirdFire>0)risk=Mathf.Max(risk,FireCost(cell.thirdFire,point,ray,rayLength));
+                if(cell.overflowFire>0)
+                {
+                    var bounds=overflowFireBounds[cell.overflowFire-1];
+                    if(bounds.Contains(point) || rayLength>0 && bounds.IntersectRay(ray,out var hit) && hit<=rayLength)
+                        risk=Mathf.Max(risk,8);
+                }
             }
             foreach (var breath in breaths) risk = Mathf.Max(risk, breath.Risk(point, point));
             foreach(var region in largeRegions)if(region.bounds.Contains(point))risk=Mathf.Max(risk,region.Risk(point));
