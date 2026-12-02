@@ -18,7 +18,7 @@ namespace DeadlyJenga.DevTools.Editor
     {
         const string Key="BotCombatChecks";
         static readonly string[] AllCases={"approach-face-hit","too-close","sustained-combat","hill-hit","territory-push","infection-conversion","mystery-murder","airborne-opponent","gap-reach","ground-lip","wall","remembered-only","unleased-target","friendly-target","ally-interception","disabled","carrier-attacker","carrier-flank","cancel-windup","dodge-windup","cancel-climb","hill-contact","territory-contact","ctf-contact","survivor-repel","retreat-repel","mystery-unknown-contact","mystery-repel","survival-option",
-            "weapon-ffa-lane","weapon-rocket-range","weapon-plasma-ally","weapon-plasma-survivor","weapon-friendly","weapon-infected-ally","weapon-mystery-downed"};
+            "weapon-ffa-lane","weapon-rocket-range","weapon-plasma-ally","weapon-plasma-survivor","weapon-friendly","weapon-infected-ally","weapon-mystery-downed","mixed-role-priority"};
         static string[] Cases=AllCases;
         [Serializable] sealed class Request { public string[] cases; }
         [Serializable] sealed class SavedScene { public string path; public bool loaded,active; }
@@ -56,6 +56,10 @@ namespace DeadlyJenga.DevTools.Editor
         static MysterySimulation fixtureMystery;
         static int weaponAttempts, weaponAccepted;
         static bool sawWithheld;
+        static CastleSurvivor mixedEnemy;
+        static float mixedEnemyHealth;
+        static int mixedPhase, mixedEnemyDamage;
+        static long mixedPlayerLease;
         static string Report=>ProjectPath.Report("BotCombat.txt");
         static string Csv=>ProjectPath.Report("BotCombat.csv");
         static bool Weapon(string name) => name.StartsWith("weapon-",StringComparison.Ordinal);
@@ -63,6 +67,7 @@ namespace DeadlyJenga.DevTools.Editor
         [MenuItem("Tools/Deadly Jenga/Validation/Check Bot Combat")]
         public static void Run()=>Begin(AllCases);
         public static void RunWeapons()=>Begin(AllCases.Where(Weapon).ToArray());
+        public static void RunMixedRoles()=>Begin(new[]{"mixed-role-priority"});
         public static void RunScreenshot()
         {
             SessionState.SetBool(Key+"Screenshot",true);
@@ -279,6 +284,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if(Cases[stage]=="ground-lip")PrepareGroundProbe();
             if (Weapon(Cases[stage])) PrepareWeapon(Cases[stage]);
+            if (Cases[stage]=="mixed-role-priority") PrepareMixedRoles();
             if(Production(Cases[stage]))
             {
                 attacker.Spawned(false);BotObjectives.Current=session.Modes;
@@ -371,6 +377,71 @@ namespace DeadlyJenga.DevTools.Editor
             fixtureMystery = null;
             Next();
         }
+        static void PrepareMixedRoles()
+        {
+            if (!session.Modes.Authority || victim.Team<0 || victim.Team==attacker.Motor.Team)
+                throw new InvalidOperationException("Mixed-role check needs host authority and a real opposing participant");
+            var spawned = (session.SurvivorBots as IEnemyPopulation)?.SpawnEnemy(new EnemySpawnSettings());
+            if (!spawned || !spawned.TryGetComponent(out CastleBotBrain enemyBrain)) throw new InvalidOperationException("Could not spawn actual enemy NPC");
+            mixedEnemy=enemyBrain.Motor;enemyBrain.enabled=false;
+            mixedEnemy.InputDriver=null;mixedEnemy.InputSuspended=true;
+            attacker.enabled=false;attacker.Motor.InputDriver=null;attacker.Motor.InputSuspended=true;
+            attacker.Motor.Place(new Vector3(100,10.05f,100),Quaternion.LookRotation(Vector3.right));
+            victim.Place(new Vector3(102.65f,10.05f,101.25f),Quaternion.LookRotation(Vector3.left));
+            mixedEnemy.Place(new Vector3(102.65f,10.05f,98.75f),Quaternion.LookRotation(Vector3.left));
+            Physics.SyncTransforms();
+            mixedEnemyHealth=mixedEnemy.Health;mixedEnemyDamage=mixedPhase=0;mixedPlayerLease=0;
+            attacker.Spawned(false);
+            BotObjectives.Current=session.Modes;
+            healthBefore=victim.Health;
+            ReportLine("FIXTURE Mixed roles uses the real Team Tickets ObjectiveDirector. Both opponents start at equal distance and within view; only the enemy's distance changes before combat.");
+        }
+
+        static bool HasObserved(string observer,string actor)
+        {
+            var field=typeof(MatchModeRuntime).GetField("botSightings",BindingFlags.Instance|BindingFlags.NonPublic);
+            var sightings=(System.Collections.IDictionary)field.GetValue(session.Modes);
+            var row=sightings[(observer,actor)];
+            if(row==null)return false;
+            float recognized=(float)row.GetType().GetField("recognizedAt").GetValue(row);
+            float seen=(float)row.GetType().GetField("seen").GetValue(row);
+            return Time.time>=recognized && Time.time-seen<.55f;
+        }
+
+        static void SampleMixedRoles(float elapsed)
+        {
+            var director=session.Modes.ObjectiveDirector;
+            string source=attacker.Motor.ActorId;
+            BotObjective objective=default;BotExecutionPolicy lease=default;
+            bool assigned=director!=null&&director.TryGet(source,out objective,out lease);
+            if (mixedPhase==0 && assigned && elapsed>.9f && objective.kind==BotObjectiveKind.Attack &&
+                objective.subject==victim.gameObject && objective.id.StartsWith("enemy/",StringComparison.Ordinal) &&
+                HasObserved(source,victim.ActorId)&&HasObserved(source,mixedEnemy.ActorId))
+            {
+                var role=Sim().Find(mixedEnemy.ActorId);
+                if(role==null||role.frame.team!=-2||role.frame.role!="infected"||!mixedEnemy.GetComponent<IEnemyActor>().IsEnemy)
+                    throw new InvalidOperationException("Spawned threat did not register in the live enemy faction");
+                mixedPlayerLease=lease.assignment;mixedPhase=1;
+                ReportLine("PASS Mixed roles preferred the opposing participant while both targets were observed and equally distant.");
+                mixedEnemy.Place(new Vector3(101.32f,10.05f,100),Quaternion.LookRotation(Vector3.left));Physics.SyncTransforms();
+            }
+            else if (mixedPhase==1 && objective.subject==mixedEnemy.gameObject && objective.id.StartsWith("repel/",StringComparison.Ordinal) &&
+                lease.assignment!=mixedPlayerLease && HasObserved(source,victim.ActorId))
+            {
+                mixedPhase=2;attacker.enabled=true;attacker.Motor.InputSuspended=false;
+                attacker.Motor.InputDriver=new StationaryCombatDriver(attacker);
+                ReportLine("PASS Mixed roles reassigned to the immediate spawned threat while the competing participant remained observed.");
+            }
+            bool passed=mixedPhase==2&&mixedEnemyDamage>0&&mixedEnemy.Health<mixedEnemyHealth&&victim.Health==healthBefore&&
+                session.Modes.Authority&&attacker.PunchesAccepted>0;
+            if (!passed && elapsed<7) return;
+            if (!passed) failures++;
+            ReportLine((passed?"PASS ":"FAIL ")+"mixed-role-priority authority="+session.Modes.Authority+" phase="+mixedPhase+
+                " finalObjective="+objective.id+" acceptedPunches="+attacker.PunchesAccepted+" enemyDamageEvents="+mixedEnemyDamage+
+                " opposingParticipantDamage="+damageEvents+" seconds="+F(elapsed));
+            mixedEnemy=null;
+            Next();
+        }
         static GameObject Support(Vector3 position,Vector3 scale)
         {
             var go=GameObject.CreatePrimitive(PrimitiveType.Cube);go.name="Combat supported footing fixture";go.layer=Layers.Surface;
@@ -426,6 +497,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             string name=Cases[stage];float elapsed=Time.time-began;
             if (Weapon(name)) { SampleWeapon(name,elapsed); return; }
+            if (name=="mixed-role-priority") { SampleMixedRoles(elapsed); return; }
             if(Production(name)&&session.Modes.ObjectiveDirector!=null&&session.Modes.ObjectiveDirector.TryGet(attacker.Motor.ActorId,out var contact,out _)&&contact.kind==BotObjectiveKind.Attack&&contact.id.StartsWith("repel/",StringComparison.Ordinal))sawContactTask=true;
             sawWindup|=attacker.CombatState==BotCombatState.Windup;sawFlank|=attacker.CombatState==BotCombatState.Flank;sawApproach|=attacker.CombatState==BotCombatState.Approach;
             if((name=="cancel-windup"||name=="dodge-windup")&&!changed&&attacker.CombatState==BotCombatState.Windup)
@@ -488,7 +560,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void Punch(CastleSurvivor actor,Vector3 origin,Vector3 direction,float speed)
         {float t=Time.time-began;if(firstPunch<0)firstPunch=t;if(Time.time-lastPunch<actor.punchCooldown-.01f)cadence=false;lastPunch=Time.time;}
         static void Damage(GameObject actor,float amount)
-        {if(victim&&actor==victim.gameObject){damageEvents++;if(attacker&&victim.transform.position.y-attacker.transform.position.y>.65f)airDamage=true;}}
+        {if(victim&&actor==victim.gameObject){damageEvents++;if(attacker&&victim.transform.position.y-attacker.transform.position.y>.65f)airDamage=true;}if(mixedEnemy&&actor==mixedEnemy.gameObject)mixedEnemyDamage++;}
         static void Push(GameObject actor,Vector3 force){if(ally&&actor==ally.gameObject)pushes++;if(victim&&actor==victim.gameObject)victimPushes++;}
         static string F(float value)=>value.ToString("F3",System.Globalization.CultureInfo.InvariantCulture);
         static void Log(string message,string trace,LogType type)
