@@ -6,6 +6,7 @@ using System.Linq;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using Unity.Profiling;
+using Unity.Profiling.LowLevel.Unsafe;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -16,6 +17,7 @@ namespace DeadlyJenga.DevTools.Editor
     public static class NpcScaleChecks
     {
         const string Pending = "NpcScaleChecks.Pending";
+        const string Evidence = "NpcScaleChecks.Evidence";
         const string FinishKey = "NpcScaleChecks.ExitCode";
         const string WaveKey = "NpcScaleChecks.Tsunami";
         static bool WaveRun;
@@ -23,18 +25,33 @@ namespace DeadlyJenga.DevTools.Editor
         static int[] Workloads => WaveRun ? WavePopulation : Populations;
         const int Seed = 20261202;
         const int WarmupSeconds = 5;
+        const int WarmupFrames = 12;
         const int SampleSeconds = 15;
+        const int MinimumSampleFrames = 60;
+        const int StageLimitSeconds = 70;
+        const int WaveLimitSeconds = 105;
+        const int RunLimitSeconds = 420;
         static readonly int[] Populations = { 0, 1, 10, 50, 100 };
+        static readonly string[] AiMarkers =
+        {
+            "DJ.BotGeometry", "DJ.Bot.Nearby", "DJ.Bot.Neighbors", "DJ.Avatar.Pose",
+            "DJ.BotThreat", "DeadlyJenga.Bots.Combat"
+        };
+        static readonly ProfilerRecorder[] AiRecorders = new ProfilerRecorder[AiMarkers.Length];
+        static readonly List<ProfilerRecorderHandle> AvailableMarkers = new List<ProfilerRecorderHandle>(512);
         static readonly List<FrameSample> Samples = new List<FrameSample>(4096);
         static readonly int[] CollectionCounts = new int[GC.MaxGeneration + 1];
-        static string Report => ProjectPath.Report(WaveRun ? "NpcTsunamiScale.txt" : "NpcScale.txt");
-        static string Csv => ProjectPath.Report(WaveRun ? "NpcTsunamiFrames.csv" : "NpcScaleFrames.csv");
+        static string Report => NpcFixtureEvidence.Output(Evidence, WaveRun ? "NpcTsunamiScale.txt" : "NpcScale.txt");
+        static string Csv => NpcFixtureEvidence.Output(Evidence, WaveRun ? "NpcTsunamiFrames.csv" : "NpcScaleFrames.csv");
         static CastlePlaySession session;
         static ProfilerRecorder mainThread, physics, fixedScripts, allocated;
-        static double started, lastAt;
+        static double started, lastAt, runStarted, warmupFinishedAt, preparationSeconds;
         static int stage, lastFrame, minimumPopulation, minimumAlive;
         static bool valid, waveRequested;
-        static int waveFrames;
+        static int waveFrames, warmupObserved, steadyObserved, steadySkipped;
+        static int previousCaptureRate, previousTargetRate, previousVsync;
+        static float previousTimeScale;
+        static bool settingsCaptured;
         static float firstActiveWave;
         static string launchResult;
         static int launchFrame;
@@ -43,17 +60,28 @@ namespace DeadlyJenga.DevTools.Editor
         struct FrameSample
         {
             public int Frame, Skipped, Alive, ActiveWave;
+            public bool Steady;
             public double Age, Interval;
             public long MainThread, Physics, FixedScripts, Allocated;
+            public long BotGeometry, BotNearby, BotNeighbors, AvatarPose, BotThreat, Combat;
         }
 
         static NpcScaleChecks()
         {
             EditorApplication.playModeStateChanged += state =>
             {
-                if (state == PlayModeStateChange.EnteredEditMode && SessionState.GetInt(FinishKey, -1) >= 0)
+                if (state == PlayModeStateChange.EnteredEditMode &&
+                    (SessionState.GetInt(FinishKey, -1) >= 0 || SessionState.GetBool(Pending, false)))
                 {
                     int code = SessionState.GetInt(FinishKey, 1);
+                    if (SessionState.GetBool(Pending, false))
+                    {
+                        WaveRun = SessionState.GetBool(WaveKey, false);
+                        File.AppendAllText(Report, "INCOMPLETE: Play Mode stopped before measurement finished.\n");
+                        NpcFixtureEvidence.Announce(Evidence, "end code=1");
+                    }
+                    EditorApplication.update -= Tick;
+                    SessionState.SetBool(Pending, false);
                     SessionState.EraseInt(FinishKey);
                     if (string.IsNullOrEmpty(SessionState.GetString("DJWarm.id", ""))) EditorApplication.Exit(code);
                     else
@@ -68,7 +96,8 @@ namespace DeadlyJenga.DevTools.Editor
                 session = null;
                 stage = -1;
                 valid = true;
-                started = EditorApplication.timeSinceStartup;
+                settingsCaptured = false;
+                runStarted = started = EditorApplication.timeSinceStartup;
                 EditorApplication.update += Tick;
             };
         }
@@ -83,8 +112,9 @@ namespace DeadlyJenga.DevTools.Editor
             WaveRun = tsunami;
             SessionState.SetBool(WaveKey, tsunami);
             SessionState.EraseInt(FinishKey);
-            File.WriteAllText(Report, $"Desktop Game.unity, Territory, normal survivor controllers, voice and hand bots off. Tsunami stress={tsunami}.\n");
-            File.WriteAllText(Csv, "population,frame,elapsedSeconds,skippedObservationFrames,alive,intervalMs,mainThreadNs,physicsNs,fixedScriptsNs,allocatedBytes,activeWave\n");
+            NpcFixtureEvidence.Begin(Evidence, tsunami ? "NpcTsunamiScale" : "NpcScale");
+            File.WriteAllText(Report, $"Desktop Game.unity, Territory, normal survivor controllers, voice and hand bots off. Tsunami stress={tsunami}. Started UTC {DateTime.UtcNow:O}.\n");
+            File.WriteAllText(Csv, "population,frame,elapsedSeconds,skippedObservationFrames,alive,intervalMs,mainThreadNs,physicsNs,fixedScriptsNs,allocatedBytes,activeWave,phase,preparationSeconds,case,seed,scene,map,mode,botGeometryNs,botNearbyNs,botNeighborsNs,avatarPoseNs,botThreatNs,combatNs\n");
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
             SessionState.SetBool(Pending, true);
             EditorApplication.EnterPlaymode();
@@ -114,10 +144,11 @@ namespace DeadlyJenga.DevTools.Editor
                 minimumAlive = Math.Min(minimumAlive, alive);
 
                 double age = now - started;
+                int skipped = Math.Max(0, frame - lastFrame - 1);
+                bool steady = !double.IsNaN(warmupFinishedAt);
                 bool activeWave = false;
-                if (WaveRun && age >= WarmupSeconds)
+                if (WaveRun && steady)
                 {
-                    if (!waveRequested) LaunchWave();
                     foreach (var source in Tracked.Waves)
                     {
                         var wave = source.Wave;
@@ -125,31 +156,52 @@ namespace DeadlyJenga.DevTools.Editor
                     }
                     if (activeWave && waveFrames++ == 0) firstActiveWave = Time.time;
                 }
-                if (age >= WarmupSeconds)
+                Samples.Add(new FrameSample
                 {
-                    if (Samples.Count == 0)
-                        for (int i = 0; i < CollectionCounts.Length; i++) CollectionCounts[i] = GC.CollectionCount(i);
-                    Samples.Add(new FrameSample
+                    Frame = frame, Skipped = skipped, Alive = alive, Steady = steady,
+                    ActiveWave = activeWave ? 1 : 0, Age = age, Interval = (now - lastAt) * 1000,
+                    MainThread = Read(mainThread), Physics = Read(physics),
+                    FixedScripts = Read(fixedScripts), Allocated = Read(allocated),
+                    BotGeometry = Read(AiRecorders[0]), BotNearby = Read(AiRecorders[1]), BotNeighbors = Read(AiRecorders[2]),
+                    AvatarPose = Read(AiRecorders[3]), BotThreat = Read(AiRecorders[4]), Combat = Read(AiRecorders[5])
+                });
+                if (steady)
+                {
+                    steadyObserved++;
+                    steadySkipped += skipped;
+                }
+                else
+                {
+                    if (skipped == 0) warmupObserved++;
+                    if (age >= WarmupSeconds && warmupObserved >= WarmupFrames)
                     {
-                        Frame = frame, Skipped = Math.Max(0, frame - lastFrame - 1), Alive = alive,
-                        ActiveWave = activeWave ? 1 : 0, Age = age, Interval = (now - lastAt) * 1000,
-                        MainThread = Read(mainThread), Physics = Read(physics),
-                        FixedScripts = Read(fixedScripts), Allocated = Read(allocated)
-                    });
+                        warmupFinishedAt = now;
+                        RegisterAiRecorders();
+                        for (int i = 0; i < CollectionCounts.Length; i++) CollectionCounts[i] = GC.CollectionCount(i);
+                        if (WaveRun && !waveRequested) LaunchWave();
+                    }
                 }
                 lastAt = now;
                 lastFrame = frame;
+                bool enoughSteady = steady && now - warmupFinishedAt >= SampleSeconds && steadyObserved >= MinimumSampleFrames;
+                bool enoughWave = !WaveRun || waveFrames >= 2 && Time.time - firstActiveWave >= 6;
+                bool runLimit = now - runStarted >= RunLimitSeconds;
+                bool stageLimit = now - started + preparationSeconds >= (WaveRun ? WaveLimitSeconds : StageLimitSeconds);
+                if ((!enoughSteady || !enoughWave) && !stageLimit && !runLimit) return;
                 if (WaveRun)
-                {
-                    if (age < 100 && (waveFrames < 2 || Time.time - firstActiveWave < 6)) return;
-                    valid &= waveFrames >= 2 && Time.time - firstActiveWave >= 6;
                     File.AppendAllText(Report, $"Launch frame={launchFrame} result={launchResult}. Observed active tsunami frames={waveFrames}, first active simulation time={firstActiveWave:F3}.\n");
-                }
-                else if (age < WarmupSeconds + SampleSeconds) return;
 
-                SaveStage();
-                if (stage + 1 < Workloads.Length) NextPopulation();
-                else Finish();
+                SaveStage(enoughSteady && enoughWave && !stageLimit && !runLimit);
+                if (!runLimit && stage + 1 < Workloads.Length) NextPopulation();
+                else
+                {
+                    if (stage + 1 < Workloads.Length)
+                    {
+                        valid = false;
+                        File.AppendAllText(Report, "INCOMPLETE: run deadline reached before all requested populations.\n");
+                    }
+                    Finish();
+                }
             }
             catch (Exception error)
             {
@@ -164,6 +216,11 @@ namespace DeadlyJenga.DevTools.Editor
             session = Services.Session as CastlePlaySession;
             if (!session || !session.Bots() || MatchRuntime.Current == null)
                 throw new InvalidOperationException("Game runtime did not initialize.");
+            previousTimeScale = Time.timeScale;
+            previousCaptureRate = Time.captureFramerate;
+            previousTargetRate = Application.targetFrameRate;
+            previousVsync = QualitySettings.vSyncCount;
+            settingsCaptured = true;
             Time.timeScale = 1;
             Time.captureFramerate = 0;
             Application.targetFrameRate = -1;
@@ -192,7 +249,8 @@ namespace DeadlyJenga.DevTools.Editor
             physics = ProfilerRecorder.StartNew(ProfilerCategory.Physics, "Physics.Simulate", 1);
             fixedScripts = ProfilerRecorder.StartNew(ProfilerCategory.Scripts, "BehaviourFixedUpdate", 1);
             allocated = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame", 1);
-            File.AppendAllText(Report, $"Unity={Application.unityVersion} CPU={SystemInfo.processorType} graphics={SystemInfo.graphicsDeviceType} blocks={Services.World.Blocks.Count} seed={Seed}+population fixedDelta={Time.fixedDeltaTime} warmup={WarmupSeconds}s sample={SampleSeconds}s\n");
+            RegisterAiRecorders();
+            File.AppendAllText(Report, $"Unity={Application.unityVersion} CPU={SystemInfo.processorType} graphics={SystemInfo.graphicsDeviceType} blocks={Services.World.Blocks.Count} seed={Seed}+population fixedDelta={Time.fixedDeltaTime} warmupMinimum={WarmupSeconds}s/{WarmupFrames} frames sampleMinimum={SampleSeconds}s/{MinimumSampleFrames} frames stageLimit={(WaveRun ? WaveLimitSeconds : StageLimitSeconds)}s\n");
         }
 
         static void LaunchWave()
@@ -211,6 +269,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void NextPopulation()
         {
+            double preparingAt = EditorApplication.timeSinceStartup;
             int population = Workloads[++stage];
             UnityEngine.Random.InitState(Seed + population);
             var bots = session.SurvivorBots;
@@ -220,31 +279,65 @@ namespace DeadlyJenga.DevTools.Editor
             MatchRuntime.Current.StartRound();
             Samples.Clear();
             waveRequested = false; waveFrames = 0; firstActiveWave = 0;
+            launchFrame = -1; launchResult = "not launched";
+            warmupFinishedAt = double.NaN;
+            warmupObserved = steadyObserved = steadySkipped = 0;
             minimumPopulation = minimumAlive = population;
             lastFrame = Time.frameCount;
             started = lastAt = EditorApplication.timeSinceStartup;
+            preparationSeconds = started - preparingAt;
         }
 
         static long Read(ProfilerRecorder recorder) => recorder.Valid && recorder.Count > 0 ? recorder.LastValue : -1;
 
-        static void SaveStage()
+        static void RegisterAiRecorders()
+        {
+            AvailableMarkers.Clear();
+            ProfilerRecorderHandle.GetAvailable(AvailableMarkers);
+            foreach (var handle in AvailableMarkers)
+            {
+                var description = ProfilerRecorderHandle.GetDescription(handle);
+                int index = Array.IndexOf(AiMarkers, description.Name);
+                if (index >= 0 && !AiRecorders[index].Valid)
+                    AiRecorders[index] = ProfilerRecorder.StartNew(description.Category, description.Name, 1);
+            }
+        }
+
+        static void SaveStage(bool enoughData)
         {
             int population = Workloads[stage];
-            int skipped = Samples.Sum(sample => sample.Skipped);
-            bool complete = Samples.Count > 1 && skipped == 0 && minimumPopulation == population && minimumAlive == population;
+            bool complete = enoughData && steadySkipped == 0 && minimumPopulation == population && minimumAlive == population;
             valid &= complete;
-            string collections = string.Join("/", CollectionCounts.Select((start, generation) => GC.CollectionCount(generation) - start));
+            string collections = double.IsNaN(warmupFinishedAt) ? "unavailable" :
+                string.Join("/", CollectionCounts.Select((start, generation) => GC.CollectionCount(generation) - start));
+            double steadySeconds = double.IsNaN(warmupFinishedAt) ? 0 : lastAt - warmupFinishedAt;
+            double maxWarmupInterval = Samples.Where(sample => !sample.Steady).Max(sample => sample.Interval);
             var bots = session.Bots().Bots;
-            File.AppendAllText(Report, $"\n{(complete ? "VALID" : "INCOMPLETE")} population={population} minPopulation={minimumPopulation} minAlive={minimumAlive} samples={Samples.Count} skippedObservations={skipped} GCCollectionsByGeneration={collections} routeFailures={bots.Sum(bot => bot.RouteFailures)} objectivesReached={bots.Sum(bot => bot.ObjectivesReached)}\n");
-            Describe("Editor observed frame interval ms", Samples.Where(sample => sample.Skipped == 0).Select(sample => sample.Interval));
-            Describe("Main Thread ms", Samples.Where(sample => sample.MainThread >= 0).Select(sample => sample.MainThread / 1e6));
-            Describe("Physics.Simulate ms", Samples.Where(sample => sample.Physics >= 0).Select(sample => sample.Physics / 1e6));
-            Describe("BehaviourFixedUpdate ms", Samples.Where(sample => sample.FixedScripts >= 0).Select(sample => sample.FixedScripts / 1e6));
-            Describe("GC allocated bytes/frame", Samples.Where(sample => sample.Allocated >= 0).Select(sample => (double)sample.Allocated));
+            File.AppendAllText(Report, FormattableString.Invariant($"\n{(complete ? "VALID" : "INCOMPLETE")} population={population} minPopulation={minimumPopulation} minAlive={minimumAlive} samples={steadyObserved} sampledSeconds={steadySeconds:F3} skippedObservations={steadySkipped} preparationSeconds={preparationSeconds:F3} warmupFrames={warmupObserved} maxWarmupIntervalMs={maxWarmupInterval:F3} GCCollectionsByGeneration={collections} routeFailures={bots.Sum(bot => bot.RouteFailures)} objectivesReached={bots.Sum(bot => bot.ObjectivesReached)}\n"));
+            if (complete)
+            {
+                var steady = Samples.Where(sample => sample.Steady);
+                Describe("Editor observed frame interval ms", steady.Select(sample => sample.Interval));
+                Describe("Main Thread ms", steady.Where(sample => sample.MainThread >= 0).Select(sample => sample.MainThread / 1e6));
+                Describe("Physics.Simulate ms", steady.Where(sample => sample.Physics >= 0).Select(sample => sample.Physics / 1e6));
+                Describe("BehaviourFixedUpdate ms", steady.Where(sample => sample.FixedScripts >= 0).Select(sample => sample.FixedScripts / 1e6));
+                Describe("GC allocated bytes/frame", steady.Where(sample => sample.Allocated >= 0).Select(sample => (double)sample.Allocated));
+                DescribeMarker("DJ.BotGeometry", steady.Select(sample => sample.BotGeometry));
+                DescribeMarker("DJ.Bot.Nearby", steady.Select(sample => sample.BotNearby));
+                DescribeMarker("DJ.Bot.Neighbors", steady.Select(sample => sample.BotNeighbors));
+                DescribeMarker("DJ.Avatar.Pose", steady.Select(sample => sample.AvatarPose));
+                DescribeMarker("DJ.BotThreat", steady.Select(sample => sample.BotThreat));
+                DescribeMarker("DeadlyJenga.Bots.Combat", steady.Select(sample => sample.Combat));
+            }
+            Debug.Log(FormattableString.Invariant($"NPC SCALE {(complete ? "VALID" : "INCOMPLETE")} population={population} alive={minimumAlive} steadyFrames={steadyObserved} steadySeconds={steadySeconds:F3}"));
+            string scenario = $"{(WaveRun ? "territory-tsunami" : "territory-steady")},{Seed + population},{session.gameObject.scene.name},mode-territory,{MatchRuntime.Current.Rules.mode}";
             using var writer = File.AppendText(Csv);
             foreach (var sample in Samples)
-                writer.WriteLine(FormattableString.Invariant($"{population},{sample.Frame},{sample.Age:F6},{sample.Skipped},{sample.Alive},{sample.Interval:F6},{sample.MainThread},{sample.Physics},{sample.FixedScripts},{sample.Allocated},{sample.ActiveWave}"));
+                writer.WriteLine(FormattableString.Invariant($"{population},{sample.Frame},{sample.Age:F6},{sample.Skipped},{sample.Alive},{sample.Interval:F6},{sample.MainThread},{sample.Physics},{sample.FixedScripts},{sample.Allocated},{sample.ActiveWave},{(sample.Steady ? "steady" : "warmup")},{preparationSeconds:F6},{scenario},{sample.BotGeometry},{sample.BotNearby},{sample.BotNeighbors},{sample.AvatarPose},{sample.BotThreat},{sample.Combat}"));
         }
+
+        static void DescribeMarker(string name, IEnumerable<long> durations) =>
+            Describe(name + " ms", durations.Where(duration => duration >= 0).Select(duration => duration / 1e6));
 
         static void Describe(string name, IEnumerable<double> samples)
         {
@@ -268,7 +361,20 @@ namespace DeadlyJenga.DevTools.Editor
             if (physics.Valid) physics.Dispose();
             if (fixedScripts.Valid) fixedScripts.Dispose();
             if (allocated.Valid) allocated.Dispose();
-            File.AppendAllText(Report, "\nSingle steady desktop trial. Marker values cover the whole frame and -1 in CSV means unavailable. GPU, device refresh deadlines, sustained load, navigation service age and multiplayer need their own measurements.\n");
+            for (int i = 0; i < AiRecorders.Length; i++)
+            {
+                if (AiRecorders[i].Valid) AiRecorders[i].Dispose();
+                AiRecorders[i] = default;
+            }
+            if (settingsCaptured)
+            {
+                Time.timeScale = previousTimeScale;
+                Time.captureFramerate = previousCaptureRate;
+                Application.targetFrameRate = previousTargetRate;
+                QualitySettings.vSyncCount = previousVsync;
+            }
+            File.AppendAllText(Report, "\nSingle desktop trial. Steady statistics exclude intervals that began during warmup. The raw file retains preparation duration and all warmup and steady intervals. Marker values cover the whole frame and -1 means unavailable. GPU, device refresh deadlines, sustained load, navigation service age and multiplayer need their own measurements.\n");
+            NpcFixtureEvidence.Announce(Evidence, $"end code={(valid ? 0 : 1)}");
             SessionState.SetInt(FinishKey, valid ? 0 : 1);
             EditorApplication.ExitPlaymode();
         }
