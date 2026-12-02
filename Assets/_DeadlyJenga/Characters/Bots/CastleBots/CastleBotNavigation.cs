@@ -420,8 +420,8 @@ namespace DeadlyJenga.CastleBots
         }
 
         public static void Nearby(CastleBotBrain bot,List<CastleBotLanding> candidates) => CollectNearby(bot, candidates, true, false);
-        internal static void EscapeLandings(CastleBotBrain bot,List<CastleBotLanding> candidates) => CollectNearby(bot, candidates, true, true);
-        static void CollectNearby(CastleBotBrain bot, List<CastleBotLanding> candidates, bool broadPhase, bool escaping = false)
+        internal static void EscapeLandings(CastleBotBrain bot,List<CastleBotLanding> candidates,int ring) => CollectNearby(bot, candidates, true, true, ring);
+        static void CollectNearby(CastleBotBrain bot, List<CastleBotLanding> candidates, bool broadPhase, bool escaping = false, int ring = 0)
         {
             using var measurement = NearbyMarker.Auto();
             candidates.Clear();var motor=bot.Motor;var feet=motor.transform.position;
@@ -447,11 +447,12 @@ namespace DeadlyJenga.CastleBots
             var toward=Vector3.ProjectOnPlane(destination-feet,Vector3.up).normalized;
             if(toward.sqrMagnitude<.1f)toward=wander;
             int bearings = escaping ? 12 : 5;
+            float probeDistance = 2.5f + ring * 2;
             for(int bearing=0;bearing<bearings;bearing++)
             {
-                float angle=escaping?bearing*30:bearing==0?0:(bearing%2==0?1:-1)*((bearing+1)/2)*35;
+                float angle=escaping?bearing*30+ring*10:bearing==0?0:(bearing%2==0?1:-1)*((bearing+1)/2)*35;
                 var direction=Quaternion.Euler(0,angle,0)*toward;
-                var probe=feet+direction*2.5f;
+                var probe=feet+direction*probeDistance;
                 if(!Ground(probe+Vector3.up*.8f,1.5f,out var terrain))continue;
                 var landing = CastleBotLanding.FromHit(terrain);
                 var body=landing.body;
@@ -459,7 +460,7 @@ namespace DeadlyJenga.CastleBots
                 if(escaping)
                 {
                     float danger=body ? body.linearVelocity.magnitude*.8f+body.angularVelocity.magnitude*2 : 0;
-                    score=EscapeScore(terrain.point,2.5f,danger);
+                    score=EscapeScore(terrain.point,probeDistance,danger);
                 }
                 else score=Progress(terrain.point)-Mathf.Abs(angle)*.01f-population.NearbyThreatCost(terrain.point);
                 landing.score = score;

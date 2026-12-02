@@ -51,7 +51,7 @@ namespace DeadlyJenga.CastleBots
         float requestedTravelUntil;
         bool HasRequestedTravel => Time.time < requestedTravelUntil;
         bool evadingDisaster, scanningDisasterLandings;
-        int disasterLandingCursor;
+        int disasterLandingCursor, disasterProbeRing;
         Vector3 disasterScanOrigin;
         float nextDisasterPlan, clearDisasterSince = -1;
         Vector3 climbStart, failedClimbStart, failedClimbEnd;
@@ -243,6 +243,7 @@ namespace DeadlyJenga.CastleBots
             if (!evadingDisaster)
             {
                 evadingDisaster = true;
+                disasterProbeRing = 0;
                 nextDisasterPlan = 0;
                 planner = null;
                 journey.Clear();
@@ -269,7 +270,8 @@ namespace DeadlyJenga.CastleBots
                         nextDisasterPlan = Time.time + .05f + Mathf.Repeat(Seed, .07f);
                         return;
                     }
-                    CastleBotNavigation.EscapeLandings(this, candidates);
+                    if ((feet - disasterScanOrigin).sqrMagnitude > .64f) disasterProbeRing = 0;
+                    CastleBotNavigation.EscapeLandings(this, candidates, disasterProbeRing);
                     disasterScanOrigin = feet;
                     disasterLandingCursor = 0;
                     scanningDisasterLandings = true;
@@ -277,6 +279,8 @@ namespace DeadlyJenga.CastleBots
                 FindDisasterLanding(feet, exposure, owner, population);
                 if (hasGoal || disasterLandingCursor >= candidates.Count)
                 {
+                    // A broad flat support may have no safe sample on the first ring.
+                    disasterProbeRing = hasGoal ? 0 : (disasterProbeRing + 1) % 3;
                     scanningDisasterLandings = false;
                     nextDisasterPlan = Time.time + .45f + Mathf.Repeat(Seed, .2f);
                 }
