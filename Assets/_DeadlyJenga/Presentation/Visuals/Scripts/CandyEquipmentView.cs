@@ -11,6 +11,165 @@ namespace DeadlyJenga.Presentation
 {
     public sealed partial class CandyEquipmentView:MonoBehaviour
     {
+        sealed class WeaponReadout
+        {
+            static readonly Color Cream = new Color(1f, .95f, .84f);
+            static readonly Color Amber = new Color(1f, .68f, .20f);
+            static readonly Color Lavender = new Color(.75f, .64f, 1f);
+            static readonly Color Dark = new Color(.10f, .08f, .17f, .86f);
+
+            readonly Image pill, modeBadge, reloadTrack, reloadFill;
+            readonly Text value, mode, caption;
+            EquipmentKind lastKind;
+            bool wasDrawn, lastAlternate;
+            float hintUntil, modeUntil;
+
+            public WeaponReadout(RectTransform parent)
+            {
+                pill = Plate(parent, "Weapon readout", Dark);
+                value = Label(pill.rectTransform, "Ammo or mode", 26, TextAnchor.MiddleCenter);
+                modeBadge = Plate(pill.rectTransform, "Mode highlight", Lavender);
+                Place(modeBadge.rectTransform, 58, 0, 96, 28);
+                mode = Label(pill.rectTransform, "Firing mode", 17, TextAnchor.MiddleCenter);
+                Place(mode.rectTransform, 58, 0, 90, 28);
+                mode.resizeTextForBestFit = true;
+                mode.resizeTextMinSize = 14;
+                mode.resizeTextMaxSize = 17;
+                caption = Label(pill.rectTransform, "Ammo status", 14, TextAnchor.MiddleCenter);
+                Place(caption.rectTransform, 0, -14, 136, 20);
+                caption.text = "LOW AMMO";
+                reloadTrack = Plate(pill.rectTransform, "Reload track", new Color(.35f, .30f, .50f));
+                reloadFill = Plate(reloadTrack.rectTransform, "Reload progress", Amber);
+                Place(reloadTrack.rectTransform, 0, -12, 142, 6);
+                reloadFill.rectTransform.anchorMin = reloadFill.rectTransform.anchorMax = new Vector2(0, .5f);
+                reloadFill.rectTransform.pivot = new Vector2(0, .5f);
+                pill.gameObject.SetActive(false);
+            }
+
+            public void Present(EquipmentState equipment, bool vr)
+            {
+                EquipmentKind kind = equipment?.kind ?? EquipmentKind.None;
+                bool drawn = equipment?.drawn == true;
+                bool alternate = equipment?.shotgun == true;
+                float now = Time.unscaledTime;
+                if (kind != lastKind || drawn != wasDrawn)
+                {
+                    hintUntil = now + 2.25f;
+                    modeUntil = 0;
+                }
+                else if (alternate != lastAlternate && drawn)
+                    modeUntil = now + .8f;
+                lastKind = kind;
+                wasDrawn = drawn;
+                lastAlternate = alternate;
+
+                bool isWeapon = kind >= EquipmentKind.Blaster && kind != EquipmentKind.PoweredArmor && kind != EquipmentKind.FlyingHand;
+                pill.gameObject.SetActive(isWeapon && (drawn || now < hintUntil));
+                if (!pill.gameObject.activeSelf) return;
+
+                var spec = EquipmentSpecifications.Get(kind);
+                string firingMode = Mode(kind, alternate);
+                bool hasAmmo = spec.magazine > 0 && (!spec.melee || alternate);
+                int rounds = Mathf.Clamp(equipment.magazineInitialized ? equipment.rounds : spec.magazine, 0, spec.magazine);
+                bool reloading = drawn && hasAmmo && equipment.reloadRemaining > 0;
+                bool empty = drawn && hasAmmo && rounds == 0 && !reloading;
+                bool low = drawn && hasAmmo && !reloading && rounds > 0 && rounds < spec.magazine &&
+                    rounds <= Mathf.CeilToInt(spec.magazine * .15f);
+                bool showMode = drawn && hasAmmo && !reloading && !empty && !low && firingMode.Length > 0;
+                bool flashMode = now < modeUntil;
+                value.fontSize = 26;
+                value.color = empty || low ? Amber : Cream;
+                float width = showMode ? 232 : 158;
+
+                if (!drawn)
+                {
+                    value.fontSize = 17;
+                    value.text = (vr ? equipment.leftHanded ? "Y" : "B" : "V") + "  DRAW";
+                }
+                else if (reloading)
+                {
+                    value.fontSize = 17;
+                    value.text = "RELOADING";
+                    width = 174;
+                    float progress = spec.reloadSeconds > 0 ? Mathf.Clamp01(1 - equipment.reloadRemaining / spec.reloadSeconds) : 0;
+                    reloadFill.rectTransform.sizeDelta = new Vector2(142 * progress, 6);
+                }
+                else if (empty)
+                    value.text = "EMPTY";
+                else if (hasAmmo)
+                    value.text = rounds + "<size=19>/" + spec.magazine + "</size>";
+                else
+                {
+                    if (firingMode.Length == 0 && now >= hintUntil)
+                    {
+                        pill.gameObject.SetActive(false);
+                        return;
+                    }
+                    value.text = firingMode.Length > 0 ? firingMode : Name(kind);
+                    value.fontSize = 17;
+                    width = Mathf.Max(100, value.preferredWidth + 28);
+                    if (flashMode) value.color = Lavender;
+                }
+
+                pill.rectTransform.sizeDelta = new Vector2(width, low || reloading ? 58 : 48);
+                float rightEdge = vr ? 492 : 588;
+                pill.rectTransform.anchoredPosition = new Vector2(rightEdge - width * .5f, -225);
+                Place(value.rectTransform, showMode ? -44 : 0, low || reloading ? 9 : 0, showMode ? 116 : width - 16, 32);
+                reloadTrack.enabled = reloading;
+                reloadFill.enabled = reloading;
+                caption.enabled = low;
+                mode.enabled = showMode;
+                modeBadge.enabled = showMode && flashMode;
+                if (showMode)
+                {
+                    mode.text = firingMode;
+                    mode.color = flashMode ? Dark : Lavender;
+                }
+            }
+
+            static string Mode(EquipmentKind kind, bool alternate) => kind switch
+            {
+                EquipmentKind.DualRifle => alternate ? "SHOTGUN" : "RIFLE",
+                EquipmentKind.SheriffHammer => alternate ? "SCATTER" : "PRECISION",
+                EquipmentKind.StockPistol => alternate ? "BURST" : "AUTO",
+                EquipmentKind.Chainsaw => alternate ? "LAUNCH" : "SAW",
+                EquipmentKind.LaserAxe => alternate ? "LIGHTNING" : "AXE",
+                _ => ""
+            };
+
+            static Image Plate(RectTransform parent, string name, Color color)
+            {
+                var panel = new GameObject(name, typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+                panel.transform.SetParent(parent, false);
+                panel.sprite = CandyHudVisuals.Pill;
+                panel.type = Image.Type.Sliced;
+                panel.pixelsPerUnitMultiplier = .45f;
+                panel.color = color;
+                panel.raycastTarget = false;
+                return panel;
+            }
+
+            static Text Label(RectTransform parent, string name, int size, TextAnchor alignment)
+            {
+                var text = new GameObject(name, typeof(RectTransform), typeof(Text)).GetComponent<Text>();
+                text.transform.SetParent(parent, false);
+                text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+                text.fontSize = size;
+                text.fontStyle = FontStyle.Bold;
+                text.alignment = alignment;
+                text.color = Cream;
+                text.raycastTarget = false;
+                text.supportRichText = true;
+                return text;
+            }
+
+            static void Place(RectTransform rect, float x, float y, float width, float height)
+            {
+                rect.anchoredPosition = new Vector2(x, y);
+                rect.sizeDelta = new Vector2(width, height);
+            }
+        }
+
         sealed class PickupVisual
         {
             public Transform root, model, orb, innerOrb, outerOrb;
@@ -34,6 +193,7 @@ namespace DeadlyJenga.Presentation
         readonly HashSet<int> visible=new HashSet<int>();
         readonly List<int> removedPickups=new List<int>();
         Canvas canvas;Text status,receiptNotice;Image weaponOutline;Camera eye;bool vr;
+        WeaponReadout weaponReadout;
         readonly CandyEquipmentActionCursor actionCursor=new CandyEquipmentActionCursor();
         IMatchRuntime actionMatch;
         System.Action<EquipmentActionFrame> onEquipmentAction;
@@ -209,6 +369,7 @@ namespace DeadlyJenga.Presentation
             if(!canvas)
             {
                 var go=new GameObject("Equipment HUD",typeof(RectTransform),typeof(Canvas),typeof(CanvasScaler));go.transform.SetParent(transform,false);canvas=go.GetComponent<Canvas>();canvas.sortingOrder=35;
+                weaponReadout = new WeaponReadout(go.GetComponent<RectTransform>());
                 status=CandyHudCards.Create(go.GetComponent<RectTransform>(),"Equipped item",new Vector2(272,-217),new Vector2(360,75),16,TextAnchor.MiddleCenter);
 
                 receiptNotice=CandyHudCards.Create(go.GetComponent<RectTransform>(),"Equipment receipt",
@@ -240,48 +401,20 @@ namespace DeadlyJenga.Presentation
                 CandyHudCards.Tint(receiptNotice,CandyHudVisuals.Peach,.52f);
             }
             CandyHudCards.Visible(receiptNotice,showReceipt);
+            weaponReadout.Present(session.PlayingHand ? null : equipment, vr);
             bool suit = equipment?.kind == EquipmentKind.PoweredArmor;
-            CandyHudCards.Place(status, suit ? new Vector2(298,-244) : new Vector2(272,-217),
-                suit ? new Vector2(430,112) : new Vector2(360,75));
-            if(suit)status.text="POWERED IRON SUIT · "+(equipment.drawn?"FLIGHT ON":"STANDBY")+"\n"+SuitInputHint(session);
-            else if(equipment?.kind>=EquipmentKind.Blaster)
+            bool flyingHand = equipment?.kind == EquipmentKind.FlyingHand;
+            if (suit || flyingHand)
             {
-                var spec=EquipmentSpecifications.Get(equipment.kind);
-                string mode=equipment.kind switch
-                {
-                    EquipmentKind.DualRifle=>equipment.shotgun?" / Shotgun":" / Rifle",
-                    EquipmentKind.SheriffHammer=>equipment.shotgun?" / Scatter":" / Precision",
-                    EquipmentKind.StockPistol=>equipment.shotgun?" / Burst":" / Auto",
-                    EquipmentKind.Chainsaw=>equipment.shotgun?" / Launch":" / Saw",
-                    EquipmentKind.LaserAxe=>equipment.shotgun?" / Lightning":" / Axe",
-                    _=>""
-                };
-                string ammo=spec.magazine>0?(equipment.reloadRemaining>0?"   Reloading":"   "+equipment.rounds+"/"+spec.magazine):"";
-                string toggle=vr?(equipment.leftHanded?"Y":"B"):"V";
-                string controlsHint=equipment.drawn
-                    ?(vr?(spec.melee?"Swing":"Trigger fire"):"Click attack")+"   "+toggle+" holster"
-                    :toggle+" draw";
-                if(equipment.drawn&&spec.modeSwitch)controlsHint+=vr?"   Off trigger / stick click mode":"   R mode";
-                if(vr&&equipment.drawn&&(equipment.kind==EquipmentKind.Blaster||equipment.kind==EquipmentKind.DualRifle||equipment.kind==EquipmentKind.SheriffHammer))
-                    controlsHint+="   Grip aim";
-                if (equipment.kind == EquipmentKind.LaserAxe && equipment.drawn)
-                {
-                    string modeInput = "R";
-                    if (vr)
-                    {
-                        PhysicalControllers(out bool leftController, out bool rightController);
-                        modeInput = leftController != rightController ? "Grip + A/X" : "Off trigger";
-                    }
-                    string action = equipment.shotgun ? (vr ? "Trigger bolt � Grip look aim" : "Click bolt") : (vr ? "Swing" : "Click swing");
-                    controlsHint = action + "   " + modeInput + " mode";
-                }
-                status.text=Name(equipment.kind)+mode+ammo+"\n"+controlsHint;
+                CandyHudCards.Place(status, suit ? new Vector2(298,-244) : new Vector2(272,-217),
+                    suit ? new Vector2(430,112) : new Vector2(360,75));
+                status.text = suit ? "POWERED IRON SUIT · " + (equipment.drawn ? "FLIGHT ON" : "STANDBY") + "\n" + SuitInputHint(session)
+                    : "Flying Hand   " + Mathf.CeilToInt(equipment.remaining) + "s";
+                weaponOutline.sprite = CandyWeaponIcons.Get(equipment.kind, equipment.shotgun);
+                weaponOutline.enabled = weaponOutline.sprite;
+                status.rectTransform.offsetMin = new Vector2(weaponOutline.enabled ? 66 : 10, 4);
             }
-            else status.text=equipment==null||equipment.kind is EquipmentKind.None or EquipmentKind.Speed or EquipmentKind.Jump?"":Name(equipment.kind)+"   "+Mathf.CeilToInt(equipment.remaining)+"s";
-            weaponOutline.sprite=equipment!=null?CandyWeaponIcons.Get(equipment.kind,equipment.shotgun):null;
-            weaponOutline.enabled=weaponOutline.sprite;
-            status.rectTransform.offsetMin=new Vector2(weaponOutline.enabled?66:10,4);
-            CandyHudCards.Visible(status,!session.PlayingHand&&!string.IsNullOrEmpty(status.text));
+            CandyHudCards.Visible(status, !session.PlayingHand && (suit || flyingHand));
             visible.Clear();
             foreach(var pickup in match.Frame.pickups)
             {
