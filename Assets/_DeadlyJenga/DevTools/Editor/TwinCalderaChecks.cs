@@ -18,7 +18,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunVisual4K() => MapLiveCapture.BatchMaps(new[]{Id},
             "Logs/Captures/TwinCaldera", new[] {"reference",
                 "pov|shield| -20|8|-7|-31|13|8", "pov|crossing|-11|16.4|0|16|16.4|0",
-                "skyline","skyline-reverse"}, 3840, 2160);
+                "skyline","skyline-reverse","pov|eruption|0|25|47|-14|122|-290"}, 3840, 2160);
 
         static GameObject subject, observer;
         static Vector3 observerStart;

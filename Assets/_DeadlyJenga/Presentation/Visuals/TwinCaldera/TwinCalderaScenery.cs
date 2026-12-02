@@ -176,7 +176,7 @@ namespace DeadlyJenga.CandyArt
             {
                 float t = (float)s / Segments;
                 var axis = crater + Vector3.up * (height * t) + wind * (t * t);
-                float width = Mathf.Lerp(r0, r1, Mathf.Pow(t, .7f)) * 1.25f;
+                float width = Mathf.Lerp(r0 + r1 * .47f, r1 * 1.58f, Mathf.SmoothStep(0, 1, t));
                 for (int side = -1; side <= 1; side += 2)
                 {
                     vertices.Add(axis); uv.Add(new Vector2(side, t)); shape.Add(new Vector3(width, glow, seed));

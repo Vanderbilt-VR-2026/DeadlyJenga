@@ -40,6 +40,7 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 float3 world : TEXCOORD2;
                 float3 localNormal : TEXCOORD3;
                 float kind : TEXCOORD4;
+                float3 cutEdge : TEXCOORD5;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -57,6 +58,7 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 o.normal = TransformObjectToWorldNormal(v.normal);
                 o.localNormal = v.normal;
                 o.kind = v.kind.x;
+                o.cutEdge = v.vertex.xyz;
                 return o;
             }
 
@@ -87,7 +89,7 @@ Shader "DeadlyJenga/Caldera/Basalt"
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 float3 face = normalize(i.normal);
-                float3 p = i.stone * .43;
+                float3 p = i.stone * .23 + float3(.37,.12,.71);
                 float3 rock = float3(.087,.059,.083);
                 float fractureHeat = .32;
                 float relief = .17;
@@ -135,7 +137,7 @@ Shader "DeadlyJenga/Caldera/Basalt"
 
                 float3 surface = SampleRockSurface(p, i.localNormal);
                 float3 companion = SampleRockSurface(p * .28 + float3(1.7,6.2,3.9), i.localNormal);
-                surface = lerp(surface, companion, .46);
+                surface = lerp(surface, companion, .21);
                 float3 n = ReliefNormal(face, i.world, surface.g, relief);
                 float roughness = saturate(surface.b * roughnessScale);
                 float growth = noise2(layers * float2(.23,.43) + 14);
@@ -148,6 +150,11 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 float shadow = MainLightRealtimeShadow(TransformWorldToShadowCoord(i.world));
                 shadow = lerp(shadow, 1, GetMainLightShadowFade(i.world));
                 float keyLight = saturate(dot(n, key)) * shadow;
+                // Give exposed corners a grazing sky reflection with a broken mineral lip.
+                float3 edgeDistance = .5 - abs(i.cutEdge);
+                edgeDistance += abs(normalize(i.localNormal)) * .65;
+                float bevel = 1-smoothstep(.006,.050,min(edgeDistance.x,min(edgeDistance.y,edgeDistance.z)));
+                float cut = smoothstep(.28,.56,surface.r);
                 float skyLight = saturate(n.y * .52 + .48);
                 float meltLight = (.17 + 2.75 * exp(-max(0, i.world.y - _CalderaLavaLevel) * .085))
                     * saturate(.42 - n.y * .68);
@@ -163,7 +170,12 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 float fissure = (1 - smoothstep(.22,.39,surface.g))*smoothstep(.34,.63,mineral);
                 float contact = exp(-max(0,i.world.y - _CalderaLavaLevel) * .48);
                 float heat = fissure * fractureHeat * (.022 + contact * 1.65);
-                float3 color = albedo * light + reflected + heat * float3(1.82,.28,.022);
+                float coolFill = saturate(dot(n,normalize(float3(-.65,.67,.35))));
+                float cleavage = smoothstep(.21,.55,surface.r);
+                float3 color = albedo * light * (.48+.69*cleavage) + reflected;
+                color += coolFill * float3(.055,.070,.11) * (cut*.68+bevel*.89) * (.48+.52*shadow);
+                color += bevel * cut * float3(.27,.069,.022) * meltLight;
+                color += heat * float3(1.82,.28,.022);
                 float ash = calderaAsh(_WorldSpaceCameraPos,i.world);
                 float3 litAsh = lerp(float3(.057,.031,.065),float3(.13,.041,.039),contact);
                 return half4(lerp(color,litAsh,ash*.57),1);

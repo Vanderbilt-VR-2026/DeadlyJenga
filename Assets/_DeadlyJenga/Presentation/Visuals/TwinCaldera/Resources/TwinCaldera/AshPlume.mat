@@ -14,7 +14,11 @@ Material:
   m_CustomRenderQueue: -1
   m_SavedProperties:
     serializedVersion: 3
-    m_TexEnvs: []
+    m_TexEnvs:
+    - _Column:
+        m_Texture: {fileID: 2800000, guid: b131efcb6cb048e6b07dc3b90fe473f7, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats: []
     m_Colors: []

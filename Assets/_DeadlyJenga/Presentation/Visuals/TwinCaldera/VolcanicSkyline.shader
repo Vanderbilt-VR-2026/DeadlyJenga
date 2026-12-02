@@ -88,7 +88,11 @@ Shader "DeadlyJenga/Caldera/VolcanicSkyline"
                 float core=smoothstep(.42,.91,lava);
                 float3 heat=lerp(float3(.49,.037,.004),float3(2.32,.61,.042),core);
                 heat*=.79+streak*.35;
-                rock=lerp(rock,heat,channel);
+                float finger = 1-smoothstep(.018,.085,abs(gullies-.48));
+                float tributary = finger*smoothstep(.08,.51,i.paint.r)*(1-core);
+                rock = lerp(rock,heat,max(channel,tributary*.81));
+                rock += floorGlow*float3(.024,.006,.002)*eroded;
+                rock += float3(.042,.049,.070)*key*porosity*eroded;
                 float haze=1-exp(-i.dist*.00073);
                 rock=lerp(rock,float3(.092,.036,.066),haze*.58);
                 return half4(lerp(rock,MixFog(rock,i.fog),.20),1);

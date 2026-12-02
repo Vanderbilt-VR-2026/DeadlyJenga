@@ -1,5 +1,6 @@
 Shader "DeadlyJenga/Caldera/AshPlume"
 {
+    Properties { [NoScaleOffset] _Column("Eruption column", 2D) = "white" {} }
     // A soft, rolling ash column. Each plume is a vertical strip that turns to face the
         // camera: uv.x runs across (-1..1), uv.y up (0..1), uv2 = (half width, glow, site seed).
     SubShader
@@ -17,6 +18,8 @@ Shader "DeadlyJenga/Caldera/AshPlume"
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "CalderaNoise.cginc"
+            TEXTURE2D(_Column);
+            SAMPLER(sampler_Column);
             struct Input { float4 vertex:POSITION; float2 uv:TEXCOORD0; float3 shape:TEXCOORD1; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct Data { float4 pos:SV_POSITION; float2 uv:TEXCOORD0; float2 shape:TEXCOORD1; float fog:TEXCOORD2; float seed:TEXCOORD3; UNITY_VERTEX_OUTPUT_STEREO };
 
@@ -45,17 +48,32 @@ Shader "DeadlyJenga/Caldera/AshPlume"
                 float billow=strata(p+swirl*.91);
                 float fine=noise2(p*4.2+swirl*2.4);
                 float wisps=noise2(p*8.3+swirl*4.1);
-                float rootWidth=lerp(.41,1,smoothstep(0,.26,t));
-                float x=abs(i.uv.x/rootWidth+swirl.x*.20);
-                float edge=1-smoothstep(.12+.55*billow,.83+.17*fine,x);
-                float body=edge*smoothstep(0,.016,t)*(1-smoothstep(.58,1,t));
-                float clump=smoothstep(.22,.65,billow*.66+fine*.24+wisps*.10);
-                float density=saturate(body*(.31+.99*clump));
-                float shade=smoothstep(.29,.78,billow+.16*fine);
-                float rim=saturate(.28+billow*.54-i.uv.x*.29);
-                float3 smoke=lerp(float3(.011,.008,.019),float3(.16,.095,.11),saturate(rim*(1-shade*.75)+.22*fine));
-                smoke+=i.shape.y*float3(.96,.17,.023)*exp(-t*27)*(.51+.49*billow);
-                return half4(lerp(smoke,MixFog(smoke,i.fog),.28),density);
+                float pulse = pow(.5+.5*sin(_Time.y*.85+i.seed),3);
+                float mirror = frac(i.seed*.37) < .5 ? -1 : 1;
+                float2 uv = float2(.5+mirror*i.uv.x*.5,t);
+                // The fountain sits at 44 percent of the source image width.
+                uv.x -= .06*(1-t);
+                float drift = sin(t*9-_Time.y*.49+i.seed)*.017;
+                uv += float2(drift + swirl.x*.023, (billow-.5)*.030) * smoothstep(0,.15,t);
+                half4 column = SAMPLE_TEXTURE2D(_Column,sampler_Column,uv);
+                float density = column.a * (.88+.12*fine);
+                float3 smoke = column.rgb * float3(1.06,.80,.83) * (.81+.36*billow);
+                float vent = exp(-t*(12-4*pulse));
+                smoke += float3(2.2,.32,.027)*vent*(.3+pulse)*i.shape.y;
+                // Six staggered incandescent clasts rise and fall across the vent.
+                float sparks = 0;
+                [unroll] for (int k=0;k<6;k++)
+                {
+                    float seed = hash21(float2(k+1,i.seed));
+                    float age = frac(_Time.y*(.28+.17*seed)+seed*8);
+                    float2 path = float2((seed-.5)*1.52*age,
+                        (.15+.21*seed)*4*age*(1-age));
+                    float2 delta = (i.uv-float2(path.x,path.y))*float2(1,2.6);
+                    sparks += (1-smoothstep(.006,.020,length(delta)))*(1-age);
+                }
+                float ember = saturate(sparks*i.shape.y);
+                smoke = lerp(smoke,float3(3.7,.73,.09),ember);
+                return half4(lerp(smoke,MixFog(smoke,i.fog),.23),max(density,ember));
             }
             ENDHLSL
         }
