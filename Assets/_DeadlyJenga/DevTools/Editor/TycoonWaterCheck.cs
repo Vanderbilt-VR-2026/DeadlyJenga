@@ -201,9 +201,11 @@ namespace DeadlyJenga.DevTools.Editor
             var audio = CandyAudioEngine.Instance;
             if (!world.GetComponent<WaterparkSoundscape>() || !audio)
                 throw new InvalidOperationException("Waterpark soundscape did not attach in Game.unity");
-            foreach (var id in new[] { CandySound.WaterparkRiver, CandySound.WaterparkWheel, CandySound.WaterparkBucket })
+            foreach (var id in new[] { CandySound.WaterparkRiver, CandySound.WaterparkWheel, CandySound.WaterparkBucket,
+                CandySound.WaterparkBreach, CandySound.WaterparkTipBell, CandySound.WaterparkLatch, CandySound.WaterparkWheelStop })
             {
-                if (!audio.TryGetCue(id, out var cue) || cue.bus != CandyBus.Ambience || !cue.loop ||
+                bool loop = id is CandySound.WaterparkRiver or CandySound.WaterparkWheel or CandySound.WaterparkBucket or CandySound.WaterparkBreach;
+                if (!audio.TryGetCue(id, out var cue) || cue.bus != CandyBus.Ambience || cue.loop != loop ||
                     cue.variants.Length != 1 || !cue.variants[0] || cue.variants[0].channels != 1)
                     throw new InvalidOperationException("Missing spatial Waterpark ambience cue: " + id);
                 Report($"Audio loaded: {id} ({cue.variants[0].length:F1} s)");

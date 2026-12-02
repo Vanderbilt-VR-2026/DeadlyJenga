@@ -680,6 +680,74 @@ MonoBehaviour:
     maxDistance: 45
     loop: 1
     output: {fileID: 0}
+  - sound: 493
+    displayName: Waterpark Tip Bell
+    category: Map ambience / Waterpark
+    triggerNotes: A two-note bell sounds as the summit bucket begins to tip.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 2b022d493c0f4d829e128a613b1aa179, type: 3}
+    bus: 2
+    volume: 0.77
+    pitch: {x: 1, y: 1}
+    cooldown: 0.2
+    maxVoices: 1
+    priority: 118
+    minDistance: 6
+    maxDistance: 44
+    loop: 0
+    output: {fileID: 0}
+  - sound: 494
+    displayName: Waterpark Latch
+    category: Map ambience / Waterpark
+    triggerNotes: A hollow latch catches when the bucket swings back upright.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 7c898d0df7814f9c9b6934c2804b6e75, type: 3}
+    bus: 2
+    volume: 0.82
+    pitch: {x: 1, y: 1}
+    cooldown: 0.2
+    maxVoices: 1
+    priority: 155
+    minDistance: 4
+    maxDistance: 24
+    loop: 0
+    output: {fileID: 0}
+  - sound: 495
+    displayName: Waterpark Wheel Stop
+    category: Map ambience / Waterpark
+    triggerNotes: The wheel inlet loses supply and its ratchet chatters to a stop.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 918cf9b4682747bfbb9cd77e43a44185, type: 3}
+    bus: 2
+    volume: 0.85
+    pitch: {x: 1, y: 1}
+    cooldown: 0.2
+    maxVoices: 1
+    priority: 140
+    minDistance: 4
+    maxDistance: 27
+    loop: 0
+    output: {fileID: 0}
+  - sound: 496
+    displayName: Waterpark Breach
+    category: Map ambience / Waterpark
+    triggerNotes: Falling water hisses at the nearest active spill landing after a slide or river cut.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: cfe59d31f7f84c1e9ac6b2f8fa512b01, type: 3}
+    bus: 2
+    volume: 0.72
+    pitch: {x: 1, y: 1}
+    cooldown: 0.2
+    maxVoices: 1
+    priority: 163
+    minDistance: 3
+    maxDistance: 32
+    loop: 1
+    output: {fileID: 0}
   oneShotVoices: 28
   loopVoices: 12
   eventsPerSecond: 22
