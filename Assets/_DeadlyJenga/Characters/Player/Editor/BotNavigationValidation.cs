@@ -47,7 +47,7 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 {
                     SessionState.EraseBool(Key+"ParityExit");
                     int code=SessionState.GetInt(Key+"ParityCode",1);
-                    if (SessionState.GetBool(Key+"Debris", false))
+                    if (!SessionState.GetBool(Key+"Parity", false))
                     {
                         SessionState.EraseBool(Key+"Debris");
                         string scene = SessionState.GetString(Key+"Scene", "");
@@ -440,9 +440,20 @@ namespace DeadlyJenga.CastlePrototype.Editor
             EditorApplication.update-=Tick;SessionState.SetBool(Key,false);
             report.AppendLine("Failures: "+failures+". Initial fixture placement only; routes use actual bot commands and survivor physics. No mid-route teleporting.");
             report.AppendLine("Not verified: 100-bot Quest performance, real multiplayer, arbitrary map reachability.");
-            Directory.CreateDirectory("Logs/Validation");File.WriteAllText(staticCourse ? "Logs/Validation/BotNavigationStaticLedges.txt" : "Logs/Validation/BotNavigation.txt",report.ToString());
+            string name=staticCourse ? "BotNavigationStaticLedges" : "BotNavigation";
+            Directory.CreateDirectory("Logs/Validation");
+            File.WriteAllText(Path.Combine("Logs","Validation",name+".txt"),report.ToString());
+            if(Guid.TryParseExact(SessionState.GetString("DJWarm.id",""),"N",out var id))
+            {
+                string directory=Path.Combine("Logs","Validation",name,id.ToString("N"));
+                Directory.CreateDirectory(directory);
+                File.WriteAllText(Path.Combine(directory,name+".txt"),report.ToString());
+                Debug.Log("NPC EVIDENCE end "+directory);
+            }
+            SessionState.SetBool(Key+"ParityExit",true);
+            SessionState.SetInt(Key+"ParityCode",failures==0 ? 0 : 1);
             EditorApplication.ExitPlaymode();
-            if(Application.isBatchMode)EditorApplication.delayCall+=()=>EditorApplication.Exit(failures==0?0:1);
+
         }
     }
 }
