@@ -1566,8 +1566,8 @@ namespace DeadlyJenga.DevTools.Editor
                             Check(pairedFeed,"Offhand spiker has a separate magazine");
                             Check(feed.Find("Prismatic power cell opaque")&&pairedFeed.Find("Prismatic power cell opaque"),
                                 "Both holders use the reviewed prismatic power cell");
-                            var mainCrystal = model.Find("Crystal 5").GetComponentInChildren<MeshFilter>();
-                            var otherCrystal = paired.Find("Crystal 5").GetComponentInChildren<MeshFilter>();
+                            var mainCrystal = model.Find("Crystal 5").GetComponentInChildren<MeshFilter>(true);
+                            var otherCrystal = paired.Find("Crystal 5").GetComponentInChildren<MeshFilter>(true);
                             Check(mainCrystal && otherCrystal && mainCrystal.sharedMesh != otherCrystal.sharedMesh,
                                 "The paired Spikers mount distinct reviewed crystal palettes");
                             var primaryCrystal = mainCrystal.sharedMesh;
@@ -1584,10 +1584,15 @@ namespace DeadlyJenga.DevTools.Editor
                             Check(risingCrystal.gameObject.activeSelf && risingCrystal.localScale.y > 0 &&
                                 risingCrystal.localScale.y < 1 && !model.Find("Crystal 5").gameObject.activeSelf,
                                 "New crystals grow through the sockets in sequence as the cell seats");
+                            state.rounds=48;
+                            state.spikerLeftSpent=state.spikerRightSpent=6;
                             state.reloadRemaining=spec.reloadSeconds*.76f;
                             visual.Present(state,frame,true);
                             Check(feed.localPosition.sqrMagnitude>.001f&&pairedFeed.localPosition.sqrMagnitude<.001f,
                                 "Primary spiker starts reloading before the offhand");
+                            Check(paired.Find("Crystal 4").gameObject.activeSelf &&
+                                !paired.Find("Crystal 5").gameObject.activeSelf,
+                                "Waiting Spiker retains its four unspent crystals until its own cell moves");
                             state.reloadRemaining=spec.reloadSeconds*.23f;
                             visual.Present(state,frame,true);
                             Check(feed.localPosition.sqrMagnitude<.001f&&pairedFeed.localPosition.sqrMagnitude>.001f,
