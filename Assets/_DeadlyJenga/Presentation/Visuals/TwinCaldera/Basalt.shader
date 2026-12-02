@@ -189,6 +189,13 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 color += irradiance*(edge*.79 + sheen*(1-.70*roughness))*
                     broken*float3(.97,.20,.016);
                 color += secondary*edge*broken*float3(.21,.041,.006);
+                // Secondary bounce outlines only the split ends and raised stone lips.
+                // Cool lava crust and intact parts of a deck stay dark.
+                float lip = smoothstep(.47,.68,shear.g) * smoothstep(.27,.55,shear.r);
+                float crown = saturate(n.y+.24);
+                float warmEdge = (edge*.85 + .15*lip) * (.19+.81*lip);
+                float reflectedHeat = sqrt(energy)*warmEdge*(.13+.87*crown);
+                color += reflectedHeat * float3(.23,.042,.003);
                 color *= pulse;
                 float contact = exp(-h*.51);
                 float fissure = (1-smoothstep(.22,.39,surface.g))*smoothstep(.34,.63,mineral);
