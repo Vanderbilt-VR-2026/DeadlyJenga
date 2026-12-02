@@ -35,13 +35,27 @@ namespace DeadlyJenga.CastlePrototype
                 for(int i=0;i<count;i++)
                 {
                     var hit=recoveryContacts[i];if(!hit||!hit.enabled)continue;
-                    var position=hit.transform.position;var rotation=hit.transform.rotation;var rb=hit.attachedRigidbody;
-                    if(rb){position=rb.position+rb.rotation*rb.transform.InverseTransformPoint(position);rotation=rb.rotation*Quaternion.Inverse(rb.transform.rotation)*rotation;}
-                    if(Physics.ComputePenetration(recoveryCapsule,transform.position,transform.rotation,hit,position,rotation,out var direction,out float distance)&&distance>.002f)
+                    var pose=RecoveryContactPose(hit);
+                    if(Physics.ComputePenetration(recoveryCapsule,transform.position,transform.rotation,hit,pose.position,pose.rotation,out var direction,out float distance)&&distance>.002f)
                     {Capsule.Move(direction*Mathf.Min(distance+.002f,2));moved=true;}
                 }
                 if(!moved)break;
             }
+        }
+
+        static Pose RecoveryContactPose(Collider hit)
+        {
+            var colliderTransform=hit.transform;
+            var body=hit.attachedRigidbody;
+            if(!body)return new Pose(colliderTransform.position,colliderTransform.rotation);
+            var bodyPose=new Pose(body.position,body.rotation);
+            var root=body.transform;
+            if(colliderTransform==root)return bodyPose;
+            root.GetPositionAndRotation(out var rootPosition,out var rootRotation);
+            colliderTransform.GetPositionAndRotation(out var childPosition,out var childRotation);
+            // Preserve the child's scaled world offset when advancing from the rendered body pose to physics.
+            var rotationDelta=bodyPose.rotation*Quaternion.Inverse(rootRotation);
+            return new Pose(bodyPose.position+rotationDelta*(childPosition-rootPosition),rotationDelta*childRotation);
         }
     }
 }

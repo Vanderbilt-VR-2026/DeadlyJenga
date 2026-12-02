@@ -132,6 +132,23 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 motor.Teleport(new Vector3(1010,1010,1010),Quaternion.identity);
                 position=motor.transform.position;motor.Simulate(Vector2.up,false,.1f);
                 Check(Mathf.Abs((motor.transform.position-position).z-motor.walkSpeed*.1f)<.003f,"Externally driven survivor keeps its original movement speed");
+                var compound=new GameObject("Scaled compound recovery check");
+                compound.transform.SetParent(fixture.transform);
+                compound.transform.SetPositionAndRotation(new Vector3(1100,1000,1100),Quaternion.Euler(0,57,0));
+                compound.transform.localScale=new Vector3(2,1,3);
+                var body=compound.AddComponent<Rigidbody>();body.isKinematic=true;
+                var child=new GameObject("Offset contact");
+                child.transform.SetParent(compound.transform,false);
+                child.transform.localPosition=new Vector3(2,1,-3);
+                child.transform.localRotation=Quaternion.Euler(0,18,0);
+                var collider=child.AddComponent<BoxCollider>();
+                Physics.SyncTransforms();
+                var contact=typeof(CastleSurvivor).GetMethod("RecoveryContactPose",
+                    System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic);
+                var pose=(Pose)contact.Invoke(null,new object[]{collider});
+                Check(Vector3.Distance(pose.position,child.transform.position)<.001f &&
+                    Quaternion.Angle(pose.rotation,child.transform.rotation)<.1f,
+                    "Scaled compound block preserves its offset child collider during motor overlap recovery");
                 Check(!errors,"No runtime errors during control and traversal checks");passed=true;
             }
             catch(Exception e){report.AppendLine("FAIL "+e);}
