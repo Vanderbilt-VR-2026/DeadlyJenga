@@ -25,6 +25,13 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 DisasterStates.Active.Add(state);Tracked.Waves.Add(wave);
                 state.frame=new DisasterFrame{kind="Fire",blocks=new[]{0}};BotHazardRisk.Reset();
                 Check(BotHazardRisk.Cost(block.transform.position)>0&&BotHazardRisk.Cost(new Vector3(-20,2,-20))==0,"Burning block cells penalize nearby footing, not distant safe platforms");
+                var nearSide = new Vector3(6, 2, 10);
+                var farSide = new Vector3(14, 2, 10);
+                Check(BotHazardRisk.Cost(nearSide) == 0 && BotHazardRisk.Cost(farSide) == 0 &&
+                    BotHazardRisk.CorridorCost(nearSide, farSide) > 0,
+                    "Safe endpoints do not hide a burning segment between them");
+                Check(BotHazardRisk.CorridorCost(nearSide, nearSide + Vector3.right) == 0,
+                    "A nearby corridor that avoids the burning cells remains safe");
                 int calls=state.calls;for(int i=0;i<1000;i++)BotHazardRisk.Cost(Vector3.zero);Check(state.calls==calls,"1000 route queries reuse shared half-second capture cache");
                 state.frame=new DisasterFrame{kind="MeteorShower",points=new[]{new DisasterPoint{position=new Vector3(0,20,0),velocity=Vector3.down*20,size=2}}};BotHazardRisk.Reset();
                 Check(BotHazardRisk.Cost(new Vector3(0,10,0))>0&&BotHazardRisk.Cost(new Vector3(20,10,0))==0,"Meteor risk predicts incoming trajectory without map-wide penalties");
@@ -32,6 +39,11 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 Check(BotHazardRisk.Cost(new Vector3(2,3,2))>BotHazardRisk.Cost(new Vector3(25,3,25)),"Tornado risk declines beyond actual pull reach");
                 state.frame=null;wave.frame=new WaveFrame{active=true,center=Vector3.zero,direction=Vector3.forward,width=10,depth=2,height=5,speed=10,waterHeight=0};BotHazardRisk.Reset();
                 Check(BotHazardRisk.Cost(new Vector3(0,2,4))>0&&BotHazardRisk.Cost(new Vector3(0,8,4))==0&&BotHazardRisk.Cost(new Vector3(15,2,4))==0,"Wave risk favors lateral escape and high ground above the crest");
+                var inWave = new Vector3(0, 2, 4);
+                var lateralExit = new Vector3(8, 2, 4);
+                Check(BotHazardRisk.Cost(inWave) > BotHazardRisk.Cost(lateralExit) &&
+                    BotHazardRisk.CorridorCost(inWave, lateralExit) <= BotHazardRisk.Cost(inWave),
+                    "Lateral escape reduces exposure without crossing a worse wave segment");
             }
             catch(Exception error){report.AppendLine("FAIL "+error);failed++;}
             finally{DisasterStates.Active.Remove(state);Tracked.Waves.Remove(wave);UnityEngine.Object.DestroyImmediate(host);Services.World=old;BotHazardRisk.Reset();}

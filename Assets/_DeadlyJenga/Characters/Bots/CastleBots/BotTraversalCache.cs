@@ -10,26 +10,46 @@ namespace DeadlyJenga.CastleBots
         struct Entry { public bool valid; public CastleBotRoute route; public float speed, until; }
         static readonly Dictionary<(Vector3Int, Vector3Int, int), Entry> links = new Dictionary<(Vector3Int, Vector3Int, int), Entry>();
         struct LandingEntry { public bool valid; public float until; }
-        static readonly Dictionary<(Vector3Int,int,int),LandingEntry> landings=new Dictionary<(Vector3Int,int,int),LandingEntry>();
+        static readonly Dictionary<(Vector3Int,int,int,int),LandingEntry> landings=new Dictionary<(Vector3Int,int,int,int),LandingEntry>();
         static IWorldQuery world;
+        static int worldRevision;
         public static int Hits { get; private set; }
         public static int Misses { get; private set; }
         static Vector3Int Cell(Vector3 p) => Vector3Int.RoundToInt(p * 50);
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        public static void Reset() { links.Clear(); landings.Clear(); world = null; Hits = Misses = 0; }
-        public static bool Landing(CastleSurvivor motor,Vector3 point)
+        public static void Reset() { links.Clear(); landings.Clear(); world = null; worldRevision = 0; Hits = Misses = 0; }
+        static void CheckWorld()
         {
-            if(!ReferenceEquals(world,Services.World)){links.Clear();landings.Clear();world=Services.World;}
-            var key=(Cell(point),Mathf.RoundToInt(motor.StandingHeight*1000),Mathf.RoundToInt(motor.Capsule.radius*1000));
+            var active = Services.World;
+            int revision = (active as ISyncedWorld)?.Revision ?? 0;
+            if (ReferenceEquals(world, active) && worldRevision == revision) return;
+            links.Clear();
+            landings.Clear();
+            world = active;
+            worldRevision = revision;
+        }
+        public static bool Landing(CastleSurvivor motor,Vector3 point)
+            => Landing(motor, point, default);
+        internal static bool Landing(CastleSurvivor motor, CastleBotLanding support)
+            => Landing(motor, support.Point, support);
+        static bool Landing(CastleSurvivor motor, Vector3 point, CastleBotLanding support)
+        {
+            CheckWorld();
+            int supportId = support.body ? support.body.GetInstanceID() : support.surface ? support.surface.GetInstanceID() : 0;
+            var key=(Cell(point),Mathf.RoundToInt(motor.StandingHeight*1000),Mathf.RoundToInt(motor.Capsule.radius*1000),supportId);
             if(landings.TryGetValue(key,out var entry)&&Time.time<entry.until)return entry.valid;
-            bool valid=CastleBotNavigation.Landing(motor,point,out _);
+            bool valid = CastleBotNavigation.Landing(motor, point, out var hit) &&
+                (supportId == 0 || (support.body ? hit.rigidbody == support.body : hit.transform == support.surface));
             if(landings.Count>16000)landings.Clear();
             landings[key]=new LandingEntry{valid=valid,until=Time.time+.4f};
             return valid;
         }
         public static bool TryLink(CastleSurvivor motor, Vector3 from, Vector3 to, out CastleBotRoute route, out float speed)
         {
-            if (!ReferenceEquals(world, Services.World)) { links.Clear(); landings.Clear(); world = Services.World; }
+            CheckWorld();
+            // Actor-specific restrictions cannot be shared between capability profiles.
+            if (motor.ClimbPermission != null)
+                return CastleBotNavigation.TryLink(motor, from, to, out route, out speed);
             var rules = MatchRuntime.Current?.RulesFor(motor.gameObject);
             int capability;
             unchecked

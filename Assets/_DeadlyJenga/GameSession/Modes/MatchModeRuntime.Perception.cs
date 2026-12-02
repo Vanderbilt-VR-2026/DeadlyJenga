@@ -7,15 +7,17 @@ namespace DeadlyJenga.Modes
     public sealed partial class MatchModeRuntime
     {
         struct Sighting { public Vector3 position; public float seen, recognizedAt; }
-        readonly Dictionary<string,Sighting> botSightings=new Dictionary<string,Sighting>();
+        readonly Dictionary<(string observer, string target), Sighting> botSightings =
+            new Dictionary<(string, string), Sighting>();
         void ResetBotPerception(){botSightings.Clear();nextTeamRoles=0;teamRoles.Clear();}
         bool ObserveOpponent(MatchPlayerFrame observer,MatchPlayerFrame target,out Vector3 position)
+            => ObserveOpponent(observer,target,out position,out _);
+
+        bool ObserveOpponent(MatchPlayerFrame observer,MatchPlayerFrame target,out Vector3 position,out bool visible)
         {
             // A new round must not retain information from the previous one.
-            string key=observer.id+"/"+target.id;
-            var delta=target.position-observer.position;
-            bool visible=delta.sqrMagnitude<16 || Vector3.Dot(observer.viewRotation*Vector3.forward,delta.normalized)>-.15f;
-            visible=visible&&VisibleTo(observer.position,target.position);
+            var key = (observer.id, target.id);
+            visible = VisibleToActor(observer, target);
             bool known=botSightings.TryGetValue(key,out var sighting);
             if(visible)
             {

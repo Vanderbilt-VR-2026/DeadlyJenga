@@ -31,6 +31,8 @@ namespace DeadlyJenga.CastlePrototype.Editor
         static double started;
         static int stage,failures,carrierStepVaults,carrierStepClimbs;
         static double nextTrace;
+        static bool staticCourse, touchedRelay;
+        static Transform relay, staticTarget;
         static readonly StringBuilder report=new StringBuilder();
         static BotNavigationValidation()
         {
@@ -38,11 +40,14 @@ namespace DeadlyJenga.CastlePrototype.Editor
             {
                 if(state!=PlayModeStateChange.EnteredPlayMode||!SessionState.GetBool(Key,false))return;
                 EditorApplication.update+=Tick;
-                try{Build();}catch(Exception error){report.AppendLine(error.ToString());failures++;Finish();}
+                try{if (SessionState.GetBool(Key+"Static", false)) BuildStaticCourse(); else Build();}catch(Exception error){report.AppendLine(error.ToString());failures++;Finish();}
             };
         }
-        public static void RunBatch()
+        public static void RunBatch() => Begin(false);
+        public static void RunStaticLedgesBatch() => Begin(true);
+        static void Begin(bool withStaticLedges)
         {
+            SessionState.SetBool(Key+"Static",withStaticLedges);
             SessionState.SetString(Key+"Scene",UnityEngine.SceneManagement.SceneManager.GetActiveScene().path);
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
             SessionState.SetBool(Key,true);EditorApplication.EnterPlaymode();
@@ -55,7 +60,7 @@ namespace DeadlyJenga.CastlePrototype.Editor
         }
         static void Build()
         {
-            report.Clear();stage=0;failures=0;
+            report.Clear();staticCourse=false;stage=0;failures=0;
             fixture=new GameObject("Temporary real bot route checks");world=fixture.AddComponent<FakeWorldQuery>();world.waterHeight=-20;world.topHeight=5;world.radius=20;
             Box("Start",new Vector3(0,0,0),new Vector3(4,.5f,4),Quaternion.identity);
             Box("Gap landing",new Vector3(0,0,4),new Vector3(2,.5f,2),Quaternion.identity);
@@ -84,9 +89,69 @@ namespace DeadlyJenga.CastlePrototype.Editor
             bot.Motor.Teleport(new Vector3(0,.31f,1.1f),Quaternion.identity);
             goal=new Vector3(0,.29f,4);bot.SetJourneyDestination(goal,30);started=EditorApplication.timeSinceStartup;
         }
+        static Transform StaticPlatform(string name, Vector3 center, float width)
+        {
+            var platform = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            platform.name = name;
+            platform.layer = Layers.Surface;
+            platform.transform.SetParent(fixture.transform);
+            platform.transform.position = center - Vector3.up * .25f;
+            platform.transform.localScale = new Vector3(width, .5f, width);
+            return platform.transform;
+        }
+        static void BuildStaticCourse()
+        {
+            report.Clear();
+            failures = 0;
+            staticCourse = true;
+            touchedRelay = false;
+            fixture = new GameObject("Off-axis static ledges");
+            world = fixture.AddComponent<FakeWorldQuery>();
+            world.waterHeight = -8;
+            world.spawnPoint = Vector3.zero;
+            world.playableBounds = new Bounds(Vector3.zero, new Vector3(40, 20, 40));
+            var survivor = AssetDatabase.LoadAssetAtPath<GameObject>(ProjectPath.Find("CastleSurvivor.prefab")).GetComponent<CastleSurvivor>();
+            var hand = AssetDatabase.LoadAssetAtPath<GameObject>(ProjectPath.Find("CastleFlyingHand.prefab")).GetComponent<CastleHandActor>();
+            float nominalJump = 2 * survivor.walkSpeed * Mathf.Sqrt(2 * survivor.gravity * survivor.jumpHeight) / survivor.gravity;
+            var start = StaticPlatform("Start", Vector3.zero, nominalJump * .42f);
+            relay = StaticPlatform("Required relay", new Vector3(nominalJump * .78f, 0, nominalJump * .62f), nominalJump * .42f);
+            goal = Vector3.right * (nominalJump * 1.56f);
+            staticTarget = StaticPlatform("Destination", goal, nominalJump * .42f);
+            Physics.SyncTransforms();
+            population = fixture.AddComponent<CastleBotPopulation>();
+            population.Initialize(new BotWorld { Player = survivor, Hand = hand, survivorPrefab = survivor, handPrefab = hand, Bots = population });
+            bot = population.SpawnBot();
+            if (!bot) throw new Exception("Static course did not spawn a survivor");
+            bot.Personality.exploration = 0;
+            bot.Personality.goofiness = 0;
+            bot.Personality.pace = 1;
+            bot.Personality.restSeconds = 0;
+            bot.diagnostics = true;
+            bool direct = CastleBotNavigation.TryLink(bot.Motor, start.position + Vector3.up * .25f, goal, out _, out _);
+            report.AppendLine((!direct && world.blocks.Count == 0 ? "PASS " : "FAIL ") +
+                "Start and destination have no direct link and the map has no rigidbody blocks");
+            if (direct || world.blocks.Count != 0) failures++;
+            // Pin fixture start before gameplay. The motor must make every later transition.
+            bot.Motor.Teleport(Vector3.up * .06f, Quaternion.LookRotation(relay.position - start.position));
+            bot.SetJourneyDestination(goal, 35);
+            started = EditorApplication.timeSinceStartup;
+        }
+        static void TickStaticCourse()
+        {
+            var support = bot.Motor.StandingSurface;
+            if (bot.Motor.Grounded && support && support.transform == relay) touchedRelay = true;
+            bool reached = bot.Motor.Grounded && support && support.transform == staticTarget;
+            if (!reached && EditorApplication.timeSinceStartup - started < 30) return;
+            report.AppendLine((reached && touchedRelay ? "PASS " : "FAIL ") +
+                "Actual bot traversed the required static relay before reaching the destination; relay=" + touchedRelay +
+                " destination=" + reached + " feet=" + bot.transform.position + " last route=" + bot.LastRouteSearch);
+            if (!reached || !touchedRelay) failures++;
+            Finish();
+        }
         static void Tick()
         {
             if(!EditorApplication.isPlaying||!bot)return;
+            if (staticCourse) { TickStaticCourse(); return; }
             if(EditorApplication.timeSinceStartup>nextTrace)
             {
                 nextTrace=EditorApplication.timeSinceStartup+1;
@@ -140,7 +205,7 @@ namespace DeadlyJenga.CastlePrototype.Editor
             EditorApplication.update-=Tick;SessionState.SetBool(Key,false);
             report.AppendLine("Failures: "+failures+". Initial fixture placement only; routes use actual bot commands and survivor physics. No mid-route teleporting.");
             report.AppendLine("Not verified: 100-bot Quest performance, real multiplayer, arbitrary map reachability.");
-            Directory.CreateDirectory("Logs/Validation");File.WriteAllText("Logs/Validation/BotNavigation.txt",report.ToString());
+            Directory.CreateDirectory("Logs/Validation");File.WriteAllText(staticCourse ? "Logs/Validation/BotNavigationStaticLedges.txt" : "Logs/Validation/BotNavigation.txt",report.ToString());
             EditorApplication.ExitPlaymode();
             if(Application.isBatchMode)EditorApplication.delayCall+=()=>EditorApplication.Exit(failures==0?0:1);
         }

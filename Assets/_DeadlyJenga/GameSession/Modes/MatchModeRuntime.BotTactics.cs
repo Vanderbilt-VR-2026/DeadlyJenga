@@ -49,7 +49,7 @@ namespace DeadlyJenga.Modes
                 if(visits.Count>4096)visits.Clear();
             }
             void Known(BotDirectorActor actor)
-            {knownHostiles.Clear();if(owner.MysteryActive){if(!mysteries.TryGetValue(actor.id,out var goals)){goals=new List<BotObjective>();owner.CollectMystery(actor.id,goals,publicMystery);mysteries[actor.id]=goals;}foreach(var goal in goals)if(goal.kind==BotObjectiveKind.Attack||goal.kind==BotObjectiveKind.Evade)knownHostiles.Add(goal);}else Hostiles(actor,knownHostiles);}
+            {knownHostiles.Clear();if(owner.MysteryActive&&!IsEnemy(actor.id)){if(!mysteries.TryGetValue(actor.id,out var goals)){goals=new List<BotObjective>();owner.CollectMystery(actor.id,goals,publicMystery);mysteries[actor.id]=goals;}foreach(var goal in goals)if(goal.kind==BotObjectiveKind.Attack||goal.kind==BotObjectiveKind.Evade)knownHostiles.Add(goal);}else Hostiles(actor,knownHostiles);}
             bool TestTactic(string name,BotDirectorActor actor,BotDirectorTarget target)
             {
                 switch(name)
@@ -92,7 +92,8 @@ namespace DeadlyJenga.Modes
                         if(!owner.RulesFor(actor.body).punchEnabled)return;
                         var self=Sim.Find(actor.id);if(self==null)return;
                         List<BotObjective> contacts;
-                        if(owner.MysteryActive)
+                        bool useMysteryRoles = owner.MysteryActive && !IsEnemy(actor.id);
+                        if(useMysteryRoles)
                         {
                             if(!mysteries.TryGetValue(actor.id,out contacts))
                             {contacts=new List<BotObjective>();owner.CollectMystery(actor.id,contacts,publicMystery);mysteries[actor.id]=contacts;}
@@ -100,10 +101,12 @@ namespace DeadlyJenga.Modes
                         else {Known(actor);contacts=knownHostiles;}
                         foreach(var h in contacts)
                         {
-                            if(owner.MysteryActive&&h.kind!=BotObjectiveKind.Attack&&h.kind!=BotObjectiveKind.Evade)continue;
+                            if(useMysteryRoles&&h.kind!=BotObjectiveKind.Attack&&h.kind!=BotObjectiveKind.Evade)continue;
                             if(!h.subject||(h.position-actor.position).sqrMagnitude>2.2f*2.2f||!owner.actorIds.TryGetValue(h.subject,out var id))continue;
                             var other=Sim.Find(id);
-                            if(other==null||!other.present||!other.frame.alive||other.frame.dying||owner.RulesFor(h.subject).downed||!owner.VisibleToActor(self.frame,other.frame))continue;
+                            if(other==null||!other.present||!other.frame.alive||other.frame.dying||owner.RulesFor(h.subject).downed)continue;
+                            bool visible = useMysteryRoles ? owner.VisibleToActor(self.frame,other.frame) : visibleHostiles.Contains((actor.id,id));
+                            if (!visible) continue;
                             Add(results,h.id,h.position,h.subject,0,1.1f);
                             var item=results[results.Count-1];item.utility=h.priority;results[results.Count-1]=item;
                             if(results.Count>=4)break;
@@ -123,30 +126,56 @@ namespace DeadlyJenga.Modes
                         }
                         return;
                     case "hill-threats": case "block-threats": case "home-threats": case "escort-threats":
-                        if(!owner.Rules.punchEnabled)return;
-                        if(name=="home-threats"){var home=Own(actor.team);if(home==null||Vector3.Distance(actor.position,home.home)>=10)return;}
-                        if(name=="hill-threats"&&Vector3.Distance(actor.position,Sim.Hill)>=owner.Rules.hillRadius+4)return;
-                        if(name=="escort-threats")
-                        {
-                            bool nearby=false;
-                            foreach(var flag in Sim.Flags){var carrier=Sim.Find(flag.carrier);if(carrier!=null&&carrier.frame.team==actor.team&&Vector3.Distance(actor.position,carrier.frame.position)<8){nearby=true;break;}}
-                            if(!nearby)return;
-                        }
+                        if(!owner.RulesFor(actor.body).punchEnabled)return;
+                        var home = name == "home-threats" ? Own(actor.team) : null;
+                        if (name == "home-threats" && (home == null || Vector3.Distance(actor.position, home.home) >= 10)) return;
+                        if (name == "hill-threats" && Vector3.Distance(actor.position, Sim.Hill) >= owner.Rules.hillRadius + 4) return;
+                        var defender = Sim.Find(actor.id);
                         Known(actor);
-                        foreach(var h in knownHostiles)
+                        ranked.Clear();
+                        foreach (var hostile in knownHostiles)
                         {
-                            bool relevant=false;
-                            if((h.position-actor.position).sqrMagnitude>100)continue;
-                            if(name=="hill-threats")relevant=Vector3.Distance(actor.position,Sim.Hill)<owner.Rules.hillRadius+4&&Vector3.Distance(h.position,Sim.Hill)<owner.Rules.hillRadius+2;
-                            if(name=="home-threats"){var home=Own(actor.team);relevant=home!=null&&Vector3.Distance(actor.position,home.home)<10&&Vector3.Distance(h.position,home.home)<8;}
-                            if(name=="block-threats")
+                            if (!hostile.subject || (hostile.position - actor.position).sqrMagnitude > 100) continue;
+
+                            float urgency;
+                            switch (name)
                             {
-                                var p=Sim.Find(h.id);relevant=p!=null&&p.frame.standingBlock>=0&&(Sim.OwnerOf(p.frame.standingBlock)==actor.team||Sim.Find(actor.id)?.frame.standingBlock==p.frame.standingBlock);
+                                case "hill-threats":
+                                    float hillDistance = Vector3.Distance(hostile.position, Sim.Hill);
+                                    if (hillDistance >= owner.Rules.hillRadius + 2) continue;
+                                    urgency = 1 - Mathf.Clamp01(hillDistance / (owner.Rules.hillRadius + 2));
+                                    break;
+                                case "home-threats":
+                                    float homeDistance = Vector3.Distance(hostile.position, home.home);
+                                    if (homeDistance >= 8) continue;
+                                    urgency = 1 - homeDistance / 8;
+                                    break;
+                                case "block-threats":
+                                    int block = Sim.Find(hostile.id)?.frame.standingBlock ?? -1;
+                                    if (block < 0) continue;
+                                    bool sharedBlock = defender?.frame.standingBlock == block;
+                                    if (!sharedBlock && Sim.OwnerOf(block) != actor.team) continue;
+                                    urgency = sharedBlock ? 1 : .4f;
+                                    break;
+                                default: // An escort checks opponents in relation to the carrier they can protect.
+                                    urgency = -1;
+                                    foreach (var flag in Sim.Flags)
+                                    {
+                                        var carrier = Sim.Find(flag.carrier);
+                                        if (carrier == null || !carrier.frame.alive || carrier.frame.dying ||
+                                            carrier.frame.team != actor.team ||
+                                            (carrier.frame.position - actor.position).sqrMagnitude >= 64) continue;
+                                        float carrierDistance = Vector3.Distance(hostile.position, carrier.frame.position);
+                                        if (carrierDistance >= 7) continue;
+                                        urgency = Mathf.Max(urgency, 1 - carrierDistance / 7 + (1 - carrier.frame.health) * .5f);
+                                    }
+                                    if (urgency < 0) continue;
+                                    break;
                             }
-                            if(name=="escort-threats")foreach(var f in Sim.Flags)
-                            {var p=Sim.Find(f.carrier);if(p!=null&&p.frame.team==actor.team&&Vector3.Distance(actor.position,p.frame.position)<8&&Vector3.Distance(h.position,p.frame.position)<7)relevant=true;}
-                            if(relevant){Add(results,h.id,h.position,h.subject);if(results.Count>=8)break;}
+                            Rank(new BotDirectorTarget { id = hostile.id, position = hostile.position,
+                                subject = hostile.subject, utility = hostile.priority + urgency * 2 }, 8);
                         }
+                        results.AddRange(ranked);
                         return;
                     default: throw new ArgumentException("Unknown bot query: "+name);
                 }

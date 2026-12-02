@@ -119,7 +119,7 @@ namespace DeadlyJenga.CastleBots
                 var delta = point - start;
                 if (delta.magnitude > 4) point = start + delta.normalized * 4;
                 if (Vector3.Distance(point, start) < .18f) continue;
-                if (!CastleBotNavigation.Landing(bot.Motor, point, out var top) || !CastleBotNavigation.Walkable(bot.Motor, start, top.point)) continue;
+                if (!CastleBotBrain.RouteHazardAcceptable(start, point) || !CastleBotNavigation.Landing(bot.Motor, point, out var top) || !CastleBotNavigation.Walkable(bot.Motor, start, top.point)) continue;
                 landing = new CastleBotLanding { surface = top.transform, body = top.rigidbody, local = top.transform.InverseTransformPoint(top.point), route = CastleBotRoute.Walk };
                 return true;
             }

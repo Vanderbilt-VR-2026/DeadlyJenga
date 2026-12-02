@@ -27,8 +27,8 @@ namespace DeadlyJenga.Modes
                 {
                     if(armedId==id)continue;var armed=simulation.Find(armedId);
                     if(armed==null||!armed.present||!armed.frame.alive||armed.frame.dying||mystery.IsDowned(armedId))continue;
-                    if(!ModeBotTactics.NoticeDrawnWeapon(p.frame.position,p.frame.viewRotation,armed.frame.position)||!VisibleToActor(p.frame,armed.frame))continue;
-                    if(ObserveOpponent(p.frame,armed.frame,out _))known.Add(armedId);
+                    if(!ModeBotTactics.NoticeDrawnWeapon(p.frame.position,p.frame.viewRotation,armed.frame.position))continue;
+                    if(ObserveOpponent(p.frame,armed.frame,out _,out bool visible)&&visible)known.Add(armedId);
                 }
                 foreach(var strike in mysteryStrikes)if(strike.Value>Time.time&&mystery.Role(strike.Key)==MysteryRole.Murderer&&strike.Key!=id)
                 {var attacker=simulation.Find(strike.Key);if(attacker!=null&&(attacker.frame.position-p.frame.position).sqrMagnitude<225&&VisibleTo(p.frame.position,attacker.frame.position))known.Add(strike.Key);}
@@ -76,8 +76,7 @@ namespace DeadlyJenga.Modes
                 var actor=FindActor(p.frame.id);if(actor==null)continue;
                 if(mystery.IsDowned(p.frame.id))
                 {if(role!=MysteryRole.Murderer&&VisibleToActor(self.frame,p.frame))AddGoal(goals,"revive:"+p.frame.id,BotObjectiveKind.Guard,p.frame.position,actor.gameObject,.65f,1.3f);continue;}
-                if(!ObserveOpponent(self.frame,p.frame,out var observed))continue;
-                bool visible=VisibleToActor(self.frame,p.frame);
+                if(!ObserveOpponent(self.frame,p.frame,out var observed,out bool visible))continue;
                 if(role==MysteryRole.Murderer)
                 {
                     if(!attackReady)continue;

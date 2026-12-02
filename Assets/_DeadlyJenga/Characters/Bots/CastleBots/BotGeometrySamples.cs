@@ -111,6 +111,58 @@ namespace DeadlyJenga.CastleBots
             if(changed){Sample(body,entry.points,entry.shapes);entry.version=++version;entry.dirty=false;Rebuilds++;}else Reuses++;
             points.Clear();points.AddRange(entry.points);
         }
+        // Static meshes may be very large or non-readable. Probe the collider itself at
+        // several heights so a bridge or ceiling never merges the floors under it.
+        internal static void SampleStatic(Collider shape, List<Vector3> points)
+        {
+            var anchor = shape.transform;
+            if (shape is BoxCollider box)
+            {
+                var size = box.size;
+                var scale = anchor.lossyScale;
+                for (int axis = 0; axis < 3; axis++)
+                for (int sign = -1; sign <= 1; sign += 2)
+                {
+                    Vector3 normal = Vector3.zero;
+                    normal[axis] = sign;
+                    if (anchor.TransformDirection(normal).y < .4f) continue;
+                    int a = (axis + 1) % 3, b = (axis + 2) % 3;
+                    int width = Mathf.Clamp(Mathf.CeilToInt(Mathf.Abs(size[a] * scale[a]) / 3), 2, 10);
+                    int depth = Mathf.Clamp(Mathf.CeilToInt(Mathf.Abs(size[b] * scale[b]) / 3), 2, 10);
+                    for (int x = 0; x <= width; x++)
+                    for (int z = 0; z <= depth; z++)
+                    {
+                        Vector3 point = box.center;
+                        point[axis] += size[axis] * .5f * sign;
+                        point[a] += size[a] * Mathf.Lerp(-.4f, .4f, x / (float)width);
+                        point[b] += size[b] * Mathf.Lerp(-.4f, .4f, z / (float)depth);
+                        points.Add(point);
+                    }
+                }
+                return;
+            }
+            var bounds = shape.bounds;
+            int layers = Mathf.Clamp(Mathf.CeilToInt(bounds.size.y / 2), 1, 4);
+            for (int x = 0; x < 3; x++)
+            for (int z = 0; z < 3; z++)
+            {
+                float px = Mathf.Lerp(bounds.min.x, bounds.max.x, .15f + x * .35f);
+                float pz = Mathf.Lerp(bounds.min.z, bounds.max.z, .15f + z * .35f);
+                float above = bounds.max.y + .1f;
+                for (int level = 0; level < layers; level++)
+                {
+                    if (!shape.Raycast(new Ray(new Vector3(px, above, pz), Vector3.down), out var hit, above - bounds.min.y + .2f))
+                    {
+                        above = Mathf.Lerp(bounds.max.y, bounds.min.y, (level + 1f) / layers);
+                        continue;
+                    }
+                    if (hit.normal.y >= .4f) points.Add(anchor.InverseTransformPoint(hit.point));
+                    above = hit.point.y - .15f;
+                    if (above < bounds.min.y) break;
+                }
+            }
+        }
+
         static void Sample(Rigidbody body,List<Vector3> points,Collider[] shapes)
         {
             points.Clear();

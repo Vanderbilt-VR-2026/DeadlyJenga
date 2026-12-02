@@ -107,7 +107,7 @@ namespace DeadlyJenga.Modes
                     Hostiles(actor,pickupHostiles);
                     foreach(var threat in pickupHostiles)
                     {
-                        if(!threat.subject||!owner.botSightings.TryGetValue(actor.id+"/"+threat.id,out var sight)||
+                        if(!threat.subject||!owner.botSightings.TryGetValue((actor.id,threat.id),out var sight)||
                             Time.time-sight.seen>.55f||Time.time<sight.recognizedAt)continue;
                         float distance=Vector3.Distance(actor.position,sight.position);
                         if(distance>0&&(range<=0||distance<range))range=distance;

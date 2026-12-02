@@ -12,9 +12,11 @@ namespace DeadlyJenga.CastleBots
         static readonly List<WaveFrame> waves=new List<WaveFrame>();
         static readonly List<Bounds> largeRegions=new List<Bounds>();
         static float refreshAt=-1;
+        static IWorldQuery sampledWorld;
+        static int sampledRevision;
         static Vector3Int Cell(Vector3 p)=>new Vector3Int(Mathf.FloorToInt(p.x/CellSize),Mathf.FloorToInt(p.y/CellSize),Mathf.FloorToInt(p.z/CellSize));
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        public static void Reset(){refreshAt=-1;cells.Clear();tornadoes.Clear();waves.Clear();largeRegions.Clear();}
+        public static void Reset(){refreshAt=-1;sampledWorld=null;cells.Clear();tornadoes.Clear();waves.Clear();largeRegions.Clear();}
         static void Add(Bounds bounds,float cost)
         {
             var min=Cell(bounds.min);var max=Cell(bounds.max);
@@ -27,8 +29,13 @@ namespace DeadlyJenga.CastleBots
         }
         static void Refresh()
         {
-            if(Time.time<refreshAt)return;refreshAt=Time.time+.5f;cells.Clear();tornadoes.Clear();waves.Clear();largeRegions.Clear();
-            var world=Services.World;
+            var world = Services.World;
+            int revision = (world as ISyncedWorld)?.Revision ?? 0;
+            if (ReferenceEquals(world, sampledWorld) && sampledRevision == revision && Time.time < refreshAt) return;
+            sampledWorld = world;
+            sampledRevision = revision;
+            refreshAt = Time.time + .5f;
+            cells.Clear(); tornadoes.Clear(); waves.Clear(); largeRegions.Clear();
             foreach(var source in DisasterStates.Active)
             {
                 var frame=source.Capture();if(frame==null)continue;
@@ -48,9 +55,26 @@ namespace DeadlyJenga.CastleBots
             }
             foreach(var source in Tracked.Waves){var wave=source.Wave;if(wave.active)waves.Add(wave);}
         }
+        // Sample intermediate exposure even when both landings are outside the danger.
+        // For nonwalking links these are conservative corridor samples, not a physics forecast.
+        public static float CorridorCost(Vector3 start, Vector3 end)
+        {
+            Refresh();
+            if (cells.Count == 0 && largeRegions.Count == 0 && tornadoes.Count == 0 && waves.Count == 0) return 0;
+            int segments = Mathf.Clamp(Mathf.CeilToInt(Vector3.Distance(start, end) / 1.5f), 2, 8);
+            float peak = 0;
+            for (int i = 1; i <= segments; i++)
+                peak = Mathf.Max(peak, SampledCost(Vector3.Lerp(start, end, (float)i / segments)));
+            return peak;
+        }
         public static float Cost(Vector3 point)
         {
-            Refresh();float risk=cells.TryGetValue(Cell(point),out float cell)?cell:0;
+            Refresh();
+            return SampledCost(point);
+        }
+        static float SampledCost(Vector3 point)
+        {
+            float risk=cells.TryGetValue(Cell(point),out float cell)?cell:0;
             foreach(var region in largeRegions)if(region.Contains(point))risk=Mathf.Max(risk,7);
             foreach(var tornado in tornadoes)
             {

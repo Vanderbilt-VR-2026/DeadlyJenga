@@ -17,6 +17,9 @@ namespace DeadlyJenga.CastleBots
         public static bool ShieldFront(Vector3 attacker,Vector3 target,Vector3 forward)
             => Vector3.Dot(Vector3.ProjectOnPlane(attacker-target,Vector3.up).normalized,Vector3.ProjectOnPlane(forward,Vector3.up).normalized)>=.45f;
         public static Vector3 Lead(Vector3 velocity) => Vector3.ClampMagnitude(Vector3.ProjectOnPlane(velocity,Vector3.up)*.16f,.6f);
+
+        // -1 is unaffiliated. Infected survivors and spawned predators use -2.
+        public static bool SameFaction(int team, int otherTeam) => team != -1 && team == otherTeam;
     }
 
     public sealed partial class CastleBotBrain
@@ -34,6 +37,16 @@ namespace DeadlyJenga.CastleBots
         Vector3 combatSeen,combatVelocity,combatStep;
         bool hasCombatStep;
         readonly Collider[] combatBodies=new Collider[64];
+
+        bool CanAttack(IModeActor target, out ModeRules rules)
+        {
+            rules = null;
+            if (target == null || !target.gameObject || !target.gameObject.activeInHierarchy ||
+                !target.Alive || target.gameObject == gameObject || BotCombatPolicy.SameFaction(Motor.Team, target.Team))
+                return false;
+            rules = MatchRuntime.Current?.RulesFor(target.gameObject);
+            return rules == null || !rules.downed && rules.moveScale > 0;
+        }
 
         void ResetCombat()
         {
@@ -55,8 +68,7 @@ namespace DeadlyJenga.CastleBots
             {ResetCombat();return false;}
             var subject=selectedObjective.subject;
             var target=subject.GetComponent<IModeActor>();
-            var targetRules=MatchRuntime.Current?.RulesFor(subject);
-            if(target==null||!subject.activeInHierarchy||!target.Alive||targetRules?.downed==true||targetRules!=null&&targetRules.moveScale<=0||Motor.Team>=0&&target.Team==Motor.Team)
+            if(!CanAttack(target, out var targetRules))
             {ResetCombat();return false;}
             Vector3 feet=target.transform.position,contact=feet+Vector3.up*.6f,origin=Motor.ViewPose.position;
             Vector3 aim=contact-origin;
@@ -75,21 +87,23 @@ namespace DeadlyJenga.CastleBots
                 combatSeen=feet;combatSeenAt=Time.time;nextCombatSample=Time.time+.12f;
             }
             bool shield=targetRules?.carryingFlag==true&&BotCombatPolicy.ShieldFront(transform.position,feet,target.ViewPose.rotation*Vector3.forward);
-            if(Time.time>=nextCombatStep)
+            var enemyProfile=GetComponent<CastleEnemyActor>();
+            bool range=enemyProfile?(contact-origin).sqrMagnitude<enemyProfile.StrikeReach*enemyProfile.StrikeReach:BotCombatPolicy.InReach(origin,contact);
+            float flat=Vector3.ProjectOnPlane(feet-transform.position,Vector3.up).magnitude;
+            bool needsStep = shield || !range || flat < .75f || Time.time < combatRepositionUntil;
+            bool sameHeight = Mathf.Abs(feet.y - transform.position.y) <= .65f;
+            if (needsStep && sameHeight && Time.time>=nextCombatStep)
             {
                 nextCombatStep=Time.time+.24f;
                 hasCombatStep=FindCombatStep(feet,target.ViewPose.rotation*Vector3.forward,targetRules?.carryingFlag==true,out combatStep);
             }
-            var enemyProfile=GetComponent<CastleEnemyActor>();
-            bool range=enemyProfile?(contact-origin).sqrMagnitude<enemyProfile.StrikeReach*enemyProfile.StrikeReach:BotCombatPolicy.InReach(origin,contact);
             // Reaching an opponent does not require walking to their floor or jumping after them.
-            if((!range||shield)&&(!hasCombatStep||Mathf.Abs(feet.y-transform.position.y)>.65f))
+            if((!range||shield)&&(!hasCombatStep||!sameHeight))
             {combatWindup=-1;CombatState=BotCombatState.Approach;CombatReason="Need a physical route";return false;}
             command.jump=false;command.climbHeld=false;command.look=aim;
-            float flat=Vector3.ProjectOnPlane(feet-transform.position,Vector3.up).magnitude;
             bool aligned=BotCombatPolicy.Facing(Motor.ViewPose.rotation*Vector3.forward,aim);
             Vector3 step=Vector3.ProjectOnPlane(combatStep-transform.position,Vector3.up);
-            bool reposition=hasCombatStep&&(shield||!range||flat<.75f||Time.time<combatRepositionUntil);
+            bool reposition=hasCombatStep&&needsStep&&sameHeight;
             command.move=reposition?Vector3.ClampMagnitude(step*2,1):Vector3.zero;
             if(reposition)
             {combatWindup=-1;CombatState=shield?BotCombatState.Flank:BotCombatState.Approach;CombatReason=shield?"Move around carrier shield":"Establish striking distance";return true;}

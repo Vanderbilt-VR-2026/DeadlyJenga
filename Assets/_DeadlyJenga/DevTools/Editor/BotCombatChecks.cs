@@ -17,7 +17,8 @@ namespace DeadlyJenga.DevTools.Editor
     public static class BotCombatChecks
     {
         const string Key="BotCombatChecks";
-        static readonly string[] AllCases={"approach-face-hit","too-close","sustained-combat","hill-hit","territory-push","infection-conversion","mystery-murder","airborne-opponent","gap-reach","ground-lip","wall","remembered-only","unleased-target","friendly-target","ally-interception","disabled","carrier-attacker","carrier-flank","cancel-windup","dodge-windup","cancel-climb","hill-contact","territory-contact","ctf-contact","survivor-repel","retreat-repel","mystery-unknown-contact","mystery-repel","survival-option"};
+        static readonly string[] AllCases={"approach-face-hit","too-close","sustained-combat","hill-hit","territory-push","infection-conversion","mystery-murder","airborne-opponent","gap-reach","ground-lip","wall","remembered-only","unleased-target","friendly-target","ally-interception","disabled","carrier-attacker","carrier-flank","cancel-windup","dodge-windup","cancel-climb","hill-contact","territory-contact","ctf-contact","survivor-repel","retreat-repel","mystery-unknown-contact","mystery-repel","survival-option",
+            "weapon-ffa-lane","weapon-rocket-range","weapon-plasma-ally","weapon-plasma-survivor","weapon-friendly","weapon-infected-ally","weapon-mystery-downed"};
         static string[] Cases=AllCases;
         [Serializable] sealed class Request { public string[] cases; }
         [Serializable] sealed class Scenes { public SceneSetup[] scenes; }
@@ -33,6 +34,13 @@ namespace DeadlyJenga.DevTools.Editor
         }
         sealed class JumpDriver:ICastleSurvivorDriver
         {public CastleBotCommand ReadCommand(CastleSurvivor motor,float dt)=>new CastleBotCommand{jump=motor.Grounded,look=Vector3.left};}
+        sealed class StationaryCombatDriver : ICastleSurvivorDriver
+        {
+            readonly CastleBotBrain brain;
+            public StationaryCombatDriver(CastleBotBrain brain) { this.brain = brain; }
+            public CastleBotCommand ReadCommand(CastleSurvivor motor,float dt)
+                => new CastleBotCommand { look = brain.ReadCommand(motor, dt).look };
+        }
         static CastlePlaySession session;
         static GameModeKind fixtureMode;
         static CastleBotBrain attacker;
@@ -44,11 +52,16 @@ namespace DeadlyJenga.DevTools.Editor
         static double boot;
         static bool initialized,changed,sawWindup,sawFlank,sawApproach,sawClimb,cadence,airDamage,groundProbePassed,sawContactTask;
         static float lastPunch;
+        static MysterySimulation fixtureMystery;
+        static int weaponAttempts, weaponAccepted;
+        static bool sawWithheld;
         static string Report=>ProjectPath.Report("BotCombat.txt");
         static string Csv=>ProjectPath.Report("BotCombat.csv");
+        static bool Weapon(string name) => name.StartsWith("weapon-",StringComparison.Ordinal);
         static BotCombatChecks(){EditorApplication.update+=Poll;EditorApplication.playModeStateChanged+=State;}
         [MenuItem("Tools/Deadly Jenga/Validation/Check Bot Combat")]
         public static void Run()=>Begin(AllCases);
+        public static void RunWeapons()=>Begin(AllCases.Where(Weapon).ToArray());
         public static void RunScreenshot()
         {
             SessionState.SetBool(Key+"Screenshot",true);
@@ -155,10 +168,14 @@ namespace DeadlyJenga.DevTools.Editor
         {
             string name=Cases[stage];
             var mode=name.StartsWith("carrier")||name=="ctf-contact"?GameModeKind.CaptureFlag:name=="hill-hit"||name=="hill-contact"?GameModeKind.KingOfHill:name=="territory-push"||name=="territory-contact"?GameModeKind.BlockControl:name=="infection-conversion"||name=="survivor-repel"?GameModeKind.Infection:name.StartsWith("mystery-")?GameModeKind.MurderMystery:name=="survival-option"?GameModeKind.Survival:GameModeKind.TeamTickets;
+            if (name is "weapon-ffa-lane" or "weapon-rocket-range") mode = GameModeKind.KingOfHill;
+            if (name is "weapon-infected-ally" or "weapon-plasma-survivor") mode = GameModeKind.Infection;
+            if (name == "weapon-mystery-downed") mode = GameModeKind.MurderMystery;
             var rules=ModeSimulation.Defaults(mode);
             fixtureMode=mode;
             rules.defaultDagger=false;rules.countdownSeconds=0;rules.roundSeconds=0;rules.automaticDisasters=false;
             rules.starterInfected=false;rules.mystery.attackGraceSeconds=0;
+            if (name is "weapon-plasma-ally" or "weapon-friendly" or "weapon-infected-ally") rules.friendlyFire = true;
             if(Cases[stage]=="disabled")rules.punchEnabled=false;
             if(name=="survival-option")rules.punchEnabled=true;
             MatchSetup.FromLobby=true;MatchSetup.BotTarget=1;MatchSetup.StartLocalSession=false;
@@ -181,7 +198,13 @@ namespace DeadlyJenga.DevTools.Editor
             }
             session.Modes.StartRound();
             if(mode==GameModeKind.Infection)
-            {var sim=Sim();sim.Tick(.001f);typeof(ModeSimulation).GetMethod("MakeInfected",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(sim,new object[]{sim.Find(session.Bots().Bots[name=="survivor-repel"?1:0].Motor.ActorId)});}
+            {
+                var sim=Sim();sim.Tick(.001f);
+                var convert = typeof(ModeSimulation).GetMethod("MakeInfected",BindingFlags.Instance|BindingFlags.NonPublic);
+                int firstInfected = name is "survivor-repel" or "weapon-plasma-survivor" ? 1 : 0;
+                convert.Invoke(sim,new object[]{sim.Find(session.Bots().Bots[firstInfected].Motor.ActorId)});
+                if (name == "weapon-infected-ally") convert.Invoke(sim,new object[]{sim.Find(session.Bots().Bots[1].Motor.ActorId)});
+            }
             phase=1;at=Time.time+1.5f;
         }
         static ModeSimulation Sim()=>(ModeSimulation)typeof(MatchModeRuntime).GetField("simulation",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(session.Modes);
@@ -235,6 +258,7 @@ namespace DeadlyJenga.DevTools.Editor
                 victim.Place(new Vector3(101.7f,14.05f,100),Quaternion.LookRotation(Vector3.left));
             }
             if(Cases[stage]=="ground-lip")PrepareGroundProbe();
+            if (Weapon(Cases[stage])) PrepareWeapon(Cases[stage]);
             if(Production(Cases[stage]))
             {
                 attacker.Spawned(false);BotObjectives.Current=session.Modes;
@@ -245,6 +269,80 @@ namespace DeadlyJenga.DevTools.Editor
                 File.AppendAllText(Report,"PRODUCTION contact policy: initial pair remains still for .9s of ordinary perception, then actual mode facts/director choose the target. No knowledge or attack assignment is injected.\n");
             }
             File.AppendAllText(Report,"BEGIN "+Cases[stage]+"\n");
+        }
+        static void PrepareWeapon(string name)
+        {
+            if (name == "weapon-friendly") victim = ally;
+            if (name == "weapon-infected-ally") victim = session.Bots().Bots[1].Motor;
+            target.victim = victim.gameObject;
+            attacker.Motor.Place(new Vector3(100,10.05f,100),Quaternion.LookRotation(Vector3.right));
+            float distance = name == "weapon-rocket-range" ? 38 : 6;
+            victim.Place(new Vector3(100+distance,10.05f,100),Quaternion.LookRotation(Vector3.left));
+            if (name == "weapon-ffa-lane") ally.Place(new Vector3(103,10.05f,100),Quaternion.identity);
+            bool plasma = name is "weapon-plasma-ally" or "weapon-plasma-survivor";
+            if (plasma) ally.Place(new Vector3(106,10.05f,101.2f),Quaternion.identity);
+
+            if (name == "weapon-mystery-downed")
+            {
+                fixtureMystery = (MysterySimulation)typeof(MatchModeRuntime).GetField("mystery",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(session.Modes);
+                var innocent = session.Bots().Bots[4].Motor;
+                if (fixtureMystery.Lethal(innocent.ActorId,victim.ActorId,false,null) != MysteryHit.InnocentMistake ||
+                    !fixtureMystery.IsDowned(victim.ActorId)) throw new Exception("Fixture failed to create an authoritative downed target");
+            }
+
+            EquipmentKind kind = name == "weapon-rocket-range" ? EquipmentKind.RocketLauncher :
+                plasma ? EquipmentKind.Blaster : EquipmentKind.CompactSidearm;
+            var grant = typeof(MatchModeRuntime).GetMethod("GiveEquipmentTo",BindingFlags.Instance|BindingFlags.NonPublic);
+            if (!(bool)grant.Invoke(session.Modes,new object[]{attacker.Motor.ActorId,kind,false,true}))
+                throw new Exception("Unable to equip the test bot through the authority grant");
+            attacker.Motor.InputDriver = new StationaryCombatDriver(attacker);
+            healthBefore = victim.Health;
+            allyHealth = ally.Health;
+            weaponAttempts = attacker.WeaponShotsAttempted;
+            weaponAccepted = attacker.WeaponShotsAccepted;
+            sawWithheld = false;
+            Physics.SyncTransforms();
+        }
+
+        static void SampleWeapon(string name,float elapsed)
+        {
+            bool expectsShot = name is "weapon-ffa-lane" or "weapon-rocket-range" or "weapon-plasma-ally" or "weapon-plasma-survivor";
+            string reason = attacker.WeaponReason;
+            sawWithheld |= name == "weapon-rocket-range" ? reason.StartsWith("Outside effective range",StringComparison.Ordinal) :
+                expectsShot ? reason.StartsWith("Withhold fire",StringComparison.Ordinal) : reason == "Target unavailable";
+            bool clean = attacker.WeaponShotsAttempted == weaponAttempts && damageEvents == 0 && pushes == 0;
+            if (expectsShot && !changed && elapsed >= 2)
+            {
+                if (!clean || !sawWithheld) { FinishWeapon(false,name,elapsed); return; }
+                changed = true;
+                if (name == "weapon-rocket-range") victim.Place(new Vector3(112,10.05f,100),Quaternion.LookRotation(Vector3.left));
+                else ally.Place(new Vector3(125,10.05f,113),Quaternion.identity);
+                Physics.SyncTransforms();
+            }
+            bool hit = damageEvents > 0 && attacker.WeaponShotsAccepted > weaponAccepted;
+            if (expectsShot && elapsed < 9 && !hit || !expectsShot && elapsed < 2) return;
+
+            bool correctFaction = name switch
+            {
+                "weapon-ffa-lane" or "weapon-rocket-range" => attacker.Motor.Team == -1 && victim.Team == -1,
+                "weapon-plasma-ally" => attacker.Motor.Team >= 0 && ally.Team == attacker.Motor.Team && victim.Team != attacker.Motor.Team,
+                "weapon-plasma-survivor" => attacker.Motor.Team == -1 && ally.Team == -1 && victim.Team == -2,
+                "weapon-friendly" => attacker.Motor.Team >= 0 && victim.Team == attacker.Motor.Team,
+                "weapon-infected-ally" => attacker.Motor.Team == -2 && victim.Team == -2,
+                _ => fixtureMystery != null && fixtureMystery.IsDowned(victim.ActorId) && session.Modes.RulesFor(victim.gameObject).downed
+            };
+            FinishWeapon(correctFaction && sawWithheld && (expectsShot ? changed && hit && pushes == 0 && ally.Health == allyHealth : clean),name,elapsed);
+        }
+
+        static void FinishWeapon(bool pass,string name,float elapsed)
+        {
+            if (!pass) failures++;
+            File.AppendAllText(Report,(pass?"PASS ":"FAIL ")+name+" seconds="+F(elapsed)+" held="+sawWithheld+
+                " changed="+changed+" attempts="+(attacker.WeaponShotsAttempted-weaponAttempts)+" accepted="+
+                (attacker.WeaponShotsAccepted-weaponAccepted)+" damageEvents="+damageEvents+" allyPushes="+pushes+
+                " sourceTeam="+attacker.Motor.Team+" targetTeam="+victim.Team+" reason="+attacker.WeaponReason+"\n");
+            fixtureMystery = null;
+            Next();
         }
         static GameObject Support(Vector3 position,Vector3 scale)
         {
@@ -300,6 +398,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void Sample()
         {
             string name=Cases[stage];float elapsed=Time.time-began;
+            if (Weapon(name)) { SampleWeapon(name,elapsed); return; }
             if(Production(name)&&session.Modes.ObjectiveDirector!=null&&session.Modes.ObjectiveDirector.TryGet(attacker.Motor.ActorId,out var contact,out _)&&contact.kind==BotObjectiveKind.Attack&&contact.id.StartsWith("repel/",StringComparison.Ordinal))sawContactTask=true;
             sawWindup|=attacker.CombatState==BotCombatState.Windup;sawFlank|=attacker.CombatState==BotCombatState.Flank;sawApproach|=attacker.CombatState==BotCombatState.Approach;
             if((name=="cancel-windup"||name=="dodge-windup")&&!changed&&attacker.CombatState==BotCombatState.Windup)

@@ -43,7 +43,7 @@ namespace DeadlyJenga.CastleBots
         {
             if (execution == null || !hasObjective || Time.time < nextExecutionFeedback) return;
             nextExecutionFeedback = Time.time + .5f;
-            bool arrived = !recovering && traversalProgress.StalledFor<2.5f && Vector3.Distance(transform.position, selectedObjective.position) <= selectedObjective.radius;
+            bool arrived = !recovering && !evadingDisaster && !suitAvoidingDisaster && traversalProgress.StalledFor<2.5f && Vector3.Distance(transform.position, selectedObjective.position) <= selectedObjective.radius;
             var status = arrived ? BotExecutionStatus.Arrived : idleFor > 3 ? BotExecutionStatus.Blocked : BotExecutionStatus.Running;
             execution.Report(gameObject, Feedback(status, StationaryReason));
             if (!arrived || string.IsNullOrEmpty(executionPolicy.interaction) || Time.time < nextObjectiveInteraction) return;

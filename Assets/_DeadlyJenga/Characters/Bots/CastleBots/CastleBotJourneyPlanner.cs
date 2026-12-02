@@ -17,6 +17,7 @@ namespace DeadlyJenga.CastleBots
         {
             public IWorldQuery generator;
             public Rigidbody first;
+            public int revision, staticVersion, staticCursor;
             public float at,minY=float.PositiveInfinity,maxY=float.NegativeInfinity;
             public readonly List<(Rigidbody body,int version,bool included)> bodies=new();
             public readonly List<CastleBotLanding> nodes=new List<CastleBotLanding>();
@@ -27,6 +28,23 @@ namespace DeadlyJenga.CastleBots
         static Snapshot shared, pending;
         static int geometryCursor, lastGeometryFrame = -1;
         static bool checkingGeometry;
+        static IWorldQuery staticWorld;
+        static int staticRevision, staticVersion, lastStaticFrame = -1;
+        static float nextStaticScan;
+        static Bounds staticBounds;
+        static int completedStaticFingerprint, currentStaticFingerprint;
+        static bool scanningStatic;
+        static readonly List<Collider> staticColliders = new(8);
+        static int staticColliderCursor;
+        static readonly Stack<(Transform node, int child)> staticScan = new();
+        static readonly Dictionary<Collider, StaticSurface> staticSampleCache = new();
+        static readonly List<Collider> retiredStatic = new();
+        static List<CastleBotLanding> staticNodes = new(), buildingStaticNodes = new();
+        sealed class StaticSurface
+        {
+            public int fingerprint;
+            public readonly List<Vector3> localPoints = new();
+        }
         static Vector3Int Cell(Vector3 p)=>new Vector3Int(Mathf.FloorToInt(p.x/3),Mathf.FloorToInt(p.y/3),Mathf.FloorToInt(p.z/3));
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -34,22 +52,33 @@ namespace DeadlyJenga.CastleBots
         {
             shared = pending = null;
             geometryCursor = 0;
-            lastGeometryFrame = -1;
+            lastGeometryFrame = lastStaticFrame = -1;
+            staticWorld = null;
+            nextStaticScan = 0;
+            scanningStatic = false;
+            staticVersion = completedStaticFingerprint = 0;
+            staticScan.Clear();
+            staticColliders.Clear();
+            staticSampleCache.Clear();
+            staticNodes.Clear();
+            buildingStaticNodes.Clear();
         }
 
         static Snapshot Geometry(IWorldQuery generator)
         {
             var blocks = generator.Blocks;
             var first = blocks.Count > 0 ? blocks[0] : null;
-            if (shared == null || !ReferenceEquals(shared.generator, generator) || shared.first != first)
+            int revision = (generator as ISyncedWorld)?.Revision ?? 0;
+            AdvanceStaticGeometry(generator, revision);
+            if (shared == null || !ReferenceEquals(shared.generator, generator) || shared.first != first || shared.revision != revision)
             {
-                shared = new Snapshot { generator = generator, first = first, at = float.NegativeInfinity };
+                shared = new Snapshot { generator = generator, first = first, revision = revision, at = float.NegativeInfinity };
                 pending = null;
             }
-            if (pending == null && Time.time - shared.at >= 1)
+            if (pending == null && (shared.staticVersion != staticVersion || Time.time - shared.at >= 1))
             {
-                pending = new Snapshot { generator = generator, first = first };
-                checkingGeometry = shared.bodies.Count == blocks.Count;
+                pending = new Snapshot { generator = generator, first = first, revision = revision, staticVersion = staticVersion };
+                checkingGeometry = shared.bodies.Count == blocks.Count && shared.staticVersion == staticVersion;
                 geometryCursor = 0;
             }
             AdvanceGeometry(generator);
@@ -59,15 +88,18 @@ namespace DeadlyJenga.CastleBots
         // Continue even when no bot asks for a new route on this frame.
         internal static void AdvanceGeometry(IWorldQuery generator)
         {
+            int revision = (generator as ISyncedWorld)?.Revision ?? 0;
+            AdvanceStaticGeometry(generator, revision);
             if (pending == null || !ReferenceEquals(pending.generator, generator)) return;
             var bodies = generator.Blocks;
-            if (bodies.Count > 0 && pending.first != bodies[0] || geometryCursor > bodies.Count)
+            if (revision != pending.revision || pending.staticVersion != staticVersion ||
+                bodies.Count > 0 && pending.first != bodies[0] || geometryCursor > bodies.Count)
             {
                 pending = null;
                 return;
             }
             bool dense = bodies.Count >= DenseGeometrySize;
-            if (dense && lastGeometryFrame == Time.frameCount) return;
+            if (lastGeometryFrame == Time.frameCount) return;
             lastGeometryFrame = Time.frameCount;
             using var measurement = DJBotGeometryMarker.Auto();
             int limit = dense ? GeometryBodiesPerFrame : int.MaxValue;
@@ -96,9 +128,126 @@ namespace DeadlyJenga.CastleBots
                 geometryCursor++;
             }
             if (geometryCursor != bodies.Count) return;
-            if (!checkingGeometry) shared = pending;
+            if (!checkingGeometry)
+            {
+                int end = Mathf.Min(staticNodes.Count, pending.staticCursor + 256);
+                while (pending.staticCursor < end) AddNode(pending, staticNodes[pending.staticCursor++]);
+                if (end < staticNodes.Count) return;
+                shared = pending;
+            }
             shared.at = Time.time;
             pending = null;
+        }
+
+        static void AdvanceStaticGeometry(IWorldQuery generator, int revision)
+        {
+            if (!ReferenceEquals(staticWorld, generator) || staticRevision != revision)
+            {
+                staticWorld = generator;
+                staticRevision = revision;
+                nextStaticScan = 0;
+                scanningStatic = false;
+                staticNodes.Clear();
+                staticSampleCache.Clear();
+                completedStaticFingerprint = 0;
+                staticVersion++;
+            }
+            if (lastStaticFrame == Time.frameCount) return;
+            lastStaticFrame = Time.frameCount;
+            if (!scanningStatic)
+            {
+                if (Time.time < nextStaticScan) return;
+                var root = (generator as ISyncedWorld)?.Root ?? (generator as Component)?.transform;
+                if (!root) return;
+                staticScan.Clear();
+                staticColliders.Clear();
+                buildingStaticNodes.Clear();
+                staticBounds = generator.PlayableBounds;
+                staticBounds.Expand(2);
+                currentStaticFingerprint = 17;
+                staticColliderCursor = 0;
+                staticScan.Push((root, -1));
+                scanningStatic = true;
+            }
+            BotPlanningBudget.BeginWork();
+            try { ScanStaticGeometry(); }
+            finally { BotPlanningBudget.EndWork(); }
+        }
+
+        static void ScanStaticGeometry()
+        {
+            int colliderWork = 0;
+            for (int work = 0; work < 48; work++)
+            {
+                if (staticColliderCursor < staticColliders.Count)
+                {
+                    if (colliderWork >= 2 || !BotPlanningBudget.TryEdge(int.MinValue)) return;
+                    SampleStaticCollider(staticColliders[staticColliderCursor++]);
+                    colliderWork++;
+                    continue;
+                }
+                if (staticScan.Count == 0)
+                {
+                    if (currentStaticFingerprint != completedStaticFingerprint)
+                    {
+                        (staticNodes, buildingStaticNodes) = (buildingStaticNodes, staticNodes);
+                        completedStaticFingerprint = currentStaticFingerprint;
+                        staticVersion++;
+                    }
+                    retiredStatic.Clear();
+                    foreach (var source in staticSampleCache)
+                        if (!source.Key) retiredStatic.Add(source.Key);
+                    foreach (var source in retiredStatic) staticSampleCache.Remove(source);
+                    scanningStatic = false;
+                    nextStaticScan = Time.time + 6;
+                    return;
+                }
+                var (node, child) = staticScan.Pop();
+                if (!node || !node.gameObject.activeInHierarchy) continue;
+                if (child < 0)
+                {
+                    staticColliders.Clear();
+                    staticColliderCursor = 0;
+                    node.GetComponents(staticColliders);
+                    // Never walk generated rigidbody subtrees twice.
+                    var body = node.GetComponent<Rigidbody>();
+                    if (!body) staticScan.Push((node, 0));
+                }
+                else if (child < node.childCount)
+                {
+                    staticScan.Push((node, child + 1));
+                    staticScan.Push((node.GetChild(child), -1));
+                }
+            }
+        }
+
+        static void SampleStaticCollider(Collider shape)
+        {
+            if (!shape || !shape.enabled || shape.isTrigger || shape.attachedRigidbody ||
+                (CastleBotNavigation.QueryMask & (1 << shape.gameObject.layer)) == 0 ||
+                !staticBounds.Intersects(shape.bounds) || shape.GetComponentInParent<IPlayableCharacter>() != null ||
+                shape.GetComponentInParent<IMovementState>() != null || shape.GetComponentInParent<IFlyingState>() != null) return;
+            var anchor = shape.transform;
+            var matrix = anchor.localToWorldMatrix;
+            int signature = unchecked((shape.GetInstanceID() * 31 + matrix.GetHashCode()) * 31 + shape.bounds.GetHashCode());
+            if (shape is MeshCollider mesh && mesh.sharedMesh)
+                signature = unchecked(signature * 31 + mesh.sharedMesh.GetInstanceID());
+            if (shape is BoxCollider box)
+                signature = unchecked((signature * 31 + box.center.GetHashCode()) * 31 + box.size.GetHashCode());
+            currentStaticFingerprint = unchecked(currentStaticFingerprint * 31 + signature);
+            if (!staticSampleCache.TryGetValue(shape, out var surface))
+                staticSampleCache.Add(shape, surface = new StaticSurface { fingerprint = ~signature });
+            if (surface.fingerprint != signature)
+            {
+                surface.localPoints.Clear();
+                BotGeometrySamples.SampleStatic(shape, surface.localPoints);
+                surface.fingerprint = signature;
+            }
+            foreach (var local in surface.localPoints)
+            {
+                if (!staticBounds.Contains(matrix.MultiplyPoint3x4(local))) continue;
+                buildingStaticNodes.Add(new CastleBotLanding { surface = anchor, local = local });
+            }
         }
 
         static void AddBodyGeometry(Snapshot graph, Rigidbody body)
@@ -106,18 +255,19 @@ namespace DeadlyJenga.CastleBots
             var anchor = body.transform;
             var inverse = anchor.worldToLocalMatrix;
             foreach (var point in geometryScratch)
-            {
-                int id = graph.nodes.Count;
-                graph.nodes.Add(new CastleBotLanding
-                {
-                    surface = anchor, body = body, local = inverse.MultiplyPoint3x4(point)
-                });
-                var cell = Cell(point);
-                if (!graph.cells.TryGetValue(cell, out var list)) graph.cells[cell] = list = new List<int>();
-                list.Add(id);
-                graph.minY = Mathf.Min(graph.minY, point.y);
-                graph.maxY = Mathf.Max(graph.maxY, point.y);
-            }
+                AddNode(graph, new CastleBotLanding { surface = anchor, body = body, local = inverse.MultiplyPoint3x4(point) });
+        }
+
+        static void AddNode(Snapshot graph, CastleBotLanding landing)
+        {
+            var point = landing.Point;
+            int id = graph.nodes.Count;
+            graph.nodes.Add(landing);
+            var cell = Cell(point);
+            if (!graph.cells.TryGetValue(cell, out var list)) graph.cells[cell] = list = new List<int>();
+            list.Add(id);
+            graph.minY = Mathf.Min(graph.minY, point.y);
+            graph.maxY = Mathf.Max(graph.maxY, point.y);
         }
         static readonly List<Vector3> geometryScratch=new(64);
         static readonly List<CastleBotLanding> destinationRanks=new(25);
@@ -131,16 +281,15 @@ namespace DeadlyJenga.CastleBots
             float targetY=Mathf.Lerp(feet.y,Mathf.Lerp(graph.minY,graph.maxY,fraction),p.verticalVariety);
             var ranked=destinationRanks;
             ranked.Clear();
-            Rigidbody currentBody = null;
+            Transform currentSurface = null;
             Matrix4x4 matrix = default;
             bool hasSurface = false;
             foreach(var node in graph.nodes)
             {
-                // AddBodyGeometry emits each body's samples together on the same anchor.
-                if (!ReferenceEquals(node.body, currentBody))
+                if (!ReferenceEquals(node.surface, currentSurface))
                 {
-                    currentBody = node.body;
-                    hasSurface = currentBody && node.surface;
+                    currentSurface = node.surface;
+                    hasSurface = currentSurface && currentSurface.gameObject.activeInHierarchy;
                     if (hasSurface) matrix = node.surface.localToWorldMatrix;
                 }
                 if (!hasSurface) continue;
@@ -328,6 +477,9 @@ namespace DeadlyJenga.CastleBots
         readonly List<int> open=new List<int>();
         readonly HashSet<int> closed=new HashSet<int>();
         readonly List<Candidate> neighbors=new List<Candidate>();
+        readonly List<Candidate> localNeighbors=new List<Candidate>(12);
+        static readonly System.Comparison<Candidate> byPriority = (a,b) => a.priority.CompareTo(b.priority);
+        static readonly IComparer<Candidate> byDistance = Comparer<Candidate>.Create((a,b) => a.distanceSquared.CompareTo(b.distanceSquared));
         int expanding=-1,neighborCursor,best=-1,escapeBest=-1,expanded,checkedEdges;
         float escapeScore=float.PositiveInfinity;
         float bestDistance;
@@ -335,6 +487,8 @@ namespace DeadlyJenga.CastleBots
         public float Age => Time.time - StartedAt;
         bool haveExpansion;
         public bool Complete {get;private set;}
+        internal bool PreserveSearchStart => graph.staticCursor > 0 &&
+            (graph.bodies.Count == 0 || bot.HasDirectedJourney);
         public string Diagnostics=>"expanded="+expanded+" checked="+checkedEdges+" best="+(best>=0?Point(best).ToString():"none")+" escape="+(escapeBest>=0?Point(escapeBest).ToString():"none")+" result="+Result.Count;
         public readonly List<CastleBotLanding> Result=new List<CastleBotLanding>();
         public CastleBotJourneyPlanner(CastleBotBrain bot,Vector3 destination)
@@ -348,19 +502,21 @@ namespace DeadlyJenga.CastleBots
         bool Valid(int id)
         {
             if(validity.TryGetValue(id,out bool valid))return valid;
-            var node=graph.nodes[id];valid=node.surface&&node.surface.gameObject.activeInHierarchy&&node.body&&(node.body.isKinematic||node.body.linearVelocity.magnitude<1.5f)&&BotTraversalCache.Landing(bot.Motor,node.Point);
+            var node=graph.nodes[id];valid=node.surface&&node.surface.gameObject.activeInHierarchy&&(!node.body||node.body.isKinematic||node.body.linearVelocity.sqrMagnitude<2.25f)&&BotTraversalCache.Landing(bot.Motor,node);
             validity[id]=valid;return valid;
         }
         void Neighbors(int id)
         {
             using var measurement=NeighborsMarker.Auto();
-            neighbors.Clear();neighborCursor=0;var p=Point(id);var cell=Cell(p);
+            neighbors.Clear();localNeighbors.Clear();neighborCursor=0;var p=Point(id);var cell=Cell(p);
             float v=Mathf.Sqrt(2*bot.Motor.gravity*bot.Motor.jumpHeight);
             float range=Mathf.Clamp(bot.Motor.EffectiveWalkSpeed*v*2/bot.Motor.gravity+bot.Motor.vaultReach,2,7);
             int cells=Mathf.CeilToInt(range/3);
             float maximumDrop=CastleBotNavigation.MaximumDrop(bot.Motor);
             float maximumRise=Mathf.Max(.1f+bot.Motor.jumpHeight+bot.Motor.vaultMaxRise,bot.Motor.climbSpeed*bot.Motor.climbGripSeconds*.65f);
-            for(int x=-cells;x<=cells;x++)for(int y=-Mathf.CeilToInt(maximumDrop/3);y<=2;y++)for(int z=-cells;z<=cells;z++)
+            int downCells = Mathf.CeilToInt(maximumDrop / 3);
+            int upCells = Mathf.CeilToInt(maximumRise / 3);
+            for(int x=-cells;x<=cells;x++)for(int y=-downCells;y<=upCells;y++)for(int z=-cells;z<=cells;z++)
             {
                 if(!graph.cells.TryGetValue(cell+new Vector3Int(x,y,z),out var list))continue;
                 foreach(int next in list)
@@ -371,14 +527,24 @@ namespace DeadlyJenga.CastleBots
                     neighbors.Add(new Candidate{id=next,priority=priority,distanceSquared=delta.sqrMagnitude});
                 }
             }
-            neighbors.Sort((a,b)=>a.priority.CompareTo(b.priority));
+            neighbors.Sort(byPriority);
             // Keep several nearby stepping stones, not just nodes nearer the destination.
             // Otherwise a required sideways/backwards step would be pruned at every corner.
             if(neighbors.Count>48)
             {
-                var local=new List<Candidate>(neighbors);local.Sort((a,b)=>a.distanceSquared.CompareTo(b.distanceSquared));
-                neighbors.RemoveRange(36,neighbors.Count-36);
-                for(int i=0;i<12;i++)if(!neighbors.Exists(n=>n.id==local[i].id))neighbors.Add(local[i]);
+                // The best-priority candidates are already retained. Reserve capacity
+                // for nearby alternatives that fell outside that set.
+                for (int i = 36; i < neighbors.Count; i++)
+                {
+                    var candidate = neighbors[i];
+                    int at = localNeighbors.BinarySearch(candidate, byDistance);
+                    if (at < 0) at = ~at;
+                    if (at >= 12) continue;
+                    if (localNeighbors.Count == 12) localNeighbors.RemoveAt(11);
+                    localNeighbors.Insert(at, candidate);
+                }
+                neighbors.RemoveRange(36, neighbors.Count - 36);
+                neighbors.AddRange(localNeighbors);
             }
         }
         public void Advance(int edgeBudget=12)
@@ -390,6 +556,12 @@ namespace DeadlyJenga.CastleBots
         void AdvanceWork(int edgeBudget)
         {
             if(Complete)return;
+            if (!ReferenceEquals(graph.generator, bot.Population.Session.world) ||
+                ((graph.generator as ISyncedWorld)?.Revision ?? 0) != graph.revision)
+            {
+                Complete = true;
+                return;
+            }
             if(Age>2){Finish();return;}
             int validations=0,operations=0;
             while(validations<edgeBudget&&operations++<64)
@@ -421,7 +593,8 @@ namespace DeadlyJenga.CastleBots
                 linked=BotTraversalCache.TryLink(bot.Motor,from,to,out kind,out _);
                 if(!linked&&expanding<0&&Vector3.Distance(bot.transform.position,start)<.15f)
                     linked=CastleBotNavigation.Route(bot.Motor,to,bot.Abilities,out kind);
-                if(!linked)continue;
+                if (!linked || kind == CastleBotRoute.Climb && bot.IsCoolingClimb(from, graph.nodes[next]) ||
+                    !CastleBotBrain.RouteHazardAcceptable(from, to)) continue;
                 float cost=discovered[expanding].cost+Vector3.Distance(from,to)*.15f+.15f;
                 if(kind!=CastleBotRoute.Walk)cost+=.3f+(1-bot.Personality.bravery)*.3f;
                 cost+=bot.Population.Crowding(to,bot)*.5f;
@@ -433,7 +606,7 @@ namespace DeadlyJenga.CastleBots
                 float h=Heuristic(to);if(h<bestDistance-.2f){best=next;bestDistance=h;}
                 // Some routes first descend or circle away to reach the next staircase.
                 // Keep a real, safe alternative rather than demanding immediate height progress.
-                if(graph.nodes[next].body!=bot.Motor.StandingBody&&Vector3.Distance(to,start)>1)
+                if(!CurrentSupport(graph.nodes[next])&&Vector3.Distance(to,start)>1)
                 {
                     float alternative=h+bot.RevisitCost(graph.nodes[next].body)*4+bot.RecentStopCost(to)*6;
                     if(alternative<escapeScore){escapeScore=alternative;escapeBest=next;}
@@ -441,10 +614,13 @@ namespace DeadlyJenga.CastleBots
             }
             if(checkedEdges>=256)Finish();
         }
+        bool CurrentSupport(CastleBotLanding landing) => landing.body
+            ? landing.body == bot.Motor.StandingBody
+            : bot.Motor.StandingSurface && landing.surface == bot.Motor.StandingSurface.transform;
         void Finish()
         {
             Complete=true;
-            if(escapeBest>=0&&(best<0||graph.nodes[best].body==bot.Motor.StandingBody&&Vector3.Distance(Point(best),start)<2))best=escapeBest;
+            if(escapeBest>=0&&(best<0||CurrentSupport(graph.nodes[best])&&Vector3.Distance(Point(best),start)<2))best=escapeBest;
             if(best<0)return;
             int node=best,guard=0;
             while(node>=0&&guard++<64)
