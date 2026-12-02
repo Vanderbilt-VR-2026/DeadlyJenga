@@ -275,7 +275,7 @@ namespace DeadlyJenga.CastleBots
                     scanningDisasterLandings = true;
                 }
                 FindDisasterLanding(feet, exposure, owner, population);
-                if (hasGoal || disasterLandingCursor >= Mathf.Min(24, candidates.Count))
+                if (hasGoal || disasterLandingCursor >= candidates.Count)
                 {
                     scanningDisasterLandings = false;
                     nextDisasterPlan = Time.time + .45f + Mathf.Repeat(Seed, .2f);
@@ -287,8 +287,8 @@ namespace DeadlyJenga.CastleBots
         void FindDisasterLanding(Vector3 feet, float exposure, int owner, int population)
         {
             float best = float.PositiveInfinity;
-            int end = Mathf.Min(24, candidates.Count);
-            for (int work = 0; work < 4 && disasterLandingCursor < end; work++)
+            // Resume past rejected high-ranked landings on subsequent ticks; all checks share the frame budget.
+            for (int work = 0; work < 4 && disasterLandingCursor < candidates.Count; work++)
             {
                 if (!BotPlanningBudget.TryEdge(owner, population)) break;
                 var candidate = candidates[disasterLandingCursor++];
@@ -312,6 +312,8 @@ namespace DeadlyJenga.CastleBots
                 hasGoal = true;
             }
             Intent = hasGoal ? "Taking a lower-exposure route" : "Looking for reachable shelter";
+            if(diagnostics)DebugState += " escape candidates="+disasterLandingCursor+"/"+candidates.Count+" exposure="+exposure;
+
         }
 #if UNITY_EDITOR
         public float LastPlanSenseDenied { get; private set; } = -1;

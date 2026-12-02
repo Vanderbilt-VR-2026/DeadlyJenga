@@ -32,6 +32,10 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 DisasterStates.Active.Add(state);Tracked.Waves.Add(wave);
                 state.frame=new DisasterFrame{kind="Fire",blocks=new[]{0}};BotHazardRisk.Reset();
                 Check(BotHazardRisk.Cost(block.transform.position)>0&&BotHazardRisk.Cost(new Vector3(-20,2,-20))==0,"Burning block cells penalize nearby footing, not distant safe platforms");
+                var neighboringFooting=block.transform.position+Vector3.right*1.7f;
+                Check(BotHazardRisk.Cost(neighboringFooting)==0 &&
+                    BotHazardRisk.Cost(block.transform.position+Vector3.right*.75f)>0,
+                    "Reachable clear footing and the burning contact margin are distinguished inside the same grid cell");
                 var nearSide = new Vector3(6, 2, 10);
                 var farSide = new Vector3(14, 2, 10);
                 Check(BotHazardRisk.Cost(nearSide) == 0 && BotHazardRisk.Cost(farSide) == 0 &&

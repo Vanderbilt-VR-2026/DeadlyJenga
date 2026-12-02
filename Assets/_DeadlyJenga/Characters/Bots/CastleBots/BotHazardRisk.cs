@@ -7,7 +7,13 @@ namespace DeadlyJenga.CastleBots
     public static class BotHazardRisk
     {
         const float CellSize=4;
-        static readonly Dictionary<Vector3Int,float> cells=new Dictionary<Vector3Int,float>();
+        struct HazardCell
+        {
+            public float cost;
+            public int firstFire,secondFire;
+        }
+        static readonly Dictionary<Vector3Int,HazardCell> cells=new();
+        static readonly List<ExposureRegion> fires=new();
         static readonly List<DisasterFrame> tornadoes=new List<DisasterFrame>();
         static readonly List<WaveExposure> waves=new List<WaveExposure>();
         readonly struct WaveExposure
@@ -115,7 +121,7 @@ namespace DeadlyJenga.CastleBots
         static int sampleVersion;
         static Vector3Int Cell(Vector3 p)=>new Vector3Int(Mathf.FloorToInt(p.x/CellSize),Mathf.FloorToInt(p.y/CellSize),Mathf.FloorToInt(p.z/CellSize));
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        public static void Reset(){refreshAt=-1;sampledWorld=null;sampleVersion++;cells.Clear();tornadoes.Clear();waves.Clear();largeRegions.Clear();breaths.Clear();}
+        public static void Reset(){refreshAt=-1;sampledWorld=null;sampleVersion++;cells.Clear();fires.Clear();tornadoes.Clear();waves.Clear();largeRegions.Clear();breaths.Clear();}
         static void Add(Bounds bounds,float cost,bool burning=false)
         {
             var min=Cell(bounds.min);var max=Cell(bounds.max);
@@ -126,11 +132,21 @@ namespace DeadlyJenga.CastleBots
             var region=new ExposureRegion(bounds,cost,burning);
             long volume=(long)(max.x-min.x+1)*(max.y-min.y+1)*(max.z-min.z+1);
             if(volume>256){largeRegions.Add(region);return;}
+            int fireIndex=0;
+            if(burning){fires.Add(region);fireIndex=fires.Count;}
             for(int x=min.x;x<=max.x;x++)for(int y=min.y;y<=max.y;y++)for(int z=min.z;z<=max.z;z++)
             {
                 var key=new Vector3Int(x,y,z);
-                float risk=burning ? region.Risk(new Vector3((x+.5f)*CellSize,0,(z+.5f)*CellSize)) : cost;
-                if(!cells.TryGetValue(key,out float old)||risk>old)cells[key]=risk;
+                cells.TryGetValue(key,out var cell);
+                if(burning && cell.firstFire==0)cell.firstFire=fireIndex;
+                else if(burning && cell.secondFire==0)cell.secondFire=fireIndex;
+                else
+                {
+                    // In dense overlapping fires retain a conservative cell cost with bounded query work.
+                    float risk=burning ? region.Risk(new Vector3((x+.5f)*CellSize,0,(z+.5f)*CellSize)) : cost;
+                    cell.cost=Mathf.Max(cell.cost,risk);
+                }
+                cells[key]=cell;
             }
         }
         static void Refresh()
@@ -142,7 +158,7 @@ namespace DeadlyJenga.CastleBots
             sampledRevision = revision;
             refreshAt = Time.time + .5f;
             sampleVersion++;
-            cells.Clear(); tornadoes.Clear(); waves.Clear(); largeRegions.Clear(); breaths.Clear();
+            cells.Clear();fires.Clear(); tornadoes.Clear(); waves.Clear(); largeRegions.Clear(); breaths.Clear();
             foreach(var source in DisasterStates.Active)
             {
                 var frame=source.Capture();if(frame==null)continue;
@@ -177,13 +193,15 @@ namespace DeadlyJenga.CastleBots
             Refresh();
             if (!HasSampledRisk &&
                 (debris == null || !debris.Any)) return 0;
-            int segments = Mathf.Clamp(Mathf.CeilToInt(Vector3.Distance(start, end) / 1.5f), 2, 8);
+            float distance=Vector3.Distance(start,end);
+            var ray=fires.Count>0 && distance>0 ? new Ray(start,(end-start)/distance) : default;
+            int segments = Mathf.Clamp(Mathf.CeilToInt(distance / 1.5f), 2, 8);
             float peak = 0;
             foreach (var breath in breaths) peak = Mathf.Max(peak, breath.Risk(start, end));
             for (int i = 1; i <= segments; i++)
             {
                 Vector3 point = Vector3.Lerp(start, end, (float)i / segments);
-                peak = Mathf.Max(peak, SampledCost(point) + (debris?.Cost(point) ?? 0));
+                peak = Mathf.Max(peak, SampledCost(point,ray,distance) + (debris?.Cost(point) ?? 0));
             }
             return peak;
         }
@@ -198,9 +216,23 @@ namespace DeadlyJenga.CastleBots
             return sampleVersion;
         }
         internal static bool HasSampledRisk => cells.Count != 0 || largeRegions.Count != 0 || tornadoes.Count != 0 || waves.Count != 0 || breaths.Count != 0;
-        internal static float SampledCost(Vector3 point)
+        static float FireCost(int index,Vector3 point,in Ray ray,float distance)
         {
-            float risk=cells.TryGetValue(Cell(point),out float cell)?cell:0;
+            var region=fires[index-1];
+            if(region.bounds.Contains(point))return region.Risk(point);
+            if(distance>0 && region.bounds.IntersectRay(ray,out var hit) && hit<=distance)return 8;
+            return 0;
+        }
+        internal static float SampledCost(Vector3 point) => SampledCost(point,default,0);
+        static float SampledCost(Vector3 point,in Ray ray,float rayLength)
+        {
+            float risk=0;
+            if(cells.TryGetValue(Cell(point),out var cell))
+            {
+                risk=cell.cost;
+                if(cell.firstFire>0)risk=Mathf.Max(risk,FireCost(cell.firstFire,point,ray,rayLength));
+                if(cell.secondFire>0)risk=Mathf.Max(risk,FireCost(cell.secondFire,point,ray,rayLength));
+            }
             foreach (var breath in breaths) risk = Mathf.Max(risk, breath.Risk(point, point));
             foreach(var region in largeRegions)if(region.bounds.Contains(point))risk=Mathf.Max(risk,region.Risk(point));
             foreach(var tornado in tornadoes)
