@@ -68,8 +68,7 @@ namespace DeadlyJenga.CastlePrototype
             return pieces;
         }
 
-        // Runs after the block is spawned: the other boxes join the body as child colliders, the survivor proxy
-        // gets the same shapes, and the authored mass replaces the block-volume mass. Fixed props do not move.
+        // Traverse the authored boxes on their own rigidbody. Fixed props do not move.
         public static void Configure(int index, Rigidbody body, CastleBlock block)
         {
             var d = Load(); var data = d.bodies[index];
@@ -77,7 +76,13 @@ namespace DeadlyJenga.CastlePrototype
             var rootBox = data.boxes[root];
             Vector3 origin = V(rootBox.c); Quaternion turn = Rotation(rootBox); Quaternion back = Quaternion.Inverse(turn);
             var rootCollider = body.GetComponent<BoxCollider>();
-            Transform frame = null, walk = null, look = null;
+            bool originalTraversal = Application.isPlaying && block;
+            if (originalTraversal)
+            {
+                block.UseOriginalTraversal();
+                IncludeSurvivors(rootCollider);
+            }
+            Transform frame = null, look = null;
             for (int i = 0; i < data.boxes.Length; i++)
             {
                 if (i == root) continue;
@@ -99,6 +104,7 @@ namespace DeadlyJenga.CastlePrototype
                 var collider = shape.gameObject.AddComponent<BoxCollider>();
                 collider.size = V(box.s);
                 if (rootCollider) { collider.excludeLayers = rootCollider.excludeLayers; collider.sharedMaterial = rootCollider.sharedMaterial; }
+                if (originalTraversal) IncludeSurvivors(collider);
                 if (block && block.visualRoot && !ShrineCityArt.Has(index))
                 {
                     // Gray-box look for the extra boxes, in the block's own material (art replaces this later).
@@ -117,13 +123,7 @@ namespace DeadlyJenga.CastlePrototype
                     piece.gameObject.AddComponent<MeshFilter>().sharedMesh = CubeMesh();
                     piece.gameObject.AddComponent<MeshRenderer>().sharedMaterial = block.sectionMaterial;
                 }
-                if (block)
-                {
-                    if (!walk) walk = block.CreateTraversalFrame();
-                    if (walk) ShrineTownLayout.ColliderBox(walk, "Walkable box", at, V(box.s), spin);
-                }
             }
-            if (block && walk) block.RegisterTraversalShapes(walk);
             body.mass = Mathf.Max(1, data.mass);
             // Jointed pieces may overlap slightly (joined bodies do not collide). When a joint breaks, push them apart gently
             // instead of launching them.
@@ -134,6 +134,13 @@ namespace DeadlyJenga.CastlePrototype
             if (data.@fixed) body.isKinematic = true;
             // Authored building art in the Visual root (look only: the physics above does not depend on it).
             ShrineCityArt.Dress(index, block);
+        }
+
+        static void IncludeSurvivors(Collider collider)
+        {
+            if (!collider) return;
+            collider.includeLayers = 1 << Layers.Survivor;
+            collider.layerOverridePriority = 12;
         }
 
         static Mesh cube;

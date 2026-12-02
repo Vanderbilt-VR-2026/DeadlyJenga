@@ -33,6 +33,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunNewMaps() => Start("mode-twin-caldera", "mode-gingerbread-kingdom", "mode-shrine-city");
         public static void RunModeExamples() => Start("mode-twin-caldera:survival", "mode-shrine-city:survival", "mode-shrine-city:hill");
         public static void RunDenseMapProfiles() => Start("mode-shrine-city:survival:profile", "mode-walled-castle::arrival");
+        public static void RunBushidoTraversalProfile() =>
+            Start("mode-shrine-city:survival:profile", "mode-shrine-city:hill", "mode-shrine-city::move");
         public static void RunFinalGaps() => Start("mode-gingerbread-kingdom::move", "mode-walled-castle::hazards");
         public static void RunPileupMaterialHazards() => Start("block-spires::material-hazards");
         public static void RunNeedlefrost() => Start("mode-needlefrost-keep");
@@ -247,6 +249,17 @@ namespace DeadlyJenga.DevTools.Editor
                         widest = Mathf.Max(widest, spread.size.magnitude);
                     }
                     Note($"Traversal proxy groups={proxyGroups.Length}, widest member-position span={widest:F2}m");
+                    if (world is ITraversalCollisionWorld traversal && traversal.UsesOriginalColliders)
+                    {
+                        var shapes = world.Blocks.Where(body => body && !body.isKinematic)
+                            .Select(body => body.GetComponentsInChildren<BoxCollider>())
+                            .FirstOrDefault(colliders => colliders.Length > 1);
+                        Check(proxyGroups.Length == 0, "Bushido no longer keeps separate moving traversal proxies");
+                        Check(shapes != null && shapes.All(shape =>
+                            Climbables.TryGet(shape, out var owner) && owner.Body == shape.attachedRigidbody &&
+                            HitAbilities.Get<IPushable>(shape) != null),
+                            "Original root and compound child shapes resolve the same dynamic climb and impact owner");
+                    }
                 }
                 if (mode == "hill")
                     Check(bounds.Contains(session.Modes.Frame.hill), "King of the Hill objective is within the live arena");
