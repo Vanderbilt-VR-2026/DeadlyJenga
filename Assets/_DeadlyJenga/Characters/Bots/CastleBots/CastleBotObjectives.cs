@@ -101,7 +101,7 @@ namespace DeadlyJenga.CastleBots
             ReleaseExecution("Objective cleared");
             if(!hasObjective)return;
             bool finishStep=Motor&&Motor.Alive&&hasGoal&&goal.surface&&goal.surface.gameObject.activeInHierarchy&&(Motor.Climbing||Motor.Vaulting||!Motor.Grounded);
-            hasObjective=false;recovering=false;transitReturns.Clear();planner=null;journey.Clear();
+            hasObjective=false;recovering=false;transitReturns.Clear();StopJourneySearch();journey.Clear();
             // Revoke strategic work now; keep a valid physical step until safe footing.
             if(!finishStep)hasGoal=false;
             tripUntil=0;waitUntil=0;nextPlan=0;

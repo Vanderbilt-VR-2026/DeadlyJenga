@@ -98,7 +98,7 @@ namespace DeadlyJenga.CastleBots
             ValidateExecutionLease();
             if(observedFeet)ActualSpeed=Vector3.Distance(transform.position,lastFeet)/Mathf.Max(.001f,dt);
             if(observedFeet&&Vector3.Distance(transform.position,lastFeet)>Mathf.Max(3,motor.EffectiveWalkSpeed*dt*4))
-            {planner=null;journey.Clear();hasGoal=false;waitUntil=0;nextPlan=0;steeringVelocity=Vector3.zero;idleFor=0;}
+            {StopJourneySearch();journey.Clear();hasGoal=false;waitUntil=0;nextPlan=0;steeringVelocity=Vector3.zero;idleFor=0;}
             lastFeet=transform.position;observedFeet=true;
             var rules=MatchRuntime.Current?.RulesFor(gameObject);
             if(!motor.Alive || rules!=null&&rules.moveScale<=0 || !isActiveAndEnabled || Respawning)
@@ -195,7 +195,7 @@ namespace DeadlyJenga.CastleBots
             Recoveries++;RouteFailures++;nextRecoveryAttempt=Time.time+2.5f;
             LastTransition="Movement recovery: "+StationaryReason;
             MovementState=BotMovementState.Recovering;
-            planner=null;journey.Clear();hasGoal=false;waitUntil=0;nextPlan=0;nextFallback=0;
+            StopJourneySearch();journey.Clear();hasGoal=false;waitUntil=0;nextPlan=0;nextFallback=0;
             WanderDirection=Quaternion.Euler(0,73+Recoveries*17%90,0)*WanderDirection;
             if(recentStops.Count>=16){recentStops.RemoveAt(0);stopTimes.RemoveAt(0);}
             recentStops.Add(transform.position);stopTimes.Add(Time.time);

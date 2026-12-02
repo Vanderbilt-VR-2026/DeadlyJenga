@@ -474,8 +474,8 @@ namespace DeadlyJenga.CastleBots
         struct SearchNode {public float cost;public int parent;public CastleBotRoute route;}
         struct Candidate {public int id;public float priority,distanceSquared;}
         readonly CastleBotBrain bot;
-        readonly Snapshot graph;
-        readonly Vector3 start,destination;
+        Snapshot graph;
+        Vector3 start,destination;
         readonly Dictionary<int,SearchNode> discovered=new Dictionary<int,SearchNode>();
         readonly Dictionary<int,bool> validity=new Dictionary<int,bool>();
         readonly List<int> open=new List<int>();
@@ -484,10 +484,10 @@ namespace DeadlyJenga.CastleBots
         readonly List<Candidate> localNeighbors=new List<Candidate>(12);
         static readonly System.Comparison<Candidate> byPriority = (a,b) => a.priority.CompareTo(b.priority);
         static readonly IComparer<Candidate> byDistance = Comparer<Candidate>.Create((a,b) => a.distanceSquared.CompareTo(b.distanceSquared));
-        int expanding=-1,neighborCursor,best=-1,escapeBest=-1,expanded,checkedEdges;
-        float escapeScore=float.PositiveInfinity;
+        int expanding,neighborCursor,best,escapeBest,expanded,checkedEdges;
+        float escapeScore;
         float bestDistance;
-        public float StartedAt { get; } = Time.time;
+        public float StartedAt { get; private set; }
         public float Age => Time.time - StartedAt;
         bool haveExpansion;
         public bool Complete {get;private set;}
@@ -495,9 +495,24 @@ namespace DeadlyJenga.CastleBots
             (graph.bodies.Count == 0 || bot.HasDirectedJourney);
         public string Diagnostics=>"expanded="+expanded+" checked="+checkedEdges+" best="+(best>=0?Point(best).ToString():"none")+" escape="+(escapeBest>=0?Point(escapeBest).ToString():"none")+" result="+Result.Count;
         public readonly List<CastleBotLanding> Result=new List<CastleBotLanding>();
-        public CastleBotJourneyPlanner(CastleBotBrain bot,Vector3 destination)
+        public CastleBotJourneyPlanner(CastleBotBrain bot,Vector3 destination) : this(bot) => Begin(destination);
+        internal CastleBotJourneyPlanner(CastleBotBrain bot) => this.bot=bot;
+        internal void Release()
         {
-            this.bot=bot;this.destination=destination;start=bot.transform.position;graph=Geometry(bot.Population.Session.world);
+            // Drop the old world and its landing transforms as soon as a search ends.
+            graph=null;
+            Result.Clear();
+        }
+        internal void Begin(Vector3 destination)
+        {
+            discovered.Clear();validity.Clear();open.Clear();closed.Clear();
+            neighbors.Clear();localNeighbors.Clear();
+            expanding=best=escapeBest=-1;
+            expanded=checkedEdges=neighborCursor=0;
+            haveExpansion=Complete=false;
+            escapeScore=float.PositiveInfinity;
+            StartedAt=Time.time;
+            this.destination=destination;start=bot.transform.position;graph=Geometry(bot.Population.Session.world);
             bestDistance=Heuristic(start);discovered[-1]=new SearchNode{parent=-1};open.Add(-1);
         }
         float Heuristic(Vector3 p)

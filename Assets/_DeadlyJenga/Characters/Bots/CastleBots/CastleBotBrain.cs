@@ -39,6 +39,13 @@ namespace DeadlyJenga.CastleBots
         Vector3 previousVisualFeet;
         float variation;
         CastleBotJourneyPlanner planner;
+        CastleBotJourneyPlanner reusablePlanner;
+        void StopJourneySearch()
+        {
+            if(planner==null)return;
+            planner.Release();
+            planner=null;
+        }
         readonly Queue<CastleBotLanding> journey=new Queue<CastleBotLanding>();
         readonly Dictionary<int,float> visits=new Dictionary<int,float>();
         readonly List<Vector3> recentStops=new List<Vector3>();
@@ -120,7 +127,7 @@ namespace DeadlyJenga.CastleBots
         }
         void SetRouteDestination(Vector3 destination,float seconds)
         {
-            progressSampleAt=0;progressDistance=float.PositiveInfinity;tripDestination=destination;tripUntil=Time.time+Mathf.Max(5,seconds);planner=null;journey.Clear();hasGoal=false;waitUntil=0;nextPlan=0;Activity="Travelling to selected area";
+            progressSampleAt=0;progressDistance=float.PositiveInfinity;tripDestination=destination;tripUntil=Time.time+Mathf.Max(5,seconds);StopJourneySearch();journey.Clear();hasGoal=false;waitUntil=0;nextPlan=0;Activity="Travelling to selected area";
         }
         public void Initialize(CastleBotPopulation population,CastleSurvivor motor,CastleBotPersonality personality,int number)
         {
@@ -140,7 +147,7 @@ namespace DeadlyJenga.CastleBots
             requestedTravelUntil = 0;
             evadingDisaster = scanningDisasterLandings = false; nextDisasterPlan = 0; clearDisasterSince = -1;
             trackedClimbSince = -1; failedClimbUntil = 0;
-            Motor.Revive();traversalProgress.Reset();transitReturns.Clear();transitAscending=false;ascentCommittedUntil=0;observedFeet=false;idleFor=0;progressSampleAt=0;steeringVelocity=Vector3.zero;hasObjective=false;nextObjective=0;recovering=false;hasGoal=false;planner=null;journey.Clear();tripUntil=0;waitUntil=0;Respawning=false;Motor.InputSuspended=false;
+            Motor.Revive();traversalProgress.Reset();transitReturns.Clear();transitAscending=false;ascentCommittedUntil=0;observedFeet=false;idleFor=0;progressSampleAt=0;steeringVelocity=Vector3.zero;hasObjective=false;nextObjective=0;recovering=false;hasGoal=false;StopJourneySearch();journey.Clear();tripUntil=0;waitUntil=0;Respawning=false;Motor.InputSuspended=false;
             if(avatar&&avatar.Rig)avatar.Rig.gameObject.SetActive(true);
             if(respawn)Respawns++;nextPlan=Time.time+.2f+(Seed%1)*.2f;progressAt=Time.time;progressPosition=transform.position;Intent="Finding footing";
         }
@@ -222,7 +229,7 @@ namespace DeadlyJenga.CastleBots
             Motor.ClimbLandingGoal = null;
             hasGoal = false;
             journey.Clear();
-            planner = null;
+            StopJourneySearch();
             RouteFailures++;
             nextPlan = Time.time + .2f;
         }
@@ -258,7 +265,7 @@ namespace DeadlyJenga.CastleBots
                 checkingSecondLeg = followingIntermediate = resumeRefuge = false;
                 disasterProbeRing = 0;
                 nextDisasterPlan = 0;
-                planner = null;
+                StopJourneySearch();
                 journey.Clear();
                 hasGoal = false;
                 waitUntil = 0;
@@ -446,7 +453,9 @@ namespace DeadlyJenga.CastleBots
                     }
                 }
             }
-            planner=new CastleBotJourneyPlanner(this,tripDestination);Intent="Planning stepping stones";
+            reusablePlanner??=new CastleBotJourneyPlanner(this);
+            reusablePlanner.Begin(tripDestination);
+            planner=reusablePlanner;Intent="Planning stepping stones";
             // Get moving on a safe local step while the longer search is spread over frames.
             if (!planner.PreserveSearchStart) LocalFallbackWork();
         }
@@ -590,7 +599,7 @@ namespace DeadlyJenga.CastleBots
             {
                 holdingDirectedDestination = true;
                 hasGoal = false;
-                planner = null;
+                StopJourneySearch();
                 journey.Clear();
                 Intent = "Holding on the requested support";
                 return command;
@@ -601,12 +610,12 @@ namespace DeadlyJenga.CastleBots
             {
                 hasGoal = false;
                 journey.Clear();
-                planner = null;
+                StopJourneySearch();
                 nextPlan = Time.time + .2f + Mathf.Repeat(Seed, .15f);
             }
             if(TacticalHold&&motor.Grounded&&Population.ThreatCost(transform.position)<1)
             {
-                planner=null;journey.Clear();hasGoal=false;
+                StopJourneySearch();journey.Clear();hasGoal=false;
                 if(!objectiveReached){ObjectivesReached++;objectiveReached=true;}
                 command.look=Population.Session.world.Center-transform.position;return command;
             }
@@ -673,7 +682,7 @@ namespace DeadlyJenga.CastleBots
                 if(planner.Complete)
                 {
                     if(diagnostics){LastRouteSearch=planner.Diagnostics;for(int i=0;i<Mathf.Min(4,planner.Result.Count);i++)LastRouteSearch+=" ["+planner.Result[i].route+" "+planner.Result[i].Point+"]";}
-                    foreach(var waypoint in planner.Result)journey.Enqueue(waypoint);planner=null;
+                    foreach(var waypoint in planner.Result)journey.Enqueue(waypoint);StopJourneySearch();
                     if (!TakeWaypoint())
                     {
                         LocalFallback();
@@ -693,15 +702,15 @@ namespace DeadlyJenga.CastleBots
                 if (hasGoal && (!GoalSafe() || planner == null && Time.time - goalSince > 7))
                 {
                     if (diagnostics) LastRouteChange = "Landing invalid or waypoint timed out at " + goal.Point;
-                    hasGoal=false;journey.Clear();planner=null;
+                    hasGoal=false;journey.Clear();StopJourneySearch();
                 }
-                if(danger&&hasGoal&&Population.ThreatCost(goal.Point)>Population.ThreatCost(transform.position)){hasGoal=false;journey.Clear();planner=null;if(!directedJourney&&!hasObjective)tripUntil=0;}
+                if(danger&&hasGoal&&Population.ThreatCost(goal.Point)>Population.ThreatCost(transform.position)){hasGoal=false;journey.Clear();StopJourneySearch();if(!directedJourney&&!hasObjective)tripUntil=0;}
                 if(!hasGoal&&planner==null)Plan();
             }
             if(hasGoal&&(!goal.surface||!goal.surface.gameObject.activeInHierarchy))
             {
                 // A removed landing must not resolve to world origin mid-flight.
-                hasGoal=false;journey.Clear();planner=null;nextPlan=0;
+                hasGoal=false;journey.Clear();StopJourneySearch();nextPlan=0;
             }
             if(!hasGoal)
             {
