@@ -12,10 +12,12 @@ namespace DeadlyJenga.CandyPlayers
         readonly float[] feetPitch = new float[2], feetWeight = new float[2];
         readonly Quaternion[] feetTilt = { Quaternion.identity, Quaternion.identity };
         float groundDrop;
+        static readonly Unity.Profiling.ProfilerMarker FootPoseMarker = new("DJ.Avatar.Feet");
 
         // Works out where each foot should be. Returns how far the pelvis should drop (world units, zero or negative).
         float PlanFeet(bool planted, float scale, float stride, float run)
         {
+            using var measurement = FootPoseMarker.Auto();
             float drop = 0f;
             for (int side = 0; side < 2; side++)
             {

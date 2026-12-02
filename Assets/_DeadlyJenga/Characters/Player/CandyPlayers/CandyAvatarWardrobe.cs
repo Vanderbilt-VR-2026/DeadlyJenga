@@ -508,8 +508,11 @@ namespace DeadlyJenga.CandyPlayers
             var anchor=new GameObject(id+" jet origin").transform;anchor.SetParent(rig.AppearanceBone(bone),false);anchor.localPosition=position;anchor.localRotation=Quaternion.LookRotation(Vector3.down,Vector3.forward);
             if(index==0)LeftPalmEmitter=anchor;else if(index==1)RightPalmEmitter=anchor;else if(index==2)LeftSoleEmitter=anchor;else RightSoleEmitter=anchor;
         }
+        static readonly Unity.Profiling.ProfilerMarker PalettePoseMarker = new("DJ.Avatar.Palette");
+
         public void RefreshPalette(CandyPlayerRig rig)
         {
+            using var measurement = PalettePoseMarker.Auto();
             properties??=new MaterialPropertyBlock();
             var actor=rig.GetComponentInParent<IModeActor>();var rules=actor!=null?MatchRuntime.Current?.RulesFor(actor.gameObject):null;
             bool teamed=actor!=null&&actor.Team>=0&&rules!=null&&(rules.mode==GameModeKind.Demo&&rules.teamCount>=2||rules.mode==GameModeKind.CaptureFlag||rules.mode==GameModeKind.TeamTickets||rules.mode==GameModeKind.BlockControl);

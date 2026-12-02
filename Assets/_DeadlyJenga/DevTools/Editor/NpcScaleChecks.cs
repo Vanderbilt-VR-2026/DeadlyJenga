@@ -20,9 +20,10 @@ namespace DeadlyJenga.DevTools.Editor
         const string Evidence = "NpcScaleChecks.Evidence";
         const string FinishKey = "NpcScaleChecks.ExitCode";
         const string WaveKey = "NpcScaleChecks.Tsunami";
-        static bool WaveRun;
+        const string AvatarKey = "NpcScaleChecks.Avatar";
+        static bool WaveRun, AvatarRun;
         static readonly int[] WavePopulation = { 100 };
-        static int[] Workloads => WaveRun ? WavePopulation : Populations;
+        static int[] Workloads => WaveRun || AvatarRun ? WavePopulation : Populations;
         const int Seed = 20261202;
         const int WarmupSeconds = 5;
         const int WarmupFrames = 12;
@@ -35,14 +36,15 @@ namespace DeadlyJenga.DevTools.Editor
         static readonly string[] AiMarkers =
         {
             "DJ.BotGeometry", "DJ.Bot.Nearby", "DJ.Bot.Neighbors", "DJ.Avatar.Pose",
-            "DJ.BotThreat", "DeadlyJenga.Bots.Combat", "DJ.Survivor.Update", "DJ.Survivor.SyncTransforms", "DJ.Bot.Command"
+            "DJ.BotThreat", "DeadlyJenga.Bots.Combat", "DJ.Survivor.Update", "DJ.Survivor.SyncTransforms", "DJ.Bot.Command",
+            "DJ.Avatar.Feet", "DJ.Avatar.Fingers", "DJ.Avatar.Palette"
         };
         static readonly ProfilerRecorder[] AiRecorders = new ProfilerRecorder[AiMarkers.Length];
         static readonly List<ProfilerRecorderHandle> AvailableMarkers = new List<ProfilerRecorderHandle>(512);
         static readonly List<FrameSample> Samples = new List<FrameSample>(4096);
         static readonly int[] CollectionCounts = new int[GC.MaxGeneration + 1];
-        static string Report => NpcFixtureEvidence.Output(Evidence, WaveRun ? "NpcTsunamiScale.txt" : "NpcScale.txt");
-        static string Csv => NpcFixtureEvidence.Output(Evidence, WaveRun ? "NpcTsunamiFrames.csv" : "NpcScaleFrames.csv");
+        static string Report => NpcFixtureEvidence.Output(Evidence, WaveRun ? "NpcTsunamiScale.txt" : AvatarRun ? "NpcAvatarScale.txt" : "NpcScale.txt");
+        static string Csv => NpcFixtureEvidence.Output(Evidence, WaveRun ? "NpcTsunamiFrames.csv" : AvatarRun ? "NpcAvatarFrames.csv" : "NpcScaleFrames.csv");
         static CastlePlaySession session;
         static ProfilerRecorder mainThread, physics, fixedScripts, allocated;
         static double started, lastAt, runStarted, warmupFinishedAt, preparationSeconds;
@@ -64,7 +66,7 @@ namespace DeadlyJenga.DevTools.Editor
             public double Age, Interval;
             public long MainThread, Physics, FixedScripts, Allocated;
             public long BotGeometry, BotNearby, BotNeighbors, AvatarPose, BotThreat, Combat;
-            public long MotorUpdate, MotorSync, BotCommand;
+            public long MotorUpdate, MotorSync, BotCommand, AvatarFeet, AvatarFingers, AvatarPalette;
         }
 
         static NpcScaleChecks()
@@ -78,6 +80,7 @@ namespace DeadlyJenga.DevTools.Editor
                     if (SessionState.GetBool(Pending, false))
                     {
                         WaveRun = SessionState.GetBool(WaveKey, false);
+                        AvatarRun = SessionState.GetBool(AvatarKey, false);
                         File.AppendAllText(Report, "INCOMPLETE: Play Mode stopped before measurement finished.\n");
                         NpcFixtureEvidence.Announce(Evidence, "end code=1");
                     }
@@ -94,6 +97,7 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 if (state != PlayModeStateChange.EnteredPlayMode || !SessionState.GetBool(Pending, false)) return;
                 WaveRun = SessionState.GetBool(WaveKey, false);
+                AvatarRun = SessionState.GetBool(AvatarKey, false);
                 session = null;
                 stage = -1;
                 valid = true;
@@ -106,16 +110,20 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunBatch() => Begin(false);
         public static void RunTsunamiBatch() => Begin(true);
 
-        static void Begin(bool tsunami)
+        public static void RunAvatarBatch() => Begin(false, true);
+
+        static void Begin(bool tsunami, bool avatar = false)
         {
             if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Use an idle batch editor.");
             WaveRun = tsunami;
+            AvatarRun = avatar;
+            SessionState.SetBool(AvatarKey, avatar);
             SessionState.SetBool(WaveKey, tsunami);
             SessionState.EraseInt(FinishKey);
-            NpcFixtureEvidence.Begin(Evidence, tsunami ? "NpcTsunamiScale" : "NpcScale");
+            NpcFixtureEvidence.Begin(Evidence, tsunami ? "NpcTsunamiScale" : avatar ? "NpcAvatarScale" : "NpcScale");
             File.WriteAllText(Report, $"Desktop Game.unity, Territory, normal survivor controllers, voice and hand bots off. Death disabled to hold the requested workload. Tsunami stress={tsunami}. Started UTC {DateTime.UtcNow:O}.\n");
-            File.WriteAllText(Csv, "population,frame,elapsedSeconds,skippedObservationFrames,alive,intervalMs,mainThreadNs,physicsNs,fixedScriptsNs,allocatedBytes,activeWave,phase,preparationSeconds,case,seed,scene,map,mode,botGeometryNs,botNearbyNs,botNeighborsNs,avatarPoseNs,botThreatNs,combatNs,motorUpdateNs,motorSyncNs,botCommandNs\n");
+            File.WriteAllText(Csv, "population,frame,elapsedSeconds,skippedObservationFrames,alive,intervalMs,mainThreadNs,physicsNs,fixedScriptsNs,allocatedBytes,activeWave,phase,preparationSeconds,case,seed,scene,map,mode,botGeometryNs,botNearbyNs,botNeighborsNs,avatarPoseNs,botThreatNs,combatNs,motorUpdateNs,motorSyncNs,botCommandNs" + (AvatarRun ? ",avatarFeetNs,avatarFingersNs,avatarPaletteNs" : "") + "\n");
             StartFairnessOutput();
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
             SessionState.SetBool(Pending, true);
@@ -166,7 +174,8 @@ namespace DeadlyJenga.DevTools.Editor
                     FixedScripts = Read(fixedScripts), Allocated = Read(allocated),
                     BotGeometry = Read(AiRecorders[0]), BotNearby = Read(AiRecorders[1]), BotNeighbors = Read(AiRecorders[2]),
                     AvatarPose = Read(AiRecorders[3]), BotThreat = Read(AiRecorders[4]), Combat = Read(AiRecorders[5]),
-                    MotorUpdate = Read(AiRecorders[6]), MotorSync = Read(AiRecorders[7]), BotCommand = Read(AiRecorders[8])
+                    MotorUpdate = Read(AiRecorders[6]), MotorSync = Read(AiRecorders[7]), BotCommand = Read(AiRecorders[8]),
+                    AvatarFeet = Read(AiRecorders[9]), AvatarFingers = Read(AiRecorders[10]), AvatarPalette = Read(AiRecorders[11])
                 });
                 if (steady)
                 {
@@ -303,7 +312,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 var description = ProfilerRecorderHandle.GetDescription(handle);
                 int index = Array.IndexOf(AiMarkers, description.Name);
-                if (index >= 0 && !AiRecorders[index].Valid)
+                if (index >= 0 && (AvatarRun || index < 9) && !AiRecorders[index].Valid)
                     AiRecorders[index] = ProfilerRecorder.StartNew(description.Category, description.Name, 1);
             }
         }
@@ -336,13 +345,19 @@ namespace DeadlyJenga.DevTools.Editor
                 DescribeMarker("DJ.Survivor.Update (includes command and motor sync)", steady.Select(sample => sample.MotorUpdate));
                 DescribeMarker("DJ.Survivor.SyncTransforms", steady.Select(sample => sample.MotorSync));
                 DescribeMarker("DJ.Bot.Command", steady.Select(sample => sample.BotCommand));
+                if (AvatarRun)
+                {
+                    DescribeMarker("DJ.Avatar.Feet", steady.Select(sample => sample.AvatarFeet));
+                    DescribeMarker("DJ.Avatar.Fingers", steady.Select(sample => sample.AvatarFingers));
+                    DescribeMarker("DJ.Avatar.Palette", steady.Select(sample => sample.AvatarPalette));
+                }
             }
             Debug.Log(FormattableString.Invariant($"NPC SCALE {(complete ? "VALID" : "INCOMPLETE")} population={population} alive={minimumAlive} steadyFrames={steadyObserved} steadySeconds={steadySeconds:F3}"));
             string scenario = $"{(WaveRun ? "territory-tsunami" : "territory-steady")},{Seed + population},{session.gameObject.scene.name},mode-territory,{MatchRuntime.Current.Rules.mode}";
             SaveFairness(population, scenario);
             using var writer = File.AppendText(Csv);
             foreach (var sample in Samples)
-                writer.WriteLine(FormattableString.Invariant($"{population},{sample.Frame},{sample.Age:F6},{sample.Skipped},{sample.Alive},{sample.Interval:F6},{sample.MainThread},{sample.Physics},{sample.FixedScripts},{sample.Allocated},{sample.ActiveWave},{(sample.Steady ? "steady" : "warmup")},{preparationSeconds:F6},{scenario},{sample.BotGeometry},{sample.BotNearby},{sample.BotNeighbors},{sample.AvatarPose},{sample.BotThreat},{sample.Combat},{sample.MotorUpdate},{sample.MotorSync},{sample.BotCommand}"));
+                writer.WriteLine(FormattableString.Invariant($"{population},{sample.Frame},{sample.Age:F6},{sample.Skipped},{sample.Alive},{sample.Interval:F6},{sample.MainThread},{sample.Physics},{sample.FixedScripts},{sample.Allocated},{sample.ActiveWave},{(sample.Steady ? "steady" : "warmup")},{preparationSeconds:F6},{scenario},{sample.BotGeometry},{sample.BotNearby},{sample.BotNeighbors},{sample.AvatarPose},{sample.BotThreat},{sample.Combat},{sample.MotorUpdate},{sample.MotorSync},{sample.BotCommand}") + (AvatarRun ? $",{sample.AvatarFeet},{sample.AvatarFingers},{sample.AvatarPalette}" : ""));
         }
 
         static void DescribeMarker(string name, IEnumerable<long> durations) =>
