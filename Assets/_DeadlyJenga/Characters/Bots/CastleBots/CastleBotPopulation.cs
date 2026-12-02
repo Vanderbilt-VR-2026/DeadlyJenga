@@ -52,6 +52,8 @@ namespace DeadlyJenga.CastleBots
         DeadlyJenga.CandyPhysicsHands.CandyFlyingHandBridge handBridge;
         Transform staging;
         float nextPopulation,nextHazards;
+        int fillFrame=-1,fillAttempts;
+        double fillWorkSeconds;
         readonly List<CastleBotBrain> planningQueue=new List<CastleBotBrain>();
         public int PlanningCount => Mathf.Max(1,planningQueue.Count);
         int serial;
@@ -176,7 +178,30 @@ namespace DeadlyJenga.CastleBots
         {
             while(Count>FillCapacity)RemoveLastSurvivor();
             int remaining=Mathf.Max(0,FillCapacity-Count);
-            for(int i=0;i<Mathf.Min(remaining,4);i++)if(!SpawnBot())break;
+            if(remaining==0)return;
+            if(fillFrame!=Time.frameCount)
+            {
+                fillFrame=Time.frameCount;
+                fillAttempts=0;
+                fillWorkSeconds=0;
+            }
+            // Roster callbacks and Update can request a refill in the same frame.
+            while(remaining>0 && fillAttempts<4 && fillWorkSeconds<.001)
+            {
+                fillAttempts++;
+                double start=Time.realtimeSinceStartupAsDouble;
+                var spawned=SpawnBot();
+                fillWorkSeconds+=Time.realtimeSinceStartupAsDouble-start;
+                if(!spawned)
+                {
+                    fillAttempts=4;
+                    nextPopulation=Time.time+1;
+                    return;
+                }
+                remaining--;
+            }
+            if(remaining>0)
+                nextPopulation=Time.time+.25f*fillAttempts;
         }
         void RemoveLast(){var bot=bots[bots.Count-1];bots.RemoveAt(bots.Count-1);if(bot){bot.gameObject.SetActive(false);Destroy(bot.gameObject);}}
         public void ClearBots(){autoFill=false;while(bots.Count>0)RemoveLast();Status="NPCs cleared";}
