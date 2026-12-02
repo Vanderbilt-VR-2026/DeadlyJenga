@@ -17,6 +17,7 @@ namespace DeadlyJenga.CastleBots
         public int Jumps {get;private set;}
         public int Respawns {get;private set;}
         public float Seed {get;private set;}
+        internal int PlanningOwner { get; private set; }
         public bool Respawning {get;private set;}
         public Vector3 WanderDirection {get;private set;}
         public Vector3 Goal=>hasGoal?goal.Point:transform.position;
@@ -83,6 +84,7 @@ namespace DeadlyJenga.CastleBots
         public void Initialize(CastleBotPopulation population,CastleSurvivor motor,CastleBotPersonality personality,int number)
         {
             Population=population;Motor=motor;Personality=personality;Motor.InputDriver=this;
+            PlanningOwner = GetInstanceID();
             Seed=number*7.193f;variation=Mathf.Lerp(.9f,1.1f,Mathf.PerlinNoise(Seed,0));
             WanderDirection=Quaternion.Euler(0,number*137.508f,0)*Vector3.forward;
             avatar=GetComponent<CandyPlayerAvatar>();
@@ -222,8 +224,8 @@ namespace DeadlyJenga.CastleBots
                 return;
             }
             hasGoal = false;
-            int owner = Mathf.RoundToInt(Seed / 7.193f) - 1;
-            int population = Population.Count;
+            int owner = PlanningOwner;
+            int population = Population.Bots.Count;
             BotPlanningBudget.BeginWork();
             try
             {
@@ -280,7 +282,7 @@ namespace DeadlyJenga.CastleBots
         }
         void Plan()
         {
-            if(!BotPlanningBudget.TrySense(Mathf.RoundToInt(Seed/7.193f)-1,Population.Count)){nextPlan=Time.time+.12f;return;}
+            if(!BotPlanningBudget.TrySense(PlanningOwner,Population.Bots.Count)){nextPlan=Time.time+.12f;return;}
             BotPlanningBudget.BeginWork();
             try { PlanWork(); }
             finally { BotPlanningBudget.EndWork(); }
@@ -363,7 +365,7 @@ namespace DeadlyJenga.CastleBots
         }
         void LocalFallback()
         {
-            if(!BotPlanningBudget.TrySense(Mathf.RoundToInt(Seed/7.193f)-1,Population.Count)){nextPlan=Time.time+.12f;return;}
+            if(!BotPlanningBudget.TrySense(PlanningOwner,Population.Bots.Count)){nextPlan=Time.time+.12f;return;}
             BotPlanningBudget.BeginWork();
             try { LocalFallbackWork(); }
             finally { BotPlanningBudget.EndWork(); }
@@ -605,6 +607,6 @@ namespace DeadlyJenga.CastleBots
             {command.jump=true;command.move=Vector3.zero;playfulHop=true;hopStarted=Time.time;nextJump=Time.time+3;Jumps++;Intent="Playful hop";}
             return command;
         }
-        void OnDestroy(){ReleaseExecution("Actor destroyed");if(Motor&&ReferenceEquals(Motor.InputDriver,this))Motor.InputDriver=null;}
+        void OnDestroy(){if (PlanningOwner != 0) BotPlanningBudget.RemoveOwner(PlanningOwner);ReleaseExecution("Actor destroyed");if(Motor&&ReferenceEquals(Motor.InputDriver,this))Motor.InputDriver=null;}
     }
 }

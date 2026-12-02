@@ -315,7 +315,7 @@ namespace DeadlyJenga.CastleBots
         }
         public static bool RecoveryStage(CastleBotBrain bot,Vector3 destination,List<Vector3> recent,out Vector3 stage)
         {
-            stage=default;if(!BotPlanningBudget.TrySense(Mathf.RoundToInt(bot.Seed/7.193f)-1,bot.Population.Count))return false;
+            stage=default;if(!BotPlanningBudget.TrySense(bot.PlanningOwner,bot.Population.Bots.Count))return false;
             var graph=Geometry(bot.Population.Session.world);var feet=bot.transform.position;
             var candidates=new List<CastleBotLanding>();
             foreach(var node in graph.nodes)
@@ -564,11 +564,17 @@ namespace DeadlyJenga.CastleBots
             }
             if(Age>2){Finish();return;}
             int validations=0,operations=0;
+            int owner = bot.PlanningOwner;
+            int population = bot.Population.PlanningCount;
             while(validations<edgeBudget&&operations++<64)
             {
                 if(!haveExpansion)
                 {
                     if(open.Count==0||expanded>=48||checkedEdges>=256){Finish();return;}
+                    // Ranking dense cells consumes frame time even before the
+                    // first physics probe. Admit that work through the same queue.
+                    if (!BotPlanningBudget.TryEdge(owner, population)) return;
+                    validations++;
                     int selected=0;float score=float.PositiveInfinity;
                     for(int i=0;i<open.Count;i++){int key=open[i];float s=discovered[key].cost+Heuristic(Point(key));if(s<score){score=s;selected=i;}}
                     expanding=open[selected];open.RemoveAt(selected);if(closed.Contains(expanding))continue;closed.Add(expanding);expanded++;
@@ -578,7 +584,7 @@ namespace DeadlyJenga.CastleBots
                     Neighbors(expanding);haveExpansion=true;
                 }
                 if(neighborCursor>=neighbors.Count){haveExpansion=false;continue;}
-                if(!BotPlanningBudget.TryEdge(Mathf.RoundToInt(bot.Seed/7.193f)-1,bot.Population.PlanningCount))return;
+                if (!BotPlanningBudget.TryEdge(owner, population)) return;
                 int next=neighbors[neighborCursor++].id;validations++;
                 if(!Valid(next))continue;
                 var from=Point(expanding);var to=Point(next);

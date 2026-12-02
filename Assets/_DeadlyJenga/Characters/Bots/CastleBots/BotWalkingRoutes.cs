@@ -14,6 +14,7 @@ namespace DeadlyJenga.CastleBots
         readonly List<NavMeshBuildMarkup> markup = new List<NavMeshBuildMarkup>();
         readonly bool localRoutesOnly;
         NavMeshPath path;
+        Vector3[] corners = new Vector3[32];
 
         public BotWalkingRoutes() : this(Application.isMobilePlatform) { }
 
@@ -29,7 +30,7 @@ namespace DeadlyJenga.CastleBots
         NavMeshBuildSettings settings;
         const int DenseBlockLimit = 700;
         float nextScan;
-        int signature;
+        int signature, mapRevision;
         public int Revision { get; private set; }
         public string Status { get; private set; } = "Waiting for geometry";
 
@@ -39,9 +40,18 @@ namespace DeadlyJenga.CastleBots
             if(localRoutesOnly)return;
             using var measurement = DJWalkingSourcesMarker.Auto();
             var activeWorld=bot?.Population.Session.world;
-            if(activeWorld==null||Time.time<nextScan)return;
-            nextScan=Time.time+1;
-            if(!ReferenceEquals(world,activeWorld)){Dispose();world=activeWorld;signature=0;}
+            if (activeWorld == null) return;
+            int revision = (activeWorld as ISyncedWorld)?.Revision ?? 0;
+            if (!ReferenceEquals(world, activeWorld) || mapRevision != revision)
+            {
+                Dispose();
+                world = activeWorld;
+                mapRevision = revision;
+                signature = 0;
+                nextScan = 0;
+            }
+            if (Time.time < nextScan) return;
+            nextScan = Time.time + 1;
             if (activeWorld.Blocks.Count >= DenseBlockLimit)
             {
                 if (data) { Dispose(); world = activeWorld; }
@@ -86,9 +96,22 @@ namespace DeadlyJenga.CastleBots
                     hash ^= item;
                 }
             }
+            if (sources.Count == 0)
+            {
+                if (data)
+                {
+                    Dispose();
+                    world = activeWorld;
+                }
+                Status = "No stable walking geometry";
+                return;
+            }
+            if (data && hash == signature)
+            {
+                nextScan = Time.time + 2;
+                return;
+            }
             sources.Sort((a,b)=>a.component.GetInstanceID().CompareTo(b.component.GetInstanceID()));
-            if (sources.Count == 0) { Status = "No stable walking geometry"; return; }
-            if (data && hash == signature) return;
             signature = hash;
             if (!data) { data = new NavMeshData(settings.agentTypeID); instance = NavMesh.AddNavMeshData(data); }
             building = NavMeshBuilder.UpdateNavMeshDataAsync(data, settings, sources, bounds);
@@ -105,15 +128,21 @@ namespace DeadlyJenga.CastleBots
             if (!NavMesh.SamplePosition(start, out var from, .5f, filter) || Mathf.Abs(from.position.y - start.y) > .3f) return false;
             if (!NavMesh.SamplePosition(destination, out var to, 2, filter)) return false;
             if (!NavMesh.CalculatePath(from.position, to.position, filter, path) || path.status == NavMeshPathStatus.PathInvalid) return false;
-            var corners = path.corners;
+            int cornerCount = path.GetCornersNonAlloc(corners);
+            while (cornerCount == corners.Length)
+            {
+                if (corners.Length >= 1024) return false;
+                System.Array.Resize(ref corners, corners.Length * 2);
+                cornerCount = path.GetCornersNonAlloc(corners);
+            }
             if(path.status==NavMeshPathStatus.PathPartial)
             {
-                if(!bot.Motor.HasWalkableIsland||!bot.Motor.StandingSurface||bot.Motor.StandingSurface.gameObject.layer!=0||corners.Length<2)return false;
+                if(!bot.Motor.HasWalkableIsland||!bot.Motor.StandingSurface||bot.Motor.StandingSurface.gameObject.layer!=0||cornerCount<2)return false;
                 float before=Vector3.ProjectOnPlane(destination-start,Vector3.up).magnitude;
-                float after=Vector3.ProjectOnPlane(destination-corners[corners.Length-1],Vector3.up).magnitude;
+                float after=Vector3.ProjectOnPlane(destination-corners[cornerCount-1],Vector3.up).magnitude;
                 if(after>=before-.5f)return false;
             }
-            for (int i = corners.Length - 1; i >= 1; i--)
+            for (int i = cornerCount - 1; i >= 1; i--)
             {
                 var point = corners[i];
                 var delta = point - start;

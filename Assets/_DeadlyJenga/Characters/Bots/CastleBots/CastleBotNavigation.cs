@@ -282,6 +282,9 @@ namespace DeadlyJenga.CastleBots
         }
         static Collider[] nearbyShapes = new Collider[256];
         static readonly Dictionary<Rigidbody, int> nearbyOrder = new();
+        static IReadOnlyList<Rigidbody> orderedBlocks;
+        static Rigidbody orderedFirstBlock;
+        static int nearbyOrderedFrame = -1, nearbyOrderedCount;
         static readonly HashSet<Rigidbody> nearbySeen = new();
         static readonly List<Rigidbody> nearbyBodies = new();
         static readonly List<Vector3> nearbySamples = new(32);
@@ -289,8 +292,21 @@ namespace DeadlyJenga.CastleBots
 
         static IReadOnlyList<Rigidbody> GatherNearbyBodies(IReadOnlyList<Rigidbody> bodies, Vector3 feet, float above, float below)
         {
-            nearbyOrder.Clear(); nearbySeen.Clear(); nearbyBodies.Clear();
-            for (int i = 0; i < bodies.Count; i++) if (bodies[i]) nearbyOrder[bodies[i]] = i;
+            int blockCount = bodies.Count;
+            var first = blockCount > 0 ? bodies[0] : null;
+            if (nearbyOrderedFrame != Time.frameCount || !ReferenceEquals(orderedBlocks, bodies) ||
+                nearbyOrderedCount != blockCount || orderedFirstBlock != first)
+            {
+                nearbyOrderedFrame = Time.frameCount;
+                orderedBlocks = bodies;
+                nearbyOrderedCount = blockCount;
+                orderedFirstBlock = first;
+                nearbyOrder.Clear();
+                for (int i = 0; i < blockCount; i++)
+                    if (bodies[i]) nearbyOrder[bodies[i]] = i;
+            }
+            nearbySeen.Clear();
+            nearbyBodies.Clear();
             var center = feet + Vector3.up * ((above - below) * .5f);
             var half = new Vector3(9.05f, (above + below) * .5f + .05f, 9.05f);
             int count;

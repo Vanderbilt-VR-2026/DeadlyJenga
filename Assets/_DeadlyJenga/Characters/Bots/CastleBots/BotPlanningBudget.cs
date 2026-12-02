@@ -12,7 +12,7 @@ namespace DeadlyJenga.CastleBots
         public static double MaximumMillisecondsPerFrame = Application.isMobilePlatform?2:4;
         public static int EdgesUsed { get; private set; }
         public static int SensingUsed { get; private set; }
-        sealed class Account { public float at, edges = 4, senses = 1; }
+        sealed class Account { public float edgeTime, senseTime, edges = 4, senses = 1; }
         static readonly Dictionary<int, Account> owners = new Dictionary<int, Account>();
         static readonly Stopwatch watch = new Stopwatch();
         static int frame = -1, workDepth;
@@ -35,28 +35,44 @@ namespace DeadlyJenga.CastleBots
                 remainingSenses = Mathf.Min(MaximumSensingPerFrame, remainingSenses + dt * SensesPerSecond);
             }
         }
-        static Account Begin(int owner, int population)
+        static Account Begin(int owner)
         {
             BeginFrame();
-            if (owners.Count > Mathf.Max(256, population * 4)) owners.Clear();
-            if (!owners.TryGetValue(owner, out var a)) owners[owner] = a = new Account { at = Time.time };
-            float elapsed = Mathf.Clamp(Time.time - a.at, 0, 1); a.at = Time.time;
-            a.edges = Mathf.Min(64, a.edges + elapsed * EdgesPerSecond / Mathf.Max(1, population));
-            a.senses = Mathf.Min(3, a.senses + elapsed * SensesPerSecond / Mathf.Max(1, population));
-            return a;
+            if (!owners.TryGetValue(owner, out var account))
+            {
+                account = new Account { edgeTime = Time.time, senseTime = Time.time };
+                owners.Add(owner, account);
+            }
+            return account;
         }
+
+        internal static void RemoveOwner(int owner) => owners.Remove(owner);
+
         public static bool TryEdge(int owner = 0, int population = 1)
         {
-            var a = Begin(owner, population);
-            if (remainingEdges < 1 || a.edges < 1 || watch.Elapsed.TotalMilliseconds >= MaximumMillisecondsPerFrame) return false;
-            remainingEdges--; a.edges--; EdgesUsed++; return true;
+            var account = Begin(owner);
+            float now = Time.time;
+            account.edges = Mathf.Min(64, account.edges + Mathf.Clamp01(now - account.edgeTime)
+                * EdgesPerSecond / Mathf.Max(1, population));
+            account.edgeTime = now;
+            if (remainingEdges < 1 || account.edges < 1 || watch.Elapsed.TotalMilliseconds >= MaximumMillisecondsPerFrame)
+                return false;
+            remainingEdges--; account.edges--; EdgesUsed++;
+            return true;
         }
+
         public static bool TrySense() => TrySense(0, 1);
         public static bool TrySense(int owner, int population)
         {
-            var a = Begin(owner, population);
-            if (remainingSenses < 1 || a.senses < 1 || watch.Elapsed.TotalMilliseconds >= MaximumMillisecondsPerFrame) return false;
-            remainingSenses--; a.senses--; SensingUsed++; return true;
+            var account = Begin(owner);
+            float now = Time.time;
+            account.senses = Mathf.Min(3, account.senses + Mathf.Clamp01(now - account.senseTime)
+                * SensesPerSecond / Mathf.Max(1, population));
+            account.senseTime = now;
+            if (remainingSenses < 1 || account.senses < 1 || watch.Elapsed.TotalMilliseconds >= MaximumMillisecondsPerFrame)
+                return false;
+            remainingSenses--; account.senses--; SensingUsed++;
+            return true;
         }
         public static void BeginWork() { BeginFrame();if(workDepth++==0)watch.Start(); }
         public static void EndWork() { if(workDepth>0&&--workDepth==0)watch.Stop(); }

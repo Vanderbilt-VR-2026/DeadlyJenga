@@ -80,16 +80,50 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunRepresentativeBatch() => Begin(new[] { "mode-tiki-resort", "mode-territory" });
 
+        // The shared worker invokes parameterless editor methods. The current catalog fits in these four-map parts.
+        public static void RunCatalogPart01() => RunPart(0);
+        public static void RunCatalogPart02() => RunPart(1);
+        public static void RunCatalogPart03() => RunPart(2);
+        public static void RunCatalogPart04() => RunPart(3);
+        public static void RunCatalogPart05() => RunPart(4);
+        public static void RunCatalogPart06() => RunPart(5);
+        public static void RunCatalogPart07() => RunPart(6);
+        public static void RunCatalogPart08() => RunPart(7);
+        public static void RunCatalogPart09() => RunPart(8);
+        public static void RunCatalogPart10() => RunPart(9);
+        public static void RunCatalogPart11() => RunPart(10);
+        public static void RunCatalogPart12() => RunPart(11);
+        public static void RunCatalogPart13() => RunPart(12);
+        public static void RunCatalogPart14() => RunPart(13);
+        public static void RunCatalogPart15() => RunPart(14);
+        public static void RunCatalogPart16() => RunPart(15);
+        public static void RunCatalogPart17() => RunPart(16);
+        public static void RunCatalogPart18() => RunPart(17);
+        public static void RunCatalogPart19() => RunPart(18);
+        public static void RunCatalogPart20() => RunPart(19);
+        public static void RunCatalogPart21() => RunPart(20);
+        public static void RunCatalogPart22() => RunPart(21);
+        public static void RunCatalogPart23() => RunPart(22);
+        public static void RunCatalogPart24() => RunPart(23);
+
+        static void RunPart(int part)
+        {
+            RequireBatchEditor();
+            Begin(CatalogIds().Skip(part * 4).Take(4).ToArray());
+        }
+
         public static void RunCatalogBatch()
         {
             RequireBatchEditor();
-            string[] ids = Catalog().maps.Where(map => map != null).Select(map => map.id).ToArray();
+            string[] ids = CatalogIds();
             int offset = ReadOption("-npcAuditOffset", 0);
             int count = ReadOption("-npcAuditCount", 3);
             if (offset < 0 || offset >= ids.Length || count < 1 || count > 4)
                 throw new ArgumentException("Use an offset within the catalog and a batch of one to four maps.");
             Begin(ids.Skip(offset).Take(count).ToArray());
         }
+
+        static string[] CatalogIds() => Catalog().maps.Where(map => map != null).Select(map => map.id).ToArray();
 
         static int ReadOption(string name, int fallback)
         {
@@ -130,7 +164,7 @@ namespace DeadlyJenga.DevTools.Editor
                 throw new InvalidOperationException("Use an idle batch editor.");
         }
 
-        static string[] Requested() => SessionState.GetString(Selection, "").Split('\n');
+        static string[] Requested() => SessionState.GetString(Selection, "").Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries);
         static IslandLobbyCatalog.Map SelectedMap() =>
             Catalog().maps.First(map => map != null && map.id == Requested()[SessionState.GetInt(Index, 0)]);
 

@@ -257,17 +257,20 @@ namespace DeadlyJenga.Modes
                 if(hostileCache.TryGetValue(actor.id,out var cached)){results.AddRange(cached);return;}
                 var self = Sim.Find(actor.id); if (self == null) return;
                 bool infection = owner.Rules.mode == GameModeKind.Infection;
+                bool demo = owner.Rules.mode == GameModeKind.Demo;
                 bool predator = IsEnemy(actor.id);
                 bool infected = self.frame.role == "infected";
                 bool publicBlip = infection && (!infected || livingSurvivors <= 2);
-                var opponents = infection || predator ? (infected ? survivorCombatants : infectedCombatants) : combatants;
+                bool evadePredators = demo && !predator && !owner.RulesFor(actor.body).punchEnabled;
+                var opponents = infection || predator ? (infected ? survivorCombatants : infectedCombatants) :
+                    evadePredators ? infectedCombatants : combatants;
                 foreach (var p in opponents)
                 {
                     if (p == self) continue;
-                    if (owner.Rules.mode == GameModeKind.Demo && !predator)
+                    if (demo && !predator)
                     {
                         bool close = (p.frame.position - actor.position).sqrMagnitude <= 18 * 18;
-                        if ((!owner.Rules.punchEnabled || !close) &&
+                        if ((evadePredators || !close) &&
                             !IsEnemy(p.frame.id)) continue;
                     }
                     bool sameTeam = ModeSimulation.TeamMode(owner.Rules) && actor.team >= 0 && p.frame.team == actor.team;

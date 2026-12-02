@@ -10,6 +10,12 @@ namespace DeadlyJenga.Modes
         public static float CombatUtility(float distance,bool visible,float health,bool carrier)
             => Mathf.Clamp01(1-distance/20)*.5f+(visible?.3f+Mathf.Clamp01(1-health)*.25f+(carrier?.4f:0):0);
         public static bool Retreat(float health, bool lastLife, int enemies, int allies) => enemies > 0 && (health < .35f || lastLife && health < .65f && enemies > allies + 1);
+        public static float EscortThreatUrgency(Vector3 escort, Vector3 protectedPosition, float protectedHealth, Vector3 threat)
+        {
+            if ((protectedPosition - escort).sqrMagnitude >= 64) return -1;
+            float distance = Vector3.Distance(protectedPosition, threat);
+            return distance < 7 ? 1 - distance / 7 + (1 - Mathf.Clamp01(protectedHealth)) * .5f : -1;
+        }
         public static float EscapeUtility(Vector3 feet, Vector3 point, IList<Vector3> threats)
         {
             float before=30,after=30;
@@ -38,7 +44,7 @@ namespace DeadlyJenga.Modes
             readonly List<BotObjective> knownHostiles=new List<BotObjective>();
             readonly List<BotDirectorTarget> ranked=new List<BotDirectorTarget>(16);
             readonly Dictionary<string,(BotDirectorTarget target,float until)> escapes=new Dictionary<string,(BotDirectorTarget,float)>();
-            static readonly string[] tacticQueries={"hill-threats","block-threats","home-threats","escort-threats","close-threats","owned-blocks","escape-routes","regroup","patrol","mystery-refuge"};
+            static readonly string[] tacticQueries={"hill-threats","block-threats","home-threats","escort-threats","close-threats","owned-blocks","escape-routes","unarmed-escape-routes","regroup","patrol","mystery-refuge"};
             static readonly string[] tacticConditions={"threat-near","needs-retreat","visited","target-infected","target-revived","body-reported","sheriff-promoted","block-refreshed"};
 
             void PruneTacticalMemory()
@@ -113,6 +119,9 @@ namespace DeadlyJenga.Modes
                         }
                         return;
                     case "escape-routes": case "regroup": Escape(actor,results,false);return;
+                    case "unarmed-escape-routes":
+                        if (!owner.RulesFor(actor.body).punchEnabled) Escape(actor,results,false);
+                        return;
                     case "mystery-refuge": Escape(actor,results,true);return;
                     case "patrol": SafeSupports(actor,results,true);return;
                     case "owned-blocks":
@@ -135,7 +144,7 @@ namespace DeadlyJenga.Modes
                         ranked.Clear();
                         foreach (var hostile in knownHostiles)
                         {
-                            if (!hostile.subject || (hostile.position - actor.position).sqrMagnitude > 100) continue;
+                            if (!hostile.subject || name != "escort-threats" && (hostile.position - actor.position).sqrMagnitude > 100) continue;
 
                             float urgency;
                             switch (name)
@@ -162,12 +171,10 @@ namespace DeadlyJenga.Modes
                                     foreach (var flag in Sim.Flags)
                                     {
                                         var carrier = Sim.Find(flag.carrier);
-                                        if (carrier == null || !carrier.frame.alive || carrier.frame.dying ||
-                                            carrier.frame.team != actor.team ||
-                                            (carrier.frame.position - actor.position).sqrMagnitude >= 64) continue;
-                                        float carrierDistance = Vector3.Distance(hostile.position, carrier.frame.position);
-                                        if (carrierDistance >= 7) continue;
-                                        urgency = Mathf.Max(urgency, 1 - carrierDistance / 7 + (1 - carrier.frame.health) * .5f);
+                                        if (carrier == null || !carrier.present || !carrier.frame.alive || carrier.frame.dying ||
+                                            carrier.frame.team != actor.team || carrier.frame.id == actor.id) continue;
+                                        urgency = Mathf.Max(urgency, ModeBotTactics.EscortThreatUrgency(actor.position,
+                                            carrier.frame.position, carrier.frame.health, hostile.position));
                                     }
                                     if (urgency < 0) continue;
                                     break;

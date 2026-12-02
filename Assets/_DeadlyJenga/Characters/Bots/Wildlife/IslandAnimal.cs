@@ -1,4 +1,5 @@
 using DeadlyJenga.Core;
+using DeadlyJenga.CastleBots;
 using UnityEngine;
 
 namespace DeadlyJenga.Wildlife
@@ -82,13 +83,22 @@ namespace DeadlyJenga.Wildlife
         void Think()
         {
             Decisions++;
+            var feet = transform.position;
+            float exposure = BotHazardRisk.Cost(feet);
+            if (exposure >= 1)
+            {
+                ChooseEscape(feet, exposure);
+                return;
+            }
             if(FollowTarget)
             {
                 var delta=FollowTarget.position-transform.position;delta.y=0;
                 if(delta.sqrMagnitude>9*sizeScale*sizeScale)
                 {
                     Vector3 desired=FollowTarget.position-delta.normalized*(1.8f*sizeScale);
-                    if(population.TryGround(desired,FollowTarget.position.y+1,5,out var floor))goal=floor;
+                    if (population.TryGround(desired, FollowTarget.position.y + 1, 5, out var floor) &&
+                        BotHazardRisk.CorridorCost(feet, floor) < 1) goal = floor;
+                    else goal = feet;
                 }
                 else goal=transform.position;
                 return;
@@ -100,13 +110,34 @@ namespace DeadlyJenga.Wildlife
                 float angle=Next()*Mathf.PI*2;float radius=i<3?1.0f+Next()*3.5f:.45f+Next()*.45f;
                 var origin=i<3?home:transform.position;
                 var candidate=origin+new Vector3(Mathf.Cos(angle)*radius,0,Mathf.Sin(angle)*radius);
-                if(population.TryGround(candidate,transform.position.y+1,3,out var p))
+                if(population.TryGround(candidate,transform.position.y+1,3,out var p) && BotHazardRisk.CorridorCost(feet, p) < 1)
                 {
                     var delta=p-transform.position;delta.y=0;
                     if(delta.sqrMagnitude>.1f*sizeScale*sizeScale&&!Physics.SphereCast(transform.position+Vector3.up*(.4f*sizeScale),.20f*sizeScale,delta.normalized,out _,delta.magnitude,IslandWildlife.GroundMask,QueryTriggerInteraction.Ignore)){goal=p;break;}
                 }
             }
             stuckAt=Time.unscaledTime;
+        }
+        void ChooseEscape(Vector3 feet, float exposure)
+        {
+            // Think runs on the animal's staggered decision timer. The motor still checks
+            // support on each step, including when the proposed floor collapses later.
+            float best = exposure;
+            float angle = Next() * Mathf.PI * 2;
+            goal = feet;
+            for (int i = 0; i < 6; i++)
+            {
+                var direction = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
+                angle += Mathf.PI / 3;
+                float distance = Mathf.Clamp(Speed * 3.5f, 2, 6);
+                if (!population.TryGround(feet + direction * distance, feet.y + 1, 2, out var floor)) continue;
+                float risk = BotHazardRisk.Cost(floor);
+                if (risk >= best || BotHazardRisk.CorridorCost(feet, floor) > exposure + .15f) continue;
+                if (Physics.SphereCast(feet + Vector3.up * controller.height * .5f, controller.radius,
+                    direction, out _, distance, IslandWildlife.GroundMask, QueryTriggerInteraction.Ignore)) continue;
+                best = risk;
+                goal = floor;
+            }
         }
         void Move(float dt,float now)
         {
