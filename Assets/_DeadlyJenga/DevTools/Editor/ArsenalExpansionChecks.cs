@@ -519,7 +519,12 @@ namespace DeadlyJenga.DevTools.Editor
             }
             Check(loaded,"A lollipop is visible in the muzzle");
             var tint=new MaterialPropertyBlock();
+            if (!loaded) yield break;
             var candy=loaded.transform.Find("Round lollipop").GetComponent<MeshRenderer>();
+            var paper = loaded.transform.Find("White bore-fit stick");
+            Check(paper && Mathf.Abs(paper.localScale.y * 2 - 1.40f) < .01f &&
+                Mathf.Abs(candy.transform.localScale.x - .65f) < .01f,
+                "The held round matches the long stick and larger candy from Blender");
             candy.GetPropertyBlock(tint);
             Check(tint.GetColor("_BaseColor")==RocketCandy.ColorFor(start.rocketCandyVariant),
                 "The equipped avatar shows the authoritative loaded color");
@@ -571,9 +576,16 @@ namespace DeadlyJenga.DevTools.Editor
             Check(loaded.activeInHierarchy&&loaded.transform.localPosition.z>1.22f&&
                 tint.GetColor("_BaseColor")==RocketCandy.ColorFor(incoming.rocketCandyVariant),
                 "The replacement color is already visible as the avatar brings the round to the muzzle");
+            Check(Vector3.Dot(loaded.transform.parent.forward, Vector3.up) > .65f,
+                "The desktop survivor lowers the launcher into the upright reload stance");
+            float midLoad = loaded.transform.localPosition.z;
             deadline=Time.realtimeSinceStartup+6;
             while(runtime.EquipmentFor(actor).reloadRemaining>0&&Time.realtimeSinceStartup<deadline)
                 yield return null;
+            yield return null;
+            Check(loaded.activeInHierarchy && midLoad - loaded.transform.localPosition.z > .20f &&
+                Mathf.Abs(loaded.transform.localPosition.z - 1.065f) < .01f,
+                "The long round travels down the muzzle and seats at the end of the reload");
             var reloaded=runtime.EquipmentFor(actor);
             Check(reloaded.rounds==1&&reloaded.reloadRemaining==0&&
                 reloaded.rocketCandyVariant==incoming.rocketCandyVariant,"One new lollipop seats with the chosen color");
@@ -1092,7 +1104,7 @@ namespace DeadlyJenga.DevTools.Editor
             Check(runtime.GiveEquipment(EquipmentKind.RocketLauncher), "Real round equips the lollipop launcher");
             yield return new WaitForSeconds(.75f);
             var stick = player.transform.Find("Visual - RocketLauncher/Front-loaded lollipop/White bore-fit stick");
-            Check(stick && stick.localScale.y >= .28f && stick.localScale.x < .05f,
+            Check(stick && Mathf.Abs(stick.localScale.y * 2 - 1.40f) < .01f && stick.localScale.x < .05f,
                 "The deployed lollipop has a long slim loading shaft");
 
             Check(runtime.GiveEquipment(EquipmentKind.DualUzi), "Real round equips both Spikers");
@@ -1466,13 +1478,30 @@ namespace DeadlyJenga.DevTools.Editor
                         Check(candy&&candy.gameObject.activeInHierarchy,"One lollipop is visible in the muzzle");
                         var seated=candy.localPosition;
                         state.rounds=0;
-                        state.reloadRemaining=spec.reloadSeconds*.70f;
+                        state.reloadRemaining=spec.reloadSeconds*.96f;
                         visual.Present(state,frame,true);
                         Check(!candy.gameObject.activeSelf,"RPG muzzle stays empty before the next lollipop arrives");
                         state.reloadRemaining=spec.reloadSeconds*.45f;
                         visual.Present(state,frame,true);
                         Check(candy.gameObject.activeInHierarchy&&candy.localPosition.z>seated.z+.025f,
                             "The next lollipop enters through the front of the muzzle");
+                        const float firstStroke = 20f / 90, lastStroke = 68f / 90;
+                        const float beat = (lastStroke - firstStroke) / 5;
+                        float TravelAt(float phase)
+                        {
+                            state.reloadRemaining = spec.reloadSeconds * (1 - phase);
+                            visual.Present(state, frame, true);
+                            return candy.localPosition.z - seated.z;
+                        }
+                        for (int stroke = 0; stroke < 5; stroke++)
+                        {
+                            float start = firstStroke + stroke * beat;
+                            float before = TravelAt(start + .05f * beat);
+                            float pushed = TravelAt(start + .65f * beat);
+                            float reset = TravelAt(start + .95f * beat);
+                            Check(before - pushed > .20f && Mathf.Abs(reset - pushed) < .002f,
+                                $"Lollipop advances on push {stroke + 1}, then holds on the hand reset");
+                        }
                         state.rounds=1;
                         state.reloadRemaining=0;
                         visual.Present(state,frame,true);
@@ -1486,7 +1515,7 @@ namespace DeadlyJenga.DevTools.Editor
                         Check(feed,"Reload hardware exists: "+kind);
                         var seated=feed.localPosition;
                         state.rounds=0;
-                        state.reloadRemaining=spec.reloadSeconds*.70f;
+                        state.reloadRemaining=spec.reloadSeconds*.96f;
                         visual.Present(state,frame,true);
                         Check(Vector3.Distance(feed.localPosition,seated)>.025f,"Reload extracts ammo from the weapon: "+kind);
                         state.reloadRemaining=spec.reloadSeconds*.30f;
