@@ -33,6 +33,7 @@ namespace DeadlyJenga.CandyPlayers
         static readonly string[] SheriffArtParts = { "Cobalt Sheriff and ivory grip", "Sheriff cylinder" };
         static readonly string[] SwordArtParts = { "Garnet Murderer Sword" };
         static readonly string[] RocketArtParts = { "Charcoal lollipop launcher" };
+        static readonly string[] PeppermintBatParts = { "Peppermint Slugger" };
         static readonly string[] AxeArtParts = { "Battle-worn Storm Axe" };
         static readonly string[] MarshmallowArtParts = { "Roasted marshmallow and fork" };
         static readonly string[] SawShooterArtParts =

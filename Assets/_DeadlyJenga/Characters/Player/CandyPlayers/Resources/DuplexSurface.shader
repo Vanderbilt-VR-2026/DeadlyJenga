@@ -44,7 +44,7 @@ Shader "DeadlyJenga/DuplexSurface"
                 float3 positionOS : POSITION;
                 float3 normalOS : NORMAL;
                 half4 color : COLOR;
-                half4 finish : TEXCOORD0;
+                float4 finish : TEXCOORD0;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -56,7 +56,7 @@ Shader "DeadlyJenga/DuplexSurface"
                 half3 normalWS : TEXCOORD2;
                 half3 normalOS : TEXCOORD3;
                 half4 color : TEXCOORD4;
-                half4 finish : TEXCOORD5;
+                float4 finish : TEXCOORD5;
                 half fogFactor : TEXCOORD6;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
                 UNITY_VERTEX_OUTPUT_STEREO
@@ -131,6 +131,12 @@ Shader "DeadlyJenga/DuplexSurface"
                 return half4(CandyColor(Hash(cell + 5.9)), coverage * (.44 + .56 * seed));
             }
 
+            half PeppermintBand(float phase, float low, float high, float width)
+            {
+                return saturate((phase - low) / width + .5) *
+                    saturate((high - phase) / width + .5);
+            }
+
             half4 Fragment(Varyings input) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(input);
@@ -158,7 +164,30 @@ Shader "DeadlyJenga/DuplexSurface"
                         emission += paint.rgb * paint.a * .30;
                     }
                 #else
-                    if (input.finish.w > .5)
+                    if (input.finish.w >= 1.5)
+                    {
+                        // The bat packs the unwrapped candy stripe phase per corner.
+                        float phase = frac(input.finish.z);
+                        float width = max(.009, fwidth(input.finish.z));
+                        half3 ivory;
+                        half red;
+                        if (input.finish.w >= 2.5)
+                        {
+                            ivory = half3(.88, .76, .65);
+                            red = PeppermintBand(phase, .19, .49, width) *
+                                (1 - saturate((input.finish.w - 3) * 4));
+                        }
+                        else
+                        {
+                            ivory = half3(.87, .80, .67);
+                            red = saturate(PeppermintBand(phase, .46, .74, width) +
+                                PeppermintBand(phase, .81, .83, width) +
+                                PeppermintBand(phase, .89, .91, width));
+                        }
+                        albedo = lerp(ivory, half3(.54, .012, .036), red);
+                        emission = 0;
+                    }
+                    else if (input.finish.w > .5)
                     {
                         half3 weight = abs(input.normalOS);
                         weight *= weight;

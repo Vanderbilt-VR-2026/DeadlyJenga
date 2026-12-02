@@ -318,6 +318,10 @@ namespace DeadlyJenga.DevTools.Editor
             var sparks=emitters.FirstOrDefault(p=>p.name=="Barbed Bat contact sparks");
             var chips=emitters.FirstOrDefault(p=>p.name=="Barbed Bat candy chips");
             Check(sparks && chips,"Both pooled Barbed Bat contact emitters attached");
+            var heldBat = player.transform.Find("Visual - BarbedBat/Peppermint Slugger opaque");
+            var heldMesh = heldBat ? heldBat.GetComponent<MeshFilter>().sharedMesh : null;
+            Check(heldMesh && Mathf.Abs(heldMesh.bounds.size.z - 1.086f) < .02f,
+                "The approved Peppermint Slugger mounts at the original bat length");
             var origin=player.ViewPose.position+Vector3.forward*.35f;
             var aim=Quaternion.LookRotation(target.transform.position+Vector3.up*.55f-origin);
             int before=runtime.Frame.equipmentSequence;
@@ -358,6 +362,14 @@ namespace DeadlyJenga.DevTools.Editor
             Check(!runtime.Frame.equipmentActions.Any(e=>e.id>before&&e.kind==kind&&e.action==EquipmentAction.Impact),
                 "Air swing publishes no impact");
             Check(sparks.particleCount==0&&chips.particleCount==0,"Air swing leaves both impact emitters clear");
+
+            var pickupPoint = player.transform.position + Vector3.right * 4 + Vector3.up * .7f;
+            runtime.RegisterPickup(new PickupSource { Kind = kind, Position = pickupPoint, Duration = 5 });
+            yield return new WaitForSeconds(.45f);
+            Check(heldMesh && Object.FindObjectsByType<MeshFilter>(FindObjectsSortMode.None).Any(filter =>
+                    filter.sharedMesh == heldMesh && (filter.transform.position - pickupPoint).sqrMagnitude < 1 &&
+                    filter.GetComponentsInParent<Transform>().Any(t => t.name == "Live equipment model")),
+                "World pickup displays the same Peppermint Slugger mesh as the held bat");
         }
 
         static IEnumerator CosmeticWeapons(MatchModeRuntime runtime,CastleSurvivor player,CastleSurvivor target)
