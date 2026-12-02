@@ -573,7 +573,8 @@ namespace DeadlyJenga.DevTools.Editor
             }
             else
             {
-                ReportSpawnReach("registered-safe-spawn", world.SafeSpawnPoint());
+                ReportSpawnReach("registered-safe-spawn", LongActorReplay && TryPinnedCityRoute(out var route)
+                    ? route.origin : world.SafeSpawnPoint());
                 ReportSpawnReach("actual-local-foot-position", avatar.transform.position);
             }
         }

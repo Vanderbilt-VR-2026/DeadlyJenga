@@ -44,6 +44,26 @@ namespace DeadlyJenga.DevTools.Editor
         static bool leftDirectedCorridor;
         static Vector3 lastMotionPoint;
         static float lastMotionAt, lastApproachAt, approachDistance, longestStill, longestWithoutApproach;
+        static readonly (string name, float fraction)[] RouteStrata = {
+            ("near", .15f), ("middle", .50f), ("far", .90f)
+        };
+        const string PinnedCitySource = "630a3dae8bf7af1d51ba6d1c0662da36eb436617";
+        // These points and seeds come from catalog parts 08 and 10.
+        static readonly Dictionary<string, (Vector3 origin, Vector3[] destinations)> PinnedCityRoutes = new()
+        {
+            { "epic-tideway", (new Vector3(-56.5f, .33f, -56.5f), new[] {
+                new Vector3(23.0541f, .33f, -23.1440f), new Vector3(69.0830f, .33f, -145.6256f),
+                new Vector3(176.4838f, .33f, 38.0969f) }) },
+            { "epic-lantern-ravine", (new Vector3(-102, .33f, -133), new[] {
+                new Vector3(-38.3179f, .33f, -130.3154f), new Vector3(38.3970f, .33f, -145.6256f),
+                new Vector3(23.0541f, .33f, 7.4764f) }) },
+            { "epic-canopy-borough", (new Vector3(22.320f, .33f, 67.678f), new[] {
+                new Vector3(39.0219f, .33f, 163.2028f), new Vector3(-148.0932f, .33f, 85.4020f),
+                new Vector3(-54.5356f, .33f, -132.4404f) }) }
+        };
+
+        static bool TryPinnedCityRoute(out (Vector3 origin, Vector3[] destinations) route) =>
+            PinnedCityRoutes.TryGetValue(selected.id, out route);
 
         sealed class ActorTrial
         {
@@ -114,9 +134,13 @@ namespace DeadlyJenga.DevTools.Editor
                 return;
             }
             var selectedDestinations = new HashSet<int>();
-            foreach (var choice in new[] { (name: "near", fraction: .15f), (name: "middle", fraction: .50f), (name: "far", fraction: .90f) })
+            bool usePinned = TryPinnedCityRoute(out var pinned) && LongActorReplay && originKind == extendedActorOrigin;
+            for (int stratum = 0; stratum < RouteStrata.Length; stratum++)
             {
-                int destination = candidates[Mathf.RoundToInt((candidates.Length - 1) * choice.fraction)];
+                var choice = RouteStrata[stratum];
+                int destination = usePinned ? LocatePinnedCityTarget(candidates, pinned.destinations[stratum], choice.name)
+                    : candidates[Mathf.RoundToInt((candidates.Length - 1) * choice.fraction)];
+                if (destination < 0) continue;
                 if (!selectedDestinations.Add(destination)) continue;
                 var path = new List<int>();
                 for (int stepNode = destination; stepNode >= 0; stepNode = parent[stepNode]) path.Add(stepNode);
@@ -129,11 +153,24 @@ namespace DeadlyJenga.DevTools.Editor
                     originKind = originKind, originSupport = origin.collider, origin = origin.point,
                     originPose = movingActorCases ? new SupportPose(origin.collider, origin.point) : default,
                     stratum = choice.name, destination = destination, hops = hops[destination],
-                    seed = Seed + Trials.Count, seconds = Mathf.Max(9, 5 + distance * 1.7f / walkSpeed),
+                    seed = Seed + (usePinned ? stratum : Trials.Count),
+                    seconds = Mathf.Max(9, 5 + distance * 1.7f / walkSpeed),
                     sampledPath = string.Join(">", path)
                 });
             }
             Append($"ACTOR PLAN {selected.id} {originKind} sampledDestinations={selectedDestinations.Count}/{candidates.Length} waterHeight={world.WaterHeight(origin.point):F3}.");
+        }
+
+        static int LocatePinnedCityTarget(int[] reachable, Vector3 position, string stratum)
+        {
+            string support = $"Mode_{selected.id}(Clone)/Shore matched continuous city terrain";
+            int target = reachable.Where(node => (Supports[node].feet - position).sqrMagnitude < .01f * .01f &&
+                Supports[node].collider && PathOf(Supports[node].collider.transform) == support).DefaultIfEmpty(-1).First();
+            if (target < 0)
+                Append(FormattableString.Invariant($"LONG ACTOR UNRESOLVED {selected.id}/{stratum} pinnedTarget={position:F4} support={support}: exact endpoint missing from the current directed reachable sample."));
+            else
+                Append(FormattableString.Invariant($"LONG ACTOR PIN {selected.id}/{stratum} source={PinnedCitySource} target={position:F4} node={target}"));
+            return target;
         }
 
         static float ArrivalRadius => Mathf.Clamp(radius * 1.8f, .16f, .30f);
@@ -144,9 +181,16 @@ namespace DeadlyJenga.DevTools.Editor
             if (exhaustiveSelection != null) PrepareExhaustiveWindow();
             if (LongActorReplay)
             {
-                Trials.RemoveAll(trial => trial.originKind != extendedActorOrigin || trial.seconds <= ActorSimLimitSeconds ||
+                bool pinned = TryPinnedCityRoute(out _);
+                Trials.RemoveAll(trial => trial.originKind != extendedActorOrigin || (!pinned && trial.seconds <= ActorSimLimitSeconds) ||
                     (SingleLongActorReplay && trial.stratum != extendedActorStratum));
                 Append($"LONG ACTOR PLAN {selected.id} origin={extendedActorOrigin} replayCases={Trials.Count}");
+                int expected = SingleLongActorReplay ? 1 : RouteStrata.Length;
+                if (pinned && Trials.Count != expected)
+                {
+                    Append($"LONG ACTOR UNRESOLVED {selected.id}: missing {expected - Trials.Count}/{expected} requested pinned routes.");
+                    SessionState.SetBool(Failed, true);
+                }
             }
             if (Trials.Count > 0) return true;
             Append($"ACTOR SUMMARY {selected.id} planned=0 pass=0 fail=0 unresolved=0 supportsWithArrival=0/{Supports.Count}; no qualified spawn-to-destination sample.");
