@@ -23,6 +23,7 @@ namespace DeadlyJenga.DevTools.Editor
         const string FinishedMap = "NpcMapReachabilityAudit.FinishedMap";
         const string Actors = "NpcMapReachabilityAudit.Actors";
         const string ExtendedActorOrigin = "NpcMapReachabilityAudit.ExtendedActorOrigin";
+        const string ExtendedActorStratum = "NpcMapReachabilityAudit.ExtendedActorStratum";
         const string BatchStarted = "NpcMapReachabilityAudit.BatchStarted";
         const int ColumnsPerAxis = 24;
         const int ColumnsPerFrame = 64;
@@ -51,7 +52,7 @@ namespace DeadlyJenga.DevTools.Editor
         static double began;
         static bool configured, geometryOutputSaved;
         static bool actorPhase, actorCases;
-        static string extendedActorOrigin;
+        static string extendedActorOrigin, extendedActorStratum;
         static readonly List<Support> Supports = new List<Support>(1024);
         static List<int>[] supportedCells;
         static readonly List<string> ColumnRows = new List<string>(576);
@@ -86,6 +87,7 @@ namespace DeadlyJenga.DevTools.Editor
                     actorPhase = false;
                     actorCases = SessionState.GetBool(Actors, false);
                     extendedActorOrigin = SessionState.GetString(ExtendedActorOrigin, "");
+                    extendedActorStratum = SessionState.GetString(ExtendedActorStratum, "");
                     began = EditorApplication.timeSinceStartup;
                     EditorApplication.update += Tick;
                 }
@@ -118,6 +120,12 @@ namespace DeadlyJenga.DevTools.Editor
             extendedOrigin: "registered-safe-spawn");
         public static void RunCanopyBoroughLongRoutesBatch() => Begin(new[] { "epic-canopy-borough" }, true,
             extendedOrigin: "registered-safe-spawn");
+        public static void RunTidewayFarRouteBatch() => RunFarActorRoute("epic-tideway");
+        public static void RunLanternRavineFarRouteBatch() => RunFarActorRoute("epic-lantern-ravine");
+        public static void RunCanopyBoroughFarRouteBatch() => RunFarActorRoute("epic-canopy-borough");
+
+        static void RunFarActorRoute(string map) =>
+            Begin(new[] { map }, true, extendedOrigin: "registered-safe-spawn", extendedStratum: "far");
 
         // The shared worker invokes parameterless editor methods. The current catalog fits in these four-map parts.
         public static void RunCatalogPart01() => RunPart(0);
@@ -173,7 +181,8 @@ namespace DeadlyJenga.DevTools.Editor
             throw new ArgumentException($"{name} requires an integer.");
         }
 
-        static void Begin(string[] ids, bool runActors = false, ExhaustiveSelection exhaustive = null, string extendedOrigin = "")
+        static void Begin(string[] ids, bool runActors = false, ExhaustiveSelection exhaustive = null,
+            string extendedOrigin = "", string extendedStratum = "")
         {
             RequireBatchEditor();
             var catalog = Catalog();
@@ -188,8 +197,12 @@ namespace DeadlyJenga.DevTools.Editor
             StartExhaustiveOutput(exhaustive);
             SessionState.SetBool(Actors, runActors);
             SessionState.SetString(ExtendedActorOrigin, extendedOrigin);
+            SessionState.SetString(ExtendedActorStratum, extendedStratum);
             if (extendedOrigin.Length > 0)
-                Append($"LONG ACTOR REPLAY origin={extendedOrigin} simulatedLimit={LongActorSimLimitSeconds}s caseWallLimit={LongActorWallLimitSeconds}s. Only sampled destinations outside the standard simulation budget are replayed.");
+            {
+                bool single = extendedStratum.Length > 0;
+                Append($"LONG ACTOR REPLAY origin={extendedOrigin} stratum={(single ? extendedStratum : "all")} simulatedLimit={(single ? SingleLongActorSimLimitSeconds : LongActorSimLimitSeconds)}s caseWallLimit={(single ? SingleLongActorWallLimitSeconds : LongActorWallLimitSeconds)}s. Only sampled destinations outside the standard simulation budget are replayed.");
+            }
             SessionState.SetFloat(BatchStarted, (float)EditorApplication.timeSinceStartup);
             SessionState.SetString(Selection, string.Join("\n", ids));
             SessionState.SetInt(Index, 0);

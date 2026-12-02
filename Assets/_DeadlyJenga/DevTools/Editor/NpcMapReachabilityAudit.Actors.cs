@@ -16,11 +16,18 @@ namespace DeadlyJenga.DevTools.Editor
         const double ActorWallLimitSeconds = 28;
         const float ActorSimLimitSeconds = 24;
         const double LongActorMapLimitSeconds = 450;
-        const double LongActorWallLimitSeconds = 125;
-        const float LongActorSimLimitSeconds = 90;
+        const double LongActorWallLimitSeconds = 140;
+        const float LongActorSimLimitSeconds = 140;
+        const double SingleLongActorWallLimitSeconds = 240;
+        const float SingleLongActorSimLimitSeconds = 150;
         const float StableArrivalSeconds = .2f;
         static bool LongActorReplay => !string.IsNullOrEmpty(extendedActorOrigin);
+        static bool SingleLongActorReplay => !string.IsNullOrEmpty(extendedActorStratum);
         static double SelectedActorMapLimitSeconds => LongActorReplay ? LongActorMapLimitSeconds : ActorMapLimitSeconds;
+        static float SelectedActorSimLimitSeconds => SingleLongActorReplay ? SingleLongActorSimLimitSeconds
+            : LongActorReplay ? LongActorSimLimitSeconds : ActorSimLimitSeconds;
+        static double SelectedActorWallLimitSeconds => SingleLongActorReplay ? SingleLongActorWallLimitSeconds
+            : LongActorReplay ? LongActorWallLimitSeconds : ActorWallLimitSeconds;
         static string ActorOutput => NpcFixtureEvidence.Output(Evidence, "NpcMapActorRoutes.csv");
         static string ActorTrace => NpcFixtureEvidence.Output(Evidence, "NpcMapActorTrace.txt");
         static readonly List<ActorTrial> Trials = new List<ActorTrial>(6);
@@ -134,7 +141,8 @@ namespace DeadlyJenga.DevTools.Editor
             if (exhaustiveSelection != null) PrepareExhaustiveWindow();
             if (LongActorReplay)
             {
-                Trials.RemoveAll(trial => trial.originKind != extendedActorOrigin || trial.seconds <= ActorSimLimitSeconds);
+                Trials.RemoveAll(trial => trial.originKind != extendedActorOrigin || trial.seconds <= ActorSimLimitSeconds ||
+                    (SingleLongActorReplay && trial.stratum != extendedActorStratum));
                 Append($"LONG ACTOR PLAN {selected.id} origin={extendedActorOrigin} replayCases={Trials.Count}");
             }
             if (Trials.Count > 0) return true;
@@ -163,7 +171,7 @@ namespace DeadlyJenga.DevTools.Editor
                     RecordActorTrial("fail", "Bot despawned after route start.");
                     return;
                 }
-                if (trial.seconds > (LongActorReplay ? LongActorSimLimitSeconds : ActorSimLimitSeconds))
+                if (trial.seconds > SelectedActorSimLimitSeconds)
                 {
                     RecordActorTrial("unresolved", "Route needs more simulated walking time than the requested case budget permits.");
                     return;
@@ -259,7 +267,7 @@ namespace DeadlyJenga.DevTools.Editor
                     RecordActorTrial("unresolved", "The sampled destination support changed before the deadline.");
                 else RecordActorTrial("fail", "No stable arrival within the declared simulation deadline.");
             }
-            else if (wallElapsed >= (LongActorReplay ? LongActorWallLimitSeconds : ActorWallLimitSeconds))
+            else if (wallElapsed >= SelectedActorWallLimitSeconds)
                 RecordActorTrial("unresolved", "Editor left insufficient simulation time before the case wall limit.");
         }
 
