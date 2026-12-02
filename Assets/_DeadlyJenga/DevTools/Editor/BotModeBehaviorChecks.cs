@@ -24,7 +24,8 @@ namespace DeadlyJenga.DevTools.Editor
             public bool ascentFixture, mysteryInteractions, liveWave;
             public GameModeKind[] modes={GameModeKind.Demo,GameModeKind.Survival,GameModeKind.KingOfHill,GameModeKind.BlockControl,GameModeKind.TeamTickets,GameModeKind.Infection,GameModeKind.MurderMystery,GameModeKind.CaptureFlag};
         }
-        [Serializable] sealed class Scenes { public SceneSetup[] scenes; }
+        [Serializable] sealed class SavedScene { public string path; public bool loaded,active; }
+        [Serializable] sealed class Scenes { public SavedScene[] scenes; }
         static Request request;
         static CastlePlaySession session;
         static GameObject previousWorld,interactionFloor;
@@ -56,26 +57,31 @@ namespace DeadlyJenga.DevTools.Editor
         {
             if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Use an idle batch editor for a single-mode acceptance run.");
-            if (Enumerable.Range(0, UnityEngine.SceneManagement.SceneManager.sceneCount)
-                .Any(i => UnityEngine.SceneManagement.SceneManager.GetSceneAt(i).isDirty))
-                throw new InvalidOperationException("Save edited scenes first.");
-            NpcFixtureEvidence.Begin(Key+"Evidence","NpcMode"+mode);
-            var original=EditorSceneManager.GetSceneManagerSetup();
-            SessionState.SetString(Key+"OriginalBatchScenes",JsonUtility.ToJson(new Scenes{scenes=original}));
-            EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
-            Begin(new Request { bots = 6, maxSeconds = 100, modes = new[] { mode }, liveWave=liveWave });
-            SessionState.SetBool(Key + "SingleModeBatch", true);
+            Begin(new Request { bots = 6, maxSeconds = 100, modes = new[] { mode }, liveWave=liveWave },true);
         }
 
-        static void Begin(Request input)
+        static void Begin(Request input,bool singleModeBatch=false)
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode||SpectatorVideoCapture.Busy)throw new InvalidOperationException("Bot mode checks require an idle Editor.");
             var scenes=EditorSceneManager.GetSceneManagerSetup();
-            if(scenes.Any(s=>string.IsNullOrEmpty(s.path))||Enumerable.Range(0,UnityEngine.SceneManagement.SceneManager.sceneCount).Any(i=>UnityEngine.SceneManagement.SceneManager.GetSceneAt(i).isDirty))throw new InvalidOperationException("Save edited scenes first.");
+            bool emptyWorker=singleModeBatch && EmptyBatch(scenes);
+            foreach(int i in Enumerable.Range(0,UnityEngine.SceneManagement.SceneManager.sceneCount))
+            {
+                var scene=UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
+                if(scene.isDirty || string.IsNullOrEmpty(scene.path) && (!emptyWorker || scene.rootCount!=0))
+                    throw new InvalidOperationException("Save edited scenes first.");
+            }
             if(input.bots<2||input.bots>50||input.modes==null||input.modes.Length==0||input.modes.Any(m=>!Enum.IsDefined(typeof(GameModeKind),m)))throw new ArgumentException("Choose 2..50 bots and valid modes.");
             if(input.mysteryInteractions&&(input.bots<4||!input.modes.Contains(GameModeKind.MurderMystery)))throw new ArgumentException("Mystery interaction fixtures require at least four bots and a Mystery stage.");
             input.maxSeconds=Mathf.Clamp(input.maxSeconds,20,300);
-            SessionState.SetString(Key+"Scenes",JsonUtility.ToJson(new Scenes{scenes=scenes}));
+            SessionState.SetBool(Key+"SingleModeBatch",singleModeBatch);
+            if(singleModeBatch)
+            {
+                NpcFixtureEvidence.Begin(Key+"Evidence","NpcMode"+input.modes[0]);
+                Debug.Log("NPC mode batch starting scenes "+DescribeScenes(scenes));
+            }
+            SessionState.SetString(Key+"Scenes",JsonUtility.ToJson(new Scenes{scenes=scenes.Select(s=>
+                new SavedScene{path=s.path,loaded=s.isLoaded,active=s.isActive}).ToArray()}));
             SessionState.SetString(Key+"Choices",JsonUtility.ToJson(SpectatorRecordingPlan.Current()));
             SessionState.SetBool(Key+"Lobby",MatchSetup.FromLobby);SessionState.SetBool(Key+"Local",MatchSetup.StartLocalSession);
             SessionState.SetInt(Key+"Role",(int)MysteryChoices.RequestedRole);
@@ -339,20 +345,21 @@ namespace DeadlyJenga.DevTools.Editor
         static void Restore()
         {
             SessionState.SetBool(Key+"Restore",false);restoring=false;
-            var scenes=JsonUtility.FromJson<Scenes>(SessionState.GetString(Key+"Scenes",""));EditorSceneManager.RestoreSceneManagerSetup(scenes.scenes);
+            var saved=JsonUtility.FromJson<Scenes>(SessionState.GetString(Key+"Scenes",""));
+            var scenes=saved.scenes.Select(s=>new SceneSetup{path=s.path,isLoaded=s.loaded,isActive=s.active}).ToArray();
+            bool same=false;
+            try
+            {
+                same=RestoreBatchScenes(scenes,out var observed);
+                File.AppendAllText(Report,(same?"PASS ":"FAIL ")+"Original scenes. Expected "+
+                    DescribeScenes(scenes)+"; observed "+DescribeScenes(observed)+".\n");
+            }
+            catch(Exception error){File.AppendAllText(Report,"FAIL Restoring editor scenes: "+error+"\n");}
             SpectatorVideoCapture.ApplyChoices(JsonUtility.FromJson<SpectatorRecordingPlan>(SessionState.GetString(Key+"Choices","")));
             MatchSetup.FromLobby=SessionState.GetBool(Key+"Lobby",false);MatchSetup.StartLocalSession=SessionState.GetBool(Key+"Local",false);MysteryChoices.RequestedRole=(MysteryRole)SessionState.GetInt(Key+"Role",0);
-            bool same=EditorSceneManager.GetSceneManagerSetup().Select(s=>s.path).SequenceEqual(scenes.scenes.Select(s=>s.path));
-            File.AppendAllText(Report,(same?"PASS ":"FAIL ")+"Original scene setup restored; match choices reapplied.\n");
             if (SessionState.GetBool(Key + "SingleModeBatch", false))
             {
                 SessionState.EraseBool(Key + "SingleModeBatch");
-                var original=JsonUtility.FromJson<Scenes>(SessionState.GetString(Key+"OriginalBatchScenes",""));
-                if(original.scenes.Length==1 && string.IsNullOrEmpty(original.scenes[0].path))
-                    EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
-                else if(original.scenes.Length>0) EditorSceneManager.RestoreSceneManagerSetup(original.scenes);
-                same &= EditorSceneManager.GetSceneManagerSetup().Select(s=>s.path).SequenceEqual(original.scenes.Select(s=>s.path));
-                File.AppendAllText(Report,(same?"PASS ":"FAIL ")+"Restored editor scene list captured before the batch opened Game.\n");
                 int code = same && SessionState.GetInt(Key + "Failures", 1) == 0 ? 0 : 1;
                 File.Copy(Report,NpcFixtureEvidence.Output(Key+"Evidence","BotModeBehaviors.txt"),true);
                 if(File.Exists(Csv))File.Copy(Csv,NpcFixtureEvidence.Output(Key+"Evidence","BotModeBehaviors.csv"),true);
@@ -364,6 +371,28 @@ namespace DeadlyJenga.DevTools.Editor
                     File.WriteAllText("Logs/Warm/exit.txt", code.ToString(CultureInfo.InvariantCulture));
                 }
             }
+        }
+
+        static bool EmptyBatch(SceneSetup[] scenes) => scenes.Length==0 ||
+            scenes.Length==1 && string.IsNullOrEmpty(scenes[0].path);
+
+        static string DescribeScenes(SceneSetup[] scenes) => "["+string.Join(", ",scenes.Select(s=>
+            (string.IsNullOrEmpty(s.path)?"<untitled>":s.path)+" loaded="+s.isLoaded+" active="+s.isActive))+"]";
+
+        static bool RestoreBatchScenes(SceneSetup[] original,out SceneSetup[] observed)
+        {
+            if(EmptyBatch(original))
+            {
+                // A cold worker can report no scene setup until its first scene opens.
+                EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
+                observed=EditorSceneManager.GetSceneManagerSetup();
+                var active=UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+                return EmptyBatch(observed) && string.IsNullOrEmpty(active.path) && active.rootCount==0;
+            }
+            EditorSceneManager.RestoreSceneManagerSetup(original);
+            observed=EditorSceneManager.GetSceneManagerSetup();
+            return observed.Length==original.Length && original.Zip(observed,(a,b)=>
+                string.Equals(a.path,b.path,StringComparison.Ordinal) && a.isLoaded==b.isLoaded && a.isActive==b.isActive).All(match=>match);
         }
     }
 }
