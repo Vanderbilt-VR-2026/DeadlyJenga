@@ -265,9 +265,9 @@ namespace DeadlyJenga.CandyArt
             reflectionIntensity=RenderSettings.reflectionIntensity;
             RenderSettings.reflectionIntensity=0;
             RenderSettings.ambientMode=AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor=new Color(.27f,.116f,.041f);
-            RenderSettings.ambientEquatorColor=new Color(.42f,.18f,.055f);
-            RenderSettings.ambientGroundColor=new Color(.62f,.245f,.057f);
+            RenderSettings.ambientSkyColor=new Color(.16f,.15f,.22f);
+            RenderSettings.ambientEquatorColor=new Color(.13f,.085f,.12f);
+            RenderSettings.ambientGroundColor=new Color(.38f,.13f,.043f);
             RenderSettings.ambientIntensity=.78f;
             if (!key) return;
             lightColor=key.color;
@@ -277,8 +277,8 @@ namespace DeadlyJenga.CandyArt
             shadowStrength=key.shadowStrength;
             RenderSettings.sun=key;
             key.transform.rotation=Quaternion.LookRotation(new Vector3(.66f,-.40f,.63f));
-            key.color=new Color(1f,.24f,.032f);
-            key.intensity=0f;
+            key.color=new Color(.82f,.78f,.88f);
+            key.intensity=.34f;
             key.shadowStrength=.93f;
             key.shadows=LightShadows.Soft;
         }
