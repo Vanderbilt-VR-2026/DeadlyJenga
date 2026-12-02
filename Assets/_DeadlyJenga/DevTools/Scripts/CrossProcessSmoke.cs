@@ -635,30 +635,43 @@ namespace DeadlyJenga.CastlePrototype
             }
             File.AppendAllText(Report, $"MATCH started role={role} bots={(host ? session.SurvivorBots.Count : fusion.Demo.survivors)} humans={room.HumanCount}\n");
 
-            var start = new Dictionary<string, Vector3>(StringComparer.Ordinal);
+            var start = new Dictionary<string, (int instance, Vector3 position)>(StringComparer.Ordinal);
             var moved = new HashSet<string>(StringComparer.Ordinal);
-            void SampleBot(string id, Vector3 position)
+            var visibleOriginals = new HashSet<string>(StringComparer.Ordinal);
+            bool recordingStart = true;
+            bool sameCohort = true;
+            void SampleBot(string id, int instance, Vector3 position)
             {
-                if (string.IsNullOrEmpty(id)) return;
-                if (!start.TryGetValue(id, out var origin)) start[id] = position;
-                else if ((position - origin).sqrMagnitude > 1f) moved.Add(id);
+                if (!string.IsNullOrEmpty(id))
+                {
+                    if (recordingStart && !start.ContainsKey(id)) start.Add(id, (instance, position));
+                    if (start.TryGetValue(id, out var origin) && origin.instance == instance && visibleOriginals.Add(id))
+                    {
+                        if ((position - origin.position).sqrMagnitude > 1f) moved.Add(id);
+                        return;
+                    }
+                }
+                sameCohort = false;
             }
             void SampleBots()
             {
-                if (!session) return;
+                visibleOriginals.Clear();
+                if (!session) { sameCohort = false; return; }
                 if (host)
                 {
                     foreach (var bot in session.SurvivorBots.Members)
                         if (bot) SampleBot(bot.GetComponent<ISocialBot>()?.NetworkId ??
-                            bot.GetComponent<IModeActor>()?.ActorId, bot.transform.position);
+                            bot.GetComponent<IModeActor>()?.ActorId, bot.GetInstanceID(), bot.transform.position);
                 }
                 else
                 {
                     foreach (var view in FindObjectsByType<SurvivorNetworkView>(FindObjectsSortMode.None))
-                        if (view.IsBot && !view.IsEnemy) SampleBot(view.ActorId, view.transform.position);
+                        if (view.IsBot && !view.IsEnemy) SampleBot(view.ActorId, view.GetInstanceID(), view.transform.position);
                 }
+                if (visibleOriginals.Count != bots) sameCohort = false;
             }
             SampleBots();
+            recordingStart = false;
             var times = new List<double>(4000);
             int disconnected = 0, hitchSeconds = 0, minHumans = room.HumanCount;
             CrossProcessFrameEvidence.BeginMatchHold();
@@ -690,7 +703,12 @@ namespace DeadlyJenga.CastlePrototype
             File.WriteAllLines(Path.Combine(folder, role + "-match-frames-ms.txt"), times.Select(ms => ms.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)));
             File.AppendAllText(Report, $"MATCH held seconds={seconds:F0} bots={(host ? session.SurvivorBots.Count : fusion.Demo.survivors)} botsMoved={moved.Count}/{start.Count} minHumans={minHumans} disconnectedSeconds={disconnected} hitchSeconds={hitchSeconds}\n");
             Require(disconnected == 0 && minHumans == players, $"Match held {players} humans for {seconds:F0}s without drops");
-            if (bots > 0) Require(moved.Count > 0, $"Visible bots move on {role} during the match");
+            if (Environment.GetCommandLineArgs().Contains("--dj-frame-profile-match-hold"))
+            {
+                Require(sameCohort, $"Same {bots} original bots observed throughout the sampled match on {role}");
+                Require(moved.Count == bots, $"All {bots} original bots move on {role} during the match");
+            }
+            else if (bots > 0) Require(moved.Count > 0, $"Visible bots move on {role} during the match");
         }
 
         static bool TycoonTest => Environment.GetCommandLineArgs().Contains("--dj-tycoon");
