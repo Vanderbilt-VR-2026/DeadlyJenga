@@ -27,7 +27,7 @@ namespace DeadlyJenga.DevTools.Editor
         const int ColumnsPerFrame = 64;
         const float MinimumCellSize = .55f;
         const float FrameBudgetMs = 3;
-        const int MaximumLinkSamples = 48;
+        const int MaximumImmediateProbeSamples = 48;
         const int Seed = 20261202;
         const double BatchLimitSeconds = 500;
         static string Report => NpcFixtureEvidence.Output(Evidence, "NpcMapAudit.txt");
@@ -44,6 +44,8 @@ namespace DeadlyJenga.DevTools.Editor
         static Bounds bounds;
         static float radius, height, skin, slope, step, cellX, cellZ;
         static int countX, countZ, column, edgeNode, mask, rejectedSlope, rejectedClearance, emptyColumns, overflowColumns;
+        static int edgeDirection, activeEdgeTo;
+        static WalkProbe activeEdge;
         static int walkProbes, unresolvedLinks;
         static double began;
         static bool configured, geometryOutputSaved;
@@ -60,6 +62,14 @@ namespace DeadlyJenga.DevTools.Editor
             public int x, z, group, gripFaces;
             public bool sheltered, localRefinement;
             public readonly List<int> walkTo = new List<int>(4);
+        }
+
+        struct WalkProbe
+        {
+            public Vector3 from, to;
+            public int samples, completed;
+            public float previousHeight;
+            public string result;
         }
 
         static NpcMapReachabilityAudit()
@@ -273,7 +283,7 @@ namespace DeadlyJenga.DevTools.Editor
                 while (column < supportedCells.Length && processed++ < ColumnsPerFrame && elapsed.Elapsed.TotalMilliseconds < FrameBudgetMs)
                     Sample(column++);
                 while (column == supportedCells.Length && edgeNode < Supports.Count && elapsed.Elapsed.TotalMilliseconds < FrameBudgetMs)
-                    ProbeConnections(edgeNode++);
+                    AdvanceEdgeProbe();
                 if (column < supportedCells.Length || edgeNode < Supports.Count) return;
                 SaveGeometry(true);
                 if (actorCases && BeginActorTrials()) actorPhase = true;
@@ -318,6 +328,8 @@ namespace DeadlyJenga.DevTools.Editor
             cellX = bounds.size.x / countX;
             cellZ = bounds.size.z / countZ;
             column = edgeNode = rejectedSlope = rejectedClearance = emptyColumns = overflowColumns = 0;
+            edgeDirection = 0;
+            activeEdgeTo = -1;
             walkProbes = unresolvedLinks = 0;
             Supports.Clear();
             ColumnRows.Clear();
@@ -396,30 +408,34 @@ namespace DeadlyJenga.DevTools.Editor
             return faces;
         }
 
-        static void ProbeConnections(int index)
+        static void AdvanceEdgeProbe()
         {
-            var from = Supports[index];
-            foreach (var offset in Adjacent)
+            if (activeEdgeTo < 0)
             {
+                if (edgeDirection == Adjacent.Length)
+                {
+                    edgeNode++;
+                    edgeDirection = 0;
+                    return;
+                }
+                var from = Supports[edgeNode];
+                var offset = Adjacent[edgeDirection++];
                 int x = from.x + offset.x;
                 int z = from.z + offset.y;
-                if (x < 0 || x >= countX || z < 0 || z >= countZ) continue;
+                if (x < 0 || x >= countX || z < 0 || z >= countZ) return;
                 var cell = supportedCells[z * countX + x];
-                if (cell.Count == 0) continue;
+                if (cell.Count == 0) return;
                 int nearest = cell[0];
                 foreach (int node in cell)
                     if (Mathf.Abs(from.feet.y - Supports[node].feet.y) < Mathf.Abs(from.feet.y - Supports[nearest].feet.y))
                         nearest = node;
-                string result = Probe(from.feet, Supports[nearest].feet);
-                LinkRows.Add($"{selected.id},{index},{nearest},{result},{Scenario}");
-                if (result == "walk-sampled")
-                {
-                    walkProbes++;
-                    from.walkTo.Add(nearest);
-                    Supports[Root(index)].group = Root(nearest);
-                }
-                else unresolvedLinks++;
+                activeEdgeTo = nearest;
+                activeEdge = StartWalkProbe(from.feet, Supports[nearest].feet);
             }
+            AdvanceWalkProbe(ref activeEdge);
+            if (activeEdge.result == null) return;
+            RecordLink(edgeNode, activeEdgeTo, activeEdge.result);
+            activeEdgeTo = -1;
         }
 
         static int Root(int index)
@@ -434,29 +450,48 @@ namespace DeadlyJenga.DevTools.Editor
 
         static string Probe(Vector3 from, Vector3 to)
         {
-            float rise = to.y - from.y;
+            var probe = StartWalkProbe(from, to);
+            if (probe.samples > MaximumImmediateProbeSamples) return "unknown-spacing";
+            while (probe.result == null) AdvanceWalkProbe(ref probe);
+            return probe.result;
+        }
+
+        static WalkProbe StartWalkProbe(Vector3 from, Vector3 to)
+        {
             float horizontal = Vector3.ProjectOnPlane(to - from, Vector3.up).magnitude;
             int samples = Mathf.CeilToInt(horizontal / Mathf.Max(.08f, radius * .75f));
-            if (samples > MaximumLinkSamples) return "unknown-spacing";
+            float rise = to.y - from.y;
+            var probe = new WalkProbe { from = from, to = to, samples = samples, previousHeight = from.y };
             if (Mathf.Abs(rise) / Mathf.Max(1, samples) > step)
-                return rise < 0 ? "unknown-drop" : "unknown-ascent";
-            float previousHeight = from.y;
-            for (int i = 1; i <= samples; i++)
-            {
-                var point = Vector3.Lerp(from, to, i / (float)samples);
-                if (!Physics.Raycast(point + Vector3.up * step, Vector3.down, out var floor,
-                        step * 2 + skin, mask, QueryTriggerInteraction.Ignore)) return "unknown-gap";
-                if (floor.normal.y < slope || Mathf.Abs(floor.point.y - previousHeight) > step ||
-                    Mathf.Abs(floor.point.y - point.y) > step || !Clearance(floor.point))
-                    return "blocked-or-nonwalk";
-                previousHeight = floor.point.y;
-            }
-            return "walk-sampled";
+                probe.result = rise < 0 ? "unknown-drop" : "unknown-ascent";
+            else if (samples == 0) probe.result = "walk-sampled";
+            return probe;
+        }
+
+        static void AdvanceWalkProbe(ref WalkProbe probe)
+        {
+            if (probe.result != null) return;
+            var point = Vector3.Lerp(probe.from, probe.to, ++probe.completed / (float)probe.samples);
+            if (!Physics.Raycast(point + Vector3.up * step, Vector3.down, out var floor,
+                    step * 2 + skin, mask, QueryTriggerInteraction.Ignore))
+                probe.result = "unknown-gap";
+            else if (floor.normal.y < slope || Mathf.Abs(floor.point.y - probe.previousHeight) > step ||
+                     Mathf.Abs(floor.point.y - point.y) > step || !Clearance(floor.point))
+                probe.result = "blocked-or-nonwalk";
+            else if (probe.completed >= probe.samples)
+                probe.result = "walk-sampled";
+            probe.previousHeight = floor.point.y;
         }
 
         static void SaveGeometry(bool complete)
         {
             if (complete) ProbeSpawns();
+            if (!complete && activeEdgeTo >= 0)
+            {
+                Append($"PARTIAL LINK {selected.id} {edgeNode}>{activeEdgeTo} samples={activeEdge.completed}/{activeEdge.samples} unresolved=unknown-budget");
+                RecordLink(edgeNode, activeEdgeTo, "unknown-budget");
+                activeEdgeTo = -1;
+            }
             using (var writer = File.AppendText(Nodes))
             {
                 for (int i = 0; i < Supports.Count; i++)
@@ -547,8 +582,8 @@ namespace DeadlyJenga.DevTools.Editor
                 coarseAnchor : AddSupport(floor, -1, -1, true);
             if (coarseAnchor >= 0 && coarseAnchor != localAnchor)
             {
-                AddLocalLink(coarseAnchor, localAnchor, Probe(Supports[coarseAnchor].feet, floor.point));
-                AddLocalLink(localAnchor, coarseAnchor, Probe(floor.point, Supports[coarseAnchor].feet));
+                RecordLink(coarseAnchor, localAnchor, Probe(Supports[coarseAnchor].feet, floor.point));
+                RecordLink(localAnchor, coarseAnchor, Probe(floor.point, Supports[coarseAnchor].feet));
             }
             int accepted = 0;
             foreach (float distance in LocalProbeRadii)
@@ -564,14 +599,14 @@ namespace DeadlyJenga.DevTools.Editor
                     if (outbound != "walk-sampled") continue;
                     int candidate = AddSupport(target, -1, -1, true);
                     accepted++;
-                    AddLocalLink(localAnchor, candidate, outbound);
-                    AddLocalLink(candidate, localAnchor, Probe(target.point, floor.point));
+                    RecordLink(localAnchor, candidate, outbound);
+                    RecordLink(candidate, localAnchor, Probe(target.point, floor.point));
                 }
             Append($"SPAWN LOCAL {selected.id} {kind} groundedAnchor={localAnchor} verifiedOutwardProbes={accepted}/16 radius=1.3m. Raster connectivity elsewhere remains unresolved.");
             return localAnchor;
         }
 
-        static void AddLocalLink(int from, int to, string status)
+        static void RecordLink(int from, int to, string status)
         {
             LinkRows.Add($"{selected.id},{from},{to},{status},{Scenario}");
             if (status == "walk-sampled")

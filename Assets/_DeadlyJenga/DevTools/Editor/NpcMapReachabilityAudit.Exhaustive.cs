@@ -169,7 +169,7 @@ namespace DeadlyJenga.DevTools.Editor
             string scope = exhaustiveSelection.tikiPier ? "tiki-pier" : "map-bounds";
             if (exhaustiveSelection.tikiPier)
                 Append("EXHAUSTIVE EVIDENCE TikiRuntimeChecks independently capsule-casts the continuous pier; authored deck and landing colliders supply the explicit slice and initial supported anchor.");
-            exhaustiveProfile = Digest(FormattableString.Invariant($"scope={scope}|seed={Seed}|grid={countX}x{countZ}|cell={cellX:F6}/{cellZ:F6}|radius={radius:F6}|height={height:F6}|skin={skin:F6}|step={step:F6}|slope={slope:F6}|mask={mask}|linkSamples={MaximumLinkSamples}|arrival={ArrivalRadius:F6}|vertical={VerticalTolerance:F6}"));
+            exhaustiveProfile = Digest(FormattableString.Invariant($"scope={scope}|seed={Seed}|grid={countX}x{countZ}|cell={cellX:F6}/{cellZ:F6}|radius={radius:F6}|height={height:F6}|skin={skin:F6}|step={step:F6}|slope={slope:F6}|mask={mask}|linkSampling=resumable|anchorProbeLimit={MaximumImmediateProbeSamples}|arrival={ArrivalRadius:F6}|vertical={VerticalTolerance:F6}"));
             var graph = new StringBuilder();
             graph.Append($"{selected.id}|{avatar.gameObject.scene.name}|{MatchChoices.ModeId}|{exhaustiveProfile}").Append('\n');
             for (int i = 0; i < Supports.Count; i++)
