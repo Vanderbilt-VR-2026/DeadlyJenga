@@ -147,7 +147,7 @@ namespace DeadlyJenga.CandyArt
                     float widening = shoulder * ((spur - .43f) * 1.45f + .21f * direction.x);
                     point.x += offset.x * widening;
                     point.z += offset.y * widening;
-                    point.y *= 1 + shoulder * ((bed - .5f) * .52f + (spur - .5f) * .66f);
+                    point.y *= 1 + shoulder * ((bed - .5f) * .32f + (spur - .5f) * .49f);
                     vertices.Add(point);
                     colors.Add(new Color(Read(c[3]), Read(c[4]), 0, 1));
                     local.Add(new Vector2(point.x,point.z)-center);

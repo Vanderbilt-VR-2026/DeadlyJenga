@@ -149,7 +149,7 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 shadow = lerp(shadow, 1, GetMainLightShadowFade(i.world));
                 float keyLight = saturate(dot(n, key)) * shadow;
                 float skyLight = saturate(n.y * .52 + .48);
-                float meltLight = (.24 + 3.8 * exp(-max(0, i.world.y - _CalderaLavaLevel) * .085))
+                float meltLight = (.17 + 2.75 * exp(-max(0, i.world.y - _CalderaLavaLevel) * .085))
                     * saturate(.42 - n.y * .68);
                 meltLight *= .70+.40*noise2(i.world.xz*.057+float2(_Time.y*.026,0));
                 float horizonLight = saturate(dot(n,horizon));
