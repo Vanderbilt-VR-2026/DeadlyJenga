@@ -90,8 +90,10 @@ namespace DeadlyJenga.CastleBots
             (selectedObjective.kind == BotObjectiveKind.Travel || selectedObjective.kind == BotObjectiveKind.Guard || selectedObjective.kind == BotObjectiveKind.Contest || selectedObjective.kind == BotObjectiveKind.Escort) &&
             Vector3.Distance(transform.position, selectedObjective.position) <= Mathf.Max(.35f, selectedObjective.radius * .75f);
 
+        static readonly Unity.Profiling.ProfilerMarker CommandMarker = new("DJ.Bot.Command");
         public CastleBotCommand ReadCommand(CastleSurvivor motor, float dt)
         {
+            using var measure = CommandMarker.Auto();
             ValidateExecutionLease();
             if(observedFeet)ActualSpeed=Vector3.Distance(transform.position,lastFeet)/Mathf.Max(.001f,dt);
             if(observedFeet&&Vector3.Distance(transform.position,lastFeet)>Mathf.Max(3,motor.EffectiveWalkSpeed*dt*4))
