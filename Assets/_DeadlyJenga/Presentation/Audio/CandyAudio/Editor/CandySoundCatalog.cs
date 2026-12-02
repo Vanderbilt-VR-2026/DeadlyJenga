@@ -265,6 +265,8 @@ namespace DeadlyJenga.CandyAudio.Editor
             if (s.StartsWith("Player") || s.StartsWith("Health") || s.Contains("Death")) return "Player / Health and death";
             if (s.StartsWith("Beam") || s.StartsWith("Spawn") || s.StartsWith("Respawn") || s == "LobbyLaunch") return "Player / Travel and spawning";
             if (s.StartsWith("Ginger") && sound != CandySound.GingerbreadMusic) return "Map ambience / Gingerbread Kingdom";
+            if (sound == CandySound.WaterparkMusic) return "Music / Match";
+            if (s.StartsWith("Waterpark")) return "Map ambience / Waterpark";
             if (s == "BeachWind" || s == "Surf") return "Map ambience / Ocean";
             if (s == "Music" || sound == CandySound.GingerbreadMusic) return "Music / Match";
             if (s == "UiClick" || s.StartsWith("Score") || s.StartsWith("Point") || s == "RoundResults" || s == "ClaimWin") return "UI / Menus and results";
@@ -296,6 +298,19 @@ namespace DeadlyJenga.CandyAudio.Editor
                 CandySound.GripWarning => "Legacy grip-warning cue, also used by hand-look audio styling. Current player stamina warnings use Stamina Low/Empty/Usable; see linked callers.",
                 CandySound.HandFlight => "Giant hand movement speed exceeds 0.5 m/s; loop gain and pitch increase with speed.",
                 CandySound.BeachWind => "Ambient loop follows the listener. Height and exposure increase wind; shelter reduces and muffles it.",
+                CandySound.WaterparkFlumeRun => "Supplied open slide panels carry a bright running stream. Dry panels fall silent.",
+                CandySound.WaterparkDeckStep => "Grounded Waterpark footsteps slap against the wet deck.",
+                CandySound.WaterparkStairStep => "A grounded step on a sloping Waterpark route sounds hollow underfoot.",
+                CandySound.WaterparkCoast => "Low shore surf with distant gulls and a whistle recedes with elevation.",
+                CandySound.WaterparkCut => "The first new water breach cracks open at its spilling edge.",
+                CandySound.WaterparkMusic => "Typhoon Ride plays from the opening and loops during Waterpark matches.",
+                CandySound.WaterparkTipBell => "Three bell strokes and a wooden groan sound as the summit bucket begins to tip.",
+                CandySound.WaterparkLatch => "A hollow latch catches when the bucket swings back upright.",
+                CandySound.WaterparkWheelStop => "The wheel inlet loses supply and its ratchet chatters to a stop.",
+                CandySound.WaterparkBreach => "Falling water hisses at the nearest active spill landing after a slide or river cut.",
+                CandySound.WaterparkRiver => "Follows the nearest visibly wet lazy-river panel and recedes as the river drains.",
+                CandySound.WaterparkWheel => "The lower wheel inlet and tipping pails modulate the paddle wash while supplied.",
+                CandySound.WaterparkBucket => "A broad sheet of water roars during the summit bucket dump and fades as the flow stops.",
                 CandySound.Surf => "Ambient ocean loop follows the listener, becoming quieter with height and muffled under shelter.",
                 CandySound.GingerPineWind => "Outdoor wind softens and muffles below cover.",
                 CandySound.GingerTavernHearth => "Spatial hearth and pub interior behind the tavern door.",

@@ -18,6 +18,24 @@ namespace DeadlyJenga.CandyArt
         bool priorWaterHidden,priorSandHidden;
         Material priorSky;
         TwinCalderaLighting calderaLighting;
+        Material tycoonSky, tycoonSkySource;
+        static readonly Vector3 TycoonSun = new Vector3(48, -48, 0);
+
+        Material TycoonDaySky(Material source)
+        {
+            if (!source) return source;
+            if (tycoonSky && tycoonSkySource == source) return tycoonSky;
+            if (tycoonSky) Destroy(tycoonSky);
+            tycoonSkySource = source;
+            tycoonSky = new Material(source) { name = "Tycoon soft coastal daylight" };
+            tycoonSky.SetFloat("_CoastDay", 0);
+            tycoonSky.SetFloat("_CoastalMountains", 1);
+            tycoonSky.SetColor("_Zenith", new Color(.38f,.60f,.74f));
+            tycoonSky.SetColor("_Horizon", new Color(.62f,.74f,.80f));
+            tycoonSky.SetFloat("_CloudCover", .12f);
+            tycoonSky.SetVector("_SunDirection", Quaternion.Euler(TycoonSun)*Vector3.back);
+            return tycoonSky;
+        }
         void RestoreCaldera()
         {
             if(!showingCaldera)return;
@@ -57,6 +75,13 @@ namespace DeadlyJenga.CandyArt
         void OnDisable()
         {
             RestoreCaldera();
+            if (tycoonSky)
+            {
+                if (RenderSettings.skybox == tycoonSky) RenderSettings.skybox = tycoonSkySource;
+                Destroy(tycoonSky);
+                tycoonSky = null;
+                tycoonSkySource = null;
+            }
             coastReady=false;
             arrivalReadyWorld=null;
             arrivalReadyFrame=-1;
@@ -212,6 +237,7 @@ namespace DeadlyJenga.CandyArt
             if(waterRenderer.sharedMaterial!=water)waterRenderer.sharedMaterial=water;
             if(sandRenderer.sharedMaterial!=profile.sand)sandRenderer.sharedMaterial=profile.sand;
             properties ??=new MaterialPropertyBlock();
+            properties.Clear();
             properties.SetVector("_Island",new Vector4(origin.x,origin.z,radius*profile.islandAspect.x,radius*profile.islandAspect.y));
             properties.SetFloat("_Submersion",waterLevel-sandTop);
             properties.SetFloat("_SandTop",sandTop);
@@ -239,9 +265,23 @@ namespace DeadlyJenga.CandyArt
             if(fossilBasin && fossilBasin.tar)properties.SetColor("_Horizon",water.GetColor("_Horizon"));
             if(catwalksCoast!=null) catwalksCoast.SetWaterProperties(properties);
             else properties.SetFloat(CoastEnabled,0);
-            sandRenderer.SetPropertyBlock(properties);
-            waterRenderer.SetPropertyBlock(properties);
             bool coastDay = catwalksCoast != null && CandySceneSkins.Selected == CandySceneSkin.TropicalDay;
+            bool tycoonDay = coastDay && MatchChoices.MapId == "mode-tycoon";
+            if (tycoonDay)
+            {
+                properties.SetColor("_BaseColor", new Color(.75f,.66f,.53f));
+                properties.SetFloat("_Grain", .28f);
+            }
+            sandRenderer.SetPropertyBlock(properties);
+            if (tycoonDay)
+            {
+                properties.SetFloat("_TycoonDayFinish", 1);
+                properties.SetColor("_Deep", new Color(.10f,.43f,.56f));
+                properties.SetColor("_Shallow", new Color(.33f,.71f,.73f));
+                properties.SetFloat("_Glints", .11f);
+                properties.SetColor("_Horizon", new Color(.62f,.74f,.80f));
+            }
+            waterRenderer.SetPropertyBlock(properties);
             var view = Services.Session?.ActiveCamera;
             bool showCoastReflections = coastDay && applyLighting && (!view || view.gameObject.scene == gameObject.scene)
                 && Shader.GetGlobalFloat("_CandyOutage") < .5f;
@@ -263,20 +303,22 @@ namespace DeadlyJenga.CandyArt
             }
             if(!applyLighting) return;
             Material sky=fossilBasin && fossilBasin.sky ? fossilBasin.sky : coastDay?catwalksCoast.DaySky(profile.sky):profile.sky;
+            if (tycoonDay) sky = TycoonDaySky(sky);
             if(RenderSettings.skybox!=sky)RenderSettings.skybox=sky;
             RenderSettings.ambientMode=AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor=new Color(.55f,.72f,.9f);
-            RenderSettings.ambientEquatorColor=new Color(.43f,.57f,.64f);
-            RenderSettings.ambientGroundColor=new Color(.3f,.3f,.36f);
+            RenderSettings.ambientSkyColor=tycoonDay?new Color(.66f,.73f,.80f):new Color(.55f,.72f,.9f);
+            RenderSettings.ambientEquatorColor=tycoonDay?new Color(.55f,.58f,.63f):new Color(.43f,.57f,.64f);
+            RenderSettings.ambientGroundColor=tycoonDay?new Color(.39f,.36f,.33f):new Color(.3f,.3f,.36f);
             RenderSettings.ambientIntensity=1;
             if(sun)
             {
                 sun.transform.rotation=fossilBasin
                     ? Quaternion.LookRotation(-DeadlyJenga.Presentation.FossilBasinScenery.SunDirection)
+                    : tycoonDay ? Quaternion.Euler(TycoonSun)
                     : coastDay ? Quaternion.LookRotation(-CandyCatwalksCoast.SunDirection)
                     : Quaternion.Euler(profile.sunEuler);
-                sun.color=coastDay?new Color(1f,.94f,.83f):profile.sunColor;
-                sun.intensity=profile.sunIntensity*(coastDay?1.12f:1);
+                sun.color=tycoonDay?new Color(1f,.96f,.89f):coastDay?new Color(1f,.94f,.83f):profile.sunColor;
+                sun.intensity=profile.sunIntensity*(tycoonDay?.85f:coastDay?1.12f:1);
             }
         }
     }

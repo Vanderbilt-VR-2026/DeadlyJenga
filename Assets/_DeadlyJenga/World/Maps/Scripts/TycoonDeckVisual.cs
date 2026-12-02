@@ -8,16 +8,20 @@ namespace DeadlyJenga.CastlePrototype
     [System.Flags]
     public enum TycoonRailOpening { None=0, Front=1, Rear=2 }
 
+    public enum WaterparkSign { None, Entrance, Rentals, Lookout, Pump }
+
     public readonly struct TycoonDeckProfile
     {
         public readonly TycoonDeckFinish Finish;
+        public readonly WaterparkSign Sign;
         public readonly TycoonRailOpening Openings;
         public readonly Vector3 StartLeft, StartRight, EndLeft, EndRight;
 
         public TycoonDeckProfile(TycoonDeckFinish finish, Vector3 startLeft, Vector3 startRight,
-            Vector3 endLeft, Vector3 endRight, TycoonRailOpening openings=TycoonRailOpening.None)
+            Vector3 endLeft, Vector3 endRight, TycoonRailOpening openings=TycoonRailOpening.None, WaterparkSign sign=WaterparkSign.None)
         {
             Finish = finish;
+            Sign = sign;
             Openings = openings;
             StartLeft = startLeft;
             StartRight = startRight;
@@ -25,9 +29,9 @@ namespace DeadlyJenga.CastlePrototype
             EndRight = endRight;
         }
 
-        public static TycoonDeckProfile Rectangle(TycoonDeckFinish finish, TycoonRailOpening openings=TycoonRailOpening.None) => new TycoonDeckProfile(finish,
+        public static TycoonDeckProfile Rectangle(TycoonDeckFinish finish, TycoonRailOpening openings=TycoonRailOpening.None, WaterparkSign sign=WaterparkSign.None) => new TycoonDeckProfile(finish,
             new Vector3(-.5f,.5f,-.5f), new Vector3(.5f,.5f,-.5f),
-            new Vector3(-.5f,.5f,.5f), new Vector3(.5f,.5f,.5f),openings);
+            new Vector3(-.5f,.5f,.5f), new Vector3(.5f,.5f,.5f),openings,sign);
     }
 
     // One rendered module follows its existing box body through a collapse.
@@ -36,9 +40,11 @@ namespace DeadlyJenga.CastlePrototype
         Mesh mesh;
         readonly List<Vector3> vertices = new List<Vector3>();
         readonly List<Vector2> uv = new List<Vector2>();
-        readonly List<int>[] faces = {new List<int>(),new List<int>(),new List<int>(),new List<int>()};
+        List<int>[] faces = {new List<int>(),new List<int>(),new List<int>(),new List<int>()};
 
         Vector3 vertical;
+        static Material poolWater;
+        static Material PoolWater => poolWater ? poolWater : poolWater = Resources.Load<Material>("Tycoon Pool Water");
         public void Build(TycoonDeckProfile profile, Material shell, Material accent, Vector3 size)
         {
             vertical = transform.InverseTransformVector(Vector3.up);
@@ -82,8 +88,23 @@ namespace DeadlyJenga.CastlePrototype
             bool river = profile.Finish is TycoonDeckFinish.River or TycoonDeckFinish.RiverPump;
             Material body = profile.Finish is TycoonDeckFinish.Peach or TycoonDeckFinish.LoosePeach or TycoonDeckFinish.Walk ? Peach
                 : profile.Finish == TycoonDeckFinish.Mint ? Mint : river ? Cream : shell;
-            var palette = new[] {body, accent ? accent : shell, Cream, Coral};
+            bool wetFinish = river || profile.Finish is TycoonDeckFinish.Flume or TycoonDeckFinish.Splash
+                or TycoonDeckFinish.Basin or TycoonDeckFinish.Bucket;
+            var palette = new[] {body, wetFinish && PoolWater ? PoolWater : accent ? accent : shell, Cream, Coral};
+            if (profile.Sign != WaterparkSign.None || profile.Finish == TycoonDeckFinish.RiverPump)
+            {
+                var enamel = Resources.Load<Material>("Waterpark Enamel Signs");
+                if (enamel)
+                {
+                    System.Array.Resize(ref palette, 5);
+                    System.Array.Resize(ref faces, 5);
+                    faces[4] = new List<int>();
+                    palette[4] = enamel;
+                    AddEnamelSign(profile, size);
+                }
+            }
             FinishMesh(palette);
+            if (profile.Finish == TycoonDeckFinish.Flume) mesh.name = "Waterpark open flume";
             if (river) BuildRiverWater(profile, palette);
             if (profile.Finish == TycoonDeckFinish.Bucket) BuildTippingBucket(size, palette);
             if (profile.Finish == TycoonDeckFinish.Bucket) BuildSharkSign(size);

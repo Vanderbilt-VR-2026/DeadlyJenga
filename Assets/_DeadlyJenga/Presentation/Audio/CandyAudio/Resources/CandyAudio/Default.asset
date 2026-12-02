@@ -714,6 +714,227 @@ MonoBehaviour:
     maxDistance: 22
     loop: 0
     output: {fileID: 0}
+  - sound: 490
+    displayName: Waterpark River
+    category: Map ambience / Waterpark
+    triggerNotes: Follows the nearest visibly wet lazy-river panel and recedes as the river drains.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: ccacaf8bbefd47f2a7a235ec33f989eb, type: 3}
+    bus: 2
+    volume: 0.85
+    pitch: {x: 1, y: 1}
+    cooldown: 0
+    maxVoices: 1
+    priority: 170
+    minDistance: 4
+    maxDistance: 24
+    loop: 1
+    output: {fileID: 0}
+  - sound: 491
+    displayName: Waterpark Wheel
+    category: Map ambience / Waterpark
+    triggerNotes: The lower wheel inlet and tipping pails modulate the paddle wash while supplied.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 78133ea9c79143768ccfc47f9b8cbda9, type: 3}
+    bus: 2
+    volume: 0.88
+    pitch: {x: 1, y: 1}
+    cooldown: 0
+    maxVoices: 1
+    priority: 164
+    minDistance: 4
+    maxDistance: 28
+    loop: 1
+    output: {fileID: 0}
+  - sound: 492
+    displayName: Waterpark Bucket
+    category: Map ambience / Waterpark
+    triggerNotes: A broad sheet of water roars during the summit bucket dump and fades as the flow stops.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 848a08d23d154ee894c7383bb8d4016c, type: 3}
+    bus: 2
+    volume: 1
+    pitch: {x: 1, y: 1}
+    cooldown: 0
+    maxVoices: 1
+    priority: 150
+    minDistance: 8
+    maxDistance: 45
+    loop: 1
+    output: {fileID: 0}
+  - sound: 493
+    displayName: Waterpark Tip Bell
+    category: Map ambience / Waterpark
+    triggerNotes: Three bell strokes and a wooden groan sound as the summit bucket begins to tip.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 2b022d493c0f4d829e128a613b1aa179, type: 3}
+    bus: 2
+    volume: 0.77
+    pitch: {x: 1, y: 1}
+    cooldown: 0.2
+    maxVoices: 1
+    priority: 118
+    minDistance: 6
+    maxDistance: 44
+    loop: 0
+    output: {fileID: 0}
+  - sound: 494
+    displayName: Waterpark Latch
+    category: Map ambience / Waterpark
+    triggerNotes: A hollow latch catches when the bucket swings back upright.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 7c898d0df7814f9c9b6934c2804b6e75, type: 3}
+    bus: 2
+    volume: 0.82
+    pitch: {x: 1, y: 1}
+    cooldown: 0.2
+    maxVoices: 1
+    priority: 155
+    minDistance: 4
+    maxDistance: 24
+    loop: 0
+    output: {fileID: 0}
+  - sound: 495
+    displayName: Waterpark Wheel Stop
+    category: Map ambience / Waterpark
+    triggerNotes: The wheel inlet loses supply and its ratchet chatters to a stop.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 918cf9b4682747bfbb9cd77e43a44185, type: 3}
+    bus: 2
+    volume: 0.85
+    pitch: {x: 1, y: 1}
+    cooldown: 0.2
+    maxVoices: 1
+    priority: 140
+    minDistance: 4
+    maxDistance: 27
+    loop: 0
+    output: {fileID: 0}
+  - sound: 496
+    displayName: Waterpark Breach
+    category: Map ambience / Waterpark
+    triggerNotes: Falling water hisses at the nearest active spill landing after a slide or river cut.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: cfe59d31f7f84c1e9ac6b2f8fa512b01, type: 3}
+    bus: 2
+    volume: 0.72
+    pitch: {x: 1, y: 1}
+    cooldown: 0.2
+    maxVoices: 1
+    priority: 163
+    minDistance: 3
+    maxDistance: 32
+    loop: 1
+    output: {fileID: 0}
+  - sound: 497
+    displayName: Typhoon Ride
+    category: Music / Match
+    triggerNotes: The full Waterpark score starts at the opening and loops during Waterpark matches.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 4e8e33a40cff45ceb2aa1df97fc25532, type: 3}
+    bus: 3
+    volume: 0.7
+    pitch: {x: 1, y: 1}
+    cooldown: 0
+    maxVoices: 1
+    priority: 120
+    minDistance: 2
+    maxDistance: 65
+    loop: 1
+    output: {fileID: 0}
+  - sound: 498
+    displayName: Waterpark FlumeRun
+    category: Map ambience / Waterpark
+    triggerNotes: Supplied open slide panels carry a bright running stream. Dry panels fall silent.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: bb02b9ea42234c248f5fba520ba5c86c, type: 3}
+    bus: 2
+    volume: 0.56
+    pitch: {x: 1, y: 1}
+    cooldown: 0
+    maxVoices: 1
+    priority: 166
+    minDistance: 3
+    maxDistance: 32
+    loop: 1
+    output: {fileID: 0}
+  - sound: 499
+    displayName: Waterpark DeckStep
+    category: Map ambience / Waterpark
+    triggerNotes: Grounded Waterpark footsteps slap against the wet deck.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: a23017a00e924926857927ac5c8256f5, type: 3}
+    bus: 1
+    volume: 0.58
+    pitch: {x: 1, y: 1}
+    cooldown: 0.12
+    maxVoices: 4
+    priority: 128
+    minDistance: 3
+    maxDistance: 24
+    loop: 0
+    output: {fileID: 0}
+  - sound: 500
+    displayName: Waterpark StairStep
+    category: Map ambience / Waterpark
+    triggerNotes: A grounded step on a sloping Waterpark route sounds hollow underfoot.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: abb99d2222e44056a7cc0f28341b351e, type: 3}
+    bus: 1
+    volume: 0.6
+    pitch: {x: 1, y: 1}
+    cooldown: 0.12
+    maxVoices: 4
+    priority: 128
+    minDistance: 3
+    maxDistance: 24
+    loop: 0
+    output: {fileID: 0}
+  - sound: 501
+    displayName: Waterpark Coast
+    category: Map ambience / Waterpark
+    triggerNotes: Low shore surf with distant gulls and a whistle recedes with elevation.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 186baf2e6da548b0b048b279246061d4, type: 3}
+    bus: 2
+    volume: 0.52
+    pitch: {x: 1, y: 1}
+    cooldown: 0
+    maxVoices: 1
+    priority: 166
+    minDistance: 3
+    maxDistance: 32
+    loop: 1
+    output: {fileID: 0}
+  - sound: 502
+    displayName: Waterpark Cut
+    category: Map ambience / Waterpark
+    triggerNotes: The first new water breach cracks open at its spilling edge.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 994e3953eed4441cb7c05681c6d433ab, type: 3}
+    bus: 2
+    volume: 0.69
+    pitch: {x: 1, y: 1}
+    cooldown: 0.12
+    maxVoices: 4
+    priority: 128
+    minDistance: 3
+    maxDistance: 32
+    loop: 0
+    output: {fileID: 0}
   oneShotVoices: 28
   loopVoices: 12
   eventsPerSecond: 22

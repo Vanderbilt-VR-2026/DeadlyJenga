@@ -146,7 +146,15 @@ namespace DeadlyJenga.CandyAudio
                     if(v.source.isPlaying&&v.gain>.02f){v.target=0;v.requestedAt=Time.unscaledTime;return;}
                     v.source.Stop();v.cue=null;
                 }
-                foreach(var v in voices)if(v.looping&&v.reserved==local&&!v.source.isPlaying){selected=v;break;}
+                if (IsMatchMusic(sound))
+                    foreach (var v in voices)
+                        if (v.looping && v.owner == id && v.cue != null && IsMatchMusic(v.cue.sound))
+                        {
+                            selected = v;
+                            break;
+                        }
+                if (selected == null)
+                    foreach(var v in voices)if(v.looping&&v.reserved==local&&!v.source.isPlaying){selected=v;break;}
                 if(selected==null)
                 {
                     // Contact friction is more informative than another distant
@@ -157,7 +165,7 @@ namespace DeadlyJenga.CandyAudio
                 }
                 if(!Prepare(selected,cue,owner.position,local,pitch))return;
                 selected.owner=id;selected.follow=owner;selected.gain=0;selected.source.volume=0;selected.source.loop=true;
-                bool mapScore = startAtBeginning || sound == CandySound.GingerbreadMusic || sound == CandySound.LastLightOverTheBasin;
+                bool mapScore = startAtBeginning || sound == CandySound.GingerbreadMusic || sound == CandySound.LastLightOverTheBasin || sound == CandySound.WaterparkMusic;
                 selected.source.time = mapScore ? 0 : Random.Range(0, Mathf.Max(0, selected.source.clip.length - .05f));
                 selected.source.Play();
 #if UNITY_EDITOR
@@ -167,6 +175,7 @@ namespace DeadlyJenga.CandyAudio
             selected.target=Mathf.Clamp01(intensity);selected.requestedAt=Time.unscaledTime;selected.requestedFrame=Time.frameCount;
             selected.source.pitch=Mathf.Clamp(pitch,.65f,1.5f);selected.muffling=Mathf.Clamp01(muffling);
         }
+        static bool IsMatchMusic(CandySound sound) => sound == CandySound.Music || sound == CandySound.WaterparkMusic;
         internal void MakeRoomForFeedback()=>duckUntil=Time.unscaledTime+.22f;
 
         float Importance(float gain,CandyAudioCue cue,int priority)

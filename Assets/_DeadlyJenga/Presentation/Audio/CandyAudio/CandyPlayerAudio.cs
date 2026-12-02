@@ -123,6 +123,8 @@ namespace DeadlyJenga.CandyAudio
                         iceStep=polar && (hit.collider.name=="Frosted ice tread" ||
                             (hit.rigidbody && hit.rigidbody.name.Contains(" step ",StringComparison.OrdinalIgnoreCase)));
                         if(hit.collider.TryGetComponent<CandyAudioSurface>(out var surface)&&surface.surface==CandySurface.Sand)cue=CandySound.FootstepSand;
+                        else if (MatchChoices.MapId == "mode-tycoon" && Services.World != null)
+                            cue = Vector3.Dot(hit.normal, Vector3.up) < .97f ? CandySound.WaterparkStairStep : CandySound.WaterparkDeckStep;
                     }
                     else cue=CandySound.FootstepSand;
                     float gain=Mathf.Clamp(Vector3.ProjectOnPlane(d,Vector3.up).magnitude/dt/7,.15f,.65f);

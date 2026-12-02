@@ -51,6 +51,9 @@ namespace DeadlyJenga.CandyAudio
                 if(!ocean)ocean=FindFirstObjectByType<CandyOceanSurface>();
                 if(ocean)WaterHeight=ocean.transform.position.y;
                 if(session==null||map==null)return;
+                if (MatchChoices.MapId == "mode-tycoon" && map is ISyncedWorld park && park.Root &&
+                    !park.Root.TryGetComponent<WaterparkSoundscape>(out _))
+                    park.Root.gameObject.AddComponent<WaterparkSoundscape>();
                 foreach(var body in map.Blocks)if(body&&!body.TryGetComponent<CandyBlockAudio>(out _))body.gameObject.AddComponent<CandyBlockAudio>();
                 for(int i=0;i<Tracked.Movers.Count;i++)if(Tracked.Movers[i] is Component mover&&mover&&!mover.TryGetComponent<CandyPlayerAudio>(out _))mover.gameObject.AddComponent<CandyPlayerAudio>();
                 for(int i=0;i<Tracked.Flyers.Count;i++)if(Tracked.Flyers[i] is Component flyer&&flyer&&!flyer.TryGetComponent<CandyHandAudio>(out _))flyer.gameObject.AddComponent<CandyHandAudio>();
@@ -69,6 +72,7 @@ namespace DeadlyJenga.CandyAudio
                 if(Physics.Raycast(p,Vector3.up,4,mask,QueryTriggerInteraction.Ignore))blocked++;
                 exposure=1-blocked/5f;
             }
+            bool waterpark = MatchChoices.MapId == "mode-tycoon" && Services.World != null;
             if (PolarActive)
             {
                 IceCastleAmbience.Mix(engine, polarMap.transform, underIce);
@@ -81,7 +85,8 @@ namespace DeadlyJenga.CandyAudio
                     engine.Loop(CandySound.BeachWind, engine.Listener, Mathf.Lerp(.12f, .7f, exposure) * Mathf.Lerp(.7f, 1, Mathf.Clamp01(height / 35)), true, 1, 1 - exposure);
                 // Twin Caldera has a lava sea with its own soundscape, so no ocean surf there.
                 float surf = (CalderaSoundscape.Active || ExtinctionSoundscape.Active) ? 0 : Mathf.Lerp(.65f, .16f, Mathf.Clamp01(height / 45));
-                engine.Loop(CandySound.Surf, engine.Listener, surf, true, 1, (1 - exposure) * .6f);
+                var coast = waterpark ? CandySound.WaterparkCoast : CandySound.Surf;
+                engine.Loop(coast, engine.Listener, surf, true, 1, (1 - exposure) * .6f);
             }
             if (musicEnabled && !CalderaSoundscape.HasScore && !CandyHomeMusic.Active && !CandyLobbyMusic.Active)
             {
@@ -98,7 +103,8 @@ namespace DeadlyJenga.CandyAudio
                 {
                     var cue = ExtinctionSoundscape.Active ? CandySound.LastLightOverTheBasin
                         : MatchChoices.MapId == "mode-gingerbread-kingdom" ? CandySound.GingerbreadMusic
-                        : CandySound.Music;
+                        : waterpark && engine.TryGetCue(CandySound.WaterparkMusic, out _)
+                            ? CandySound.WaterparkMusic : CandySound.Music;
                     engine.Loop(cue, transform, intensity, true);
                 }
             }
