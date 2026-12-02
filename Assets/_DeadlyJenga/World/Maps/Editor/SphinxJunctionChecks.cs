@@ -41,11 +41,14 @@ namespace DeadlyJenga.CastlePrototype.Editor
 
         public static void RunSkyReview() => Start(true, false, true);
 
-        static void Start(bool referenceOnly, bool closeupReference, bool skyReview = false)
+        public static void RunSoundscapeReview() => Start(false, false, false, true);
+
+        static void Start(bool referenceOnly, bool closeupReference, bool skyReview = false, bool audioReview = false)
         {
             Directory.CreateDirectory(Folder);
             File.WriteAllText(ProjectPath.Report("SphinxJunction.txt"),"Game.unity / Demo / Sphinx Junction\n");
             SessionState.SetBool(Key,true);
+            SessionState.SetBool(Key+".AudioReview",audioReview);
             SessionState.SetBool(Key+".SkyReview",skyReview);
             SessionState.SetBool(ReferenceOnlyKey, referenceOnly);
             SessionState.SetBool(CloseupReferenceKey, closeupReference);
@@ -74,6 +77,7 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 {
                     EditorApplication.update-=Tick;
                     SessionState.EraseBool(Key);
+                    SessionState.EraseBool(Key+".AudioReview");
                     SessionState.EraseBool(Key+".SkyReview");
                     SessionState.EraseBool(ReferenceOnlyKey);
                     SessionState.EraseBool(CloseupReferenceKey);
@@ -109,6 +113,30 @@ namespace DeadlyJenga.CastlePrototype.Editor
                     began=Time.fixedTime;phase++;return;
                 }
                 float elapsed=Time.fixedTime-began;
+                if (SessionState.GetBool(Key+".AudioReview",false))
+                {
+                    if (elapsed < (phase == 1 ? 6 : 1.4f)) return;
+                    if (phase == 1)
+                    {
+                        Check(Playing("DuneWind"), "Desert wind plays on the live listener");
+                        Check(Playing("TrestleSteam") && Vector3.Distance(engine.position,engineStart)>1, "Moving locomotive plays its spatial steam loop");
+                        Services.Session.Player.Place(map.transform.TransformPoint(-21,3,-2),Quaternion.identity);
+                    }
+                    else if (phase == 2)
+                    {
+                        Check(Playing("SaloonPorch"), "Saloon porch voice plays near the storefront");
+                        Services.Session.Player.Place(map.transform.TransformPoint(28,3,17),Quaternion.identity);
+                    }
+                    else
+                    {
+                        Check(Playing("StoneBreath"), "Stone chamber voice plays inside the pyramid");
+                        Finish();
+                        return;
+                    }
+                    began=Time.fixedTime;
+                    phase++;
+                    return;
+                }
                 if(phase==1 && Services.Session.Player is IModeActor actor && actor.StandingBody==coach &&
                     Vector3.Distance(Services.Session.Player.transform.position,riderStart)>.8f) passengerCarried=true;
                 if(phase==1 && elapsed>5)
@@ -469,6 +497,9 @@ namespace DeadlyJenga.CastlePrototype.Editor
             Check(pull.TryStartGrab(map.gameObject,grip),"Grabbed "+name);
         }
         static void Log(string line){File.AppendAllText(ProjectPath.Report("SphinxJunction.txt"),line+"\n");Debug.Log(line);}   // the runner counts PASS/FAIL in the Unity log
+        static bool Playing(string clip) => UnityEngine.Object.FindObjectsByType<AudioSource>(FindObjectsSortMode.None)
+            .Any(source => source.clip && source.clip.name == clip && source.isPlaying && source.loop && source.volume > .001f);
+
         static void Check(bool pass,string what){Log((pass?"PASS ":"FAIL ")+what);failed|=!pass;}
         static void Finish()
         {

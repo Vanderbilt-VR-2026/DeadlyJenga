@@ -40,6 +40,9 @@ namespace DeadlyJenga.CandyAudio.Editor
                 entries.Add(new CandySoundEntry { id = id, title = Label(id.ToString()), category = Category(id),
                     trigger = Describe(id), symbol = "CandySound." + id, fallback = () => CandyAudioDefaults.Find(captured) });
             }
+            foreach (var cue in EgyptianCowboySoundscape.CreateCues())
+                entries.Add(new CandySoundEntry { id = cue.sound, title = cue.displayName, category = cue.category,
+                    trigger = cue.triggerNotes, symbol = "EgyptianCowboySoundscape", fallback = () => cue });
             AddDirect(entries, CandyDirectAudio.Home, "Home menu / Shorebreak", "Music / Menus", "CandyHomeMusic",
                 "Loops while the home screen is active; stops when the home screen closes.", "CandyMenuMusic/Shorebreak-Home");
             AddDirect(entries, CandyDirectAudio.Lobby, "Lobby / Ready Set Splash", "Music / Menus", "CandyLobbyMusic",

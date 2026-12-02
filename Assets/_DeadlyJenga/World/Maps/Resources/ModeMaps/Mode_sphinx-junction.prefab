@@ -11,6 +11,7 @@ GameObject:
   - component: {fileID: 3923798763299461727}
   - component: {fileID: 6819666136448722521}
   - component: {fileID: 6819666136448722522}
+  - component: {fileID: 6819666136448722523}
   m_Layer: 0
   m_Name: Mode_sphinx-junction
   m_TagString: Untagged
@@ -64,3 +65,15 @@ MonoBehaviour:
   sandShader: {fileID: 4800000, guid: 5caaad502d904a22b062844f2a058f25, type: 3}
   sandAlbedo: {fileID: 2800000, guid: 0b502b46d4114d90bb37ea3fb8945b40, type: 3}
   steamShader: {fileID: 4800000, guid: aa0ce4b7059b4c47a93cc34e3852835c, type: 3}
+--- !u!114 &6819666136448722523
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2385758432452391204}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cf44fc75850a426bacc72e6e12756c37, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: DeadlyJenga.Presentation::DeadlyJenga.CandyAudio.EgyptianCowboySoundscape
