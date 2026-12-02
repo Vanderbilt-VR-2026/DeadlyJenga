@@ -495,12 +495,14 @@ namespace DeadlyJenga.CastleBots
                 if(checkedRoutes++>=32)break;
                 if (!CastleBotNavigation.Landing(Motor, candidate.Point, out var top) || !candidate.Matches(top)) continue;
                 if (!RouteHazardAcceptable(transform.position, top.point)) continue;
-                if (!CastleBotNavigation.Route(Motor, top.point, Abilities, out var route)) continue;
+                if (!CastleBotNavigation.Route(Motor, top.point, Abilities, out var route, out float speed)) continue;
                 if (route == CastleBotRoute.Climb && IsCoolingClimb(transform.position, candidate)) continue;
                 nextSense = 0;
                 if(diagnostics)LastRouteChange="adopt "+route+" from "+transform.position+" to "+top.point;
                 goal=candidate;goal.local=goal.surface.InverseTransformPoint(top.point);goal.route=route;hasGoal=true;goalSince=Time.time;
-                CastleBotNavigation.TryLink(Motor,transform.position,top.point,out _,out dropSpeed);
+                dropSpeed = speed;
+                if (route == CastleBotRoute.Ability || Motor.transform != transform)
+                    CastleBotNavigation.TryLink(Motor,transform.position,top.point,out _,out dropSpeed);
                 Intent=route==CastleBotRoute.Walk?"Finding safer footing":route==CastleBotRoute.Vault?"Climbing a crate":"Crossing a gap";return;
             }
             Intent="Holding safe ground";nextPlan=Time.time+.25f*variation;

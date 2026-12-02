@@ -210,8 +210,12 @@ namespace DeadlyJenga.CastleBots
         public static bool ClearSegment(CastleSurvivor motor,Vector3 start,Vector3 end)
             => new RouteCapsuleSweep(motor).Clear(start,end);
         public static bool Route(CastleSurvivor motor,Vector3 end,ICastleBotTraversalAbility[] abilities,out CastleBotRoute route)
+            => Route(motor,end,abilities,out route,out _);
+
+        internal static bool Route(CastleSurvivor motor,Vector3 end,ICastleBotTraversalAbility[] abilities,
+            out CastleBotRoute route,out float speed)
         {
-            if(TryLink(motor,motor.transform.position,end,out route,out _))return true;
+            if(TryLink(motor,motor.transform.position,end,out route,out speed))return true;
             if(abilities!=null)foreach(var ability in abilities)if(ability.CanReach(motor,end)){route=CastleBotRoute.Ability;return true;}
             return false;
         }
