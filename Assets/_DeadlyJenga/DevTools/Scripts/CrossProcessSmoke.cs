@@ -39,7 +39,14 @@ namespace DeadlyJenga.CastlePrototype
         }
         void Update(){if(!done&&Time.realtimeSinceStartup>deadline)Finish(false,"Timed out");}
         void Finish(bool ok,string message)
-        {if(done)return;done=true;File.AppendAllText(Report,(ok?"COMPLETE ":"FAILED ")+message+"\n");Application.logMessageReceived-=Log;Application.Quit(ok?0:1);}
+        {
+            if(done)return;
+            done=true;
+            File.AppendAllText(Report,(ok?"COMPLETE ":"FAILED ")+message+"\n");
+            Application.logMessageReceived-=Log;
+            try { CrossProcessFrameEvidence.FinishMatchHold(); }
+            finally { Application.Quit(ok?0:1); }
+        }
         void Require(bool ok,string message){File.AppendAllText(Report,(ok?"PASS ":"FAIL ")+message+"\n");if(!ok)throw new Exception(message);}
         IEnumerator Until(Func<bool> condition,string message,float seconds=45,Func<string> failureDetail=null)
         {
@@ -567,6 +574,7 @@ namespace DeadlyJenga.CastlePrototype
 
         IEnumerator CheckMatch(IslandRoomConnection room, int players, int bots, float seconds)
         {
+            CrossProcessFrameEvidence.BeginAdmission();
             bool host = role == "host";
             var lobby = IslandLobby.Current;
             if (host) lobby.StartOrCancel();

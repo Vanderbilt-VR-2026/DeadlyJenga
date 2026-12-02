@@ -11,6 +11,9 @@ namespace DeadlyJenga.CastleBots
     public sealed partial class CastleBotPopulation : MonoBehaviour, ISurvivorBotPopulation, IEnemyPopulation
     {
         static readonly ProfilerMarker DJBotThreatMarker = new ProfilerMarker("DJ.BotThreat");
+        static readonly ProfilerMarker SpawnMarker = new("DJ.Bot.Spawn");
+        static readonly ProfilerMarker SpawnGeometryMarker = new("DJ.Bot.SpawnGeometry");
+        static readonly ProfilerMarker SpawnAppearanceMarker = new("DJ.Bot.SpawnAppearance");
         public BotWorld Session {get;private set;}
         public int targetPopulation=10;
         [Tooltip("Supply the host's connected human count here when integrating multiplayer.")]
@@ -71,6 +74,7 @@ namespace DeadlyJenga.CastleBots
         {return SpawnBot(null);}
         CastleBotBrain SpawnBot(EnemySpawnSettings enemy)
         {
+            using var spawnMeasurement=SpawnMarker.Auto();
             var motor=Instantiate(Session.survivorPrefab,staging);motor.name=FriendlyNames[serial%FriendlyNames.Length]+(serial>=FriendlyNames.Length?" "+(serial/FriendlyNames.Length+1):"");serial++;
             motor.externallyDriven=true;motor.controlMode=FlyingHand.ControlMode.Desktop;
             var avatar=motor.GetComponent<CandyPlayerAvatar>();if(avatar)avatar.remoteDriven=true;
@@ -81,7 +85,11 @@ namespace DeadlyJenga.CastleBots
             motor.transform.SetParent(null,true);motor.RefreshMode();
             // Disabled cameras still supply the shared controller's facing and avatar head pose.
             brain.Initialize(this,motor,profiles[SelectedPreset],serial);
-            if(enemy==null&&avatar)avatar.ApplyAppearance(BotSpawnAppearance.Pick());
+            if(enemy==null&&avatar)
+            {
+                using var appearanceMeasurement=SpawnAppearanceMarker.Auto();
+                avatar.ApplyAppearance(BotSpawnAppearance.Pick());
+            }
             if(enemy==null&&motor.GetComponent<ISocialBot>()==null)motor.gameObject.AddComponent<SocialBotDriver>();
             motor.jumpHeight=Session.Player.jumpHeight;
             if(!(enemy!=null?PlaceEnemy(brain):Place(brain))){motor.gameObject.SetActive(false);Destroy(motor.gameObject);Status="No clear, stable spawn surface — try rebuilding the castle";return null;}
@@ -94,6 +102,7 @@ namespace DeadlyJenga.CastleBots
             var map=Session.world;var first=map.Blocks.Count>0?map.Blocks[0]:null;
             if(spawnFrame!=Time.frameCount||!ReferenceEquals(spawnWorld,map)||spawnFirst!=first||spawnBlockCount!=map.Blocks.Count)
             {
+                using var geometryMeasurement=SpawnGeometryMarker.Auto();
                 spawnFrame=Time.frameCount;spawnWorld=map;spawnFirst=first;spawnBlockCount=map.Blocks.Count;
                 spawnSites.Clear();
                 foreach(var rb in map.Blocks)

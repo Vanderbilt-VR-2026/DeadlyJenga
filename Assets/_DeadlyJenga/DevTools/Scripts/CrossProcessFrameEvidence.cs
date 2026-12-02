@@ -17,7 +17,8 @@ namespace DeadlyJenga.CastlePrototype
     {
         const int DefaultCapacity = 4096, HoldCapacity = 16384;
         static CrossProcessFrameEvidence holdProbe;
-        bool matchHold;
+        static CrossProcessFrameEvidence admissionProbe;
+        bool matchHold, admission, admissionEnded;
         int Capacity => matchHold ? HoldCapacity : DefaultCapacity;
         static readonly HashSet<string> Names = new HashSet<string>(StringComparer.Ordinal)
         {
@@ -28,12 +29,14 @@ namespace DeadlyJenga.CastlePrototype
             "DJ.Bot.Nearby", "DJ.Bot.Neighbors", "DJ.BotGeometry", "DJ.BotThreat", "DJ.Avatar.Pose",
             "DeadlyJenga.Bots.Combat", "GC Allocated In Frame",
             "DJ.Network.ActorState", "DJ.Network.ActorRender", "DJ.Network.ReplicaBlocks",
+            "DJ.Bot.Spawn", "DJ.Bot.SpawnGeometry", "DJ.Bot.SpawnAppearance",
         };
 
         readonly List<(string name, ProfilerRecorder recorder)> recorders = new();
         string path;
         int count;
         int[] frames;
+        int[] sceneIndices;
         double[] wall;
         long[] utc;
         int[] recorderCounts;
@@ -60,10 +63,30 @@ namespace DeadlyJenga.CastlePrototype
                 probe.delay = Mathf.Clamp(seconds, 0, 600);
             probe.path = Path.Combine(Path.GetFullPath(folder.Substring("--dj-smoke-dir=".Length)),
                 role.Substring("--dj-smoke=".Length) + "-frame-profile.csv");
+            if (probe.matchHold)
+            {
+                admissionProbe=root.AddComponent<CrossProcessFrameEvidence>();
+                admissionProbe.admission=true;
+                admissionProbe.path=Path.Combine(Path.GetDirectoryName(probe.path),
+                    role.Substring("--dj-smoke=".Length)+"-admission-frame-profile.csv");
+            }
         }
 
+        internal static void BeginAdmission()
+        {
+            if(admissionProbe && !admissionProbe.finished && admissionProbe.frames==null)
+                admissionProbe.Begin(Time.realtimeSinceStartupAsDouble);
+        }
         internal static void BeginMatchHold()
         {
+            if(admissionProbe && !admissionProbe.admissionEnded && admissionProbe.frames!=null)
+            {
+                double now=Time.realtimeSinceStartupAsDouble;
+                if(admissionProbe.count<admissionProbe.Capacity)
+                    admissionProbe.Sample(now,(now-admissionProbe.previous)*1000);
+                admissionProbe.admissionEnded=true;
+                foreach(var entry in admissionProbe.recorders)entry.recorder.Stop();
+            }
             if(holdProbe && !holdProbe.finished && holdProbe.frames==null)
                 holdProbe.Begin(Time.realtimeSinceStartupAsDouble);
         }
@@ -75,12 +98,18 @@ namespace DeadlyJenga.CastlePrototype
         internal static void FinishMatchHold()
         {
             if(holdProbe && !holdProbe.finished)holdProbe.Finish();
+            if(admissionProbe && !admissionProbe.finished)admissionProbe.Finish();
         }
 
         void LateUpdate()
         {
             if (finished || matchHold) return;
             double now = Time.realtimeSinceStartupAsDouble;
+            if(admission)
+            {
+                if(frames!=null && !admissionEnded && count<Capacity)Sample(now,(now-previous)*1000);
+                return;
+            }
             if (frames == null)
             {
                 if (SceneManager.GetActiveScene().name != "Game") { enteredGame = -1; return; }
@@ -98,6 +127,7 @@ namespace DeadlyJenga.CastlePrototype
         void Sample(double now,double elapsedMilliseconds)
         {
             frames[count] = Time.frameCount;
+            if(admission)sceneIndices[count]=SceneManager.GetActiveScene().buildIndex;
             utc[count] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             wall[count] = elapsedMilliseconds;
             previous = now;
@@ -113,6 +143,13 @@ namespace DeadlyJenga.CastlePrototype
 
         void Begin(double now)
         {
+            if(admission)
+            {
+                // Register names before the first Castle population exists in the lobby process.
+                _ = new ProfilerMarker("DJ.Bot.Spawn");
+                _ = new ProfilerMarker("DJ.Bot.SpawnGeometry");
+                _ = new ProfilerMarker("DJ.Bot.SpawnAppearance");
+            }
             var handles = new List<ProfilerRecorderHandle>();
             ProfilerRecorderHandle.GetAvailable(handles);
             foreach (var handle in handles)
@@ -125,11 +162,12 @@ namespace DeadlyJenga.CastlePrototype
                 else recorder.Dispose();
             }
             frames = new int[Capacity];
+            if(admission)sceneIndices=new int[Capacity];
             wall = new double[Capacity];
             utc = new long[Capacity];
             recorderCounts = new int[recorders.Count];
             values = new long[Capacity, recorders.Count];
-            began = previous = now;
+            began = previous = admission ? Time.realtimeSinceStartupAsDouble : now;
         }
 
         void Finish()
@@ -139,12 +177,14 @@ namespace DeadlyJenga.CastlePrototype
             {
                 if (count == 0) return;
                 using var output = new StreamWriter(path);
-                output.Write(matchHold ? "observer_frame,utc_ms,match_wall_ms" : "observer_frame,utc_ms,lateupdate_wall_ms");
+                output.Write(matchHold ? "observer_frame,utc_ms,match_wall_ms" : admission ?
+                    "observer_frame,utc_ms,admission_wall_ms,scene_build_index" : "observer_frame,utc_ms,lateupdate_wall_ms");
                 foreach (var row in recorders) output.Write("," + row.name);
                 output.WriteLine();
                 for (int row = 0; row < count; row++)
                 {
                     output.Write(FormattableString.Invariant($"{frames[row]},{utc[row]},{wall[row]:F3}"));
+                    if(admission)output.Write(","+sceneIndices[row].ToString(CultureInfo.InvariantCulture));
                     for (int i = 0; i < recorders.Count; i++)
                     {
                         output.Write(',');
@@ -162,6 +202,7 @@ namespace DeadlyJenga.CastlePrototype
         void OnDestroy()
         {
             if(holdProbe==this)holdProbe=null;
+            if(admissionProbe==this)admissionProbe=null;
             if (!finished) Finish();
         }
     }
