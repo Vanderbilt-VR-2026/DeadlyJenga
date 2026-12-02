@@ -362,7 +362,7 @@ namespace DeadlyJenga.Presentation
             EquipmentKind.Blaster => new(0,.125f,.57f),
             EquipmentKind.SheriffHammer => new(0,.12f,.53f),
             EquipmentKind.DualRifle => new(0,.15f,alternate?.73f:1f),
-            EquipmentKind.CompactSidearm => new(0,.145f,.517f),
+            EquipmentKind.CompactSidearm => new(0,.145f,.653f),
             EquipmentKind.StockPistol => StockPistolMuzzle,
             EquipmentKind.DualUzi => new(0,.12f,.51f),
             EquipmentKind.ChainGun => new(0,-.235f,1f),
