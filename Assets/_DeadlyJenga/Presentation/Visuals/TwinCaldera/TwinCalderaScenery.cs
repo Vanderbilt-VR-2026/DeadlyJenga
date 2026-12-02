@@ -165,7 +165,7 @@ namespace DeadlyJenga.CandyArt
                     point.y *= 1 + shoulder * ((bed - .5f) * .32f + (spur - .5f) * .49f);
                     // Keep the outer northern summit below the storm shelf in the overview.
                     // AddPlume takes its origin from the reshaped crater floor.
-                    if (outerNorth) point.y *= .76f;
+                    if (outerNorth) point.y *= .40f;
                     vertices.Add(point);
                     colors.Add(new Color(Read(c[3]), Read(c[4]), outerNorth ? 1 : 0, 1));
                     local.Add(new Vector2(point.x,point.z)-center);

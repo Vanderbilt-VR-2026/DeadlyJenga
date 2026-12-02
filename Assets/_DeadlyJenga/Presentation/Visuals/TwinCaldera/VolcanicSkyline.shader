@@ -102,7 +102,7 @@ Shader "DeadlyJenga/Caldera/VolcanicSkyline"
                 rock=lerp(rock,float3(.074,.033,.051),max(haze*.55,veil*.86));
                 float stormHeight=smoothstep(10,170,height);
                 float3 northMist=lerp(float3(.092,.032,.043),float3(.048,.024,.040),stormHeight);
-                rock=lerp(rock,northMist,i.paint.b*(.80+.15*stormHeight));
+                rock=lerp(rock,northMist,i.paint.b*(.59+.20*stormHeight));
                 return half4(lerp(rock,MixFog(rock,i.fog),.12),1);
             }
             ENDHLSL

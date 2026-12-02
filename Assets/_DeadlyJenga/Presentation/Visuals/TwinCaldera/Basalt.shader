@@ -173,6 +173,9 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 float meltLight = (.16 + 2.38 * exp(-max(0, i.world.y - _CalderaLavaLevel) * .085))
                     * saturate(.15 - face.y * .98 + .07*(n.y-face.y));
                 meltLight *= (.32+.74*slabEdge) * (.64+.60*shear.r) * (.70+.40*noise2(i.world.xz*.057+float2(_Time.y*.026,0)));
+                // Below an overhang only outward-facing broken ledges catch the strong lava reflection.
+                float underside = saturate(-face.y);
+                meltLight *= 1 - underside*(.67-.25*slabEdge);
                 float horizonLight = saturate(dot(n,horizon));
                 float3 light = (float3(.045,.041,.054) + skyLight * float3(.34,.37,.49)) * (.52+.48*exposed)
                     + keyLight * float3(1.13,.66,.49) + meltLight * float3(2.54,.27,.047)
@@ -194,6 +197,8 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 float skyCatch = saturate(dot(n,normalize(float3(-.48,.56,.67))));
                 float3 skyReflection = float3(.040,.051,.071) * skyCatch * (.23+.77*shadow);
                 color += skyReflection*(shelf+.30*slabEdge)*(1-.70*upward);
+                float upright = saturate(1-abs(face.y)*1.6);
+                color += upright * float3(.019,.012,.017) * (.20+.80*shelf) * (.40+.60*skyCatch);
                 color += coolFill * float3(.029,.035,.047) * (cut*.68+bevel*.89) * (.22+.78*shadow);
                 color *= lerp(.63,1.0,shadow);
                 float lip = smoothstep(.55,.70,shear.g);
