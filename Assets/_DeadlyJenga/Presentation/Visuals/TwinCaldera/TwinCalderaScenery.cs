@@ -8,6 +8,7 @@ namespace DeadlyJenga.CandyArt
     {
         public Material lava, sky, skyline;
         Mesh surface, mountains, plumes, ridges;
+        Texture3D ashNoise;
 
         void Start() => Shader.SetGlobalFloat("_CalderaLavaLevel", transform.position.y);
 
@@ -31,16 +32,18 @@ namespace DeadlyJenga.CandyArt
             var volcanoCoordinates = new List<Vector2>();
             var triangles = new List<int>();
             var plumeVertices = new List<Vector3>();
-            var plumeUv = new List<Vector2>();
-            var plumeShape = new List<Vector3>();
+            var vents = new Dictionary<string, Vector3>();
+            var plumeOrigins = new List<Vector4>();
+            var plumeShape = new List<Vector4>();
             var plumeTriangles = new List<int>();
             foreach (var raw in data.text.Split('\n'))
             {
                 var line = raw.Trim();
                 if (line.Length == 0) continue;
                 var f = line.Split('|');
-                if (f[0] == "V") AddVolcano(f, stride, vertices, colors, volcanoCoordinates, triangles);
-                else if (f[0] == "P") AddPlume(f, plumeVertices, plumeUv, plumeShape, plumeTriangles);
+                if (f[0] == "V") vents[f[1]] = AddVolcano(f, stride, vertices, colors, volcanoCoordinates, triangles);
+                else if (f[0] == "P" && vents.TryGetValue(f[1].Replace(" ash plume", ""), out var vent))
+                    AddPlume(f, vent, plumeVertices, plumeOrigins, plumeShape, plumeTriangles);
             }
             mountains = new Mesh { name = "Caldera distant volcanoes", indexFormat = IndexFormat.UInt32 };
             mountains.SetVertices(vertices);
@@ -53,12 +56,23 @@ namespace DeadlyJenga.CandyArt
             if (!plumeMaterial || plumeVertices.Count == 0) return;
             plumes = new Mesh { name = "Caldera ash plumes" };
             plumes.SetVertices(plumeVertices);
-            plumes.SetUVs(0,plumeUv);
+            plumes.SetUVs(0,plumeOrigins);
             plumes.SetUVs(1,plumeShape);
             plumes.SetTriangles(plumeTriangles,0);
-            // The strips turn to face the camera in the shader, so widen the culling box.
-            var bounds = plumes.bounds; bounds.Expand(300); plumes.bounds = bounds;
-            Show("Ash plumes", plumes, plumeMaterial);
+            var part = Show("Ash plumes", plumes, plumeMaterial);
+            const int size = 32;
+            var values = new byte[size * size * size];
+            new System.Random(2307).NextBytes(values);
+            ashNoise = new Texture3D(size, size, size, TextureFormat.R8, false)
+            {
+                name = "Caldera ash density lattice", wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Bilinear
+            };
+            ashNoise.SetPixelData(values, 0);
+            ashNoise.Apply(false, true);
+            var properties = new MaterialPropertyBlock();
+            properties.SetTexture("_AshNoise", ashNoise);
+            part.GetComponent<MeshRenderer>().SetPropertyBlock(properties);
         }
 
         static float Read(string s) => float.Parse(s, System.Globalization.CultureInfo.InvariantCulture);
@@ -115,7 +129,7 @@ namespace DeadlyJenga.CandyArt
         }
 
         // One volcano: a closed grid of rings (summit to foot) by spokes (around).
-        static void AddVolcano(string[] f, int stride, List<Vector3> vertices, List<Color> colors,
+        static Vector3 AddVolcano(string[] f, int stride, List<Vector3> vertices, List<Color> colors,
             List<Vector2> local, List<int> triangles)
         {
             int rings = int.Parse(f[2]), spokes = int.Parse(f[3]);
@@ -160,32 +174,31 @@ namespace DeadlyJenga.CandyArt
                     triangles.Add(a); triangles.Add(b); triangles.Add(c);
                     triangles.Add(a); triangles.Add(c); triangles.Add(d);
                 }
+            return new Vector3(center.x, vertices[start].y, center.y);
         }
 
-        // One ash column: a bent vertical strip that drifts downwind as it rises.
-        static void AddPlume(string[] f, List<Vector3> vertices, List<Vector2> uv, List<Vector3> shape, List<int> triangles)
+        // A closed world-space proxy bounds the ray integration; all sites share one draw.
+        static void AddPlume(string[] f, Vector3 vent, List<Vector3> vertices,
+            List<Vector4> origins, List<Vector4> shapes, List<int> triangles)
         {
-            var b = f[2].Split(',');
-            var crater = new Vector3(Read(b[0]), Read(b[1]), Read(b[2]));
-            float height = Read(f[3]), r0 = Read(f[4]), r1 = Read(f[5]), glow = Read(f[8]);
-            var wind = new Vector3(Read(f[6]), 0, Read(f[7]));
-            float seed = crater.x * .013f + crater.z * .007f;
-            const int Segments = 12;
-            int start = vertices.Count;
-            for (int s = 0; s <= Segments; s++)
+            float height = Read(f[3]);
+            var shape = new Vector4(Read(f[6])/height, Read(f[7])/height,
+                Mathf.Clamp(Read(f[5])/height, .16f, .46f), Read(f[8]));
+            float radius = shape.z * 1.22f;
+            var low = new Vector3(Mathf.Min(0, shape.x)-radius, -.015f, Mathf.Min(0, shape.y)-radius);
+            var high = new Vector3(Mathf.Max(0, shape.x)+radius, 1.02f, Mathf.Max(0, shape.y)+radius);
+            int first = vertices.Count;
+            for (int corner=0; corner<8; corner++)
             {
-                float t = (float)s / Segments;
-                var axis = crater + Vector3.up * (height * t) + wind * (t * t);
-                float width = Mathf.Lerp(r0 + r1 * .47f, r1 * 1.58f, Mathf.SmoothStep(0, 1, t));
-                for (int side = -1; side <= 1; side += 2)
-                {
-                    vertices.Add(axis); uv.Add(new Vector2(side, t)); shape.Add(new Vector3(width, glow, seed));
-                }
-                if (s == 0) continue;
-                int k = start + s*2;
-                triangles.Add(k-2); triangles.Add(k); triangles.Add(k+1);
-                triangles.Add(k-2); triangles.Add(k+1); triangles.Add(k-1);
+                var pos = new Vector3((corner & 1)==0 ? low.x : high.x,
+                    (corner & 2)==0 ? low.y : high.y, (corner & 4)==0 ? low.z : high.z);
+                vertices.Add(vent + height * pos);
+                origins.Add(new Vector4(vent.x, vent.y, vent.z, height));
+                shapes.Add(shape);
             }
+            int[] faces = {0,2,1, 1,2,3, 4,5,6, 5,7,6, 0,4,2, 2,4,6,
+                1,3,5, 3,7,5, 0,1,4, 1,5,4, 2,6,3, 3,6,7};
+            foreach (int corner in faces) triangles.Add(first + corner);
         }
 
         GameObject Show(string label, Mesh mesh, Material material)
@@ -205,6 +218,7 @@ namespace DeadlyJenga.CandyArt
             if (surface) Destroy(surface);
             if (mountains) Destroy(mountains);
             if (plumes) Destroy(plumes);
+            if (ashNoise) Destroy(ashNoise);
             if (ridges) Destroy(ridges);
         }
     }

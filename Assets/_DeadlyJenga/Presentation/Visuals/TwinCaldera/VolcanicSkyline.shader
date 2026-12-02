@@ -84,7 +84,9 @@ Shader "DeadlyJenga/Caldera/VolcanicSkyline"
                 // Narrow hot cores run through branching tongues of cooler slag.
                 float streak=strata(float2(radial.x*33+radial.y*16,height*.049-_Time.y*.12));
                 float lava=saturate(i.paint.r*(.61+streak*.65)+(surface.r-.47)*.085);
-                float channel=smoothstep(.09,.48,lava);
+                float branches = strata(i.world.xz*.12 + height*.032);
+                lava *= lerp(.32,1.28,smoothstep(.19,.78,branches + .24*gullies));
+                float channel=smoothstep(.12,.56,lava);
                 float core=smoothstep(.42,.91,lava);
                 float3 heat=lerp(float3(.49,.037,.004),float3(2.32,.61,.042),core);
                 heat*=.79+streak*.35;

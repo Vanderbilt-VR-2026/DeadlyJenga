@@ -18,7 +18,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunVisual4K() => MapLiveCapture.BatchMaps(new[]{Id},
             "Logs/Captures/TwinCaldera", new[] {"reference",
                 "pov|shield| -20|8|-7|-31|13|8", "pov|crossing|-11|16.4|0|16|16.4|0",
-                "skyline","skyline-reverse","eruption"}, 3840, 2160);
+                "skyline","skyline-reverse","eruption","pov|vent-parallax|32|24|9|70|149|-580"}, 3840, 2160);
 
         static GameObject subject, observer;
         static Vector3 observerStart;
@@ -49,9 +49,9 @@ namespace DeadlyJenga.DevTools.Editor
 
         internal static void Wide(Camera camera,Vector3 center)
         {
-            camera.fieldOfView=33;
-            camera.transform.position=center+new Vector3(-.7f,31.5f,-91);
-            camera.transform.LookAt(center+new Vector3(0,5.8f,2));
+            camera.fieldOfView=40;
+            camera.transform.position=center+new Vector3(-.7f,32.5f,-106);
+            camera.transform.LookAt(center+new Vector3(0,16f,2));
         }
 
         internal static void Skyline(Camera camera,Vector3 center,bool reverse)

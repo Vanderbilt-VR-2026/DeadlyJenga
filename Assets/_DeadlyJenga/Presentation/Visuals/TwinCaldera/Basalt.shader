@@ -159,11 +159,11 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 float cut = smoothstep(.28,.56,surface.r);
                 float skyLight = saturate(n.y * .52 + .48);
                 float meltLight = (.17 + 2.75 * exp(-max(0, i.world.y - _CalderaLavaLevel) * .085))
-                    * saturate(.42 - n.y * .68);
+                    * saturate(.29 - n.y * .90);
                 meltLight *= .70+.40*noise2(i.world.xz*.057+float2(_Time.y*.026,0));
                 float horizonLight = saturate(dot(n,horizon));
-                float3 light = (float3(.105,.080,.19) + skyLight * float3(.28,.26,.46)) * (.52+.48*exposed)
-                    + keyLight * float3(1.13,.66,.49) + meltLight * float3(2.04,.40,.075)
+                float3 light = (float3(.066,.052,.102) + skyLight * float3(.34,.37,.49)) * (.52+.48*exposed)
+                    + keyLight * float3(1.13,.66,.49) + meltLight * float3(2.62,.47,.067)
                     + horizonLight * float3(.37,.13,.18);
                 float glint = pow(saturate(dot(n, normalize(view + key))), lerp(104,13,roughness));
                 float edge = pow(1-saturate(dot(face,view)),4);
@@ -175,7 +175,8 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 float coolFill = saturate(dot(n,normalize(float3(-.65,.67,.35))));
                 float cleavage = smoothstep(.21,.55,surface.r);
                 float3 color = albedo * light * (.48+.69*cleavage) + reflected;
-                color += coolFill * float3(.055,.070,.11) * (cut*.68+bevel*.89) * (.48+.52*shadow);
+                color += coolFill * float3(.055,.070,.11) * (cut*.68+bevel*.89) * (.22+.78*shadow);
+                color *= lerp(.63,1.0,shadow);
                 color += bevel * cut * float3(.27,.069,.022) * meltLight;
                 color += heat * float3(1.82,.28,.022);
                 float ash = calderaAsh(_WorldSpaceCameraPos,i.world);

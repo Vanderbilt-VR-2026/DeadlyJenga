@@ -121,14 +121,15 @@ Shader "DeadlyJenga/Caldera/Lava"
                 float edge = next-closest;
                 float crease = edge + (noise2(moving*1.43)-.5)*.13;
                 float aa = max(.006,fwidth(crease)*1.25);
-                float width = lerp(.030,.155,opening);
+                float width = lerp(.028,.108,opening);
                 float cracks = 1-smoothstep(width,width+aa,crease);
                 float warmEdges = 1-smoothstep(width,width+.26,crease);
                 float churn = noise2(float2(moving.x*.41,moving.y*1.43)+float2(time*.18,-time*.41));
                 float flowRibbons = noise2(float2(moving.x*.16,moving.y*.67)+float2(0,-time*.23));
                 float stripped = smoothstep(.37,.72,opening-age*.57+flowRibbons*.16);
                 float cooling = smoothstep(.28,.74,age + .29 * flowRibbons - .36 * opening);
-                float molten = max(cracks * (1 - .83 * cooling), stripped);
+                float islands = smoothstep(.27,.69,churn*.62 + age*.38 + .12*noise2(moving*.83));
+                float molten = max(cracks * (1 - .68 * cooling), stripped * islands * (.33+.50*warmEdges));
                 float detail = 1-smoothstep(90,340,eye);
                 float grain = noise2(moving*3.6);
                 float temperature = .30 + .24*opening + .21*churn + .22*flowRibbons;
