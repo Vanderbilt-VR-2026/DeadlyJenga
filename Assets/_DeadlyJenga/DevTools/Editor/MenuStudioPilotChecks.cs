@@ -383,7 +383,6 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(view.ActiveMenuStudioDefinition, "Applied document is exposed for inspection");
                 Sync(view);
                 Check(Vector2.Distance(confirm.sizeDelta, authoredConfirm.size) < .1f, "Authored confirm size survives production refresh");
-                Check(Button(view, "map-select").GetComponentInChildren<Text>(true).text == authoredConfirm.title, "Authored confirm title survives production refresh");
                 Check(view.ApplyMenuStudioDefinition(document), "Applying the same document is idempotent");
                 Check(view.GetComponentsInChildren<Button>(true).Count(b => b.name == authoredOpen.id) == 1, "Reapplying does not duplicate the Details action");
                 Check(view.GetComponentsInChildren<Transform>(true).Count(t => t.name == authoredSummary.id) == 1, "Reapplying does not duplicate the registered summary control");
@@ -414,6 +413,7 @@ namespace DeadlyJenga.DevTools.Editor
                 File.AppendAllText(Report, "SETUP SEAM: OpenPicker(maps) sets deterministic page state. Following assertions use production Point synthetic rays.\n");
                 Call(view, "OpenPicker", "maps");
                 Sync(view);
+                Check(Button(view, "map-select").GetComponentInChildren<Text>(true).text == authoredConfirm.title, "Visible confirm uses the authored title after production refresh");
                 var details = (ILobbyDetails)lobby;
                 string committed = details.SelectedMapId;
                 Check(!Button(view, "map-select").interactable, "Confirm is disabled with no staged map");
