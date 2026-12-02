@@ -18,6 +18,8 @@ namespace DeadlyJenga.DevTools.Editor
     {
         const string Key = "ApprovedMapMatchChecks";
         const string Report = "ApprovedMapMatchChecks.report.txt";
+        static readonly string[] CompetitiveModes =
+            { "survival", "hill", "blockcontrol", "ctf", "infection", "teamtickets", "mystery", "ninja" };
         static int failures;
         static string context;
 
@@ -28,10 +30,26 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunIslands() => Start("fossil-basin", "mode-tycoon", "mode-walled-castle");
         public static void RunWalledCastle() => Start("mode-walled-castle");
         public static void RunNewMaps() => Start("mode-twin-caldera", "mode-gingerbread-kingdom", "mode-shrine-city");
-        public static void RunModeExamples() => Start("mode-twin-caldera:survival", "mode-shrine-city:hill");
+        public static void RunModeExamples() => Start("mode-twin-caldera:survival", "mode-shrine-city:survival", "mode-shrine-city:hill");
         public static void RunFinalGaps() => Start("mode-gingerbread-kingdom::move", "mode-walled-castle::hazards");
         public static void RunPileupMaterialHazards() => Start("block-spires::material-hazards");
         public static void RunNeedlefrost() => Start("mode-needlefrost-keep");
+
+        public static void RunCompetitiveCargo1() => StartCompetitive("castle", 0);
+        public static void RunCompetitiveCargo2() => StartCompetitive("castle", 4);
+        public static void RunCompetitivePileup1() => StartCompetitive("block-spires", 0);
+        public static void RunCompetitivePileup2() => StartCompetitive("block-spires", 4);
+        public static void RunCompetitiveCircuit1() => StartCompetitive("tidal-circuit", 0);
+        public static void RunCompetitiveCircuit2() => StartCompetitive("tidal-circuit", 4);
+        public static void RunCompetitiveWaterpark1() => StartCompetitive("mode-tycoon", 0);
+        public static void RunCompetitiveWaterpark2() => StartCompetitive("mode-tycoon", 4);
+        public static void RunCompetitiveCastle1() => StartCompetitive("mode-walled-castle", 0);
+        public static void RunCompetitiveCastle2() => StartCompetitive("mode-walled-castle", 4);
+        public static void RunCompetitiveGingerbread1() => StartCompetitive("mode-gingerbread-kingdom", 0);
+        public static void RunCompetitiveGingerbread2() => StartCompetitive("mode-gingerbread-kingdom", 4);
+
+        static void StartCompetitive(string mapId, int offset) =>
+            Start(CompetitiveModes.Skip(offset).Take(4).Select(mode => mapId + ":" + mode).ToArray());
 
         static void Start(params string[] maps)
         {
@@ -210,7 +228,7 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(bounds.Contains(session.Modes.Frame.hill), "King of the Hill objective is within the live arena");
                 bool warned = false, triggered = false;
                 deadline = Time.realtimeSinceStartup + 90;
-                while (session.Modes.Frame.phase == RoundPhase.Playing && Time.realtimeSinceStartup < deadline)
+                while (session.Modes.Frame.phase != RoundPhase.Results && Time.realtimeSinceStartup < deadline)
                 {
                     warned |= !string.IsNullOrEmpty(session.Modes.Frame.disasterWarning);
                     if (!triggered && warned)
@@ -221,8 +239,12 @@ namespace DeadlyJenga.DevTools.Editor
                 var result = session.Modes.Frame;
                 if (mode == "survival")
                     Check(warned && triggered, "a scheduled Survival disaster displayed its warning and activated");
-                Check(result.phase is RoundPhase.Victory or RoundPhase.Results,
+                Check(result.phase == RoundPhase.Results,
                     $"live round reached {result.phase}, elapsed={result.elapsed:F1}s and winner={result.winner}");
+                var report = session.Modes.LatestReport;
+                Check(!string.IsNullOrWhiteSpace(result.winner) && report != null &&
+                    !string.IsNullOrWhiteSpace(report.Title) && report.Rows.Count > 0,
+                    "live results have a winner or draw and a populated match report");
             }
             else if (scope == "hazards" || scope == "material-hazards")
             {
