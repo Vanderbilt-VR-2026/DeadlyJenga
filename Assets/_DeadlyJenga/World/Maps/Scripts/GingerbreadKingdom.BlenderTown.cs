@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -244,12 +245,12 @@ namespace DeadlyJenga.CastlePrototype
             var piece = go.AddComponent<GingerbreadPiece>(); piece.rigid = rb;
             piece.art = new GameObject("Visual").transform; piece.art.SetParent(go.transform, false);
             for (int i = 0; i < all.Length; i++)
-                if (host[i] == index) AddParts(piece, all[i], all[i].p - spec.p, shapes, part.name == "GingerbreadPhysicsTown");
+                if (host[i] == index) AddParts(piece, all[i], all[i].p - spec.p, shapes, part.name);
             pieces.Add(rb);
             return piece;
         }
 
-        void AddParts(GingerbreadPiece piece, BodySpec spec, Vector3 shift, List<(Mesh mesh, int[] finishes)> shapes, bool townWindows)
+        void AddParts(GingerbreadPiece piece, BodySpec spec, Vector3 shift, List<(Mesh mesh, int[] finishes)> shapes, string partName)
         {
             var go = piece.gameObject;
             var material = spec.smoothBearingSeat ? WestBridgeSeat() : friction;
@@ -270,7 +271,11 @@ namespace DeadlyJenga.CastlePrototype
                 Shape(piece, col, material);
             }
             bool roof = spec.name.IndexOf("roof slab", StringComparison.OrdinalIgnoreCase) >= 0;
-            foreach (int v in spec.visuals) Art(piece.art, shapes[v], building: true, roof: roof, buildingName: townWindows ? spec.name : null).localPosition = shift;
+            bool landmark = partName != "GingerbreadPhysicsTown";
+            bool windows = partName != BigBenResource || spec.name.IndexOf("candy-cane shaft", StringComparison.OrdinalIgnoreCase) >= 0;
+            foreach (int v in spec.visuals)
+                Art(piece.art, shapes[v], building: true, roof: roof, buildingName: windows ? spec.name : null,
+                    landmark: landmark).localPosition = shift;
         }
 
         PhysicsMaterial WestBridgeSeat()
@@ -303,7 +308,7 @@ namespace DeadlyJenga.CastlePrototype
             Art(go.transform, shapes[spec.visual], snowbank: spec.name == "Rolling banks beneath the pine horizon");
         }
 
-        Transform Art(Transform owner, (Mesh mesh, int[] finishes) art, bool building = false, bool snowbank = false, bool roof = false, string buildingName = "")
+        Transform Art(Transform owner, (Mesh mesh, int[] finishes) art, bool building = false, bool snowbank = false, bool roof = false, string buildingName = "", bool landmark = false)
         {
             var go = new GameObject("Art"); go.transform.SetParent(owner, false);
             if (snowbank) ShapeSnowbanks(art.mesh);
@@ -322,7 +327,7 @@ namespace DeadlyJenga.CastlePrototype
                 else if (building && (finish == Pink || finish == Violet || finish == Red))
                     SmoothConfection(art.mesh, i);
                 else if (building && finish == Glow && buildingName != null)
-                    MapWindowPanes(art.mesh, i, buildingName);
+                    MapWindowPanes(art.mesh, i, buildingName, landmark);
                 else if (roof && finish == Cocoa) finish = RoofFinish;
                 mats[i] = finishes[Mathf.Clamp(finish, 0, finishes.Length - 1)];
             }
@@ -331,7 +336,7 @@ namespace DeadlyJenga.CastlePrototype
         }
 
         // Store one frame per connected pane so its display stays attached during a collapse.
-        static void MapWindowPanes(Mesh mesh, int slot, string buildingName)
+        static void MapWindowPanes(Mesh mesh, int slot, string buildingName, bool landmark)
         {
             var vertices = mesh.vertices;
             var triangles = mesh.GetTriangles(slot);
@@ -367,12 +372,35 @@ namespace DeadlyJenga.CastlePrototype
             if (uv.Count == 0) uv.AddRange(new Vector3[vertices.Length]);
             int seed = 17;
             foreach (char c in buildingName) seed = unchecked(seed * 31 + c);
-            foreach (int index in used)
+            foreach (var pane in used.GroupBy(index => Root(Key(index))))
             {
-                var box = bounds[Root(Key(index))];
+                var box = bounds[pane.Key];
                 if (box.size.y < .30f || Mathf.Max(box.size.x, box.size.z) < .25f) continue;
-                var point = vertices[index] - box.min;
-                float u = box.size.x > box.size.z ? point.x / box.size.x : point.z / box.size.z;
+                // The long axis of the actual glass works on rotated facades too.
+                Vector3 middle = Vector3.zero;
+                foreach (int index in pane) middle += vertices[index];
+                middle /= pane.Count();
+                float xx = 0, xz = 0, zz = 0;
+                foreach (int index in pane)
+                {
+                    var q = vertices[index] - middle;
+                    xx += q.x * q.x;
+                    xz += q.x * q.z;
+                    zz += q.z * q.z;
+                }
+                float angle = .5f * Mathf.Atan2(2 * xz, xx - zz);
+                var across = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
+                var normal = Vector3.Cross(across, Vector3.up);
+                float min = float.PositiveInfinity, max = float.NegativeInfinity, depth = 0;
+                foreach (int index in pane)
+                {
+                    var q = vertices[index] - middle;
+                    float width = Vector3.Dot(q, across);
+                    min = Mathf.Min(min, width);
+                    max = Mathf.Max(max, width);
+                    depth = Mathf.Max(depth, Mathf.Abs(Vector3.Dot(q, normal)));
+                }
+                if (max - min < .20f || (landmark && depth > .14f * (max - min))) continue;
                 var cell = Vector3Int.RoundToInt(box.center * 5);
                 uint pattern = (uint)(seed ^ cell.x * 73856093 ^ cell.y * 19349663 ^ cell.z * 83492791);
                 int display = 5 + (int)(pattern % 16);
@@ -383,7 +411,12 @@ namespace DeadlyJenga.CastlePrototype
                         buildingName.EndsWith("00428", StringComparison.Ordinal) ? 4 : 5 + (int)(pattern % 4);
                 else if (buildingName.StartsWith("North Star Post", StringComparison.Ordinal)) display = 17 + (int)(pattern % 4);
                 else if (buildingName.StartsWith("Lantern Lofts", StringComparison.Ordinal)) display = 13 + (int)(pattern % 4);
-                uv[index] = new Vector3(u, point.y / box.size.y, display);
+                if (landmark) display = 17 + (int)(pattern % 3);
+                foreach (int index in pane)
+                {
+                    float u = (Vector3.Dot(vertices[index] - middle, across) - min) / (max - min);
+                    uv[index] = new Vector3(u, (vertices[index].y - box.min.y) / box.size.y, display);
+                }
             }
             mesh.SetUVs(2, uv);
         }

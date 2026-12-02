@@ -436,46 +436,65 @@ namespace DeadlyJenga.DevTools.Editor
             bool driven = survivor.externallyDriven, suspended = survivor.InputSuspended;
             try
             {
-                int passed = 0;
                 var houses = routes.GroupBy(route => route.house).ToArray();
+                var blocks = map.GetComponentsInChildren<BoxCollider>();
                 survivor.externallyDriven = true;
                 survivor.InputDriver = null;
+                int streetPass = 0, eavePass = 0;
                 foreach (var house in houses)
                 {
-                    bool arrived = false;
-                    foreach (var route in house)
+                    foreach (bool street in new[] { false, true })
                     {
-                        var lip = map.transform.TransformPoint(route.landing);
-                        var normal = map.transform.TransformDirection(route.outward);
-                        var edge = map.transform.TransformPoint(route.eave);
-                        var start = edge + normal * (survivor.Capsule.radius + .18f) - Vector3.up * .93f;
-                        survivor.Place(start, Quaternion.LookRotation(-normal));
-                        survivor.InputSuspended = false;
-                        bool held = false, vaulted = false;
-                        float peak = start.y;
-                        string support = "";
-                        for (int step = 0; step < 260; step++)
+                        bool arrived = false;
+                        foreach (var route in house)
                         {
-                            survivor.Simulate(Vector2.up, false, .02f, !vaulted);
-                            var feet = survivor.transform.position;
-                            held |= survivor.Climbing;
-                            vaulted |= survivor.Vaulting;
-                            peak = Mathf.Max(peak, feet.y);
-                            if (!held || !survivor.Grounded || feet.y < lip.y - .24f ||
-                                !Physics.Raycast(feet + Vector3.up * .18f, Vector3.down, out var floor, .50f,
-                                    1 << Layers.Block, QueryTriggerInteraction.Ignore)) continue;
-                            support = floor.rigidbody ? floor.rigidbody.name : floor.collider.name;
-                            if (Vector3.Dot(feet - edge, -normal) < -.12f) continue;
-                            arrived = true;
-                            break;
+                            var intended = map.transform.TransformPoint(route.landing);
+                            var outward = map.transform.TransformDirection(route.outward);
+                            // Follow the settled roof host, including panels combined into a compound.
+                            var cap = blocks.Where(c => c.enabled && c.attachedRigidbody &&
+                                    ((Mathf.Abs(c.size.x - .82f) < .002f && Mathf.Abs(c.size.y - 1.14f) < .002f) ||
+                                     (Mathf.Abs(c.size.x - .87f) < .002f && Mathf.Abs(c.size.y - 1.82f) < .002f)))
+                                .Where(c => Vector3.Dot(c.transform.forward, outward) > .92f)
+                                .OrderBy(c => (c.transform.TransformPoint(new Vector3(0,c.size.y/2,c.size.z/2-.31f)) - intended).sqrMagnitude)
+                                .FirstOrDefault();
+                            if (!cap) continue;
+                            var normal = cap.transform.forward;
+                            var lip = cap.transform.TransformPoint(new Vector3(0, cap.size.y/2, cap.size.z/2));
+                            if (Vector3.Distance(lip - normal*.31f, intended) > 1.3f) continue;
+                            var start = lip + normal * (survivor.Capsule.radius + .04f);
+                            start.y = street ? map.transform.position.y + .16f : lip.y - 1.35f;
+                            survivor.Place(start, Quaternion.LookRotation(-normal));
+                            survivor.InputSuspended = false;
+                            bool held = false, vaulted = false;
+                            float peak = start.y;
+                            string support = "";
+                            for (int step = 0; step < (street ? 1250 : 370); step++)
+                            {
+                                survivor.Simulate(Vector2.up, false, .02f, !survivor.Vaulting);
+                                var feet = survivor.transform.position;
+                                held |= survivor.Climbing;
+                                vaulted |= survivor.Vaulting;
+                                peak = Mathf.Max(peak, feet.y);
+                                if (!held || !survivor.Grounded || feet.y < lip.y - .22f ||
+                                    !Physics.Raycast(feet + Vector3.up * .18f, Vector3.down, out var floor, .50f,
+                                        1 << Layers.Block, QueryTriggerInteraction.Ignore)) continue;
+                                support = floor.rigidbody ? floor.rigidbody.name : floor.collider.name;
+                                if (floor.rigidbody != cap.attachedRigidbody ||
+                                    Vector3.Dot(feet - lip, -normal) < .025f) continue;
+                                arrived = true;
+                                break;
+                            }
+                            Line($"{(street ? "STREETCLIMB" : "EAVE")} {house.Key} | {route.body} | landed={arrived}, grip={held}, vault={vaulted}, feet peak={peak:F2}, lip={lip.y:F2}, end={survivor.transform.position}, status={survivor.ActionStatus}, support={support}");
+                            if (arrived) break;
                         }
-                        Line($"EAVE {house.Key} | {route.body} | landed={arrived}, grip={held}, vault={vaulted}, feet peak={peak:F2}, lip={lip.y:F2}, end={survivor.transform.position}, support={support}");
-                        if (arrived) break;
+                        if (arrived && street) streetPass++;
+                        if (arrived && !street) eavePass++;
                     }
-                    if (arrived) passed++;
                     yield return null;
                 }
-                Check(passed == houses.Length && passed == 44, $"Side wall to supported rooftop with the real survivor motor on {passed}/{houses.Length} houses");
+                Line($"CLIMB TOTAL eave={eavePass}, street={streetPass}, addresses={houses.Length}");
+                Check(eavePass == 44 && streetPass == 44 && houses.Length == 44,
+                    $"Real survivor reaches the supported roof on {eavePass}/44 final eaves and {streetPass}/44 street-to-roof routes");
             }
             finally
             {
