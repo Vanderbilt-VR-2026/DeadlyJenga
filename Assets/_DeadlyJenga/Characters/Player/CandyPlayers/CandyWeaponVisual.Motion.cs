@@ -622,13 +622,22 @@ namespace DeadlyJenga.CandyPlayers
             for (int i = 0; i < 5; i++)
             {
                 var crystal = assembly.parent.Find(names[i + 2]);
-                float arrival = Ease(.38f + i * .065f, .54f + i * .065f, phase);
-                bool visible = reloading ? arrival > .001f : i < lit;
+                // The cell energizes each socket as it seats. Grow from the crystal's base.
+                float growth = reloading ? Ease(.62f + i * .047f, .77f + i * .047f, phase) : 1;
+                bool visible = reloading ? growth > .001f : i < lit;
                 crystal.gameObject.SetActive(visible);
                 crystal.localScale = Vector3.one;
-                crystal.localPosition = reloading && visible
-                    ? new Vector3((secondary ? -1 : 1) * (.035f + .012f * i), .18f, -.075f) * (1 - arrival)
-                    : Vector3.zero;
+                crystal.localPosition = Vector3.zero;
+                if (visible && growth < 1 && crystal.childCount > 0 &&
+                    crystal.GetChild(0).TryGetComponent<MeshFilter>(out var lens))
+                {
+                    var bounds = lens.sharedMesh.bounds;
+                    var basePoint = new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
+                    float width = Mathf.Lerp(.55f, 1, growth);
+                    var size = new Vector3(width, growth, width);
+                    crystal.localScale = size;
+                    crystal.localPosition = basePoint - Vector3.Scale(basePoint, size);
+                }
             }
             return true;
         }

@@ -1515,7 +1515,7 @@ namespace DeadlyJenga.DevTools.Editor
                         Check(feed,"Reload hardware exists: "+kind);
                         var seated=feed.localPosition;
                         state.rounds=0;
-                        state.reloadRemaining=spec.reloadSeconds*.96f;
+                        state.reloadRemaining=spec.reloadSeconds*.70f;
                         visual.Present(state,frame,true);
                         Check(Vector3.Distance(feed.localPosition,seated)>.025f,"Reload extracts ammo from the weapon: "+kind);
                         state.reloadRemaining=spec.reloadSeconds*.30f;
@@ -1566,6 +1566,12 @@ namespace DeadlyJenga.DevTools.Editor
                                 "Changing dominant hand keeps the crystal art on its correct hand");
                             state.leftHanded = !state.leftHanded;
                             visual.Present(state,frame,true);
+                            state.reloadRemaining=spec.reloadSeconds*(1 - .52f * .70f);
+                            visual.Present(state,frame,true);
+                            var risingCrystal = model.Find("Crystal 1");
+                            Check(risingCrystal.gameObject.activeSelf && risingCrystal.localScale.y > 0 &&
+                                risingCrystal.localScale.y < 1 && !model.Find("Crystal 5").gameObject.activeSelf,
+                                "New crystals grow through the sockets in sequence as the cell seats");
                             state.reloadRemaining=spec.reloadSeconds*.76f;
                             visual.Present(state,frame,true);
                             Check(feed.localPosition.sqrMagnitude>.001f&&pairedFeed.localPosition.sqrMagnitude<.001f,

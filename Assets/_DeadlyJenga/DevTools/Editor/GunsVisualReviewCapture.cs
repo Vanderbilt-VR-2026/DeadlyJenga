@@ -296,17 +296,14 @@ namespace DeadlyJenga.DevTools.Editor
                 Shoot(close, "Blaster-" + state + "-side.jpg");
             }
             yield return Shots("1-ready");
-            // Spent: two charged shots use up part of the charge.
+            // Use the same accepted attack entry point as the vent check.
             for (int shot = 0; shot < 2; shot++)
             {
-                held.RequestEquipmentTrigger(true, aim);
-                float release = Time.time + spec.charge + .1f;
-                while (Time.time < release) { held.RequestEquipmentTrigger(true, aim); yield return new WaitForSeconds(.05f); }
-                held.RequestEquipmentTrigger(false, aim);
-                // Picture the second shot straight away, before the heat cools again.
-                if (shot == 1) { yield return new WaitForSeconds(.12f); yield return Shots("2-spent"); }
-                else yield return new WaitForSeconds(Mathf.Max(.1f, spec.cooldown + .05f));
+                Check(runtime.RequestEquipmentAttack(aim), $"Partial-charge shot {shot + 1} fires");
+                if (shot == 0) yield return new WaitForSeconds(spec.cooldown + .04f);
             }
+            yield return new WaitForSeconds(.14f);
+            yield return Shots("2-spent");
             // Overheat: keep firing until the authoritative vent starts.
             float deadline = Time.time + 8;
             while (runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining <= 0 && Time.time < deadline)
