@@ -19,7 +19,7 @@ namespace DeadlyJenga.CastlePrototype
         static CrossProcessFrameEvidence holdProbe;
         static CrossProcessFrameEvidence admissionProbe;
         bool matchHold, admission, admissionEnded;
-        int Capacity => matchHold ? HoldCapacity : DefaultCapacity;
+        int Capacity => matchHold || admission ? HoldCapacity : DefaultCapacity;
         static readonly HashSet<string> Names = new HashSet<string>(StringComparer.Ordinal)
         {
             "Main Thread", "Render Thread", "GPU Frame Time", "CPU Main Thread Frame Time",
@@ -179,13 +179,13 @@ namespace DeadlyJenga.CastlePrototype
                 if (count == 0) return;
                 using var output = new StreamWriter(path);
                 output.Write(matchHold ? "observer_frame,utc_ms,match_wall_ms" : admission ?
-                    "observer_frame,utc_ms,admission_wall_ms,scene_build_index" : "observer_frame,utc_ms,lateupdate_wall_ms");
+                    "observer_frame,utc_ms,admission_wall_ms,scene_build_index,buffer_capacity" : "observer_frame,utc_ms,lateupdate_wall_ms");
                 foreach (var row in recorders) output.Write("," + row.name);
                 output.WriteLine();
                 for (int row = 0; row < count; row++)
                 {
                     output.Write(FormattableString.Invariant($"{frames[row]},{utc[row]},{wall[row]:F3}"));
-                    if(admission)output.Write(","+sceneIndices[row].ToString(CultureInfo.InvariantCulture));
+                    if(admission)output.Write(FormattableString.Invariant($",{sceneIndices[row]},{Capacity}"));
                     for (int i = 0; i < recorders.Count; i++)
                     {
                         output.Write(',');
