@@ -94,6 +94,16 @@ namespace DeadlyJenga.CandyArt
                 }
                 return;
             }
+            // Fire and outage own the materials on the authored submeshes while active.
+            if (!body.HasColor("_Color"))
+            {
+                if (currentSlots.Count < 3)
+                {
+                    while (currentSlots.Count < 3) currentSlots.Add(body);
+                    renderer.SetSharedMaterials(currentSlots);
+                }
+                return;
+            }
             if (!FastenerPalettes.TryGetValue(body, out var palette) || !palette[1] || !palette[2])
             {
                 Material Tint(string suffix, float fraction, float smoothness)
@@ -101,7 +111,7 @@ namespace DeadlyJenga.CandyArt
                     var material = new Material(body) { name = body.name + suffix, hideFlags = HideFlags.HideAndDontSave };
                     var color = body.color;
                     material.color = new Color(color.r * fraction, color.g * fraction, color.b * fraction, color.a);
-                    material.SetFloat("_Smoothness", smoothness);
+                    if (material.HasFloat("_Smoothness")) material.SetFloat("_Smoothness", smoothness);
                     return material;
                 }
                 palette = new[] { body, Tint(" candy stud", .72f, .94f), Tint(" recessed seat", .43f, .74f) };

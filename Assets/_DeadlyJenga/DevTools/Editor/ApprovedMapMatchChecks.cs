@@ -30,6 +30,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunNewMaps() => Start("mode-twin-caldera", "mode-gingerbread-kingdom", "mode-shrine-city");
         public static void RunModeExamples() => Start("mode-twin-caldera:survival", "mode-shrine-city:hill");
         public static void RunFinalGaps() => Start("mode-gingerbread-kingdom::move", "mode-walled-castle::hazards");
+        public static void RunPileupMaterialHazards() => Start("block-spires::material-hazards");
         public static void RunNeedlefrost() => Start("mode-needlefrost-keep");
 
         static void Start(params string[] maps)
@@ -223,11 +224,13 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(result.phase is RoundPhase.Victory or RoundPhase.Results,
                     $"live round reached {result.phase}, elapsed={result.elapsed:F1}s and winner={result.winner}");
             }
-            else if (scope == "hazards")
+            else if (scope == "hazards" || scope == "material-hazards")
             {
-                var pending = new[] { "AcidRain", "Fire", "AntiGravity", "Kraken", "PowerOutage", "Vampire" };
+                var pending = scope == "material-hazards"
+                    ? new[] { "Fire", "PowerOutage" }
+                    : new[] { "AcidRain", "Fire", "AntiGravity", "Kraken", "PowerOutage", "Vampire" };
                 var hazards = DemoDisasters.Prefabs.Where(prefab => pending.Contains(prefab.name)).ToArray();
-                Check(hazards.Length == pending.Length, "remaining Walled Castle hazard entries are available");
+                Check(hazards.Length == pending.Length, "requested hazard entries are available");
                 foreach (var prefab in hazards)
                     yield return ExerciseHazard(session, world, player, prefab);
             }
