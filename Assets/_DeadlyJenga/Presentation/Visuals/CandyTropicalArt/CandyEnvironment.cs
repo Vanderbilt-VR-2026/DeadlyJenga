@@ -28,6 +28,7 @@ namespace DeadlyJenga.CandyArt
             tycoonSkySource = source;
             tycoonSky = new Material(source) { name = "Tycoon soft coastal daylight" };
             tycoonSky.SetFloat("_CoastDay", 0);
+            tycoonSky.SetFloat("_CoastalMountains", 1);
             tycoonSky.SetColor("_Zenith", new Color(.38f,.60f,.74f));
             tycoonSky.SetColor("_Horizon", new Color(.62f,.74f,.80f));
             tycoonSky.SetFloat("_CloudCover", .12f);

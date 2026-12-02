@@ -232,6 +232,13 @@ namespace DeadlyJenga.DevTools.Editor
             yield return null;
             Capture(world, "16-Summit-arrival", new Vector3(-8.9f,61.65f,-4.2f), new Vector3(0,66.3f,7.25f), 22);
 
+            yield return null;
+            Capture(world, "17-Summit-twin-spires", new Vector3(-8.9f,61.65f,-4.2f), new Vector3(-470,37,-140), 27);
+            yield return null;
+            Capture(world, "18-Boardwalk-sea-arch", new Vector3(-18.5f,8.65f,-31), new Vector3(18,18,-470), 25);
+            yield return null;
+            Capture(world, "19-Palm-keys", new Vector3(30,9,2), new Vector3(390,12,42), 26);
+
             // Idle: nothing releases, nothing spills.
             var rest = bodies.Select(b => b.position).ToArray();
             yield return Wait(8);
