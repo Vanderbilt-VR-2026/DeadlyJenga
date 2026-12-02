@@ -149,7 +149,7 @@ Shader "DeadlyJenga/Sphinx Junction/Painted masonry"
      if (all(abs(i.c * 255.0 - float3(242, 214, 168)) < 1.5))
      {
          float3 reflected = reflect(-GetWorldSpaceNormalizeViewDir(i.w), normal);
-         float3 localRay = normalize(mul((float3x3)_JunctionWorldToMap, reflected));
+         float3 localRay = JunctionSkyRay(i.w, reflected);
          float3 reflection = JunctionPanorama(TEXTURE2D_ARGS(_JunctionGlassPanorama,sampler_JunctionGlassPanorama),localRay,2);
          light = light*.14 + float3(.64,.34,.14) + reflection*(.26+.50*grazing);
      }

@@ -94,7 +94,7 @@ namespace DeadlyJenga.CandyArt
             Mesa(-88,123,25,14,25,2); Mesa(-64,130,8,8,15,8); Mesa(-109,110,7,8,21,4);
             Mesa(-119,90,4,6,11,6); Mesa(139,20,22,13,19,9); Mesa(134,42,8,6,13,3);
             Mesa(-108,-96,18,11,19,7); Mesa(-121,-83,6,6,16,2);
-            Pyramid(49,146,15,24,15); Pyramid(72,144,8,13,-13);
+            Pyramid(22,146,15,24,15); Pyramid(43,151,8,13,-13);
             Pyramid(-76,-123,13,21,32); Pyramid(-56,-130,6.5f,10,-18);
 
             mesh = new Mesh { name = "Egyptian Cowboy middle-distance silhouettes" };

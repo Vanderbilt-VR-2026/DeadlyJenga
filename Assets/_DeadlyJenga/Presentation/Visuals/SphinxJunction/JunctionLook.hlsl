@@ -9,6 +9,18 @@ float4x4 _JunctionWorldToMap;   // world to map space, set every frame by Juncti
 // Map space (Unity metres) to the Blender frame the art was made in (x and height are larger there).
 float3 JunctionToBlender(float3 m) { return float3(m.x * 1.103, m.z, m.y * 1.142 - .16); }
 
+float3 JunctionSkyRay(float3 originWS, float3 directionWS)
+{
+    float3 direction=normalize(mul((float3x3)_JunctionWorldToMap,directionWS));
+    float3 eye=mul(_JunctionWorldToMap,float4(originWS,1)).xyz;
+    // The far desert lies beyond the freestanding ridges. The higher clouds
+    // keep their direction as the player crosses the island.
+    float along=dot(eye,direction);
+    float travel=-along+sqrt(max(1,along*along+290.0*290.0-dot(eye,eye)));
+    float3 horizon=normalize(eye+direction*travel);
+    return normalize(lerp(horizon,direction,smoothstep(.12,.58,direction.y)));
+}
+
 float3 JunctionPanorama(TEXTURE2D_PARAM(painting, paintingSampler), float3 direction, float mip)
 {
     float latitude = asin(clamp(direction.y, -.99999, .99999));

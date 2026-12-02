@@ -13,8 +13,8 @@ Shader "DeadlyJenga/Sphinx Junction/Canyon sunset" {
  half4 frag(V i):SV_Target
  {
   UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
-  float3 direction=normalize(mul((float3x3)_JunctionWorldToMap,i.d));
-  return half4(JunctionPanorama(TEXTURE2D_ARGS(_MainTex,sampler_MainTex),direction,0),1);
+  float3 skyRay=JunctionSkyRay(GetCameraPositionWS(),i.d);
+  return half4(JunctionPanorama(TEXTURE2D_ARGS(_MainTex,sampler_MainTex),skyRay,0),1);
  }
  ENDHLSL
  }}}

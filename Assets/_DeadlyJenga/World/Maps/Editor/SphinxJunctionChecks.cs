@@ -128,7 +128,11 @@ namespace DeadlyJenga.CastlePrototype.Editor
                             Matched("B1-overview-intact",new(.9066f,49.177f,-116),new(.9066f,9.772f,3),33.398f);
                             Matched("C8-horizon",new(-1,3.46f,-22.9f),new(-65,7,-75),65f);
                             Matched("Sky-rail-overlook",new(-18,12.6f,19),new(-67,18,140),55);
-                            Matched("Sky-pyramid-summit",new(33,28,19),new(48,14,146),56);
+                            var probe = map.transform.TransformPoint(new Vector3(32,64,26));
+                            if (!Physics.Raycast(probe,-map.transform.up,out var terrace,80,1<<Layers.Block,QueryTriggerInteraction.Ignore))
+                                throw new InvalidOperationException("No bearing at the upper pyramid camera");
+                            var terraceEye = map.transform.InverseTransformPoint(terrace.point) + Vector3.up*1.55f;
+                            Matched("Sky-pyramid-summit",terraceEye,new(24,14,146),56);
                             Matched("Sky-open-desert",new(20,4,-20),new(96,10,-109),60);
                             Finish();
                             return;
