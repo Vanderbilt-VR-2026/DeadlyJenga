@@ -13,6 +13,7 @@ namespace DeadlyJenga.DevTools.Editor
     public static partial class BlockSpiresChecks
     {
         const string StandardMapId = "block-spires";
+        const string StandardMapTitle = "Pileup";
         const string ClassicMapId = "block-spires-classic";
 
         static IEnumerator Flatten(IEnumerator scenario)
@@ -69,8 +70,8 @@ namespace DeadlyJenga.DevTools.Editor
             if (!lobby.SelectMode("demo")) throw new InvalidOperationException("Lobby rejected Demo");
             yield return WaitFor(() => room.ModeIndex == demo, 10, "Demo selection");
             SelectApprovedBlockSpires(lobby);
-            yield return WaitFor(() => room.MapIndex == mapIndex && lobby.MapTitle == "Block Spires", 10,
-                "Play Approved Block Spires selection");
+            yield return WaitFor(() => room.MapIndex == mapIndex && lobby.MapTitle == StandardMapTitle, 10,
+                "Play Approved Pileup selection");
             var setup = room.Setup;
             setup.population = 1;
             setup.hands = 0;
@@ -92,7 +93,7 @@ namespace DeadlyJenga.DevTools.Editor
             session.SurvivorBots.Clear();
             session.HandBots.Clear();
             Check(MatchChoices.MapId == StandardMapId && map.gameObject.scene.name == "Game",
-                "The normal Play Approved Block Spires row launched Twin Island in Game.unity");
+                "The normal Play Approved Pileup row launched Twin Island in Game.unity");
             string savedLayout = map.SaveLayout();
             int revision = map.Revision;
             Check(savedLayout.Contains(BlockSpiresTwinLayout.Preset) &&
@@ -212,7 +213,7 @@ namespace DeadlyJenga.DevTools.Editor
             var type = typeof(IslandLobbyView);
             type.GetMethod("OpenPicker", flags).Invoke(view, new object[] { "maps" });
             var approved = (List<LobbyOption>)type.GetMethod("GetActiveSectionMaps", flags).Invoke(view, null);
-            int index = approved.FindIndex(map => map.id == StandardMapId && map.title == "Pileup" && map.available);
+            int index = approved.FindIndex(map => map.id == StandardMapId && map.title == StandardMapTitle && map.available);
             if (index < 0) throw new InvalidOperationException("Pileup is missing from the Play Approved browser");
             var expectedApproved = new[]
             {
@@ -224,7 +225,7 @@ namespace DeadlyJenga.DevTools.Editor
             var renamedMaps = new[]
             {
                 (Id: "castle", Title: "Cargo"),
-                (Id: StandardMapId, Title: "Pileup"),
+                (Id: StandardMapId, Title: StandardMapTitle),
                 (Id: "tidal-circuit", Title: "Obstacle Circuit"),
                 (Id: "mode-tycoon", Title: "Waterpark"),
                 (Id: "mode-needlefrost-keep", Title: "Ice Castle"),
