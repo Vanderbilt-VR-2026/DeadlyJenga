@@ -235,6 +235,18 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     yield return DenseWavePerformance.SampleTimings(Report, "bushido-survival-editor", 12, world.Blocks);
                     Note($"Profile complete at elapsed={session.Modes.Frame.elapsed:F2}s, bodies={world.Blocks.Count}");
+                    var proxyGroups = Object.FindObjectsByType<CastleSurfaceGroup>(FindObjectsSortMode.None);
+                    float widest = 0;
+                    foreach (var group in proxyGroups)
+                    {
+                        var root = group.transform;
+                        if (root.childCount == 0) continue;
+                        var spread = new Bounds(root.GetChild(0).position, Vector3.zero);
+                        for (int child = 1; child < root.childCount; child++)
+                            spread.Encapsulate(root.GetChild(child).position);
+                        widest = Mathf.Max(widest, spread.size.magnitude);
+                    }
+                    Note($"Traversal proxy groups={proxyGroups.Length}, widest member-position span={widest:F2}m");
                 }
                 if (mode == "hill")
                     Check(bounds.Contains(session.Modes.Frame.hill), "King of the Hill objective is within the live arena");

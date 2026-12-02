@@ -470,9 +470,13 @@ namespace DeadlyJenga.CastlePrototype
                     ShrineCityLayout.BuildGround(generatedRoot, shrineMudMaterial ? shrineMudMaterial : keepMaterial);
                 }
             }
+            bool placeBeforeAwake = Application.isPlaying && settings.layoutPreset == ShrineCityLayout.Preset;
             foreach (var p in layout)
             {
-                var go = Instantiate(blockPrefab, generatedRoot);
+                // Bushido's traversal proxy groups choose their spatial cell in Awake.
+                var go = placeBeforeAwake
+                    ? Instantiate(blockPrefab, generatedRoot.TransformPoint(p.Position), generatedRoot.rotation * p.Rotation, generatedRoot)
+                    : Instantiate(blockPrefab, generatedRoot);
                 go.name = $"{p.Section}_Course{p.Course:00}_Block{Bodies.Count:000}";
                 go.transform.localPosition = p.Position;
                 go.transform.localRotation = p.Rotation;
