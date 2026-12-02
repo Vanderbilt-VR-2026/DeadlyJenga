@@ -145,7 +145,15 @@ namespace DeadlyJenga.CandyAudio
                     if(v.source.isPlaying&&v.gain>.02f){v.target=0;v.requestedAt=Time.unscaledTime;return;}
                     v.source.Stop();v.cue=null;
                 }
-                foreach(var v in voices)if(v.looping&&v.reserved==local&&!v.source.isPlaying){selected=v;break;}
+                if (IsMatchMusic(sound))
+                    foreach (var v in voices)
+                        if (v.looping && v.owner == id && v.cue != null && IsMatchMusic(v.cue.sound))
+                        {
+                            selected = v;
+                            break;
+                        }
+                if (selected == null)
+                    foreach(var v in voices)if(v.looping&&v.reserved==local&&!v.source.isPlaying){selected=v;break;}
                 if(selected==null)
                 {
                     // Contact friction is more informative than another distant
@@ -155,7 +163,7 @@ namespace DeadlyJenga.CandyAudio
                     if(selected==null)return;
                 }
                 if(!Prepare(selected,cue,owner.position,local,pitch))return;
-                selected.owner=id;selected.follow=owner;selected.gain=0;selected.source.volume=0;selected.source.loop=true;selected.source.time=Random.Range(0,Mathf.Max(0,selected.source.clip.length-.05f));selected.source.Play();
+                selected.owner=id;selected.follow=owner;selected.gain=0;selected.source.volume=0;selected.source.loop=true;selected.source.time=sound == CandySound.WaterparkMusic ? 0f : Random.Range(0,Mathf.Max(0,selected.source.clip.length-.05f));selected.source.Play();
 #if UNITY_EDITOR
                 SoundPlayed?.Invoke(cue.sound,selected.source.clip);
 #endif
@@ -163,6 +171,7 @@ namespace DeadlyJenga.CandyAudio
             selected.target=Mathf.Clamp01(intensity);selected.requestedAt=Time.unscaledTime;
             selected.source.pitch=Mathf.Clamp(pitch,.65f,1.5f);selected.muffling=Mathf.Clamp01(muffling);
         }
+        static bool IsMatchMusic(CandySound sound) => sound == CandySound.Music || sound == CandySound.WaterparkMusic;
         internal void MakeRoomForFeedback()=>duckUntil=Time.unscaledTime+.22f;
 
         float Importance(float gain,CandyAudioCue cue,int priority)
@@ -196,7 +205,7 @@ namespace DeadlyJenga.CandyAudio
                 // Stop can reach the audio thread after this frame; a released
                 // voice must not be mixed using the cue that was just cleared.
                 if(voice.cue==null){if(voice.source.isPlaying)voice.source.Stop();continue;}
-                if((CandyHomeMusic.Active||CandyLobbyMusic.Active)&&voice.cue.sound==CandySound.Music){voice.source.Stop();voice.cue=null;continue;}
+                if((CandyHomeMusic.Active||CandyLobbyMusic.Active)&&IsMatchMusic(voice.cue.sound)){voice.source.Stop();voice.cue=null;continue;}
                 if(!voice.source.isPlaying)continue;
                 if(voice.looping)
                 {

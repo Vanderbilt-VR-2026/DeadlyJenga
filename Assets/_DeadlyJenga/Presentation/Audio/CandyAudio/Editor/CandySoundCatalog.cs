@@ -157,6 +157,7 @@ namespace DeadlyJenga.CandyAudio.Editor
             if (s.StartsWith("Footstep") || s.StartsWith("Land") || s == "Jump" || s == "FallWind" || s == "PlayerSplash") return "Player / Movement";
             if (s.StartsWith("Player") || s.StartsWith("Health") || s.Contains("Death")) return "Player / Health and death";
             if (s.StartsWith("Beam") || s.StartsWith("Spawn") || s.StartsWith("Respawn") || s == "LobbyLaunch") return "Player / Travel and spawning";
+            if (sound == CandySound.WaterparkMusic) return "Music / Match";
             if (s.StartsWith("Waterpark")) return "Map ambience / Waterpark";
             if (s == "BeachWind" || s == "Surf") return "Map ambience / Ocean";
             if (s == "Music") return "Music / Match";
@@ -189,6 +190,7 @@ namespace DeadlyJenga.CandyAudio.Editor
                 CandySound.GripWarning => "Legacy grip-warning cue, also used by hand-look audio styling. Current player stamina warnings use Stamina Low/Empty/Usable; see linked callers.",
                 CandySound.HandFlight => "Giant hand movement speed exceeds 0.5 m/s; loop gain and pitch increase with speed.",
                 CandySound.BeachWind => "Ambient loop follows the listener. Height and exposure increase wind; shelter reduces and muffles it.",
+                CandySound.WaterparkMusic => "Switchback Social plays from the opening and loops during Waterpark matches.",
                 CandySound.WaterparkTipBell => "A two-note bell sounds as the summit bucket begins to tip.",
                 CandySound.WaterparkLatch => "A hollow latch catches when the bucket swings back upright.",
                 CandySound.WaterparkWheelStop => "The wheel inlet loses supply and its ratchet chatters to a stop.",

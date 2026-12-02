@@ -7,7 +7,7 @@ namespace DeadlyJenga.CandyAudio
     public enum CandySound
     {
         WaterparkRiver=490, WaterparkWheel=491, WaterparkBucket=492,
-        WaterparkTipBell=493, WaterparkLatch=494, WaterparkWheelStop=495, WaterparkBreach=496,
+        WaterparkTipBell=493, WaterparkLatch=494, WaterparkWheelStop=495, WaterparkBreach=496, WaterparkMusic=497,
         BlockTap=0,BlockHit,BlockSmash,BlockScrape,StructureLean,BlockSplash,PlayerSplash,
         RubberSlide,RubberTouch,FootstepCandy,FootstepSand,Jump,LandSoft,LandHard,VaultGrunt,ClimbGrunt,ClimbPlant,ClimbRelease,
         FallWind,BeachWind,HandFlight,Surf,Music,Spawn,Respawn,UiClick,GripWarning,
