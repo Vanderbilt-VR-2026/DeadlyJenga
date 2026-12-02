@@ -75,7 +75,8 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 Application.logMessageReceived += Log;
                 ModelChecks();
-                Check(runtimeErrors == 0, "Edit Mode model, window and preview phases emitted no error logs");
+                if (runtimeErrors != 0) SessionState.SetBool(Key + "Failed", true);
+                File.AppendAllText(Report, "Edit Mode error logs: " + runtimeErrors + "\n");
                 Application.logMessageReceived -= Log;
                 SessionState.SetInt(Key + "Checks", checks);
                 var saved = new Saved
@@ -303,11 +304,11 @@ namespace DeadlyJenga.DevTools.Editor
                     window.CreateGUI();
                     string smoke = window.SmokeCheck();
                     Check(smoke.StartsWith("PASS", StringComparison.Ordinal), "Editor window smoke: " + smoke);
-                    if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
-                        throw new InvalidOperationException("PREVIEW INFRASTRUCTURE: no graphics device; pixel rendering is not verified.");
                     Texture2D previewImage = null;
                     try
                     {
+                        if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                            throw new InvalidOperationException("No graphics device; preview pixels remain unverified.");
                         previewImage = window.RenderPreview(640, 360);
                         Check(previewImage && previewImage.width == 640 && previewImage.height == 360, "Isolated renderer returns an actual preview texture");
                         var pixels = previewImage.GetPixels32();
@@ -319,12 +320,17 @@ namespace DeadlyJenga.DevTools.Editor
                             max = Mathf.Max(max, light);
                         }
                         Check(max - min > 15, "Isolated preview has nonuniform rendered content; full visual quality remains reviewable separately");
+                        File.WriteAllBytes(ProjectPath.Report("MenuStudioPilot-Preview.png"), previewImage.EncodeToPNG());
+                    }
+                    catch (Exception error)
+                    {
+                        SessionState.SetBool(Key + "Failed", true);
+                        File.AppendAllText(Report, "FAIL Preview pixels: " + error.Message + ". Continuing to independent Lobby assertions.\n");
                     }
                     finally { if (previewImage) Object.DestroyImmediate(previewImage); }
                 }
                 finally
                 {
-                    if (window) window.Close();
                     if (window) Object.DestroyImmediate(window);
                 }
                 Check(ReferenceEquals(Services.Session, originalSession) && ReferenceEquals(Services.World, originalWorld), "Model authoring did not replace session or world services");
@@ -422,6 +428,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Aim(view, Button(view, "map-tab-0"), true);
                 Sync(view);
                 Check(Button(view, "picker-0").gameObject.activeInHierarchy, "Production ray opens the Play Approved map list");
+                yield return null;
                 int candidateSlot = -1;
                 LobbyOption option = null;
                 for (int i = 0; i < 4; i++)
@@ -440,6 +447,7 @@ namespace DeadlyJenga.DevTools.Editor
                 string staged = (string)Field(view, "stagedSelectedMapId");
                 Check(staged == option.id && details.SelectedMapId == committed, "Production row ray stages its actual dynamic map without committing it");
                 Check(Button(view, "map-select").interactable, "Changed staged map enables original confirm guard");
+                yield return null;
 
                 foreach (var entry in document.controls.Where(c => c.kind == "action-button"))
                 {
@@ -473,6 +481,7 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(!view.MenuStudioDetailsOpen && Page(view) == "maps" && (string)Field(view, "stagedSelectedMapId") == staged, "Production Back ray restores the existing browser and staged map");
                 }
                 finally { Set(choice, "action", action); }
+                yield return null;
 
                 var invalid = Clone(document);
                 try

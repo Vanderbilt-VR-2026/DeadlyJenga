@@ -311,7 +311,8 @@ namespace DeadlyJenga.DevTools.Editor
             renderer.camera.orthographicSize = previewWorldHeight * .5f;
             if (Event.current.type == EventType.Repaint)
             {
-                renderer.BeginPreview(rect, GUIStyle.none); renderer.Render(true, false);
+                renderer.BeginPreview(rect, GUIStyle.none);
+                PreparePreviewFrame(); renderer.Render(true, false);
                 GUI.DrawTexture(rect, renderer.EndPreview(), ScaleMode.ScaleToFit, false);
             }
             if (document.Validate().Count > 0)
@@ -387,8 +388,47 @@ namespace DeadlyJenga.DevTools.Editor
             if (previewDirty || renderer == null) BuildPreview();
             if (renderer == null) throw new InvalidOperationException("Preview unavailable: " + previewError);
             renderer.camera.orthographicSize = previewWorldHeight * .5f;
-            renderer.BeginStaticPreview(new Rect(0, 0, width, height)); renderer.Render(true, false);
+            renderer.BeginStaticPreview(new Rect(0, 0, width, height));
+            PreparePreviewFrame(); renderer.Render(true, false);
             return renderer.EndStaticPreview();
+        }
+
+        void PreparePreviewFrame()
+        {
+            var camera = renderer.camera;
+            var target = camera.targetTexture;
+            if (!target || !previewRoot) throw new InvalidOperationException("The isolated preview target is missing.");
+            camera.pixelRect = new Rect(0, 0, target.width, target.height);
+            camera.aspect = target.width / (float)target.height;
+            camera.orthographicSize = previewWorldHeight * .5f;
+            var rootRect = (RectTransform)previewRoot.transform;
+            UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(rootRect);
+            foreach (var graphic in previewRoot.GetComponentsInChildren<UnityEngine.UI.Graphic>(false))
+            {
+                graphic.rectTransform.ForceUpdateRectTransforms();
+                graphic.SetAllDirty();
+            }
+            Canvas.ForceUpdateCanvases();
+            foreach (var graphic in previewRoot.GetComponentsInChildren<UnityEngine.UI.Graphic>(false))
+            {
+                graphic.canvasRenderer.cull = false;
+                graphic.Rebuild(UnityEngine.UI.CanvasUpdate.PreRender);
+            }
+            Canvas.ForceUpdateCanvases();
+        }
+
+        public string PreviewDiagnostics()
+        {
+            if (!previewRoot || renderer == null) return "No isolated preview hierarchy.";
+            var graphics = previewRoot.GetComponentsInChildren<UnityEngine.UI.Graphic>(false);
+            int vertices = 0;
+            foreach (var graphic in graphics)
+            {
+                var mesh = graphic.canvasRenderer.GetMesh();
+                if (mesh) vertices += mesh.vertexCount;
+            }
+            var camera = renderer.camera;
+            return "scene=" + previewRoot.scene.name + "; camera=" + camera.cameraType + "; pixels=" + camera.pixelWidth + "x" + camera.pixelHeight + "; graphics=" + graphics.Length + "; vertices=" + vertices;
         }
     }
 }
