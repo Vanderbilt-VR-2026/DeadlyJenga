@@ -117,6 +117,15 @@ namespace DeadlyJenga.Modes
             public void BeginSample()
             {
                 hazards.Clear(); mysteries.Clear(); hostileCache.Clear(); enemyCache.Clear(); visibleHostiles.Clear();
+                escortThreats.Clear();
+                activeCarriers.Clear();
+                if (owner.Rules.mode == GameModeKind.CaptureFlag)
+                    foreach (var flag in Sim.Flags)
+                    {
+                        var carrier = Sim.Find(flag.carrier);
+                        if (carrier != null && carrier.present && carrier.frame.alive && !carrier.frame.dying)
+                            activeCarriers.Add(carrier.frame);
+                    }
                 combatants.Clear(); infectedCombatants.Clear(); survivorCombatants.Clear(); livingSurvivors = 0;
                 foreach (var p in Sim.CombatParticipants)
                 {
@@ -280,6 +289,20 @@ namespace DeadlyJenga.Modes
                 bool playerCompetition = teamMode || infection || owner.Rules.mode is GameModeKind.KingOfHill or GameModeKind.Ninja;
                 var opponents = infection || predator ? (infected ? survivorCombatants : infectedCombatants) :
                     evadePredators ? infectedCombatants : combatants;
+                protectedCarriers.Clear();
+                foreach (var carrier in activeCarriers)
+                    if (carrier.id != actor.id && carrier.team == actor.team &&
+                        (carrier.position - actor.position).sqrMagnitude < 64)
+                        protectedCarriers.Add(carrier);
+                List<BotDirectorTarget> defendersTargets = null;
+                if (protectedCarriers.Count > 0)
+                {
+                    int slot = escortThreats.Count;
+                    if (slot == escortLists.Count) escortLists.Add(new List<BotDirectorTarget>(9));
+                    defendersTargets = escortLists[slot];
+                    defendersTargets.Clear();
+                    escortThreats.Add(actor.id, defendersTargets);
+                }
                 foreach (var p in opponents)
                 {
                     if (p == self) continue;
@@ -304,6 +327,16 @@ namespace DeadlyJenga.Modes
                     if (!predator && visible)
                         utility += ModeBotTactics.OpponentRoleBonus(playerCompetition, IsEnemy(p.frame.id), visible);
                     var candidate=new BotObjective { id = p.frame.id, position = point, subject = body, priority=utility };
+                    if (defendersTargets != null && visible && body)
+                    {
+                        float urgency = -1;
+                        foreach (var carrier in protectedCarriers)
+                            urgency = Mathf.Max(urgency, ModeBotTactics.EscortThreatUrgency(actor.position,
+                                carrier.position, carrier.health, point));
+                        if (urgency >= 0)
+                            Rank(defendersTargets, new BotDirectorTarget { id = candidate.id, position = point,
+                                subject = body, utility = utility + urgency * 2 }, 8);
+                    }
                     int at=0;while(at<results.Count&&(results[at].priority>utility||results[at].priority==utility&&string.CompareOrdinal(results[at].id,candidate.id)<0))at++;
                     if(at<24){results.Insert(at,candidate);if(results.Count>24)results.RemoveAt(24);}
                 }

@@ -72,6 +72,10 @@ namespace DeadlyJenga.Modes
             readonly List<Vector3> threats=new List<Vector3>();
             readonly List<BotObjective> knownHostiles=new List<BotObjective>();
             readonly List<BotDirectorTarget> ranked=new List<BotDirectorTarget>(16);
+            readonly List<MatchPlayerFrame> protectedCarriers=new();
+            readonly List<MatchPlayerFrame> activeCarriers=new();
+            readonly List<List<BotDirectorTarget>> escortLists=new();
+            readonly Dictionary<string,List<BotDirectorTarget>> escortThreats=new();
             readonly Dictionary<string,(BotDirectorTarget target,float until)> escapes=new Dictionary<string,(BotDirectorTarget,float)>();
             static readonly string[] tacticQueries={"hill-threats","block-threats","home-threats","escort-threats","close-threats","owned-blocks","escape-routes","unarmed-escape-routes","regroup","patrol","mystery-refuge"};
             static readonly string[] tacticConditions={"threat-near","needs-retreat","visited","target-infected","target-revived","body-reported","sheriff-promoted","block-refreshed"};
@@ -163,7 +167,16 @@ namespace DeadlyJenga.Modes
                             if(results.Count>=12)break;
                         }
                         return;
-                    case "hill-threats": case "block-threats": case "home-threats": case "escort-threats":
+                    case "escort-threats":
+                        if (!owner.RulesFor(actor.body).punchEnabled) return;
+                        if (!hostileCache.ContainsKey(actor.id))
+                        {
+                            knownHostiles.Clear();
+                            Hostiles(actor,knownHostiles);
+                        }
+                        if (escortThreats.TryGetValue(actor.id,out var threats)) results.AddRange(threats);
+                        return;
+                    case "hill-threats": case "block-threats": case "home-threats":
                         if(!owner.RulesFor(actor.body).punchEnabled)return;
                         var home = name == "home-threats" ? Own(actor.team) : null;
                         if (name == "home-threats" && (home == null || Vector3.Distance(actor.position, home.home) >= 10)) return;
@@ -173,7 +186,7 @@ namespace DeadlyJenga.Modes
                         ranked.Clear();
                         foreach (var hostile in knownHostiles)
                         {
-                            if (!hostile.subject || name != "escort-threats" && (hostile.position - actor.position).sqrMagnitude > 100) continue;
+                            if (!hostile.subject || (hostile.position - actor.position).sqrMagnitude > 100) continue;
 
                             float urgency;
                             switch (name)
@@ -188,24 +201,12 @@ namespace DeadlyJenga.Modes
                                     if (homeDistance >= 8) continue;
                                     urgency = 1 - homeDistance / 8;
                                     break;
-                                case "block-threats":
+                                default: // block-threats
                                     int block = Sim.Find(hostile.id)?.frame.standingBlock ?? -1;
                                     if (block < 0) continue;
                                     bool sharedBlock = defender?.frame.standingBlock == block;
                                     if (!sharedBlock && Sim.OwnerOf(block) != actor.team) continue;
                                     urgency = sharedBlock ? 1 : .4f;
-                                    break;
-                                default: // An escort checks opponents in relation to the carrier they can protect.
-                                    urgency = -1;
-                                    foreach (var flag in Sim.Flags)
-                                    {
-                                        var carrier = Sim.Find(flag.carrier);
-                                        if (carrier == null || !carrier.present || !carrier.frame.alive || carrier.frame.dying ||
-                                            carrier.frame.team != actor.team || carrier.frame.id == actor.id) continue;
-                                        urgency = Mathf.Max(urgency, ModeBotTactics.EscortThreatUrgency(actor.position,
-                                            carrier.frame.position, carrier.frame.health, hostile.position));
-                                    }
-                                    if (urgency < 0) continue;
                                     break;
                             }
                             Rank(new BotDirectorTarget { id = hostile.id, position = hostile.position,
@@ -278,6 +279,8 @@ namespace DeadlyJenga.Modes
                 if(ranked.Count>0){escapes[actor.id]=(ranked[0],Time.time+4);results.Add(ranked[0]);}
             }
             void Rank(BotDirectorTarget item,int limit)
+                => Rank(ranked,item,limit);
+            static void Rank(List<BotDirectorTarget> ranked,BotDirectorTarget item,int limit)
             {
                 foreach(var existing in ranked)if(existing.id==item.id)return;
                 int at=0;while(at<ranked.Count&&ranked[at].utility>=item.utility)at++;
