@@ -23,7 +23,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static ApprovedMapMatchChecks() => EditorApplication.playModeStateChanged += OnState;
 
-        public static void RunStructures() => Start("mode-castle-catwalks", "block-spires", "tidal-circuit");
+        public static void RunStructures() => Start("castle", "block-spires", "tidal-circuit");
         public static void RunTraversalFollowups() => Start("tidal-circuit::move", "mode-twin-caldera::move", "mode-gingerbread-kingdom::move");
         public static void RunIslands() => Start("fossil-basin", "mode-tycoon", "mode-walled-castle");
         public static void RunWalledCastle() => Start("mode-walled-castle");
