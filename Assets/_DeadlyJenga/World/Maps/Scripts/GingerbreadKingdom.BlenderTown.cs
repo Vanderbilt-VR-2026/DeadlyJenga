@@ -270,7 +270,7 @@ namespace DeadlyJenga.CastlePrototype
                 Shape(piece, col, material);
             }
             bool roof = spec.name.IndexOf("roof slab", StringComparison.OrdinalIgnoreCase) >= 0;
-            foreach (int v in spec.visuals) Art(piece.art, shapes[v], building: true, roof: roof).localPosition = shift;
+            foreach (int v in spec.visuals) Art(piece.art, shapes[v], building: true, roof: roof, buildingName: spec.name).localPosition = shift;
         }
 
         PhysicsMaterial WestBridgeSeat()
@@ -303,7 +303,7 @@ namespace DeadlyJenga.CastlePrototype
             Art(go.transform, shapes[spec.visual], snowbank: spec.name == "Rolling banks beneath the pine horizon");
         }
 
-        Transform Art(Transform owner, (Mesh mesh, int[] finishes) art, bool building = false, bool snowbank = false, bool roof = false)
+        Transform Art(Transform owner, (Mesh mesh, int[] finishes) art, bool building = false, bool snowbank = false, bool roof = false, string buildingName = "")
         {
             var go = new GameObject("Art"); go.transform.SetParent(owner, false);
             if (snowbank) ShapeSnowbanks(art.mesh);
@@ -316,9 +316,13 @@ namespace DeadlyJenga.CastlePrototype
                 // The Blender building export puts white roof and wall decoration in the snow slot.
                 if (building && finish == Snow)
                 {
-                    RoundFrosting(art.mesh, i);
+                    SmoothConfection(art.mesh, i);
                     finish = Ice;
                 }
+                else if (building && (finish == Pink || finish == Violet || finish == Red))
+                    SmoothConfection(art.mesh, i);
+                else if (building && finish == Glow)
+                    MapWindowPanes(art.mesh, i, buildingName);
                 else if (roof && finish == Cocoa) finish = RoofFinish;
                 mats[i] = finishes[Mathf.Clamp(finish, 0, finishes.Length - 1)];
             }
@@ -326,7 +330,55 @@ namespace DeadlyJenga.CastlePrototype
             return go.transform;
         }
 
-        static void RoundFrosting(Mesh mesh, int slot)
+        // Store one frame per connected pane so its display stays attached during a collapse.
+        static void MapWindowPanes(Mesh mesh, int slot, string buildingName)
+        {
+            var vertices = mesh.vertices;
+            var triangles = mesh.GetTriangles(slot);
+            var roots = new Dictionary<Vector3Int, Vector3Int>();
+            Vector3Int Key(int index) => Vector3Int.RoundToInt(vertices[index] * 1000);
+            Vector3Int Root(Vector3Int key)
+            {
+                if (!roots.ContainsKey(key)) roots[key] = key;
+                while (key != roots[key])
+                {
+                    roots[key] = roots[roots[key]];
+                    key = roots[key];
+                }
+                return key;
+            }
+            for (int i = 0; i < triangles.Length; i += 3)
+            {
+                var root = Root(Key(triangles[i]));
+                roots[Root(Key(triangles[i + 1]))] = root;
+                roots[Root(Key(triangles[i + 2]))] = root;
+            }
+            var bounds = new Dictionary<Vector3Int, Bounds>();
+            var used = new HashSet<int>(triangles);
+            foreach (int index in used)
+            {
+                var root = Root(Key(index));
+                if (!bounds.TryGetValue(root, out var box)) box = new Bounds(vertices[index], Vector3.zero);
+                box.Encapsulate(vertices[index]);
+                bounds[root] = box;
+            }
+            var uv = new List<Vector3>();
+            mesh.GetUVs(2, uv);
+            if (uv.Count == 0) uv.AddRange(new Vector3[vertices.Length]);
+            int display = buildingName.StartsWith("Sugarplum Grocer", StringComparison.Ordinal) ? 2 :
+                buildingName.StartsWith("Holly & Hearth", StringComparison.Ordinal) ? 3 : 1;
+            foreach (int index in used)
+            {
+                var box = bounds[Root(Key(index))];
+                if (box.size.y < .30f || Mathf.Max(box.size.x, box.size.z) < .25f) continue;
+                var point = vertices[index] - box.min;
+                float u = box.size.x > box.size.z ? point.x / box.size.x : point.z / box.size.z;
+                uv[index] = new Vector3(u, point.y / box.size.y, display);
+            }
+            mesh.SetUVs(2, uv);
+        }
+
+        static void SmoothConfection(Mesh mesh, int slot)
         {
             var vertices = mesh.vertices;
             var normals = mesh.normals;

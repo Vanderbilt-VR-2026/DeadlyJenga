@@ -127,6 +127,7 @@ namespace DeadlyJenga.CandyArt
             var mesh = filter ? filter.sharedMesh : null;
             if (!mesh || !mesh.isReadable) return false;
 
+            bool found = false;
             var vertices = mesh.vertices;
             var matrix = renderer.localToWorldMatrix;
             for (int slot = 0; slot < materials.Length && slot < mesh.subMeshCount; slot++)
@@ -150,13 +151,14 @@ namespace DeadlyJenga.CandyArt
                         && hit.transform.IsChildOf(transform))
                         continue;
 
-                    var key = Vector3Int.FloorToInt(offset / 4.5f);
+                    found = true;
+                    var key = Vector3Int.FloorToInt(offset / 3f);
                     clusters[key] = clusters.TryGetValue(key, out var cluster)
                         ? (cluster.first, cluster.sum + offset, cluster.count + 1)
                         : (renderer, offset, 1);
                 }
             }
-            return true;
+            return found;
         }
         void AddGroundSpill(Light window, Vector3 facade)
         {
