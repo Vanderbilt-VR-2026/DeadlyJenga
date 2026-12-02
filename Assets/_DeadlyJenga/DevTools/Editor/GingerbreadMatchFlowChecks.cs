@@ -259,6 +259,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var bell = map.GetComponentsInChildren<Rigidbody>().FirstOrDefault(rb => rb.name.Contains("body 00052") && rb.name.Contains("belfry"));
                 if (bell) Shot("16-sugar-bell", bell.worldCenterOfMass + new Vector3(3, -.85f, -5.0f), bell.worldCenterOfMass, 58);
                 BigBen("17-clock-from-rooftops");
+                CheckFinishMaps(map.GetComponentsInChildren<MeshRenderer>(), map.SafeSpawnPoint());
                 yield return ReviewEaves(session, map);
                 yield break;
             }
@@ -425,7 +426,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         [Serializable] sealed class EaveLayout { public EaveRoute[] sideClimbs; }
-        [Serializable] sealed class EaveRoute { public string body, house, marker; public Vector3 eave, outward, landing; }
+        [Serializable] sealed class EaveRoute { public string body, house, marker; public Vector3 eave, outward, landing, roofSample; }
 
         static IEnumerator ReviewEaves(CastlePlaySession session, GingerbreadKingdom map)
         {
@@ -441,6 +442,18 @@ namespace DeadlyJenga.DevTools.Editor
                 survivor.externallyDriven = true;
                 survivor.InputDriver = null;
                 var successfulStreet = new Dictionary<string, (BoxCollider cap, Vector3 crest, Vector3 face)>();
+                foreach (var route in routes.Where(r => r.roofSample != Vector3.zero))
+                {
+                    // Adjacent addresses can share one imported roof body. Check the original tile inside
+                    // the authored footprint as well as the marked climb face on this building.
+                    var point = map.transform.TransformPoint(route.roofSample);
+                    var tile = Physics.RaycastAll(point + Vector3.up * .8f, Vector3.down, 1.6f, 1 << Layers.Block,
+                            QueryTriggerInteraction.Ignore)
+                        .Where(hit => hit.rigidbody && hit.normal.y > .25f && hit.normal.y < .995f)
+                        .OrderBy(hit => Mathf.Abs(hit.point.y - point.y)).FirstOrDefault();
+                    Check(tile.collider && Mathf.Abs(tile.point.y - point.y) < .50f,
+                        $"Original pitched roof meets the gutter at {route.house} on {tile.rigidbody?.name} in its own footprint");
+                }
                 int streetPass = 0, eavePass = 0;
                 foreach (var house in houses)
                 {
@@ -459,7 +472,7 @@ namespace DeadlyJenga.DevTools.Editor
                                 Line($"Eave below its authored level on {house.Key}: {lip.y:F2} vs {intended.y:F2}");
                                 continue;
                             }
-                            bool chimney = cap.name.StartsWith("Biscuit chimney", StringComparison.Ordinal) ||
+                            bool chimney = cap.name.IndexOf("chimney", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                 cap.name.StartsWith("Wafer rainspout", StringComparison.Ordinal);
                             foreach (int side in chimney ? new[] { 0, -1, 1 } : new[] { 0 })
                             {
