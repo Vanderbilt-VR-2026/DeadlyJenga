@@ -1,5 +1,8 @@
 using DeadlyJenga.Core;
 using UnityEngine;
+using System.IO;
+using System.IO.Compression;
+using System.Text;
 
 namespace DeadlyJenga.CandyArt
 {
@@ -7,6 +10,7 @@ namespace DeadlyJenga.CandyArt
     public sealed class JunctionDusk : MonoBehaviour
     {
         public Texture panorama;
+        public Shader skylineShader;
         public Shader skyShader, sandShader;
         public Texture sandAlbedo;   // the Blender sand colour, baked over its 185 m disc
         static readonly int WorldToMap=Shader.PropertyToID("_JunctionWorldToMap");
@@ -26,6 +30,7 @@ namespace DeadlyJenga.CandyArt
         Texture2D surfaceDetail;
         public Shader steamShader;
         Material steamMaterial;
+        Mesh dunes;
         GameObject sheet;
         CandyEnvironment environment;
         bool previousWater,previousSand;
@@ -45,9 +50,11 @@ namespace DeadlyJenga.CandyArt
             {
                 var built = world.Root.Find("Sphinx Junction");
                 if (!built) return;
+                ApplyContactBake(built);
                 store = built.Find("General store frame/Visual");
                 sheriff = built.Find("Sheriff office frame/Visual");
                 saloon = built.Find("Saloon timber storey 0/Visual");
+                JunctionBarware.Place(built, saloon);
                 sphinxChest = built.Find("Sphinx torso bay 06/Visual");
                 hall = built.Find("Pyramid podium and hall floor/Visual");
                 capstone = built.Find("Great pyramid | teal band and gilded capstone");
@@ -85,6 +92,39 @@ namespace DeadlyJenga.CandyArt
             if (!visual) return Vector3.zero;
             var mapPosition = new Vector3(blenderPosition.x / 1.103f, (blenderPosition.z + .16f) / 1.142f, blenderPosition.y);
             return visual.InverseTransformPoint(transform.TransformPoint(mapPosition));
+        }
+
+        // Meshes are expanded into three vertices per visible export triangle.
+        // The second UV channel travels with each member when its bearings give way.
+        static void ApplyContactBake(Transform built)
+        {
+            var bake = Resources.Load<TextAsset>("SphinxJunctionContact");
+            if (!bake) return;
+            using var stream = new MemoryStream(bake.bytes, false);
+            using var packed = new DeflateStream(stream, CompressionMode.Decompress);
+            using var reader = new BinaryReader(packed);
+            int count = reader.ReadInt32();
+            for (int i = 0; i < count; i++)
+            {
+                string member = Encoding.UTF8.GetString(reader.ReadBytes(reader.ReadUInt16()));
+                int vertices = reader.ReadInt32();
+                byte[] samples = reader.ReadBytes(vertices * 2);
+                var visual = built.Find(member + "/Visual");
+                var mesh = visual ? visual.GetComponent<MeshFilter>()?.sharedMesh : null;
+                if (!mesh || mesh.vertexCount != vertices) continue;
+                var lighting = new Vector2[vertices];
+                for (int j = 0; j < vertices; j++)
+                    lighting[j] = new Vector2(samples[j * 2], samples[j * 2 + 1]) / 255f;
+                mesh.uv2 = lighting;
+                if (member.StartsWith("Sphinx torso bay", System.StringComparison.Ordinal))
+                {
+                    var authored = mesh.vertices;
+                    var toMap = built.worldToLocalMatrix * visual.localToWorldMatrix;
+                    for (int j = 0; j < authored.Length; j++)
+                        authored[j] = toMap.MultiplyPoint3x4(authored[j]);
+                    mesh.SetUVs(2, authored);
+                }
+            }
         }
 
         static void SetSpill(int property, Transform visual, Vector3 lamp, float radius)
@@ -153,6 +193,43 @@ namespace DeadlyJenga.CandyArt
             sheet.transform.localPosition=new Vector3(0,-.7356f,0);
             sheet.transform.localScale=new Vector3(33.6f,1,37);
             sheet.GetComponent<Renderer>().sharedMaterial=sand;
+            AddDistantDunes();
+            JunctionSkyline.Place(transform, skylineShader);
+        }
+
+        void AddDistantDunes()
+        {
+            const int sectors = 180, rows = 7;
+            var vertices = new Vector3[(sectors + 1) * rows];
+            var indices = new int[sectors * (rows - 1) * 6];
+            int index = 0;
+            for (int i = 0; i <= sectors; i++)
+            {
+                float a = 2 * Mathf.PI * (i % sectors) / sectors;
+                float near = 103 + 9 * Mathf.Sin(3*a + .8f) + 5 * Mathf.Cos(7*a);
+                float far = 146 + 8 * Mathf.Sin(4*a - .6f);
+                float crest = 2.4f + 1.7f * Mathf.Sin(5*a) + .9f * Mathf.Cos(9*a);
+                float ridge = 3.8f + 1.9f * Mathf.Cos(6*a) + 1.2f * Mathf.Sin(11*a);
+                for (int row = 0; row < rows; row++)
+                {
+                    float r = row switch { 0 => near-18, 1 => near-4, 2 => near, 3 => near+9,
+                        4 => far-16, 5 => far, _ => far+13 };
+                    float h = row switch { 1 => crest*.74f, 2 => crest, 4 => ridge*.31f, 5 => ridge, _ => -.95f };
+                    int v = i * rows + row;
+                    vertices[v] = new Vector3(r*Mathf.Cos(a)/1.103f, h, r*Mathf.Sin(a));
+                    if (i == sectors || row == rows-1) continue;
+                    indices[index++] = v; indices[index++] = v+rows; indices[index++] = v+1;
+                    indices[index++] = v+1; indices[index++] = v+rows; indices[index++] = v+rows+1;
+                }
+            }
+            dunes = new Mesh { name = "Distant windward and leeward dunes", vertices = vertices, triangles = indices };
+            dunes.RecalculateNormals();
+            var scenery = new GameObject("Distant dunes");
+            scenery.transform.SetParent(transform, false);
+            scenery.AddComponent<MeshFilter>().sharedMesh = dunes;
+            var renderer = scenery.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = sand;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
         void LateUpdate()
         {
@@ -199,10 +276,12 @@ namespace DeadlyJenga.CandyArt
         {
             Shader.SetGlobalTexture(SurfaceDetail, surfaceDetail ? surfaceDetail : Texture2D.grayTexture);
             Shader.SetGlobalFloat(SurfaceStrength, surfaceDetail ? 1 : 0);
+            Shader.SetGlobalTexture("_JunctionGlassPanorama", panorama ? panorama : Texture2D.grayTexture);
         }
 
         void OnDisable()
         {
+            Shader.SetGlobalTexture("_JunctionGlassPanorama", Texture2D.grayTexture);
             Shader.SetGlobalVector(StoreSpill, Vector4.zero);
             Shader.SetGlobalVector(SheriffSpill, Vector4.zero);
             Shader.SetGlobalVector(SaloonSpill, Vector4.zero);
@@ -224,6 +303,6 @@ namespace DeadlyJenga.CandyArt
             }
             if(sky && RenderSettings.skybox==sky) RenderSettings.skybox=previousSky;
         }
-        void OnDestroy(){if(sky)Destroy(sky);if(sand)Destroy(sand);if(steamMaterial)Destroy(steamMaterial);}
+        void OnDestroy(){if(sky)Destroy(sky);if(sand)Destroy(sand);if(steamMaterial)Destroy(steamMaterial);if(dunes)Destroy(dunes);}
     }
 }

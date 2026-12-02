@@ -55,7 +55,7 @@ namespace DeadlyJenga.CandyAudio
                 if(Physics.Raycast(p,Vector3.up,4,mask,QueryTriggerInteraction.Ignore))blocked++;
                 exposure=1-blocked/5f;
             }
-            if (!GingerbreadSoundscape.Active)
+            if (!GingerbreadSoundscape.Active && !EgyptianCowboySoundscape.Active)
             {
                 float height = Mathf.Max(0, engine.Listener.position.y - WaterHeight);
                 if (!CalderaSoundscape.Active)
@@ -66,8 +66,16 @@ namespace DeadlyJenga.CandyAudio
             }
             if (musicEnabled && !CalderaSoundscape.HasScore && !CandyHomeMusic.Active && !CandyLobbyMusic.Active)
             {
-                var cue = ExtinctionSoundscape.Active ? CandySound.LastLightOverTheBasin : MatchChoices.MapId == "mode-gingerbread-kingdom" ? CandySound.GingerbreadMusic : CandySound.Music;
-                engine.Loop(cue, transform, Mathf.Lerp(1, .78f, tension), true);
+                float intensity = Mathf.Lerp(1, .78f, tension);
+                if (EgyptianCowboySoundscape.Active)
+                    EgyptianCowboySoundscape.PlayScore(engine, intensity);
+                else
+                {
+                    var cue = ExtinctionSoundscape.Active ? CandySound.LastLightOverTheBasin
+                        : MatchChoices.MapId == "mode-gingerbread-kingdom" ? CandySound.GingerbreadMusic
+                        : CandySound.Music;
+                    engine.Loop(cue, transform, intensity, true);
+                }
             }
             tension=Mathf.MoveTowards(tension,0,Time.deltaTime*.1f);
         }

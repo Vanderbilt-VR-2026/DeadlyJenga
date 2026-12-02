@@ -40,6 +40,9 @@ namespace DeadlyJenga.CandyAudio.Editor
                 entries.Add(new CandySoundEntry { id = id, title = Label(id.ToString()), category = Category(id),
                     trigger = Describe(id), symbol = "CandySound." + id, fallback = () => CandyAudioDefaults.Find(captured) });
             }
+            foreach (var cue in EgyptianCowboySoundscape.CreateCues().Append(EgyptianCowboySoundscape.CreateScore()))
+                entries.Add(new CandySoundEntry { id = cue.sound, title = cue.displayName, category = cue.category,
+                    trigger = cue.triggerNotes, symbol = "EgyptianCowboySoundscape", fallback = () => cue });
             AddDirect(entries, CandyDirectAudio.Home, "Home menu / Shorebreak", "Music / Menus", "CandyHomeMusic",
                 "Loops while the home screen is active; stops when the home screen closes.", "CandyMenuMusic/Shorebreak-Home");
             AddDirect(entries, CandyDirectAudio.Lobby, "Lobby / Ready Set Splash", "Music / Menus", "CandyLobbyMusic",
@@ -275,7 +278,7 @@ namespace DeadlyJenga.CandyAudio.Editor
                 CandySound.GingerEaveSlip => "Occasional powder slips from a nearby roof.",
                 CandySound.GingerbreadMusic => "CandyAudioWorld plays Snowfall Over the Gables from its opening and loops during Gingerbread Kingdom matches.",
                 CandySound.LastLightOverTheBasin => "Fire in the Sky plays from its opening and loops alongside the island soundscape while match music is enabled.",
-                CandySound.Music => "Match music loop while world music is enabled and neither dedicated home nor lobby music is active. Mix follows tension.",
+                CandySound.Music => "Default match music when world music is enabled and no dedicated map, home or lobby score is active. Mix follows tension.",
                 CandySound.BlockTap => "Block collision strength is at most 0.24; a small contact accent is selected.",
                 CandySound.BlockHit => "Block collision strength is above 0.24 and at most 0.72; the medium impact is selected.",
                 CandySound.BlockSmash => "Block collision strength exceeds 0.72, or presentation reports a block-break accent. Voice limits prevent every debris impact from overlapping.",

@@ -129,7 +129,7 @@ namespace DeadlyJenga.CandyAudio
             if(FindCue(sound,out var cue))LoopCue(cue,owner,intensity,local,pitch,muffling);
         }
         // Same as Loop, for cues built at runtime (such as the approved weapon suite).
-        public void LoopCue(CandyAudioCue cue,Transform owner,float intensity,bool local=false,float pitch=1,float muffling=0)
+        public void LoopCue(CandyAudioCue cue,Transform owner,float intensity,bool local=false,float pitch=1,float muffling=0,bool startAtBeginning=false)
         {
             if(cue!=null&&cues.TryGetValue(cue.sound,out var authored))cue=authored;
             if(!bank||!owner||intensity<.005f||cue==null||!cue.enabled||cue.variants==null||cue.variants.Length==0||!Audible(cue,owner.position,local))return;
@@ -157,7 +157,7 @@ namespace DeadlyJenga.CandyAudio
                 }
                 if(!Prepare(selected,cue,owner.position,local,pitch))return;
                 selected.owner=id;selected.follow=owner;selected.gain=0;selected.source.volume=0;selected.source.loop=true;
-                bool mapScore = sound == CandySound.GingerbreadMusic || sound == CandySound.LastLightOverTheBasin;
+                bool mapScore = startAtBeginning || sound == CandySound.GingerbreadMusic || sound == CandySound.LastLightOverTheBasin;
                 selected.source.time = mapScore ? 0 : Random.Range(0, Mathf.Max(0, selected.source.clip.length - .05f));
                 selected.source.Play();
 #if UNITY_EDITOR
