@@ -24,8 +24,10 @@ namespace DeadlyJenga.DevTools.Editor
         static CastleBotBrain runner;
         static int trialIndex, lastActorFrame, initialRespawns, passedTrials, failedTrials, unresolvedTrials;
         static double actorStarted;
-        static float routeStarted, stableAt, closestDistance, nextActorTrace;
-        static bool routeStartedMoving;
+        static float routeStarted, stableAt, closestDistance, nextActorTrace, maximumExactDwell;
+        static Vector3 closestFeet;
+        static string closestSupport;
+        static bool routeStartedMoving, closestGrounded;
 
         sealed class ActorTrial
         {
@@ -39,7 +41,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void StartActorOutput()
         {
-            File.WriteAllText(ActorOutput, "map,scene,mode,seed,spawnKind,stratum,destinationNode,graphHops,graphPath,destinationSupport,deadlineSeconds,status,reason,elapsedSimSeconds,closestDistance,finalX,finalY,finalZ\n");
+            File.WriteAllText(ActorOutput, "map,scene,mode,seed,spawnKind,stratum,destinationNode,graphHops,graphPath,destinationSupport,deadlineSeconds,status,reason,elapsedSimSeconds,closestDistance,finalX,finalY,finalZ,closestX,closestY,closestZ,closestGrounded,closestStandingSupport,maximumExactDwellSeconds\n");
             File.WriteAllText(ActorTrace, "One initial placement per case. Paths in the CSV describe independent directed probes; each real bot is given a destination and uses its own controller and navigation.\n");
         }
 
@@ -162,6 +164,10 @@ namespace DeadlyJenga.DevTools.Editor
                 actorStarted = EditorApplication.timeSinceStartup;
                 routeStarted = Time.time;
                 closestDistance = float.PositiveInfinity;
+                closestFeet = default;
+                closestSupport = null;
+                closestGrounded = false;
+                maximumExactDwell = 0;
                 stableAt = -1;
                 return;
             }
@@ -186,11 +192,19 @@ namespace DeadlyJenga.DevTools.Editor
                     RecordActorTrial("unresolved", "Bot did not settle on the independently sampled starting support.");
                 return;
             }
-            closestDistance = Mathf.Min(closestDistance, Vector3.Distance(runner.transform.position, goal.feet));
+            float distance = Vector3.Distance(runner.transform.position, goal.feet);
+            if (distance < closestDistance)
+            {
+                closestDistance = distance;
+                closestFeet = runner.transform.position;
+                closestGrounded = runner.Motor.Grounded;
+                closestSupport = runner.Motor.StandingSurface ? PathOf(runner.Motor.StandingSurface.transform) : "none";
+            }
             if (StandingAt(goal.collider, goal.feet))
             {
                 if (stableAt < 0) stableAt = Time.time;
-                if (Time.time - stableAt >= StableArrivalSeconds)
+                maximumExactDwell = Mathf.Max(maximumExactDwell, Time.time - stableAt);
+                if (maximumExactDwell >= StableArrivalSeconds)
                 {
                     RecordActorTrial("pass", "Stable grounded arrival on the sampled destination support.");
                     return;
@@ -236,11 +250,14 @@ namespace DeadlyJenga.DevTools.Editor
             }
             else unresolvedTrials++;
             string support = goal.collider ? Quote(PathOf(goal.collider.transform)) : Quote("despawned");
-            string closest = float.IsFinite(closestDistance) && routeStartedMoving ?
+            bool observedArrival = float.IsFinite(closestDistance) && routeStartedMoving;
+            string closest = observedArrival ?
                 FormattableString.Invariant($"{closestDistance:F6}") : "";
             string feet = runner ? FormattableString.Invariant($"{runner.transform.position.x:F6},{runner.transform.position.y:F6},{runner.transform.position.z:F6}") : ",,";
+            string approach = observedArrival ?
+                FormattableString.Invariant($"{closestFeet.x:F6},{closestFeet.y:F6},{closestFeet.z:F6},{closestGrounded},{Quote(closestSupport)},{maximumExactDwell:F6}") : ",,,,,";
             float elapsed = routeStartedMoving ? Time.time - routeStarted : 0;
-            File.AppendAllText(ActorOutput, FormattableString.Invariant($"{selected.id},{avatar.gameObject.scene.name},{MatchChoices.ModeId},{trial.seed},{trial.originKind},{trial.stratum},{trial.destination},{trial.hops},{trial.sampledPath},{support},{trial.seconds:F3},{status},{Quote(reason)},{elapsed:F3},{closest},{feet}\n"));
+            File.AppendAllText(ActorOutput, FormattableString.Invariant($"{selected.id},{avatar.gameObject.scene.name},{MatchChoices.ModeId},{trial.seed},{trial.originKind},{trial.stratum},{trial.destination},{trial.hops},{trial.sampledPath},{support},{trial.seconds:F3},{status},{Quote(reason)},{elapsed:F3},{closest},{feet},{approach}\n"));
             actorSession.SurvivorBots.Clear();
             runner = null;
             routeStartedMoving = false;
