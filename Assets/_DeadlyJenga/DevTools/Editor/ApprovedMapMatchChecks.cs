@@ -29,6 +29,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunTraversalFollowups() => Start("tidal-circuit::move", "mode-twin-caldera::move", "mode-gingerbread-kingdom::move");
         public static void RunIslands() => Start("fossil-basin", "mode-tycoon", "mode-walled-castle");
         public static void RunWalledCastle() => Start("mode-walled-castle");
+        public static void RunCastleArrivalAndRespawn() => Start("mode-walled-castle::arrival");
         public static void RunNewMaps() => Start("mode-twin-caldera", "mode-gingerbread-kingdom", "mode-shrine-city");
         public static void RunModeExamples() => Start("mode-twin-caldera:survival", "mode-shrine-city:survival", "mode-shrine-city:hill");
         public static void RunFinalGaps() => Start("mode-gingerbread-kingdom::move", "mode-walled-castle::hazards");
@@ -214,12 +215,17 @@ namespace DeadlyJenga.DevTools.Editor
                 float.IsFinite(bounds.size.sqrMagnitude) && float.IsFinite(bounds.center.sqrMagnitude),
                 $"disaster bounds {bounds}");
             var initialSpawn = player.FootPosition;
-            float settleBy = Time.time + 3;
-            deadline = Time.realtimeSinceStartup + 65;
-            while (player.Alive && !player.Grounded && Time.time < settleBy &&
+            var arrival = session.GetComponent<PlayerSpawnArrival>();
+            float arrivalWallStart = Time.realtimeSinceStartup, arrivalGameStart = Time.time;
+            int arrivalFrame = Time.frameCount;
+            deadline = arrivalWallStart + 90;
+            yield return null;
+            while (player.Alive && ((arrival && arrival.Active) || !player.Grounded || !player.StandingSurface) &&
                    Time.realtimeSinceStartup < deadline) yield return null;
-            Check(player.Alive && player.Grounded,
-                $"initial survivor spawn found footing: {initialSpawn} to {player.FootPosition}");
+            Check(player.Alive && player.Grounded && player.StandingSurface && (!arrival || !arrival.Active),
+                $"initial survivor spawn found footing: {initialSpawn} to {player.FootPosition}, " +
+                $"surface={player.StandingSurface}, frames={Time.frameCount - arrivalFrame}, " +
+                $"game={Time.time - arrivalGameStart:F2}s wall={Time.realtimeSinceStartup - arrivalWallStart:F2}s");
 
             if (mode != null)
             {
@@ -246,6 +252,8 @@ namespace DeadlyJenga.DevTools.Editor
                     !string.IsNullOrWhiteSpace(report.Title) && report.Rows.Count > 0,
                     "live results have a winner or draw and a populated match report");
             }
+            else if (scope == "arrival")
+                yield return CheckWaterRespawn(world, player);
             else if (scope == "hazards" || scope == "material-hazards")
             {
                 var pending = scope == "material-hazards"
@@ -264,6 +272,36 @@ namespace DeadlyJenga.DevTools.Editor
             while (!(IslandLobby.Current && Services.Session is IslandLobby) && Time.realtimeSinceStartup < deadline)
                 yield return null;
             Check(IslandLobby.Current && Services.Session is IslandLobby, "match returns through the real lobby flow");
+        }
+
+        static IEnumerator CheckWaterRespawn(IWorldQuery world, CastleSurvivor player)
+        {
+            var feet = world.Center + Vector3.right * (world.Radius + 60);
+            feet.y = world.WaterHeight(feet) - 2;
+            float started = Time.realtimeSinceStartup, gameStarted = Time.time;
+            int startFrame = Time.frameCount;
+            bool eliminated = false;
+            void OnEliminated(GameObject target, GameObject source) => eliminated |= target == player.gameObject;
+            bool OnDryGround() => player.Alive && player.Grounded && player.StandingSurface &&
+                player.FootPosition.y > world.WaterHeight(player.FootPosition) &&
+                Vector3.Distance(feet, player.FootPosition) > 4;
+
+            GameEvents.Eliminated += OnEliminated;
+            try
+            {
+                player.Teleport(feet, Quaternion.identity);
+                while ((!eliminated || !OnDryGround()) && Time.realtimeSinceStartup < started + 190)
+                    yield return null;
+            }
+            finally
+            {
+                GameEvents.Eliminated -= OnEliminated;
+            }
+            Check(eliminated, "production ocean fall registers survivor elimination");
+            Check(OnDryGround(),
+                $"survivor respawns on dry ground at {player.FootPosition}, surface={player.StandingSurface}, " +
+                $"frames={Time.frameCount - startFrame}, game={Time.time - gameStarted:F2}s " +
+                $"wall={Time.realtimeSinceStartup - started:F2}s");
         }
 
         static IEnumerator GameplayChecks(CastlePlaySession session, string mode, IWorldQuery world, CastleSurvivor player, bool movementOnly)
