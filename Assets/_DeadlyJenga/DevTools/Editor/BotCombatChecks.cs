@@ -19,7 +19,7 @@ namespace DeadlyJenga.DevTools.Editor
         const string Key="BotCombatChecks";
         static readonly string[] AllCases={"approach-face-hit","too-close","sustained-combat","hill-hit","territory-push","infection-conversion","mystery-murder","airborne-opponent","gap-reach","ground-lip","wall","remembered-only","unleased-target","friendly-target","ally-interception","disabled","carrier-attacker","carrier-flank","cancel-windup","dodge-windup","cancel-climb","hill-contact","territory-contact","ctf-contact","survivor-repel","retreat-repel","mystery-unknown-contact","mystery-repel","survival-option",
             "weapon-ffa-lane","weapon-rocket-range","weapon-plasma-ally","weapon-plasma-survivor","weapon-friendly","weapon-infected-ally","weapon-demo-neutral","weapon-mystery-downed","mixed-role-priority",
-            "ctf-escort-unobserved","ctf-escort-intercept","ctf-escort-distractor"};
+            "ctf-escort-unobserved","ctf-escort-intercept","ctf-escort-distractor","ctf-escort-crowded"};
         static string[] Cases=AllCases;
         [Serializable] sealed class Request { public string[] cases; }
         [Serializable] sealed class SavedScene { public string path; public bool loaded,active; }
@@ -80,6 +80,12 @@ namespace DeadlyJenga.DevTools.Editor
         static float escortDistractorHealth;
         static int escortDistractorDamage;
         static bool escortChasedDistractor;
+        static readonly List<CastleSurvivor> EscortCrowd = new List<CastleSurvivor>(24);
+        static readonly List<BotDirectorTarget> GenericEscortTargets = new List<BotDirectorTarget>(24);
+        static readonly List<BotDirectorTarget> SpecificEscortTargets = new List<BotDirectorTarget>(8);
+        static readonly FieldInfo MatchBotFacts = typeof(MatchModeRuntime).GetField("botFacts",BindingFlags.Instance|BindingFlags.NonPublic);
+        static int genericEscortCount, observedEscortDecoys;
+        static bool crowdThreatPruned, crowdThreatRetained;
         static string Report=>ProjectPath.Report("BotCombat.txt");
         static string Csv=>ProjectPath.Report("BotCombat.csv");
         static bool Weapon(string name) => name.StartsWith("weapon-",StringComparison.Ordinal);
@@ -90,7 +96,9 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunMixedRoles()=>Begin(new[]{"mixed-role-priority"});
         public static void RunCarrierEscort()=>Begin(AllCases.Where(CarrierEscortFixture).ToArray());
         public static void RunCarrierEscortDistractor()=>Begin(new[]{"ctf-escort-distractor"});
+        public static void RunCrowdedCarrierEscort()=>Begin(new[]{"ctf-escort-crowded"});
         static bool CarrierEscortFixture(string name)=>name.StartsWith("ctf-escort-",StringComparison.Ordinal);
+        static int FixturePopulation(string name)=>name=="ctf-escort-crowded"?54:6;
         public static void RunScreenshot()
         {
             SessionState.SetBool(Key+"Screenshot",true);
@@ -112,7 +120,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key+"Lobby",MatchSetup.FromLobby);SessionState.SetBool(Key+"Local",MatchSetup.StartLocalSession);
             SessionState.SetInt(Key+"Role",(int)MysteryChoices.RequestedRole);
             SessionState.SetFloat(Key+"Scale",Time.timeScale);SessionState.SetInt(Key+"Capture",Time.captureFramerate);SessionState.SetInt(Key+"Target",Application.targetFrameRate);
-            File.WriteAllText(Report,"Real Game scene combat fixtures with six controlled bots. Mechanics cases supply an initial goal; production contact cases use real mode facts/director after normal perception settles. Ordinary motors, cooldowns, geometry and authoritative outcomes. Full natural matches are separate checks.\n");
+            File.WriteAllText(Report,"Real Game scene combat fixtures. Most cases use six controlled bots; crowded carrier defense uses 54. Mechanics cases supply an initial goal; production contact cases use real mode facts/director after normal perception settles. Ordinary motors, cooldowns, geometry and authoritative outcomes. Full natural matches are separate checks.\n");
             File.WriteAllText(Csv,"case,time,state,reason,x,y,z,victimHealth,attempts,accepted,withheld\n");
             SessionState.SetBool(Key,true);SessionState.SetBool(Key+"Restore",true);
             SessionState.SetInt(Key+"Exit",2);
@@ -235,8 +243,9 @@ namespace DeadlyJenga.DevTools.Editor
         static void SpawnActors()
         {
             string name=Cases[stage];var mode=fixtureMode;
-            MatchSetup.BotTarget=7;session.SurvivorBots.TargetPopulation=7;
-            for(int i=0;i<6;i++)if(!session.SurvivorBots.SpawnOne())throw new Exception("Spawn failed");
+            int count=FixturePopulation(name);
+            MatchSetup.BotTarget=count+1;session.SurvivorBots.TargetPopulation=count+1;
+            for(int i=0;i<count;i++)if(!session.SurvivorBots.SpawnOne())throw new Exception("Spawn failed");
             foreach(var bot in session.Bots().Bots){bot.enabled=false;bot.Motor.InputDriver=null;bot.Motor.InputSuspended=true;}
             if(mode==GameModeKind.MurderMystery)
             {
@@ -261,11 +270,17 @@ namespace DeadlyJenga.DevTools.Editor
         static void Prepare()
         {
             var bots=session.Bots().Bots;attacker=bots[0];
-            if(bots.Count!=6)throw new Exception("Combat fixture population changed: "+bots.Count);
+            int count=FixturePopulation(Cases[stage]);
+            if(bots.Count!=count)throw new Exception("Combat fixture population changed: "+bots.Count);
             victim=(attacker.Motor.Team<0?bots[1]:bots.First(b=>b.Motor.Team!=attacker.Motor.Team)).Motor;
             ally=(attacker.Motor.Team<0?bots[3]:bots.First(b=>b!=attacker&&b.Motor.Team==attacker.Motor.Team)).Motor;
             if(Sim().Find(attacker.Motor.ActorId)==null||Sim().Find(victim.ActorId)==null)throw new Exception("Fixture actors were not registered before placement");
-            for(int i=0;i<bots.Count;i++){var bot=bots[i];bot.enabled=false;bot.Motor.InputDriver=null;bot.Motor.InputSuspended=true;bot.Motor.Place(new Vector3(130,10.05f,120+i*2),Quaternion.identity);}
+            for(int i=0;i<bots.Count;i++)
+            {
+                var bot=bots[i];bot.enabled=false;bot.Motor.InputDriver=null;bot.Motor.InputSuspended=true;
+                var parked=count>6?new Vector3(132+i%9*1.8f,10.05f,119+i/9*2f):new Vector3(130,10.05f,120+i*2);
+                bot.Motor.Place(parked,Quaternion.identity);
+            }
             session.Survivor().Place(new Vector3(140,10.05f,100),Quaternion.identity);
             attacker.Motor.Place(new Vector3(100,10.05f,100),Quaternion.LookRotation(Vector3.left));
             victim.Place(new Vector3(Cases[stage]=="approach-face-hit"?105:101.6f,10.05f,100),Quaternion.LookRotation(Vector3.left));
@@ -477,8 +492,9 @@ namespace DeadlyJenga.DevTools.Editor
                 throw new InvalidOperationException("Carrier escort fixture needs a teammate and a rival on the host");
             attacker.enabled=false;attacker.Motor.InputDriver=null;attacker.Motor.InputSuspended=true;
             attacker.Motor.Place(new Vector3(100,10.05f,100),Quaternion.LookRotation(Vector3.right));
-            ally.Place(new Vector3(103.4f,10.05f,100),Quaternion.LookRotation(Vector3.left));
-            escortRivalStart=new Vector3(107,10.05f,102.25f);
+            bool crowded=name=="ctf-escort-crowded";
+            ally.Place(new Vector3(crowded?107.6f:103.4f,10.05f,100),Quaternion.LookRotation(Vector3.left));
+            escortRivalStart=crowded?new Vector3(113,10.05f,100):new Vector3(107,10.05f,102.25f);
             victim.Place(escortRivalStart,Quaternion.LookRotation(Vector3.left));
             wall=Support(new Vector3(105.3f,12,100),new Vector3(.25f,4,8));
             wall.layer=0;
@@ -493,14 +509,21 @@ namespace DeadlyJenga.DevTools.Editor
             escortDistractorHealth=0;
             escortDistractorDamage=0;
             escortChasedDistractor=false;
+            EscortCrowd.Clear();
+            genericEscortCount=observedEscortDecoys=0;
+            crowdThreatPruned=crowdThreatRetained=false;
+            if (crowded)
+            {
+                EscortCrowd.AddRange(session.Bots().Bots.Select(bot=>bot.Motor).Where(motor=>motor!=victim&&motor.Team==victim.Team).Take(24));
+                if (EscortCrowd.Count!=24) throw new InvalidOperationException("Crowded escort needs 24 real opposing decoys.");
+                foreach (var decoy in EscortCrowd) WeakenEscortDecoy(decoy);
+            }
             if (name=="ctf-escort-distractor")
             {
                 escortDistractor=session.Bots().Bots.Select(bot=>bot.Motor).First(motor=>motor!=victim&&motor.Team==victim.Team);
-                escortDistractor.Damage(escortDistractor.MaxHealth*.9f,null);
+                WeakenEscortDecoy(escortDistractor);
                 escortDistractorDamage=0;
                 escortDistractorHealth=escortDistractor.Health;
-                if (escortDistractorHealth<=0||escortDistractorHealth>escortDistractor.MaxHealth*.2f)
-                    throw new InvalidOperationException("The competing target needs to be alive and one hit from defeat.");
             }
             attacker.Spawned(false);
             // Remove pre-placement perceptions, then allow only the real director to observe the staged actors.
@@ -509,6 +532,31 @@ namespace DeadlyJenga.DevTools.Editor
             typeof(MatchModeRuntime).GetMethod("ResetObjectiveDirector",modeMethods).Invoke(session.Modes,new object[]{"Carrier escort fixture placement"});
             BotObjectives.Current=session.Modes;
             ReportLine("FIXTURE The ally must collect the live enemy flag. The rival begins behind solid cover and keeps ordinary controller collision when moving.");
+        }
+
+        static void WeakenEscortDecoy(CastleSurvivor decoy)
+        {
+            decoy.Damage(decoy.MaxHealth*.9f,null);
+            if (decoy.Health<=0||decoy.Health>decoy.MaxHealth*.2f)
+                throw new InvalidOperationException("The competing target needs to be alive and one hit from defeat.");
+        }
+
+        static bool CrowdedEscortSelection(string source,BotObjective objective)
+        {
+            if (MatchBotFacts?.GetValue(session.Modes) is not IBotModeFacts facts) return false;
+            var observer=new BotDirectorActor { id=source, team=attacker.Motor.Team, body=attacker.gameObject, position=attacker.transform.position };
+            GenericEscortTargets.Clear();
+            SpecificEscortTargets.Clear();
+            facts.Query("hostiles",observer,GenericEscortTargets);
+            facts.Query("escort-threats",observer,SpecificEscortTargets);
+            genericEscortCount=GenericEscortTargets.Count;
+            observedEscortDecoys=EscortCrowd.Count(decoy=>HasObserved(source,decoy.ActorId)&&
+                Vector3.Distance(decoy.transform.position,ally.transform.position)>7);
+            crowdThreatPruned=genericEscortCount==24&&GenericEscortTargets.All(item=>EscortCrowd.Any(decoy=>item.subject==decoy.gameObject));
+            crowdThreatRetained=SpecificEscortTargets.Any(item=>item.subject==victim.gameObject);
+            return observedEscortDecoys==24&&crowdThreatPruned&&crowdThreatRetained&&
+                objective.kind==BotObjectiveKind.Attack&&objective.subject==victim.gameObject&&
+                objective.id.StartsWith("protect-carrier/",StringComparison.Ordinal);
         }
 
         static void SampleCarrierEscort(string name,float elapsed)
@@ -534,11 +582,20 @@ namespace DeadlyJenga.DevTools.Editor
                     escortPhase=1;escortExposedAt=Time.time;
                     if (escortDistractor)
                         escortDistractor.Place(new Vector3(103,10.05f,90),Quaternion.LookRotation(Vector3.forward));
+                    for (int i=0;i<EscortCrowd.Count;i++)
+                        EscortCrowd[i].Place(new Vector3(101+i%6*1.8f,10.05f,110+i/6*2f),Quaternion.LookRotation(Vector3.back));
                     wall.SetActive(false);Physics.SyncTransforms();
-                    victim.InputDriver=new ApproachCarrierDriver(ally);victim.InputSuspended=false;
+                    if (EscortCrowd.Count==0)
+                    {
+                        victim.InputDriver=new ApproachCarrierDriver(ally);victim.InputSuspended=false;
+                    }
                 }
             }
-            else if(escortPhase==1&&rivalObserved&&assigned&&objective.kind==BotObjectiveKind.Attack&&
+            else if(EscortCrowd.Count>0&&carrying&&rivalObserved&&CrowdedEscortSelection(source,objective))
+            {
+                FinishCarrierEscort(true,name,elapsed,objective,carrying);return;
+            }
+            else if(EscortCrowd.Count==0&&escortPhase==1&&rivalObserved&&assigned&&objective.kind==BotObjectiveKind.Attack&&
                 objective.subject==victim.gameObject&&objective.id.StartsWith("protect-carrier/",StringComparison.Ordinal)&&
                 victim.transform.position.x<escortRivalStart.x-.15f&&carrying&&(!escortDistractor||
                     distractorObserved&&Vector3.Distance(ally.transform.position,escortDistractor.transform.position)>8))
@@ -565,7 +622,8 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 FinishCarrierEscort(true,name,elapsed,objective,carrying);return;
             }
-            if(escortPhase==0&&elapsed<6 || escortPhase>0&&Time.time-escortExposedAt<17) return;
+            float exposureLimit=EscortCrowd.Count==0?17f:4f;
+            if(escortPhase==0&&elapsed<6 || escortPhase>0&&Time.time-escortExposedAt<exposureLimit) return;
             FinishCarrierEscort(false,name,elapsed,objective,carrying);
         }
 
@@ -578,7 +636,9 @@ namespace DeadlyJenga.DevTools.Editor
                 " coverageDistance="+F(Vector3.Distance(attacker.transform.position,ally.transform.position))+
                 " carrierHealth="+F(ally.Health)+(escortDistractor?
                     " distractorHealth="+F(escortDistractor.Health)+" distractorChased="+escortChasedDistractor+
-                    " distractorDamage="+escortDistractorDamage:""));
+                    " distractorDamage="+escortDistractorDamage:"")+(EscortCrowd.Count>0?
+                    " observedDecoys="+observedEscortDecoys+" genericCount="+genericEscortCount+
+                    " genericPrunedRival="+crowdThreatPruned+" escortRetainedRival="+crowdThreatRetained:""));
             Next();
         }
         static GameObject Support(Vector3 position,Vector3 scale)
