@@ -337,7 +337,12 @@ namespace DeadlyJenga.CastleBots
                 if (!RouteHazardAcceptable(feet,top.point) ||
                     !CastleBotNavigation.TryLink(Motor, feet, top.point, out var route, out float speed))
                 {
-                    if(lower && !refuge.surface)refuge=candidate;
+                    if (lower && !refuge.surface)
+                    {
+                        refuge = candidate;
+                        // Earlier exposed footholds can now be tested against a known second leg.
+                        disasterLandingCursor = 0;
+                    }
                     continue;
                 }
                 if (route == CastleBotRoute.Climb && IsCoolingClimb(feet, candidate)) continue;
