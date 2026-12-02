@@ -157,6 +157,7 @@ namespace DeadlyJenga.CandyAudio.Editor
             if (s.StartsWith("Footstep") || s.StartsWith("Land") || s == "Jump" || s == "FallWind" || s == "PlayerSplash") return "Player / Movement";
             if (s.StartsWith("Player") || s.StartsWith("Health") || s.Contains("Death")) return "Player / Health and death";
             if (s.StartsWith("Beam") || s.StartsWith("Spawn") || s.StartsWith("Respawn") || s == "LobbyLaunch") return "Player / Travel and spawning";
+            if (s.StartsWith("Waterpark")) return "Map ambience / Waterpark";
             if (s == "BeachWind" || s == "Surf") return "Map ambience / Ocean";
             if (s == "Music") return "Music / Match";
             if (s == "UiClick" || s.StartsWith("Score") || s.StartsWith("Point") || s == "RoundResults" || s == "ClaimWin") return "UI / Menus and results";
@@ -188,6 +189,9 @@ namespace DeadlyJenga.CandyAudio.Editor
                 CandySound.GripWarning => "Legacy grip-warning cue, also used by hand-look audio styling. Current player stamina warnings use Stamina Low/Empty/Usable; see linked callers.",
                 CandySound.HandFlight => "Giant hand movement speed exceeds 0.5 m/s; loop gain and pitch increase with speed.",
                 CandySound.BeachWind => "Ambient loop follows the listener. Height and exposure increase wind; shelter reduces and muffles it.",
+                CandySound.WaterparkRiver => "Follows the nearest visibly wet lazy-river panel and recedes as the river drains.",
+                CandySound.WaterparkWheel => "The lower wheel inlet and tipping pails modulate the paddle wash while supplied.",
+                CandySound.WaterparkBucket => "A broad sheet of water roars during the summit bucket dump and fades as the flow stops.",
                 CandySound.Surf => "Ambient ocean loop follows the listener, becoming quieter with height and muffled under shelter.",
                 CandySound.Music => "Match music loop while world music is enabled and neither dedicated home nor lobby music is active. Mix follows tension.",
                 CandySound.BlockTap => "Block collision strength is at most 0.24; a small contact accent is selected.",

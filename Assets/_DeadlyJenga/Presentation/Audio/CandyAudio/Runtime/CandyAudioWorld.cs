@@ -37,6 +37,9 @@ namespace DeadlyJenga.CandyAudio
                 if(!ocean)ocean=FindFirstObjectByType<CandyOceanSurface>();
                 if(ocean)WaterHeight=ocean.transform.position.y;
                 if(session==null||map==null)return;
+                if (MatchChoices.MapId == "mode-tycoon" && map is ISyncedWorld park && park.Root &&
+                    !park.Root.TryGetComponent<WaterparkSoundscape>(out _))
+                    park.Root.gameObject.AddComponent<WaterparkSoundscape>();
                 foreach(var body in map.Blocks)if(body&&!body.TryGetComponent<CandyBlockAudio>(out _))body.gameObject.AddComponent<CandyBlockAudio>();
                 for(int i=0;i<Tracked.Movers.Count;i++)if(Tracked.Movers[i] is Component mover&&mover&&!mover.TryGetComponent<CandyPlayerAudio>(out _))mover.gameObject.AddComponent<CandyPlayerAudio>();
                 for(int i=0;i<Tracked.Flyers.Count;i++)if(Tracked.Flyers[i] is Component flyer&&flyer&&!flyer.TryGetComponent<CandyHandAudio>(out _))flyer.gameObject.AddComponent<CandyHandAudio>();

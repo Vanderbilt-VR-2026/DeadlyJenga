@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
+using DeadlyJenga.CandyAudio;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -197,6 +198,16 @@ namespace DeadlyJenga.DevTools.Editor
             // Idle: nothing releases, nothing spills.
             var rest = bodies.Select(b => b.position).ToArray();
             yield return Wait(8);
+            var audio = CandyAudioEngine.Instance;
+            if (!world.GetComponent<WaterparkSoundscape>() || !audio)
+                throw new InvalidOperationException("Waterpark soundscape did not attach in Game.unity");
+            foreach (var id in new[] { CandySound.WaterparkRiver, CandySound.WaterparkWheel, CandySound.WaterparkBucket })
+            {
+                if (!audio.TryGetCue(id, out var cue) || cue.bus != CandyBus.Ambience || !cue.loop ||
+                    cue.variants.Length != 1 || !cue.variants[0] || cue.variants[0].channels != 1)
+                    throw new InvalidOperationException("Missing spatial Waterpark ambience cue: " + id);
+                Report($"Audio loaded: {id} ({cue.variants[0].length:F1} s)");
+            }
             float drift = 0;
             for (int i = 0; i < bodies.Length; i++)
             {

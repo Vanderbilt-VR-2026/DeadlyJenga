@@ -629,6 +629,57 @@ MonoBehaviour:
     maxDistance: 12
     loop: 1
     output: {fileID: 0}
+  - sound: 490
+    displayName: Waterpark River
+    category: Map ambience / Waterpark
+    triggerNotes: Follows the nearest visibly wet lazy-river panel and recedes as the river drains.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: ccacaf8bbefd47f2a7a235ec33f989eb, type: 3}
+    bus: 2
+    volume: 0.85
+    pitch: {x: 1, y: 1}
+    cooldown: 0
+    maxVoices: 1
+    priority: 170
+    minDistance: 4
+    maxDistance: 24
+    loop: 1
+    output: {fileID: 0}
+  - sound: 491
+    displayName: Waterpark Wheel
+    category: Map ambience / Waterpark
+    triggerNotes: The lower wheel inlet and tipping pails modulate the paddle wash while supplied.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 78133ea9c79143768ccfc47f9b8cbda9, type: 3}
+    bus: 2
+    volume: 0.88
+    pitch: {x: 1, y: 1}
+    cooldown: 0
+    maxVoices: 1
+    priority: 164
+    minDistance: 4
+    maxDistance: 28
+    loop: 1
+    output: {fileID: 0}
+  - sound: 492
+    displayName: Waterpark Bucket
+    category: Map ambience / Waterpark
+    triggerNotes: A broad sheet of water roars during the summit bucket dump and fades as the flow stops.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 848a08d23d154ee894c7383bb8d4016c, type: 3}
+    bus: 2
+    volume: 1
+    pitch: {x: 1, y: 1}
+    cooldown: 0
+    maxVoices: 1
+    priority: 150
+    minDistance: 8
+    maxDistance: 45
+    loop: 1
+    output: {fileID: 0}
   oneShotVoices: 28
   loopVoices: 12
   eventsPerSecond: 22
