@@ -87,7 +87,13 @@ namespace DeadlyJenga.CastleBots
                 if(point.y>wave.waterHeight+wave.height+1)continue;
                 var forward=Vector3.ProjectOnPlane(wave.direction,Vector3.up).normalized;if(forward.sqrMagnitude<.5f)continue;
                 var delta=point-wave.center;float along=Vector3.Dot(delta,forward),across=Mathf.Abs(Vector3.Dot(delta,Vector3.Cross(Vector3.up,forward)));
-                if(across<wave.width*.5f+1&&along>-wave.depth*.5f-1&&along<wave.depth*.5f+wave.speed*.6f+1)risk+=6;
+                float sideDistance = wave.width * .5f + 1 - across;
+                float rearDistance = along + wave.depth * .5f + 1;
+                if (sideDistance <= 0 || rearDistance <= 0 || along >= wave.depth * .5f + wave.speed * .6f + 1) continue;
+                // Even a landing still inside the wave can make progress toward a safe exit.
+                float climbDistance = wave.waterHeight + wave.height + 1 - point.y;
+                float escapeDistance = Mathf.Min(sideDistance, Mathf.Min(rearDistance, climbDistance));
+                risk += 6 + .5f * escapeDistance;
             }
             return risk;
         }

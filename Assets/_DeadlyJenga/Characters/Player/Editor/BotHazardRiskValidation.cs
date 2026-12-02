@@ -41,6 +41,9 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 Check(BotHazardRisk.Cost(new Vector3(0,2,4))>0&&BotHazardRisk.Cost(new Vector3(0,8,4))==0&&BotHazardRisk.Cost(new Vector3(15,2,4))==0,"Wave risk favors lateral escape and high ground above the crest");
                 var inWave = new Vector3(0, 2, 4);
                 var lateralExit = new Vector3(8, 2, 4);
+                Check(BotHazardRisk.Cost(inWave + Vector3.up) < BotHazardRisk.Cost(inWave) - .15f &&
+                    BotHazardRisk.Cost(inWave + Vector3.right * 4) < BotHazardRisk.Cost(inWave) - .15f,
+                    "Intermediate high ground and a partial lateral exit qualify as safer landings");
                 Check(BotHazardRisk.Cost(inWave) > BotHazardRisk.Cost(lateralExit) &&
                     BotHazardRisk.CorridorCost(inWave, lateralExit) <= BotHazardRisk.Cost(inWave),
                     "Lateral escape reduces exposure without crossing a worse wave segment");
