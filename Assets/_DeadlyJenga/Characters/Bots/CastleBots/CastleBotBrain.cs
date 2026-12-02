@@ -195,9 +195,13 @@ namespace DeadlyJenga.CastleBots
         }
         bool GoalSafe()
         {
-            if(!hasGoal||!goal.surface||!goal.surface.gameObject.activeInHierarchy)return false;
-            if(goal.body&&!goal.body.isKinematic&&goal.body.linearVelocity.magnitude>2)return false;
+            if(!hasGoal || !StableLanding(goal))return false;
             return CastleBotNavigation.Landing(Motor,goal.Point,out var hit) && goal.Matches(hit);
+        }
+        static bool StableLanding(CastleBotLanding landing)
+        {
+            return landing.surface && landing.surface.gameObject.activeInHierarchy &&
+                (!landing.body || landing.body.isKinematic || landing.body.linearVelocity.sqrMagnitude<=4);
         }
         internal bool IsCoolingClimb(Vector3 from, CastleBotLanding landing)
             => Time.time < failedClimbUntil && landing.surface &&
@@ -257,7 +261,7 @@ namespace DeadlyJenga.CastleBots
             }
             if (Time.time < nextDisasterPlan) return;
             if (hasGoal && GoalSafe() && (Population.DisasterCost(goal.Point) < exposure - .15f ||
-                followingIntermediate && refuge.surface && Population.DisasterCost(refuge.Point)<exposure-.15f &&
+                followingIntermediate && StableLanding(refuge) && Population.DisasterCost(refuge.Point)<exposure-.15f &&
                 Population.DisasterCost(goal.Point)<=exposure+.01f) &&
                 RouteHazardAcceptable(feet, goal.Point))
             {
@@ -307,7 +311,7 @@ namespace DeadlyJenga.CastleBots
             {
                 if(!BotPlanningBudget.TryEdge(owner,population))return;
                 checkingSecondLeg=false;
-                if(intermediate.surface && refuge.surface && Population.DisasterCost(refuge.Point)<exposure-.15f &&
+                if(StableLanding(intermediate) && StableLanding(refuge) && Population.DisasterCost(refuge.Point)<exposure-.15f &&
                     Population.DisasterCost(intermediate.Point)<=exposure+.01f &&
                     RouteHazardAcceptable(intermediate.Point,refuge.Point) &&
                     CastleBotNavigation.TryLink(Motor,intermediate.Point,refuge.Point,out _,out _))
@@ -329,7 +333,7 @@ namespace DeadlyJenga.CastleBots
                 bool lower=risk<exposure-.15f;
                 if(!lower && (hasGoal || !refuge.surface || risk>exposure+.01f ||
                     Vector3.Distance(point,refuge.Point)+.5f>=Vector3.Distance(feet,refuge.Point)))continue;
-                if (!CastleBotNavigation.Landing(Motor, point, out var top) || !candidate.Matches(top)) continue;
+                if (!StableLanding(candidate) || !CastleBotNavigation.Landing(Motor, point, out var top) || !candidate.Matches(top)) continue;
                 if (!RouteHazardAcceptable(feet,top.point) ||
                     !CastleBotNavigation.TryLink(Motor, feet, top.point, out var route, out float speed))
                 {
