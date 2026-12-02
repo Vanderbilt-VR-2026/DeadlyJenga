@@ -42,10 +42,19 @@ namespace DeadlyJenga.CastleBots
         {
             rules = null;
             if (target == null || !target.gameObject || !target.gameObject.activeInHierarchy ||
-                !target.Alive || target.gameObject == gameObject || BotCombatPolicy.SameFaction(Motor.Team, target.Team))
+                !target.Alive || target.gameObject == gameObject ||
+                RelationshipWith(target) is BotRelationship.Friendly or BotRelationship.Neutral)
                 return false;
             rules = MatchRuntime.Current?.RulesFor(target.gameObject);
             return rules == null || !rules.downed && rules.moveScale > 0;
+        }
+
+        BotRelationship RelationshipWith(IModeActor actor)
+        {
+            var relationship = (MatchRuntime.Current as IBotRelationshipRuntime)?.RelationshipFor(gameObject,actor.gameObject)
+                ?? BotRelationship.Unspecified;
+            return relationship == BotRelationship.Unspecified && BotCombatPolicy.SameFaction(Motor.Team, actor.Team)
+                ? BotRelationship.Friendly : relationship;
         }
 
         void ResetCombat()

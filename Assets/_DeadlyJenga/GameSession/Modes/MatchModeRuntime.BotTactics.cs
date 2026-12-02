@@ -12,6 +12,16 @@ namespace DeadlyJenga.Modes
         // A small preference between otherwise legal, visible opponents leaves room to address an immediate threat.
         public static float OpponentRoleBonus(bool playerCompetition, bool spawnedEnemy, bool visible)
             => visible && (playerCompetition != spawnedEnemy) ? .12f : 0;
+        public static BotRelationship PublicRelationship(GameModeKind mode, bool teamMode, bool punchesPermitted,
+            int observerTeam, int observedTeam, bool observerInfected, bool observedInfected)
+        {
+            if (mode == GameModeKind.Infection || observerInfected || observedInfected)
+                return observerInfected == observedInfected ? BotRelationship.Friendly : BotRelationship.Hostile;
+            if (teamMode && observerTeam >= 0 && observerTeam == observedTeam) return BotRelationship.Friendly;
+            if (mode == GameModeKind.MurderMystery) return BotRelationship.Unspecified;
+            if (!punchesPermitted && mode is GameModeKind.Demo or GameModeKind.Survival) return BotRelationship.Neutral;
+            return BotRelationship.Hostile;
+        }
         public static bool Retreat(float health, bool lastLife, int enemies, int allies) => enemies > 0 && (health < .35f || lastLife && health < .65f && enemies > allies + 1);
         public static float EscortThreatUrgency(Vector3 escort, Vector3 protectedPosition, float protectedHealth, Vector3 threat)
         {
@@ -37,8 +47,24 @@ namespace DeadlyJenga.Modes
         }
     }
 
-    public sealed partial class MatchModeRuntime
+    public sealed partial class MatchModeRuntime : IBotRelationshipRuntime
     {
+        public BotRelationship RelationshipFor(GameObject observer, GameObject observed)
+        {
+            if (!Authority || !observer || !observed || simulation == null ||
+                !actorIds.TryGetValue(observer, out var observerId) || !actorIds.TryGetValue(observed, out var observedId))
+                return BotRelationship.Unspecified;
+            if (observer == observed) return BotRelationship.Friendly;
+            var source = simulation.Find(observerId);
+            var target = simulation.Find(observedId);
+            if (source == null || !source.present || target == null || !target.present) return BotRelationship.Unspecified;
+            return PublicRelationship(Rules, ModeSimulation.TeamMode(Rules), source.frame, target.frame);
+        }
+
+        static BotRelationship PublicRelationship(ModeRules rules, bool teamMode, MatchPlayerFrame source, MatchPlayerFrame target)
+            => ModeBotTactics.PublicRelationship(rules.mode, teamMode, rules.punchEnabled,
+                source.team, target.team, source.role=="infected", target.role=="infected");
+
         sealed partial class MatchBotFacts
         {
             struct Visit { public float entered,until,last; }

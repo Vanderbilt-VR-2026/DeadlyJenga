@@ -291,6 +291,18 @@ namespace DeadlyJenga.DevTools.Editor
             Check(ModeBotTactics.OpponentRoleBonus(false,true,true)>ModeBotTactics.OpponentRoleBonus(false,false,true),"Equivalent participant outranked a spawned threat outside PvP");
             Check(ModeBotTactics.OpponentRoleBonus(true,false,false)==0,"Hidden participant acquired a visible-target preference");
             Check(ModeBotTactics.CombatUtility(2,true,1,false)>ModeBotTactics.CombatUtility(18,true,1,false)+ModeBotTactics.OpponentRoleBonus(true,false,true),"Distant match participant eclipsed a much closer immediate threat");
+            Check(ModeBotTactics.PublicRelationship(GameModeKind.Infection,false,true,-1,-1,false,false)==BotRelationship.Friendly,
+                "Teamless co-survivors became opponents in Infection");
+            Check(ModeBotTactics.PublicRelationship(GameModeKind.KingOfHill,false,true,-1,-1,false,false)==BotRelationship.Hostile,
+                "Teamless King of the Hill contestants became allies");
+            Check(ModeBotTactics.PublicRelationship(GameModeKind.Demo,false,false,-1,-1,false,false)==BotRelationship.Neutral &&
+                ModeBotTactics.PublicRelationship(GameModeKind.Demo,false,false,-1,-2,false,true)==BotRelationship.Hostile,
+                "Unarmed Demo failed to distinguish a neutral survivor from a spawned enemy");
+            Check(ModeBotTactics.PublicRelationship(GameModeKind.MurderMystery,false,true,-1,-1,false,false)==BotRelationship.Unspecified,
+                "Public relationship query exposed a private Murder Mystery relation");
+            Check(ModeBotTactics.PublicRelationship(GameModeKind.TeamTickets,true,true,1,1,false,false)==BotRelationship.Friendly &&
+                ModeBotTactics.PublicRelationship(GameModeKind.TeamTickets,true,true,1,2,false,false)==BotRelationship.Hostile,
+                "Formal teams failed to distinguish allies from match opponents");
             lines.Add("PASS fixed punch reach, horizontal facing, shield approach and bounded observed-motion prediction.");
         }
         static void Tactics()

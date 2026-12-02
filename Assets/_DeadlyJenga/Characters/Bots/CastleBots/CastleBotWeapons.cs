@@ -429,11 +429,8 @@ namespace DeadlyJenga.CastleBots
                     ? survivor.Capsule.bounds.extents.x : .22f;
                 if (!directHit && (end - predicted).sqrMagnitude > Mathf.Pow(bodyRadius + castRadius, 2)) return false;
                 if ((end - Motor.Capsule.ClosestPoint(end)).sqrMagnitude <= blastRadius * blastRadius) return false;
-                // The unaffiliated survivors opposite the infected faction still need splash protection.
-                bool survivorAgainstInfected = Motor.Team == -1 && target.Team == -2;
-                if (!survivorAgainstInfected && (Motor.Team == -1 || MatchRuntime.Current?.Rules?.friendlyFire != true && Motor.Team != -2))
-                    return true;
             }
+            bool friendlyFire = MatchRuntime.Current?.Rules?.friendlyFire == true;
             float reactionTime = Mathf.Min(flight, .65f);
             int overlaps=shotgun?
                 Physics.OverlapCapsuleNonAlloc(muzzle.position,end,Mathf.Clamp(distance*.09f,.2f,1.3f),shotgunBodies,1<<Layers.Survivor,QueryTriggerInteraction.Collide):
@@ -445,8 +442,11 @@ namespace DeadlyJenga.CastleBots
                 var actor = body.GetComponentInParent<IModeActor>();
                 if (actor == null || actor.gameObject == gameObject || actor.gameObject == target.gameObject || !actor.Alive) continue;
                 if (shotgun) return false;
-                if (!BotCombatPolicy.SameFaction(Motor.Team, actor.Team) &&
-                    !(Motor.Team == -1 && target.Team == -2 && actor.Team == -1)) continue;
+                var relationship = RelationshipWith(actor);
+                // Current area damage can reach neutral actors and friendly actors without a formal team.
+                bool protect = relationship == BotRelationship.Neutral || relationship == BotRelationship.Friendly &&
+                    (friendlyFire || Motor.Team < 0 || Motor.Team != actor.Team);
+                if (!protect) continue;
 
                 var point = body.ClosestPoint(end);
                 if ((point - end).sqrMagnitude <= blastRadius * blastRadius && !BlastCovered(end, point)) return false;

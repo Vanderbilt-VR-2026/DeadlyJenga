@@ -289,8 +289,8 @@ namespace DeadlyJenga.Modes
                         if ((evadePredators || !close) &&
                             !IsEnemy(p.frame.id)) continue;
                     }
-                    bool sameTeam = teamMode && actor.team >= 0 && p.frame.team == actor.team;
-                    if (!infection && !predator && sameTeam) continue;
+                    var relationship = PublicRelationship(owner.Rules, teamMode, self.frame, p.frame);
+                    if (relationship is BotRelationship.Friendly or BotRelationship.Neutral) continue;
 
                     // Spawned enemies in other modes receive only normal perception and memory.
                     Vector3 point = p.frame.position;

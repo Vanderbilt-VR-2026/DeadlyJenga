@@ -18,7 +18,7 @@ namespace DeadlyJenga.DevTools.Editor
     {
         const string Key="BotCombatChecks";
         static readonly string[] AllCases={"approach-face-hit","too-close","sustained-combat","hill-hit","territory-push","infection-conversion","mystery-murder","airborne-opponent","gap-reach","ground-lip","wall","remembered-only","unleased-target","friendly-target","ally-interception","disabled","carrier-attacker","carrier-flank","cancel-windup","dodge-windup","cancel-climb","hill-contact","territory-contact","ctf-contact","survivor-repel","retreat-repel","mystery-unknown-contact","mystery-repel","survival-option",
-            "weapon-ffa-lane","weapon-rocket-range","weapon-plasma-ally","weapon-plasma-survivor","weapon-friendly","weapon-infected-ally","weapon-mystery-downed","mixed-role-priority"};
+            "weapon-ffa-lane","weapon-rocket-range","weapon-plasma-ally","weapon-plasma-survivor","weapon-friendly","weapon-infected-ally","weapon-demo-neutral","weapon-mystery-downed","mixed-role-priority"};
         static string[] Cases=AllCases;
         [Serializable] sealed class Request { public string[] cases; }
         [Serializable] sealed class SavedScene { public string path; public bool loaded,active; }
@@ -195,6 +195,7 @@ namespace DeadlyJenga.DevTools.Editor
             var mode=name.StartsWith("carrier")||name=="ctf-contact"?GameModeKind.CaptureFlag:name=="hill-hit"||name=="hill-contact"?GameModeKind.KingOfHill:name=="territory-push"||name=="territory-contact"?GameModeKind.BlockControl:name=="infection-conversion"||name=="survivor-repel"?GameModeKind.Infection:name.StartsWith("mystery-")?GameModeKind.MurderMystery:name=="survival-option"?GameModeKind.Survival:GameModeKind.TeamTickets;
             if (name is "weapon-ffa-lane" or "weapon-rocket-range") mode = GameModeKind.KingOfHill;
             if (name is "weapon-infected-ally" or "weapon-plasma-survivor") mode = GameModeKind.Infection;
+            if (name == "weapon-demo-neutral") mode = GameModeKind.Demo;
             if (name == "weapon-mystery-downed") mode = GameModeKind.MurderMystery;
             var rules=ModeSimulation.Defaults(mode);
             fixtureMode=mode;
@@ -362,6 +363,8 @@ namespace DeadlyJenga.DevTools.Editor
                 "weapon-plasma-survivor" => attacker.Motor.Team == -1 && ally.Team == -1 && victim.Team == -2,
                 "weapon-friendly" => attacker.Motor.Team >= 0 && victim.Team == attacker.Motor.Team,
                 "weapon-infected-ally" => attacker.Motor.Team == -2 && victim.Team == -2,
+                "weapon-demo-neutral" => attacker.Motor.Team == -1 && victim.Team == -1 &&
+                    ((IBotRelationshipRuntime)session.Modes).RelationshipFor(attacker.gameObject,victim.gameObject)==BotRelationship.Neutral,
                 _ => fixtureMystery != null && fixtureMystery.IsDowned(victim.ActorId) && session.Modes.RulesFor(victim.gameObject).downed
             };
             FinishWeapon(correctFaction && sawWithheld && (expectsShot ? changed && hit && pushes == 0 && ally.Health == allyHealth : clean),name,elapsed);
