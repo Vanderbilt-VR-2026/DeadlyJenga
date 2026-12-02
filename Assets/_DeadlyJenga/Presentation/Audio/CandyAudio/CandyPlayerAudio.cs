@@ -115,14 +115,24 @@ namespace DeadlyJenga.CandyAudio
                 {
                     stepTravel=0;nextStep=Time.time+.19f;
                     var cue=CandySound.FootstepCandy;
-                    if(Physics.Raycast(p+Vector3.up*.2f,Vector3.down,out var hit,.65f,1<<Layers.Surface,QueryTriggerInteraction.Ignore))
-                    {if(hit.collider.TryGetComponent<CandyAudioSurface>(out var surface)&&surface.surface==CandySurface.Sand)cue=CandySound.FootstepSand;}
+                    bool polar=CandyAudioWorld.Instance && CandyAudioWorld.Instance.PolarActive;
+                    int mask=(1<<Layers.Surface) | (polar ? 1<<Layers.Block : 0);
+                    bool iceStep=false;
+                    if(Physics.Raycast(p+Vector3.up*.2f,Vector3.down,out var hit,.65f,mask,QueryTriggerInteraction.Ignore))
+                    {
+                        iceStep=polar && (hit.collider.name=="Frosted ice tread" ||
+                            (hit.rigidbody && hit.rigidbody.name.Contains(" step ",StringComparison.OrdinalIgnoreCase)));
+                        if(hit.collider.TryGetComponent<CandyAudioSurface>(out var surface)&&surface.surface==CandySurface.Sand)cue=CandySound.FootstepSand;
+                    }
                     else cue=CandySound.FootstepSand;
-                    Sound(cue,p,Mathf.Clamp(Vector3.ProjectOnPlane(d,Vector3.up).magnitude/dt/7,.15f,.65f),Mathf.Clamp(1/motor.Scale*.5f,.85f,1.2f));
+                    float gain=Mathf.Clamp(Vector3.ProjectOnPlane(d,Vector3.up).magnitude/dt/7,.15f,.65f);
+                    if(iceStep)
+                        engine.PlayCue(IceCastleAmbience.DescribeAction(IceCastleAmbience.Action.Stair),hit.point,gain,GetInstanceID());
+                    else Sound(cue,p,gain,Mathf.Clamp(1/motor.Scale*.5f,.85f,1.2f));
                     if(Boosted(speedBoost))CandyWeaponSuite.PlayExtra("speed-powerup","footstep",p,GetInstanceID());
                     if(ground>4.5f)
                     {
-                        CandyWeaponSuite.PlayExtra("move","sprint-step",p,GetInstanceID());
+                        if(!iceStep)CandyWeaponSuite.PlayExtra("move","sprint-step",p,GetInstanceID());
                         if(feel)CandyFeedback.Pulse(.07f,.03f);
                     }
                 }

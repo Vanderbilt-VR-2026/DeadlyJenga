@@ -13,6 +13,12 @@ namespace DeadlyJenga.CandyAudio
         public float WaterHeight {get;private set;}=-.12f;
         public bool musicEnabled=true;
         CandyAudioBank ownedBank;
+        DeadlyJenga.Polar.NeedlefrostArt polarMap;
+        bool underIce;
+        Transform brigHull;
+        float nextGust, ropeAt;
+        public bool PolarActive => polarMap && polarMap.isActiveAndEnabled;
+        public float PolarSeaHeight => polarMap.transform.TransformPoint(Vector3.up*.08f).y;
         ISessionInfo session;CandyOceanSurface ocean;float scanAt,windAt,exposure=1,tension;
         readonly System.Collections.Generic.Dictionary<Vector3Int,float> leanCells=new System.Collections.Generic.Dictionary<Vector3Int,float>();
         readonly System.Collections.Generic.Dictionary<Vector3Int,float> splashCells=new System.Collections.Generic.Dictionary<Vector3Int,float>();
@@ -34,6 +40,14 @@ namespace DeadlyJenga.CandyAudio
             {
                 scanAt=Time.time+.75f;
                 session=Services.Session;var map=Services.World;
+                polarMap=map is Component mapRoot && mapRoot ? mapRoot.GetComponent<DeadlyJenga.Polar.NeedlefrostArt>() : null;
+                if (PolarActive && !brigHull)
+                {
+                    brigHull=polarMap.transform.Find("Generated Castle Blocks/Ship hull • sea ice");
+                    nextGust=Time.time+3;
+                    ropeAt=0;
+                }
+                underIce=polarMap && engine.Listener && map.IsSheltered(engine.Listener.position);
                 if(!ocean)ocean=FindFirstObjectByType<CandyOceanSurface>();
                 if(ocean)WaterHeight=ocean.transform.position.y;
                 if(session==null||map==null)return;
@@ -55,7 +69,12 @@ namespace DeadlyJenga.CandyAudio
                 if(Physics.Raycast(p,Vector3.up,4,mask,QueryTriggerInteraction.Ignore))blocked++;
                 exposure=1-blocked/5f;
             }
-            if (!GingerbreadSoundscape.Active && !EgyptianCowboySoundscape.Active)
+            if (PolarActive)
+            {
+                IceCastleAmbience.Mix(engine, polarMap.transform, underIce);
+                ShipSounds(engine);
+            }
+            else if (!GingerbreadSoundscape.Active && !EgyptianCowboySoundscape.Active)
             {
                 float height = Mathf.Max(0, engine.Listener.position.y - WaterHeight);
                 if (!CalderaSoundscape.Active)
@@ -67,7 +86,13 @@ namespace DeadlyJenga.CandyAudio
             if (musicEnabled && !CalderaSoundscape.HasScore && !CandyHomeMusic.Active && !CandyLobbyMusic.Active)
             {
                 float intensity = Mathf.Lerp(1, .78f, tension);
-                if (EgyptianCowboySoundscape.Active)
+                if (PolarActive)
+                {
+                    var score = IceCastleAmbience.Score;
+                    if (engine.TryGetCue(score.sound, out var authored)) score = authored;
+                    engine.LoopCue(score, polarMap.transform, intensity, local: true, startAtBeginning: true);
+                }
+                else if (EgyptianCowboySoundscape.Active)
                     EgyptianCowboySoundscape.PlayScore(engine, intensity);
                 else
                 {
@@ -86,11 +111,35 @@ namespace DeadlyJenga.CandyAudio
             leanCells[cell]=Time.time+3;tension=Mathf.Max(tension,amount);
             CandyAudioEngine.Instance.Play(CandySound.StructureLean,position,Mathf.Lerp(.4f,1,amount),cell.GetHashCode(),Mathf.Lerp(1.1f,.8f,amount));
         }
-        public void Splash(Vector3 position,float strength,int owner,bool player=false)
+        void ShipSounds(CandyAudioEngine engine)
         {
-            position.y=WaterHeight;var cell=Vector3Int.FloorToInt(position/5);
+            if (!brigHull || !brigHull.gameObject.activeInHierarchy) return;
+            // Imported ship geometry is expressed in hull-local metres.
+            if (Time.time >= nextGust)
+            {
+                nextGust=Time.time+Random.Range(14f,27f);
+                engine.PlayCue(IceCastleAmbience.DescribeAction(IceCastleAmbience.Action.Sail),
+                    brigHull.TransformPoint(new Vector3(-96,15.19f,-27.98f)),.84f,brigHull.GetInstanceID());
+                ropeAt=Time.time+Random.Range(2.9f,4.6f);
+            }
+            if (ropeAt>0 && Time.time>=ropeAt)
+            {
+                ropeAt=0;
+                engine.PlayCue(IceCastleAmbience.DescribeAction(IceCastleAmbience.Action.Rope),
+                    brigHull.TransformPoint(new Vector3(-78.4f,15.84f,-30.49f)),.74f,brigHull.GetInstanceID());
+            }
+        }
+
+        public void Splash(Vector3 position,float strength,int owner,bool player=false,bool polarSlab=false)
+        {
+            position.y=polarSlab && PolarActive ? PolarSeaHeight : WaterHeight;var cell=Vector3Int.FloorToInt(position/5);
             if(!player&&splashCells.TryGetValue(cell,out float until)&&Time.time<until)return;
             splashCells[cell]=Time.time+.13f;
+            if (polarSlab && PolarActive)
+            {
+                CandyAudioEngine.Instance.PlayCue(IceCastleAmbience.DescribeAction(IceCastleAmbience.Action.Slab),position,strength,owner);
+                return;
+            }
             CandyAudioEngine.Instance.Play(player?CandySound.PlayerSplash:CandySound.BlockSplash,position,strength,owner,Mathf.Lerp(1.15f,.8f,strength));
         }
         void OnDestroy(){if(Instance==this)Instance=null;if(ownedBank)Destroy(ownedBank);}

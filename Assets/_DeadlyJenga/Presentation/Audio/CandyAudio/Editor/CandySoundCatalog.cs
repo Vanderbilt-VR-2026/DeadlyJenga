@@ -76,6 +76,31 @@ namespace DeadlyJenga.CandyAudio.Editor
             AddDirect(entries, CandyDirectAudio.SpinoLaunch, "Spino breach launch", "Map ambience / Extinction Event",
                 "FossilBasinSwimmer.SamplePose", "Underwater thrust before the breach.", "CandyAudio/Extinction/Spino breach launch", CandyBus.Ambience, false);
 
+            entries.Add(new CandySoundEntry { id = CandySignatureSounds.Id("ice-castle/FrostRace"),
+                title = "Frost Race (full score)", category = "Maps / Ice Castle", symbol = "CandyAudioWorld.Update",
+                trigger = "Starts at the opening in an Ice Castle match and repeats on the Music bus.",
+                fallback = () => IceCastleAmbience.Score });
+            string[] polarTitles = { "Floe coast", "Blue grotto", "Palace glass" };
+            string[] polarTriggers = { "Wind and surf recede under cover and carry further near the two water channels.",
+                "Retired grotto audition. Manual preview only.", "Retired palace audition. Manual preview only." };
+            for (int i = 0; i < IceCastleAmbience.Layers.Length; i++)
+            {
+                int layer = i;
+                entries.Add(new CandySoundEntry { id = CandySignatureSounds.Id("ice-castle/" + IceCastleAmbience.Layers[i]),
+                    title = polarTitles[i], category = "Maps / Ice Castle", symbol = "IceCastleAmbience.Mix",
+                    trigger = polarTriggers[i], fallback = () => IceCastleAmbience.Describe(layer) });
+            }
+            string[] actionTitles = { "Brig canvas fills", "Brig rigging takes load", "Frosted stair step", "Coastal slab enters water" };
+            string[] actionTriggers = { "Periodic local gust at the imported sail.", "Rigging strains shortly after a sail gust.",
+                "Grounded stride on an imported stair step or frosted tread.", "A falling glacier slab crosses the waterline." };
+            foreach (IceCastleAmbience.Action action in Enum.GetValues(typeof(IceCastleAmbience.Action)))
+            {
+                var cue = IceCastleAmbience.DescribeAction(action);
+                entries.Add(new CandySoundEntry { id = cue.sound, title = actionTitles[(int)action], category = "Maps / Ice Castle",
+                    symbol = action == IceCastleAmbience.Action.Stair ? "CandyPlayerAudio.LateUpdate" :
+                        action == IceCastleAmbience.Action.Slab ? "CandyAudioWorld.Splash" : "CandyAudioWorld.ShipSounds",
+                    trigger = actionTriggers[(int)action], fallback = () => cue });
+            }
             foreach (EquipmentKind kind in Enum.GetValues(typeof(EquipmentKind)))
             {
                 if (kind <= EquipmentKind.PoweredArmor || kind == EquipmentKind.FlyingHand) continue;

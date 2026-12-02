@@ -8,16 +8,26 @@ namespace DeadlyJenga.CandyAudio
     public sealed class CandyBlockAudio : MonoBehaviour
     {
         Rigidbody body;BoxCollider shape;float nextSample,nextScrape,previousBottom,born,nextImpact;bool submerged;Vector3 bornUp;
-        void Awake(){body=GetComponent<Rigidbody>();shape=GetComponent<BoxCollider>();born=Time.time;bornUp=transform.up;previousBottom=Bottom();}
-        float Bottom()=>shape?shape.bounds.min.y:transform.position.y;
+        Collider glacierHull;
+        void Awake()
+        {
+            body=GetComponent<Rigidbody>();shape=GetComponent<BoxCollider>();
+            if(name.EndsWith(" • Slab",System.StringComparison.Ordinal))
+                glacierHull=GetComponentInChildren<MeshCollider>();
+            born=Time.time;bornUp=transform.up;previousBottom=Bottom();
+        }
+        float Bottom()=>glacierHull?glacierHull.bounds.min.y:shape?shape.bounds.min.y:transform.position.y;
         void Update()
         {
             if(Time.time<nextSample)return;nextSample=Time.time+.15f;
             var world=CandyAudioWorld.Instance;if(!world||!body)return;
             float bottom=Bottom();
-            if(previousBottom>world.WaterHeight+.08f&&bottom<=world.WaterHeight&&body.linearVelocity.y<-.8f&&Time.time-born>1)
-            {world.Splash(transform.position,Mathf.Clamp01(.35f-body.linearVelocity.y*.07f),GetInstanceID());submerged=true;}
-            if(bottom>world.WaterHeight+.3f)submerged=false;previousBottom=bottom;
+            bool polarSlab=glacierHull && world.PolarActive;
+            float water=polarSlab?world.PolarSeaHeight:world.WaterHeight;
+            if((!polarSlab || !submerged) && previousBottom>water+(polarSlab?0:.08f)&&bottom<=water&&body.linearVelocity.y<-.8f&&Time.time-born>1)
+            {world.Splash(transform.position,Mathf.Clamp01(.35f-body.linearVelocity.y*.07f),GetInstanceID(),
+                polarSlab:polarSlab);submerged=true;}
+            if(bottom>water+.3f)submerged=false;previousBottom=bottom;
             if(submerged||Time.time-born<2||!CandyAudioWorld.Near(transform.position))return;
             float tilt=Vector3.Angle(bornUp,transform.up);
             if(tilt>12&&tilt<78&&body.angularVelocity.magnitude>.22f)world.Lean(transform.position,Mathf.Clamp01(tilt/65));

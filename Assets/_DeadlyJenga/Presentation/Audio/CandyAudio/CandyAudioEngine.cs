@@ -23,7 +23,7 @@ namespace DeadlyJenga.CandyAudio
         sealed class Voice
         {
             public AudioSource source;public AudioLowPassFilter filter;public CandyAudioCue cue;
-            public Transform follow;public bool looping,reserved;public float gain,target,requestedAt,muffling,lastFilter;public int owner;
+            public Transform follow;public bool looping,reserved;public float gain,target,requestedAt,muffling,lastFilter;public int owner,requestedFrame;
         }
         readonly Dictionary<CandySound,CandyAudioCue> cues=new Dictionary<CandySound,CandyAudioCue>();
         readonly Dictionary<CandySound,int> previousClip=new Dictionary<CandySound,int>();
@@ -164,7 +164,7 @@ namespace DeadlyJenga.CandyAudio
                 SoundPlayed?.Invoke(cue.sound,selected.source.clip);
 #endif
             }
-            selected.target=Mathf.Clamp01(intensity);selected.requestedAt=Time.unscaledTime;
+            selected.target=Mathf.Clamp01(intensity);selected.requestedAt=Time.unscaledTime;selected.requestedFrame=Time.frameCount;
             selected.source.pitch=Mathf.Clamp(pitch,.65f,1.5f);selected.muffling=Mathf.Clamp01(muffling);
         }
         internal void MakeRoomForFeedback()=>duckUntil=Time.unscaledTime+.22f;
@@ -204,7 +204,7 @@ namespace DeadlyJenga.CandyAudio
                 if(!voice.source.isPlaying)continue;
                 if(voice.looping)
                 {
-                    if(!voice.follow||!voice.follow.gameObject.activeInHierarchy||Time.unscaledTime-voice.requestedAt>.25f)voice.target=0;
+                    if(!voice.follow||!voice.follow.gameObject.activeInHierarchy||(Time.frameCount - voice.requestedFrame > 1 && Time.unscaledTime-voice.requestedAt>.25f))voice.target=0;
                     if(voice.follow&&voice.source.spatialBlend>.5f)voice.source.transform.position=voice.follow.position;
                     voice.gain=Mathf.MoveTowards(voice.gain,voice.target,Time.unscaledDeltaTime*2);
                     if(voice.target==0&&voice.gain<.001f){voice.source.Stop();voice.cue=null;continue;}
