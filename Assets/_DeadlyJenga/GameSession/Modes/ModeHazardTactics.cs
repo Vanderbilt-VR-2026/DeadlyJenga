@@ -40,7 +40,9 @@ namespace DeadlyJenga.Modes
                     var offset = feet - wave.center;
                     float normalizedAlong = Vector3.Dot(offset,forward) / wave.depth;
                     float lateral = Vector3.Dot(offset,Vector3.Cross(Vector3.up,forward)) / wave.width;
-                    float travel = Mathf.Max(0,wave.speed) * 8 / wave.depth;
+                    // Crossing half a wide crest can take longer than the local motor's warning.
+                    float leadSeconds = Mathf.Clamp(8f + wave.width / 7f, 8f, 24f);
+                    float travel = Mathf.Max(0,wave.speed) * leadSeconds / wave.depth;
                     if (forward.sqrMagnitude < .5f || Mathf.Abs(lateral) >= .5f || normalizedAlong <= -.5f || normalizedAlong - travel >= .5f) continue;
                     float crest = profile.PeakAlong(normalizedAlong-travel,normalizedAlong,lateral);
                     float lead = wave.speed > 0 ? Mathf.Clamp((normalizedAlong-crest)*wave.depth/wave.speed,0,1.5f) : 0;
@@ -83,19 +85,27 @@ namespace DeadlyJenga.Modes
             var across=seekWaveExit ? Vector3.Cross(Vector3.up,waves[0].direction).normalized : Vector3.zero;
             Vector3 left=feet,right=feet,high=feet;
             float leftExtent=0,rightExtent=0;
+            float waveReach=seekWaveExit?Mathf.Clamp(waves[0].width*.5f+8,24,64):24;
+            float waveSide=seekWaveExit?Vector3.Dot(feet-waves[0].center,across):0;
+            float margin=seekWaveExit?waves[0].width*.5f+1:0;
             for (int i = 0; i < candidates.Count; i++)
             {
                 var p = candidates[i];
                 var d=p-feet;
                 float lateral=d.x*d.x+d.z*d.z;
-                if(d.y>12||d.y< (rain?-42:-12)||lateral>(rain?40*40:24*24))continue;
-                if(seekWaveExit)
+                if(seekWaveExit && lateral<=waveReach*waveReach && d.y>=-12 && d.y<=24)
                 {
                     float side=Vector3.Dot(d,across);
-                    if(side<leftExtent){leftExtent=side;left=p;}
-                    if(side>rightExtent){rightExtent=side;right=p;}
+                    // Once outside the crest, prefer the nearer dry exit on that side.
+                    float toLeft=Mathf.Min(-side,Mathf.Max(0,margin+waveSide));
+                    float toRight=Mathf.Min(side,Mathf.Max(0,margin-waveSide));
+                    if(toLeft>leftExtent || toLeft>0 && toLeft==leftExtent && d.sqrMagnitude<(left-feet).sqrMagnitude)
+                    {leftExtent=toLeft;left=p;}
+                    if(toRight>rightExtent || toRight>0 && toRight==rightExtent && d.sqrMagnitude<(right-feet).sqrMagnitude)
+                    {rightExtent=toRight;right=p;}
                     if(p.y>high.y)high=p;
                 }
+                if(d.y>12||d.y< (rain?-42:-12)||lateral>(rain?40*40:24*24))continue;
                 var list=rain&&d.y< -4?descent:nearest;
                 int cap=list==descent?20:seekWaveExit?25:28;
                 int at=0;while(at<list.Count&&(list[at]-feet).sqrMagnitude<d.sqrMagnitude)at++;
@@ -104,7 +114,7 @@ namespace DeadlyJenga.Modes
             nearest.AddRange(descent);
             if(seekWaveExit)
             {
-                if(leftExtent<0 && !nearest.Contains(left))nearest.Add(left);
+                if(leftExtent>0 && !nearest.Contains(left))nearest.Add(left);
                 if(rightExtent>0 && !nearest.Contains(right))nearest.Add(right);
                 if(high.y>feet.y && !nearest.Contains(high))nearest.Add(high);
             }

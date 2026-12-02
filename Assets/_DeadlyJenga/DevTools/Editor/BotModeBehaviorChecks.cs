@@ -93,7 +93,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetFloat(Key+"Scale",Time.timeScale);SessionState.SetInt(Key+"Capture",Time.captureFramerate);SessionState.SetInt(Key+"Target",Application.targetFrameRate);
             SessionState.SetString(Key+"Request",JsonUtility.ToJson(input));SessionState.SetBool(Key,true);
             File.WriteAllText(Report,"Actual Game scene, ordinary bot motors and authoritative outcomes. Per-mode maps; Mystery uses the KOTH map because no dedicated Mystery map is shipped. Controlled initial setups are described per fixture below. Subsequent movement, interactions, damage, claims, infection conversions and scoring use ordinary gameplay. Disasters disabled to isolate objectives.\n");
-            File.WriteAllText(Csv,"mode,time,id,objective,action,state,x,y,z,health,role,travel,idle,tripX,tripY,tripZ,goalX,goalY,goalZ,debug,routeChange,combat,combatReason,punchAttempts,punchAccepted,punchWithheld\n");
+            File.WriteAllText(Csv,"mode,time,id,objective,action,state,x,y,z,health,role,travel,idle,tripX,tripY,tripZ,goalX,goalY,goalZ,debug,routeChange,combat,combatReason,punchAttempts,punchAccepted,punchWithheld,grounded,standingBlock,supportVx,supportVy,supportVz,motorVx,motorVy,motorVz,submersion,pushObserved\n");
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));EditorApplication.EnterPlaymode();
         }
         static void Tick()
@@ -144,7 +144,7 @@ namespace DeadlyJenga.DevTools.Editor
                     {
                         var actor=bot.GetComponent<IModeActor>();var p=frame.players.FirstOrDefault(p=>p.id==actor.ActorId);var pos=bot.transform.position;
                         actionNames.Add(string.IsNullOrEmpty(bot.ObjectiveId)?"free-explore":bot.ObjectiveId.Split('/')[0]);
-                        File.AppendAllText(Csv,string.Join(",",mode,F(Time.time-began),actor.ActorId,bot.ObjectiveId,bot.CurrentAction,bot.MovementState,F(pos.x),F(pos.y),F(pos.z),F(p?.health??1),p?.role,F(bot.TravelDistance),F(bot.UnexplainedIdleSeconds),F(bot.TripDestination.x),F(bot.TripDestination.y),F(bot.TripDestination.z),F(bot.Goal.x),F(bot.Goal.y),F(bot.Goal.z),bot.DebugState?.Replace(',',';'),bot.LastRouteChange?.Replace(',',';'),bot.CombatState,bot.CombatReason?.Replace(',',';'),bot.PunchAttempts,bot.PunchesAccepted,bot.PunchesWithheld)+"\n");
+                        File.AppendAllText(Csv,string.Join(",",mode,F(Time.time-began),actor.ActorId,bot.ObjectiveId,bot.CurrentAction,bot.MovementState,F(pos.x),F(pos.y),F(pos.z),F(p?.health??1),p?.role,F(bot.TravelDistance),F(bot.UnexplainedIdleSeconds),F(bot.TripDestination.x),F(bot.TripDestination.y),F(bot.TripDestination.z),F(bot.Goal.x),F(bot.Goal.y),F(bot.Goal.z),bot.DebugState?.Replace(',',';'),bot.LastRouteChange?.Replace(',',';'),bot.CombatState,bot.CombatReason?.Replace(',',';'),bot.PunchAttempts,bot.PunchesAccepted,bot.PunchesWithheld)+WaveMotionCsv(bot,p)+"\n");
                     }
                 }
                 float elapsed=Time.time-began;
@@ -381,6 +381,16 @@ namespace DeadlyJenga.DevTools.Editor
                 depth=Mathf.Max(depth,Mathf.Clamp01((surface-body.min.y)/Mathf.Max(.1f,body.size.y)));
             }
             return depth;
+        }
+        static string WaveMotionCsv(CastleBotBrain bot,MatchPlayerFrame player)
+        {
+            if(!request.liveWave)return ",,,,,,,,,,";
+            var motor=bot.Motor;
+            var body=motor.StandingBody;
+            var support=body?body.GetPointVelocity(bot.transform.position):Vector3.zero;
+            var motion=motor.HazardVelocity;
+            return ","+string.Join(",",motor.Grounded,player?.standingBlock??-1,F(support.x),F(support.y),F(support.z),
+                F(motion.x),F(motion.y),F(motion.z),F(Submersion(motor.Capsule.bounds)),wavePushed.Contains(bot));
         }
         static void OnWavePush(GameObject who,Vector3 force)
         {
