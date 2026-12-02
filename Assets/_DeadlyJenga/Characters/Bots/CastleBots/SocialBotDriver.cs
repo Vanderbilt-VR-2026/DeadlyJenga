@@ -46,7 +46,7 @@ namespace DeadlyJenga.CastleBots
             _ = Emotes;
         }
         public void SetBravery(float bravery) { if (personal) personal.bravery = Mathf.Clamp01(bravery); }
-        public void SeekPoint(Vector3 point, float seconds) { if(Brain.AcceptsSocialMovement)Brain.SetJourneyDestination(point, seconds); }
+        public void SeekPoint(Vector3 point, float seconds) { if(Brain.AcceptsSocialMovement)Brain.SetDirectedRoute(point, seconds); }
         public float EmoteFrequency { get => Emotes.frequency; set => Emotes.frequency = value; }
         public void PlayEmote(SocialEmote emote) => Emotes.TryPlay(emote == SocialEmote.Scared ? CastleBotEmotes.Emote.NopeNopeNope : CastleBotEmotes.Emote.FriendlyWave);
 

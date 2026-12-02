@@ -46,7 +46,10 @@ namespace DeadlyJenga.CastleBots
         Vector3 tripDestination;
         float tripUntil,nextVaultProbe,dropSpeed,nextLowStepJump;
         int tripNumber;
-        bool directedJourney, holdingDirectedDestination;
+        bool directedJourney, holdingDirectedDestination, resumeRequestedTravel;
+        Vector3 requestedDestination;
+        float requestedTravelUntil;
+        bool HasRequestedTravel => Time.time < requestedTravelUntil;
         bool evadingDisaster, scanningDisasterLandings;
         int disasterLandingCursor;
         Vector3 disasterScanOrigin;
@@ -77,8 +80,38 @@ namespace DeadlyJenga.CastleBots
             float Remaining(Vector3 p){var d=p-tripDestination;return Vector3.ProjectOnPlane(d,Vector3.up).magnitude*.3f+Mathf.Abs(d.y)*.5f;}
             return Mathf.Clamp(Remaining(transform.position)-Remaining(point),-4,4);
         }
-        public void SetJourneyDestination(Vector3 destination,float seconds=30)
-        {directedJourney=true;transitReturns.Clear();transitAscending=false;ascentCommittedUntil=0;SetRouteDestination(destination,seconds);}
+        public void SetJourneyDestination(Vector3 destination, float seconds = 30)
+        {
+            requestedDestination = destination;
+            requestedTravelUntil = Time.time + Mathf.Max(5, seconds);
+            if (hasObjective)
+            {
+                resumeRequestedTravel = true;
+                nextObjective = 0;
+                return;
+            }
+            resumeRequestedTravel = false;
+            SetDirectedRoute(destination, seconds);
+        }
+
+        internal void SetDirectedRoute(Vector3 destination, float seconds)
+        {
+            directedJourney = true;
+            transitReturns.Clear();
+            transitAscending = false;
+            ascentCommittedUntil = 0;
+            SetRouteDestination(destination, seconds);
+        }
+
+        void ResumeRequestedTravel(CastleSurvivor motor)
+        {
+            if (!resumeRequestedTravel || hasObjective || evadingDisaster || !motor.Grounded || motor.Climbing)
+                return;
+            resumeRequestedTravel = false;
+            if (!HasRequestedTravel) return;
+            SetDirectedRoute(requestedDestination, requestedTravelUntil - Time.time);
+            tripUntil = requestedTravelUntil;
+        }
         void SetRouteDestination(Vector3 destination,float seconds)
         {
             progressSampleAt=0;progressDistance=float.PositiveInfinity;tripDestination=destination;tripUntil=Time.time+Mathf.Max(5,seconds);planner=null;journey.Clear();hasGoal=false;waitUntil=0;nextPlan=0;Activity="Travelling to selected area";
@@ -97,7 +130,8 @@ namespace DeadlyJenga.CastleBots
         {
             ResetCombat();
             ReleaseExecution("Spawned");
-            directedJourney = false;
+            directedJourney = resumeRequestedTravel = false;
+            requestedTravelUntil = 0;
             evadingDisaster = scanningDisasterLandings = false; nextDisasterPlan = 0; clearDisasterSince = -1;
             trackedClimbSince = -1; failedClimbUntil = 0;
             Motor.Revive();traversalProgress.Reset();transitReturns.Clear();transitAscending=false;ascentCommittedUntil=0;observedFeet=false;idleFor=0;progressSampleAt=0;steeringVelocity=Vector3.zero;hasObjective=false;nextObjective=0;recovering=false;hasGoal=false;planner=null;journey.Clear();tripUntil=0;waitUntil=0;Respawning=false;Motor.InputSuspended=false;
@@ -449,6 +483,7 @@ namespace DeadlyJenga.CastleBots
             var command=new CastleBotCommand();
             if(motor.Vaulting){Intent="Vaulting";return command;}
             UpdateDisasterResponse();
+            ResumeRequestedTravel(motor);
             if (AtDirectedDestination(motor))
             {
                 holdingDirectedDestination = true;

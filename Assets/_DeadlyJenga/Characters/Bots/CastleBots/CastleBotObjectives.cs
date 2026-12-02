@@ -25,11 +25,18 @@ namespace DeadlyJenga.CastleBots
             if(Time.time<nextObjective)return;
             nextObjective=Time.time+.4f+Mathf.Repeat(Seed,.3f);
             objectives.Clear();BotObjectives.Current.Collect(gameObject,objectives);
+            bool preserveRequestedTravel = HasRequestedTravel && MatchRuntime.Current?.Rules.mode == GameModeKind.Demo;
+            var assignmentProvider = BotObjectives.Current as IBotObjectiveExecution;
             float best=float.NegativeInfinity;BotObjective choice=default;bool found=false;
             foreach(var candidate in objectives)
             {
                 var item=candidate;
                 if(item.expiresAt>0&&item.expiresAt<Time.time)continue;
+                // Demo interactions are optional during an explicit journey.
+                // Evade, guard and attack still interrupt when the mode calls for them.
+                if (preserveRequestedTravel && item.kind == BotObjectiveKind.Travel && assignmentProvider != null &&
+                    assignmentProvider.TryGetPolicy(gameObject, item.id, out var interaction) &&
+                    !string.IsNullOrEmpty(interaction.interaction)) continue;
                 if(item.kind==BotObjectiveKind.Evade)
                 {
                     var away=Vector3.ProjectOnPlane(transform.position-item.position,Vector3.up).normalized;
@@ -62,7 +69,11 @@ namespace DeadlyJenga.CastleBots
                 objectiveReached=false;
                 if(newAction){recovering=false;recoveryStops.Clear();progressHeight=transform.position.y;objectiveProgressAt=Time.time;}
                 objectiveCommit=Time.time+Mathf.Lerp(1.5f,4,Personality.journeyDrive);
-                if(newAction)SetJourneyDestination(choice.position,Mathf.Max(5,Personality.travelSeconds));
+                if (newAction)
+                {
+                    resumeRequestedTravel = HasRequestedTravel;
+                    SetDirectedRoute(choice.position, Mathf.Max(5, Personality.travelSeconds));
+                }
                 else {tripDestination=choice.position;tripUntil=Time.time+Mathf.Max(5,Personality.travelSeconds);if(!hasGoal)nextPlan=0;}
                 Activity=choice.kind+" · "+choice.id;
             }
