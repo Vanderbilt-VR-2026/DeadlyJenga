@@ -83,6 +83,8 @@ namespace DeadlyJenga.DevTools.Editor
             Vector3 wall = FacePoint(wallHost, building.Origin + building.Direction(target));
             Vector3 direction = Vector3.ProjectOnPlane(wallHost.transform.TransformDirection(
                 building.Direction(localDirection)), Vector3.up).normalized;
+            var authoredLocal = wallHost.transform.InverseTransformPoint(wall);
+            var directionInHost = wallHost.transform.InverseTransformDirection(direction);
             Vector3 initial = wall - direction * 1.05f;
             survivor.Place(initial + Vector3.up * .05f, Quaternion.LookRotation(direction));
             yield return Wait(.22f);
@@ -127,10 +129,14 @@ namespace DeadlyJenga.DevTools.Editor
             string first = contact.collider ? (contact.collider.attachedRigidbody ? contact.collider.attachedRigidbody.name : contact.collider.name) : "none";
             bool face = host && contact.collider.enabled;
             var livePoint = wallHost.transform.TransformPoint(hitInHost);
-            float surfaceOffset = face ? Vector3.Dot(livePoint - wall, direction) : float.NaN;
-            float pastSurface = face ? Vector3.Dot(finish - livePoint, direction) : float.NaN;
+            // The survivor pushes against a dynamic story. Compare both measurements at the same pose.
+            var liveAuthored = wallHost.transform.TransformPoint(authoredLocal);
+            var liveDirection = wallHost.transform.TransformDirection(directionInHost);
+            float hostTravel = Vector3.Dot(liveAuthored - wall, direction);
+            float surfaceOffset = face ? Vector3.Dot(livePoint - liveAuthored, liveDirection) : float.NaN;
+            float pastSurface = face ? Vector3.Dot(finish - livePoint, liveDirection) : float.NaN;
             Line($"FACADE MOTOR {label}: {start} -> {finish}; travel={travel:F3} cross={cross:F3} " +
-                $"input={driver.reads} first={first} liveFaceOffset={surfaceOffset:F3} pastLiveFace={pastSurface:F3}");
+                $"input={driver.reads} first={first} hostTravel={hostTravel:F3} liveFaceOffset={surfaceOffset:F3} pastLiveFace={pastSurface:F3}");
             bool validGround = Mathf.Abs(start.y - initial.y) < .32f && Mathf.Abs(finish.y - initial.y) < .38f;
             bool stoppedAtFace = face && Vector3.Dot(wallHost.transform.TransformDirection(normalInHost), direction) < -.5f &&
                 Mathf.Abs(surfaceOffset) < .5f && travel > .25f && pastSurface < -.03f;
