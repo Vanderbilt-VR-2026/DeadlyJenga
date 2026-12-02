@@ -71,7 +71,24 @@ namespace DeadlyJenga.CastleBots
                 return distanceSq < clearance * clearance ? 8 * (1 - distanceSq / (clearance * clearance)) : 0;
             }
         }
-        static readonly List<Bounds> largeRegions=new List<Bounds>();
+        readonly struct ExposureRegion
+        {
+            public readonly Bounds bounds;
+            readonly float cost;
+            readonly bool burning;
+            public ExposureRegion(Bounds bounds,float cost,bool burning)
+            {this.bounds=bounds;this.cost=cost;this.burning=burning;}
+            public float Risk(Vector3 point)
+            {
+                if(!burning)return cost;
+                // Reward progress toward the nearest edge, even before the bot leaves the fire.
+                var offset=point-bounds.center;
+                var half=bounds.extents;
+                float toEdge=Mathf.Min(half.x-Mathf.Abs(offset.x),half.z-Mathf.Abs(offset.z));
+                return cost+.5f*Mathf.Max(0,toEdge);
+            }
+        }
+        static readonly List<ExposureRegion> largeRegions=new();
         static float refreshAt=-1;
         static IWorldQuery sampledWorld;
         static int sampledRevision;
@@ -79,15 +96,22 @@ namespace DeadlyJenga.CastleBots
         static Vector3Int Cell(Vector3 p)=>new Vector3Int(Mathf.FloorToInt(p.x/CellSize),Mathf.FloorToInt(p.y/CellSize),Mathf.FloorToInt(p.z/CellSize));
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         public static void Reset(){refreshAt=-1;sampledWorld=null;sampleVersion++;cells.Clear();tornadoes.Clear();waves.Clear();largeRegions.Clear();breaths.Clear();}
-        static void Add(Bounds bounds,float cost)
+        static void Add(Bounds bounds,float cost,bool burning=false)
         {
             var min=Cell(bounds.min);var max=Cell(bounds.max);
             // Very large meteors cover the arena, so bound raster work to its playable volume.
             var world=Services.World;
             if(world!=null){var area=world.PlayableBounds;area.Expand(8);min=Vector3Int.Max(min,Cell(area.min));max=Vector3Int.Min(max,Cell(area.max));}
-            long volume=(long)(max.x-min.x+1)*(max.y-min.y+1)*(max.z-min.z+1);if(volume>256){largeRegions.Add(bounds);return;}
+            if(min.x>max.x || min.y>max.y || min.z>max.z)return;
+            var region=new ExposureRegion(bounds,cost,burning);
+            long volume=(long)(max.x-min.x+1)*(max.y-min.y+1)*(max.z-min.z+1);
+            if(volume>256){largeRegions.Add(region);return;}
             for(int x=min.x;x<=max.x;x++)for(int y=min.y;y<=max.y;y++)for(int z=min.z;z<=max.z;z++)
-            {var key=new Vector3Int(x,y,z);if(!cells.TryGetValue(key,out float old)||cost>old)cells[key]=cost;}
+            {
+                var key=new Vector3Int(x,y,z);
+                float risk=burning ? region.Risk(new Vector3((x+.5f)*CellSize,0,(z+.5f)*CellSize)) : cost;
+                if(!cells.TryGetValue(key,out float old)||risk>old)cells[key]=risk;
+            }
         }
         static void Refresh()
         {
@@ -105,8 +129,8 @@ namespace DeadlyJenga.CastleBots
                 if(frame.kind=="Fire"&&frame.blocks!=null&&world!=null)
                     foreach(int index in frame.blocks)
                     {
-                        if(index<0||index>=world.Blocks.Count)continue;var body=world.Blocks[index];if(!body)continue;
-                        var collider=body.GetComponent<Collider>();if(!collider)continue;var b=collider.bounds;b.Expand(1.2f);Add(b,8);
+                        if(index<0||index>=world.Blocks.Count)continue;var body=world.Blocks[index];if(!body || !body.gameObject.activeInHierarchy)continue;
+                        var collider=body.GetComponent<Collider>();if(!collider || !collider.enabled)continue;var b=collider.bounds;b.Expand(1.2f);Add(b,8,true);
                     }
                 else if(frame.kind=="Tornado")tornadoes.Add(frame);
                 else if((frame.kind=="FlyingDragon"||frame.kind=="DragonAttack") && frame.points?.Length >= 2)
@@ -158,7 +182,7 @@ namespace DeadlyJenga.CastleBots
         {
             float risk=cells.TryGetValue(Cell(point),out float cell)?cell:0;
             foreach (var breath in breaths) risk = Mathf.Max(risk, breath.Risk(point, point));
-            foreach(var region in largeRegions)if(region.Contains(point))risk=Mathf.Max(risk,7);
+            foreach(var region in largeRegions)if(region.bounds.Contains(point))risk=Mathf.Max(risk,region.Risk(point));
             foreach(var tornado in tornadoes)
             {
                 float reach=tornado.values!=null&&tornado.values.Length>3?tornado.values[3]:10;

@@ -33,6 +33,18 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 Check(BotHazardRisk.CorridorCost(nearSide, nearSide + Vector3.right) == 0,
                     "A nearby corridor that avoids the burning cells remains safe");
                 int calls=state.calls;for(int i=0;i<1000;i++)BotHazardRisk.Cost(Vector3.zero);Check(state.calls==calls,"1000 route queries reuse shared half-second capture cache");
+                foreach(float width in new[]{24f,80f})
+                {
+                    block.transform.localScale=new Vector3(width,1,width);
+                    Physics.SyncTransforms();BotHazardRisk.Reset();
+                    Vector3 center=block.transform.position, nearerEdge=center+Vector3.right*(width*.4f);
+                    Check(BotHazardRisk.Cost(center)>BotHazardRisk.Cost(nearerEdge)+.15f &&
+                        BotHazardRisk.Cost(nearerEdge)>=8 && BotHazardRisk.CorridorCost(center,nearerEdge)<=BotHazardRisk.Cost(center)+.15f,
+                        "A bot can reduce exposure in successive steps across a burning platform of width "+width);
+                }
+                block.SetActive(false);BotHazardRisk.Reset();
+                Check(BotHazardRisk.Cost(block.transform.position)==0 && BotHazardRisk.Cost(Vector3.zero)==0,
+                    "An unloaded burning block leaves no danger at its old position or the world origin");
                 state.frame=new DisasterFrame{kind="MeteorShower",points=new[]{new DisasterPoint{position=new Vector3(0,20,0),velocity=Vector3.down*20,size=2}}};BotHazardRisk.Reset();
                 Check(BotHazardRisk.Cost(new Vector3(0,10,0))>0&&BotHazardRisk.Cost(new Vector3(20,10,0))==0,"Meteor risk predicts incoming trajectory without map-wide penalties");
                 state.frame=new DisasterFrame{kind="Tornado",center=Vector3.zero,values=new[]{20f,10f,1f,12f}};BotHazardRisk.Reset();
