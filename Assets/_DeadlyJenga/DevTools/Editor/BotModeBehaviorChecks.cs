@@ -8,6 +8,7 @@ using DeadlyJenga.Core;
 using DeadlyJenga.Modes;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.CastleBots;
+using DeadlyJenga.World.Hazards;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -21,7 +22,7 @@ namespace DeadlyJenga.DevTools.Editor
         [Serializable] public sealed class Request
         {
             public int bots=10,maxSeconds=300;
-            public bool ascentFixture, mysteryInteractions, liveWave, waveAtSpawnHeight;
+            public bool ascentFixture, mysteryInteractions, liveWave, waveAtSpawnHeight, liveFire;
             public GameModeKind[] modes={GameModeKind.Demo,GameModeKind.Survival,GameModeKind.KingOfHill,GameModeKind.BlockControl,GameModeKind.TeamTickets,GameModeKind.Infection,GameModeKind.MurderMystery,GameModeKind.CaptureFlag};
         }
         [Serializable] sealed class SavedScene { public string path; public bool loaded,active; }
@@ -54,11 +55,13 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunSurvivalWaveBatch() => RunModeBatch(GameModeKind.Survival,true);
         public static void RunSurvivalHighWaveBatch() => RunModeBatch(GameModeKind.Survival,true,true);
 
-        static void RunModeBatch(GameModeKind mode,bool liveWave=false,bool waveAtSpawnHeight=false)
+        public static void RunSurvivalFireBatch() => RunModeBatch(GameModeKind.Survival,liveFire:true);
+
+        static void RunModeBatch(GameModeKind mode,bool liveWave=false,bool waveAtSpawnHeight=false,bool liveFire=false)
         {
             if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Use an idle batch editor for a single-mode acceptance run.");
-            Begin(new Request { bots = 6, maxSeconds = 100, modes = new[] { mode }, liveWave=liveWave, waveAtSpawnHeight=waveAtSpawnHeight },true);
+            Begin(new Request { bots = 6, maxSeconds = 100, modes = new[] { mode }, liveWave=liveWave, waveAtSpawnHeight=waveAtSpawnHeight, liveFire=liveFire },true);
         }
 
         static void Begin(Request input,bool singleModeBatch=false)
@@ -112,6 +115,7 @@ namespace DeadlyJenga.DevTools.Editor
                     Time.captureFramerate=60;Time.timeScale=1;Application.targetFrameRate=60;
                     Application.logMessageReceived+=OnLog;GameEvents.Damaged+=OnDamage;GameEvents.Eliminated+=OnEliminated;
                     if(request.liveWave)GameEvents.Pushed+=OnWavePush;
+                    if(request.liveFire)GameEvents.Pushed+=OnFirePush;
                 }
                 if(!ready)
                 {
@@ -127,6 +131,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(pendingMurderAt>0){if(Time.time<pendingMurderAt)return;pendingMurderAt=0;PrepareSheriffBody();began=nextSample=Time.time;return;}
                 var frame=session.Modes.Frame;var mode=request.modes[stage];
                 if(request.liveWave) ObserveWave();
+                if(request.liveFire) ObserveFire();
                 peakInfected=Mathf.Max(peakInfected,frame.players.Count(p=>p.bot&&p.role=="infected"));
                 owned=Mathf.Max(owned,frame.teams.Sum(t=>t.ownedBlocks));captures=Mathf.Max(captures,frame.teams.Sum(t=>t.captures));
                 if(mode==GameModeKind.KingOfHill)maxHill=Mathf.Max(maxHill,frame.players.Where(p=>p.bot).Select(p=>p.metric).DefaultIfEmpty().Max());
@@ -162,7 +167,7 @@ namespace DeadlyJenga.DevTools.Editor
             switch(mode)
             {
                 case GameModeKind.Demo:return session.Bots().Bots.Any(b=>b.TravelDistance>4);
-                case GameModeKind.Survival:return (!request.liveWave || waveEnded && escapedWave.Any(bot=>bot && bot.Motor.Alive && bot.Respawns==0 &&
+                case GameModeKind.Survival:return (!request.liveFire || fireEscaped && fireActor && fireActor.Motor.Alive && fireActor.Respawns==0) && (!request.liveWave || waveEnded && escapedWave.Any(bot=>bot && bot.Motor.Alive && bot.Respawns==0 &&
                     (!request.waveAtSpawnHeight || waveTrials[bot].ReducedPeak))) &&
                     frame.players.Any(p=>p.bot&&p.alive&&p.survivalSeconds>=20);
                 case GameModeKind.KingOfHill:return maxHill>=1;
@@ -232,6 +237,12 @@ namespace DeadlyJenga.DevTools.Editor
             }
             began=Time.time;nextSample=began;owned=captures=botKills=damage=0;maxHill=0;initialInfected=mode==GameModeKind.Infection?1:0;peakInfected=initialInfected;
             damaged.Clear();actionNames.Clear();
+            if(request.liveFire)
+            {
+                fireActor=null;fireSource=null;fireIndex=-1;fireCommand=fireEscaped=firePushed=false;
+                fireClearSince=-1;nextFireSample=0;
+                if(!session.Modes.Rules.deathEnabled)throw new InvalidOperationException("Fire trial requires ordinary death rules.");
+            }
             if(request.liveWave)
             {
                 waveLaunched=waveObserved=waveEnded=false;
@@ -240,6 +251,61 @@ namespace DeadlyJenga.DevTools.Editor
                 if(!session.Modes.Rules.deathEnabled)throw new InvalidOperationException("Survival wave requires normal death rules.");
             }
             File.AppendAllText(Report,"BEGIN "+mode+" bots="+request.bots+"\n");
+        }
+
+        static CastleBotBrain fireActor;
+        static FireHazard fireSource;
+        static int fireIndex;
+        static Vector3 fireStart;
+        static bool fireCommand,fireEscaped,firePushed;
+        static float fireClearSince,nextFireSample;
+
+        static void OnFirePush(GameObject who,Vector3 force)
+        {
+            if(fireActor && who==fireActor.gameObject && force.sqrMagnitude>0 && !fireEscaped)firePushed=true;
+        }
+
+        static void ObserveFire()
+        {
+            if(fireEscaped || Time.time-began<3 || Time.time<nextFireSample)return;
+            nextFireSample=Time.time+.1f;
+            if(fireIndex<0)
+            {
+                var blocks=Services.World.Blocks;
+                foreach(var bot in session.Bots().Bots)
+                {
+                    var body=bot.Motor.StandingBody;
+                    if(!body || !bot.Motor.Alive || bot.Respawns!=0)continue;
+                    for(int i=0;i<blocks.Count;i++)
+                        if(blocks[i]==body){fireIndex=i;break;}
+                    if(fireIndex<0)continue;
+                    fireActor=bot;fireStart=bot.transform.position;
+                    var prefab=DemoDisasters.Prefabs.First(p=>p && p.GetComponent<FireHazard>());
+                    fireSource=UnityEngine.Object.Instantiate(prefab).GetComponent<FireHazard>();
+                    // This is the normal ignition entry point used by the flying dragon on impact.
+                    typeof(FireHazard).GetMethod("StartAt",BindingFlags.Instance|BindingFlags.NonPublic)
+                        .Invoke(fireSource,new object[]{body});
+                    File.AppendAllText(Report,$"FIRE ignited support {fireIndex} actor={bot.GetComponent<IModeActor>().ActorId} start={fireStart:F2}\n");
+                    break;
+                }
+                if(!fireActor && Time.time-began>15)throw new InvalidOperationException("No surviving grounded bot on an indexed block.");
+                return;
+            }
+            if(!fireActor || !fireActor.Motor.Alive || fireActor.Respawns!=0)throw new InvalidOperationException("Original actor died before escaping the fire.");
+            var frame=fireSource ? fireSource.Capture() : null;
+            if(frame?.blocks==null || Array.IndexOf(frame.blocks,fireIndex)<0)
+                throw new InvalidOperationException("Original support stopped burning before witnessed escape.");
+            var feet=fireActor.transform.position;
+            if(fireActor.CurrentAction==BotActionKind.Evade && fireActor.DesiredSpeed>.1f && BotHazardRisk.Cost(feet)>=1)
+                fireCommand=true;
+            bool clear=fireCommand && !firePushed && fireActor.Motor.Alive && fireActor.Respawns==0 &&
+                fireActor.Motor.Grounded && fireActor.Motor.StandingBody!=Services.World.Blocks[fireIndex] &&
+                (feet-fireStart).sqrMagnitude>1 && BotHazardRisk.Cost(feet)<1;
+            if(!clear){fireClearSince=-1;return;}
+            if(fireClearSince<0)fireClearSince=Time.time;
+            if(Time.time-fireClearSince<1)return;
+            fireEscaped=true;
+            File.AppendAllText(Report,$"FIRE escaped under motor control; start={fireStart:F2} grounded={feet:F2} elapsed={Time.time-began:F2} original block still burning.\n");
         }
 
         static bool waveLaunched,waveObserved,waveEnded;
@@ -404,7 +470,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             if(restoring)return;restoring=true;
             Application.logMessageReceived-=OnLog;GameEvents.Damaged-=OnDamage;GameEvents.Eliminated-=OnEliminated;
-            GameEvents.Pushed-=OnWavePush;
+            GameEvents.Pushed-=OnWavePush;GameEvents.Pushed-=OnFirePush;
             Time.timeScale=SessionState.GetFloat(Key+"Scale",1);Time.captureFramerate=SessionState.GetInt(Key+"Capture",0);Application.targetFrameRate=SessionState.GetInt(Key+"Target",-1);
             failures+=runtimeErrors;
             SessionState.SetInt(Key + "Failures", failures);
