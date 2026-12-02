@@ -50,8 +50,20 @@ namespace DeadlyJenga.CastlePrototype.Editor
             }
             catch(Exception error){report.AppendLine("FAIL "+error);failed++;}
             finally{DisasterStates.Active.Remove(state);Tracked.Waves.Remove(wave);UnityEngine.Object.DestroyImmediate(host);Services.World=old;BotHazardRisk.Reset();}
-            Directory.CreateDirectory("Logs/Validation");report.AppendLine("Failures="+failed+"; Core standins only, actual shelter execution is a separate runtime check.");File.WriteAllText("Logs/Validation/BotHazardRisk.txt",report.ToString());
-            if(Application.isBatchMode)EditorApplication.Exit(failed==0?0:1);
+            Directory.CreateDirectory("Logs/Validation");
+            report.AppendLine("Failures="+failed+"; Core standins only, actual shelter execution is a separate runtime check.");
+            File.WriteAllText("Logs/Validation/BotHazardRisk.txt",report.ToString());
+            string warmId = SessionState.GetString("DJWarm.id","");
+            if (Guid.TryParseExact(warmId,"N",out _))
+            {
+                string evidence = Path.Combine("Logs","Validation","NpcHazardRisk",warmId);
+                Directory.CreateDirectory(evidence);
+                File.WriteAllText(Path.Combine(evidence,"BotHazardRisk.txt"),report.ToString());
+                Debug.Log("NPC EVIDENCE end "+evidence);
+                Directory.CreateDirectory("Logs/Warm");
+                File.WriteAllText("Logs/Warm/exit.txt",failed == 0 ? "0" : "1");
+            }
+            else if(Application.isBatchMode)EditorApplication.Exit(failed==0?0:1);
         }
     }
 }
