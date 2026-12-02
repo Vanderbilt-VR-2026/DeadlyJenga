@@ -22,7 +22,7 @@ namespace DeadlyJenga.Presentation
             readonly Image hintPlate;
             readonly Text value, mode, caption, hint;
             EquipmentKind lastKind;
-            bool wasDrawn, lastAlternate;
+            bool wasVisible, wasDrawn, lastAlternate, lastVr;
             float hintUntil, modeUntil;
 
             public WeaponReadout(RectTransform parent)
@@ -53,13 +53,24 @@ namespace DeadlyJenga.Presentation
                 pill.gameObject.SetActive(false);
             }
 
+            public void Hide()
+            {
+                wasVisible = false;
+                if (pill != null && pill.gameObject.activeSelf) pill.gameObject.SetActive(false);
+            }
+
+            public void OnPickup(EquipmentKind kind)
+            {
+                if (kind == lastKind) wasVisible = false;
+            }
+
             public void Present(EquipmentState equipment, bool vr)
             {
                 EquipmentKind kind = equipment?.kind ?? EquipmentKind.None;
                 bool drawn = equipment?.drawn == true;
                 bool alternate = equipment?.shotgun == true;
                 float now = Time.unscaledTime;
-                if (kind != lastKind || drawn != wasDrawn)
+                if (!wasVisible || kind != lastKind || drawn != wasDrawn || vr != lastVr)
                 {
                     hintUntil = now + (drawn ? 4.5f : 2.25f);
                     modeUntil = 0;
@@ -69,9 +80,11 @@ namespace DeadlyJenga.Presentation
                     modeUntil = now + .8f;
                     hintUntil = now + 4.5f;
                 }
+                wasVisible = true;
                 lastKind = kind;
                 wasDrawn = drawn;
                 lastAlternate = alternate;
+                lastVr = vr;
 
                 bool isWeapon = kind >= EquipmentKind.Blaster && kind != EquipmentKind.PoweredArmor && kind != EquipmentKind.FlyingHand;
                 pill.gameObject.SetActive(isWeapon && (drawn || now < hintUntil));
@@ -81,10 +94,18 @@ namespace DeadlyJenga.Presentation
                 string firingMode = Mode(kind, alternate);
                 bool hasAmmo = spec.magazine > 0 && (!spec.melee || alternate);
                 int rounds = Mathf.Clamp(equipment.magazineInitialized ? equipment.rounds : spec.magazine, 0, spec.magazine);
-                bool reloading = drawn && hasAmmo && equipment.reloadRemaining > 0;
+                bool reloading = drawn && spec.reloadSeconds > 0 && equipment.reloadRemaining > 0;
+                bool venting = drawn && kind == EquipmentKind.Blaster && equipment.reloadRemaining > 0;
                 bool empty = drawn && hasAmmo && rounds == 0 && !reloading;
+                int handCapacity = spec.magazine / 2;
+                int leftRounds = handCapacity - equipment.spikerLeftSpent;
+                int rightRounds = handCapacity - equipment.spikerRightSpent;
+                bool pairedAmmo = vr && kind == EquipmentKind.DualUzi && leftRounds >= 0 && rightRounds >= 0 &&
+                    leftRounds <= handCapacity && rightRounds <= handCapacity && leftRounds + rightRounds == rounds;
+                int currentAmmo = pairedAmmo ? Mathf.Min(leftRounds, rightRounds) : rounds;
+                int ammoCapacity = pairedAmmo ? handCapacity : spec.magazine;
                 bool low = drawn && hasAmmo && !reloading && rounds > 0 && rounds < spec.magazine &&
-                    rounds <= Mathf.CeilToInt(spec.magazine * .15f);
+                    currentAmmo <= Mathf.CeilToInt(ammoCapacity * .15f);
                 bool showMode = drawn && hasAmmo && !reloading && !empty && !low && firingMode.Length > 0;
                 bool flashMode = now < modeUntil;
                 value.fontSize = 26;
@@ -101,13 +122,21 @@ namespace DeadlyJenga.Presentation
                     value.fontSize = 17;
                     value.text = "RELOADING";
                     width = 174;
-                    float progress = spec.reloadSeconds > 0 ? Mathf.Clamp01(1 - equipment.reloadRemaining / spec.reloadSeconds) : 0;
+                    float progress = Mathf.Clamp01(1 - equipment.reloadRemaining / spec.reloadSeconds);
                     reloadFill.rectTransform.sizeDelta = new Vector2(142 * progress, 6);
+                }
+                else if (venting)
+                {
+                    value.fontSize = 17;
+                    value.color = Amber;
+                    value.text = "VENTING";
                 }
                 else if (empty)
                     value.text = "EMPTY";
                 else if (hasAmmo)
-                    value.text = rounds + "<size=19>/" + spec.magazine + "</size>";
+                    value.text = pairedAmmo
+                        ? "<size=16>L</size> " + leftRounds + "  <size=16>R</size> " + rightRounds
+                        : rounds + "<size=19>/" + spec.magazine + "</size>";
                 else
                 {
                     if (firingMode.Length == 0 && now >= hintUntil)
@@ -124,7 +153,8 @@ namespace DeadlyJenga.Presentation
                 float height = low || reloading ? 58 : 48;
                 pill.rectTransform.sizeDelta = new Vector2(width, height);
                 float rightEdge = vr ? 492 : 588;
-                pill.rectTransform.anchoredPosition = new Vector2(rightEdge - width * .5f, -225);
+                // Leave room for the first-use tablet hint below the XR weapon controls.
+                pill.rectTransform.anchoredPosition = new Vector2(rightEdge - width * .5f, vr ? -150 : -225);
                 Place(value.rectTransform, showMode ? -44 : 0, low || reloading ? 9 : 0, showMode ? 116 : width - 16, 32);
                 reloadTrack.enabled = reloading;
                 reloadFill.enabled = reloading;
@@ -141,35 +171,37 @@ namespace DeadlyJenga.Presentation
                 {
                     hint.text = ControlHint(equipment, spec, vr);
                     float hintWidth = Mathf.Clamp(Mathf.CeilToInt(hint.preferredWidth) + 24, 130, 450);
-                    Place(hintPlate.rectTransform, (width - hintWidth) * .5f, -height * .5f - 19, hintWidth, 28);
-                    Place(hint.rectTransform, 0, 0, hintWidth - 16, 24);
+                    float hintHeight = vr && spec.modeSwitch ? 42 : 28;
+                    Place(hintPlate.rectTransform, (width - hintWidth) * .5f,
+                        -(height + hintHeight) * .5f - 5, hintWidth, hintHeight);
+                    Place(hint.rectTransform, 0, 0, hintWidth - 16, hintHeight - 4);
                 }
             }
 
             static string DrawButton(EquipmentState equipment, bool vr, Gamepad pad) =>
-                vr ? (equipment.leftHanded ? "Y" : "B") : pad?.buttonNorth.displayName ?? "V";
+                vr ? (equipment.leftHanded ? "Y" : "B") : pad?.buttonNorth.shortDisplayName ?? pad?.buttonNorth.displayName ?? "V";
 
             static string ControlHint(EquipmentState equipment, EquipmentSpecification spec, bool vr)
             {
                 var pad = vr ? null : MenuGamepad.Current;
-                string triggerButton = vr ? "Trigger" : pad == null ? "Click" : pad.rightTrigger.shortDisplayName ?? "RT";
-                string action = spec.melee && !(spec.modeSwitch && equipment.shotgun)
-                    ? vr ? "Swing" : triggerButton + " swing"
-                    : triggerButton + " fire";
+                string triggerButton = vr ? "Trigger" : pad?.rightTrigger.shortDisplayName ?? pad?.rightTrigger.displayName ?? "Click";
+                string holdButton = !vr && pad == null ? "left click" : triggerButton;
+                string action;
+                if (equipment.kind == EquipmentKind.Chainsaw)
+                    action = "Hold " + holdButton + (equipment.shotgun ? " to launch" : " to saw");
+                else if (spec.charge > 0)
+                    action = "Hold " + holdButton + " to fire";
+                else if (vr && equipment.kind == EquipmentKind.DualUzi)
+                    action = "Either trigger fires";
+                else if (spec.melee && !(spec.modeSwitch && equipment.shotgun))
+                    action = vr ? "Swing" : triggerButton + " swing";
+                else
+                    action = triggerButton + " fire";
                 string controls = action + " · " + DrawButton(equipment, vr, pad) + " holster";
                 if (spec.modeSwitch)
-                {
-                    string modeButton = pad?.rightShoulder.shortDisplayName ?? "R";
-                    if (vr)
-                    {
-                        PhysicalControllers(out bool left, out bool right);
-                        modeButton = left == right ? "Off-hand trigger" : equipment.leftHanded ? "Grip + X" : "Grip + A";
-                    }
-                    controls += " · " + modeButton + " mode";
-                }
-                if (vr && (equipment.kind is EquipmentKind.Blaster or EquipmentKind.DualRifle or EquipmentKind.SheriffHammer ||
-                    equipment.kind == EquipmentKind.LaserAxe && equipment.shotgun))
-                    controls += " · Grip aim";
+                    controls += vr
+                        ? "\nMode · Off-hand trigger (two) / Grip + A/X (solo)"
+                        : " · " + (pad?.rightShoulder.shortDisplayName ?? pad?.rightShoulder.displayName ?? "R") + " mode";
                 return controls;
             }
 
@@ -322,6 +354,8 @@ namespace DeadlyJenga.Presentation
         {
             var message = EquipmentReceipt(action, localActor);
             if (message == null) return;
+            if (action.action is EquipmentAction.Pickup or EquipmentAction.Swap)
+                weaponReadout?.OnPickup(action.kind);
             if(action.action==EquipmentAction.Swap&&Time.unscaledTime-dropReceiptAt<.12f)
                 message += " · " + receipt;
             dropReceiptAt=action.action==EquipmentAction.Drop?Time.unscaledTime:float.NegativeInfinity;
@@ -406,6 +440,7 @@ namespace DeadlyJenga.Presentation
             if(match?.Frame==null||session==null)
             {
                 if(canvas)canvas.enabled=false;
+                weaponReadout?.Hide();
                 HidePickupTag();
                 if(pickups.Count>0)ClearPickupViews();
                 actionMatch=null;
@@ -436,9 +471,9 @@ namespace DeadlyJenga.Presentation
             bool visiting=(session as ILobbyMatchVisitControls)?.VisitingLobby==true;
             bool watching=(session.Demo as ISpectatorControls)?.Spectating==true;
             bool showReceipt=!string.IsNullOrEmpty(receipt)&&Time.unscaledTime<receiptUntil;
-            canvas.enabled=eye&&!session.MenuOpen&&!EmoteWheel.IsOpen&&!CandyMatchHud.Expanded&&!visiting&&!watching&&
+            canvas.enabled=eye&&eye.isActiveAndEnabled&&!session.MenuOpen&&!EmoteWheel.IsOpen&&!CandyMatchHud.Expanded&&!visiting&&!watching&&
                 ((!session.PlayingHand&&equipment!=null)||showReceipt);
-            bool showPickup = canvas.enabled && eye.isActiveAndEnabled && !session.PlayingHand &&
+            bool showPickup = canvas.enabled && !session.PlayingHand &&
                 session.Player?.InputSuspended == false && match.Frame.phase == RoundPhase.Playing && pending != null;
             bool showPickupTag = false;
             if(showReceipt)
@@ -447,7 +482,8 @@ namespace DeadlyJenga.Presentation
                 CandyHudCards.Tint(receiptNotice,CandyHudVisuals.Peach,.52f);
             }
             CandyHudCards.Visible(receiptNotice,showReceipt);
-            weaponReadout.Present(session.PlayingHand ? null : equipment, vr);
+            if (canvas.enabled && !session.PlayingHand) weaponReadout.Present(equipment, vr);
+            else weaponReadout.Hide();
             bool suit = equipment?.kind == EquipmentKind.PoweredArmor;
             bool flyingHand = equipment?.kind == EquipmentKind.FlyingHand;
             if (suit || flyingHand)
@@ -499,7 +535,12 @@ namespace DeadlyJenga.Presentation
             pickups.Clear();
         }
 
-        void OnDisable() => HidePickupTag();
+        void OnDisable()
+        {
+            if (canvas) canvas.enabled = false;
+            weaponReadout?.Hide();
+            HidePickupTag();
+        }
 
         void OnDestroy()
         {
