@@ -184,7 +184,7 @@ namespace DeadlyJenga.CastlePrototype
             EmoteLook = Vector2.zero;
             Vector2 walking = Vector2.zero;
             bool pressed = false,held=false,sprintClick=false,sprintHeld=false,sprintInput=false;
-            var equipmentControls=GetComponent<CandyEquipment>();
+            var equipmentControls=externallyDriven ? null : GetComponent<CandyEquipment>();
             if(externallyDriven)
             {
                 var command=!InputSuspended&&InputDriver!=null?InputDriver.ReadCommand(this,Time.deltaTime):default;
