@@ -22,7 +22,7 @@ TEXTURE2D(_Horizon); SAMPLER(sampler_Horizon);
 half4 frag(Vary i):SV_Target {
  float3 d=normalize(i.local);
  float a=atan2(d.x,d.z);
- float skyElevation=.459+asin(clamp(d.y,-1,1))*2.05;
+ float skyElevation=.459+asin(clamp(d.y,-1,1))*1.67;
  float2 uv=float2(a*(3.0/6.2831853)+.53,saturate(skyElevation));
  float3 sky=SAMPLE_TEXTURE2D(_Horizon,sampler_Horizon,uv).rgb;
  sky*=lerp(float3(.55,.67,.89),float3(.73,.80,.98),smoothstep(.05,.44,d.y));
@@ -30,7 +30,8 @@ half4 frag(Vary i):SV_Target {
  sky=lerp(sky,float3(.004,.012,.047),zenith);
  float moon=distance(d,normalize(float3(.27,.105,1)));
  float maria=noise(d.xy*350)*.25+noise(d.xy*100)*.15;
- sky+=float3(.74,.85,1)*(1-smoothstep(.018,.0195,moon))*(1-maria);
+ sky+=float3(.044,.081,.15)*exp(-moon*32);
+ sky+=float3(.82,.91,1)*(1-smoothstep(.023,.0245,moon))*(1-maria);
  return half4(sky,1);
 }
 ENDHLSL

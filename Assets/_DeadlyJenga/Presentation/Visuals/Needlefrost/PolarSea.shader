@@ -40,6 +40,10 @@ half4 frag(Vary i):SV_Target {
  float lod=1-smoothstep(.35,1.7,fwidth(c));
  float2 slope=(swellAxis*cos(a)*.19+crossAxis*cos(b)*.081)*swellLod
     +rippleAxis*sin(c)*.053*lod;
+ float2 windAxis=float2(2.37,-1.18);
+ float wind=dot(p,windAxis)+chop*4.1+t*1.63;
+ float windLod=1-smoothstep(.28,1.35,fwidth(wind));
+ slope+=windAxis*cos(wind)*.043*windLod*(.32+.68*h);
  float3 n=normalize(float3(-slope.x,1,-slope.y));
  float3 v=SafeNormalize(GetWorldSpaceViewDir(i.world));
  float fresnel=pow(1-saturate(dot(n,v)),4);

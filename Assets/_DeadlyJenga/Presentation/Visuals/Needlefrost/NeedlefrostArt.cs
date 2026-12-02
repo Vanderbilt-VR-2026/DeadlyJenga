@@ -296,8 +296,8 @@ namespace DeadlyJenga.Polar
                 Bounds bounds=renderer.bounds;
                 if(!renderer.enabled || bounds.size.sqrMagnitude<.01f)continue;
                 var center=scenery.transform.InverseTransformPoint(bounds.center);
-                float radius=Mathf.Clamp(bounds.extents.magnitude*2.5f,.45f,1.65f);
-                glow.Halo(center,radius,new Color(1,.38f,.095f,.70f),count*.47f+1);
+                float radius=Mathf.Clamp(bounds.extents.magnitude*1.42f,.24f,.88f);
+                glow.Halo(center,radius,new Color(1,.46f,.14f,.49f),count*.47f+1);
                 if(++count==40)break;
             }
             if(glow.Count>0)haloFilter.sharedMesh=practicalHalos=glow.Build("Imported lantern halos",1.8f);
