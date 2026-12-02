@@ -420,11 +420,13 @@ namespace DeadlyJenga.CastleBots
             var wander = bot.WanderDirection;
             float remaining = NearbyTravelCost(bot.transform.position, destination);
             float Progress(Vector3 point) => Mathf.Clamp(remaining - NearbyTravelCost(point, destination), -4, 4);
-            bool social = session.Player.gameObject.activeInHierarchy;
+            bool social = !escaping && session.Player.gameObject.activeInHierarchy;
             Vector3 player = social ? session.Player.transform.position : default;
             float dangerWeight = 1 + personality.survivalPriority * 3;
             float threatWeight = 1 + personality.survivalPriority * 2;
             float seed = bot.Seed, noiseTime = Time.time * .025f;
+            float EscapeScore(Vector3 point,float distance,float danger) =>
+                -population.NearbyDisasterCost(point)*3-danger*4-population.NearbyCrowding(point,bot)-distance*.1f;
             population.BeginNearbyScoring(escaping);
             var samples=nearbySamples;
             float maximumDrop = MaximumDrop(motor);
@@ -440,7 +442,15 @@ namespace DeadlyJenga.CastleBots
                 var probe=feet+direction*2.5f;
                 if(!Ground(probe+Vector3.up*.8f,1.5f,out var terrain))continue;
                 var surface = terrain.transform;
-                candidates.Add(new CastleBotLanding{surface=surface,body=terrain.rigidbody,local=surface.InverseTransformPoint(terrain.point),score=escaping?-population.NearbyDisasterCost(terrain.point):Progress(terrain.point)-Mathf.Abs(angle)*.01f-population.NearbyThreatCost(terrain.point)});
+                var body=terrain.rigidbody;
+                float score;
+                if(escaping)
+                {
+                    float danger=body ? body.linearVelocity.magnitude*.8f+body.angularVelocity.magnitude*2 : 0;
+                    score=EscapeScore(terrain.point,2.5f,danger);
+                }
+                else score=Progress(terrain.point)-Mathf.Abs(angle)*.01f-population.NearbyThreatCost(terrain.point);
+                candidates.Add(new CastleBotLanding{surface=surface,body=body,local=surface.InverseTransformPoint(terrain.point),score=score});
             }
             var blocks = session.world.Blocks;
             foreach(var rb in broadPhase ? GatherNearbyBodies(blocks, feet, above, below) : blocks)
@@ -461,19 +471,18 @@ namespace DeadlyJenga.CastleBots
                         danger = rb.linearVelocity.magnitude*.8f + rb.angularVelocity.magnitude*2;
                         if (!escaping) revisit = bot.RevisitCost(rb);
                     }
-                    float crowd = population.NearbyCrowding(p,bot);
                     // No unconditional reward for climbing: local fallbacks should not pin every bot to the roof.
                     float score;
                     if (escaping)
-                        score = -population.NearbyDisasterCost(p) * 3 - danger * 4 - crowd - distance * .1f;
+                        score = EscapeScore(p,distance,danger);
                     else
                     {
-                        score = -distance*.08f-danger*dangerWeight-population.NearbyThreatCost(p)*threatWeight-crowd;
+                        score = -distance*.08f-danger*dangerWeight-population.NearbyThreatCost(p)*threatWeight-population.NearbyCrowding(p,bot);
                         score += Progress(p)*1.1f-bot.RecentStopCost(p)*2-revisit*.3f;
+                        score+=Mathf.PerlinNoise(p.x*.25f+seed,p.z*.25f+noiseTime)*personality.exploration*1.4f;
+                        score+=Vector3.Dot(delta.normalized,wander)*.4f;
+                        if(social)score-=Mathf.Min(10,Vector3.Distance(p,player))*.025f*personality.sociability;
                     }
-                    score+=Mathf.PerlinNoise(p.x*.25f+seed,p.z*.25f+noiseTime)*personality.exploration*1.4f;
-                    score+=Vector3.Dot(delta.normalized,wander)*.4f;
-                    if(social)score-=Mathf.Min(10,Vector3.Distance(p,player))*.025f*personality.sociability;
                     candidates.Add(new CastleBotLanding{surface=surface,body=rb,local=surface.InverseTransformPoint(p),score=score});
                 }
             }
