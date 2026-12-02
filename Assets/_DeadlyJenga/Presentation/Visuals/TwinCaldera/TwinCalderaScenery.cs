@@ -9,6 +9,8 @@ namespace DeadlyJenga.CandyArt
         public Material lava, sky, skyline;
         Mesh surface, mountains, plumes, ridges;
 
+        void Start() => Shader.SetGlobalFloat("_CalderaLavaLevel", transform.position.y);
+
         void Awake()
         {
             if (Application.isPlaying && !GetComponent<DeadlyJenga.CandyAudio.CalderaSoundscape>())
@@ -134,6 +136,18 @@ namespace DeadlyJenga.CandyArt
                 {
                     var c = points[i*spokes + j*stride].Split(',');
                     var point = new Vector3(Read(c[0]), Read(c[1]), Read(c[2]));
+                    // Break the radial profile into buttresses and collapsed shoulders.
+                    // Keep the crater centered beneath its existing ash emitter.
+                    Vector2 offset = new Vector2(point.x, point.z) - center;
+                    Vector2 direction = offset.normalized;
+                    float slope = i / (float)(rings - 1);
+                    float shoulder = Mathf.Sin(slope * Mathf.PI);
+                    float spur = Mathf.PerlinNoise(direction.x * 2.7f + center.x, direction.y * 2.7f + center.y);
+                    float bed = Mathf.PerlinNoise(point.x * .039f, point.z * .039f);
+                    float widening = shoulder * ((spur - .43f) * 1.45f + .21f * direction.x);
+                    point.x += offset.x * widening;
+                    point.z += offset.y * widening;
+                    point.y *= 1 + shoulder * ((bed - .5f) * .52f + (spur - .5f) * .66f);
                     vertices.Add(point);
                     colors.Add(new Color(Read(c[3]), Read(c[4]), 0, 1));
                     local.Add(new Vector2(point.x,point.z)-center);

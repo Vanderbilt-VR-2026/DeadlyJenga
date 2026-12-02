@@ -60,6 +60,7 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 return o;
             }
 
+            float _CalderaLavaLevel;
             float3 SampleRockSurface(float3 p, float3 n)
             {
                 // Triplanar weights keep texture scale consistent across leaned fins and cut faces.
@@ -133,6 +134,8 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 }
 
                 float3 surface = SampleRockSurface(p, i.localNormal);
+                float3 companion = SampleRockSurface(p * .28 + float3(1.7,6.2,3.9), i.localNormal);
+                surface = lerp(surface, companion, .46);
                 float3 n = ReliefNormal(face, i.world, surface.g, relief);
                 float roughness = saturate(surface.b * roughnessScale);
                 float growth = noise2(layers * float2(.23,.43) + 14);
@@ -146,7 +149,7 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 shadow = lerp(shadow, 1, GetMainLightShadowFade(i.world));
                 float keyLight = saturate(dot(n, key)) * shadow;
                 float skyLight = saturate(n.y * .52 + .48);
-                float meltLight = (.075 + 1.9 * exp(-max(0, i.world.y) * .17))
+                float meltLight = (.24 + 3.8 * exp(-max(0, i.world.y - _CalderaLavaLevel) * .085))
                     * saturate(.42 - n.y * .68);
                 meltLight *= .70+.40*noise2(i.world.xz*.057+float2(_Time.y*.026,0));
                 float horizonLight = saturate(dot(n,horizon));
@@ -158,7 +161,7 @@ Shader "DeadlyJenga/Caldera/Basalt"
                 float3 reflected = glint * shadow * (.14 - .12 * roughness) * float3(.84,.65,.70)
                     + (.018 + .042 * (1-roughness)) * edge * light * exposed;
                 float fissure = (1 - smoothstep(.22,.39,surface.g))*smoothstep(.34,.63,mineral);
-                float contact = exp(-max(0,i.world.y) * .74);
+                float contact = exp(-max(0,i.world.y - _CalderaLavaLevel) * .48);
                 float heat = fissure * fractureHeat * (.022 + contact * 1.65);
                 float3 color = albedo * light + reflected + heat * float3(1.82,.28,.022);
                 float ash = calderaAsh(_WorldSpaceCameraPos,i.world);

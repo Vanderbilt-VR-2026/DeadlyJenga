@@ -61,7 +61,7 @@ Shader "DeadlyJenga/Caldera/VolcanicSkyline"
                 float radialLength=length(i.coneXZ);
                 float2 radial=i.coneXZ/max(radialLength,3);
                 float2 gullyCoordinates=radial*17+height*float2(.018,.023);
-                float gullies=strata(gullyCoordinates);
+                float gullies=strata(gullyCoordinates + 2.9 * float2(strata(i.world.xz*.032),strata(i.world.zx*.045+11)));
                 float eroded=1-pow(saturate(1-gullies),2);
                 float2 strataUV=float2(i.world.x+i.world.z*.71,height+i.world.z*.35)*.041;
                 float3 surface=SAMPLE_TEXTURE2D(_RockSurface,sampler_RockSurface,strataUV).rgb;

@@ -51,9 +51,9 @@ Shader "DeadlyJenga/Caldera/AshPlume"
                 float body=edge*smoothstep(0,.016,t)*(1-smoothstep(.58,1,t));
                 float clump=smoothstep(.22,.65,billow*.66+fine*.24+wisps*.10);
                 float density=saturate(body*(.31+.99*clump));
-                float shade=1-exp(-clump*1.6);
+                float shade=smoothstep(.29,.78,billow+.16*fine);
                 float rim=saturate(.28+billow*.54-i.uv.x*.29);
-                float3 smoke=lerp(float3(.011,.008,.019),float3(.081,.042,.083),rim*(1-shade*.37));
+                float3 smoke=lerp(float3(.011,.008,.019),float3(.16,.095,.11),saturate(rim*(1-shade*.75)+.22*fine));
                 smoke+=i.shape.y*float3(.96,.17,.023)*exp(-t*27)*(.51+.49*billow);
                 return half4(lerp(smoke,MixFog(smoke,i.fog),.28),density);
             }
