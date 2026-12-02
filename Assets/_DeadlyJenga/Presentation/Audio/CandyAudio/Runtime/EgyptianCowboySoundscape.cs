@@ -8,6 +8,7 @@ namespace DeadlyJenga.CandyAudio
         static EgyptianCowboySoundscape current;
         public static bool Active => current && Services.World is ISyncedWorld world && world.Root == current.transform;
         CandyAudioCue[] cues;
+        CandyAudioCue score;
         Transform porch, chamber, hall;
         // Exposed whorls along the low causeway, in the sand shader's map coordinates.
         readonly Transform[] sandEdges = new Transform[3];
@@ -33,6 +34,22 @@ namespace DeadlyJenga.CandyAudio
                 loop = true, minDistance = near, maxDistance = far, volume = volume, pitch = Vector2.one,
                 priority = 155
             };
+        }
+
+        public static CandyAudioCue CreateScore()
+        {
+            var cue = Cue("DuskSwagger", "Dusk Swagger", "Full loop during Egyptian Cowboy matches. Follows the match music controls.", .52f, 1, 1);
+            cue.bus = CandyBus.Music;
+            cue.category = "Music / Maps";
+            cue.priority = 110;
+            return cue;
+        }
+
+        public static void PlayScore(CandyAudioEngine engine, float intensity)
+        {
+            var cue = current.score ??= CreateScore();
+            engine.LoopCue(engine.TryGetCue(cue.sound, out var authored) ? authored : cue,
+                current.transform, intensity, local: true, startAtBeginning: true);
         }
 
         void Awake()

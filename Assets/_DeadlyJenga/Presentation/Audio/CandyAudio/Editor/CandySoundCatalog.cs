@@ -40,7 +40,7 @@ namespace DeadlyJenga.CandyAudio.Editor
                 entries.Add(new CandySoundEntry { id = id, title = Label(id.ToString()), category = Category(id),
                     trigger = Describe(id), symbol = "CandySound." + id, fallback = () => CandyAudioDefaults.Find(captured) });
             }
-            foreach (var cue in EgyptianCowboySoundscape.CreateCues())
+            foreach (var cue in EgyptianCowboySoundscape.CreateCues().Append(EgyptianCowboySoundscape.CreateScore()))
                 entries.Add(new CandySoundEntry { id = cue.sound, title = cue.displayName, category = cue.category,
                     trigger = cue.triggerNotes, symbol = "EgyptianCowboySoundscape", fallback = () => cue });
             AddDirect(entries, CandyDirectAudio.Home, "Home menu / Shorebreak", "Music / Menus", "CandyHomeMusic",
@@ -192,7 +192,7 @@ namespace DeadlyJenga.CandyAudio.Editor
                 CandySound.HandFlight => "Giant hand movement speed exceeds 0.5 m/s; loop gain and pitch increase with speed.",
                 CandySound.BeachWind => "Ambient loop follows the listener. Height and exposure increase wind; shelter reduces and muffles it.",
                 CandySound.Surf => "Ambient ocean loop follows the listener, becoming quieter with height and muffled under shelter.",
-                CandySound.Music => "Match music loop while world music is enabled and neither dedicated home nor lobby music is active. Mix follows tension.",
+                CandySound.Music => "Default match music when world music is enabled and no dedicated map, home or lobby score is active. Mix follows tension.",
                 CandySound.BlockTap => "Block collision strength is at most 0.24; a small contact accent is selected.",
                 CandySound.BlockHit => "Block collision strength is above 0.24 and at most 0.72; the medium impact is selected.",
                 CandySound.BlockSmash => "Block collision strength exceeds 0.72, or presentation reports a block-break accent. Voice limits prevent every debris impact from overlapping.",

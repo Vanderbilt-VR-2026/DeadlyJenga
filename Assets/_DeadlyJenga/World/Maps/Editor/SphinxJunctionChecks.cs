@@ -22,6 +22,7 @@ namespace DeadlyJenga.CastlePrototype.Editor
         static double deadline;
         static int phase;
         static bool failed, passengerCarried, sandEliminated;
+        static AudioSource scoreVoice;
         static Rigidbody coach;
         static GameObject bot;
         static Vector3 riderStart;
@@ -118,12 +119,21 @@ namespace DeadlyJenga.CastlePrototype.Editor
                     if (elapsed < (phase == 1 ? 6 : 1.4f)) return;
                     if (phase == 1)
                     {
+                        var music = UnityEngine.Object.FindObjectsByType<AudioSource>(FindObjectsSortMode.None)
+                            .Where(source => source.isPlaying && source.clip && source.clip.name == "DuskSwagger").ToArray();
+                        scoreVoice = music.FirstOrDefault();
+                        Check(music.Length == 1 && scoreVoice.loop && scoreVoice.volume > .001f &&
+                            scoreVoice.spatialBlend == 0 && scoreVoice.clip.channels == 2 && scoreVoice.clip.length > 120,
+                            "One full-length stereo Dusk Swagger score plays on a non-spatial loop");
+                        if (scoreVoice) scoreVoice.time = scoreVoice.clip.length - .4f;
                         Check(Playing("DuneWind"), "Desert wind plays on the live listener");
                         Check(Playing("TrestleSteam") && Vector3.Distance(engine.position,engineStart)>1, "Moving locomotive plays its spatial steam loop");
                         Services.Session.Player.Place(map.transform.TransformPoint(-21,3,-2),Quaternion.identity);
                     }
                     else if (phase == 2)
                     {
+                        Check(scoreVoice && scoreVoice.isPlaying && scoreVoice.time < 10,
+                            "Score crosses its loop boundary during play");
                         Check(Playing("SaloonPorch"), "Saloon porch voice plays near the storefront");
                         Services.Session.Player.Place(map.transform.TransformPoint(28,3,17),Quaternion.identity);
                     }
