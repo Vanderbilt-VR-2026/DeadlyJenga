@@ -14,7 +14,7 @@ using UnityEngine;
 namespace DeadlyJenga.DevTools.Editor
 {
     [InitializeOnLoad]
-    public static class NpcScaleChecks
+    public static partial class NpcScaleChecks
     {
         const string Pending = "NpcScaleChecks.Pending";
         const string Evidence = "NpcScaleChecks.Evidence";
@@ -115,6 +115,7 @@ namespace DeadlyJenga.DevTools.Editor
             NpcFixtureEvidence.Begin(Evidence, tsunami ? "NpcTsunamiScale" : "NpcScale");
             File.WriteAllText(Report, $"Desktop Game.unity, Territory, normal survivor controllers, voice and hand bots off. Tsunami stress={tsunami}. Started UTC {DateTime.UtcNow:O}.\n");
             File.WriteAllText(Csv, "population,frame,elapsedSeconds,skippedObservationFrames,alive,intervalMs,mainThreadNs,physicsNs,fixedScriptsNs,allocatedBytes,activeWave,phase,preparationSeconds,case,seed,scene,map,mode,botGeometryNs,botNearbyNs,botNeighborsNs,avatarPoseNs,botThreatNs,combatNs\n");
+            StartFairnessOutput();
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
             SessionState.SetBool(Pending, true);
             EditorApplication.EnterPlaymode();
@@ -169,6 +170,7 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     steadyObserved++;
                     steadySkipped += skipped;
+                    SampleFairness(bots);
                 }
                 else
                 {
@@ -278,6 +280,7 @@ namespace DeadlyJenga.DevTools.Editor
             for (int i = 0; i < population; i++) bots.SpawnOne();
             MatchRuntime.Current.StartRound();
             Samples.Clear();
+            ResetFairness();
             waveRequested = false; waveFrames = 0; firstActiveWave = 0;
             launchFrame = -1; launchResult = "not launched";
             warmupFinishedAt = double.NaN;
@@ -331,6 +334,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             Debug.Log(FormattableString.Invariant($"NPC SCALE {(complete ? "VALID" : "INCOMPLETE")} population={population} alive={minimumAlive} steadyFrames={steadyObserved} steadySeconds={steadySeconds:F3}"));
             string scenario = $"{(WaveRun ? "territory-tsunami" : "territory-steady")},{Seed + population},{session.gameObject.scene.name},mode-territory,{MatchRuntime.Current.Rules.mode}";
+            SaveFairness(population, scenario);
             using var writer = File.AppendText(Csv);
             foreach (var sample in Samples)
                 writer.WriteLine(FormattableString.Invariant($"{population},{sample.Frame},{sample.Age:F6},{sample.Skipped},{sample.Alive},{sample.Interval:F6},{sample.MainThread},{sample.Physics},{sample.FixedScripts},{sample.Allocated},{sample.ActiveWave},{(sample.Steady ? "steady" : "warmup")},{preparationSeconds:F6},{scenario},{sample.BotGeometry},{sample.BotNearby},{sample.BotNeighbors},{sample.AvatarPose},{sample.BotThreat},{sample.Combat}"));
@@ -374,6 +378,7 @@ namespace DeadlyJenga.DevTools.Editor
                 QualitySettings.vSyncCount = previousVsync;
             }
             File.AppendAllText(Report, "\nSingle desktop trial. Steady statistics exclude intervals that began during warmup. The raw file retains preparation duration and all warmup and steady intervals. Marker values cover the whole frame and -1 means unavailable. GPU, device refresh deadlines, sustained load, navigation service age and multiplayer need their own measurements.\n");
+            File.AppendAllText(Report, "Fairness samples the game’s planner eligibility and service timestamp every 0.5 simulated seconds. An unchanged service timestamp across disjoint observations measures sampled pending age; the sampler cannot attribute it to a particular budget denial or observe transitions between samples. -1 means the state was unavailable.\n");
             NpcFixtureEvidence.Announce(Evidence, $"end code={(valid ? 0 : 1)}");
             SessionState.SetInt(FinishKey, valid ? 0 : 1);
             EditorApplication.ExitPlaymode();
