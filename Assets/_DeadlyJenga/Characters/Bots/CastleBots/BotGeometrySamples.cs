@@ -38,6 +38,9 @@ namespace DeadlyJenga.CastleBots
             public bool Same(ShapeState other)=>shape==other.shape&&active==other.active&&Close(matrix,other.matrix)&&center.Equals(other.center)&&size.Equals(other.size)&&mesh==other.mesh&&meshBounds.Equals(other.meshBounds)&&vertices==other.vertices;
         }
         static readonly Dictionary<Rigidbody,BodySamples> cache=new();
+        static readonly List<Rigidbody> cachedBodies=new();
+        static int mapRevision,blockCount,retireCursor,lastTopologyFrame=-1;
+        static bool repeatRetirement;
         readonly struct FaceSample
         {
             public readonly Vector3 normal,point;
@@ -53,12 +56,49 @@ namespace DeadlyJenga.CastleBots
         public static int Rebuilds {get;private set;}
         public static int Reuses {get;private set;}
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void Reset(){cache.Clear();meshSamples.Clear();boxSamples.Clear();world=null;first=null;version=0;MeshRevision=0;Rebuilds=Reuses=0;}
+        static void Reset(){cache.Clear();cachedBodies.Clear();meshSamples.Clear();boxSamples.Clear();world=null;first=null;version=0;MeshRevision=0;Rebuilds=Reuses=0;mapRevision=blockCount=retireCursor=0;lastTopologyFrame=-1;repeatRetirement=false;}
+        static void RetireReplacedBodies(IWorldQuery current,int count,int frame)
+        {
+            if(lastTopologyFrame==frame)return;
+            lastTopologyFrame=frame;
+            int revision=(current as ISyncedWorld)?.Revision??0;
+            if(revision!=mapRevision||count<blockCount)
+            {
+                // Cargo swaps can keep the same world and hull while replacing every other body.
+                if(retireCursor>0)repeatRetirement=true;
+                else retireCursor=cachedBodies.Count;
+            }
+            mapRevision=revision;
+            blockCount=count;
+            for(int work=0;work<32 && retireCursor>0;work++)
+            {
+                int index=--retireCursor;
+                var body=cachedBodies[index];
+                if(body && body.gameObject.activeInHierarchy)continue;
+                cache.Remove(body);
+                int last=cachedBodies.Count-1;
+                cachedBodies[index]=cachedBodies[last];
+                cachedBodies.RemoveAt(last);
+            }
+            if(retireCursor==0 && repeatRetirement)
+            {
+                retireCursor=cachedBodies.Count;
+                repeatRetirement=false;
+            }
+        }
         static BodySamples Entry(Rigidbody body)
         {
-            var current=Services.World;var head=current!=null&&current.Blocks.Count>0?current.Blocks[0]:null;
+            var current=Services.World;
+            var blocks=current?.Blocks;
+            int count=blocks?.Count??0;
+            var head=count>0?blocks[0]:null;
             if(!ReferenceEquals(world,current)||first!=head){Reset();world=current;first=head;}
-            if(!cache.TryGetValue(body,out var entry))cache[body]=entry=new BodySamples();
+            RetireReplacedBodies(current,count,Time.frameCount);
+            if(!cache.TryGetValue(body,out var entry))
+            {
+                cache[body]=entry=new BodySamples();
+                cachedBodies.Add(body);
+            }
             if(entry.shapes==null||Time.time>=entry.discoverAt)
             {
                 entry.discoverAt=Time.time+1+(uint)body.GetInstanceID()%31/31f;
