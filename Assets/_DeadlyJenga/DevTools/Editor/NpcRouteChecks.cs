@@ -31,7 +31,7 @@ namespace DeadlyJenga.DevTools.Editor
         [Serializable]
         sealed class Route
         {
-            public string id, mapId, evidence;
+            public string id, mapId, evidence, mapRelativeTo;
             public bool flagCarrier;
             public int seed;
             public Waypoint start;
@@ -41,7 +41,7 @@ namespace DeadlyJenga.DevTools.Editor
         [Serializable]
         sealed class Waypoint
         {
-            public string region, supportPathSuffix;
+            public string region, supportPathSuffix, supportNameEnding;
             public Vector3 feet;
             public float radius, verticalTolerance, seconds;
         }
@@ -109,7 +109,47 @@ namespace DeadlyJenga.DevTools.Editor
             int option = Array.IndexOf(args, "-npcRoutePlan");
             if (option == args.Length - 1) throw new ArgumentException("-npcRoutePlan requires a JSON file path.");
             string path = option >= 0 ? args[option + 1] : ProjectPath.Report("NpcRoutePlan.json");
-            string json = File.ReadAllText(path);
+            RunPlan(File.ReadAllText(path));
+        }
+
+        public static void RunKnownRoutesBatch()
+        {
+            RequireIdleBatch();
+            const string tiki = "mode-tiki-resort";
+            const string lookoutEvidence = "TikiRuntimeChecks.Walkable samples support and standing clearance on both named ramps and the skybridge. Positions come from TikiResortMap's authored layout.";
+            const string pierEvidence = "TikiRuntimeChecks capsule-casts the pier. Mode_tiki-resort prefab has flush pier deck and landing colliders centered at z=-22.1 and z=-34.2.";
+
+            var westRamp = Landmark("Lower west ramp", "Lookout ramp", -16.75f, .104f, 2, 15);
+            var westLookout = Landmark("West lookout deck", "lookout floor", -17.35f, 3.42f, 13.2f, 16);
+            var bridge = Landmark("Skybridge center", "Skybridge", 0, 3.42f, 13.2f, 18);
+            var eastLookout = Landmark("East lookout deck", "lookout floor", 17.35f, 3.42f, 13.2f, 18);
+            var eastRamp = Landmark("Lower east ramp", "Lookout ramp", 16.75f, .104f, 2, 17);
+            var pier = Landmark("Inland pier deck", "Pier continuous walking deck", 0, 0, -13, 20);
+            var landing = Landmark("Waterfront landing", "Pier landing", 0, 0, -34.4f, 25);
+            var plan = new Plan
+            {
+                routes = new[]
+                {
+                    new Route { id = "tiki-lookouts-west-to-east", mapId = tiki, mapRelativeTo = "Collision",
+                        evidence = lookoutEvidence, seed = 20261202, start = westRamp,
+                        legs = new[] { westLookout, bridge, eastLookout, eastRamp } },
+                    new Route { id = "tiki-lookouts-east-to-west", mapId = tiki, mapRelativeTo = "Collision",
+                        evidence = lookoutEvidence, seed = 20261203, start = eastRamp,
+                        legs = new[] { eastLookout, bridge, westLookout, westRamp } },
+                    new Route { id = "tiki-pier-out-and-back-carrier", mapId = tiki, mapRelativeTo = "Collision",
+                        evidence = pierEvidence, seed = 20261204, flagCarrier = true, start = pier,
+                        legs = new[] { landing, pier } }
+                }
+            };
+            RunPlan(JsonUtility.ToJson(plan));
+        }
+
+        static Waypoint Landmark(string name, string supportNameEnding, float x, float y, float z, float seconds) =>
+            new Waypoint { region = name, supportNameEnding = supportNameEnding, feet = new Vector3(x, y, z),
+                radius = .8f, verticalTolerance = .3f, seconds = seconds };
+
+        static void RunPlan(string json)
+        {
             var plan = JsonUtility.FromJson<Plan>(json);
             Validate(plan);
             WriteInventory(plan.routes);
@@ -179,10 +219,11 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void ValidateWaypoint(string route, Waypoint waypoint)
         {
-            if (waypoint == null || string.IsNullOrWhiteSpace(waypoint.region) || string.IsNullOrWhiteSpace(waypoint.supportPathSuffix) ||
+            if (waypoint == null || string.IsNullOrWhiteSpace(waypoint.region) ||
+                (string.IsNullOrWhiteSpace(waypoint.supportPathSuffix) && string.IsNullOrWhiteSpace(waypoint.supportNameEnding)) ||
                 !float.IsFinite(waypoint.feet.x) || !float.IsFinite(waypoint.feet.y) || !float.IsFinite(waypoint.feet.z) ||
                 !(waypoint.radius > 0 && waypoint.verticalTolerance > 0 && waypoint.seconds > StableSeconds && waypoint.seconds <= 120))
-                throw new ArgumentException($"Route {route} has an invalid waypoint. Provide a named region, collider path suffix, feet position, positive tolerances, and a deadline up to 120 seconds.");
+                throw new ArgumentException($"Route {route} has an invalid waypoint. Provide a named region, support collider path or name ending, feet position, positive tolerances, and a deadline up to 120 seconds.");
         }
 
         static Plan LoadPlan() => JsonUtility.FromJson<Plan>(SessionState.GetString(PlanKey, ""));
@@ -258,6 +299,8 @@ namespace DeadlyJenga.DevTools.Editor
             if (!session || !session.HasWorldAuthority || !session.Bots() || MatchRuntime.Current == null ||
                 Services.World == null || MatchSetup.SelectedMap?.id != current.mapId)
                 throw new InvalidOperationException("The selected solo catalog map or bot runtime did not initialize.");
+            Time.timeScale = 1;
+            ResolveLandmarks();
             session.SurvivorBots.AutoFill = false;
             session.SurvivorBots.Clear();
             session.HandBots.Clear();
@@ -266,11 +309,33 @@ namespace DeadlyJenga.DevTools.Editor
             if (!bot) throw new InvalidOperationException("Survivor bot could not spawn.");
             bot.Motor.InputSuspended = true;
             if (current.flagCarrier) bot.Motor.ConfigureActions(false, true, .65f, .55f);
-            bot.Motor.Teleport(current.start.feet, Quaternion.identity);
+            bot.Motor.Teleport(current.start.feet + Vector3.up * .035f, Quaternion.identity);
             initialRespawns = bot.Respawns;
             placed = true;
             ResetDeadline();
             Log($"CASE {current.id} map={current.mapId} profile={(current.flagCarrier ? "flag-carrier motor" : "default")} world={Services.World.GetType().Name} seed={current.seed} evidence={current.evidence}");
+        }
+
+        static void ResolveLandmarks()
+        {
+            if (!(Services.World is Component world)) throw new InvalidOperationException("Active map has no scene transform.");
+            Transform coordinates = string.IsNullOrWhiteSpace(current.mapRelativeTo) ? null : world.transform.Find(current.mapRelativeTo);
+            if (!string.IsNullOrWhiteSpace(current.mapRelativeTo) && !coordinates)
+                throw new InvalidOperationException($"Active map does not contain {current.mapRelativeTo}.");
+
+            foreach (var waypoint in new[] { current.start }.Concat(current.legs))
+            {
+                if (coordinates) waypoint.feet = coordinates.TransformPoint(waypoint.feet);
+                if (string.IsNullOrWhiteSpace(waypoint.supportNameEnding)) continue;
+                float tolerance = waypoint.verticalTolerance;
+                int mask = (1 << Layers.Surface) | (1 << Layers.Block);
+                if (!Physics.Raycast(waypoint.feet + Vector3.up * tolerance, Vector3.down, out var hit, tolerance * 2,
+                        mask, QueryTriggerInteraction.Ignore) ||
+                    !hit.collider.name.EndsWith(waypoint.supportNameEnding, StringComparison.Ordinal))
+                    throw new InvalidOperationException($"Independent support probe for {waypoint.region} missed expected collider ending in {waypoint.supportNameEnding} at {waypoint.feet}.");
+                waypoint.feet.y = hit.point.y;
+                waypoint.supportPathSuffix = HierarchyPath(hit.collider.transform);
+            }
         }
 
         static bool OnSupport(CastleBotBrain runner, Waypoint waypoint)
@@ -279,15 +344,20 @@ namespace DeadlyJenga.DevTools.Editor
             Vector3 separation = runner.transform.position - waypoint.feet;
             if (Mathf.Abs(separation.y) > waypoint.verticalTolerance ||
                 separation.x * separation.x + separation.z * separation.z > waypoint.radius * waypoint.radius) return false;
-            Transform support = runner.Motor.StandingSurface.transform;
+            string path = HierarchyPath(runner.Motor.StandingSurface.transform);
+            return path.Equals(waypoint.supportPathSuffix, StringComparison.Ordinal) ||
+                path.EndsWith("/" + waypoint.supportPathSuffix, StringComparison.Ordinal);
+        }
+
+        static string HierarchyPath(Transform support)
+        {
             string path = support.name;
             while (support.parent)
             {
                 support = support.parent;
                 path = support.name + "/" + path;
             }
-            return path.Equals(waypoint.supportPathSuffix, StringComparison.Ordinal) ||
-                path.EndsWith("/" + waypoint.supportPathSuffix, StringComparison.Ordinal);
+            return path;
         }
 
         static void Advance()
