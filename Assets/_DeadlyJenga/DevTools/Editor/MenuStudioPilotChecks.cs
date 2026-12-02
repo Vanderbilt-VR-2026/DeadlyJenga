@@ -331,7 +331,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void PreviewChecks(MenuStudioWindow window)
         {
-            Texture2D preview = null;
+            Texture2D preview = null, edited = null;
             try
             {
                 if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
@@ -341,6 +341,13 @@ namespace DeadlyJenga.DevTools.Editor
                 File.AppendAllText(Report, "PREVIEW " + window.PreviewDiagnostics() + "\n");
                 Check(preview && preview.width == 640 && preview.height == 360, "Isolated renderer returns an actual preview texture");
                 int range = PixelRange(preview);
+                var confirm = window.WorkingDraft.controls.Single(control => control.bindingKey == "lobby.map.confirm");
+                var before = SampleConfirm(preview, confirm);
+                window.Edit("Fixture edits Confirm preview color", () => confirm.normal = new Color(.94f, .15f, .13f));
+                edited = window.RenderPreview(640, 360);
+                if (edited) SavePreview(edited, "EditedPreview");
+                var after = SampleConfirm(edited, confirm);
+                File.AppendAllText(Report, $"PREVIEW Confirm face sample before={before} after={after}\n");
                 if (range <= 15)
                 {
                     Texture2D probe = null;
@@ -353,13 +360,31 @@ namespace DeadlyJenga.DevTools.Editor
                     finally { if (probe) Object.DestroyImmediate(probe); }
                 }
                 Check(range > 15, "Isolated preview has nonuniform rendered content; full visual quality remains reviewable separately");
+                Check(before.g > before.r + .08f && after.r > after.g + .25f,
+                    "Authoring Confirm's face color changes the visible button from mint to red in the expected region");
             }
             catch (Exception error)
             {
                 SessionState.SetBool(Key + "Failed", true);
                 File.AppendAllText(Report, "FAIL Preview pixels: " + error.Message + ". Continuing to independent Lobby assertions.\n");
             }
-            finally { if (preview) Object.DestroyImmediate(preview); }
+            finally
+            {
+                if (edited) Object.DestroyImmediate(edited);
+                if (preview) Object.DestroyImmediate(preview);
+            }
+        }
+
+        static Color SampleConfirm(Texture2D image, MenuStudioControl control)
+        {
+            float height = Mathf.Max(940, 1880f * image.height / image.width);
+            float scale = image.height / height;
+            int x = Mathf.RoundToInt(image.width * .5f + (control.position.x - control.size.x * .32f) * scale);
+            int y = Mathf.RoundToInt(image.height * .5f + control.position.y * scale);
+            var pixels = image.GetPixels(x - 3, y - 3, 7, 7);
+            var sum = new Color();
+            foreach (var pixel in pixels) sum += pixel;
+            return sum / pixels.Length;
         }
 
         static int PixelRange(Texture2D image)

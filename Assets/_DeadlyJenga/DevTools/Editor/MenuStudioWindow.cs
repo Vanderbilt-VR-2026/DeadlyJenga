@@ -5,6 +5,7 @@ using DeadlyJenga.Presentation;
 using UnityEditor;
 using UnityEditor.UIElements;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.UIElements;
 
 namespace DeadlyJenga.DevTools.Editor
@@ -213,7 +214,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         MenuStudioControl Selected => document && document.controls != null ? document.controls.FirstOrDefault(c => c != null && c.id == selectedId) : null;
 
-        void Edit(string description, Action change, bool rebuild = false)
+        internal void Edit(string description, Action change, bool rebuild = false)
         {
             if (!document) return;
             Undo.RecordObject(document, description); change(); EditorUtility.SetDirty(document); previewDirty = true;
@@ -360,6 +361,9 @@ namespace DeadlyJenga.DevTools.Editor
             try
             {
                 renderer = new PreviewRenderUtility();
+                renderer.camera.cameraType = CameraType.Game;
+                renderer.camera.stereoTargetEye = StereoTargetEyeMask.None;
+                renderer.camera.GetUniversalAdditionalCameraData().allowXRRendering = false;
                 renderer.camera.orthographic = true;
                 renderer.camera.transform.position = new Vector3(0, 0, -1);
                 renderer.camera.transform.rotation = Quaternion.identity;
@@ -369,10 +373,10 @@ namespace DeadlyJenga.DevTools.Editor
                 previewRoot.SetActive(false);
                 renderer.AddSingleGO(previewRoot);
                 previewRoot.hideFlags = HideFlags.HideAndDontSave;
-                previewRoot.transform.localScale = Vector3.one * PreviewScale;
-                var canvas = previewRoot.AddComponent<Canvas>(); canvas.renderMode = RenderMode.WorldSpace;
+                var canvas = previewRoot.AddComponent<Canvas>();
+                canvas.renderMode = RenderMode.ScreenSpaceCamera;
                 canvas.worldCamera = renderer.camera;
-                ((RectTransform)previewRoot.transform).sizeDelta = new Vector2(1800, 900);
+                canvas.planeDistance = 1;
                 var content = MenuStudioPreview.Build(document, previewRoot.transform, page);
                 foreach (Transform child in content.transform)
                 {
@@ -529,6 +533,9 @@ namespace DeadlyJenga.DevTools.Editor
             camera.aspect = target.width / (float)target.height;
             camera.orthographicSize = previewWorldHeight * PreviewScale * .5f;
             var rootRect = (RectTransform)previewRoot.transform;
+            var canvas = previewRoot.GetComponent<Canvas>();
+            canvas.scaleFactor = target.height / previewWorldHeight;
+            Canvas.ForceUpdateCanvases();
             UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(rootRect);
             foreach (var graphic in previewRoot.GetComponentsInChildren<UnityEngine.UI.Graphic>(false))
             {
@@ -555,8 +562,11 @@ namespace DeadlyJenga.DevTools.Editor
                 if (mesh) vertices += mesh.vertexCount;
             }
             var camera = renderer.camera;
+            var canvas = previewRoot.GetComponent<Canvas>();
             return "scene=" + previewRoot.scene.handle + "; cameraScene=" + camera.gameObject.scene.handle +
                 "; camera=" + camera.cameraType + "; pixels=" + camera.pixelWidth + "x" + camera.pixelHeight +
+                "; canvas=" + canvas.renderMode + "; scale=" + canvas.scaleFactor + "; XR=" +
+                camera.GetUniversalAdditionalCameraData().allowXRRendering +
                 "; graphics=" + graphics.Length + "; vertices=" + vertices + "; device=" + SystemInfo.graphicsDeviceType;
         }
     }
