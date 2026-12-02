@@ -54,6 +54,9 @@ namespace DeadlyJenga.CastleBots
         int disasterLandingCursor, disasterProbeRing;
         Vector3 disasterScanOrigin;
         CastleBotLanding refuge, intermediate;
+        readonly CastleBotLanding[] possibleRefuges = new CastleBotLanding[4];
+        int refugeCount, nextRefuge;
+        bool checkingFootholds;
         float intermediateSpeed;
         bool checkingSecondLeg, followingIntermediate, resumeRefuge;
         float nextDisasterPlan, clearDisasterSince = -1;
@@ -288,11 +291,18 @@ namespace DeadlyJenga.CastleBots
                     resumeRefuge=false;
                     refuge = default;
                     checkingSecondLeg = false;
+                    checkingFootholds = false;
+                    refugeCount = 0;
                     disasterScanOrigin = feet;
                     disasterLandingCursor = 0;
                     scanningDisasterLandings = true;
                 }
                 FindDisasterLanding(feet, exposure, owner, population);
+                if (!hasGoal && !checkingFootholds && disasterLandingCursor >= candidates.Count && refugeCount>0)
+                {
+                    checkingFootholds = true;
+                    disasterLandingCursor = 0;
+                }
                 if (hasGoal || !checkingSecondLeg && disasterLandingCursor >= candidates.Count)
                 {
                     // A broad flat support may have no safe sample on the first ring.
@@ -310,7 +320,8 @@ namespace DeadlyJenga.CastleBots
             if(checkingSecondLeg)
             {
                 if(!BotPlanningBudget.TryEdge(owner,population))return;
-                checkingSecondLeg=false;
+                refuge=possibleRefuges[nextRefuge++];
+                checkingSecondLeg=nextRefuge<refugeCount;
                 if(StableLanding(intermediate) && StableLanding(refuge) && Population.DisasterCost(refuge.Point)<exposure-.15f &&
                     Population.DisasterCost(intermediate.Point)<=exposure+.01f &&
                     RouteHazardAcceptable(intermediate.Point,refuge.Point) &&
@@ -318,9 +329,11 @@ namespace DeadlyJenga.CastleBots
                 {
                     goal=intermediate;dropSpeed=intermediateSpeed;goalSince=Time.time;nextSense=0;
                     hasGoal=followingIntermediate=true;
+                    checkingSecondLeg=false;
                     Intent="Crossing exposed footing toward reachable shelter";
                     return;
                 }
+                if(checkingSecondLeg)return;
             }
             // Resume past rejected high-ranked landings on subsequent ticks; all checks share the frame budget.
             for (int work = 0; work < 4 && disasterLandingCursor < candidates.Count; work++)
@@ -331,17 +344,17 @@ namespace DeadlyJenga.CastleBots
                 Vector3 point = candidate.Point;
                 float risk = Population.DisasterCost(point);
                 bool lower=risk<exposure-.15f;
-                if(!lower && (hasGoal || !refuge.surface || risk>exposure+.01f ||
-                    Vector3.Distance(point,refuge.Point)+.5f>=Vector3.Distance(feet,refuge.Point)))continue;
+                if (!lower && (!checkingFootholds || hasGoal || risk>exposure+.01f || (point-feet).sqrMagnitude<.64f)) continue;
                 if (!StableLanding(candidate) || !CastleBotNavigation.Landing(Motor, point, out var top) || !candidate.Matches(top)) continue;
                 if (!RouteHazardAcceptable(feet,top.point) ||
                     !CastleBotNavigation.TryLink(Motor, feet, top.point, out var route, out float speed))
                 {
-                    if (lower && !refuge.surface)
+                    if (!checkingFootholds && lower && refugeCount<possibleRefuges.Length)
                     {
-                        refuge = candidate;
-                        // Earlier exposed footholds can now be tested against a known second leg.
-                        disasterLandingCursor = 0;
+                        bool distinct=true;
+                        for(int i=0;i<refugeCount;i++)
+                            if((possibleRefuges[i].Point-point).sqrMagnitude<2.25f){distinct=false;break;}
+                        if(distinct)possibleRefuges[refugeCount++]=candidate;
                     }
                     continue;
                 }
@@ -350,6 +363,7 @@ namespace DeadlyJenga.CastleBots
                 {
                     intermediate=candidate;intermediate.local=intermediate.surface.InverseTransformPoint(top.point);
                     intermediate.route=route;intermediateSpeed=speed;
+                    nextRefuge=0;
                     checkingSecondLeg=true;
                     return;
                 }
@@ -366,7 +380,8 @@ namespace DeadlyJenga.CastleBots
                 hasGoal = true;
             }
             Intent = hasGoal ? "Taking a lower-exposure route" : "Looking for reachable shelter";
-            if(diagnostics)DebugState += " escape candidates="+disasterLandingCursor+"/"+candidates.Count+" exposure="+exposure;
+            if(diagnostics)DebugState += " escape candidates="+disasterLandingCursor+"/"+candidates.Count+" exposure="+exposure+
+                " shelters="+refugeCount+" footholds="+checkingFootholds;
 
         }
 #if UNITY_EDITOR
