@@ -87,8 +87,8 @@ Shader "DeadlyJenga/Caldera/Lava"
                 float2 broad = world * .027;
                 float2 bend = float2(noise2(broad),noise2(broad+float2(34,17))) - .5;
                 float2 current = world + bend * _Warp;
-                float2 flow = _Drift.xy + float2(bend.y,-bend.x)*.52;
-                float2 moving = current - flow * time;
+                // Bounded cross-current motion prevents the spatial warp stretching with uptime.
+                float2 moving = current - _Drift.xy*time + float2(bend.y,-bend.x)*sin(time*.14)*2.4;
                 float2 ridges = float2(current.x*.020,current.y*.038);
                 float banks = abs(noise2(ridges) + (noise2(ridges*2.35+17)-.5)*.52 - .52);
                 float river = 1-smoothstep(.028,.145,banks);
@@ -121,7 +121,8 @@ Shader "DeadlyJenga/Caldera/Lava"
                 float edge = next-closest;
                 float crease = edge + (noise2(moving*1.43)-.5)*.13;
                 float aa = max(.006,fwidth(crease)*1.25);
-                float width = lerp(.028,.108,opening);
+                float fissureField = noise2(moving*.24+17);
+                float width = lerp(.012,.121,opening)*lerp(.48,1.42,fissureField);
                 float cracks = 1-smoothstep(width,width+aa,crease);
                 float warmEdges = 1-smoothstep(width,width+.26,crease);
                 float churn = noise2(float2(moving.x*.41,moving.y*1.43)+float2(time*.18,-time*.41));
@@ -132,7 +133,7 @@ Shader "DeadlyJenga/Caldera/Lava"
                 float molten = max(cracks * (1 - .68 * cooling), stripped * islands * (.33+.50*warmEdges));
                 float detail = 1-smoothstep(135,580,eye);
                 float grain = noise2(moving*3.6);
-                float temperature = .30 + .24*opening + .21*churn + .22*flowRibbons;
+                float temperature = .21 + .34*opening + .23*churn + .24*flowRibbons;
                 float2 foam = moving*.7;
                 float2 bubbleCell = floor(foam);
                 float pulse = frac(time*.44+hash21(bubbleCell));
@@ -140,14 +141,16 @@ Shader "DeadlyJenga/Caldera/Lava"
                 float bubbleDistance = length(frac(foam)-.5);
                 float pop = (1-smoothstep(.018,.055,abs(bubbleDistance-bubbleRadius)))*(1-pulse);
                 temperature += .14*pop*detail*smoothstep(.47,.75,opening);
-                float3 melt = HeatColor(temperature)*float3(1.18,.69,.50);
+                float3 melt = HeatColor(temperature)*float3(1.31,.54,.30);
                 float3 crust = float3(.030,.012,.021) * (.55+.66*grain+.47*age);
                 crust += HeatColor(.14+warmEdges*.23) * warmEdges * .22;
                 float3 normal = normalize(i.normal+float3(grain-.5,0,churn-.5)*.18*detail);
                 float3 view = normalize(_WorldSpaceCameraPos-i.world);
                 float glancing = pow(1-saturate(dot(normal,view)),4);
                 crust += glancing * float3(.060,.020,.028);
+                float emberBed=smoothstep(.37,.85,opening)*smoothstep(.42,.81,flowRibbons);
                 float3 closeColor = lerp(crust,melt,molten);
+                closeColor += float3(.41,.022,.002)*emberBed*(.26+.74*warmEdges);
                 float farThread = smoothstep(.45,.86,flowRibbons*.58+churn*.42);
                 float3 farColor = lerp(float3(.058,.010,.019),HeatColor(.43+.31*opening)*float3(1,.57,.36),
                     .10 + opening*(.19+.63*farThread));

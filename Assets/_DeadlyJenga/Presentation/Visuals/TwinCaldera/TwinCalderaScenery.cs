@@ -141,6 +141,7 @@ namespace DeadlyJenga.CandyArt
                 center += new Vector2(Read(peak[0]),Read(peak[2]));
             }
             center /= spokes/stride;
+            bool outerNorth = f[1] == "The Maw";
             var keptRings = new List<int>();
             for (int i = 0; i < rings; i += stride) keptRings.Add(i);
             if (keptRings[keptRings.Count-1] != rings-1) keptRings.Add(rings-1);
@@ -162,8 +163,11 @@ namespace DeadlyJenga.CandyArt
                     point.x += offset.x * widening;
                     point.z += offset.y * widening;
                     point.y *= 1 + shoulder * ((bed - .5f) * .32f + (spur - .5f) * .49f);
+                    // Keep the outer northern summit below the storm shelf in the overview.
+                    // AddPlume takes its origin from the reshaped crater floor.
+                    if (outerNorth) point.y *= .76f;
                     vertices.Add(point);
-                    colors.Add(new Color(Read(c[3]), Read(c[4]), 0, 1));
+                    colors.Add(new Color(Read(c[3]), Read(c[4]), outerNorth ? 1 : 0, 1));
                     local.Add(new Vector2(point.x,point.z)-center);
                 }
             for (int i = 0; i < keptRings.Count-1; i++)

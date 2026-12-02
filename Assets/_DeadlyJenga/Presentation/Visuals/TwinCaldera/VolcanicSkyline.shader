@@ -23,7 +23,7 @@ Shader "DeadlyJenga/Caldera/VolcanicSkyline"
             TEXTURE2D(_RockSurface);
             SAMPLER(sampler_RockSurface);
             struct Input { float4 vertex:POSITION; float3 normal:NORMAL; float4 color:COLOR; float2 coneXZ:TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
-            struct Data { float4 pos:SV_POSITION; float3 world:TEXCOORD0; float3 normal:TEXCOORD1; float2 paint:TEXCOORD2; float fog:TEXCOORD3; float dist:TEXCOORD4; float2 coneXZ:TEXCOORD5; UNITY_VERTEX_OUTPUT_STEREO };
+            struct Data { float4 pos:SV_POSITION; float3 world:TEXCOORD0; float3 normal:TEXCOORD1; float3 paint:TEXCOORD2; float fog:TEXCOORD3; float dist:TEXCOORD4; float2 coneXZ:TEXCOORD5; UNITY_VERTEX_OUTPUT_STEREO };
 
             float3 PullIn(float3 world)
             {
@@ -40,7 +40,7 @@ Shader "DeadlyJenga/Caldera/VolcanicSkyline"
                 o.pos=TransformWorldToHClip(PullIn(o.world));
                 o.normal=TransformObjectToWorldNormal(v.normal);
                 o.coneXZ=v.coneXZ;
-                o.paint=v.color.rg; o.fog=ComputeFogFactor(o.pos.z);
+                o.paint=v.color.rgb; o.fog=ComputeFogFactor(o.pos.z);
                 return o;
             }
 
@@ -100,7 +100,10 @@ Shader "DeadlyJenga/Caldera/VolcanicSkyline"
                 // gullies behind the crossing while the nearer vents stay distinct.
                 float veil=smoothstep(420,860,i.dist);
                 rock=lerp(rock,float3(.074,.033,.051),max(haze*.55,veil*.86));
-                return half4(lerp(rock,MixFog(rock,i.fog),.20),1);
+                float stormHeight=smoothstep(10,170,height);
+                float3 northMist=lerp(float3(.092,.032,.043),float3(.048,.024,.040),stormHeight);
+                rock=lerp(rock,northMist,i.paint.b*(.80+.15*stormHeight));
+                return half4(lerp(rock,MixFog(rock,i.fog),.12),1);
             }
             ENDHLSL
         }
