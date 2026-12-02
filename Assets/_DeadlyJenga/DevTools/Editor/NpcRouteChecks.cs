@@ -1,0 +1,323 @@
+using System;
+using System.IO;
+using System.Linq;
+using DeadlyJenga.CastleBots;
+using DeadlyJenga.CastlePrototype;
+using DeadlyJenga.Core;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+
+namespace DeadlyJenga.DevTools.Editor
+{
+    [InitializeOnLoad]
+    public static class NpcRouteChecks
+    {
+        const string Pending = "NpcRouteChecks.Pending";
+        const string PlanKey = "NpcRouteChecks.Plan";
+        const string IndexKey = "NpcRouteChecks.Index";
+        const string FailureKey = "NpcRouteChecks.Failures";
+        const string FinishedKey = "NpcRouteChecks.FinishedCase";
+        const float StableSeconds = .2f;
+        static string Report => ProjectPath.Report("NpcRoutes.txt");
+        static string Inventory => ProjectPath.Report("NpcRouteInventory.txt");
+
+        [Serializable]
+        sealed class Plan
+        {
+            public Route[] routes;
+        }
+
+        [Serializable]
+        sealed class Route
+        {
+            public string id, mapId, evidence;
+            public bool flagCarrier;
+            public int seed;
+            public Waypoint start;
+            public Waypoint[] legs;
+        }
+
+        [Serializable]
+        sealed class Waypoint
+        {
+            public string region, supportPathSuffix;
+            public Vector3 feet;
+            public float radius, verticalTolerance, seconds;
+        }
+
+        static Route current;
+        static CastleBotBrain bot;
+        static int legIndex, lastFrame, initialRespawns;
+        static float started, stableSince, nextTrace;
+        static double wallStarted;
+        static bool placed;
+
+        static NpcRouteChecks()
+        {
+            EditorApplication.playModeStateChanged += state =>
+            {
+                if (!SessionState.GetBool(Pending, false)) return;
+                if (state == PlayModeStateChange.EnteredPlayMode)
+                {
+                    current = CurrentRoute();
+                    bot = null;
+                    placed = false;
+                    legIndex = -1;
+                    lastFrame = -1;
+                    wallStarted = EditorApplication.timeSinceStartup;
+                    EditorApplication.update += Tick;
+                }
+                else if (state == PlayModeStateChange.EnteredEditMode)
+                {
+                    EditorApplication.update -= Tick;
+                    if (!SessionState.GetBool(FinishedKey, false))
+                    {
+                        File.AppendAllText(Report, "FAIL Play Mode stopped before the current case finished.\n");
+                        SessionState.SetBool(Pending, false);
+                        EditorApplication.delayCall += () => EditorApplication.Exit(1);
+                        return;
+                    }
+                    int next = SessionState.GetInt(IndexKey, 0) + 1;
+                    if (next < LoadPlan().routes.Length)
+                    {
+                        SessionState.SetInt(IndexKey, next);
+                        EditorApplication.delayCall += OpenGame;
+                    }
+                    else
+                    {
+                        SessionState.SetBool(Pending, false);
+                        int failures = SessionState.GetInt(FailureKey, 0);
+                        File.AppendAllText(Report, $"\nCases={next}, failures={failures}. Review trace and independent route inventory before making broader traversal claims.\n");
+                        EditorApplication.delayCall += () => EditorApplication.Exit(failures == 0 ? 0 : 1);
+                    }
+                }
+            };
+        }
+
+        public static void RunInventoryBatch()
+        {
+            RequireIdleBatch();
+            WriteInventory(Array.Empty<Route>());
+            EditorApplication.Exit(0);
+        }
+
+        public static void RunPlanBatch()
+        {
+            RequireIdleBatch();
+            string[] args = Environment.GetCommandLineArgs();
+            int option = Array.IndexOf(args, "-npcRoutePlan");
+            if (option == args.Length - 1) throw new ArgumentException("-npcRoutePlan requires a JSON file path.");
+            string path = option >= 0 ? args[option + 1] : ProjectPath.Report("NpcRoutePlan.json");
+            string json = File.ReadAllText(path);
+            var plan = JsonUtility.FromJson<Plan>(json);
+            Validate(plan);
+            WriteInventory(plan.routes);
+            File.WriteAllText(Report, "Desktop solo Game.unity using lobby catalog map selection and real survivor bot movement. One initial placement per case; subsequent legs are continuous.\n");
+            File.WriteAllText(ProjectPath.Report("NpcRoutePlanUsed.json"), json);
+            SessionState.SetString(PlanKey, json);
+            SessionState.SetInt(IndexKey, 0);
+            SessionState.SetInt(FailureKey, 0);
+            SessionState.SetBool(Pending, true);
+            OpenGame();
+        }
+
+        static void RequireIdleBatch()
+        {
+            if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
+                throw new InvalidOperationException("Use an idle batch editor.");
+        }
+
+        static IslandLobbyCatalog Catalog()
+        {
+            var catalog = IslandLobbyCatalog.Runtime(Resources.Load<IslandLobbyCatalog>("IslandLobby/Catalog"));
+            if (!catalog) throw new InvalidOperationException("Lobby map catalog missing.");
+            return catalog;
+        }
+
+        static void WriteInventory(Route[] routes)
+        {
+            using var writer = File.CreateText(Inventory);
+            var catalog = Catalog();
+            writer.WriteLine("Runtime lobby map catalog. Planned route counts measure only supplied cases. Zero means untested.");
+            var available = catalog.modes.Where(mode => mode != null && mode.available).Select(mode => mode.id).ToArray();
+            foreach (var map in catalog.maps.Where(map => map != null))
+            {
+                int planned = routes.Count(route => route.mapId == map.id);
+                writer.WriteLine($"{map.id}\t{map.title}\t{map.scenePath}\t{AssetDatabase.GetAssetPath(map.mapPrefab)}\t{string.Join(",", available.Where(map.SupportsMode))}\tplanned={planned}");
+            }
+        }
+
+        static void Validate(Plan plan)
+        {
+            if (plan?.routes == null || plan.routes.Length == 0)
+                throw new ArgumentException("Provide at least one independently specified route.");
+            var catalog = Catalog();
+            foreach (var route in plan.routes)
+            {
+                if (route == null || string.IsNullOrWhiteSpace(route.id) || string.IsNullOrWhiteSpace(route.evidence) ||
+                    route.legs == null || route.legs.Length == 0)
+                    throw new ArgumentException("Every case needs an ID, independent geometry or player evidence, and at least one leg.");
+                if (!catalog.maps.Any(map => map != null && map.id == route.mapId && map.SupportsMode("demo")))
+                    throw new ArgumentException($"Route {route.id} needs a catalog map that supports Demo.");
+                ValidateWaypoint(route.id, route.start);
+                Waypoint previous = route.start;
+                foreach (var goal in route.legs)
+                {
+                    ValidateWaypoint(route.id, goal);
+                    Vector3 separation = goal.feet - previous.feet;
+                    var horizontal = new Vector2(separation.x, separation.z);
+                    if (horizontal.magnitude <= previous.radius + goal.radius &&
+                        Mathf.Abs(separation.y) <= previous.verticalTolerance + goal.verticalTolerance)
+                        throw new ArgumentException($"Route {route.id} has overlapping consecutive arrival volumes.");
+                    previous = goal;
+                }
+            }
+            if (plan.routes.Select(route => route.id).Distinct().Count() != plan.routes.Length)
+                throw new ArgumentException("Route IDs must be unique.");
+        }
+
+        static void ValidateWaypoint(string route, Waypoint waypoint)
+        {
+            if (waypoint == null || string.IsNullOrWhiteSpace(waypoint.region) || string.IsNullOrWhiteSpace(waypoint.supportPathSuffix) ||
+                !float.IsFinite(waypoint.feet.x) || !float.IsFinite(waypoint.feet.y) || !float.IsFinite(waypoint.feet.z) ||
+                !(waypoint.radius > 0 && waypoint.verticalTolerance > 0 && waypoint.seconds > StableSeconds && waypoint.seconds <= 120))
+                throw new ArgumentException($"Route {route} has an invalid waypoint. Provide a named region, collider path suffix, feet position, positive tolerances, and a deadline up to 120 seconds.");
+        }
+
+        static Plan LoadPlan() => JsonUtility.FromJson<Plan>(SessionState.GetString(PlanKey, ""));
+        static Route CurrentRoute() => LoadPlan().routes[SessionState.GetInt(IndexKey, 0)];
+
+        static void OpenGame()
+        {
+            SessionState.SetBool(FinishedKey, false);
+            EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
+            EditorApplication.EnterPlaymode();
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        static void SetMatchChoices()
+        {
+            if (!SessionState.GetBool(Pending, false)) return;
+            var route = CurrentRoute();
+            MatchSetup.FromLobby = false;
+            MatchSetup.StartLocalSession = false;
+            MatchChoices.ModeId = "demo";
+            MatchChoices.MapId = route.mapId;
+            MatchChoices.BotTarget = 0;
+            MatchChoices.HandCount = 0;
+            UnityEngine.Random.InitState(route.seed);
+        }
+
+        static void Tick()
+        {
+            if (!EditorApplication.isPlaying || lastFrame == Time.frameCount) return;
+            lastFrame = Time.frameCount;
+            try
+            {
+                if (!placed)
+                {
+                    if (EditorApplication.timeSinceStartup - wallStarted < 4) return;
+                    PlaceBot();
+                    return;
+                }
+                if (!bot || !bot.Motor.Alive || bot.Respawning || bot.Respawns != initialRespawns)
+                    throw new InvalidOperationException("Runner died, despawned or respawned during the case.");
+
+                Waypoint waypoint = legIndex < 0 ? current.start : current.legs[legIndex];
+                if (OnSupport(bot, waypoint))
+                {
+                    if (stableSince < 0) stableSince = Time.time;
+                    if (Time.time - stableSince >= StableSeconds)
+                    {
+                        Log(FormattableString.Invariant($"PASS {current.id} leg={legIndex} region={waypoint.region} elapsed={Time.time - started:F3}s feet={bot.transform.position:F3}"));
+                        Advance();
+                        return;
+                    }
+                }
+                else stableSince = -1;
+
+                if (Time.time >= nextTrace)
+                {
+                    nextTrace = Time.time + .5f;
+                    Log(FormattableString.Invariant($"TRACE {current.id} leg={legIndex} seconds={Time.time - started:F3} feet={bot.transform.position:F3} grounded={bot.Motor.Grounded} climbing={bot.Motor.Climbing} grip={bot.Motor.GripRemaining:F3} jumps={bot.Jumps} climbs={bot.Climbs} vaults={bot.Motor.VaultCount} recoveries={bot.Recoveries} routeFailures={bot.RouteFailures} plannerAge={bot.PlannerAge:F3} state={bot.MovementState} goal={bot.Goal:F3}"));
+                }
+                if (Time.time - started >= waypoint.seconds || EditorApplication.timeSinceStartup - wallStarted >= waypoint.seconds * 3 + 5)
+                    throw new TimeoutException($"No stable arrival at {waypoint.region} on {waypoint.supportPathSuffix} within the declared deadline.");
+            }
+            catch (Exception error)
+            {
+                Log($"FAIL {current.id} leg={legIndex}: {error}");
+                FinishCase(false);
+            }
+        }
+
+        static void PlaceBot()
+        {
+            var session = Services.Session as CastlePlaySession;
+            if (!session || !session.HasWorldAuthority || !session.Bots() || MatchRuntime.Current == null ||
+                Services.World == null || MatchSetup.SelectedMap?.id != current.mapId)
+                throw new InvalidOperationException("The selected solo catalog map or bot runtime did not initialize.");
+            session.SurvivorBots.AutoFill = false;
+            session.SurvivorBots.Clear();
+            session.HandBots.Clear();
+            if (session.Social != null) session.Social.VoiceEnabled = false;
+            bot = session.Bots().SpawnBot();
+            if (!bot) throw new InvalidOperationException("Survivor bot could not spawn.");
+            bot.Motor.InputSuspended = true;
+            if (current.flagCarrier) bot.Motor.ConfigureActions(false, true, .65f, .55f);
+            bot.Motor.Teleport(current.start.feet, Quaternion.identity);
+            initialRespawns = bot.Respawns;
+            placed = true;
+            ResetDeadline();
+            Log($"CASE {current.id} map={current.mapId} profile={(current.flagCarrier ? "flag-carrier motor" : "default")} world={Services.World.GetType().Name} seed={current.seed} evidence={current.evidence}");
+        }
+
+        static bool OnSupport(CastleBotBrain runner, Waypoint waypoint)
+        {
+            if (!runner.Motor.Grounded || !runner.Motor.StandingSurface) return false;
+            Vector3 separation = runner.transform.position - waypoint.feet;
+            if (Mathf.Abs(separation.y) > waypoint.verticalTolerance ||
+                separation.x * separation.x + separation.z * separation.z > waypoint.radius * waypoint.radius) return false;
+            Transform support = runner.Motor.StandingSurface.transform;
+            string path = support.name;
+            while (support.parent)
+            {
+                support = support.parent;
+                path = support.name + "/" + path;
+            }
+            return path.Equals(waypoint.supportPathSuffix, StringComparison.Ordinal) ||
+                path.EndsWith("/" + waypoint.supportPathSuffix, StringComparison.Ordinal);
+        }
+
+        static void Advance()
+        {
+            if (++legIndex >= current.legs.Length)
+            {
+                FinishCase(true);
+                return;
+            }
+            var waypoint = current.legs[legIndex];
+            bot.Motor.InputSuspended = false;
+            bot.SetJourneyDestination(waypoint.feet, waypoint.seconds + 1);
+            ResetDeadline();
+        }
+
+        static void ResetDeadline()
+        {
+            stableSince = -1;
+            started = nextTrace = Time.time;
+            wallStarted = EditorApplication.timeSinceStartup;
+        }
+
+        static void FinishCase(bool success)
+        {
+            if (!success) SessionState.SetInt(FailureKey, SessionState.GetInt(FailureKey, 0) + 1);
+            SessionState.SetBool(FinishedKey, true);
+            EditorApplication.update -= Tick;
+            EditorApplication.ExitPlaymode();
+        }
+
+        static void Log(string text) => File.AppendAllText(Report, text + "\n");
+    }
+}
