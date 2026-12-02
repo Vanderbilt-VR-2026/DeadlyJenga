@@ -17,6 +17,11 @@ namespace DeadlyJenga.Core
         float CrestAlong { get; }
         float SurfaceFraction(float along, float lateral);
     }
+    public interface IWavePeakProfile : IWaveSurfaceProfile
+    {
+        // Along coordinate of the highest surface within this interval at the given lateral coordinate.
+        float PeakAlong(float fromAlong, float toAlong, float lateral);
+    }
     public interface IWorldAuthority { bool HasWorldAuthority { get; } }
     public interface IHazardMotion { Vector3 HazardVelocity { get; } }
     public interface IWaterResistance { float WaterResistance { get; } }
