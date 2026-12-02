@@ -620,6 +620,12 @@ namespace DeadlyJenga.DevTools.Editor
                         }
                     }
                     else if(view=="reference" && id=="mode-twin-caldera") TwinCalderaChecks.Wide(camera,world.Center);
+                    else if(id=="mode-twin-caldera" && view=="eruption")
+                    {
+                        camera.fieldOfView=58;
+                        camera.transform.position=world.Center+new Vector3(0,38,47);
+                        camera.transform.LookAt(world.Center+new Vector3(-14,118,-290));
+                    }
                     else if(id=="mode-twin-caldera" && (view=="skyline" || view=="skyline-reverse"))
                         TwinCalderaChecks.Skyline(camera,world.Center,view=="skyline-reverse");
                     else MapPictureRig.Place(camera, view, bounds, job.width / (float)job.height);

@@ -17,7 +17,7 @@ namespace DeadlyJenga.CastlePrototype
             var box=go.GetComponent<BoxCollider>();
             block.UseOriginalTraversal();
             box.enabled=false;
-            var mesh=piece.hull!=null?Hull(piece):Shape(piece,index);
+            var mesh=piece.hull!=null?Hull(piece,index):Shape(piece,index);
             var hull=go.GetComponent<MeshCollider>();
             hull.sharedMaterial=box.sharedMaterial;
             hull.convex=true;
@@ -45,11 +45,11 @@ namespace DeadlyJenga.CastlePrototype
 
         // A Blender piece: one vertex per triangle corner keeps every face flat-shaded.
         // uv.x tells the basalt shader which rock this is (0 = the original basalt).
-        static Mesh Hull(TwinCalderaLayout.Piece p)
+        static Mesh Hull(TwinCalderaLayout.Piece p, int seed)
         {
             int n=p.triangles.Length;
             var v=new Vector3[n];var uv=new Vector2[n];var tri=new int[n];
-            for(int i=0;i<n;i++){v[i]=p.hull[p.triangles[i]];uv[i]=new Vector2(p.kind,0);tri[i]=i;}
+            for(int i=0;i<n;i++){v[i]=p.hull[p.triangles[i]];uv[i]=new Vector2(p.kind,seed);tri[i]=i;}
             var mesh=new Mesh{name=p.name};
             mesh.vertices=v;mesh.uv=uv;mesh.triangles=tri;
             mesh.RecalculateNormals();mesh.RecalculateBounds();
@@ -81,7 +81,9 @@ namespace DeadlyJenga.CastlePrototype
             for(int i=0;i<8;i++){int j=(i+1)%8;Face(lo[i],lo[j],hi[j],hi[i]);}
             System.Array.Reverse(lo);Face(lo);
             var mesh=new Mesh {name=p.name};
-            mesh.SetVertices(v);mesh.SetTriangles(tri,0);mesh.RecalculateNormals();mesh.RecalculateBounds();
+            var surfaceData = new List<Vector2>(v.Count);
+            for (int i=0;i<v.Count;i++) surfaceData.Add(new Vector2(p.kind,seed));
+            mesh.SetVertices(v);mesh.SetUVs(0,surfaceData);mesh.SetTriangles(tri,0);mesh.RecalculateNormals();mesh.RecalculateBounds();
             return mesh;
         }
     }

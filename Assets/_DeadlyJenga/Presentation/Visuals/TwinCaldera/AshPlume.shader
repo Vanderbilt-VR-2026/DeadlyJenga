@@ -52,13 +52,15 @@ Shader "DeadlyJenga/Caldera/AshPlume"
                 float mirror = frac(i.seed*.37) < .5 ? -1 : 1;
                 float2 uv = float2(.5+mirror*i.uv.x*.5,t);
                 // The fountain sits at 44 percent of the source image width.
-                uv.x -= .06*(1-t);
+                float variant = step(.5,frac(i.seed*1.73));
                 float drift = sin(t*9-_Time.y*.49+i.seed)*.017;
                 uv += float2(drift + swirl.x*.023, (billow-.5)*.030) * smoothstep(0,.15,t);
+                uv = saturate(uv);
+                uv.x = (uv.x + variant)*.5;
                 half4 column = SAMPLE_TEXTURE2D(_Column,sampler_Column,uv);
-                float density = column.a * (.88+.12*fine);
-                float3 smoke = column.rgb * float3(1.06,.80,.83) * (.81+.36*billow);
-                float vent = exp(-t*(12-4*pulse));
+                float density = smoothstep(.025,.91,column.a) * (.69+.22*billow+.09*fine);
+                float3 smoke = lerp(column.rgb * float3(.73,.60,.70),float3(.083,.043,.069),.25) * (.81+.36*billow);
+                float vent = exp(-t*(17-4*pulse));
                 smoke += float3(2.2,.32,.027)*vent*(.3+pulse)*i.shape.y;
                 // Six staggered incandescent clasts rise and fall across the vent.
                 float sparks = 0;

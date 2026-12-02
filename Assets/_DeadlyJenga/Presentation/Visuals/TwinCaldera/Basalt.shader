@@ -55,6 +55,8 @@ Shader "DeadlyJenga/Caldera/Basalt"
                     length(unity_ObjectToWorld._m00_m10_m20),
                     length(unity_ObjectToWorld._m01_m11_m21),
                     length(unity_ObjectToWorld._m02_m12_m22));
+                // Anchor fracture patterns to each piece through pulls and rebuilds.
+                o.stone += float3(hash21(v.kind.yy+7),hash21(v.kind.yy+29),hash21(v.kind.yy+51))*17;
                 o.normal = TransformObjectToWorldNormal(v.normal);
                 o.localNormal = v.normal;
                 o.kind = v.kind.x;
