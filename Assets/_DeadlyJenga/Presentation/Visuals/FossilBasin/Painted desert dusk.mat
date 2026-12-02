@@ -29,6 +29,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _MarineHaze: 1
     - _Exposure: 0.88
     - _HighlightRolloff: 0.48
     - _Rotation: 331.7

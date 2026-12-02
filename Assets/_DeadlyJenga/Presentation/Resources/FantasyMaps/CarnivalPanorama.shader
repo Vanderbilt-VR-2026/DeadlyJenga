@@ -1,6 +1,6 @@
 Shader "DeadlyJenga/Carnival Panorama"
 {
- Properties { _MainTex("360 degree panorama",2D)="white" {} _Exposure("Exposure",Range(.25,2))=1 _Rotation("Rotation",Range(0,360))=0 _HighlightRolloff("Highlight rolloff",Range(0,1))=0 _HorizonBias("Horizon latitude offset",Range(-.05,.05))=0 }
+ Properties { _MainTex("360 degree panorama",2D)="white" {} _Exposure("Exposure",Range(.25,2))=1 _Rotation("Rotation",Range(0,360))=0 _HighlightRolloff("Highlight rolloff",Range(0,1))=0 _MarineHaze("Marine horizon blend",Range(0,1))=0 _HorizonBias("Horizon latitude offset",Range(-.05,.05))=0 }
  SubShader {
   Tags {"Queue"="Background" "RenderType"="Background" "PreviewType"="Skybox" "RenderPipeline"="UniversalPipeline"}
   Cull Off ZWrite Off
@@ -13,7 +13,7 @@ Shader "DeadlyJenga/Carnival Panorama"
    #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
    TEXTURE2D(_MainTex);SAMPLER(sampler_MainTex);
    CBUFFER_START(UnityPerMaterial)
-   float _Exposure,_Rotation,_HighlightRolloff,_HorizonBias;
+   float _Exposure,_Rotation,_HighlightRolloff,_HorizonBias,_MarineHaze;
    CBUFFER_END
    struct A {float4 positionOS:POSITION;UNITY_VERTEX_INPUT_INSTANCE_ID};
    struct V {float4 positionCS:SV_POSITION;float3 direction:TEXCOORD0;UNITY_VERTEX_OUTPUT_STEREO};
@@ -30,6 +30,14 @@ Shader "DeadlyJenga/Carnival Panorama"
     color=lerp(color,SAMPLE_TEXTURE2D(_MainTex,sampler_MainTex,float2(1-uv.x,texUV.y)).rgb,blend);
     float cap=1-smoothstep(0,.018,min(uv.y,1-uv.y));
     color=lerp(color,SAMPLE_TEXTURE2D(_MainTex,sampler_MainTex,float2(.5,texUV.y)).rgb,cap);
+    if (_MarineHaze > 0)
+    {
+     // Extend the sky just above the painted shoreline into a continuous offshore haze.
+     float3 sunset=SAMPLE_TEXTURE2D(_MainTex,sampler_MainTex,float2(uv.x,.498)).rgb;
+     float3 haze=lerp(sunset,float3(.18,.076,.14),.66);
+     float3 sea=lerp(haze,float3(.065,.023,.052),smoothstep(0,.20,-d.y));
+     color=lerp(color,sea,_MarineHaze*(1-smoothstep(.006,.055,d.y)));
+    }
     float peak=max(color.r,max(color.g,color.b));
     color/=1+_HighlightRolloff*max(0,peak-.52);
     return half4(color*_Exposure,1);

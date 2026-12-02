@@ -30,6 +30,7 @@ Material:
     m_Ints: []
     m_Floats:
     - _FoamStrength: 0
+    - _OffshoreFade: 1
     - _Glints: 0.19
     - _HasTerrain: 0
     - _Plateau: 0.8

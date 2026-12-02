@@ -12,6 +12,7 @@ Shader "Candy Tropical/Ocean"
         _Speed("Ripple flow",Float)=.42
         _Glints("Sun sparkle",Range(0,1))=.3
         _Shine("Candy gloss",Range(0,1))=.85
+        _OffshoreFade("Offshore atmospheric fade",Range(0,1))=0
         _SurfaceCalm("Reflection ripple damping",Range(0,1))=0
         _PanoramaSun("Painted sun direction and reflection strength",Vector)=(0,1,0,0)
         _FoamStrength("Gentle crest foam",Range(0,1))=.2
@@ -69,7 +70,7 @@ Shader "Candy Tropical/Ocean"
             float4x4 _CoastReflectionVP;
             float3 _CoastSun;
             float _RippleScale,_Speed,_Glints,_Shine,_FoamStrength;
-            float _SurfaceCalm;
+            float _SurfaceCalm,_OffshoreFade;
             float4 _PanoramaSun;
             float4 _SurgeOrigin, _SurgeDirection;
             float _SurgeWidth, _SurgeDepth, _SurgeHeight;
@@ -403,6 +404,14 @@ Shader "Candy Tropical/Ocean"
                 }
                 color=MixFog(color,i.fog);
                 float alpha=lerp(.19,.99,deep);alpha=max(alpha,saturate(fresnel*.82+foam));
+                if (_OffshoreFade > 0 && !pool)
+                {
+                    // The panorama carries the distant sea beyond the mesh and camera clip.
+                    float depthToEye=-TransformWorldToView(i.world).z;
+                    float offshore=max(smoothstep(100,285,distanceToEye),
+                        smoothstep(.60,.94,depthToEye/_ProjectionParams.z));
+                    alpha*=1-_OffshoreFade*offshore;
+                }
                 if(pool)alpha*=poolEdge*_SoakingPool.z;
                 return half4(color,alpha);
             }
