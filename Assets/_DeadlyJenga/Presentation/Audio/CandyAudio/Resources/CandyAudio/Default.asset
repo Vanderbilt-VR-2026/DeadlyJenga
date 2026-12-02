@@ -629,6 +629,40 @@ MonoBehaviour:
     maxDistance: 12
     loop: 1
     output: {fileID: 0}
+  - sound: 740
+    displayName: Minstrel on the Wall
+    category: Music / Match
+    triggerNotes: Loops during Castle matches.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: e6fee6a004d4484389735774a9b8e36d, type: 3}
+    bus: 3
+    volume: 0.73
+    pitch: {x: 1, y: 1}
+    cooldown: 0
+    maxVoices: 1
+    priority: 32
+    minDistance: 1
+    maxDistance: 12
+    loop: 1
+    output: {fileID: 0}
+  - sound: 741
+    displayName: Dockside Machinery
+    category: Music / Match
+    triggerNotes: Loops during Cargo matches.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 543f8cde6188491e842f39420fa3245c, type: 3}
+    bus: 3
+    volume: 0.73
+    pitch: {x: 1, y: 1}
+    cooldown: 0
+    maxVoices: 1
+    priority: 32
+    minDistance: 1
+    maxDistance: 12
+    loop: 1
+    output: {fileID: 0}
   - sound: 730
     displayName: Snowfall Over the Gables
     category: Music / Match

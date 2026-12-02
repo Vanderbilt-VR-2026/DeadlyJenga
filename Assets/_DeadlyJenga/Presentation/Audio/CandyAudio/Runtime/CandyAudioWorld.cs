@@ -103,6 +103,8 @@ namespace DeadlyJenga.CandyAudio
                 {
                     var cue = ExtinctionSoundscape.Active ? CandySound.LastLightOverTheBasin
                         : MatchChoices.MapId == "mode-gingerbread-kingdom" ? CandySound.GingerbreadMusic
+                        : MatchRuntime.Current != null && MatchChoices.MapId == "castle" ? CandySound.CargoMusic
+                        : MatchRuntime.Current != null && MatchChoices.MapId == "mode-walled-castle" ? CandySound.WalledCastleMusic
                         : waterpark && engine.TryGetCue(CandySound.WaterparkMusic, out _)
                             ? CandySound.WaterparkMusic : CandySound.Music;
                     engine.Loop(cue, transform, intensity, true);

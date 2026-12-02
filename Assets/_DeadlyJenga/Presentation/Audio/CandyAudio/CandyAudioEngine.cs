@@ -165,7 +165,7 @@ namespace DeadlyJenga.CandyAudio
                 }
                 if(!Prepare(selected,cue,owner.position,local,pitch))return;
                 selected.owner=id;selected.follow=owner;selected.gain=0;selected.source.volume=0;selected.source.loop=true;
-                bool mapScore = startAtBeginning || sound == CandySound.GingerbreadMusic || sound == CandySound.LastLightOverTheBasin || sound == CandySound.WaterparkMusic;
+                bool mapScore = startAtBeginning || sound == CandySound.GingerbreadMusic || sound == CandySound.LastLightOverTheBasin || (IsMatchMusic(sound) && sound != CandySound.Music);
                 selected.source.time = mapScore ? 0 : Random.Range(0, Mathf.Max(0, selected.source.clip.length - .05f));
                 selected.source.Play();
 #if UNITY_EDITOR
@@ -175,7 +175,7 @@ namespace DeadlyJenga.CandyAudio
             selected.target=Mathf.Clamp01(intensity);selected.requestedAt=Time.unscaledTime;selected.requestedFrame=Time.frameCount;
             selected.source.pitch=Mathf.Clamp(pitch,.65f,1.5f);selected.muffling=Mathf.Clamp01(muffling);
         }
-        static bool IsMatchMusic(CandySound sound) => sound == CandySound.Music || sound == CandySound.WaterparkMusic;
+        static bool IsMatchMusic(CandySound sound) => sound is CandySound.Music or CandySound.WaterparkMusic or CandySound.WalledCastleMusic or CandySound.CargoMusic;
         internal void MakeRoomForFeedback()=>duckUntil=Time.unscaledTime+.22f;
 
         float Importance(float gain,CandyAudioCue cue,int priority)

@@ -26,6 +26,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunStructures() => Start("castle", "block-spires", "tidal-circuit");
         public static void RunTraversalFollowups() => Start("tidal-circuit::move", "mode-twin-caldera::move", "mode-gingerbread-kingdom::move");
         public static void RunIslands() => Start("fossil-basin", "mode-tycoon", "mode-walled-castle");
+        public static void RunCastleCargoScores() => Start("mode-walled-castle::score", "castle::score");
         public static void RunWalledCastle() => Start("mode-walled-castle");
         public static void RunNewMaps() => Start("mode-twin-caldera", "mode-gingerbread-kingdom", "mode-shrine-city");
         public static void RunModeExamples() => Start("mode-twin-caldera:survival", "mode-shrine-city:hill");
@@ -223,6 +224,26 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(warned && triggered, "a scheduled Survival disaster displayed its warning and activated");
                 Check(result.phase is RoundPhase.Victory or RoundPhase.Results,
                     $"live round reached {result.phase}, elapsed={result.elapsed:F1}s and winner={result.winner}");
+            }
+            else if (scope == "score")
+            {
+                string clipName = mapId == "castle" ? "DocksideMachinery" : "MinstrelOnTheWall";
+                var engine = DeadlyJenga.CandyAudio.CandyAudioEngine.Instance;
+                AudioSource source = null;
+                deadline = Time.realtimeSinceStartup + 12;
+                while (engine && Time.realtimeSinceStartup < deadline)
+                {
+                    source = engine.GetComponentsInChildren<AudioSource>().FirstOrDefault(s =>
+                        s.clip && s.clip.name == clipName && s.isPlaying && s.volume > 0);
+                    if (source) break;
+                    yield return null;
+                }
+                if (Check(source && source.loop && source.spatialBlend == 0, $"playing local score {clipName} on a looping source"))
+                {
+                    int firstSample = source.timeSamples;
+                    yield return new WaitForSecondsRealtime(.35f);
+                    Check(source.isPlaying && source.timeSamples > firstSample, "score playback cursor advances");
+                }
             }
             else if (scope == "hazards" || scope == "material-hazards")
             {
