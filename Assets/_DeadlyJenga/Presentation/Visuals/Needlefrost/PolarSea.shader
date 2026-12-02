@@ -25,7 +25,7 @@ float noise(float2 p){float2 i=floor(p),f=frac(p); f=f*f*(3-2*f);
 CBUFFER_START(UnityPerMaterial)
 float _ContactFoam;
 CBUFFER_END
-float4 _NeedlefrostMoonlitLights[8];
+float4 _NeedlefrostMoonlitLights[10];
 half4 frag(Vary i):SV_Target {
  UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
  float2 p=i.world.xz;float t=_Time.y;

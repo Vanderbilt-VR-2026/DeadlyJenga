@@ -29,7 +29,7 @@ TEXTURE2D(_Grain); SAMPLER(sampler_Grain);
 CBUFFER_START(UnityPerMaterial)
 float4 _Tint; float _Glow; float _Crystal; float _Metal; float _SurfaceFinish; float _FinishEmission; float _RoseWindow;
 CBUFFER_END
-float4 _NeedlefrostMoonlitLights[8];
+float4 _NeedlefrostMoonlitLights[10];
 
 float2 SurfaceCoordinates(float3 position, float3 normal)
 {
@@ -50,8 +50,8 @@ float3 ReliefNormal(float3 n, float3 world, float height)
 
 float3 FlameLight(float heat, float pulse)
 {
-   float3 gold=lerp(float3(1.22,.19,.025),float3(2.4,1.03,.22),heat);
-   return lerp(gold,float3(3.8,2.84,1.52),smoothstep(.57,1,heat))*pulse;
+   float3 gold=lerp(float3(1.36,.15,.020),float3(2.7,.82,.12),heat);
+   return lerp(gold,float3(4.6,1.85,.58),smoothstep(.73,1,heat))*pulse;
 }
 
 // The upper edge is the intersection of two arcs. Below their springline the sides are straight.
@@ -88,7 +88,7 @@ half4 frag(Vary i):SV_Target {
  float channel=exp(-.34*abs(i.world.x))*exp(-.12*abs(i.world.y-5));
  float3 practicalLight=0;
  float3 practicalDirection=0;
- [unroll] for(int j=0;j<8;j++){
+ [unroll] for(int j=0;j<10;j++){
    float4 lamp=_NeedlefrostMoonlitLights[j];
    float3 delta=lamp.xyz-i.world;
    float dist2=max(dot(delta,delta),.04);
@@ -121,14 +121,14 @@ half4 frag(Vary i):SV_Target {
  float3 tint=_Tint.rgb;
  float3 moonDir=normalize(float3(-.55,.80,-.45));
  float3 halfway=normalize(moonDir+v);
- float light=.25+.78*key+.11*top;
+ float light=.29+.79*key+.13*top;
  float3 pattern=SAMPLE_TEXTURE2D(_Grain,sampler_Grain,uv*.14+float2(.31,.72)).rgb;
  float frost=smoothstep(.23,.67,pattern.g*.65+strata.g*.35);
  float contrast=lerp(.74,1.13,pattern.g);
  float3 result=tint*light*contrast;
  float gloss=.09;
  float roughness=.56;
- float relief=(strata.g-.5)*.016+(pattern.r-.5)*.031;
+ float relief=(strata.g-.5)*.009+(pattern.r-.5)*.022;
  float metal=0;
  float3 emission=0;
 
@@ -223,8 +223,8 @@ half4 frag(Vary i):SV_Target {
    float warm=smoothstep(.58,.91,tint.r);
    float source=1-smoothstep(.30,.73,abs(frac(paneAcross)-.5)+abs(frac(i.local.y*.31)-.5)*.77);
    float pulse=.97+.04*sin(_Time.y*4.1+i.world.x*.21+i.world.z*.38);
-   float3 glass=lerp(float3(.06,.74,1.68),float3(1.90,.79,.19),warm)*(.38+_FinishEmission*.53)*glaze;
-   glass+=lerp(float3(.54,1.31,1.68),float3(1.70,1.28,.68),warm)*source*pow(centre,2)*glaze*.66;
+   float3 glass=lerp(float3(.048,.87,1.92),float3(2.14,.63,.10),warm)*(.38+_FinishEmission*.53)*glaze;
+   glass+=lerp(float3(.54,1.31,1.68),float3(2.43,1.10,.36),warm)*source*pow(centre,2)*glaze*.85;
    glass*=pulse;
    if(_RoseWindow>.5)
    {
@@ -245,7 +245,9 @@ half4 frag(Vary i):SV_Target {
  else if(finish<8.5)
  {
    result=tint*light*lerp(.76,1.08,frost);
-   gloss=.12; roughness=.57;
+   float polished=smoothstep(.43,.71,pattern.r*.61+strata.b*.39);
+   gloss=lerp(.08,.38,polished);
+   roughness=lerp(.66,.31,polished);
    if(i.uv.x>2 && i.uv.z>.61)
    {
      float2 paving=i.uv.xy-float2(256,0);
@@ -294,7 +296,7 @@ half4 frag(Vary i):SV_Target {
    float bars=1-smoothstep(.035,.035+aa,abs(frac((panel.y+panel.x*.11)*.58)-.5));
    float paneGlow=smoothstep(-7.9,2.7,panel.y)*(.49+.51*pattern.r);
    float recess=smoothstep(-.26,-.02,-cutout)*(1-smoothstep(.10,.47,-cutout));
-   float3 honey=lerp(float3(.16,.039,.009),float3(2.34,1.02,.32),paneGlow);
+   float3 honey=lerp(float3(.24,.055,.009),float3(3.8,1.31,.29),paneGlow);
    honey*=1-saturate(mullion*.88+bars*.63+recess*.72);
    result=lerp(darkLacquer,float3(.47,.29,.11)*(.60+.6*key),casing);
    result*=1-openGlass;
@@ -310,7 +312,9 @@ half4 frag(Vary i):SV_Target {
    float endCap=smoothstep(.21,.46,i.uv.y)*(1-smoothstep(.83,.97,i.uv.y));
    float inlay=saturate(primaryInlay+innerLine*.36*endCap)*smoothstep(.4,.85,n.y);
    result=lerp(tint*light*lerp(.82,1.05,frost),float3(.48,.30,.12)*(.68+.44*key),inlay);
-   gloss=lerp(.12,.68,inlay); roughness=lerp(.57,.27,inlay);
+   float polished=smoothstep(.42,.68,pattern.r*.56+strata.b*.44);
+   gloss=lerp(lerp(.09,.31,polished),.78,inlay);
+   roughness=lerp(lerp(.64,.36,polished),.25,inlay);
    metal=inlay*.84;
  }
  else if(finish>10.5)
@@ -343,14 +347,15 @@ half4 frag(Vary i):SV_Target {
  float3 reflected=reflect(-v,surfaceNormal);
  float fresnel=Pow4(1-saturate(dot(v,surfaceNormal)));
  float3 skyReflection=lerp(float3(.025,.061,.16),float3(.23,.41,.74),saturate(reflected.y*.74+.39));
- float aurora=1-smoothstep(.09,.29,abs(reflected.y-.26+reflected.x*.13));
- skyReflection+=aurora*float3(.025,.25,.33)*(1-roughness);
+ float aurora=1-smoothstep(.045,.19+roughness*.18,abs(reflected.y-.21+reflected.x*.21));
+ float skyGleam=pow(saturate(dot(reflected,SafeNormalize(float3(.22,.78,-.60)))),lerp(16,3,roughness));
+ skyReflection+=aurora*float3(.028,.35,.51)*(1-roughness)+skyGleam*float3(.19,.32,.54);
  float highlight=saturate(dot(surfaceNormal,halfway));
  float hotspot=pow(highlight,lerp(112,13,roughness));
  float broad=pow(highlight,lerp(23,5,roughness));
  float3 reflectionTint=lerp(float3(.53,.70,1),float3(1,.66,.30),metal);
  float3 specular=reflectionTint*gloss*(hotspot*1.38+broad*.22)*(.34+.66*key);
- specular+=skyReflection*reflectionTint*(.055+fresnel*.39+metal*.21)*gloss;
+ specular+=skyReflection*reflectionTint*(.12+fresnel*.57+metal*.24)*gloss;
  float practicalHighlight=saturate(dot(reflected,SafeNormalize(practicalDirection)));
  specular+=min(practicalLight,1.35)*gloss*pow(practicalHighlight,lerp(54,8,roughness))*.67;
  float3 localLight=practicalLight+channel*float3(.01,.12,.24);

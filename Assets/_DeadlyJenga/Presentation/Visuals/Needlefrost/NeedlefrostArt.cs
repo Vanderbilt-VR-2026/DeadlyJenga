@@ -32,12 +32,13 @@ namespace DeadlyJenga.Polar
             new Vector3(0,17.9f,12.7f),new Vector3(16,3.9f,-6.6f)};
         static readonly Vector3[] fullCastleLamps={new Vector3(-135,13,10),new Vector3(0,15.4f,-13.5f),
             new Vector3(-134,22,13),new Vector3(-99,8.2f,-9),new Vector3(6,5,-33),new Vector3(-72,5,-28),
-            new Vector3(13,3.6f,-36),new Vector3(-101,5.8f,-6)};
-        static readonly float[] fullCastleLight={1.55f,2.8f,2.55f,1.9f,1.25f,1.1f,-1.7f,-1.45f};
+            new Vector3(13,3.6f,-36),new Vector3(-101,5.8f,-6),
+            new Vector3(-94,7.4f,5.55f),new Vector3(-86,6.5f,10.45f)};
+        static readonly float[] fullCastleLight={1.55f,3.4f,2.8f,2.15f,1.25f,1.1f,-1.7f,-1.55f,1.8f,1.5f};
         static readonly float[] legacyLight={1,1,-1,-1};
-        readonly Transform[] mounts=new Transform[8];
-        readonly Vector3[] offsets=new Vector3[8];
-        readonly Vector4[] lamps=new Vector4[8];
+        readonly Transform[] mounts=new Transform[fullCastleLamps.Length];
+        readonly Vector3[] offsets=new Vector3[fullCastleLamps.Length];
+        readonly Vector4[] lamps=new Vector4[fullCastleLamps.Length];
         float[] lightWeights;
         Mesh seaMesh, bergMesh;
         MeshFilter bergFilter;
@@ -126,9 +127,9 @@ namespace DeadlyJenga.Polar
                 glowProfile=ScriptableObject.CreateInstance<VolumeProfile>();
                 desktopGlow.sharedProfile=glowProfile;
                 var bloom=glowProfile.Add<Bloom>();
-                bloom.threshold.Override(1.06f);
-                bloom.intensity.Override(.39f);
-                bloom.scatter.Override(.59f);
+                bloom.threshold.Override(1.03f);
+                bloom.intensity.Override(.68f);
+                bloom.scatter.Override(.67f);
                 bloom.clamp.Override(5f);
             }
             desktopGlow.enabled=true;
