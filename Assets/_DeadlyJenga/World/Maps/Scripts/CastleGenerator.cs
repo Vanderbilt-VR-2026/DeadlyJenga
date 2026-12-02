@@ -38,7 +38,7 @@ namespace DeadlyJenga.CastlePrototype
         public int Revision { get; private set; }
         // Set when the Blender Needlefrost castle was imported instead of the live layout (validation only).
         public NeedlefrostBlenderCastle BlenderCastle { get; private set; }
-        public bool UsesOriginalColliders => BlenderCastle != null || settings.layoutPreset == ShrineCityLayout.Preset;
+        public bool UsesOriginalColliders => BlenderCastle != null;
         bool UseBlenderCastle => NeedlefrostBlenderCastle.Enabled && !environmentOnly && !magneticMap && settings.layoutPreset == NeedlefrostLayout.Preset;
 
         [Header("World")]
