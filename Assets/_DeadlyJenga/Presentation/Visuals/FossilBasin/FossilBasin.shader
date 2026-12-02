@@ -22,8 +22,8 @@ Shader "DeadlyJenga/Fossil Basin"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
-            struct In { float4 pos:POSITION; float3 normal:NORMAL; half4 color:COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
-            struct Out { float4 pos:SV_POSITION; float3 world:TEXCOORD0; half3 normal:TEXCOORD1; half3 color:COLOR; float3 local:TEXCOORD2; UNITY_VERTEX_OUTPUT_STEREO };
+            struct In { float4 pos:POSITION; float3 normal:NORMAL; half4 color:COLOR; float4 lamp:TEXCOORD2; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct Out { float4 pos:SV_POSITION; float3 world:TEXCOORD0; half3 normal:TEXCOORD1; half4 color:COLOR; float3 local:TEXCOORD2; float3 lamp:TEXCOORD3; UNITY_VERTEX_OUTPUT_STEREO };
             CBUFFER_START(UnityPerMaterial)
             float _Surface;
             CBUFFER_END
@@ -31,7 +31,8 @@ Shader "DeadlyJenga/Fossil Basin"
             {
                 Out o; UNITY_SETUP_INSTANCE_ID(v); UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
                 o.world=TransformObjectToWorld(v.pos.xyz);o.local=v.pos.xyz;
-                o.pos=TransformWorldToHClip(o.world);o.normal=TransformObjectToWorldNormal(v.normal);o.color=v.color.rgb;return o;
+                o.lamp=mul((float3x3)GetObjectToWorldMatrix(),v.lamp.xyz);
+                o.pos=TransformWorldToHClip(o.world);o.normal=TransformObjectToWorldNormal(v.normal);o.color=v.color;return o;
             }
             float hash(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
             float noise(float2 p)
@@ -82,7 +83,7 @@ Shader "DeadlyJenga/Fossil Basin"
                 #endif
                 float shadow=GetMainLight(shadowCoord,i.world,half4(1,1,1,1)).shadowAttenuation;
                 float contact=GetScreenSpaceAmbientOcclusion(GetNormalizedScreenSpaceUV(i.pos)).indirectAmbientOcclusion;
-                float3 c=i.color;
+                float3 c=i.color.rgb;
                 float2 grain=i.local.xz+float2(.36,.63)*i.local.y;
                 float weather=noise(grain*7);
                 float fine=noise(grain*28);
@@ -128,9 +129,11 @@ Shader "DeadlyJenga/Fossil Basin"
                 // Bones wrap the light softly, so their shaded side stays cream.
                 float wrap=saturate((ndl+.50)/1.50)*(.40+.60*shadow);
                 float3 keyColor=lerp(float3(1.15,.79,.49),float3(.77,.72,.77),bone);
-                float3 bounce=bone*float3(.22,.22,.23);
+                float cavity=1-i.color.a;
+                float3 bounce=bone*lerp(float3(.155,.17,.21),float3(.225,.21,.20),skyward);
+                bounce*=1-.60*cavity;
                 float3 lit=pigment*((ambient+bounce)*lerp(1,contact,.88)+lerp(key,wrap,bone*.48)*keyColor*lerp(1,contact,.22))*(.94+.09*patina);
-                float glossy=lerp(.06,.055,bone)*pow(saturate(dot(litNormal,normalize(light-ray))),24)*shadow;
+                float glossy=lerp(.06,.085,bone)*pow(saturate(dot(litNormal,normalize(light-ray))),lerp(24,32,bone))*shadow;
                 float3 surface=lit+glossy*float3(1,.7,.45);
                 // Roll off lit ivory above the shade range, preserving its color ratios.
                 float peak=max(surface.r,max(surface.g,surface.b));
@@ -140,9 +143,12 @@ Shader "DeadlyJenga/Fossil Basin"
                 // Keep the mineral variation visible through the highlight shoulder.
                 float nearDetail=1-smoothstep(15,46,length(i.world-GetCameraPositionWS()));
                 float3 relief=lerp(1,mineralColor/float3(.64,.60,.51),lerp(.18,.64,nearDetail));
-                relief*=1-.28*crevice-.10*(1-shadow);
+                relief*=(1-.28*crevice-.10*(1-shadow))*(1-.52*cavity);
                 surface*=lerp(1,relief,bone*.74);
-                return half4(surface+glass*pigment*1.8,1);
+                float lampDistanceSq=dot(i.lamp,i.lamp);
+                float lampFacing=saturate(dot(n,i.lamp)*rsqrt(max(.01,lampDistanceSq)));
+                float spill=lampFacing*(1-smoothstep(.3,3.8,lampDistanceSq))/(.65+lampDistanceSq);
+                return half4(surface+spill*float3(.52,.21,.045)*pigment+glass*pigment*float3(1.8,1.12,.50),1);
             }
             ENDHLSL
         }

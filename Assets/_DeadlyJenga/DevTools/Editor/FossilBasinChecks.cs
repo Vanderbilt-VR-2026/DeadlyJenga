@@ -193,6 +193,8 @@ namespace DeadlyJenga.DevTools.Editor
             Check(drift<.7f,"reference scene settled; maximum body travel "+drift);
             CaptureMegalodon();
             MatchedShots("");
+            BlenderShot("M09-rib-balcony-fight",new Vector3(-10.73f,24.03f,2.97f),new Vector3(2.6f,23.8f,8.1f),62);
+            BlenderShot("M10-catwalk-sunset",new Vector3(17.45f,16.98f,7.2f),new Vector3(-8.38f,19.2f,22.11f),62);
             CaptureExpansionSunViews();
             End();
         }
