@@ -385,6 +385,7 @@ namespace DeadlyJenga.DevTools.Editor
             Require(rows.Any(row=>row.enemyVipInSightSamples>0),"At least one side gained ordinary visual contact with the opposing VIP during the round");
             Require(rows.Any(row=>row.recognizedVipSamples>0),"The ordinary perception system registered a recent opposing VIP sighting after its reaction delay");
             Require(rows.Any(row=>row.acceptedAttacks>0),"A bot executed a motor-accepted attack while intercepting a threat or targeting the opposing VIP");
+            Require(rows.Any(row=>row.lowestVipHealth<1), "At least one designated VIP took damage during the ordinary match");
             Require(winner.Length>0,FormattableString.Invariant($"Natural VIP round resolved at sim={frame.elapsed:F2} phase={frame.phase} {winner}"));
         }
         static string Csv(string value) => "\"" + (value ?? "").Replace("\"","\"\"") + "\"";

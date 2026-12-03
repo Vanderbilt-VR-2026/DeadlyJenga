@@ -140,6 +140,13 @@ namespace DeadlyJenga.Modes
                             {contacts=new List<BotObjective>();owner.CollectMystery(actor.id,contacts,publicMystery);mysteries[actor.id]=contacts;}
                         }
                         else {Known(actor);contacts=knownHostiles;}
+                        // Finish the approach to a visible VIP already in melee reach before switching to a nearby guard.
+                        if (owner.Rules.mode == GameModeKind.Vip &&
+                            observedVips.TryGetValue(actor.id, out var closeVip) && closeVip.subject &&
+                            visibleHostiles.Contains((actor.id, closeVip.id)) &&
+                            owner.ObjectiveDirector.TryGet(actor.id, out var current, out _) &&
+                            current.subject == closeVip.subject && current.id.StartsWith("attack-vip/", StringComparison.Ordinal))
+                            return;
                         foreach(var h in contacts)
                         {
                             if(useMysteryRoles&&h.kind!=BotObjectiveKind.Attack&&h.kind!=BotObjectiveKind.Evade)continue;
