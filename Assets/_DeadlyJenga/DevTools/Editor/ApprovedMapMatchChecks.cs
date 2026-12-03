@@ -397,21 +397,19 @@ namespace DeadlyJenga.DevTools.Editor
             Note($"Isolated copies would retain {selected.Sum(entry => entry.shapes.Length)} authored collision shapes");
 
             yield return DenseWavePerformance.SampleTimings(Report, "bushido-grouped-before", 8, world.Blocks);
-            var isolated = new List<GameObject>();
+            var isolated = new List<Rigidbody>();
             try
             {
-                foreach (var (proxy, original, shapes, owner) in selected)
+                foreach (var (proxy, _, shapes, owner) in selected)
                 {
-                    var separate = new GameObject("Diagnostic Bushido traversal body") { layer = Layers.Surface };
-                    isolated.Add(separate);
-                    UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(separate, original.gameObject.scene);
-                    separate.transform.SetPositionAndRotation(original.position, original.rotation);
-                    separate.transform.localScale = original.lossyScale;
-                    var body = separate.AddComponent<Rigidbody>();
+                    if (!Check(!proxy.TryGetComponent<Rigidbody>(out _),
+                            $"{owner.Body.name} participates in the original shared traversal body"))
+                        continue;
+                    var enabled = shapes.Select(shape => shape.enabled).ToArray();
+                    var body = proxy.gameObject.AddComponent<Rigidbody>();
+                    isolated.Add(body);
                     body.isKinematic = true;
                     body.useGravity = false;
-                    var enabled = shapes.Select(shape => shape.enabled).ToArray();
-                    proxy.SetParent(separate.transform, true);
                     Check(shapes.Where((shape, index) => shape && shape.enabled == enabled[index] &&
                         shape.attachedRigidbody == body && Climbables.TryGet(shape, out var currentOwner) &&
                         currentOwner == owner).Count() == shapes.Length,
@@ -424,14 +422,18 @@ namespace DeadlyJenga.DevTools.Editor
             }
             finally
             {
-                foreach (var (proxy, original, _, _) in selected)
-                    if (proxy && original) proxy.SetParent(original, true);
                 foreach (var body in isolated)
                     if (body) Object.Destroy(body);
-                Physics.SyncTransforms();
             }
 
             yield return null;
+            Physics.SyncTransforms();
+            foreach (var (_, original, shapes, owner) in selected)
+            {
+                var sharedBody = original.GetComponent<Rigidbody>();
+                Check(sharedBody && shapes.All(shape => shape && shape.attachedRigidbody == sharedBody),
+                    $"{owner.Body.name} restores every traversal shape to the original shared body");
+            }
             yield return DenseWavePerformance.SampleTimings(Report, "bushido-grouped-restored", 8, world.Blocks);
         }
 
