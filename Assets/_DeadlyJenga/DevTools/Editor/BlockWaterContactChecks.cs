@@ -18,44 +18,101 @@ namespace DeadlyJenga.DevTools.Editor
     {
         const string RunKey = nameof(BlockWaterContactChecks);
         const string FixtureKey = RunKey + "Fixture";
+        const string WarmSceneKey = RunKey + "WarmScene";
+        const string WarmResultKey = RunKey + "WarmResult";
         static string Fixture => SessionState.GetString(FixtureKey, "Water");
         static string Report => ProjectPath.Report("Block" + Fixture + "Contact.txt");
         static int failures;
+        [Serializable] sealed class PreviousScenes { public SceneSetup[] scenes; }
 
         static BlockWaterContactChecks() => EditorApplication.playModeStateChanged += OnPlayMode;
 
         public static void Run() => Begin("Water");
+        public static void RunCheckedWater() => Begin("Water", true);
         public static void RunSand() => Begin("Sand");
         public static void RunGameViews() => Begin("GameView");
 
-        static void Begin(string fixture)
+        static void Begin(string fixture, bool allowWarm = false)
         {
-            if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
-                throw new InvalidOperationException("Run in a reserved batch editor.");
+            bool warm = !Application.isBatchMode && allowWarm && SessionState.GetString("DJWarm.id", "") != "";
+            if ((!Application.isBatchMode && !warm) || EditorApplication.isPlayingOrWillChangePlaymode)
+                throw new InvalidOperationException("Use a checked Unity runner.");
+            if (warm)
+            {
+                var prior = new PreviousScenes { scenes = EditorSceneManager.GetSceneManagerSetup() };
+                string priorJson = JsonUtility.ToJson(prior);
+                if (!ValidationRunGate.TryAcquire(RunKey))
+                    throw new InvalidOperationException("The Play Mode validation editor is busy.");
+                SessionState.SetString(WarmSceneKey, priorJson);
+                SessionState.SetInt(WarmResultKey, 1);
+            }
 
-            SessionState.SetString(FixtureKey, fixture);
-            if (fixture == "GameView")
+            try
             {
-                MatchSetup.FromLobby = false;
-                MatchSetup.StartLocalSession = false;
-                MatchSetup.ModeId = "demo";
-                MatchSetup.MapId = "castle";
-                MatchSetup.BotTarget = 0;
-                MatchSetup.HandCount = 0;
-                File.WriteAllText(Report, "Game.unity in desktop Unity Play Mode; controlled role-camera poses and bot drops onto island support.\n");
-                EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
+                SessionState.SetString(FixtureKey, fixture);
+                if (fixture == "GameView")
+                {
+                    MatchSetup.FromLobby = false;
+                    MatchSetup.StartLocalSession = false;
+                    MatchSetup.ModeId = "demo";
+                    MatchSetup.MapId = "castle";
+                    MatchSetup.BotTarget = 0;
+                    MatchSetup.HandCount = 0;
+                    File.WriteAllText(Report, "Game.unity in desktop Unity Play Mode; controlled role-camera poses and bot drops onto island support.\n");
+                    EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
+                }
+                else
+                {
+                    File.WriteAllText(Report, "Unity Play Mode, production Castle block and contact components, isolated contact geometry.\n");
+                    EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                }
+                SessionState.SetBool(RunKey, true);
+                EditorApplication.EnterPlaymode();
             }
-            else
+            catch
             {
-                File.WriteAllText(Report, "Unity Play Mode, production Castle block and contact components, isolated contact geometry.\n");
-                EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                if (warm)
+                {
+                    SessionState.EraseString(WarmSceneKey);
+                    SessionState.EraseInt(WarmResultKey);
+                    SessionState.EraseString(FixtureKey);
+                    SessionState.EraseBool(RunKey);
+                    ValidationRunGate.Release(RunKey);
+                }
+                throw;
             }
-            SessionState.SetBool(RunKey, true);
-            EditorApplication.EnterPlaymode();
         }
 
         static void OnPlayMode(PlayModeStateChange state)
         {
+            string previous = SessionState.GetString(WarmSceneKey, "");
+            if (state == PlayModeStateChange.EnteredEditMode && previous.Length > 0)
+            {
+                Application.logMessageReceived -= RecordError;
+                int exitCode = SessionState.GetInt(WarmResultKey, 1);
+                SessionState.EraseString(WarmSceneKey);
+                SessionState.EraseInt(WarmResultKey);
+                SessionState.EraseBool(RunKey);
+                SessionState.EraseString(FixtureKey);
+                try
+                {
+                    var scenes = JsonUtility.FromJson<PreviousScenes>(previous)?.scenes;
+                    if (scenes != null && Array.Exists(scenes, scene => scene.isLoaded && !string.IsNullOrEmpty(scene.path)))
+                        EditorSceneManager.RestoreSceneManagerSetup(scenes);
+                }
+                catch (Exception error)
+                {
+                    Debug.LogException(error);
+                    exitCode = 1;
+                }
+                finally
+                {
+                    ValidationRunGate.Release(RunKey);
+                    Directory.CreateDirectory("Logs/Warm");
+                    File.WriteAllText("Logs/Warm/exit.txt", exitCode.ToString());
+                }
+                return;
+            }
             if (state != PlayModeStateChange.EnteredPlayMode || !SessionState.GetBool(RunKey, false)) return;
 
             SessionState.EraseBool(RunKey);
@@ -92,7 +149,13 @@ namespace DeadlyJenga.DevTools.Editor
             Application.logMessageReceived -= RecordError;
             Log($"COMPLETE failures={failures}");
             SessionState.EraseString(FixtureKey);
-            EditorApplication.Exit(failures == 0 ? 0 : 1);
+            int exitCode = failures == 0 ? 0 : 1;
+            if (Application.isBatchMode) EditorApplication.Exit(exitCode);
+            else
+            {
+                SessionState.SetInt(WarmResultKey, exitCode);
+                EditorApplication.ExitPlaymode();
+            }
         }
 
         static void RecordError(string message, string stack, LogType type)
