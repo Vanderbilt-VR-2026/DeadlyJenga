@@ -34,7 +34,7 @@ namespace DeadlyJenga.DevTools.Editor
         sealed class Route
         {
             public string id, mapId, evidence, mapRelativeTo, modeId;
-            public bool directClimb, isolateTravel;
+            public bool directClimb, isolateTravel, seedAtSpawn;
             public bool flagCarrier = false;
             public int seed;
             public Waypoint start;
@@ -46,7 +46,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             public string region, supportPathSuffix, supportNameEnding, supportAncestorPrefix;
             [NonSerialized] public Collider resolvedSupport;
-            public bool useHill;
+            public bool useHill, exactSupport;
             public Vector3 feet;
             public float radius, verticalTolerance, seconds;
         }
@@ -226,6 +226,21 @@ namespace DeadlyJenga.DevTools.Editor
                     evidence = "The real Hill frame chooses the summit. The original bot receives only that destination from the checked course 18 bridge.",
                     seed = 20261210, start = Course("East bridge at the upper keep", 18, 3.35f, 38, 0, 8),
                     legs = new[] { summit }, isolateTravel = true }
+            } }));
+        }
+
+        public static void RunBreakwaterPinnedRiserBatch()
+        {
+            RequireIdleBatch();
+            var start = Landmark("Registered street entrance", "Flat sand foundation", -1, 0, -26, 8);
+            var goal = Landmark("Original independently sampled street destination", "Flat sand foundation", 1.5417f, 0, 4.375f, 24.245f);
+            start.exactSupport = goal.exactSupport = true;
+            start.radius = goal.radius = .216f;
+            start.verticalTolerance = goal.verticalTolerance = .075f;
+            RunPlan(JsonUtility.ToJson(new Plan { routes = new[]
+            {
+                new Route { id = "breakwater-original-riser-route", mapId = "breakwater-village", seed = 20261203, seedAtSpawn = true,
+                    start = start, legs = new[] { goal }, evidence = "Previously observed middle route from the registered entrance to independent support sample 364." }
             } }));
         }
 
@@ -412,6 +427,7 @@ namespace DeadlyJenga.DevTools.Editor
             session.SurvivorBots.Clear();
             session.HandBots.Clear();
             if (session.Social != null) session.Social.VoiceEnabled = false;
+            if (current.seedAtSpawn) UnityEngine.Random.InitState(current.seed);
             bot = session.Bots().SpawnBot();
             if (!bot) throw new InvalidOperationException("Survivor bot could not spawn.");
             ResolveLandmarks();
@@ -462,8 +478,8 @@ namespace DeadlyJenga.DevTools.Editor
                     if (hit.normal.y < .9f || Physics.CheckCapsule(lower, upper, radius, mask, QueryTriggerInteraction.Ignore))
                         throw new InvalidOperationException($"Independent stance check blocked for {waypoint.region} at {hit.point}.");
                     Log($"SUPPORT {current.id} region={waypoint.region} feet={hit.point:F3} collider={HierarchyPath(hit.transform)} owner={HierarchyPath(owner)}");
-                    waypoint.resolvedSupport = hit.collider;
                 }
+                if (checkCourse || waypoint.exactSupport) waypoint.resolvedSupport = hit.collider;
                 waypoint.feet.y = hit.point.y;
                 waypoint.supportPathSuffix = HierarchyPath(hit.collider.transform);
             }
