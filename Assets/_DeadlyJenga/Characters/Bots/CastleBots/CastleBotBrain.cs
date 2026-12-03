@@ -68,7 +68,8 @@ namespace DeadlyJenga.CastleBots
         bool checkingSecondLeg, followingIntermediate, resumeRefuge;
         bool fireWalkingStep, fireRetreat;
         int fireWalkBearing;
-        Vector3 rejectedFireWalk;
+        Vector3 rejectedFireWalk, rejectedFireDropStart, rejectedFireDropEnd;
+        float retryFireDropAt;
         float fireWalkRetryAt, fireWalkRiskLimit, fireWalkScore;
         CastleBotLanding fireWalkChoice;
         List<Vector3> fireWalkTrail;
@@ -281,7 +282,7 @@ namespace DeadlyJenga.CastleBots
                 evadingDisaster = true;
                 refuge = default;
                 checkingSecondLeg = followingIntermediate = resumeRefuge = fireWalkingStep = false;
-                fireWalkRetryAt = 0;
+                fireWalkRetryAt = retryFireDropAt = 0;
                 fireWalkTrail?.Clear();
                 disasterProbeRing = 0;
                 nextDisasterPlan = 0;
@@ -289,6 +290,23 @@ namespace DeadlyJenga.CastleBots
                 journey.Clear();
                 hasGoal = false;
                 waitUntil = 0;
+            }
+            if (hasGoal && goal.route==CastleBotRoute.Drop && fireRetreat && !BotHazardRisk.HasWaveRisk)
+            {
+                var drop=goal.Point-feet;
+                // An intermediate support can catch the body directly above the old destination.
+                // There is no horizontal heading left to reach the intended drop edge.
+                var support=Motor.StandingBody;
+                if (drop.y<-.4f && drop.x*drop.x+drop.z*drop.z<.01f &&
+                    (!support || support.GetPointVelocity(feet).sqrMagnitude<.04f) &&
+                    CastleBotNavigation.Ground(feet+Vector3.up*.16f,.32f,out var floor) && floor.collider==Motor.StandingSurface)
+                {
+                    rejectedFireDropStart=feet;
+                    rejectedFireDropEnd=goal.Point;
+                    retryFireDropAt=Time.time+3;
+                    hasGoal=scanningDisasterLandings=false;
+                    nextDisasterPlan=0;
+                }
             }
             if (Time.time < nextDisasterPlan) return;
             if (hasGoal && fireWalkingStep)
@@ -467,6 +485,8 @@ namespace DeadlyJenga.CastleBots
                     continue;
                 }
                 if (route == CastleBotRoute.Climb && IsCoolingClimb(feet, candidate)) continue;
+                if (route==CastleBotRoute.Drop && Time.time<retryFireDropAt &&
+                    (rejectedFireDropStart-feet).sqrMagnitude<.64f && (rejectedFireDropEnd-top.point).sqrMagnitude<.49f) continue;
                 if(!lower)
                 {
                     intermediate=candidate;intermediate.local=intermediate.surface.InverseTransformPoint(top.point);
