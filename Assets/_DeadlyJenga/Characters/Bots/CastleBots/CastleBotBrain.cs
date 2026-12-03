@@ -247,7 +247,7 @@ namespace DeadlyJenga.CastleBots
 
         internal bool RouteHazardAcceptable(Vector3 from, Vector3 to)
         {
-            if(evadingDisaster)return Population.EscapeCorridorSafe(from,to);
+            if(evadingDisaster)return Population.EscapeCorridorSafe(from,to,Motor.StandingHeight);
             float current = Population.DisasterCost(from);
             return Population.DisasterCorridorCost(from, to) <= Mathf.Max(1, current + .15f);
         }
@@ -256,7 +256,7 @@ namespace DeadlyJenga.CastleBots
         {
             if (!Motor.Grounded || Motor.Climbing || Motor.Vaulting) return;
             Vector3 feet = transform.position;
-            float exposure = Population.DisasterCost(feet);
+            float exposure = Population.DisasterCost(feet,Motor.StandingHeight);
             if (BotHazardRisk.HasWaveRisk) exposure = Mathf.Max(exposure, BotHazardRisk.WaveSupportRisk(Motor.StandingBody));
             if (exposure < 1)
             {
@@ -288,7 +288,7 @@ namespace DeadlyJenga.CastleBots
                 waitUntil = 0;
             }
             if (Time.time < nextDisasterPlan) return;
-            bool blockFire = !BotHazardRisk.HasWaveRisk && BotHazardRisk.InBlockFire(feet);
+            bool blockFire = !BotHazardRisk.HasWaveRisk && BotHazardRisk.InBlockFire(feet,Motor.StandingHeight);
             if (hasGoal && fireWalkingStep)
             {
                 if (blockFire && Time.time-goalSince<3 && GoalSafe() &&
@@ -371,7 +371,7 @@ namespace DeadlyJenga.CastleBots
                 var direction=Quaternion.Euler(0,(probe%8)*45,0)*Vector3.forward;
                 if (!CastleBotNavigation.Ground(feet+direction*distance+Vector3.up*.35f,.8f,out var hit) ||
                     Time.time<fireWalkRetryAt && (hit.point-rejectedFireWalk).sqrMagnitude<.36f) continue;
-                float risk=Population.DisasterCost(hit.point);
+                float risk=Population.DisasterCost(hit.point,Motor.StandingHeight);
                 if (risk>exposure+overDepth || WasRecentFireStep(hit.point)) continue;
                 float score=risk+RecentStopCost(hit.point)*.4f-distance*.1f;
                 if (score>=fireWalkScore || !CastleBotNavigation.Landing(Motor,hit.point,out var top) ||
@@ -506,7 +506,7 @@ namespace DeadlyJenga.CastleBots
         }
 
         float LandingExposure(CastleBotLanding landing) =>
-            Mathf.Max(Population.DisasterCost(landing.Point), BotHazardRisk.WaveSupportRisk(landing.body));
+            Mathf.Max(Population.DisasterCost(landing.Point,Motor.StandingHeight), BotHazardRisk.WaveSupportRisk(landing.body));
 #if UNITY_EDITOR
         public bool TryGetDiagnosticRefuge(int index,out CastleBotLanding landing)
         {
@@ -559,6 +559,7 @@ namespace DeadlyJenga.CastleBots
             bool stableCorridor = walkingRoutes.CanReuseQueryMiss;
             if(walkingRoutes.TryWaypoint(this,tripDestination,out goal))
             {hasGoal=true;goalSince=Time.time;Intent="Following a walking corridor";return;}
+            if (TryLevelDetour()) return;
             var remaining=tripDestination-transform.position;
             bool needsDeparture=remaining.y< -3||
                 Motor.HasWalkableIsland&&Vector3.ProjectOnPlane(remaining,Vector3.up).sqrMagnitude>400;
