@@ -578,6 +578,7 @@ namespace DeadlyJenga.DevTools.Editor
                     fireActor=bot;fireStart=bot.transform.position;
                     if(pinned!=0)
                     {
+                        if(pinned==93)VerifyPinnedFireDropControls(fireActor.Motor,fireStart);
                         float drift=Vector3.ProjectOnPlane(fireStart-firePinnedFeet,Vector3.up).magnitude;
                         if(drift>.12f)throw new InvalidOperationException($"Pinned ignition drifted {drift:F3}m before the support resolved.");
                         bot.Motor.InputSuspended=false;
@@ -638,6 +639,29 @@ namespace DeadlyJenga.DevTools.Editor
             if(Time.time-fireClearSince<1)return;
             fireEscaped=true;fireClearSince=Time.time;
             File.AppendAllText(Report,$"FIRE escaped under motor control; start={fireStart:F2} grounded={feet:F2} elapsed={Time.time-began:F2} original block still burning.\n");
+        }
+
+        static void VerifyPinnedFireDropControls(CastleSurvivor motor,Vector3 feet)
+        {
+            var incumbent=feet+new Vector3(0,-10,1.5f);
+            var higher=feet+new Vector3(0,-6,1.5f);
+            if(!CastleBotBrain.PreferFireDrop(feet,incumbent,3,0,higher,3,0) ||
+                CastleBotBrain.PreferFireDrop(feet,incumbent,3,0,higher,3,1) ||
+                CastleBotBrain.PreferFireDrop(feet,incumbent,3,0,higher,.6f,0))
+                throw new InvalidOperationException("Fire drop preference must retain a cooler or faster incumbent.");
+
+            bool benignWalk=false;
+            for(int direction=0;direction<4&&!benignWalk;direction++)
+            {
+                var step=Quaternion.Euler(0,direction*90,0)*Vector3.forward*.35f;
+                benignWalk=CastleBotNavigation.Ground(feet+step+Vector3.up*.25f,.55f,out var ground) &&
+                    Mathf.Abs(ground.point.y-feet.y)<.18f &&
+                    CastleBotNavigation.Walkable(motor,feet,ground.point);
+            }
+            bool unreachable=CastleBotNavigation.Landing(motor,feet+Vector3.up*30,out _);
+            if(!benignWalk || unreachable)
+                throw new InvalidOperationException($"Pinned fire geometry controls: ordinary walk={benignWalk}, unsupported high route={unreachable}.");
+            File.AppendAllText(Report,"FIRE DROP CONTROLS shallower equal-risk estimate wins; hotter or slower alternative rejected; ordinary floor walk remains valid; unsupported alternative has no landing.\n");
         }
 
         static bool waveLaunched,waveObserved,waveEnded;
