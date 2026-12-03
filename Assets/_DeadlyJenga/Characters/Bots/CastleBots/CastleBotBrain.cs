@@ -67,7 +67,10 @@ namespace DeadlyJenga.CastleBots
         float intermediateSpeed;
         bool checkingSecondLeg, followingIntermediate, resumeRefuge;
         bool fireEscapeStep, fireRetreat;
+        const int FireWalkProbeCount = 16;
+        const float FireWalkSearchDelay = .65f;
         int fireWalkBearing, fireAscentCursor, fireAscentExitCursor;
+        float disasterScanStarted;
         CastleBotLanding fireAscentFirst;
         float fireAscentSpeed;
         Vector3 rejectedFireWalk, rejectedFireDropStart, rejectedFireDropEnd;
@@ -364,6 +367,7 @@ namespace DeadlyJenga.CastleBots
                     checkingFootholds = false;
                     refugeCount = 0;
                     disasterScanOrigin = feet;
+                    disasterScanStarted = Time.time;
                     disasterLandingCursor = 0;
                     fireWalkBearing = fireAscentCursor = fireAscentExitCursor = 0;
                     fireAscentFirst = default;
@@ -371,7 +375,14 @@ namespace DeadlyJenga.CastleBots
                     fireWalkChoice = default;
                     scanningDisasterLandings = true;
                 }
-                FindDisasterLanding(feet, exposure, owner, population);
+                // A broad scan can keep a stationary bot in the fire for several seconds.
+                if (blockFire && !checkingSecondLeg && fireWalkBearing<FireWalkProbeCount &&
+                    disasterLandingCursor<candidates.Count && Time.time-disasterScanStarted>=FireWalkSearchDelay)
+                {
+                    if (!TryFireWalkingStep(feet,exposure,owner,population)) return;
+                    if (hasGoal && diagnostics) LastRouteChange=$"Early fire walk from {feet:F2} to {goal.Point:F2}";
+                }
+                if (!hasGoal) FindDisasterLanding(feet, exposure, owner, population);
                 if (!hasGoal && !checkingFootholds && disasterLandingCursor >= candidates.Count && refugeCount>0)
                 {
                     checkingFootholds = true;
@@ -399,7 +410,7 @@ namespace DeadlyJenga.CastleBots
             // A burning floor can have flat or deeper footing on the way out. Only walk it if the
             // physical corridor is sound and the same fire contact severity remains acceptable.
             const float overDepth = .4f;
-            for (int work=0;work<4 && fireWalkBearing<16;work++)
+            for (int work=0;work<4 && fireWalkBearing<FireWalkProbeCount;work++)
             {
                 if (!BotPlanningBudget.TryEdge(owner,population)) return false;
                 int probe=fireWalkBearing++;
@@ -418,8 +429,12 @@ namespace DeadlyJenga.CastleBots
                 fireWalkChoice=landing;
                 fireWalkScore=score;
             }
-            if (fireWalkBearing<16) return false;
-            if (!StableLanding(fireWalkChoice) || !RouteHazardAcceptable(feet,fireWalkChoice.Point)) return true;
+            if (fireWalkBearing<FireWalkProbeCount) return false;
+            if (!StableLanding(fireWalkChoice)) return true;
+            Vector3 destination=fireWalkChoice.Point;
+            if (Population.DisasterCost(destination,Motor.StandingHeight)>exposure+overDepth ||
+                !RouteHazardAcceptable(feet,destination) || !CastleBotNavigation.Landing(Motor,destination,out var currentTop) ||
+                !fireWalkChoice.Matches(currentTop) || !CastleBotNavigation.Walkable(Motor,feet,currentTop.point)) return true;
             TakeFireEscapeStep(feet,fireWalkChoice,exposure+overDepth,Motor.EffectiveWalkSpeed);
             Intent="Exploring a checked walking route out of the fire";
             return true;
