@@ -49,6 +49,7 @@ namespace DeadlyJenga.DevTools.Editor
         // Diagnostic: the 20 s stand, then why bodies stay awake (wake probe) and the physics step cost; no quake or collapse.
         public static void RunWake() { SessionState.SetString(Key + "Part", "wake"); Start("Shrine City wake diagnosis (stand, wake probe) in Game.unity"); }
         public static void RunGroundRestComparison() { SessionState.SetString(Key + "Part", "wake-ground"); Start("Shrine City terrain contact comparison in Game.unity"); }
+        public static void RunHallClearanceComparison() { SessionState.SetString(Key + "Part", "hall-clearance"); Start("Shrine City Hall collider clearance comparison in Game.unity"); }
 
         public static void Run() { SessionState.SetString(Key + "Part", ""); Start("Shrine City physics preview in Game.unity"); }
 
@@ -482,6 +483,56 @@ namespace DeadlyJenga.DevTools.Editor
 
         static int Awake(CastleGenerator map) => map.Bodies.Count(b => b && !b.isKinematic && !b.IsSleeping());
 
+        static void RaiseHallBoxLowerFaces(CastleGenerator map)
+        {
+            var storey = map.Bodies[718];
+            var boxes = storey.transform.Find("Body boxes");
+            var expected = new[] { new Vector3(4.099f, .290f, 13.220f), new Vector3(6.124f, .292f, 13.220f) };
+            Check(boxes && boxes.childCount == 357, "Hall storey 003 retains its authored compound colliders");
+            for (int i = 0; i < expected.Length; i++)
+            {
+                var shape = boxes.GetChild(264 + i).GetComponent<BoxCollider>();
+                var relative = storey.transform.parent.InverseTransformPoint(shape.transform.TransformPoint(shape.center));
+                Check(Vector3.Distance(relative, expected[i]) < .01f && Vector3.Dot(shape.transform.forward, Vector3.up) > .99f,
+                    $"Hall clearance box {264 + i} matches authored position and local upward axis");
+                float clearance = .025f / shape.transform.TransformVector(Vector3.forward).magnitude;
+                Check(shape.size.z > clearance, $"Hall box {264 + i} retains a positive collider thickness");
+                shape.size -= Vector3.forward * clearance;
+                shape.center += Vector3.forward * (clearance * .5f);
+            }
+        }
+
+        static IEnumerator CompareHallClearance(CastleGenerator map)
+        {
+            var player = Services.Session?.Player?.transform.gameObject;
+            bool active = player && player.activeSelf;
+            if (active) player.SetActive(false);
+            try
+            {
+                foreach (bool trim in new[] { false, true })
+                {
+                    string arm = trim ? "Hall 25 mm clearance" : "authored Hall";
+                    map.Rebuild();
+                    if (trim) RaiseHallBoxLowerFaces(map);
+                    Physics.SyncTransforms();
+                    var calibration = map.GetComponentInChildren<ShrineCityJoints>();
+                    for (float elapsed = 0; elapsed < 20 && !calibration.Calibrated; elapsed += .5f) yield return Wait(.5f);
+                    Check(calibration.Calibrated, $"{arm} finished native seam calibration");
+                    int joints = map.GetComponentsInChildren<FixedJoint>().Length;
+                    var posed = map.Bodies.Select(body => body.position).ToArray();
+                    yield return Timed(arm, 20);
+                    var drift = map.Bodies.Select((body, index) => Vector3.Distance(body.position, posed[index])).ToArray();
+                    Line($"CLEARANCE {arm}: awake={Awake(map)} jointsLost={joints - map.GetComponentsInChildren<FixedJoint>().Length} " +
+                        $"movedOver20mm={drift.Count(distance => distance > .02f)} maxDrift={drift.Max():F4}m " +
+                        $"storeyHeightDelta={map.Bodies[718].position.y - posed[718].y:F4}m");
+                }
+            }
+            finally
+            {
+                if (active && player) player.SetActive(true);
+            }
+        }
+
         static IEnumerator CompareHallGroundContact(CastleGenerator map)
         {
             var body = map.Bodies[718];
@@ -600,7 +651,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator Checks(string part)
         {
-            bool wake = part == "wake" || part == "wake-ground";
+            bool wake = part == "wake" || part == "wake-ground" || part == "hall-clearance";
             bool physics = part != "spawn" && part != "transfer" && part != "transferB", spawning = part != "physics" && !wake;
             bool lakeAndSpawn = part != "transfer" && part != "transferB";
             Application.runInBackground = true; AudioListener.volume = 0;
@@ -617,6 +668,11 @@ namespace DeadlyJenga.DevTools.Editor
             Check(map.Bodies.Count == ShrineCityLayout.BodyCount, $"All {ShrineCityLayout.BodyCount} authored bodies spawned");
             int joints = map.GetComponentsInChildren<FixedJoint>().Length;
             Check(joints > 1000, $"Timber joints built ({joints})");
+            if (part == "hall-clearance")
+            {
+                yield return CompareHallClearance(map);
+                yield break;
+            }
 
             if (spawning)
             {
