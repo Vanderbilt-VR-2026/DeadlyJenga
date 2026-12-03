@@ -54,6 +54,54 @@ namespace DeadlyJenga.CastlePrototype.Editor
         public static void RunBatch() => BuildAndExit(false);
         public static void RunScriptsOnlyBatch() => BuildAndExit(true);
 
+        public static void RunDeathWorldLabelControlPayloadBatch()
+        {
+            if (!Application.isBatchMode)
+                throw new InvalidOperationException("Use a checked cold editor for the standalone script payload.");
+            try
+            {
+                WriteDeathWorldLabelControlPayload();
+                EditorApplication.Exit(0);
+            }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        static void WriteDeathWorldLabelControlPayload()
+        {
+            string root = Path.GetFullPath(Path.Combine("Logs", "Validation", "DeathWorldLabelControlPayload",
+                Guid.NewGuid().ToString("N")));
+            string output = Path.Combine(root, "Compiled");
+            var disk = new DriveInfo(Path.GetPathRoot(root));
+            if (disk.AvailableFreeSpace < (1L << 30))
+                throw new IOException("World-label control payload compilation needs at least 1 GiB free.");
+            Directory.CreateDirectory(output);
+            var settings = new UnityEditor.Build.Player.ScriptCompilationSettings
+            {
+                target = BuildTarget.StandaloneWindows64,
+                group = BuildTargetGroup.Standalone,
+                options = UnityEditor.Build.Player.ScriptCompilationOptions.DevelopmentBuild
+            };
+            var result = UnityEditor.Build.Player.PlayerBuildInterface.CompilePlayerScripts(settings, output);
+            const string name = "DeadlyJenga.Presentation.dll";
+            var files = Directory.GetFiles(output, name, SearchOption.AllDirectories);
+            if (result.assemblies == null || !result.assemblies.Any(item => Path.GetFileName(item) == name) || files.Length != 1)
+                throw new InvalidOperationException("Unity did not return an unambiguous Presentation player assembly.");
+            using var stream = File.OpenRead(files[0]);
+            using var hash = SHA256.Create();
+            var artifact = new PlayerArtifact
+            {
+                path = files[0],
+                sha256 = BitConverter.ToString(hash.ComputeHash(stream)).Replace("-", "").ToLowerInvariant()
+            };
+            var receipt = Path.Combine(root, "payload-receipt.json");
+            File.WriteAllText(receipt, JsonUtility.ToJson(artifact, true));
+            Debug.Log("Death world-label control payload receipt " + receipt);
+        }
+
         public static void RunCandyComparisonPlayerBatch()
         {
             const long retainedPlayerBytes = 2122544319L;

@@ -16,14 +16,6 @@ namespace DeadlyJenga.CastlePrototype
     {
         static EliminationEffects instance;
         static readonly ProfilerMarker BurstMarker=new ProfilerMarker("DJ.Death.BodyBurst");
-        const string OutSuffix = " is OUT!";
-        const string LocalOut = "YOU'RE OUT!";
-        const int OutFontSize = 64;
-        static readonly ProfilerMarker WorldGlyphWarmupMarker = new ProfilerMarker("DJ.Death.WorldGlyphs.Warmup");
-        Font effectFont;
-        bool outGlyphsReady;
-        IMatchRuntime glyphMatch;
-        int nextGlyphActor;
         static readonly ProfilerMarker PiecesMarker=new ProfilerMarker("DJ.Death.CandyPieces");
 #if ENABLE_MONO
         static readonly ProfilerMarker WarmPieceMarker=new ProfilerMarker("DJ.Death.CandyPieces.Warmup");
@@ -80,7 +72,7 @@ namespace DeadlyJenga.CastlePrototype
             Shockwave(feet + Vector3.up * .1f);
             Flash(center);
             Wisp(center, color);
-            Label(center + Vector3.up * 1.4f, local ? LocalOut : name + OutSuffix, color);
+            Label(center + Vector3.up * 1.4f, local ? "YOU'RE OUT!" : name + " is OUT!", color);
             if (local) Banner();
             var engine = CandyAudioEngine.Instance;
             if (engine)
@@ -276,7 +268,7 @@ namespace DeadlyJenga.CastlePrototype
             var canvas = go.AddComponent<Canvas>(); canvas.renderMode = RenderMode.WorldSpace;
             ((RectTransform)go.transform).sizeDelta = new Vector2(600, 100);
             var group = go.AddComponent<CanvasGroup>();
-            var t = Text(go.transform, text, OutFontSize, Color.Lerp(color, Color.white, .3f));
+            var t = Text(go.transform, text, 64, Color.Lerp(color, Color.white, .3f));
             t.rectTransform.sizeDelta = new Vector2(600, 100);
             var outline = t.gameObject.AddComponent<Outline>(); outline.effectColor = new Color(0, 0, 0, .8f); outline.effectDistance = new Vector2(3, -3);
             go.transform.position = at;
@@ -314,56 +306,11 @@ namespace DeadlyJenga.CastlePrototype
             });
         }
 
-        Font EffectFont => effectFont ? effectFont : effectFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-
-        void WarmOutGlyphs()
-        {
-            var match = MatchRuntime.Current;
-            if (!ReferenceEquals(glyphMatch, match))
-            {
-                glyphMatch = match;
-                nextGlyphActor = 0;
-                outGlyphsReady = false;
-            }
-            var players = match?.Frame?.players;
-            if (players == null) return;
-            if (!outGlyphsReady)
-            {
-                using var measurement = WorldGlyphWarmupMarker.Auto();
-                RequestOutGlyphs(LocalOut + "A player" + OutSuffix);
-                outGlyphsReady = true;
-                return;
-            }
-            if (nextGlyphActor > players.Length) nextGlyphActor = 0;
-            if (nextGlyphActor == players.Length) return;
-
-            // Prime one registered survivor per update, using the name shown by the world label.
-            var player = players[nextGlyphActor++];
-            if (player.id == match.LocalActorId) return;
-            var actor = match.FindActor(player.id)?.gameObject;
-            if (!actor) return;
-            using var actorMeasurement = WorldGlyphWarmupMarker.Auto();
-            RequestOutGlyphs(actor.name.Replace(" [AI]", ""));
-        }
-
-        void RequestOutGlyphs(string value)
-        {
-            var font = EffectFont;
-            if (!font || !font.dynamic) return;
-            foreach (char glyph in value)
-            {
-                if (char.IsWhiteSpace(glyph) || font.GetCharacterInfo(glyph, out _, OutFontSize, FontStyle.Bold))
-                    continue;
-                font.RequestCharactersInTexture(value, OutFontSize, FontStyle.Bold);
-                break;
-            }
-        }
-
-        Text Text(Transform parent, string value, int size, Color color)
+        static Text Text(Transform parent, string value, int size, Color color)
         {
             var go = new GameObject("Text", typeof(RectTransform), typeof(Text));
             go.transform.SetParent(parent, false);
-            var t = go.GetComponent<Text>(); t.text = value; t.font = EffectFont;
+            var t = go.GetComponent<Text>(); t.text = value; t.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             t.fontSize = size; t.fontStyle = FontStyle.Bold; t.alignment = TextAnchor.MiddleCenter; t.color = color; t.raycastTarget = false;
             t.horizontalOverflow = HorizontalWrapMode.Overflow;
             return t;
@@ -372,7 +319,6 @@ namespace DeadlyJenga.CastlePrototype
         void Update()
         {
             UpdatePieces();
-            if (sparePieces.Count + flyingPieces.Count >= BurstPieces) WarmOutGlyphs();
             for (int i = effects.Count - 1; i >= 0; i--)
             {
                 var fx = effects[i];
