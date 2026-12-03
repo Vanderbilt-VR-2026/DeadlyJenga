@@ -10,6 +10,7 @@ namespace DeadlyJenga.CastleBots
     public sealed class BotWalkingRoutes : System.IDisposable
     {
         static readonly ProfilerMarker DJWalkingSourcesMarker = new ProfilerMarker("DJ.WalkingSources");
+        static readonly ProfilerMarker CorridorQueryMarker = new("DJ.Bot.WalkingCorridor");
         readonly List<NavMeshBuildSource> sources = new List<NavMeshBuildSource>();
         readonly List<NavMeshBuildMarkup> markup = new List<NavMeshBuildMarkup>();
         readonly bool localRoutesOnly;
@@ -123,6 +124,7 @@ namespace DeadlyJenga.CastleBots
             landing = default;
             if(path==null)path=new NavMeshPath();
             if (!data || Revision == 0 || !bot.Motor.Grounded) return false;
+            using var measurement = CorridorQueryMarker.Auto();
             var filter = new NavMeshQueryFilter { agentTypeID = settings.agentTypeID, areaMask = NavMesh.AllAreas };
             var start = bot.transform.position;
             if (!NavMesh.SamplePosition(start, out var from, .5f, filter) || Mathf.Abs(from.position.y - start.y) > .3f) return false;
