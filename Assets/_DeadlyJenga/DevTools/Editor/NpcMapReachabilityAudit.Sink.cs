@@ -21,6 +21,7 @@ namespace DeadlyJenga.DevTools.Editor
         static MatchSoundCue? sinkDeathCause;
         static bool sinkDeathRecorded;
         static float nextSinkTrace,maximumSinkProgress;
+        static float firstSinkTime, firstDryTime, drySince, longestDryHold;
         static string SinkOutput => NpcFixtureEvidence.Output(Evidence,"NpcMapIslandSink.csv");
 
         public static void RunPowerupIslandSinkBatch() => Begin(new[] {"mode-powerup-test"},true,
@@ -45,6 +46,8 @@ namespace DeadlyJenga.DevTools.Editor
             sinkDeathRecorded=false;
             sinkDeathCause=null;
             maximumSinkProgress=0;
+            firstSinkTime = firstDryTime = drySince = -1;
+            longestDryHold = 0;
             nextSinkTrace=float.NegativeInfinity;
             Append(FormattableString.Invariant(
                 $"ISLAND SINK ORIGINS map={selected.id} authoredSafeSpawn={world.SafeSpawnPoint():F3} ordinaryBotSpawn={runner.transform.position:F3} actualLocalFeet={avatar.transform.position:F3}. Trial origin={Trials[trialIndex].originKind} at {Trials[trialIndex].origin:F3}."));
@@ -64,6 +67,16 @@ namespace DeadlyJenga.DevTools.Editor
         {
             var player=actorSession.Modes.Frame.players.FirstOrDefault(row=>row.id==sinkActor.ActorId);
             maximumSinkProgress=Mathf.Max(maximumSinkProgress,player?.sinkProgress??0);
+            if (player?.sinking == true && firstSinkTime < 0) firstSinkTime = Time.time;
+            bool dry = firstSinkTime >= 0 && player?.alive == true && !player.sinking &&
+                runner.Motor.Grounded && runner.Motor.StandingBody;
+            if (dry)
+            {
+                if (firstDryTime < 0) firstDryTime = Time.time;
+                if (drySince < 0) drySince = Time.time;
+                longestDryHold = Mathf.Max(longestDryHold, Time.time - drySince);
+            }
+            else drySince = -1;
             if(Time.time<nextSinkTrace)return;
             nextSinkTrace=Time.time+.25f;
             WriteSinkObservation(trial);
@@ -93,6 +106,8 @@ namespace DeadlyJenga.DevTools.Editor
             if(runner && routeStartedMoving && !sinkDeathRecorded)WriteSinkObservation(trial);
             Append(FormattableString.Invariant(
                 $"ISLAND SINK RESULT {selected.id}/{trial.stratum} rawRoute={routeStatus} maxObservedSink={maximumSinkProgress:F5} authorityObserved={sinkDeathRecorded} cause={sinkDeathCause?.ToString()??"none"}"));
+            if (firstSinkTime >= 0)
+                Append(FormattableString.Invariant($"ISLAND SINK FOOTING {selected.id}/{trial.stratum} firstDryAfterSinkSeconds={(firstDryTime < 0 ? -1 : firstDryTime - firstSinkTime):F3} longestContinuousDrySeconds={longestDryHold:F3}"));
             var director = actorSession.Modes.ObjectiveDirector;
             if (sinkActor != null && director != null)
                 foreach (var entry in director.History)
