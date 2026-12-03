@@ -40,6 +40,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunModeExamples() => Start("mode-twin-caldera:survival", "mode-shrine-city:survival", "mode-shrine-city:hill");
         public static void RunDenseMapProfiles() => Start("mode-shrine-city:survival:profile", "mode-walled-castle::arrival");
         public static void RunBushidoProxyGroupingContrast() => Start("mode-shrine-city::proxy-grouping");
+        public static void RunBushidoTraversal() => Start("mode-shrine-city::move");
         public static void RunBushidoManagedProfile() => Start("mode-shrine-city::managed-profile");
         public static void RunBushidoTraversalProfile() =>
             Start("mode-shrine-city:survival:profile", "mode-shrine-city:hill", "mode-shrine-city::move");
@@ -805,9 +806,19 @@ namespace DeadlyJenga.DevTools.Editor
                         }
                     }
                 }
+                var bushidoProxies = world is CastleGenerator castle && castle.settings.layoutPreset == ShrineCityLayout.Preset
+                    ? Object.FindObjectsByType<CastleSurfaceGroup>(FindObjectsSortMode.None)
+                        .SelectMany(group => group.GetComponentsInChildren<Collider>())
+                        .Select(shape => (shape, body: Climbables.TryGet(shape, out var owner) ? owner.Body : null))
+                        .Where(entry => entry.body)
+                        .ToLookup(entry => entry.body, entry => entry.shape)
+                    : null;
                 foreach (var body in world.Blocks.Where(body => body).OrderBy(body => (body.position - home).sqrMagnitude))
                 {
-                    foreach (var collider in body.GetComponentsInChildren<Collider>())
+                    var shapes = bushidoProxies?.Contains(body) == true
+                        ? bushidoProxies[body]
+                        : body.GetComponentsInChildren<Collider>();
+                    foreach (var collider in shapes)
                     {
                         if (!collider.enabled || collider.isTrigger ||
                             !Climbables.TryGet(collider, out var grip) || !grip.CanClimb) continue;
