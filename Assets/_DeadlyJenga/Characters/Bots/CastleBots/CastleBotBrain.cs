@@ -430,7 +430,14 @@ namespace DeadlyJenga.CastleBots
                 Activity="Exploring another part of the castle";
             }
             if (TryDirectDestination()) return;
-            if(Population.WalkingRoutes.TryWaypoint(this,tripDestination,out goal))
+            var walkingRoutes = Population.WalkingRoutes;
+            var corridorOrigin = transform.position;
+            var corridorDestination = tripDestination;
+            var corridorWorld = Population.Session.world;
+            int corridorRevision = walkingRoutes.Revision;
+            int worldRevision = (corridorWorld as ISyncedWorld)?.Revision ?? 0;
+            bool stableCorridor = walkingRoutes.CanReuseQueryMiss;
+            if(walkingRoutes.TryWaypoint(this,tripDestination,out goal))
             {hasGoal=true;goalSince=Time.time;Intent="Following a walking corridor";return;}
             var remaining=tripDestination-transform.position;
             bool needsDeparture=remaining.y< -3||
@@ -457,7 +464,16 @@ namespace DeadlyJenga.CastleBots
             reusablePlanner.Begin(tripDestination);
             planner=reusablePlanner;Intent="Planning stepping stones";
             // Get moving on a safe local step while the longer search is spread over frames.
-            if (!planner.PreserveSearchStart) LocalFallbackWork();
+            if (!planner.PreserveSearchStart)
+            {
+                // A departure can redirect the route. An in-flight bake can change the query.
+                bool retryCorridor = !stableCorridor || !walkingRoutes.CanReuseQueryMiss ||
+                    corridorRevision != walkingRoutes.Revision ||
+                    !ReferenceEquals(corridorWorld, Population.Session.world) ||
+                    worldRevision != ((corridorWorld as ISyncedWorld)?.Revision ?? 0) ||
+                    !corridorOrigin.Equals(transform.position) || !corridorDestination.Equals(tripDestination);
+                LocalFallbackWork(retryCorridor);
+            }
         }
         bool TryDirectDestination()
         {
@@ -518,9 +534,9 @@ namespace DeadlyJenga.CastleBots
             try { LocalFallbackWork(); }
             finally { BotPlanningBudget.EndWork(); }
         }
-        void LocalFallbackWork()
+        void LocalFallbackWork(bool tryWalkingCorridor = true)
         {
-            if(Population.WalkingRoutes.TryWaypoint(this,tripDestination,out goal))
+            if(tryWalkingCorridor && Population.WalkingRoutes.TryWaypoint(this,tripDestination,out goal))
             {hasGoal=true;goalSince=Time.time;Intent="Following a walking corridor";return;}
             CastleBotNavigation.Nearby(this,candidates);
             int checkedRoutes=0;

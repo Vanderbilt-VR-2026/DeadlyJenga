@@ -33,6 +33,7 @@ namespace DeadlyJenga.CastleBots
         float nextScan;
         int signature, mapRevision;
         public int Revision { get; private set; }
+        internal bool CanReuseQueryMiss => building == null;
         public string Status { get; private set; } = "Waiting for geometry";
 
         public void Refresh(CastleBotBrain bot)
@@ -122,9 +123,9 @@ namespace DeadlyJenga.CastleBots
         public bool TryWaypoint(CastleBotBrain bot, Vector3 destination, out CastleBotLanding landing)
         {
             landing = default;
-            if(path==null)path=new NavMeshPath();
             if (!data || Revision == 0 || !bot.Motor.Grounded) return false;
             using var measurement = CorridorQueryMarker.Auto();
+            path ??= new NavMeshPath();
             var filter = new NavMeshQueryFilter { agentTypeID = settings.agentTypeID, areaMask = NavMesh.AllAreas };
             var start = bot.transform.position;
             if (!NavMesh.SamplePosition(start, out var from, .5f, filter) || Mathf.Abs(from.position.y - start.y) > .3f) return false;
