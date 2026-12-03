@@ -535,8 +535,13 @@ namespace DeadlyJenga.CastleBots
             float v=Mathf.Sqrt(2*bot.Motor.gravity*bot.Motor.jumpHeight);
             float range=Mathf.Clamp(bot.Motor.EffectiveWalkSpeed*v*2/bot.Motor.gravity+bot.Motor.vaultReach,2,7);
             int ordinaryCells=Mathf.CeilToInt(range/3);
-            bool longDirected=bot.HasDirectedJourney && HorizontalRemaining(p)>7 && range<7;
-            int cells=longDirected?3:ordinaryCells;
+            bool searchDescents=false;
+            if(bot.HasDirectedJourney && range<7)
+            {
+                float horizontalRemaining=HorizontalRemaining(p);
+                searchDescents=horizontalRemaining>7 || destination.y-p.y>3 && horizontalRemaining>4.5f;
+            }
+            int cells=searchDescents?3:ordinaryCells;
             float maximumDrop=CastleBotNavigation.MaximumDrop(bot.Motor);
             float maximumRise=Mathf.Max(.1f+bot.Motor.jumpHeight+bot.Motor.vaultMaxRise,bot.Motor.climbSpeed*bot.Motor.climbGripSeconds*.65f);
             int downCells = Mathf.CeilToInt(maximumDrop / 3);
@@ -553,7 +558,7 @@ namespace DeadlyJenga.CastleBots
                     if(horizontal>range*range)
                     {
                         // A walk-off can use approach runway before the fall, unlike a level jump.
-                        if(!longDirected || delta.y>-.6f || horizontal>49)continue;
+                        if(!searchDescents || delta.y>-.6f || horizontal>49)continue;
                         float score=HorizontalRemaining(point)+delta.magnitude*.1f+bot.RevisitCost(graph.nodes[next].body);
                         int at=0;
                         while(at<descentNeighbors.Count && descentNeighbors[at].priority<score)at++;
@@ -678,8 +683,12 @@ namespace DeadlyJenga.CastleBots
             if(descentBest>=0)
             {
                 float rise=destination.y-start.y;
-                bool lateralApproach=Mathf.Abs(rise)<=3 || rise>0 && HorizontalRemaining(start)>=Mathf.Max(12,rise*1.5f);
-                if(lateralApproach && (best<0 || HorizontalRemaining(Point(descentBest))+.5f<HorizontalRemaining(Point(best))))
+                float previousDistance=HorizontalRemaining(start);
+                float afterDrop=HorizontalRemaining(Point(descentBest));
+                bool lateralApproach=Mathf.Abs(rise)<=3 || rise>0 && previousDistance>=Mathf.Max(12,rise*1.5f);
+                // A checked drop to the foot of an ascent may be useful even close to the destination in plan.
+                bool reachesAscent=rise>3 && previousDistance>4.5f && afterDrop<=3.2f;
+                if((lateralApproach||reachesAscent) && (best<0 || afterDrop+.5f<HorizontalRemaining(Point(best))))
                     best=descentBest;
             }
             if(escapeBest>=0&&(best<0||CurrentSupport(graph.nodes[best])&&Vector3.Distance(Point(best),start)<2))best=escapeBest;
