@@ -12,6 +12,7 @@ namespace DeadlyJenga.Modes
         Dictionary<Vector3,ModeHazardTactics.MovingLanding> supportWaveContacts=new();
         Dictionary<Vector3,ModeHazardTactics.MovingLanding> pendingWaveContacts=new();
         readonly List<Vector3> searchStages=new List<Vector3>(8);
+        readonly ModeSearchGeometry.MidfieldSupports midfieldSupports = new();
         float nextSupportGoals;
         int supportCursor=-1,supportSampleFrame=-1,supportRevision,supportBlockCount;
         IWorldQuery supportWorld;
@@ -21,6 +22,7 @@ namespace DeadlyJenga.Modes
             if(!ReferenceEquals(supportWorld,world))
             {
                 supportWorld=world;supportCursor=-1;nextSupportGoals=0;
+                midfieldSupports.Invalidate();
                 supportCandidates.Clear();supportGoals.Clear();supportWaveContacts.Clear();pendingSupportCandidates.Clear();
             }
             if(world==null || supportSampleFrame==Time.frameCount)return;
@@ -31,6 +33,7 @@ namespace DeadlyJenga.Modes
             {
                 supportRevision=revision;supportBlockCount=blocks.Count;
                 nextSupportGoals=0;supportCursor=-1;
+                midfieldSupports.Invalidate();
                 supportCandidates.Clear();supportGoals.Clear();supportWaveContacts.Clear();
             }
             if(supportCursor<0 && Time.time<nextSupportGoals)return;
@@ -81,6 +84,7 @@ namespace DeadlyJenga.Modes
         }
         void RankSupportGoals()
         {
+            midfieldSupports.Invalidate();
             supportGoals.Clear();
             supportCandidates.Sort((a,b)=>b.y.CompareTo(a.y));
             foreach(var p in supportCandidates)
