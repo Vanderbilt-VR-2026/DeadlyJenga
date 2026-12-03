@@ -13,6 +13,97 @@ namespace DeadlyJenga.DevTools.Editor
 {
     public static partial class NpcMapReachabilityAudit
     {
+        enum ModeReplay { None, RouteOnly, Observe }
+        static ModeReplay modeReplay;
+        static RouteObjectiveFilter modeFilter;
+        static bool observedModePreemption;
+
+        public static void RunInterruptedRoutesOnlyBatch() => RunModeRouteReplay(ModeReplay.RouteOnly);
+        public static void RunInterruptedRoutesInModesBatch() => RunModeRouteReplay(ModeReplay.Observe);
+
+        static void RunModeRouteReplay(ModeReplay policy) => Begin(
+            new[] {"mode-territory","mode-koth","mode-tickets"}, true,
+            extendedOrigin:"registered-safe-spawn", modePolicy:policy);
+
+        sealed class RouteObjectiveFilter : IBotObjectives, IBotObjectiveExecution
+        {
+            public IBotObjectives previous;
+            public GameObject actor;
+            public void Collect(GameObject owner,List<BotObjective> objectives)
+            {
+                if(owner!=actor)previous?.Collect(owner,objectives);
+            }
+            public bool TryGetPolicy(GameObject owner,string objectiveId,out BotExecutionPolicy policy)
+            {
+                policy=default;
+                return owner!=actor && previous is IBotObjectiveExecution execution &&
+                    execution.TryGetPolicy(owner,objectiveId,out policy);
+            }
+            public void Report(GameObject owner,BotExecutionFeedback feedback)
+            {
+                if(owner!=actor && previous is IBotObjectiveExecution execution)
+                    execution.Report(owner,feedback);
+            }
+        }
+
+        static string ModeReplayOutput => NpcFixtureEvidence.Output(Evidence,"NpcMapModeRouteDecisions.csv");
+
+        static void StartModeReplayOutput(ModeReplay policy)
+        {
+            Append($"MODE ROUTE REPLAY policy={policy}. Mode setup, physics and production bot motor remain active.");
+            File.WriteAllText(ModeReplayOutput,
+                "map,mode,seed,stratum,policy,verdict,phase,objective,assignment,simSeconds,tripX,tripY,tripZ,routeStatus\n");
+        }
+
+        static void BeginModeReplayActor()
+        {
+            observedModePreemption=false;
+            if(modeReplay!=ModeReplay.RouteOnly)return;
+            modeFilter=new RouteObjectiveFilter {previous=BotObjectives.Current,actor=runner.gameObject};
+            BotObjectives.Current=modeFilter;
+        }
+
+        static void RestoreRouteObjectiveFilter()
+        {
+            if(modeFilter!=null && ReferenceEquals(BotObjectives.Current,modeFilter))
+                BotObjectives.Current=modeFilter.previous;
+            modeFilter=null;
+        }
+
+        static void ObserveModeReplay(ActorTrial trial,Vector3 requestedGoal)
+        {
+            if(modeReplay!=ModeReplay.Observe || observedModePreemption ||
+                actorSession.Modes.Frame.phase!=RoundPhase.Playing ||
+                Vector3.Distance(runner.TripDestination,requestedGoal)<=ArrivalRadius)return;
+            string expected=selected.id switch {"mode-territory"=>"claim/","mode-koth"=>"hill/","mode-tickets"=>"search/",_=>""};
+            string objective=runner.ObjectiveId;
+            if(expected.Length==0 || !objective.StartsWith(expected,StringComparison.Ordinal) ||
+                !ReferenceEquals(BotObjectives.Current,actorSession.Modes) ||
+                !actorSession.Modes.TryGetPolicy(runner.gameObject,objective,out var policy) || policy.assignment<=0)return;
+            observedModePreemption=true;
+            WriteModeDecision(trial,"authorized-mode-preemption",objective,policy.assignment,"");
+        }
+
+        static void FinishModeReplayActor(ActorTrial trial,string routeStatus)
+        {
+            if(modeReplay==ModeReplay.None)return;
+            string verdict=modeReplay==ModeReplay.RouteOnly?"route-only-result":
+                observedModePreemption?"mode-preemption-confirmed":"mode-preemption-unresolved";
+            WriteModeDecision(trial,verdict,runner?runner.ObjectiveId:"",0,routeStatus);
+            if(modeReplay==ModeReplay.Observe && !observedModePreemption)
+                SessionState.SetBool(Failed,true);
+            RestoreRouteObjectiveFilter();
+            observedModePreemption=false;
+        }
+
+        static void WriteModeDecision(ActorTrial trial,string verdict,string objective,long assignment,string routeStatus)
+        {
+            var trip=runner?runner.TripDestination:default;
+            float elapsed=routeStartedMoving?Time.time-routeStarted:0;
+            File.AppendAllText(ModeReplayOutput,FormattableString.Invariant(
+                $"{selected.id},{MatchChoices.ModeId},{trial.seed},{trial.stratum},{modeReplay},{verdict},{actorSession.Modes.Frame.phase},{Quote(objective)},{assignment},{elapsed:F3},{trip.x:F4},{trip.y:F4},{trip.z:F4},{routeStatus}\n"));
+        }
+
         const double ActorMapLimitSeconds = 90;
         const double ActorWallLimitSeconds = 28;
         const float ActorSimLimitSeconds = 24;
@@ -55,6 +146,8 @@ namespace DeadlyJenga.DevTools.Editor
         };
         const string PinnedCitySource = "630a3dae8bf7af1d51ba6d1c0662da36eb436617";
         const string OriginalCatalogSource = "53f88594909db0da648787e39287b7a9cb261655";
+        const string ModeCatalogSource = "eba59137c699ff7934bffc4708c8c6d6a812a8f2";
+        const string SharedCastleBlock = "Shared survivor collision body/CastleBlock(Clone) [survivor surface]";
         const string CollapseReplayMap = "sparse-prototype-collapse-created-route";
 
         sealed class PinnedRoutes
@@ -76,6 +169,12 @@ namespace DeadlyJenga.DevTools.Editor
         // Origins, destinations, support paths and seeds come from the original catalog reports.
         static readonly Dictionary<string, PinnedRoutes> PinnedReplays = new()
         {
+            { "mode-territory", new PinnedRoutes(ModeCatalogSource, SharedCastleBlock,
+                new Vector3(-1.995f,31.980f,-.004f), ("near",new Vector3(-1.0417f,31.9798f,1.0417f),20261202,1,16.874f)) },
+            { "mode-koth", new PinnedRoutes(ModeCatalogSource, SharedCastleBlock,
+                new Vector3(1.986f,63.926f,-.056f), ("near",new Vector3(1.986f,63.9269f,.5944f),20261202,1,9)) },
+            { "mode-tickets", new PinnedRoutes(ModeCatalogSource, SharedCastleBlock,
+                new Vector3(38.005f,23.989f,9.999f), ("far",new Vector3(38.0047f,23.989f,8.6992f),20261204,3,9.420f)) },
             { "mode-walled-castle", new PinnedRoutes("ec1ed58b52164699f835eb0cecf704fbbcc55488",
                 "Mode_walled-castle(Clone)/Fixed Foundation", new Vector3(-11, 0, -21),
                 ("near", new Vector3(-19.375f, 0, -11.375f), 20261202, 0, 9)) },
@@ -356,6 +455,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if (trial.serial > 0)
                     Append(FormattableString.Invariant($"LONG ACTOR INSTANCE {selected.id}/{trial.originKind}/{trial.stratum} reconstructedOriginalSerial={trial.serial} liveSerial={PopulationSerial.GetValue(population)} rngSeed={trial.seed} brainSeed={runner.Seed:F3}"));
                 if (LongActorReplay && selected.id == "mode-walled-castle") runner.diagnostics = true;
+                BeginModeReplayActor();
                 runner.Motor.InputSuspended = true;
                 runner.Motor.Teleport(originFeet + Vector3.up * Mathf.Max(.035f, skin), Quaternion.identity);
                 initialRespawns = runner.Respawns;
@@ -379,6 +479,13 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if (!routeStartedMoving)
             {
+                bool playing = modeReplay == ModeReplay.None || actorSession.Modes.Frame.phase == RoundPhase.Playing;
+                if (!playing)
+                {
+                    if (wallElapsed >= 20)
+                        RecordActorTrial("unresolved", "The live round did not reach Playing before the actor release window ended.");
+                    return;
+                }
                 if (StandingAt(trial.originSupport, originFeet))
                 {
                     if (SingleLongActorReplay && !string.IsNullOrEmpty(trial.sampledPath))
@@ -414,6 +521,14 @@ namespace DeadlyJenga.DevTools.Editor
                 return;
             }
             float distance = Vector3.Distance(runner.transform.position, goalFeet);
+            if(modeReplay==ModeReplay.RouteOnly &&
+                (!ReferenceEquals(BotObjectives.Current,modeFilter) || runner.ObjectiveId.Length!=0))
+            {
+                RecordActorTrial("unresolved","The route-only actor received a mode objective or lost its provider filter.");
+                SessionState.SetBool(Failed,true);
+                return;
+            }
+            ObserveModeReplay(trial, goalFeet);
             if (LongActorReplay) ObserveLongRoute(distance);
             if (trial.checkDirectedEdge && !InDirectedCorridor(trial.origin, goal.feet, runner.transform.position))
                 leftDirectedCorridor = true;
@@ -497,7 +612,8 @@ namespace DeadlyJenga.DevTools.Editor
             else if (status == "fail")
             {
                 failedTrials++;
-                SessionState.SetBool(Failed, true);
+                if (modeReplay != ModeReplay.Observe || !observedModePreemption)
+                    SessionState.SetBool(Failed, true);
             }
             else unresolvedTrials++;
             string support = goal.collider ? Quote(PathOf(goal.collider.transform)) : Quote("despawned");
@@ -514,6 +630,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (exhaustiveSelection != null) RecordExhaustiveResult(trial, status, reason);
             if (movingActorCases) RecordMovingResult(trial, status, reason);
             if (trial.originKind == extendedActorOrigin) RecordPinnedOutcome(selected.id, trial.stratum, status, reason);
+            FinishModeReplayActor(trial, status);
             actorSession.SurvivorBots.Clear();
             runner = null;
             routeStartedMoving = false;

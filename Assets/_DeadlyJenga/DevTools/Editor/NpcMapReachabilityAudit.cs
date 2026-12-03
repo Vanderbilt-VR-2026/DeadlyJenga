@@ -26,6 +26,7 @@ namespace DeadlyJenga.DevTools.Editor
         const string ExtendedActorStratum = "NpcMapReachabilityAudit.ExtendedActorStratum";
         const string MovingActors = "NpcMapReachabilityAudit.MovingActors";
         const string GeometrySeconds = "NpcMapReachabilityAudit.GeometrySeconds";
+        const string ModeReplayPolicy = "NpcMapReachabilityAudit.ModeReplayPolicy";
         const string BatchStarted = "NpcMapReachabilityAudit.BatchStarted";
         const int ColumnsPerAxis = 24;
         const int ColumnsPerFrame = 64;
@@ -96,6 +97,7 @@ namespace DeadlyJenga.DevTools.Editor
                     geometryLimitSeconds = SessionState.GetInt(GeometrySeconds, StandardGeometrySeconds);
                     extendedActorOrigin = SessionState.GetString(ExtendedActorOrigin, "");
                     extendedActorStratum = SessionState.GetString(ExtendedActorStratum, "");
+                    modeReplay = (ModeReplay)SessionState.GetInt(ModeReplayPolicy, 0);
                     PinnedOutcomes.Clear();
                     began = EditorApplication.timeSinceStartup;
                     EditorApplication.update += Tick;
@@ -104,6 +106,7 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     EditorApplication.update -= Tick;
                     RestoreMovingObjective();
+                    RestoreRouteObjectiveFilter();
                     if (!SessionState.GetBool(FinishedMap, false))
                     {
                         Append($"UNRESOLVED {Requested()[SessionState.GetInt(Index, 0)]}: Play Mode stopped before sampling finished.");
@@ -208,7 +211,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void Begin(string[] ids, bool runActors = false, ExhaustiveSelection exhaustive = null,
             string extendedOrigin = "", string extendedStratum = "", bool movingActors = false,
-            int geometrySeconds = StandardGeometrySeconds)
+            int geometrySeconds = StandardGeometrySeconds, ModeReplay modePolicy = ModeReplay.None)
         {
             RequireBatchEditor();
             var catalog = Catalog();
@@ -222,6 +225,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (runActors) StartActorOutput();
             if (movingActors) StartMovingActorOutput();
             if (extendedOrigin.Length > 0 && ids.Any(PinnedReplays.ContainsKey)) StartPinnedOutput();
+            if (modePolicy != ModeReplay.None) StartModeReplayOutput(modePolicy);
             StartExhaustiveOutput(exhaustive);
             SessionState.SetBool(Actors, runActors);
             SessionState.SetBool(MovingActors, movingActors);
@@ -230,6 +234,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Append($"GEOMETRY REPLAY single-map budget={geometrySeconds}s frame-budget={FrameBudgetMs}ms.");
             SessionState.SetString(ExtendedActorOrigin, extendedOrigin);
             SessionState.SetString(ExtendedActorStratum, extendedStratum);
+            SessionState.SetInt(ModeReplayPolicy, (int)modePolicy);
             if (extendedOrigin.Length > 0)
             {
                 bool single = extendedStratum.Length > 0;
@@ -699,6 +704,7 @@ namespace DeadlyJenga.DevTools.Editor
                 FinishPinnedOutcomes(Requested()[SessionState.GetInt(Index, 0)],
                     "The current map could not verify an exact directed sample and complete this replay.");
             RestoreMovingObjective();
+            RestoreRouteObjectiveFilter();
             EditorApplication.update -= Tick;
             SessionState.SetBool(FinishedMap, true);
             EditorApplication.ExitPlaymode();
