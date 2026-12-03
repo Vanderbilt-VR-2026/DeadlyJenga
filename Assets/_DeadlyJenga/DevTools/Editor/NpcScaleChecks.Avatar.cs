@@ -14,6 +14,70 @@ namespace DeadlyJenga.DevTools.Editor
 {
     public static partial class NpcScaleChecks
     {
+        static System.Collections.IEnumerator CheckDetailChanges()
+        {
+            var others = Camera.allCameras.Where(c => c.enabled && c.cameraType == CameraType.Game).ToArray();
+            var observer = new GameObject("Avatar detail test observer").AddComponent<Camera>();
+            observer.cullingMask = 0;
+            observer.orthographic = true;
+            observer.transform.position = new Vector3(1000, 500, 1000);
+            foreach (var other in others) other.enabled = false;
+            try
+            {
+                session.SurvivorBots.AutoFill = false;
+                session.SurvivorBots.Clear();
+                for (int i = 0; i < 8; i++) session.SurvivorBots.SpawnOne();
+                yield return null;
+                var rigs = session.Bots().Bots.Select(b => b.GetComponent<CandyPlayerAvatar>().Rig).ToArray();
+                var lod = rigs.Select(r => r.GetComponent<CandyAvatarDetail>()).ToArray();
+                if (rigs.Length != 8 || lod.Any(d => !d || d.Detail != 0))
+                    throw new InvalidOperationException("Eight full-detail population avatars were required.");
+                var original = rigs.Select(r => r.bodyRenderer).ToArray();
+                observer.orthographic = false;
+                int serviced = 0, lastObserved = Time.frameCount;
+                double deadline = Time.realtimeSinceStartupAsDouble + 30;
+                while (serviced < rigs.Length && Time.realtimeSinceStartupAsDouble < deadline)
+                {
+                    yield return null;
+                    if (Time.frameCount != lastObserved + 1)
+                        throw new InvalidOperationException("Skipped a frame during distant renderer construction.");
+                    lastObserved = Time.frameCount;
+                    int distant = lod.Count(d => d.Detail == 2);
+                    if (distant < serviced || distant - serviced > 1)
+                        throw new InvalidOperationException($"Unbounded distant transitions {serviced} -> {distant}.");
+                    serviced = distant;
+                }
+                if (serviced != rigs.Length || rigs.Where((r,i) =>
+                        r.bodyRenderer == original[i] || r.bodyRenderer.sharedMesh.vertexCount >= original[i].sharedMesh.vertexCount).Any())
+                    throw new InvalidOperationException("Distant avatars did not select reduced meshes.");
+                var near = new GameObject("Near second observer").AddComponent<Camera>();
+                try
+                {
+                    near.cullingMask = 0;
+                    near.transform.position = rigs[0].transform.position;
+                    yield return null;
+                    lod[0].Refresh();
+                    if (lod[0].Detail != 0 || rigs[0].bodyRenderer != original[0])
+                        throw new InvalidOperationException("Secondary observer did not restore the original body.");
+                }
+                finally { UnityEngine.Object.DestroyImmediate(near.gameObject); }
+                rigs[0].ownerCamera = observer;
+                try
+                {
+                    lod[0].Refresh();
+                    if (lod[0].Detail != 0 || rigs[0].bodyRenderer != original[0])
+                        throw new InvalidOperationException("Local owner did not retain its original renderer.");
+                }
+                finally { rigs[0].ownerCamera = null; }
+                File.AppendAllText(Report, "PASS All eight full-detail avatars reached reduced body meshes, at most one new pair per observed frame. Secondary and owner cameras retained original body detail.\n");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(observer.gameObject);
+                foreach (var other in others) if (other) other.enabled = true;
+            }
+        }
+
         static readonly FieldInfo BreathSeed = typeof(CandyPlayerRig).GetField("breathSeed", BindingFlags.Instance | BindingFlags.NonPublic);
         static readonly FieldInfo BodyYawReady = typeof(CandyPlayerRig).GetField("bodyYawReady", BindingFlags.Instance | BindingFlags.NonPublic);
         static readonly FieldInfo CurrentObjective = typeof(CastleBotBrain).GetField("selectedObjective", BindingFlags.Instance | BindingFlags.NonPublic);

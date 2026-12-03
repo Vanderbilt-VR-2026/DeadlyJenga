@@ -22,6 +22,8 @@ namespace DeadlyJenga.DevTools.Editor
         const string WaveKey = "NpcScaleChecks.Tsunami";
         const string BearingKey = "NpcScaleChecks.TsunamiBearing";
         const string AllocationKey = "NpcScaleChecks.Allocation";
+        const string DetailCheckKey = "NpcScaleChecks.DetailCheck";
+        static System.Collections.IEnumerator detailCheck;
         static NpcAllocationTrace allocationTrace;
         static int allocationStarted, allocationMarked;
         const string AvatarKey = "NpcScaleChecks.Avatar";
@@ -132,9 +134,10 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunTsunamiAllocationBatch() => Begin(true, bearing: true, traceAllocations: true);
 
         public static void RunAvatarBatch() => Begin(false, true);
+        public static void RunAvatarDetailChangesBatch() => Begin(false, avatar: true, checkDetail: true);
         public static void RunPursuitBatch() => Begin(false, true, true);
 
-        static void Begin(bool tsunami, bool avatar = false, bool pursuit = false, bool bearing = false, bool traceAllocations = false)
+        static void Begin(bool tsunami, bool avatar = false, bool pursuit = false, bool bearing = false, bool traceAllocations = false, bool checkDetail = false)
         {
             if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Use an idle batch editor.");
@@ -147,6 +150,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(WaveKey, tsunami);
             SessionState.SetBool(BearingKey, bearing);
             SessionState.SetBool(AllocationKey, traceAllocations);
+            SessionState.SetBool(DetailCheckKey, checkDetail);
             SessionState.EraseInt(FinishKey);
             NpcFixtureEvidence.Begin(Evidence, tsunami ? "NpcTsunamiScale" : pursuit ? "NpcPursuitScale" : avatar ? "NpcAvatarScale" : "NpcScale");
             File.WriteAllText(Report, $"Desktop Game.unity, Territory, normal survivor controllers, voice and hand bots off. Death disabled to hold the requested workload. Tsunami stress={tsunami}, require bearing work={bearing}, team pursuit={pursuit}. Started UTC {DateTime.UtcNow:O}.\n");
@@ -168,6 +172,19 @@ namespace DeadlyJenga.DevTools.Editor
                 if (stage < 0)
                 {
                     if (now - started < 8) return;
+                    if (SessionState.GetBool(DetailCheckKey, false))
+                    {
+                        if (detailCheck == null)
+                        {
+                            Configure();
+                            detailCheck = CheckDetailChanges();
+                            lastFrame = -1;
+                        }
+                        if (lastFrame == Time.frameCount) return;
+                        lastFrame = Time.frameCount;
+                        if (!detailCheck.MoveNext()) Finish();
+                        return;
+                    }
                     Configure();
                     NextPopulation();
                     return;
@@ -474,6 +491,8 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void Finish()
         {
+            (detailCheck as IDisposable)?.Dispose();
+            detailCheck = null;
             allocationTrace?.Stop();
             allocationTrace = null;
             EditorApplication.update -= Tick;
