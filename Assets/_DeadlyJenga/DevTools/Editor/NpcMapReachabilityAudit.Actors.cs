@@ -13,7 +13,7 @@ namespace DeadlyJenga.DevTools.Editor
 {
     public static partial class NpcMapReachabilityAudit
     {
-        enum ModeReplay { None, RouteOnly, Observe, IslandSink, ActiveRound }
+        enum ModeReplay { None, RouteOnly, Observe, IslandSink, ActiveRound, DryEscape }
         static ModeReplay modeReplay;
         static RouteObjectiveFilter modeFilter;
         static bool observedModePreemption;
@@ -51,7 +51,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void StartModeReplayOutput(ModeReplay policy)
         {
             Append($"MODE ROUTE REPLAY policy={policy}. Mode setup, physics and production bot motor remain active.");
-            if(policy==ModeReplay.IslandSink)
+            if(policy is ModeReplay.IslandSink or ModeReplay.DryEscape)
             {
                 StartSinkReplayOutput();
                 return;
@@ -63,7 +63,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void BeginModeReplayActor()
         {
             observedModePreemption=false;
-            if(modeReplay==ModeReplay.IslandSink)BeginSinkReplayActor();
+            if(modeReplay is ModeReplay.IslandSink or ModeReplay.DryEscape)BeginSinkReplayActor();
             if(modeReplay!=ModeReplay.RouteOnly)return;
             modeFilter=new RouteObjectiveFilter {previous=BotObjectives.Current,actor=runner.gameObject};
             BotObjectives.Current=modeFilter;
@@ -94,7 +94,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void FinishModeReplayActor(ActorTrial trial,string routeStatus)
         {
             if(modeReplay==ModeReplay.None)return;
-            if(modeReplay==ModeReplay.IslandSink)
+            if(modeReplay is ModeReplay.IslandSink or ModeReplay.DryEscape)
             {
                 FinishSinkReplayActor(trial,routeStatus);
                 return;
@@ -317,7 +317,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void RecordPinnedOutcome(string map, string name, string status, string reason)
         {
-            if (!TryCurrentPin(map, out var routes)) return;
+            if (modeReplay == ModeReplay.DryEscape || !TryCurrentPin(map, out var routes)) return;
             var target = routes.targets.FirstOrDefault(entry => entry.name == name);
             if (target.name == null || !PinnedOutcomes.Add(name)) return;
             var origin = routes.origin;
@@ -407,7 +407,7 @@ namespace DeadlyJenga.DevTools.Editor
                 PlanExhaustiveTrials(originKind, origin, anchor, parent, hops);
                 return;
             }
-            if(modeReplay==ModeReplay.IslandSink)ReportSinkSupportCandidates(origin,hops.Keys);
+            if(modeReplay is ModeReplay.IslandSink or ModeReplay.DryEscape)ReportSinkSupportCandidates(origin,hops.Keys);
             int[] candidates = hops.Keys.Where(node => node != anchor &&
                 Vector3.Distance(origin.point, Supports[node].feet) > ArrivalRadius * 2)
                 .OrderBy(node => hops[node]).ThenBy(node => node).ToArray();
@@ -631,7 +631,7 @@ namespace DeadlyJenga.DevTools.Editor
                     }
                     runner.Motor.InputSuspended = false;
                     if (movingActorCases) BeginMovingObjective(goal.pose, trial.seconds + 1);
-                    else runner.SetJourneyDestination(goalFeet, trial.seconds + 1);
+                    else if (modeReplay != ModeReplay.DryEscape) runner.SetJourneyDestination(goalFeet, trial.seconds + 1);
                     routeStartedMoving = true;
                     actorStarted = EditorApplication.timeSinceStartup;
                     routeStarted = nextActorTrace = Time.time;
@@ -662,7 +662,17 @@ namespace DeadlyJenga.DevTools.Editor
                 return;
             }
             ObserveModeReplay(trial, goalFeet);
-            if(modeReplay==ModeReplay.IslandSink)SampleSinkReplay(trial);
+            if(modeReplay is ModeReplay.IslandSink or ModeReplay.DryEscape)SampleSinkReplay(trial);
+            if (modeReplay == ModeReplay.DryEscape)
+            {
+                if (sinkDeathRecorded || actorSession.Modes.Frame.phase != RoundPhase.Playing)
+                    RecordActorTrial("fail", "The original actor died or the round ended before escape.");
+                else if (longestDryHold >= 3)
+                    RecordActorTrial("pass", "Original actor held dry grounded footing for three seconds after sinking.");
+                else if (Time.time - routeStarted >= 90 || wallElapsed >= 240)
+                    RecordActorTrial("fail", "No sustained dry footing within the escape window.");
+                return;
+            }
             if (LongActorReplay) ObserveLongRoute(distance);
             if (trial.checkDirectedEdge && !InDirectedCorridor(trial.origin, goal.feet, runner.transform.position, trial.witnessJumpRise))
                 leftDirectedCorridor = true;
@@ -748,7 +758,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (status == "pass")
             {
                 passedTrials++;
-                ObservedTargets.Add(trial.destination);
+                if (modeReplay != ModeReplay.DryEscape) ObservedTargets.Add(trial.destination);
             }
             else if (status == "fail")
             {
@@ -769,7 +779,9 @@ namespace DeadlyJenga.DevTools.Editor
             string approach = observedArrival ?
                 FormattableString.Invariant($"{closestFeet.x:F6},{closestFeet.y:F6},{closestFeet.z:F6},{closestGrounded},{Quote(closestSupport)},{maximumExactDwell:F6}") : ",,,,,";
             float elapsed = routeStartedMoving ? Time.time - routeStarted : 0;
-            File.AppendAllText(ActorOutput, FormattableString.Invariant($"{selected.id},{avatar.gameObject.scene.name},{MatchChoices.ModeId},{trial.seed},{trial.originKind},{trial.stratum},{trial.destination},{trial.hops},{trial.sampledPath},{support},{trial.seconds:F3},{status},{Quote(reason)},{elapsed:F3},{closest},{feet},{approach}\n"));
+            if (modeReplay == ModeReplay.DryEscape)
+                File.AppendAllText(EscapeOutput, FormattableString.Invariant($"{selected.id},{trial.stratum},{trial.seed},{status},{elapsed:F3},{Quote(reason)}\n"));
+            else File.AppendAllText(ActorOutput, FormattableString.Invariant($"{selected.id},{avatar.gameObject.scene.name},{MatchChoices.ModeId},{trial.seed},{trial.originKind},{trial.stratum},{trial.destination},{trial.hops},{trial.sampledPath},{support},{trial.seconds:F3},{status},{Quote(reason)},{elapsed:F3},{closest},{feet},{approach}\n"));
             if (LongActorReplay && observedArrival)
                 Append(FormattableString.Invariant($"LONG ACTOR RESULT {selected.id}/{trial.originKind}/{trial.stratum} status={status} elapsed={elapsed:F3}s longestStill15cm={longestStill:F3}s longestWithout25cmCloser={longestWithoutApproach:F3}s closest={closestDistance:F3}m"));
             if (exhaustiveSelection != null) RecordExhaustiveResult(trial, status, reason);
