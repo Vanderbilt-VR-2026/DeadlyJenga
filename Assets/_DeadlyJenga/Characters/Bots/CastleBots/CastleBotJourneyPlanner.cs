@@ -675,9 +675,13 @@ namespace DeadlyJenga.CastleBots
         void Finish()
         {
             Complete=true;
-            if(descentBest>=0 && Mathf.Abs(start.y-destination.y)<=3 &&
-                (best<0 || HorizontalRemaining(Point(descentBest))+.5f<HorizontalRemaining(Point(best))))
-                best=descentBest;
+            if(descentBest>=0)
+            {
+                float rise=destination.y-start.y;
+                bool lateralApproach=Mathf.Abs(rise)<=3 || rise>0 && HorizontalRemaining(start)>=Mathf.Max(12,rise*1.5f);
+                if(lateralApproach && (best<0 || HorizontalRemaining(Point(descentBest))+.5f<HorizontalRemaining(Point(best))))
+                    best=descentBest;
+            }
             if(escapeBest>=0&&(best<0||CurrentSupport(graph.nodes[best])&&Vector3.Distance(Point(best),start)<2))best=escapeBest;
             if(best<0)return;
             int node=best,guard=0;
