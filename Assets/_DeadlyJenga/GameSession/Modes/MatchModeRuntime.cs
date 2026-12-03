@@ -117,7 +117,7 @@ namespace DeadlyJenga.Modes
             if(!Authority)return;
             bool fresh=simulation.Find(id)==null;
             var identity=!actor.IsBot&&MatchSetup.FromLobby&&IslandRoomConnection.Instance?IslandRoomConnection.Instance.IdentityFor(id):null;
-            bool enemy=actor.gameObject.GetComponent<IEnemyActor>()?.IsEnemy==true;
+            bool enemy = actor.gameObject.TryGetComponent<IEnemyActor>(out var enemyActor) && enemyActor.IsEnemy;
             var experience=RoomGameExperience.ForManagedMatch(session);
             bool deferred=experience&&!enemy&&!actor.IsBot&&!experience.IsLaunchedActor(id);
             var p=enemy?simulation.RegisterEnemy(id,new Color(.035f,.045f,.065f)):simulation.Register(id,identity?.color??(actor.IsBot&&fresh?NextBotColor():actor.Color),actor.IsBot,local,deferred);
@@ -177,8 +177,8 @@ namespace DeadlyJenga.Modes
         }
         void SampleActors()
         {
-            var experience=RoomGameExperience.ForManagedMatch(session);
-            if(Authority&&experience&&!experience.ParticipationMappingReady)return;
+            var pendingExperience=RoomGameExperience.ForManagedMatch(session);
+            if(Authority&&pendingExperience&&!pendingExperience.ParticipationMappingReady)return;
             connectedHumans.Clear();connectedHumans.Add(LocalActorId);localBotRoots.Clear();
             if(NetworkActors.Alive(session.Player))Register(LocalActorId,session.Player.gameObject.GetComponent<IModeActor>(),true);
             if(session.SurvivorBots!=null)foreach(var member in session.SurvivorBots.Members)

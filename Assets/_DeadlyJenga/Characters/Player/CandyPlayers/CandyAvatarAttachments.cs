@@ -23,12 +23,12 @@ namespace DeadlyJenga.CandyPlayers
             if(rig.headRenderer)rig.headRenderer.enabled=(value.accessories&CandyHeadgearMeshes.SculptedHeads)==0;
             if(!wardrobe)wardrobe=GetComponent<CandyAvatarWardrobe>();if(!wardrobe)wardrobe=gameObject.AddComponent<CandyAvatarWardrobe>();
             wardrobe.Apply(rig,value);
-            if(!mushroom)mushroom=GetComponent<CandyMushroomAppearance>();
+            if (!mushroom) TryGetComponent(out mushroom);
             bool showMushroom=value.skin==AvatarSkin.MushroomSprite&&!value.poweredArmor&&!wardrobe.UsesApprovedSkin;
             if(!mushroom&&showMushroom)mushroom=gameObject.AddComponent<CandyMushroomAppearance>();
             if(mushroom)mushroom.Apply(rig,showMushroom,(value.accessories&CandyHeadgearMeshes.ReplacementHeads)!=0);
             const AvatarAccessory feline=AvatarAccessory.PantherHead|AvatarAccessory.PantherClaws|AvatarAccessory.PantherTail;
-            if(!jaguar)jaguar=GetComponent<CandyJaguarAppearance>();
+            if (!jaguar) TryGetComponent(out jaguar);
             if(!jaguar&&(value.accessories&feline)!=0)jaguar=gameObject.AddComponent<CandyJaguarAppearance>();
             if(jaguar)jaguar.Apply(rig,value.accessories);
             if(renderers!=null&&appearance.accessories==value.accessories)
