@@ -158,6 +158,8 @@ namespace DeadlyJenga.DevTools.Editor
             extendedOrigin: "registered-safe-spawn");
         public static void RunLollipopNearOrdinaryBatch() => Begin(new[] { "mode-ctf" }, true,
             extendedOrigin: "registered-safe-spawn", extendedStratum: "near");
+        public static void RunLollipopNearRouteOnlyBatch() => Begin(new[] { "mode-ctf" }, true,
+            extendedOrigin: "registered-safe-spawn", extendedStratum: "near", modePolicy: ModeReplay.RouteOnly);
         public static void RunChristmasNearOrdinaryBatch() => Begin(new[] { "mode-christmas-town" }, true,
             extendedOrigin: "registered-safe-spawn", extendedStratum: "near");
         public static void RunCrownStudyFailedRoutesBatch() => Begin(new[] { "sparse-crown-study" }, true,
