@@ -7,7 +7,13 @@ namespace DeadlyJenga.Presentation
 {
     internal sealed class CandyEliminationFeed
     {
-        const int Capacity = 4;
+        internal const int Capacity = 4;
+        const float FirstRowY = -65, RowPitch = 86;
+        static readonly Vector2 RowSize = new Vector2(412, 82);
+        const float RowCenterX = -414;
+        internal static Rect LayoutBounds => Rect.MinMaxRect(RowCenterX - RowSize.x * .5f,
+            FirstRowY - (Capacity - 1) * RowPitch - RowSize.y * .5f,
+            RowCenterX + RowSize.x * .5f, FirstRowY + RowSize.y * .5f);
         const int PortraitSize = 44;
         const float Lifetime = 5, Fade = 1.2f;
         struct Notice
@@ -39,8 +45,8 @@ namespace DeadlyJenga.Presentation
             this.portraits = portraits;
             for (int i = 0; i < Capacity; i++)
             {
-                var text = CandyHudCards.Create(parent, "Elimination feed", new Vector2(-414, -65 - i * 86),
-                    new Vector2(412, 82), 22, TextAnchor.MiddleLeft);
+                var text = CandyHudCards.Create(parent, "Elimination feed", new Vector2(RowCenterX, FirstRowY - i * RowPitch),
+                    RowSize, 22, TextAnchor.MiddleLeft);
                 var panel = text.transform.parent.gameObject;
                 var group = panel.AddComponent<CanvasGroup>();
                 group.blocksRaycasts = group.interactable = false;

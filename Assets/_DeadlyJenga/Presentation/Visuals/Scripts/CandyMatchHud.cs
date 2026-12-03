@@ -58,6 +58,10 @@ namespace DeadlyJenga.Presentation
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Listen()=>GameEvents.SessionStarted+=Attach;
         static void Attach(GameObject go){if(!go.GetComponent<CandyMatchHud>())go.AddComponent<CandyMatchHud>();if(!go.GetComponent<CandyMatchVisuals>())go.AddComponent<CandyMatchVisuals>();if(!go.GetComponent<CandyObjectives>())go.AddComponent<CandyObjectives>();if(!go.GetComponent<CandySeaSpirit>())go.AddComponent<CandySeaSpirit>();}
+        static readonly Vector2 RoundStatusCenter = new Vector2(0, 334);
+        static readonly Vector2 RoundStatusSize = new Vector2(295, 40);
+        internal static Rect RoundStatusBounds => new Rect(RoundStatusCenter - RoundStatusSize * .5f, RoundStatusSize);
+
         void Build()
         {
             var go=new GameObject("Visual - match telemetry",typeof(RectTransform),typeof(Canvas),typeof(CanvasScaler));go.transform.SetParent(transform,false);
@@ -65,7 +69,7 @@ namespace DeadlyJenga.Presentation
             var scale=go.GetComponent<CanvasScaler>();scale.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;scale.referenceResolution=new Vector2(1280,720);
             board=CandyHudCards.Create(root,"Standings",new Vector2(438,88),new Vector2(350,350),20);
             teams=CandyHudCards.Create(root,"Team scores",new Vector2(0,289),new Vector2(384,36),17,TextAnchor.MiddleCenter);
-            status=CandyHudCards.Create(root,"Round and spectators",new Vector2(0,334),new Vector2(295,40),17,TextAnchor.MiddleCenter);
+            status=CandyHudCards.Create(root,"Round and spectators",RoundStatusCenter,RoundStatusSize,17,TextAnchor.MiddleCenter);
             warning = new CandyDisasterWarningCard(HudStudioLayout.LiveContainer(root, "disaster-warning"), HudStudioLayout.ActiveProfile());
             activeDisasters = BuildActiveDisasters(HudStudioLayout.LiveContainer(root, "active-disasters"));
             sinkWarning = CandyHudCards.Create(root, "Sinking escape warning", new Vector2(0, 130),

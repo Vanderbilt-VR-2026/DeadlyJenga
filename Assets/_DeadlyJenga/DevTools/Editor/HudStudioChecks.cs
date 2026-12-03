@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using DeadlyJenga.Presentation;
+using DeadlyJenga.CastlePrototype;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -266,6 +267,44 @@ namespace DeadlyJenga.DevTools.Editor
                     "Shared weapon renderer moves with the drag conversion");
                 check(!HudStudioLayoutProfile.FitsGameFrame(new HudStudioLayoutProfile.Placement
                     { id = "weapon", offset = new Vector2(640, 0) }), "Unsafe weapon placement is rejected before applying");
+                check(!HudStudioLayoutProfile.FitsGameFrame(new HudStudioLayoutProfile.Placement
+                    { id = "kill-feed", offset = new Vector2(0, -100) }),
+                    "Placement safety includes the bottom of the fourth feed row");
+                check(!HudStudioLayoutProfile.FitsGameFrame(new HudStudioLayoutProfile.Placement
+                    { id = "disaster-warning", offset = new Vector2(0, 100) }),
+                    "Placement safety protects the round clock");
+                var placement = new HudStudioLayoutProfile.Placement { id = "active-disasters",
+                    offset = new Vector2(-350, 178) };
+                var testLayout = ScriptableObject.CreateInstance<HudStudioLayoutProfile>();
+                try
+                {
+                    testLayout.enabledInGame = true;
+                    testLayout.placements.Add(placement);
+                    check(HudStudioLayoutProfile.FitsGameFrame(placement) && testLayout.ValidationError() != null,
+                        "The active list cannot overlap the default warning even when both fit the frame");
+                    placement.offset = new Vector2(72, 0);
+                    check(testLayout.ValidationError() == null, "A separate in-frame placement remains applicable");
+                }
+                finally { Object.DestroyImmediate(testLayout); }
+                check(HudStudioWindow.IsGameLayoutPath("Assets/Test/Resources/HUDStudio/HudLayout.asset") &&
+                    HudStudioWindow.IsGameLayoutPath("Assets/Other/Resources/hudstudio/hudlayout.prefab") &&
+                    !HudStudioWindow.IsGameLayoutPath("Assets/Test/HudLayout.asset"),
+                    "Draft saving reserves the runtime resource key across folders and asset types");
+                window.ConfigureWarningForTest("tsunami", new string('X', 40), image);
+                var invalidTitleWeapon = Capture(window, "weapon-drag-with-invalid-title", SampleTime);
+                check(invalidTitleWeapon.bounds == movedWeapon.bounds &&
+                    DifferentPixels(movedWeapon, invalidTitleWeapon) <= 8,
+                    "An invalid warning title leaves the weapon placement intact");
+                check(!window.TrySaveProfile(null, out error) && error.Contains("39"),
+                    "The invalid title still prevents saving");
+                window.LoadProfileForTest(profile);
+                window.ConfigureForTest("disaster-warning", "lava");
+                window.ConfigureCombinedForTest();
+                Capture(window, "combined-warning-variant", SampleTime);
+                check(window.PresentedWarningVariantForTest ==
+                    HudStudioMatchPreview.WarningVariant("tsunami") &&
+                    window.WarningGraphicForTest("Warning title") is Text together && together.text == "Tsunami Incoming",
+                    "Combined artwork target and renderer use the same variant after selecting Lava");
             }
             finally
             {

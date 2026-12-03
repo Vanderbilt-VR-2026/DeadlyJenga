@@ -75,17 +75,18 @@ namespace DeadlyJenga.DevTools.Editor
         static readonly Color Selection = new Color(.34f, .9f, .82f);
         readonly List<(string id, Rect area, string field)> hitRegions = new();
         readonly Dictionary<string, RectTransform> widgetGroups = new();
+        readonly Dictionary<string, Rect> selectionBounds = new();
         string pickingVariant;
         int pickerControl;
         Texture2D pickedImage;
         bool pickerChanged;
         Vector2 scroll, inspectorScroll;
-        Vector2 dragStart, dragOriginal;
+        Vector2 dragStart, dragOriginal, dragOffset;
         Rect dragViewport;
-        string dragId, dragDraft;
+        string dragId;
         float dragScale;
         int dragControl;
-        bool dragChanged, focusWarningTitle, showPending;
+        bool focusWarningTitle, showPending;
         string status;
         int selected, scenario, aspect;
         bool vr, combined, showBounds, playing, stageTriggered, dirty;
@@ -114,8 +115,11 @@ namespace DeadlyJenga.DevTools.Editor
         void OnDestroy() => ReleaseDraft();
         void UpdateUnsaved() => hasUnsavedChanges = draft && EditorJsonUtility.ToJson(draft) != savedDraft;
 
+        void OnLostFocus() => EndDrag(false);
+
         void UseProfile(HudStudioLayoutProfile profile)
         {
+            EndDrag(false);
             ReleaseDraft();
             undo.Clear();
             redo.Clear();
@@ -145,7 +149,8 @@ namespace DeadlyJenga.DevTools.Editor
         void SaveProfile(bool asCopy = false)
         {
             string path = null;
-            if ((asCopy || !source || source.enabledInGame) && draft.ValidationError() == null)
+            if ((asCopy || !source || IsGameLayoutPath(AssetDatabase.GetAssetPath(source))) &&
+                draft.ValidationError() == null)
             {
                 path = EditorUtility.SaveFilePanelInProject("Save HUD layout", "HudLayout", "asset", "Choose a new asset.");
                 if (string.IsNullOrEmpty(path)) return;
@@ -165,11 +170,13 @@ namespace DeadlyJenga.DevTools.Editor
         {
             error = draft.ValidationError();
             bool overwrite = source && string.IsNullOrEmpty(newPath);
-            if (overwrite && (source.enabledInGame || EditorUtility.IsDirty(source) ||
-                sourceSnapshot != EditorJsonUtility.ToJson(source)))
+            if (overwrite && (IsGameLayoutPath(AssetDatabase.GetAssetPath(source)) || source.enabledInGame ||
+                EditorUtility.IsDirty(source) || sourceSnapshot != EditorJsonUtility.ToJson(source)))
                 error = "The saved layout changed or is applied to Game. Use Save As to keep your draft.";
             if (overwrite && !AssetDatabase.IsOpenForEdit(source))
                 error = "The layout cannot be updated. Use Save As to keep your draft.";
+            if (!overwrite && IsGameLayoutPath(newPath))
+                error = "Choose another name. HUDStudio/HudLayout is reserved for Apply to Game.";
             if (error != null) return false;
 
             if (overwrite)
@@ -203,18 +210,18 @@ namespace DeadlyJenga.DevTools.Editor
             return true;
         }
 
-        static string[] GameLayoutPaths()
-        {
-            const string suffix = "/Resources/" + HudStudioLayoutProfile.Resource + ".asset";
-            return AssetDatabase.FindAssets("HudLayout").Select(AssetDatabase.GUIDToAssetPath)
-                .Where(path => path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)).ToArray();
-        }
+        internal static bool IsGameLayoutPath(string path) =>
+            !string.IsNullOrEmpty(path) && System.IO.Path.ChangeExtension(path.Replace('\\', '/'), null)
+                .EndsWith("/Resources/" + HudStudioLayoutProfile.Resource, StringComparison.OrdinalIgnoreCase);
+
+        static string[] GameLayoutPaths() => AssetDatabase.FindAssets("HudLayout")
+            .Select(AssetDatabase.GUIDToAssetPath).Where(IsGameLayoutPath).ToArray();
 
         void ApplyToGame()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) return;
-            if (!source || hasUnsavedChanges || EditorUtility.IsDirty(source) ||
-                sourceSnapshot != EditorJsonUtility.ToJson(source))
+            if (!source || IsGameLayoutPath(AssetDatabase.GetAssetPath(source)) || hasUnsavedChanges ||
+                EditorUtility.IsDirty(source) || sourceSnapshot != EditorJsonUtility.ToJson(source))
             {
                 EditorUtility.DisplayDialog("Save a current layout", "Save or reopen the layout before applying it to Game.", "OK");
                 return;
@@ -386,7 +393,9 @@ namespace DeadlyJenga.DevTools.Editor
             var entry = Catalog[selected];
             EditorGUILayout.LabelField(entry.title, EditorStyles.boldLabel);
             EditorGUILayout.LabelField(entry.space, EditorStyles.miniLabel);
-            if (entry.Ready)
+            if (entry.Ready && combined)
+                EditorGUILayout.LabelField("Sample", "Default samples together");
+            else if (entry.Ready)
             {
                 int next = EditorGUILayout.Popup("Sample", scenario, entry.cases);
                 if (next != scenario)
@@ -463,11 +472,12 @@ namespace DeadlyJenga.DevTools.Editor
             EditorGUILayout.EndScrollView();
         }
 
-        string WarningScenario => sampleOverride ?? Catalog[selected].cases[scenario].ToLowerInvariant().Replace(' ', '-');
+        string StageScenario => combined ? "together" :
+            sampleOverride ?? Catalog[selected].cases[scenario].ToLowerInvariant().Replace(' ', '-');
 
         void DrawWarningArtwork()
         {
-            string sample = WarningScenario;
+            string sample = StageScenario;
             string variant = HudStudioMatchPreview.WarningVariant(sample);
             var current = draft.FindWarning(variant);
             EditorGUILayout.LabelField("Warning artwork", EditorStyles.boldLabel);
@@ -515,8 +525,8 @@ namespace DeadlyJenga.DevTools.Editor
             var offset = EditorGUILayout.Vector2Field("Offset · canvas units", oldOffset);
             float scale = EditorGUILayout.Slider("Scale", oldScale, .5f, 1.5f);
             if (offset != oldOffset || !Mathf.Approximately(scale, oldScale)) SetPlacement(id, offset, scale);
-            if (current != null && !HudStudioLayoutProfile.FitsGameFrame(current))
-                EditorGUILayout.HelpBox("Move this element inside the reference frame before applying to Game.", MessageType.Warning);
+            var placementError = current == null ? null : HudStudioLayoutProfile.GamePlacementError(current);
+            if (placementError != null) EditorGUILayout.HelpBox(placementError, MessageType.Warning);
             if (GUILayout.Button("Restore default placement", GUILayout.Width(175)) && current != null)
                 Change(() => draft.placements.Remove(current));
             var error = draft.ValidationError();
@@ -561,7 +571,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         void OpenWarningImagePicker()
         {
-            pickingVariant = HudStudioMatchPreview.WarningVariant(WarningScenario);
+            pickingVariant = HudStudioMatchPreview.WarningVariant(StageScenario);
             pickerControl = GUIUtility.GetControlID(FocusType.Passive);
             pickerChanged = false;
             var current = draft.FindWarning(pickingVariant)?.image;
@@ -582,20 +592,17 @@ namespace DeadlyJenga.DevTools.Editor
         {
             int control = GUIUtility.GetControlID("HUD Studio viewport".GetHashCode(), FocusType.Passive, area);
             var evt = Event.current;
-            if (dragId != null && GUIUtility.hotControl == dragControl)
+            if (dragId != null && GUIUtility.hotControl != dragControl) EndDrag(false);
+            if (dragId != null)
             {
                 if (evt.type == EventType.MouseDrag)
                 {
                     var offset = dragOriginal + PointerOffset(evt.mousePosition - dragStart, dragViewport);
                     offset = new Vector2(Mathf.Clamp(Mathf.Round(offset.x), -1280, 1280),
                         Mathf.Clamp(Mathf.Round(offset.y), -800, 800));
-                    if (offset != dragOriginal || dragChanged)
-                    {
-                        WritePlacement(dragId, offset, dragScale);
-                        if (widgetGroups.TryGetValue(dragId, out var group)) HudStudioLayout.Apply(group, offset, dragScale);
-                        dragChanged = offset != dragOriginal;
-                        Repaint();
-                    }
+                    dragOffset = offset;
+                    if (widgetGroups.TryGetValue(dragId, out var group)) HudStudioLayout.Apply(group, dragOffset, dragScale);
+                    Repaint();
                     evt.Use();
                 }
                 else if (evt.type == EventType.MouseUp && evt.button == 0)
@@ -628,11 +635,12 @@ namespace DeadlyJenga.DevTools.Editor
                     dragId = hit.id;
                     dragViewport = area;
                     dragStart = evt.mousePosition;
-                    dragOriginal = draft.Find(hit.id)?.offset ?? Vector2.zero;
-                    dragScale = draft.Find(hit.id)?.scale ?? 1f;
-                    dragDraft = EditorJsonUtility.ToJson(draft);
+                    var placement = draft.Find(hit.id);
+                    bool validPlacement = HudStudioLayoutProfile.IsValidPlacement(placement);
+                    dragOffset = dragOriginal = validPlacement ? placement.offset : Vector2.zero;
+                    dragScale = validPlacement ? placement.scale : 1f;
                     dragControl = control;
-                    dragChanged = false;
+                    GUIUtility.keyboardControl = 0;
                     GUIUtility.hotControl = control;
                 }
                 Repaint();
@@ -645,15 +653,9 @@ namespace DeadlyJenga.DevTools.Editor
         {
             if (dragId == null) return;
             if (GUIUtility.hotControl == dragControl) GUIUtility.hotControl = 0;
-            if (commit && dragChanged)
-            {
-                undo.Push(dragDraft);
-                redo.Clear();
-            }
-            else if (draft) EditorJsonUtility.FromJsonOverwrite(dragDraft, draft);
+            string id = dragId;
             dragId = null;
-            dragDraft = null;
-            UpdateUnsaved();
+            if (commit && dragOffset != dragOriginal) SetPlacement(id, dragOffset, dragScale);
             dirty = true;
             Repaint();
         }
@@ -738,13 +740,17 @@ namespace DeadlyJenga.DevTools.Editor
         void DrawSelection(Rect viewport)
         {
             string selectedId = Catalog[selected].id;
+            if (selectionBounds.TryGetValue(selectedId, out var extent))
+                DrawBounds(ToGui(viewport, extent), viewport, Selection);
             foreach (var hit in hitRegions)
             {
                 if (hit.id != selectedId) continue;
                 var box = ToGui(viewport, hit.area);
-                DrawBounds(box, viewport, Selection);
                 if (hit.field != null)
+                {
+                    DrawBounds(box, viewport, Selection);
                     EditorGUIUtility.AddCursorRect(box, MouseCursor.Link);
+                }
                 else if (Catalog[selected].CanMove)
                     EditorGUIUtility.AddCursorRect(box, MouseCursor.MoveArrow);
             }
@@ -794,10 +800,10 @@ namespace DeadlyJenga.DevTools.Editor
                 if (combined)
                 {
                     foreach (var entry in Catalog.Where(entry => entry.Ready).OrderBy(entry => LayerOrder(entry.id)))
-                        AddWidget(canvas, entry.id, "together");
+                        AddWidget(canvas, entry.id, StageScenario);
                 }
                 else
-                    AddWidget(canvas, Catalog[selected].id, sampleOverride ?? Catalog[selected].cases[scenario].ToLowerInvariant().Replace(' ', '-'));
+                    AddWidget(canvas, Catalog[selected].id, StageScenario);
                 root.SetActive(true);
             }
             catch (Exception error)
@@ -824,7 +830,8 @@ namespace DeadlyJenga.DevTools.Editor
             var group = HudStudioLayout.Container(previewRoot, id);
             widgetGroups.Add(id, group);
             var placement = draft.Find(id);
-            if (placement != null && Catalog.Any(entry => entry.id == id && entry.CanMove) && draft.ValidationError() == null)
+            if (dragId == id) HudStudioLayout.Apply(group, dragOffset, dragScale);
+            else if (HudStudioLayoutProfile.IsValidPlacement(placement))
                 HudStudioLayout.Apply(group, placement.offset, placement.scale);
             var tick = id switch
             {
@@ -866,8 +873,9 @@ namespace DeadlyJenga.DevTools.Editor
         {
             bounds.Clear();
             hitRegions.Clear();
+            selectionBounds.Clear();
             var corners = new Vector3[4];
-            foreach (var widget in widgetGroups)
+            foreach (var widget in widgetGroups.OrderBy(item => item.Value.GetSiblingIndex()))
             {
                 Rect? extent = null;
                 var fields = new List<(string id, Rect area, string field)>();
@@ -891,10 +899,11 @@ namespace DeadlyJenga.DevTools.Editor
                         Mathf.Max(extent.Value.yMax, box.yMax)) : box;
                     if (widget.Key == "disaster-warning" && graphic.name is "Illustration" or "Warning title")
                         fields.Add((widget.Key, box, graphic.name));
+                    else hitRegions.Add((widget.Key, box, null));
                 }
                 if (extent.HasValue)
                 {
-                    hitRegions.Add((widget.Key, extent.Value, null));
+                    selectionBounds.Add(widget.Key, extent.Value);
                     hitRegions.AddRange(fields);
                 }
             }
@@ -909,6 +918,7 @@ namespace DeadlyJenga.DevTools.Editor
             bounds.Clear();
             hitRegions.Clear();
             widgetGroups.Clear();
+            selectionBounds.Clear();
         }
 
         internal void ConfigureForTest(string id, string state, bool vr = false)
@@ -922,6 +932,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         internal void ConfigureCombinedForTest() { Trigger(true); playing = false; }
+        internal string PresentedWarningVariantForTest => HudStudioMatchPreview.WarningVariant(StageScenario);
         internal void LoadProfileForTest(HudStudioLayoutProfile profile) => UseProfile(profile);
         internal void ConfigureLayoutForTest(Vector2 offset, float scale) => SetPlacement(Catalog[selected].id, offset, scale);
         internal void ConfigureWarningForTest(string scenario, string title, Texture2D image) =>
