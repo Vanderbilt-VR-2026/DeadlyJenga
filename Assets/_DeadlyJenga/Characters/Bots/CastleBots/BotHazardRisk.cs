@@ -54,6 +54,8 @@ namespace DeadlyJenga.CastleBots
             {
                 if(supportForecast==null)return 0;
                 float wetDepth=supportForecast.SupportContactDepth(collider,frame,warningSeconds);
+                if(supportForecast is IWaveBearingSupportForecast bearing)
+                    wetDepth=Mathf.Max(wetDepth,bearing.BearingContactDepth(collider,frame,warningSeconds)*.5f);
                 return wetDepth>.02f ? 1+wetDepth*.5f : 0;
             }
             public float Risk(Vector3 point)

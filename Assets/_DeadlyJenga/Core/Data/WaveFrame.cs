@@ -28,6 +28,11 @@ namespace DeadlyJenga.Core
         // A zero horizon samples current contact only.
         float SupportContactDepth(Collider support, WaveFrame wave, float horizonSeconds);
     }
+    public interface IWaveBearingSupportForecast : IWaveSupportForecast
+    {
+        // Contact depth on a nearby dynamic piece carrying this support.
+        float BearingContactDepth(Collider support, WaveFrame wave, float horizonSeconds);
+    }
     public interface IWorldAuthority { bool HasWorldAuthority { get; } }
     public interface IHazardMotion { Vector3 HazardVelocity { get; } }
     public interface IWaterResistance { float WaterResistance { get; } }

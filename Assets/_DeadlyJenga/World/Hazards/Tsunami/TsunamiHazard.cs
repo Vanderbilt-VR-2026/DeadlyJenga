@@ -5,9 +5,10 @@ using DeadlyJenga.Core;
 
 namespace DeadlyJenga.World.Hazards
 {
-    public sealed class TsunamiHazard : MapHazard, IWaveState, IWavePeakProfile, IWaveSupportForecast, IWaveTuning, IDemoHazard
+    public sealed class TsunamiHazard : MapHazard, IWaveState, IWavePeakProfile, IWaveBearingSupportForecast, IWaveTuning, IDemoHazard
     {
         static readonly ProfilerMarker DJTsunamiMarker = new ProfilerMarker("DJ.Tsunami");
+        static readonly ProfilerMarker BearingForecastMarker = new("DJ.Tsunami.BearingForecast");
         [Header("Shape (metres)")]
         [Min(.1f)] public float height = 22;
         [Min(1)] public float depth = 28;
@@ -328,6 +329,41 @@ namespace DeadlyJenga.World.Hazards
                 var sample = bounds.center;
                 return ContactSurface(support, bounds, next, along - advance, lateral, ref sample);
             }
+        }
+
+        public float BearingContactDepth(Collider support, WaveFrame wave, float horizonSeconds)
+        {
+            if (!affectBlocks || !wave.active || !support || !support.enabled || !support.attachedRigidbody ||
+                support.attachedRigidbody.isKinematic || support.gameObject.layer != Layers.Block) return 0;
+            var bounds = support.bounds;
+            var offset = bounds.center - wave.center;
+            float travel = Mathf.Max(0, Mathf.Min(wave.remaining, horizonSeconds) * wave.speed);
+            float along = Vector3.Dot(offset, direction);
+            float alongReach = Vector3.Dot(bounds.extents, alongExtents) + wave.depth * .5f + .4f;
+            if (along < -alongReach || along - travel > alongReach ||
+                Mathf.Abs(Vector3.Dot(offset, across)) > Vector3.Dot(bounds.extents, acrossExtents) + wave.width * .5f + .4f) return 0;
+
+            using var measurement = BearingForecastMarker.Auto();
+            float highest = 0;
+            Collider previous = null;
+            for (int i = 0; i < 5; i++)
+            {
+                var point = new Vector3(bounds.center.x, bounds.min.y - .03f, bounds.center.z);
+                if (i < 4)
+                {
+                    point.x += (i < 2 ? -.65f : .65f) * bounds.extents.x;
+                    point.z += (i % 2 == 0 ? -.65f : .65f) * bounds.extents.z;
+                }
+                // Check the sampled underside belongs to this shape, including when the block tilts.
+                if (!support.Raycast(new Ray(point, Vector3.up), out var underside, .37f) ||
+                    !Physics.Raycast(underside.point - .015f * Vector3.up, Vector3.down, out var hit, .35f,
+                        1 << Layers.Block, QueryTriggerInteraction.Ignore) ||
+                    hit.collider == previous || !hit.rigidbody || hit.rigidbody == support.attachedRigidbody ||
+                    hit.rigidbody.isKinematic || hit.normal.y < .6f) continue;
+                previous = hit.collider;
+                highest = Mathf.Max(highest, SupportContactDepth(hit.collider, wave, horizonSeconds));
+            }
+            return highest;
         }
 
         static float SurfaceHeight(WaveFrame wave, float along, float lateral)

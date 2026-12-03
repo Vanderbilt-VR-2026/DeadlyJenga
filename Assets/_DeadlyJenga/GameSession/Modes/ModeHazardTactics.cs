@@ -105,6 +105,8 @@ namespace DeadlyJenga.Modes
                     continue;
                 }
                 float depth=forecast.SupportContactDepth(collider,wave,WaveLead(wave));
+                if(forecast is IWaveBearingSupportForecast bearing)
+                    depth=Mathf.Max(depth,bearing.BearingContactDepth(collider,wave,WaveLead(wave))*.5f);
                 if(depth>.02f)risk+=3+depth*.5f;
             }
             if(cache!=null)cache[collider]=risk;

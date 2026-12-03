@@ -108,7 +108,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetString(Key+"Request",JsonUtility.ToJson(input));SessionState.SetBool(Key,true);
             File.WriteAllText(Report,"Actual Game scene, ordinary bot motors and authoritative outcomes. Per-mode maps; Mystery uses the KOTH map because no dedicated Mystery map is shipped. Controlled initial setups are described per fixture below. Subsequent movement, interactions, damage, claims, infection conversions and scoring use ordinary gameplay. Disasters disabled to isolate objectives.\n");
             File.WriteAllText(Csv,"mode,time,id,objective,action,state,x,y,z,health,role,travel,idle,tripX,tripY,tripZ,goalX,goalY,goalZ,debug,routeChange,combat,combatReason,punchAttempts,punchAccepted,punchWithheld,grounded,standingBlock,supportVx,supportVy,supportVz,motorVx,motorVy,motorVz,submersion,pushObserved\n");
-            if(input.waveSupportTrace)File.WriteAllText(WaveSupportTrace,"time,actor,action,support,centerDepth,shapeDepth,forecast8s,supportSpeed,underlyingBody,underlyingShapeDepth,underlyingSpeed,survivorSubmersion\n");
+            if(input.waveSupportTrace)File.WriteAllText(WaveSupportTrace,"time,actor,action,support,centerDepth,shapeDepth,forecast8s,supportSpeed,underlyingBody,underlyingShapeDepth,underlyingSpeed,survivorSubmersion,bearingContact,bearingForecast8s\n");
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));EditorApplication.EnterPlaymode();
         }
         static void Tick()
@@ -519,9 +519,11 @@ namespace DeadlyJenga.DevTools.Editor
                 float depth=forecast.SupportContactDepth(collider,wave,0);
                 float horizon=forecast.SupportContactDepth(collider,wave,8);
                 var under=FindWetSupportBelow(body,bounds,wave,forecast,out float underDepth);
+                var bearing=forecast as IWaveBearingSupportForecast;
                 writer.WriteLine(string.Join(",",F(Time.time-began),bot.GetComponent<IModeActor>().ActorId,bot.CurrentAction,
                     BlockOrdinal(body),F(center),F(depth),F(horizon),F(body.GetPointVelocity(bot.transform.position).magnitude),
-                    BlockOrdinal(under),F(underDepth),F(under?under.linearVelocity.magnitude:0),F(Submersion(bot.Motor.Capsule.bounds))));
+                    BlockOrdinal(under),F(underDepth),F(under?under.linearVelocity.magnitude:0),F(Submersion(bot.Motor.Capsule.bounds)),
+                    F(bearing?.BearingContactDepth(collider,wave,0)??0),F(bearing?.BearingContactDepth(collider,wave,8)??0)));
             }
         }
 
