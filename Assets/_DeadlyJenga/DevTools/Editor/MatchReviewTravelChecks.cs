@@ -43,18 +43,24 @@ namespace DeadlyJenga.DevTools.Editor
                 if(!SessionState.GetBool(Key,false))return;
                 if(state==PlayModeStateChange.EnteredPlayMode)
                 {
+                    SessionState.SetBool(Key+"Entered",true);
                     failures=errors=0;Application.logMessageReceived+=Log;
                     EditorApplication.delayCall+=()=>{var go=new GameObject("Health and lobby checks");Object.DontDestroyOnLoad(go);go.AddComponent<MatchReviewTravelCheckDriver>().StartCoroutine(Guard());};
                 }
                 if(state==PlayModeStateChange.EnteredEditMode)
                 {
-                    Time.timeScale=1;Application.logMessageReceived-=Log;SessionState.SetBool(Key,false);AssetDatabase.AllowAutoRefresh();EditorApplication.UnlockReloadAssemblies();
+                    bool warm = SessionState.GetBool(Key+"Warm",false);
+                    // The collaboration package can cancel and retry the request while it finishes importing.
+                    if (warm && !SessionState.GetBool(Key+"Entered",false)) return;
+                    Time.timeScale=1;Application.logMessageReceived-=Log;SessionState.SetBool(Key,false);
+                    if (!warm) { AssetDatabase.AllowAutoRefresh(); EditorApplication.UnlockReloadAssemblies(); }
                     var original=SessionState.GetString(Key+"Scene","");if(File.Exists(original))EditorSceneManager.OpenScene(original);
                     if(SessionState.GetBool(Key+"Board",false)||SessionState.GetBool(Key+"TimeSlip",false))
                     {
                         SessionState.SetBool(Key+"Board",false);
                         SessionState.SetBool(Key+"TimeSlip",false);
-                        int exit = failures == 0 && errors == 0 ? 0 : 2;
+                        bool completed = !warm || SessionState.GetBool(Key+"Completed",false);
+                        int exit = completed && failures == 0 && errors == 0 ? 0 : 2;
                         if (!string.IsNullOrEmpty(SessionState.GetString("DJWarm.id", "")))
                         {
                             Directory.CreateDirectory("Logs/Warm");
@@ -71,7 +77,11 @@ namespace DeadlyJenga.DevTools.Editor
             if(EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Stop Play Mode before this check.");
             File.WriteAllText(Report,"Development review, footprints and lobby travel integration\n");
             SessionState.SetString(Key+"Scene",SceneManager.GetActiveScene().path);SessionState.SetBool(Key,true);
-            EditorApplication.LockReloadAssemblies();AssetDatabase.DisallowAutoRefresh();
+            bool warm = !string.IsNullOrEmpty(SessionState.GetString("DJWarm.id",""));
+            SessionState.SetBool(Key+"Warm",warm);
+            SessionState.SetBool(Key+"Entered",false);
+            SessionState.SetBool(Key+"Completed",false);
+            if (!warm) { EditorApplication.LockReloadAssemblies(); AssetDatabase.DisallowAutoRefresh(); }
             MatchSetup.FromLobby=false;MatchSetup.StartLocalSession=false;MatchSetup.ModeId="demo";MatchSetup.MapId="castle";
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));EditorApplication.EnterPlaymode();
         }
@@ -111,6 +121,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(!next)break;yield return value;
             }
             File.AppendAllText(Report,$"COMPLETE failures={failures}; errors={errors}. Headset visibility and comfort remain unverified.\n");
+            SessionState.SetBool(Key+"Completed",true);
             EditorApplication.ExitPlaymode();
         }
         static IEnumerator Until(Func<bool> predicate,string label,float timeout=40)
