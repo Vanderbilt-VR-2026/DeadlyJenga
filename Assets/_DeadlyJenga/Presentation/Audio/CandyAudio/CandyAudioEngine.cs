@@ -9,6 +9,7 @@ namespace DeadlyJenga.CandyAudio
         public static CandyAudioEngine Instance {get;private set;}
 #if UNITY_EDITOR
         public static event System.Action<CandySound,AudioClip> SoundPlayed;
+        public static event System.Action<int,CandySound,AudioClip> OneShotPlayed;
 #endif
         public static float WaveImmersion {get;set;}
         public CandyAudioBank bank;
@@ -33,7 +34,7 @@ namespace DeadlyJenga.CandyAudio
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics(){Instance=null;WaveImmersion=0;
 #if UNITY_EDITOR
-            SoundPlayed=null;
+            SoundPlayed=null; OneShotPlayed=null;
 #endif
         }
         public void Configure(CandyAudioBank value){bank=value;Rebuild();}
@@ -123,6 +124,7 @@ namespace DeadlyJenga.CandyAudio
             if(feedback&&local&&free.source.volume>0)MakeRoomForFeedback();
 #if UNITY_EDITOR
             SoundPlayed?.Invoke(cue.sound,free.source.clip);
+            OneShotPlayed?.Invoke(owner,cue.sound,free.source.clip);
 #endif
             Played++;
             return true;

@@ -248,9 +248,12 @@ namespace DeadlyJenga.DevTools.Editor
             int hurtFrame=-1,hurtPlays=0;
             string hurtClip=null;
             var heavyHurt=CandySignatureSounds.Id("suite/body_hurt-heavy");
-            void OnSound(CandySound sound,AudioClip clip)
+            var victimAudio=bot.GetComponent<CandyPlayerAudio>();
+            if(!victimAudio)throw new InvalidOperationException("Victim audio emitter missing.");
+            int victimSoundOwner=victimAudio.GetInstanceID();
+            void OnSound(int owner,CandySound sound,AudioClip clip)
             {
-                if(sound!=heavyHurt || !clip)return;
+                if(owner!=victimSoundOwner || sound!=heavyHurt || !clip)return;
                 hurtFrame=Time.frameCount;
                 hurtClip=clip.name;
                 hurtPlays++;
@@ -316,7 +319,7 @@ namespace DeadlyJenga.DevTools.Editor
                 int visibleMarkers=0,peakMarkers=readyMarkers;
                 bool reusedHit=false;
                 int impactFrame=Time.frameCount;
-                CandyAudioEngine.SoundPlayed+=OnSound;
+                CandyAudioEngine.OneShotPlayed+=OnSound;
                 bool accepted=session.Modes.RequestPunch(striker.gameObject,origin,direction,4);
                 File.AppendAllText(report,$"Punch accepted={accepted} damageEvents={hits} impactFrame={impactFrame} hitBody={startingBody.name} botBodyRenderer={body.name} graphicsDevice={SystemInfo.graphicsDeviceType}\n");
                 if(!accepted || hits!=1)
@@ -387,7 +390,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             finally
             {
-                CandyAudioEngine.SoundPlayed-=OnSound;
+                CandyAudioEngine.OneShotPlayed-=OnSound;
                 GameEvents.Damaged-=OnDamage;
                 GameEvents.Eliminated-=OnDeath;
                 GameEvents.BodyBurst-=OnBurst;
