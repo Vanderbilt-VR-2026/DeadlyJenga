@@ -22,6 +22,7 @@ namespace DeadlyJenga.Presentation
         CandyRoundCountdown countdown;
         CandyRoundBanner roundBanner;
         CandySpectatorCard spectatorCard;
+        CandyRoleCard roleCard;
         Text activeDisasters;
         readonly System.Collections.Generic.List<string> disasterLabels=new(4);
         readonly System.Text.StringBuilder disasterCopy=new();
@@ -73,6 +74,7 @@ namespace DeadlyJenga.Presentation
             countdown=new CandyRoundCountdown(root);
             roundBanner=new CandyRoundBanner(root);
             spectatorCard=new CandySpectatorCard(root,scorePortraits);
+            roleCard=new CandyRoleCard(root);
             activeDisasters=CandyHudCards.Create(root,"Active disasters",new Vector2(0,233),new Vector2(440,42),18,TextAnchor.MiddleCenter);
             CandyHudCards.Tint(activeDisasters,CandyHudVisuals.Peach,.3f);
             activeDisasters.color=new Color(1,.91f,.78f);
@@ -309,6 +311,7 @@ namespace DeadlyJenga.Presentation
                 return;
             }
             spectatorCard.Update(match,spectator,false,vr);
+            roleCard.Update(session,canvas.enabled&&!Expanded,vr);
             if (!Expanded || !canvas.enabled) podium?.Hide();
             else podium?.Draw();
             UpdateRoundIntro(match,canvas.enabled&&!Expanded);
