@@ -149,7 +149,7 @@ namespace DeadlyJenga.CandyPlayers
         {
             public readonly List<Vector3> positions = new(), normals = new(), vertices = new(), mergedNormals = new();
             public readonly List<Vector2> uv = new(), mergedUv = new();
-            public readonly List<BoneWeight> skin = new();
+            public readonly List<BoneWeight> weights = new(), skin = new();
             public readonly List<int> counts = new(), indices = new(), triangles = new();
             public readonly Dictionary<(Vector3Int, int, int, int, int, int, int), int> groups = new();
             public int[] mapping = System.Array.Empty<int>();
@@ -164,8 +164,9 @@ namespace DeadlyJenga.CandyPlayers
             var work = meshWorkspace ??= new MeshWorkspace();
             var positions = work.positions; var normals = work.normals; var uv = work.uv;
             source.GetVertices(positions); source.GetNormals(normals); source.GetUVs(0, uv);
-            var weights = source.boneWeights;
-            if (weights.Length != positions.Count || normals.Count != positions.Count || uv.Count != positions.Count) return source;
+            var weights = work.weights;
+            source.GetBoneWeights(weights);
+            if (weights.Count != positions.Count || normals.Count != positions.Count || uv.Count != positions.Count) return source;
             float size = level == 1 ? .009f : .022f;
             var groups = work.groups; var vertices = work.vertices; var ns = work.mergedNormals;
             var tex = work.mergedUv; var skin = work.skin; var counts = work.counts;

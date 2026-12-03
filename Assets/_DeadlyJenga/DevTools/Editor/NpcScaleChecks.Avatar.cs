@@ -50,6 +50,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if (serviced != rigs.Length || rigs.Where((r,i) =>
                         r.bodyRenderer == original[i] || r.bodyRenderer.sharedMesh.vertexCount >= original[i].sharedMesh.vertexCount).Any())
                     throw new InvalidOperationException("Distant avatars did not select reduced meshes.");
+                CheckReducedSkin(rigs[0].bodyRenderer);
                 var near = new GameObject("Near second observer").AddComponent<Camera>();
                 try
                 {
@@ -75,6 +76,34 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 UnityEngine.Object.DestroyImmediate(observer.gameObject);
                 foreach (var other in others) if (other) other.enabled = true;
+            }
+        }
+
+        static void CheckReducedSkin(SkinnedMeshRenderer renderer)
+        {
+            var weights = renderer.sharedMesh.boneWeights;
+            if (weights.Length != renderer.sharedMesh.vertexCount || weights.Length == 0)
+                throw new InvalidOperationException("Reduced body lost skin weights.");
+            int vertex = Array.FindIndex(weights, w => w.weight0 > .9f);
+            if (vertex < 0) throw new InvalidOperationException("No dominant bone for the deformation witness.");
+            var bone = renderer.bones[weights[vertex].boneIndex0];
+            var original = bone.localPosition;
+            var baked = new Mesh();
+            try
+            {
+                renderer.BakeMesh(baked);
+                var before = baked.vertices[vertex];
+                bone.localPosition += Vector3.right * .1f;
+                renderer.BakeMesh(baked);
+                float displacement = Vector3.Distance(before, baked.vertices[vertex]);
+                if (!(displacement > .001f && displacement < 10))
+                    throw new InvalidOperationException("Reduced body failed its bone displacement check: " + displacement);
+                File.AppendAllText(Report, $"PASS Reduced body vertex {vertex} followed bone {bone.name}, local displacement {displacement:F4}.\n");
+            }
+            finally
+            {
+                bone.localPosition = original;
+                UnityEngine.Object.DestroyImmediate(baked);
             }
         }
 
