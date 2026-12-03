@@ -366,17 +366,24 @@ namespace DeadlyJenga.CastleBots
                 }
                 if(checkingSecondLeg)return;
             }
-            // Resume past rejected high-ranked landings on subsequent ticks; all checks share the frame budget.
-            for (int work = 0; work < 4 && disasterLandingCursor < candidates.Count; work++)
+            // Do not spend a physics edge on a support already rejected by its motion or exposure.
+            int scanLimit = towardRefuge.sqrMagnitude > .5f ? 12 : 4;
+            for (int inspected = 0, checkedLinks = 0;
+                inspected < scanLimit && checkedLinks < 4 && disasterLandingCursor < candidates.Count; inspected++)
             {
-                if (!BotPlanningBudget.TryEdge(owner, population)) break;
                 var candidate = candidates[disasterLandingCursor++];
-                if (!candidate.surface) continue;
+                if (!StableLanding(candidate)) continue;
                 Vector3 point = candidate.Point;
                 float risk = LandingExposure(candidate);
                 bool lower=risk<exposure-.15f;
                 if (!lower && (!checkingFootholds || hasGoal || risk>exposure+.01f || (point-feet).sqrMagnitude<.64f)) continue;
-                if (!StableLanding(candidate) || !CastleBotNavigation.Landing(Motor, point, out var top) || !candidate.Matches(top)) continue;
+                if (!BotPlanningBudget.TryEdge(owner, population))
+                {
+                    disasterLandingCursor--;
+                    break;
+                }
+                checkedLinks++;
+                if (!CastleBotNavigation.Landing(Motor, point, out var top) || !candidate.Matches(top)) continue;
                 if (!RouteHazardAcceptable(feet,top.point) ||
                     !CastleBotNavigation.TryLink(Motor, feet, top.point, out var route, out float speed))
                 {
