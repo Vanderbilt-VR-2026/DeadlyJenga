@@ -190,6 +190,16 @@ namespace DeadlyJenga.DevTools.Editor
                 anchor=f;
             }
             WriteFrames(path,anchor,$"{label}: largest main-thread allocation ({peak:F0} bytes) in profiler frames {firstFrame} through {lastFrame}");
+            using var window = new StreamWriter(Path.ChangeExtension(path, ".frames.txt"));
+            var locations = new Dictionary<ulong, string>();
+            var stack = new List<ulong>();
+            for (int frame = firstFrame; frame <= lastFrame; frame++)
+            {
+                using var raw = ProfilerDriver.GetRawFrameDataView(frame, 0);
+                if (raw == null || !raw.valid) throw new InvalidOperationException($"Missing allocation samples for frame {frame}.");
+                window.WriteLine($"Main-thread allocation sites for profiler frame {frame}, relative to peak {frame-anchor}:");
+                WriteAllocationSites(raw, window, stack, locations);
+            }
         }
 
         public void Stop()
@@ -240,17 +250,16 @@ namespace DeadlyJenga.DevTools.Editor
                     writer.WriteLine($"Profiler frame={f} relative={f-anchor} thread={raw.threadName} wall={tree.frameTimeMs:F3}ms");
                     WriteAllocationNodes(tree,writer,children,stack);
                     if (!profileCpu && thread == 0 && f == anchor)
-                        WriteAllocationSites(raw, writer, stack);
+                        WriteAllocationSites(raw, writer, stack, new Dictionary<ulong, string>());
                     if(cpuThread)WriteCpuNodes(tree,writer,children);
                 }
             }
         }
 
-        static void WriteAllocationSites(RawFrameDataView raw, StreamWriter writer, List<ulong> stack)
+        static void WriteAllocationSites(RawFrameDataView raw, StreamWriter writer, List<ulong> stack, Dictionary<ulong, string> locations)
         {
             int marker = raw.GetMarkerId("GC.Alloc");
             var sites = new Dictionary<string, (long bytes, int allocations)>();
-            var locations = new Dictionary<ulong, string>();
             var callers = new Dictionary<(string site, string caller, string parent), (long bytes, int allocations)>();
             long total = 0;
             for (int i = 0; i < raw.sampleCount; i++)

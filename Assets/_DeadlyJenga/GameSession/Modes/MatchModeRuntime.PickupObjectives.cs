@@ -97,6 +97,7 @@ namespace DeadlyJenga.Modes
         sealed partial class MatchBotFacts
         {
             readonly List<(EquipmentPickup pickup,float value)> candidates=new List<(EquipmentPickup,float)>(5);
+            readonly EquipmentState pickupEquipment = new EquipmentState();
             readonly List<BotObjective> pickupHostiles=new List<BotObjective>(24);
 
             (float range,bool tight,float seen) PickupContext(BotDirectorActor actor,MatchPlayerFrame person)
@@ -125,7 +126,9 @@ namespace DeadlyJenga.Modes
                 var person=Sim.Find(actor.id);
                 if(person==null || person.frame.role=="infected" || owner.simulation.CarriesFlag(actor.id) ||
                     actor.body.TryGetComponent<IEnemyActor>(out var enemy) && enemy.IsEnemy)return;
-                var current=owner.EquipmentFor(actor.id);var inventory=current.builtIn?current.activePower:current.kind;if(current.roleIssued)return;
+                owner.ReadEquipment(actor.id, pickupEquipment);
+                if (pickupEquipment.roleIssued) return;
+                var inventory = pickupEquipment.builtIn ? pickupEquipment.activePower : pickupEquipment.kind;
                 if(owner.MysteryActive&&owner.mystery.Role(actor.id)==MysteryRole.Murderer)return;
                 var context=PickupContext(actor,person.frame);
                 owner.botPickupContext[actor.id]=context;
@@ -136,7 +139,7 @@ namespace DeadlyJenga.Modes
                     var delta=pickup.position-actor.position;float distance=delta.magnitude;if(distance>22)continue;
                     if(distance>3&&Vector3.Dot(person.frame.viewRotation*Vector3.forward,delta.normalized)<-.15f)continue;
                     if(owner.MysteryActive&&pickup.kind==EquipmentKind.SheriffHammer&&!owner.mystery.CanRecoverDroppedSheriff(actor.id))continue;
-                    float desire=BotEquipmentValue.ContextualDesire(current,pickup.kind,distance,delta.y,context.range,context.tight);
+                    float desire=BotEquipmentValue.ContextualDesire(pickupEquipment,pickup.kind,distance,delta.y,context.range,context.tight);
                     if(desire<=BotEquipmentValue.SwapMargin||!BotEquipmentValue.Interested(actor.id,pickup.id,desire,distance))continue;
                     if(!VisibleTo(actor.position,pickup.position-Vector3.up*.6f))continue;
                     float utility=desire*.3f+.15f;

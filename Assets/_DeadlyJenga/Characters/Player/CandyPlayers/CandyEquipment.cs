@@ -649,7 +649,7 @@ namespace DeadlyJenga.CandyPlayers
         }
         void Update()
         {
-            if(motor&&motor.externallyDriven){UpdatePower(Equipment);return;}
+            if(motor&&motor.externallyDriven){UpdatePower(ReadEquipment(updateEquipment));return;}
             if(!Local)return;
             bool preferred=PlayerPrefs.GetInt("CandyBlaster.LeftHanded",0)!=0;
             bool effective=motor.IsVR&&HybridXRInput.SingleController?HybridXRInput.SingleControllerLeft:preferred;
