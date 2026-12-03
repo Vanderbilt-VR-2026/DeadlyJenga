@@ -947,6 +947,30 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 Check(sawTrail,"Production shot renders the exported helical bit in flight");
                 Check(sawChips,"Production block impact emits the pooled candy chips");
+                var pack = player.GetComponentsInChildren<Transform>(true).FirstOrDefault(part =>
+                    part.name == "Animated ammunition assembly" && part.GetComponentsInChildren<MeshFilter>()
+                        .Any(filter => filter.sharedMesh && filter.sharedMesh.name == "Needle Drill | Carbon rubber overmold"));
+                Check(pack, "Drill body mounts the new detachable pack on the production feed");
+                var spec = EquipmentSpecifications.Get(kind);
+                deadline = Time.realtimeSinceStartup + Mathf.Max(10f, spec.magazine * (spec.cooldown + .25f) + 4f);
+                while (runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining <= 0 && Time.realtimeSinceStartup < deadline)
+                {
+                    held.RequestEquipmentTrigger(true, pose);
+                    yield return null;
+                }
+                held.RequestEquipmentTrigger(false, pose);
+                bool withdrew = false;
+                Check(runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining > 0, "Empty needle magazine starts battery swap");
+                deadline = Time.realtimeSinceStartup + spec.reloadSeconds + 4;
+                while (runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining > 0 && Time.realtimeSinceStartup < deadline)
+                {
+                    withdrew |= pack && pack.localPosition.magnitude > .08f;
+                    yield return null;
+                }
+                yield return null;
+                Check(withdrew && pack && pack.localPosition.magnitude < .01f &&
+                    runtime.EquipmentFor(runtime.LocalActorId).rounds == spec.magazine,
+                    "Battery withdraws, reseats and restores the needle magazine");
             }
             finally
             {

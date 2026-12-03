@@ -6,6 +6,7 @@ namespace DeadlyJenga.CandyPlayers
 {
     public sealed partial class CandyWeaponVisual
     {
+        static readonly Vector3 DrillBatteryGrip = new Vector3(0, -.29f, .052f);
         const string FeedAssembly = "Animated ammunition assembly";
         Transform feed, pairedFeed, embeddedTarget;
         Transform grenadeMeterOwner;
@@ -308,7 +309,7 @@ namespace DeadlyJenga.CandyPlayers
                 EquipmentKind.StockPistol => StockPistolMagazineGrip,
                 EquipmentKind.Chainsaw => new Vector3(0, .23f, .20f),
                 EquipmentKind.DualUzi => new Vector3(0, -.16f, 0),
-                EquipmentKind.NeedleDrill => new Vector3(0, -.232f, -.095f),
+                EquipmentKind.NeedleDrill => DrillBatteryGrip,
                 EquipmentKind.WristLaser or EquipmentKind.LaserAxe => Vector3.zero,
                 _ => new Vector3(0, -.055f, -.13f)
             };
@@ -585,6 +586,7 @@ namespace DeadlyJenga.CandyPlayers
                 var grip = kind switch
                 {
                     EquipmentKind.CompactSidearm => new Vector3(0, -.215f, -.067f),
+                    EquipmentKind.NeedleDrill => DrillBatteryGrip,
                     EquipmentKind.StockPistol => StockPistolMagazineGrip,
                     _ => Vector3.zero
                 };
