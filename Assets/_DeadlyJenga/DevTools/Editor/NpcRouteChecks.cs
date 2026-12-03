@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -37,7 +38,7 @@ namespace DeadlyJenga.DevTools.Editor
             public string id, mapId, evidence, mapRelativeTo, modeId;
             public bool directClimb, isolateTravel, seedAtSpawn, directedDrop;
             public bool flagCarrier = false;
-            public int seed;
+            public int seed, roofTraverseSide;
             public Waypoint start;
             public Waypoint[] legs;
         }
@@ -301,6 +302,77 @@ namespace DeadlyJenga.DevTools.Editor
             } }));
         }
 
+        public static void RunStormCathedralRoofEgressBatch()
+        {
+            RequireIdleBatch();
+            RunPlan(JsonUtility.ToJson(new Plan { routes = new[] { RoofEgress(1), RoofEgress(-1) } }));
+        }
+
+        static Route RoofEgress(int side) => new Route
+        {
+            id = side > 0 ? "storm-roof-egress-positive" : "storm-roof-egress-negative",
+            mapId = "mode-survival", modeId = "demo", seed = 20261202, seedAtSpawn = true,
+            isolateTravel = true, roofTraverseSide = side,
+            evidence = "The live wave carried the actor off #191 from this roof position. Check dry geometry and ordinary motor arrival on a different body on each lateral side of the observed wave heading.",
+            start = StormLanding("Central roof before transport", "Wall_Course19_Block191", -4.063f, 40, -7.145f, 8),
+            legs = new[] { new Waypoint { region = "Surveyed lateral support", radius = .35f, verticalTolerance = .12f, seconds = 15 } }
+        };
+
+        static bool ResolveRoofEgress(Waypoint destination)
+        {
+            var motor = bot.Motor;
+            var start = motor.transform.position;
+            var startBody = motor.StandingBody;
+            if (!startBody) throw new InvalidOperationException("Stable roof start has no physical body.");
+            var lateral = Vector3.Cross(Vector3.up, new Vector3(-.8013f, 0, -.5983f)).normalized * current.roofTraverseSide;
+            float maximumDrop = CastleBotNavigation.MaximumDrop(motor, true);
+            float lift = Mathf.Max(motor.climbSpeed * motor.climbGripSeconds, motor.jumpHeight + motor.vaultMaxRise);
+            const float spacing = .5f;
+            const float range = 7;
+            const int halfWidth = (int)(range / spacing);
+            var hits = new RaycastHit[32];
+            var bodies = new HashSet<Rigidbody>();
+            var checkedLocations = new HashSet<(Collider, Vector3Int)>();
+            int landings = 0, links = 0, saturated = 0;
+            float best = float.NegativeInfinity;
+            for (int x = -halfWidth; x <= halfWidth; x++)
+            for (int z = -halfWidth; z <= halfWidth; z++)
+            {
+                var offset = new Vector3(x * spacing, 0, z * spacing);
+                float progress = Vector3.Dot(offset, lateral);
+                if (offset.sqrMagnitude > range * range || progress < .75f) continue;
+                int count = Physics.RaycastNonAlloc(start + offset + Vector3.up * lift, Vector3.down, hits,
+                    lift + maximumDrop, TraversalCollision.Mask, QueryTriggerInteraction.Ignore);
+                if (count == hits.Length) saturated++;
+                for (int i = 0; i < count; i++)
+                {
+                    var hit = hits[i];
+                    if (hit.normal.y < .9f || !CastleBotNavigation.Landing(motor, hit.point, out var stance) ||
+                        stance.collider != hit.collider || !checkedLocations.Add((stance.collider, Vector3Int.RoundToInt(stance.point * 20)))) continue;
+                    var support = Climbables.TryGet(stance.collider, out var owner) && owner.Body ? owner.Body : stance.rigidbody;
+                    if (support == startBody) continue;
+                    landings++;
+                    if (!CastleBotNavigation.TryLink(motor, start, stance.point, out var traversal, out _)) continue;
+                    links++;
+                    if (bodies.Add(support))
+                        Log(FormattableString.Invariant($"ROOF-LINK {current.id} route={traversal} point={stance.point:F3} lateralAdvance={progress:F3} body={NameOf(support)}"));
+                    float score = progress - Mathf.Abs(stance.point.y - start.y) * .5f;
+                    if (score <= best) continue;
+                    best = score;
+                    destination.feet = stance.point;
+                    destination.resolvedSupport = stance.collider;
+                    destination.supportPathSuffix = HierarchyPath(stance.collider.transform);
+                    destination.exactSupport = true;
+                }
+            }
+            Log($"ROOF-SURVEY {current.id} landings={landings} traversable={links} distinctBodies={bodies.Count} saturatedRays={saturated} spacing={spacing} range={range} water=absent");
+            if (!destination.resolvedSupport) return false;
+            Log(FormattableString.Invariant($"ROOF-SELECTED {current.id} point={destination.feet:F3} collider={destination.supportPathSuffix} lateralAdvance={Vector3.Dot(destination.feet-start,lateral):F3}"));
+            return true;
+        }
+
+        static string NameOf(Rigidbody body) => body ? HierarchyPath(body.transform) : "static";
+
         static Waypoint StormLanding(string region, string owner, float x, float y, float z, float seconds)
             => new Waypoint { region = region, supportAncestorPrefix = owner, exactSupport = true,
                 feet = new Vector3(x, y, z), radius = .42f, verticalTolerance = .18f, seconds = seconds };
@@ -409,11 +481,16 @@ namespace DeadlyJenga.DevTools.Editor
                     throw new ArgumentException($"Route {route.id} requests flag carrying. This Demo fixture uses normal match rules; exercise actual flag possession in a CTF fixture.");
                 if (route.directedDrop && (route.directClimb || route.legs.Length != 1))
                     throw new ArgumentException($"Route {route.id} needs a single drop under the ordinary bot driver.");
+                bool survey = route.roofTraverseSide != 0;
+                if (survey && (Mathf.Abs(route.roofTraverseSide) != 1 || route.legs.Length != 1 ||
+                    route.directClimb || route.directedDrop || !route.isolateTravel))
+                    throw new ArgumentException($"Route {route.id} needs one lateral survey under the ordinary bot driver.");
                 ValidateWaypoint(route.id, route.start);
                 Waypoint previous = route.start;
                 foreach (var goal in route.legs)
                 {
-                    ValidateWaypoint(route.id, goal);
+                    ValidateWaypoint(route.id, goal, survey);
+                    if (survey) continue;
                     Vector3 separation = goal.feet - previous.feet;
                     var horizontal = new Vector2(separation.x, separation.z);
                     if (horizontal.magnitude <= previous.radius + goal.radius &&
@@ -426,10 +503,10 @@ namespace DeadlyJenga.DevTools.Editor
                 throw new ArgumentException("Route IDs must be unique.");
         }
 
-        static void ValidateWaypoint(string route, Waypoint waypoint)
+        static void ValidateWaypoint(string route, Waypoint waypoint, bool surveyed = false)
         {
             if (waypoint == null || string.IsNullOrWhiteSpace(waypoint.region) ||
-                (string.IsNullOrWhiteSpace(waypoint.supportPathSuffix) && string.IsNullOrWhiteSpace(waypoint.supportNameEnding) &&
+                (!surveyed && string.IsNullOrWhiteSpace(waypoint.supportPathSuffix) && string.IsNullOrWhiteSpace(waypoint.supportNameEnding) &&
                     string.IsNullOrWhiteSpace(waypoint.supportAncestorPrefix)) ||
                 !float.IsFinite(waypoint.feet.x) || !float.IsFinite(waypoint.feet.y) || !float.IsFinite(waypoint.feet.z) ||
                 !(waypoint.radius > 0 && waypoint.verticalTolerance > 0 && waypoint.seconds > StableSeconds && waypoint.seconds <= 120))
@@ -632,6 +709,12 @@ namespace DeadlyJenga.DevTools.Editor
                 return;
             }
             var waypoint = current.legs[legIndex];
+            if (current.roofTraverseSide != 0 && !ResolveRoofEgress(waypoint))
+            {
+                Log($"UNRESOLVED {current.id}: No independent lateral destination passed a native single-link check in the sampled dry geometry.");
+                FinishCase(false, true);
+                return;
+            }
             if (current.directedDrop && !VerifyDrop(current.start, waypoint, out string geometry))
             {
                 UnresolvedDrop(geometry);
