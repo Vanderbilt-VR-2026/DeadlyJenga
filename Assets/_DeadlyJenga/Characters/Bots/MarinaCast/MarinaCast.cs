@@ -11,7 +11,7 @@ namespace DeadlyJenga.Characters
         static readonly string[] Roles = { "Cashier", "Guitar", "Trumpet", "Violin", "Drifter", "Worker", "Janitor" };
         static readonly Vector3[] Marks = {
             new(16.06f,1.91f,4.12f), new(2.95f,.71f,-5.95f), new(4.55f,.71f,-5.95f),
-            new(6.05f,.71f,-5.80f), new(-10.5f,.5f,18.2f), new(14.08f,1.91f,2.65f), new(-3.6f,1.86f,.4f)
+            new(6.05f,.71f,-5.80f), new(-10.09f,1.07f,14.85f), new(14.08f,1.91f,2.65f), new(-3.6f,1.86f,.4f)
         };
         [System.Serializable] sealed class Finish { public string name; public float r,g,b,metal,smooth; }
         [System.Serializable] sealed class Palette { public Finish[] entries; }

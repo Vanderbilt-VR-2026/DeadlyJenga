@@ -348,7 +348,7 @@ namespace DeadlyJenga.CandyArt.Marina
                     MarinaFinish.CarvedWood => "Carving",
                     _ => null
                 };
-                if (scan != null && entry.Key != MarinaFinish.CarvedWood)
+                if (entry.Key is MarinaFinish.Stone or MarinaFinish.Wood or MarinaFinish.DarkWood)
                 {
                     // Project in map metres so adjacent planks and slabs have a consistent grain scale.
                     float scale = entry.Key == MarinaFinish.Stone ? .5f / 1.55f : .62f;

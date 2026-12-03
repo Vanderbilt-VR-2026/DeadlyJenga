@@ -185,18 +185,29 @@ namespace DeadlyJenga.DevTools.Editor
                         Check(Mathf.Abs(band.clip.length-14.62f)<.06f,"Supplied song duration");
                         CastView(new Vector3(3.3f,2.3f,-2.1f),new Vector3(5,1.65f,-6.45f),"mariachi-performance.png");
                     }
-                    if (SessionState.GetBool(Key+"Resort",false) && song && nextPhase<phases.Length &&
-                        players[2].IsPlaying("Perform") && players[2]["Perform"].normalizedTime>=phases[nextPhase])
+                    if (SessionState.GetBool(Key+"Resort",false) && song && nextPhase==0 &&
+                        players[2].IsPlaying("Perform") && players[2]["Perform"].weight>.95f)
                     {
+                        // Sample the active imported animation at fixed phases. Synchronous readback
+                        // can take longer than a musical beat on a heavily loaded editor.
                         foreach (int index in new[]{1,2,3})
                         {
                             var actor=actors[index];
                             var focus=actor.position+Vector3.up*1.28f;
-                            var eye=focus+actor.forward*2.15f+actor.right*(nextPhase<2 ? .58f : -.78f)+Vector3.up*.14f;
-                            Capture(eye,focus,46,roles[index]+"-"+Mathf.RoundToInt(phases[nextPhase]*100)+".png",960,600);
+                            var player=players[index];
+                            var state=player["Perform"];
+                            float savedTime=state.time;
+                            foreach (float phase in phases)
+                            {
+                                state.normalizedTime=phase;
+                                player.Sample();
+                                var eye=focus+actor.forward*2.15f+actor.right*(phase<.6f ? .58f : -.78f)+Vector3.up*.14f;
+                                Capture(eye,focus,46,roles[index]+"-"+Mathf.RoundToInt(phase*100)+".png",960,600);
+                            }
+                            state.time=savedTime;
+                            player.Sample();
                         }
-                        Log($"Live performance sample {nextPhase+1}: {players[2]["Perform"].normalizedTime:F3} loops");
-                        nextPhase++;
+                        nextPhase=phases.Length;
                     }
                     if(song && players[2].IsPlaying("Carry"))resumed=true;
                     mopped|=players[6].IsPlaying("Perform");rolled|=players[6].IsPlaying("Carry");
@@ -210,7 +221,7 @@ namespace DeadlyJenga.DevTools.Editor
                 foreach(int index in new[]{4,6})
                 {
                     var actor=actors[index];var at=lobby.transform.InverseTransformPoint(actor.position);
-                    var eye=at+lobby.transform.InverseTransformDirection(actor.forward)*3.5f+Vector3.up*1.65f;
+                    var eye=at+lobby.transform.InverseTransformDirection(actor.forward)*(index==4 ? 2.7f : 3.5f)+Vector3.up*(index==4 ? 1.85f : 1.65f);
                     CastView(eye,at+Vector3.up*.82f,roles[index]+".png");
                 }
                 if (SessionState.GetBool(Key+"Resort",false))
