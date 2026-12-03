@@ -151,6 +151,11 @@ namespace DeadlyJenga.CastleBots
             if(avatar&&avatar.Rig)avatar.Rig.gameObject.SetActive(true);
             if(respawn)Respawns++;nextPlan=Time.time+.2f+(Seed%1)*.2f;progressAt=Time.time;progressPosition=transform.position;Intent="Finding footing";
         }
+        void Awake()
+        {
+            poseEmotes=CastleBotEmoteRegistry.GetOrAttach(gameObject);
+        }
+
         void Update()
         {
             if(!Motor||!Population||Population.Session==null)return;
@@ -193,7 +198,7 @@ namespace DeadlyJenga.CastleBots
             // Cosmetic social gesture; the shared rig still drives vault contact hands.
             if(Time.time<waitUntil&&Personality.goofiness>.5f&&!Motor.Vaulting)
             {frame.left.position=frame.head+transform.right*(-.2f*frame.scale)+Vector3.up*.08f*frame.scale;frame.left.rotation=transform.rotation*Quaternion.Euler(-65,0,0);}
-            if(!poseEmotes)poseEmotes=GetComponent<CastleBotEmotes>();
+            if(!poseEmotes)poseEmotes=CastleBotEmoteRegistry.GetOrAttach(gameObject);
             avatar.Rig.BeginPoseComposition();
             try
             {

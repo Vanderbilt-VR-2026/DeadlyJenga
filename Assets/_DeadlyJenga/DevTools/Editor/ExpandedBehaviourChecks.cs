@@ -35,6 +35,21 @@ namespace DeadlyJenga.DevTools.Editor
                 var open=CandyHandSkeleton.Rest(side==0);var curled=CandyHandSkeleton.Rest(side==0,level*.25f);float worst=0;
                 for(int f=0;f<5;f++)for(int j=0;j<3;j++)worst=Mathf.Max(worst,Mathf.Abs(Vector3.Distance(open.Joint(f*4+j),open.Joint(f*4+j+1))-Vector3.Distance(curled.Joint(f*4+j),curled.Joint(f*4+j+1))));check(worst<.003f,"Finger lengths survive curl, side="+side+" curl="+level);
             }
+            foreach (bool authored in new[] { false, true })
+            {
+                var actor = new GameObject("Bot emote activation check");
+                try
+                {
+                    actor.SetActive(false);
+                    var original = authored ? actor.AddComponent<CastleBotEmotes>() : null;
+                    actor.AddComponent<CastleBotBrain>();
+                    actor.SetActive(true);
+                    var components = actor.GetComponents<CastleBotEmotes>();
+                    check(components.Length == 1 && (!authored || components[0] == original),
+                        authored ? "Activation preserves the authored bot emotes" : "A new bot has emotes on its first active frame");
+                }
+                finally { Object.Destroy(actor); }
+            }
             check(Enum.GetValues(typeof(CastleBotEmotes.Emote)).Length>=58,"At least fifty additional named bot reactions");
             var rules=ModeSimulation.Defaults(GameModeKind.Demo);rules.countdownSeconds=0;rules.healthEnabled=true;rules.deathEnabled=false;rules.fallDamage=false;rules.island=IslandRule.Walkable;runtime.Configure(rules);runtime.StartRound();yield return new WaitForSeconds(.3f);player.Place(new Vector3(150,10.03f,150),Quaternion.identity);player.InputSuspended=true;
             check(runtime.GiveEquipment(EquipmentKind.RocketLauncher),"RPG grant accepted for magazine test");yield return null;

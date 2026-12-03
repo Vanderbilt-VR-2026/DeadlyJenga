@@ -33,7 +33,7 @@ namespace DeadlyJenga.CastleBots
         public float HesitateUntil { get; set; }
         public Func<Vector3?> LookTarget { get; set; }
         CastleBotBrain Brain => brain ? brain : brain = GetComponent<CastleBotBrain>();
-        CastleBotEmotes Emotes { get { var e = GetComponent<CastleBotEmotes>(); return e ? e : gameObject.AddComponent<CastleBotEmotes>(); } }
+        CastleBotEmotes Emotes => CastleBotEmoteRegistry.GetOrAttach(gameObject);
 
         public void Tune(SocialBotTuning t)
         {
