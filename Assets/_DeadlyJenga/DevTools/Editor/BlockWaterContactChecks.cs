@@ -34,7 +34,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void Begin(string fixture, bool allowWarm = false)
         {
-            bool warm = !Application.isBatchMode && allowWarm && SessionState.GetString("DJWarm.id", "") != "";
+            bool warm = allowWarm && SessionState.GetString("DJWarm.id", "") != "";
             if ((!Application.isBatchMode && !warm) || EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Use a checked Unity runner.");
             if (warm)
@@ -150,7 +150,7 @@ namespace DeadlyJenga.DevTools.Editor
             Log($"COMPLETE failures={failures}");
             SessionState.EraseString(FixtureKey);
             int exitCode = failures == 0 ? 0 : 1;
-            if (Application.isBatchMode) EditorApplication.Exit(exitCode);
+            if (SessionState.GetString(WarmSceneKey, "").Length == 0) EditorApplication.Exit(exitCode);
             else
             {
                 SessionState.SetInt(WarmResultKey, exitCode);
