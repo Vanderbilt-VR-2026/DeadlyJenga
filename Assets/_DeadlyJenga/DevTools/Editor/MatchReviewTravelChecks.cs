@@ -54,7 +54,13 @@ namespace DeadlyJenga.DevTools.Editor
                     {
                         SessionState.SetBool(Key+"Board",false);
                         SessionState.SetBool(Key+"TimeSlip",false);
-                        if(Application.isBatchMode)EditorApplication.Exit(failures==0&&errors==0?0:2);
+                        int exit = failures == 0 && errors == 0 ? 0 : 2;
+                        if (!string.IsNullOrEmpty(SessionState.GetString("DJWarm.id", "")))
+                        {
+                            Directory.CreateDirectory("Logs/Warm");
+                            File.WriteAllText("Logs/Warm/exit.txt", exit.ToString());
+                        }
+                        else if (Application.isBatchMode) EditorApplication.Exit(exit);
                     }
                 }
             };
