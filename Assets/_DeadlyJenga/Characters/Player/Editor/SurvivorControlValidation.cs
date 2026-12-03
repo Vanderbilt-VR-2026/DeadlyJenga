@@ -54,6 +54,42 @@ namespace DeadlyJenga.CastlePrototype.Editor
         static void Check(bool ok,string text){if(!ok)throw new Exception(text);report.AppendLine("PASS "+text);}
         static GameObject Box(GameObject fixture,Vector3 position,Vector3 size)
         {var box=GameObject.CreatePrimitive(PrimitiveType.Cube);box.transform.SetParent(fixture.transform);box.transform.position=position;box.transform.localScale=size;return box;}
+        static void CheckGroundSupport(CastleSurvivor motor, GameObject fixture)
+        {
+            var origin = new Vector3(1030, 1000, 1030);
+            var floor = Box(fixture, origin - Vector3.up * .5f, new Vector3(8, 1, 8));
+            floor.layer = Layers.Surface;
+            var support = floor.GetComponent<Collider>();
+            motor.Teleport(origin + Vector3.up * .05f, Quaternion.identity);
+            for (int i = 0; i < 10; i++) motor.Simulate(Vector2.zero, false, .02f);
+            Check(motor.Grounded && motor.StandingSurface == support && Vector3.up.Equals(motor.GroundNormal),
+                "Bot acquires the exact normal and collider of a flat floor");
+            var before = motor.transform.position;
+            var heading = motor.MovementForward;
+            motor.Simulate(Vector2.up, false, .1f);
+            Check(Vector3.Distance(motor.transform.position - before, heading * (motor.walkSpeed * .1f)) < .01f,
+                "Flat support preserves walking speed, heading and elevation");
+
+            floor.transform.position += Vector3.right * 20;
+            motor.Simulate(Vector2.zero, false, .02f);
+            Check(!motor.Grounded && motor.StandingSurface == null,
+                "The next simulation in the same frame sees an external support transform write");
+
+            var ramp = Box(fixture, origin, new Vector3(8, 1, 8));
+            ramp.layer = Layers.Surface;
+            ramp.transform.rotation = Quaternion.Euler(25, 0, 0);
+            motor.Teleport(origin + Vector3.up * .56f, Quaternion.identity);
+            for (int i = 0; i < 12; i++) motor.Simulate(Vector2.zero, false, .02f);
+            Check(motor.Grounded && motor.StandingSurface == ramp.GetComponent<Collider>() &&
+                Mathf.Abs(motor.GroundAngle - 25f) < .1f,
+                "An inclined floor preserves its actual support normal and angle");
+            before = motor.transform.position;
+            motor.Simulate(Vector2.up, false, .1f);
+            var moved = motor.transform.position - before;
+            Check(moved.magnitude > .2f && Mathf.Abs(Vector3.Dot(moved, motor.GroundNormal)) < .03f,
+                "Inclined-floor movement still follows the support plane");
+        }
+
         static void CheckHumanControls(CastleSurvivor motor,GameObject fixture)
         {
             motor.SetVRPlayStyle(SurvivorVRPlayStyle.Seated,false);
@@ -146,6 +182,7 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 motor.Teleport(new Vector3(1010,1010,1010),Quaternion.identity);
                 var position=motor.transform.position;motor.Simulate(Vector2.up,false,.1f);
                 Check(Mathf.Abs((motor.transform.position-position).z-motor.walkSpeed*.1f)<.003f,"Externally driven survivor keeps its original movement speed");
+                CheckGroundSupport(motor, fixture);
                 var compound=new GameObject("Scaled compound recovery check");
                 compound.transform.SetParent(fixture.transform);
                 compound.transform.SetPositionAndRotation(new Vector3(1100,1000,1100),Quaternion.Euler(0,57,0));

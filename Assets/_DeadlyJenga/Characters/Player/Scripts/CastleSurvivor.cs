@@ -373,8 +373,10 @@ namespace DeadlyJenga.CastlePrototype
             else iceVelocity=movement;
             if(Grounded)
             {
-                float steepness=Mathf.SmoothStep(0,1,Mathf.InverseLerp(slopeGripAngle,slopeSupportAngle,GroundAngle));
-                Vector3 downhill=Vector3.ProjectOnPlane(Vector3.down,GroundNormal).normalized;
+                bool flat = Vector3.up.Equals(GroundNormal);
+                float steepness = flat && slopeGripAngle >= 0 && slopeSupportAngle >= slopeGripAngle
+                    ? 0f : Mathf.SmoothStep(0, 1, Mathf.InverseLerp(slopeGripAngle, slopeSupportAngle, GroundAngle));
+                Vector3 downhill = flat ? Vector3.zero : Vector3.ProjectOnPlane(Vector3.down, GroundNormal).normalized;
                 movement=Vector3.ProjectOnPlane(movement,GroundNormal);
                 // Preserve control across the slope, gradually reduce uphill traction.
                 float uphill=Vector3.Dot(movement,-downhill);
