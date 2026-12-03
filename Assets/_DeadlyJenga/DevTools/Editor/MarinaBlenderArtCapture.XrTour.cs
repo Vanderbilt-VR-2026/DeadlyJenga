@@ -198,6 +198,7 @@ namespace DeadlyJenga.DevTools.Editor
                             yield return Wait(.85f);
                         }
                         if(!Showing(titles[step])) throw new InvalidOperationException("Did not reach "+titles[step]+" prompt. Feet "+motor.FootPosition);
+                        if(step==2) Check(Showing("Grip + pull"),"Climb shows the live XR grip instruction");
                         var clip=Card().GetComponentsInChildren<RawImage>().Single(r=>r.name=="Player and training crate");
                         Check(clip.uvRect.width==.125f && clip.uvRect.height==.125f,titles[step]+" first visible frame uses one atlas cell");
                         Frame("0"+(step+2)+"-"+titles[step]);

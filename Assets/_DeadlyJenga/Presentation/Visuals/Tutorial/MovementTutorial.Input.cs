@@ -50,7 +50,7 @@ namespace DeadlyJenga.CastlePrototype
             hands = vr && Session.Player.HasHandTracking;
             standing = Standing;
             dominantLeft = DominantLeft;
-            ar = (Session.Player as IVrClimbModeSettings)?.UseArClimb == true;
+            ar = vr;
             assist = (Session.Player as IVrClimbTuning)?.GripVaultAssist == true;
             fist = Settings?.JumpGestureLabel == "Fist";
             physical = Settings?.TurnLabel == "PhysicalOnly";
@@ -195,7 +195,7 @@ namespace DeadlyJenga.CastlePrototype
         {
             bool obstacle=m!=Motion.Walk;
             if (!vr) cue=obstacle?Cue.Key:Cue.Keys;
-            else if ((m==Motion.Climb || m==Motion.Vault) && ar) cue=left || right ? Cue.Grip : Cue.None;
+            else if (m==Motion.Climb && ar) cue=left || right ? Cue.Grip : Cue.None;
             else if (obstacle) cue=Gesture?Cue.Gesture:left || right?Cue.Face:Cue.None;
             else cue=left || right?Cue.Stick:Cue.None;
             illustratedLeft=obstacle?JumpLeft:MoveLeft;
