@@ -670,7 +670,9 @@ namespace DeadlyJenga.DevTools.Editor
                         ? new TheatrePlan.TheatreCue { at = 5.05f, action = "tsunami", heading = -yaw, strength = 30 }
                         : new TheatrePlan.TheatreCue { at = 5.05f, action = "hazard", hazard = firstHazard },
                     new TheatrePlan.TheatreCue { at = 5.55f, action = "hazard", hazard = secondHazard },
-                    new TheatrePlan.TheatreCue { at = 7.75f, action = "collapse", strength = 12 }
+                    new TheatrePlan.TheatreCue { at = 7.6f, action = "collapse", strength = 16, heading = yaw },
+                    new TheatrePlan.TheatreCue { at = 8.75f, action = "collapse", strength = 21, heading = yaw + 115 },
+                    new TheatrePlan.TheatreCue { at = 9.8f, action = "collapse", strength = 24, heading = yaw + 235 }
                 }
             };
         }
@@ -1836,6 +1838,11 @@ namespace DeadlyJenga.DevTools.Editor
                     bool accepted = session.Modes.RequestPunch(actor.motor.gameObject, actor.position + Vector3.up * .55f, direction, 8);
                     detail += $" {cue.actor}->{cue.target} gameplayAccepted={accepted} healthDelta={healthBefore - (damageable?.Health ?? 0):F1}"; break;
                 case "collapse":
+                    if (job.plan.captureChaosStats)
+                    {
+                        detail += $" structural pushes={StageStructuralFailure(world, session.gameObject, cue)}";
+                        break;
+                    }
                     int count = 0;
                     foreach (var body in world.Blocks.Where(b => b && b.gameObject.activeInHierarchy && !b.isKinematic)
                         .OrderBy(b => (b.position - stage).sqrMagnitude).Take(10))
@@ -1848,6 +1855,30 @@ namespace DeadlyJenga.DevTools.Editor
                     detail += $" blocks={count}"; break;
             }
             File.AppendAllText(Path.Combine(job.folder, "cues.txt"), $"{time:F3} {detail}\n");
+        }
+
+        static int StageStructuralFailure(IWorldQuery world, GameObject source, TheatrePlan.TheatreCue cue)
+        {
+            var area = world.PlayableBounds;
+            var heading = Quaternion.Euler(0, cue.heading, 0) * Vector3.forward;
+            var focus = area.center + Vector3.Scale(area.extents, heading) * .55f;
+            focus.y = Mathf.Lerp(area.min.y, area.max.y, .38f);
+            int limit = Mathf.Clamp(world.Blocks.Count / 9, 18, 55);
+            var targets = world.Blocks.Where(body => body && body.gameObject.activeInHierarchy &&
+                    (!body.isKinematic || body.GetComponent<IHazardMotion>() != null))
+                .Distinct().OrderBy(body => (body.worldCenterOfMass - focus).sqrMagnitude).Take(limit);
+            int count = 0;
+            foreach (var body in targets)
+            {
+                var spread = Vector3.ProjectOnPlane(body.worldCenterOfMass - focus, Vector3.up).normalized;
+                var impulse = (heading * .72f + spread * .48f + Vector3.up * .13f) * cue.strength;
+                if (body.TryGetComponent<IPushable>(out var push)) push.Push(impulse, source);
+                else if (!body.isKinematic) body.AddForce(impulse, ForceMode.VelocityChange);
+                else continue;
+                count++;
+            }
+            if (count == 0) throw new InvalidOperationException("The structural cue found no movable map blocks.");
+            return count;
         }
 
         static void RequirePunchContact(TheatrePlan.TheatreCue cue, MatchModeRuntime runtime, Actor actor, Actor target, float time)
