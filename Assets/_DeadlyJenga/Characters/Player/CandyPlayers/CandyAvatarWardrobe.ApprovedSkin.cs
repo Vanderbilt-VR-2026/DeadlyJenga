@@ -94,7 +94,10 @@ namespace DeadlyJenga.CandyPlayers
                         {
                             var skinned = piece.AddComponent<SkinnedMeshRenderer>();
                             skinned.sharedMesh = part.mesh;
-                            skinned.bones = System.Array.ConvertAll(part.bones, index => WardrobeSkinAsset.FindBone(rig, index));
+                            var bones = new Transform[part.bones.Length];
+                            for (int i = 0; i < bones.Length; i++)
+                                bones[i] = WardrobeSkinAsset.FindBone(rig, part.bones[i]);
+                            skinned.bones = bones;
                             skinned.rootBone = WardrobeSkinAsset.FindBone(rig, part.rootBone);
                             skinned.localBounds = part.bounds;
                             renderer = skinned;
