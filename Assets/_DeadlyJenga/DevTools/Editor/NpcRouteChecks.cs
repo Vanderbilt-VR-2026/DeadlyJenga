@@ -241,8 +241,8 @@ namespace DeadlyJenga.DevTools.Editor
                 new Route { id = "crown-north-bridge-directed-drop", mapId = "mode-koth", modeId = "hill",
                     seed = 20261212, seedAtSpawn = true, directedDrop = true, isolateTravel = true,
                     evidence = "ModeMapLayout places an upper X bridge and a lower north-to-center Z bridge. Test the downward connection only.",
-                    start = Course("Upper north bridge lip", 18, -2.4f, 38, -9.7f, 8),
-                    legs = new[] { Course("Lower north-to-center bridge", 13, 0, 28, -5.4f, 12) } }
+                    start = Course("Upper north bridge lip", 18, -2.8f, 38, -10.1f, 8),
+                    legs = new[] { Course("Lower north-to-center bridge", 13, .7f, 28, -5.5f, 12) } }
             } }));
         }
 
