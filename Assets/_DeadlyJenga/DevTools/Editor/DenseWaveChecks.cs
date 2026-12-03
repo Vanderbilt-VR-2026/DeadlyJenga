@@ -144,6 +144,49 @@ namespace DeadlyJenga.DevTools.Editor
                 }
             }
         }
+        internal static void CheckSpiritDiscovery()
+        {
+            var type = typeof(DeadlyJenga.Presentation.CandySeaSpirit);
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var viewsField = type.GetField("views", flags);
+            var cursor = type.GetField("nextRoot", flags);
+            var timer = type.GetField("scanAt", flags);
+            var manager = UnityEngine.Object.FindObjectsByType<DeadlyJenga.Presentation.CandySeaSpirit>(FindObjectsSortMode.None)
+                .First(item => !(bool)type.GetField("bound", flags).GetValue(item));
+            var discover = (Action)type.GetMethod("Discover", flags).CreateDelegate(typeof(Action), manager);
+            var views = (System.Collections.IDictionary)viewsField.GetValue(manager);
+            void Scan()
+            {
+                // Finish any in-flight pass, then collect newly created roots on a fresh pass.
+                while ((int)cursor.GetValue(manager) != 0) discover();
+                timer.SetValue(manager, -1f);
+                do { discover(); } while ((int)cursor.GetValue(manager) != 0);
+            }
+
+            var root = new GameObject("Sea spirit discovery fixture");
+            var nested = new GameObject("Nested spirit");
+            nested.transform.SetParent(root.transform, false);
+            var source = nested.AddComponent<TidalSpiritFixture>();
+            try
+            {
+                Scan();
+                if (!views.Contains(source)) throw new InvalidOperationException("Nested scene view was missed.");
+                source.active = false;
+                Scan();
+                if (views.Contains(source)) throw new InvalidOperationException("Inactive spirit was retained.");
+                UnityEngine.Object.DontDestroyOnLoad(root);
+                source.active = true;
+                Scan();
+                if (!views.Contains(source)) throw new InvalidOperationException("Nested persistent view was missed.");
+            }
+            finally
+            {
+                source.active = false;
+                UnityEngine.Object.Destroy(root);
+                Scan();
+            }
+        }
+
         internal static void CheckLandingCache(DeadlyJenga.CastlePrototype.CastleSurvivor motor)
         {
             var floor = new GameObject("Landing cache check");
