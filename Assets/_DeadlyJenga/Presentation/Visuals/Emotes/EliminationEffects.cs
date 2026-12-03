@@ -17,7 +17,10 @@ namespace DeadlyJenga.CastlePrototype
         static EliminationEffects instance;
         static readonly ProfilerMarker BurstMarker=new ProfilerMarker("DJ.Death.BodyBurst");
         static readonly ProfilerMarker PiecesMarker=new ProfilerMarker("DJ.Death.CandyPieces");
+#if ENABLE_MONO
         static readonly ProfilerMarker WarmPieceMarker=new ProfilerMarker("DJ.Death.CandyPieces.Warmup");
+        bool piecePathReady;
+#endif
 
         sealed class Fx { public GameObject go; public float born, life; public Action<Fx, float> tick; public Vector3 a, b; }
         readonly List<Fx> effects = new List<Fx>();
@@ -32,7 +35,6 @@ namespace DeadlyJenga.CastlePrototype
         }
         readonly Stack<CandyPiece> sparePieces = new Stack<CandyPiece>(BurstPieces * 2);
         readonly List<CandyPiece> flyingPieces = new List<CandyPiece>(BurstPieces * 2);
-        bool piecePathReady;
         Mesh cube, sphere, disc;
         Material ring, flash, wisp;
 
@@ -128,9 +130,12 @@ namespace DeadlyJenga.CastlePrototype
             piece.born = Time.time;
             piece.life = UnityEngine.Random.Range(2.5f, 4f);
             flyingPieces.Add(piece);
+#if ENABLE_MONO
             piecePathReady = true;
+#endif
         }
 
+#if ENABLE_MONO
         void WarmPiece()
         {
             using var measurement = WarmPieceMarker.Auto();
@@ -151,6 +156,7 @@ namespace DeadlyJenga.CastlePrototype
             piece.body.gameObject.SetActive(false);
             sparePieces.Push(piece);
         }
+#endif
 
         void UpdatePieces()
         {
@@ -158,7 +164,9 @@ namespace DeadlyJenga.CastlePrototype
             if (sparePieces.Count + flyingPieces.Count < BurstPieces)
             {
                 sparePieces.Push(CreatePiece());
+#if ENABLE_MONO
                 if (!piecePathReady) WarmPiece();
+#endif
             }
             for (int i = flyingPieces.Count - 1; i >= 0; i--)
             {
