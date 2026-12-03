@@ -235,9 +235,27 @@ namespace DeadlyJenga.DevTools.Editor
         }
         static IEnumerator VerifyQuickPlay(HomeSession home)
         {
-            bool lantern = SessionState.GetBool(Key+"LanternQuickPlay", false);
-            string modeName = lantern ? "Shadow Lantern" : "VIP";
-            string mapId = lantern ? "mode-ninja-temple" : "mode-tickets";
+            if (SessionState.GetBool(Key+"LanternQuickPlay", false))
+            {
+                home.Demo();
+                yield return Until(() => IslandLobby.Current && IslandLobby.Current.CanStart, "Developer lobby opens for Shadow Lantern", 60);
+                var lobby = IslandLobby.Current;
+                Require(lobby.SelectMode("ninja"), "Lobby offers Shadow Lantern");
+                Require(lobby.SelectMap("mode-ninja-temple"), "Lobby offers Ninja Temple for Shadow Lantern");
+                lobby.StartOrCancel();
+                CastlePlaySession lanternMatch = null;
+                yield return Until(() =>
+                {
+                    lanternMatch = Object.FindFirstObjectByType<CastlePlaySession>();
+                    var current = lanternMatch?.Modes?.Frame;
+                    return current?.rules?.mode == GameModeKind.Ninja && current.phase == RoundPhase.Playing;
+                }, "Lobby starts a live Shadow Lantern round", 75);
+                Require(MatchSetup.MapId == "mode-ninja-temple", "Shadow Lantern started on the selected map");
+                yield return ObserveLanternScore(lanternMatch);
+                yield break;
+            }
+            const string modeName = "VIP";
+            const string mapId = "mode-tickets";
             int mode = Array.IndexOf(home.QuickPlayModes, modeName);
             Require(mode >= 0, "Quick Play exposes " + modeName + " in its normal mode list");
             home.SelectQuickPlayMode(mode);
@@ -260,13 +278,6 @@ namespace DeadlyJenga.DevTools.Editor
             string details = $"room={room?.GamePhase}/{room?.GameStatus} profile={room?.ProfileId} " +
                 $"map={MatchSetup.MapId} mode={frame?.rules?.mode}/{frame?.phase} " +
                 $"bots={match?.SurvivorBots?.Count}/{match?.SurvivorBots?.TargetPopulation} status={match?.SurvivorBots?.Status}";
-            if (lantern)
-            {
-                Require(room?.GamePhase == RoomGamePhase.Playing && MatchSetup.MapId == mapId &&
-                    frame?.rules?.mode == GameModeKind.Ninja && frame.phase == RoundPhase.Playing, "Ordinary Play starts Shadow Lantern. " + details);
-                yield return ObserveLanternScore(match);
-                yield break;
-            }
             Require(room?.GamePhase == RoomGamePhase.Playing && room.ProfileId == "play:vip/mode-tickets" &&
                 frame?.rules?.mode == GameModeKind.Vip && frame.phase == RoundPhase.Playing, "Ordinary Play starts the actual VIP round. " + details);
             int[] teams = frame.players.Where(p => p.isVip && p.alive).Select(p => p.team).OrderBy(team => team).ToArray();
