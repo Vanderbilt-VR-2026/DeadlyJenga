@@ -20,9 +20,10 @@ namespace DeadlyJenga.DevTools.Editor
         const string Evidence = "NpcScaleChecks.Evidence";
         const string FinishKey = "NpcScaleChecks.ExitCode";
         const string WaveKey = "NpcScaleChecks.Tsunami";
+        const string BearingKey = "NpcScaleChecks.TsunamiBearing";
         const string AvatarKey = "NpcScaleChecks.Avatar";
         const string PursuitKey = "NpcScaleChecks.Pursuit";
-        static bool WaveRun, AvatarRun, PursuitRun;
+        static bool WaveRun, AvatarRun, PursuitRun, BearingRun;
         static readonly int[] WavePopulation = { 100 };
         static int[] Workloads => WaveRun || AvatarRun ? WavePopulation : Populations;
         const int Seed = 20261202;
@@ -33,6 +34,7 @@ namespace DeadlyJenga.DevTools.Editor
         const int StageLimitSeconds = 70;
         const int WaveLimitSeconds = 105;
         const int RunLimitSeconds = 420;
+        const int BearingMarkerIndex = 20;
         static readonly int[] Populations = { 0, 1, 10, 50, 100 };
         static readonly string[] AiMarkers =
         {
@@ -58,6 +60,8 @@ namespace DeadlyJenga.DevTools.Editor
         static float previousTimeScale;
         static bool settingsCaptured;
         static float firstActiveWave;
+        static float firstBearingFrame, nextBearingRegistration;
+        static int bearingFrames;
         static string launchResult;
         static int launchFrame;
 
@@ -103,6 +107,7 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 if (state != PlayModeStateChange.EnteredPlayMode || !SessionState.GetBool(Pending, false)) return;
                 WaveRun = SessionState.GetBool(WaveKey, false);
+                BearingRun = SessionState.GetBool(BearingKey, false);
                 AvatarRun = SessionState.GetBool(AvatarKey, false);
                 PursuitRun = SessionState.GetBool(PursuitKey, false);
                 session = null;
@@ -116,23 +121,26 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunBatch() => Begin(false);
         public static void RunTsunamiBatch() => Begin(true);
+        public static void RunTsunamiBearingBatch() => Begin(true, bearing: true);
 
         public static void RunAvatarBatch() => Begin(false, true);
         public static void RunPursuitBatch() => Begin(false, true, true);
 
-        static void Begin(bool tsunami, bool avatar = false, bool pursuit = false)
+        static void Begin(bool tsunami, bool avatar = false, bool pursuit = false, bool bearing = false)
         {
             if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Use an idle batch editor.");
             WaveRun = tsunami;
             AvatarRun = avatar;
             PursuitRun = pursuit;
+            BearingRun = bearing;
             SessionState.SetBool(AvatarKey, avatar);
             SessionState.SetBool(PursuitKey, pursuit);
             SessionState.SetBool(WaveKey, tsunami);
+            SessionState.SetBool(BearingKey, bearing);
             SessionState.EraseInt(FinishKey);
             NpcFixtureEvidence.Begin(Evidence, tsunami ? "NpcTsunamiScale" : pursuit ? "NpcPursuitScale" : avatar ? "NpcAvatarScale" : "NpcScale");
-            File.WriteAllText(Report, $"Desktop Game.unity, Territory, normal survivor controllers, voice and hand bots off. Death disabled to hold the requested workload. Tsunami stress={tsunami}, team pursuit={pursuit}. Started UTC {DateTime.UtcNow:O}.\n");
+            File.WriteAllText(Report, $"Desktop Game.unity, Territory, normal survivor controllers, voice and hand bots off. Death disabled to hold the requested workload. Tsunami stress={tsunami}, require bearing work={bearing}, team pursuit={pursuit}. Started UTC {DateTime.UtcNow:O}.\n");
             File.WriteAllText(Csv, "population,frame,elapsedSeconds,skippedObservationFrames,alive,intervalMs,mainThreadNs,physicsNs,fixedScriptsNs,allocatedBytes,activeWave,phase,preparationSeconds,case,seed,scene,map,mode,botGeometryNs,botNearbyNs,botNeighborsNs,avatarPoseNs,botThreatNs,combatNs,motorUpdateNs,motorSyncNs,botCommandNs" +
                 (AvatarRun ? ",avatarFeetNs,avatarFingersNs,avatarPaletteNs,movementCommandNs,steeringNs,walkQueriesNs,linkQueriesNs,groundRecoveryNs,probeGroundNs,moveCapsuleNs,walkingCorridorNs" : "") +
                 (WaveRun ? ",waveBearingForecastNs" : "") + "\n");
@@ -178,6 +186,13 @@ namespace DeadlyJenga.DevTools.Editor
                     }
                     if (activeWave && waveFrames++ == 0) firstActiveWave = Time.time;
                 }
+                if (BearingRun && activeWave && !AiRecorders[BearingMarkerIndex].Valid && Time.time >= nextBearingRegistration)
+                {
+                    RegisterAiRecorders();
+                    nextBearingRegistration = Time.time + .5f;
+                }
+                long bearingTime = WaveRun ? Read(AiRecorders[BearingMarkerIndex]) : -1;
+                if (activeWave && bearingTime > 0 && bearingFrames++ == 0) firstBearingFrame = Time.time;
                 Samples.Add(new FrameSample
                 {
                     Frame = frame, Skipped = skipped, Alive = alive, Steady = steady,
@@ -191,7 +206,7 @@ namespace DeadlyJenga.DevTools.Editor
                     MovementCommand = Read(AiRecorders[12]), Steering = Read(AiRecorders[13]),
                     WalkQueries = Read(AiRecorders[14]), LinkQueries = Read(AiRecorders[15]), GroundRecovery = Read(AiRecorders[16]),
                     ProbeGround = Read(AiRecorders[17]), MoveCapsule = Read(AiRecorders[18]),
-                    WalkingCorridor = Read(AiRecorders[19]), WaveBearingForecast = WaveRun ? Read(AiRecorders[20]) : -1
+                    WalkingCorridor = Read(AiRecorders[19]), WaveBearingForecast = bearingTime
                 });
                 if (steady)
                 {
@@ -215,12 +230,13 @@ namespace DeadlyJenga.DevTools.Editor
                 lastFrame = frame;
                 bool enoughSteady = steady && now - warmupFinishedAt >= SampleSeconds && steadyObserved >= MinimumSampleFrames;
                 bool enoughWave = !WaveRun || waveFrames >= 2 && Time.time - firstActiveWave >= 6;
+                if (BearingRun) enoughWave &= bearingFrames >= 12 && Time.time - firstBearingFrame >= 1;
                 bool enoughPursuit = !PursuitRun || PursuitContactObserved;
                 bool runLimit = now - runStarted >= RunLimitSeconds;
                 bool stageLimit = now - started + preparationSeconds >= (WaveRun || PursuitRun ? WaveLimitSeconds : StageLimitSeconds);
                 if ((!enoughSteady || !enoughWave || !enoughPursuit) && !stageLimit && !runLimit) return;
                 if (WaveRun)
-                    File.AppendAllText(Report, $"Launch frame={launchFrame} result={launchResult}. Observed active tsunami frames={waveFrames}, first active simulation time={firstActiveWave:F3}.\n");
+                    File.AppendAllText(Report, $"Launch frame={launchFrame} result={launchResult}. Observed active tsunami frames={waveFrames}, first active simulation time={firstActiveWave:F3}. Active forecast frames={bearingFrames}, first forecast simulation time={firstBearingFrame:F3}.\n");
 
                 SaveStage(enoughSteady && enoughWave && !stageLimit && !runLimit);
                 if (!runLimit && stage + 1 < Workloads.Length) NextPopulation();
@@ -314,6 +330,7 @@ namespace DeadlyJenga.DevTools.Editor
             ResetFairness();
             if (PursuitRun) BeginPursuit();
             waveRequested = false; waveFrames = 0; firstActiveWave = 0;
+            bearingFrames = 0; firstBearingFrame = nextBearingRegistration = 0;
             launchFrame = -1; launchResult = "not launched";
             warmupFinishedAt = double.NaN;
             warmupObserved = steadyObserved = steadySkipped = 0;
@@ -333,7 +350,8 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 var description = ProfilerRecorderHandle.GetDescription(handle);
                 int index = Array.IndexOf(AiMarkers, description.Name);
-                if (index >= 0 && (AvatarRun || index < 9) && !AiRecorders[index].Valid)
+                if (index >= 0 && (index < 9 || index == BearingMarkerIndex && WaveRun ||
+                    AvatarRun && index < BearingMarkerIndex) && !AiRecorders[index].Valid)
                     AiRecorders[index] = ProfilerRecorder.StartNew(description.Category, description.Name, 1);
             }
         }
@@ -369,6 +387,9 @@ namespace DeadlyJenga.DevTools.Editor
                 if (WaveRun)
                     DescribeMarker("DJ.Tsunami.BearingForecast during active wave",
                         steady.Where(sample => sample.ActiveWave != 0).Select(sample => sample.WaveBearingForecast));
+                if (BearingRun)
+                    DescribeMarker("DJ.Tsunami.BearingForecast positive active samples",
+                        steady.Where(sample => sample.ActiveWave != 0 && sample.WaveBearingForecast > 0).Select(sample => sample.WaveBearingForecast));
                 if (AvatarRun)
                 {
                     DescribeMarker("DJ.Avatar.Feet", steady.Select(sample => sample.AvatarFeet));
