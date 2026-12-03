@@ -260,7 +260,11 @@ namespace DeadlyJenga.CastleBots
 
         void UpdateDisasterResponse()
         {
-            if (!Motor.Grounded || Motor.Climbing || Motor.Vaulting) return;
+            if (!Motor.Grounded || Motor.Climbing || Motor.Vaulting)
+            {
+                if (fireRetreat) clearDisasterSince=-1;
+                return;
+            }
             Vector3 feet = transform.position;
             float exposure = Population.DisasterCost(feet,Motor.StandingHeight);
             bool blockFire = !BotHazardRisk.HasWaveRisk && BotHazardRisk.InBlockFire(feet,Motor.StandingHeight);
@@ -270,8 +274,8 @@ namespace DeadlyJenga.CastleBots
             if (exposure < 1)
             {
                 if (!evadingDisaster) return;
-                if (fireRetreat && !BotHazardRisk.HasWaveRisk && BotHazardRisk.HasBlockFire &&
-                    Motor.Health<Motor.MaxHealth*.35f)
+                bool activeFireRetreat=fireRetreat && !BotHazardRisk.HasWaveRisk && BotHazardRisk.HasBlockFire;
+                if (activeFireRetreat && Motor.Health<Motor.MaxHealth*.35f)
                 {
                     // Recover on verified clear footing before pursuing ordinary goals again.
                     // Any renewed exposure takes the escape branch on the next motor update.
@@ -281,7 +285,10 @@ namespace DeadlyJenga.CastleBots
                     return;
                 }
                 if (clearDisasterSince < 0) clearDisasterSince = Time.time;
-                if (Time.time - clearDisasterSince < .65f) return;
+                // Give the fire time to reach newly exposed faces before retrying ordinary travel.
+                // Renewed local exposure clears this timer and immediately resumes evacuation.
+                float clearTime=activeFireRetreat ? 5f : .65f;
+                if (Time.time-clearDisasterSince<clearTime) return;
                 evadingDisaster = scanningDisasterLandings = fireEscapeStep = fireRetreat = false;
                 fireWalkTrail?.Clear();
                 hasGoal = false;
