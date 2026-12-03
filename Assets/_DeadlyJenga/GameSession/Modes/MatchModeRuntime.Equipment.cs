@@ -35,6 +35,12 @@ namespace DeadlyJenga.Modes
             return snapshot;
         }
 
+        bool HasEnemyEquipmentRole(string id)
+        {
+            var actor = FindActor(id);
+            return actor != null && actor.gameObject.TryGetComponent<IEnemyActor>(out var enemy) && enemy.IsEnemy;
+        }
+
         public void ReadEquipment(string id, EquipmentState destination)
         {
             if(string.IsNullOrEmpty(id)){emptyEquipment.CopyTo(destination);return;}
@@ -43,7 +49,7 @@ namespace DeadlyJenga.Modes
             else foreach(var value in frame.equipment)if(value.actor==id){state=value;break;}
             if((state==null||state.kind is EquipmentKind.None or EquipmentKind.Speed or EquipmentKind.Jump)&&AllowsSurvivalPickup(EquipmentKind.Dagger)&&Rules.defaultDagger&&Rules.punchEnabled&&simulation?.Phase==RoundPhase.Playing)
             {
-                var p=simulation.Find(id);if(p!=null&&p.frame.alive&&!p.frame.dying&&p.frame.role!="hand"&&p.frame.role!="spectator"&&FindActor(id)?.gameObject.GetComponent<IEnemyActor>()?.IsEnemy!=true)
+                var p=simulation.Find(id);if(p!=null&&p.frame.alive&&!p.frame.dying&&p.frame.role!="hand"&&p.frame.role!="spectator"&&!HasEnemyEquipmentRole(id))
                 {
                     emptyEquipment.CopyTo(destination);
                     destination.actor=id;
