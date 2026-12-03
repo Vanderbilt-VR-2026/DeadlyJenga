@@ -21,6 +21,9 @@ namespace DeadlyJenga.DevTools.Editor
         const string FinishKey = "NpcScaleChecks.ExitCode";
         const string WaveKey = "NpcScaleChecks.Tsunami";
         const string BearingKey = "NpcScaleChecks.TsunamiBearing";
+        const string AllocationKey = "NpcScaleChecks.Allocation";
+        static NpcAllocationTrace allocationTrace;
+        static int allocationStarted, allocationMarked;
         const string AvatarKey = "NpcScaleChecks.Avatar";
         const string PursuitKey = "NpcScaleChecks.Pursuit";
         static bool WaveRun, AvatarRun, PursuitRun, BearingRun;
@@ -82,6 +85,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             EditorApplication.playModeStateChanged += state =>
             {
+                if (state == PlayModeStateChange.ExitingPlayMode) allocationTrace?.Stop();
                 if (state == PlayModeStateChange.EnteredEditMode &&
                     (SessionState.GetInt(FinishKey, -1) >= 0 || SessionState.GetBool(Pending, false)))
                 {
@@ -108,6 +112,9 @@ namespace DeadlyJenga.DevTools.Editor
                 if (state != PlayModeStateChange.EnteredPlayMode || !SessionState.GetBool(Pending, false)) return;
                 WaveRun = SessionState.GetBool(WaveKey, false);
                 BearingRun = SessionState.GetBool(BearingKey, false);
+                allocationTrace = SessionState.GetBool(AllocationKey, false)
+                    ? new NpcAllocationTrace("DJ.Scale.AllocationReference", "100-bot active wave") : null;
+                allocationStarted = allocationMarked = -1;
                 AvatarRun = SessionState.GetBool(AvatarKey, false);
                 PursuitRun = SessionState.GetBool(PursuitKey, false);
                 session = null;
@@ -122,11 +129,12 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunBatch() => Begin(false);
         public static void RunTsunamiBatch() => Begin(true);
         public static void RunTsunamiBearingBatch() => Begin(true, bearing: true);
+        public static void RunTsunamiAllocationBatch() => Begin(true, bearing: true, traceAllocations: true);
 
         public static void RunAvatarBatch() => Begin(false, true);
         public static void RunPursuitBatch() => Begin(false, true, true);
 
-        static void Begin(bool tsunami, bool avatar = false, bool pursuit = false, bool bearing = false)
+        static void Begin(bool tsunami, bool avatar = false, bool pursuit = false, bool bearing = false, bool traceAllocations = false)
         {
             if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Use an idle batch editor.");
@@ -138,6 +146,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(PursuitKey, pursuit);
             SessionState.SetBool(WaveKey, tsunami);
             SessionState.SetBool(BearingKey, bearing);
+            SessionState.SetBool(AllocationKey, traceAllocations);
             SessionState.EraseInt(FinishKey);
             NpcFixtureEvidence.Begin(Evidence, tsunami ? "NpcTsunamiScale" : pursuit ? "NpcPursuitScale" : avatar ? "NpcAvatarScale" : "NpcScale");
             File.WriteAllText(Report, $"Desktop Game.unity, Territory, normal survivor controllers, voice and hand bots off. Death disabled to hold the requested workload. Tsunami stress={tsunami}, require bearing work={bearing}, team pursuit={pursuit}. Started UTC {DateTime.UtcNow:O}.\n");
@@ -193,6 +202,7 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 long bearingTime = WaveRun ? Read(AiRecorders[BearingMarkerIndex]) : -1;
                 if (activeWave && bearingTime > 0 && bearingFrames++ == 0) firstBearingFrame = Time.time;
+                if (allocationTrace != null && ObserveWaveAllocation(frame, activeWave, bots.Count, alive)) return;
                 Samples.Add(new FrameSample
                 {
                     Frame = frame, Skipped = skipped, Alive = alive, Steady = steady,
@@ -234,10 +244,15 @@ namespace DeadlyJenga.DevTools.Editor
                 bool enoughPursuit = !PursuitRun || PursuitContactObserved;
                 bool runLimit = now - runStarted >= RunLimitSeconds;
                 bool stageLimit = now - started + preparationSeconds >= (WaveRun || PursuitRun ? WaveLimitSeconds : StageLimitSeconds);
-                if ((!enoughSteady || !enoughWave || !enoughPursuit) && !stageLimit && !runLimit) return;
+                if ((allocationTrace != null || !enoughSteady || !enoughWave || !enoughPursuit) && !stageLimit && !runLimit) return;
                 if (WaveRun)
                     File.AppendAllText(Report, $"Launch frame={launchFrame} result={launchResult}. Observed active tsunami frames={waveFrames}, first active simulation time={firstActiveWave:F3}. Active forecast frames={bearingFrames}, first forecast simulation time={firstBearingFrame:F3}.\n");
 
+                if (allocationTrace != null)
+                {
+                    valid = false;
+                    File.AppendAllText(Report, "INCOMPLETE: wave ended or reached the deadline before an allocation capture.\n");
+                }
                 SaveStage(enoughSteady && enoughWave && !stageLimit && !runLimit);
                 if (!runLimit && stage + 1 < Workloads.Length) NextPopulation();
                 else
@@ -433,8 +448,34 @@ namespace DeadlyJenga.DevTools.Editor
                 name, sorted.Length, Percentile(.5), Percentile(.95), Percentile(.99), Percentile(.999), sorted[sorted.Length - 1]));
         }
 
+        static bool ObserveWaveAllocation(int frame, bool activeWave, int population, int alive)
+        {
+            if (allocationStarted < 0)
+            {
+                if (!activeWave || bearingFrames == 0) return false;
+                allocationTrace.Start();
+                allocationStarted = frame;
+            }
+            else if (allocationMarked < 0 && frame - allocationStarted >= 4)
+            {
+                allocationTrace.BeginPeakWindow();
+                allocationMarked = frame;
+            }
+            if (allocationMarked >= 0) valid &= activeWave && alive == 100 && population == 100;
+            if (allocationMarked >= 0 && frame - allocationMarked >= 12)
+            {
+                allocationTrace.WritePeak(NpcFixtureEvidence.Output(Evidence, "NpcWaveAllocationTree.txt"));
+                File.AppendAllText(Report, $"Allocation diagnostic Unity frames {allocationMarked} through {frame}. Verified 100 live bots with active wave={valid}. Capture includes adjacent frames and profiler overhead.\n");
+                Finish();
+                return true;
+            }
+            return false;
+        }
+
         static void Finish()
         {
+            allocationTrace?.Stop();
+            allocationTrace = null;
             EditorApplication.update -= Tick;
             if (PursuitRun) GameEvents.Damaged -= ObservePursuitDamage;
             SessionState.SetBool(Pending, false);
