@@ -240,7 +240,8 @@ namespace DeadlyJenga.DevTools.Editor
             facts.predatorObserved=true;demo.Tick(1,actors);
             Check(demo.TryGet("bot-0",out goal,out _)&&goal.id=="evade-predator/retreat","Unarmed Demo ignored the observed predator escape opportunity");
             facts.disaster=true;demo.Tick(2,actors);
-            Check(demo.TryGet("bot-0",out goal,out _)&&goal.id=="survive/refuge","A predator distracted the bot from immediate disaster refuge");
+            Check(demo.TryGet("bot-0",out goal,out var refugePolicy)&&goal.id=="survive/refuge"&&refugePolicy.hazardRefuge,
+                "A predator distracted the bot from immediate disaster refuge or the movement policy omitted the refuge role");
             facts.unarmed=facts.disaster=false;demo.Tick(3,actors);
             Check(demo.TryGet("bot-0",out goal,out _)&&goal.id=="spar/spar-partner","Armed Demo lost its permitted spar assignment");
             lines.Add("PASS protected flag carrier, bounded escort interception and unarmed Demo predator safety allocation.");

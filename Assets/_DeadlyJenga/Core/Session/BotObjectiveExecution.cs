@@ -16,6 +16,7 @@ namespace DeadlyJenga.Core
     {
         public long assignment;
         public string interaction;
+        public bool hazardRefuge;
     }
 
     public struct BotExecutionFeedback

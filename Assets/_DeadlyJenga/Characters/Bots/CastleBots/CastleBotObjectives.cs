@@ -59,8 +59,9 @@ namespace DeadlyJenga.CastleBots
                 if(score>best){best=score;choice=item;found=true;}
             }
             if(!found){ClearObjective();return;}
-            choice=CastleBotPopulation.ApplyAssignedPosition(choice,Population.AssignedPosition(choice,this));
             if(!BindExecution(choice,out bool newExecution)){ClearObjective();return;}
+            if(!executionPolicy.hazardRefuge)
+                choice=CastleBotPopulation.ApplyAssignedPosition(choice,Population.AssignedPosition(choice,this));
             bool newAction=!hasObjective||choice.id!=selectedObjective.id||newExecution;
             bool changed=newAction||!recovering&&Vector3.Distance(choice.position,tripDestination)>.75f;
             selectedObjective=choice;hasObjective=found;

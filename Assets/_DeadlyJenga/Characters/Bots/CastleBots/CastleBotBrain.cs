@@ -266,6 +266,8 @@ namespace DeadlyJenga.CastleBots
             clearDisasterSince = -1;
             if (!evadingDisaster)
             {
+                // Let a checked leg toward the assigned refuge finish while it still makes safe progress.
+                if (ContinueWaveRefugeLeg(feet, exposure)) return;
                 evadingDisaster = true;
                 refuge = default;
                 checkingSecondLeg = followingIntermediate = resumeRefuge = false;
@@ -326,6 +328,20 @@ namespace DeadlyJenga.CastleBots
                 }
             }
             finally { BotPlanningBudget.EndWork(); }
+        }
+
+        bool ContinueWaveRefugeLeg(Vector3 feet, float exposure)
+        {
+            if (!hasObjective || !executionPolicy.hazardRefuge || !BotHazardRisk.HasWaveRisk || !hasGoal ||
+                traversalProgress.StalledFor >= 1.5f || !StableLanding(goal)) return false;
+            var landing = goal.Point;
+            var destination = selectedObjective.position;
+            if ((destination - landing).sqrMagnitude >= (destination - feet).sqrMagnitude - .25f ||
+                LandingExposure(goal) > exposure + .01f) return false;
+            if (Time.time < nextDisasterPlan) return true;
+            if (!Population.EscapeCorridorSafe(feet, landing) || !GoalSafe()) return false;
+            nextDisasterPlan = Time.time + .25f;
+            return true;
         }
 
         void FindDisasterLanding(Vector3 feet, float exposure, int owner, int population)

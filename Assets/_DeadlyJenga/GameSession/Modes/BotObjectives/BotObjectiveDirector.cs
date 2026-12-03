@@ -207,7 +207,8 @@ namespace DeadlyJenga.Modes
             var c = a.candidate;
             objective = new BotObjective { id = c.key, kind = c.kind, position = c.target.position,
                 subject = c.target.subject, radius = c.target.radius > 0 ? c.target.radius : c.template.radius, priority = c.template.utility + c.template.tier * 10, expiresAt = now + 2 };
-            policy = new BotExecutionPolicy { assignment = a.token, interaction = c.template.interaction };
+            policy = new BotExecutionPolicy { assignment = a.token, interaction = c.template.interaction,
+                hazardRefuge = c.template.query == "hazard-refuge" };
             return true;
         }
 

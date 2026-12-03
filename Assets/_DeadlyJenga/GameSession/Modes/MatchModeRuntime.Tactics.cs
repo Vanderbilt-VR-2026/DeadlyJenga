@@ -49,7 +49,10 @@ namespace DeadlyJenga.Modes
                 contact=collider;
                 unstable=body.GetPointVelocity(actor.transform.position).sqrMagnitude>9f;
             }
-            ModeHazardTactics.Select(actor.transform.position,height,supportCandidates,tacticalHazards,tacticalWaves,Services.World.IsSheltered,tacticalPoints,nearbyRefuges,descendingRefuges,tacticalProfiles,supportWaveContacts,contact,unstable,tacticalSupportForecasts,tacticalSupportRisk);
+            Vector3? activeRefuge=null;
+            if(tacticalWaves.Count>0 && botDirector!=null && botDirector.TryGet(actor.ActorId,out var objective,out var policy) && policy.hazardRefuge)
+                activeRefuge=objective.position;
+            ModeHazardTactics.Select(actor.transform.position,height,supportCandidates,tacticalHazards,tacticalWaves,Services.World.IsSheltered,tacticalPoints,nearbyRefuges,descendingRefuges,tacticalProfiles,supportWaveContacts,contact,unstable,tacticalSupportForecasts,tacticalSupportRisk,activeRefuge);
             tacticalCells.Clear();
             foreach (var point in tacticalPoints)
             {

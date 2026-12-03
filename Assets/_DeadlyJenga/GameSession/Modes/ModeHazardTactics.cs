@@ -120,7 +120,8 @@ namespace DeadlyJenga.Modes
         internal static void Select(Vector3 feet, float height, IList<Vector3> candidates, IList<DisasterFrame> hazards,
             IList<WaveFrame> waves, Func<Vector3, bool> sheltered, List<Vector3> result, List<Vector3> nearest, List<Vector3> descent,
             IList<IWavePeakProfile> profiles = null, Dictionary<Vector3,MovingLanding> supportContacts = null, Collider currentSupport = null,
-            bool supportUnstable = false, IList<IWaveSupportForecast> forecasts = null, Dictionary<Collider,float> supportRiskCache = null)
+            bool supportUnstable = false, IList<IWaveSupportForecast> forecasts = null, Dictionary<Collider,float> supportRiskCache = null,
+            Vector3? activeRefuge = null)
         {
             result.Clear();
             nearest.Clear();
@@ -132,7 +133,7 @@ namespace DeadlyJenga.Modes
             bool cover=rain && sheltered(feet+Vector3.up*coverHeight);
             float current=Risk(feet,height,cover,hazards,waves,profiles,SupportRisk(currentSupport,waves,profiles,forecasts,supportRiskCache));
             if(supportUnstable)current+=3f;
-            if(current<.2f)
+            if(current<.2f && !activeRefuge.HasValue)
             {
                 if(rain&&cover)result.Add(feet);
                 if(!rain||cover)return;
@@ -145,11 +146,21 @@ namespace DeadlyJenga.Modes
             float waveReach=seekWaveExit?Mathf.Clamp(waves[0].width*.5f+8,24,64):24;
             float waveSide=seekWaveExit?Vector3.Dot(feet-waves[0].center,across):0;
             float margin=seekWaveExit?waves[0].width*.5f+1:0;
+            var refugeCell = activeRefuge.HasValue ? Vector3Int.RoundToInt(activeRefuge.Value) : default;
+            float retainedDistance = float.PositiveInfinity;
+            Vector3 retained = default;
             for (int i = 0; i < candidates.Count; i++)
             {
                 var p = candidates[i];
                 var d=p-feet;
                 float lateral=d.x*d.x+d.z*d.z;
+                if(activeRefuge.HasValue)
+                {
+                    float distance=(p-activeRefuge.Value).sqrMagnitude;
+                    if(distance<Mathf.Min(3,retainedDistance) && Vector3Int.RoundToInt(p)==refugeCell &&
+                        CandidateRisk(p,rain&&sheltered(p+Vector3.up*coverHeight))<=.2f)
+                    {retained=p;retainedDistance=distance;}
+                }
                 if(seekWaveExit && lateral<=waveReach*waveReach && d.y>=-12 && d.y<=24)
                 {
                     float side=Vector3.Dot(d,across);
@@ -186,8 +197,20 @@ namespace DeadlyJenga.Modes
                 return Risk(point,height,covered,hazards,waves,profiles,SupportRisk(contact,waves,profiles,forecasts,supportRiskCache));
             }
             float first=float.PositiveInfinity,second=float.PositiveInfinity,third=float.PositiveInfinity;
+            if(!float.IsPositiveInfinity(retainedDistance))
+            {
+                // A dry assigned refuge stays eligible while an exposed journey crosses transient dry footing.
+                result.Add(retained);
+                first=float.NegativeInfinity;
+            }
+            else if(current<.2f && (!rain||cover))
+            {
+                if(cover)result.Add(feet);
+                return;
+            }
             foreach(var point in nearest)
             {
+                if(result.Count>0 && first==float.NegativeInfinity && Vector3Int.RoundToInt(point)==refugeCell)continue;
                 bool covered=rain && sheltered(point+Vector3.up*coverHeight);
                 if(rainOnly && !covered)continue;
                 float danger=CandidateRisk(point,covered);
