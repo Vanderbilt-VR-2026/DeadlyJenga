@@ -532,6 +532,7 @@ namespace DeadlyJenga.DevTools.Editor
                 float maxDrift = bodies.Select((body, index) => body ? Vector3.Distance(initial[index], body.position) : 0f).Max();
                 Line($"REST {arm}: awake={Awake(map)}/{bodies.Length}, jointsBroken={joints.BreakLog.Count}, " +
                     $"calibrated={joints.CalibratedAt:F2}s, sleepIssued={joints.SleptAt:F2}s, maxDrift={maxDrift:F3}m");
+                foreach (string broken in joints.BreakLog) Line($"REST {arm} broken seam: {broken}");
             }
         }
 
