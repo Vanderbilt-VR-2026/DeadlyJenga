@@ -639,10 +639,10 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunCinematicCastle() => RunLibraryPlan(MapLibraryPlan("mode-walled-castle", "Castle", -12));
         public static void RunCinematicRagnarok() => RunLibraryPlan(MapLibraryPlan("mode-twin-caldera", "Ragnarok", 106, "Tsunami", "MeteorShower"));
         public static void RunCinematicGingerbread() => RunLibraryPlan(MapLibraryPlan("mode-gingerbread-kingdom", "Gingerbread Kingdom", -78, "Icey", "Tornado"));
-        public static void RunCinematicBushido() => RunLibraryPlan(MapLibraryPlan("mode-shrine-city", "Bushido", 12, "Flying Dragon", "Earthquake"));
+        public static void RunCinematicBushido() => RunLibraryPlan(MapLibraryPlan("mode-shrine-city", "Bushido", 12, "MeteorShower", "Earthquake"));
 
-        public static void RunCinematicFlyingDragon() => RunLibraryPlan(CreatureLibraryPlan("mode-shrine-city", "Flying Dragon", "FlyingDragon", 1));
-        public static void RunCinematicGroundDragon() => RunLibraryPlan(CreatureLibraryPlan("mode-shrine-city", "Dragon Attack", "DragonAttack", 1));
+        public static void RunCinematicFlyingDragon() => RunLibraryPlan(CreatureLibraryPlan("mode-ninja-temple", "Flying Dragon", "FlyingDragon", 1));
+        public static void RunCinematicGroundDragon() => RunLibraryPlan(CreatureLibraryPlan("mode-ninja-temple", "Dragon Attack", "DragonAttack", 1));
         public static void RunCinematicCat() => RunLibraryPlan(CreatureLibraryPlan("workshop-under-the-tree", "CatAttack", "CatAttack", 1.3f));
         public static void RunCinematicSanta() => RunLibraryPlan(CreatureLibraryPlan("workshop-under-the-tree", "EvilSanta", "EvilSanta", 1.5f));
 
