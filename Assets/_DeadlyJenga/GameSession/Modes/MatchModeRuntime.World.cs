@@ -219,6 +219,32 @@ namespace DeadlyJenga.Modes
                 if(Time.time-sinkStarted[pair.Key]>=rules.sinkGraceSeconds)EliminateActor(actor,MatchSoundCue.IslandDeath);
             }
         }
+#if ENABLE_MONO
+        static int deathWarmupStep;
+        static readonly ProfilerMarker deathWarmupMarker = new ProfilerMarker("DJ.Death.MatchRules.Warmup");
+
+        void WarmDeathMethods()
+        {
+            using var measurement = deathWarmupMarker.Auto();
+            // Compile one method per update without committing a gameplay outcome.
+            switch (deathWarmupStep++)
+            {
+                case 0:
+                    ((System.Action<IModeActor, MatchSoundCue>)EliminateActor).Method.MethodHandle.GetFunctionPointer();
+                    break;
+                case 1:
+                    ((System.Func<string, string, MatchSoundCue?, EliminationOutcome>)simulation.Kill)
+                        .Method.MethodHandle.GetFunctionPointer();
+                    break;
+                case 2:
+                    ((System.Action<string, EliminationOutcome>)OnEliminated).Method.MethodHandle.GetFunctionPointer();
+                    break;
+                case 3:
+                    ((System.Action<string, string, MatchSoundCue?>)OnCombatDeath).Method.MethodHandle.GetFunctionPointer();
+                    break;
+            }
+        }
+#endif
         static readonly ProfilerMarker islandEliminateMarker=new ProfilerMarker("DJ.Death.IslandElimination");
         void EliminateActor(IModeActor actor,MatchSoundCue cause)
         {

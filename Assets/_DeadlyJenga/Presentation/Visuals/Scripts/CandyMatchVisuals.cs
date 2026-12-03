@@ -36,6 +36,9 @@ namespace DeadlyJenga.Presentation
         void Update()
         {
             var runtime=MatchRuntime.Current;if(runtime?.Frame==null){if(canvas)canvas.enabled=false;return;}var f=runtime.Frame;
+#if ENABLE_MONO
+            if (!deathVisualMethodReady) PrepareDeathVisualMethod();
+#endif
             ObserveLocalLife(runtime,f);
             if(skin!=f.rules.environmentSkin){skin=f.rules.environmentSkin;CandySceneSkins.Select(SkinIndex(skin));}
             bool outage=false;foreach(var hazard in DisasterStates.Active){var state=hazard.Capture();if(state!=null&&state.warning<=0&&state.kind=="PowerOutage"&&f.phase!=RoundPhase.Victory&&f.phase!=RoundPhase.Results){outage=true;break;}}
@@ -250,6 +253,17 @@ namespace DeadlyJenga.Presentation
             var local=Services.Session?.Player;
             if(actor.IsLocal&&NetworkActors.Alive(local)&&who==local.gameObject&&local.gameObject.GetComponent<IDamageable>()?.Health<=0&&MatchRuntime.Current?.Frame?.phase==RoundPhase.Playing)CandyDeathOverlay.ShowLocalDeath(actor.Color);
         }
+#if ENABLE_MONO
+        static bool deathVisualMethodReady;
+        static readonly ProfilerMarker deathVisualWarmupMarker = new ProfilerMarker("DJ.Death.Visuals.Warmup");
+
+        static void PrepareDeathVisualMethod()
+        {
+            using var measurement = deathVisualWarmupMarker.Auto();
+            ((System.Action<Transform, Color, float>)CandyMelt.Spawn).Method.MethodHandle.GetFunctionPointer();
+            deathVisualMethodReady = true;
+        }
+#endif
         static readonly ProfilerMarker deathVisualsMarker=new ProfilerMarker("DJ.Death.Visuals");
         void Deaths(IMatchRuntime runtime,MatchFrame frame)
         {

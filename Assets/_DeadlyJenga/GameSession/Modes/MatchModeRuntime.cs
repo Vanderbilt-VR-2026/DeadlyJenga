@@ -134,6 +134,9 @@ namespace DeadlyJenga.Modes
             if(!Authority&&wasAuthority){ResetObjectiveDirector("Authority lost");ResetBlaster();}
             if(Authority&&!wasAuthority)RestoreAuthorityState(frame);
             wasAuthority=Authority;
+#if ENABLE_MONO
+            if (wasAuthority && deathWarmupStep < 4) WarmDeathMethods();
+#endif
             if(Authority)ConstrainManagedParticipation();
             if(supportCursor>=0)RefreshSupportGoals();
             if(Authority)simulation.Tick(Time.deltaTime);

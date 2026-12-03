@@ -20,6 +20,8 @@ namespace DeadlyJenga.CastlePrototype
 #if ENABLE_MONO
         static readonly ProfilerMarker WarmPieceMarker=new ProfilerMarker("DJ.Death.CandyPieces.Warmup");
         bool piecePathReady;
+        int burstWarmupStep;
+        static readonly ProfilerMarker WarmBurstMarker = new ProfilerMarker("DJ.Death.BodyBurst.Warmup");
 #endif
 
         sealed class Fx { public GameObject go; public float born, life; public Action<Fx, float> tick; public Vector3 a, b; }
@@ -158,6 +160,34 @@ namespace DeadlyJenga.CastlePrototype
         }
 #endif
 
+#if ENABLE_MONO
+        void WarmBurstMethods()
+        {
+            using var measurement = WarmBurstMarker.Auto();
+            switch (burstWarmupStep++)
+            {
+                case 0:
+                    ((Action<GameObject, Vector3, Color, string, bool>)OnBurst).Method.MethodHandle.GetFunctionPointer();
+                    break;
+                case 1:
+                    ((Action<Vector3>)Shockwave).Method.MethodHandle.GetFunctionPointer();
+                    break;
+                case 2:
+                    ((Action<Vector3>)Flash).Method.MethodHandle.GetFunctionPointer();
+                    break;
+                case 3:
+                    ((Action<Vector3, Color>)Wisp).Method.MethodHandle.GetFunctionPointer();
+                    break;
+                case 4:
+                    ((Action<Vector3, string, Color>)Label).Method.MethodHandle.GetFunctionPointer();
+                    break;
+                case 5:
+                    ((Action)Banner).Method.MethodHandle.GetFunctionPointer();
+                    break;
+            }
+        }
+#endif
+
         void UpdatePieces()
         {
             // Prepare the first ordinary burst over separate frames, including time spent in the lobby.
@@ -166,6 +196,7 @@ namespace DeadlyJenga.CastlePrototype
                 sparePieces.Push(CreatePiece());
 #if ENABLE_MONO
                 if (!piecePathReady) WarmPiece();
+                else if (burstWarmupStep < 6) WarmBurstMethods();
 #endif
             }
             for (int i = flyingPieces.Count - 1; i >= 0; i--)
