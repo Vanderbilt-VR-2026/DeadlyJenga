@@ -244,14 +244,16 @@ namespace DeadlyJenga.DevTools.Editor
                 var sea=visual.Find("Marina ocean wildlife");
                 Check(sea && sea.GetComponentsInChildren<Transform>(true).Count(t=>t.name.StartsWith("Seagull "))>=8 &&
                     sea.Find("Dolphin") && sea.Find("Humpback whale"),"Marina ocean has gulls, dolphins and the humpback");
-                ShopView(new Vector3(-17.4f,3.65f,10.9f),new Vector3(-22,1.6f,17.5f),17,"beach-carvings.png");
+                ShopView(new Vector3(-29.5f,4.1f,19.4f),new Vector3(-19.4f,1.55f,15.3f),23,"beach-carvings.png");
                 var panda=lobby.transform.Find("Marina panda clearing/Dumpling");
                 if(panda)
                 {
-                    var bounds=panda.GetComponentInChildren<SkinnedMeshRenderer>().bounds;
-                    var target=bounds.center;
-                    var eye=target+new Vector3(-2.8f,1.05f,2.2f);
-                    Capture(eye,target,43,"beach-panda.png",1440,900);
+                    var bones=panda.GetComponentInChildren<SkinnedMeshRenderer>().bones;
+                    var head=Array.Find(bones,bone=>bone && bone.name=="Head");
+                    var target=panda.position+Vector3.up*.9f;
+                    var forward=head ? Vector3.ProjectOnPlane(head.position-panda.position,Vector3.up).normalized : Vector3.back;
+                    var eye=target+Quaternion.Euler(0,30,0)*forward*4.5f+Vector3.up*.65f;
+                    Capture(eye,target,45,"beach-panda.png",1440,900);
                 }
                 ShopView(new Vector3(-26.7f,3.1f,-31.8f),new Vector3(-20.8f,.9f,-26.8f),22,"moored-launch.png");
                 if(sea)

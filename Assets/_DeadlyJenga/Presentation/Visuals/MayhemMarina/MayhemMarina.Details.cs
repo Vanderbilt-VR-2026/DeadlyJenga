@@ -26,8 +26,8 @@ namespace DeadlyJenga.CandyArt.Marina
                 for (int j=0;j<4;j++)
                     Shrub(BeachPoint(station+(j-1.5f)*.18f,.31f+.09f*(j%3)),.72f+j*.14f,i*7+j);
             }
-            BeachCarving(BeachPoint(4.25f,.59f),148,1.04f);
-            BeachCarving(BeachPoint(6.55f,.60f),158,.79f);
+            BeachCarving(BeachPoint(4.25f,.59f),-57,1.04f);
+            BeachCarving(BeachPoint(6.55f,.60f),-96,.79f);
             BeachCarving(BeachPoint(9.8f,.56f),-117,1.22f);
             Vector3[] pots={new(-16.5f,1.285f,2.72f),new(-16.9f,1.285f,12.1f),new(6.9f,CinemaFloor,11.05f)};
             for(int i=0;i<pots.Length;i++)Pot(pots[i],.45f+(i%3)*.07f,.72f+(i%2)*.12f,i+20);
