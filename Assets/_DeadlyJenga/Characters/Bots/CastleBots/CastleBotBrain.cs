@@ -347,6 +347,7 @@ namespace DeadlyJenga.CastleBots
         void FindDisasterLanding(Vector3 feet, float exposure, int owner, int population)
         {
             float best = float.PositiveInfinity;
+            var towardRefuge = WaveRefugeDirection(feet);
             if(checkingSecondLeg)
             {
                 if(!BotPlanningBudget.TryEdge(owner,population))return;
@@ -392,7 +393,8 @@ namespace DeadlyJenga.CastleBots
                     return;
                 }
                 float score = risk * 4 + Vector3.Distance(feet, point) * .12f +
-                    Population.Crowding(point, this) + (route == CastleBotRoute.Walk ? 0 : .35f);
+                    Population.Crowding(point, this) + (route == CastleBotRoute.Walk ? 0 : .35f) -
+                    Mathf.Clamp(Vector3.Dot(point-feet,towardRefuge),-2,2)*.5f;
                 if (score >= best) continue;
                 best = score;
                 goal = candidate;
@@ -425,6 +427,10 @@ namespace DeadlyJenga.CastleBots
 
         float LandingExposure(CastleBotLanding landing) =>
             Mathf.Max(Population.DisasterCost(landing.Point), BotHazardRisk.WaveSupportRisk(landing.body));
+        internal Vector3 WaveRefugeDirection(Vector3 feet) =>
+            hasObjective && executionPolicy.hazardRefuge && BotHazardRisk.HasWaveRisk
+                ? Vector3.ProjectOnPlane(selectedObjective.position-feet,Vector3.up).normalized
+                : Vector3.zero;
 #if UNITY_EDITOR
         public bool TryGetDiagnosticRefuge(int index,out CastleBotLanding landing)
         {
