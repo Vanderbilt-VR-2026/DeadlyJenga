@@ -23,7 +23,14 @@ namespace DeadlyJenga.Modes
             if (simulation.Phase != RoundPhase.Playing && simulation.Phase != RoundPhase.Countdown) { lanternOpening = true; return; }
             var world = Services.World; if (world == null) return;
             simulation.LanternPathClear ??= LanternPathClear;
-            if (simulation.LanternNeedsPerch) { simulation.PerchLantern(LanternPerch(simulation.Lantern.position, lanternOpening)); lanternOpening = false; return; }
+            if (simulation.LanternNeedsPerch)
+            {
+                if (lanternOpening && !WalkableLanternGround &&
+                    (simulation.Phase != RoundPhase.Playing || simulation.Elapsed < .2f)) return;
+                simulation.PerchLantern(LanternPerch(simulation.Lantern.position, lanternOpening));
+                lanternOpening = false;
+                return;
+            }
             var l = simulation.Lantern; if (!string.IsNullOrEmpty(l.carrier)) return;
             var p = l.position; var bounds = world.PlayableBounds;
             p.x = Mathf.Clamp(p.x, bounds.min.x + .5f, bounds.max.x - .5f); p.z = Mathf.Clamp(p.z, bounds.min.z + .5f, bounds.max.z - .5f);
@@ -33,20 +40,33 @@ namespace DeadlyJenga.Modes
             else simulation.PerchLantern(LanternPerch(p, false));
         }
 
+        bool WalkableLanternGround => Rules.island == IslandRule.Walkable &&
+            AuthoredLayout() is not { sinkingGround:true };
+
         // Courtyard spots and wide, exposed rooftops. The opening perch is on the ground; later perches flee far away.
         Vector3 LanternPerch(Vector3 from, bool opening)
         {
             var world = Services.World; lanternPerches.Clear();
             float water = world.WaterHeight(world.Center); var bounds = world.PlayableBounds;
             int ground = 0;
+            bool walkableGround = WalkableLanternGround;
             for (int i = 0; i < 24; i++)
             {
                 float a = (float)lanternRandom.NextDouble() * Mathf.PI * 2, r = opening ? .3f : .25f + (float)lanternRandom.NextDouble() * .6f;
                 var probe = new Vector3(world.Center.x + Mathf.Sin(a) * bounds.extents.x * r, bounds.max.y + 5, world.Center.z + Mathf.Cos(a) * bounds.extents.z * r);
                 if (!Physics.Raycast(probe, Vector3.down, out var hit, bounds.size.y + 40, (1 << Layers.Block) | (1 << Layers.Surface) | 1, QueryTriggerInteraction.Ignore)) continue;
-                if (hit.rigidbody || hit.normal.y < .9f || hit.point.y < water + .2f || hit.point.y > bounds.min.y + 1.5f) continue;
-                if (Physics.CheckCapsule(hit.point + Vector3.up * .64f, hit.point + Vector3.up * 1.35f, .58f, (1 << Layers.Block) | (1 << Layers.Surface) | 1, QueryTriggerInteraction.Ignore)) continue;
-                lanternPerches.Add(hit.point + Vector3.up * .95f); ground++;
+                var support = LootBody(hit.collider);
+                if (walkableGround ? support : !StableLootSupport(support)) continue;
+                if (hit.normal.y < .9f || hit.point.y < water + .2f || hit.point.y > bounds.min.y + 1.5f ||
+                    !LanternStandingRoom(hit.point)) continue;
+                var candidate = hit.point + Vector3.up * .95f;
+                if (opening && !walkableGround && !LanternOpeningClear(candidate)) continue;
+                lanternPerches.Add(candidate); ground++;
+            }
+            if (!walkableGround && ground == 0)
+            {
+                CollectLowLanternSupports(world, bounds, water, opening);
+                ground = lanternPerches.Count;
             }
             if (!opening) foreach (var body in world.Blocks)
             {
@@ -74,6 +94,51 @@ namespace DeadlyJenga.Modes
             }
             return best;
         }
+
+        void CollectLowLanternSupports(IWorldQuery world, Bounds bounds, float water, bool opening)
+        {
+            foreach (var body in world.Blocks)
+            {
+                if (!StableLootSupport(body) || !body.TryGetComponent<Collider>(out var shape)) continue;
+                var deck = shape.bounds;
+                if (deck.max.y < water + .2f || deck.max.y > bounds.min.y + 1.5f ||
+                    deck.extents.x < .8f || deck.extents.z < .8f) continue;
+                Vector3 center = new Vector3(deck.center.x, deck.max.y + 1.5f, deck.center.z);
+                int sampleCount = opening ? 5 : 1;
+                for (int i = 0; i < sampleCount; i++)
+                {
+                    var above = center;
+                    if (i > 0)
+                    {
+                        above.x += (i <= 2 ? -1 : 1) * (deck.extents.x - .65f);
+                        above.z += (i % 2 == 0 ? -1 : 1) * (deck.extents.z - .65f);
+                    }
+                    if (!Physics.Raycast(above, Vector3.down, out var hit, 2, LanternSolidMask, QueryTriggerInteraction.Ignore) ||
+                        LootBody(hit.collider) != body || hit.normal.y < .9f ||
+                        hit.point.y < world.WaterHeight(hit.point) + .2f || !LanternStandingRoom(hit.point)) continue;
+                    var candidate = hit.point + Vector3.up * .75f;
+                    if (opening && !LanternOpeningClear(candidate)) continue;
+                    lanternPerches.Add(candidate);
+                    break;
+                }
+            }
+        }
+
+        bool LanternOpeningClear(Vector3 perch)
+        {
+            const float minimum = ModeSimulation.LanternReach + .55f;
+            foreach (var participant in simulation.CombatParticipants)
+            {
+                var actor = participant.frame;
+                if (!participant.present || participant.deferredParticipation || !actor.alive || actor.dying ||
+                    actor.role != "survivor") continue;
+                if ((actor.position + Vector3.up * .9f - perch).sqrMagnitude < minimum * minimum) return false;
+            }
+            return true;
+        }
+
+        static bool LanternStandingRoom(Vector3 feet) => !Physics.CheckCapsule(
+            feet + Vector3.up * .64f, feet + Vector3.up * 1.35f, .58f, LanternSolidMask, QueryTriggerInteraction.Ignore);
 
         sealed partial class MatchBotFacts
         {
