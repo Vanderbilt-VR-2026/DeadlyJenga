@@ -650,16 +650,84 @@ namespace DeadlyJenga.DevTools.Editor
         }
         public static void RunCinematicExtinction() => RunLibraryPlan(MapLibraryPlan("fossil-basin", "Extinction Event", -55, "MeteorShower", "Earthquake"));
         public static void RunCinematicHorizonProof() => RunHorizonWaterpark();
-        public static void RunHorizonCargo() => RunHorizonProof("castle", "Cargo", -32);
-        public static void RunHorizonPileup() => RunHorizonProof("block-spires", "Pileup", 25);
-        public static void RunHorizonCircuit() => RunHorizonProof("tidal-circuit", "Obstacle Circuit", 80);
-        public static void RunHorizonExtinction() => RunHorizonProof("fossil-basin", "Extinction Event", -55);
-        public static void RunHorizonWaterpark() => RunHorizonProof("mode-tycoon", "Waterpark", 52);
-        public static void RunHorizonCastle() => RunHorizonProof("mode-walled-castle", "Castle", -12);
-        public static void RunHorizonRagnarok() => RunHorizonProof("mode-twin-caldera", "Ragnarok", 106);
-        public static void RunHorizonGingerbread() => RunHorizonProof("mode-gingerbread-kingdom", "Gingerbread Kingdom", -78);
+        public static void RunHorizonCargo() => RunHorizonProof("castle");
+        public static void RunHorizonPileup() => RunHorizonProof("block-spires");
+        public static void RunHorizonCircuit() => RunHorizonProof("tidal-circuit");
+        public static void RunHorizonExtinction() => RunHorizonProof("fossil-basin");
+        public static void RunHorizonWaterpark() => RunHorizonProof("mode-tycoon");
+        public static void RunHorizonCastle() => RunHorizonProof("mode-walled-castle");
+        public static void RunHorizonRagnarok() => RunHorizonProof("mode-twin-caldera");
+        public static void RunHorizonGingerbread() => RunHorizonProof("mode-gingerbread-kingdom");
 
-        static void RunHorizonProof(string map, string title, float yaw)
+        const string HorizonAuditIndex = "GameplayTheatre.HorizonAuditIndex";
+        const string HorizonAuditFailed = "GameplayTheatre.HorizonAuditFailed";
+
+        static readonly (string map, string title, float yaw)[] HorizonAuditMaps =
+        {
+            ("mode-tycoon", "Waterpark", 52),
+            ("castle", "Cargo", -32),
+            ("block-spires", "Pileup", 25),
+            ("tidal-circuit", "Obstacle Circuit", 80),
+            ("fossil-basin", "Extinction Event", -55),
+            ("mode-walled-castle", "Castle", -12),
+            ("mode-twin-caldera", "Ragnarok", 106),
+            ("mode-gingerbread-kingdom", "Gingerbread Kingdom", -78),
+        };
+
+        public static void RunApprovedHorizonAudit()
+        {
+            SessionState.SetInt(HorizonAuditIndex, 0);
+            SessionState.SetBool(HorizonAuditFailed, false);
+            StartNextHorizonAuditMap();
+        }
+
+        static void StartNextHorizonAuditMap()
+        {
+            try
+            {
+                int index = SessionState.GetInt(HorizonAuditIndex, -1);
+                if (index < 0) return;
+                if (index == 0) VerifyRecipeValidation();
+                var (map, title, yaw) = HorizonAuditMaps[index];
+                string output = Path.Combine(SpectatorRecordingPlan.ProjectRoot, "Logs", "Validation", "DirectedPrompt");
+                Start(HorizonPlan(map, title, yaw), output, true);
+            }
+            catch (Exception error)
+            {
+                SessionState.EraseInt(HorizonAuditIndex);
+                SessionState.EraseBool(HorizonAuditFailed);
+                Debug.LogException(error);
+                EndBatch(1);
+            }
+        }
+
+        static bool ContinueHorizonAudit(bool passed)
+        {
+            int index = SessionState.GetInt(HorizonAuditIndex, -1);
+            if (index < 0) return false;
+            bool failed = !passed || SessionState.GetBool(HorizonAuditFailed, false);
+            if (index + 1 == HorizonAuditMaps.Length)
+            {
+                SessionState.EraseInt(HorizonAuditIndex);
+                SessionState.EraseBool(HorizonAuditFailed);
+                EndBatch(failed ? 1 : 0);
+            }
+            else
+            {
+                SessionState.SetInt(HorizonAuditIndex, index + 1);
+                SessionState.SetBool(HorizonAuditFailed, failed);
+                EditorApplication.delayCall += StartNextHorizonAuditMap;
+            }
+            return true;
+        }
+
+        static void RunHorizonProof(string map)
+        {
+            var entry = HorizonAuditMaps.First(item => item.map == map);
+            RunLibraryPlan(HorizonPlan(entry.map, entry.title, entry.yaw));
+        }
+
+        static TheatrePlan HorizonPlan(string map, string title, float yaw)
         {
             var plan = MapLibraryPlan(map, title, yaw);
             plan.title = title + " environment parity proof";
@@ -669,7 +737,7 @@ namespace DeadlyJenga.DevTools.Editor
             plan.cast = Array.Empty<TheatrePlan.TheatreActor>();
             plan.cues = Array.Empty<TheatrePlan.TheatreCue>();
             plan.shots = plan.shots.Take(4).ToArray();
-            RunLibraryPlan(plan);
+            return plan;
         }
         public static void RunCinematicWaterpark() => RunLibraryPlan(MapLibraryPlan("mode-tycoon", "Waterpark", 52, "Tsunami", "Earthquake"));
         public static void RunCinematicCastle() => RunLibraryPlan(MapLibraryPlan("mode-walled-castle", "Castle", -12));
@@ -1050,7 +1118,8 @@ namespace DeadlyJenga.DevTools.Editor
                 catch (Exception error) { passed = false; finished.failure = error.ToString(); }
                 Status = passed ? (finished.previewOnly ? "3D preview closed." : "Gallery ready: " + finished.folder) : finished.failure;
                 File.WriteAllText(Path.Combine(finished.folder, "result.txt"), (passed ? "PASS " : "FAIL ") + Status);
-                if (finished.batch) EndBatch(passed ? 0 : 1);
+                if (finished.batch && (!finished.plan.compareEnvironment || !ContinueHorizonAudit(passed)))
+                    EndBatch(passed ? 0 : 1);
             }
         }
         static void BeginCapture()
