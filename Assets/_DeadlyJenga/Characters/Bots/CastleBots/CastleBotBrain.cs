@@ -360,7 +360,7 @@ namespace DeadlyJenga.CastleBots
             followingIntermediate = false;
             int owner = PlanningOwner;
             int population = Population.Bots.Count;
-            BotPlanningBudget.BeginWork();
+            BotPlanningBudget.BeginWork(PlanningOwner, BotPlanningBudget.WorkKind.Hazard);
             try
             {
                 if (!scanningDisasterLandings || (feet - disasterScanOrigin).sqrMagnitude > .64f)
@@ -727,6 +727,7 @@ namespace DeadlyJenga.CastleBots
         public int InitialFrameTimeDenials { get; private set; }
         public int InitialPlanStarts { get; private set; }
         public int InitialUsablePlanStarts { get; private set; }
+        public float FirstUsableInitialPlanAt { get; private set; } = -1;
 
         void RecordInitialDenial(BotPlanningBudget.SenseDenial denial)
         {
@@ -760,11 +761,14 @@ namespace DeadlyJenga.CastleBots
             FirstDeniedInitialPlan = -1;
             InitialPlanStarts++;
 #endif
-            BotPlanningBudget.BeginWork();
+            BotPlanningBudget.BeginWork(PlanningOwner, BotPlanningBudget.WorkKind.InitialPlan);
             try { PlanWork(); }
             finally { BotPlanningBudget.EndWork(); }
 #if UNITY_EDITOR
-            if (hasGoal || planner != null) InitialUsablePlanStarts++;
+            if (hasGoal || planner != null)
+            {
+                if (InitialUsablePlanStarts++ == 0) FirstUsableInitialPlanAt = Time.time;
+            }
 #endif
         }
 
@@ -988,7 +992,7 @@ namespace DeadlyJenga.CastleBots
                 nextPlan=Time.time+.12f;
                 return;
             }
-            BotPlanningBudget.BeginWork();
+            BotPlanningBudget.BeginWork(PlanningOwner, BotPlanningBudget.WorkKind.LocalFallback);
             try { LocalFallbackWork(); }
             finally { BotPlanningBudget.EndWork(); }
         }

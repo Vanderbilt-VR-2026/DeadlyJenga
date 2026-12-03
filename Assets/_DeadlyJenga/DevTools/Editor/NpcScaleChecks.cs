@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using DeadlyJenga.CastleBots;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using Unity.Profiling;
@@ -540,6 +541,7 @@ namespace DeadlyJenga.DevTools.Editor
             allocationTrace?.Stop();
             allocationTrace = null;
             EditorApplication.update -= Tick;
+            BotPlanningBudget.WorkObserved = null;
             if (PursuitRun) GameEvents.Damaged -= ObservePursuitDamage;
             SessionState.SetBool(Pending, false);
             if (mainThread.Valid) mainThread.Dispose();

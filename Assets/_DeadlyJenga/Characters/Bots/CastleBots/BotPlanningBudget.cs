@@ -19,6 +19,13 @@ namespace DeadlyJenga.CastleBots
         static readonly Stopwatch watch = new Stopwatch();
         static int frame = -1, workDepth;
         static float remainingEdges, remainingSenses;
+        public enum WorkKind { Unknown, InitialPlan, SearchAdvance, LocalFallback, Hazard, StaticGeometry }
+#if UNITY_EDITOR
+        public static System.Action<int, float, int, WorkKind, double, double> WorkObserved;
+        static int observedOwner;
+        static WorkKind observedKind;
+        static long workStarted;
+#endif
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         public static void Reset()
@@ -81,7 +88,36 @@ namespace DeadlyJenga.CastleBots
             remainingSenses--; account.senses--; SensingUsed++;
             return true;
         }
-        public static void BeginWork() { BeginFrame();if(workDepth++==0)watch.Start(); }
-        public static void EndWork() { if(workDepth>0&&--workDepth==0)watch.Stop(); }
+        public static void BeginWork() => BeginWork(0, WorkKind.Unknown);
+
+        internal static void BeginWork(int owner, WorkKind kind)
+        {
+            BeginFrame();
+            if (workDepth++ != 0) return;
+#if UNITY_EDITOR
+            if (WorkObserved != null)
+            {
+                observedOwner = owner;
+                observedKind = kind;
+                workStarted = watch.ElapsedTicks;
+            }
+#endif
+            watch.Start();
+        }
+
+        public static void EndWork()
+        {
+            if (workDepth <= 0 || --workDepth != 0) return;
+            watch.Stop();
+#if UNITY_EDITOR
+            if (WorkObserved != null)
+            {
+                const double secondsPerMillisecond = .001;
+                double millisecondsPerTick = 1 / (Stopwatch.Frequency * secondsPerMillisecond);
+                WorkObserved(frame, Time.time, observedOwner, observedKind,
+                    workStarted * millisecondsPerTick, watch.ElapsedTicks * millisecondsPerTick);
+            }
+#endif
+        }
     }
 }

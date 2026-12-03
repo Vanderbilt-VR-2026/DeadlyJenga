@@ -176,7 +176,7 @@ namespace DeadlyJenga.CastleBots
                 staticScan.Push((root, -1));
                 scanningStatic = true;
             }
-            BotPlanningBudget.BeginWork();
+            BotPlanningBudget.BeginWork(int.MinValue, BotPlanningBudget.WorkKind.StaticGeometry);
             try { ScanStaticGeometry(); }
             finally { BotPlanningBudget.EndWork(); }
         }
@@ -760,7 +760,7 @@ namespace DeadlyJenga.CastleBots
         }
         public void Advance(int edgeBudget=12)
         {
-            BotPlanningBudget.BeginWork();
+            BotPlanningBudget.BeginWork(bot.PlanningOwner, BotPlanningBudget.WorkKind.SearchAdvance);
             try { AdvanceWork(edgeBudget); }
             finally { BotPlanningBudget.EndWork(); }
         }
