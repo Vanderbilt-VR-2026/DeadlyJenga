@@ -99,10 +99,11 @@ namespace DeadlyJenga.Wildlife
             {
                 if(travel<.12f && (goal-transform.position).sqrMagnitude>1) beachDirection=-beachDirection;
                 var candidate=population.BeachGoal(transform.position,ref beachDirection,Next());
-                for(int i=0;i<8;i++)
+                for(int i=0;i<12;i++)
                 {
-                    var offset=Quaternion.Euler(0,(i%2==0?1:-1)*i*14,0)*(candidate-transform.position);
-                    var sample=transform.position+Vector3.ClampMagnitude(offset,3.4f);
+                    float angle=(i%2==0?1:-1)*((i+1)/2)*30;
+                    var offset=Quaternion.Euler(0,angle,0)*(candidate-transform.position);
+                    var sample=transform.position+Vector3.ClampMagnitude(offset,i<5?3.4f:1.3f);
                     if(!population.BeachFloor(sample,out var p)) continue;
                     var delta=Vector3.ProjectOnPlane(p-transform.position,Vector3.up);
                     if(delta.sqrMagnitude<.09f || Physics.SphereCast(transform.position+Vector3.up*.60f,controller.radius,delta.normalized,out _,delta.magnitude,IslandWildlife.GroundMask,QueryTriggerInteraction.Ignore))continue;

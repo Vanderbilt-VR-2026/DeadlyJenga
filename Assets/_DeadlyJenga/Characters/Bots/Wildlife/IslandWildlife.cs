@@ -124,7 +124,7 @@ namespace DeadlyJenga.Wildlife
         }
         // Landward of the surf, with breaks for the course and pavilion ramps.
         static readonly Vector2[] BeachHomes = { new(-23,6),new(-22,12),new(-21,15),new(-19,17),
-            new(-16,18),new(-25,4),new(-24,11),new(-14,16),new(-9,15),new(-6,18),new(-4,21),new(-2,15) };
+            new(-16,18),new(-22.8f,7.6f),new(-24,11),new(-14,16),new(-9,15),new(-6,18),new(-4,21),new(-2,15) };
         internal bool MarinaBeach => session is ILobbyControls && world!=null && world.Radius>=30;
         // Centreline of the sand ribbon. Successive short legs follow the curved shore.
         static readonly Vector2[] SandRoute={new(-22,1.8f),new(-23,5),new(-24,9),new(-23,13.4f),new(-21,16.8f),
@@ -163,9 +163,20 @@ namespace DeadlyJenga.Wildlife
                 float angle=i*2.39996f;
                 var at=transform.TransformPoint(new Vector3(home.x+Mathf.Cos(angle)*(i%16)*.13f,3,home.y+Mathf.Sin(angle)*(i%16)*.13f));
                 if (BeachFloor(at,out point) &&
-                    HasClearance(point,clearance)) return true;
+                    HasClearance(point,clearance) && HasBeachExit(point,clearance.radius)) return true;
             }
             point=default;
+            return false;
+        }
+        bool HasBeachExit(Vector3 floor,float radius)
+        {
+            for(int i=0;i<8;i++)
+            {
+                var direction=Quaternion.Euler(0,i*45,0)*Vector3.forward;
+                if(BeachFloor(floor+direction*1.3f,out var next) && Mathf.Abs(next.y-floor.y)<.35f &&
+                    !Physics.SphereCast(floor+Vector3.up*(radius+.18f),radius,direction,out _,1.3f,GroundMask,QueryTriggerInteraction.Ignore))
+                    return true;
+            }
             return false;
         }
         bool IsNearShore(Vector3 floor)
