@@ -86,9 +86,19 @@ namespace DeadlyJenga.CastleBots
             LastTransition = CurrentAction + " -> " + action + ": " + reason;
             CurrentAction = action; ActionStartedAt = Time.time;
         }
-        bool TacticalHold => hasObjective && !recovering && !evadingDisaster &&
-            (selectedObjective.kind == BotObjectiveKind.Travel || selectedObjective.kind == BotObjectiveKind.Guard || selectedObjective.kind == BotObjectiveKind.Contest || selectedObjective.kind == BotObjectiveKind.Escort) &&
-            Vector3.Distance(transform.position, selectedObjective.position) <= Mathf.Max(.35f, selectedObjective.radius * .75f);
+        bool TacticalHold
+        {
+            get
+            {
+                if (!hasObjective || recovering || evadingDisaster ||
+                    selectedObjective.kind is not (BotObjectiveKind.Travel or BotObjectiveKind.Guard or BotObjectiveKind.Contest or BotObjectiveKind.Escort))
+                    return false;
+                float radius = Mathf.Max(.35f, selectedObjective.radius * .75f);
+                if (selectedObjective.kind == BotObjectiveKind.Travel && selectedObjective.radius > 0)
+                    radius = Mathf.Min(radius, selectedObjective.radius);
+                return (transform.position - selectedObjective.position).sqrMagnitude <= radius * radius;
+            }
+        }
 
         static readonly Unity.Profiling.ProfilerMarker CommandMarker = new("DJ.Bot.Command");
         static readonly Unity.Profiling.ProfilerMarker SteeringMarker = new("DJ.Bot.Steering");
