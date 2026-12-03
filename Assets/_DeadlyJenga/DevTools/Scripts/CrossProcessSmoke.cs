@@ -1285,7 +1285,7 @@ namespace DeadlyJenga.CastlePrototype
             {
                 MatchSetup.FromLobby=true;
                 MatchSetup.StartLocalSession=false;
-                MatchSetup.ModeId="tickets";
+                MatchSetup.ModeId="teamtickets";
                 MatchSetup.MapId="mode-tickets";
                 MatchSetup.BotTarget=2;
                 MatchSetup.HandCount=0;
@@ -1296,8 +1296,6 @@ namespace DeadlyJenga.CastlePrototype
                 yield return Until(()=>Services.Session is CastlePlaySession s && s.Modes!=null,"Standalone tickets session starts");
                 var session=(CastlePlaySession)Services.Session;
                 session.SetMenu(false);
-                session.SurvivorBots.AutoFill=false;
-                session.SurvivorBots.Clear();
                 session.HandBots.Clear();
                 if(session.Social!=null)session.Social.VoiceEnabled=false;
                 var rules=DeadlyJenga.Modes.ModeSimulation.Defaults(GameModeKind.TeamTickets);
@@ -1307,7 +1305,17 @@ namespace DeadlyJenga.CastlePrototype
                 rules.sinkGraceSeconds=5;
                 rules.tickets=30;
                 rules.healthEnabled=rules.deathEnabled=true;
+                var roomControls=RoomGameExperience.Ensure(IslandRoomConnection.Ensure());
+                roomControls.SetExperience(GameExperience.Demo);
+                yield return Until(()=>SessionDevelopmentPolicy.CanRequestLocal(session),"Solo session accepts local match configuration");
                 session.Modes.Configure(rules);
+                var activeRules=session.Modes.Rules;
+                Require(activeRules.mode==GameModeKind.TeamTickets && activeRules.island==IslandRule.Sink &&
+                    Mathf.Approximately(activeRules.sinkGraceSeconds,5) && activeRules.tickets==30 &&
+                    activeRules.deathEnabled && activeRules.healthEnabled && !activeRules.automaticDisasters,
+                    "Tickets, sinking and death rules match the nine-case editor workload");
+                session.SurvivorBots.AutoFill=false;
+                session.SurvivorBots.Clear();
                 Require(session.SurvivorBots.SpawnOne(),"Spawn one ordinary survivor");
                 session.Modes.StartRound();
                 ((CastleSurvivor)session.Player).InputSuspended=true;
