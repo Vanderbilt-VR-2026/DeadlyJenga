@@ -17,6 +17,7 @@ namespace DeadlyJenga.CastlePrototype
         static EliminationEffects instance;
         static readonly ProfilerMarker BurstMarker=new ProfilerMarker("DJ.Death.BodyBurst");
         static readonly ProfilerMarker PiecesMarker=new ProfilerMarker("DJ.Death.CandyPieces");
+        static readonly ProfilerMarker WarmPieceMarker=new ProfilerMarker("DJ.Death.CandyPieces.Warmup");
 
         sealed class Fx { public GameObject go; public float born, life; public Action<Fx, float> tick; public Vector3 a, b; }
         readonly List<Fx> effects = new List<Fx>();
@@ -31,6 +32,7 @@ namespace DeadlyJenga.CastlePrototype
         }
         readonly Stack<CandyPiece> sparePieces = new Stack<CandyPiece>(BurstPieces * 2);
         readonly List<CandyPiece> flyingPieces = new List<CandyPiece>(BurstPieces * 2);
+        bool piecePathReady;
         Mesh cube, sphere, disc;
         Material ring, flash, wisp;
 
@@ -126,12 +128,38 @@ namespace DeadlyJenga.CastlePrototype
             piece.born = Time.time;
             piece.life = UnityEngine.Random.Range(2.5f, 4f);
             flyingPieces.Add(piece);
+            piecePathReady = true;
+        }
+
+        void WarmPiece()
+        {
+            using var measurement = WarmPieceMarker.Auto();
+            var randomState = UnityEngine.Random.state;
+            int index = flyingPieces.Count;
+            try
+            {
+                Piece(transform.position, Color.white);
+            }
+            finally
+            {
+                UnityEngine.Random.state = randomState;
+            }
+
+            // Return the rehearsal piece before any physics step or frame can see it.
+            var piece = flyingPieces[index];
+            flyingPieces.RemoveAt(index);
+            piece.body.gameObject.SetActive(false);
+            sparePieces.Push(piece);
         }
 
         void UpdatePieces()
         {
             // Prepare the first ordinary burst over separate frames, including time spent in the lobby.
-            if (sparePieces.Count + flyingPieces.Count < BurstPieces) sparePieces.Push(CreatePiece());
+            if (sparePieces.Count + flyingPieces.Count < BurstPieces)
+            {
+                sparePieces.Push(CreatePiece());
+                if (!piecePathReady) WarmPiece();
+            }
             for (int i = flyingPieces.Count - 1; i >= 0; i--)
             {
                 var piece = flyingPieces[i];
