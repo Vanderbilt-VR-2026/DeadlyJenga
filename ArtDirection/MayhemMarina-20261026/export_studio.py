@@ -28,6 +28,8 @@ def unity(p):
 
 for group in groups:
     for obj in bpy.data.collections[group].objects:
+        if group == "Beach storefront details" and obj.name.startswith("Life ring"):
+            continue
         if group == "Storefront" and obj.name.startswith(("Awning stripe", "Awning scallop", "Awning bar")):
             continue
         if group == "Beach storefront details" and obj.name.startswith(("Timber post", "Rope wrap")):

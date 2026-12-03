@@ -148,6 +148,8 @@ namespace DeadlyJenga.CandyArt.Marina
         }
         void TileLines(Vector3 center,Vector2 area)
         {
+            // The stone finish carries its own recessed 1.55 m joints.
+            if (UseBlenderArt) return;
             for(float x=-area.x*.5f+.8f;x<area.x*.5f;x+=1.55f)mesh.Box(center+Vector3.right*x,new Vector3(.013f,.006f,area.y),F.Ivory,.001f);
             for(float z=-area.y*.5f+.7f;z<area.y*.5f;z+=1.55f)mesh.Box(center+Vector3.forward*z+Vector3.up*.002f,new Vector3(area.x,.006f,.013f),F.Ivory,.001f);
         }

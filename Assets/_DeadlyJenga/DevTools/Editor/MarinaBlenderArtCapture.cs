@@ -29,6 +29,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunShop() => StartCapture(true);
         public static void RunBeachLife() => StartCapture(true,beachLife:true);
         public static void ExportPhysicalMap() => StartCapture(false,exportPhysical:true);
+        public static void RunMarinaReview() => StartCapture(true,performers:true,resort:true);
         public static void RunPerformers() => StartCapture(true,performers:true);
         public static void RunCandyResidents() => StartCapture(true,residents:true);
         public static void RunExhibit() => StartCapture(true,exhibit:true);
@@ -82,7 +83,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(SessionState.GetBool(Key+"Exhibit",false)) expected=8;
                 if(SessionState.GetBool(Key+"Shore",false)) expected=5;
                 if(SessionState.GetBool(Key+"Performers",false)) expected=4;
-                if(SessionState.GetBool(Key+"Resort",false)) expected=6;
+                if(SessionState.GetBool(Key+"Resort",false)) expected=SessionState.GetBool(Key+"Performers",false) ? 22 : 6;
                 if(SessionState.GetBool(Key+"ExportPhysical",false)) expected=0;
                 Check(SessionState.GetInt(Key+"Shots",0)==expected, $"Completed all {expected} requested views");
                 int exitCode=failed?2:0;
@@ -148,7 +149,12 @@ namespace DeadlyJenga.DevTools.Editor
                 View(new Vector3(-6,6.2f,0),new Vector3(-15,1.6f,8),"training-court.png");
                 View(new Vector3(-19.8f,2.5f,18),new Vector3(-15.65f,1.65f,18.65f),"jade-carving.png");
                 View(new Vector3(-7.9f,2.5f,16.7f),new Vector3(-3.27f,2,19.29f),"gold-carving.png");
-                yield break;
+                if (!SessionState.GetBool(Key+"Performers",false)) yield break;
+                View(new Vector3(-23,3,-28),new Vector3(-17,1.2f,-19),"dock-boards.png");
+                View(new Vector3(-23,2.1f,15),new Vector3(-16,1.2f,19),"beach-and-rock.png");
+                var shopShell = marina.BlenderArt.parent.Find("Seaside Souvenirs (studio)");
+                Check(shopShell && !shopShell.Find("SB Life ring red") && !shopShell.Find("SB Life ring white"), "Shopfront life rings removed");
+
             }
             if(SessionState.GetBool(Key+"ExportPhysical",false))
             {
@@ -191,6 +197,24 @@ namespace DeadlyJenga.DevTools.Editor
                     var actor=actors[index];var at=lobby.transform.InverseTransformPoint(actor.position);
                     var eye=at+lobby.transform.InverseTransformDirection(actor.forward)*3.5f+Vector3.up*1.65f;
                     CastView(eye,at+Vector3.up*.82f,roles[index]+".png");
+                }
+                if (SessionState.GetBool(Key+"Resort",false))
+                {
+                    // Sample the imported clips on the spawned actors after the live choreography check.
+                    foreach (int index in new[]{1,2,3})
+                    {
+                        var actor = actors[index];
+                        var focus = actor.position + Vector3.up * 1.34f;
+                        foreach (float phase in new[]{.12f,.38f,.74f})
+                        {
+                            var clip = players[index]["Perform"].clip;
+                            clip.SampleAnimation(players[index].gameObject, phase * clip.length);
+                            var eye = focus + actor.forward * 1.85f + actor.right * (phase < .5f ? .52f : -.62f) + Vector3.up * .13f;
+                            Capture(eye,focus,46,roles[index]+"-"+Mathf.RoundToInt(phase*100)+".png",960,600);
+                        }
+                    }
+                    var worker=actors[5];
+                    Capture(worker.position+worker.forward*2.2f+Vector3.up*1.24f,worker.position+Vector3.up*.79f,44,"worker.png",960,600);
                 }
                 yield break;
                 void CastView(Vector3 eye,Vector3 target,string file) =>

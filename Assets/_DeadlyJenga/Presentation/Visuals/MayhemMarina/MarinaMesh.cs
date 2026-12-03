@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 
 namespace DeadlyJenga.CandyArt.Marina
 {
-    public enum MarinaFinish { Ivory, Stone, Wood, DarkWood, Coral, Teal, Red, Green, Purple, Leaf, LeafLight, Sand, Rock, Metal, Brass, Glow, CreamFabric, MintFabric, CoralFabric, Glass, CandyCream, CandyCoral, CandyLilac, CandyMint, CandyGrape, CanopyLining, NetCloth, StudioLeaf, StudioLeafLight, StudioBark, StudioBarkRings, BlueLed, TerminalGlass, ShellPaint, LagoonPaint, JadePaint, OchrePaint, VermilionPaint, CharcoalPaint }
+    public enum MarinaFinish { Ivory, Stone, Wood, DarkWood, Coral, Teal, Red, Green, Purple, Leaf, LeafLight, Sand, Rock, Metal, Brass, Glow, CreamFabric, MintFabric, CoralFabric, Glass, CandyCream, CandyCoral, CandyLilac, CandyMint, CandyGrape, CanopyLining, NetCloth, StudioLeaf, StudioLeafLight, StudioBark, StudioBarkRings, BlueLed, TerminalGlass, ShellPaint, LagoonPaint, JadePaint, OchrePaint, VermilionPaint, CharcoalPaint, CarvedWood }
 
     // Static art is combined by finish. The lobby receives a separate simplified solid mesh.
     public sealed class MarinaMesh : IDisposable
@@ -340,8 +340,30 @@ namespace DeadlyJenga.CandyArt.Marina
         {
             foreach(var entry in batches)
             {
-                var mesh=Make(entry.Value,"Marina ÃƒÆ’Ã¢â‚¬Å¡· "+entry.Key);meshes.Add(mesh);RenderTriangles+=mesh.triangles.Length/3;
-                if (entry.Key is MarinaFinish.StudioBark or MarinaFinish.StudioBarkRings) mesh.RecalculateTangents();
+                string scan = entry.Key switch
+                {
+                    MarinaFinish.Stone => "Tile",
+                    MarinaFinish.Rock => "Rock",
+                    MarinaFinish.Wood or MarinaFinish.DarkWood => "Deck",
+                    MarinaFinish.CarvedWood => "Carving",
+                    _ => null
+                };
+                if (scan != null && entry.Key != MarinaFinish.CarvedWood)
+                {
+                    // Project in map metres so adjacent planks and slabs have a consistent grain scale.
+                    float scale = entry.Key == MarinaFinish.Stone ? .5f / 1.55f : .62f;
+                    for (int i = 0; i < entry.Value.vertices.Count; i++)
+                    {
+                        var p = entry.Value.vertices[i];
+                        var n = entry.Value.normals[i];
+                        var uv = Mathf.Abs(n.y) >= Mathf.Max(Mathf.Abs(n.x), Mathf.Abs(n.z))
+                            ? new Vector2(p.x, p.z) : Mathf.Abs(n.x) > Mathf.Abs(n.z)
+                                ? new Vector2(p.z, p.y) : new Vector2(p.x, p.y);
+                        entry.Value.uv[i] = uv * scale;
+                    }
+                }
+                var mesh=Make(entry.Value,"Marina Ãƒâ€š� "+entry.Key);meshes.Add(mesh);RenderTriangles+=mesh.triangles.Length/3;
+                if (scan != null || entry.Key is MarinaFinish.StudioBark or MarinaFinish.StudioBarkRings) mesh.RecalculateTangents();
                 var go=new GameObject(mesh.name,typeof(MeshFilter),typeof(MeshRenderer));go.transform.SetParent(root,false);go.GetComponent<MeshFilter>().sharedMesh=mesh;
                 var material = entry.Key switch
                 {
@@ -352,6 +374,23 @@ namespace DeadlyJenga.CandyArt.Marina
                     _ => null
                 };
                 if (!material) { material = MaterialFor(entry.Key); materials.Add(material); }
+                if (scan != null)
+                {
+                    const string prefix = "MayhemMarina/Studio/Coastal";
+                    var albedo = Resources.Load<Texture2D>(prefix + scan);
+                    var normal = Resources.Load<Texture2D>(prefix + scan + "Normal");
+                    if (albedo)
+                    {
+                        material.SetTexture("_BaseMap", albedo);
+                        material.SetColor("_BaseColor", entry.Key == MarinaFinish.DarkWood ? new Color(.52f,.40f,.35f) : Color.white);
+                    }
+                    if (normal)
+                    {
+                        material.EnableKeyword("_NORMALMAP");
+                        material.SetTexture("_BumpMap", normal);
+                        material.SetFloat("_BumpScale", entry.Key == MarinaFinish.Stone ? .25f : .55f);
+                    }
+                }
                 var renderer=go.GetComponent<MeshRenderer>();
                 renderer.sharedMaterial=material;
                 if(entry.Key==MarinaFinish.Sand&&material.HasProperty("_WaterHeight"))
@@ -369,6 +408,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 {name="Marina "+finish,enableInstancing=true};
             m.SetColor("_BaseColor",finish switch
             {
+                MarinaFinish.CarvedWood => new Color(.36f,.23f,.14f),
                 MarinaFinish.BlueLed => new Color(.10f,.39f,1f),
                 MarinaFinish.TerminalGlass => new Color(.65f,.87f,.95f,.085f),
                 MarinaFinish.ShellPaint => new Color(.96f,.87f,.70f),
@@ -383,7 +423,7 @@ namespace DeadlyJenga.CandyArt.Marina
             {
                 m.SetFloat("_CatwalksCoast",1);
                 m.SetFloat("_CoastDayWater",1);
-                var grain=Resources.Load<Texture2D>("CandyScenery/CatwalksSandGrain");
+                var grain=Resources.Load<Texture2D>("MayhemMarina/Studio/CoastalSand");
                 var caustics=Resources.Load<Texture2D>("CandyScenery/CatwalksRefractedLight");
                 m.SetFloat("_CoastHasGrain",grain?1:0);
                 if(grain)m.SetTexture("_CoastSandGrain",grain);

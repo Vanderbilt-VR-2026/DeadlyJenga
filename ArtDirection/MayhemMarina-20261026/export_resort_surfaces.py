@@ -65,15 +65,17 @@ def neon_word(word,y,width):
     for off in [-.32,.32]:
         block(word+' mounting channel',(7.635,y+width*off,6.56),(.095,.028,.43),dark)
 neon_word('CANDY',6.95,2.40);neon_word('CLOTHES',1.20,2.62)
-# Sun on water: a dark enamel field conceals the old flat sunrise decal.
-block('Horizon enamel',(7.606,4.10,6.72),(.067,3.12,1.02),dark,.03)
-def glyph(name,points,r=.017):
-    tube(name,[(7.55,4.10-u,6.72+v) for u,v in points],r,cyan)
-glyph('Rising sun',[(.335*cos(i*pi/32),-.045+.335*sin(i*pi/32)) for i in range(33)],.022)
-for i in range(9):
-    a=(i+.5)*pi/9;glyph('Sun ray',[(.397*cos(a),-.045+.397*sin(a)),(.50*cos(a),-.045+.50*sin(a))],.013)
-for i,width in enumerate([.83,.65,.38]):
-    glyph('Water reflection',[(-width+2*width*j/40,-.12-i*.105+.026*sin(j*tau/20+i)) for j in range(41)])
+# Reveal the original seven-ray gable fan and edge its curved crest with brass and pearl bulbs.
+for old in list(scene.objects):
+    if old.name.startswith(('SB Life ring red','SB Life ring white')):old.hide_render=True;old.hide_viewport=True
+def crest(t):
+    radius=(1.6**2+.9**2)/1.8
+    a=t*math.asin(1.6/radius)
+    return (7.627,4.1+radius*sin(a),6.22+.9-radius+radius*cos(a))
+tube('Sunrise gilt rim',[crest(i/32) for i in range(-32,33)],.022,brass)
+for k in range(-7,8):
+    x,y,z=crest(k/7)
+    block('Pearl marquee stud',(x-.047,y,z),(.050,.058,.058),ivory,.023)
 # Flush cut-stone courses have genuine narrow joints and per-piece grain origins.
 rng=random.Random(64); groups={}
 def tile(name,points,z,m,scale=.5):
@@ -145,11 +147,38 @@ for (name,mat),(vs,fs,uvs) in groups.items():
     obj(name,mesh,bpy.data.materials[mat])
 # Bake the same evaluated world geometry to the existing Unity Studio mesh format.
 bpy.context.view_layer.update();dg=bpy.context.evaluated_depsgraph_get();batches={}
-for o in col.objects:
-    m=o.data.materials[0];ev=o.evaluated_get(dg);me=ev.to_mesh();me.calc_loop_triangles()
+# Include the authored dock hardware and shoreline scatter. Tiny cockles use the
+# outline of the source model and two ridged cross-sections in the game mesh.
+exports=[(o,o.data.materials[0]) for o in col.objects]
+shore=bpy.data.collections['07  Dock joinery and beach scatter']
+bindings={'Pontoon decking':teak,'Cleat':brass,'Horn cleat':brass,'Flemished dock line':ivory,
+          'Flush dock pin':brass,'Tide-worn cockle':ivory,'Receding tide':basalt}
+for original in shore.objects:
+    m=next((finish for prefix,finish in bindings.items() if original.name.startswith(prefix)),None)
+    if m:exports.append((original,m))
+for o,m in exports:
+    ev=o.evaluated_get(dg);me=ev.to_mesh();me.calc_loop_triangles()
     ids,verts,ix=batches.setdefault(m.name,({},[],[]))
     normal_matrix=ev.matrix_world.to_3x3().inverted().transposed()
     uv=me.uv_layers.active
+    if o.name.startswith('Tide-worn cockle'):
+        # Reuse vertices from the shell master, including its actual curved profile.
+        previous=None
+        for row in (3,7):
+            indices=[]
+            for k in range(0,29,2):
+                p=ev.matrix_world@me.vertices[1+(row-1)*29+k].co
+                indices.append(len(verts))
+                verts.append((p.x,p.z,p.y,0,1,0,0,0))
+            if previous is None:
+                p=ev.matrix_world@me.vertices[0].co;center=len(verts)
+                verts.append((p.x,p.z,p.y,0,1,0,0,0))
+                for a,b in zip(indices,indices[1:]):ix.extend((center,a,b))
+            else:
+                for i in range(len(indices)-1):
+                    a,b=previous[i:i+2];c,d=indices[i:i+2];ix.extend((a,c,d,a,d,b))
+            previous=indices
+        ev.to_mesh_clear();continue
     for tri in me.loop_triangles:
         for li in reversed(tri.loops):
             p=ev.matrix_world@me.vertices[me.loops[li].vertex_index].co

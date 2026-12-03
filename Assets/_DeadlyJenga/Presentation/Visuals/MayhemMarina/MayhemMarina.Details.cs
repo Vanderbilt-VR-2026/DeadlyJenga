@@ -78,7 +78,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 }
                 return At(x,y,z);
             }
-            mesh.CarvedLog(Surface,At(0,2.68f,0),studio!=null?F.StudioBark:F.Wood);
+            mesh.CarvedLog(Surface,At(0,2.68f,0),studio!=null?F.CarvedWood:F.Wood);
             mesh.SolidBox(At(0,1.13f,0),new Vector3(1.23f,2.75f,1.06f)*size,facing);
             ApplyCarvingPaint(design, size, facing, Surface);
         }

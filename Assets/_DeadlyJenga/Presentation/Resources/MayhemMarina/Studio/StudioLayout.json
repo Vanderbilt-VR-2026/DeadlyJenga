@@ -116,52 +116,6 @@
    "coatRough": 0.029999999329447746
   },
   {
-   "name": "SB Life ring red",
-   "color": [
-    0.75,
-    0.10000000149011612,
-    0.07999999821186066,
-    1.0
-   ],
-   "rough": 0.5,
-   "metal": 0.0,
-   "alpha": 1.0,
-   "glow": [
-    1.0,
-    1.0,
-    1.0
-   ],
-   "strength": 0.0,
-   "texture": "",
-   "normal": "Normal_SB_Life_ring_red",
-   "mask": "Mask_SB_Life_ring_red",
-   "coat": 0.25,
-   "coatRough": 0.10000000149011612
-  },
-  {
-   "name": "SB Life ring white",
-   "color": [
-    0.9200000166893005,
-    0.9100000262260437,
-    0.8799999952316284,
-    1.0
-   ],
-   "rough": 0.5,
-   "metal": 0.0,
-   "alpha": 1.0,
-   "glow": [
-    1.0,
-    1.0,
-    1.0
-   ],
-   "strength": 0.0,
-   "texture": "",
-   "normal": "Normal_SB_Life_ring_white",
-   "mask": "Mask_SB_Life_ring_white",
-   "coat": 0.25,
-   "coatRough": 0.10000000149011612
-  },
-  {
    "name": "SB Sailcloth cream",
    "color": [
     0.8999999761581421,
@@ -990,7 +944,7 @@
    "coatRough": 0.11999999731779099
   }
  ],
- "meshCount": 39,
+ "meshCount": 37,
  "boxes": [
   {
    "name": "Front wall",
