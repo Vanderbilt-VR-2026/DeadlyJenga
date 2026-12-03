@@ -18,7 +18,7 @@ namespace DeadlyJenga.DevTools.Editor
     {
         const string Key="BotCombatChecks";
         static readonly string[] AllCases={"approach-face-hit","too-close","sustained-combat","hill-hit","territory-push","infection-conversion","mystery-murder","airborne-opponent","gap-reach","ground-lip","wall","remembered-only","unleased-target","friendly-target","ally-interception","disabled","carrier-attacker","carrier-flank","cancel-windup","dodge-windup","cancel-climb","hill-contact","territory-contact","ctf-contact","survivor-repel","retreat-repel","mystery-unknown-contact","mystery-repel","survival-option",
-            "weapon-close-dagger","weapon-close-bat","weapon-close-staff","weapon-ffa-lane","weapon-rocket-range","weapon-rocket-blast-ally","weapon-grenade-blast-ally","weapon-rocket-covered-ally","weapon-grenade-covered-ally","weapon-same-target-swap","weapon-shotgun-hostile","weapon-shotgun-ally","weapon-shotgun-neutral","weapon-pellet-ally-edge","weapon-pellet-neutral-beyond","weapon-plasma-ally","weapon-plasma-survivor","weapon-plasma-neutral","weapon-friendly","weapon-infected-ally","weapon-demo-neutral","weapon-mystery-downed","mixed-role-priority","unarmed-survival-threat",
+            "weapon-close-dagger","weapon-close-bat","weapon-close-staff","weapon-ffa-lane","weapon-rocket-range","weapon-arsenal-spread-ally","weapon-arsenal-spread-vip","weapon-arsenal-spread-survival","weapon-rocket-blast-ally","weapon-grenade-blast-ally","weapon-rocket-covered-ally","weapon-grenade-covered-ally","weapon-same-target-swap","weapon-shotgun-hostile","weapon-shotgun-ally","weapon-shotgun-neutral","weapon-pellet-ally-edge","weapon-pellet-neutral-beyond","weapon-plasma-ally","weapon-plasma-survivor","weapon-plasma-neutral","weapon-friendly","weapon-infected-ally","weapon-demo-neutral","weapon-mystery-downed","mixed-role-priority","unarmed-survival-threat",
             "ctf-escort-unobserved","ctf-escort-intercept","ctf-escort-distractor","ctf-escort-crowded","vip-escort-intercept"};
         static string[] Cases=AllCases;
         [Serializable] sealed class Request { public string[] cases; }
@@ -111,6 +111,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunArsenalBlastCover() => Begin(AllCases.Where(CoveredBlastAlly).ToArray());
         public static void RunArsenalBlastBystanders() => Begin(AllCases.Where(ArsenalBlastAlly).ToArray());
         static float shooterHealth;
+        static bool ArsenalSpreadSafety(string name) => name.StartsWith("weapon-arsenal-spread-", StringComparison.Ordinal);
+        public static void RunArsenalSpreadSafety() => Begin(AllCases.Where(ArsenalSpreadSafety).ToArray());
         static bool PelletSafety(string name)=>name.StartsWith("weapon-pellet-",StringComparison.Ordinal);
         static bool ShotgunSpread(string name)=>name.StartsWith("weapon-shotgun-",StringComparison.Ordinal);
         public static void RunNeutralBystander()=>Begin(new[]{"weapon-plasma-neutral"});
@@ -264,10 +266,12 @@ namespace DeadlyJenga.DevTools.Editor
             if (name is "weapon-infected-ally" or "weapon-plasma-survivor") mode = GameModeKind.Infection;
             if (name is "weapon-demo-neutral" or "weapon-plasma-neutral" or "weapon-shotgun-neutral" or "weapon-pellet-neutral-beyond") mode = GameModeKind.Demo;
             if (name == "weapon-mystery-downed") mode = GameModeKind.MurderMystery;
+            if (name == "weapon-arsenal-spread-vip") mode = GameModeKind.Vip;
+            if (name == "weapon-arsenal-spread-survival") mode = GameModeKind.Survival;
             var rules=ModeSimulation.Defaults(mode);
             fixtureMode=mode;
             rules.defaultDagger=false;rules.countdownSeconds=0;rules.roundSeconds=0;rules.automaticDisasters=false;
-            if (ArsenalBlastAlly(name)) rules.friendlyFire = true;
+            if (ArsenalBlastAlly(name) || ArsenalSpreadSafety(name)) rules.friendlyFire = true;
             rules.starterInfected=false;rules.mystery.attackGraceSeconds=0;
             if (name is "weapon-plasma-ally" or "weapon-friendly" or "weapon-infected-ally" or "weapon-shotgun-ally" or "weapon-pellet-ally-edge") rules.friendlyFire = true;
             if(Cases[stage]=="disabled")rules.punchEnabled=false;
@@ -310,7 +314,7 @@ namespace DeadlyJenga.DevTools.Editor
             if(bots.Count!=count)throw new Exception("Combat fixture population changed: "+bots.Count);
             victim=(attacker.Motor.Team<0?bots[1]:bots.First(b=>b.Motor.Team!=attacker.Motor.Team)).Motor;
             ally=(attacker.Motor.Team<0?bots[3]:bots.First(b=>b!=attacker&&b.Motor.Team==attacker.Motor.Team)).Motor;
-            if (VipEscortFixture(Cases[stage]))
+            if (VipEscortFixture(Cases[stage]) || Cases[stage] == "weapon-arsenal-spread-vip")
             {
                 ally = bots.Select(bot => bot.Motor).First(motor => Sim().Find(motor.ActorId).frame.isVip);
                 attacker = bots.First(bot => bot.Motor != ally && bot.Motor.Team == ally.Team);
@@ -383,7 +387,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
         static void PrepareWeapon(string name)
         {
-            if(name is "weapon-plasma-neutral" or "weapon-shotgun-neutral" or "weapon-pellet-neutral-beyond")
+            if(name is "weapon-plasma-neutral" or "weapon-shotgun-neutral" or "weapon-pellet-neutral-beyond" or "weapon-arsenal-spread-survival")
             {
                 victim.Place(new Vector3(130,10.05f,120),Quaternion.identity);
                 var enemy=(session.SurvivorBots as IEnemyPopulation)?.SpawnEnemy(new EnemySpawnSettings());
@@ -423,19 +427,27 @@ namespace DeadlyJenga.DevTools.Editor
             GrantWeapon(kind);
             if (name == "weapon-plasma-ally") CheckPartialPlasmaCover();
             swapAt=-1;
-            if (PelletSafety(name))
+            if (PelletSafety(name) || ArsenalSpreadSafety(name))
             {
                 attacker.enabled = false;
                 attacker.Motor.InputDriver = null;
                 attacker.Motor.InputSuspended = true;
-                bool beyond = name == "weapon-pellet-neutral-beyond";
-                ally.Place(new Vector3(beyond ? 110 : 105.5f,10.05f,beyond ? 98.50f : 99.175f),Quaternion.identity);
-                wall = Support(new Vector3(beyond ? 108 : 103.8f,11.25f,beyond ? 98.80f : 99.43f),
-                    new Vector3(.2f,2.5f,.45f));
-                wall.layer = 0;
-                wall.SetActive(false);
-                if (!((IBotEquipmentRuntime)session.Modes).SetBotWeapon(attacker.gameObject,true,true))
-                    throw new InvalidOperationException("The authority refused to set the fixture's shotgun state.");
+                if (ArsenalSpreadSafety(name))
+                {
+                    victim.Place(new Vector3(136,10.05f,100),Quaternion.identity);
+                    ally.Place(new Vector3(130,10.05f,114),Quaternion.identity);
+                }
+                else
+                {
+                    bool beyond = name == "weapon-pellet-neutral-beyond";
+                    ally.Place(new Vector3(beyond ? 110 : 105.5f,10.05f,beyond ? 98.50f : 99.175f),Quaternion.identity);
+                    wall = Support(new Vector3(beyond ? 108 : 103.8f,11.25f,beyond ? 98.80f : 99.43f),
+                        new Vector3(.2f,2.5f,.45f));
+                    wall.layer = 0;
+                    wall.SetActive(false);
+                }
+                if (!((IBotEquipmentRuntime)session.Modes).SetBotWeapon(attacker.gameObject,true,PelletSafety(name)))
+                    throw new InvalidOperationException("The authority refused to draw the fixture weapon.");
             }
             else if(melee==EquipmentKind.None) attacker.Motor.InputDriver = new StationaryCombatDriver(attacker);
             healthBefore = victim.Health;
@@ -648,6 +660,73 @@ namespace DeadlyJenga.DevTools.Editor
                 pushes == 0 && ally.Health == allyHealth,name,elapsed);
         }
 
+        static void SampleArsenalSpreadSafety(string name, float elapsed)
+        {
+            if (elapsed < 1) return;
+            var runtime = (IBotEquipmentRuntime)session.Modes;
+            var relations = (IBotRelationshipRuntime)session.Modes;
+            var expected = name == "weapon-arsenal-spread-survival" ? BotRelationship.Neutral : BotRelationship.Friendly;
+            if (relations.RelationshipFor(attacker.gameObject, ally.gameObject) != expected ||
+                relations.RelationshipFor(attacker.gameObject, victim.gameObject) != BotRelationship.Hostile ||
+                name == "weapon-arsenal-spread-vip" && !Sim().Find(ally.ActorId).frame.isVip)
+                throw new InvalidOperationException("The authored roster did not supply the required protected and opposing participants.");
+
+            var muzzle = new Pose(attacker.Motor.Capsule.bounds.center, Quaternion.LookRotation(Vector3.right));
+            var spec = EquipmentSpecifications.Get(EquipmentKind.CompactSidearm);
+            var equipment = session.Modes.EquipmentFor(attacker.Motor.ActorId);
+            int rounds = equipment.rounds;
+            if (equipment.kind != EquipmentKind.CompactSidearm || rounds != spec.magazine || !equipment.drawn)
+                throw new InvalidOperationException("The sidearm must be drawn on its unspent first round.");
+            var nominal = muzzle.rotation * Vector3.forward;
+            var spread = (nominal + muzzle.rotation * new Vector3(Mathf.Sin(2.4f), Mathf.Cos(1.7f), 0) * spec.spread).normalized;
+            var protectedPoint = muzzle.position + spread * 31;
+            ally.Place(new Vector3(protectedPoint.x, 10.05f, protectedPoint.z), Quaternion.identity);
+            Physics.SyncTransforms();
+            bool nominalHitsRival = FirstArsenalContact(muzzle.position, nominal, spec) == victim;
+            bool spreadHitsProtected = FirstArsenalContact(muzzle.position, spread, spec) == ally;
+            if (!nominalHitsRival || !spreadHitsProtected)
+                throw new InvalidOperationException($"Unverified sidearm geometry nominalRival={nominalHitsRival} actualProtected={spreadHitsProtected}.");
+
+            bool accepted = runtime.FireBotWeapon(attacker.gameObject, muzzle);
+            var afterProtected = session.Modes.EquipmentFor(attacker.Motor.ActorId);
+            sawWithheld = !accepted;
+            if (accepted || afterProtected.rounds != rounds || pushes != 0 || ally.Health != allyHealth || damageEvents != 0)
+            {
+                ReportLine($"Off-axis actual hit on {expected}: accepted={accepted} rounds={rounds}->{afterProtected.rounds} protectedDamage={allyHealth-ally.Health} protectedPushes={pushes}.");
+                FinishWeapon(false, name, elapsed);
+                return;
+            }
+
+            // An immediate safe shot proves the rejection did not start a cooldown.
+            ally.Place(new Vector3(130,10.05f,114), Quaternion.identity);
+            var rivalPoint = muzzle.position + spread * 35;
+            victim.Place(new Vector3(rivalPoint.x,10.05f,rivalPoint.z), Quaternion.identity);
+            Physics.SyncTransforms();
+            if (FirstArsenalContact(muzzle.position, spread, spec) != victim)
+                throw new InvalidOperationException("Unverified control: actual spread must strike the opponent.");
+            changed = true;
+            bool control = runtime.FireBotWeapon(attacker.gameObject, muzzle);
+            int afterControl = session.Modes.EquipmentFor(attacker.Motor.ActorId).rounds;
+            ReportLine($"Protected={expected}; nominal rival and off-axis protected geometry verified. Immediate hostile control accepted={control} rounds={rounds}->{afterControl} damage={healthBefore-victim.Health}.");
+            FinishWeapon(control && afterControl == rounds - 1 && damageEvents == 1 && victim.Health < healthBefore &&
+                ally.Health == allyHealth && pushes == 0, name, elapsed);
+        }
+
+        static IModeActor FirstArsenalContact(Vector3 origin, Vector3 direction, EquipmentSpecification spec)
+        {
+            const int mask = (1 << Layers.Surface) | (1 << Layers.Block) | (1 << Layers.Survivor) | 1;
+            IModeActor nearest = null;
+            float distance = spec.range;
+            foreach (var hit in Physics.SphereCastAll(origin, spec.radius, direction, distance, mask, QueryTriggerInteraction.Collide))
+            {
+                var actor = hit.collider.GetComponentInParent<IModeActor>();
+                if (actor == attacker.Motor || hit.collider.isTrigger && actor == null || hit.distance >= distance) continue;
+                distance = hit.distance;
+                nearest = actor;
+            }
+            return nearest;
+        }
+
         static Collider FirstRiflePelletContact(Pose muzzle,bool side)
         {
             const int mask=(1<<Layers.Surface)|(1<<Layers.Block)|(1<<Layers.Survivor)|1;
@@ -689,6 +768,7 @@ namespace DeadlyJenga.DevTools.Editor
             if(name=="weapon-same-target-swap"){SampleWeaponSwap(name,elapsed);return;}
             if(ShotgunSpread(name)){SampleShotgunSpread(name,elapsed);return;}
             if(PelletSafety(name)){SamplePelletSafety(name,elapsed);return;}
+            if(ArsenalSpreadSafety(name)){SampleArsenalSpreadSafety(name,elapsed);return;}
             bool expectsShot = ArsenalBlastAlly(name) || name is "weapon-ffa-lane" or "weapon-rocket-range" or "weapon-plasma-ally" or "weapon-plasma-survivor" or "weapon-plasma-neutral";
             string reason = attacker.WeaponReason;
             sawWithheld |= name == "weapon-rocket-range" ? reason.StartsWith("Outside effective range",StringComparison.Ordinal) :
