@@ -43,8 +43,8 @@ namespace DeadlyJenga.CandyPlayers
             bool gesture = motor.IsVR && avatar.tracking && !HybridXRInput.ControllerTracked(!left) &&
                 (left ? avatar.tracking.RightPinching : avatar.tracking.LeftPinching);
             bool reloadHeld = HybridXRInput.PrimaryHeld(HybridXRInput.SingleController ? left : !left) || gesture;
-            bool reload = motor.IsVR ? reloadHeld && !practice.pinch :
-                Keyboard.current?.rKey.wasPressedThisFrame == true || DesktopGamepad.InteractPressed;
+            if(!motor.IsVR) reloadHeld=Keyboard.current?.rKey.isPressed==true || DesktopGamepad.Current?.buttonWest.isPressed==true;
+            bool reload=reloadHeld && !practice.pinch;
             practice.pinch = reloadHeld;
             if (reload && Rounds < 3 && !motor.InputSuspended && !Services.Session.MenuOpen) { practice.state.rounds = 3; practice.reloads++; }
         }

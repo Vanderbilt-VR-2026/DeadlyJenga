@@ -60,8 +60,10 @@ namespace DeadlyJenga.DevTools.Editor
                 try
                 {
                     ((IslandLobby)Services.Session).SetMenu(false); player.InputSuspended=false;
+                    keyboard.MakeCurrent();
                     InputSystem.QueueStateEvent(keyboard,new KeyboardState(UnityEngine.InputSystem.Key.R));InputSystem.Update();
                     combat.GetType().GetMethod("UpdatePractice",priv).Invoke(combat,null);
+                    Log($"Reload input: desktop={!player.IsVR}, R={Keyboard.current.rKey.isPressed}, paused={player.InputSuspended}, menu={Services.Session.MenuOpen}, rounds={combat.Rounds}, reloads={combat.ManualReloads}");
                     Check(combat.Rounds==3 && combat.ManualReloads==1,"Manual R reload restores a practice magazine");
                 }
                 finally { InputSystem.RemoveDevice(keyboard); previousKeyboard?.MakeCurrent(); }
@@ -71,6 +73,36 @@ namespace DeadlyJenga.DevTools.Editor
                 var originalRotation=player.transform.rotation;
                 try
                 {
+                    var red=GameObject.Find("Tutorial Red - Jump").transform;
+                    var green=GameObject.Find("Tutorial Green - Vault").transform;
+                    var towardRed=green.InverseTransformPoint(red.position);
+                    var face=Mathf.Abs(towardRed.x)>Mathf.Abs(towardRed.z)
+                        ?Vector3.right*Mathf.Sign(towardRed.x):Vector3.forward*Mathf.Sign(towardRed.z);
+                    var outNormal=green.TransformDirection(face);
+                    var launch=green.TransformPoint(face*.5f)+outNormal*.63f;
+                    float redTop=red.TransformPoint(Vector3.up*.5f).y;
+                    float greenTop=green.TransformPoint(Vector3.up*.5f).y;
+                    launch.y=redTop+.04f;
+                    for(int attempt=0;attempt<2;attempt++)
+                    {
+                        bool useVault=attempt==1; bool vaulted=false,landedOnGreen=false;
+                        float apex=redTop;
+                        player.Teleport(launch,Quaternion.LookRotation(-outNormal));
+                        for(int i=0;i<50 && !player.Grounded;i++)player.Simulate(Vector2.zero,false,1f/60);
+                        Check(player.Grounded && Mathf.Abs(player.FootPosition.y-redTop)<.14f,"Launch supported by red crate");
+                        for(int i=0;i<150;i++)
+                        {
+                            player.Simulate(Vector2.up,i==0,1f/60);
+                            if(!vaulted)apex=Mathf.Max(apex,player.FootPosition.y);
+                            if(useVault && !vaulted && !player.Grounded && player.TryStartVault())vaulted=true;
+                            var local=green.InverseTransformPoint(player.FootPosition);
+                            landedOnGreen|=player.Grounded && Mathf.Abs(local.x)<=.5f && Mathf.Abs(local.z)<=.5f && Mathf.Abs(player.FootPosition.y-greenTop)<.15f;
+                            if(landedOnGreen)break;
+                        }
+                        Log($"Red to green: rise={greenTop-redTop:F2} m, jump rise={apex-redTop:F2} m, vaulted={vaulted}, landed={landedOnGreen}");
+                        Check(useVault ? vaulted && landedOnGreen : !landedOnGreen && greenTop-apex>.30f,
+                            useVault?"Real vault lands on green from red":"Jump alone falls clearly short of green");
+                    }
                     var entry=purple.TransformPoint(new Vector3(0,.16f,-.5f))-purple.forward*(player.GetComponent<CharacterController>().radius+.055f);
                     player.Teleport(entry,Quaternion.LookRotation(purple.forward));Physics.SyncTransforms();
                     bool latched=false;float travel=0,previous=0;float lapGrip=-1;

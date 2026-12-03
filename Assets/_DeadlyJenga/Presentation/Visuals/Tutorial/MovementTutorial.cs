@@ -129,8 +129,8 @@ namespace DeadlyJenga.CastlePrototype
             if (combat) { TickCombat(); return; }
             if(inviting)
             {
-                int frame=(int)((Time.unscaledTime-shownAt)*16)%128;
-                invitationLoop.uvRect=new Rect((frame%16)/16f,(7-frame/16)/8f,1/16f,1/8f);
+                int frame=(int)((Time.unscaledTime-shownAt)*16)%256;
+                invitationLoop.uvRect=new Rect((frame%16)/16f,(15-frame/16)/16f,1/16f,1/16f);
                 return;
             }
             pin.gameObject.SetActive(confirmed == 0 && !settingsStep && index!=(int)Motion.Burnout);
