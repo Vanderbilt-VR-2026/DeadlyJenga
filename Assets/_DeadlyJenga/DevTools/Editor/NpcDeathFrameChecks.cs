@@ -55,6 +55,7 @@ namespace DeadlyJenga.DevTools.Editor
                 FormattableString.Invariant($"Effective rules mode={rules.mode} island={rules.island} sinkGrace={rules.sinkGraceSeconds:F3}s sinkSpeed={rules.sinkSpeed:F3} sinkMoveScale={rules.sinkMoveScale:F3} deaths={rules.deathEnabled} health={rules.healthEnabled} tickets={rules.tickets} disasters={rules.automaticDisasters} timeScale={Time.timeScale:F3} captureRate={Time.captureFramerate} targetFrameRate={Application.targetFrameRate}.\n")+
                 FormattableString.Invariant($"Matched windows include only full sampled intervals: first {MatchedStartSeconds:F1} simulated seconds while alive, then a separate ±{ReferenceHalfWindowSeconds:F1}s reference window around real elimination or a pseudo-event at {ControlReferenceSeconds:F1}s in sand control. Full lifecycle rows are retained.\n"));
             bool oldSuppress=CandyMelt.SuppressForProfiling;
+            bool oldInputSuspended=motor.InputSuspended;
             int meltCount=CandyMelt.ProfileSpawnCount;
             CandyMelt.SuppressForProfiling=true;
             int eventFrame=-1,events=0,failedCases=0;
@@ -81,14 +82,18 @@ namespace DeadlyJenga.DevTools.Editor
                     int condition=(trial+repeat)%3;
                     string label=condition==0?"sand-control":condition==1?"sand-death":"solid-death";
                     var anchor=condition==2?solid:sand;
+                    // Hold only the solid control still while allowing its actual grounding physics.
+                    if(condition==2)motor.InputSuspended=true;
                     motor.Place(anchor+Vector3.up*.06f,Quaternion.identity);
-                    bot.SetJourneyDestination(anchor,12);
+                    if(condition!=2)bot.SetJourneyDestination(anchor,12);
                     float wait=Time.time+6;
                     while(!motor.Grounded || (condition==2 ? !motor.StandingBody : !motor.Sinking))
                     {
                         if(Time.time>wait)throw new InvalidOperationException("Failed to establish "+label+" at "+motor.transform.position);
                         yield return null;
                     }
+                    var solidBody=condition==2?motor.StandingBody:null;
+                    Vector3 impactFeet=default;
                     var initial=FindPlayer(session,actor.ActorId);
                     int deathsBefore=initial.deaths, ticketsBefore=session.Modes.Frame.teams[initial.team].tickets;
                     int beforeEvents=events,index=0;eventFrame=-1;eventAt=-1;
@@ -129,11 +134,16 @@ namespace DeadlyJenga.DevTools.Editor
                             counts[i]=count;
                         }
                         index++;
+                        if(condition==2 && !delivered &&
+                            (!motor.Grounded || motor.Sinking || motor.StandingBody!=solidBody))
+                            throw new InvalidOperationException($"Victim lost the original solid body before impact at {motor.transform.position:F3}.");
                         if(condition==0 && simElapsed>=MatchedStartSeconds)break;
                         if(condition==2 && !delivered && Time.time-start>=4)
                         {
-                            if(!motor.Grounded || !motor.StandingBody)throw new InvalidOperationException("Victim left solid ground.");
-                            delivered=true;((IDamageable)motor).Damage(motor.MaxHealth+1,session.Player.gameObject);
+                            delivered=true;
+                            impactFeet=motor.transform.position;
+                            ((IDamageable)motor).Damage(motor.MaxHealth+1,session.Player.gameObject);
+                            if(motor.Alive)motor.InputSuspended=oldInputSuspended;
                         }
                         if(frame.dying)sawDying=true;
                         if(!visible || !motor.Alive)sawHidden=true;
@@ -162,6 +172,8 @@ namespace DeadlyJenga.DevTools.Editor
                         }
                     }
                     var end=FindPlayer(session,actor.ActorId);
+                    if(condition==2 && delivered)
+                        File.AppendAllText(report,$"SOLID IMPACT body={solidBody.name} feet={impactFeet:F3} inputHeldForSetup=true\n");
                     bool pass=condition==0 ? events==beforeEvents && end.deaths==deathsBefore && motor.Sinking :
                         events==beforeEvents+1 && sawDying && sawHidden && sawReturn && end.deaths==deathsBefore+1;
                     int expectedTickets=ticketsBefore-(condition==0?0:1);
@@ -175,6 +187,7 @@ namespace DeadlyJenga.DevTools.Editor
                         $"  matched-reference kind={referenceKind} center={referenceText}s {Describe(captured.Where(row=>row.simBefore>=reference-ReferenceHalfWindowSeconds && row.simElapsed<=reference+ReferenceHalfWindowSeconds))}\n"+
                         $"  full-lifecycle {Describe(captured)}\n");
                     if(!pass)failedCases++;
+                    if(condition==2 && motor.Alive)motor.InputSuspended=oldInputSuspended;
                     motor.Place(solid+Vector3.up*.06f,Quaternion.identity);
                     yield return null;
                     float settle=Time.time+1;while(Time.time<settle)yield return null;
@@ -186,6 +199,7 @@ namespace DeadlyJenga.DevTools.Editor
                 trace?.Stop();
                 GameEvents.Eliminated-=OnDeath;
                 CandyMelt.SuppressForProfiling=oldSuppress;
+                if(motor && motor.Alive)motor.InputSuspended=oldInputSuspended;
                 foreach(var rec in recorders)if(rec.Valid)rec.Dispose();
             }
         }
