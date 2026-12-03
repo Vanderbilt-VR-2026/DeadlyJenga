@@ -50,9 +50,9 @@ namespace DeadlyJenga.CandyArt.Marina
             new(-12,13, -21.6f,24.5f), new(-9.5f,12, -16.8f,20.9f),
             new(-6,10.5f, -12,19.8f), new(-3,10.5f, -8.5f,24.8f),
             new(0,10.5f, -4.4f,26), new(4,10.5f, 1,21.4f),
-            new(7.8f,10, 7.2f,18.9f), new(11,11, 11.9f,18.4f),
-            new(15.5f,9, 18.8f,17.9f), new(15.7f,6.7f, 20.2f,12.6f),
-            new(15.7f,4, 19.3f,6.4f), new(15.7f,1, 19.8f,1.6f),
+            new(7.8f,10, 7.2f,18.9f), new(11,11, 12.3f,20.4f),
+            new(15.5f,9, 20.8f,19.8f), new(15.7f,6.7f, 21.8f,12.9f),
+            new(15.7f,4, 21.2f,6.4f), new(15.7f,1, 19.8f,1.6f),
             new(15,-1.6f, 18.3f,-3.8f), new(12,-1.6f, 15,-6.3f),
             new(8,-1.9f, 10,-7), new(6.4f,-3.6f, 6.6f,-4.2f)
         };
@@ -75,6 +75,17 @@ namespace DeadlyJenga.CandyArt.Marina
                 (1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(18,20,station)));
             float height = .38f + crest + shopBank * 1.04f * (1-Mathf.SmoothStep(0,1,across/.7f));
             height -= 1.32f * Mathf.SmoothStep(0,1,Mathf.InverseLerp(.62f,1,across));
+            if (station >= 11 && station <= 18.9f)
+            {
+                float back = ShopDoorZ + ShopWidth*.5f + 5.8f;
+                float side = EastGlassX + ShopDepth + .4f;
+                float dx = Mathf.Max(EastGlassX-x,0,x-side);
+                float dz = Mathf.Max(ShopDoorZ-ShopWidth*.5f-z,0,z-back);
+                float distance = Mathf.Sqrt(dx*dx+dz*dz);
+                float bank = 1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.15f,2.15f,distance));
+                float endFade = Mathf.Clamp01(station-11)*Mathf.Clamp01(18.9f-station);
+                height = Mathf.Lerp(height,CinemaFloor-.16f,bank*endFade);
+            }
             return new Vector3(x,height,z);
         }
 

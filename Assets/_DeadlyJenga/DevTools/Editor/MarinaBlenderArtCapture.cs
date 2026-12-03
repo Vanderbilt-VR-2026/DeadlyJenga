@@ -117,8 +117,8 @@ namespace DeadlyJenga.DevTools.Editor
                     pose.InverseTransformPoint(hit.point).y >= min;
                 Check(Ground(-25.8f,9.25f,.2f,.6f) && Ground(-12,17.3f,.2f,.6f) && Ground(10.6f,-4.4f,.2f,.6f),
                     "Three beach ramp landings meet walkable ground");
-                Check(Ground(17.5f,5,.05f,1.6f) && Ground(13,16.1f,.05f,1.6f),"Beach meets the outside and rear of the shop");
-                Check(!Ground(2,-8,-.1f,1.5f),"Water inlet remains open");
+                Check(Ground(17.5f,5,1.25f,1.8f) && Ground(13,16.1f,1.25f,1.8f),"Beach meets the outside and rear of the shop");
+                Check(!Ground(-12,22,-.1f,2) && Ground(-5,22,.05f,2),"West cove opens to water beside its planted headland");
                 void View(string name,Vector3 eye,Vector3 aim,float fov) =>
                     Capture(pose.TransformPoint(eye),pose.TransformPoint(aim),fov,name+".png",1680,1050);
                 View("Island-reverse",new Vector3(51,51,60),new Vector3(0,2,0),48);
