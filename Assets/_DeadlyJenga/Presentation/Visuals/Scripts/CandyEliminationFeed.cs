@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using DeadlyJenga.Core;
-using DeadlyJenga.CastlePrototype;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -144,20 +143,15 @@ namespace DeadlyJenga.Presentation
                 row.message.rectTransform.offsetMin = new Vector2(paired ? 118 : 68, paired ? 48 : 5);
                 row.message.rectTransform.offsetMax = new Vector2(-12, paired ? -8 : -5);
                 row.victimName.gameObject.SetActive(paired);
-                bool changed = row.shownVictim != notice.victim || row.shownKiller != notice.killer;
-                if (changed)
+                if (row.shownVictim != notice.victim || row.shownKiller != notice.killer)
                 {
                     row.shownVictim = notice.victim;
                     row.shownKiller = notice.killer;
-                    string messageName = Name(paired ? notice.killer : notice.victim, match.LocalActorId);
-                    EliminationEffects.ObserveDeathGlyphs("feed message source", row.message, messageName);
-                    portraits.SetName(row.message, messageName);
+                    portraits.SetName(row.message, paired ? Name(notice.killer, match.LocalActorId) : Name(notice.victim, match.LocalActorId));
                     string first = row.message.text;
                     if (paired)
                     {
-                        string victimName = Name(notice.victim, match.LocalActorId);
-                        EliminationEffects.ObserveDeathGlyphs("feed victim name source", row.victimName, victimName);
-                        portraits.SetName(row.victimName, victimName);
+                        portraits.SetName(row.victimName, Name(notice.victim, match.LocalActorId));
                     }
                     else row.message.text = first + "\nwas eliminated";
                     row.action.text=paired?"ELIMINATED":"";
@@ -167,17 +161,6 @@ namespace DeadlyJenga.Presentation
                 if (paired)
                     CandyScorePortraits.Show(row.killerPortrait, row.killerInitial, portraits.Get(match, notice.killer), notice.killer);
                 CandyScorePortraits.Show(row.victimPortrait, row.victimInitial, portraits.Get(match, notice.victim), notice.victim);
-                if (changed)
-                {
-                    EliminationEffects.ObserveDeathGlyphs("feed message", row.message);
-                    EliminationEffects.ObserveDeathGlyphs("feed victim initial", row.victimInitial);
-                    if (paired)
-                    {
-                        EliminationEffects.ObserveDeathGlyphs("feed action", row.action);
-                        EliminationEffects.ObserveDeathGlyphs("feed victim name", row.victimName);
-                        EliminationEffects.ObserveDeathGlyphs("feed killer initial", row.killerInitial);
-                    }
-                }
             }
         }
 
