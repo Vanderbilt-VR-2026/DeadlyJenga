@@ -161,6 +161,7 @@ namespace DeadlyJenga.DevTools.Editor
             int marker = raw.GetMarkerId("GC.Alloc");
             var sites = new Dictionary<string, (long bytes, int allocations)>();
             var locations = new Dictionary<ulong, string>();
+            var callers = new Dictionary<(string site, string caller, string parent), (long bytes, int allocations)>();
             long total = 0;
             for (int i = 0; i < raw.sampleCount; i++)
             {
@@ -169,7 +170,9 @@ namespace DeadlyJenga.DevTools.Editor
                 total += bytes;
                 stack.Clear();
                 raw.GetSampleCallstack(i, stack);
-                string location = "No resolved project method";
+                string location = null;
+                string caller = null;
+                string parent = null;
                 foreach (var address in stack)
                 {
                     if (!locations.TryGetValue(address, out var site))
@@ -180,9 +183,18 @@ namespace DeadlyJenga.DevTools.Editor
                         locations[address] = site;
                     }
                     if (site == null) continue;
-                    location = site;
-                    break;
+                    if (location == null) location = site;
+                    else if (caller == null) caller = site;
+                    else
+                    {
+                        parent = site;
+                        break;
+                    }
                 }
+                location ??= "No resolved project method";
+                var key = (location, caller ?? "unresolved", parent ?? "unresolved");
+                callers.TryGetValue(key, out var counts);
+                callers[key] = (counts.bytes + bytes, counts.allocations + 1);
                 sites.TryGetValue(location, out var previous);
                 sites[location] = (previous.bytes + bytes, previous.allocations + 1);
             }
@@ -191,6 +203,11 @@ namespace DeadlyJenga.DevTools.Editor
             writer.WriteLine($"Raw GC allocation samples grouped by first resolved project method, total={total} bytes:");
             foreach (var site in ordered)
                 writer.WriteLine($"  allocated={sites[site].bytes} count={sites[site].allocations} {site}");
+            var pairs = new List<(string site, string caller, string parent)>(callers.Keys);
+            pairs.Sort((left, right) => callers[right].bytes.CompareTo(callers[left].bytes));
+            writer.WriteLine("The same samples grouped by allocation site and the next two resolved project methods on its call stack:");
+            foreach (var pair in pairs)
+                writer.WriteLine($"  bytes={callers[pair].bytes} count={callers[pair].allocations} {pair.site} called by {pair.caller} from {pair.parent}");
         }
 
         static void WriteCpuNodes(HierarchyFrameDataView tree,StreamWriter writer,List<int> children)
