@@ -85,6 +85,8 @@ namespace DeadlyJenga.DevTools.Editor
         }
         public static void RunVipQuickPlayPressureBatch()
         {
+            BotObjectiveContractChecks.Run();
+            if (!BotObjectiveContractChecks.LastPassed) throw new InvalidOperationException("VIP scouting objective contracts failed.");
             SessionState.SetBool(Key+"VipPressure",true);
             RunVipQuickPlayBatch();
         }

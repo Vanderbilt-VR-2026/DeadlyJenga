@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "vip",
-  "description": "Protect the designated teammate, intercept observed threats, and engage the opposing VIP only when seen. The VIP prioritizes survival.",
+  "description": "Protect the designated teammate, intercept observed threats, search from public map areas, and engage the opposing VIP only when seen. The VIP prioritizes survival.",
   "objectives": [
     {
       "id": "survive",
@@ -106,6 +106,21 @@
       "utility": 1,
       "radius": 1.2,
       "timeout": 30,
+      "exclude": [
+        "is-vip"
+      ]
+    },
+    {
+      "id": "scout-vip",
+      "query": "vip-search",
+      "skill": "Travel",
+      "tier": 0,
+      "maximum": 1,
+      "utility": 2.6,
+      "radius": 1.2,
+      "timeout": 32,
+      "retry": 8,
+      "completeWhen": "visited",
       "exclude": [
         "is-vip"
       ]

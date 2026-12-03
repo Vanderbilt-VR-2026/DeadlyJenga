@@ -78,7 +78,7 @@ namespace DeadlyJenga.Modes
             readonly Dictionary<string,List<BotDirectorTarget>> escortThreats=new();
             readonly Dictionary<string,BotDirectorTarget> observedVips=new();
             readonly Dictionary<string,(BotDirectorTarget target,float until)> escapes=new Dictionary<string,(BotDirectorTarget,float)>();
-            static readonly string[] tacticQueries={"hill-threats","block-threats","home-threats","escort-threats","close-threats","owned-blocks","escape-routes","unarmed-escape-routes","regroup","patrol","mystery-refuge","friendly-vip","opposing-vip"};
+            static readonly string[] tacticQueries={"hill-threats","block-threats","home-threats","escort-threats","close-threats","owned-blocks","escape-routes","unarmed-escape-routes","regroup","patrol","mystery-refuge","friendly-vip","opposing-vip","vip-search"};
             static readonly string[] tacticConditions={"threat-near","needs-retreat","visited","target-infected","target-revived","body-reported","sheriff-promoted","block-refreshed","is-vip"};
 
             void PruneTacticalMemory()
@@ -184,6 +184,9 @@ namespace DeadlyJenga.Modes
                             if (opponent.subject) results.Add(opponent);
                         }
                         return;
+                    case "vip-search":
+                        ScoutForVip(actor,results);
+                        return;
                     case "escort-threats":
                         if (!owner.RulesFor(actor.body).punchEnabled) return;
                         if (!hostileCache.ContainsKey(actor.id))
@@ -252,6 +255,82 @@ namespace DeadlyJenga.Modes
                 float radius=Mathf.Min(.28f,height*.2f);
                 return !Physics.CheckCapsule(point+Vector3.up*(radius+.04f),point+Vector3.up*(height-radius),radius,mask,QueryTriggerInteraction.Ignore);
             }
+            void ScoutForVip(BotDirectorActor actor,List<BotDirectorTarget> results)
+            {
+                var world=Services.World;
+                if (owner.Rules.mode!=GameModeKind.Vip || world==null || actor.team is <0 or >1 ||
+                    !owner.RulesFor(actor.body).punchEnabled) return;
+                Known(actor);
+                foreach (var hostile in knownHostiles)
+                    if (hostile.subject) return;
+
+                owner.RefreshSupportGoals();
+                ranked.Clear();
+                Vector3 anchor=VipSearchAnchor(actor,world);
+                foreach (var point in owner.supportCandidates) AddVipScoutPoint(actor,anchor,point);
+                if (ranked.Count==0)
+                {
+                    Vector3 direction=Vector3.ProjectOnPlane(anchor-actor.position,Vector3.up).normalized;
+                    var across=Vector3.Cross(Vector3.up,direction);
+                    for (int distance=8;distance<=24;distance+=8)
+                        for (int lane=-1;lane<=1;lane++)
+                            if (Footing(actor,actor.position+direction*distance+across*(lane*3)+Vector3.up*3,out var ground,13))
+                                AddVipScoutPoint(actor,anchor,ground);
+                }
+                results.AddRange(ranked);
+            }
+
+            Vector3 VipSearchAnchor(BotDirectorActor actor,IWorldQuery world)
+            {
+                // Only public start areas and map bounds inform the search. VIP locations come from sight.
+                uint seed=2166136261;
+                foreach (char character in actor.id) seed=unchecked((seed^character)*16777619);
+                Vector3 center=world.Center;
+                var layout=owner.AuthoredLayout();
+                Vector3 front=Vector3.zero;
+                float reach=0;
+                if (layout && layout.teams is { Length: >=2 } && layout.teams[0]?.spawns is { Length: >0 } first &&
+                    layout.teams[1]?.spawns is { Length: >0 } second)
+                {
+                    if (actor.team==1) (first,second)=(second,first);
+                    Vector3 from=Vector3.zero,to=Vector3.zero;
+                    foreach (var point in first) from+=point;
+                    foreach (var point in second) to+=point;
+                    from=owner.LayoutPosition(from/first.Length);
+                    to=owner.LayoutPosition(to/second.Length);
+                    Vector3 delta=Vector3.ProjectOnPlane(to-from,Vector3.up);
+                    if (delta.sqrMagnitude>100)
+                    {
+                        center=(from+to)*.5f;
+                        front=delta.normalized;
+                        reach=delta.magnitude*.28f;
+                    }
+                }
+                else if (!layout && owner.Rules.spawn==SpawnRule.TeamPoles)
+                {
+                    var size=world.PlayableBounds.extents;
+                    bool eastWest=size.x>size.z;
+                    front=(eastWest?Vector3.right:Vector3.forward)*(actor.team==0?-1:1);
+                    reach=(eastWest?size.x:size.z)*.55f;
+                }
+                if (front==Vector3.zero)
+                {
+                    float angle=(seed%8)*Mathf.PI*.25f;
+                    front=new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle));
+                    reach=Mathf.Min(world.PlayableBounds.extents.x,world.PlayableBounds.extents.z)*.5f;
+                }
+                var side=Vector3.Cross(Vector3.up,front);
+                float lane=((int)(seed%3)-1)*Mathf.Min(6,reach*.22f);
+                return center+front*reach+side*lane;
+            }
+
+            void AddVipScoutPoint(BotDirectorActor actor,Vector3 anchor,Vector3 point)
+            {
+                if (!ModeSearchGeometry.VipScoutUtility(actor.position,anchor,point,out float utility)) return;
+                var candidate=new BotDirectorTarget { id=PointId(point),position=point,utility=utility,radius=1.2f };
+                if (!TestTactic("visited",actor,candidate)) Rank(candidate,6);
+            }
+
             void SafeSupports(BotDirectorActor actor,List<BotDirectorTarget> results,bool patrol)
             {
                 owner.RefreshSupportGoals();ranked.Clear();

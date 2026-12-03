@@ -69,6 +69,20 @@ namespace DeadlyJenga.Modes
             for(int i=0;i<8&&result.Count<lateralLimit;i++)if(found[i])result.Add(best[i]);
         }
 
+        public static bool VipScoutUtility(Vector3 feet,Vector3 anchor,Vector3 point,out float utility)
+        {
+            Vector3 step=point-feet;
+            float rise=step.y;
+            step.y=0;
+            float distance=step.magnitude;
+            float remaining=Vector3.ProjectOnPlane(anchor-point,Vector3.up).magnitude;
+            float progress=Vector3.ProjectOnPlane(anchor-feet,Vector3.up).magnitude-remaining;
+            utility=0;
+            if (distance<4 || distance>28 || rise>8 || rise<-12 || progress<2) return false;
+            utility=Mathf.Clamp(progress*.17f-Mathf.Abs(distance-15)*.09f-Mathf.Abs(rise)*.12f,-3,4);
+            return true;
+        }
+
         public static float AscentUtility(float rise,float horizontalDistance)
             => .7f - Mathf.Abs(rise-4)*.095f-horizontalDistance*.035f;
     }

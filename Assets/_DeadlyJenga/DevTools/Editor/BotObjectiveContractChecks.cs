@@ -46,7 +46,7 @@ namespace DeadlyJenga.DevTools.Editor
             assertions = 0; lines.Clear(); LastPassed = false;
             try
             {
-                Validation(); Allocation(); Lifecycle(); Blockage(); Holding(); Delivery(); Tactics(); Combat(); Contact(); TargetUtility(); CtfStaffing(); EscortAndPredator(); InfectionSearch(); Assets();
+                Validation(); Allocation(); Lifecycle(); Blockage(); Holding(); Delivery(); Tactics(); Combat(); Contact(); TargetUtility(); CtfStaffing(); EscortAndPredator(); VipScouting(); InfectionSearch(); Assets();
                 lines.Add("PASS " + assertions + " assertions. These are director/contract tests, not motor, Quest or multiplayer tests.");
                 LastPassed = true;
             }
@@ -244,6 +244,49 @@ namespace DeadlyJenga.DevTools.Editor
             facts.unarmed=facts.disaster=false;demo.Tick(3,actors);
             Check(demo.TryGet("bot-0",out goal,out _)&&goal.id=="spar/spar-partner","Armed Demo lost its permitted spar assignment");
             lines.Add("PASS protected flag carrier, bounded escort interception and unarmed Demo predator safety allocation.");
+        }
+
+        sealed class VipScoutFacts : IBotModeFacts
+        {
+            public bool observed;
+            public bool SupportsQuery(string name)=>true;
+            public bool SupportsCondition(string name)=>true;
+            public bool SupportsInteraction(string name)=>false;
+            public bool Test(string name,BotDirectorActor actor,BotDirectorTarget target)=>name=="is-vip"&&actor.id=="bot-0";
+            public void Query(string name,BotDirectorActor actor,List<BotDirectorTarget> results)
+            {
+                if (name=="friendly-vip") results.Add(new BotDirectorTarget{id="bot-0",position=Vector3.zero});
+                if (name=="patrol") results.Add(new BotDirectorTarget{id="nearby",position=Vector3.left});
+                if (name=="opposing-vip"&&observed) results.Add(new BotDirectorTarget{id="contact",position=Vector3.right*4});
+                if (name!="vip-search"||observed) return;
+                results.Add(new BotDirectorTarget{id="left-approach",position=new Vector3(12,0,-3)});
+                results.Add(new BotDirectorTarget{id="right-approach",position=new Vector3(12,0,3)});
+            }
+        }
+
+        static void VipScouting()
+        {
+            var facts=new VipScoutFacts();
+            var actors=Actors(5);
+            var definition=BotModeDefinition.FromJson(Resources.Load<TextAsset>("BotModes/Vip").text);
+            var director=new BotObjectiveDirector(definition,facts);
+            director.Tick(0,actors);
+            var goals=actors.Select(actor=>director.TryGet(actor.id,out var goal,out _) ? goal : default).ToArray();
+            Check(goals[0].id=="guard-vip-ground/nearby"&&goals.Count(goal=>goal.id=="escort-vip/bot-0")==2,
+                "VIP scouting displaced the VIP's guard or reserved escorts");
+            var scouts=goals.Where(goal=>goal.id!=null&&goal.id.StartsWith("scout-vip/",StringComparison.Ordinal)).ToArray();
+            Check(scouts.Length==2&&scouts.Select(goal=>goal.id).Distinct().Count()==2&&
+                scouts.All(goal=>goal.kind==BotObjectiveKind.Travel&&!goal.subject),
+                "Unobserved VIP scouts converged or received a hidden attack subject");
+            facts.observed=true;
+            director.Tick(1,actors);
+            Check(actors.Any(actor=>director.TryGet(actor.id,out var goal,out _)&&goal.id=="attack-vip/contact"&&goal.kind==BotObjectiveKind.Attack),
+                "Observed VIP attack did not replace scouting");
+            Check(ModeSearchGeometry.VipScoutUtility(Vector3.zero,Vector3.right*22,new Vector3(12,1,2),out _)&&
+                !ModeSearchGeometry.VipScoutUtility(Vector3.zero,Vector3.right*22,Vector3.left*10,out _)&&
+                !ModeSearchGeometry.VipScoutUtility(Vector3.zero,Vector3.right*22,new Vector3(12,-13,0),out _),
+                "VIP scouting accepted a backwards or excessive-drop route or rejected forward travel");
+            lines.Add("PASS VIP scouts split forward public paths without displacing escorts or revealing the hidden VIP.");
         }
 
         static void InfectionSearch()
