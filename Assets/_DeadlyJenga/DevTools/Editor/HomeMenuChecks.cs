@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using DeadlyJenga.Core;
+using DeadlyJenga.CastleBots;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Presentation;
 using Fusion;
@@ -82,6 +83,11 @@ namespace DeadlyJenga.DevTools.Editor
                 EditorSceneManager.OpenScene(ProjectPath.Find("Home.unity"));
             Start();
         }
+        public static void RunVipQuickPlayPressureBatch()
+        {
+            SessionState.SetBool(Key+"VipPressure",true);
+            RunVipQuickPlayBatch();
+        }
         public static void RunWardrobeExitBatch()
         {
             SessionState.SetBool(Key+"WardrobeExitOnly",true);
@@ -138,6 +144,7 @@ namespace DeadlyJenga.DevTools.Editor
                     SessionState.SetBool(Key+"QuestOffline",false);
                     SessionState.SetBool(Key+"WardrobeExitOnly",false);
                     SessionState.SetBool(Key+"VipQuickPlayOnly",false);
+                    SessionState.SetBool(Key+"VipPressure",false);
                     int result=errors==0?0:2;
                     if (vipQuickPlay && !string.IsNullOrEmpty(SessionState.GetString("DJWarm.id","")))
                     {
@@ -226,7 +233,135 @@ namespace DeadlyJenga.DevTools.Editor
             Require(frame.players.Count(p => p.alive && p.bot) == 11 && frame.players.Count(p => p.alive && !p.bot) == 1,
                 "Solo VIP Quick Play fills eleven real bots. " + details);
             Require(teams.SequenceEqual(new[] { 0, 1 }), "Ordinary startup designates a living VIP for each team");
+            if (SessionState.GetBool(Key+"VipPressure",false))
+                yield return ObserveVipPressure(match);
         }
+        sealed class VipPressure
+        {
+            public int samples, executingSamples, enemyVipInRangeSamples, enemyVipInSightSamples, escortSamples, interceptSamples, attackSamples, blockedSamples, nearbyThreatSamples;
+            public int punchAttempts, shotAttempts, acceptedAttacks;
+            public float lowestVipHealth=1, closestEscort=float.PositiveInfinity, closestAttack=float.PositiveInfinity;
+            public float largestApproach;
+        }
+        static IEnumerator ObserveVipPressure(CastlePlaySession match)
+        {
+            var runtime=match.Modes;
+            var rows=new[] { new VipPressure(), new VipPressure() };
+            var previous=new Dictionary<string,(string objective, Vector3 feet, float distance, int failures)>();
+            var last=new Dictionary<string,(int punches, int shots, int accepted)>();
+            const string header="seconds,team,bot,lease,executing,x,y,z,subject,subjectTeam,subjectVip,goalDistance,botTravel,routeFailures,lastRouteSearch,combatState,combatReason,weaponReason,enemyVipDistance,enemyVipGeometryOpen,enemyVipInView,punchAttempts,shotAttempts,accepted,vipHealth,teamPoints";
+            string detail=ProjectPath.Report("VipQuickPlayPressure.csv");
+            using var trace=new StreamWriter(detail,false);
+            trace.WriteLine(header);
+            var initial=runtime.Frame;
+            float deadline=Time.realtimeSinceStartup+initial.rules.roundSeconds+75;
+            float nextSample=initial.elapsed;
+            MatchFrame frame=initial;
+            string winner="";
+            while (Time.realtimeSinceStartup<deadline && match)
+            {
+                frame=runtime.Frame;
+                if (frame.phase is RoundPhase.Victory or RoundPhase.Results)
+                {
+                    winner=$"winnerTeam={frame.winnerTeam} winner={frame.winner}";
+                    break;
+                }
+                if (frame.phase!=RoundPhase.Playing || frame.elapsed<nextSample)
+                {
+                    yield return null;
+                    continue;
+                }
+                nextSample=frame.elapsed+.5f;
+                var players=frame.players.ToDictionary(player=>player.id);
+                var teamVips=new MatchPlayerFrame[2];
+                foreach (var vip in frame.players.Where(player=>player.isVip&&player.team is 0 or 1))
+                {
+                    teamVips[vip.team]=vip;
+                    rows[vip.team].lowestVipHealth=Mathf.Min(rows[vip.team].lowestVipHealth,vip.health);
+                }
+                foreach (var member in match.SurvivorBots.Members)
+                {
+                    if (!member || !member.TryGetComponent<CastleBotBrain>(out var bot)) continue;
+                    string id=bot.Motor.ActorId;
+                    if (!players.TryGetValue(id,out var self) || !self.alive || self.team is <0 or >1) continue;
+                    VipPressure row=rows[self.team];
+                    row.samples++;
+                    BotObjective goal=default;
+                    bool assigned=runtime.ObjectiveDirector!=null && runtime.ObjectiveDirector.TryGet(id,out goal,out _);
+                    string lease=assigned ? goal.id ?? "" : "";
+                    bool executing=assigned && bot.ObjectiveId==lease;
+                    if (executing) row.executingSamples++;
+                    MatchPlayerFrame target=null;
+                    if (goal.subject && goal.subject.GetComponent<IModeActor>() is { } actor)
+                        players.TryGetValue(actor.ActorId,out target);
+                    Vector3 point=target==null ? goal.position : target.position;
+                    float distance=assigned ? Vector3.Distance(self.position,point) : -1f;
+                    bool guarding=executing && lease.StartsWith("escort-vip/",StringComparison.Ordinal) && target?.team==self.team;
+                    bool intercept=executing && lease.StartsWith("protect-vip/",StringComparison.Ordinal) && target?.team==1-self.team;
+                    bool attackingVip=executing && goal.kind==BotObjectiveKind.Attack && target?.team==1-self.team && target.isVip;
+                    previous.TryGetValue(id,out var prior);
+                    if (guarding) {row.escortSamples++;row.closestEscort=Mathf.Min(row.closestEscort,distance);}
+                    if (intercept) row.interceptSamples++;
+                    if (attackingVip)
+                    {
+                        row.attackSamples++;
+                        row.closestAttack=Mathf.Min(row.closestAttack,distance);
+                        if (distance<2.5f) row.nearbyThreatSamples++;
+                    }
+                    if ((guarding || intercept || attackingVip) && prior.objective==lease)
+                    {
+                        if (bot.RouteFailures>prior.failures) row.blockedSamples++;
+                        if (attackingVip && (point-self.position).sqrMagnitude<(point-prior.feet).sqrMagnitude)
+                            row.largestApproach=Mathf.Max(row.largestApproach,prior.distance-distance);
+                    }
+                    previous[id]=(lease,self.position,distance,bot.RouteFailures);
+                    var counters=(punches:bot.PunchAttempts,shots:bot.WeaponShotsAttempted,
+                        accepted:bot.PunchesAccepted+bot.WeaponShotsAccepted);
+                    if (last.TryGetValue(id,out var old))
+                    {
+                        if ((intercept || attackingVip) && prior.objective==lease)
+                        {
+                            row.punchAttempts+=Mathf.Max(0,counters.punches-old.punches);
+                            row.shotAttempts+=Mathf.Max(0,counters.shots-old.shots);
+                            row.acceptedAttacks+=Mathf.Max(0,counters.accepted-old.accepted);
+                        }
+                    }
+                    last[id]=counters;
+                    float health=teamVips[self.team]?.health??-1;
+                    float enemyDistance=-1;
+                    bool openSight=false, inView=false;
+                    var opposingVip=teamVips[1-self.team];
+                    if (opposingVip!=null && opposingVip.alive)
+                    {
+                        Vector3 offset=opposingVip.position-self.position;
+                        enemyDistance=offset.magnitude;
+                        if (enemyDistance<30)
+                        {
+                            row.enemyVipInRangeSamples++;
+                            // Same ground-level sight probe as the production director. This observes only; it never reports a sighting to the bot.
+                            openSight=!Physics.Raycast(self.position+Vector3.up*.6f,offset.normalized,enemyDistance,
+                                1|(1<<Layers.Block)|(1<<Layers.Surface),QueryTriggerInteraction.Ignore);
+                            inView=openSight && (enemyDistance<4 || Vector3.Dot(self.viewRotation*Vector3.forward,offset.normalized)>-.15f);
+                            if (inView) row.enemyVipInSightSamples++;
+                        }
+                    }
+                    float points=frame.teams.FirstOrDefault(team=>team.id==self.team)?.points??-1;
+                    trace.WriteLine(FormattableString.Invariant(
+                        $"{frame.elapsed:F2},{self.team},{id},{lease},{executing},{self.position.x:F2},{self.position.y:F2},{self.position.z:F2},{target?.id},{target?.team??-1},{target?.isVip??false},{distance:F2},{bot.TravelDistance:F2},{bot.RouteFailures},{Csv(bot.LastRouteSearch)},{bot.CombatState},{Csv(bot.CombatReason)},{Csv(bot.WeaponReason)},{enemyDistance:F2},{openSight},{inView},{counters.punches},{counters.shots},{counters.accepted},{health:F3},{points:F3}"));
+                }
+                yield return null;
+            }
+            trace.Flush();
+            for (int team=0;team<rows.Length;team++)
+            {
+                var row=rows[team];
+                File.AppendAllText(Report,FormattableString.Invariant(
+                    $"VIP PRESSURE team={team} samples={row.samples} executingSamples={row.executingSamples} enemyVipInRangeSamples={row.enemyVipInRangeSamples} enemyVipInSightSamples={row.enemyVipInSightSamples} escortSamples={row.escortSamples} nearestEscort={row.closestEscort:F2} interceptSamples={row.interceptSamples} attackingVipSamples={row.attackSamples} nearestAttack={row.closestAttack:F2} closeAttackSamples={row.nearbyThreatSamples} largestClosingStep={row.largestApproach:F2} routeFailureSamples={row.blockedSamples} punchAttempts={row.punchAttempts} shotAttempts={row.shotAttempts} accepted={row.acceptedAttacks} lowestVipHealth={row.lowestVipHealth:F3} finalPoints={frame.teams.FirstOrDefault(t=>t.id==team)?.points??-1:F3}\n"));
+            }
+            Require(rows.All(row=>row.executingSamples>0),"Observed live, executing bot choices on both teams from ordinary VIP entry");
+            Require(winner.Length>0,FormattableString.Invariant($"Natural VIP round resolved at sim={frame.elapsed:F2} phase={frame.phase} {winner}"));
+        }
+        static string Csv(string value) => "\"" + (value ?? "").Replace("\"","\"\"") + "\"";
         static IEnumerator Validate()
         {
             Application.runInBackground=true;
