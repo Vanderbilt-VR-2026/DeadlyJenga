@@ -50,6 +50,14 @@ namespace DeadlyJenga.DevTools.Editor
                 hurtClip=clip.name;
                 hurtPlays++;
             }
+            Coroutine pendingPunch=null;
+            Canvas.WillRenderCanvases observeMarkers=null;
+            var confirmations=new List<(MatchSoundCue cue,Vector3 viewport,int frame)>();
+            void OnConfirm(MatchSoundCue cue,Vector3 point)
+            {
+                if(cue is MatchSoundCue.HitConfirm or MatchSoundCue.KillConfirm)
+                    confirmations.Add((cue,session.ActiveCamera.WorldToViewportPoint(point),Time.frameCount));
+            }
             var bursts=new List<(int frame,bool victim,bool local,string name)>();
             void OnDamage(GameObject who,float amount){if(who==bot.gameObject && amount>0)hits++;}
             void OnDeath(GameObject who,GameObject source)
@@ -111,9 +119,36 @@ namespace DeadlyJenga.DevTools.Editor
                 foreach(Transform marker in markerRoot)initialMarkers.Add(marker.GetInstanceID());
                 int visibleMarkers=0,peakMarkers=readyMarkers;
                 bool reusedHit=false;
-                int impactFrame=Time.frameCount;
+                int impactFrame=-1;
+                bool accepted=false;
+                Exception punchError=null;
+                IEnumerator PunchOnPlayerFrame()
+                {
+                    yield return null;
+                    impactFrame=Time.frameCount;
+                    try {accepted=session.Modes.RequestPunch(striker.gameObject,origin,direction,4);}
+                    catch(Exception error){punchError=error;}
+                }
+                void ObserveMarkers()
+                {
+                    peakMarkers=Math.Max(peakMarkers,markerRoot.childCount);
+                    if(!markerCanvas.enabled)return;
+                    foreach(Transform marker in markerRoot)
+                        if(marker.gameObject.activeInHierarchy && marker.childCount==2 &&
+                            marker.GetComponent<CanvasGroup>().alpha>0)
+                        {
+                            visibleMarkers++;
+                            reusedHit |= initialMarkers.Contains(marker.GetInstanceID());
+                        }
+                }
+                observeMarkers=ObserveMarkers;
+                Canvas.willRenderCanvases+=observeMarkers;
                 CandyAudioEngine.OneShotPlayed+=OnSound;
-                bool accepted=session.Modes.RequestPunch(striker.gameObject,origin,direction,4);
+                GameEvents.MatchSound+=OnConfirm;
+                pendingPunch=striker.StartCoroutine(PunchOnPlayerFrame());
+                while(impactFrame<0)yield return null;
+                pendingPunch=null;
+                if(punchError!=null)throw new InvalidOperationException("Player-frame punch failed.",punchError);
                 File.AppendAllText(report,$"Punch accepted={accepted} damageEvents={hits} impactFrame={impactFrame} hitBody={startingBody.name} botBodyRenderer={body.name} graphicsDevice={SystemInfo.graphicsDeviceType}\n");
                 if(!accepted || hits!=1)
                     throw new InvalidOperationException("The ordinary punch did not cause exactly one damage event on the supported victim.");
@@ -124,15 +159,7 @@ namespace DeadlyJenga.DevTools.Editor
                 while(Time.time<wait)
                 {
                     var frame=FindPlayer(session,actor.ActorId);
-                    peakMarkers=Math.Max(peakMarkers,markerRoot.childCount);
-                    if(markerCanvas.enabled)
-                        foreach(Transform marker in markerRoot)
-                            if(marker.gameObject.activeInHierarchy && marker.childCount==2 &&
-                                marker.GetComponent<CanvasGroup>().alpha>0)
-                            {
-                                visibleMarkers++;
-                                reusedHit |= initialMarkers.Contains(marker.GetInstanceID());
-                            }
+                    ObserveMarkers();
                     if(eliminationFrame>=0 && !BodyRenderReady(avatar) && hiddenFrame<0)
                     {
                         hiddenFrame=Time.frameCount;
@@ -176,6 +203,8 @@ namespace DeadlyJenga.DevTools.Editor
                 bool hurtPass=hurtPlays==1 && hurtFrame>=impactFrame && hurtFrame<returnFrame;
                 File.AppendAllText(report,$"{(hurtPass?"PASS":"FAIL")} heavy hurt audio issued to AudioSource: plays={hurtPlays} clip={hurtClip} impact={impactFrame} played={hurtFrame} respawn={returnFrame}\n");
                 if(!hurtPass)throw new InvalidOperationException("Expected one heavy hurt sound between the punch and respawn.");
+                foreach(var cue in confirmations)
+                    File.AppendAllText(report,$"Confirmation {cue.cue} frame={cue.frame} screenViewport={cue.viewport:F3}\n");
                 bool markerPass=readyMarkers==2 && peakMarkers==readyMarkers && reusedHit && !markerCanvas.enabled;
                 File.AppendAllText(report,$"{(markerPass?"PASS":"FAIL")} ordinary punch UI prepared={readyMarkers} peak={peakMarkers} visibleObservations={visibleMarkers} prewarmedIdSeen={reusedHit} canvasAfterReturn={markerCanvas.enabled}\n");
                 if(!markerPass)throw new InvalidOperationException("The ordinary punch must reuse visible hit strokes and retire them after the flash.");
@@ -183,6 +212,9 @@ namespace DeadlyJenga.DevTools.Editor
             }
             finally
             {
+                if(pendingPunch!=null && striker)striker.StopCoroutine(pendingPunch);
+                if(observeMarkers!=null)Canvas.willRenderCanvases-=observeMarkers;
+                GameEvents.MatchSound-=OnConfirm;
                 CandyAudioEngine.OneShotPlayed-=OnSound;
                 GameEvents.Damaged-=OnDamage;
                 GameEvents.Eliminated-=OnDeath;
