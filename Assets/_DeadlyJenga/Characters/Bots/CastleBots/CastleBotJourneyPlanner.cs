@@ -472,7 +472,7 @@ namespace DeadlyJenga.CastleBots
             return false;
         }
         struct SearchNode {public float cost;public int parent;public CastleBotRoute route;}
-        struct Candidate {public int id;public float priority,distanceSquared;}
+        struct Candidate {public int id;public float priority,distanceSquared;public bool extendedDescent;}
         readonly CastleBotBrain bot;
         Snapshot graph;
         Vector3 start,destination;
@@ -482,18 +482,19 @@ namespace DeadlyJenga.CastleBots
         readonly HashSet<int> closed=new HashSet<int>();
         readonly List<Candidate> neighbors=new List<Candidate>();
         readonly List<Candidate> localNeighbors=new List<Candidate>(12);
+        readonly List<Candidate> descentNeighbors=new List<Candidate>(6);
         static readonly System.Comparison<Candidate> byPriority = (a,b) => a.priority.CompareTo(b.priority);
         static readonly IComparer<Candidate> byDistance = Comparer<Candidate>.Create((a,b) => a.distanceSquared.CompareTo(b.distanceSquared));
-        int expanding,neighborCursor,best,escapeBest,expanded,checkedEdges;
+        int expanding,neighborCursor,best,escapeBest,descentBest,expanded,checkedEdges;
         float escapeScore;
-        float bestDistance;
+        float bestDistance, descentProgress;
         public float StartedAt { get; private set; }
         public float Age => Time.time - StartedAt;
         bool haveExpansion;
         public bool Complete {get;private set;}
         internal bool PreserveSearchStart => searchingFloor || graph.staticCursor > 0 &&
             (graph.bodies.Count == 0 || bot.HasDirectedJourney);
-        public string Diagnostics=>"floorProbes="+floorProbes+" expanded="+expanded+" checked="+checkedEdges+" best="+(best>=0?Point(best).ToString():"none")+" escape="+(escapeBest>=0?Point(escapeBest).ToString():"none")+" result="+Result.Count;
+        public string Diagnostics=>"floorProbes="+floorProbes+" expanded="+expanded+" checked="+checkedEdges+" best="+(best>=0?Point(best).ToString():"none")+" escape="+(escapeBest>=0?Point(escapeBest).ToString():"none")+" descent="+(descentBest>=0?Point(descentBest).ToString():"none")+" result="+Result.Count;
         public readonly List<CastleBotLanding> Result=new List<CastleBotLanding>();
         public CastleBotJourneyPlanner(CastleBotBrain bot,Vector3 destination) : this(bot) => Begin(destination);
         internal CastleBotJourneyPlanner(CastleBotBrain bot) => this.bot=bot;
@@ -508,11 +509,12 @@ namespace DeadlyJenga.CastleBots
         internal void Begin(Vector3 destination, bool searchLevelFloor = false)
         {
             discovered.Clear();validity.Clear();open.Clear();closed.Clear();
-            neighbors.Clear();localNeighbors.Clear();
-            expanding=best=escapeBest=-1;
+            neighbors.Clear();localNeighbors.Clear();descentNeighbors.Clear();
+            expanding=best=escapeBest=descentBest=-1;
             expanded=checkedEdges=neighborCursor=0;
             haveExpansion=Complete=false;
             escapeScore=float.PositiveInfinity;
+            descentProgress=2.5f;
             StartedAt=Time.time;
             this.destination=destination;start=bot.transform.position;graph=Geometry(bot.Population.Session.world);
             BeginFloorSearch(searchLevelFloor);
@@ -632,6 +634,8 @@ namespace DeadlyJenga.CastleBots
 
         float Heuristic(Vector3 p)
         {var delta=p-destination;return Vector3.ProjectOnPlane(delta,Vector3.up).magnitude*.3f+Mathf.Abs(delta.y)*.5f;}
+        float HorizontalRemaining(Vector3 p)
+            => Vector3.ProjectOnPlane(destination-p,Vector3.up).magnitude;
         Vector3 Point(int id)=>id<0?start:graph.nodes[id].Point;
         bool Valid(int id)
         {
@@ -642,21 +646,39 @@ namespace DeadlyJenga.CastleBots
         void Neighbors(int id)
         {
             using var measurement=NeighborsMarker.Auto();
-            neighbors.Clear();localNeighbors.Clear();neighborCursor=0;var p=Point(id);var cell=Cell(p);
+            neighbors.Clear();localNeighbors.Clear();descentNeighbors.Clear();neighborCursor=0;var p=Point(id);var cell=Cell(p);
             float v=Mathf.Sqrt(2*bot.Motor.gravity*bot.Motor.jumpHeight);
             float range=Mathf.Clamp(bot.Motor.EffectiveWalkSpeed*v*2/bot.Motor.gravity+bot.Motor.vaultReach,2,7);
-            int cells=Mathf.CeilToInt(range/3);
+            int ordinaryCells=Mathf.CeilToInt(range/3);
+            bool longDirected=bot.HasDirectedJourney && HorizontalRemaining(p)>7 && range<7;
+            int cells=longDirected?3:ordinaryCells;
             float maximumDrop=CastleBotNavigation.MaximumDrop(bot.Motor);
             float maximumRise=Mathf.Max(.1f+bot.Motor.jumpHeight+bot.Motor.vaultMaxRise,bot.Motor.climbSpeed*bot.Motor.climbGripSeconds*.65f);
             int downCells = Mathf.CeilToInt(maximumDrop / 3);
             int upCells = Mathf.CeilToInt(maximumRise / 3);
             for(int x=-cells;x<=cells;x++)for(int y=-downCells;y<=upCells;y++)for(int z=-cells;z<=cells;z++)
             {
+                if (y>0 && (Mathf.Abs(x)>ordinaryCells || Mathf.Abs(z)>ordinaryCells))continue;
                 if(!graph.cells.TryGetValue(cell+new Vector3Int(x,y,z),out var list))continue;
                 foreach(int next in list)
                 {
                     if(next==id||closed.Contains(next))continue;var point=graph.nodes[next].Point;var delta=point-p;
-                    if(delta.y>maximumRise||delta.y< -maximumDrop||Vector3.ProjectOnPlane(delta,Vector3.up).sqrMagnitude>range*range||delta.sqrMagnitude<.08f)continue;
+                    float horizontal=Vector3.ProjectOnPlane(delta,Vector3.up).sqrMagnitude;
+                    if(delta.y>maximumRise||delta.y< -maximumDrop||delta.sqrMagnitude<.08f)continue;
+                    if(horizontal>range*range)
+                    {
+                        // A walk-off can use approach runway before the fall, unlike a level jump.
+                        if(!longDirected || delta.y>-.6f || horizontal>49)continue;
+                        float score=HorizontalRemaining(point)+delta.magnitude*.1f+bot.RevisitCost(graph.nodes[next].body);
+                        int at=0;
+                        while(at<descentNeighbors.Count && descentNeighbors[at].priority<score)at++;
+                        if(at<6)
+                        {
+                            if(descentNeighbors.Count==6)descentNeighbors.RemoveAt(5);
+                            descentNeighbors.Insert(at,new Candidate{id=next,priority=score,extendedDescent=true});
+                        }
+                        continue;
+                    }
                     float priority=Heuristic(point)+delta.magnitude*.1f+bot.RevisitCost(graph.nodes[next].body)*.2f;
                     neighbors.Add(new Candidate{id=next,priority=priority,distanceSquared=delta.sqrMagnitude});
                 }
@@ -664,7 +686,8 @@ namespace DeadlyJenga.CastleBots
             neighbors.Sort(byPriority);
             // Keep several nearby stepping stones, not just nodes nearer the destination.
             // Otherwise a required sideways/backwards step would be pruned at every corner.
-            if(neighbors.Count>48)
+            int nearbyLimit=12-descentNeighbors.Count;
+            if(neighbors.Count>36+nearbyLimit)
             {
                 // The best-priority candidates are already retained. Reserve capacity
                 // for nearby alternatives that fell outside that set.
@@ -673,13 +696,14 @@ namespace DeadlyJenga.CastleBots
                     var candidate = neighbors[i];
                     int at = localNeighbors.BinarySearch(candidate, byDistance);
                     if (at < 0) at = ~at;
-                    if (at >= 12) continue;
-                    if (localNeighbors.Count == 12) localNeighbors.RemoveAt(11);
+                    if (at >= nearbyLimit) continue;
+                    if (localNeighbors.Count == nearbyLimit) localNeighbors.RemoveAt(nearbyLimit-1);
                     localNeighbors.Insert(at, candidate);
                 }
                 neighbors.RemoveRange(36, neighbors.Count - 36);
                 neighbors.AddRange(localNeighbors);
             }
+            if(descentNeighbors.Count>0)neighbors.InsertRange(Mathf.Min(12,neighbors.Count),descentNeighbors);
         }
         public void Advance(int edgeBudget=12)
         {
@@ -720,7 +744,8 @@ namespace DeadlyJenga.CastleBots
                 }
                 if(neighborCursor>=neighbors.Count){haveExpansion=false;continue;}
                 if (!BotPlanningBudget.TryEdge(owner, population)) return;
-                int next=neighbors[neighborCursor++].id;validations++;
+                var candidate=neighbors[neighborCursor++];
+                int next=candidate.id;validations++;
                 if(!Valid(next))continue;
                 var from=Point(expanding);var to=Point(next);
                 float drop=from.y-to.y;
@@ -742,6 +767,11 @@ namespace DeadlyJenga.CastleBots
                 cost+=bot.Population.ThreatCost(to)*(1+bot.Personality.survivalPriority)+bot.RevisitCost(graph.nodes[next].body)*.2f+bot.RecentStopCost(to)*.6f;
                 if(discovered.TryGetValue(next,out var previous)&&previous.cost<=cost)continue;
                 discovered[next]=new SearchNode{parent=expanding,cost=cost,route=kind};if(!open.Contains(next))open.Add(next);
+                if(candidate.extendedDescent && kind==CastleBotRoute.Drop)
+                {
+                    float progress=HorizontalRemaining(start)-HorizontalRemaining(to)-bot.RecentStopCost(to);
+                    if(progress>descentProgress){descentBest=next;descentProgress=progress;}
+                }
                 // A useful partial route is preferable to standing still waiting for a
                 // full trip across many storeys to fit in one bounded search.
                 float h=Heuristic(to);if(h<bestDistance-.2f){best=next;bestDistance=h;}
@@ -761,6 +791,9 @@ namespace DeadlyJenga.CastleBots
         void Finish()
         {
             Complete=true;
+            if(descentBest>=0 && Mathf.Abs(start.y-destination.y)<=3 &&
+                (best<0 || HorizontalRemaining(Point(descentBest))+.5f<HorizontalRemaining(Point(best))))
+                best=descentBest;
             if(escapeBest>=0&&(best<0||CurrentSupport(graph.nodes[best])&&Vector3.Distance(Point(best),start)<2))best=escapeBest;
             if(best<0)return;
             int node=best,guard=0;
