@@ -36,7 +36,9 @@ namespace DeadlyJenga.DevTools.Editor
         {
             public string id, mapId, evidence, mapRelativeTo, modeId;
             public bool directClimb, isolateTravel, seedAtSpawn, directedDrop, retainOrdinarySpawn, verifyPowerupGrip;
-            public bool powerupCollarJump;
+            public bool powerupCollarJump, collarGuard, blockCollarLanding;
+            public float mapYaw;
+            public Vector3 mapOffset;
             public bool flagCarrier = false;
             public int seed;
             public Waypoint start;
@@ -123,7 +125,8 @@ namespace DeadlyJenga.DevTools.Editor
         static double wallStarted;
         static bool placed;
         static bool observedDrop;
-        static int jumpsAtRelease;
+        static int jumpsAtRelease, vaultsAtRelease, peakCollarEdges;
+        static bool observedOutwardAdoption;
 
         static NpcRouteChecks()
         {
@@ -437,6 +440,21 @@ namespace DeadlyJenga.DevTools.Editor
             }).ToArray() }));
         }
 
+        public static void RunPowerupCollarGuardBatch()
+        {
+            RequireIdleBatch();
+            RunPlan(JsonUtility.ToJson(new Plan { routes = new[] { false, true }.Select(blocked => new Route
+            {
+                id = blocked ? "powerup-upper-collar-obstructed" : "powerup-upper-collar-rotated",
+                mapId = "mode-powerup-test", seed = 20261223, seedAtSpawn = true,
+                powerupCollarJump = true, collarGuard = true, blockCollarLanding = blocked,
+                mapRelativeTo = "Collision", mapYaw = 41, mapOffset = new Vector3(6, 0, -5),
+                start = PowerupPoint("offset second collar launch", "Tower ledge 2", .25f, 6.175f, -3.26f),
+                legs = new[] { PowerupPoint("offset third collar landing", "Tower ledge 3", .34f, 9.175f, -3.24f) },
+                evidence = "A held-out live collar and geographic offset exercise normal movement on a yawed map. The blocked control adds a solid obstacle only after the independent geometry and starting hold."
+            }).ToArray() }));
+        }
+
         static Waypoint PowerupPoint(string region, string support, float x, float y, float z) => new Waypoint
         {
             region = region, supportAncestorPrefix = support, feet = new Vector3(x, y, z),
@@ -585,6 +603,7 @@ namespace DeadlyJenga.DevTools.Editor
                     throw new InvalidOperationException("A different driver replaced the ordinary motor probe.");
                 Waypoint waypoint = legIndex < 0 ? current.start : current.legs[legIndex];
                 if (current.directedDrop && legIndex >= 0) ObserveDrop(waypoint);
+                if (current.collarGuard && legIndex >= 0 && ObserveCollarGuard(waypoint)) return;
                 bool movementEnabled = !current.isolateTravel || MatchRuntime.Current.RulesFor(bot.gameObject)?.moveScale > 0;
                 if (OnSupport(bot, waypoint) && (legIndex >= 0 || movementEnabled))
                 {
@@ -593,6 +612,12 @@ namespace DeadlyJenga.DevTools.Editor
                     {
                         if (current.directedDrop && legIndex >= 0 && (!observedDrop || bot.Jumps != jumpsAtRelease))
                             throw new InvalidOperationException("The actor arrived without a witnessed walk-off and descent.");
+                        if (current.collarGuard && legIndex >= 0)
+                        {
+                            if (!observedOutwardAdoption || bot.Jumps <= jumpsAtRelease || bot.Motor.VaultCount <= vaultsAtRelease)
+                                throw new InvalidOperationException("The held-out collar route did not witness the new jump and physical vault.");
+                            Log($"COLLAR GUARD {current.id} maxSharedEdges={peakCollarEdges}/{BotPlanningBudget.MaximumEdgesPerFrame}.");
+                        }
                         Log(FormattableString.Invariant($"PASS {current.id} leg={legIndex} region={waypoint.region} elapsed={Time.time - started:F3}s feet={bot.transform.position:F3}"));
                         Advance();
                         return;
@@ -632,6 +657,15 @@ namespace DeadlyJenga.DevTools.Editor
             session.SurvivorBots.Clear();
             session.HandBots.Clear();
             if (session.Social != null) session.Social.VoiceEnabled = false;
+            if (current.collarGuard)
+            {
+                if (Services.World is not ISyncedWorld synced ||
+                    !synced.LoadLayout(synced.SaveLayout(), Services.World.Blocks.Count,
+                        new Pose(current.mapOffset, Quaternion.Euler(0, current.mapYaw, 0)), synced.Root.localScale))
+                    throw new InvalidOperationException("The held-out map transform could not be applied.");
+                Physics.SyncTransforms();
+                Log($"COLLAR MAP {current.id} yaw={current.mapYaw} offset={current.mapOffset:F3}.");
+            }
             if (current.seedAtSpawn) UnityEngine.Random.InitState(current.seed);
             bot = session.Bots().SpawnBot();
             if (!bot) throw new InvalidOperationException("Survivor bot could not spawn.");
@@ -708,23 +742,23 @@ namespace DeadlyJenga.DevTools.Editor
             float predictedApex = start.y + motor.EffectiveJumpHeight;
             float highestGripProbe = predictedApex + motor.StandingHeight * 1.08f;
             float vaultRise = target.feet.y - predictedApex;
-            float outside = upper.bounds.min.z - motor.Capsule.radius - .06f;
-            float faceY = upper.bounds.min.y + .07f;
-            var rayOrigin = new Vector3(target.feet.x, faceY, outside);
-            if (highestGripProbe < faceY || vaultRise > motor.vaultMaxRise ||
-                !Physics.Raycast(rayOrigin, Vector3.forward, out var lip, motor.vaultReach,
-                    TraversalCollision.Mask, QueryTriggerInteraction.Ignore) || lip.collider != upper)
+            var inward = Vector3.ProjectOnPlane(upper.transform.forward, Vector3.up).normalized;
+            var lipStart = target.feet - inward * .7f - Vector3.up * .28f;
+            if (highestGripProbe < lipStart.y || vaultRise > motor.vaultMaxRise ||
+                !Physics.Raycast(lipStart, inward, out var lip, .75f, TraversalCollision.Mask,
+                    QueryTriggerInteraction.Ignore) || lip.collider != upper)
                 throw new InvalidOperationException("The independent outer-lip geometry is outside normal jump and vault bounds.");
 
+            var outside = lip.point - inward * (motor.Capsule.radius + .06f);
             float radius = motor.Capsule.radius * .96f;
-            var pathBottom = new Vector3(start.x, start.y + radius + .055f, outside);
-            var pathTop = new Vector3(start.x, target.feet.y + motor.StandingHeight - radius, outside);
+            var pathBottom = new Vector3(outside.x, start.y + radius + .055f, outside.z);
+            var pathTop = new Vector3(outside.x, target.feet.y + motor.StandingHeight - radius, outside.z);
             if (Physics.CheckCapsule(pathBottom, pathTop, radius, TraversalCollision.Mask, QueryTriggerInteraction.Ignore))
                 throw new InvalidOperationException("The outer capsule strip is physically obstructed.");
 
             bool grippable = Climbables.TryGet(upper, out var owner) && owner.CanClimb && owner.Grip > 0 &&
                 MatchRuntime.Current.CanClimb(bot.gameObject, owner);
-            Log(FormattableString.Invariant($"COLLAR GEOMETRY {current.id} apex={predictedApex:F3} highGrip={highestGripProbe:F3} lip={lip.point:F3} grippable={grippable} vaultRise={vaultRise:F3}/{motor.vaultMaxRise:F3} clearOutsideZ={outside:F3}"));
+            Log(FormattableString.Invariant($"COLLAR GEOMETRY {current.id} apex={predictedApex:F3} highGrip={highestGripProbe:F3} lip={lip.point:F3} grippable={grippable} vaultRise={vaultRise:F3}/{motor.vaultMaxRise:F3} clearOutside={outside:F3}"));
         }
 
         static void ValidatePowerupGrip()
@@ -788,6 +822,14 @@ namespace DeadlyJenga.DevTools.Editor
                 UnresolvedDrop(geometry);
                 return;
             }
+            if (current.collarGuard)
+            {
+                peakCollarEdges = 0;
+                jumpsAtRelease = bot.Jumps;
+                vaultsAtRelease = bot.Motor.VaultCount;
+                observedOutwardAdoption = false;
+            }
+            if (current.blockCollarLanding) BlockCollarLanding(waypoint);
             bot.Motor.InputSuspended = false;
             if (directInput != null) directInput.Target = waypoint;
             else bot.SetJourneyDestination(waypoint.feet, waypoint.seconds + 1);
@@ -802,6 +844,36 @@ namespace DeadlyJenga.DevTools.Editor
                 Log($"LINK {current.id} leg={legIndex} nativeEstimate={linked} route={route} from={bot.transform.position:F3} to={waypoint.feet:F3}");
             }
             ResetDeadline();
+        }
+
+        static void BlockCollarLanding(Waypoint waypoint)
+        {
+            var blocker = new GameObject("Collar test late landing obstruction");
+            blocker.layer = waypoint.resolvedSupport.gameObject.layer;
+            blocker.transform.SetParent(((ISyncedWorld)Services.World).Root, true);
+            blocker.transform.position = waypoint.feet + Vector3.up * .45f;
+            blocker.transform.rotation = waypoint.resolvedSupport.transform.rotation;
+            var box = blocker.AddComponent<BoxCollider>();
+            box.size = new Vector3(.65f, .9f, .65f);
+            Physics.SyncTransforms();
+            if (!box.bounds.Contains(waypoint.feet + Vector3.up * .4f))
+                throw new InvalidOperationException("The late collider did not obstruct the qualified stance.");
+            Log($"COLLAR BLOCK {current.id} target={waypoint.feet:F3}; inserted after exact launch support dwell.");
+        }
+
+        static bool ObserveCollarGuard(Waypoint waypoint)
+        {
+            peakCollarEdges = Mathf.Max(peakCollarEdges, BotPlanningBudget.EdgesUsed);
+            if (peakCollarEdges > BotPlanningBudget.MaximumEdgesPerFrame)
+                throw new InvalidOperationException("The traversal work exceeded the shared frame edge ceiling.");
+            observedOutwardAdoption |= (bot.LastRouteChange ?? "").StartsWith("Adopted an outward vault", StringComparison.Ordinal);
+            if (!current.blockCollarLanding) return false;
+            if (OnSupport(bot, waypoint) || observedOutwardAdoption)
+                throw new InvalidOperationException("The bot adopted or reached a newly blocked collar stance.");
+            if (Time.time - started < 4) return false;
+            Log($"GUARD PASS {current.id} remained alive and rejected the blocked collar through four simulated seconds; maxSharedEdges={peakCollarEdges}/{BotPlanningBudget.MaximumEdgesPerFrame}.");
+            FinishCase(true);
+            return true;
         }
 
         static bool VerifyDrop(Waypoint start, Waypoint destination, out string reason)
