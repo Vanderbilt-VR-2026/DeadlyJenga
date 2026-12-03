@@ -144,8 +144,8 @@ namespace DeadlyJenga.DevTools.Editor
                 string[] titles={"Jump","Vault","Climb"};
                 var targets=new[]{"Tutorial Red - Jump","Tutorial Green - Vault","Tutorial Purple - Climb"}
                     .Select(n=>entrance.parent.Find(n)).ToArray();
-                var direction=(entrance.position-targets[0].position); direction.y=0; direction.Normalize();
-                motor.Teleport(entrance.position+direction*8+Vector3.up*.06f,Quaternion.LookRotation(-direction));
+                var direction=Vector3.ProjectOnPlane(entrance.position-motor.FootPosition,Vector3.up);
+                motor.transform.rotation=Quaternion.LookRotation(direction);
                 // Supply deterministic movement to the local motor between actual tutorial Update frames.
                 void Drive(Vector2 move,bool primary)
                 {
@@ -176,6 +176,10 @@ namespace DeadlyJenga.DevTools.Editor
                             var controller=DeadlyJenga.CandyPlayers.HybridXRInput.MovementController(originalLeft);
                             var axis=DeadlyJenga.CandyPlayers.HybridXRInput.Stick(controller);
                             bool blocked=Physics.SphereCast(motor.FootPosition+Vector3.up*.5f,.18f,heading,out var hit,2,~(1<<motor.gameObject.layer),QueryTriggerInteraction.Ignore);
+                            object State(string n)=>typeof(CastleSurvivor).GetField(n,System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)?.GetValue(motor);
+                            var volume=motor.Capsule.bounds;
+                            var solid=Physics.OverlapCapsule(volume.center-Vector3.up*(volume.extents.y-.25f),volume.center+Vector3.up*(volume.extents.y-.25f),.24f,~(1<<motor.gameObject.layer),QueryTriggerInteraction.Ignore);
+                            Log($"Motor calibration {State("trackingRebase")}, mode {motor.IsVR}, speed {motor.vrWalkSpeed}, multiplier {motor.EffectiveWalkSpeed}, left handed {motor.GetComponent<IBlasterControls>()?.LeftHanded}, velocity {motor.Capsule.velocity}, flags {motor.Capsule.collisionFlags}, blockers {string.Join(", ",solid.Select(c=>c.name))}");
                             Log($"Approach frame {i}: stick {axis}, owner {controller}, feet {motor.FootPosition}, head {view.transform.localPosition}, forward {forward}, grounded {motor.Grounded}, active {motor.isActiveAndEnabled}, driven {motor.externallyDriven}, contact {(blocked?hit.collider.name:"clear")}, status {motor.ActionStatus}, dt {Time.deltaTime}");
                         }
                         var right=Vector3.Cross(Vector3.up,forward);
