@@ -35,7 +35,7 @@ namespace DeadlyJenga.CandyArt.Marina
             mesh.Box(new Vector3(-8.27f,1.225f,3.15f),new Vector3(1.12f,.12f,2.65f),F.Stone,0,true);
             mesh.Box(new Vector3(0,1.294f,3.1f),new Vector3(15.4f,.007f,1.1f),F.Ivory,.002f);
             TileLines(new Vector3(0,1.292f,7.2f),new Vector2(15,9));
-            TileLines(new Vector3(-14,1.292f,7),new Vector2(10,10));
+            if (!UseBlenderArt) TileLines(new Vector3(-14,1.292f,7),new Vector2(10,10));
             for(int i=0;i<5;i++)
             {
                 float a=i*2.21f;Rock(new Vector3(-10+Mathf.Cos(a)*5.35f,-.05f,-8+Mathf.Sin(a)*5.35f),new Vector3(1.7f,.9f,1.3f),i);
@@ -253,8 +253,11 @@ namespace DeadlyJenga.CandyArt.Marina
                 Lantern(new Vector3(x,4.4f,z-.35f),.16f);
             }
             GiftShopSignStand();
-            WindowMarquee("CANDY", ShopDoorZ + 3.55f);
-            WindowMarquee("CLOTHES", ShopDoorZ - 3.55f);
+            if (!UseBlenderArt)
+            {
+                WindowMarquee("CANDY", ShopDoorZ + 3.55f);
+                WindowMarquee("CLOTHES", ShopDoorZ - 3.55f);
+            }
             BuildBeachCinema();
             Lantern(new Vector3(-3.4f,5.46f,2.6f),.21f);
             Lantern(new Vector3(3.4f,5.46f,2.6f),.21f);

@@ -16,17 +16,18 @@ namespace DeadlyJenga.CandyArt.Marina
         void BlenderArtPass()
         {
             if(!UseBlenderArt)return;
-            BuildTerminalFinishes();
+            BuildFinishBatches("Terminal cabinet finishes", "TerminalFinishes", "TerminalCabinets");
+            BuildFinishBatches("Resort stonework and signage", "ResortFinishes", "ResortSurfaces");
             var data=Resources.Load<TextAsset>("MayhemMarina/MarinaCanopy");
             var shader=Resources.Load<Shader>("MayhemMarina/MarinaSailcloth");
             if(!data||!shader){Debug.LogWarning("[Marina] Blender canopy missing; keeping the old net canopy.");return;}
-            var canopy=ReadMesh(data.bytes,"Marina Â· Blender canopy");
+            var canopy=ReadMesh(data.bytes,"Marina · Blender canopy");
             if(!canopy)return;
             int canopyTriangles=(int)canopy.GetIndexCount(0)/3;
             // The Blender sailcloth replaces the old net cloth (its collision stays).
             foreach(Transform child in visual)
                 if(child.name.EndsWith("NetCloth"))child.gameObject.SetActive(false);
-            BlenderArt=new GameObject("Visual Â· Blender art").transform;BlenderArt.SetParent(visual,false);
+            BlenderArt=new GameObject("Visual · Blender art").transform;BlenderArt.SetParent(visual,false);
             var go=new GameObject("Blender canopy",typeof(MeshFilter),typeof(MeshRenderer));
             go.transform.SetParent(BlenderArt,false);
             go.GetComponent<MeshFilter>().sharedMesh=canopy;
@@ -37,13 +38,13 @@ namespace DeadlyJenga.CandyArt.Marina
             Debug.Log($"[Marina] Blender canopy: {canopyTriangles} triangles, bounds {canopy.bounds}");
         }
 
-        void BuildTerminalFinishes()
+        void BuildFinishBatches(string rootName, string layoutName, string meshName)
         {
-            var layout = Resources.Load<TextAsset>("MayhemMarina/TerminalFinishes");
-            var data = Resources.Load<TextAsset>("MayhemMarina/TerminalCabinets");
+            var layout = Resources.Load<TextAsset>("MayhemMarina/" + layoutName);
+            var data = Resources.Load<TextAsset>("MayhemMarina/" + meshName);
             if (!layout || !data) return;
 
-            var root = new GameObject("Terminal cabinet finishes").transform;
+            var root = new GameObject(rootName).transform;
             root.SetParent(visual, false);
             using var stream = new GZipStream(new MemoryStream(data.bytes), CompressionMode.Decompress);
             using var reader = new BinaryReader(stream);

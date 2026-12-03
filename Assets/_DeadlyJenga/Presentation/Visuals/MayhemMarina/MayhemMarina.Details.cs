@@ -21,10 +21,15 @@ namespace DeadlyJenga.CandyArt.Marina
             for (int i=0; i<groves.Length; i++)
             {
                 float station=groves[i];
-                var p=BeachPoint(station,.41f+.09f*(i%3));
+                bool besideCarving = i == 3 || i == 5;
+                var p=BeachPoint(station,besideCarving ? .09f : .41f+.09f*(i%3));
                 Palm(p,4.3f+(i*7%5)*.52f,i%2==0?.85f:-.65f,i+10);
                 for (int j=0;j<4;j++)
-                    Shrub(BeachPoint(station+(j-1.5f)*.18f,.31f+.09f*(j%3)),.72f+j*.14f,i*7+j);
+                {
+                    bool nearCarving = besideCarving || (i == 2 && j >= 2);
+                    float across = nearCarving ? .075f+.03f*j : .31f+.09f*(j%3);
+                    Shrub(BeachPoint(station+(j-1.5f)*.18f,across),.72f+j*.14f,i*7+j);
+                }
             }
             BeachCarving(BeachPoint(4.25f,.59f),-57,1.04f,0);
             BeachCarving(BeachPoint(6.55f,.60f),-96,.79f,1);

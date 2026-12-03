@@ -34,10 +34,13 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunExhibit() => StartCapture(true,exhibit:true);
         public static void RunTrainingCourse() => StartCapture(false,true);
 
+        public static void RunResortCourt() => StartCapture(true,resort:true);
+
         public static void RunShore() => StartCapture(false,shore:true);
 
-        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false,bool exhibit=false,bool beachLife=false,bool residents=false,bool performers=false,bool exportPhysical=false)
+        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false,bool exhibit=false,bool beachLife=false,bool residents=false,bool performers=false,bool exportPhysical=false,bool resort=false)
         {
+            SessionState.SetBool(Key+"Resort",resort);
             SessionState.SetBool(Key+"ExportPhysical",exportPhysical);
             SessionState.SetBool(Key+"Performers",performers);
             SessionState.SetBool(Key+"Residents",residents);
@@ -79,6 +82,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(SessionState.GetBool(Key+"Exhibit",false)) expected=8;
                 if(SessionState.GetBool(Key+"Shore",false)) expected=5;
                 if(SessionState.GetBool(Key+"Performers",false)) expected=4;
+                if(SessionState.GetBool(Key+"Resort",false)) expected=6;
                 if(SessionState.GetBool(Key+"ExportPhysical",false)) expected=0;
                 Check(SessionState.GetInt(Key+"Shots",0)==expected, $"Completed all {expected} requested views");
                 int exitCode=failed?2:0;
@@ -123,6 +127,29 @@ namespace DeadlyJenga.DevTools.Editor
             Check(marina&&marina.BlenderArt,"Blender art root present");
             if(!marina||!marina.BlenderArt)yield break;
             lobby.SetMenu(false);
+            if (SessionState.GetBool(Key+"Resort",false))
+            {
+                var finishes = marina.BlenderArt.parent.Find("Resort stonework and signage");
+                Check(finishes && finishes.GetComponentsInChildren<MeshRenderer>().Length == 8, "Eight resort finish batches loaded");
+                if (!finishes) yield break;
+                Check(finishes.GetComponentsInChildren<Collider>().Length == 0, "Surface finishes have no collision");
+                var glass = finishes.Find("Bent cyan neon glass")?.GetComponent<MeshRenderer>();
+                Check(glass && glass.sharedMaterial.IsKeywordEnabled("_EMISSION"), "Gable neon emission bound");
+                foreach (var key in new[]{"Shell limestone","Honed blue stone","Quarter-sawn teak","Lagoon woven canvas"})
+                {
+                    var surface = finishes.Find(key)?.GetComponent<MeshRenderer>();
+                    Check(surface && surface.sharedMaterial.GetTexture("_BaseMap"), key+" texture bound");
+                }
+                void View(Vector3 eye,Vector3 target,string name) =>
+                    Capture(marina.transform.TransformPoint(eye),marina.transform.TransformPoint(target),49,name,1120,700);
+                View(new Vector3(1.7f,5.92f,4.1f),new Vector3(7.65f,6.46f,4.1f),"gable.png");
+                View(new Vector3(-6.7f,3.7f,-11.5f),new Vector3(-12,1.62f,-8.2f),"lounge.png");
+                View(new Vector3(4,4.8f,-11.6f),new Vector3(0,.84f,-3.5f),"showtime.png");
+                View(new Vector3(-6,6.2f,0),new Vector3(-15,1.6f,8),"training-court.png");
+                View(new Vector3(-19.8f,2.5f,18),new Vector3(-15.65f,1.65f,18.65f),"jade-carving.png");
+                View(new Vector3(-7.9f,2.5f,16.7f),new Vector3(-3.27f,2,19.29f),"gold-carving.png");
+                yield break;
+            }
             if(SessionState.GetBool(Key+"ExportPhysical",false))
             {
                 int count=MarinaPhysicalExport.Write(lobby.transform,Path.Combine(Output,"PhysicalMap"));
@@ -244,7 +271,7 @@ namespace DeadlyJenga.DevTools.Editor
             var motor=lobby.Survivor();
             if(motor){motor.InputSuspended=true;foreach(var r in motor.GetComponentsInChildren<Renderer>(true))r.enabled=false;}
             Transform net=null;
-            foreach(Transform child in marina.transform.Find("Visual Â· Mayhem Marina"))if(child.name.EndsWith("NetCloth"))net=child;
+            foreach(Transform child in marina.transform.Find("Visual · Mayhem Marina"))if(child.name.EndsWith("NetCloth"))net=child;
             Check(net&&!net.gameObject.activeSelf,"Old net canopy hidden");
             yield return Wait(2);
             var m=marina.transform;
@@ -301,8 +328,8 @@ namespace DeadlyJenga.DevTools.Editor
             foreach (float end in new[] {-1.65f,9.85f})
                 Check(!Hit(new Vector3(7.02f,4.5f,end),Vector3.right,.66f),"Shop-side pillar clearance at z="+end);
             Check(visual.GetComponentsInChildren<Renderer>().Any(r => r.sharedMaterial &&
-                r.sharedMaterial.name == "Marina BlueLed" && r.sharedMaterial.IsKeywordEnabled("_EMISSION")),
-                "Window signs share the emissive blue LED batch");
+                r.sharedMaterial.name == "Bent cyan neon glass" && r.sharedMaterial.IsKeywordEnabled("_EMISSION")),
+                "Gable signs share the cyan neon tube batch");
             var rail=visual.GetComponentsInChildren<DeadlyJenga.CandyPlayers.CandyPlayerRig>()
                 .Where(r=>r.name=="Hanging display avatar").ToArray();
             var paint=new MaterialPropertyBlock();
