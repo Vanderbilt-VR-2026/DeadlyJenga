@@ -194,6 +194,12 @@ namespace DeadlyJenga.DevTools.Editor
                 new Vector3(1.986f,63.926f,-.056f), ("near",new Vector3(1.986f,63.9269f,.5944f),20261202,1,9)) },
             { "mode-tickets", new PinnedRoutes(ModeCatalogSource, SharedCastleBlock,
                 new Vector3(38.005f,23.989f,9.999f), ("far",new Vector3(38.0047f,23.989f,8.6992f),20261204,3,9.420f)) },
+            { "mode-ctf", new PinnedRoutes("ec1ed58b52164699f835eb0cecf704fbbcc55488",
+                SharedCastleBlock, new Vector3(-36, .4f, 12),
+                ("near", new Vector3(-24.9167f, .4f, 12.75f), 20261202, 1, 47.017f)) },
+            { "mode-christmas-town", new PinnedRoutes(ModeCatalogSource,
+                "Mode_christmas-town(Clone)/Collision/Fixed snowy foundation", new Vector3(0, 0, 12),
+                ("near", new Vector3(-18, 0, 17.4167f), 20261202, 1, 88.414f)) },
             { "mode-powerup-test", new PinnedRoutes(ModeCatalogSource,
                 "Mode_powerup-test(Clone)/Collision/Fixed island ground", new Vector3(0,0,-12),
                 ("near",new Vector3(12.75f,0,-18.4167f),20261202,1,11.875f),
@@ -565,6 +571,12 @@ namespace DeadlyJenga.DevTools.Editor
                             from = to;
                         }
                     }
+                    if (SingleLongActorReplay)
+                    {
+                        var mode = actorSession.Modes;
+                        var participant = Array.Find(mode.Frame.players, player => player.id == runner.Motor.ActorId);
+                        LogPinnedRelease(trial, mode.Frame.phase, participant, mode.RulesFor(runner.gameObject).moveScale);
+                    }
                     runner.Motor.InputSuspended = false;
                     if (movingActorCases) BeginMovingObjective(goal.pose, trial.seconds + 1);
                     else runner.SetJourneyDestination(goalFeet, trial.seconds + 1);
@@ -656,6 +668,12 @@ namespace DeadlyJenga.DevTools.Editor
             expected && Physics.Raycast(point + Vector3.up * VerticalTolerance, Vector3.down,
                 out var hit, VerticalTolerance * 2, mask, QueryTriggerInteraction.Ignore) &&
             hit.collider == expected && hit.normal.y >= slope && Clearance(hit.point);
+
+        static void LogPinnedRelease(ActorTrial trial, RoundPhase phase, MatchPlayerFrame participant, float moveScale)
+        {
+            Append(FormattableString.Invariant($"LONG ACTOR RELEASE {selected.id}/{trial.stratum} phase={phase} role={participant?.role ?? "missing"} alive={participant?.alive} moveScale={moveScale:F3}."));
+        }
+
 
         static bool StandingAt(Collider expected, Vector3 point)
         {
