@@ -229,6 +229,7 @@ namespace DeadlyJenga.DevTools.Editor
             bool oldSuspended=victim.InputSuspended;
             int hits=0,eliminationFrame=-1,hiddenFrame=-1,returnFrame=-1;
             GameObject lethalSource=null;
+            var bursts=new List<(int frame,bool victim,bool local,string name)>();
             void OnDamage(GameObject who,float amount){if(who==bot.gameObject && amount>0)hits++;}
             void OnDeath(GameObject who,GameObject source)
             {
@@ -236,8 +237,11 @@ namespace DeadlyJenga.DevTools.Editor
                 eliminationFrame=Time.frameCount;
                 lethalSource=source;
             }
+            void OnBurst(GameObject who,Vector3 _,Color color,string name,bool local)
+                => bursts.Add((Time.frameCount,who==bot.gameObject,local,name));
             GameEvents.Damaged+=OnDamage;
             GameEvents.Eliminated+=OnDeath;
+            GameEvents.BodyBurst+=OnBurst;
             try
             {
                 victim.InputSuspended=true;
@@ -245,11 +249,15 @@ namespace DeadlyJenga.DevTools.Editor
                 Vector3 aim=Vector3.ProjectOnPlane(pair.victim.point-pair.striker.point,Vector3.up);
                 striker.Place(pair.striker.point+Vector3.up*.06f,Quaternion.LookRotation(aim));
                 wait=Time.time+5;
+                var beforePieces=ObserveCandyPieces();
                 while(!victim.Grounded || !victim.StandingBody ||
-                    victim.Sinking || !striker.Grounded || !striker.StandingBody || !BodyRenderReady(avatar))
+                    victim.Sinking || !striker.Grounded || !striker.StandingBody || !BodyRenderReady(avatar) ||
+                    beforePieces.inactive<26 || beforePieces.live>0)
                 {
-                    if(Time.time>=wait)throw new InvalidOperationException("Both actors did not settle, or the live body renderer was disabled.");
+                    if(Time.time>=wait)
+                        throw new InvalidOperationException($"Supported punch preparation timed out; victimGrounded={victim.Grounded} strikerGrounded={striker.Grounded} renderReady={BodyRenderReady(avatar)} livePieces={beforePieces.live} inactivePieces={beforePieces.inactive}.");
                     yield return null;
+                    beforePieces=ObserveCandyPieces();
                 }
                 var startingBody=victim.StandingBody;
                 var initial=FindPlayer(session,actor.ActorId);
@@ -260,9 +268,8 @@ namespace DeadlyJenga.DevTools.Editor
                 var camera=session.ActiveCamera;
                 bool canCapture=camera && SystemInfo.graphicsDeviceType!=UnityEngine.Rendering.GraphicsDeviceType.Null;
                 Vector3 impactCenter=body.bounds.center;
-                Vector3 cameraOffset=(origin-impactCenter).normalized*1.35f;
+                Vector3 cameraOffset=Quaternion.Euler(0,90,0)*(origin-impactCenter).normalized*1.35f;
                 if(canCapture)CaptureCombatBody(camera,impactCenter,cameraOffset,evidenceDirectory,"before-punch");
-                var beforePieces=ObserveCandyPieces();
                 using var writer=new StreamWriter(Path.Combine(evidenceDirectory,"solid-combat-lifecycle.csv")){AutoFlush=true};
                 writer.WriteLine("frame,time_s,alive,dying,render_ready,renderer_is_visible,renderer_instance,deaths,tickets,victim_grounded,same_impact_body");
                 void Record()
@@ -280,6 +287,7 @@ namespace DeadlyJenga.DevTools.Editor
                     throw new InvalidOperationException("The ordinary punch did not cause exactly one damage event on the supported victim.");
                 wait=Time.time+10;
                 float hiddenAt=-1;
+                bool capturedAfterFlash=false;
                 var burstPieces=beforePieces;
                 while(Time.time<wait)
                 {
@@ -291,6 +299,11 @@ namespace DeadlyJenga.DevTools.Editor
                         if(canCapture)CaptureCombatBody(camera,impactCenter,cameraOffset,evidenceDirectory,"after-elimination");
                     }
                     if(hiddenFrame>=0 && Time.frameCount==hiddenFrame+1)burstPieces=ObserveCandyPieces();
+                    if(canCapture && !capturedAfterFlash && hiddenAt>=0 && Time.time-hiddenAt>=.4f && !BodyRenderReady(avatar))
+                    {
+                        CaptureCombatBody(camera,impactCenter,cameraOffset,evidenceDirectory,"body-absent-after-flash");
+                        capturedAfterFlash=true;
+                    }
                     if(hiddenFrame>=0 && returnFrame<0 && frame.alive && victim.Alive && !frame.dying && BodyRenderReady(avatar))
                     {
                         returnFrame=Time.frameCount;
@@ -302,25 +315,30 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 var end=FindPlayer(session,actor.ActorId);
                 var retiredPieces=ObserveCandyPieces();
+                foreach(var burst in bursts)
+                    File.AppendAllText(report,$"BODY BURST frame={burst.frame} victim={burst.victim} local={burst.local} actor={burst.name}\n");
+                bool reused=burstPieces.active.IsSubsetOf(beforePieces.inactiveIds);
+                bool victimPiecesRetired=burstPieces.active.IsSubsetOf(retiredPieces.inactiveIds);
                 bool piecesPass=beforePieces.live==0 &&
                     burstPieces.live==26 && burstPieces.renderable==26 && burstPieces.physical==26 &&
-                    retiredPieces.live==0 && retiredPieces.inactive>=26 &&
-                    beforePieces.ids.SetEquals(burstPieces.ids) && burstPieces.ids.SetEquals(retiredPieces.ids);
+                    bursts.Count(burst=>burst.victim)==1 && reused && victimPiecesRetired;
                 File.AppendAllText(report,$"{(piecesPass?"PASS":"FAIL")} candy piece lifecycle live/renderable/physical/inactive "+
                     $"before=({beforePieces.live},{beforePieces.renderable},{beforePieces.physical},{beforePieces.inactive}) "+
                     $"afterImpact=({burstPieces.live},{burstPieces.renderable},{burstPieces.physical},{burstPieces.inactive}) "+
                     $"afterRetirement=({retiredPieces.live},{retiredPieces.renderable},{retiredPieces.physical},{retiredPieces.inactive}) "+
-                    $"originalInstancesRetained={beforePieces.ids.SetEquals(burstPieces.ids) && burstPieces.ids.SetEquals(retiredPieces.ids)}\n");
+                    $"victimReusedPrewarmedIds={reused} victimPieceIdsRetired={victimPiecesRetired}\n");
                 bool pass=lethalSource==striker.gameObject && eliminationFrame>=impactFrame &&
                     hiddenFrame>=eliminationFrame && returnFrame>hiddenFrame && end.deaths==deathsBefore+1 &&
-                    session.Modes.Frame.teams[end.team].tickets==ticketsBefore-1 && piecesPass;
+                    session.Modes.Frame.teams[end.team].tickets==ticketsBefore-1;
                 File.AppendAllText(report,$"{(pass?"PASS":"FAIL")} solid combat renderer state: impact={impactFrame} elimination={eliminationFrame} hidden={hiddenFrame} visibleAgain={returnFrame} authoritativeSource={lethalSource==striker.gameObject} cameraCapture={canCapture}. Renderer state sampled each frame.\n");
                 if(!pass)throw new InvalidOperationException("The accepted punch did not complete the elimination and body renderer lifecycle.");
+                if(!piecesPass)throw new InvalidOperationException("The victim's prewarmed physical pieces did not complete their retirement.");
             }
             finally
             {
                 GameEvents.Damaged-=OnDamage;
                 GameEvents.Eliminated-=OnDeath;
+                GameEvents.BodyBurst-=OnBurst;
                 if(victim && victim.Alive)victim.InputSuspended=oldSuspended;
             }
         }
@@ -332,21 +350,24 @@ namespace DeadlyJenga.DevTools.Editor
                 body.shadowCastingMode!=UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly;
         }
 
-        static (int live,int renderable,int physical,int inactive,HashSet<int> ids) ObserveCandyPieces()
+        static (int live,int renderable,int physical,int inactive,HashSet<int> active,HashSet<int> inactiveIds) ObserveCandyPieces()
         {
             var effects=UnityEngine.Object.FindFirstObjectByType<EliminationEffects>();
             int live=0,renderable=0,physical=0,inactive=0;
-            var ids=new HashSet<int>();
+            var active=new HashSet<int>();
+            var inactiveIds=new HashSet<int>();
             if(effects)
                 foreach(Transform child in effects.transform)
                 {
                     if(child.name!="Candy piece")continue;
-                    ids.Add(child.gameObject.GetInstanceID());
+                    int id=child.gameObject.GetInstanceID();
                     if(!child.gameObject.activeInHierarchy)
                     {
+                        inactiveIds.Add(id);
                         inactive++;
                         continue;
                     }
+                    active.Add(id);
                     live++;
                     if(child.TryGetComponent<MeshRenderer>(out var renderer) && renderer.enabled && !renderer.forceRenderingOff &&
                         child.TryGetComponent<MeshFilter>(out var mesh) && mesh.sharedMesh)
@@ -354,7 +375,7 @@ namespace DeadlyJenga.DevTools.Editor
                     if(child.TryGetComponent<Rigidbody>(out var body) && !body.isKinematic &&
                         child.TryGetComponent<BoxCollider>(out var shape) && shape.enabled)physical++;
                 }
-            return (live,renderable,physical,inactive,ids);
+            return (live,renderable,physical,inactive,active,inactiveIds);
         }
 
         static void CaptureCombatBody(Camera camera,Vector3 center,Vector3 offset,string evidenceDirectory,string label)
@@ -362,6 +383,7 @@ namespace DeadlyJenga.DevTools.Editor
             const int width=960,height=540;
             var target=RenderTexture.GetTemporary(width,height,24);
             var previousTarget=camera.targetTexture;
+            int previousMask=camera.cullingMask;
             var previousActive=RenderTexture.active;
             var view=camera.transform;
             Vector3 previousPosition=view.position;
@@ -372,6 +394,8 @@ namespace DeadlyJenga.DevTools.Editor
                 if(offset.sqrMagnitude<.1f)offset=new Vector3(0,.4f,-1.3f);
                 view.SetPositionAndRotation(center+offset,Quaternion.LookRotation(-offset));
                 camera.targetTexture=target;
+                int ui=LayerMask.NameToLayer("UI");
+                if(ui>=0)camera.cullingMask&=~(1<<ui);
                 camera.Render();
                 RenderTexture.active=target;
                 image.ReadPixels(new Rect(0,0,width,height),0,0);
@@ -382,6 +406,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 view.SetPositionAndRotation(previousPosition,previousRotation);
                 camera.targetTexture=previousTarget;
+                camera.cullingMask=previousMask;
                 RenderTexture.active=previousActive;
                 RenderTexture.ReleaseTemporary(target);
                 UnityEngine.Object.Destroy(image);
