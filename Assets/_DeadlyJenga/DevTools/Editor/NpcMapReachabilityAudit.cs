@@ -561,7 +561,7 @@ namespace DeadlyJenga.DevTools.Editor
                 for (int i = 0; i < Supports.Count; i++)
                 {
                     var node = Supports[i];
-                    var body = node.collider.attachedRigidbody;
+                    var body = SupportBody(node.collider);
                     string motion = !body ? "static" : body.isKinematic ? "kinematic" : "dynamic";
                     writer.WriteLine(FormattableString.Invariant($"{selected.id},{i},{node.x},{node.z},{node.feet.x:F4},{node.feet.y:F4},{node.feet.z:F4},{Quote(PathOf(node.collider.transform))},{motion},{node.sheltered},{node.gripFaces},{Root(i)},{Scenario},{(node.localRefinement ? "spawn-local" : "raster")}"));
                 }

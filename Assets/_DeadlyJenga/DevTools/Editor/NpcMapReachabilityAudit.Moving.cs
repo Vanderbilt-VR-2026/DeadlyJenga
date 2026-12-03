@@ -22,6 +22,10 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void RunMovingSupportRoutes(string map) => Begin(new[] { map }, true, movingActors: true);
 
+        // A moving member can have its collider on a shared survivor collision body.
+        static Rigidbody SupportBody(Collider collider) =>
+            Climbables.TryGet(collider, out var owner) ? owner.Body : collider.attachedRigidbody;
+
         readonly struct SupportPose
         {
             readonly Collider collider;
@@ -33,7 +37,7 @@ namespace DeadlyJenga.DevTools.Editor
             public SupportPose(Collider collider, Vector3 point)
             {
                 this.collider = collider;
-                body = collider.attachedRigidbody;
+                body = SupportBody(collider);
                 hasBody = body;
                 sampled = point;
                 local = hasBody ? Quaternion.Inverse(body.rotation) * (point - body.position)
@@ -49,7 +53,7 @@ namespace DeadlyJenga.DevTools.Editor
                     state = "disabled";
                     return false;
                 }
-                if ((hasBody && !body) || collider.attachedRigidbody != body)
+                if ((hasBody && !body) || SupportBody(collider) != body)
                 {
                     state = "body-replaced";
                     return false;
