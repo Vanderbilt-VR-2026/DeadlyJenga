@@ -1200,6 +1200,7 @@ namespace DeadlyJenga.DevTools.Editor
             TheatreAudioCapture audio = null;
             TheatreMotionTape tape = null;
             var hiddenPlayerRenderers = Array.Empty<Renderer>();
+            var hiddenMenus = Array.Empty<Canvas>();
             int[] counts = new int[plan.shots.Length];
             var frames = new string[plan.shots.Length];
             string frameExtension = plan.discardEncodedFrames ? "jpg" : "png";
@@ -1209,11 +1210,19 @@ namespace DeadlyJenga.DevTools.Editor
             File.WriteAllText(Path.Combine(job.folder, "take.txt"), $"Map={plan.map}\nStage={stage}\nBlocks={world.Blocks.Count}\nCast={actors.Count}\nFPS={plan.fps}\n" + stageSupport);
             try
             {
+                if (plan.discardEncodedFrames && !existingMatch)
+                {
+                    hiddenMenus = Object.FindObjectsByType<CastleWorldMenu>(FindObjectsInactive.Include, FindObjectsSortMode.None)
+                        .Select(menu => menu.GetComponent<Canvas>()).Where(canvas => canvas && canvas.enabled).ToArray();
+                    foreach (var canvas in hiddenMenus) canvas.enabled = false;
+                }
                 if (plan.environmentOnly && session.Player is { } player && player.gameObject)
                 {
                     hiddenPlayerRenderers = player.gameObject.GetComponentsInChildren<Renderer>(true)
                         .Where(renderer => !renderer.forceRenderingOff).ToArray();
-                    foreach (var renderer in hiddenPlayerRenderers) renderer.forceRenderingOff = true;
+                    foreach (var canvas in hiddenMenus)
+                    if (canvas) canvas.enabled = true;
+                foreach (var renderer in hiddenPlayerRenderers) renderer.forceRenderingOff = true;
                 }
                 int end = plan.shots.Max(s => Mathf.RoundToInt(s.start * plan.fps) + Mathf.CeilToInt(s.duration * plan.fps));
                 string recording = replay ? plan.replaySource : job.folder;
@@ -1409,6 +1418,8 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 tape?.Dispose();
                 audio?.Dispose();
+                foreach (var canvas in hiddenMenus)
+                    if (canvas) canvas.enabled = true;
                 foreach (var renderer in hiddenPlayerRenderers)
                     if (renderer) renderer.forceRenderingOff = false;
                 audioRig.SetActive(false);
@@ -1849,7 +1860,9 @@ namespace DeadlyJenga.DevTools.Editor
                 case "collapse":
                     if (job.plan.captureChaosStats)
                     {
-                        detail += $" structural pushes={StageStructuralFailure(world, session.gameObject, cue)}";
+                        bool cutSupports = job.plan.map is "castle" or "block-spires";
+                        var (pushes, brokenSupports) = StageStructuralFailure(world, session.gameObject, cue, cutSupports);
+                        detail += $" structural pushes={pushes}, broken supports={brokenSupports}";
                         break;
                     }
                     int count = 0;
@@ -1866,17 +1879,19 @@ namespace DeadlyJenga.DevTools.Editor
             File.AppendAllText(Path.Combine(job.folder, "cues.txt"), $"{time:F3} {detail}\n");
         }
 
-        static int StageStructuralFailure(IWorldQuery world, GameObject source, TheatrePlan.TheatreCue cue)
+        static (int pushes, int brokenSupports) StageStructuralFailure(IWorldQuery world, GameObject source,
+            TheatrePlan.TheatreCue cue, bool cutSupports)
         {
             var area = world.PlayableBounds;
             var heading = Quaternion.Euler(0, cue.heading, 0) * Vector3.forward;
             var focus = area.center + Vector3.Scale(area.extents, heading) * .55f;
-            focus.y = Mathf.Lerp(area.min.y, area.max.y, .38f);
+            focus.y = Mathf.Lerp(area.min.y, area.max.y, cutSupports ? .16f : .38f);
             int limit = Mathf.Clamp(world.Blocks.Count / 9, 18, 55);
             var targets = world.Blocks.Where(body => body && body.gameObject.activeInHierarchy &&
                     (!body.isKinematic || body.GetComponent<IHazardMotion>() != null))
                 .Distinct().OrderBy(body => (body.worldCenterOfMass - focus).sqrMagnitude).Take(limit);
             int count = 0;
+            int brokenSupports = 0;
             foreach (var body in targets)
             {
                 var spread = Vector3.ProjectOnPlane(body.worldCenterOfMass - focus, Vector3.up).normalized;
@@ -1884,10 +1899,16 @@ namespace DeadlyJenga.DevTools.Editor
                 if (body.TryGetComponent<IPushable>(out var push)) push.Push(impulse, source);
                 else if (!body.isKinematic) body.AddForce(impulse, ForceMode.VelocityChange);
                 else continue;
+                if (cutSupports && count % 3 == 0 && !body.isKinematic &&
+                    body.TryGetComponent<IBreakable>(out var support) && !support.Broken)
+                {
+                    support.Break(source);
+                    if (support.Broken) brokenSupports++;
+                }
                 count++;
             }
             if (count == 0) throw new InvalidOperationException("The structural cue found no movable map blocks.");
-            return count;
+            return (count, brokenSupports);
         }
 
         static void RequirePunchContact(TheatrePlan.TheatreCue cue, MatchModeRuntime runtime, Actor actor, Actor target, float time)
