@@ -43,6 +43,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunBushidoRemainingProxyGroupingContrast() => Start("mode-shrine-city::remaining-proxy-grouping");
         public static void RunBushidoTraversal() => Start("mode-shrine-city::move");
         public static void RunBushidoManagedProfile() => Start("mode-shrine-city::managed-profile");
+        public static void RunBushidoPoseProfile() => Start("mode-shrine-city::pose-profile");
         public static void RunBushidoSolverContrast() => Start("mode-shrine-city::solver-contrast");
         public static void RunBushidoTraversalProfile() =>
             Start("mode-shrine-city:survival:profile", "mode-shrine-city:hill", "mode-shrine-city::move");
@@ -316,6 +317,8 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return CheckCrateRendering(session, world);
             else if (scope == "proxy-grouping" || scope == "remaining-proxy-grouping")
                 yield return CompareBushidoProxyGrouping(world, player, scope == "remaining-proxy-grouping");
+            else if (scope == "pose-profile")
+                yield return SampleBushidoTraversalPoses(world);
             else if (scope == "managed-profile")
             {
                 yield return DenseWavePerformance.SampleTimings(Report, "bushido-grounded-match", 12, world.Blocks);
@@ -392,6 +395,89 @@ namespace DeadlyJenga.DevTools.Editor
             while (!(IslandLobby.Current && Services.Session is IslandLobby) && Time.realtimeSinceStartup < deadline)
                 yield return null;
             Check(IslandLobby.Current && Services.Session is IslandLobby, "match returns through the real lobby flow");
+        }
+
+        sealed class TraversalPoseSample
+        {
+            internal Rigidbody body;
+            internal Transform proxy;
+            internal int shapes;
+            internal bool dedicated;
+            internal Pose native, rendered, copied;
+        }
+
+        static Pose ReadTransformPose(Transform transform) => new Pose(transform.position, transform.rotation);
+
+        static bool SamePose(Pose a, Pose b) => a.position.Equals(b.position) && a.rotation.Equals(b.rotation);
+
+        static IEnumerator SampleBushidoTraversalPoses(IWorldQuery world)
+        {
+            var mapBodies = new HashSet<Rigidbody>(world.Blocks);
+            var samples = new List<TraversalPoseSample>();
+            foreach (var group in Object.FindObjectsByType<CastleSurfaceGroup>(FindObjectsSortMode.None))
+            {
+                foreach (Transform proxy in group.transform)
+                {
+                    var shapes = proxy.GetComponentsInChildren<Collider>().Where(shape => shape.enabled).ToArray();
+                    if (shapes.Length == 0 || !Climbables.TryGet(shapes[0], out var owner) ||
+                        !owner.Body || owner.Body.isKinematic || !mapBodies.Contains(owner.Body))
+                        continue;
+                    var body = owner.Body;
+                    samples.Add(new TraversalPoseSample
+                    {
+                        body = body,
+                        proxy = proxy,
+                        shapes = shapes.Length,
+                        dedicated = proxy.TryGetComponent<Rigidbody>(out _),
+                        native = new Pose(body.position, body.rotation),
+                        rendered = ReadTransformPose(body.transform),
+                        copied = ReadTransformPose(proxy),
+                    });
+                }
+            }
+            if (!Check(samples.Any(sample => sample.dedicated) && samples.Any(sample => !sample.dedicated),
+                $"Found {samples.Count} dynamic traversal copies in the live map")) yield break;
+
+            var nativeAndCopied = new long[2];
+            var renderOnly = new long[2];
+            var copyOnly = new long[2];
+            var nativeOnly = new long[2];
+            int frames = 0;
+            void Sample()
+            {
+                frames++;
+                foreach (var sample in samples)
+                {
+                    if (!sample.body.gameObject.activeInHierarchy || !sample.proxy.gameObject.activeInHierarchy)
+                        continue;
+                    var native = new Pose(sample.body.position, sample.body.rotation);
+                    var rendered = ReadTransformPose(sample.body.transform);
+                    var copied = ReadTransformPose(sample.proxy);
+                    bool nativeChanged = !SamePose(native, sample.native);
+                    bool renderedChanged = !SamePose(rendered, sample.rendered);
+                    bool copyChanged = !SamePose(copied, sample.copied);
+                    int group = sample.dedicated ? 1 : 0;
+                    if (copyChanged && nativeChanged) nativeAndCopied[group] += sample.shapes;
+                    else if (copyChanged && renderedChanged) renderOnly[group] += sample.shapes;
+                    else if (copyChanged) copyOnly[group] += sample.shapes;
+                    else if (nativeChanged) nativeOnly[group] += sample.shapes;
+                    sample.native = native;
+                    sample.rendered = rendered;
+                    sample.copied = copied;
+                }
+            }
+
+            yield return DenseWavePerformance.SampleTimings(Report, "bushido-traversal-pose-observer", 8, world.Blocks, Sample);
+            Check(frames > 1, $"Observed {frames} live frames without modifying the map or solver");
+            for (int group = 0; group < 2; group++)
+            {
+                bool dedicated = group == 1;
+                var cohort = samples.Where(sample => sample.dedicated == dedicated).ToArray();
+                Note($"{(dedicated ? "Dedicated" : "Shared")} traversal: {cohort.Length} copies and " +
+                    $"{cohort.Sum(sample => sample.shapes)} shapes; shape-weighted pose changes in same sampled interval " +
+                    $"native+proxy={nativeAndCopied[group]}, rendered+proxy only={renderOnly[group]}, " +
+                    $"proxy only={copyOnly[group]}, native only={nativeOnly[group]}");
+            }
         }
 
         static IEnumerator CompareBushidoProxyGrouping(IWorldQuery world, CastleSurvivor player, bool remaining)

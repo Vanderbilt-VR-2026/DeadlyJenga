@@ -268,7 +268,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         internal static IEnumerator SampleTimings(string reportPath, string label, float duration,
-            IReadOnlyList<Rigidbody> bodies = null)
+            IReadOnlyList<Rigidbody> bodies = null, Action sampleFrame = null)
         {
             var watched = new HashSet<string> {
                 "DJ.BotDestination", "DJ.BotGeometry", "DJ.WalkingSources", "DJ.BotThreat",
@@ -300,6 +300,7 @@ namespace DeadlyJenga.DevTools.Editor
                     double elapsedMs = (now - last) * 1000;
                     frames.Add(elapsedMs);
                     last = now;
+                    sampleFrame?.Invoke();
                     double fixedTime = Time.fixedTimeAsDouble;
                     if (bodies != null && (now >= nextBodySample || elapsedMs >= 100))
                     {
