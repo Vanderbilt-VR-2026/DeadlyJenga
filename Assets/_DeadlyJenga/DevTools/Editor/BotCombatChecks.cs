@@ -18,7 +18,7 @@ namespace DeadlyJenga.DevTools.Editor
     {
         const string Key="BotCombatChecks";
         static readonly string[] AllCases={"approach-face-hit","too-close","sustained-combat","hill-hit","territory-push","infection-conversion","mystery-murder","airborne-opponent","gap-reach","ground-lip","wall","remembered-only","unleased-target","friendly-target","ally-interception","disabled","carrier-attacker","carrier-flank","cancel-windup","dodge-windup","cancel-climb","hill-contact","territory-contact","ctf-contact","survivor-repel","retreat-repel","mystery-unknown-contact","mystery-repel","survival-option",
-            "weapon-close-dagger","weapon-close-bat","weapon-close-staff","weapon-ffa-lane","weapon-rocket-range","weapon-arsenal-spread-ally","weapon-arsenal-spread-vip","weapon-arsenal-spread-survival","weapon-rocket-blast-ally","weapon-grenade-blast-ally","weapon-rocket-covered-ally","weapon-grenade-covered-ally","weapon-same-target-swap","weapon-shotgun-hostile","weapon-shotgun-ally","weapon-shotgun-neutral","weapon-pellet-ally-edge","weapon-pellet-neutral-beyond","weapon-plasma-ally","weapon-plasma-survivor","weapon-plasma-neutral","weapon-friendly","weapon-infected-ally","weapon-demo-neutral","weapon-mystery-downed","mixed-role-priority","unarmed-survival-threat",
+            "weapon-close-dagger","weapon-close-bat","weapon-close-staff","weapon-ffa-lane","weapon-rocket-range","weapon-arsenal-spread-ally","weapon-arsenal-spread-vip","weapon-arsenal-spread-neutral","weapon-arsenal-spread-survival","weapon-rocket-blast-ally","weapon-grenade-blast-ally","weapon-rocket-covered-ally","weapon-grenade-covered-ally","weapon-same-target-swap","weapon-shotgun-hostile","weapon-shotgun-ally","weapon-shotgun-neutral","weapon-pellet-ally-edge","weapon-pellet-neutral-beyond","weapon-plasma-ally","weapon-plasma-survivor","weapon-plasma-neutral","weapon-friendly","weapon-infected-ally","weapon-demo-neutral","weapon-mystery-downed","mixed-role-priority","unarmed-survival-threat",
             "ctf-escort-unobserved","ctf-escort-intercept","ctf-escort-distractor","ctf-escort-crowded","vip-escort-intercept"};
         static string[] Cases=AllCases;
         [Serializable] sealed class Request { public string[] cases; }
@@ -264,7 +264,7 @@ namespace DeadlyJenga.DevTools.Editor
             if(CarrierEscortFixture(name))mode=VipEscortFixture(name)?GameModeKind.Vip:GameModeKind.CaptureFlag;
             if (name is "weapon-ffa-lane" or "weapon-rocket-range" or "weapon-same-target-swap") mode = GameModeKind.KingOfHill;
             if (name is "weapon-infected-ally" or "weapon-plasma-survivor") mode = GameModeKind.Infection;
-            if (name is "weapon-demo-neutral" or "weapon-plasma-neutral" or "weapon-shotgun-neutral" or "weapon-pellet-neutral-beyond") mode = GameModeKind.Demo;
+            if (name is "weapon-demo-neutral" or "weapon-plasma-neutral" or "weapon-shotgun-neutral" or "weapon-pellet-neutral-beyond" or "weapon-arsenal-spread-neutral") mode = GameModeKind.Demo;
             if (name == "weapon-mystery-downed") mode = GameModeKind.MurderMystery;
             if (name == "weapon-arsenal-spread-vip") mode = GameModeKind.Vip;
             if (name == "weapon-arsenal-spread-survival") mode = GameModeKind.Survival;
@@ -387,7 +387,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
         static void PrepareWeapon(string name)
         {
-            if(name is "weapon-plasma-neutral" or "weapon-shotgun-neutral" or "weapon-pellet-neutral-beyond" or "weapon-arsenal-spread-survival")
+            if(name is "weapon-plasma-neutral" or "weapon-shotgun-neutral" or "weapon-pellet-neutral-beyond" or "weapon-arsenal-spread-survival" or "weapon-arsenal-spread-neutral")
             {
                 victim.Place(new Vector3(130,10.05f,120),Quaternion.identity);
                 var enemy=(session.SurvivorBots as IEnemyPopulation)?.SpawnEnemy(new EnemySpawnSettings());
@@ -424,7 +424,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (ArsenalBlastAlly(name)) kind = name.StartsWith("weapon-rocket-",StringComparison.Ordinal) ? EquipmentKind.RocketLauncher : EquipmentKind.GrenadeLauncher;
             var melee=MeleeApproach(name);
             if(melee!=EquipmentKind.None)kind=melee;
-            GrantWeapon(kind);
+            if (name != "weapon-arsenal-spread-survival") GrantWeapon(kind);
             if (name == "weapon-plasma-ally") CheckPartialPlasmaCover();
             swapAt=-1;
             if (PelletSafety(name) || ArsenalSpreadSafety(name))
@@ -446,7 +446,8 @@ namespace DeadlyJenga.DevTools.Editor
                     wall.layer = 0;
                     wall.SetActive(false);
                 }
-                if (!((IBotEquipmentRuntime)session.Modes).SetBotWeapon(attacker.gameObject,true,PelletSafety(name)))
+                if (name != "weapon-arsenal-spread-survival" &&
+                    !((IBotEquipmentRuntime)session.Modes).SetBotWeapon(attacker.gameObject,true,PelletSafety(name)))
                     throw new InvalidOperationException("The authority refused to draw the fixture weapon.");
             }
             else if(melee==EquipmentKind.None) attacker.Motor.InputDriver = new StationaryCombatDriver(attacker);
@@ -462,9 +463,14 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void GrantWeapon(EquipmentKind kind)
         {
-            var grant = typeof(MatchModeRuntime).GetMethod("GiveEquipmentTo",BindingFlags.Instance|BindingFlags.NonPublic);
-            if (!(bool)grant.Invoke(session.Modes,new object[]{attacker.Motor.ActorId,kind,false,true}))
+            if (!TryGrantWeapon(kind))
                 throw new Exception("Unable to equip the test bot through the authority grant");
+        }
+
+        static bool TryGrantWeapon(EquipmentKind kind)
+        {
+            var grant = typeof(MatchModeRuntime).GetMethod("GiveEquipmentTo",BindingFlags.Instance|BindingFlags.NonPublic);
+            return (bool)grant.Invoke(session.Modes,new object[]{attacker.Motor.ActorId,kind,false,true});
         }
 
         static void CheckPartialPlasmaCover()
@@ -665,13 +671,26 @@ namespace DeadlyJenga.DevTools.Editor
             if (elapsed < 1) return;
             var runtime = (IBotEquipmentRuntime)session.Modes;
             var relations = (IBotRelationshipRuntime)session.Modes;
-            var expected = name == "weapon-arsenal-spread-survival" ? BotRelationship.Neutral : BotRelationship.Friendly;
+            bool survival = name == "weapon-arsenal-spread-survival";
+            var expected = survival || name == "weapon-arsenal-spread-neutral"
+                ? BotRelationship.Neutral : BotRelationship.Friendly;
             if (relations.RelationshipFor(attacker.gameObject, ally.gameObject) != expected ||
                 relations.RelationshipFor(attacker.gameObject, victim.gameObject) != BotRelationship.Hostile ||
                 name == "weapon-arsenal-spread-vip" && !Sim().Find(ally.ActorId).frame.isVip)
                 throw new InvalidOperationException("The authored roster did not supply the required protected and opposing participants.");
 
             var muzzle = new Pose(attacker.Motor.Capsule.bounds.center, Quaternion.LookRotation(Vector3.right));
+            if (survival)
+            {
+                bool firearmDenied = !TryGrantWeapon(EquipmentKind.CompactSidearm);
+                bool powerAccepted = TryGrantWeapon(EquipmentKind.Speed);
+                bool shotDenied = !runtime.FireBotWeapon(attacker.gameObject, muzzle);
+                ReportLine($"Survival firearm denied={firearmDenied} movement power accepted={powerAccepted} shot denied={shotDenied}.");
+                sawWithheld = firearmDenied && shotDenied;
+                FinishWeapon(sawWithheld && powerAccepted && ally.Health == allyHealth && pushes == 0 &&
+                    damageEvents == 0, name, elapsed);
+                return;
+            }
             var spec = EquipmentSpecifications.Get(EquipmentKind.CompactSidearm);
             var equipment = session.Modes.EquipmentFor(attacker.Motor.ActorId);
             int rounds = equipment.rounds;
