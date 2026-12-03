@@ -110,7 +110,7 @@ namespace DeadlyJenga.DevTools.Editor
                         $"{Time.frameCount},{Time.time:F4},{victim.Alive},{state.dying},{BodyRenderReady(avatar)},{(renderer&&renderer.isVisible)},{(renderer?renderer.GetInstanceID():0)},{state.deaths},{session.Modes.Frame.teams[state.team].tickets},{victim.Grounded},{victim.StandingBody==startingBody}"));
                 }
                 Record();
-                var markerOwner=UnityEngine.Object.FindFirstObjectByType<CandyHitConfirm>();
+                var markerOwner=session.GetComponent<CandyHitConfirm>();
                 var markerRoot=markerOwner?markerOwner.transform.Find("Hit confirmations"):null;
                 var markerCanvas=markerRoot?markerRoot.GetComponent<Canvas>():null;
                 if(!markerCanvas)throw new InvalidOperationException("Hit marker canvas missing before the first punch.");
@@ -122,6 +122,8 @@ namespace DeadlyJenga.DevTools.Editor
                 int impactFrame=-1;
                 bool accepted=false;
                 Exception punchError=null;
+                var markerFrames=new List<string>(8);
+                int lastMarkerFrame=-1;
                 IEnumerator PunchOnPlayerFrame()
                 {
                     yield return null;
@@ -132,6 +134,13 @@ namespace DeadlyJenga.DevTools.Editor
                 void ObserveMarkers()
                 {
                     peakMarkers=Math.Max(peakMarkers,markerRoot.childCount);
+                    if(confirmations.Count>0 && lastMarkerFrame!=Time.frameCount && markerFrames.Count<8)
+                    {
+                        lastMarkerFrame=Time.frameCount;
+                        var eye=session.ActiveCamera;
+                        var first=markerRoot.GetChild(0);
+                        markerFrames.Add($"frame={Time.frameCount} unscaled={Time.unscaledTime:F3} menu={session.MenuOpen} cameraEnabled={eye&&eye.isActiveAndEnabled} ownerEnabled={markerOwner.isActiveAndEnabled} canvasEnabled={markerCanvas.enabled} firstActive={first.gameObject.activeInHierarchy} firstAlpha={first.GetComponent<CanvasGroup>().alpha:F3}");
+                    }
                     if(!markerCanvas.enabled)return;
                     foreach(Transform marker in markerRoot)
                         if(marker.gameObject.activeInHierarchy && marker.childCount==2 &&
@@ -205,6 +214,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(!hurtPass)throw new InvalidOperationException("Expected one heavy hurt sound between the punch and respawn.");
                 foreach(var cue in confirmations)
                     File.AppendAllText(report,$"Confirmation {cue.cue} frame={cue.frame} screenViewport={cue.viewport:F3}\n");
+                foreach(var sample in markerFrames)File.AppendAllText(report,"Marker "+sample+"\n");
                 bool markerPass=readyMarkers==2 && peakMarkers==readyMarkers && reusedHit && !markerCanvas.enabled;
                 File.AppendAllText(report,$"{(markerPass?"PASS":"FAIL")} ordinary punch UI prepared={readyMarkers} peak={peakMarkers} visibleObservations={visibleMarkers} prewarmedIdSeen={reusedHit} canvasAfterReturn={markerCanvas.enabled}\n");
                 if(!markerPass)throw new InvalidOperationException("The ordinary punch must reuse visible hit strokes and retire them after the flash.");
