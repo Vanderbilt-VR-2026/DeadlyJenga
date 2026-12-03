@@ -91,6 +91,13 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key+"VipPressure",true);
             RunVipQuickPlayBatch();
         }
+        public static void RunNaturalWeaponSwapBatch()
+        {
+            SessionState.SetBool(Key+"NaturalWeaponSwapOnly",true);
+            if(string.IsNullOrEmpty(SceneManager.GetActiveScene().path))
+                EditorSceneManager.OpenScene(ProjectPath.Find("Home.unity"));
+            Start();
+        }
         public static void RunWardrobeExitBatch()
         {
             SessionState.SetBool(Key+"WardrobeExitOnly",true);
@@ -127,20 +134,21 @@ namespace DeadlyJenga.DevTools.Editor
                 AssetDatabase.AllowAutoRefresh();EditorApplication.UnlockReloadAssemblies();
                 var saved=JsonUtility.FromJson<Saved>(SessionState.GetString(Key+"Saved",""));
                 MatchSetup.MapId=saved.map;MatchSetup.ModeId=saved.mode;MatchSetup.BotTarget=saved.population;
-                bool vipQuickPlay=SessionState.GetBool(Key+"VipQuickPlayOnly",false);
+                bool observedQuickPlay=SessionState.GetBool(Key+"VipQuickPlayOnly",false) ||
+                    SessionState.GetBool(Key+"NaturalWeaponSwapOnly",false);
                 try
                 {
                     EditorSceneManager.RestoreSceneManagerSetup(saved.scenes);
                 }
-                catch (Exception error) when (vipQuickPlay)
+                catch (Exception error) when (observedQuickPlay)
                 {
                     errors++;
-                    File.AppendAllText(Report,"FAIL restoring VIP Quick Play fixture setup: "+error+"\n");
+                    File.AppendAllText(Report,"FAIL restoring Quick Play fixture setup: "+error+"\n");
                 }
                 finally { ValidationRunGate.Release(Key); }
                 if(SessionState.GetBool(Key+"QuestOffline",false)||SessionState.GetBool(Key+"PlayEntryOnly",false)||
                     SessionState.GetBool(Key+"HostedPlayOnly",false)||SessionState.GetBool(Key+"WardrobeExitOnly",false)||
-                    vipQuickPlay)
+                    observedQuickPlay)
                 {
                     SessionState.SetBool(Key+"PlayEntryOnly",false);
                     SessionState.SetBool(Key+"HostedPlayOnly",false);
@@ -148,8 +156,9 @@ namespace DeadlyJenga.DevTools.Editor
                     SessionState.SetBool(Key+"WardrobeExitOnly",false);
                     SessionState.SetBool(Key+"VipQuickPlayOnly",false);
                     SessionState.SetBool(Key+"VipPressure",false);
+                    SessionState.SetBool(Key+"NaturalWeaponSwapOnly",false);
                     int result=errors==0?0:2;
-                    if (vipQuickPlay && !string.IsNullOrEmpty(SessionState.GetString("DJWarm.id","")))
+                    if (observedQuickPlay && !string.IsNullOrEmpty(SessionState.GetString("DJWarm.id","")))
                     {
                         foreach (string line in File.ReadLines(Report))
                             if (line.StartsWith("PASS ",StringComparison.Ordinal) ||
@@ -239,6 +248,106 @@ namespace DeadlyJenga.DevTools.Editor
             if (SessionState.GetBool(Key+"VipPressure",false))
                 yield return ObserveVipPressure(match);
         }
+        sealed class NativeWeaponUse
+        {
+            public EquipmentActionFrame lastShot,lastDrop,swap,oldShot;
+        }
+
+        static bool IsRangedWeapon(EquipmentKind kind)
+        {
+            var spec=EquipmentSpecifications.Get(kind);
+            return spec.range>0 && spec.damage>0 && !spec.power && !spec.melee;
+        }
+
+        static IEnumerator VerifyNaturalWeaponSwap(HomeSession home)
+        {
+            int mode=Array.IndexOf(home.QuickPlayModes,"Last Team Standing");
+            Require(mode>=0,"Quick Play exposes Last Team Standing");
+            home.SelectQuickPlayMode(mode);
+            int map=Array.IndexOf(home.QuickPlayMaps,"Last Stand Citadel");
+            Require(map>=0,"Last Team Standing exposes Last Stand Citadel");
+            home.StartQuickPlay(map);
+
+            CastlePlaySession match=null;
+            float deadline=Time.realtimeSinceStartup+75;
+            while(Time.realtimeSinceStartup<deadline)
+            {
+                match=Object.FindFirstObjectByType<CastlePlaySession>();
+                if(RoomGameExperience.Current?.GamePhase==RoomGamePhase.Failed ||
+                    RoomGameExperience.Current?.GamePhase==RoomGamePhase.Playing &&
+                    match?.Modes?.Frame?.phase==RoundPhase.Playing)break;
+                yield return null;
+            }
+            var runtime=match?.Modes;
+            var frame=runtime?.Frame;
+            Require(RoomGameExperience.Current?.ProfileId=="play:teamtickets/mode-tickets" &&
+                runtime?.Authority==true && frame?.rules?.mode==GameModeKind.TeamTickets && frame.phase==RoundPhase.Playing,
+                $"Ordinary Home Quick Play started authoritative Last Team Standing. room={RoomGameExperience.Current?.GamePhase} profile={RoomGameExperience.Current?.ProfileId} mode={frame?.rules?.mode}/{frame?.phase}");
+            Require(frame.players.Count(row=>row.bot && row.alive)>=8,"Ordinary Last Team Standing starts with real live bots");
+
+            var users=new Dictionary<string,NativeWeaponUse>();
+            string epoch=frame.equipmentEpoch;
+            int lastAction=0, shots=0, swaps=0, armedSwaps=0, distinctGuns=0;
+            var guns=new HashSet<EquipmentKind>();
+            float started=frame.elapsed;
+            deadline=Time.realtimeSinceStartup+200;
+            using var trace=new StreamWriter(ProjectPath.Report("NaturalWeaponSwap.csv"),false);
+            trace.WriteLine("sim,event,actor,team,action,weapon,authoritativeKills");
+            while(Time.realtimeSinceStartup<deadline && match)
+            {
+                frame=runtime.Frame;
+                if(frame.phase!=RoundPhase.Playing || frame.elapsed-started>110)break;
+                if(frame.equipmentEpoch!=epoch)
+                {
+                    epoch=frame.equipmentEpoch;
+                    lastAction=0;
+                    users.Clear();
+                }
+                foreach(var item in frame.equipmentActions)
+                {
+                    if(item.id<=lastAction)continue;
+                    lastAction=item.id;
+                    if(item.action is not (EquipmentAction.Shot or EquipmentAction.Pickup or EquipmentAction.Swap or EquipmentAction.Drop))continue;
+                    var actor=Array.Find(frame.players,row=>row.id==item.actor && row.bot);
+                    if(actor==null)continue;
+                    trace.WriteLine(FormattableString.Invariant($"{frame.elapsed:F3},{item.id},{item.actor},{actor.team},{item.action},{item.kind},{actor.kills}"));
+                    if(!users.TryGetValue(item.actor,out var use))users[item.actor]=use=new NativeWeaponUse();
+                    switch(item.action)
+                    {
+                        case EquipmentAction.Drop:
+                            use.lastDrop=item;
+                            use.swap=null;
+                            break;
+                        case EquipmentAction.Pickup:
+                            use.lastShot=use.lastDrop=use.swap=null;
+                            break;
+                        case EquipmentAction.Swap:
+                            swaps++;
+                            bool sameGun=use.lastShot!=null && use.lastDrop?.kind==use.lastShot.kind &&
+                                use.lastDrop.id+1==item.id;
+                            use.swap=sameGun && item.kind!=use.lastShot.kind && IsRangedWeapon(item.kind) ? item : null;
+                            use.oldShot=use.swap!=null ? use.lastShot : null;
+                            if(use.swap!=null)armedSwaps++;
+                            use.lastShot=use.lastDrop=null;
+                            break;
+                        case EquipmentAction.Shot:
+                            if(!IsRangedWeapon(item.kind))break;
+                            shots++;
+                            if(guns.Add(item.kind))distinctGuns++;
+                            if(use.swap?.kind==item.kind)
+                            {
+                                Require(true,FormattableString.Invariant($"Bot {item.actor} team={actor.team} fired {use.oldShot.kind} event={use.oldShot.id}, physically swapped to {item.kind} event={use.swap.id}, and fired it event={item.id} at sim={frame.elapsed:F3}; authoritative kills={actor.kills}."));
+                                yield break;
+                            }
+                            use.lastShot=item;
+                            break;
+                    }
+                }
+                yield return null;
+            }
+            Require(false,FormattableString.Invariant($"No same-bot ranged shot/swap/shot chain. elapsed={frame.elapsed:F3} phase={frame.phase} guns={distinctGuns} shots={shots} swaps={swaps} armedSwaps={armedSwaps} bots={users.Count}."));
+        }
+
         sealed class VipPressure
         {
             public int samples, executingSamples, enemyVipInRangeSamples, enemyVipInSightSamples, recognizedVipSamples, escortSamples, interceptSamples, attackSamples, blockedSamples, nearbyThreatSamples;
@@ -397,6 +506,11 @@ namespace DeadlyJenga.DevTools.Editor
             Require(EditorBuildSettings.scenes.First(s=>s.enabled).path.EndsWith("/Home.unity"),"Home is first enabled build scene");
             Require(Services.Session==null&&Tracked.Movers.Count==0,"Home creates no game simulation or bots");
             Require(Resources.LoadAll<Texture2D>("HomeSlides").Length==4,"All four supplied slides load");
+            if (SessionState.GetBool(Key+"NaturalWeaponSwapOnly",false))
+            {
+                yield return VerifyNaturalWeaponSwap(home);
+                yield break;
+            }
             if (SessionState.GetBool(Key+"VipQuickPlayOnly",false))
             {
                 yield return VerifyVipQuickPlay(home);
