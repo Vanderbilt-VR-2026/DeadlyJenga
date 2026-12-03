@@ -21,7 +21,7 @@ namespace DeadlyJenga.Wildlife
         public string Status { get;private set; }="Local wildlife preview. Wild animals wander; companions follow you.";
         public IWorldQuery World => world;
         public ISessionInfo Session => session;
-        internal float BodyScale => session is ILobbyControls?.35f:1f;
+        internal float BodyScale => session is ILobbyControls ? (world != null && world.Radius >= 30 ? .65f : .35f) : 1f;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Register()
         {

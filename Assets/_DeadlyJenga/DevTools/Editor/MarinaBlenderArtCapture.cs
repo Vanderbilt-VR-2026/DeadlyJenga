@@ -304,6 +304,14 @@ namespace DeadlyJenga.DevTools.Editor
             if (SessionState.GetBool(Key+"BeachLife",false))
             {
                 var animals=lobby.GetComponentsInChildren<IWildlifeActor>();
+                Check(animals.All(a=>Mathf.Abs(((Component)a).transform.Find("Visual").localScale.x-.65f)<.001f),
+                    "Marina wildlife uses the enlarged bodies");
+                foreach(var animal in animals)
+                    Check(DeadlyJenga.CandyAudio.CandyWildlifeAudio.Cue(animal.Species).variants.All(c=>c && c.samples>0),
+                        animal.Species+" has a playable spatial call");
+                foreach(DeadlyJenga.CandyAudio.CandyWildlifeAudio.BeachCall call in Enum.GetValues(typeof(DeadlyJenga.CandyAudio.CandyWildlifeAudio.BeachCall)))
+                    Check(DeadlyJenga.CandyAudio.CandyWildlifeAudio.BeachCue(call).variants.All(c=>c && c.samples>0),
+                        call+" recordings loaded");
                 Check(animals.Select(a=>a.Species).Distinct().Count()==12,"Twelve original beach species are active");
                 Check(lobby.transform.Find("Marina panda clearing/Dumpling"),"Dumpling at the beach");
                 var boat=lobby.transform.Find("Moored Benchy")?.GetComponent<Rigidbody>();

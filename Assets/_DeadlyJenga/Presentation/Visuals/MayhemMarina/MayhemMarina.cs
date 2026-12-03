@@ -323,7 +323,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 var fauna = new GameObject("Marina ocean wildlife").transform;
                 fauna.SetParent(visual,false);
                 fauna.localPosition = Vector3.up*OceanLevel;
-                fauna.gameObject.AddComponent<CandySeaLife>().Build(32,64,false,ocean.transform);
+                fauna.gameObject.AddComponent<CandySeaLife>().Build(32,64,false,ocean.transform,marinaBeach:true);
                 oceanProperties = new MaterialPropertyBlock();
                 oceanProperties.SetFloat("_HasTerrain", 0);
                 oceanProperties.SetFloat("_Submersion", SeabedDepth);

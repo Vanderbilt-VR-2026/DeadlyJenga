@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
+using DeadlyJenga.CandyAudio;
+using BeachCall=DeadlyJenga.CandyAudio.CandyWildlifeAudio.BeachCall;
 
 namespace DeadlyJenga.CandyArt
 {
@@ -11,7 +13,14 @@ namespace DeadlyJenga.CandyArt
     {
         sealed class Gull { public Transform root, leftArm, rightArm, leftHand, rightHand; public float radius, height, angle, speed, phase; }
 
-        const float WhaleLength = 34f, DolphinLength = 7f;
+        float whaleLength = 34f;
+        bool marina;
+        public Transform CallingGull(int index)=>gulls.Count==0?null:gulls[index%gulls.Count].root;
+        void Call(BeachCall call,Vector3 at)
+        {
+            if(marina && DeadlyJenga.Core.Services.Session is DeadlyJenga.Core.ILobbyControls)
+                CandyWildlifeAudio.PlayBeach(call,at,GetInstanceID());
+        }
 
         readonly List<Gull> gulls = new();
         readonly HashSet<Transform> gullRoots = new();
@@ -30,8 +39,9 @@ namespace DeadlyJenga.CandyArt
         // near: gulls circle out beyond this ring; far: dolphins and the whale play beyond it.
         // southOnly keeps swimmers in the southern half (for maps with land to the north).
         // hideWith: optional object (such as the ocean surface); sea life hides while it is inactive.
-        public void Build(float nearRadius, float farRadius, bool keepSouth = false, Transform hideWhenInactive = null)
+        public void Build(float nearRadius, float farRadius, bool keepSouth = false, Transform hideWhenInactive = null, bool marinaBeach=false)
         {
+            marina=marinaBeach; whaleLength=marina?40:34;
             near = nearRadius; far = farRadius; southOnly = keepSouth; hideWith = hideWhenInactive;
             var lit = Shader.Find("Universal Render Pipeline/Lit");
             splash = new SeaLifeSplash(transform);
@@ -46,12 +56,12 @@ namespace DeadlyJenga.CandyArt
             };
             for (int i = 0; i < 8; i++) gulls.Add(MakeGull(i, gullBody, gullArm, gullHand, gullPaint));
 
-            var dolphinMesh = Keep(SeaLifeShapes.Dolphin(DolphinLength));
+            var dolphinMesh = Keep(SeaLifeShapes.Dolphin(marina?9f:7f));
             var dolphinPaint = new[] { Paint(lit, new Color(.40f, .47f, .55f), .85f), Paint(lit, new Color(.86f, .89f, .92f), .8f), Paint(lit, new Color(.03f, .03f, .05f), .9f) };
             dolphins = new Transform[3];
             for (int i = 0; i < dolphins.Length; i++) dolphins[i] = Shape("Dolphin", transform, dolphinMesh, dolphinPaint, false);
 
-            whale = HumpbackWhale.Create(transform, WhaleLength);
+            whale = HumpbackWhale.Create(transform, whaleLength);
 
             nextDolphins = Time.time + Random.Range(1f, 4f);
             nextWhale = Time.time + Random.Range(10f, 20f);
@@ -84,7 +94,7 @@ namespace DeadlyJenga.CandyArt
         Gull MakeGull(int index, Mesh body, Mesh arm, Mesh hand, Material[] paint)
         {
             var root = Shape("Seagull " + (index + 1), transform, body, paint, true, false);
-            root.localScale = Vector3.one * 1.25f;
+            root.localScale = Vector3.one * (marina?1.75f:1.25f);
             Transform Segment(Transform parent, Mesh mesh, Vector3 at, float side, string name)
             {
                 var pivot = new GameObject(name).transform;
@@ -182,6 +192,8 @@ namespace DeadlyJenga.CandyArt
                 if (airborne != d.gameObject.activeSelf)
                 {
                     var at = World(dolphinFrom + offset + dolphinDir * (t < .5f ? 0 : Length));
+                    if(i==1) Call(airborne?BeachCall.DolphinBreach:BeachCall.DolphinLanding,at);
+                    if(i==0 && airborne) Call(BeachCall.DolphinCall,at);
                     splash.Crown(at, transform.TransformDirection(dolphinDir), 1.8f, .9f, 26, 7f, .9f);
                     splash.Foam(at, 1.5f, 3, 4f, 4f);
                     d.gameObject.SetActive(airborne);
@@ -207,7 +219,7 @@ namespace DeadlyJenga.CandyArt
         // climbing nearly vertical, rolling onto its side over the top and landing on its back.
         void PlaceWhale(float f)
         {
-            float L = WhaleLength;
+            float L = whaleLength;
             float y = -.285f * L + 1.35f * L * f - 1.125f * L * f * f;
             float pitch = Mathf.Lerp(72f, -8f, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.3f, 1f, f)));
             float roll = Mathf.Lerp(0, 105f, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.42f, .95f, f)));
@@ -223,7 +235,7 @@ namespace DeadlyJenga.CandyArt
         void UpdateWhale(float time)
         {
             const float Swell = 1.4f, Air = 3.8f;
-            float L = WhaleLength;
+            float L = whaleLength;
             if (whaleStart < 0 && time >= nextWhale)
             {
                 whaleStart = time;
@@ -255,11 +267,13 @@ namespace DeadlyJenga.CandyArt
             // Launch: a wall of white water bursts up around the rising body and sheets off it.
             if (Crossed(Swell))
             {
+                Call(BeachCall.WhaleBlow,launch);
                 splash.Crown(launch, dir, .12f * L, .1f * L, 160, 18f, 1.4f);
                 splash.Column(launch, .07f * L, 70, 22f, 1.6f);
                 splash.Mist(launch, .12f * L, 10, .3f * L, 2f);
                 splash.Foam(launch, .2f * L, 8, .3f * L, 10f);
             }
+            if(Crossed(Swell+Air*1.28f)) Call(BeachCall.WhaleSubmerge,hit);
             if (f > 0 && f < .45f && Random.value < .8f)
                 splash.Drip(World(whalePoint + Vector3.up * Random.Range(0, .35f * L)), .07f * L, 4);
 
@@ -267,6 +281,7 @@ namespace DeadlyJenga.CandyArt
             // a cloud of mist that hangs in the air, and a wide foam slick that spreads and fades.
             if (Crossed(Swell + Air * .97f))
             {
+                Call(BeachCall.WhaleImpact,hit);
                 splash.Crown(hit, dir, .5f * L, .16f * L, 420, 26f, 1.8f);
                 splash.Column(hit, .2f * L, 90, 20f, 2.2f);
                 splash.Mist(hit, .4f * L, 26, .45f * L, 2.5f);

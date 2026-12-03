@@ -26,9 +26,9 @@ namespace DeadlyJenga.CandyArt.Marina
                 for (int j=0;j<4;j++)
                     Shrub(BeachPoint(station+(j-1.5f)*.18f,.31f+.09f*(j%3)),.72f+j*.14f,i*7+j);
             }
-            BeachCarving(BeachPoint(4.25f,.59f),-57,1.04f);
-            BeachCarving(BeachPoint(6.55f,.60f),-96,.79f);
-            BeachCarving(BeachPoint(9.8f,.56f),-117,1.22f);
+            BeachCarving(BeachPoint(4.25f,.59f),-57,1.04f,0);
+            BeachCarving(BeachPoint(6.55f,.60f),-96,.79f,1);
+            BeachCarving(BeachPoint(9.8f,.56f),-117,1.22f,2);
             Vector3[] pots={new(-16.5f,1.285f,2.72f),new(-16.9f,1.285f,12.1f),new(6.9f,CinemaFloor,11.05f)};
             for(int i=0;i<pots.Length;i++)Pot(pots[i],.45f+(i%3)*.07f,.72f+(i%2)*.12f,i+20);
             for(int i=0;i<18;i++)
@@ -44,28 +44,53 @@ namespace DeadlyJenga.CandyArt.Marina
             mesh.Beam(new Vector3(-16.5f,1.24f,-20.1f),new Vector3(-16.5f,2.48f,-20.1f),.10f,F.DarkWood);
             LifeRing(new Vector3(-16.5f,1.98f,-20.28f),Quaternion.Euler(0,25,0));
         }
-        void BeachCarving(Vector3 sand,float yaw,float size)
+        void BeachCarving(Vector3 sand,float yaw,float size,int design)
         {
-            var facing=Quaternion.Euler(0,yaw,0);
-            Vector3 At(float x,float y,float z) => sand + facing*new Vector3(x,y,z)*size;
-            void Oval(float x,float y,float z,float w,float h,float d,F finish) =>
-                mesh.Ellipsoid(At(x,y,z),new Vector3(w,h,d)*size,finish,facing,9,16);
-            mesh.Box(At(0,1.10f,0),new Vector3(1.42f,2.85f,1.02f)*size,F.Wood,.23f*size,true,facing);
-            Oval(0,2.30f,0,.79f,.32f,.58f,F.DarkWood);
-            for(int i=-2;i<=2;i++)
-                mesh.Beam(At(i*.25f,2.31f,.46f),At(i*.26f+.11f,2.50f,.41f),.035f*size,F.Brass);
+            var facing=Quaternion.Euler(0,yaw,design==1?-3:design==2?2:0);
+            Vector3 At(float x,float y,float z)=>sand+facing*new Vector3(x,y,z)*size;
+            float Bell(float x)=>Mathf.Exp(-x*x);
+            Vector3 Surface(float a,float t)
+            {
+                float y=t*2.95f-.27f,front=Mathf.Cos(a);
+                float radius=(.77f+design*.035f)*(.87f+.13f*Mathf.Sin(t*Mathf.PI))*(1-.08f*Bell((y-.56f)/.22f));
+                float x=radius*Mathf.Sin(a),ax=Mathf.Abs(x);
+                float z=front*.68f;
+                float band=Bell((y-2.17f)/.028f)+Bell((y-2.55f)/.03f);
+                float chevron=Bell((y-2.30f-.10f*Mathf.Cos(a*(7+design)+design))/.037f);
+                float split=Mathf.Pow(Mathf.Max(0,Mathf.Cos(a*17+.22f*Mathf.Sin(y*4)+design)),28);
+                float cut=.042f*band+.042f*chevron+.015f*split+.010f*Mathf.Sin(a*33+y);
+                x-=Mathf.Sin(a)*cut; z-=front*cut;
+                if(front>0)
+                {
+                    float socket=Bell((ax-.32f)/.24f)*Bell((y-1.73f)/.15f);
+                    float brow=Bell((ax-.32f)/.33f)*Bell((y-1.91f-.20f*ax)/.095f);
+                    float nose=Bell(x/.15f)*Bell((y-1.54f)/.40f)+.54f*Bell(x/.24f)*Bell((y-1.34f)/.105f);
+                    float cheek=Bell((ax-.46f)/.16f)*Bell((y-1.38f-.27f*ax)/.22f);
+                    float lip=.83f+design*.05f+.18f*x*x+.035f*Mathf.Cos(x*6+design);
+                    float lips=Bell(x/.43f)*(Bell((y-lip-.118f)/.067f)+.85f*Bell((y-lip+.12f)/.072f));
+                    float hollow=Bell(x/.40f)*Bell((y-lip)/.082f);
+                    z+=front*(.20f*brow-.19f*socket+.40f*nose+.15f*cheek+.16f*lips-.22f*hollow);
+                }
+                return At(x,y,z);
+            }
+            mesh.CarvedLog(Surface,At(0,2.68f,0),studio!=null?F.StudioBark:F.Wood);
+            mesh.SolidBox(At(0,1.13f,0),new Vector3(1.23f,2.75f,1.06f)*size,facing);
             for(int side=-1;side<=1;side+=2)
             {
-                Oval(side*.67f,1.36f,0,.18f,.44f,.28f,F.DarkWood);
-                Oval(side*.32f,1.67f,.50f,.25f,.13f,.065f,F.DarkWood);
-                Oval(side*.32f,1.66f,.558f,.10f,.069f,.028f,F.Teal);
-                mesh.Beam(At(side*.09f,1.79f,.52f),At(side*.61f,1.99f,.46f),.105f*size,F.Wood);
-                mesh.Beam(At(side*.52f,1.32f,.49f),At(side*.32f,1.16f,.53f),.045f*size,F.Brass);
+                var eye=Surface(side*.43f,2f/2.95f);
+                mesh.Ellipsoid(eye,new Vector3(.159f,.067f,.052f)*size,F.Ivory,facing,6,16);
+                mesh.Ellipsoid(eye+facing*Vector3.forward*.044f*size,new Vector3(.059f,.051f,.024f)*size,F.DarkWood,facing,6,12);
+                for(int ridge=0;ridge<3;ridge++)
+                {
+                    var line=new List<Vector3>();
+                    for(int k=0;k<=10;k++)
+                    {
+                        float u=k*.1f;
+                        line.Add(Surface(side*(.44f+.68f*u),(1.52f+.30f*u-.07f*ridge)/2.95f));
+                    }
+                    mesh.Tube(line,.013f*size,ridge==1?F.Ivory:F.DarkWood,5);
+                }
             }
-            Oval(0,1.45f,.52f,.16f,.35f,.23f,F.Wood);
-            Oval(0,.86f,.49f,.45f,.22f,.071f,F.DarkWood);
-            mesh.Tube(new[]{At(-.42f,.90f,.55f),At(0,1.00f,.56f),At(.42f,.90f,.55f)},.057f*size,F.Wood,8);
-            mesh.Beam(At(-.31f,.75f,.54f),At(.31f,.75f,.54f),.05f*size,F.Wood);
         }
 
         void Palm(Vector3 p,float height,float lean,int seed)

@@ -131,6 +131,11 @@ namespace DeadlyJenga.CandyAudio.Editor
                     symbol = "CandyWildlifeAudio", trigger = "Nearest eligible " + species + " within 18 m. Each animal waits 7–15 seconds between calls; wildlife calls share a 1.2-second global gap.",
                     fallback = () => CandyWildlifeAudio.Cue(species) });
             }
+            foreach(CandyWildlifeAudio.BeachCall call in Enum.GetValues(typeof(CandyWildlifeAudio.BeachCall)))
+                entries.Add(new CandySoundEntry { id=(CandySound)(920+(int)call), title=call.ToString(),
+                    category="Wildlife / Marina",symbol="CandyWildlifeAudio.PlayBeach",
+                    trigger=call==CandyWildlifeAudio.BeachCall.Panda?"Near the resident beach panda":"Synchronized Marina sea life animation",
+                    fallback=()=>CandyWildlifeAudio.BeachCue(call) });
             var ninja = new[] {
                 ("Rain", "rain", "Steady rain in Ninja Temple", true),
                 ("Wind", "bamboo wind", "Wind through temple bamboo", true),

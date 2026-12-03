@@ -134,6 +134,33 @@ namespace DeadlyJenga.CandyArt.Marina
                 for(int i=firstIndex;i<b.indices.Count;i++)collision.indices.Add(offset+b.indices[i]-start);
             }
         }
+        public void CarvedLog(Func<float,float,Vector3> surface,Vector3 crown,MarinaFinish finish)
+        {
+            const int columns=72, rows=68;
+            var batch=Get(finish);
+            int first=batch.vertices.Count;
+            for(int y=0;y<=rows;y++) for(int x=0;x<=columns;x++)
+            {
+                float a=(float)x/columns*Mathf.PI*2-Mathf.PI,t=(float)y/rows;
+                batch.Vertex(surface(a,t),Vector3.zero,new Vector2(2f*x/columns,t));
+            }
+            int VertexAt(int x,int y)=>first+y*(columns+1)+x;
+            for(int y=0;y<=rows;y++) for(int x=0;x<=columns;x++)
+            {
+                int k=VertexAt(x,y);
+                Vector3 across=batch.vertices[VertexAt((x+1)%columns,y)]-batch.vertices[VertexAt((x+columns-1)%columns,y)];
+                Vector3 along=batch.vertices[VertexAt(x,Math.Min(rows,y+1))]-batch.vertices[VertexAt(x,Math.Max(0,y-1))];
+                var normal=Vector3.Cross(across,along).normalized;
+                batch.normals[k]=normal;
+                if(x==0||y==0)continue;
+                batch.Triangle(k-columns-2,k-columns-1,k,normal);
+                batch.Triangle(k-columns-2,k,k-1,normal);
+            }
+            int center=batch.Vertex(crown,Vector3.up,new Vector2(.5f,.5f));
+            for(int x=0;x<columns;x++)
+                batch.Triangle(center,first+rows*(columns+1)+x,first+rows*(columns+1)+x+1,Vector3.up);
+        }
+
         public void BeachSurface(Vector3[,] points)
         {
             int rows = points.GetLength(0), bands = points.GetLength(1);
