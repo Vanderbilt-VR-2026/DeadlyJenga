@@ -39,6 +39,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunNewMaps() => Start("mode-twin-caldera", "mode-gingerbread-kingdom", "mode-shrine-city");
         public static void RunModeExamples() => Start("mode-twin-caldera:survival", "mode-shrine-city:survival", "mode-shrine-city:hill");
         public static void RunDenseMapProfiles() => Start("mode-shrine-city:survival:profile", "mode-walled-castle::arrival");
+        public static void RunBushidoManagedProfile() => Start("mode-shrine-city::managed-profile");
         public static void RunBushidoTraversalProfile() =>
             Start("mode-shrine-city:survival:profile", "mode-shrine-city:hill", "mode-shrine-city::move");
         public static void RunFinalGaps() => Start("mode-gingerbread-kingdom::move", "mode-walled-castle::hazards");
@@ -296,6 +297,11 @@ namespace DeadlyJenga.DevTools.Editor
             }
             else if (scope == "crate-rendering")
                 yield return CheckCrateRendering(session, world);
+            else if (scope == "managed-profile")
+            {
+                yield return DenseWavePerformance.SampleTimings(Report, "bushido-grounded-match", 12, world.Blocks);
+                yield return DenseWavePerformance.ProfileTop(20, Note);
+            }
             else if (scope == "settling-profile")
             {
                 float groundedAt = Time.time;
