@@ -339,6 +339,10 @@ namespace DeadlyJenga.DevTools.Editor
             Add("upper ravine crossing", new Vector3(6.2f,8.1f,-21), new Vector3(18.35f,7.6f,-21));
             Add("grand stair", new Vector3(0,3.65f,-45.25f), new Vector3(0,14,-16.65f));
 
+            Add("east switchback upper", new Vector3(35.5f,5.58f,-31), new Vector3(22.2f,8,-31));
+            Add("link bridge deck", new Vector3(-105,6.45f,8), new Vector3(-58,3.58f,8));
+            Add("east grotto stair", new Vector3(-96.07f,4.98f,-11.99f), new Vector3(-97.97f,6.65f,-9.88f));
+
             bool Floor(Vector3 local, out RaycastHit hit) =>
                 Physics.Raycast(castle.transform.TransformPoint(local) + Vector3.up * .55f, Vector3.down,
                     out hit, 1.1f, mask, QueryTriggerInteraction.Ignore) && hit.rigidbody &&
