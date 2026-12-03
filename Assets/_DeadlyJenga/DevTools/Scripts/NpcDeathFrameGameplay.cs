@@ -163,8 +163,18 @@ namespace DeadlyJenga.DevTools
             var counts=new int[Counters.Length];
             var samples=new long[Capacity,Counters.Length];
             var rows=new Row[Capacity];
+            var fontEvents = new (int frame, Font font)[Capacity];
+            int fontEventCount = 0;
+            bool captureFonts = false;
+            void OnFontRebuilt(Font font)
+            {
+                if (!captureFonts) return;
+                if (fontEventCount < fontEvents.Length) fontEvents[fontEventCount] = (Time.frameCount, font);
+                fontEventCount++;
+            }
             try
             {
+                Font.textureRebuilt += OnFontRebuilt;
                 int trials=traceAllocation || sandDeathCpu ? 3 : 9;
                 for(int trial=0;trial<trials;trial++)
                 {
@@ -201,6 +211,8 @@ namespace DeadlyJenga.DevTools
                         recorders[i]=ProfilerRecorder.StartNew(category,Counters[i],Capacity);
                         counts[i]=0;
                     }
+                    fontEventCount = 0;
+                    captureFonts = true;
                     double wallStart=Time.realtimeSinceStartupAsDouble,previous=wallStart;
                     while(Time.time-start<14)
                     {
@@ -258,6 +270,7 @@ namespace DeadlyJenga.DevTools
                             if(Time.time-returnAt>=1.25f)break;
                         }
                     }
+                    captureFonts = false;
                     trace?.Stop();
                     for(int i=0;i<recorders.Length;i++){recorders[i].Dispose();recorders[i]=default;}
                     float reference=condition==0?ControlReferenceSeconds:eventAt>=0?eventAt-start:float.NaN;
@@ -274,6 +287,19 @@ namespace DeadlyJenga.DevTools
                             writer.Write(FormattableString.Invariant($"{r.frame},{r.wall:F3},{eventFrame},{r.alive},{r.dying},{r.sinking},{r.visible},{r.deaths},{r.respawns},{r.tickets},{r.population}"));
                             for(int i=0;i<Counters.Length;i++)writer.Write(","+samples[j,i].ToString(CultureInfo.InvariantCulture));
                             writer.WriteLine(FormattableString.Invariant($",{r.simBefore:F6},{r.simElapsed:F6},{r.wallElapsed:F3},{r.sinkProgress:F6},{referenceKind},{referenceText}"));
+                        }
+                    }
+                    using (var writer = new StreamWriter(Path.Combine(evidenceDirectory,$"font-atlas-{repeat+1}-{label}.txt")))
+                    {
+                        int referenceFrame = eventFrame;
+                        if (condition == 0)
+                            for (int i = 0; i < index; i++)
+                                if (rows[i].simElapsed >= ControlReferenceSeconds) { referenceFrame = rows[i].frame; break; }
+                        writer.WriteLine($"reference={referenceKind} frame={referenceFrame} events={fontEventCount} retained={Math.Min(fontEventCount,fontEvents.Length)}");
+                        for (int i = 0; i < Math.Min(fontEventCount,fontEvents.Length); i++)
+                        {
+                            var entry = fontEvents[i];
+                            writer.WriteLine($"frame={entry.frame} relative={entry.frame-referenceFrame} font={(entry.font ? entry.font.name : "(destroyed)")}");
                         }
                     }
                     var end=FindPlayer(session,actor.ActorId);
@@ -312,6 +338,7 @@ namespace DeadlyJenga.DevTools
             {
                 if(motor && pendingImpact!=null)motor.StopCoroutine(pendingImpact);
                 trace?.Stop();
+                Font.textureRebuilt -= OnFontRebuilt;
                 GameEvents.Eliminated-=OnDeath;
                 CandyMelt.SuppressForProfiling=oldSuppress;
                 if(motor && motor.Alive)motor.InputSuspended=oldInputSuspended;
