@@ -18,7 +18,7 @@ namespace DeadlyJenga.DevTools.Editor
     {
         const string Key="BotCombatChecks";
         static readonly string[] AllCases={"approach-face-hit","too-close","sustained-combat","hill-hit","territory-push","infection-conversion","mystery-murder","airborne-opponent","gap-reach","ground-lip","wall","remembered-only","unleased-target","friendly-target","ally-interception","disabled","carrier-attacker","carrier-flank","cancel-windup","dodge-windup","cancel-climb","hill-contact","territory-contact","ctf-contact","survivor-repel","retreat-repel","mystery-unknown-contact","mystery-repel","survival-option",
-            "weapon-ffa-lane","weapon-rocket-range","weapon-same-target-swap","weapon-shotgun-hostile","weapon-shotgun-ally","weapon-shotgun-neutral","weapon-plasma-ally","weapon-plasma-survivor","weapon-plasma-neutral","weapon-friendly","weapon-infected-ally","weapon-demo-neutral","weapon-mystery-downed","mixed-role-priority",
+            "weapon-ffa-lane","weapon-rocket-range","weapon-same-target-swap","weapon-shotgun-hostile","weapon-shotgun-ally","weapon-shotgun-neutral","weapon-pellet-ally-edge","weapon-pellet-neutral-beyond","weapon-plasma-ally","weapon-plasma-survivor","weapon-plasma-neutral","weapon-friendly","weapon-infected-ally","weapon-demo-neutral","weapon-mystery-downed","mixed-role-priority",
             "ctf-escort-unobserved","ctf-escort-intercept","ctf-escort-distractor","ctf-escort-crowded","vip-escort-intercept"};
         static string[] Cases=AllCases;
         [Serializable] sealed class Request { public string[] cases; }
@@ -97,6 +97,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunWeapons()=>Begin(AllCases.Where(Weapon).ToArray());
         public static void RunWeaponSwap()=>Begin(new[]{"weapon-same-target-swap"});
         public static void RunShotgunSpread()=>Begin(AllCases.Where(ShotgunSpread).ToArray());
+        public static void RunShotgunPelletSafety()=>Begin(AllCases.Where(PelletSafety).ToArray());
+        static bool PelletSafety(string name)=>name.StartsWith("weapon-pellet-",StringComparison.Ordinal);
         static bool ShotgunSpread(string name)=>name.StartsWith("weapon-shotgun-",StringComparison.Ordinal);
         public static void RunNeutralBystander()=>Begin(new[]{"weapon-plasma-neutral"});
         public static void RunMixedRoles()=>Begin(new[]{"mixed-role-priority"});
@@ -245,13 +247,13 @@ namespace DeadlyJenga.DevTools.Editor
             if(CarrierEscortFixture(name))mode=VipEscortFixture(name)?GameModeKind.Vip:GameModeKind.CaptureFlag;
             if (name is "weapon-ffa-lane" or "weapon-rocket-range" or "weapon-same-target-swap") mode = GameModeKind.KingOfHill;
             if (name is "weapon-infected-ally" or "weapon-plasma-survivor") mode = GameModeKind.Infection;
-            if (name is "weapon-demo-neutral" or "weapon-plasma-neutral" or "weapon-shotgun-neutral") mode = GameModeKind.Demo;
+            if (name is "weapon-demo-neutral" or "weapon-plasma-neutral" or "weapon-shotgun-neutral" or "weapon-pellet-neutral-beyond") mode = GameModeKind.Demo;
             if (name == "weapon-mystery-downed") mode = GameModeKind.MurderMystery;
             var rules=ModeSimulation.Defaults(mode);
             fixtureMode=mode;
             rules.defaultDagger=false;rules.countdownSeconds=0;rules.roundSeconds=0;rules.automaticDisasters=false;
             rules.starterInfected=false;rules.mystery.attackGraceSeconds=0;
-            if (name is "weapon-plasma-ally" or "weapon-friendly" or "weapon-infected-ally" or "weapon-shotgun-ally") rules.friendlyFire = true;
+            if (name is "weapon-plasma-ally" or "weapon-friendly" or "weapon-infected-ally" or "weapon-shotgun-ally" or "weapon-pellet-ally-edge") rules.friendlyFire = true;
             if(Cases[stage]=="disabled")rules.punchEnabled=false;
             if(name=="survival-option")rules.punchEnabled=true;
             MatchSetup.FromLobby=true;MatchSetup.BotTarget=1;MatchSetup.StartLocalSession=false;
@@ -364,7 +366,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
         static void PrepareWeapon(string name)
         {
-            if(name is "weapon-plasma-neutral" or "weapon-shotgun-neutral")
+            if(name is "weapon-plasma-neutral" or "weapon-shotgun-neutral" or "weapon-pellet-neutral-beyond")
             {
                 victim.Place(new Vector3(130,10.05f,120),Quaternion.identity);
                 var enemy=(session.SurvivorBots as IEnemyPopulation)?.SpawnEnemy(new EnemySpawnSettings());
@@ -392,11 +394,25 @@ namespace DeadlyJenga.DevTools.Editor
             }
 
             EquipmentKind kind = name == "weapon-rocket-range" ? EquipmentKind.RocketLauncher :
-                name == "weapon-same-target-swap" ? EquipmentKind.DualRifle : ShotgunSpread(name) ? EquipmentKind.SheriffHammer :
+                (name == "weapon-same-target-swap" || PelletSafety(name)) ? EquipmentKind.DualRifle : ShotgunSpread(name) ? EquipmentKind.SheriffHammer :
                 plasma ? EquipmentKind.Blaster : EquipmentKind.CompactSidearm;
             GrantWeapon(kind);
             swapAt=-1;
-            attacker.Motor.InputDriver = new StationaryCombatDriver(attacker);
+            if (PelletSafety(name))
+            {
+                attacker.enabled = false;
+                attacker.Motor.InputDriver = null;
+                attacker.Motor.InputSuspended = true;
+                bool beyond = name == "weapon-pellet-neutral-beyond";
+                ally.Place(new Vector3(beyond ? 110 : 105.5f,10.05f,beyond ? 98.50f : 99.175f),Quaternion.identity);
+                wall = Support(new Vector3(beyond ? 108 : 103.8f,11.25f,beyond ? 98.80f : 99.43f),
+                    new Vector3(.2f,2.5f,.45f));
+                wall.layer = 0;
+                wall.SetActive(false);
+                if (!((IBotEquipmentRuntime)session.Modes).SetBotWeapon(attacker.gameObject,true,true))
+                    throw new InvalidOperationException("The authority refused to set the fixture's shotgun state.");
+            }
+            else attacker.Motor.InputDriver = new StationaryCombatDriver(attacker);
             healthBefore = victim.Health;
             allyHealth = ally.Health;
             weaponAttempts = attacker.WeaponShotsAttempted;
@@ -495,10 +511,50 @@ namespace DeadlyJenga.DevTools.Editor
                 FinishWeapon(hitAimed && pushes == 0 && ally.Health == allyHealth,name,elapsed);
         }
 
+        static void SamplePelletSafety(string name,float elapsed)
+        {
+            if (elapsed < 1) return;
+            var runtime = (IBotEquipmentRuntime)session.Modes;
+            var relationships = (IBotRelationshipRuntime)session.Modes;
+            var expected = name == "weapon-pellet-neutral-beyond" ? BotRelationship.Neutral : BotRelationship.Friendly;
+            if (relationships.RelationshipFor(attacker.gameObject,ally.gameObject) != expected ||
+                relationships.RelationshipFor(attacker.gameObject,victim.gameObject) != BotRelationship.Hostile)
+            {
+                FinishWeapon(false,name,elapsed);
+                return;
+            }
+
+            // Straight ahead, with one radial rifle pellet following the left line at .15m per metre.
+            var muzzle = new Pose(new Vector3(100,11.15f,100),Quaternion.LookRotation(Vector3.right));
+            var actorId = attacker.Motor.ActorId;
+            int rounds = session.Modes.EquipmentFor(actorId).rounds;
+            bool exposedAccepted = runtime.FireBotWeapon(attacker.gameObject,muzzle);
+            sawWithheld = !exposedAccepted;
+            if (exposedAccepted || pushes != 0 || damageEvents != 0 || ally.Health != allyHealth ||
+                session.Modes.EquipmentFor(actorId).rounds != rounds)
+            {
+                ReportLine("Exposed request accepted="+exposedAccepted+" bystanderDamage="+F(allyHealth-ally.Health)+
+                    " bystanderPushes="+pushes+".");
+                FinishWeapon(false,name,elapsed);
+                return;
+            }
+
+            // The only difference is a solid obstacle crossing the off-axis pellet's path.
+            wall.SetActive(true);
+            Physics.SyncTransforms();
+            changed = true;
+            bool occludedAccepted = runtime.FireBotWeapon(attacker.gameObject,muzzle);
+            ReportLine("Occluded request accepted="+occludedAccepted+" aimedDamageEvents="+damageEvents+
+                " bystanderDamage="+F(allyHealth-ally.Health)+" bystanderPushes="+pushes+".");
+            FinishWeapon(occludedAccepted && damageEvents > 0 && victim.Health < healthBefore &&
+                pushes == 0 && ally.Health == allyHealth,name,elapsed);
+        }
+
         static void SampleWeapon(string name,float elapsed)
         {
             if(name=="weapon-same-target-swap"){SampleWeaponSwap(name,elapsed);return;}
             if(ShotgunSpread(name)){SampleShotgunSpread(name,elapsed);return;}
+            if(PelletSafety(name)){SamplePelletSafety(name,elapsed);return;}
             bool expectsShot = name is "weapon-ffa-lane" or "weapon-rocket-range" or "weapon-plasma-ally" or "weapon-plasma-survivor" or "weapon-plasma-neutral";
             string reason = attacker.WeaponReason;
             sawWithheld |= name == "weapon-rocket-range" ? reason.StartsWith("Outside effective range",StringComparison.Ordinal) :
