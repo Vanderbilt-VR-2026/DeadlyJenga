@@ -43,7 +43,10 @@ namespace DeadlyJenga.Modes
             else foreach(var value in frame.equipment)if(value.actor==id){state=value;break;}
             if((state==null||state.kind is EquipmentKind.None or EquipmentKind.Speed or EquipmentKind.Jump)&&AllowsSurvivalPickup(EquipmentKind.Dagger)&&Rules.defaultDagger&&Rules.punchEnabled&&simulation?.Phase==RoundPhase.Playing)
             {
-                var p=simulation.Find(id);if(p!=null&&p.frame.alive&&!p.frame.dying&&p.frame.role!="hand"&&p.frame.role!="spectator"&&FindActor(id)?.gameObject.GetComponent<IEnemyActor>()?.IsEnemy!=true)
+                var p = simulation.Find(id);
+                var actor = FindActor(id);
+                if (p != null && p.frame.alive && !p.frame.dying && p.frame.role != "hand" && p.frame.role != "spectator" &&
+                    !(actor != null && actor.gameObject.TryGetComponent<IEnemyActor>(out var enemy) && enemy.IsEnemy))
                 {
                     emptyEquipment.CopyTo(destination);
                     destination.actor=id;
@@ -55,7 +58,10 @@ namespace DeadlyJenga.Modes
                     destination.embeddedVictim=state?.embeddedVictim;
                     destination.embeddedPoint=state?.embeddedPoint??Vector3.zero;
                     destination.embedRemaining=state?.embedRemaining??0;
-                    destination.leftHanded=equipmentHands.TryGetValue(id,out bool left)?left:FindActor(id)?.gameObject.GetComponent<IBlasterControls>()?.LeftHanded??state?.leftHanded??false;
+                    if (!equipmentHands.TryGetValue(id, out bool left))
+                        left = actor != null && actor.gameObject.TryGetComponent<IBlasterControls>(out var controls)
+                            ? controls.LeftHanded : state?.leftHanded ?? false;
+                    destination.leftHanded = left;
                     return;
                 }
             }
