@@ -279,10 +279,10 @@ namespace DeadlyJenga.CastleBots
             if (BotHazardRisk.HasWaveRisk) exposure = Mathf.Max(exposure, BotHazardRisk.WaveSupportRisk(Motor.StandingBody));
             else if (blockFire) fireRetreat=true;
             else if (fireRetreat && exposure<1) exposure=NearbyFireExposure(feet);
+            bool activeFireRetreat=fireRetreat && !BotHazardRisk.HasWaveRisk && BotHazardRisk.HasBlockFire;
             if (exposure < 1)
             {
                 if (!evadingDisaster) return;
-                bool activeFireRetreat=fireRetreat && !BotHazardRisk.HasWaveRisk && BotHazardRisk.HasBlockFire;
                 if (activeFireRetreat && Motor.Health<Motor.MaxHealth*.35f)
                 {
                     // Recover on verified clear footing before pursuing ordinary goals again.
@@ -341,7 +341,7 @@ namespace DeadlyJenga.CastleBots
             if (Time.time < nextDisasterPlan) return;
             if (hasGoal && fireEscapeStep)
             {
-                if (blockFire && Time.time-goalSince<3 && GoalSafe() &&
+                if ((blockFire || followingIntermediate && activeFireRetreat) && Time.time-goalSince<3 && GoalSafe() &&
                     LandingExposure(goal)<=fireWalkRiskLimit && RouteHazardAcceptable(feet,goal.Point) &&
                     (!followingIntermediate || StableLanding(refuge) && RouteHazardAcceptable(goal.Point,refuge.Point)))
                 {
@@ -395,7 +395,7 @@ namespace DeadlyJenga.CastleBots
                     fireWalkChoice = default;
                     scanningDisasterLandings = true;
                 }
-                if (blockFire && !checkingSecondLeg && !deferredFireDrop.surface &&
+                if (activeFireRetreat && !checkingSecondLeg && !deferredFireDrop.surface &&
                     Time.time-disasterScanStarted>=.45f)
                     TryLocalFireAscent(feet,exposure,owner,population);
                 // A broad scan can keep a stationary bot in the fire for several seconds.
