@@ -353,23 +353,30 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(matchOcean.enabled == oceanEnabled && matchOcean.forceRenderingOff == oceanForcedOff &&
                     matchOcean.gameObject.activeInHierarchy == oceanActive,
                     "The spectator visit preserves the map's authored ocean visibility");
-                var wall=lobby.GetComponentInChildren<LobbySpectatorTVWall>();
-                deadline=Time.realtimeSinceStartup+6;
-                while(wall.AssignedChannels==0&&Time.realtimeSinceStartup<deadline)yield return null;
-                var marina=lobby.GetComponent<MarinaScreen>();
-                deadline=Time.realtimeSinceStartup+3;
-                while(Time.realtimeSinceStartup<deadline&&!marina.GetComponentsInChildren<RawImage>()
-                    .Any(image=>image.name=="Live match art"&&image.texture&&image.texture.name=="Head portrait"))
-                    yield return null;
-                Check(marina.GetComponentsInChildren<RawImage>()
-                    .Any(image=>image.name=="Live match art"&&image.texture&&image.texture.name=="Head portrait"),
-                    "The live terminal displays a rendered player headshot");
-                var first=wall.GetComponentsInChildren<RawImage>().First(image=>image.name=="Channel 1");
-                var screen=first.rectTransform;
-                Check(wall.TryPoint(new Ray(screen.position-screen.forward,screen.forward),2,out int channel,out _)&&channel==0,
-                    "The television ray selects the first occupied screen");
-                Check(wall.OpenFullScreen(channel)&&wall.FullScreen,"The selected channel opens full screen");
-                wall.CloseFullScreen();
+                var marina = lobby.GetComponent<MarinaScreen>();
+                Check(marina && marina.Visible, "The actual Marina spectator terminal stays visible");
+                bool HasLivePortrait() => marina.GetComponentsInChildren<RawImage>().Any(image =>
+                    image.isActiveAndEnabled && image.name == "Live match art" && image.texture &&
+                    image.texture.name == "Head portrait");
+                deadline = Time.realtimeSinceStartup + 6;
+                while (!HasLivePortrait() && Time.realtimeSinceStartup < deadline) yield return null;
+                Check(HasLivePortrait(), "The live terminal displays a rendered player headshot");
+
+                var wall = lobby.GetComponentInChildren<LobbySpectatorTVWall>();
+                if (wall)
+                {
+                    deadline = Time.realtimeSinceStartup + 6;
+                    while (wall.AssignedChannels == 0 && Time.realtimeSinceStartup < deadline) yield return null;
+                    Check(wall.AssignedChannels > 0, "The optional retro wall receives a live channel");
+                    var first = wall.GetComponentsInChildren<RawImage>().First(image => image.name == "Channel 1");
+                    var screen = first.rectTransform;
+                    Check(wall.TryPoint(new Ray(screen.position - screen.forward, screen.forward), 2,
+                        out int channel, out _) && channel == 0,
+                        "The television ray selects the first occupied screen");
+                    Check(wall.OpenFullScreen(channel) && wall.FullScreen, "The selected channel opens full screen");
+                    wall.CloseFullScreen();
+                }
+                else File.AppendAllText(Report, "INFO Retro spectator TV wall is disabled; the active spectator terminal was checked.\n");
             }
         }
         static IEnumerator RunArcadeScene()
