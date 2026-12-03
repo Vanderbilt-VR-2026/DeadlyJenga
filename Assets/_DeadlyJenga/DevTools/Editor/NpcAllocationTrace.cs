@@ -9,7 +9,7 @@ using UnityEngine.Profiling;
 
 namespace DeadlyJenga.DevTools.Editor
 {
-    internal sealed class NpcAllocationTrace
+    internal sealed class NpcAllocationTrace : IDeathFrameTrace
     {
         readonly string referenceName;
         readonly ProfilerMarker reference;

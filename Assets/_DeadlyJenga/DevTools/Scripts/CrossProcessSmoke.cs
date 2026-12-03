@@ -1281,6 +1281,40 @@ namespace DeadlyJenga.CastlePrototype
         IEnumerator Check()
         {
             File.WriteAllText(Report,"Independent player "+role+"\n");
+            if(role=="sand-death")
+            {
+                MatchSetup.FromLobby=true;
+                MatchSetup.StartLocalSession=false;
+                MatchSetup.ModeId="tickets";
+                MatchSetup.MapId="mode-tickets";
+                MatchSetup.BotTarget=2;
+                MatchSetup.HandCount=0;
+                Time.captureFramerate=0;
+                Time.timeScale=1;
+                Application.targetFrameRate=60;
+                UnityEngine.SceneManagement.SceneManager.LoadScene("Game");
+                yield return Until(()=>Services.Session is CastlePlaySession s && s.Modes!=null,"Standalone tickets session starts");
+                var session=(CastlePlaySession)Services.Session;
+                session.SetMenu(false);
+                session.SurvivorBots.AutoFill=false;
+                session.SurvivorBots.Clear();
+                session.HandBots.Clear();
+                if(session.Social!=null)session.Social.VoiceEnabled=false;
+                var rules=DeadlyJenga.Modes.ModeSimulation.Defaults(GameModeKind.TeamTickets);
+                rules.countdownSeconds=rules.roundSeconds=0;
+                rules.automaticDisasters=false;
+                rules.island=IslandRule.Sink;
+                rules.sinkGraceSeconds=5;
+                rules.tickets=30;
+                rules.healthEnabled=rules.deathEnabled=true;
+                session.Modes.Configure(rules);
+                Require(session.SurvivorBots.SpawnOne(),"Spawn one ordinary survivor");
+                session.Modes.StartRound();
+                ((CastleSurvivor)session.Player).InputSuspended=true;
+                yield return DeadlyJenga.DevTools.NpcDeathFrameGameplay.Run(session,Report,folder);
+                Finish(!File.ReadAllText(Report).Contains("ERROR "),"Nine standalone death and control cases");
+                yield break;
+            }
             if(FullRound){yield return CheckFullRound();yield break;}
             if(ScaleTest){yield return CheckScale();yield break;}
             if(TycoonTest||TidalTest||JunctionTest||WalledCastleTest){yield return CheckMapTravel();yield break;}
