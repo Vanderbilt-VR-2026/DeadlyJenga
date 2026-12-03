@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using DeadlyJenga.CandyPlayers;
 using DeadlyJenga.CastleBots;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
@@ -202,6 +203,163 @@ namespace DeadlyJenga.DevTools.Editor
                 if(motor && motor.Alive)motor.InputSuspended=oldInputSuspended;
                 foreach(var rec in recorders)if(rec.Valid)rec.Dispose();
             }
+        }
+
+        internal static IEnumerator RunCombat(CastlePlaySession session,string report,string evidenceDirectory)
+        {
+            var bot=session.Bots().Bots[0];
+            var actor=bot.GetComponent<IModeActor>();
+            var avatar=bot.GetComponent<CandyPlayerAvatar>();
+            var victim=bot.Motor;
+            var striker=session.Survivor();
+            float wait=Time.time+15;
+            while(session.Modes.Frame.phase!=RoundPhase.Playing || !victim.Grounded || !avatar.Rig)
+            {
+                if(Time.time>=wait)throw new InvalidOperationException("Combat witness failed to start.");
+                yield return null;
+            }
+
+            Vector3 feet=victim.StandingBody?victim.transform.position:FindSolidBlock(Services.World,victim.transform.position);
+            var pair=FindPunchPair(feet);
+            bool oldSuspended=victim.InputSuspended;
+            int hits=0,eliminationFrame=-1,hiddenFrame=-1,returnFrame=-1;
+            GameObject lethalSource=null;
+            void OnDamage(GameObject who,float amount){if(who==bot.gameObject && amount>0)hits++;}
+            void OnDeath(GameObject who,GameObject source)
+            {
+                if(who!=bot.gameObject)return;
+                eliminationFrame=Time.frameCount;
+                lethalSource=source;
+            }
+            GameEvents.Damaged+=OnDamage;
+            GameEvents.Eliminated+=OnDeath;
+            try
+            {
+                victim.InputSuspended=true;
+                victim.Place(pair.victim.point+Vector3.up*.06f,Quaternion.identity);
+                Vector3 aim=Vector3.ProjectOnPlane(pair.victim.point-pair.striker.point,Vector3.up);
+                striker.Place(pair.striker.point+Vector3.up*.06f,Quaternion.LookRotation(aim));
+                wait=Time.time+5;
+                while(!victim.Grounded || !victim.StandingBody ||
+                    victim.Sinking || !striker.Grounded || !striker.StandingBody || !BodyRenderReady(avatar))
+                {
+                    if(Time.time>=wait)throw new InvalidOperationException("Both actors did not settle, or the live body renderer was disabled.");
+                    yield return null;
+                }
+                var startingBody=victim.StandingBody;
+                var initial=FindPlayer(session,actor.ActorId);
+                int deathsBefore=initial.deaths, ticketsBefore=session.Modes.Frame.teams[initial.team].tickets;
+                Vector3 origin=striker.ViewPose.position;
+                Vector3 direction=(victim.transform.position+Vector3.up*.6f-origin).normalized;
+                var body=avatar.Rig.bodyRenderer;
+                var camera=session.ActiveCamera;
+                bool canCapture=camera && SystemInfo.graphicsDeviceType!=UnityEngine.Rendering.GraphicsDeviceType.Null;
+                Vector3 impactCenter=body.bounds.center;
+                Vector3 cameraOffset=origin-impactCenter;
+                if(canCapture)CaptureCombatBody(camera,impactCenter,cameraOffset,evidenceDirectory,"before-punch");
+                using var writer=new StreamWriter(Path.Combine(evidenceDirectory,"solid-combat-lifecycle.csv")){AutoFlush=true};
+                writer.WriteLine("frame,time_s,alive,dying,render_ready,renderer_is_visible,renderer_instance,deaths,tickets,victim_grounded,same_impact_body");
+                void Record()
+                {
+                    var state=FindPlayer(session,actor.ActorId);
+                    var renderer=avatar.Rig?avatar.Rig.bodyRenderer:null;
+                    writer.WriteLine(FormattableString.Invariant(
+                        $"{Time.frameCount},{Time.time:F4},{victim.Alive},{state.dying},{BodyRenderReady(avatar)},{(renderer&&renderer.isVisible)},{(renderer?renderer.GetInstanceID():0)},{state.deaths},{session.Modes.Frame.teams[state.team].tickets},{victim.Grounded},{victim.StandingBody==startingBody}"));
+                }
+                Record();
+                int impactFrame=Time.frameCount;
+                bool accepted=session.Modes.RequestPunch(striker.gameObject,origin,direction,4);
+                File.AppendAllText(report,$"Punch accepted={accepted} damageEvents={hits} impactFrame={impactFrame} hitBody={startingBody.name} botBodyRenderer={body.name} graphicsDevice={SystemInfo.graphicsDeviceType}\n");
+                if(!accepted || hits!=1)
+                    throw new InvalidOperationException("The ordinary punch did not cause exactly one damage event on the supported victim.");
+                wait=Time.time+10;
+                while(Time.time<wait)
+                {
+                    var frame=FindPlayer(session,actor.ActorId);
+                    if(eliminationFrame>=0 && !BodyRenderReady(avatar) && hiddenFrame<0)
+                    {
+                        hiddenFrame=Time.frameCount;
+                        if(canCapture)CaptureCombatBody(camera,impactCenter,cameraOffset,evidenceDirectory,"after-elimination");
+                    }
+                    if(hiddenFrame>=0 && frame.alive && victim.Alive && !frame.dying && BodyRenderReady(avatar))
+                    {
+                        returnFrame=Time.frameCount;
+                        if(canCapture)CaptureCombatBody(camera,avatar.Rig.bodyRenderer.bounds.center,cameraOffset,evidenceDirectory,"after-respawn");
+                    }
+                    if(Time.frameCount!=impactFrame)Record();
+                    if(returnFrame>=0)break;
+                    yield return null;
+                }
+                var end=FindPlayer(session,actor.ActorId);
+                bool pass=lethalSource==striker.gameObject && eliminationFrame>=impactFrame &&
+                    hiddenFrame>=eliminationFrame && returnFrame>hiddenFrame && end.deaths==deathsBefore+1 &&
+                    session.Modes.Frame.teams[end.team].tickets==ticketsBefore-1;
+                File.AppendAllText(report,$"{(pass?"PASS":"FAIL")} solid combat renderer state: impact={impactFrame} elimination={eliminationFrame} hidden={hiddenFrame} visibleAgain={returnFrame} authoritativeSource={lethalSource==striker.gameObject} cameraCapture={canCapture}. Renderer state sampled each frame.\n");
+                if(!pass)throw new InvalidOperationException("The accepted punch did not complete the elimination and body renderer lifecycle.");
+            }
+            finally
+            {
+                GameEvents.Damaged-=OnDamage;
+                GameEvents.Eliminated-=OnDeath;
+                if(victim && victim.Alive)victim.InputSuspended=oldSuspended;
+            }
+        }
+
+        static bool BodyRenderReady(CandyPlayerAvatar avatar)
+        {
+            var body=avatar && avatar.Rig?avatar.Rig.bodyRenderer:null;
+            return body && body.enabled && body.gameObject.activeInHierarchy && !body.forceRenderingOff &&
+                body.shadowCastingMode!=UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly;
+        }
+
+        static void CaptureCombatBody(Camera camera,Vector3 center,Vector3 offset,string evidenceDirectory,string label)
+        {
+            const int width=960,height=540;
+            var target=RenderTexture.GetTemporary(width,height,24);
+            var previousTarget=camera.targetTexture;
+            var previousActive=RenderTexture.active;
+            var view=camera.transform;
+            Vector3 previousPosition=view.position;
+            Quaternion previousRotation=view.rotation;
+            var image=new Texture2D(width,height,TextureFormat.RGB24,false);
+            try
+            {
+                if(offset.sqrMagnitude<.1f)offset=new Vector3(0,.4f,-1.3f);
+                view.SetPositionAndRotation(center+offset,Quaternion.LookRotation(-offset));
+                camera.targetTexture=target;
+                camera.Render();
+                RenderTexture.active=target;
+                image.ReadPixels(new Rect(0,0,width,height),0,0);
+                image.Apply();
+                File.WriteAllBytes(Path.Combine(evidenceDirectory,label+".png"),image.EncodeToPNG());
+            }
+            finally
+            {
+                view.SetPositionAndRotation(previousPosition,previousRotation);
+                camera.targetTexture=previousTarget;
+                RenderTexture.active=previousActive;
+                RenderTexture.ReleaseTemporary(target);
+                UnityEngine.Object.Destroy(image);
+            }
+        }
+
+        static (RaycastHit victim,RaycastHit striker) FindPunchPair(Vector3 origin)
+        {
+            int mask=(1<<Layers.Block)|(1<<Layers.Surface)|1;
+            if(Physics.Raycast(origin+Vector3.up*.4f,Vector3.down,out var victim,1,mask) &&
+                victim.normal.y>=.85f)
+            {
+                for(int direction=0;direction<8;direction++)
+                {
+                    float angle=direction*Mathf.PI/4;
+                    Vector3 offset=new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle))*.6f;
+                    if(Physics.Raycast(victim.point+offset+Vector3.up*.35f,Vector3.down,out var striker,.7f,mask) &&
+                        striker.normal.y>=.85f && Mathf.Abs(striker.point.y-victim.point.y)<.15f &&
+                        !Physics.CheckCapsule(striker.point+Vector3.up*.2f,striker.point+Vector3.up*.9f,.15f,mask))
+                        return (victim,striker);
+                }
+            }
+            throw new InvalidOperationException("No clear adjacent solid stance for the ordinary punch.");
         }
 
         sealed class DeathAllocationTrace
