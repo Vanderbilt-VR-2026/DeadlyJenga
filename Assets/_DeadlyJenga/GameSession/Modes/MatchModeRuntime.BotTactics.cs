@@ -36,7 +36,14 @@ namespace DeadlyJenga.Modes
             return Mathf.Clamp((after-before)*.25f-Vector3.Distance(feet,point)*.025f,-5,5);
         }
         public static float SupportUtility(Vector3 feet,Vector3 point,float water)
-            => Mathf.Clamp((point.y-feet.y)*.12f+Mathf.Clamp(point.y-water,0,24)*.025f-Vector3.Distance(feet,point)*.015f,-5,5);
+        {
+            float rise = point.y - feet.y;
+            // Prefer nearby climbing stages once a landing already gains a storey.
+            float gain = Mathf.Min(rise, 4) * .18f + Mathf.Max(0, rise - 4) * .025f;
+            float clearance = point.y - water;
+            float waterSafety = Mathf.Clamp(clearance, -8, 0) * .25f + Mathf.Clamp(clearance, 0, 24) * .025f;
+            return Mathf.Clamp(gain + waterSafety - Vector3.Distance(feet, point) * .035f, -5, 5);
+        }
         public static bool BlockRefreshed(bool grounded,int standing,int block,int owner,int team,float emptySeconds)
             => grounded&&block>=0&&team>=0&&standing==block&&owner==team&&emptySeconds<=.05f;
         public static bool MysteryHostile(MysteryRole self,bool witnessed) => self==MysteryRole.Murderer||witnessed;

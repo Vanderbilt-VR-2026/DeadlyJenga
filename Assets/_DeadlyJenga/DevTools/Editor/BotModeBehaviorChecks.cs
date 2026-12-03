@@ -418,7 +418,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 calderaAssignment = policy.assignment;
                 calderaDrySince = -1;
-                File.AppendAllText(Report,$"HIGH GROUND assignment={policy.assignment} id={goal.id} target={goal.position:F3} radius={goal.radius:F3} actor={calderaActor}\n");
+                File.AppendAllText(Report,$"HIGH GROUND assignment={policy.assignment} id={goal.id} target={goal.position:F3} radius={goal.radius:F3} actor={calderaActor} feet={calderaWitness.transform.position:F3} surface={calderaWitness.Motor.StandingSurface?.name} body={calderaWitness.Motor.StandingBody?.name} search={calderaWitness.LastRouteSearch}\n");
             }
             var motor = calderaWitness.Motor;
             var feet = calderaWitness.transform.position;
