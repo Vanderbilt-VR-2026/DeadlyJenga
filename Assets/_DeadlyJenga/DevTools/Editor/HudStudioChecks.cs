@@ -31,12 +31,21 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.GetString("DJWarm.phase", "") == "run" &&
             SessionState.GetString("DJWarm.method", "") == typeof(HudStudioChecks).FullName + ".Run";
 
+        static bool BatchEntryPoint()
+        {
+            if (!Application.isBatchMode) return false;
+            var args = Environment.GetCommandLineArgs();
+            int method = Array.IndexOf(args, "-executeMethod");
+            return method >= 0 && method + 1 < args.Length && args[method + 1] == typeof(HudStudioChecks).FullName + ".Run";
+        }
+
         public static void Run()
         {
-            if (!WarmAuthorized)
-                throw new InvalidOperationException("Run this fixture through the checked Unity warm queue.");
+            bool warm = WarmAuthorized;
+            if (!warm && !BatchEntryPoint())
+                throw new InvalidOperationException("Run this fixture through the checked Unity queue.");
 
-            string receipt = SessionState.GetString("DJWarm.id", "");
+            string receipt = warm ? SessionState.GetString("DJWarm.id", "") : "Batch executeMethod";
             string reportPath = ProjectPath.Report(Prefix + ".txt");
             var report = new List<string>
             {
@@ -205,7 +214,10 @@ namespace DeadlyJenga.DevTools.Editor
                     Application.logMessageReceived -= Log;
                     report.Add("COMPLETE checks=" + checks + " failures=" + failures);
                     File.WriteAllLines(reportPath, report);
-                    SignalWarm(receipt, failures == 0 ? 0 : 1);
+                    foreach (var line in report) Debug.Log(line);
+                    int code = failures == 0 ? 0 : 1;
+                    if (warm) SignalWarm(receipt, code);
+                    else EditorApplication.Exit(code);
                 }
             }
         }
