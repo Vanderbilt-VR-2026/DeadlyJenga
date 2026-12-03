@@ -43,6 +43,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunBushidoRemainingProxyGroupingContrast() => Start("mode-shrine-city::remaining-proxy-grouping");
         public static void RunBushidoTraversal() => Start("mode-shrine-city::move");
         public static void RunBushidoManagedProfile() => Start("mode-shrine-city::managed-profile");
+        public static void RunBushidoSolverContrast() => Start("mode-shrine-city::solver-contrast");
         public static void RunBushidoTraversalProfile() =>
             Start("mode-shrine-city:survival:profile", "mode-shrine-city:hill", "mode-shrine-city::move");
         public static void RunFinalGaps() => Start("mode-gingerbread-kingdom::move", "mode-walled-castle::hazards");
@@ -309,6 +310,8 @@ namespace DeadlyJenga.DevTools.Editor
                     !string.IsNullOrWhiteSpace(report.Title) && report.Rows.Count > 0,
                     "live results have a winner or draw and a populated match report");
             }
+            else if (scope == "solver-contrast")
+                yield return CompareBushidoSolver(world as CastleGenerator, player);
             else if (scope == "crate-rendering")
                 yield return CheckCrateRendering(session, world);
             else if (scope == "proxy-grouping" || scope == "remaining-proxy-grouping")
@@ -451,6 +454,53 @@ namespace DeadlyJenga.DevTools.Editor
                     $"{owner.Body.name} restores every traversal shape to the original shared body");
             }
             yield return DenseWavePerformance.SampleTimings(Report, "bushido-grouped-restored", 8, world.Blocks);
+        }
+
+        static IEnumerator CompareBushidoSolver(CastleGenerator map, CastleSurvivor player)
+        {
+            if (!Check(map, "The local match has the authored Bushido castle")) yield break;
+            var seams = map.GetComponentInChildren<ShrineCityJoints>();
+            float deadline = Time.realtimeSinceStartup + 45;
+            while (seams && !seams.Calibrated && Time.realtimeSinceStartup < deadline) yield return null;
+            if (!Check(seams && seams.Calibrated, "The original Bushido solver calibrated its authored joints"))
+                yield break;
+
+            var bodies = map.Bodies.Where(body => body && !body.isKinematic)
+                .Select(body => (body, body.solverIterations, body.solverVelocityIterations)).ToArray();
+            if (!Check(bodies.Length > 0 && bodies.All(state => state.solverIterations == 20 && state.solverVelocityIterations == 8),
+                    $"Measured {bodies.Length} dynamic bodies with the original 20/8 solver settings"))
+                yield break;
+            int initialBreaks = seams.BreakLog.Count;
+            yield return DenseWavePerformance.SampleTimings(Report, "bushido-solver-original", 8, map.Bodies);
+
+            var startPose = bodies.Select(state => state.body.position).ToArray();
+            int beforeAltered = seams.BreakLog.Count;
+            try
+            {
+                foreach (var (body, _, _) in bodies)
+                {
+                    body.solverIterations = 12;
+                    body.solverVelocityIterations = 4;
+                }
+                yield return DenseWavePerformance.SampleTimings(Report, "bushido-solver-12-4", 8, map.Bodies);
+                float maxDrift = bodies.Select((state, index) => Vector3.Distance(state.body.position, startPose[index])).Max();
+                Note($"Solver contrast original seam breaks={beforeAltered - initialBreaks}, " +
+                    $"altered seam breaks={seams.BreakLog.Count - beforeAltered}, altered max body drift={maxDrift:F3}m");
+                Check(player.Alive && player.Grounded, "The local survivor stays grounded during the solver comparison");
+            }
+            finally
+            {
+                foreach (var (body, iterations, velocityIterations) in bodies)
+                {
+                    body.solverIterations = iterations;
+                    body.solverVelocityIterations = velocityIterations;
+                }
+            }
+
+            Check(bodies.All(state => state.body.solverIterations == state.solverIterations &&
+                    state.body.solverVelocityIterations == state.solverVelocityIterations),
+                "All original per-body solver settings were restored");
+            yield return DenseWavePerformance.SampleTimings(Report, "bushido-solver-restored", 8, map.Bodies);
         }
 
         static IEnumerator CheckCrateRendering(CastlePlaySession session, IWorldQuery world)
