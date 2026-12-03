@@ -363,13 +363,7 @@ namespace DeadlyJenga.CastleBots
                 if (!RouteHazardAcceptable(feet,top.point) ||
                     !CastleBotNavigation.TryLink(Motor, feet, top.point, out var route, out float speed))
                 {
-                    if (!checkingFootholds && lower && refugeCount<possibleRefuges.Length)
-                    {
-                        bool distinct=true;
-                        for(int i=0;i<refugeCount;i++)
-                            if((possibleRefuges[i].Point-point).sqrMagnitude<2.25f){distinct=false;break;}
-                        if(distinct)possibleRefuges[refugeCount++]=candidate;
-                    }
+                    if (!checkingFootholds && lower) RememberRefuge(candidate,feet);
                     continue;
                 }
                 if (route == CastleBotRoute.Climb && IsCoolingClimb(feet, candidate)) continue;
@@ -397,6 +391,20 @@ namespace DeadlyJenga.CastleBots
             if(diagnostics)DebugState += " escape candidates="+disasterLandingCursor+"/"+candidates.Count+" exposure="+exposure+
                 " shelters="+refugeCount+" footholds="+checkingFootholds;
 
+        }
+
+        void RememberRefuge(CastleBotLanding candidate, Vector3 feet)
+        {
+            // Keep the first three distinct high-ranked refuges and the nearest remaining one.
+            // A short first leg may only connect to a nearby ledge.
+            Vector3 point=candidate.Point;
+            int nearestSlot=possibleRefuges.Length-1;
+            for(int i=0;i<Mathf.Min(refugeCount,nearestSlot);i++)
+                if((possibleRefuges[i].Point-point).sqrMagnitude<2.25f)return;
+            if(refugeCount<possibleRefuges.Length)
+                possibleRefuges[refugeCount++]=candidate;
+            else if((point-feet).sqrMagnitude<(possibleRefuges[nearestSlot].Point-feet).sqrMagnitude)
+                possibleRefuges[nearestSlot]=candidate;
         }
 
         float LandingExposure(CastleBotLanding landing) =>

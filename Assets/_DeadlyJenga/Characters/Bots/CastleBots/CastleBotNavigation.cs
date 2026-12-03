@@ -514,9 +514,10 @@ namespace DeadlyJenga.CastleBots
             var toward=Vector3.ProjectOnPlane(destination-feet,Vector3.up).normalized;
             if(toward.sqrMagnitude<.1f)toward=wander;
             int bearings = escaping ? 12 : 5;
-            float probeDistance = 2.5f + ring * 2;
             for(int bearing=0;bearing<bearings;bearing++)
             {
+                // After a failed escape scan, use half the same rays for nearby stepping stones.
+                float probeDistance = escaping && ring>0 && bearing%2==0 ? .85f*ring : 2.5f+ring*2;
                 float angle=escaping?bearing*30+ring*10:bearing==0?0:(bearing%2==0?1:-1)*((bearing+1)/2)*35;
                 var direction=Quaternion.Euler(0,angle,0)*toward;
                 var probe=feet+direction*probeDistance;
