@@ -42,9 +42,7 @@ namespace DeadlyJenga.DevTools.Editor
             int hurtFrame=-1,hurtPlays=0;
             string hurtClip=null;
             var heavyHurt=CandySignatureSounds.Id("suite/body_hurt-heavy");
-            var victimAudio=bot.GetComponent<CandyPlayerAudio>();
-            if(!victimAudio)throw new InvalidOperationException("Victim audio emitter missing.");
-            int victimSoundOwner=victimAudio.GetInstanceID();
+            int victimSoundOwner=0;
             void OnSound(int owner,CandySound sound,AudioClip clip)
             {
                 if(owner!=victimSoundOwner || sound!=heavyHurt || !clip)return;
@@ -75,13 +73,14 @@ namespace DeadlyJenga.DevTools.Editor
                 var beforePieces=ObserveCandyPieces();
                 while(!victim.Grounded || !victim.StandingBody ||
                     victim.Sinking || !striker.Grounded || !striker.StandingBody || !BodyRenderReady(avatar) ||
-                    beforePieces.inactive<26 || beforePieces.live>0)
+                    beforePieces.inactive<26 || beforePieces.live>0 || !bot.TryGetComponent<CandyPlayerAudio>(out _))
                 {
                     if(Time.time>=wait)
-                        throw new InvalidOperationException($"Supported punch preparation timed out; victimGrounded={victim.Grounded} strikerGrounded={striker.Grounded} renderReady={BodyRenderReady(avatar)} livePieces={beforePieces.live} inactivePieces={beforePieces.inactive}.");
+                        throw new InvalidOperationException($"Supported punch preparation timed out; victimGrounded={victim.Grounded} strikerGrounded={striker.Grounded} renderReady={BodyRenderReady(avatar)} victimAudio={bot.TryGetComponent<CandyPlayerAudio>(out _)} livePieces={beforePieces.live} inactivePieces={beforePieces.inactive}.");
                     yield return null;
                     beforePieces=ObserveCandyPieces();
                 }
+                victimSoundOwner=bot.GetComponent<CandyPlayerAudio>().GetInstanceID();
                 var startingBody=victim.StandingBody;
                 var initial=FindPlayer(session,actor.ActorId);
                 int deathsBefore=initial.deaths, ticketsBefore=session.Modes.Frame.teams[initial.team].tickets;
