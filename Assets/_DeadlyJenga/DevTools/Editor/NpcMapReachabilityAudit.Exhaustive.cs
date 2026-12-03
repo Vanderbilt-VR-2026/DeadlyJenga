@@ -75,6 +75,13 @@ namespace DeadlyJenga.DevTools.Editor
             Begin(new[] { "deck-ship" }, true, new ExhaustiveSelection { sourceCommit = ReadCheckoutSha(), shipBow = true });
         }
 
+        public static void RunMovingShipBowSpawnCrossingsBatch()
+        {
+            RequireBatchEditor();
+            var selection = new ExhaustiveSelection { sourceCommit = ReadCheckoutSha(), shipBow = true };
+            Begin(new[] { "deck-ship" }, true, selection, movingActors: true);
+        }
+
         public static void RunFossilCampCrossingsBatch()
         {
             RequireBatchEditor();
@@ -178,6 +185,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Trials.Add(new ActorTrial
                 {
                     originKind = spawn, originSupport = floor.collider, origin = floor.point, destination = target,
+                    originPose = movingActorCases ? new SupportPose(floor.collider, floor.point) : default,
                     hops = hops[target], stratum = "exhaustive-region", seed = Seed + Trials.Count,
                     seconds = Mathf.Max(9, 5 + distance * 1.7f / Mathf.Max(.5f, avatar.EffectiveWalkSpeed)),
                     sampledPath = string.Join(">", path), exhaustiveKey = $"{selected.id}/{spawn}/stand-{target}"
@@ -190,6 +198,7 @@ namespace DeadlyJenga.DevTools.Editor
                     Trials.Add(new ActorTrial
                     {
                         originKind = spawn, origin = from.feet, originSupport = from.collider, destination = target,
+                        originPose = from.pose,
                         hops = 1, stratum = "exhaustive-edge", seed = Seed + Trials.Count, seconds = 9,
                         sampledPath = $"{start}>{target}", checkDirectedEdge = true,
                         exhaustiveKey = $"{selected.id}/{spawn}/edge-{start}-to-{target}"
@@ -200,6 +209,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void PrepareExhaustiveWindow()
         {
             string scope = exhaustiveSelection.shipBow ? "ship-registered-spawn-component" : exhaustiveSelection.fossilCamp ? "fossil-excavation-camp" : exhaustiveSelection.tikiPier ? "tiki-pier" : exhaustiveSelection.tikiSkybridge ? "tiki-lookouts-and-skybridge" : "map-bounds";
+            if (movingActorCases) scope += "-support-local";
             if (exhaustiveSelection.tikiPier)
                 Append("EXHAUSTIVE EVIDENCE TikiRuntimeChecks independently capsule-casts the continuous pier; authored deck and landing colliders supply the explicit slice and initial supported anchor.");
             exhaustiveProfile = Digest(FormattableString.Invariant($"scope={scope}|seed={Seed}|grid={countX}x{countZ}|cell={cellX:F6}/{cellZ:F6}|radius={radius:F6}|height={height:F6}|skin={skin:F6}|step={step:F6}|slope={slope:F6}|mask={mask}|linkSampling=resumable|anchorProbeLimit={MaximumImmediateProbeSamples}|arrival={ArrivalRadius:F6}|vertical={VerticalTolerance:F6}"));
