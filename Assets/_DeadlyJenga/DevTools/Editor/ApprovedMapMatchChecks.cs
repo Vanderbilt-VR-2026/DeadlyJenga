@@ -32,6 +32,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunApprovedMapScores() => Start("block-spires::score", "tidal-circuit::score", "castle::score", "mode-walled-castle::score");
         public static void RunCastleCargoScores() => Start("mode-walled-castle::score", "castle::score");
         public static void RunWalledCastle() => Start("mode-walled-castle");
+        public static void RunWalledCastleHazards() => Start("mode-walled-castle::hazards");
         public static void RunCastleArrivalAndRespawn() => Start("mode-walled-castle::arrival");
         public static void RunCastleCrateRendering() => Start("mode-walled-castle::crate-rendering");
         public static void RunCastleSettlingProfile() => Start("mode-walled-castle::settling-profile");
