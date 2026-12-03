@@ -22,8 +22,58 @@ namespace DeadlyJenga.CastleBots
             public float at,minY=float.PositiveInfinity,maxY=float.NegativeInfinity;
             public readonly List<(Rigidbody body,int version,bool included)> bodies=new();
             public readonly List<CastleBotLanding> nodes=new List<CastleBotLanding>();
+            public readonly List<SurfaceSpan> surfaces = new();
             public readonly Dictionary<Vector3Int,List<int>> cells=new Dictionary<Vector3Int,List<int>>();
         }
+        struct SurfaceSpan
+        {
+            public Transform Anchor;
+            public Vector3 Min, Max;
+            public int First, End;
+            bool finite;
+
+            public SurfaceSpan(CastleBotLanding point, int first)
+            {
+                Anchor = point.surface;
+                Min = Max = point.local;
+                finite = IsFinite(point.local);
+                First = first;
+                End = first + 1;
+            }
+
+            static bool IsFinite(Vector3 point)
+                => float.IsFinite(point.x) && float.IsFinite(point.y) && float.IsFinite(point.z);
+
+            public void Add(Vector3 local)
+            {
+                finite &= IsFinite(local);
+                Min = Vector3.Min(Min, local);
+                Max = Vector3.Max(Max, local);
+                End++;
+            }
+
+            public bool TryWorldY(Matrix4x4 matrix, out float min, out float max)
+            {
+                min = max = 0;
+                if (!finite) return false;
+                // The pads cover rounding in both native TransformPoint and the managed matrix path.
+                double x0 = (double)matrix.m10 * Min.x, x1 = (double)matrix.m10 * Max.x;
+                double y0 = (double)matrix.m11 * Min.y, y1 = (double)matrix.m11 * Max.y;
+                double z0 = (double)matrix.m12 * Min.z, z1 = (double)matrix.m12 * Max.z;
+                double scale = System.Math.Abs(matrix.m13) +
+                    System.Math.Max(System.Math.Abs(x0), System.Math.Abs(x1)) +
+                    System.Math.Max(System.Math.Abs(y0), System.Math.Abs(y1)) +
+                    System.Math.Max(System.Math.Abs(z0), System.Math.Abs(z1));
+                if (!double.IsFinite(scale) || scale > 100000) return false;
+                double pad = .005 + scale * .00001;
+                min = (float)(matrix.m13 + System.Math.Min(x0,x1) +
+                    System.Math.Min(y0,y1) + System.Math.Min(z0,z1) - pad);
+                max = (float)(matrix.m13 + System.Math.Max(x0,x1) +
+                    System.Math.Max(y0,y1) + System.Math.Max(z0,z1) + pad);
+                return true;
+            }
+        }
+        const int MinimumSurfacePruneSamples = 8;
         const int DenseGeometrySize = 256;
         const int GeometryBodiesPerFrame = 48;
         static Snapshot shared, pending;
@@ -270,6 +320,14 @@ namespace DeadlyJenga.CastleBots
             var point = landing.Point;
             int id = graph.nodes.Count;
             graph.nodes.Add(landing);
+            int last = graph.surfaces.Count - 1;
+            if (last >= 0 && ReferenceEquals(graph.surfaces[last].Anchor, landing.surface))
+            {
+                var span = graph.surfaces[last];
+                span.Add(landing.local);
+                graph.surfaces[last] = span;
+            }
+            else graph.surfaces.Add(new SurfaceSpan(landing, id));
             var cell = Cell(point);
             if (!graph.cells.TryGetValue(cell, out var list)) graph.cells[cell] = list = new List<int>();
             list.Add(id);
@@ -288,34 +346,40 @@ namespace DeadlyJenga.CastleBots
             float targetY=Mathf.Lerp(feet.y,Mathf.Lerp(graph.minY,graph.maxY,fraction),p.verticalVariety);
             var ranked=destinationRanks;
             ranked.Clear();
-            Transform currentSurface = null;
-            Matrix4x4 matrix = default;
-            bool hasSurface = false;
-            foreach(var node in graph.nodes)
+            float tripUpper = (Mathf.Abs(bearing.x) + Mathf.Abs(bearing.z)) * 2 +
+                Mathf.Max(0,16 * .025f * p.exploration) + .01f;
+            foreach (var span in graph.surfaces)
             {
-                if (!ReferenceEquals(node.surface, currentSurface))
+                var surface = span.Anchor;
+                if (!surface || !surface.gameObject.activeInHierarchy) continue;
+                var matrix = surface.localToWorldMatrix;
+                if (ranked.Count == 24 && span.End - span.First >= MinimumSurfacePruneSamples &&
+                    span.TryWorldY(matrix, out float minY, out float maxY))
                 {
-                    currentSurface = node.surface;
-                    hasSurface = currentSurface && currentSurface.gameObject.activeInHierarchy;
-                    if (hasSurface) matrix = node.surface.localToWorldMatrix;
+                    float vertical = Mathf.Max(0, Mathf.Max(minY - targetY, targetY - maxY));
+                    // If all samples fail the existing score prefilter, keep the full graph order without visiting them.
+                    if (tripUpper - vertical * .45f < ranked[23].score - .0001f) continue;
                 }
-                if (!hasSurface) continue;
-                var point = matrix.MultiplyPoint3x4(node.local);
-                var offset = point - feet;
-                float distance = offset.magnitude;
-                if (distance < 3) continue;
-                offset.y = 0;
-                var candidate=node;
-                candidate.score=-Mathf.Abs(point.y-targetY)*.45f+Vector3.Dot(offset.normalized,bearing)*2;
-                float exploration=Mathf.Min(16,distance)*.025f*p.exploration;
-                if(ranked.Count==24&&candidate.score+exploration<ranked[23].score-.0001f)continue;
-                candidate.score-=bot.Population.ThreatCost(point)*(1+p.survivalPriority)+bot.RevisitCost(node.body);
-                candidate.score+=exploration;
-                if(ranked.Count==24&&candidate.score<=ranked[23].score)continue;
-                int insert=ranked.Count;
-                while(insert>0&&candidate.score>ranked[insert-1].score)insert--;
-                ranked.Insert(insert,candidate);
-                if(ranked.Count>24)ranked.RemoveAt(24);
+                for (int index = span.First; index < span.End; index++)
+                {
+                    var node = graph.nodes[index];
+                    var point = matrix.MultiplyPoint3x4(node.local);
+                    var offset = point - feet;
+                    float distance = offset.magnitude;
+                    if (distance < 3) continue;
+                    offset.y = 0;
+                    var candidate=node;
+                    candidate.score=-Mathf.Abs(point.y-targetY)*.45f+Vector3.Dot(offset.normalized,bearing)*2;
+                    float exploration=Mathf.Min(16,distance)*.025f*p.exploration;
+                    if(ranked.Count==24&&candidate.score+exploration<ranked[23].score-.0001f)continue;
+                    candidate.score-=bot.Population.ThreatCost(point)*(1+p.survivalPriority)+bot.RevisitCost(node.body);
+                    candidate.score+=exploration;
+                    if(ranked.Count==24&&candidate.score<=ranked[23].score)continue;
+                    int insert=ranked.Count;
+                    while(insert>0&&candidate.score>ranked[insert-1].score)insert--;
+                    ranked.Insert(insert,candidate);
+                    if(ranked.Count>24)ranked.RemoveAt(24);
+                }
             }
             for(int i=0;i<Mathf.Min(24,ranked.Count);i++)if(CastleBotNavigation.Landing(bot.Motor,ranked[i].Point,out _))return ranked[i].Point;
             return feet+bearing*5;
@@ -436,13 +500,22 @@ namespace DeadlyJenga.CastleBots
             }
             using var lowerLease = ListPool<CastleBotLanding>.Get(out var lower);
             float maximumDrop=CastleBotNavigation.MaximumDrop(bot.Motor,true);
-            foreach(var node in graph.nodes)
+            foreach (var span in graph.surfaces)
             {
-                var p=node.Point;float drop=feet.y-p.y;
-                if(drop<.6f||drop>maximumDrop||p.y<destination.y-8||
-                    Vector3.ProjectOnPlane(p-feet,Vector3.up).sqrMagnitude>20*20)continue;
-                var candidate=node;candidate.score=Vector3.Distance(p,destination)*.7f+Vector3.Distance(feet,p)*.1f;
-                lower.Add(candidate);
+                // Invalid anchors still take the existing node-by-node path.
+                if (span.End - span.First >= MinimumSurfacePruneSamples && span.Anchor &&
+                    span.TryWorldY(span.Anchor.localToWorldMatrix, out float minY, out float maxY) &&
+                    (feet.y - minY < .6f || feet.y - maxY > maximumDrop || maxY < destination.y - 8))
+                    continue;
+                for (int index = span.First; index < span.End; index++)
+                {
+                    var node = graph.nodes[index];
+                    var p=node.Point;float drop=feet.y-p.y;
+                    if(drop<.6f||drop>maximumDrop||p.y<destination.y-8||
+                        Vector3.ProjectOnPlane(p-feet,Vector3.up).sqrMagnitude>20*20)continue;
+                    var candidate=node;candidate.score=Vector3.Distance(p,destination)*.7f+Vector3.Distance(feet,p)*.1f;
+                    lower.Add(candidate);
+                }
             }
             lower.Sort((a,b)=>a.score.CompareTo(b.score));
             using var launchLease = ListPool<DepartureLaunch>.Get(out var launchPoints);
