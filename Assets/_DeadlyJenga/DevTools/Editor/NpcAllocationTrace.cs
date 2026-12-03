@@ -97,22 +97,24 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void AnalyzePlayerDeathCapturesBatch() => AnalyzePlayerDeaths(false);
         public static void ComparePlayerDeathCapturesBatch() => AnalyzePlayerDeaths(true);
-        static void AnalyzePlayerDeaths(bool compare)
+        public static void AnalyzeCandyComparisonBatch() => AnalyzePlayerDeaths(true, true);
+        static void AnalyzePlayerDeaths(bool compare, bool candy = false)
         {
             const string evidenceKey="NpcPlayerDeathCpu.Analysis";
             int code=1;
             bool wasRecording=ProfilerDriver.enabled;
             try
             {
-                NpcFixtureEvidence.Begin(evidenceKey,"NpcPlayerDeathCpu");
-                var source=Environment.GetEnvironmentVariable("DJ_NPC_DEATH_PROFILE_DIR");
-                if(string.IsNullOrEmpty(source))source=Path.Combine(Path.GetTempPath(),"DeadlyJenga-NpcDeathProfile");
+                NpcFixtureEvidence.Begin(evidenceKey,candy?"NpcCandyNativeCpu":"NpcPlayerDeathCpu");
+                var source=Environment.GetEnvironmentVariable(candy?"DJ_NPC_CANDY_PROFILE_DIR":"DJ_NPC_DEATH_PROFILE_DIR");
+                if(string.IsNullOrEmpty(source))
+                    source=Path.Combine(Path.GetTempPath(),candy?"DeadlyJenga-NpcCandyProfile":"DeadlyJenga-NpcDeathProfile");
                 ProfilerDriver.enabled=false;
                 foreach(string label in new[]{"sand-control","sand-death","solid-death"})
                 {
-                    AnalyzeCapture(Path.Combine(source,label+".raw"),label,NpcFixtureEvidence.Output(evidenceKey,label));
+                    AnalyzeCapture(Path.Combine(source,label+".raw"),label,NpcFixtureEvidence.Output(evidenceKey,label),candy);
                     if(compare) AnalyzeCapture(Path.Combine(source,"candidate",label+".raw"),label,
-                        NpcFixtureEvidence.Output(evidenceKey,"candidate-"+label));
+                        NpcFixtureEvidence.Output(evidenceKey,"candidate-"+label),candy);
                 }
                 code=0;
             }
@@ -130,7 +132,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
-        static void AnalyzeCapture(string path,string label,string output)
+        static void AnalyzeCapture(string path,string label,string output,bool candy)
         {
             if(!File.Exists(path) || !ProfilerDriver.LoadProfile(path,false))throw new IOException("Could not load "+path);
             var frames=new List<(int frame,double ms,double sound,double load,int loads,double open,double read)>();
@@ -177,7 +179,8 @@ namespace DeadlyJenga.DevTools.Editor
                         HierarchyFrameDataView.ViewModes.MergeSamplesWithTheSameName,HierarchyFrameDataView.columnTotalTime,false);
                     if(tree==null || !tree.valid)continue;
                     writer.WriteLine($"frame={frame} relative={frame-reference} thread={raw.threadName} frameMs={tree.frameTimeMs:F3}");
-                    WriteCpuNodes(tree,writer,children);
+                    double cutoff=candy&&thread==0&&Math.Abs(frame-reference)<=1 ? .15 : 2;
+                    WriteCpuNodes(tree,writer,children,cutoff);
                 }
             }
         }
@@ -390,7 +393,7 @@ namespace DeadlyJenga.DevTools.Editor
                 writer.WriteLine($"  bytes={callers[pair].bytes} count={callers[pair].allocations} {pair.site} called by {pair.caller} from {pair.parent}");
         }
 
-        static void WriteCpuNodes(HierarchyFrameDataView tree,StreamWriter writer,List<int> children)
+        static void WriteCpuNodes(HierarchyFrameDataView tree,StreamWriter writer,List<int> children,double cutoff=2)
         {
             var pending=new Stack<(int id,string parent)>();
             pending.Push((tree.GetRootItemID(),""));
@@ -398,7 +401,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 var (id,parent)=pending.Pop();
                 double ms=tree.GetItemColumnDataAsDouble(id,HierarchyFrameDataView.columnTotalTime);
-                if(ms<2)continue;
+                if(ms<cutoff)continue;
                 double self=tree.GetItemColumnDataAsDouble(id,HierarchyFrameDataView.columnSelfTime);
                 string name=tree.GetItemName(id);
                 string path=parent.Length==0?name:parent+" / "+name;
