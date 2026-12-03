@@ -374,6 +374,8 @@ namespace DeadlyJenga.DevTools.Editor
                     throw new InvalidOperationException("Neutral bystander fixture requires a spawned enemy NPC");
                 brain.enabled=false;victim=brain.Motor;victim.InputDriver=null;victim.InputSuspended=true;
             }
+            if (name == "weapon-shotgun-hostile")
+                ally = session.Bots().Bots.Select(bot=>bot.Motor).First(motor=>motor!=victim && motor.Team==victim.Team);
             if (name == "weapon-friendly") victim = ally;
             if (name == "weapon-infected-ally") victim = session.Bots().Bots[1].Motor;
             target.victim = victim.gameObject;
@@ -418,6 +420,7 @@ namespace DeadlyJenga.DevTools.Editor
             weaponAttempts = attacker.WeaponShotsAttempted;
             weaponAccepted = attacker.WeaponShotsAccepted;
             sawWithheld = false;
+            shotgunSetupLogged = false;
             Physics.SyncTransforms();
         }
 
@@ -461,20 +464,30 @@ namespace DeadlyJenga.DevTools.Editor
                 FinishWeapon(pushes==0 && ally.Health==allyHealth,name,elapsed);
         }
 
+        static bool shotgunSetupLogged;
         static void SampleShotgunSpread(string name,float elapsed)
         {
             var state = session.Modes.EquipmentFor(attacker.Motor.ActorId);
             var relationships = (IBotRelationshipRuntime)session.Modes;
             var bystander = relationships.RelationshipFor(attacker.gameObject,ally.gameObject);
+            var aimed = relationships.RelationshipFor(attacker.gameObject,victim.gameObject);
             var expected = name == "weapon-shotgun-hostile" ? BotRelationship.Hostile :
                 name == "weapon-shotgun-ally" ? BotRelationship.Friendly : BotRelationship.Neutral;
-            if (bystander != expected ||
-                relationships.RelationshipFor(attacker.gameObject,victim.gameObject) != BotRelationship.Hostile)
+            if (bystander != expected || aimed != BotRelationship.Hostile)
             {
+                if (elapsed < 1.5f) return;
+                ReportLine("Shotgun fixture relations did not settle: aimed="+aimed+" bystander="+bystander+" expected="+expected+".");
                 FinishWeapon(false,name,elapsed);
                 return;
             }
 
+            if (!shotgunSetupLogged)
+            {
+                shotgunSetupLogged=true;
+                ReportLine("Shotgun relations aimed="+aimed+" bystander="+bystander+" from="+attacker.transform.position.ToString("F3")+
+                    " aim="+victim.transform.position.ToString("F3")+" bystander="+ally.transform.position.ToString("F3")+
+                    " bystanderCapsuleRadius="+F(ally.Capsule.bounds.extents.z)+".");
+            }
             sawWithheld |= state.shotgun && attacker.WeaponReason.StartsWith("Withhold fire",StringComparison.Ordinal);
             bool hitAimed = state.shotgun && attacker.WeaponShotsAccepted > weaponAccepted && damageEvents > 0;
             bool hitBystander = ally.Health < allyHealth && pushes > 0;
