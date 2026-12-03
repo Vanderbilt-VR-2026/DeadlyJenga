@@ -99,18 +99,22 @@ namespace DeadlyJenga.DevTools.Editor
         public static void ComparePlayerDeathCapturesBatch() => AnalyzePlayerDeaths(true);
         public static void AnalyzeCandyComparisonBatch() => AnalyzePlayerDeaths(true, true);
         public static void AnalyzeDeathWarmComparisonBatch() => AnalyzePlayerDeaths(true, true, true);
+        public static void AnalyzeWorldLabelControlBatch() => AnalyzePlayerDeaths(true, true, true, true);
 
-        static void AnalyzePlayerDeaths(bool compare, bool candy = false, bool warm = false)
+        static void AnalyzePlayerDeaths(bool compare, bool candy = false, bool warm = false, bool worldLabel = false)
         {
             const string evidenceKey="NpcPlayerDeathCpu.Analysis";
             int code=1;
             bool wasRecording=ProfilerDriver.enabled;
             try
             {
-                string suite = warm ? "NpcDeathWarmCpu" : candy ? "NpcCandyNativeCpu" : "NpcPlayerDeathCpu";
-                string inputVariable = warm ? "DJ_NPC_DEATH_WARM_PROFILE_DIR" :
+                string suite = worldLabel ? "NpcWorldLabelCpu" : warm ? "NpcDeathWarmCpu" :
+                    candy ? "NpcCandyNativeCpu" : "NpcPlayerDeathCpu";
+                string inputVariable = worldLabel ? "DJ_NPC_DEATH_WORLD_LABEL_PROFILE_DIR" :
+                    warm ? "DJ_NPC_DEATH_WARM_PROFILE_DIR" :
                     candy ? "DJ_NPC_CANDY_PROFILE_DIR" : "DJ_NPC_DEATH_PROFILE_DIR";
-                string defaultInput = warm ? "DeadlyJenga-NpcDeathWarmProfile" :
+                string defaultInput = worldLabel ? "DeadlyJenga-NpcDeathWorldLabelControlProfile" :
+                    warm ? "DeadlyJenga-NpcDeathWarmProfile" :
                     candy ? "DeadlyJenga-NpcCandyProfile" : "DeadlyJenga-NpcDeathProfile";
                 NpcFixtureEvidence.Begin(evidenceKey, suite);
                 var source = Environment.GetEnvironmentVariable(inputVariable);
@@ -119,9 +123,9 @@ namespace DeadlyJenga.DevTools.Editor
                 ProfilerDriver.enabled=false;
                 foreach(string label in new[]{"sand-control","sand-death","solid-death"})
                 {
-                    AnalyzeCapture(Path.Combine(source,label+".raw"),label,NpcFixtureEvidence.Output(evidenceKey,label),candy);
+                    AnalyzeCapture(Path.Combine(source,label+".raw"),label,NpcFixtureEvidence.Output(evidenceKey,label),candy,worldLabel);
                     if(compare) AnalyzeCapture(Path.Combine(source,"candidate",label+".raw"),label,
-                        NpcFixtureEvidence.Output(evidenceKey,"candidate-"+label),candy);
+                        NpcFixtureEvidence.Output(evidenceKey,"candidate-"+label),candy,worldLabel);
                 }
                 if (warm)
                 {
@@ -172,10 +176,11 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
-        static void AnalyzeCapture(string path,string label,string output,bool candy)
+        static void AnalyzeCapture(string path,string label,string output,bool candy,bool worldLabel)
         {
             if(!File.Exists(path) || !ProfilerDriver.LoadProfile(path,false))throw new IOException("Could not load "+path);
             var frames=new List<(int frame,double ms,double sound,double load,int loads,double open,double read)>();
+            var fontPeaks = new List<(int frame, double time)>();
             int reference=-1;
             for(int frame=Math.Max(0,ProfilerDriver.firstFrameIndex);frame<=ProfilerDriver.lastFrameIndex;frame++)
             {
@@ -197,6 +202,11 @@ namespace DeadlyJenga.DevTools.Editor
                     else if(id==read)readMs+=raw.GetSampleTimeMs(sample);
                 }
                 frames.Add((frame,raw.frameTimeMs,soundMs,loadMs,loads,openMs,readMs));
+                if (worldLabel && label == "sand-control")
+                {
+                    double glyphTime = CandyMarkerTime(raw, "Font.CacheFontForText");
+                    if (glyphTime > .5) fontPeaks.Add((frame, glyphTime));
+                }
             }
             if(reference<0)throw new InvalidDataException("Reference missing from "+path);
             using(var csv=new StreamWriter(output+"-frames.csv"))
@@ -207,6 +217,9 @@ namespace DeadlyJenga.DevTools.Editor
             }
             using var writer=new StreamWriter(output+"-threads.txt");
             var selected=new SortedSet<int>(frames.OrderByDescending(f=>f.ms).Take(3).Select(f=>f.frame));
+            var selectedFontPeaks = new HashSet<int>(fontPeaks.OrderByDescending(item => item.time)
+                .Take(3).Select(item => item.frame));
+            selected.UnionWith(selectedFontPeaks);
             for(int frame=reference-1;frame<=reference+1;frame++)if(frames.Exists(f=>f.frame==frame))selected.Add(frame);
             var children=new List<int>();
             foreach(int frame in selected)
@@ -219,7 +232,8 @@ namespace DeadlyJenga.DevTools.Editor
                         HierarchyFrameDataView.ViewModes.MergeSamplesWithTheSameName,HierarchyFrameDataView.columnTotalTime,false);
                     if(tree==null || !tree.valid)continue;
                     writer.WriteLine($"frame={frame} relative={frame-reference} thread={raw.threadName} frameMs={tree.frameTimeMs:F3}");
-                    double cutoff=candy&&thread==0&&Math.Abs(frame-reference)<=1 ? .15 : 2;
+                    double cutoff = candy && thread == 0 &&
+                        (Math.Abs(frame - reference) <= 1 || selectedFontPeaks.Contains(frame)) ? .15 : 2;
                     WriteCpuNodes(tree,writer,children,cutoff);
                 }
             }
