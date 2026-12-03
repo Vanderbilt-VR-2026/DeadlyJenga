@@ -28,7 +28,7 @@ namespace DeadlyJenga.CandyPlayers
             }
             return primaryJumpReserved;
         }
-        IEquipmentRuntime Runtime=>MatchRuntime.Current as IEquipmentRuntime;
+        IEquipmentRuntime Runtime => practice != null ? practice : MatchRuntime.Current as IEquipmentRuntime;
         public EquipmentState Equipment
         {
             get
@@ -61,7 +61,7 @@ namespace DeadlyJenga.CandyPlayers
             if(isActiveAndEnabled){trigger.Enable();offTrigger.Enable();grip.Enable();}armed=false;
         }
         void OnEnable(){trigger?.Enable();offTrigger?.Enable();grip?.Enable();}
-        void OnDisable(){ResetBashTracking();CancelBashPresentation();ClearPickupFocus();nextPickupRequest=0;primaryJumpReserved=false;if(Local){ReleaseHeldArsenal();SetSuitThrust(false);motor.ClearHoverFlight();suitWasFlying=false;}trigger?.Disable();offTrigger?.Disable();grip?.Disable();visual?.Hide();}
+        void OnDisable(){End();ResetBashTracking();CancelBashPresentation();ClearPickupFocus();nextPickupRequest=0;primaryJumpReserved=false;if(Local){ReleaseHeldArsenal();SetSuitThrust(false);motor.ClearHoverFlight();suitWasFlying=false;}trigger?.Disable();offTrigger?.Disable();grip?.Disable();visual?.Hide();}
         void OnDestroy(){trigger?.Dispose();offTrigger?.Dispose();grip?.Dispose();}
         public void SetEquipped(bool value)
         {
@@ -358,7 +358,7 @@ namespace DeadlyJenga.CandyPlayers
             var state=Equipment;
             if(!Local||!state.drawn||SlingForEmote(state)||(!handSpecific && Time.time<nextFire)||!motor.Alive||!motor.HasInputFocus||motor.InputSuspended||!motor.WeaponAvailableDuringTraversal(state,offhand ? !left : left)||Services.Session?.MenuOpen==true)return false;
             if(motor.IsVR&&(!avatar.tracking||!avatar.tracking.WorldHand(offhand ? !left : left).tracked))return false;
-            muzzle=AssistAim(muzzle);
+            if (practice == null) muzzle=AssistAim(muzzle);
             if (handSpecific)
             {
                 if ((Runtime as IPairedEquipmentRuntime)?.RequestHandAttack(muzzle, offhand ? !left : left) != true) return false;
@@ -644,6 +644,7 @@ namespace DeadlyJenga.CandyPlayers
         {
             if(motor&&motor.externallyDriven){UpdatePower(Equipment);return;}
             if(!Local)return;
+            UpdatePractice();
             bool preferred=PlayerPrefs.GetInt("CandyBlaster.LeftHanded",0)!=0;
             bool effective=motor.IsVR&&HybridXRInput.SingleController?HybridXRInput.SingleControllerLeft:preferred;
             ApplyWeaponHand(effective);
@@ -681,10 +682,17 @@ namespace DeadlyJenga.CandyPlayers
                 return;
             }
             if(state.kind==EquipmentKind.PoweredArmor){ResetBashTracking();CancelBashPresentation();UpdateSuit(state);return;}
-            UpdateWeaponBash(state);
+            if(practice==null) UpdateWeaponBash(state);
             bool vr=motor.IsVR,pressed=vr?trigger.WasPressedThisFrame():(Mouse.current?.leftButton.wasPressedThisFrame==true||DesktopGamepad.FirePressed);
             bool held=vr?trigger.IsPressed():(Cursor.lockState==CursorLockMode.Locked||DesktopGamepad.Current!=null)&&(Mouse.current?.leftButton.isPressed==true||DesktopGamepad.FireHeld);
+            if(practice!=null && vr && !HybridXRInput.ControllerTracked(left) && avatar.tracking)
+                held=left?avatar.tracking.LeftPinching:avatar.tracking.RightPinching;
             if(!held)armed=true;
+            if(practice!=null && state.kind==EquipmentKind.CompactSidearm)
+            {
+                if(held && armed && state.drawn) { armed=false; FireOnce(); }
+                return;
+            }
             if(holsterPressed&&UsesTriggers)
             {
                 SetEquipped(!state.drawn);

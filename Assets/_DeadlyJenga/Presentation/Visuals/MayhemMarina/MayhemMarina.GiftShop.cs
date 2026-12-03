@@ -27,30 +27,26 @@ namespace DeadlyJenga.CandyArt.Marina
         const float VaultZ = 1.0f, VaultAlong = 2.45f, VaultCentre = 2.38f, VaultOpening = 2.3f, VaultTop = 2.6f;
 
         static AvatarAppearance Look(AvatarHair hair, AvatarEyewear eyes, AvatarClothing clothes, AvatarAccessory extras) =>
-            new AvatarAppearance { hair = hair, eyewear = eyes, clothing = clothes, accessories = extras };
+            new AvatarAppearance { hair = hair, eyewear = eyes, clothing = clothes, accessories = extras, hairShade = AvatarHairShade.Match };
 
         // Outfits on the hanging display bodies, in rail order.
-        static readonly AvatarAppearance[] rackLooks =
+        readonly AvatarAppearance[] rackLooks = new AvatarAppearance[6];
+        readonly AvatarAppearance[] hatLooks = new AvatarAppearance[6];
+        bool displaysReady;
+        readonly int[] rackColors = ShuffledIndices(8);
+        static int[] ShuffledIndices(int count)
         {
-            Look(AvatarHair.Buzz, AvatarEyewear.None, AvatarClothing.Hoodie, AvatarAccessory.None),
-            Look(AvatarHair.SidePart, AvatarEyewear.Square, AvatarClothing.BomberJacket, AvatarAccessory.None),
-            Look(AvatarHair.Bun, AvatarEyewear.None, AvatarClothing.Overalls, AvatarAccessory.RobotAntenna),
-            Look(AvatarHair.Spikes, AvatarEyewear.VRVisor, AvatarClothing.PufferVest, AvatarAccessory.None),
-            Look(AvatarHair.Bob, AvatarEyewear.None, AvatarClothing.SailorShirt, AvatarAccessory.PropellerCap),
-            Look(AvatarHair.None, AvatarEyewear.Visor, AvatarClothing.Hoodie, AvatarAccessory.RobotAntenna),
-        };
-        static readonly int[] rackColors = { 0, 3, 1, 6, 2, 5 };
+            var order = new int[count];
+            var random = new System.Random(System.Guid.NewGuid().GetHashCode());
+            for (int i=0; i<count; i++)
+            {
+                int j=random.Next(i+1);
+                order[i]=order[j];
+                order[j]=i;
+            }
+            return order;
+        }
 
-        // Heads on the hat shelf, each showing off one head cosmetic.
-        static readonly AvatarAppearance[] hatLooks =
-        {
-            Look(AvatarHair.SidePart, AvatarEyewear.Monocle, AvatarClothing.None, AvatarAccessory.TopHat),
-            Look(AvatarHair.LongWaves, AvatarEyewear.None, AvatarClothing.None, AvatarAccessory.Crown),
-            Look(AvatarHair.Buzz, AvatarEyewear.Aviator, AvatarClothing.None, AvatarAccessory.CowboyHat),
-            Look(AvatarHair.Braids, AvatarEyewear.None, AvatarClothing.None, AvatarAccessory.PirateHat),
-            Look(AvatarHair.Curls, AvatarEyewear.None, AvatarClothing.None, AvatarAccessory.VikingHelmet),
-            Look(AvatarHair.TwinTails, AvatarEyewear.Heart, AvatarClothing.None, AvatarAccessory.CatEars),
-        };
         static readonly int[] hatColors = { 4, 1, 6, 0, 3, 5 };
 
         // The skins standing in the hero suit vault, in pod order (one pod each).
@@ -323,115 +319,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 if (i % 2 == 0) SnowGlobe(P(Mathf.Cos(r + .5f) * .8f, .63f, .3f + Mathf.Sin(r + .5f) * .8f), q, candy[(i / 2) + 3]);
             }
 
-            // ---------- Left wall: the hero suit vault ----------
-            // Fourteen lit glass pods, each holding a player in a different skin, glide around a rounded-
-            // rectangle loop. Its flat front runs along just inside the shop, so suits slide past in a row;
-            // the long sides and back run deep into a housing outside, so new suits keep coming into view.
-            float vx = -hw + .12f - VaultCentre, vz = VaultZ;
-            float trackAlong = 1.9f, trackDeep = 3.0f, trackCorner = .9f, podRadius = .38f, podHeight = 2.05f;
-            // A rounded rectangle centred on the loop, in shop axes: x from -back to +front, z within +-half,
-            // corners of radius r. Filled (ring = 0) or just a wall of that thickness (ring > 0).
-            void RoundRect(float y, float height, float half, float front, float back, float r, F finish, bool solid, float ring = 0)
-            {
-                float fx = front - r, bx = -back + r, hz = half - r;
-                if (ring <= 0)
-                {
-                    B(vx + (fx + bx) * .5f, y + height * .5f, vz, new Vector3(fx - bx, height, half * 2), finish, .01f, solid);
-                    B(vx + (front + fx) * .5f, y + height * .5f, vz, new Vector3(front - fx, height, hz * 2), finish, .01f, solid);
-                    B(vx + (bx - back) * .5f, y + height * .5f, vz, new Vector3(bx + back, height, hz * 2), finish, .01f, solid);
-                }
-                else
-                {
-                    foreach (float e in new[] { -1f, 1f }) B(vx + (fx + bx) * .5f, y + height * .5f, vz + e * (half - ring * .5f), new Vector3(fx - bx, height, ring), finish, .01f, solid);
-                    B(vx + front - ring * .5f, y + height * .5f, vz, new Vector3(ring, height, hz * 2), finish, .01f, solid);
-                    B(vx - back + ring * .5f, y + height * .5f, vz, new Vector3(ring, height, hz * 2), finish, .01f, solid);
-                }
-                Corner(fx, hz, 0, y, height, r, ring, finish, solid);
-                Corner(bx, hz, 90, y, height, r, ring, finish, solid);
-                Corner(bx, -hz, 180, y, height, r, ring, finish, solid);
-                Corner(fx, -hz, 270, y, height, r, ring, finish, solid);
-            }
-            // A quarter-round corner at (x, z) from the loop's centre, sweeping 90 degrees from the local
-            // direction "from" (0 = +x, 90 = +z). ArcSlab angles are in lobby axes, so turn them by the shop's yaw.
-            void Corner(float x, float z, float from, float y, float height, float r, float ring, F finish, bool solid)
-            {
-                Vector3 Dir(float deg) => q * new Vector3(Mathf.Cos(deg * Mathf.Deg2Rad), 0, Mathf.Sin(deg * Mathf.Deg2Rad));
-                float a0 = Mathf.Atan2(Dir(from).x, Dir(from).z) * Mathf.Rad2Deg;
-                float a1 = a0 + Mathf.DeltaAngle(a0, Mathf.Atan2(Dir(from + 90).x, Dir(from + 90).z) * Mathf.Rad2Deg);
-                mesh.ArcSlab(P(vx + x, y, vz + z), Vector2.one * (ring > 0 ? r - ring : .01f), Vector2.one * r, height, Mathf.Min(a0, a1), Mathf.Max(a0, a1), finish, solid, 12);
-            }
-            float wallLine = VaultCentre, housingBack = trackDeep + .55f, housingCorner = trackCorner + .55f;
-            // Floor under the whole loop, with a glowing rim.
-            RoundRect(.03f, .12f, VaultAlong, trackDeep + .5f, housingBack, housingCorner, F.Ivory, true);
-            RoundRect(.15f, .02f, VaultAlong - .04f, trackDeep + .46f, housingBack - .04f, housingCorner - .04f, F.Glow, false, .06f);
-            // The dark core the pods circle around, and a brass canopy over the loop.
-            RoundRect(.15f, 2.15f, trackAlong - .5f, trackDeep - .5f, trackDeep - .5f, Mathf.Max(.2f, trackCorner - .5f), F.CandyGrape, false);
-            RoundRect(2.3f, .08f, trackAlong + .5f, trackDeep + .5f, trackDeep + .5f, trackCorner + .5f, F.Brass, false);
-            RoundRect(2.28f, .02f, trackAlong + .5f, trackDeep + .5f, trackDeep + .5f, trackCorner + .5f, F.Glow, false, .05f);
-            // The housing outside: mint walls with a teal, glow-striped inside, from the wall line round the back.
-            float sideLength = wallLine + housingBack - housingCorner;
-            foreach (float e in new[] { -1f, 1f })
-            {
-                B(vx + (wallLine - housingBack + housingCorner) * .5f, VaultTop * .5f + .03f, vz + e * (VaultAlong + .1f), new Vector3(sideLength, VaultTop, .2f), F.CandyMint, .02f, true);
-                B(vx + (wallLine - housingBack + housingCorner) * .5f, VaultTop * .5f + .03f, vz + e * (VaultAlong - .01f), new Vector3(sideLength, VaultTop, .02f), F.Teal, .005f);
-                for (int i = 0; i < 3; i++)
-                    B(vx + wallLine - .9f - i * 1.6f, VaultTop * .5f + .1f, vz + e * (VaultAlong - .03f), new Vector3(.04f, VaultTop - .4f, .04f), F.Glow, .01f);
-            }
-            float backHalf = VaultAlong - housingCorner;
-            B(vx - housingBack - .1f, VaultTop * .5f + .03f, vz, new Vector3(.2f, VaultTop, backHalf * 2), F.CandyMint, .02f, true);
-            B(vx - housingBack + .01f, VaultTop * .5f + .03f, vz, new Vector3(.02f, VaultTop, backHalf * 2), F.Teal, .005f);
-            B(vx - housingBack + .03f, VaultTop * .5f + .1f, vz, new Vector3(.04f, VaultTop - .4f, .04f), F.Glow, .01f);
-            Corner(-housingBack + housingCorner, backHalf, 90, .03f, VaultTop, housingCorner + .2f, .2f, F.CandyMint, true);
-            Corner(-housingBack + housingCorner, -backHalf, 180, .03f, VaultTop, housingCorner + .2f, .2f, F.CandyMint, true);
-            Corner(-housingBack + housingCorner, backHalf, 90, .03f, VaultTop, housingCorner + .01f, .02f, F.Teal, false);
-            Corner(-housingBack + housingCorner, -backHalf, 180, .03f, VaultTop, housingCorner + .01f, .02f, F.Teal, false);
-            // Roof: from the wall line round the back, so nothing pokes into the shop and no sky shows.
-            float roofBack = housingBack + .2f, roofCorner = housingCorner + .2f, roofHalf = VaultAlong + .2f;
-            B(vx + (wallLine - roofBack + roofCorner) * .5f, VaultTop + .11f, vz, new Vector3(wallLine + roofBack - roofCorner, .16f, roofHalf * 2), F.CandyMint, .02f, true);
-            B(vx - roofBack + roofCorner * .5f, VaultTop + .11f, vz, new Vector3(roofCorner, .16f, (roofHalf - roofCorner) * 2), F.CandyMint, .02f, true);
-            Corner(-roofBack + roofCorner, roofHalf - roofCorner, 90, VaultTop + .03f, .16f, roofCorner, 0, F.CandyMint, true);
-            Corner(-roofBack + roofCorner, -(roofHalf - roofCorner), 180, VaultTop + .03f, .16f, roofCorner, 0, F.CandyMint, true);
-            B(vx + (wallLine - housingBack + housingCorner) * .5f, VaultTop + .025f, vz, new Vector3(sideLength, .01f, VaultAlong * 2), F.CandyGrape, .002f);
-            // Inside the shop: a purple frame around the opening with the HERO SUITS header on top.
-            B(-hw + .26f, (VaultTop + H) * .5f, vz, new Vector3(.06f, H - VaultTop, VaultOpening * 2 + .3f), F.CandyGrape, .03f);
-            B(-hw + .3f, VaultTop + .03f, vz, new Vector3(.04f, .04f, VaultOpening * 2), F.Glow, .01f);
-            foreach (float e in new[] { -1f, 1f })
-            {
-                B(-hw + .3f, VaultTop * .5f, vz + e * (VaultOpening + .08f), new Vector3(.14f, VaultTop, .16f), F.CandyGrape, .03f, true);
-                B(-hw + .38f, VaultTop * .5f, vz + e * VaultOpening, new Vector3(.03f, VaultTop - .2f, .03f), F.Glow, .01f);
-            }
-            Sign("HERO SUITS", P(-hw + .3f, (VaultTop + H) * .5f, vz), .03f, cream, new Vector3(0, yaw - 90, 0));
-            Accent("Hero suit vault", P(-hw + 1.6f, 2.7f, vz), new Color(.75f, .85f, 1f), 1.8f, 5f);
-            Accent("Hero suit housing", P(vx - 1.2f, 2.3f, vz), new Color(.6f, .8f, 1f), 1.2f, 4.5f);
-
-            // The moving pods. Each pod is its own object; MarinaPodTrack slides them around the loop.
-            var loop = new GameObject("Hero suit vault loop").transform;
-            loop.SetParent(visual, false);
-            loop.localPosition = P(vx, .15f, vz);
-            loop.localRotation = q;
-            var track = loop.gameObject.AddComponent<MarinaPodTrack>();
-            track.Setup(trackDeep, trackAlong, trackCorner, .22f, VaultCentre - .5f, VaultCentre + .5f);
-            for (int i = 0; i < suitLooks.Length; i++)
-            {
-                var pod = new GameObject("Suit pod " + (i + 1)).transform;
-                pod.SetParent(loop, false);
-                var podMesh = new MarinaMesh();
-                podMesh.Disk(Vector3.up * .0f, podRadius + .04f, .08f, F.Ivory, false, 28);
-                podMesh.ArcSlab(Vector3.up * .08f, Vector2.one * podRadius, Vector2.one * (podRadius + .03f), .015f, 0, 360, F.Glow, false, 28);
-                podMesh.Box(new Vector3(0, 1.05f, -(podRadius - .02f)), new Vector3(.62f, 1.95f, .04f), i % 2 == 0 ? F.Teal : F.CandyGrape, .02f);
-                podMesh.Tube(new[] { Vector3.up * .08f, Vector3.up * podHeight }, podRadius + .02f, F.Glass, 24);
-                podMesh.ArcSlab(Vector3.up * (podHeight - .04f), Vector2.one * (podRadius - .05f), Vector2.one * (podRadius + .05f), .05f, 0, 360, F.Brass, false, 28);
-                podMesh.Disk(Vector3.up * (podHeight - .05f), podRadius - .05f, .02f, F.Glow, false, 24);
-                podMesh.Flush(pod, 0);
-                track.Add(pod, podMesh);
-            }
-            track.Place(0);
-            FogMachine(P(-hw + .55f, .12f, vz), q, new Vector3(1.2f, .02f, VaultOpening * 1.7f));
-            foreach (Transform pod in loop)
-            {
-                int i = pod.GetSiblingIndex();
-                Mannequins.Create(pod, pod.TransformPoint(Vector3.up * .08f), pod.rotation, suitLooks[i], suitColors[i], MannequinPose.Display);
-            }
+            HeroVault(floor, yaw, true);
 
             // ---------- Right wall: apparel and hats ----------
             float rx = hw - .45f;
@@ -548,6 +436,130 @@ namespace DeadlyJenga.CandyArt.Marina
                 B(x + facing * .07f, y - .27f, z, new Vector3(.02f, .04f, length - .2f), F.Glow, .005f);
                 Sign(label, P(x + facing * .07f, y, z), .02f, cream, new Vector3(0, yaw - 90 * facing, 0));
             }
+        }
+
+        void HeroVault(Vector3 floor, float yaw, bool buildHeader)
+        {
+            var q = Quaternion.Euler(0, yaw, 0);
+            const float hw = ShopWidth * .5f, H = ShopWall;
+            var cream = new Color(.95f, .88f, .69f);
+            Vector3 P(float x, float y, float z) => floor + q * new Vector3(x, y, z);
+            void B(float x, float y, float z, Vector3 size, F finish, float bevel, bool solid = false)
+                => mesh.Box(P(x, y, z), size, finish, bevel, solid, q);
+
+            // ---------- Left wall: the hero suit vault ----------
+            // Fourteen lit glass pods, each holding a player in a different skin, glide around a rounded-
+            // rectangle loop. Its flat front runs along just inside the shop, so suits slide past in a row;
+            // the long sides and back run deep into a housing outside, so new suits keep coming into view.
+            float vx = -hw + .12f - VaultCentre, vz = VaultZ;
+            float trackAlong = 1.9f, trackDeep = 3.0f, trackCorner = .9f, podRadius = .38f, podHeight = 2.05f;
+            // A rounded rectangle centred on the loop, in shop axes: x from -back to +front, z within +-half,
+            // corners of radius r. Filled (ring = 0) or just a wall of that thickness (ring > 0).
+            void RoundRect(float y, float height, float half, float front, float back, float r, F finish, bool solid, float ring = 0)
+            {
+                float fx = front - r, bx = -back + r, hz = half - r;
+                if (ring <= 0)
+                {
+                    B(vx + (fx + bx) * .5f, y + height * .5f, vz, new Vector3(fx - bx, height, half * 2), finish, .01f, solid);
+                    B(vx + (front + fx) * .5f, y + height * .5f, vz, new Vector3(front - fx, height, hz * 2), finish, .01f, solid);
+                    B(vx + (bx - back) * .5f, y + height * .5f, vz, new Vector3(bx + back, height, hz * 2), finish, .01f, solid);
+                }
+                else
+                {
+                    foreach (float e in new[] { -1f, 1f }) B(vx + (fx + bx) * .5f, y + height * .5f, vz + e * (half - ring * .5f), new Vector3(fx - bx, height, ring), finish, .01f, solid);
+                    B(vx + front - ring * .5f, y + height * .5f, vz, new Vector3(ring, height, hz * 2), finish, .01f, solid);
+                    B(vx - back + ring * .5f, y + height * .5f, vz, new Vector3(ring, height, hz * 2), finish, .01f, solid);
+                }
+                Corner(fx, hz, 0, y, height, r, ring, finish, solid);
+                Corner(bx, hz, 90, y, height, r, ring, finish, solid);
+                Corner(bx, -hz, 180, y, height, r, ring, finish, solid);
+                Corner(fx, -hz, 270, y, height, r, ring, finish, solid);
+            }
+            // A quarter-round corner at (x, z) from the loop's centre, sweeping 90 degrees from the local
+            // direction "from" (0 = +x, 90 = +z). ArcSlab angles are in lobby axes, so turn them by the shop's yaw.
+            void Corner(float x, float z, float from, float y, float height, float r, float ring, F finish, bool solid)
+            {
+                Vector3 Dir(float deg) => q * new Vector3(Mathf.Cos(deg * Mathf.Deg2Rad), 0, Mathf.Sin(deg * Mathf.Deg2Rad));
+                float a0 = Mathf.Atan2(Dir(from).x, Dir(from).z) * Mathf.Rad2Deg;
+                float a1 = a0 + Mathf.DeltaAngle(a0, Mathf.Atan2(Dir(from + 90).x, Dir(from + 90).z) * Mathf.Rad2Deg);
+                mesh.ArcSlab(P(vx + x, y, vz + z), Vector2.one * (ring > 0 ? r - ring : .01f), Vector2.one * r, height, Mathf.Min(a0, a1), Mathf.Max(a0, a1), finish, solid, 12);
+            }
+            float wallLine = VaultCentre, housingBack = trackDeep + .55f, housingCorner = trackCorner + .55f;
+            // Floor under the whole loop, with a glowing rim.
+            RoundRect(.03f, .12f, VaultAlong, trackDeep + .5f, housingBack, housingCorner, F.Ivory, true);
+            RoundRect(.15f, .02f, VaultAlong - .04f, trackDeep + .46f, housingBack - .04f, housingCorner - .04f, F.Glow, false, .06f);
+            // The dark core the pods circle around, and a brass canopy over the loop.
+            RoundRect(.15f, 2.15f, trackAlong - .5f, trackDeep - .5f, trackDeep - .5f, Mathf.Max(.2f, trackCorner - .5f), F.CandyGrape, false);
+            RoundRect(2.3f, .08f, trackAlong + .5f, trackDeep + .5f, trackDeep + .5f, trackCorner + .5f, F.Brass, false);
+            RoundRect(2.28f, .02f, trackAlong + .5f, trackDeep + .5f, trackDeep + .5f, trackCorner + .5f, F.Glow, false, .05f);
+            // The housing outside: mint walls with a teal, glow-striped inside, from the wall line round the back.
+            float sideLength = wallLine + housingBack - housingCorner;
+            foreach (float e in new[] { -1f, 1f })
+            {
+                B(vx + (wallLine - housingBack + housingCorner) * .5f, VaultTop * .5f + .03f, vz + e * (VaultAlong + .1f), new Vector3(sideLength, VaultTop, .2f), F.CandyMint, .02f, true);
+                B(vx + (wallLine - housingBack + housingCorner) * .5f, VaultTop * .5f + .03f, vz + e * (VaultAlong - .01f), new Vector3(sideLength, VaultTop, .02f), F.Teal, .005f);
+                for (int i = 0; i < 3; i++)
+                    B(vx + wallLine - .9f - i * 1.6f, VaultTop * .5f + .1f, vz + e * (VaultAlong - .03f), new Vector3(.04f, VaultTop - .4f, .04f), F.Glow, .01f);
+            }
+            float backHalf = VaultAlong - housingCorner;
+            B(vx - housingBack - .1f, VaultTop * .5f + .03f, vz, new Vector3(.2f, VaultTop, backHalf * 2), F.CandyMint, .02f, true);
+            B(vx - housingBack + .01f, VaultTop * .5f + .03f, vz, new Vector3(.02f, VaultTop, backHalf * 2), F.Teal, .005f);
+            B(vx - housingBack + .03f, VaultTop * .5f + .1f, vz, new Vector3(.04f, VaultTop - .4f, .04f), F.Glow, .01f);
+            Corner(-housingBack + housingCorner, backHalf, 90, .03f, VaultTop, housingCorner + .2f, .2f, F.CandyMint, true);
+            Corner(-housingBack + housingCorner, -backHalf, 180, .03f, VaultTop, housingCorner + .2f, .2f, F.CandyMint, true);
+            Corner(-housingBack + housingCorner, backHalf, 90, .03f, VaultTop, housingCorner + .01f, .02f, F.Teal, false);
+            Corner(-housingBack + housingCorner, -backHalf, 180, .03f, VaultTop, housingCorner + .01f, .02f, F.Teal, false);
+            // Roof: from the wall line round the back, so nothing pokes into the shop and no sky shows.
+            float roofBack = housingBack + .2f, roofCorner = housingCorner + .2f, roofHalf = VaultAlong + .2f;
+            B(vx + (wallLine - roofBack + roofCorner) * .5f, VaultTop + .11f, vz, new Vector3(wallLine + roofBack - roofCorner, .16f, roofHalf * 2), F.CandyMint, .02f, true);
+            B(vx - roofBack + roofCorner * .5f, VaultTop + .11f, vz, new Vector3(roofCorner, .16f, (roofHalf - roofCorner) * 2), F.CandyMint, .02f, true);
+            Corner(-roofBack + roofCorner, roofHalf - roofCorner, 90, VaultTop + .03f, .16f, roofCorner, 0, F.CandyMint, true);
+            Corner(-roofBack + roofCorner, -(roofHalf - roofCorner), 180, VaultTop + .03f, .16f, roofCorner, 0, F.CandyMint, true);
+            B(vx + (wallLine - housingBack + housingCorner) * .5f, VaultTop + .025f, vz, new Vector3(sideLength, .01f, VaultAlong * 2), F.CandyGrape, .002f);
+            if (buildHeader)
+            {
+                // Inside the shop: a purple frame around the opening with the HERO SUITS header on top.
+                B(-hw + .26f, (VaultTop + H) * .5f, vz, new Vector3(.06f, H - VaultTop, VaultOpening * 2 + .3f), F.CandyGrape, .03f);
+                B(-hw + .3f, VaultTop + .03f, vz, new Vector3(.04f, .04f, VaultOpening * 2), F.Glow, .01f);
+                foreach (float e in new[] { -1f, 1f })
+                {
+                    B(-hw + .3f, VaultTop * .5f, vz + e * (VaultOpening + .08f), new Vector3(.14f, VaultTop, .16f), F.CandyGrape, .03f, true);
+                    B(-hw + .38f, VaultTop * .5f, vz + e * VaultOpening, new Vector3(.03f, VaultTop - .2f, .03f), F.Glow, .01f);
+                }
+                Sign("HERO SUITS", P(-hw + .3f, (VaultTop + H) * .5f, vz), .03f, cream, new Vector3(0, yaw - 90, 0));
+            }
+            Accent("Hero suit vault", P(-hw + 1.6f, 2.7f, vz), new Color(.75f, .85f, 1f), 1.8f, 5f);
+            Accent("Hero suit housing", P(vx - 1.2f, 2.3f, vz), new Color(.6f, .8f, 1f), 1.2f, 4.5f);
+
+            // The moving pods. Each pod is its own object; MarinaPodTrack slides them around the loop.
+            var loop = new GameObject("Hero suit vault loop").transform;
+            loop.SetParent(visual, false);
+            loop.localPosition = P(vx, .15f, vz);
+            loop.localRotation = q;
+            var track = loop.gameObject.AddComponent<MarinaPodTrack>();
+            track.Setup(trackDeep, trackAlong, trackCorner, .22f, VaultCentre - .5f, VaultCentre + .5f);
+            for (int i = 0; i < suitLooks.Length; i++)
+            {
+                var pod = new GameObject("Suit pod " + (i + 1)).transform;
+                pod.SetParent(loop, false);
+                var podMesh = new MarinaMesh();
+                podMesh.Disk(Vector3.up * .0f, podRadius + .04f, .08f, F.Ivory, false, 28);
+                podMesh.ArcSlab(Vector3.up * .08f, Vector2.one * podRadius, Vector2.one * (podRadius + .03f), .015f, 0, 360, F.Glow, false, 28);
+                podMesh.Box(new Vector3(0, 1.05f, -(podRadius - .02f)), new Vector3(.62f, 1.95f, .04f), i % 2 == 0 ? F.Teal : F.CandyGrape, .02f);
+                podMesh.Tube(new[] { Vector3.up * .08f, Vector3.up * podHeight }, podRadius + .02f, F.Glass, 24);
+                podMesh.ArcSlab(Vector3.up * (podHeight - .04f), Vector2.one * (podRadius - .05f), Vector2.one * (podRadius + .05f), .05f, 0, 360, F.Brass, false, 28);
+                podMesh.Disk(Vector3.up * (podHeight - .05f), podRadius - .05f, .02f, F.Glow, false, 24);
+                podMesh.Flush(pod, 0);
+                track.Add(pod, podMesh);
+            }
+            track.Place(0);
+            FogMachine(P(-hw + .55f, .12f, vz), q, new Vector3(1.2f, .02f, VaultOpening * 1.7f));
+            foreach (Transform pod in loop)
+            {
+                int i = pod.GetSiblingIndex();
+                Mannequins.Create(pod, pod.TransformPoint(Vector3.up * .08f), pod.rotation, suitLooks[i], suitColors[i], MannequinPose.Display);
+            }
+
         }
 
         // A fog machine: low, slow, soft mist that rolls out along the floor (here, out of the hero suit vault).

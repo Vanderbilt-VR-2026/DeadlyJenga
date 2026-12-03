@@ -37,7 +37,7 @@ namespace DeadlyJenga.CastlePrototype
                 return distance<=.15f*.15f?nearest:0;
             }
         }
-        internal bool UsesMarinaSpawns=>Radius>=30&&PlayerPrefs.GetInt(LegacyLobbyPreference,0)!=1;
+        internal bool UsesMarinaSpawns=>Radius>=30;
         internal int MarinaFloorRevision=>marinaFloorRevision;
         internal void InvalidateMarinaSpawnClearance(){marinaFloorRevision++;nextMarinaArrival=0;}
         static bool MarinaFinite(Vector3 p)=>float.IsFinite(p.x)&&float.IsFinite(p.y)&&float.IsFinite(p.z);

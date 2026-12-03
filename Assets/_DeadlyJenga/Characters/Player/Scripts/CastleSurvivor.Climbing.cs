@@ -393,6 +393,13 @@ namespace DeadlyJenga.CastlePrototype
                 ReleaseClimb("No grip — falling",false);return false;
             }
             climbFaceMissing=0;
+            // Carry smoothed lateral velocity around the edge instead of sending the player
+            // straight out from the new wall while the old world-space velocity decelerates.
+            if(IsVR && !externallyDriven && Vector3.Dot(climbNormal,face.normal)<.9999f)
+            {
+                vrClimbVelocity=Quaternion.FromToRotation(climbNormal,face.normal)*vrClimbVelocity;
+                along=vrClimbVelocity;
+            }
             if(face.collider!=climbCollider)
             {
                 BindClimb(face);climbPointVelocity=PointVelocity();

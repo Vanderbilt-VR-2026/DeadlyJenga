@@ -12,7 +12,7 @@ namespace DeadlyJenga.CandyPlayers
         static Material glaze, tieGlaze;
 
         public static Material Glaze(Material fallback) =>
-            glaze ? glaze : glaze = CreateGlaze("Hard candy hair", new Color(.245f, .113f, .073f), fallback);
+            glaze ? glaze : glaze = CreateGlaze("Hard candy hair", Color.white, fallback);
         public static Material TieGlaze(Material fallback) =>
             tieGlaze ? tieGlaze : tieGlaze = CreateGlaze("Strawberry candy ties", new Color(.70f, .20f, .28f), fallback);
         public static bool IsHairMaterial(Material material) => glaze && material == glaze;

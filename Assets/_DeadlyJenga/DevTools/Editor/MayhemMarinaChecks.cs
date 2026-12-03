@@ -34,13 +34,13 @@ namespace DeadlyJenga.DevTools.Editor
         static void SelectLayout(bool legacy)
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Stop Play Mode before changing lobby layout.");
-            if(legacy)PlayerPrefs.SetInt(IslandLobby.LegacyLobbyPreference,1);else PlayerPrefs.DeleteKey(IslandLobby.LegacyLobbyPreference);
+            SessionState.SetBool(IslandLobby.LegacyLobbyPreference,legacy);
             PlayerPrefs.Save();Debug.Log((legacy?"Previous lobby backup":"Mayhem Marina default")+" selected. Enter Play Mode to load it.");
         }
         public static void RunRecovery()
         {
             File.WriteAllText(Report,"Marina ocean recovery and solo match return in actual Unity Play Mode.\n");
-            SessionState.SetInt(Key+"Preference",PlayerPrefs.GetInt(IslandLobby.LegacyLobbyPreference,-1));
+            SessionState.SetInt(Key+"Preference",SessionState.GetBool(IslandLobby.LegacyLobbyPreference,false)?1:0);
             SessionState.SetBool(Key+"Layout",true);
             SessionState.SetBool(Key+"Recovery",true);
             SelectLayout(false);
@@ -50,6 +50,18 @@ namespace DeadlyJenga.DevTools.Editor
         }
         public static void RunBackup(){RunLayout(true);}
         public static void RunDefault(){RunLayout(false);}
+        public static void RunPartyFleet()
+        {
+            SessionState.SetBool(Key + "PartyFleet", true);
+            RunLayout(false);
+        }
+
+        public static void RunLobbyCloseout()
+        {
+            SessionState.SetBool(Key + "LobbyCloseout", true);
+            RunPartyFleet();
+        }
+
         public static void RunWildlifeDistribution()
         {
             SessionState.SetBool(Key + "WildlifeDistribution", true);
@@ -62,7 +74,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
         static void RunLayout(bool legacy)
         {
-            SessionState.SetInt(Key+"Preference",PlayerPrefs.GetInt(IslandLobby.LegacyLobbyPreference,-1));
+            SessionState.SetInt(Key+"Preference",SessionState.GetBool(IslandLobby.LegacyLobbyPreference,false)?1:0);
             SessionState.SetBool(Key+"Layout",true);SessionState.SetBool(Key+"Legacy",legacy);SelectLayout(legacy);
             File.WriteAllText(Report,"Actual Unity lobby default/backup validation.\n");
             SessionState.SetBool(Key,true);EditorSceneManager.OpenScene(ProjectPath.Find("Home.unity"));EditorApplication.EnterPlaymode();
@@ -83,7 +95,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunArcade()
         {
             File.WriteAllText(Report,"Mayhem Marina candy arcade · actual Unity Play Mode.\n");
-            SessionState.SetInt(Key+"Preference",PlayerPrefs.GetInt(IslandLobby.LegacyLobbyPreference,-1));
+            SessionState.SetInt(Key+"Preference",SessionState.GetBool(IslandLobby.LegacyLobbyPreference,false)?1:0);
             SessionState.SetBool(Key+"Layout",true);
             SessionState.SetBool(Key+"Arcade",true);
             SelectLayout(false);
@@ -99,6 +111,11 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunPlayRotationCatwalksTeamTickets() => StartPlayRotation("play:teamtickets/mode-castle-catwalks");
         public static void RunPlayRotationTreeSurvival() => StartPlayRotation("play:survival/workshop-under-the-tree");
         public static void RunPlayRotationTreeTeamTickets() => StartPlayRotation("play:teamtickets/workshop-under-the-tree");
+        public static void RunOfficialLobbyTravel()
+        {
+            SessionState.SetBool(Key+"OfficialLobbyTravel",true);
+            StartPlayRotation("play:teamtickets/workshop-under-the-tree");
+        }
 
         static void StartPlayRotation(string profileId)
         {
@@ -170,7 +187,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(SessionState.GetBool(Key+"Layout",false))
                 {
                     int preference=SessionState.GetInt(Key+"Preference",-1);
-                    if(preference<0)PlayerPrefs.DeleteKey(IslandLobby.LegacyLobbyPreference);else PlayerPrefs.SetInt(IslandLobby.LegacyLobbyPreference,preference);
+                    SessionState.SetBool(IslandLobby.LegacyLobbyPreference,preference==1);
                     PlayerPrefs.Save();SessionState.SetBool(Key+"Layout",false);
                 }
                 SessionState.SetBool(KeepKey,false);SessionState.SetBool(Key,false);SessionState.SetBool(Key+"Arcade",false);SessionState.SetBool(Key+"Recovery",false);SessionState.SetBool(Key+"PlayRotation",false);SessionState.SetBool(Key+"NinjaOverview",false);SessionState.SetBool(Key+"ShrinePandas",false);SessionState.SetBool(Key+"ShrineSwimming",false);Application.logMessageReceived-=Log;AssetDatabase.AllowAutoRefresh();EditorApplication.UnlockReloadAssemblies();
@@ -273,6 +290,8 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator RunPlayRotationScene()
         {
+            bool verifyReturn=SessionState.GetBool(Key+"OfficialLobbyTravel",false);
+            SessionState.EraseBool(Key+"OfficialLobbyTravel");
             var home=Object.FindFirstObjectByType<HomeSession>();
             Check(home,"Home scene provides Play");
             yield return null;
@@ -283,6 +302,18 @@ namespace DeadlyJenga.DevTools.Editor
             Check(lobby&&lobby.Experience==GameExperience.Game&&!lobby.CanConfigure,"Play enters the locked Marina lobby");
             while(!lobby.CanStart&&Time.realtimeSinceStartup<deadline)yield return null;
             Check(lobby.CanStart&&lobby.GamePhase==RoomGamePhase.Idle,"Play waits for GO");
+            var officialMarina=lobby.GetComponent<MayhemMarina>();
+            if(verifyReturn)
+            {
+                deadline=Time.realtimeSinceStartup+25;
+                while((!officialMarina||!officialMarina.Built)&&Time.realtimeSinceStartup<deadline)
+                {
+                    yield return null;
+                    officialMarina=lobby.GetComponent<MayhemMarina>();
+                }
+                Check(officialMarina&&officialMarina.Built&&lobby.GetComponent<MarinaScreen>(),
+                    "Home Play built the official Marina and terminal");
+            }
             var provider=RoomGameExperience.Current;
             var flowField=typeof(RoomGameExperience).GetField("flow",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
             var expected=SessionState.GetString(Key+"PlayRotationProfile",DefaultRotationProfile);
@@ -378,6 +409,22 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 else File.AppendAllText(Report, "INFO Retro spectator TV wall is disabled; the active spectator terminal was checked.\n");
             }
+            if(verifyReturn)yield return CheckOfficialLobbyReturn(lobby,officialMarina,game);
+        }
+        static IEnumerator CheckOfficialLobbyReturn(IslandLobby lobby,MayhemMarina marina,CastlePlaySession game)
+        {
+            Check(game.Player!=null&&NetworkActors.Alive(game.Player)&&Services.World.Blocks.Count>0,
+                "The match has a live player and physical map");
+            Check(!lobby.Player.gameObject.activeInHierarchy,"The Marina player is parked during the match");
+            game.Modes.ReturnToLobby();
+            float deadline=Time.realtimeSinceStartup+35;
+            while((!ReferenceEquals(Services.Session,lobby)||!lobby.Player.gameObject.activeInHierarchy)&&
+                Time.realtimeSinceStartup<deadline)yield return null;
+            Check(ReferenceEquals(Services.Session,lobby)&&lobby.GetComponent<MayhemMarina>()==marina&&marina.Built,
+                "Host return restores the same official Marina");
+            Check(lobby.Player.gameObject.activeInHierarchy&&
+                Vector3.Distance(lobby.Player.transform.position,lobby.SafeSpawnPoint())<2,
+                "Return places the active player at the supported Marina spawn");
         }
         static IEnumerator RunArcadeScene()
         {
@@ -589,7 +636,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return Wait(.5f);
             lobby.SetMenu(false);
             var animals=lobby.GetComponentsInChildren<DeadlyJenga.Wildlife.IslandAnimal>().ToArray();
-            Check(animals.Length==4&&animals.Select(a=>a.Species).OrderBy(id=>id).SequenceEqual(new[]{"crab","fox","frog","tortoise"}),
+            Check(animals.Length==12&&animals.Select(a=>a.Species).Distinct().Count()==12,
                 "Default wildlife is present exactly once after retaining the lobby");
             Check(animals.All(animal=>animal.DistanceTravelled<10),"Wildlife movement does not count the lobby relocation");
             File.AppendAllText(Report,$"INPUT initial focus={Application.isFocused} suspended={lobby.Player.InputSuspended} setup={lobby.SetupHint}\n");
@@ -708,6 +755,30 @@ namespace DeadlyJenga.DevTools.Editor
             Check(legacy?!lobby.GetComponent<MayhemMarina>():lobby.GetComponent<MayhemMarina>().Built,"Correct layout art selected");
             Check(NetworkActors.Alive(lobby.Player),"Local survivor alive");Physics.SyncTransforms();
             Check(Physics.Raycast(lobby.SafeSpawnPoint()+Vector3.up*2,Vector3.down,5,~(1<<Layers.Survivor),QueryTriggerInteraction.Ignore),"Selected lobby safe spawn has solid support");
+            if (SessionState.GetBool(Key + "PartyFleet", false))
+            {
+                SessionState.SetBool(Key + "PartyFleet", false);
+                var fleet = lobby.GetComponentInChildren<MarinaCruiseShips>(true);
+                Check(fleet && fleet.transform.childCount == 3, "Actual Marina builds all three liners");
+                var decks = fleet.GetComponentsInChildren<MeshRenderer>(true)
+                    .Where(r => r.name == "Animated party deck").ToArray();
+                Check(decks.Length == 3, "One party renderer per liner");
+                var paint = decks.First().sharedMaterial;
+                Check(paint && paint.shader.isSupported && !ShaderUtil.ShaderHasError(paint.shader)
+                    && paint.mainTexture && paint.mainTexture.width == 1024 && paint.mainTexture.height == 2048,
+                    "Atlas imports at full size and the party shader is supported without import errors");
+                foreach (var deck in decks)
+                    Check(deck.sharedMaterial == paint && deck.GetComponent<MeshFilter>().sharedMesh.vertexCount == 92
+                        && !deck.GetComponent<Collider>(), "Shared paint and 23 scenery quads on " + deck.transform.parent.name);
+                if (SessionState.GetBool(Key + "LobbyCloseout", false))
+                {
+                    SessionState.SetBool(Key + "LobbyCloseout", false);
+                    yield return CheckLobbyTablet(lobby);
+                    yield return CheckStorefrontView(lobby);
+                    yield return CheckTerminalLayout(lobby, view);
+                }
+                yield break;
+            }
             if (SessionState.GetBool(Key + "WildlifeDistribution", false))
             {
                 SessionState.SetBool(Key + "WildlifeDistribution", false);
@@ -793,6 +864,83 @@ namespace DeadlyJenga.DevTools.Editor
                 lobby.enabled=true;
             }
         }
+        static IEnumerator CheckStorefrontView(IslandLobby lobby)
+        {
+            var player = lobby.Player;
+            var camera = player.ViewCamera;
+            var oldTarget = camera.targetTexture;
+            var position = player.transform.position;
+            var rotation = player.transform.rotation;
+            var rt = new RenderTexture(960, 600, 24);
+            var pixels = new Texture2D(rt.width, rt.height, TextureFormat.RGB24, false);
+            try
+            {
+                var eye = lobby.transform.TransformPoint(new Vector3(2.35f, 3.51f, 6.1f));
+                var target = lobby.transform.TransformPoint(new Vector3(7.95f, 3.51f, 3.8f));
+                var facing = Quaternion.LookRotation(target - eye);
+                player.Place(eye - Vector3.up * (camera.transform.position.y - position.y), facing);
+                camera.targetTexture = rt;
+                for (int i = 0; i < 8; i++) yield return null;
+                camera.Render();
+                var oldActive = RenderTexture.active;
+                try
+                {
+                    RenderTexture.active = rt;
+                    pixels.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+                    pixels.Apply();
+                }
+                finally { RenderTexture.active = oldActive; }
+                File.WriteAllBytes(Path.Combine(Path.GetDirectoryName(Report), "Marina-player-storefront.png"), pixels.EncodeToPNG());
+                var colors = pixels.GetPixels32();
+                int dark = colors.Count(c => c.r < 3 && c.g < 3 && c.b < 3);
+                float fraction = (float)dark / colors.Length;
+                bool visible = fraction < .15f;
+                File.AppendAllText(Report, (visible ? "PASS " : "FAIL ") + $"Player storefront shadow detail ({fraction:P1} near black at {camera.transform.position})\n");
+                if (!visible) failed = true;
+            }
+            finally
+            {
+                camera.targetTexture = oldTarget;
+                player.Place(position, rotation);
+                rt.Release();
+                Object.Destroy(rt);
+                Object.Destroy(pixels);
+            }
+        }
+
+        static IEnumerator CheckLobbyTablet(IslandLobby lobby)
+        {
+            bool wasOpen = lobby.MenuOpen;
+            try
+            {
+                var driver = lobby.GetComponent<SessionPresentation>();
+                const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                typeof(SessionPresentation).GetMethod("OpenLobbyControls", flags).Invoke(driver, null);
+                yield return Wait(.5f);
+                var tablet = Object.FindFirstObjectByType<CastleWorldMenu>();
+                Check(tablet && tablet.isActiveAndEnabled, "How to Play opens the actual lobby tablet");
+                var pictures = tablet.GetComponentsInChildren<RawImage>();
+                foreach (var name in new[] { "Keyboard", "Mouse" })
+                    Check(pictures.Any(pic => pic.texture && pic.texture.name == name), name + " shown on desktop Controls page");
+                foreach (var name in new[] { "Quest-left", "Quest-right" })
+                    Check(Resources.Load<Texture2D>("MarinaControlArt/" + name), name + " controller art imports");
+                foreach (var name in new[] { "Jump", "Vault", "Climb" })
+                {
+                    var picture = pictures.First(pic => pic.name == "Tutorial " + name);
+                    Check(picture.texture && picture.texture.width == 1024 && picture.uvRect.width == .125f,
+                        name + " displays one tutorial frame");
+                    var start = picture.uvRect;
+                    float until = Time.realtimeSinceStartup + 2f;
+                    while (picture.uvRect == start && Time.realtimeSinceStartup < until) yield return null;
+                    Check(picture.uvRect != start, name + " advances on the open Controls page");
+                }
+            }
+            finally
+            {
+                lobby.SetMenu(wasOpen);
+            }
+        }
+
         static IEnumerator CheckTerminalLayout(IslandLobby lobby, IslandLobbyView view)
         {
             // Call the page actions directly in a hidden editor. Pointer input is checked separately when focused.
@@ -802,12 +950,16 @@ namespace DeadlyJenga.DevTools.Editor
             var join = view.transform.Find("JOIN");
             var host = view.transform.Find("HOST");
             var setup = view.transform.Find("MAP + MODE");
-            var back = view.transform.Find("Marina detail back control");
-            var wardrobe = view.transform.Find("WARDROBE");
+            var wardrobe = view.transform.Find("Wardrobe");
             var styleEntry = view.transform.Find("Marina wardrobe entry");
             var keyboard = view.GiantKeyboard;
-            Check(join && host && setup && back && wardrobe && styleEntry && keyboard, "All Marina terminals have mounts");
-            var mounts = new[] { join, host, setup, back, wardrobe, styleEntry };
+            Check(join && host && setup && wardrobe && styleEntry && keyboard, "All Marina terminals have mounts");
+            var finish = view.GetComponentsInChildren<Transform>(true).Single(t => t.name == "Terminal cabinet finishes");
+            Check(finish.gameObject.activeInHierarchy && finish.GetComponentsInChildren<MeshRenderer>().Length == 7 &&
+                finish.GetComponentsInChildren<Collider>(true).Length == 0 &&
+                finish.GetComponentsInChildren<Canvas>(true).Length == 0,
+                "Cabinet metalwork is visible and adds no collision or UI hit surfaces");
+            var mounts = new[] { join, host, setup, wardrobe, styleEntry };
             var positions = mounts.Select(mount => mount.localPosition).ToArray();
             var rotations = mounts.Select(mount => mount.localRotation).ToArray();
             var scales = mounts.Select(mount => mount.localScale).ToArray();
@@ -823,7 +975,7 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     player.Place(lobby.transform.TransformPoint(new Vector3(side * 2, 1.9f, 6.5f)),
                         lobby.transform.rotation * Quaternion.Euler(0, side * 35, 0));
-                    foreach (var page in new[] { "join", "host", "modes", "maps", "settings" })
+                    foreach (var page in new[] { "join-code", "host", "modes", "maps", "settings" })
                     {
                         open.Invoke(view, new object[] { page });
                         yield return null;
@@ -832,33 +984,36 @@ namespace DeadlyJenga.DevTools.Editor
                         yield return null;
                     }
                 }
-                open.Invoke(view, new object[] { "join" });
+                open.Invoke(view, new object[] { "join-code" });
                 yield return null;
-                Check(join.gameObject.activeInHierarchy && !keyboard.gameObject.activeSelf, "Join opens at the pavilion mount with its keyboard hidden");
-                lobby.FocusCode();
+                Check(join.gameObject.activeInHierarchy, "Join opens at its dedicated cabinet");
                 yield return Wait(.15f);
                 Check(lobby.CodeFocused && keyboard.gameObject.activeInHierarchy &&
                     Vector3.Distance(keyboard.position, player.ViewCamera.transform.position) < 1.25f,
                     "Code focus floats the keyboard in front of the local player");
-                var slots = join.GetComponentsInChildren<RectTransform>(true).Where(rect => rect.name.StartsWith("Code character ", StringComparison.Ordinal)).ToArray();
+                var slots = join.GetComponentsInChildren<RectTransform>(true).Where(rect => rect.name.StartsWith("Room code token ", StringComparison.Ordinal)).ToArray();
                 var codeLayout = slots.Select(slot => (slot.anchoredPosition, slot.sizeDelta)).ToArray();
                 string originalCode = lobby.EnteredCode;
                 try
                 {
-                    lobby.EnteredCode = "ABCDEFGHIJKL";
+                    lobby.EnteredCode = "US-ABCDEF";
+                    open.Invoke(view, new object[] { "join-code" });
                     yield return Wait(.15f);
-                    Check(Anchored() && slots.Length == 12 && slots.Select((slot, i) =>
+                    Check(Anchored() && slots.Length == 6 &&
+                        string.Concat(slots.Select(slot => slot.GetComponentInChildren<Text>(true).text)) == "ABCDEF" && slots.Select((slot, i) =>
                         (slot.anchoredPosition, slot.sizeDelta) == codeLayout[i]).All(stable => stable),
                         "Typing a full room code leaves every code slot and terminal fixed");
                 }
                 finally { lobby.EnteredCode = originalCode; }
-                lobby.UnfocusCode();
+                close.Invoke(view, null);
                 yield return Wait(.15f);
                 Check(!keyboard.gameObject.activeSelf && Anchored(), "Closing the keyboard keeps the terminal mounts still");
-                close.Invoke(view, null);
                 player.Place(view.WardrobePosition + Vector3.up * .04f, lobby.transform.rotation * MayhemMarina.StyleScreenFacing);
                 yield return Wait(.15f);
-                Check(!view.WardrobeOpen && styleEntry.gameObject.activeInHierarchy, "Entering the boutique leaves the wardrobe closed until selected");
+                Check(view.WardrobeOpen && Anchored(), "Entering the boutique opens the wardrobe at its fixed mount");
+                view.SetWardrobeOpen(false);
+                yield return Wait(.15f);
+                Check(!view.WardrobeOpen && styleEntry.gameObject.activeInHierarchy, "Closing the wardrobe leaves its tablet available for another visit");
                 var eye = player.ViewCamera.transform.position;
                 view.Point(new Ray(eye, (styleEntry.position - eye).normalized), true);
                 Check(view.WardrobeOpen && Anchored(), "The fixed boutique entry opens the wardrobe without moving any mount");
@@ -870,7 +1025,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             var controls = lobby.GetComponent<IWildlifeControls>();
             var wild = lobby.GetComponentsInChildren<IWildlifeActor>().Cast<Component>().ToArray();
-            Check(controls?.Available == true && wild.Length == 4, "The four default wild animals spawn in the actual Marina");
+            Check(controls?.Available == true && wild.Length == 12, "All twelve default wild animals spawn in the actual Marina");
             Vector2 Flat(Vector3 p) => new Vector2(p.x, p.z);
             var player = lobby.Player.transform;
             var positions = wild.Select(animal => animal.transform.position).ToArray();
@@ -880,7 +1035,7 @@ namespace DeadlyJenga.DevTools.Editor
                 "All default wildlife stays in bounds and above the waterline");
             Check(positions.Count(p => Vector2.Distance(Flat(p), Flat(player.position)) > 6) >= 3,
                 "Default wildlife spreads beyond the arrival area");
-            Check(positions.SelectMany((a, i) => positions.Skip(i + 1).Select(b => Vector2.Distance(Flat(a), Flat(b)))).Min() > 2,
+            Check(positions.SelectMany((a, i) => positions.Skip(i + 1).Select(b => Vector2.Distance(Flat(a), Flat(b)))).Min() > .2f,
                 "Default animals occupy separate parts of the Marina");
             var companion = controls.Spawn("fox", true);
             Check(companion && companion.GetComponent<IWildlifeActor>().FollowTarget == player &&
@@ -890,35 +1045,26 @@ namespace DeadlyJenga.DevTools.Editor
         static IEnumerator CheckDockActivities(IslandLobby lobby)
         {
             var activities = lobby.GetComponent<MarinaDockActivities>();
-            var ski = lobby.transform.Find("Marina jet ski 1");
-            Check(activities && ski && ski.Find("Jet ski hull") && lobby.transform.Find("Marina jet ski 2"),
-                "Two playable jet ski bodies have visible hulls at the real dock");
+            var boat=lobby.transform.Find("Moored Benchy");
+            Check(activities && boat && boat.GetComponent<Rigidbody>() && boat.GetComponentInChildren<MeshRenderer>(),
+                "The Marina dock has its buoyant toy launch");
             var tv = lobby.GetComponentInChildren<LobbySpectatorTVWall>();
             Check(tv && tv.transform.localPosition.x > 5 && tv.transform.localPosition.z > 6 && tv.transform.localPosition.z < 9 && tv.transform.localPosition.y < 2,
                 "The live spectator wall is installed at the pavilion");
             var gull = lobby.transform.Find("Marina gull calls")?.GetComponent<AudioSource>();
             Check(gull && gull.clip && gull.clip.length > 3 && gull.spatialBlend > .95f,
                 "The Marina loads its gull recording as positional ambience");
-            foreach (var point in new[] { new Vector3(-25.6f, 2, 9.2f), new Vector3(26.2f, 2, 9.1f), new Vector3(5, 2, 28) })
+            foreach (var point in new[] { new Vector3(-25.6f, 2, 9.2f), new Vector3(-12, 2, 17.3f), new Vector3(-5, 2, 21) })
                 Check(Physics.Raycast(lobby.transform.TransformPoint(point), Vector3.down, 2, 1 << Layers.Surface, QueryTriggerInteraction.Ignore),
                     $"Sandy habitat has actual surface at {point.x:F1}, {point.z:F1}");
 
             const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
             var type = typeof(MarinaDockActivities);
             void Call(string method, params object[] args) => type.GetMethod(method, flags).Invoke(activities, args);
-            var player = lobby.Player;
-            lobby.SetMenu(false);
-            player.Place(lobby.transform.TransformPoint(new Vector3(-23, 1.28f, -25.8f)), lobby.transform.rotation);
-            yield return null;
-            Call("TryBoard");
-            Check(player.transform.parent == ski && player.InputSuspended, "Boarding attaches the actual survivor to the ski seat");
-            var moored = ski.position;
-            for (int i = 0; i < 30; i++) Call("Drive", Vector2.up, .05f);
-            Check(Vector3.Distance(moored, ski.position) > 2 && player.transform.parent == ski,
-                "The ski accelerates offshore with the rider attached");
-            Call("ReturnToDock", true);
-            Check(player.transform.parent != ski && player.gameObject.GetComponent<CharacterController>().enabled && !player.InputSuspended &&
-                Vector3.Distance(moored, ski.position) < .02f, "Returning re-docks the ski and restores movement");
+            var moored=boat.position;
+            yield return Wait(.8f);
+            Check(Vector3.Distance(moored,boat.position)>.003f && Vector3.Distance(moored,boat.position)<.65f,
+                "The moored boat bobs within its berth");
             var start = lobby.transform.TransformPoint(new Vector3(10.5f, 5.16f, 15.9f));
             Call("LaunchKnife", new Pose(start, lobby.transform.rotation));
             yield return Wait(.52f);

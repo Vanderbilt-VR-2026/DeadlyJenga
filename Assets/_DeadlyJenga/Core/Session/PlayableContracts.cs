@@ -21,6 +21,17 @@ namespace DeadlyJenga.Core
         IThirdPersonInspection ThirdPerson { get; }          // look at your own character from outside; null if not offered
     }
 
+    public interface ISprintState
+    {
+        bool Sprinting { get; }
+    }
+
+    // Which hand owns each controller after the local motor resolves hybrid tracking.
+    public interface IXrControllerLayout
+    {
+        bool UsesController(bool left);
+    }
+
     // Stand still and look at your own character from outside. The character owns the state; Presentation draws the view.
     public interface IThirdPersonInspection
     {
@@ -34,6 +45,11 @@ namespace DeadlyJenga.Core
     {
         Vector3 GetOffset(bool left);
         void SetOffset(bool left, Vector3 degrees);
+    }
+
+    public interface IVrClimbModeSettings
+    {
+        bool UseArClimb { get; set; }
     }
 
     public interface IVrClimbTuning

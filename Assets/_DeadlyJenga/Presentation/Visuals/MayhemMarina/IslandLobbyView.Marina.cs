@@ -12,6 +12,7 @@ namespace DeadlyJenga.CastlePrototype
     {
         MayhemMarina marina;
         MarinaScreen marinaScreen;
+        CandyBenchyFleet dockBoat;
         RectTransform marinaBack,marinaMirror,marinaStylePrompt;
         Texture2D marinaMaskTexture;
         Sprite marinaMaskSprite;
@@ -60,6 +61,15 @@ namespace DeadlyJenga.CastlePrototype
             Add(marinaStylePrompt, "marina-open-style", () => "OPEN WARDROBE", 0, () => OpenMarinaDetail("style"), () => true, 0, 780, 140);
             GameEvents.Emoted += MarinaActivityArt;
             BuildMarinaMirror();CloseMarinaDetail();
+            fittingSign = new GameObject("Wardrobe hologram", typeof(RectTransform), typeof(Canvas));
+            var sign = (RectTransform)fittingSign.transform;
+            sign.SetParent(marina.transform, false);
+            sign.SetLocalPositionAndRotation(MayhemMarina.Wardrobe + Vector3.up * 2.35f, Quaternion.Euler(0,90,0));
+            sign.localScale = Vector3.one * .0026f;
+            fittingSign.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+            var title = Label(sign, "Customize Character", 0, 32, 420, 64);
+            title.color = new Color(.47f,1f,.92f);
+            title.gameObject.AddComponent<Outline>().effectColor = new Color(.02f,.16f,.2f,.95f);
             TerminalUiStyle.Apply(joinStation);
             TerminalUiStyle.Apply(hostStation);
             TerminalUiStyle.Apply(setupStation);
@@ -624,11 +634,11 @@ namespace DeadlyJenga.CastlePrototype
         }
         void BuildMarinaMirror()
         {
-            var go=new GameObject("Marina live wardrobe mirror",typeof(RectTransform),typeof(Canvas),typeof(Image),typeof(Mask));go.transform.SetParent(transform,false);marinaMirror=go.GetComponent<RectTransform>();marinaMirror.SetLocalPositionAndRotation(MayhemMarina.StyleMirror,MayhemMarina.StyleMirrorFacing);marinaMirror.localScale=Vector3.one*.01f;marinaMirror.sizeDelta=new Vector2(247,348);go.GetComponent<Canvas>().renderMode=RenderMode.WorldSpace;go.GetComponent<Canvas>().overrideSorting=true;go.GetComponent<Canvas>().sortingOrder=60;
+            var go=new GameObject("Marina live wardrobe mirror",typeof(RectTransform),typeof(Canvas),typeof(Image),typeof(Mask));go.transform.SetParent(transform,false);marinaMirror=go.GetComponent<RectTransform>();marinaMirror.SetLocalPositionAndRotation(MayhemMarina.StyleMirror,MayhemMarina.StyleMirrorFacing);marinaMirror.localScale=Vector3.one*.01f;marinaMirror.sizeDelta=new Vector2(91,192);go.GetComponent<Canvas>().renderMode=RenderMode.WorldSpace;go.GetComponent<Canvas>().overrideSorting=true;go.GetComponent<Canvas>().sortingOrder=60;
             marinaMaskTexture=new Texture2D(64,64,TextureFormat.RGBA32,false);var pixels=new Color[4096];
             for(int y=0;y<64;y++)for(int x=0;x<64;x++){float d=Vector2.Distance(new Vector2(x+.5f,y+.5f),Vector2.one*32);pixels[y*64+x]=new Color(1,1,1,Mathf.Clamp01(32-d));}
             marinaMaskTexture.SetPixels(pixels);marinaMaskTexture.Apply();marinaMaskSprite=Sprite.Create(marinaMaskTexture,new Rect(0,0,64,64),Vector2.one*.5f);go.GetComponent<Image>().sprite=marinaMaskSprite;go.GetComponent<Image>().color=new Color(.42f,.68f,.75f);go.GetComponent<Mask>().showMaskGraphic=true;
-            var image=new GameObject("Mirror image",typeof(RectTransform),typeof(RawImage));image.transform.SetParent(go.transform,false);var raw=image.GetComponent<RawImage>();raw.texture=wardrobeTexture;raw.color=Color.white;raw.raycastTarget=false;raw.rectTransform.sizeDelta=new Vector2(348,348);
+            var image=new GameObject("Mirror image",typeof(RectTransform),typeof(RawImage));image.transform.SetParent(go.transform,false);var raw=image.GetComponent<RawImage>();raw.texture=wardrobeTexture;raw.color=Color.white;raw.raycastTarget=false;raw.rectTransform.sizeDelta=new Vector2(192,192);
         }
         void MarinaActivityArt(GameObject body, string cue)
         {
@@ -636,14 +646,9 @@ namespace DeadlyJenga.CastlePrototype
             var root = body.transform;
             switch (cue)
             {
-                case "MarinaJetSki":
-                    var color = root.localPosition.x < -22 ? new Color(.11f, .74f, .69f) : new Color(1, .36f, .19f);
-                    Ellipsoid(root, "Jet ski hull", new Vector3(0, .06f, .05f), new Vector3(1.07f, .43f, 2.62f), new Color(.09f, .13f, .20f));
-                    Ellipsoid(root, "Jet ski deck", new Vector3(0, .24f, .19f), new Vector3(1.03f, .38f, 2.28f), color);
-                    Ellipsoid(root, "Seat", new Vector3(0, .47f, -.27f), new Vector3(.46f, .19f, .88f), new Color(.12f, .14f, .20f));
-                    Ellipsoid(root, "Bow cowling", new Vector3(0, .42f, .62f), new Vector3(.69f, .45f, 1.06f), color);
-                    Box(root, "Steering post", new Vector3(0, .64f, .38f), new Vector3(.08f, .30f, .09f), CandyInk);
-                    Box(root, "Handlebar", new Vector3(0, .78f, .39f), new Vector3(.62f, .07f, .09f), CandyInk);
+                case "MarinaBenchy":
+                    dockBoat?.Dispose();
+                    dockBoat = new CandyBenchyFleet(root,true);
                     break;
                 case "MarinaKnifeRack":
                     Box(root, "Practice knife rack", Vector3.down * .12f, new Vector3(1.16f, .24f, .62f), CandyInk);
@@ -671,6 +676,6 @@ namespace DeadlyJenga.CastlePrototype
             Ellipsoid(root, "Knife blade", offset + Vector3.forward * .12f, new Vector3(.075f, .025f, .27f), new Color(.79f, .88f, .95f));
         }
         partial void DisposeMayhemMarina()
-        {DisposeMarinaRoomScreens();GameEvents.Emoted -= MarinaActivityArt;if(marinaScreen)Destroy(marinaScreen);if(marina)Destroy(marina);if(marinaBack)Destroy(marinaBack.gameObject);if(marinaStylePrompt)Destroy(marinaStylePrompt.gameObject);if(marinaMirror)Destroy(marinaMirror.gameObject);if(marinaMaskSprite)Destroy(marinaMaskSprite);if(marinaMaskTexture)Destroy(marinaMaskTexture);}
+        {dockBoat?.Dispose();DisposeMarinaRoomScreens();GameEvents.Emoted -= MarinaActivityArt;if(marinaScreen)Destroy(marinaScreen);if(marina)Destroy(marina);if(marinaBack)Destroy(marinaBack.gameObject);if(marinaStylePrompt)Destroy(marinaStylePrompt.gameObject);if(marinaMirror)Destroy(marinaMirror.gameObject);if(marinaMaskSprite)Destroy(marinaMaskSprite);if(marinaMaskTexture)Destroy(marinaMaskTexture);}
     }
 }

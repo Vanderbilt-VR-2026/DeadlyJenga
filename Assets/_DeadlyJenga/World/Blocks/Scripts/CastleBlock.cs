@@ -137,13 +137,6 @@ namespace DeadlyJenga.CastlePrototype
             return frame;
         }
 
-        internal void UseDedicatedTraversalBody()
-        {
-            var proxyBody = surface.gameObject.AddComponent<Rigidbody>();
-            proxyBody.isKinematic = true;
-            proxyBody.useGravity = false;
-        }
-
         internal void RegisterTraversalShapes(Transform frame)
         {
             compoundSurfaces = frame.GetComponentsInChildren<Collider>();

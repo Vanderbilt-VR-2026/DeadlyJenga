@@ -31,6 +31,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunCheckedWater() => Begin("Water", true);
         public static void RunSand() => Begin("Sand");
         public static void RunGameViews() => Begin("GameView");
+        public static void RunCargoAppearance() => Begin("CargoAppearance");
 
         static void Begin(string fixture, bool allowWarm = false)
         {
@@ -50,7 +51,7 @@ namespace DeadlyJenga.DevTools.Editor
             try
             {
                 SessionState.SetString(FixtureKey, fixture);
-                if (fixture == "GameView")
+                if (fixture == "GameView" || fixture == "CargoAppearance")
                 {
                     MatchSetup.FromLobby = false;
                     MatchSetup.StartLocalSession = false;
@@ -58,7 +59,9 @@ namespace DeadlyJenga.DevTools.Editor
                     MatchSetup.MapId = "castle";
                     MatchSetup.BotTarget = 0;
                     MatchSetup.HandCount = 0;
-                    File.WriteAllText(Report, "Game.unity in desktop Unity Play Mode; controlled role-camera poses and bot drops onto island support.\n");
+                    File.WriteAllText(Report, fixture == "CargoAppearance"
+                        ? "Game.unity in desktop Unity Play Mode; Cargo block art and separate collision.\n"
+                        : "Game.unity in desktop Unity Play Mode; controlled role-camera poses and bot drops onto island support.\n");
                     EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
                 }
                 else
@@ -128,6 +131,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 "Sand" => SandChecks(),
                 "GameView" => GameViewChecks(),
+                "CargoAppearance" => CargoAppearanceChecks(),
                 _ => Checks()
             };
             while (true)
@@ -454,6 +458,51 @@ namespace DeadlyJenga.DevTools.Editor
                 RenderTexture.active = previous;
                 Object.Destroy(pixel);
             }
+        }
+
+        static IEnumerator CargoAppearanceChecks()
+        {
+            float deadline = Time.realtimeSinceStartup + 60;
+            while ((Services.World?.Blocks.Count ?? 0) == 0 || !Camera.main)
+            {
+                if (Time.realtimeSinceStartup > deadline) throw new TimeoutException("Cargo world and camera");
+                yield return null;
+            }
+            var model = Resources.Load<GameObject>("MarinaCargoBlock");
+            var mesh = model.GetComponentInChildren<MeshFilter>().sharedMesh;
+            Check(mesh.subMeshCount == 1 && mesh.GetIndexCount(0) == 336 * 3 &&
+                (mesh.bounds.size - Vector3.one).sqrMagnitude < .0001f &&
+                mesh.bounds.center.sqrMagnitude < .0001f, "Imported Cargo mesh has unit bounds and one 336-triangle submesh");
+
+            var camera = Camera.main.transform;
+            var start = camera.position;
+            var blocks = Services.World.Blocks;
+            int matched = 0;
+            try
+            {
+                foreach (var body in blocks)
+                {
+                    var visual = body.GetComponentInChildren<CandyCrateVisual>();
+                    if (!visual) continue;
+                    camera.position = body.position + Vector3.up * 5;
+                    visual.Refresh();
+                    var renderer = visual.GetComponent<MeshRenderer>();
+                    var block = body.GetComponent<CastleBlock>();
+                    if (visual.GetComponent<MeshFilter>().sharedMesh == mesh && renderer.sharedMaterials.Length == 1 &&
+                        renderer.sharedMaterial == block.sectionMaterial && body.GetComponent<BoxCollider>() &&
+                        !visual.GetComponentInChildren<Collider>() && !visual.GetComponentInChildren<Rigidbody>()) matched++;
+                }
+                Check(matched == blocks.Count, $"Cargo artwork, section color and separate box physics on {matched}/{blocks.Count} blocks");
+                var sample = blocks[0].GetComponentInChildren<CandyCrateVisual>();
+                camera.position = sample.transform.position + Vector3.up * 1000;
+                sample.Refresh();
+                var distant = sample.GetComponent<MeshFilter>().sharedMesh;
+                Check(distant && distant.GetIndexCount(0) < mesh.GetIndexCount(0), "Distant block uses cheaper geometry");
+                camera.position = sample.transform.position;
+                sample.Refresh();
+                Check(sample.GetComponent<MeshFilter>().sharedMesh == mesh, "Approaching restores the shared braced mesh");
+            }
+            finally { camera.position = start; }
         }
 
         static IEnumerator GameViewChecks()

@@ -26,6 +26,11 @@ namespace DeadlyJenga.DevTools.Editor
 
         static ApprovedMapMatchChecks() => EditorApplication.playModeStateChanged += OnState;
 
+        public static void RunMarinaLiveViews() => Start(
+            "castle::marina", "block-spires::marina", "tidal-circuit::marina", "fossil-basin::marina",
+            "mode-tycoon::marina", "mode-walled-castle::marina", "mode-twin-caldera::marina",
+            "mode-gingerbread-kingdom::marina", "mode-shrine-city::marina");
+
         public static void RunStructures() => Start("castle", "block-spires", "tidal-circuit");
         public static void RunTraversalFollowups() => Start("tidal-circuit::move", "mode-twin-caldera::move", "mode-gingerbread-kingdom::move");
         public static void RunIslands() => Start("fossil-basin", "mode-tycoon", "mode-walled-castle");
@@ -399,6 +404,8 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(source.isPlaying && source.timeSamples > firstSample, "score playback cursor advances");
                 }
             }
+            else if (scope == "marina")
+                yield return CheckMarinaViews(session);
             else if (scope == "hazards" || scope == "material-hazards")
             {
                 var pending = scope == "material-hazards"
@@ -842,6 +849,45 @@ namespace DeadlyJenga.DevTools.Editor
                 $"survivor respawns on dry ground at {player.FootPosition}, surface={player.StandingSurface}, " +
                 $"frames={Time.frameCount - startFrame}, game={Time.time - gameStarted:F2}s " +
                 $"wall={Time.realtimeSinceStartup - started:F2}s");
+        }
+
+        static IEnumerator CheckMarinaViews(CastlePlaySession session)
+        {
+            session.VisitLobby();
+            yield return null;
+            var annex = Object.FindObjectsByType<IslandLobby>(FindObjectsSortMode.None).FirstOrDefault(lobby => lobby.VisitingLobby);
+            if (!Check(annex, "Live lobby visit created")) yield break;
+            try
+            {
+                var viewer = annex.Player;
+                var view = annex.GetComponentInChildren<IslandLobbyView>(true);
+                var mini = annex.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "Visual-only miniature");
+                if (!Check(view && mini, "Marina wardrobe and tabletop built")) yield break;
+                viewer.Place(annex.transform.TransformPoint(new Vector3(0,1.92f,5.2f)), annex.transform.rotation);
+                float until = Time.realtimeSinceStartup + 20;
+                LobbySpectatorTVWall wall = null;
+                while (Time.realtimeSinceStartup < until)
+                {
+                    wall = annex.GetComponentInChildren<LobbySpectatorTVWall>();
+                    if (wall && wall.ReadyChannels > 0 && mini.gameObject.activeInHierarchy && mini.childCount > 0 &&
+                        wall.GetComponentsInChildren<UnityEngine.UI.RawImage>().Count(i => i.texture is RenderTexture) == 2) break;
+                    yield return null;
+                }
+                Check(wall && wall.ReadyChannels == 1 && wall.GetComponentsInChildren<UnityEngine.UI.RawImage>().Count(i=>i.texture is RenderTexture)==2,
+                    "Both live terminal screens received camera frames");
+                Check(mini.gameObject.activeInHierarchy && mini.GetComponentsInChildren<MeshRenderer>().Any(r => r.enabled),
+                    "Visible tabletop contains live playable map geometry");
+                viewer.Place(view.WardrobePosition, annex.transform.rotation);
+                view.SetWardrobeOpen(true);
+                yield return null;
+                var fitting = view.GetComponentsInChildren<Camera>().FirstOrDefault(c=>c.name=="Wardrobe third-person scene camera");
+                Check(view.WardrobeOpen && fitting && fitting.enabled && !fitting.targetTexture &&
+                    Vector3.Dot(fitting.transform.forward, annex.transform.right)>.9f, "Third-person camera faces the shop");
+                view.SetWardrobeOpen(false);
+                yield return null;
+                Check(viewer.ViewCamera && viewer.ViewCamera.enabled && !view.WardrobeOpen,"Wardrobe returns control of the camera");
+            }
+            finally { session.ReturnToMatch(); }
         }
 
         static IEnumerator GameplayChecks(CastlePlaySession session, string mode, IWorldQuery world, CastleSurvivor player, bool movementOnly)

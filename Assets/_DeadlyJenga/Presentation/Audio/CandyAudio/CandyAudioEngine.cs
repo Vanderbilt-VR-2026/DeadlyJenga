@@ -75,6 +75,8 @@ namespace DeadlyJenga.CandyAudio
             return PlayCue(cue,position,intensity,owner,pitch,local);
         }
         public bool PlayCue(CandyAudioCue cue,Vector3 position,float intensity=1,int owner=0,float pitch=1,bool local=false)
+            =>PlayCueFrom(cue,position,intensity,owner,pitch,local,0);
+        public bool PlayCueFrom(CandyAudioCue cue,Vector3 position,float intensity,int owner,float pitch,bool local,float startSeconds)
         {
             if(cue!=null&&cues.TryGetValue(cue.sound,out var authored))cue=authored;
             if(!bank||cue==null||!cue.enabled||cue.variants==null||cue.variants.Length==0||!Audible(cue,position,local)){Culled++;return false;}
@@ -105,7 +107,9 @@ namespace DeadlyJenga.CandyAudio
                 free=steal;
             }
             if(!Prepare(free,cue,position,local,pitch))return false;
-            free.gain=gain;free.follow=null;free.source.loop=false;free.source.volume=Volume(free);free.source.Play();
+            free.gain=gain;free.follow=null;free.source.loop=false;
+            if(startSeconds>0)free.source.time=Mathf.Min(startSeconds,Mathf.Max(0,free.source.clip.length-.02f));
+            free.source.volume=Volume(free);free.source.Play();
             cooldowns[key]=now+cue.cooldown;
             if(useReserve)feedbackTokens--;else tokens--;
             if(feedback&&local&&free.source.volume>0)MakeRoomForFeedback();

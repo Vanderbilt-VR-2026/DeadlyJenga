@@ -39,11 +39,14 @@ namespace DeadlyJenga.DevTools.Editor
                 }
             };
         }
-        public static void Run()
+        public static void RunTropicalCoasts() => StartChecks(true);
+        public static void Run() => StartChecks(false);
+        static void StartChecks(bool tropical)
         {
+            SessionState.SetBool(Key+"Coasts",tropical);
             Directory.CreateDirectory(Folder);
-            File.WriteAllText(Folder+"/checks.txt","Game.unity / Tidal Circuit / scripted desktop motor input\n");
-            if (!EditorApplication.ExecuteMenuItem("Tools/Deadly Jenga/Validate Disaster Setup"))
+            File.WriteAllText(Folder+"/checks.txt",tropical?"Game.unity / approved tropical coast and rig checks\n":"Game.unity / Tidal Circuit / scripted desktop motor input\n");
+            if (!tropical && !EditorApplication.ExecuteMenuItem("Tools/Deadly Jenga/Validate Disaster Setup"))
             {
                 Check(false, "disaster configuration validator is unavailable");
                 if (Application.isBatchMode) EditorApplication.Exit(1);
@@ -56,7 +59,7 @@ namespace DeadlyJenga.DevTools.Editor
         static IEnumerator RunSteps(CastlePlaySession session)
         {
             failed=0;
-            var steps=Sequence(session);
+            var steps=SessionState.GetBool(Key+"Coasts",false)?TropicalCoasts():Sequence(session);
             while(true)
             {
                 bool next;
@@ -72,6 +75,38 @@ namespace DeadlyJenga.DevTools.Editor
         {
             if(!valid)failed++;
             File.AppendAllText(Folder+"/checks.txt",(valid?"PASS ":"FAIL ")+label+"\n");
+        }
+        static IEnumerator TropicalCoasts()
+        {
+            foreach(var id in new[] {"castle","mode-walled-castle","block-spires","tidal-circuit","mode-tycoon"})
+            {
+                MatchSetup.MapId=id; MatchSetup.ModeId="demo"; MatchSetup.ApplyMap();
+                yield return null;
+                float until=Time.realtimeSinceStartup+30;
+                Transform coast=null;
+                DeadlyJenga.CandyArt.CandySeaLife sea=null;
+                do
+                {
+                    yield return null;
+                    var env=Object.FindObjectsByType<DeadlyJenga.CandyArt.CandyEnvironment>(FindObjectsSortMode.None)
+                        .FirstOrDefault(e=>e.GetComponentsInChildren<Transform>().Any(t=>t.name.StartsWith("Catwalks coast")));
+                    if(env)
+                    {
+                        sea=env.GetComponentInChildren<DeadlyJenga.CandyArt.CandySeaLife>();
+                        coast=env.GetComponentsInChildren<Transform>().FirstOrDefault(t=>t.name.StartsWith("Catwalks coast"));
+                    }
+                } while((!coast || !sea) && Time.realtimeSinceStartup<until);
+                Check(coast && sea,id+" coast and marine population active");
+                if(!coast || !sea)continue;
+                var painted=coast.GetComponentsInChildren<MeshRenderer>();
+                Check(painted.Any(r=>r.name.StartsWith("Waterpark outer coast")) && painted.Any(r=>r.name.StartsWith("Painted distant")),id+" both horizon artworks");
+                var relief=painted.FirstOrDefault(r=>r.name=="Offshore wooded bluff");
+                Check(relief && relief.sharedMaterial.GetTexture("_CoastGranite")==Resources.Load<Texture2D>("CandyScenery/WaterparkPaintedStone") &&
+                    relief.sharedMaterial.GetFloat("_WaterparkIslandPaint")>0,id+" three-dimensional painted granite and distance haze");
+                var rigs=sea.GetComponentsInChildren<DeadlyJenga.Presentation.CreaturePose>(true);
+                foreach(var species in new[] {"Harbor gull","Silkfin","Skipper","Pebble","Riptide","Sunveil","Polaris"})
+                    Check(rigs.Any(r=>r.name==species && r.GetComponent<MeshFilter>().sharedMesh),id+" imported animated "+species);
+            }
         }
         sealed class Driver : ICastleSurvivorDriver
         {

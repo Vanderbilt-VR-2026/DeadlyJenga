@@ -8,7 +8,7 @@ Shader "DeadlyJenga/Marina Sailcloth"
   _Teal("Teal stripe",Color)=(.08,.45,.47,1)
   _Rope("Rope",Color)=(.57,.46,.30,1)
   _Stripe("Stripe width (m)",Float)=.6708
-  _Cover("Cloth cover cream, teal, valance cream, valance teal",Vector)=(.58,.74,.80,.88)
+  _Cover("Cloth cover cream, teal, valance cream, valance teal",Vector)=(.38,.55,.66,.76)
   _Glow("Sunlight through the cloth",Float)=.85
  }
  SubShader
@@ -54,7 +54,10 @@ Shader "DeadlyJenga/Marina Sailcloth"
     half3 albedo=rope?_Rope.rgb:lerp(_Cream.rgb,_Teal.rgb,teal);
     float cover=rope?1:lerp(valance?_Cover.z:_Cover.x,valance?_Cover.w:_Cover.y,teal);
     // Fine weave: threads stop a little more light than the gaps between them.
-    float weave=sin(i.uv.x*420)*sin(i.uv.y*420);
+    float2 phase=i.uv*float2(900,750);
+    float2 visible=1-smoothstep(.65,2.8,fwidth(phase));
+    float weave=sin(phase.x)*sin(phase.y)*visible.x*visible.y;
+    albedo*=1+.035*weave;
     cover=rope?1:saturate(cover+.06*weave);
     Light sun=GetMainLight(TransformWorldToShadowCoord(i.world));
     float shadow=sun.shadowAttenuation;

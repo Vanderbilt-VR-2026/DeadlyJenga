@@ -42,7 +42,7 @@ namespace DeadlyJenga.CastlePrototype
             else if (!desktopOpened)
             {
                 desktopOpened=true;
-                if (DeveloperTabAvailable) OpenPlayerTabletPage(TabletPage.Developer);
+                if (DeveloperTabAvailable && tabletPage != TabletPage.Controls) OpenPlayerTabletPage(TabletPage.Developer);
             }
             DeadlyJenga.Presentation.MenuAim.PresentInForeground(transform);
             var eye=camera.transform;

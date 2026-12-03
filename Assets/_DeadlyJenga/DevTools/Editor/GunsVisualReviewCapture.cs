@@ -5,7 +5,6 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using DeadlyJenga.Core;
-using DeadlyJenga.CandyPlayers;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Modes;
 using UnityEditor;
@@ -71,7 +70,6 @@ namespace DeadlyJenga.DevTools.Editor
         public static void CaptureBlasterRingContrast() => Start("blaster-ring-contrast");
         public static void RunBlasterPanel() => Start("blaster-panel");
         public static void RunDroppedWeapon() => Start("dropped-weapon");
-        public static void RunDroppedPvpPistol() => Start("dropped-pvp-pistol");
 
         static void Start(string label)
         {
@@ -185,10 +183,9 @@ namespace DeadlyJenga.DevTools.Editor
             player.InputSuspended = true;
             yield return new WaitForSeconds(1);
 
-            if (Label is "dropped-weapon" or "dropped-pvp-pistol")
+            if (Label == "dropped-weapon")
             {
-                var kind = Label == "dropped-pvp-pistol" ? EquipmentKind.CompactSidearm : EquipmentKind.SheriffHammer;
-                yield return DroppedWeapon(kind);
+                yield return DroppedWeapon();
                 yield break;
             }
 
@@ -218,7 +215,6 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return AlienBlaster();
                 if (Label == "blaster-panel-images") yield break;
                 yield return Daggers();
-                if (Label != "baseline") yield return PvpPistol();
                 yield return Pickups();
                 yield return Stamina();
                 yield return Auras();
@@ -526,88 +522,6 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
 
-        static IEnumerator PvpPistol()
-        {
-            const EquipmentKind kind = EquipmentKind.CompactSidearm;
-            bool equipped = runtime.GiveEquipment(kind);
-            Check(equipped, "Ordinary developer equipment grant equips the production PvP pistol");
-            if (!equipped) yield break;
-            yield return new WaitForSeconds(.8f);
-            var model = player.transform.Find("Visual - " + kind);
-            var reservoir = model ? model.GetComponentInChildren<CandyJuiceReloadView>() : null;
-            Check(reservoir, "The held PvP pistol uses its production water reservoir");
-            if (!reservoir) yield break;
-
-            void ShootPistolSide(string file)
-            {
-                var bounds = BoundsOf(model.gameObject);
-                float distance = Mathf.Max(.45f, bounds.extents.magnitude /
-                    Mathf.Sin(close.fieldOfView * Mathf.Deg2Rad * .5f) * 1.16f);
-                close.transform.position = bounds.center +
-                    (player.transform.right + Vector3.up * .26f).normalized * distance;
-                close.transform.LookAt(bounds.center);
-                ShootWithoutNearbyPickups(close, file);
-            }
-
-            ShootPistolSide("PvpPistol-1-held-side.png");
-            ShootFirstPerson("PvpPistol-2-player-eye.png");
-
-            var specification = EquipmentSpecifications.Get(kind);
-            var shot = new Pose(player.ViewPose.position + Vector3.up * .4f,
-                Quaternion.LookRotation((view.transform.forward + Vector3.up * .32f).normalized));
-            for (int round = 0; round < specification.magazine; round++)
-            {
-                float shotDeadline = Time.time + specification.cooldown + .5f;
-                bool fired = runtime.RequestEquipmentAttack(shot);
-                while (!fired && Time.time < shotDeadline)
-                {
-                    yield return null;
-                    fired = runtime.RequestEquipmentAttack(shot);
-                }
-                Check(fired, $"The live PvP pistol fires dose {round + 1}");
-                if (!fired) yield break;
-                if (round == 0)
-                {
-                    yield return null;
-                    ShootFirstPerson("PvpPistol-3-after-first-shot.png");
-                }
-            }
-
-            bool sawPour = false;
-            float refillDeadline = Time.time + specification.reloadSeconds + .5f;
-            while (Time.time < refillDeadline && runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining > 0)
-            {
-                yield return null;
-                if (sawPour || reservoir.SupportHandWeight <= .5f ||
-                    reservoir.VisibleFill <= .1f || reservoir.VisibleFill >= .95f) continue;
-                ShootFirstPerson("PvpPistol-4-refill-pour.png");
-                ShootPistolSide("PvpPistol-4b-refill-side.png");
-                sawPour = true;
-            }
-            Check(sawPour, "The production reload shows the support hand and partial juice fill");
-            yield return null;
-            Check(reservoir.VisibleFill > .99f &&
-                runtime.EquipmentFor(runtime.LocalActorId).rounds == specification.magazine,
-                "The reservoir returns with its full visible and live ammunition count");
-            ShootFirstPerson("PvpPistol-5-refilled.png");
-
-            var pickup = player.transform.position - player.transform.right * 4.5f +
-                player.transform.forward * 2.6f + Vector3.up * .7f;
-            int pickupId = runtime.RegisterPickup(new PickupSource { Kind = kind, Position = pickup });
-            Check(pickupId > 0 && runtime.Frame.pickups.Any(item => item.id == pickupId && item.kind == kind),
-                "The authoritative frame publishes the registered PvP pistol pickup");
-            if (pickupId <= 0) yield break;
-            yield return new WaitForSeconds(.65f);
-            var pickupView = Object.FindObjectsByType<Transform>(FindObjectsSortMode.None)
-                .FirstOrDefault(item => item.name == "Visual - " + specification.name + " pickup" &&
-                    (item.position - pickup).sqrMagnitude < 2);
-            Check(pickupView, "The registered PvP pistol pickup renders near the marked position");
-            if (!pickupView) yield break;
-            close.transform.position = pickup + (player.transform.right + Vector3.up * .48f).normalized * 1.7f;
-            close.transform.LookAt(pickupView.position);
-            Shoot(close, "PvpPistol-6-pickup.png");
-        }
-
         // ---------------------------------------------------------------- pickup looks (approved 29 Nov)
         static IEnumerator Pickups()
         {
@@ -644,7 +558,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
-        static IEnumerator DroppedWeapon(EquipmentKind kind)
+        static IEnumerator DroppedWeapon()
         {
             var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
             floor.name = "Dropped weapon fixture floor";
@@ -652,7 +566,8 @@ namespace DeadlyJenga.DevTools.Editor
             floor.transform.localScale = new Vector3(8, .25f, 8);
             player.Place(floor.transform.position + Vector3.up * .15f, Quaternion.identity);
             Physics.SyncTransforms();
-            Check(runtime.GiveEquipment(kind), "Fixture equips " + kind);
+            const EquipmentKind kind = EquipmentKind.SheriffHammer;
+            Check(runtime.GiveEquipment(kind), "Fixture equips the Sheriff");
             yield return new WaitForSeconds(.65f);
             var existing = runtime.Frame.pickups.Select(p => p.id).ToHashSet();
             Check(runtime.RequestDropEquipment(), "The player drops the weapon through the normal action");
@@ -663,15 +578,6 @@ namespace DeadlyJenga.DevTools.Editor
             CheckDropLook(drop.position, "while settling");
             yield return new WaitForSeconds(1.1f);
             CheckDropLook(drop.position, "once ready");
-            if (kind == EquipmentKind.CompactSidearm)
-            {
-                Check(runtime.GiveEquipment(EquipmentKind.Dagger), "A dagger can be held before swapping to the pistol");
-                Check(runtime.RequestPickup(drop.id, true), "The dropped production pistol can be picked up through the swap action");
-                var recovered = runtime.EquipmentFor(runtime.LocalActorId);
-                Check(recovered.kind == kind && recovered.drawn &&
-                    (drop.rounds < 0 || recovered.magazineInitialized && recovered.rounds == drop.rounds),
-                    "The pistol draws on swap and keeps its dropped ammunition count");
-            }
         }
 
         static void CheckDropLook(Vector3 point, string state)
@@ -925,22 +831,19 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         // ---------------------------------------------------------------- pictures
-        static void ShootFirstPerson(string file, params Material[] overlays) =>
-            ShootWithoutNearbyPickups(view, file, overlays);
-
-        static void ShootWithoutNearbyPickups(Camera camera, string file, params Material[] overlays)
+        static void ShootFirstPerson(string file, params Material[] overlays)
         {
             var hidden = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None)
                 .Where(c => c.isRootCanvas && c.renderMode == RenderMode.WorldSpace && c.gameObject.activeSelf &&
-                    !ScreenLayer(c) && (c.transform.position - camera.transform.position).sqrMagnitude < 4)
+                    !ScreenLayer(c) && (c.transform.position - view.transform.position).sqrMagnitude < 4)
                 .Select(c => c.gameObject).ToList();
             // Weapons handed over earlier drop as pickups right in front of the player; keep them out of these views.
             hidden.AddRange(Object.FindObjectsByType<Transform>(FindObjectsSortMode.None)
                 .Where(t => t.name == "Live equipment model" && t.parent && t.gameObject.activeInHierarchy &&
-                    (t.position - camera.transform.position).sqrMagnitude < 16)
+                    (t.position - view.transform.position).sqrMagnitude < 16)
                 .Select(t => t.parent.gameObject));
             foreach (var item in hidden) item.SetActive(false);
-            try { Shoot(camera, file, overlays); }
+            try { Shoot(view, file, overlays); }
             finally { foreach (var item in hidden) if (item) item.SetActive(true); }
         }
 

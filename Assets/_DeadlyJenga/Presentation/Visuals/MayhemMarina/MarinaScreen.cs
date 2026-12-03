@@ -135,6 +135,7 @@ namespace DeadlyJenga.CandyArt.Marina
             liveActivity=LiveColumn(new Vector2(169,0),new Vector2(313,166));
             liveHazards=LiveColumn(new Vector2(0,-116),new Vector2(648,43));
             BuildLiveRows();
+            BuildTerminalFeeds();
             matchReturn=Button("marina-return-match",new Vector2(88,113),new Vector2(146,34),ProjectionInk,
                 ()=> (lobby as ILobbyMatchVisitControls)?.ReturnToMatch(),()=>lobby.CanStart);
             matchReturnTitle=ActionText("Return to match",new Vector2(138,30),16,matchReturn);
@@ -368,6 +369,25 @@ namespace DeadlyJenga.CandyArt.Marina
             return label;
         }
 
+        RectTransform liveFeeds;
+        void BuildTerminalFeeds()
+        {
+            liveFeeds = Panel("Live match cameras", mainFace, new Vector2(226, 0), new Vector2(208, 202), ProjectionInk).rectTransform;
+            var feeds = liveFeeds.gameObject.AddComponent<LobbySpectatorTVWall>();
+            feeds.LeaderOnly = true;
+            feeds.textureWidth = 448;
+            for (int i = 0; i < 2; i++)
+            {
+                float y = i == 0 ? 51 : -50;
+                var image = LiveImage(liveFeeds, new Vector2(0, y), new Vector2(166, 93));
+                var label = Text("STANDBY", new Vector2(0, y - 38), new Vector2(165, 17), 11, liveFeeds);
+                label.gameObject.AddComponent<Outline>();
+                if (i == 0) feeds.SetBroadcast(image, label);
+                else feeds.SetChannel(0, image, label);
+            }
+            feeds.Initialize(session);
+            liveFeeds.gameObject.SetActive(false);
+        }
         void BuildLiveRows()
         {
             liveStandings.text="STANDINGS";
@@ -415,6 +435,11 @@ namespace DeadlyJenga.CandyArt.Marina
         }
         void RefreshLiveMatch(bool visible)
         {
+            bool watching = visible && MatchRuntime.Current?.Frame?.phase == RoundPhase.Playing;
+            liveFeeds.gameObject.SetActive(watching);
+            liveStandings.rectTransform.localScale = liveActivity.rectTransform.localScale = Vector3.one * (watching ? .68f : 1f);
+            liveStandings.rectTransform.anchoredPosition = new Vector2(watching ? -222 : -170, 0);
+            liveActivity.rectTransform.anchoredPosition = new Vector2(watching ? -2 : 169, 0);
             liveStandings.gameObject.SetActive(visible);
             liveActivity.gameObject.SetActive(visible);
             liveHazards.gameObject.SetActive(visible&&!MatchEnded);

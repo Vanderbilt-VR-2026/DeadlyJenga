@@ -276,15 +276,12 @@ namespace DeadlyJenga.CastlePrototype
             if (replica) ResetBlockWaterContact();
             if (magneticMap && magneticMap.Structure) { magneticMap.Structure.SetReplica(replica); return; }
             if (PhysicsGroups) PhysicsGroups.SetReplica(replica);
-            bool shrineCity = settings.layoutPreset == ShrineCityLayout.Preset;
-            for (int index = 0; index < Bodies.Count; index++)
+            foreach (var body in Bodies)
             {
-                var body = Bodies[index];
                 if (!body) continue;
-                bool kinematic = replica || (shrineCity && ShrineCityLayout.IsFixed(index));
-                if (kinematic) body.collisionDetectionMode = CollisionDetectionMode.Discrete;
-                body.isKinematic = kinematic;
-                if (!kinematic && blockPrefab) body.collisionDetectionMode = blockPrefab.GetComponent<Rigidbody>().collisionDetectionMode;
+                if (replica) body.collisionDetectionMode = CollisionDetectionMode.Discrete;
+                body.isKinematic = replica;
+                if (!replica && blockPrefab) body.collisionDetectionMode = blockPrefab.GetComponent<Rigidbody>().collisionDetectionMode;
                 body.interpolation = replica ? RigidbodyInterpolation.None : RigidbodyInterpolation.Interpolate;
             }
             if (Debris) Debris.SetReplica(replica);
@@ -477,13 +474,9 @@ namespace DeadlyJenga.CastlePrototype
                     ShrineCityLayout.BuildGround(generatedRoot, shrineMudMaterial ? shrineMudMaterial : keepMaterial);
                 }
             }
-            bool placeBeforeAwake = Application.isPlaying && settings.layoutPreset == ShrineCityLayout.Preset;
             foreach (var p in layout)
             {
-                // Bushido's traversal proxy groups choose their spatial cell in Awake.
-                var go = placeBeforeAwake
-                    ? Instantiate(blockPrefab, generatedRoot.TransformPoint(p.Position), generatedRoot.rotation * p.Rotation, generatedRoot)
-                    : Instantiate(blockPrefab, generatedRoot);
+                var go = Instantiate(blockPrefab, generatedRoot);
                 go.name = $"{p.Section}_Course{p.Course:00}_Block{Bodies.Count:000}";
                 go.transform.localPosition = p.Position;
                 go.transform.localRotation = p.Rotation;

@@ -113,7 +113,8 @@ namespace DeadlyJenga.CandyPlayers
             for (int index = 0; index < materials.Length; index++)
             {
                 current.GetPropertyBlock(properties, index);
-                next.SetPropertyBlock(properties, index);
+                // A slot override takes precedence over the body tint on the renderer.
+                next.SetPropertyBlock(properties.isEmpty ? null : properties, index);
             }
             next.shadowCastingMode = current.shadowCastingMode;
             next.receiveShadows = current.receiveShadows;

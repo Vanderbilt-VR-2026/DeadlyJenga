@@ -111,7 +111,7 @@ namespace DeadlyJenga.CastlePrototype
             RestoreClimbTuning();
         }
         void OnEnable() { if(!externallyDriven){move.Enable(); turn.Enable(); jump.Enable();} modeReady = false; Tracked.Movers.Add(this);UpdateSpectatorParticipation(); }
-        void OnDisable() { developerGodMode=false;ReleaseTrackingSystems();RestoreSpectatorParticipation();ClearSprint();ClearMovementPowerups(); move.Disable(); turn.Disable(); jump.Disable(); support = null; Vaulting = false; ResetClimb(false);ResetVRJump(); Tracked.Movers.Remove(this); }
+        void OnDisable() { lesson?.Dispose(); developerGodMode=false;ReleaseTrackingSystems();RestoreSpectatorParticipation();ClearSprint();ClearMovementPowerups(); move.Disable(); turn.Disable(); jump.Disable(); support = null; Vaulting = false; ResetClimb(false);ResetVRJump(); Tracked.Movers.Remove(this); }
         void OnDestroy() { if(tracker)tracker.enabled=false;foreach(var action in headActions)action.Dispose();move.Dispose(); turn.Dispose(); jump.Dispose(); }
 
         public void RefreshMode()
@@ -307,7 +307,9 @@ namespace DeadlyJenga.CastlePrototype
                 sinkVaultPending = false;
                 jumpPressed = true;
             }
-            if (ManualVRClimb ? UpdateGripClimb(dt) : UpdateClimb(Vector2.ClampMagnitude(input,1),canClimbNow,dt,jumpPressed))
+            if (!LessonClimb && LessonVault && ManualVRClimb && !Vaulting && Alive && !InputSuspended && vrInputFocused &&
+                modeRules?.canVault!=false && (HybridXRInput.GripPressed(true) || HybridXRInput.GripPressed(false)) && TryGripVaultAssist()) return;
+            if (LessonClimb && (ManualVRClimb ? UpdateGripClimb(dt) : UpdateClimb(Vector2.ClampMagnitude(input,1),canClimbNow,dt,jumpPressed)))
             {
                 sinkVaultPending = false;
                 return;
@@ -334,7 +336,7 @@ namespace DeadlyJenga.CastlePrototype
                     verticalSpeed = Mathf.Sqrt(2 * gravity * EffectiveJumpHeight); Grounded = false;
                     jumped = true; support = null; airborneSince = Time.time; ActionStatus = "Jump";
                 }
-                else if (!ManualVRClimb && (Sinking || !Grounded && Time.time - airborneSince > .06f) && TryStartVault()) return;
+                else if ((!ManualVRClimb || !LessonClimb) && (Sinking || !Grounded && Time.time - airborneSince > .06f) && TryStartVault()) return;
                 else ActionStatus = "No reachable ledge — no double jump";
             }
             if (SprintRequested && !SprintHold && Time.time >= hoverUntil && Grounded)
@@ -522,13 +524,13 @@ namespace DeadlyJenga.CastlePrototype
         }
         public bool TryStartVault()
         {
-            if (!isActiveAndEnabled || !Capsule || !Capsule.enabled || InputSuspended || (modeRules!=null&&!modeRules.canVault) || (Grounded && !Sinking) || Vaulting || !TryFindLedge(out var hit, out var destination)) return false;
+            if (!LessonVault || !isActiveAndEnabled || !Capsule || !Capsule.enabled || InputSuspended || (modeRules!=null&&!modeRules.canVault) || (Grounded && !Sinking) || Vaulting || !TryFindLedge(out var hit, out var destination)) return false;
             BeginVault(hit,destination);return true;
         }
         public bool TryGetVaultTarget(out Collider surface, out Vector3 edgePoint, out Vector3 landingPoint)
         {
             surface = null; edgePoint = landingPoint = default;
-            if ((modeRules!=null&&!modeRules.canVault) || !isActiveAndEnabled || !Capsule || !Capsule.enabled || InputSuspended || (Grounded && !Sinking) || Vaulting || Climbing
+            if (!LessonVault || (modeRules!=null&&!modeRules.canVault) || !isActiveAndEnabled || !Capsule || !Capsule.enabled || InputSuspended || (Grounded && !Sinking) || Vaulting || Climbing
                 || (!Sinking && (Time.time - airborneSince <= .06f || (!jumped && Time.time - lastGrounded < .07f)))) return false;
             if (!TryFindLedge(out var hit, out var destination)) return false;
             surface = hit.collider; edgePoint = candidateGrip; landingPoint = destination + (Feet - transform.position);

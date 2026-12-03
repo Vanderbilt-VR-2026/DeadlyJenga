@@ -46,7 +46,6 @@ namespace DeadlyJenga.CastlePrototype
         }
 
         public static int BodyCount => Load().bodies.Length;
-        internal static bool IsFixed(int index) => Load().bodies[index].@fixed;
         // Multiplies every joint's load-based break limit (see ShrineCityJoints). A single scaled copy of the Blender
         // limits could not both stand and break under the match earthquake, so limits now come from Unity's own loads.
         public const float DefaultJointScale = 1;
@@ -124,12 +123,7 @@ namespace DeadlyJenga.CastlePrototype
                     if (walk) ShrineTownLayout.ColliderBox(walk, "Walkable box", at, V(box.s), spin);
                 }
             }
-            if (block && walk)
-            {
-                block.RegisterTraversalShapes(walk);
-                // Large moving compounds sync as one actor while each authored climbing box stays intact.
-                if (!data.@fixed && data.boxes.Length >= 64) block.UseDedicatedTraversalBody();
-            }
+            if (block && walk) block.RegisterTraversalShapes(walk);
             body.mass = Mathf.Max(1, data.mass);
             // Jointed pieces may overlap slightly (joined bodies do not collide). When a joint breaks, push them apart gently
             // instead of launching them.

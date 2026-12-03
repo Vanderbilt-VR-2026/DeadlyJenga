@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
 using DeadlyJenga.Core;
-using DeadlyJenga.CandyAudio;
 using UnityEngine.Rendering;
 
 namespace DeadlyJenga.Presentation
@@ -11,8 +10,6 @@ namespace DeadlyJenga.Presentation
     {
         sealed class Bullet
         {
-            public bool waterPistol, passedListener;
-            public int soundOwner;
             public Transform head;public MeshRenderer headRenderer;public MeshFilter headFilter;public LineRenderer trail, needleWake;public Vector3 start,end;public float age,duration;public bool shotgun,needle,contact;public Color color;public EquipmentKind kind;public CandyWeaponImpacts.SurfaceContact surface;
         }
         const int Capacity=224;
@@ -121,11 +118,7 @@ namespace DeadlyJenga.Presentation
             => Fire(start,endpoints,shotgun,EquipmentKind.None);
         public void Fire(Vector3 start,Vector3[] endpoints,bool shotgun,EquipmentKind kind)
             => Fire(start,endpoints,shotgun,kind,null);
-        internal void FireWaterPistol(Vector3 start, Vector3[] endpoints, int owner)
-            => Fire(start, endpoints, false, EquipmentKind.CompactSidearm, new Color(1f,.76f,.41f), true, owner);
-
-        internal void Fire(Vector3 start,Vector3[] endpoints,bool shotgun,EquipmentKind kind,Color? ownerColor,
-            bool waterPistol=false, int owner=0)
+        internal void Fire(Vector3 start,Vector3[] endpoints,bool shotgun,EquipmentKind kind,Color? ownerColor)
         {
             if(!enabled||!material||endpoints==null)return;
             bool needle=kind==EquipmentKind.NeedleDrill;
@@ -143,10 +136,6 @@ namespace DeadlyJenga.Presentation
                 bullet.start=start;bullet.end=endpoints[i];bullet.age=0;bullet.shotgun=shotgun;
                 bullet.duration=Mathf.Clamp(delta.magnitude/(shotgun?95:190),.065f,.29f);
                 bullet.needle=needle;
-                bullet.waterPistol=waterPistol;
-                bullet.soundOwner=owner;
-                bullet.passedListener=false;
-                if (waterPistol) bullet.duration=Mathf.Clamp(delta.magnitude/280f,.026f,.16f);
                 // A full-range endpoint is a miss. No second raycast or gameplay prediction.
                 bullet.contact=range>0&&delta.magnitude<range-.12f;
                 bullet.kind=kind;bullet.surface=default;
@@ -158,7 +147,6 @@ namespace DeadlyJenga.Presentation
                 bullet.head.localScale = needle && drillBit ? Vector3.one * .66f :
                     needle ? new Vector3(.023f,.023f,.24f) :
                     new Vector3(shotgun?.075f:.09f,shotgun?.075f:.09f,shotgun?.17f:.27f);
-                if (waterPistol) bullet.head.localScale=new Vector3(.015f,.015f,.055f);
                 if (needle)
                 {
                     bullet.needleWake ??= CreateTrail("Fine needle wake");
@@ -178,13 +166,12 @@ namespace DeadlyJenga.Presentation
                 bullet.trail.endColor=tail;
                 if(i==0&&range>0)
                 {
-                    if(waterPistol) SheriffFlash(start,delta.normalized,false);
-                    else if(sheriff)SheriffFlash(start,delta.normalized,shotgun);
+                    if(sheriff)SheriffFlash(start,delta.normalized,shotgun);
                     else Burst(start,delta.normalized,color,shotgun?12:7,false,duplex,needle);
-                    if (!waterPistol && kind==EquipmentKind.StockPistol) PinkMuzzle(start,delta.normalized);
+                    if (kind==EquipmentKind.StockPistol) PinkMuzzle(start,delta.normalized);
                 }
                 bullet.trail.widthCurve=sheriff?SheriffTaper:DefaultTaper;
-                bullet.trail.widthMultiplier=waterPistol?.014f:sheriff?(shotgun?.083f:.115f):needle?.022f:shotgun?.12f:.17f;
+                bullet.trail.widthMultiplier=sheriff?(shotgun?.083f:.115f):needle?.022f:shotgun?.12f:.17f;
                 bullet.trail.SetPosition(0,start);bullet.trail.SetPosition(1,start);active.Add(bullet);
             }
         }
@@ -302,8 +289,6 @@ namespace DeadlyJenga.Presentation
             {
                 var bullet=active[i];bullet.age+=Time.deltaTime;
                 Vector3 end=bullet.surface.anchor?bullet.surface.Position:bullet.end;
-                if (bullet.waterPistol && !bullet.passedListener)
-                    TryPassSound(bullet,end);
                 if(bullet.age>=bullet.duration)
                 {
                     if(bullet.contact)
@@ -312,12 +297,10 @@ namespace DeadlyJenga.Presentation
                         Burst(end,(end-bullet.start).normalized,bullet.color,bullet.needle?13:bullet.shotgun?4:10,true,duplex,bullet.needle);
                         if(bullet.kind==EquipmentKind.SheriffHammer)CandyChipBurst(bullet.surface,end);
                         if(!impactView)impactView=GetComponent<CandyWeaponImpacts>();
-                        if (bullet.waterPistol)
-                            CandyWeaponSuite.PlayExtra("sheriff","impact",end,bullet.soundOwner);
-                        else if (bullet.kind==EquipmentKind.StockPistol)
+                        if (bullet.kind==EquipmentKind.StockPistol)
                             PinkCandyChips(bullet.surface,(end-bullet.start).normalized);
                         if(impactView && bullet.needle) impactView.NeedleChips(bullet.surface,(end-bullet.start).normalized);
-                        if(impactView)impactView.Surface(bullet.surface,bullet.kind,bullet.waterPistol?new Color(.24f,.20f,.17f):(duplex||bullet.kind==EquipmentKind.CompactSidearm)?bullet.color:(Color?)null);
+                        if(impactView)impactView.Surface(bullet.surface,bullet.kind,(duplex||bullet.kind==EquipmentKind.CompactSidearm)?bullet.color:(Color?)null);
                     }
                     ReleaseAt(i);continue;
                 }
@@ -325,7 +308,7 @@ namespace DeadlyJenga.Presentation
                 bullet.head.position=Vector3.Lerp(bullet.start,end,t);
                 if (bullet.needle) bullet.head.Rotate(0, 0, Time.deltaTime * 3900, Space.Self);
                 bullet.trail.SetPosition(0,bullet.head.position);
-                bullet.trail.SetPosition(1,Vector3.Lerp(bullet.start,end,Mathf.Max(0,t-(bullet.waterPistol?.09f:bullet.needle?.23f:bullet.shotgun?.43f:.55f))));
+                bullet.trail.SetPosition(1,Vector3.Lerp(bullet.start,end,Mathf.Max(0,t-(bullet.needle?.23f:bullet.shotgun?.43f:.55f))));
                 if (bullet.needle && bullet.needleWake)
                 {
                     var side = bullet.head.right * .027f;
@@ -334,23 +317,6 @@ namespace DeadlyJenga.Presentation
                 }
             }
         }
-        static void TryPassSound(Bullet bullet, Vector3 end)
-        {
-            var engine=CandyAudioEngine.Instance;
-            var listener=engine ? engine.Listener : null;
-            if (!listener) return;
-            Vector3 path=end-bullet.start;
-            float length=path.magnitude;
-            if (length<3) return;
-            Vector3 direction=path/length;
-            float along=Vector3.Dot(listener.position-bullet.start,direction);
-            if (along<2 || along>length-.5f || along>length*bullet.age/bullet.duration) return;
-            var closest=bullet.start+direction*along;
-            if ((closest-listener.position).sqrMagnitude>1.5f*1.5f) return;
-            bullet.passedListener=true;
-            CandyWeaponSuite.PlayExtra("water-pistol","pass",closest,bullet.soundOwner);
-        }
-
         void ReleaseAt(int i)
         {
             var bullet=active[i];bullet.head.gameObject.SetActive(false);bullet.trail.gameObject.SetActive(false);if(bullet.needleWake)bullet.needleWake.gameObject.SetActive(false);pool.Push(bullet);active.RemoveAt(i);
