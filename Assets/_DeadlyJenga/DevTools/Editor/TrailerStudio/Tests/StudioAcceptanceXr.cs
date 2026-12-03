@@ -36,6 +36,7 @@ namespace DeadlyJenga.DevTools.Editor.TrailerStudio
             public static int seenUpdates;
 
             static InputDevice hmd, leftDevice, rightDevice;
+            internal static InputDevice ControllerDevice(bool leftHand) => leftHand ? leftDevice : rightDevice;
             static InputSettings saved, copy;
             static bool on;
             static HideFlags savedFlags;

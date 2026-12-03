@@ -99,6 +99,12 @@ namespace DeadlyJenga.DevTools.Editor
                 if(!Showing("Try the crate course?")) throw new InvalidOperationException("Missing opt-in");
                 Frame("00-invitation");
                 yield return null;
+                SimRig.rightTrigger=true; yield return Wait(1); SimRig.rightTrigger=false; yield return Wait(.12f);
+                Check(!Card() && PlayerPrefs.GetInt(Seen)==1,"Holding skip declines before any course step");
+                PlayerPrefs.DeleteKey(Seen);
+                deadline=Time.realtimeSinceStartup+8;
+                while(!Showing("Try the crate course?") && Time.realtimeSinceStartup<deadline) yield return null;
+                yield return null;
                 SimRig.rightTrigger=true; yield return Wait(.12f); SimRig.rightTrigger=false; yield return Wait(.12f);
                 Check(Showing("Move"),"Trigger accepts optional course");
                 var handed=Services.Session.Player.gameObject.GetComponent<IBlasterControls>();
@@ -111,10 +117,22 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 finally { handed.SetLeftHanded(originalLeft); }
                 yield return null;
+                var motor=(CastleSurvivor)Services.Session.Player;
+                var layout=(IXrControllerLayout)motor;
+                var dominant=SimRig.ControllerDevice(originalLeft);
+                UnityEngine.InputSystem.InputSystem.DisableDevice(dominant);
+                try
+                {
+                    yield return Wait(.2f);
+                    Check(!layout.UsesController(originalLeft) && layout.UsesController(!originalLeft) &&
+                        Showing("Move") && !Showing("Look"),"Single-controller swap retains step and hides Look");
+                }
+                finally { UnityEngine.InputSystem.InputSystem.EnableDevice(dominant); }
+                yield return Wait(.2f);
+                Check(layout.UsesController(originalLeft) && layout.UsesController(!originalLeft),"Both controller owners reacquired");
                 Frame("01-waypoint");
                 SimRig.rightTrigger=true; yield return null; SimRig.rightTrigger=false; yield return null;
                 Check(Showing("Move"),"Trigger taps cannot advance the course");
-                var motor=(CastleSurvivor)Services.Session.Player;
                 var entrance=GameObject.Find("Marina course entrance").transform;
                 string[] titles={"Jump","Vault","Climb"};
                 var targets=new[]{"Tutorial Red - Jump","Tutorial Green - Vault","Tutorial Purple - Climb"}

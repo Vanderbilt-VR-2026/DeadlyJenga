@@ -32,7 +32,12 @@ namespace DeadlyJenga.CastlePrototype
         bool ReadInputs()
         {
             left = right = false;
-            if (vr) CandyDemoHud.Controllers(out left,out right);
+            if (vr && Session.Player is IXrControllerLayout layout)
+            {
+                left=layout.UsesController(true);
+                right=layout.UsesController(false);
+            }
+            else if (vr) CandyDemoHud.Controllers(out left,out right);
             hands = vr && Session.Player.HasHandTracking;
             standing = Standing;
             dominantLeft = DominantLeft;

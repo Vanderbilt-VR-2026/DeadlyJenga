@@ -8,8 +8,10 @@ using DeadlyJenga.CandyPhysicsHands;
 namespace DeadlyJenga.CastlePrototype
 {
     // What the session, menus and lobby use, through Core (IPlayableCharacter, ISurvivorSettings, IHandRotationTuning).
-    public sealed partial class CastleSurvivor : IPlayableCharacter, ISurvivorSettings, IHandRotationTuning
+    public sealed partial class CastleSurvivor : IPlayableCharacter, ISurvivorSettings, IHandRotationTuning, IXrControllerLayout
     {
+        public bool UsesController(bool left) => IsVR && HybridXRInput.ControllerOwner(left) != null;
+
         static readonly Vector3[] wristOffsets = new Vector3[2];
         static bool wristOffsetsLoaded;
         static void EnsureWristOffsets()
