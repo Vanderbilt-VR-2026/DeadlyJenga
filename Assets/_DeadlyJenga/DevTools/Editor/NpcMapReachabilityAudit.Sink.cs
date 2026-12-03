@@ -24,9 +24,12 @@ namespace DeadlyJenga.DevTools.Editor
         static float firstSinkTime, firstDryTime, drySince, longestDryHold;
         static string EscapeOutput => NpcFixtureEvidence.Output(Evidence, "NpcIslandEscapeResults.csv");
 
-        public static void RunPrismaticDryEscapeBatch()
+        public static void RunPrismaticDryEscapeBatch() => RunPrismaticDryEscape("");
+        public static void RunPrismaticSoutheastDryEscapeBatch() => RunPrismaticDryEscape("southeast");
+        public static void RunPrismaticEastDryEscapeBatch() => RunPrismaticDryEscape("east");
+        static void RunPrismaticDryEscape(string stratum)
         {
-            Begin(new[] {"mode-prismatic-citadel"}, true, extendedOrigin: FoundationOrigin, modePolicy: ModeReplay.DryEscape);
+            Begin(new[] {"mode-prismatic-citadel"}, true, extendedOrigin: FoundationOrigin, extendedStratum: stratum, modePolicy: ModeReplay.DryEscape);
             File.WriteAllText(EscapeOutput, "map,case,seed,status,elapsedSeconds,reason\n");
         }
 
