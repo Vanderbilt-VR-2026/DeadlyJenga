@@ -1049,6 +1049,8 @@ namespace DeadlyJenga.CastleBots
                 sandEscapeFace = null;
                 return false;
             }
+            if (!sandEscapeFace && hasGoal && goal.route == CastleBotRoute.Climb && StableLanding(goal))
+                return false;
             var chest = transform.position + Vector3.up * (motor.StandingHeight * .8f);
             const float searchDistance = 2.5f;
             if (Time.time >= nextSandProbe && BotPlanningBudget.TryEdge(PlanningOwner, Population.Bots.Count))
@@ -1061,6 +1063,7 @@ namespace DeadlyJenga.CastleBots
                     sandEscapeFace = null;
                     if (Physics.Raycast(chest, direction, out var hit, searchDistance, CastleBotNavigation.QueryMask,
                             QueryTriggerInteraction.Ignore) && Mathf.Abs(hit.normal.y) < .35f &&
+                        (TraversalCollision.ClimbMask & (1 << hit.collider.gameObject.layer)) != 0 &&
                         Climbables.TryGet(hit.collider, out var grip) && grip.CanClimb && grip.Grip > 0 &&
                         (motor.ClimbPermission == null || motor.ClimbPermission(grip)) &&
                         (MatchRuntime.Current == null || MatchRuntime.Current.CanClimb(gameObject, grip)))
