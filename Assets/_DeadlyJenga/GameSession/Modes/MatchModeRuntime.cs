@@ -621,7 +621,7 @@ namespace DeadlyJenga.Modes
         public bool CanClimb(GameObject actor,IClimbable climbable)
         {
             if(!actor||climbable==null)return false;
-            var rules=RulesFor(actor);if(!rules.canClimb)return false;
+            if (!TryReadActorRules(actor, out var rules) || !rules.canClimb) return false;
             if(!rules.enemyClimbBlocked||!climbable.Body||!blockIds.TryGetValue(climbable.Body,out int block))return true;
             string id=actorIds.TryGetValue(actor,out var found)?found:null;
             if(Authority)return simulation.MayClimb(id,block);
