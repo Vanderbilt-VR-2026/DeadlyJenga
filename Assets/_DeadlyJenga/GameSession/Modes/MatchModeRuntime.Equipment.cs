@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using DeadlyJenga.Core;
 using DeadlyJenga.CastlePrototype;
 using UnityEngine;
@@ -18,6 +17,8 @@ namespace DeadlyJenga.Modes
         readonly Dictionary<string,float> thrustSeen=new Dictionary<string,float>();
         readonly HashSet<string> sheriffDrops=new HashSet<string>();
         readonly List<KeyValuePair<string,EquipmentState>> equipmentTick=new List<KeyValuePair<string,EquipmentState>>();
+        readonly List<EquipmentState> publishedEquipment = new();
+        readonly EquipmentState equipmentToPublish = new();
         int nextPickup;bool stationsSeeded;
         [Serializable] public sealed class EquipmentCommand
         {public string action;public int pickup;public bool swap,drawn,left,shotgun,thrust,held,handSpecific;public Vector3 position,forward;public int dropRequest;}
@@ -312,16 +313,35 @@ namespace DeadlyJenga.Modes
         void PublishEquipment()
         {
             PublishArsenalState();frame.demoRespawnEquipment=respawnEquipment;
-            var published=new List<EquipmentState>();
-            foreach(var item in equipment.Values)
+            publishedEquipment.Clear();
+            foreach (var item in equipment.Values)
             {
-                if(item.roleIssued&&!item.drawn)continue;
-                var visible=EquipmentFor(item.actor);
-                if(visible.kind!=EquipmentKind.None)published.Add(visible);
+                if (item.roleIssued && !item.drawn) continue;
+                ReadEquipment(item.actor, equipmentToPublish);
+                if (equipmentToPublish.kind != EquipmentKind.None) publishedEquipment.Add(equipmentToPublish.Copy());
             }
-            if(Authority&&Rules.defaultDagger)foreach(var p in simulation.Participants)if(!equipment.ContainsKey(p.frame.id)){var fallback=EquipmentFor(p.frame.id);if(fallback.builtIn)published.Add(fallback);}
-            frame.equipment=published.ToArray();
-            frame.pickups=pickups.Select(x=>new EquipmentPickup{id=x.id,rounds=x.rounds,rocketCandyVariant=x.rocketCandyVariant,kind=x.kind,position=x.position,remaining=x.remaining,availableIn=x.availableIn,station=x.station,randomSpawn=x.randomSpawn,supportBlock=x.supportBlock,supportLocal=x.supportLocal,expiresIn=x.expiresIn}).ToArray();
+            if (Authority && Rules.defaultDagger)
+                foreach (var player in simulation.Participants)
+                {
+                    if (equipment.ContainsKey(player.frame.id)) continue;
+                    ReadEquipment(player.frame.id, equipmentToPublish);
+                    if (equipmentToPublish.builtIn) publishedEquipment.Add(equipmentToPublish.Copy());
+                }
+            frame.equipment = publishedEquipment.ToArray();
+            publishedEquipment.Clear();
+            var visiblePickups = pickups.Count == 0 ? Array.Empty<EquipmentPickup>() : new EquipmentPickup[pickups.Count];
+            for (int i = 0; i < pickups.Count; i++)
+            {
+                var item = pickups[i];
+                visiblePickups[i] = new EquipmentPickup
+                {
+                    id = item.id, rounds = item.rounds, rocketCandyVariant = item.rocketCandyVariant,
+                    kind = item.kind, position = item.position, remaining = item.remaining,
+                    availableIn = item.availableIn, station = item.station, randomSpawn = item.randomSpawn,
+                    supportBlock = item.supportBlock, supportLocal = item.supportLocal, expiresIn = item.expiresIn
+                };
+            }
+            frame.pickups = visiblePickups;
             PublishEquipmentAnnouncements();WritePowerupFrame();ruleCache.Clear();
         }
         void ResetEquipment(){holsteredDaggers.Clear();ResetArsenal();loadoutAlive.Clear();ResetRandomPickups();ResetEquipmentAnnouncements();equipment.Clear();pickups.Clear();authoredPickups.Clear();weaponCooldown.Clear();handCooldowns.Clear();thrustSeen.Clear();sheriffDrops.Clear();stationsSeeded=false;PublishEquipment();}
