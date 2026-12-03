@@ -148,7 +148,13 @@ namespace DeadlyJenga.CastlePrototype
             room?.TraceLaunch("CastlePlaySession mode setup complete");
             gameObject.AddComponent<CastleSessionMenuInput>().session=this;
             // Menus, HUDs and the stamina bar attach themselves (Presentation listens for this).
+            double listenersStarted = IslandRoomConnection.TraceLaunchEnabled ? Time.realtimeSinceStartupAsDouble : 0;
             GameEvents.RaiseSessionStarted(gameObject);
+            if (IslandRoomConnection.TraceLaunchEnabled)
+            {
+                double elapsedMs = (Time.realtimeSinceStartupAsDouble - listenersStarted) * 1000;
+                room?.TraceLaunch(System.FormattableString.Invariant($"CastlePlaySession session-start listeners complete elapsedMs={elapsedMs:F3}"));
+            }
         }
         void OnDestroy()
         {
