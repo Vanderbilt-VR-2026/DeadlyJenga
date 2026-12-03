@@ -800,6 +800,7 @@ namespace DeadlyJenga.CastlePrototype
         bool viewVR;Camera hintCamera;
         void PresentHints()
         {
+            UpdateLearnedToast();
             if(DeadlyJenga.Presentation.CandyMatchHud.Expanded ||
                 session.Demo is ISpectatorControls observer&&observer.Spectating)
             {
@@ -873,7 +874,6 @@ namespace DeadlyJenga.CastlePrototype
                 Controllers(out bool menuLeft,out bool menuRight);
                 menuText.text=session.IsVR?(menuLeft?"Y / native  Menu":menuRight?"Grip+B  Menu":TrackedHands?"Thumb + middle  Menu":"Track controller  Menu"):"Esc  Menu     F1  Hints";
             }
-            UpdateLearnedToast();
             float opacity=hidden?0:hintOpacity*(adaptive?.76f:1);
             hintGroup.alpha=Mathf.MoveTowards(hintGroup.alpha,opacity,Time.unscaledDeltaTime*5);
             hintCanvas.enabled=hintGroup.alpha>.001f;
