@@ -114,7 +114,7 @@ namespace DeadlyJenga.Modes
             int livingSurvivors;
             readonly Dictionary<string, bool> enemyCache = new Dictionary<string, bool>();
             static readonly HashSet<string> queries = new HashSet<string>(StringComparer.Ordinal)
-            { "pickups", "hazard-refuge", "hill", "unowned-blocks", "high-ground", "midfield", "outer-crossings", "infection-search", "hostiles", "home", "enemy-bases", "enemy-flags", "own-dropped-flag", "return-enemy-flag", "return-own-flag", "friendly-carriers", "hostile-carriers", "stolen-flag-search", "mystery-travel", "mystery-guard", "mystery-attack", "mystery-evade", "mystery-revive", "mystery-bodies", "mystery-badge", "lantern", "lantern-carrier", "lantern-escape" };
+            { "pickups", "ready-ranged-pickups", "hazard-refuge", "hill", "unowned-blocks", "high-ground", "midfield", "outer-crossings", "infection-search", "hostiles", "home", "enemy-bases", "enemy-flags", "own-dropped-flag", "return-enemy-flag", "return-own-flag", "friendly-carriers", "hostile-carriers", "stolen-flag-search", "mystery-travel", "mystery-guard", "mystery-attack", "mystery-evade", "mystery-revive", "mystery-bodies", "mystery-badge", "lantern", "lantern-carrier", "lantern-escape" };
             static readonly HashSet<string> conditions = new HashSet<string>(StringComparer.Ordinal)
             { "pickup-collected", "carrying", "infected", "own-flag-missing", "has-hostile", "carrying-enemy", "carrying-own", "scored", "own-flag-home", "block-owned", "target-dead", "carrying-lantern" };
             public MatchBotFacts(MatchModeRuntime owner) { this.owner = owner; }
@@ -181,6 +181,7 @@ namespace DeadlyJenga.Modes
                 switch (name)
                 {
                     case "pickups": PickupQuery(actor,results);return;
+                    case "ready-ranged-pickups": PickupQuery(actor,results,waitingForReload:true);return;
                     case "hazard-refuge":
                         if (!owner.HasTacticalHazards()) return;
                         if (!hazards.TryGetValue(actor.id, out var refuge))
