@@ -284,6 +284,23 @@ namespace DeadlyJenga.DevTools.Editor
             } }));
         }
 
+        public static void RunStormCathedralUpperTransfersBatch()
+        {
+            RequireIdleBatch();
+            const string evidence = "The long single route reaches the central below-crest shelf. The exact earlier staged route had already reached the eastern shelf and the search had found the next native descent. Test those links independently with the normal motor.";
+            var west = StormLanding("Central tower west shelf", "Wall_Course15_Block182", -6.27f, 32, -5.67f, 8);
+            var east = StormLanding("Central tower east shelf", "Wall_Course15_Block183", -3.078f, 32, -4.957f, 15);
+            var edge = StormLanding("Central tower east lip", "Wall_Course15_Block183", -2.27f, 32, -5.01f, 8);
+            var lower = StormLanding("Third tower west top", "Wall_Course11_Block310", 3.74f, 24, -7.22f, 15);
+            RunPlan(JsonUtility.ToJson(new Plan { routes = new[]
+            {
+                new Route { id = "storm-central-upper-crossing", mapId = "mode-survival", modeId = "demo",
+                    seed = 20261202, seedAtSpawn = true, isolateTravel = true, evidence = evidence, start = west, legs = new[] { east } },
+                new Route { id = "storm-central-east-drop", mapId = "mode-survival", modeId = "demo",
+                    seed = 20261202, seedAtSpawn = true, isolateTravel = true, evidence = evidence, start = edge, legs = new[] { lower } }
+            } }));
+        }
+
         static Waypoint StormLanding(string region, string owner, float x, float y, float z, float seconds)
             => new Waypoint { region = region, supportAncestorPrefix = owner, exactSupport = true,
                 feet = new Vector3(x, y, z), radius = .42f, verticalTolerance = .18f, seconds = seconds };
