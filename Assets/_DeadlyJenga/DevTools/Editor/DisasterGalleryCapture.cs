@@ -25,8 +25,9 @@ namespace DeadlyJenga.DevTools.Editor
         static IEnumerator run;
         static readonly Stack<IEnumerator> steps = new Stack<IEnumerator>();
         static CaptureOutput output;
-        static bool failed;
+        static bool failed, completed;
         static string Report => ProjectPath.Report("DisasterGallery.txt");
+        static bool WarmRequest => !string.IsNullOrEmpty(SessionState.GetString("DJWarm.id", ""));
 
         static DisasterGalleryCapture() { EditorApplication.update += Tick; EditorApplication.playModeStateChanged += State; }
 
@@ -82,13 +83,51 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void Start(string only)
         {
-            SessionState.SetString(Key + "Only", only);
-            SessionState.SetBool(Key, true);
-            File.WriteAllText(Report, "Disaster gallery: Game.unity, castle map, demo mode. " + DateTime.Now.ToString("O") + "\n");
-            MatchSetup.MapId = "castle"; MatchSetup.ModeId = "demo"; MatchSetup.BotTarget = 1; MatchSetup.HandCount = 0;
-            MatchSetup.FromLobby = true; MatchSetup.StartLocalSession = false;
-            EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
-            EditorApplication.EnterPlaymode();
+            if (EditorApplication.isPlayingOrWillChangePlaymode || !ValidationRunGate.TryAcquire(Key))
+                throw new InvalidOperationException("The Play Mode validation editor is busy.");
+
+            SaveEditorState();
+            try
+            {
+                SessionState.SetString(Key + "Only", only);
+                File.WriteAllText(Report, "Disaster gallery: Game.unity, castle map, demo mode. " + DateTime.Now.ToString("O") + "\n");
+                MatchSetup.MapId = "castle"; MatchSetup.ModeId = "demo"; MatchSetup.BotTarget = 1; MatchSetup.HandCount = 0;
+                MatchSetup.FromLobby = true; MatchSetup.StartLocalSession = false;
+                SessionState.SetBool(Key, true);
+                EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
+                EditorApplication.EnterPlaymode();
+            }
+            catch
+            {
+                RestoreEditorState();
+                throw;
+            }
+        }
+
+        static void SaveEditorState()
+        {
+            SessionState.SetString(Key + "Map", MatchSetup.MapId ?? "");
+            SessionState.SetString(Key + "Mode", MatchSetup.ModeId ?? "");
+            SessionState.SetInt(Key + "Bots", MatchSetup.BotTarget);
+            SessionState.SetInt(Key + "Hands", MatchSetup.HandCount);
+            SessionState.SetBool(Key + "FromLobby", MatchSetup.FromLobby);
+            SessionState.SetBool(Key + "LocalSession", MatchSetup.StartLocalSession);
+            SessionState.SetFloat(Key + "Volume", AudioListener.volume);
+            SessionState.SetBool(Key + "Background", Application.runInBackground);
+        }
+
+        static void RestoreEditorState()
+        {
+            SessionState.SetBool(Key, false);
+            MatchSetup.MapId = SessionState.GetString(Key + "Map", "");
+            MatchSetup.ModeId = SessionState.GetString(Key + "Mode", "");
+            MatchSetup.BotTarget = SessionState.GetInt(Key + "Bots", 0);
+            MatchSetup.HandCount = SessionState.GetInt(Key + "Hands", 0);
+            MatchSetup.FromLobby = SessionState.GetBool(Key + "FromLobby", false);
+            MatchSetup.StartLocalSession = SessionState.GetBool(Key + "LocalSession", false);
+            AudioListener.volume = SessionState.GetFloat(Key + "Volume", 1);
+            Application.runInBackground = SessionState.GetBool(Key + "Background", true);
+            ValidationRunGate.Release(Key);
         }
 
         static void State(PlayModeStateChange state)
@@ -96,13 +135,21 @@ namespace DeadlyJenga.DevTools.Editor
             if (!SessionState.GetBool(Key, false)) return;
             if (state == PlayModeStateChange.EnteredPlayMode)
             {
-                failed = false; AudioListener.volume = 0; Application.runInBackground = true;
+                failed = completed = false;
+                output = null;
+                AudioListener.volume = 0; Application.runInBackground = true;
                 run = Capture();
             }
             else if (state == PlayModeStateChange.EnteredEditMode)
             {
-                SessionState.SetBool(Key, false);
-                if (Application.isBatchMode) EditorApplication.Exit(failed ? 2 : 0);
+                RestoreEditorState();
+                int code = failed || !completed ? 2 : 0;
+                if (WarmRequest)
+                {
+                    Directory.CreateDirectory("Logs/Warm");
+                    File.WriteAllText("Logs/Warm/exit.txt", code.ToString());
+                }
+                else if (Application.isBatchMode) EditorApplication.Exit(code);
             }
         }
 
@@ -120,13 +167,14 @@ namespace DeadlyJenga.DevTools.Editor
                     return;
                 }
                 File.AppendAllText(Report, "COMPLETE\n");
+                completed = true;
             }
             catch (Exception error) { failed = true; File.AppendAllText(Report, "FAIL " + error + "\n"); }
             steps.Clear(); run = null;
             output?.Finish(false);
             EditorApplication.ExitPlaymode();
             // Batch jobs quit straight away; waiting for the play-mode exit callback left Unity hanging after captures.
-            if (Application.isBatchMode)
+            if (Application.isBatchMode && !WarmRequest)
             {
                 bool failedRun = failed;
                 EditorApplication.delayCall += () => EditorApplication.Exit(failedRun ? 2 : 0);
