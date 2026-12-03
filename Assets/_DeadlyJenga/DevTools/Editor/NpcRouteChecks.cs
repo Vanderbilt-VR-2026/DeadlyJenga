@@ -249,14 +249,10 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunStormCathedralRefugeRoutesBatch()
         {
             RequireIdleBatch();
-            const string support = "Shared survivor collision body";
-            Waypoint Landing(string region, float x, float y, float z, float seconds)
+            Waypoint Landing(string region, string owner, float x, float y, float z, float seconds)
             {
-                var waypoint = Landmark(region, support, x, y, z, seconds);
-                waypoint.exactSupport = true;
-                waypoint.radius = .42f;
-                waypoint.verticalTolerance = .18f;
-                return waypoint;
+                return new Waypoint { region = region, supportAncestorPrefix = owner, exactSupport = true,
+                    feet = new Vector3(x, y, z), radius = .42f, verticalTolerance = .18f, seconds = seconds };
             }
 
             const string evidence = "The live wave trace issues the same eastern high refuge from this western tower. Demo keeps the same catalog terrain and normal motor while excluding automatic Survival disasters.";
@@ -264,14 +260,14 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 new Route { id = "storm-cathedral-single-refuge", mapId = "mode-survival", modeId = "demo",
                     seed = 20261202, seedAtSpawn = true, isolateTravel = true, evidence = evidence,
-                    start = Landing("Western tower top", -16.21f, 40, 4.86f, 8),
-                    legs = new[] { Landing("Eastern high refuge", 6.992f, 40, -13.061f, 55) } },
+                    start = Landing("Western tower top", "Wall_Course19_Block094", -16.21f, 40, 4.86f, 8),
+                    legs = new[] { Landing("Eastern high refuge", "Wall_Course19_Block287", 6.992f, 40, -13.061f, 55) } },
                 new Route { id = "storm-cathedral-known-approach-refuge", mapId = "mode-survival", modeId = "demo",
                     seed = 20261202, seedAtSpawn = true, isolateTravel = true, evidence = evidence,
-                    start = Landing("Western tower top", -16.21f, 40, 4.86f, 8),
-                    legs = new[] { Landing("Eastern edge of the western tower", -12.27f, 40, 2.77f, 12),
-                        Landing("Next tower after the observed drop", -13.002f, 32, -2.603f, 12),
-                        Landing("Eastern high refuge", 6.992f, 40, -13.061f, 55) } }
+                    start = Landing("Western tower top", "Wall_Course19_Block094", -16.21f, 40, 4.86f, 8),
+                    legs = new[] { Landing("Eastern edge of the western tower", "Wall_Course19_Block095", -12.27f, 40, 2.77f, 12),
+                        Landing("Next tower after the observed drop", "Wall_Course15_Block055", -13.002f, 32, -2.603f, 12),
+                        Landing("Eastern high refuge", "Wall_Course19_Block287", 6.992f, 40, -13.061f, 55) } }
             } }));
         }
 
