@@ -621,21 +621,21 @@ namespace DeadlyJenga.DevTools.Editor
             SpectatorRecordingPlan.ProjectRoot, "Logs", "Validation", "DirectedPrompt"), plan);
 
         public static void RunCinematicCargo() => RunLibraryPlan(MapLibraryPlan("castle", "Cargo", -32));
-        public static void RunCinematicPileup() => RunLibraryPlan(MapLibraryPlan("block-spires", "Pileup", 25));
-        public static void RunCinematicCircuit() => RunLibraryPlan(MapLibraryPlan("tidal-circuit", "Obstacle Circuit", 80));
-        public static void RunCinematicExtinction() => RunLibraryPlan(MapLibraryPlan("fossil-basin", "Extinction Event", -55));
-        public static void RunCinematicWaterpark() => RunLibraryPlan(MapLibraryPlan("mode-tycoon", "Waterpark", 52));
+        public static void RunCinematicPileup() => RunLibraryPlan(MapLibraryPlan("block-spires", "Pileup", 25, "Tornado", "Earthquake"));
+        public static void RunCinematicCircuit() => RunLibraryPlan(MapLibraryPlan("tidal-circuit", "Obstacle Circuit", 80, "Tsunami", "Tornado"));
+        public static void RunCinematicExtinction() => RunLibraryPlan(MapLibraryPlan("fossil-basin", "Extinction Event", -55, "MeteorShower", "Earthquake"));
+        public static void RunCinematicWaterpark() => RunLibraryPlan(MapLibraryPlan("mode-tycoon", "Waterpark", 52, "Tsunami", "Earthquake"));
         public static void RunCinematicCastle() => RunLibraryPlan(MapLibraryPlan("mode-walled-castle", "Castle", -12));
-        public static void RunCinematicRagnarok() => RunLibraryPlan(MapLibraryPlan("mode-twin-caldera", "Ragnarok", 106));
-        public static void RunCinematicGingerbread() => RunLibraryPlan(MapLibraryPlan("mode-gingerbread-kingdom", "Gingerbread Kingdom", -78));
-        public static void RunCinematicBushido() => RunLibraryPlan(MapLibraryPlan("mode-shrine-city", "Bushido", 12));
+        public static void RunCinematicRagnarok() => RunLibraryPlan(MapLibraryPlan("mode-twin-caldera", "Ragnarok", 106, "Tsunami", "MeteorShower"));
+        public static void RunCinematicGingerbread() => RunLibraryPlan(MapLibraryPlan("mode-gingerbread-kingdom", "Gingerbread Kingdom", -78, "Icey", "Tornado"));
+        public static void RunCinematicBushido() => RunLibraryPlan(MapLibraryPlan("mode-shrine-city", "Bushido", 12, "Flying Dragon", "Earthquake"));
 
         public static void RunCinematicFlyingDragon() => RunLibraryPlan(CreatureLibraryPlan("mode-shrine-city", "Flying Dragon", "FlyingDragon", 1));
         public static void RunCinematicGroundDragon() => RunLibraryPlan(CreatureLibraryPlan("mode-shrine-city", "Dragon Attack", "DragonAttack", 1));
         public static void RunCinematicCat() => RunLibraryPlan(CreatureLibraryPlan("workshop-under-the-tree", "CatAttack", "CatAttack", 1.3f));
         public static void RunCinematicSanta() => RunLibraryPlan(CreatureLibraryPlan("workshop-under-the-tree", "EvilSanta", "EvilSanta", 1.5f));
 
-        static TheatrePlan MapLibraryPlan(string map, string title, float yaw)
+        static TheatrePlan MapLibraryPlan(string map, string title, float yaw, string firstHazard = "Earthquake", string secondHazard = "MeteorShower")
         {
             TheatrePlan.TheatreShot Wide(string name, float start, float fov, Vector3 from, Vector3 to, Vector3 look) =>
                 new TheatrePlan.TheatreShot { name = name, start = start, duration = 5, fov = fov, mapRelative = true,
@@ -662,8 +662,8 @@ namespace DeadlyJenga.DevTools.Editor
                 },
                 cues = new[]
                 {
-                    new TheatrePlan.TheatreCue { at = 5.05f, action = "hazard", hazard = "Earthquake" },
-                    new TheatrePlan.TheatreCue { at = 5.55f, action = "hazard", hazard = "MeteorShower" },
+                    new TheatrePlan.TheatreCue { at = 5.05f, action = "hazard", hazard = firstHazard },
+                    new TheatrePlan.TheatreCue { at = 5.55f, action = "hazard", hazard = secondHazard },
                     new TheatrePlan.TheatreCue { at = 7.75f, action = "collapse", strength = 12 }
                 }
             };

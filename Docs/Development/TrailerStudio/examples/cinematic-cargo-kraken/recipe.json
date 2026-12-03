@@ -34,7 +34,7 @@
     },
     {
       "name": "Kraken - waterline push",
-      "start": 5,
+      "start": 6.1,
       "duration": 5,
       "fov": 50,
       "from": {
@@ -56,7 +56,7 @@
     },
     {
       "name": "Kraken - lateral face reveal",
-      "start": 5,
+      "start": 6.1,
       "duration": 5,
       "fov": 45,
       "from": {
@@ -78,7 +78,7 @@
     },
     {
       "name": "Kraken - aerial coast orbit",
-      "start": 5,
+      "start": 6.1,
       "duration": 5,
       "fov": 51,
       "from": {
