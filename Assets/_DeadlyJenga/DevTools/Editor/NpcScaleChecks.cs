@@ -49,7 +49,8 @@ namespace DeadlyJenga.DevTools.Editor
             "DJ.BotThreat", "DeadlyJenga.Bots.Combat", "DJ.Survivor.Update", "DJ.Survivor.SyncTransforms", "DJ.Bot.Command",
             "DJ.Avatar.Feet", "DJ.Avatar.Fingers", "DJ.Avatar.Palette",
             "DJ.Bot.MovementCommand", "DJ.Bot.Steering", "DJ.Bot.WalkQueries", "DJ.Bot.LinkQueries", "DJ.Bot.GroundRecovery",
-            "DJ.Survivor.ProbeGround", "DJ.Survivor.MoveCapsule", "DJ.Bot.WalkingCorridor", "DJ.Tsunami.BearingForecast"
+            "DJ.Survivor.ProbeGround", "DJ.Survivor.MoveCapsule", "DJ.Bot.WalkingCorridor", "DJ.Tsunami.BearingForecast",
+            "DJ.Bot.Initial.PriorWaypoint", "DJ.Bot.Initial.TripSelection", "DJ.Bot.Initial.Direct", "DJ.Bot.Initial.WalkingCorridor", "DJ.Bot.Initial.Departure", "DJ.Bot.Initial.StartSearch", "DJ.Bot.Initial.EmbeddedFallback"
         };
         static readonly ProfilerRecorder[] AiRecorders = new ProfilerRecorder[AiMarkers.Length];
         static readonly List<ProfilerRecorderHandle> AvailableMarkers = new List<ProfilerRecorderHandle>(512);
@@ -83,6 +84,7 @@ namespace DeadlyJenga.DevTools.Editor
             public long MotorUpdate, MotorSync, BotCommand, AvatarFeet, AvatarFingers, AvatarPalette;
             public long MovementCommand, Steering, WalkQueries, LinkQueries, GroundRecovery, ProbeGround, MoveCapsule, WalkingCorridor;
             public long WaveBearingForecast;
+            public long InitialPriorWaypoint, InitialTripSelection, InitialDirect, InitialWalkingCorridor, InitialDeparture, InitialStartSearch, InitialEmbeddedFallback;
         }
 
         static NpcScaleChecks()
@@ -161,6 +163,7 @@ namespace DeadlyJenga.DevTools.Editor
             File.WriteAllText(Report, $"Desktop Game.unity, {(floorCrowd ? "Walled Castle" : "Territory")}, normal survivor controllers, voice and hand bots off. Death disabled to hold the requested workload. Tsunami stress={tsunami}, require bearing work={bearing}, team pursuit={pursuit}. Started UTC {DateTime.UtcNow:O}.\n");
             File.WriteAllText(Csv, "population,frame,elapsedSeconds,skippedObservationFrames,alive,intervalMs,mainThreadNs,physicsNs,fixedScriptsNs,allocatedBytes,activeWave,phase,preparationSeconds,case,seed,scene,map,mode,botGeometryNs,botNearbyNs,botNeighborsNs,avatarPoseNs,botThreatNs,combatNs,motorUpdateNs,motorSyncNs,botCommandNs" +
                 (AvatarRun ? ",avatarFeetNs,avatarFingersNs,avatarPaletteNs,movementCommandNs,steeringNs,walkQueriesNs,linkQueriesNs,groundRecoveryNs,probeGroundNs,moveCapsuleNs,walkingCorridorNs" : "") +
+                (PursuitRun ? ",initialPriorWaypointNs,initialTripSelectionNs,initialDirectNs,initialWalkingCorridorNs,initialDepartureNs,initialStartSearchNs,initialEmbeddedFallbackNs" : "") +
                 (WaveRun ? ",waveBearingForecastNs" : "") + "\n");
             StartFairnessOutput();
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
@@ -239,7 +242,14 @@ namespace DeadlyJenga.DevTools.Editor
                     MovementCommand = Read(AiRecorders[12]), Steering = Read(AiRecorders[13]),
                     WalkQueries = Read(AiRecorders[14]), LinkQueries = Read(AiRecorders[15]), GroundRecovery = Read(AiRecorders[16]),
                     ProbeGround = Read(AiRecorders[17]), MoveCapsule = Read(AiRecorders[18]),
-                    WalkingCorridor = Read(AiRecorders[19]), WaveBearingForecast = bearingTime
+                    WalkingCorridor = Read(AiRecorders[19]), WaveBearingForecast = bearingTime,
+                    InitialPriorWaypoint = PursuitRun ? Read(AiRecorders[21]) : -1,
+                    InitialTripSelection = PursuitRun ? Read(AiRecorders[22]) : -1,
+                    InitialDirect = PursuitRun ? Read(AiRecorders[23]) : -1,
+                    InitialWalkingCorridor = PursuitRun ? Read(AiRecorders[24]) : -1,
+                    InitialDeparture = PursuitRun ? Read(AiRecorders[25]) : -1,
+                    InitialStartSearch = PursuitRun ? Read(AiRecorders[26]) : -1,
+                    InitialEmbeddedFallback = PursuitRun ? Read(AiRecorders[27]) : -1
                 });
                 if (steady)
                 {
@@ -390,7 +400,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var description = ProfilerRecorderHandle.GetDescription(handle);
                 int index = Array.IndexOf(AiMarkers, description.Name);
                 if (index >= 0 && (index < 9 || index == BearingMarkerIndex && WaveRun ||
-                    AvatarRun && index < BearingMarkerIndex) && !AiRecorders[index].Valid)
+                    AvatarRun && index < BearingMarkerIndex || PursuitRun && index > BearingMarkerIndex) && !AiRecorders[index].Valid)
                     AiRecorders[index] = ProfilerRecorder.StartNew(description.Category, description.Name, 1);
             }
         }
@@ -452,6 +462,7 @@ namespace DeadlyJenga.DevTools.Editor
             foreach (var sample in Samples)
                 writer.WriteLine(FormattableString.Invariant($"{population},{sample.Frame},{sample.Age:F6},{sample.Skipped},{sample.Alive},{sample.Interval:F6},{sample.MainThread},{sample.Physics},{sample.FixedScripts},{sample.Allocated},{sample.ActiveWave},{(sample.Steady ? "steady" : "warmup")},{preparationSeconds:F6},{scenario},{sample.BotGeometry},{sample.BotNearby},{sample.BotNeighbors},{sample.AvatarPose},{sample.BotThreat},{sample.Combat},{sample.MotorUpdate},{sample.MotorSync},{sample.BotCommand}") +
                     (AvatarRun ? $",{sample.AvatarFeet},{sample.AvatarFingers},{sample.AvatarPalette},{sample.MovementCommand},{sample.Steering},{sample.WalkQueries},{sample.LinkQueries},{sample.GroundRecovery},{sample.ProbeGround},{sample.MoveCapsule},{sample.WalkingCorridor}" : "") +
+                    (PursuitRun ? $",{sample.InitialPriorWaypoint},{sample.InitialTripSelection},{sample.InitialDirect},{sample.InitialWalkingCorridor},{sample.InitialDeparture},{sample.InitialStartSearch},{sample.InitialEmbeddedFallback}" : "") +
                     (WaveRun ? $",{sample.WaveBearingForecast}" : ""));
         }
 

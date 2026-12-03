@@ -773,13 +773,26 @@ namespace DeadlyJenga.CastleBots
 #endif
         }
 
+        static readonly Unity.Profiling.ProfilerMarker InitialPriorWaypointMarker = new("DJ.Bot.Initial.PriorWaypoint");
+        static readonly Unity.Profiling.ProfilerMarker InitialTripSelectionMarker = new("DJ.Bot.Initial.TripSelection");
+        static readonly Unity.Profiling.ProfilerMarker InitialDirectMarker = new("DJ.Bot.Initial.Direct");
+        static readonly Unity.Profiling.ProfilerMarker InitialWalkingCorridorMarker = new("DJ.Bot.Initial.WalkingCorridor");
+        static readonly Unity.Profiling.ProfilerMarker InitialDepartureMarker = new("DJ.Bot.Initial.Departure");
+        static readonly Unity.Profiling.ProfilerMarker InitialStartSearchMarker = new("DJ.Bot.Initial.StartSearch");
+        static readonly Unity.Profiling.ProfilerMarker InitialEmbeddedFallbackMarker = new("DJ.Bot.Initial.EmbeddedFallback");
+
         void PlanWork()
         {
             hasGoal=false;
-            if(journey.Count>0&&TakeWaypoint())return;
+            if(journey.Count>0)
+            {
+                using var priorWaypoint = InitialPriorWaypointMarker.Auto();
+                if(TakeWaypoint())return;
+            }
             if(planner!=null)return;
             if (Time.time >= tripUntil || (!directedJourney && Vector3.Distance(transform.position, tripDestination) < 2))
             {
+                using var selection = InitialTripSelectionMarker.Auto();
                 if(!ObjectiveDestination(out tripDestination))
                 {
                     directedJourney = false;
@@ -788,7 +801,8 @@ namespace DeadlyJenga.CastleBots
                 tripUntil=Time.time+Mathf.Max(5,Personality.travelSeconds)*variation;
                 Activity="Exploring another part of the castle";
             }
-            if (TryDirectDestination()) return;
+            using (InitialDirectMarker.Auto())
+                if (TryDirectDestination()) return;
             var walkingRoutes = Population.WalkingRoutes;
             var corridorOrigin = transform.position;
             var corridorDestination = tripDestination;
@@ -796,14 +810,16 @@ namespace DeadlyJenga.CastleBots
             int corridorRevision = walkingRoutes.Revision;
             int worldRevision = (corridorWorld as ISyncedWorld)?.Revision ?? 0;
             bool stableCorridor = walkingRoutes.CanReuseQueryMiss;
-            if(walkingRoutes.TryWaypoint(this,tripDestination,out goal))
-            {hasGoal=true;goalSince=Time.time;Intent="Following a walking corridor";return;}
+            using (InitialWalkingCorridorMarker.Auto())
+                if(walkingRoutes.TryWaypoint(this,tripDestination,out goal))
+                {hasGoal=true;goalSince=Time.time;Intent="Following a walking corridor";return;}
             var remaining=tripDestination-transform.position;
             bool needsDeparture=remaining.y< -3||
                 Motor.HasWalkableIsland&&Vector3.ProjectOnPlane(remaining,Vector3.up).sqrMagnitude>400;
             if(needsDeparture&&!CastleBotNavigation.ShouldStageAscent(transform.position,tripDestination,false)&&
                 Time.time>=ascentCommittedUntil&&Time.time>=nextDeparture)
             {
+                using var departureStage = InitialDepartureMarker.Auto();
                 nextDeparture=Time.time+3;
                 if(CastleBotJourneyPlanner.DepartureStage(this,tripDestination,out var departure,out var approach,out _))
                 {
@@ -819,8 +835,11 @@ namespace DeadlyJenga.CastleBots
                     }
                 }
             }
-            reusablePlanner??=new CastleBotJourneyPlanner(this);
-            reusablePlanner.Begin(tripDestination, HasDirectedJourney && !evadingDisaster);
+            using (InitialStartSearchMarker.Auto())
+            {
+                reusablePlanner??=new CastleBotJourneyPlanner(this);
+                reusablePlanner.Begin(tripDestination, HasDirectedJourney && !evadingDisaster);
+            }
             planner=reusablePlanner;Intent="Planning stepping stones";
             // Get moving on a safe local step while the longer search is spread over frames.
             if (!planner.PreserveSearchStart)
@@ -841,7 +860,7 @@ namespace DeadlyJenga.CastleBots
                     !ReferenceEquals(corridorWorld, Population.Session.world) ||
                     worldRevision != ((corridorWorld as ISyncedWorld)?.Revision ?? 0) ||
                     !corridorOrigin.Equals(transform.position) || !corridorDestination.Equals(tripDestination);
-                LocalFallbackWork(retryCorridor);
+                using (InitialEmbeddedFallbackMarker.Auto()) LocalFallbackWork(retryCorridor);
             }
         }
         bool TryDirectDestination()
