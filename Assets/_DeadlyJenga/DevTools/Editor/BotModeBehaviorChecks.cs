@@ -80,7 +80,14 @@ namespace DeadlyJenga.DevTools.Editor
                 if(scene.isDirty || string.IsNullOrEmpty(scene.path) && (!emptyWorker || scene.rootCount!=0))
                     throw new InvalidOperationException("Save edited scenes first.");
             }
-            if(input.bots<2||input.bots>50||input.modes==null||input.modes.Length==0||input.modes.Any(m=>!Enum.IsDefined(typeof(GameModeKind),m)))throw new ArgumentException("Choose 2..50 bots and valid modes.");
+            if(input.modes==null||input.modes.Length==0||input.modes.Any(m=>!Enum.IsDefined(typeof(GameModeKind),m)))
+                throw new ArgumentException("Choose valid modes.");
+            if(input.deathFrameProbe)
+            {
+                if(input.bots!=1||input.modes.Length!=1||input.modes[0]!=GameModeKind.TeamTickets)
+                    throw new ArgumentException("The death-frame probe requires one bot in a Team Tickets match.");
+            }
+            else if(input.bots<2||input.bots>50)throw new ArgumentException("Choose 2..50 bots.");
             if(input.mysteryInteractions&&(input.bots<4||!input.modes.Contains(GameModeKind.MurderMystery)))throw new ArgumentException("Mystery interaction fixtures require at least four bots and a Mystery stage.");
             input.maxSeconds=Mathf.Clamp(input.maxSeconds,20,300);
             SessionState.SetBool(Key+"SingleModeBatch",singleModeBatch);
