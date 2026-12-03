@@ -25,6 +25,7 @@ namespace DeadlyJenga.DevTools.Editor
         sealed class ExhaustiveSelection
         {
             public string sourceCommit, requiredGraph;
+            public string[] requiredCases;
             public int offset, count;
             public bool tikiPier;
         }
@@ -60,7 +61,10 @@ namespace DeadlyJenga.DevTools.Editor
             var selection = ReadExhaustiveSelection(true);
             selection.offset = 4;
             selection.count = 4;
-            selection.requiredGraph = "a52c447cbc5b2d2c1e5112bdcfc144806e7a7ac28f26c3fc4271b12ce3431ae1";
+            selection.requiredGraph = "a0bd9f98286b8896e9033ce03355dec7a136d974ed4779bbf89e49f0258ee6ab";
+            const string prefix = "mode-tiki-resort/validated-tiki-pier-start/";
+            selection.requiredCases = new[] { prefix + "stand-4", prefix + "edge-2-to-1",
+                prefix + "stand-5", prefix + "edge-2-to-5" };
             Begin(new[] { "mode-tiki-resort" }, true, selection);
         }
 
@@ -217,6 +221,9 @@ namespace DeadlyJenga.DevTools.Editor
                     writer.WriteLine(FormattableString.Invariant($"{i},{ExhaustivePrefix},{Quote(trial.exhaustiveKey)},{i >= from && i < end},{trial.originKind},{trial.stratum},{trial.destination},{trial.sampledPath},{trial.origin.x:F6},{trial.origin.y:F6},{trial.origin.z:F6},{target.feet.x:F6},{target.feet.y:F6},{target.feet.z:F6},{Quote(PathOf(trial.originSupport.transform))},{Quote(PathOf(target.collider.transform))}"));
                 }
             var window = Trials.Skip(from).Take(exhaustiveSelection.count).ToArray();
+            if (exhaustiveSelection.requiredCases?.Length > 0 &&
+                !window.Select(trial => trial.exhaustiveKey).SequenceEqual(exhaustiveSelection.requiredCases))
+                throw new InvalidOperationException("Live case keys differ from the pinned physical replay window.");
             Trials.Clear();
             Trials.AddRange(window);
             Append($"EXHAUSTIVE WINDOW first={from} selected={Trials.Count} remainingOutsideWindow={Math.Max(0, exhaustiveTotal - Trials.Count)}.");
