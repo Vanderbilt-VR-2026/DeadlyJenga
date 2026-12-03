@@ -652,7 +652,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunCinematicHorizonProof()
         {
             var plan = MapLibraryPlan("mode-tycoon", "Waterpark", 52, "Tsunami", "Earthquake");
-            plan.title = "Waterpark horizon proof";
+            plan.title = "Waterpark environment parity proof";
             plan.captureChaosStats = false;
             plan.cues = Array.Empty<TheatrePlan.TheatreCue>();
             plan.shots = plan.shots.Take(4).ToArray();
@@ -1198,7 +1198,6 @@ namespace DeadlyJenga.DevTools.Editor
             var camera = cameraObject.AddComponent<Camera>();
             var cameraData = ConfigureCaptureCamera(camera, session.ActiveCamera);
             using var horizon = new CaptureOceanHorizon(camera);
-            horizon.Refresh();
             if (plan.shots.Any(shot => shot.autoFocus)) cameraData.requiresDepthTexture = true;
             var volumeObject = new GameObject("Theatre focus volume");
             var volume = volumeObject.AddComponent<UnityEngine.Rendering.Volume>();
@@ -1214,6 +1213,10 @@ namespace DeadlyJenga.DevTools.Editor
             int renderHeight = job.previewOnly ? 360 : plan.height;
             var target = RenderTexture.GetTemporary(renderWidth, renderHeight, 24, RenderTextureFormat.ARGB32);
             var image = new Texture2D(renderWidth, renderHeight, TextureFormat.RGB24, false);
+            if (plan.title == "Waterpark environment parity proof")
+                WriteEnvironmentComparison(session.ActiveCamera, camera, horizon, target, image,
+                    plan.shots[1], actors, stage, job.folder);
+            horizon.Refresh();
             if (existingMatch && job.batch)
                 PreviewCurrentShot(camera, target, plan.shots[0], plan.shots[0].start, plan.stageOffset,
                     plan.useMapAnchor ? plan.mapAnchor : null);
@@ -2084,6 +2087,47 @@ namespace DeadlyJenga.DevTools.Editor
             camera.fieldOfView = shot.fov;
             return direction.magnitude;
         }
+        static void WriteEnvironmentComparison(Camera gameplayCamera, Camera captureCamera,
+            CaptureOceanHorizon horizon, RenderTexture target, Texture2D image, TheatrePlan.TheatreShot shot,
+            Dictionary<string, Actor> actors, Vector3 stage, string folder)
+        {
+            if (!gameplayCamera) throw new InvalidOperationException("The map did not supply its gameplay camera.");
+            PlaceCamera(captureCamera, shot, actors, stage, .5f);
+            var oldPosition = gameplayCamera.transform.position;
+            var oldRotation = gameplayCamera.transform.rotation;
+            var oldTarget = gameplayCamera.targetTexture;
+            float oldLens = gameplayCamera.fieldOfView;
+            try
+            {
+                gameplayCamera.transform.SetPositionAndRotation(captureCamera.transform.position, captureCamera.transform.rotation);
+                gameplayCamera.fieldOfView = captureCamera.fieldOfView;
+                Render(gameplayCamera, target, image, Path.Combine(folder, "gameplay-camera-reference.png"));
+            }
+            finally
+            {
+                gameplayCamera.transform.SetPositionAndRotation(oldPosition, oldRotation);
+                gameplayCamera.fieldOfView = oldLens;
+                gameplayCamera.targetTexture = oldTarget;
+            }
+
+            horizon.Refresh();
+            try { Render(captureCamera, target, image, Path.Combine(folder, "theatre-camera-reference.png")); }
+            finally { horizon.Restore(); }
+
+            var material = RenderSettings.skybox;
+            var scene = captureCamera.gameObject.scene;
+            var frustum = GeometryUtility.CalculateFrustumPlanes(captureCamera);
+            var scenery = Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None)
+                .Where(renderer => renderer.gameObject.scene == scene &&
+                    (renderer.name.Contains("outer coast") || renderer.name.Contains("distant island")))
+                .Select(renderer => $"{renderer.name}: in frame={GeometryUtility.TestPlanesAABB(frustum, renderer.bounds)}");
+            File.WriteAllLines(Path.Combine(folder, "environment.txt"),
+                new[] { $"Scene: {scene.path}", $"Map: {MatchChoices.MapId}", $"Sky: {material?.name}",
+                    $"Sky shader: {material?.shader?.name}",
+                    $"Gameplay far clip: {gameplayCamera.farClipPlane}", $"Theatre far clip: {captureCamera.farClipPlane}",
+                    $"Global fog: {RenderSettings.fog}, {RenderSettings.fogMode}" }.Concat(scenery));
+        }
+
         internal static UniversalAdditionalCameraData ConfigureCaptureCamera(Camera camera, Camera gameplayCamera)
         {
             if (gameplayCamera)
@@ -2097,7 +2141,7 @@ namespace DeadlyJenga.DevTools.Editor
             camera.targetTexture = null;
             camera.stereoTargetEye = StereoTargetEyeMask.None;
             camera.nearClipPlane = .08f;
-            camera.farClipPlane = Mathf.Max(12000, gameplayCamera ? gameplayCamera.farClipPlane : 0);
+            camera.farClipPlane = gameplayCamera ? gameplayCamera.farClipPlane : 1600;
             if (!gameplayCamera) camera.clearFlags = CameraClearFlags.Skybox;
             camera.allowHDR = true;
             var cameraData = camera.GetUniversalAdditionalCameraData();
