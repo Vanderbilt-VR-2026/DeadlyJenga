@@ -353,6 +353,7 @@ namespace DeadlyJenga.DevTools.Editor
             public int NearCount=>near.Count;
             public int ActionableCount=>actionable.Count;
             public bool ClearPath(Vector3 from,Vector3 to)=>clearPath(from,to);
+            public bool CanTake(MatchModeRuntime runtime,GameObject actor,int pickup)=>canTake(runtime,actor,pickup);
 
             public ReplacementObservation()
             {
@@ -576,6 +577,7 @@ namespace DeadlyJenga.DevTools.Editor
             foreach(var held in frame.equipment)
             {
                 if(held.kind!=EquipmentKind.RocketLauncher || held.rounds!=0 || !held.magazineInitialized ||
+                    held.reloadRemaining<1.7f ||
                     stationActors.ContainsKey(held.actor) || !users.TryGetValue(held.actor,out var use) ||
                     use.lastShot?.kind!=held.kind)continue;
                 var actor=runtime.FindActor(held.actor);
@@ -583,22 +585,24 @@ namespace DeadlyJenga.DevTools.Editor
                     !actor.gameObject.TryGetComponent<CastleBotBrain>(out var brain) ||
                     brain.CurrentAction==BotActionKind.Evade)continue;
                 var feet=actor.transform.position;
+                if(frame.players.Any(other=>other.alive && other.team>=0 && other.team!=actor.Team &&
+                    (other.position-feet).sqrMagnitude<4.5f*4.5f))continue;
                 var ahead=Vector3.ProjectOnPlane(actor.ViewPose.rotation*Vector3.forward,Vector3.up).normalized;
                 for(int turn=0;turn<8;turn++)
                 {
                     int bearing=turn==0?0:(turn+1)/2*(turn%2==0?-45:45);
                     var direction=Quaternion.Euler(0,bearing,0)*ahead;
-                    if(!CastleBotNavigation.Landing(brain.Motor,feet+direction*1.95f,out var floor) ||
+                    if(!CastleBotNavigation.Landing(brain.Motor,feet+direction*1.08f,out var floor) ||
                         Mathf.Abs(floor.point.y-feet.y)>.4f ||
                         !CastleBotNavigation.Walkable(brain.Motor,feet,floor.point))continue;
                     var point=floor.point+Vector3.up*.30f;
                     float distance=Vector3.Distance(feet,point);
-                    if(distance<=1.65f || distance>2.5f || !observation.ClearPath(actor.ViewPose.position,point))continue;
+                    if(distance<.9f || distance>1.4f || !observation.ClearPath(actor.ViewPose.position,point))continue;
                     int id=runtime.RegisterPickup(new SwapStation{Position=point});
                     Require(id>0,"Authority registered the authored test pickup");
                     stationActors.Add(held.actor,(id,point));
                     File.AppendAllText(Report,FormattableString.Invariant(
-                        $"STATION sim={frame.elapsed:F3} actor={held.actor} previousShot={use.lastShot.id} pickup={id} distance={distance:F3} feet={feet:F3} pickupPoint={point:F3} goal={brain.ObjectiveId}.\n"));
+                        $"STATION sim={frame.elapsed:F3} actor={held.actor} previousShot={use.lastShot.id} pickup={id} distance={distance:F3} reload={held.reloadRemaining:F3} eligible={observation.CanTake(runtime,actor.gameObject,id)} feet={feet:F3} pickupPoint={point:F3} goal={brain.ObjectiveId}.\n"));
                     return;
                 }
             }
