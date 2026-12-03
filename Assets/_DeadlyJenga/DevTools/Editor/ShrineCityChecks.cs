@@ -51,6 +51,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunWakeParkedBeforeMap() { SessionState.SetString(Key + "Part", "wake-parked"); Start("Shrine City stand with survivor parked before map load in Game.unity"); }
         public static void RunRestLifecycle() { SessionState.SetString(Key + "Part", "rest-lifecycle"); Start("Shrine City natural sleep on first load and rebuild in Game.unity"); }
         public static void RunGroundRestComparison() { SessionState.SetString(Key + "Part", "wake-ground"); Start("Shrine City terrain contact comparison in Game.unity"); }
+        public static void RunMeasuredHallSeatComparison() { SessionState.SetString(Key + "Part", "hall-measured"); Start("Shrine City measured Hall bearing comparison in Game.unity"); }
         public static void RunHallClearanceComparison() { SessionState.SetString(Key + "Part", "hall-clearance"); Start("Shrine City Hall collider clearance comparison in Game.unity"); }
 
         public static void Run() { SessionState.SetString(Key + "Part", ""); Start("Shrine City physics preview in Game.unity"); }
@@ -441,20 +442,23 @@ namespace DeadlyJenga.DevTools.Editor
 
         static int Awake(CastleGenerator map) => map.Bodies.Count(b => b && !b.isKinematic && !b.IsSleeping());
 
-        static void RaiseHallBoxLowerFaces(CastleGenerator map)
+        static void RaiseHallBoxLowerFaces(CastleGenerator map, bool measured)
         {
             var storey = map.Bodies[718];
             var boxes = storey.transform.Find("Body boxes");
-            var expected = new[] { new Vector3(4.099f, .290f, 13.220f), new Vector3(6.124f, .292f, 13.220f) };
+            var faces = measured
+                ? new[] { (265, new Vector3(6.124f, .292f, 13.220f)), (282, new Vector3(2.074f, .288f, 16.100f)) }
+                : new[] { (264, new Vector3(4.099f, .290f, 13.220f)), (265, new Vector3(6.124f, .292f, 13.220f)) };
+            float raise = measured ? .055f : .025f;
             Check(boxes && boxes.childCount == 357, "Hall storey 003 retains its authored compound colliders");
-            for (int i = 0; i < expected.Length; i++)
+            foreach (var (index, expected) in faces)
             {
-                var shape = boxes.GetChild(264 + i).GetComponent<BoxCollider>();
+                var shape = boxes.GetChild(index).GetComponent<BoxCollider>();
                 var relative = storey.transform.parent.InverseTransformPoint(shape.transform.TransformPoint(shape.center));
-                Check(Vector3.Distance(relative, expected[i]) < .01f && Vector3.Dot(shape.transform.forward, Vector3.up) > .99f,
-                    $"Hall clearance box {264 + i} matches authored position and local upward axis");
-                float clearance = .025f / shape.transform.TransformVector(Vector3.forward).magnitude;
-                Check(shape.size.z > clearance, $"Hall box {264 + i} retains a positive collider thickness");
+                Check(Vector3.Distance(relative, expected) < .01f && Vector3.Dot(shape.transform.forward, Vector3.up) > .99f,
+                    $"Hall clearance box {index} matches authored position and local upward axis");
+                float clearance = raise / shape.transform.TransformVector(Vector3.forward).magnitude;
+                Check(shape.size.z > clearance, $"Hall box {index} retains a positive collider thickness");
                 shape.size -= Vector3.forward * clearance;
                 shape.center += Vector3.forward * (clearance * .5f);
             }
@@ -536,7 +540,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
-        static IEnumerator CompareHallClearance(CastleGenerator map)
+        static IEnumerator CompareHallClearance(CastleGenerator map, bool measured)
         {
             var player = Services.Session?.Player?.transform.gameObject;
             bool active = player && player.activeSelf;
@@ -545,10 +549,16 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 foreach (bool trim in new[] { false, true })
                 {
-                    string arm = trim ? "Hall 25 mm clearance" : "authored Hall";
+                    string arm = trim ? (measured ? "measured Hall 55 mm clearance" : "Hall 25 mm clearance") : "authored Hall";
                     map.Rebuild();
-                    if (trim) RaiseHallBoxLowerFaces(map);
+                    if (trim) RaiseHallBoxLowerFaces(map, measured);
                     Physics.SyncTransforms();
+                    if (measured)
+                    {
+                        yield return Wait(1);
+                        yield return ObserveRestLifecycle(map, arm);
+                        continue;
+                    }
                     var calibration = map.GetComponentInChildren<ShrineCityJoints>();
                     for (float elapsed = 0; elapsed < 20 && !calibration.Calibrated; elapsed += .5f) yield return Wait(.5f);
                     Check(calibration.Calibrated, $"{arm} finished native seam calibration");
@@ -686,7 +696,7 @@ namespace DeadlyJenga.DevTools.Editor
         static IEnumerator Checks(string part)
         {
             bool parkBeforeMap = part == "wake-parked" || part == "rest-lifecycle";
-            bool wake = parkBeforeMap || part == "wake" || part == "wake-ground" || part == "hall-clearance";
+            bool wake = parkBeforeMap || part == "wake" || part == "wake-ground" || part == "hall-clearance" || part == "hall-measured";
             bool physics = part != "spawn" && part != "transfer" && part != "transferB", spawning = part != "physics" && !wake;
             bool lakeAndSpawn = part != "transfer" && part != "transferB";
             Application.runInBackground = true; AudioListener.volume = 0;
@@ -726,9 +736,9 @@ namespace DeadlyJenga.DevTools.Editor
                 yield break;
             }
 
-            if (part == "hall-clearance")
+            if (part == "hall-clearance" || part == "hall-measured")
             {
-                yield return CompareHallClearance(map);
+                yield return CompareHallClearance(map, part == "hall-measured");
                 yield break;
             }
 
