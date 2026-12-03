@@ -498,27 +498,38 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void InspectLowFireAscent(Vector3 feet)
         {
-            // The integrated replay climbed these two treads after spending nine seconds below them.
             var trapped=new Vector3(-14.513f,2.006f,3.897f);
-            if(request.fireReplayBlock!=93 || feet.y>Services.World.WaterHeight(feet)+3.1f ||
-                fireRaisedProbeCount>=14 || Time.time<nextFireRaisedProbe)return;
+            var neighboringPocket=new Vector3(-14.402f,2.007f,6.154f);
+            if(request.fireReplayBlock!=93 || (feet-trapped).sqrMagnitude>9 ||
+                Mathf.Abs(feet.y-trapped.y)>.4f || fireRaisedProbeCount>=24 || Time.time<nextFireRaisedProbe)return;
             nextFireRaisedProbe=Time.time+.35f;
             int probe=fireRaisedProbeCount++;
 
             var motor=fireActor.Motor;
             var middle=new Vector3(-13.823f,4.001f,4.293f);
             var exit=new Vector3(-14.339f,5.997f,3.740f);
-            bool fixedRoute=(feet-trapped).sqrMagnitude<=.36f;
-            if (!fixedRoute)
+            bool fixedRoute=(feet-trapped).sqrMagnitude<=.36f && probe%2==0;
+            bool neighboringRoute=(feet-neighboringPocket).sqrMagnitude<=.36f && probe%2==0;
+            if (neighboringRoute)
             {
-                // Physics can settle into a neighboring pocket even with identical ignition.
-                var bearing=Quaternion.Euler(0,probe*45,0)*Vector3.forward;
-                float distance=probe<8 ? 1.1f : 2.2f;
-                if (!CastleBotNavigation.Ground(feet+bearing*distance+Vector3.up*3.1f,2.3f,out var rise) ||
-                    (!fireActor.TryGetDiagnosticRefuge(probe%4,out var refuge) &&
-                     !fireActor.TryGetDiagnosticRefuge(0,out refuge)) || !refuge.surface) return;
-                middle=rise.point;
-                exit=refuge.Point;
+                middle=new Vector3(-13.740f,4.001f,5.660f);
+                exit=middle; // The late grounded tread was itself clear in the neighboring pocket.
+            }
+            if (!fixedRoute && !neighboringRoute)
+            {
+                int localProbe=probe/2;
+                var bearing=Quaternion.Euler(0,localProbe*45,0)*Vector3.forward;
+                float distance=localProbe<8 ? .85f : 1.7f;
+                if (CastleBotNavigation.Ground(feet+bearing*distance+Vector3.up*3.1f,2.25f,out var rise))
+                {
+                    middle=rise.point;
+                    exit=fireActor.TryGetDiagnosticRefuge(probe%4,out var refuge) && refuge.surface ? refuge.Point : middle;
+                }
+                else
+                {
+                    File.AppendAllText(Report,$"FIRE LOCAL WITNESS t={Time.time-began:F3} feet={feet:F3} bearing={localProbe%8*45} radius={distance:F2} noRaisedSupport planner={fireActor.FireAscentDiagnostic}\n");
+                    return;
+                }
             }
             bool middleRoom=CastleBotNavigation.Landing(motor,middle,out var middleHit);
             bool exitRoom=CastleBotNavigation.Landing(motor,exit,out var exitHit);
@@ -530,7 +541,7 @@ namespace DeadlyJenga.DevTools.Editor
             string middleContact=$"{middleHit.collider?.name}/{middleRoom}/{firstLink}/{first}/{firstSafe}";
             string exitContact=$"{exitHit.collider?.name}/{exitRoom}/{secondLink}/{second}/{secondSafe}";
             File.AppendAllText(Report,FormattableString.Invariant(
-                $"FIRE RAISED WITNESS t={Time.time-began:F3} feet={feet:F3} hp={motor.Health:F2} anchor={(fixedRoute?"recorded":"live")} middle={middleContact} exit={exitContact} risk={BotHazardRisk.Cost(feet):F3}->{BotHazardRisk.Cost(middle):F3}->{BotHazardRisk.Cost(exit):F3}\n"));
+                $"FIRE RAISED WITNESS t={Time.time-began:F3} feet={feet:F3} hp={motor.Health:F2} anchor={(fixedRoute||neighboringRoute?"recorded":"live")} middle={middle:F3} {middleContact} exit={exit:F3} {exitContact} risk={BotHazardRisk.Cost(feet):F3}->{BotHazardRisk.Cost(middle):F3}->{BotHazardRisk.Cost(exit):F3} planner(probes,support,clearance,link,exit,budgetWaits)={fireActor.FireAscentDiagnostic}\n"));
         }
 
         static void ObserveFire()
