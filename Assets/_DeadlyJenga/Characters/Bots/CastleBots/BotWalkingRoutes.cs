@@ -73,15 +73,18 @@ namespace DeadlyJenga.CastleBots
             sources.Clear();
             NavMeshBuilder.CollectSources(bounds, CastleBotNavigation.QueryMask, NavMeshCollectGeometry.PhysicsColliders, 0, markup, sources);
             int hash = Mathf.RoundToInt(settings.agentRadius*1000)*31+Mathf.RoundToInt(settings.agentHeight*1000)^BotGeometrySamples.MeshRevision;
-            for (int i = sources.Count - 1; i >= 0; i--)
+            int kept = 0;
+            for (int i = 0; i < sources.Count; i++)
             {
                 var source = sources[i]; var collider = source.component as Collider;
-                if (!collider || collider.isTrigger) { sources.RemoveAt(i); continue; }
+                if (!collider || collider.isTrigger) continue;
                 bool surface = Climbables.TryGet(collider, out var climbable);
                 // Characters obstruct one another locally; they are not walking geometry to bake.
-                if (!surface && (collider is CharacterController || collider.GetComponentInParent<IPlayableCharacter>()!=null || collider.GetComponentInParent<IMovementState>()!=null || collider.GetComponentInParent<IFlyingState>()!=null || collider.GetComponentInParent<IModeActor>()!=null || collider.GetComponentInParent<DeadlyJenga.CandyPhysicsHands.CandyPhysicalHand>())) { sources.RemoveAt(i); continue; }
+                if (!surface && (collider is CharacterController || collider.GetComponentInParent<IPlayableCharacter>()!=null || collider.GetComponentInParent<IMovementState>()!=null || collider.GetComponentInParent<IFlyingState>()!=null || collider.GetComponentInParent<IModeActor>()!=null || collider.GetComponentInParent<DeadlyJenga.CandyPhysicsHands.CandyPhysicalHand>())) continue;
                 var body = surface ? climbable.Body : collider.attachedRigidbody;
-                if (body && !body.isKinematic && (body.linearVelocity.sqrMagnitude > .16f || body.angularVelocity.sqrMagnitude > .16f)) { sources.RemoveAt(i); continue; }
+                if (body && !body.isKinematic && (body.linearVelocity.sqrMagnitude > .16f || body.angularVelocity.sqrMagnitude > .16f)) continue;
+                if (kept != i) sources[kept] = source;
+                kept++;
                 unchecked
                 {
                     int item=collider.GetInstanceID();
@@ -98,6 +101,7 @@ namespace DeadlyJenga.CastleBots
                     hash ^= item;
                 }
             }
+            if (kept < sources.Count) sources.RemoveRange(kept, sources.Count - kept);
             if (sources.Count == 0)
             {
                 if (data)
