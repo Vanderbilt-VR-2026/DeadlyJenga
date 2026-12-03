@@ -28,14 +28,16 @@ namespace DeadlyJenga.DevTools.Editor
         public static void Run() => StartCapture(false);
         public static void RunShop() => StartCapture(true);
         public static void RunBeachLife() => StartCapture(true,beachLife:true);
+        public static void RunPerformers() => StartCapture(true,performers:true);
         public static void RunCandyResidents() => StartCapture(true,residents:true);
         public static void RunExhibit() => StartCapture(true,exhibit:true);
         public static void RunTrainingCourse() => StartCapture(false,true);
 
         public static void RunShore() => StartCapture(false,shore:true);
 
-        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false,bool exhibit=false,bool beachLife=false,bool residents=false)
+        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false,bool exhibit=false,bool beachLife=false,bool residents=false,bool performers=false)
         {
+            SessionState.SetBool(Key+"Performers",performers);
             SessionState.SetBool(Key+"Residents",residents);
             SessionState.SetBool(Key+"BeachLife",beachLife);
             SessionState.SetBool(Key+"Shore",shore);
@@ -74,6 +76,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(SessionState.GetBool(Key+"BeachLife",false)) expected=6;
                 if(SessionState.GetBool(Key+"Exhibit",false)) expected=8;
                 if(SessionState.GetBool(Key+"Shore",false)) expected=5;
+                if(SessionState.GetBool(Key+"Performers",false)) expected=4;
                 Check(SessionState.GetInt(Key+"Shots",0)==expected, $"Completed all {expected} requested views");
                 int exitCode=failed?2:0;
                 Log("COMPLETE "+(failed?"FAIL":"PASS"));
@@ -117,6 +120,45 @@ namespace DeadlyJenga.DevTools.Editor
             Check(marina&&marina.BlenderArt,"Blender art root present");
             if(!marina||!marina.BlenderArt)yield break;
             lobby.SetMenu(false);
+            if(SessionState.GetBool(Key+"Performers",false))
+            {
+                var roles=new[]{"Cashier","Guitar","Trumpet","Violin","Drifter","Worker","Janitor"};
+                var actors=roles.Select(r=>lobby.transform.Find("Marina resident "+r)).ToArray();
+                Check(actors.All(a=>a && a.GetComponent<Rigidbody>().isKinematic && a.GetComponent<Collider>()),"Seven solid kinematic performers");
+                if(actors.Any(a=>!a))yield break;
+                var players=actors.Select(a=>a.GetComponentInChildren<Animation>()).ToArray();
+                Check(players.All(p=>p && p["Carry"]!=null && p["Perform"]!=null && p["Perform"].length>1.8f),"All seven imported performance and carry clips");
+                if(players.Any(p=>!p))yield break;
+                bool song=false, resumed=false, mopped=false, rolled=false, drank=false, workerMoved=false;
+                float until=Time.realtimeSinceStartup+62;
+                while(Time.realtimeSinceStartup<until)
+                {
+                    var band=actors[2].GetComponent<AudioSource>();
+                    if(!song && band && band.isPlaying && band.clip && band.clip.name=="MariachiSet")
+                    {
+                        song=true;
+                        Check(players.Skip(1).Take(3).All(p=>p.IsPlaying("Perform")),"Three musicians perform together during recording");
+                        Check(Mathf.Abs(band.clip.length-14.62f)<.06f,"Supplied song duration");
+                        CastView(new Vector3(3.3f,2.3f,-2.1f),new Vector3(5,1.65f,-6.45f),"mariachi-performance.png");
+                    }
+                    if(song && players[2].IsPlaying("Carry"))resumed=true;
+                    mopped|=players[6].IsPlaying("Perform");rolled|=players[6].IsPlaying("Carry");
+                    drank|=players[4].IsPlaying("Accent");workerMoved|=players[5].IsPlaying("Carry");
+                    if(resumed && mopped && rolled && drank && workerMoved)break;
+                    yield return null;
+                }
+                Check(song && resumed,"The band regroups, plays, and returns to carrying");
+                Check(mopped && rolled && drank && workerMoved,"Janitor travels and mops, drifter raises bottle, employee patrols");
+                CastView(new Vector3(13.4f,3.28f,3.55f),new Vector3(15.8f,3.07f,4.12f),"cashier-at-counter.png");
+                foreach(int index in new[]{4,6})
+                {
+                    var actor=actors[index];var at=lobby.transform.InverseTransformPoint(actor.position);
+                    CastView(at+new Vector3(.8f,1.35f,2.3f),at+Vector3.up*.73f,roles[index]+".png");
+                }
+                yield break;
+                void CastView(Vector3 eye,Vector3 target,string file) =>
+                    Capture(lobby.transform.TransformPoint(eye),lobby.transform.TransformPoint(target),45,file,960,600);
+            }
             if (SessionState.GetBool(Key+"Exhibit",false))
             {
                 var tour=lobby.GetComponent<MovementTutorial>();
