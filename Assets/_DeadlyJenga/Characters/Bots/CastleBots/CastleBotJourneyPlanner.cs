@@ -448,6 +448,7 @@ namespace DeadlyJenga.CastleBots
             }
             int links=0;
             using var inspectedLease = ListPool<Vector3>.Get(out var inspected);
+            using var walkLease = DictionaryPool<Vector3, bool>.Get(out var launchWalks);
             int candidatesChecked=0;
             foreach(var candidate in lower)
             {
@@ -464,8 +465,17 @@ namespace DeadlyJenga.CastleBots
                 foreach(var start in launchPoints)
                 {
                     if(Vector3.ProjectOnPlane(start-end,Vector3.up).sqrMagnitude>range*range)continue;
-                    if(start!=feet&&(!BotTraversalCache.Landing(bot.Motor,start)||
-                        !CastleBotNavigation.Walkable(bot.Motor,feet,start)))continue;
+                    if (start != feet)
+                    {
+                        if (!BotTraversalCache.Landing(bot.Motor, start)) continue;
+                        // Launch walkability depends on feet and start only, across this synchronous scan.
+                        if (!launchWalks.TryGetValue(start, out bool walkable))
+                        {
+                            walkable = CastleBotNavigation.Walkable(bot.Motor, feet, start);
+                            if (launchWalks.Count < 256) launchWalks.Add(start, walkable);
+                        }
+                        if (!walkable) continue;
+                    }
                     links++;
                     if(BotTraversalCache.TryLink(bot.Motor,start,end,out var route,out _))
                     {
