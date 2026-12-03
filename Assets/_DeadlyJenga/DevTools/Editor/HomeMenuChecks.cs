@@ -284,7 +284,7 @@ namespace DeadlyJenga.DevTools.Editor
             var previous=new Dictionary<string,(string objective, Vector3 feet, float distance, int failures)>();
             var last=new Dictionary<string,(int punches, int shots, int accepted)>();
             var scoutEvents=new HashSet<(long assignment,BotAssignmentOutcome outcome)>();
-            const string header="seconds,team,bot,lease,executing,x,y,z,subject,subjectTeam,subjectVip,goalDistance,botTravel,routeFailures,lastRouteSearch,combatState,combatReason,weaponReason,enemyVipDistance,enemyVipGeometryOpen,enemyVipInView,punchAttempts,shotAttempts,accepted,vipHealth,teamPoints,recentlyRecognizedVip";
+            const string header="seconds,team,bot,lease,executing,x,y,z,subject,subjectTeam,subjectVip,goalDistance,botTravel,routeFailures,lastRouteSearch,combatState,combatReason,weaponReason,enemyVipDistance,enemyVipGeometryOpen,enemyVipInView,punchAttempts,shotAttempts,accepted,vipHealth,teamPoints,recentlyRecognizedVip,executedObjective,directorAssignment,executedAssignment,grounded,climbing,vaulting,punchEnabled,enemyVipHeightDelta,activity";
             string detail=ProjectPath.Report("VipQuickPlayPressure.csv");
             using var trace=new StreamWriter(detail,false);
             trace.WriteLine(header);
@@ -333,7 +333,8 @@ namespace DeadlyJenga.DevTools.Editor
                     VipPressure row=rows[self.team];
                     row.samples++;
                     BotObjective goal=default;
-                    bool assigned=director!=null && director.TryGet(id,out goal,out _);
+                    BotExecutionPolicy policy=default;
+                    bool assigned=director!=null && director.TryGet(id,out goal,out policy);
                     string lease=assigned ? goal.id ?? "" : "";
                     bool executing=assigned && bot.ObjectiveId==lease;
                     if (executing) row.executingSamples++;
@@ -400,7 +401,7 @@ namespace DeadlyJenga.DevTools.Editor
                     if (recognizedVip) row.recognizedVipSamples++;
                     float points=frame.teams.FirstOrDefault(team=>team.id==self.team)?.points??-1;
                     trace.WriteLine(FormattableString.Invariant(
-                        $"{frame.elapsed:F2},{self.team},{id},{lease},{executing},{self.position.x:F2},{self.position.y:F2},{self.position.z:F2},{target?.id},{target?.team??-1},{target?.isVip??false},{distance:F2},{bot.TravelDistance:F2},{bot.RouteFailures},{Csv(bot.LastRouteSearch)},{bot.CombatState},{Csv(bot.CombatReason)},{Csv(bot.WeaponReason)},{enemyDistance:F2},{openSight},{inView},{counters.punches},{counters.shots},{counters.accepted},{health:F3},{points:F3},{recognizedVip}"));
+                        $"{frame.elapsed:F2},{self.team},{id},{lease},{executing},{self.position.x:F2},{self.position.y:F2},{self.position.z:F2},{target?.id},{target?.team??-1},{target?.isVip??false},{distance:F2},{bot.TravelDistance:F2},{bot.RouteFailures},{Csv(bot.LastRouteSearch)},{bot.CombatState},{Csv(bot.CombatReason)},{Csv(bot.WeaponReason)},{enemyDistance:F2},{openSight},{inView},{counters.punches},{counters.shots},{counters.accepted},{health:F3},{points:F3},{recognizedVip},{Csv(bot.ObjectiveId)},{policy.assignment},{bot.ObjectiveAssignment},{bot.Motor.Grounded},{bot.Motor.Climbing},{bot.Motor.Vaulting},{bot.Motor.PunchEnabled},{(opposingVip==null ? float.NaN : opposingVip.position.y-self.position.y):F2},{Csv(bot.Activity)}"));
                 }
                 yield return null;
             }
