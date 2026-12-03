@@ -160,31 +160,45 @@ namespace DeadlyJenga.CastlePrototype
 
         void Banner()
         {
-            var go = new GameObject("Eliminated banner", typeof(RectTransform));
-            var canvas = go.AddComponent<Canvas>(); canvas.renderMode = RenderMode.WorldSpace;
-            ((RectTransform)go.transform).sizeDelta = new Vector2(900, 260);
-            var bg = go.AddComponent<Image>(); bg.sprite = CandyHudVisuals.Pill; bg.type = Image.Type.Sliced; bg.color = new Color(.35f, .03f, .12f, .9f);
-            var group = go.AddComponent<CanvasGroup>();
-            var big = Text(go.transform, "ELIMINATED", 96, Color.white); big.rectTransform.anchoredPosition = new Vector2(0, 35); big.rectTransform.sizeDelta = new Vector2(900, 130);
-            Add(go, 3.2f, (f, k) =>
+            // Plum card with coral trim on a HUD canvas, so it always draws in front of the player.
+            var session = Services.Session;
+            var cam = session?.ActiveCamera; if (!cam) cam = Camera.main;
+            if (!cam) return;
+            var host = new GameObject("Eliminated banner", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
+            var canvas = host.GetComponent<Canvas>();
+            canvas.overrideSorting = true;
+            canvas.sortingOrder = 515;
+            DeadlyJenga.Presentation.CandyHudLayout.Configure(canvas, null, cam, session?.IsVR ?? cam.stereoEnabled);
+            var card = new GameObject("Card", typeof(RectTransform), typeof(Image), typeof(CanvasGroup));
+            card.transform.SetParent(host.transform, false);
+            var rect = (RectTransform)card.transform;
+            rect.sizeDelta = new Vector2(620, 190);
+            rect.anchoredPosition = new Vector2(0, 40);
+            var bg = card.GetComponent<Image>(); bg.sprite = DeadlyJenga.Presentation.CandyHudCards.Wash(true); bg.type = Image.Type.Sliced;
+            bg.color = new Color(.26f, .06f, .12f, .95f); bg.raycastTarget = false;
+            DeadlyJenga.Presentation.CandyHudCards.Trim(bg, DeadlyJenga.Presentation.CandyHudCards.Coral);
+            var group = card.GetComponent<CanvasGroup>();
+            var big = Text(card.transform, "ELIMINATED", 82, new Color(1f, .62f, .60f));
+            big.rectTransform.anchoredPosition = new Vector2(0, 24); big.rectTransform.sizeDelta = new Vector2(620, 100);
+            var edge = big.gameObject.AddComponent<Outline>(); edge.effectColor = new Color(.10f, .03f, .14f, .9f); edge.effectDistance = new Vector2(3, -3);
+            bool hands = session?.Hand != null;
+            var next = Text(card.transform, hands ? "Grab the tower and take them down!" : "Hang tight, you'll be back next round", 26, DeadlyJenga.Presentation.CandyHudCards.Accent);
+            next.rectTransform.anchoredPosition = new Vector2(0, -48); next.rectTransform.sizeDelta = new Vector2(600, 44);
+            next.fontStyle = FontStyle.Normal;
+            Add(host, 3.2f, (f, k) =>
             {
-                var cam = Services.Session?.ActiveCamera; if (!cam) cam = Camera.main;
-                if (!cam) return;
-                var forward = cam.transform.forward;
-                var target = cam.transform.position + forward * 1.6f;
-                f.go.transform.position = k < .01f ? target : Vector3.Lerp(f.go.transform.position, target, .15f);
-                f.go.transform.rotation = Quaternion.LookRotation(f.go.transform.position - cam.transform.position, Vector3.up);
-                float pop = k < .06f ? Mathf.SmoothStep(0, 1.1f, k / .06f) : Mathf.Lerp(1.1f, 1, Mathf.Clamp01((k - .06f) / .05f));
-                f.go.transform.localScale = Vector3.one * .0011f * pop;
+                float pop = k < .06f ? Mathf.SmoothStep(.6f, 1.1f, k / .06f) : Mathf.Lerp(1.1f, 1, Mathf.Clamp01((k - .06f) / .05f));
+                rect.localScale = Vector3.one * pop;
                 group.alpha = Mathf.Clamp01((1 - k) / .2f);
             });
+            if (session != null && session.IsVR) CandyFeedback.Pulse(.7f, .3f);
         }
 
         static Text Text(Transform parent, string value, int size, Color color)
         {
             var go = new GameObject("Text", typeof(RectTransform), typeof(Text));
             go.transform.SetParent(parent, false);
-            var t = go.GetComponent<Text>(); t.text = value; t.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            var t = go.GetComponent<Text>(); t.text = value; t.font = DeadlyJenga.Presentation.CandyHudCards.Font;
             t.fontSize = size; t.fontStyle = FontStyle.Bold; t.alignment = TextAnchor.MiddleCenter; t.color = color; t.raycastTarget = false;
             t.horizontalOverflow = HorizontalWrapMode.Overflow;
             return t;
