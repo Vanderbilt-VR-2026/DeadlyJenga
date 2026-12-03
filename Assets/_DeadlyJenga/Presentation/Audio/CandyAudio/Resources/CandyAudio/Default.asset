@@ -896,7 +896,7 @@ MonoBehaviour:
     pitch: {x: 1, y: 1}
     cooldown: 0.2
     maxVoices: 1
-    priority: 163
+    priority: 99
     minDistance: 3
     maxDistance: 32
     loop: 1
