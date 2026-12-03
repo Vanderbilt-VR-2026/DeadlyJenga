@@ -448,7 +448,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void CheckPartialPlasmaCover()
         {
             Physics.SyncTransforms();
-            Vector3 observed = victim.transform.position + Vector3.up * 1.2f;
+            Vector3 observed = victim.Capsule.bounds.center;
             var muzzle = new Pose(new Vector3(attacker.transform.position.x, observed.y, observed.z),
                 Quaternion.LookRotation(Vector3.right));
             float distance = Vector3.Distance(muzzle.position, observed);
