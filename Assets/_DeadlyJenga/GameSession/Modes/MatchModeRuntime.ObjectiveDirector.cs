@@ -238,14 +238,14 @@ namespace DeadlyJenga.Modes
                         {Add(results,"last-seen:"+thief.frame.id,last.position);var item=results[results.Count-1];item.utility=.5f;results[results.Count-1]=item;}
                         foreach (var f in Sim.Flags) if (f.team != actor.team) Add(results, f.team.ToString(), f.home);
                         owner.RefreshSupportGoals();
-                        if(Services.World!=null){ModeSearchGeometry.Midfield(actor.position,Services.World.Center,owner.supportCandidates,false,owner.searchStages);for(int i=0;i<Mathf.Min(4,owner.searchStages.Count);i++)Add(results,PointId(owner.searchStages[i]),owner.searchStages[i]);}
+                        if(Services.World!=null){owner.midfieldSupports.Select(actor.position, Services.World.Center, owner.supportCandidates, owner.searchStages);for(int i=0;i<Mathf.Min(4,owner.searchStages.Count);i++)Add(results,PointId(owner.searchStages[i]),owner.searchStages[i]);}
                         return;
                     case "hostiles": if(!owner.RulesFor(actor.body).punchEnabled)return; legacy.Clear(); Hostiles(actor, legacy); AddLegacy(legacy, results); return;
                     case "high-ground": SafeSupports(actor,results,false); return;
                     case "midfield": case "outer-crossings": case "infection-search":
                         owner.RefreshSupportGoals();
                         if (Services.World == null) return;
-                        if (name == "midfield") ModeSearchGeometry.Midfield(actor.position, Services.World.Center, owner.supportCandidates, false, owner.searchStages);
+                        if (name == "midfield") owner.midfieldSupports.Select(actor.position, Services.World.Center, owner.supportCandidates, owner.searchStages);
                         else if(name=="outer-crossings")
                         {
                             var rules=owner.RulesFor(actor.body);
