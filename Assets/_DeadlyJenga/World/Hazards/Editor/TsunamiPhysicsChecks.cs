@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Reflection;
 using UnityEditor;
 using UnityEngine;
 using DeadlyJenga.Core;
@@ -107,6 +109,7 @@ namespace DeadlyJenga.World.Hazards.Editor
                 hazard.Begin();
                 for (int tick = 0; tick < 1000 && hazard.Active; tick++) step.Invoke(hazard, null);
                 Require(normal.calls == 0, "Affected-target filter ignored Players = off.");
+                CheckTrajectory(hazard, step);
                 hazard.Begin(); hazard.End();
                 Require(!hazard.Active && !Tracked.Waves.Contains(hazard), "Stop/retrigger leaked an active wave.");
                 hazard.Configure(hazard.approachSpeed, 0);
@@ -124,6 +127,64 @@ namespace DeadlyJenga.World.Hazards.Editor
                 UnityEngine.Object.DestroyImmediate(root);
                 Services.World = oldWorld; Services.Session = oldSession;
             }
+        }
+
+        static void CheckTrajectory(TsunamiHazard hazard, MethodInfo step)
+        {
+            hazard.Begin();
+            var initial = hazard.Wave;
+            float fullAt = hazard.warningTime + hazard.riseTime;
+            float fadeAt = initial.remaining - hazard.fallTime;
+            var times = new[] { hazard.warningTime + hazard.riseTime * .45f,
+                (fullAt + fadeAt) * .5f, fadeAt + hazard.fallTime * .45f };
+            var points = new Vector3[times.Length];
+            for (int i = 0; i < points.Length; i++)
+            {
+                points[i] = initial.center + initial.direction * ((times[i] - hazard.warningTime) * hazard.approachSpeed +
+                    TsunamiProfile.CrestAlong * initial.depth);
+                points[i].y = initial.waterHeight + .05f;
+            }
+            const float horizon = 1.2f;
+            var frames = new List<WaveFrame>();
+            var estimates = new List<float[]>();
+            Require(hazard.PointContactDepth(points[0], initial, horizon) > .15f &&
+                hazard.PointContactDepth(points[0], initial, 0) == 0,
+                "The readying wave did not predict real later contact beyond the dry warning interval.");
+            while (hazard.Active && frames.Count < 1000)
+            {
+                var wave = hazard.Wave;
+                frames.Add(wave);
+                var row = new float[points.Length];
+                for (int i = 0; i < points.Length; i++)
+                {
+                    row[i] = hazard.PointContactDepth(points[i], wave, horizon);
+                    float actual = Mathf.Max(0, TsunamiHazard.SurfaceHeight(wave, points[i]) - points[i].y);
+                    Require(Mathf.Abs(actual - hazard.PointContactDepth(points[i], wave, 0)) < .001f,
+                        "Current contact differs from the actual wave surface.");
+                }
+                estimates.Add(row);
+                step.Invoke(hazard, null);
+            }
+            Require(!hazard.Active, "Trajectory check did not reach natural completion.");
+            float maxError = 0;
+            var sampledPeak = new float[points.Length];
+            for (int tick = 0; tick < frames.Count; tick++)
+                for (int i = 0; i < points.Length; i++)
+                {
+                    float peak = 0;
+                    for (int future = tick; future < frames.Count && frames[tick].remaining - frames[future].remaining <= horizon; future++)
+                        peak = Mathf.Max(peak, TsunamiHazard.SurfaceHeight(frames[future], points[i]) - points[i].y);
+                    sampledPeak[i] = Mathf.Max(sampledPeak[i], peak);
+                    maxError = Mathf.Max(maxError, Mathf.Abs(peak - estimates[tick][i]));
+                }
+            foreach (float value in sampledPeak) Require(value > .15f, "One wave phase did not cross its trajectory probe.");
+            Require(maxError < .45f, $"Timed forecast missed the sampled physical wave by {maxError:F3} metres.");
+            Require(hazard.PointContactDepth(points[0], initial, horizon) == 0, "A stale frame forecast contact after the wave ended.");
+            hazard.Begin();
+            initial = hazard.Wave;
+            hazard.End();
+            Require(hazard.PointContactDepth(points[0], initial, horizon) == 0, "A stale frame forecast contact after cancellation.");
+            Debug.Log($"Tsunami forecast passed warning, growth, crest, recession, and cancellation; maximum sampled difference {maxError:F3} m.");
         }
         static TsunamiProbe CreateBlock(Transform root, string name, Vector3 position, Vector3 size)
         {

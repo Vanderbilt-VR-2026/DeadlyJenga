@@ -5,7 +5,8 @@ using DeadlyJenga.Core;
 
 namespace DeadlyJenga.World.Hazards
 {
-    public sealed class TsunamiHazard : MapHazard, IWaveState, IWavePeakProfile, IWaveBearingSupportForecast, IWaveTuning, IDemoHazard
+    public sealed class TsunamiHazard : MapHazard, IWaveState, IWavePeakProfile, IWaveBearingSupportForecast,
+        IWaveTrajectoryForecast, IWaveTuning, IDemoHazard
     {
         static readonly ProfilerMarker DJTsunamiMarker = new ProfilerMarker("DJ.Tsunami");
         static readonly ProfilerMarker BearingForecastMarker = new("DJ.Tsunami.BearingForecast");
@@ -130,13 +131,15 @@ namespace DeadlyJenga.World.Hazards
             RefreshFrame();
         }
 
+        float EnvelopeAt(float time)
+            => Mathf.SmoothStep(0, 1, Mathf.Max(0, time - warningTime) / riseTime) *
+                (1 - Mathf.SmoothStep(0, 1, (time - fallStart) / fallTime));
+
         void RefreshFrame()
         {
             float travelAge = Mathf.Max(0, age - warningTime);
-            float envelope = Mathf.SmoothStep(0, 1, travelAge / riseTime) * (1 - Mathf.SmoothStep(0, 1, (age - fallStart) / fallTime));
-            float nextAge = age + .02f;
-            float nextEnvelope = Mathf.SmoothStep(0, 1, Mathf.Max(0, nextAge - warningTime) / riseTime) *
-                (1 - Mathf.SmoothStep(0, 1, (nextAge - fallStart) / fallTime));
+            float envelope = EnvelopeAt(age);
+            float nextEnvelope = EnvelopeAt(age + .02f);
             Wave = new WaveFrame { active = true, center = start + direction * (approachSpeed * travelAge), direction = direction,
                 width = width, depth = depth, height = peak * envelope, waterHeight = water, carriedSpeedLimit = maximumCarriedSpeed,
                 speed = age >= warningTime ? approachSpeed : 0, heightRate = peak * (nextEnvelope - envelope) / .02f,
@@ -299,14 +302,14 @@ namespace DeadlyJenga.World.Hazards
 
         public float SupportContactDepth(Collider support, WaveFrame wave, float horizonSeconds)
         {
-            if (!support || !support.enabled || !wave.active || wave.width <= 0 || wave.depth <= 0) return 0;
+            if (!Active || !support || !support.enabled || !wave.active || wave.width <= 0 || wave.depth <= 0) return 0;
             var bounds = support.bounds;
             var point = bounds.center;
             var offset = point - wave.center;
             float along = Vector3.Dot(offset, direction), lateral = Vector3.Dot(offset, across);
             float extentAlong = Vector3.Dot(bounds.extents, alongExtents);
             float extentAcross = Vector3.Dot(bounds.extents, acrossExtents);
-            float travel = Mathf.Max(0, Mathf.Min(wave.remaining, horizonSeconds) * wave.speed);
+            float travel = ForecastAdvance(wave, horizonSeconds);
             if (Mathf.Abs(lateral) - extentAcross >= wave.width * .5f || along + extentAlong <= -wave.depth * .5f ||
                 along - extentAlong - travel >= wave.depth * .5f) return 0;
             float highest = ContactSurface(support, bounds, wave, along, lateral, ref point);
@@ -323,21 +326,70 @@ namespace DeadlyJenga.World.Hazards
 
             float PredictedSurface(float advance)
             {
-                var next = wave;
-                next.center += direction * advance;
-                next.height += Mathf.Max(0, wave.heightRate) * Mathf.Min(1.5f, advance / wave.speed);
+                var next = ForecastAt(wave, advance);
                 var sample = bounds.center;
                 return ContactSurface(support, bounds, next, along - advance, lateral, ref sample);
             }
         }
 
+        float ForecastAdvance(WaveFrame wave, float horizonSeconds)
+            => Mathf.Max(0, Mathf.Min(wave.remaining, horizonSeconds) - wave.warningRemaining) * approachSpeed;
+
+        WaveFrame ForecastAt(WaveFrame wave, float advance)
+        {
+            if (advance <= 0) return wave;
+            wave.center += direction * advance;
+            float sampleAge = lifetime - wave.remaining;
+            wave.height = peak * EnvelopeAt(sampleAge + wave.warningRemaining + advance / approachSpeed);
+            return wave;
+        }
+
+        public float PointContactDepth(Vector3 point, WaveFrame wave, float horizonSeconds)
+        {
+            if (!Active || !wave.active || wave.width <= 0 || wave.depth <= 0) return 0;
+            var offset = point - wave.center;
+            float along = Vector3.Dot(offset, direction), lateral = Vector3.Dot(offset, across);
+            float surface = SurfaceHeight(wave, along, lateral);
+            float travel = ForecastAdvance(wave, horizonSeconds);
+            if (travel <= 0 || Mathf.Abs(lateral) >= wave.width * .5f ||
+                along <= -wave.depth * .5f || along - travel >= wave.depth * .5f) return Mathf.Max(0, surface - point.y);
+            float first = Mathf.Max(0, along - wave.depth * .5f);
+            float last = Mathf.Min(travel, along + wave.depth * .5f);
+            float movingAge = lifetime - wave.remaining + wave.warningRemaining;
+            float fullyRaised = Mathf.Clamp((warningTime + riseTime - movingAge) * approachSpeed, first, last);
+            float startsFalling = Mathf.Clamp((fallStart - movingAge) * approachSpeed, first, last);
+            CheckSection(first, fullyRaised, 6);
+            CheckSection(fullyRaised, startsFalling, 1);
+            CheckSection(startsFalling, last, 6);
+            return Mathf.Max(0, surface - point.y);
+
+            void CheckSection(float from, float to, int sections)
+            {
+                if (to <= from) return;
+                for (int i = 1; i <= sections; i++)
+                {
+                    float next = Mathf.Lerp(from, to, (float)i / sections);
+                    float start = Mathf.Lerp(from, to, (float)(i - 1) / sections);
+                    float side = lateral / wave.width;
+                    float crest = TsunamiProfile.PeakAlong((along - next) / wave.depth, (along - start) / wave.depth, side);
+                    if (Mathf.Abs(crest) < .5f)
+                    {
+                        float advance = Mathf.Clamp(along - crest * wave.depth, start, next);
+                        surface = Mathf.Max(surface, wave.waterHeight + ForecastAt(wave, advance).height * Fraction(crest, side));
+                    }
+                    if (sections > 1)
+                        surface = Mathf.Max(surface, SurfaceHeight(ForecastAt(wave, next), along - next, lateral));
+                }
+            }
+        }
+
         public float BearingContactDepth(Collider support, WaveFrame wave, float horizonSeconds)
         {
-            if (!affectBlocks || !wave.active || !support || !support.enabled || !support.attachedRigidbody ||
+            if (!Active || !affectBlocks || !wave.active || !support || !support.enabled || !support.attachedRigidbody ||
                 support.attachedRigidbody.isKinematic || support.gameObject.layer != Layers.Block) return 0;
             var bounds = support.bounds;
             var offset = bounds.center - wave.center;
-            float travel = Mathf.Max(0, Mathf.Min(wave.remaining, horizonSeconds) * wave.speed);
+            float travel = ForecastAdvance(wave, horizonSeconds);
             float along = Vector3.Dot(offset, direction);
             float alongReach = Vector3.Dot(bounds.extents, alongExtents) + wave.depth * .5f + .4f;
             if (along < -alongReach || along - travel > alongReach ||

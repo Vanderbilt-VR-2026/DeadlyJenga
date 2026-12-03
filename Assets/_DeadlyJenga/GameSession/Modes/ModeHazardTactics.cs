@@ -65,6 +65,11 @@ namespace DeadlyJenga.Modes
 
         static float WaveRisk(Vector3 feet,WaveFrame wave,IWavePeakProfile profile)
         {
+            if(profile is IWaveTrajectoryForecast forecast)
+            {
+                float wet = forecast.PointContactDepth(feet,wave,WaveLead(wave));
+                return wet > 0 ? 3 + wet * .5f : 0;
+            }
             if (wave.active && profile != null && wave.depth > 0 && wave.width > 0)
             {
                 var forward = Vector3.ProjectOnPlane(wave.direction,Vector3.up).normalized;
@@ -86,7 +91,7 @@ namespace DeadlyJenga.Modes
             return across<wave.width*.5f+1&&along> -wave.depth*.5f-2&&along<wave.depth*.5f+wave.speed*3 ? 3 : 0;
         }
 
-        static float WaveLead(WaveFrame wave) => Mathf.Clamp(8f + wave.width / 7f, 8f, 24f);
+        static float WaveLead(WaveFrame wave) => Mathf.Clamp(8f + wave.width / 7f, 8f, 24f) + Mathf.Min(5, wave.warningRemaining);
 
         static float SupportRisk(Collider collider, IList<WaveFrame> waves, IList<IWavePeakProfile> profiles,
             IList<IWaveSupportForecast> forecasts, Dictionary<Collider,float> cache)

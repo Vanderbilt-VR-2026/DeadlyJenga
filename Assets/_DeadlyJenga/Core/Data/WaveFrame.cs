@@ -33,6 +33,11 @@ namespace DeadlyJenga.Core
         // Contact depth on a nearby dynamic piece carrying this support.
         float BearingContactDepth(Collider support, WaveFrame wave, float horizonSeconds);
     }
+    public interface IWaveTrajectoryForecast : IWaveSupportForecast
+    {
+        // Estimated peak depth at a fixed point during the upcoming part of the actual wave schedule.
+        float PointContactDepth(Vector3 point, WaveFrame wave, float horizonSeconds);
+    }
     public interface IWorldAuthority { bool HasWorldAuthority { get; } }
     public interface IHazardMotion { Vector3 HazardVelocity { get; } }
     public interface IWaterResistance { float WaterResistance { get; } }
