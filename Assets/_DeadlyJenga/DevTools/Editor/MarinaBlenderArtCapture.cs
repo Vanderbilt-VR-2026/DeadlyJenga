@@ -114,6 +114,27 @@ namespace DeadlyJenga.DevTools.Editor
             Check(marina&&marina.BlenderArt,"Blender art root present");
             if(!marina||!marina.BlenderArt)yield break;
             lobby.SetMenu(false);
+            if (SessionState.GetBool(Key+"Exhibit",false))
+            {
+                var tour=lobby.GetComponent<MovementTutorial>();
+                Check(tour,"Movement tour attached through LobbyStarted");
+                if (tour)
+                {
+                    tour.SendMessage("Begin");
+                    tour.SendMessage("Show",4);
+                    yield return null;
+                    var card=lobby.GetComponentsInChildren<Canvas>(true).FirstOrDefault(c=>c.name=="Movement tutorial");
+                    Check(card && card.enabled,"Desktop tour canvas opens");
+                    var animation=card ? card.GetComponentsInChildren<UnityEngine.UI.RawImage>().FirstOrDefault(i=>i.name=="Player and training crate") : null;
+                    Check(animation && animation.texture && animation.texture.name=="Jump" && animation.uvRect.width==.125f,
+                        "Jump card pairs the player atlas with the Space key");
+                    tour.SendMessage("Show",1);
+                    yield return null;
+                    Check(card && card.GetComponentsInChildren<UnityEngine.UI.Text>().Any(t=>t.text=="W"),"Walk card shows the WASD keys");
+                    tour.SendMessage("Stop",false);
+                    Check(card && !card.enabled,"Dismissing tour hides its canvas");
+                }
+            }
             if (SessionState.GetBool(Key+"Shore",false))
             {
                 var pose = marina.transform;
@@ -139,7 +160,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 var pose = marina.transform;
                 var course = marina.BlenderArt.parent.Find("Jump Vault Climb");
-                Check(course && course.childCount == 6, "All six crate paint batches loaded in normal Lobby");
+                Check(course && course.GetComponentsInChildren<MeshRenderer>().Length == 6, "All six crate paint batches loaded in normal Lobby");
                 foreach (var word in new[] {"Jump","Vault","Climb"})
                     Check(course && course.Find(word)?.GetComponent<Renderer>()?.sharedMaterial.GetTexture("_BaseMap"), word+" stencil bound");
                 Physics.SyncTransforms();
@@ -217,9 +238,12 @@ namespace DeadlyJenga.DevTools.Editor
             Check(!Hit(new Vector3(6.8f,3f,4.1f),Vector3.right,2.8f), "Shop doorway open through the former glass line");
             foreach (float end in new[] {-1.65f,9.85f})
                 Check(!Hit(new Vector3(7.02f,4.5f,end),Vector3.right,.66f),"Shop-side pillar clearance at z="+end);
-            var boards=visual.GetComponentsInChildren<TextMesh>().Where(label=>label.text=="GIFT SHOP").ToArray();
+            Check(visual.GetComponentsInChildren<Renderer>().Any(r => r.sharedMaterial &&
+                r.sharedMaterial.name == "Marina BlueLed" && r.sharedMaterial.IsKeywordEnabled("_EMISSION")),
+                "Window signs share the emissive blue LED batch");
+            var boards=visual.GetComponentsInChildren<TextMesh>().Where(label=>label.text=="COMING SOON").ToArray();
             Check(boards.Length==2 && Vector3.Dot(boards[0].transform.forward,boards[1].transform.forward)<-.85f,
-                "Folding stand reads GIFT SHOP on both sides");
+                "Folding stand reads COMING SOON on both sides");
             Check(Hit(new Vector3(8.7f,2.5f,4.1f),Vector3.down,1), "Shop entrance has walkable floor");
             Check(Hit(new Vector3(14f,2.45f,4.1f),Vector3.right,2), "Checkout counter aligns with collision");
             // Same 36 mm horizontal sensor and 16:10 frame as the Blender realism pass.
@@ -277,7 +301,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if (SessionState.GetBool(Key+"Exhibit",false))
             {
-                ShopView(new Vector3(3.25f,3.37f,2.15f),new Vector3(7.2f,2.9f,5.15f),19,"gift-shop-sign.png");
+                ShopView(new Vector3(.15f,3.63f,4.1f),new Vector3(7.67f,4.0f,4.1f),22,"gift-shop-sign.png");
                 ShopView(new Vector3(-4,10,-9),new Vector3(7.9f,6.9f,4.2f),23,"exhibit-roof.png");
                 ShopView(new Vector3(2.55f,3.45f,3.75f),new Vector3(7.25f,3.05f,2.6f),19,"exhibit-mirror.png");
                 ShopView(new Vector3(12.3f,3.46f,5.1f),new Vector3(12.8f,3.0f,10.1f),19,"exhibit-vault.png");

@@ -587,7 +587,7 @@ namespace DeadlyJenga.CastlePrototype
             return new Hint(CandyHudIcon.Key,prefix+side+" "+button,action){left=left,part=part};
         }
 
-        static void Controllers(out bool left,out bool right)
+        internal static void Controllers(out bool left,out bool right)
         {
             left=right=false;
             foreach(var device in InputSystem.devices)

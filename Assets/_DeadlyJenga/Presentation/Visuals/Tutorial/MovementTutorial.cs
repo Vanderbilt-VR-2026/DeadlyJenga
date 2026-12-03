@@ -11,27 +11,18 @@ namespace DeadlyJenga.CastlePrototype
     // Each card shows a small animation of the move and the controller button (or key) that does it.
     // Covers seated (two sticks) and standing (one stick) play, walk, turn, sprint, jump, vault, climb
     // and opening the tablet. Shown once per device type (VR / desktop). Reads Core only.
-    public sealed class MovementTutorial : MonoBehaviour
+    public sealed partial class MovementTutorial : MonoBehaviour
     {
         const string SeenKey = "DeadlyJenga.MovementTutorialSeen.";
-        const float SkipHoldSeconds = 1.2f;
+
         static MovementTutorial instance;
 
         enum Motion { Idle, Style, Walk, Turn, Sprint, Jump, Vault, Climb, Tablet }
-
-        // One controller picture on a card. moveHand = the non-dominant hand that moves you.
-        struct Pad
-        {
-            public bool moveHand, alwaysLeft;
-            public int part;          // 1 stick, 2 A/X, 3 trigger, 4 grip, 5 B/Y (same numbers as the HUD's controller diagram)
-            public string label;
-        }
 
         sealed class Card
         {
             public string title, vrBody, desktopBody, desktopKey;
             public Motion motion;
-            public Pad[] pads = Array.Empty<Pad>();
             public bool vrOnly;
         }
 
@@ -44,14 +35,11 @@ namespace DeadlyJenga.CastlePrototype
         Canvas canvas; CanvasGroup group; Camera layoutCamera; bool layoutVR;
         RectTransform panel, stage, mover, wall, ledge, speedA, speedB;
         RawImage moverImage;
-        Text titleText, bodyText, counterText, footerText, keyText;
-        RectTransform keyChip;
-        readonly RawImage[] padImages = new RawImage[2];
-        readonly Text[] padLabels = new Text[2];
+        Text titleText, bodyText, counterText, footerText;
         Image[] dots = Array.Empty<Image>();
 
         readonly InputAction vrNext = new InputAction("Tour next", InputActionType.Button, "<XRController>/triggerPressed");
-        readonly InputAction vrSkip = new InputAction("Tour skip", InputActionType.Button, "<XRController>{RightHand}/secondaryButton");
+
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void Reset() => instance = null;
@@ -74,11 +62,11 @@ namespace DeadlyJenga.CastlePrototype
         }
 
         void Awake() { instance = this; BuildCards(); }
-        void OnEnable() { vrNext.Enable(); vrSkip.Enable(); }
-        void OnDisable() { vrNext.Disable(); vrSkip.Disable(); if (canvas) canvas.enabled = false; }
+        void OnEnable() { vrNext.Enable(); }
+        void OnDisable() { vrNext.Disable(); if (canvas) canvas.enabled = false; }
         void OnDestroy()
         {
-            vrNext.Dispose(); vrSkip.Dispose();
+            vrNext.Dispose();
             if (canvas) Destroy(canvas.gameObject);
             if (instance == this) instance = null;
         }
@@ -87,72 +75,33 @@ namespace DeadlyJenga.CastlePrototype
         ISurvivorSettings Settings => Session?.Player as ISurvivorSettings;
         bool Standing => Settings != null && Settings.StandingPlay;
         bool DominantLeft => Session?.Player?.gameObject.GetComponent<IBlasterControls>()?.LeftHanded == true;
-        string MoveSide => DominantLeft ? "right" : "left";
-        string TurnSide => DominantLeft ? "left" : "right";
-        string JumpButton => DominantLeft ? "X" : "A";
 
         void BuildCards()
         {
             cards = new[]
             {
                 new Card { title = "WELCOME TO DEADLY JENGA", motion = Motion.Idle,
-                    vrBody = "Here's a quick tour of how to move. It takes about a minute.",
-                    desktopBody = "Here's a quick tour of how to move. It takes about a minute." },
-                new Card { title = "SEATED OR STANDING?", motion = Motion.Style, vrOnly = true,
-                    pads = new[] { new Pad { moveHand = true, part = 1, label = "Moves you" }, new Pad { part = 1, label = "Turns you (seated)" } } },
+                    vrBody = "Take the optional movement tour, or skip it and explore the marina.",
+                    desktopBody = "Take the optional movement tour, or skip it and explore the marina." },
+                new Card { title = "SEATED OR STANDING?", motion = Motion.Style, vrOnly = true },
                 new Card { title = "WALK", motion = Motion.Walk, desktopKey = "W A S D",
-                    pads = new[] { new Pad { moveHand = true, part = 1, label = "Push to walk" } },
                     desktopBody = "Use W A S D to walk around." },
                 new Card { title = "TURN", motion = Motion.Turn, desktopKey = "MOUSE",
                     desktopBody = "Move the mouse to look around and turn." },
                 new Card { title = "SPRINT", motion = Motion.Sprint, desktopKey = "LEFT SHIFT",
-                    pads = new[] { new Pad { moveHand = true, part = 1, label = "Click down" } },
                     desktopBody = "Tap Left Shift while walking to sprint. Tap it again to stop. Jumping or climbing ends a sprint." },
                 new Card { title = "JUMP", motion = Motion.Jump, desktopKey = "SPACE",
-                    pads = new[] { new Pad { part = 2, label = "Jump" } },
                     desktopBody = "Press Space to jump." },
                 new Card { title = "VAULT", motion = Motion.Vault, desktopKey = "SPACE, THEN SPACE",
-                    pads = new[] { new Pad { part = 2, label = "Jump, then again" } },
                     desktopBody = "Jump at a ledge, then press Space again to pull yourself up onto it." },
                 new Card { title = "CLIMB", motion = Motion.Climb, desktopKey = "HOLD SPACE",
-                    pads = new[] { new Pad { moveHand = true, part = 4, label = "Hold to grab" }, new Pad { part = 4, label = "Hold to grab" } },
                     desktopBody = "Walk into a wall and hold Space to grab it. Move to climb, and let go to drop." },
                 new Card { title = "OPEN YOUR TABLET", motion = Motion.Tablet, desktopKey = "ESC",
-                    pads = new[] { new Pad { alwaysLeft = true, part = 5, label = "Open tablet" } },
                     desktopBody = "Press Esc to open your tablet: settings, maps and modes. Press F1 any time to see control hints." },
-                new Card { title = "YOU'RE READY!", motion = Motion.Idle,
-                    vrBody = "Last one standing wins. Have fun!",
-                    desktopBody = "Last one standing wins. Have fun!" },
+                new Card { title = "TRY THE CRATE COURSE", motion = Motion.Idle,
+                    vrBody = "Start at the red JUMP crate, vault onto green, then climb the tall purple stack.",
+                    desktopBody = "Start at the red JUMP crate, vault onto green, then climb the tall purple stack." },
             };
-        }
-
-        // Card text that depends on hand and play style is filled in when the card is shown.
-        string VRBody(Card card)
-        {
-            switch (card.title)
-            {
-                case "SEATED OR STANDING?":
-                    return "Seated: the " + MoveSide + " stick moves you and the " + TurnSide + " stick turns you.\n" +
-                        "Standing: the " + MoveSide + " stick moves you. Turn your body to turn.\n" +
-                        "You're playing " + (Standing ? "standing" : "seated") + ". Change it on your tablet under Comfort.";
-                case "WALK": return "Push the " + MoveSide + " stick to walk.";
-                case "TURN":
-                    return Standing
-                        ? "You're playing standing, so turn your head and body to turn. The stick only moves you."
-                        : "Push the " + TurnSide + " stick left or right to turn. To look up and down with the stick too, turn on Vertical look under Comfort.";
-                case "SPRINT": return "While walking, click the " + MoveSide + " stick down to sprint. Click again to stop. Jumping or climbing ends a sprint.";
-                case "JUMP": return "Press " + JumpButton + " to jump.";
-                case "VAULT": return "Jump at a ledge, then press " + JumpButton + " again to pull yourself up onto it.";
-                case "CLIMB": return "Reach out to a wall and hold the grip button to grab it. Pull to climb, and let go to drop. Your grip runs out, so rest on solid ground.";
-                case "OPEN YOUR TABLET": return "Press Y on your left controller to open your tablet: settings, maps and modes. Comfort is where you switch seated or standing.";
-                default: return card.vrBody;
-            }
-        }
-
-        Pad[] VRPads(Card card)
-        {
-            if (card.motion == Motion.Turn && !Standing) return new[] { new Pad { part = 1, label = "Push left / right" } };
-            return card.pads;
         }
 
         void Update()
@@ -170,27 +119,16 @@ namespace DeadlyJenga.CastlePrototype
             }
 
             if (session == null || session.Player == null || !session.ActiveCamera) { Stop(false); return; }
-            if (session.IsVR != vr) { vr = session.IsVR; Show(index); }
+            if (session.IsVR != vr) { vr = session.IsVR; Begin(); }
+            if (ReadInputs()) Show(index);
             Layout(session);
 
             bool hidden = session.MenuOpen || session.PlayingHand;
             canvas.enabled = !hidden;
-            if (hidden) return;
+            if (hidden) { navArmed = false; skipHeld = 0; return; }
 
             var keyboard = Keyboard.current;
-            bool skipping = (keyboard != null && keyboard.backspaceKey.isPressed) || (vr && vrSkip.IsPressed());
-            skipHeld = skipping ? skipHeld + Time.unscaledDeltaTime : 0;
-            if (skipHeld >= SkipHoldSeconds) { Stop(true); return; }
-
-            if (Time.unscaledTime - shownAt > .4f)
-            {
-                bool next = vr ? vrNext.WasPressedThisFrame() :
-                    keyboard != null && (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame || keyboard.rightArrowKey.wasPressedThisFrame);
-                bool back = !vr && keyboard != null && keyboard.leftArrowKey.wasPressedThisFrame;
-                if (next) { if (index + 1 < order.Length) Show(index + 1); else { Stop(true); return; } }
-                else if (back && index > 0) Show(index - 1);
-            }
-
+            if (!Navigate(keyboard)) return;
             UpdateFooter();
             Animate();
         }
@@ -206,11 +144,13 @@ namespace DeadlyJenga.CastlePrototype
         void Begin()
         {
             if (!canvas) Build();
+            course = GameObject.Find("Marina course entrance")?.transform;
+            ReadInputs();
             var list = new System.Collections.Generic.List<int>();
             for (int i = 0; i < cards.Length; i++) if (vr || !cards[i].vrOnly) list.Add(i);
             order = list.ToArray();
             BuildDots();
-            layoutCamera = null;
+            navArmed = false; skipHeld = 0; layoutCamera = null;
             Show(0);
         }
 
@@ -226,27 +166,10 @@ namespace DeadlyJenga.CastlePrototype
             index = i; shownAt = Time.unscaledTime;
             var card = cards[order[i]];
             titleText.text = card.title;
-            bodyText.text = vr ? VRBody(card) : card.desktopBody;
+            bodyText.text = Describe(card);
             counterText.text = (i + 1) + " / " + order.Length;
 
-            var pads = vr ? VRPads(card) : Array.Empty<Pad>();
-            for (int p = 0; p < padImages.Length; p++)
-            {
-                bool on = p < pads.Length;
-                padImages[p].gameObject.SetActive(on);
-                padLabels[p].gameObject.SetActive(on);
-                if (!on) continue;
-                bool left = pads[p].alwaysLeft || (pads[p].moveHand ? !DominantLeft : DominantLeft);
-                padImages[p].texture = CandyHudVisuals.ControllerDiagram(pads[p].part, left);
-                padLabels[p].text = (left ? "LEFT" : "RIGHT") + "\n" + pads[p].label;
-                float x = pads.Length == 1 ? 0 : (p == 0 ? -80 : 80);
-                padImages[p].rectTransform.anchoredPosition = new Vector2(x, 22);
-                padLabels[p].rectTransform.anchoredPosition = new Vector2(x, -70);
-            }
-            bool chip = !vr && !string.IsNullOrEmpty(card.desktopKey);
-            keyChip.gameObject.SetActive(chip);
-            keyText.text = chip ? card.desktopKey : "";
-
+            ConfigureInput(card);
             wall.gameObject.SetActive(card.motion == Motion.Climb);
             ledge.gameObject.SetActive(card.motion == Motion.Vault);
             speedA.gameObject.SetActive(card.motion == Motion.Sprint);
@@ -262,11 +185,11 @@ namespace DeadlyJenga.CastlePrototype
 
         void UpdateFooter()
         {
-            if (skipHeld > 0) { footerText.text = "SKIPPING TOUR..."; return; }
-            bool last = index == order.Length - 1;
             footerText.text = vr
-                ? (last ? "Trigger: finish" : "Trigger: next") + "     Hold B: skip tour"
-                : (last ? "Enter: finish" : "Enter: next") + "     Left arrow: back     Hold Backspace: skip tour";
+                ? "Trigger or eye-level pinch: tap Next  /  hold 0.6s Back  /  hold 1.5s Skip"
+                : "Enter or →  Next       ←  Back       Backspace  Skip";
+            if (vr && skipHeld >= .58f)
+                footerText.text = "Release for BACK     •     Keep holding to SKIP";
         }
 
         // ---------- Animation ----------
@@ -323,9 +246,7 @@ namespace DeadlyJenga.CastlePrototype
             mover.localRotation = Quaternion.Euler(0, 0, spin);
             mover.localScale = Vector3.one * size;
 
-            // Pulse the controller picture so the eye goes to the button.
-            float pulse = 1 + Mathf.Abs(Mathf.Sin(t * 3)) * .07f;
-            foreach (var pad in padImages) if (pad.gameObject.activeSelf) pad.rectTransform.localScale = Vector3.one * pulse;
+            AnimateInput(motion, age);
         }
 
         // ---------- Building the card ----------
@@ -368,17 +289,7 @@ namespace DeadlyJenga.CastlePrototype
             // Right: what you press.
             var controls = new GameObject("Controls", typeof(RectTransform)).GetComponent<RectTransform>();
             controls.SetParent(panel, false); controls.sizeDelta = new Vector2(340, 220); controls.anchoredPosition = new Vector2(170, 10);
-            for (int p = 0; p < padImages.Length; p++)
-            {
-                var img = new GameObject("Controller", typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
-                img.transform.SetParent(controls, false); img.rectTransform.sizeDelta = new Vector2(120, 120); img.raycastTarget = false;
-                padImages[p] = img;
-                padLabels[p] = Label(controls, "", new Vector2(160, 48), Vector2.zero, 16, TextAnchor.MiddleCenter);
-                padLabels[p].fontStyle = FontStyle.Bold;
-            }
-            keyChip = Box(controls, new Vector2(240, 64), new Vector2(0, 20), CandyHudCards.Accent, true);
-            keyText = Label(keyChip, "", new Vector2(230, 56), Vector2.zero, 24, TextAnchor.MiddleCenter);
-            keyText.fontStyle = FontStyle.Bold; keyText.color = Color.white;
+            BuildInput(controls);
 
             bodyText = Label(panel, "", new Vector2(660, 78), new Vector2(0, -136), 19, TextAnchor.MiddleCenter);
             footerText = Label(panel, "", new Vector2(660, 24), new Vector2(0, -192), 15, TextAnchor.MiddleCenter);

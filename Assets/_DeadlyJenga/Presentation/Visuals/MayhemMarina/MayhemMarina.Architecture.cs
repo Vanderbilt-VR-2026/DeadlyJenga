@@ -253,12 +253,38 @@ namespace DeadlyJenga.CandyArt.Marina
                 Lantern(new Vector3(x,4.4f,z-.35f),.16f);
             }
             GiftShopSignStand();
+            WindowMarquee("CANDY", ShopDoorZ + 3.55f);
+            WindowMarquee("CLOTHES", ShopDoorZ - 3.55f);
             BuildBeachCinema();
             Lantern(new Vector3(-3.4f,5.46f,2.6f),.21f);
             Lantern(new Vector3(3.4f,5.46f,2.6f),.21f);
             Lantern(new Vector3(-3.8f,5.35f,8.3f),.22f);
             Lantern(new Vector3(3.8f,5.35f,8.3f),.22f);
         }
+        void WindowMarquee(string word, float z)
+        {
+            // Five columns of seven diodes per glyph. The letters share a single emissive batch.
+            const string alphabet = "ACDEHLNOSTY";
+            string[] columns = { "7E1111117E","3E41414122","7F4141221C","7F49494941",
+                "7F0808087F","7F40404040","7F0204087F","3E4141413E","2649494932",
+                "01017F0101","0304780403" };
+            const float pitch = .054f;
+            float width = (word.Length * 6 - 1) * pitch;
+            mesh.Box(new Vector3(7.67f,5.50f,z),new Vector3(.09f,.54f,width+.24f),F.Metal,.035f);
+            for (int letter=0; letter<word.Length; letter++)
+            {
+                string glyph = columns[alphabet.IndexOf(word[letter])];
+                for (int col=0; col<5; col++)
+                {
+                    int bits = System.Convert.ToInt32(glyph.Substring(col*2,2),16);
+                    for (int row=0; row<7; row++)
+                        if ((bits & (1<<row)) != 0)
+                            mesh.Box(new Vector3(7.615f,5.50f+(3-row)*pitch,
+                                z+width*.5f-(letter*6+col+.5f)*pitch),new Vector3(.018f,.043f,.043f),F.BlueLed);
+                }
+            }
+        }
+
         void GiftShopSignStand()
         {
             var foot = new Vector3(6.85f,CinemaFloor,ShopDoorZ+2.15f);
@@ -274,7 +300,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 mesh.Box(Face(0,0,-.036f),new Vector3(.84f,.80f,.025f),F.Teal,.018f,false,facing);
                 foreach (float h in new[]{-.23f,.23f})
                     mesh.Box(Face(0,h,-.053f),new Vector3(.54f,.013f,.008f),F.Brass,0,false,facing);
-                var label=Sign("GIFT SHOP",Face(0,0,-.056f),.1f,Color.white,facing.eulerAngles);
+                var label=Sign("COMING SOON",Face(0,0,-.056f),.1f,Color.white,facing.eulerAngles);
                 var bounds=label.GetComponent<MeshRenderer>().localBounds;
                 label.transform.localScale=Vector3.one*(.75f/Mathf.Max(.001f,bounds.size.x));
                 foreach (float x in new[]{-.44f,.44f})

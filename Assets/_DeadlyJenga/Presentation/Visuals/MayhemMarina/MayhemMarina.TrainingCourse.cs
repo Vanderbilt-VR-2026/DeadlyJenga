@@ -9,7 +9,7 @@ namespace DeadlyJenga.CandyArt.Marina
     {
         const string CoursePath = "MayhemMarina/TrainingCourse/";
         [Serializable] sealed class CourseLayout { public CourseBox[] boxes; public CourseBatch[] batches; }
-        [Serializable] sealed class CourseBox { public float[] center, size; public float yaw; }
+        [Serializable] sealed class CourseBox { public string name; public float[] center, size; public float yaw; }
         [Serializable] sealed class CourseBatch { public string name, paint; public float[] color; }
 
         void BuildTrainingCourse()
@@ -36,7 +36,15 @@ namespace DeadlyJenga.CandyArt.Marina
             }
             // IslandLobby owns this climbable surface. The trim and lettering need no collision.
             foreach (var box in layout.boxes)
+            {
                 mesh.SolidBox(Position(box.center), Position(box.size), Quaternion.Euler(0, box.yaw, 0));
+                if (box.name == "Tutorial Red - Jump")
+                {
+                    var start = new GameObject("Marina course entrance").transform;
+                    start.SetParent(root, false);
+                    start.localPosition = Position(box.center);
+                }
+            }
         }
     }
 }
