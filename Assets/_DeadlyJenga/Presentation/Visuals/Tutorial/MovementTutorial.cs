@@ -9,9 +9,9 @@ namespace DeadlyJenga.CastlePrototype
     public sealed partial class MovementTutorial : MonoBehaviour
     {
         const string SeenKey = "DeadlyJenga.MovementTutorialSeen.";
-        enum Motion { Walk, Jump, Vault, Climb, Settings }
-        static readonly string[] Titles = { "Move & look", "Jump", "Vault", "Climb", "Movement Settings" };
-        static readonly string[] Hints = { "Walk to the course pin", "Land on the red crate", "Vault onto the green crate", "Climb onto the purple crate", "Open your tablet" };
+        enum Motion { Walk, Jump, Vault, Climb, Burnout, Settings }
+        static readonly string[] Titles = { "Move & look", "Jump", "Vault", "Climb", "Grip burnout", "Movement Settings" };
+        static readonly string[] Hints = { "Walk to the course pin", "Land on the red crate", "Vault onto the green crate", "Climb onto the purple crate", "Grip around all four corners", "Open your tablet" };
         static MovementTutorial instance;
         readonly Transform[] crates = new Transform[3];
         readonly InputAction vrNext = new InputAction("Tour navigation", InputActionType.Button, "<XRController>/triggerPressed");
@@ -41,7 +41,7 @@ namespace DeadlyJenga.CastlePrototype
         Sprite badgeSprite;
         Camera layoutCamera;
         bool layoutVR;
-        internal static bool GuidingTablet(ISessionInfo session) => instance && instance.Session==session && instance.index==(int)Motion.Settings;
+        internal static bool GuidingTablet(ISessionInfo session) => instance && instance.Session==session && !instance.combat && instance.index==(int)Motion.Settings;
         ISessionInfo Session => Services.Session;
         ISurvivorSettings Settings => Session?.Player as ISurvivorSettings;
         bool Standing => Settings != null && Settings.StandingPlay;
@@ -74,11 +74,13 @@ namespace DeadlyJenga.CastlePrototype
             if (pinMesh) Destroy(pinMesh);
             if (badgeSprite) Destroy(badgeSprite);
             if (badgeTexture) Destroy(badgeTexture);
+            if (arrowMesh) Destroy(arrowMesh);
             if (instance == this) instance = null;
         }
         void Stop(bool remember)
         {
             if (remember) { PlayerPrefs.SetInt(SeenKey + (vr ? "VR" : "Desktop"), 1); PlayerPrefs.Save(); }
+            ReleasePractice();
             index = -1; readyAt = 0; skipHeld = 0; navArmed = false;
             if (canvas) canvas.enabled = false;
             if (pin) pin.gameObject.SetActive(false);
@@ -88,10 +90,13 @@ namespace DeadlyJenga.CastlePrototype
             var session = Session;
             if (!(session?.Player is IMovementState motor) || !motor.IsLocal || !session.ActiveCamera) { Stop(false); return; }
             if (session.IsVR != vr) { vr = session.IsVR; ResetNavigation(); previousInputs = -1; }
-            bool settingsStep=index==(int)Motion.Settings;
+            if (index >= 0 && (!(session is ILobbyControls) || session.PlayingHand || lessonPlayer != null && lessonPlayer != session.Player)) { Stop(false); return; }
+            bool settingsStep=!combat && index==(int)Motion.Settings;
             bool hidden = session.PlayingHand || (!settingsStep && (session.MenuOpen || motor.InputPaused));
             if (hidden)
             {
+                HideArrows(); ResetLap();
+                if(combat && !inviting) CheckRange();
                 if (canvas) canvas.enabled = false;
                 if (pin) pin.gameObject.SetActive(false);
                 ResetNavigation(); haveSample=false; return;
@@ -121,27 +126,31 @@ namespace DeadlyJenga.CastlePrototype
             canvas.enabled = true;
             if (ReadInputs()) { ResetNavigation(); RefreshPanel(); }
             if (!Navigate(Keyboard.current)) return;
+            if (combat) { TickCombat(); return; }
             if(inviting)
             {
-                int frame=(int)((Time.unscaledTime-shownAt)*24)%256;
-                invitationLoop.uvRect=new Rect((frame%16)/16f,(15-frame/16)/16f,1/16f,1/16f);
+                int frame=(int)((Time.unscaledTime-shownAt)*16)%128;
+                invitationLoop.uvRect=new Rect((frame%16)/16f,(7-frame/16)/8f,1/16f,1/8f);
                 return;
             }
-            pin.gameObject.SetActive(confirmed == 0 && !settingsStep);
+            pin.gameObject.SetActive(confirmed == 0 && !settingsStep && index!=(int)Motion.Burnout);
             if (pin.gameObject.activeSelf)
             {
                 var target=index==0 ? course.position : crates[index-1].TransformPoint(Vector3.up*.5f);
                 pin.position=target+Vector3.up*((index==0?.95f:.12f)+.04f*Mathf.Sin(Time.time*3));
             }
+            UpdateArrows(motor);
             if(settingsStep)
             {
                 if (!tablet) tablet=GetComponent<SessionPresentation>();
                 if(confirmed==0) bodyText.text=session.MenuOpen?"Select Movement Settings":"Open your tablet";
                 if(confirmed==0) titleText.text=session.MenuOpen?"Movement Settings":vr?(left?"Press Y":right?"Grip + B":"Thumb + middle"):gamepad?"Press Menu":"Press Esc";
             }
+            else if(index==(int)Motion.Burnout) AnimateOrbit();
             else AnimateInput((Motion)index, Time.unscaledTime - shownAt);
             if (confirmed == 0 && Reached(motor))
             {
+                Reward();
                 confirmed = Time.unscaledTime;
                 check.gameObject.SetActive(true);
                 pin.gameObject.SetActive(false);
@@ -165,7 +174,7 @@ namespace DeadlyJenga.CastlePrototype
                     bit.anchoredPosition=new Vector2(Mathf.Cos(angle)*86*age, 22+Mathf.Sin(angle)*54*age+95*age-125*age*age);
                     bit.localRotation=Quaternion.Euler(0,0,i*29+age*150);
                 }
-                if (age >= 2) Stop(true);
+                if (age >= 2) OfferCombat();
             }
             else if (age >= .72f) Show(index+1);
         }
@@ -175,6 +184,7 @@ namespace DeadlyJenga.CastlePrototype
             var player = Session.Player;
             var capsule = player.gameObject.GetComponent<CharacterController>();
             var feet = capsule ? capsule.bounds.center - Vector3.up * capsule.bounds.extents.y : player.transform.position;
+            if (index==(int)Motion.Burnout) return CheckLap(motor,feet);
             if (index == 0)
             {
                 var offset=feet-course.position;
@@ -210,6 +220,11 @@ namespace DeadlyJenga.CastlePrototype
         }
         void Show(int step)
         {
+            traversal?.Dispose(); traversal=null;
+            lessonPlayer=Session.Player;
+            if(!inviting && !combat && (step==(int)Motion.Jump || step==(int)Motion.Vault))
+                traversal=(lessonPlayer as ITutorialTraversal)?.LimitTraversal(step==(int)Motion.Vault,false);
+            ResetLap();
             confirmationUntil=0; index = step; shownAt = Time.unscaledTime; confirmed = 0; performed = false;
             if(step==0) { atEntrance=sprintCue=false; if(inviting) { walkingSeconds=0; looked=sprinted=false; } }
             haveSample=false;
@@ -227,13 +242,14 @@ namespace DeadlyJenga.CastlePrototype
             bodyText.text = inviting ? "Try the crate course?" : confirmed!=0 && index==(int)Motion.Settings ? "Adjust your movement settings here" : Hints[index];
             bodyText.rectTransform.anchoredPosition = new Vector2(0,-45);
             invitationLoop.gameObject.SetActive(inviting);
+            if(combat) { ConfigureCombat(); UpdateNavigationLabel(); return; }
             if (index==(int)Motion.Settings)
             {
                 controls.gameObject.SetActive(false); stage.gameObject.SetActive(false);
                 titleText.rectTransform.anchoredPosition=new Vector2(0,18);
                 titleText.rectTransform.sizeDelta=new Vector2(258,26);
             }
-            else if (!inviting) { titleText.rectTransform.sizeDelta=new Vector2(103,24); ConfigureInput((Motion)index); }
+            else if (!inviting) { titleText.rectTransform.sizeDelta=new Vector2(103,24); ConfigureInput(index==(int)Motion.Burnout?Motion.Climb:(Motion)index); if(index==(int)Motion.Burnout) {titleText.text="Grip burnout"; clip.texture=orbitArt ?? (orbitArt=Resources.Load<Texture2D>("MarinaControlArt/CornerOrbit")); AnimateOrbit();} }
             UpdateNavigationLabel();
         }
         void Build()

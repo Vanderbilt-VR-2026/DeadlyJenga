@@ -45,7 +45,7 @@ namespace DeadlyJenga.CandyPlayers
         {
             int previousFocus = pendingPickup;
             pendingPickup = 0;
-            var frame = MatchRuntime.Current?.Frame;
+            var frame = practice?.frame ?? MatchRuntime.Current?.Frame;
             if (frame?.pickups == null || frame.phase != RoundPhase.Playing || !avatar.viewCamera)
             {
                 ClearPickupFocus();

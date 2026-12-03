@@ -72,8 +72,15 @@ namespace DeadlyJenga.CastlePrototype
             footerText.text=vr ? (inviting ? "Tap "+select+" to start" : index>0 ? "Tap "+select+" to go back" : "Movement tutorial") :
                 inviting ? "Enter to start" : index>0 ? "Left arrow to go back" : "Movement tutorial";
             if(gamepad) footerText.text=inviting?"Tap View to start":index>0?"Tap View to go back":"Movement tutorial";
+            if(combat && !inviting) footerText.text="Combat practice";
             if(confirmationUntil>0) footerText.text=inviting?"Begin Tutorial?":"Go Back?";
             skipLabel.text=gamepad?"Hold View to skip":vr ? "Hold "+select+" to skip" : inviting ? "Backspace to skip" : "Hold Backspace to skip";
+            if(vr && combat && !inviting) skipLabel.text=left || right?"Hold stick to exit":"Hold high pinch to exit";
+        }
+        bool RaisedForExit(bool handLeft)
+        {
+            var tips=Session.Player.gameObject.GetComponent<IFingerTips>();
+            return tips!=null && tips.TryIndexTip(handLeft,out var tip) && Session.ActiveCamera.transform.InverseTransformPoint(tip).y>-.04f;
         }
         bool Navigate(Keyboard keyboard)
         {
@@ -86,7 +93,15 @@ namespace DeadlyJenga.CastlePrototype
             bool wasHolding=skipHeld>0;
             bool back=false, accept=false;
             bool held;
-            if (vr)
+            if (vr && combat && !inviting)
+            {
+                // Combat owns the fire trigger. Use a raised, off-hand pinch or controller menu button to exit.
+                var pad=UnityEngine.InputSystem.InputSystem.GetDevice<UnityEngine.InputSystem.XR.XRController>(
+                    MoveLeft?"LeftHand":"RightHand");
+                held=(pad?.TryGetChildControl<UnityEngine.InputSystem.Controls.ButtonControl>("thumbstickClicked") ?? pad?.TryGetChildControl<UnityEngine.InputSystem.Controls.ButtonControl>("primary2DAxisClick"))?.isPressed==true ||
+                    hands && !left && !right && Session.Player.SelectHeld && RaisedForExit(!dominantLeft);
+            }
+            else if (vr)
             {
                 var player=Session.Player;
                 if (player.SelectPressed)
@@ -142,8 +157,8 @@ namespace DeadlyJenga.CastlePrototype
                 actionPulse=Time.unscaledTime;
                 if(vr) MenuAim.PulsePress(pressingDevice);
                 if(confirmationUntil==0) { confirmationUntil=Time.unscaledTime+4; UpdateNavigationLabel(); }
-                else if(accept) { inviting=false; Show(0); }
-                else Show(index-1);
+                else if(accept) { inviting=false; if(combat) StartCombat(); else Show(0); }
+                else if (!combat) Show(index-1);
             }
             return true;
         }
@@ -301,7 +316,7 @@ namespace DeadlyJenga.CastlePrototype
             float blend=Mathf.MoveTowards(fingerBlend,close?1:0,Time.unscaledDeltaTime*7);
             fingerBlend=blend;
             const int pinch=1;
-            bool curl=cue==Cue.Gesture && fist;
+            bool curl=cue==Cue.Gesture && fist && !combat;
             for(int i=0;i<5;i++)
             {
                 var root=i==0?new Vector2(-27,0):new Vector2(-25+(i-1)*16,23);

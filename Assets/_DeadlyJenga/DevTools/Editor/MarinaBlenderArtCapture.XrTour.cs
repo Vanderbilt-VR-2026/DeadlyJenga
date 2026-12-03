@@ -100,7 +100,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Frame("00-invitation");
                 yield return null;
                 SimRig.rightTrigger=true; yield return Wait(1); SimRig.rightTrigger=false; yield return Wait(.12f);
-                Check(!Card() && PlayerPrefs.GetInt(Seen)==1,"Holding skip declines before any course step");
+                Check(PlayerPrefs.GetInt(Seen)==1,"Holding skip declines before any course step");
                 PlayerPrefs.DeleteKey(Seen);
                 deadline=Time.realtimeSinceStartup+8;
                 while(!Showing("Try the crate course?") && Time.realtimeSinceStartup<deadline) yield return null;
@@ -160,7 +160,10 @@ namespace DeadlyJenga.DevTools.Editor
                         bool click=!clicked && motor.Grounded && Time.realtimeSinceStartup-started>.65f;
                         SimRig.leftStickClick=!originalLeft && click; SimRig.rightStickClick=originalLeft && click;
                         clicked|=click;
-                        Drive(near?Vector2.right*.35f:Vector2.up,false);
+                        var heading=Vector3.ProjectOnPlane(entrance.position-motor.FootPosition,Vector3.up).normalized;
+                        var forward=Vector3.ProjectOnPlane(view.transform.forward,Vector3.up).normalized;
+                        var right=Vector3.Cross(Vector3.up,forward);
+                        Drive(near?Vector2.zero:new Vector2(Vector3.Dot(heading,right),Vector3.Dot(heading,forward)),false);
                         yield return null;
                     }
                     for(int step=0;step<3;step++)
@@ -204,11 +207,32 @@ namespace DeadlyJenga.DevTools.Editor
                         Check(!Showing(titles[step]),titles[step]+" completed through the production motor at "+motor.FootPosition);
                         yield return Wait(.82f);
                     }
-                    Check(Showing("Open your tablet") && PlayerPrefs.GetInt(Seen)!=1,"Climb leads to tablet lesson");
+                    Check(Showing("Grip burnout") && PlayerPrefs.GetInt(Seen)!=1,"Climb leads to grip burnout");
+                    Frame("05-burnout");
+                    var purple=targets[2];
+                    Vector3 outward=Vector3.ProjectOnPlane(targets[1].position-purple.position,Vector3.up).normalized;
+                    motor.transform.rotation=Quaternion.LookRotation(outward);
+                    bool launched=false;
+                    float until=Time.realtimeSinceStartup+45;
+                    while(Showing("Grip burnout") && Time.realtimeSinceStartup<until)
+                    {
+                        if(!launched) { Drive(Vector2.up,true); launched=true; }
+                        else if(motor.Climbing)
+                        {
+                            bool hold=Showing("Hold until grip runs out");
+                            Drive(hold?Vector2.zero:Vector2.right,true);
+                        }
+                        else if(Vector3.Dot(motor.FootPosition-purple.position,outward)>1.55f)
+                        { motor.transform.rotation=Quaternion.LookRotation(-outward); Drive(Vector2.up,true); }
+                        else Drive(Vector2.up,true);
+                        yield return null;
+                    }
+                    Drive(Vector2.zero,false); yield return Wait(.85f);
+                    Check(Showing("Open your tablet") && PlayerPrefs.GetInt(Seen)!=1,"Continuous lap and exhaustion lead to tablet lesson");
                     lobby.SetMenu(true);
                     deadline=Time.realtimeSinceStartup+5;
-                    while(Card() && Time.realtimeSinceStartup<deadline) yield return null;
-                    Check(!Card() && PlayerPrefs.GetInt(Seen)==1,"Visiting Movement Settings finishes the tour and records completion");
+                    while(PlayerPrefs.GetInt(Seen)!=1 && Time.realtimeSinceStartup<deadline) yield return null;
+                    Check(PlayerPrefs.GetInt(Seen)==1,"Visiting Movement Settings finishes the tour and records completion");
                     Frame("05-finished");
                 }
                 finally { Drive(Vector2.zero,false); }

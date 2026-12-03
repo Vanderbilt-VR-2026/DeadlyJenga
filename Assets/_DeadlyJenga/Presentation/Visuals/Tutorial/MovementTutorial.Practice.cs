@@ -1,0 +1,187 @@
+using UnityEngine;
+using UnityEngine.UI;
+using UnityEngine.InputSystem;
+using DeadlyJenga.Core;
+using DeadlyJenga.CandyAudio;
+using DeadlyJenga.Presentation;
+
+namespace DeadlyJenga.CastlePrototype
+{
+    public sealed partial class MovementTutorial
+    {
+        System.IDisposable traversal;
+        IPlayableCharacter lessonPlayer;
+        ILobbyCombatPractice practice;
+        BoxCollider practiceTarget;
+        bool combat, gripping, fullLap;
+        int lastHits;
+        int edges;
+        float previousAngle, arc, outsideSince, stageSince;
+        Texture2D orbitArt;
+        void ResetLap() { gripping=fullLap=false; arc=0; edges=0; }
+        void AnimateOrbit()
+        {
+            int frame=(int)((Time.unscaledTime-shownAt)*16)%64;
+            clip.uvRect=new Rect(frame%8/8f,(7-frame/8)/8f,.125f,.125f);
+        }
+        bool CheckLap(IMovementState motor,Vector3 feet)
+        {
+            var crate=crates[2];
+            var local=crate.InverseTransformPoint(feet);
+            float x=Mathf.Abs(local.x), z=Mathf.Abs(local.z);
+            bool alongside=local.y<.51f && local.y>-.72f && x<.5f+.95f/crate.lossyScale.x &&
+                z<.5f+.95f/crate.lossyScale.z && Mathf.Max(x,z)>.43f;
+            if(!motor.Climbing || !alongside)
+            {
+                bool exhausted=gripping && fullLap && motor.Stamina<=.002f;
+                ResetLap();
+                bodyText.text=local.y>=.49f?"Hop out, turn, and grip":"Grab purple and circle it";
+                return exhausted;
+            }
+            float angle=Mathf.Atan2(local.z,local.x)*Mathf.Rad2Deg;
+            if(gripping)
+            {
+                float delta=Mathf.DeltaAngle(previousAngle,angle);
+                if(Mathf.Abs(delta)>55) ResetLap();
+                else arc+=delta;
+            }
+            previousAngle=angle; gripping=true;
+            int side=x>z?(local.x>0?0:2):(local.z>0?1:3);
+            edges|=1<<side;
+            fullLap|=edges==15 && Mathf.Abs(arc)>=359;
+            bodyText.text=fullLap?"Hold until grip runs out":$"Circle purple · {Mathf.Min(99,(int)(Mathf.Abs(arc)/3.6f))}%";
+            return fullLap && motor.Stamina<=0;
+        }
+        void Reward()
+        {
+            var engine=CandyAudioEngine.Instance;
+            if(engine && engine.Listener) engine.Play(CandySound.UiClick,engine.Listener.position,.8f,GetInstanceID(),1.12f+.06f*index,true);
+            if(vr && (left || right)) CandyFeedback.MenuPress(Single?left:dominantLeft);
+        }
+        void ReleasePractice()
+        {
+            traversal?.Dispose(); traversal=null; lessonPlayer=null;
+            practice?.End(); practice=null;
+            if(practiceTarget) Destroy(practiceTarget.gameObject); practiceTarget=null; combat=false; outsideSince=0;
+            HideArrows(); ResetLap();
+        }
+        void OfferCombat()
+        {
+            PlayerPrefs.SetInt(SeenKey+(vr?"VR":"Desktop"),1); PlayerPrefs.Save();
+            check.gameObject.SetActive(false);
+            foreach(var piece in confetti) piece.gameObject.SetActive(false);
+            combat=true; inviting=true; index=0; confirmed=0;
+            ResetNavigation(); HideArrows(); RefreshPanel();
+        }
+        void StartCombat()
+        {
+            var proxy=new GameObject("Local purple target") { layer=2 };
+            proxy.transform.SetParent(crates[2],false);
+            practiceTarget=proxy.AddComponent<BoxCollider>();
+            practiceTarget.isTrigger=true;
+            Physics.SyncTransforms();
+            if(!GetComponent<CandyEquipmentView>()) gameObject.AddComponent<CandyEquipmentView>();
+            practice=Session.Player.gameObject.GetComponent<ILobbyCombatPractice>();
+            if(practice==null || !practice.Begin(practiceTarget)) { Stop(true); return; }
+            lastHits=0; index=0; stageSince=0; confirmed=0; ResetNavigation(); RefreshPanel();
+        }
+        void ConfigureCombat()
+        {
+            stage.gameObject.SetActive(false);controls.gameObject.SetActive(false);
+            invitationLoop.gameObject.SetActive(false); pin.gameObject.SetActive(false);
+            invitationTitle.text="Combat practice";
+            titleText.rectTransform.sizeDelta=new Vector2(258,26);
+            titleText.rectTransform.anchoredPosition=new Vector2(0,18);
+            bodyText.text=inviting?"Try the weapons course?":"";
+            if(!inviting && index<4)
+            {
+                controls.gameObject.SetActive(true);controls.anchoredPosition=new Vector2(65,30);
+                titleText.rectTransform.sizeDelta=new Vector2(115,50);
+                titleText.rectTransform.anchoredPosition=new Vector2(-64,20);
+                bool handInput=vr && !(left || right);
+                hand.SetParent(controls,false); hand.gameObject.SetActive(handInput);
+                picture.gameObject.SetActive(!handInput);
+                illustratedLeft=index==1 || index==3 ? (Single?left:!dominantLeft) : (Single?left:dominantLeft);
+                pictureImage.texture=vr?(illustratedLeft?questLeft:questRight):gamepad?padArt:index==0 || index==2?mouse:keyboardArt;
+                caption.text=index==0?(vr?"Swing":gamepad?"RT":"Click"):index==1?(vr?"Grab":gamepad?"X":"E"):
+                    index==2?(vr?"Sight + fire":gamepad?"LT + RT":"Aim + fire"):(vr?(handInput?"Pinch":"Primary"):gamepad?"X":"R");
+                cue=handInput?Cue.Gesture:Cue.Face; cap.gameObject.SetActive(!handInput);highlight.gameObject.SetActive(!handInput);
+            }
+            if(!inviting) titleText.text=new[]{"Strike purple","Swap for pistol","Target practice","Manual reload","Practice complete"}[index];
+        }
+        void AnimateCombatControl()
+        {
+            float rewardAge=Time.unscaledTime-stageSince;
+            bool celebrating=stageSince>0 && rewardAge<.55f;
+            check.gameObject.SetActive(celebrating);
+            if(celebrating) {checkShort.localScale=checkLong.localScale=Vector3.one;check.localScale=Vector3.one*(1.1f+.3f*Mathf.Sin(rewardAge*5));}
+            if(index>=4) return;
+            float phase=Mathf.Repeat(Time.unscaledTime,1);
+            bool press=phase>.31f && phase<.63f;
+            if(hand.gameObject.activeSelf) { AnimateFingers(press); return; }
+            Vector2 pt=vr?(index==3?new Vector2(125,79):index==1?new Vector2(109,137):new Vector2(122,112)):
+                gamepad?(index==0 || index==2?new Vector2(191,47):new Vector2(177,96)):
+                index==1?new Vector2(67,108):index==3?new Vector2(82,108):new Vector2(104,77);
+            if(vr && illustratedLeft) pt.x=256-pt.x;
+            MoveCap(pictureImage,cap,highlight,pt,Vector2.one*24,press?Vector2.down*2:Vector2.zero,press?.79f:1,press);
+            picture.localRotation=Quaternion.Euler(0,0,index==0 && vr?18*Mathf.Sin(phase*Mathf.PI*2):0);
+        }
+        void TickCombat()
+        {
+            if(inviting) return;
+            if(!practiceTarget || practice==null) { Stop(true); return; }
+            AnimateCombatControl();
+            if(CheckRange()) return;
+            if(index==4){ if(Time.unscaledTime-stageSince>1.2f) Stop(true); return; }
+            CombatProgress();
+        }
+        bool CheckRange()
+        {
+            if (!practiceTarget) return false;
+            if(index==4) return false;
+            float distance=Vector3.Distance(practiceTarget.ClosestPoint(Session.Player.transform.position),Session.Player.transform.position);
+            if(distance>12)
+            {
+                if(outsideSince==0) outsideSince=Time.unscaledTime;
+                bodyText.text="Return to purple · "+Mathf.Max(0,Mathf.CeilToInt(2-(Time.unscaledTime-outsideSince)))+"s";
+                if(Time.unscaledTime-outsideSince>=2) Stop(true);
+                return true;
+            }
+            outsideSince=0; return false;
+        }
+        void CombatProgress()
+        {
+            int next=index;
+            if(practice.Hits>lastHits)
+            {
+                lastHits=practice.Hits;
+                var sound=CandyAudioEngine.Instance;
+                if(sound && sound.Listener) sound.Play(CandySound.BlockTap,practiceTarget.ClosestPoint(Session.ActiveCamera.transform.position),.7f,GetInstanceID(),1.2f,true);
+                if(vr) CandyFeedback.Hand(Single?left:dominantLeft,.22f,.045f);
+            }
+            var pickup=practice as IEquipmentPickupSource;
+            pin.gameObject.SetActive(index==1 && pickup!=null);
+            if(index==1 && pickup!=null) pin.position=pickup.Position;
+            if(index==0) { bodyText.text=vr?"Swing bat into purple":gamepad?"Right trigger · strike purple":"Left click · strike purple"; if(practice.BatHit)next=1; }
+            if(index==1) {bodyText.text=vr?"Grab marked pickup to swap":gamepad?"X at pickup to swap":"E at pickup to swap"; if(practice.PistolEquipped)next=2;}
+            if(index==2)
+            {
+                bodyText.text=$"Hits {Mathf.Min(practice.Hits,3)}/3 · sighted {Mathf.Min(practice.ScopedHits,1)}/1";
+                if(practice.Hits>=3 && practice.ScopedHits>0 || practice.Rounds==0) next=3;
+            }
+            if(index==3)
+            {
+                bodyText.text=vr?"Off-hand primary or pinch · reload":gamepad?"X · reload pistol":"R · reload pistol";
+                if(practice.ManualReloads>reloadBaseline) next=practice.Hits>=3 && practice.ScopedHits>0?4:2;
+            }
+            if(index!=next)
+            {
+                Reward(); actionPulse=Time.unscaledTime; index=next; stageSince=Time.unscaledTime;
+                if(index==3)reloadBaseline=practice.ManualReloads;
+                if(index==4) practice.End();
+                RefreshPanel();
+            }
+        }
+        int reloadBaseline;
+    }
+}
