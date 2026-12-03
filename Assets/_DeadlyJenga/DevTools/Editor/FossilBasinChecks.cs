@@ -40,6 +40,7 @@ namespace DeadlyJenga.DevTools.Editor
         static Rigidbody foot;
         static (Rigidbody body, Vector3 start, float peak)[] westSamples;
         static (Rigidbody body, Vector3 start, float peak, int joints)[] fullQuakeSamples;
+        static QuakeBearingTrace[] quakeBearingTraces;
         static EarthquakeHazard fullQuake;
         static float fullQuakeLastSample;
         static FixedJoint bridgeSeat;
@@ -165,6 +166,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (ViaLobby && walker) walker.externallyDriven = false;
             fullQuakeSamples = null;
             fullQuake = null;
+            quakeBearingTraces = null;
             File.WriteAllText(Folder+"/checks.txt",report);
             Debug.Log(report);
             SessionState.SetInt(Key+".result",valid?0:2);
@@ -680,6 +682,7 @@ namespace DeadlyJenga.DevTools.Editor
                         ref var sample = ref fullQuakeSamples[i];
                         sample.peak = Mathf.Max(sample.peak, Vector3.Distance(sample.start, sample.body.position));
                     }
+                    foreach (var trace in quakeBearingTraces) trace.Sample(dt);
                 }
                 if (dt < 10 || (FullLobby && fullQuake && fullQuake.Active)) return;
                 if (FullLobby)
@@ -688,6 +691,7 @@ namespace DeadlyJenga.DevTools.Editor
                     ReportQuakeSector("Central excavation", -30, 30);
                     ReportQuakeSector("East expansion", 30, float.PositiveInfinity);
                     ReportEastBearings();
+                    foreach (var trace in quakeBearingTraces) report += trace.Describe();
                     MatchedShots("-full-post-quake");
                 }
                 float bridgeTravel = westSamples.First(sample => sample.body.name == SkullBridge).peak;
@@ -912,11 +916,95 @@ namespace DeadlyJenga.DevTools.Editor
                     $"joints {bearing.joints} -> {bearing.body.GetComponents<FixedJoint>().Length}\n";
         }
 
+        sealed class QuakeBearingTrace
+        {
+            readonly Rigidbody body;
+            readonly Vector3 start;
+            readonly (FixedJoint joint, string endpoint)[] seams;
+            Vector3 previousVelocity, peakHorizontalOffset;
+            float peakHorizontalSpeed, peakSpeedTime, firstBreakTime = -1;
+            string firstBrokenSeam = "";
+            Vector3 firstBreakBefore, firstBreakAfter;
+            float peakStep, peakStepTime;
+            float waterlineTime = -1;
+            Vector3 waterlineVelocity;
+            Vector3 peakStepBefore, peakStepAfter;
+
+            internal QuakeBearingTrace(Rigidbody body)
+            {
+                this.body = body;
+                start = body.position;
+                previousVelocity = body.linearVelocity;
+                seams = body.GetComponents<FixedJoint>().Select(joint =>
+                    (joint, joint.connectedBody ? joint.connectedBody.name : "world")).ToArray();
+            }
+
+            internal void Sample(float elapsed)
+            {
+                if (!body.gameObject.activeInHierarchy) return;
+                Vector3 offset = Vector3.ProjectOnPlane(body.position - start, Vector3.up);
+                if (offset.sqrMagnitude > peakHorizontalOffset.sqrMagnitude) peakHorizontalOffset = offset;
+                Vector3 velocity = body.linearVelocity;
+                Vector3 center = body.worldCenterOfMass;
+                if (waterlineTime < 0 && center.y <= map.WaterHeight(center))
+                {
+                    waterlineTime = elapsed;
+                    waterlineVelocity = velocity;
+                }
+                float horizontalSpeed = Vector3.ProjectOnPlane(velocity, Vector3.up).magnitude;
+                if (horizontalSpeed > peakHorizontalSpeed)
+                {
+                    peakHorizontalSpeed = horizontalSpeed;
+                    peakSpeedTime = elapsed;
+                }
+                float change = (velocity - previousVelocity).magnitude;
+                if (change > peakStep)
+                {
+                    peakStep = change;
+                    peakStepTime = elapsed;
+                    peakStepBefore = previousVelocity;
+                    peakStepAfter = velocity;
+                }
+                if (firstBreakTime < 0)
+                {
+                    foreach (var seam in seams)
+                    {
+                        if (seam.joint) continue;
+                        firstBreakTime = elapsed;
+                        firstBrokenSeam = seam.endpoint;
+                        firstBreakBefore = previousVelocity;
+                        firstBreakAfter = velocity;
+                        break;
+                    }
+                }
+                previousVelocity = velocity;
+            }
+
+            internal string Describe()
+            {
+                string separation = firstBreakTime < 0 ? "no sampled seam loss" :
+                    $"first seam to {firstBrokenSeam} at {firstBreakTime:F2}s, v {firstBreakBefore} -> {firstBreakAfter}";
+                string waterline = waterlineTime < 0 ? "no sampled COM crossing" :
+                    $"COM crossed the waterline at {waterlineTime:F2}s, v {waterlineVelocity}";
+                return $"TRACE {body.name}: horizontal excursion {peakHorizontalOffset}, speed {peakHorizontalSpeed:F2} m/s " +
+                    $"at {peakSpeedTime:F2}s; max sampled velocity change {peakStep:F2} m/s at {peakStepTime:F2}s " +
+                    $"({peakStepBefore} -> {peakStepAfter}); {separation}; {waterline}; " +
+                    $"final COM {body.worldCenterOfMass}, active={body.gameObject.activeInHierarchy}\n";
+            }
+        }
+
         static void StartWestQuake(CastlePlaySession session)
         {
             if (FullLobby)
+            {
                 fullQuakeSamples = map.Blocks.Select(body =>
                     (body, body.position, 0f, body.GetComponents<FixedJoint>().Length)).ToArray();
+                var targets = new[] { SkullBridge, TideCauseway, "Link stair Triceratops landing to tower",
+                    "Link causeway wharf to tower", "L1 column +0/-8 unit 0", "L1 column +0/+8 unit 0", "Egg nest" };
+                quakeBearingTraces = map.Blocks.Where(body => targets.Contains(body.name))
+                    .Select(body => new QuakeBearingTrace(body)).ToArray();
+                Check(quakeBearingTraces.Length == targets.Length, "all named east and west movement traces initialized");
+            }
             westSamples = map.Blocks.Where(body => map.transform.InverseTransformPoint(body.position).x < -30)
                 .Select(body => (body, body.position, 0f)).ToArray();
             Check(westSamples.Length >= 139 && westSamples.All(sample => !sample.body.isKinematic),
