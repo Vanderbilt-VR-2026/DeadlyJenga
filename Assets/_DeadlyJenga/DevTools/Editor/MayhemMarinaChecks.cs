@@ -682,8 +682,8 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     SessionState.SetBool(Key + "LobbyCloseout", false);
                     yield return CheckLobbyTablet(lobby);
-                    yield return CheckTerminalLayout(lobby, view);
                     yield return CheckStorefrontView(lobby);
+                    yield return CheckTerminalLayout(lobby, view);
                 }
                 yield break;
             }
@@ -802,7 +802,9 @@ namespace DeadlyJenga.DevTools.Editor
                 var colors = pixels.GetPixels32();
                 int dark = colors.Count(c => c.r < 3 && c.g < 3 && c.b < 3);
                 float fraction = (float)dark / colors.Length;
-                Check(fraction < .15f, $"Player storefront view retains shadow detail ({fraction:P1} near black at {camera.transform.position})");
+                bool visible = fraction < .15f;
+                File.AppendAllText(Report, (visible ? "PASS " : "FAIL ") + $"Player storefront shadow detail ({fraction:P1} near black at {camera.transform.position})\n");
+                if (!visible) failed = true;
             }
             finally
             {
@@ -911,7 +913,10 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(!keyboard.gameObject.activeSelf && Anchored(), "Closing the keyboard keeps the terminal mounts still");
                 player.Place(view.WardrobePosition + Vector3.up * .04f, lobby.transform.rotation * MayhemMarina.StyleScreenFacing);
                 yield return Wait(.15f);
-                Check(!view.WardrobeOpen && styleEntry.gameObject.activeInHierarchy, "Entering the boutique leaves the wardrobe closed until selected");
+                Check(view.WardrobeOpen && Anchored(), "Entering the boutique opens the wardrobe at its fixed mount");
+                view.SetWardrobeOpen(false);
+                yield return Wait(.15f);
+                Check(!view.WardrobeOpen && styleEntry.gameObject.activeInHierarchy, "Closing the wardrobe leaves its tablet available for another visit");
                 var eye = player.ViewCamera.transform.position;
                 view.Point(new Ray(eye, (styleEntry.position - eye).normalized), true);
                 Check(view.WardrobeOpen && Anchored(), "The fixed boutique entry opens the wardrobe without moving any mount");
