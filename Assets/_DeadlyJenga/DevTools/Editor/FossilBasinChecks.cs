@@ -43,6 +43,7 @@ namespace DeadlyJenga.DevTools.Editor
         static QuakeBearingTrace[] quakeBearingTraces;
         static EarthquakeHazard fullQuake;
         static float fullQuakeLastSample;
+        static float fullQuakeDeepestActive;
         static FixedJoint bridgeSeat;
         static Rigidbody bridgeTarget;
         static Vector3 hitStart;
@@ -101,6 +102,8 @@ namespace DeadlyJenga.DevTools.Editor
             bool westLobby = false, bool fullLobby = false)
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Start in Edit Mode");
+            if (fullLobby && !EditorApplication.ExecuteMenuItem("Tools/Deadly Jenga/Validate Disaster Setup"))
+                throw new InvalidOperationException("Disaster validator unavailable.");
             Directory.CreateDirectory(Folder);
             SessionState.EraseInt(Key+".result");
             SessionState.SetBool(Key+".scenery",sceneryOnly);
@@ -685,12 +688,15 @@ namespace DeadlyJenga.DevTools.Editor
                         Vector3 position = sample.body.position;
                         sample.peak = Mathf.Max(sample.peak, Vector3.Distance(sample.start, position));
                         sample.lowestY = Mathf.Min(sample.lowestY, position.y);
+                        fullQuakeDeepestActive = Mathf.Max(fullQuakeDeepestActive, map.WaterHeight(position) -
+                            sample.body.worldCenterOfMass.y);
                     }
                     foreach (var trace in quakeBearingTraces) trace.Sample(dt);
                 }
                 if (dt < 10 || (FullLobby && fullQuake && fullQuake.Active)) return;
                 if (FullLobby)
                 {
+                    report += $"QUAKE deepest active debris {fullQuakeDeepestActive:F3} m below the waterline\n";
                     ReportQuakeSector("West expansion", float.NegativeInfinity, -30);
                     ReportQuakeSector("Central excavation", -30, 30);
                     ReportQuakeSector("East expansion", 30, float.PositiveInfinity);
@@ -1020,6 +1026,7 @@ namespace DeadlyJenga.DevTools.Editor
                 fullQuake = session.GetComponentsInChildren<EarthquakeHazard>().FirstOrDefault(quake => quake.Active);
                 Check(fullQuake, "live stock Earthquake is active for the whole-map sampling window");
                 fullQuakeLastSample = Time.fixedTime;
+                fullQuakeDeepestActive = 0;
             }
             clock = Time.fixedTime;
             phase = 2;
