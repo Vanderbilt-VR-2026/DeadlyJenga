@@ -18,7 +18,7 @@ namespace DeadlyJenga.DevTools.Editor
     public static class ApprovedMapMatchChecks
     {
         const string Key = "ApprovedMapMatchChecks";
-        const string Report = "ApprovedMapMatchChecks.report.txt";
+        static string Report => ProjectPath.Report("ApprovedMapMatchChecks.report.txt");
         static readonly string[] CompetitiveModes =
             { "survival", "hill", "blockcontrol", "ctf", "infection", "teamtickets", "mystery", "ninja" };
         static int failures;
