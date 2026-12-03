@@ -18,7 +18,7 @@ namespace DeadlyJenga.DevTools.Editor
     {
         const string Key="BotCombatChecks";
         static readonly string[] AllCases={"approach-face-hit","too-close","sustained-combat","hill-hit","territory-push","infection-conversion","mystery-murder","airborne-opponent","gap-reach","ground-lip","wall","remembered-only","unleased-target","friendly-target","ally-interception","disabled","carrier-attacker","carrier-flank","cancel-windup","dodge-windup","cancel-climb","hill-contact","territory-contact","ctf-contact","survivor-repel","retreat-repel","mystery-unknown-contact","mystery-repel","survival-option",
-            "weapon-ffa-lane","weapon-rocket-range","weapon-same-target-swap","weapon-plasma-ally","weapon-plasma-survivor","weapon-plasma-neutral","weapon-friendly","weapon-infected-ally","weapon-demo-neutral","weapon-mystery-downed","mixed-role-priority",
+            "weapon-ffa-lane","weapon-rocket-range","weapon-same-target-swap","weapon-shotgun-hostile","weapon-shotgun-ally","weapon-shotgun-neutral","weapon-plasma-ally","weapon-plasma-survivor","weapon-plasma-neutral","weapon-friendly","weapon-infected-ally","weapon-demo-neutral","weapon-mystery-downed","mixed-role-priority",
             "ctf-escort-unobserved","ctf-escort-intercept","ctf-escort-distractor","ctf-escort-crowded","vip-escort-intercept"};
         static string[] Cases=AllCases;
         [Serializable] sealed class Request { public string[] cases; }
@@ -96,6 +96,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void Run()=>Begin(AllCases);
         public static void RunWeapons()=>Begin(AllCases.Where(Weapon).ToArray());
         public static void RunWeaponSwap()=>Begin(new[]{"weapon-same-target-swap"});
+        public static void RunShotgunSpread()=>Begin(AllCases.Where(ShotgunSpread).ToArray());
+        static bool ShotgunSpread(string name)=>name.StartsWith("weapon-shotgun-",StringComparison.Ordinal);
         public static void RunNeutralBystander()=>Begin(new[]{"weapon-plasma-neutral"});
         public static void RunMixedRoles()=>Begin(new[]{"mixed-role-priority"});
         public static void RunCarrierEscort()=>Begin(AllCases.Where(name=>CarrierEscortFixture(name)&&!VipEscortFixture(name)).ToArray());
@@ -243,13 +245,13 @@ namespace DeadlyJenga.DevTools.Editor
             if(CarrierEscortFixture(name))mode=VipEscortFixture(name)?GameModeKind.Vip:GameModeKind.CaptureFlag;
             if (name is "weapon-ffa-lane" or "weapon-rocket-range" or "weapon-same-target-swap") mode = GameModeKind.KingOfHill;
             if (name is "weapon-infected-ally" or "weapon-plasma-survivor") mode = GameModeKind.Infection;
-            if (name is "weapon-demo-neutral" or "weapon-plasma-neutral") mode = GameModeKind.Demo;
+            if (name is "weapon-demo-neutral" or "weapon-plasma-neutral" or "weapon-shotgun-neutral") mode = GameModeKind.Demo;
             if (name == "weapon-mystery-downed") mode = GameModeKind.MurderMystery;
             var rules=ModeSimulation.Defaults(mode);
             fixtureMode=mode;
             rules.defaultDagger=false;rules.countdownSeconds=0;rules.roundSeconds=0;rules.automaticDisasters=false;
             rules.starterInfected=false;rules.mystery.attackGraceSeconds=0;
-            if (name is "weapon-plasma-ally" or "weapon-friendly" or "weapon-infected-ally") rules.friendlyFire = true;
+            if (name is "weapon-plasma-ally" or "weapon-friendly" or "weapon-infected-ally" or "weapon-shotgun-ally") rules.friendlyFire = true;
             if(Cases[stage]=="disabled")rules.punchEnabled=false;
             if(name=="survival-option")rules.punchEnabled=true;
             MatchSetup.FromLobby=true;MatchSetup.BotTarget=1;MatchSetup.StartLocalSession=false;
@@ -362,7 +364,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
         static void PrepareWeapon(string name)
         {
-            if(name=="weapon-plasma-neutral")
+            if(name is "weapon-plasma-neutral" or "weapon-shotgun-neutral")
             {
                 victim.Place(new Vector3(130,10.05f,120),Quaternion.identity);
                 var enemy=(session.SurvivorBots as IEnemyPopulation)?.SpawnEnemy(new EnemySpawnSettings());
@@ -379,6 +381,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (name == "weapon-ffa-lane") ally.Place(new Vector3(103,10.05f,100),Quaternion.identity);
             bool plasma = name is "weapon-plasma-ally" or "weapon-plasma-survivor" or "weapon-plasma-neutral";
             if (plasma) ally.Place(new Vector3(106,10.05f,101.2f),Quaternion.identity);
+            if (ShotgunSpread(name)) ally.Place(new Vector3(104.65f,10.05f,99.48f),Quaternion.identity);
 
             if (name == "weapon-mystery-downed")
             {
@@ -389,7 +392,8 @@ namespace DeadlyJenga.DevTools.Editor
             }
 
             EquipmentKind kind = name == "weapon-rocket-range" ? EquipmentKind.RocketLauncher :
-                name == "weapon-same-target-swap" ? EquipmentKind.DualRifle : plasma ? EquipmentKind.Blaster : EquipmentKind.CompactSidearm;
+                name == "weapon-same-target-swap" ? EquipmentKind.DualRifle : ShotgunSpread(name) ? EquipmentKind.SheriffHammer :
+                plasma ? EquipmentKind.Blaster : EquipmentKind.CompactSidearm;
             GrantWeapon(kind);
             swapAt=-1;
             attacker.Motor.InputDriver = new StationaryCombatDriver(attacker);
@@ -441,9 +445,60 @@ namespace DeadlyJenga.DevTools.Editor
                 FinishWeapon(pushes==0 && ally.Health==allyHealth,name,elapsed);
         }
 
+        static void SampleShotgunSpread(string name,float elapsed)
+        {
+            var state = session.Modes.EquipmentFor(attacker.Motor.ActorId);
+            var relationships = (IBotRelationshipRuntime)session.Modes;
+            var bystander = relationships.RelationshipFor(attacker.gameObject,ally.gameObject);
+            var expected = name == "weapon-shotgun-hostile" ? BotRelationship.Hostile :
+                name == "weapon-shotgun-ally" ? BotRelationship.Friendly : BotRelationship.Neutral;
+            if (bystander != expected ||
+                relationships.RelationshipFor(attacker.gameObject,victim.gameObject) != BotRelationship.Hostile)
+            {
+                FinishWeapon(false,name,elapsed);
+                return;
+            }
+
+            sawWithheld |= state.shotgun && attacker.WeaponReason.StartsWith("Withhold fire",StringComparison.Ordinal);
+            bool hitAimed = state.shotgun && attacker.WeaponShotsAccepted > weaponAccepted && damageEvents > 0;
+            bool hitBystander = ally.Health < allyHealth && pushes > 0;
+            if (expected == BotRelationship.Hostile)
+            {
+                if (!hitAimed || !hitBystander)
+                {
+                    if (elapsed < 9) return;
+                    FinishWeapon(false,name,elapsed);
+                    return;
+                }
+                ReportLine("Both hostile actors took an actual pellet impact; off-axis hostile health="+F(ally.Health)+
+                    ", push events="+pushes+".");
+                FinishWeapon(true,name,elapsed);
+                return;
+            }
+
+            if (!changed)
+            {
+                bool clean = attacker.WeaponShotsAttempted == weaponAttempts && damageEvents == 0 &&
+                    pushes == 0 && ally.Health == allyHealth;
+                if (!clean) { FinishWeapon(false,name,elapsed);return; }
+                if (elapsed < 2 || !sawWithheld)
+                {
+                    if (elapsed < 5) return;
+                    FinishWeapon(false,name,elapsed);
+                    return;
+                }
+                changed = true;
+                ally.Place(new Vector3(125,10.05f,113),Quaternion.identity);
+                Physics.SyncTransforms();
+            }
+            if (hitAimed || elapsed >= 9)
+                FinishWeapon(hitAimed && pushes == 0 && ally.Health == allyHealth,name,elapsed);
+        }
+
         static void SampleWeapon(string name,float elapsed)
         {
             if(name=="weapon-same-target-swap"){SampleWeaponSwap(name,elapsed);return;}
+            if(ShotgunSpread(name)){SampleShotgunSpread(name,elapsed);return;}
             bool expectsShot = name is "weapon-ffa-lane" or "weapon-rocket-range" or "weapon-plasma-ally" or "weapon-plasma-survivor" or "weapon-plasma-neutral";
             string reason = attacker.WeaponReason;
             sawWithheld |= name == "weapon-rocket-range" ? reason.StartsWith("Outside effective range",StringComparison.Ordinal) :
