@@ -89,6 +89,9 @@ namespace DeadlyJenga.DevTools.Editor
                 while(Services.Session?.ActiveCamera==null && Time.realtimeSinceStartup<deadline) yield return null;
                 var lobby=UnityEngine.Object.FindFirstObjectByType<IslandLobby>();
                 if(!lobby || !lobby.IsVR) throw new InvalidOperationException("XR lobby unavailable");
+                // The desktop simulator would otherwise contribute a second, stationary controller per hand.
+                var keyboardRig=DeadlyJenga.Presentation.PcSimulatedVR.Instance;
+                if(keyboardRig) keyboardRig.enabled=false;
                 lobby.SetMenu(false);
                 var view=lobby.ActiveCamera;
                 void Frame(string name) => CaptureEye(view, Card(), name);
@@ -157,15 +160,16 @@ namespace DeadlyJenga.DevTools.Editor
                         bool near=Vector3.ProjectOnPlane(motor.FootPosition-entrance.position,Vector3.up).magnitude<.65f;
                         if(i==8) SimRig.head.rotation=Quaternion.Euler(0,19,0);
                         if(i==14) SimRig.head.rotation=Quaternion.identity;
-                        bool click=!clicked && motor.Grounded && Time.realtimeSinceStartup-started>.65f;
+                        bool click=!clicked && motor.Grounded && Time.realtimeSinceStartup-started>2.5f;
                         SimRig.leftStickClick=!originalLeft && click; SimRig.rightStickClick=originalLeft && click;
                         clicked|=click;
                         var heading=Vector3.ProjectOnPlane(entrance.position-motor.FootPosition,Vector3.up).normalized;
                         var forward=Vector3.ProjectOnPlane(view.transform.forward,Vector3.up).normalized;
                         var right=Vector3.Cross(Vector3.up,forward);
-                        Drive(near?Vector2.zero:new Vector2(Vector3.Dot(heading,right),Vector3.Dot(heading,forward)),false);
+                        Drive(near?Vector2.zero:new Vector2(Vector3.Dot(heading,right),Vector3.Dot(heading,forward))*(clicked?1f:.5f),false);
                         yield return null;
                     }
+                    if(!Showing("Jump")) throw new InvalidOperationException($"Course entrance incomplete. Feet {motor.FootPosition}, pin {entrance.position}, focused {motor.HasInputFocus}, suspended {motor.InputSuspended}, panel {string.Join(" / ",Card().GetComponentsInChildren<Text>().Select(t=>t.text))}");
                     for(int step=0;step<3;step++)
                     {
                         if(step==0)

@@ -125,7 +125,7 @@ namespace DeadlyJenga.CastlePrototype
                 canvas.overrideSorting = vr; canvas.sortingOrder = vr ? 350 : 30;
             }
             canvas.enabled = true;
-            if (ReadInputs()) { ResetNavigation(); haveSample=false; ResetLap(); RefreshPanel(); }
+            if (ReadInputs()) { ResetNavigation(); haveSample=false; RefreshPanel(); }
             if (!Navigate(Keyboard.current)) return;
             if (combat) { TickCombat(); return; }
             if(inviting)
@@ -195,7 +195,7 @@ namespace DeadlyJenga.CastlePrototype
                 float dt=Time.deltaTime;
                 float distance=Vector3.ProjectOnPlane(feet-lastFeet,Vector3.up).magnitude;
                 if (dt>0 && motor.Grounded && distance>.08f*dt && distance<12f*dt+.015f)
-                    walkingSeconds+=Mathf.Min(dt,.12f);
+                    walkingSeconds+=dt;
                 lastFeet=feet;
                 looked |= Vector3.Angle(firstLook,facing)>=12f;
                 sprinted |= player is ISprintState sprint && sprint.Sprinting;
