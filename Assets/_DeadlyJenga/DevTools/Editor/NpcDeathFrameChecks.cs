@@ -128,7 +128,7 @@ namespace DeadlyJenga.DevTools.Editor
                         {
                             bool approachingDeath=condition==1 ? motor.SinkProgress>=.65f : simElapsed>=SolidImpactSeconds-.5f;
                             if(eventFrame<0 && approachingDeath)trace.Start();
-                            if(eventFrame>=0 && Time.frameCount>=eventFrame+6)trace.Stop();
+                            if(condition==1 && eventFrame>=0 && Time.frameCount>=eventFrame+6)trace.Stop();
                         }
                         bool visible=actor.Visual && actor.Visual.gameObject.activeInHierarchy &&
                             (!bodyRenderer || bodyRenderer.enabled && !bodyRenderer.forceRenderingOff && bodyRenderer.gameObject.activeInHierarchy);
@@ -169,6 +169,7 @@ namespace DeadlyJenga.DevTools.Editor
                             if(Time.time-returnAt>=1.25f)break;
                         }
                     }
+                    trace?.Stop();
                     for(int i=0;i<recorders.Length;i++){recorders[i].Dispose();recorders[i]=default;}
                     float reference=condition==0?ControlReferenceSeconds:eventAt>=0?eventAt-start:float.NaN;
                     string referenceKind=condition==0?"pseudo-control":eventAt>=0?"elimination":"missing-elimination";

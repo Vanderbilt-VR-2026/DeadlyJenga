@@ -24,7 +24,7 @@ namespace DeadlyJenga.DevTools.Editor
             reference=new ProfilerMarker(referenceName);
         }
         bool recording,wasEnabled,wasDriver,wasStacks;
-        int firstFrame,lastFrame;
+        int firstFrame,lastFrame,firstUnityFrame,referenceUnityFrame;
 
         public void Start()
         {
@@ -32,6 +32,7 @@ namespace DeadlyJenga.DevTools.Editor
             wasEnabled=Profiler.enabled;
             wasDriver=ProfilerDriver.enabled;
             wasStacks=Profiler.enableAllocationCallstacks;
+            firstUnityFrame=Time.frameCount;
             firstFrame=ProfilerDriver.lastFrameIndex;
             ProfilerDriver.enabled=true;
             Profiler.enabled=true;
@@ -42,6 +43,7 @@ namespace DeadlyJenga.DevTools.Editor
         public void MarkReference()
         {
             if(!recording)return;
+            referenceUnityFrame=Time.frameCount;
             reference.Begin();
             reference.End();
         }
@@ -98,7 +100,9 @@ namespace DeadlyJenga.DevTools.Editor
             if(anchor<0)throw new InvalidOperationException($"Profiler did not capture {label} reference.");
             var children=new List<int>();
             var stack=new List<ulong>();
-            for(int f=Mathf.Max(ProfilerDriver.firstFrameIndex,anchor-2,0);f<=Mathf.Min(lastFrame,anchor+3);f++)
+            int begin = profileCpu ? anchor - (referenceUnityFrame - firstUnityFrame) - 1 : anchor - 2;
+            int end = profileCpu ? lastFrame : Mathf.Min(lastFrame,anchor+3);
+            for(int f=Mathf.Max(ProfilerDriver.firstFrameIndex,begin,0);f<=end;f++)
             {
                 for(int thread=0;;thread++)
                 {
