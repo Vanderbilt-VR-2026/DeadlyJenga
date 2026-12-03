@@ -264,6 +264,15 @@ namespace DeadlyJenga.Modes
                 foreach (var hostile in knownHostiles)
                     if (hostile.subject) return;
 
+                // Keep the selected approach through arrival. Distance and progress thresholds apply only to new candidates.
+                if (owner.botDirector!=null && owner.botDirector.TryGet(actor.id,out var current,out _) &&
+                    current.id.StartsWith("scout-vip/",StringComparison.Ordinal) &&
+                    Footing(actor,current.position,out var footing,.3f) && Mathf.Abs(footing.y-current.position.y)<.2f)
+                {
+                    Add(results,PointId(current.position),current.position,null,0,current.radius);
+                    return;
+                }
+
                 owner.RefreshSupportGoals();
                 ranked.Clear();
                 Vector3 anchor=VipSearchAnchor(actor,world);

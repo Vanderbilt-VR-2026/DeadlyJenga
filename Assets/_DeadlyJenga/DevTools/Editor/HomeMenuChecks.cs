@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using DeadlyJenga.Core;
+using DeadlyJenga.Modes;
 using DeadlyJenga.CastleBots;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Presentation;
@@ -241,7 +242,7 @@ namespace DeadlyJenga.DevTools.Editor
         sealed class VipPressure
         {
             public int samples, executingSamples, enemyVipInRangeSamples, enemyVipInSightSamples, escortSamples, interceptSamples, attackSamples, blockedSamples, nearbyThreatSamples;
-            public int punchAttempts, shotAttempts, acceptedAttacks;
+            public int punchAttempts, shotAttempts, acceptedAttacks, scoutArrivals, scoutCompletions;
             public float lowestVipHealth=1, closestEscort=float.PositiveInfinity, closestAttack=float.PositiveInfinity;
             public float largestApproach;
         }
@@ -251,6 +252,7 @@ namespace DeadlyJenga.DevTools.Editor
             var rows=new[] { new VipPressure(), new VipPressure() };
             var previous=new Dictionary<string,(string objective, Vector3 feet, float distance, int failures)>();
             var last=new Dictionary<string,(int punches, int shots, int accepted)>();
+            var scoutEvents=new HashSet<(long assignment,BotAssignmentOutcome outcome)>();
             const string header="seconds,team,bot,lease,executing,x,y,z,subject,subjectTeam,subjectVip,goalDistance,botTravel,routeFailures,lastRouteSearch,combatState,combatReason,weaponReason,enemyVipDistance,enemyVipGeometryOpen,enemyVipInView,punchAttempts,shotAttempts,accepted,vipHealth,teamPoints";
             string detail=ProjectPath.Report("VipQuickPlayPressure.csv");
             using var trace=new StreamWriter(detail,false);
@@ -275,6 +277,17 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 nextSample=frame.elapsed+.5f;
                 var players=frame.players.ToDictionary(player=>player.id);
+                var director=runtime.ObjectiveDirector;
+                if (director!=null)
+                    foreach (var entry in director.History)
+                    {
+                        if (entry.outcome is not (BotAssignmentOutcome.Arrived or BotAssignmentOutcome.Succeeded) ||
+                            !entry.objective.StartsWith("scout-vip/",StringComparison.Ordinal) ||
+                            !players.TryGetValue(entry.actor,out var scout) || scout.team is <0 or >1 ||
+                            !scoutEvents.Add((entry.assignment,entry.outcome))) continue;
+                        if (entry.outcome==BotAssignmentOutcome.Arrived) rows[scout.team].scoutArrivals++;
+                        else rows[scout.team].scoutCompletions++;
+                    }
                 var teamVips=new MatchPlayerFrame[2];
                 foreach (var vip in frame.players.Where(player=>player.isVip&&player.team is 0 or 1))
                 {
@@ -289,7 +302,7 @@ namespace DeadlyJenga.DevTools.Editor
                     VipPressure row=rows[self.team];
                     row.samples++;
                     BotObjective goal=default;
-                    bool assigned=runtime.ObjectiveDirector!=null && runtime.ObjectiveDirector.TryGet(id,out goal,out _);
+                    bool assigned=director!=null && director.TryGet(id,out goal,out _);
                     string lease=assigned ? goal.id ?? "" : "";
                     bool executing=assigned && bot.ObjectiveId==lease;
                     if (executing) row.executingSamples++;
@@ -358,9 +371,10 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 var row=rows[team];
                 File.AppendAllText(Report,FormattableString.Invariant(
-                    $"VIP PRESSURE team={team} samples={row.samples} executingSamples={row.executingSamples} enemyVipInRangeSamples={row.enemyVipInRangeSamples} enemyVipInSightSamples={row.enemyVipInSightSamples} escortSamples={row.escortSamples} nearestEscort={row.closestEscort:F2} interceptSamples={row.interceptSamples} attackingVipSamples={row.attackSamples} nearestAttack={row.closestAttack:F2} closeAttackSamples={row.nearbyThreatSamples} largestClosingStep={row.largestApproach:F2} routeFailureSamples={row.blockedSamples} punchAttempts={row.punchAttempts} shotAttempts={row.shotAttempts} accepted={row.acceptedAttacks} lowestVipHealth={row.lowestVipHealth:F3} finalPoints={frame.teams.FirstOrDefault(t=>t.id==team)?.points??-1:F3}\n"));
+                    $"VIP PRESSURE team={team} samples={row.samples} executingSamples={row.executingSamples} enemyVipInRangeSamples={row.enemyVipInRangeSamples} enemyVipInSightSamples={row.enemyVipInSightSamples} escortSamples={row.escortSamples} nearestEscort={row.closestEscort:F2} interceptSamples={row.interceptSamples} attackingVipSamples={row.attackSamples} nearestAttack={row.closestAttack:F2} closeAttackSamples={row.nearbyThreatSamples} largestClosingStep={row.largestApproach:F2} routeFailureSamples={row.blockedSamples} punchAttempts={row.punchAttempts} shotAttempts={row.shotAttempts} accepted={row.acceptedAttacks} scoutArrivals={row.scoutArrivals} scoutCompletions={row.scoutCompletions} lowestVipHealth={row.lowestVipHealth:F3} finalPoints={frame.teams.FirstOrDefault(t=>t.id==team)?.points??-1:F3}\n"));
             }
             Require(rows.All(row=>row.executingSamples>0),"Observed live, executing bot choices on both teams from ordinary VIP entry");
+            Require(rows.Any(row=>row.scoutCompletions>0),"Ordinary scouting finished a leased approach instead of dropping it near the destination");
             Require(winner.Length>0,FormattableString.Invariant($"Natural VIP round resolved at sim={frame.elapsed:F2} phase={frame.phase} {winner}"));
         }
         static string Csv(string value) => "\"" + (value ?? "").Replace("\"","\"\"") + "\"";
