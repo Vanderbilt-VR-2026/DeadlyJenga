@@ -49,6 +49,8 @@ namespace DeadlyJenga.DevTools.Editor
         static IWorldQuery world;
         static Bounds bounds;
         static float radius, height, skin, slope, step, cellX, cellZ;
+        static float standingViewHeight;
+        static bool walkableIsland;
         static int countX, countZ, column, edgeNode, mask, rejectedSlope, rejectedClearance, emptyColumns, overflowColumns;
         static int edgeDirection, activeEdgeTo;
         static WalkProbe activeEdge;
@@ -399,6 +401,8 @@ namespace DeadlyJenga.DevTools.Editor
             mask = TraversalCollision.Mask & Physics.DefaultRaycastLayers;
             radius = avatar.Capsule.radius;
             height = avatar.Capsule.height;
+            standingViewHeight = Mathf.Min(avatar.StandingHeight, avatar.ViewPose.position.y - avatar.transform.position.y);
+            walkableIsland = session.Modes.Rules.island == IslandRule.Walkable;
             skin = Mathf.Max(.025f, avatar.Capsule.skinWidth);
             slope = Mathf.Cos(avatar.Capsule.slopeLimit * Mathf.Deg2Rad);
             step = Mathf.Max(skin, avatar.Capsule.stepOffset);
@@ -419,6 +423,7 @@ namespace DeadlyJenga.DevTools.Editor
             int rigidBodies = world.Blocks.Count(body => body);
             int kinematic = world.Blocks.Count(body => body && body.isKinematic);
             Append(FormattableString.Invariant($"MAP {selected.id} scene={avatar.gameObject.scene.name} type={world.GetType().Name} revision={(world as ISyncedWorld)?.Revision} mode={MatchChoices.ModeId} seed={Seed} bounds={bounds} grid={countX}x{countZ} cell={cellX:F2}x{cellZ:F2} capsule={radius:F3}/{height:F3} skin={skin:F3} maxStep={step:F3} cosSlope={slope:F3} rigidBodies={rigidBodies} kinematic={kinematic}"));
+            Append(FormattableString.Invariant($"SUPPORT PROFILE {selected.id} islandRule={session.Modes.Rules.island} standingViewHeight={standingViewHeight:F3}m"));
             configured = true;
         }
 
@@ -439,7 +444,7 @@ namespace DeadlyJenga.DevTools.Editor
                 for (int index = 0; index < hits; index++)
                 {
                     var hit = Hits[index];
-                    if (hit.normal.y < slope || hit.point.y <= world.WaterHeight(hit.point) + skin)
+                    if (hit.normal.y < slope || !AboveWaterForProfile(hit.point))
                     {
                         rejectedSlope++;
                         continue;
@@ -624,7 +629,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             if (!Physics.Raycast(spawn + Vector3.up * .5f, Vector3.down, out var floor,
                     1.5f, mask, QueryTriggerInteraction.Ignore) || floor.normal.y < slope ||
-                floor.point.y <= world.WaterHeight(floor.point) + skin || !Clearance(floor.point))
+                !AboveWaterForProfile(floor.point) || !Clearance(floor.point))
             {
                 Append($"SPAWN-UNKNOWN {selected.id} {kind} at {spawn}: no nearby independently sampled standing support.");
                 return;
@@ -675,7 +680,7 @@ namespace DeadlyJenga.DevTools.Editor
                     Vector3 expected = floor.point + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * distance;
                     if (!Physics.Raycast(expected + Vector3.up * .3f, Vector3.down, out var target, .6f,
                             mask, QueryTriggerInteraction.Ignore) || target.normal.y < slope ||
-                        target.point.y <= world.WaterHeight(target.point) + skin || !Clearance(target.point))
+                        !AboveWaterForProfile(target.point) || !Clearance(target.point))
                         continue;
                     string outbound = Probe(floor.point, target.point);
                     if (outbound != "walk-sampled") continue;
@@ -686,6 +691,14 @@ namespace DeadlyJenga.DevTools.Editor
                 }
             Append($"SPAWN LOCAL {selected.id} {kind} groundedAnchor={localAnchor} verifiedOutwardProbes={accepted}/16 radius=1.3m. Raster connectivity elsewhere remains unresolved.");
             return localAnchor;
+        }
+
+        static bool AboveWaterForProfile(Vector3 feet)
+        {
+            if (feet.y > world.WaterHeight(feet) + skin) return true;
+            // Walkable islands can support survivors with feet below the waterline.
+            var view = feet + Vector3.up * standingViewHeight;
+            return walkableIsland && view.y > world.WaterHeight(view) + .25f;
         }
 
         static void RecordLink(int from, int to, string status)
