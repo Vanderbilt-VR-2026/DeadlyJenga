@@ -272,8 +272,11 @@ namespace DeadlyJenga.CastleBots
             scanningHazards=false;
         }
         internal float DisasterCost(Vector3 point) => BotHazardRisk.Cost(point) + hazards.Cost(point);
+        internal float DisasterCost(Vector3 point,float standingHeight) => BotHazardRisk.Cost(point,standingHeight) + hazards.Cost(point);
         internal float DisasterCorridorCost(Vector3 start, Vector3 end) => BotHazardRisk.CorridorCost(start, end, hazards);
+        internal float DisasterCorridorCost(Vector3 start, Vector3 end,float standingHeight) => BotHazardRisk.CorridorCost(start, end, hazards,standingHeight);
         internal bool EscapeCorridorSafe(Vector3 start,Vector3 end) => BotHazardRisk.EscapeCorridorSafe(start,end,hazards);
+        internal bool EscapeCorridorSafe(Vector3 start,Vector3 end,float standingHeight) => BotHazardRisk.EscapeCorridorSafe(start,end,hazards,standingHeight);
         public float ThreatCost(Vector3 point)
         {
             using var measurement = DJBotThreatMarker.Auto();

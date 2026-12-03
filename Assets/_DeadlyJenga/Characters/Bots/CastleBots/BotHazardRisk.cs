@@ -121,6 +121,7 @@ namespace DeadlyJenga.CastleBots
                 return distanceSq < clearance * clearance ? 8 * (1 - distanceSq / (clearance * clearance)) : 0;
             }
         }
+        const float IndexedFireStandingHeight = 1.7f;
         readonly struct ExposureRegion
         {
             public readonly Bounds bounds;
@@ -128,9 +129,16 @@ namespace DeadlyJenga.CastleBots
             public readonly bool burning;
             public ExposureRegion(Bounds bounds,float cost,bool burning)
             {this.bounds=bounds;this.cost=cost;this.burning=burning;}
-            public float CrossingCost(in Ray ray, float distance)
+            public Bounds FireFeetBounds(float lift)
             {
-                return bounds.IntersectRay(ray, out float hit) && hit >= 0 && hit <= distance ? cost : 0;
+                if (!burning || lift<=0) return bounds;
+                var adjusted=bounds;
+                adjusted.SetMinMax(bounds.min+Vector3.up*lift,bounds.max);
+                return adjusted;
+            }
+            public float CrossingCost(in Ray ray, float distance,float fireFeetLift=0)
+            {
+                return FireFeetBounds(fireFeetLift).IntersectRay(ray, out float hit) && hit >= 0 && hit <= distance ? cost : 0;
             }
             public float Risk(Vector3 point,bool includeFireDepth=true)
             {
@@ -228,8 +236,8 @@ namespace DeadlyJenga.CastleBots
                         var bounds=collider.bounds;
                         bounds.Expand(1.2f);
                         // Queries use feet. An overhead flame can touch a standing survivor's head.
-                        const float standingHeight=1.7f, fireContact=.3f, existingMargin=.6f;
-                        bounds.SetMinMax(bounds.min-Vector3.up*(standingHeight+fireContact-existingMargin),bounds.max);
+                        const float fireContact=.3f, existingMargin=.6f;
+                        bounds.SetMinMax(bounds.min-Vector3.up*(IndexedFireStandingHeight+fireContact-existingMargin),bounds.max);
                         IndexRegion(bounds,8,true);
                     }
                 else if(frame.kind=="Tornado")tornadoes.Add(frame);
@@ -264,21 +272,22 @@ namespace DeadlyJenga.CastleBots
         // Sample intermediate exposure even when both landings are outside the danger.
         // For nonwalking links these are conservative corridor samples, not a physics forecast.
         public static float CorridorCost(Vector3 start, Vector3 end) => CorridorCost(start, end, null);
-        internal static float CorridorCost(Vector3 start, Vector3 end, FallingBlockThreats debris)
+        internal static float CorridorCost(Vector3 start, Vector3 end, FallingBlockThreats debris,float standingHeight=IndexedFireStandingHeight)
         {
             Refresh();
-            return SampledCorridorCost(start,end,debris,true);
+            return SampledCorridorCost(start,end,debris,true,FireFeetLift(standingHeight));
         }
         public static bool EscapeCorridorSafe(Vector3 start,Vector3 end) => EscapeCorridorSafe(start,end,null);
-        internal static bool EscapeCorridorSafe(Vector3 start,Vector3 end,FallingBlockThreats debris)
+        internal static bool EscapeCorridorSafe(Vector3 start,Vector3 end,FallingBlockThreats debris,float standingHeight=IndexedFireStandingHeight)
         {
             Refresh();
             // Fire contact damage is independent of depth. A short legal exit may cross the centre
             // of a burning support. Keep the depth gradient for choosing the destination.
-            float departure=SampledCost(start,default,0,false,out bool startsInFire)+(debris?.Cost(start)??0);
-            return SampledCorridorCost(start,end,debris,!startsInFire)<=Mathf.Max(1,departure+.15f);
+            float lift=FireFeetLift(standingHeight);
+            float departure=SampledCost(start,default,0,false,out bool startsInFire,lift)+(debris?.Cost(start)??0);
+            return SampledCorridorCost(start,end,debris,!startsInFire,lift)<=Mathf.Max(1,departure+.15f);
         }
-        static float SampledCorridorCost(Vector3 start,Vector3 end,FallingBlockThreats debris,bool includeFireDepth)
+        static float SampledCorridorCost(Vector3 start,Vector3 end,FallingBlockThreats debris,bool includeFireDepth,float fireFeetLift=0)
         {
             if (!HasSampledRisk &&
                 (debris == null || !debris.Any)) return 0;
@@ -287,12 +296,12 @@ namespace DeadlyJenga.CastleBots
             int segments = Mathf.Clamp(Mathf.CeilToInt(distance / 1.5f), 2, 8);
             float peak = 0;
             if (distance > 0)
-                foreach (var region in largeRegions) peak = Mathf.Max(peak, region.CrossingCost(ray, distance));
+                foreach (var region in largeRegions) peak = Mathf.Max(peak, region.CrossingCost(ray,distance,fireFeetLift));
             foreach (var breath in breaths) peak = Mathf.Max(peak, breath.Risk(start, end));
             for (int i = 1; i <= segments; i++)
             {
                 Vector3 point = Vector3.Lerp(start, end, (float)i / segments);
-                peak = Mathf.Max(peak, SampledCost(point,ray,distance,includeFireDepth,out _) + (debris?.Cost(point) ?? 0));
+                peak = Mathf.Max(peak, SampledCost(point,ray,distance,includeFireDepth,out _,fireFeetLift) + (debris?.Cost(point) ?? 0));
             }
             return peak;
         }
@@ -301,6 +310,12 @@ namespace DeadlyJenga.CastleBots
             Refresh();
             return SampledCost(point);
         }
+        internal static float Cost(Vector3 point,float standingHeight)
+        {
+            Refresh();
+            return SampledCost(point,default,0,true,out _,FireFeetLift(standingHeight));
+        }
+        static float FireFeetLift(float standingHeight) => Mathf.Clamp(IndexedFireStandingHeight-standingHeight,0,IndexedFireStandingHeight);
         internal static int PreparePointSampling()
         {
             Refresh();
@@ -308,29 +323,30 @@ namespace DeadlyJenga.CastleBots
         }
         internal static bool HasSampledRisk => cells.Count != 0 || largeRegions.Count != 0 || tornadoes.Count != 0 || waves.Count != 0 || breaths.Count != 0;
         internal static bool HasWaveRisk => waves.Count != 0;
-        internal static bool InBlockFire(Vector3 point)
+        internal static bool InBlockFire(Vector3 point,float standingHeight)
         {
             if (fires.Count==0) return false;
-            SampledCost(point,default,0,false,out bool burning);
+            SampledCost(point,default,0,false,out bool burning,FireFeetLift(standingHeight));
             return burning;
         }
-        static float FireCost(int index,Vector3 point,in Ray ray,float distance,bool includeFireDepth)
+        static float FireCost(int index,Vector3 point,in Ray ray,float distance,bool includeFireDepth,float fireFeetLift)
         {
             var region=fires[index-1];
-            if(region.bounds.Contains(point))return region.Risk(point,includeFireDepth);
-            if(distance>0 && region.bounds.IntersectRay(ray,out var hit) && hit<=distance)return 8;
+            var bounds=region.FireFeetBounds(fireFeetLift);
+            if(bounds.Contains(point))return region.Risk(point,includeFireDepth);
+            if(distance>0 && bounds.IntersectRay(ray,out var hit) && hit<=distance)return 8;
             return 0;
         }
         internal static float SampledCost(Vector3 point) => SampledCost(point,default,0,true,out _);
-        static float SampledCost(Vector3 point,in Ray ray,float rayLength,bool includeFireDepth,out bool touchesFire)
+        static float SampledCost(Vector3 point,in Ray ray,float rayLength,bool includeFireDepth,out bool touchesFire,float fireFeetLift=0)
         {
             float risk=0;
             touchesFire=false;
             if(cells.TryGetValue(Cell(point),out var cell))
             {
-                if(cell.firstFire>0)risk=Mathf.Max(risk,FireCost(cell.firstFire,point,ray,rayLength,includeFireDepth));
-                if(cell.secondFire>0)risk=Mathf.Max(risk,FireCost(cell.secondFire,point,ray,rayLength,includeFireDepth));
-                if(cell.thirdFire>0)risk=Mathf.Max(risk,FireCost(cell.thirdFire,point,ray,rayLength,includeFireDepth));
+                if(cell.firstFire>0)risk=Mathf.Max(risk,FireCost(cell.firstFire,point,ray,rayLength,includeFireDepth,fireFeetLift));
+                if(cell.secondFire>0)risk=Mathf.Max(risk,FireCost(cell.secondFire,point,ray,rayLength,includeFireDepth,fireFeetLift));
+                if(cell.thirdFire>0)risk=Mathf.Max(risk,FireCost(cell.thirdFire,point,ray,rayLength,includeFireDepth,fireFeetLift));
                 if(cell.overflowFire>0)
                 {
                     var group=fireGroups[cell.overflowFire-1];
@@ -341,7 +357,7 @@ namespace DeadlyJenga.CastleBots
                         for(int link=group.head;link!=0 && risk<upperBound;)
                         {
                             var entry=fireLinks[link-1];
-                            risk=Mathf.Max(risk,FireCost(entry.fire,point,ray,rayLength,includeFireDepth));
+                            risk=Mathf.Max(risk,FireCost(entry.fire,point,ray,rayLength,includeFireDepth,fireFeetLift));
                             link=entry.next;
                         }
                 }
@@ -349,7 +365,7 @@ namespace DeadlyJenga.CastleBots
                 risk=Mathf.Max(risk,cell.cost);
             }
             foreach (var breath in breaths) risk = Mathf.Max(risk, breath.Risk(point, point));
-            foreach(var region in largeRegions)if(region.bounds.Contains(point))
+            foreach(var region in largeRegions)if(region.FireFeetBounds(fireFeetLift).Contains(point))
             {
                 touchesFire|=region.burning;
                 risk=Mathf.Max(risk,region.Risk(point,includeFireDepth));
