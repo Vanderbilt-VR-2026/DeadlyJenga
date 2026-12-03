@@ -341,7 +341,22 @@ namespace DeadlyJenga.DevTools.Editor
 
             Add("east switchback upper", new Vector3(35.5f,5.58f,-31), new Vector3(22.2f,8,-31));
             Add("link bridge deck", new Vector3(-105,6.45f,8), new Vector3(-58,3.58f,8));
-            Add("east grotto stair", new Vector3(-96.07f,4.98f,-11.99f), new Vector3(-97.97f,6.65f,-9.88f));
+            var grottoStart = new Vector3(-96.07f,4.98f,-11.99f);
+            var grottoEnd = new Vector3(-97.97f,6.65f,-9.88f);
+            Add("east grotto stair", grottoStart, grottoEnd);
+            // Compare adjacent positions on the same tread without replacing the authored result.
+            if (FloorIssue(grottoStart, out var blocked) != null && blocked.collider && !Clearance(blocked.point))
+            {
+                for (int probe = 0; probe < 16; probe++)
+                {
+                    var offset = Quaternion.Euler(0, 45 * (probe % 8), 0) * Vector3.forward *
+                        (probe < 8 ? radius : radius * 2);
+                    var near = grottoStart + offset;
+                    if (FloorIssue(near, out var floor) != null || floor.collider != blocked.collider) continue;
+                    Add("east grotto stair adjacent clear start", near, grottoEnd);
+                    break;
+                }
+            }
 
             string FloorIssue(Vector3 local, out RaycastHit hit)
             {

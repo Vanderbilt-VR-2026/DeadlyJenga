@@ -721,8 +721,21 @@ namespace DeadlyJenga.CastleBots
         {
             var feet = transform.position;
             float distance = Vector3.Distance(feet, tripDestination);
-            if (distance > (HasDirectedJourney ? 20 : 7) || !RouteHazardAcceptable(feet, tripDestination) ||
-                !CastleBotNavigation.Landing(Motor, tripDestination, out var top)) return false;
+            var destination = tripDestination;
+            bool partialWalk = distance > 20;
+            if (partialWalk)
+            {
+                // Advance along a long deck using only one short, checked corridor per plan.
+                if (!HasDirectedJourney || !Motor.Grounded || Motor.StandingSurface is not BoxCollider deck ||
+                    deck.bounds.SqrDistance(destination) > .04f ||
+                    !CastleBotNavigation.Landing(Motor, destination, out var far) || far.collider != deck)
+                    return false;
+                destination = Vector3.MoveTowards(feet, far.point, 6);
+            }
+            else if (!HasDirectedJourney && distance > 7) return false;
+            if (!RouteHazardAcceptable(feet, destination) ||
+                !CastleBotNavigation.Landing(Motor, destination, out var top) ||
+                partialWalk && top.collider != Motor.StandingSurface) return false;
 
             CastleBotRoute route = CastleBotRoute.Walk;
             if (distance < 7)
@@ -731,6 +744,7 @@ namespace DeadlyJenga.CastleBots
             }
             else if (!CastleBotNavigation.Walkable(Motor, feet, top.point))
             {
+                if (partialWalk) return false;
                 var delta = top.point - feet;
                 float drop = -delta.y;
                 // A legal walk-off can be short across the gap even when the landing is far below.
