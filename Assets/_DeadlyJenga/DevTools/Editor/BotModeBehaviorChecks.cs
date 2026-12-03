@@ -353,7 +353,7 @@ namespace DeadlyJenga.DevTools.Editor
                 fireClearSince=-1;lastFireDamageAt=-1;nextFireSample=0;fireExitProbe=0;
                 fireStillSince=-1;worstFireLoss=0;
                 if(!session.Modes.Rules.deathEnabled)throw new InvalidOperationException("Fire trial requires ordinary death rules.");
-                fireWitness=null;fireWitnessSupport=null;fireWitnessUnconfirmedSince=-1;
+                fireWitness=null;fireWitnessSupport=null;fireWitnessBody=null;fireWitnessUnconfirmedSince=-1;
                 if(request.fireRecoveryWitness)PlaceFireRecoveryWitness();
             }
             if(request.liveWave)
@@ -369,6 +369,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static CastleBotBrain fireActor,fireWitness;
         static Collider fireWitnessSupport;
+        static Rigidbody fireWitnessBody;
         static Vector3 fireWitnessFeet;
         static float fireWitnessUnconfirmedSince;
 
@@ -383,10 +384,14 @@ namespace DeadlyJenga.DevTools.Editor
             var platform=new GameObject("Fire recovery witness footing");
             platform.layer=Layers.Surface;
             platform.transform.position=feet-Vector3.up*.2f;
+            // Survival treats static ground without a supporting body as sinking sand.
+            var body=platform.AddComponent<Rigidbody>();
+            body.isKinematic=true;
             var footing=platform.AddComponent<BoxCollider>();
             footing.size=new Vector3(2,.4f,2);
             Physics.SyncTransforms();
-            if(world.Blocks.Any(block=>block && Vector3.ProjectOnPlane(block.position-feet,Vector3.up).sqrMagnitude<144) ||
+            if(world.Blocks.Contains(body) ||
+                world.Blocks.Any(block=>block && Vector3.ProjectOnPlane(block.position-feet,Vector3.up).sqrMagnitude<144) ||
                 !CastleBotNavigation.Ground(feet+Vector3.up*.5f,1,out var ground) || ground.collider!=footing ||
                 feet.y<world.WaterHeight(feet)+.5f || !CastleBotNavigation.Room(witness.Motor,feet+Vector3.up*.04f))
                 throw new InvalidOperationException("The second participant's footing is not dry, clear and separate from the block layout.");
@@ -394,6 +399,7 @@ namespace DeadlyJenga.DevTools.Editor
             fireWitness=witness;
             fireWitnessFeet=ground.point;
             fireWitnessSupport=footing;
+            fireWitnessBody=body;
             witness.Motor.Place(ground.point+Vector3.up*.04f,Quaternion.identity);
             witness.Motor.InputSuspended=true;
             File.AppendAllText(Report,$"FIRE recovery witness actor={witness.GetComponent<IModeActor>().ActorId} support={footing.name} feet={ground.point:F3} minimumBlockClearance=12m.\n");
@@ -407,17 +413,17 @@ namespace DeadlyJenga.DevTools.Editor
             var feet=fireWitness.transform.position;
             var frame=session.Modes.Frame;
             var row=frame.players.FirstOrDefault(p=>p.id==motor.ActorId);
-            bool eligible=row!=null && row.alive && !row.dying && row.role!="spectator" && row.role!="infected";
+            bool eligible=row!=null && row.alive && !row.dying && !row.sinking && row.role!="spectator" && row.role!="infected";
             float drift=Vector3.Distance(feet,fireWitnessFeet);
             float risk=BotHazardRisk.Cost(feet);
             bool physicalSupport=CastleBotNavigation.Ground(feet+Vector3.up*.15f,.45f,out var floor) &&
-                floor.collider==fireWitnessSupport;
-            bool grounded=motor.Grounded && motor.StandingSurface==fireWitnessSupport;
+                floor.collider==fireWitnessSupport && floor.rigidbody==fireWitnessBody;
+            bool grounded=motor.Grounded && motor.StandingSurface==fireWitnessSupport && motor.StandingBody==fireWitnessBody;
             if(grounded)fireWitnessUnconfirmedSince=-1;
             else if(fireWitnessUnconfirmedSince<0)fireWitnessUnconfirmedSince=Time.time;
             bool support=physicalSupport && (grounded || Time.time-fireWitnessUnconfirmedSince<.35f);
             if(!motor.Alive || motor.Health<motor.MaxHealth-.01f || !eligible || drift>.5f || risk>=1 || !support)
-                throw new InvalidOperationException($"Fire witness t={Time.time-began:F3} position={feet:F3} drift={drift:F3} health={motor.Health:F3}/{motor.MaxHealth:F3} motorAlive={motor.Alive} phase={frame.phase} role={row?.role} modeAlive={row?.alive} dying={row?.dying} grounded={motor.Grounded} standingOn={motor.StandingSurface?.name} raySupport={floor.collider?.name} risk={risk:F3}.");
+                throw new InvalidOperationException($"Fire witness t={Time.time-began:F3} position={feet:F3} drift={drift:F3} health={motor.Health:F3}/{motor.MaxHealth:F3} motorAlive={motor.Alive} phase={frame.phase} role={row?.role} modeAlive={row?.alive} dying={row?.dying} sinking={row?.sinking} grounded={motor.Grounded} supportingBody={motor.StandingBody?.name} standingOn={motor.StandingSurface?.name} raySupport={floor.collider?.name} risk={risk:F3}.");
         }
         static FireHazard fireSource;
         static int fireIndex;
