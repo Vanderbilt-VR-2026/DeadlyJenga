@@ -225,7 +225,18 @@ namespace DeadlyJenga.DevTools.Editor
                 if (!bot || !bot.Motor.Alive || bot.Respawns!=0 || !waveTrials.TryGetValue(bot,out var trial)) continue;
                 if (request.concurrentRain && !rainWaveActors.Contains(bot)) continue;
                 if (request.waveAtSpawnHeight && !trial.ReducedPeak) continue;
-                if (players.Any(p=>p.id==trial.actorId && p.deaths==0 && IsSurvivingBot(p))) return true;
+                var actor=Array.Find(players,p=>p.id==trial.actorId);
+                var motor=bot.Motor;
+                bool stable=actor!=null && actor.deaths==0 && IsSurvivingBot(actor) && !actor.sinking &&
+                    motor.Grounded && motor.Capsule.bounds.min.y>Services.World.WaterHeight(bot.transform.position) &&
+                    (!motor.StandingBody || motor.StandingBody.GetPointVelocity(bot.transform.position).sqrMagnitude<=9);
+                if (!stable) trial.stableSince=-1;
+                else if (trial.stableSince<0) trial.stableSince=Time.time;
+                if (stable && Time.time-waveEndTime>=5 && Time.time-trial.stableSince>=1)
+                {
+                    File.AppendAllText(Report,$"RECOVERED after wave actor={trial.actorId} elapsedSinceWave={Time.time-waveEndTime:F2} stableSeconds={Time.time-trial.stableSince:F2} health={actor.health:F3}\n");
+                    return true;
+                }
             }
             return false;
         }
@@ -391,6 +402,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         static bool waveLaunched,waveObserved,waveEnded;
+        static float waveEndTime;
         static AcidRainHazard overlapRain;
         static float nextRainObservation;
         static bool rainActive;
@@ -402,6 +414,7 @@ namespace DeadlyJenga.DevTools.Editor
             public Bounds originalBody;
             public float originalPeak,actualPeak;
             public bool witnessedBeforePush;
+            public float stableSince=-1;
             public bool ReducedPeak => witnessedBeforePush && originalPeak-actualPeak>=.25f;
         }
         sealed class WaveMember
@@ -520,6 +533,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(waveObserved&&!waveEnded)
                 {
                     waveEnded=true;
+                    waveEndTime=Time.time;
                     File.AppendAllText(Report,$"WAVE ENDED peak surface Y={peakWaveSurface:F2}, exposed actors={waveExposed.Count}, exposed actors commanding escape={waveTrials.Count}, actors pushed={wavePushed.Count}, actors reaching lower risk before a push={escapedWave.Count}\n");
                     foreach(var entry in waveCohort)
                     {
