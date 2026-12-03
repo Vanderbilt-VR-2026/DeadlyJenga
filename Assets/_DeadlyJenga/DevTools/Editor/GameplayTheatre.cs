@@ -1198,7 +1198,11 @@ namespace DeadlyJenga.DevTools.Editor
             var camera = cameraObject.AddComponent<Camera>();
             var cameraData = ConfigureCaptureCamera(camera, session.ActiveCamera);
             using var horizon = new CaptureOceanHorizon(camera);
-            if (plan.shots.Any(shot => shot.autoFocus)) cameraData.requiresDepthTexture = true;
+            if (plan.shots.Any(shot => shot.autoFocus))
+            {
+                cameraData.requiresDepthTexture = true;
+                cameraData.renderPostProcessing = true;
+            }
             var volumeObject = new GameObject("Theatre focus volume");
             var volume = volumeObject.AddComponent<UnityEngine.Rendering.Volume>();
             volume.isGlobal = true; volume.priority = 1000;
@@ -2125,7 +2129,9 @@ namespace DeadlyJenga.DevTools.Editor
                 new[] { $"Scene: {scene.path}", $"Map: {MatchChoices.MapId}", $"Sky: {material?.name}",
                     $"Sky shader: {material?.shader?.name}",
                     $"Gameplay far clip: {gameplayCamera.farClipPlane}", $"Theatre far clip: {captureCamera.farClipPlane}",
-                    $"Global fog: {RenderSettings.fog}, {RenderSettings.fogMode}" }.Concat(scenery));
+                    $"Global fog: {RenderSettings.fog}, {RenderSettings.fogMode}",
+                    $"Gameplay post-processing: {gameplayCamera.GetUniversalAdditionalCameraData().renderPostProcessing}",
+                    $"Theatre post-processing: {captureCamera.GetUniversalAdditionalCameraData().renderPostProcessing}" }.Concat(scenery));
         }
 
         internal static UniversalAdditionalCameraData ConfigureCaptureCamera(Camera camera, Camera gameplayCamera)
@@ -2147,9 +2153,14 @@ namespace DeadlyJenga.DevTools.Editor
             var cameraData = camera.GetUniversalAdditionalCameraData();
             cameraData.allowXRRendering = false;
             if (gameplayCamera && gameplayCamera.TryGetComponent<UniversalAdditionalCameraData>(out var gameplayData))
+            {
                 cameraData.volumeLayerMask = gameplayData.volumeLayerMask;
+                cameraData.renderPostProcessing = gameplayData.renderPostProcessing;
+                cameraData.renderShadows = gameplayData.renderShadows;
+                cameraData.antialiasing = gameplayData.antialiasing;
+            }
+            else cameraData.renderPostProcessing = true;
             cameraData.volumeTrigger = camera.transform;
-            cameraData.renderPostProcessing = true;
             return cameraData;
         }
 
