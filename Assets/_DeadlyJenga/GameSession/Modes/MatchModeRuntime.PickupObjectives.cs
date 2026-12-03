@@ -96,6 +96,7 @@ namespace DeadlyJenga.Modes
         internal bool BotTake(GameObject bot,int pickup)=>CanBotTake(bot,pickup)&&actorIds.TryGetValue(bot,out var id)&&TakeEquipment(id,pickup,true);
         sealed partial class MatchBotFacts
         {
+            readonly List<(EquipmentPickup pickup,float value)> candidates=new List<(EquipmentPickup,float)>(5);
             readonly List<BotObjective> pickupHostiles=new List<BotObjective>(24);
 
             (float range,bool tight,float seen) PickupContext(BotDirectorActor actor,MatchPlayerFrame person)
@@ -120,13 +121,15 @@ namespace DeadlyJenga.Modes
 
             void PickupQuery(BotDirectorActor actor,List<BotDirectorTarget> results)
             {
-                var person=Sim.Find(actor.id);if(person==null||person.frame.role=="infected"||owner.simulation.CarriesFlag(actor.id)||actor.body.GetComponent<IEnemyActor>()?.IsEnemy==true)return;
+                if(owner.pickups.Count==0)return;
+                var person=Sim.Find(actor.id);
+                if(person==null || person.frame.role=="infected" || owner.simulation.CarriesFlag(actor.id) ||
+                    actor.body.TryGetComponent<IEnemyActor>(out var enemy) && enemy.IsEnemy)return;
                 var current=owner.EquipmentFor(actor.id);var inventory=current.builtIn?current.activePower:current.kind;if(current.roleIssued)return;
                 if(owner.MysteryActive&&owner.mystery.Role(actor.id)==MysteryRole.Murderer)return;
-                if(owner.pickups.Count==0)return;
                 var context=PickupContext(actor,person.frame);
                 owner.botPickupContext[actor.id]=context;
-                var candidates=new List<(EquipmentPickup pickup,float value)>(4);
+                candidates.Clear();
                 foreach(var pickup in owner.pickups)
                 {
                     if(pickup.kind==EquipmentKind.FlyingHand||pickup.availableIn>0||pickup.kind==inventory)continue;
