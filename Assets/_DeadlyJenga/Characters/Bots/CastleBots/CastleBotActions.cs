@@ -114,6 +114,9 @@ namespace DeadlyJenga.CastleBots
             if(!motor.Alive || rules?.moveScale<=0 || !isActiveAndEnabled || Respawning)
             {
                 ResetCombat();
+#if UNITY_EDITOR
+                FirstDeniedInitialPlan = -1;
+#endif
                 ReleaseExecution("Round or life state prevents execution");
                 Transition(BotActionKind.Disabled,"Round or life state prevents movement");
                 MovementState=BotMovementState.Disabled;StationaryReason="Round or life state";idleFor=0;DesiredSpeed=0;return default;

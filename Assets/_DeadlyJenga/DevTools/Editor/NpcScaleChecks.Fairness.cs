@@ -24,6 +24,14 @@ namespace DeadlyJenga.DevTools.Editor
         static bool CanReadService => EligiblePlanner != null && LastPlannerService != null;
         static string FairnessCsv => NpcFixtureEvidence.Output(Evidence, WaveRun ? "NpcTsunamiFairness.csv" : "NpcScaleFairness.csv");
         static float fairnessNext, previousFairnessSample;
+        static readonly Dictionary<int, InitialPlanObservation> InitialPlanOwners = new Dictionary<int, InitialPlanObservation>(100);
+        static string InitialPlanCsv => NpcFixtureEvidence.Output(Evidence, "NpcPlanAdmissionOwners.csv");
+
+        struct InitialPlanObservation
+        {
+            public int SharedCredits, OwnerCredits, FrameTime, Started, Usable;
+            public float LastSampleAt, GreatestObservedWait, LongestResolvedWait;
+        }
 
         struct PendingObservation
         {
@@ -39,12 +47,15 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void StartFairnessOutput()
         {
+            if (PursuitRun)
+                File.WriteAllText(InitialPlanCsv, "population,case,seed,scene,map,mode,runActorId,lastSampleSimSeconds,sharedCreditDenials,personalCreditDenials,frameTimeDenials,planStarts,startsWithGoalOrPlanner,maxObservedOpenWaitSimSeconds,maxResolvedWaitSimSeconds\n");
             File.WriteAllText(FairnessCsv, "population,case,seed,scene,map,mode,simulationSeconds,eligiblePlannerBots,observedPendingWithoutServiceAtLeast1s,blockedWithoutEligiblePlanner,currentUnexplainedIdleAtLeast2s,lifetimeLongestIdleAtLeast2s,maxObservedPendingGapSeconds,maxPlannerAgeSeconds,longestWaitingBotRunInstanceId,botsDeniedInitialSenseInInterval,botsDeniedFallbackSenseInInterval,botsGrantedInitialSenseInInterval,blockedAfterInitialSenseDenial\n");
         }
 
         static void ResetFairness()
         {
             PendingOwners.Clear();
+            InitialPlanOwners.Clear();
             FairnessSamples.Clear();
             previousFairnessSample = fairnessNext = Time.time;
         }
@@ -72,6 +83,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if (denied && bot.LastPlanSenseDenied > bot.LastPlanSenseGranted &&
                     bot.MovementState == BotMovementState.Blocked) observation.BlockedAfterPlanDenial++;
                 int id = bot.GetInstanceID();
+                if (PursuitRun) ObserveInitialPlan(bot, id, now);
                 observation.MostPlannerAge = Mathf.Max(observation.MostPlannerAge, bot.PlannerAge);
                 if (bot.LongestIdle >= LongIdleSeconds) observation.LongIdleHistory++;
                 if (CurrentIdle != null && (float)CurrentIdle.GetValue(bot) >= LongIdleSeconds) observation.Idle++;
@@ -103,8 +115,33 @@ namespace DeadlyJenga.DevTools.Editor
             FairnessSamples.Add(observation);
         }
 
+        static void ObserveInitialPlan(CastleBotBrain bot, int id, float now)
+        {
+            InitialPlanOwners.TryGetValue(id, out var row);
+            row.SharedCredits = bot.InitialSharedCreditDenials;
+            row.OwnerCredits = bot.InitialOwnerCreditDenials;
+            row.FrameTime = bot.InitialFrameTimeDenials;
+            row.Started = bot.InitialPlanStarts;
+            row.Usable = bot.InitialUsablePlanStarts;
+            row.LongestResolvedWait = bot.LongestResolvedInitialWait;
+            if (bot.FirstDeniedInitialPlan >= 0 && bot.Motor.Grounded && !bot.Motor.InputSuspended &&
+                bot.MovementState == BotMovementState.Blocked && bot.StationaryReason == "No usable local route")
+                row.GreatestObservedWait = Mathf.Max(row.GreatestObservedWait, now - bot.FirstDeniedInitialPlan);
+            row.LastSampleAt = now;
+            InitialPlanOwners[id] = row;
+        }
+
         static void SaveFairness(int population, string scenario)
         {
+            if (PursuitRun)
+            {
+                using var admission = File.AppendText(InitialPlanCsv);
+                foreach (var actor in InitialPlanOwners)
+                {
+                    var row = actor.Value;
+                    admission.WriteLine(FormattableString.Invariant($"{population},{scenario},{actor.Key},{row.LastSampleAt:F3},{row.SharedCredits},{row.OwnerCredits},{row.FrameTime},{row.Started},{row.Usable},{row.GreatestObservedWait:F3},{row.LongestResolvedWait:F3}"));
+                }
+            }
             using var writer = File.AppendText(FairnessCsv);
             foreach (var observation in FairnessSamples)
                 writer.WriteLine(FormattableString.Invariant($"{population},{scenario},{observation.SimTime:F3},{observation.Eligible},{observation.Waiting},{observation.Blocked},{observation.Idle},{observation.LongIdleHistory},{observation.MostObservedWait:F3},{observation.MostPlannerAge:F3},{observation.BotId},{observation.DeniedPlan},{observation.DeniedFallback},{observation.GrantedPlan},{observation.BlockedAfterPlanDenial}"));

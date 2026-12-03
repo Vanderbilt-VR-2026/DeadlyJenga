@@ -12,6 +12,8 @@ namespace DeadlyJenga.CastleBots
         public static double MaximumMillisecondsPerFrame = Application.isMobilePlatform?2:4;
         public static int EdgesUsed { get; private set; }
         public static int SensingUsed { get; private set; }
+        [System.Flags]
+        internal enum SenseDenial { None = 0, SharedCredits = 1, OwnerCredits = 2, FrameTime = 4 }
         sealed class Account { public float edgeTime, senseTime, edges = 4, senses = 1; }
         static readonly Dictionary<int, Account> owners = new Dictionary<int, Account>();
         static readonly Stopwatch watch = new Stopwatch();
@@ -62,15 +64,20 @@ namespace DeadlyJenga.CastleBots
         }
 
         public static bool TrySense() => TrySense(0, 1);
-        public static bool TrySense(int owner, int population)
+        public static bool TrySense(int owner, int population) => TrySense(owner, population, out _);
+
+        internal static bool TrySense(int owner, int population, out SenseDenial denial)
         {
             var account = Begin(owner);
             float now = Time.time;
             account.senses = Mathf.Min(3, account.senses + Mathf.Clamp01(now - account.senseTime)
                 * SensesPerSecond / Mathf.Max(1, population));
             account.senseTime = now;
-            if (remainingSenses < 1 || account.senses < 1 || watch.Elapsed.TotalMilliseconds >= MaximumMillisecondsPerFrame)
-                return false;
+            denial = SenseDenial.None;
+            if (remainingSenses < 1) denial |= SenseDenial.SharedCredits;
+            if (account.senses < 1) denial |= SenseDenial.OwnerCredits;
+            if (watch.Elapsed.TotalMilliseconds >= MaximumMillisecondsPerFrame) denial |= SenseDenial.FrameTime;
+            if (denial != SenseDenial.None) return false;
             remainingSenses--; account.senses--; SensingUsed++;
             return true;
         }

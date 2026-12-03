@@ -720,24 +720,54 @@ namespace DeadlyJenga.CastleBots
         public float LastPlanSenseDenied { get; private set; } = -1;
         public float LastFallbackSenseDenied { get; private set; } = -1;
         public float LastPlanSenseGranted { get; private set; } = -1;
+        public float FirstDeniedInitialPlan { get; private set; } = -1;
+        public float LongestResolvedInitialWait { get; private set; }
+        public int InitialSharedCreditDenials { get; private set; }
+        public int InitialOwnerCreditDenials { get; private set; }
+        public int InitialFrameTimeDenials { get; private set; }
+        public int InitialPlanStarts { get; private set; }
+        public int InitialUsablePlanStarts { get; private set; }
+
+        void RecordInitialDenial(BotPlanningBudget.SenseDenial denial)
+        {
+            LastPlanSenseDenied = Time.time;
+            if (FirstDeniedInitialPlan < 0 || LastPlanSenseGranted > FirstDeniedInitialPlan)
+                FirstDeniedInitialPlan = LastPlanSenseDenied;
+            if ((denial & BotPlanningBudget.SenseDenial.SharedCredits) != 0) InitialSharedCreditDenials++;
+            if ((denial & BotPlanningBudget.SenseDenial.OwnerCredits) != 0) InitialOwnerCreditDenials++;
+            if ((denial & BotPlanningBudget.SenseDenial.FrameTime) != 0) InitialFrameTimeDenials++;
+        }
 #endif
         void Plan()
         {
-            if(!BotPlanningBudget.TrySense(PlanningOwner,Population.Bots.Count))
+            if(!BotPlanningBudget.TrySense(PlanningOwner,Population.Bots.Count,out var denial))
             {
 #if UNITY_EDITOR
-                LastPlanSenseDenied=Time.time;
+                RecordInitialDenial(denial);
 #endif
                 nextPlan=Time.time+.12f;
                 return;
             }
+            StartInitialPlan();
+        }
+
+        void StartInitialPlan()
+        {
 #if UNITY_EDITOR
-            LastPlanSenseGranted=Time.time;
+            LastPlanSenseGranted = Time.time;
+            if (FirstDeniedInitialPlan >= 0)
+                LongestResolvedInitialWait = Mathf.Max(LongestResolvedInitialWait, Time.time - FirstDeniedInitialPlan);
+            FirstDeniedInitialPlan = -1;
+            InitialPlanStarts++;
 #endif
             BotPlanningBudget.BeginWork();
             try { PlanWork(); }
             finally { BotPlanningBudget.EndWork(); }
+#if UNITY_EDITOR
+            if (hasGoal || planner != null) InitialUsablePlanStarts++;
+#endif
         }
+
         void PlanWork()
         {
             hasGoal=false;
@@ -1033,6 +1063,10 @@ namespace DeadlyJenga.CastleBots
                 ? walkContactTime + dt : 0;
             bool walkingStalledAgainstEdge = walkContactTime >= .12f && Time.time - goalSince >= .12f;
             holdingDirectedDestination = false;
+#if UNITY_EDITOR
+            if (hasGoal || planner != null || !motor.Grounded || motor.Climbing || motor.Vaulting)
+                FirstDeniedInitialPlan = -1;
+#endif
             if(!isActiveAndEnabled||Respawning||!Population)return default;
             UpdateObjectives();
             if(motor.Climbing&&!wasObjectiveClimbing)Climbs++;
