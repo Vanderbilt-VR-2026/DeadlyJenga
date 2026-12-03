@@ -35,10 +35,13 @@ namespace DeadlyJenga.CastlePrototype.Editor
         static int stage,failures,carrierStepVaults,carrierStepClimbs;
         static double nextTrace;
         static bool staticCourse, touchedRelay;
+        static double targetGroundedSince;
         static Rigidbody fallingBlock;
         static Vector3 debrisOrigin;
         static bool sawEvasion, clearedPath;
-        static Transform relay, staticTarget;
+        static Transform relay, staticTarget, replacementRelay, staticStart;
+        static Collider originalRelayCollider;
+        static bool relayChanged;
         static readonly StringBuilder report=new StringBuilder();
         static BotNavigationValidation()
         {
@@ -75,6 +78,8 @@ namespace DeadlyJenga.CastlePrototype.Editor
         }
         public static void RunBatch() => Begin(false);
         public static void RunStaticLedgesBatch() => Begin(true);
+        public static void RunTransformedLedgesBatch() => Begin(true, transformed: true);
+        public static void RunChangedRelayBatch() => Begin(true, replaceRelay: true);
         public static void RunNearbyParityBatch() => Begin(false,true);
         public static void RunFallingBlockBatch()
         {
@@ -182,9 +187,11 @@ namespace DeadlyJenga.CastlePrototype.Editor
             SessionState.SetInt(Key+"ParityCode",failure == null ? 0 : 1);
             EditorApplication.ExitPlaymode();
         }
-        static void Begin(bool withStaticLedges,bool parity=false)
+        static void Begin(bool withStaticLedges,bool parity=false,bool transformed=false,bool replaceRelay=false)
         {
             SessionState.SetBool(Key+"Static",withStaticLedges);
+            SessionState.SetBool(Key+"TransformedLedges",transformed);
+            SessionState.SetBool(Key+"ChangedRelay",replaceRelay);
             SessionState.SetBool(Key+"Parity",parity);
             SessionState.SetString(Key+"Scene",UnityEngine.SceneManagement.SceneManager.GetActiveScene().path);
             if(!parity)EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
@@ -456,6 +463,31 @@ namespace DeadlyJenga.CastlePrototype.Editor
             relay = StaticPlatform("Required relay", new Vector3(nominalJump * .78f, 0, nominalJump * .62f), nominalJump * .42f);
             goal = Vector3.right * (nominalJump * 1.56f);
             staticTarget = StaticPlatform("Destination", goal, nominalJump * .42f);
+            replacementRelay = null;
+            relayChanged = false;
+            if (SessionState.GetBool(Key+"ChangedRelay",false))
+            {
+                staticStart = start;
+                originalRelayCollider = relay.GetComponent<Collider>();
+                Vector3 otherSide = relay.position + Vector3.up * .25f;
+                otherSide.z = -otherSide.z;
+                replacementRelay = StaticPlatform("Replacement relay", otherSide, nominalJump * .42f);
+                replacementRelay.gameObject.SetActive(false);
+            }
+            if (SessionState.GetBool(Key+"TransformedLedges",false))
+            {
+                // Preserve jump lengths while reversing the detour and changing its world heading and origin.
+                Vector3 detour = relay.localPosition;
+                detour.z = -detour.z;
+                relay.localPosition = detour;
+                fixture.transform.SetPositionAndRotation(new Vector3(37, 6, -23), Quaternion.Euler(0, 67, 0));
+                world.spawnPoint = fixture.transform.position;
+                world.waterHeight += fixture.transform.position.y;
+                world.topHeight += fixture.transform.position.y;
+                goal = fixture.transform.TransformPoint(goal);
+                report.AppendLine($"Transformed ledges origin={world.spawnPoint} yaw=67 reflectedRelay=true target={goal}");
+            }
+            targetGroundedSince = -1;
             Physics.SyncTransforms();
             population = fixture.AddComponent<CastleBotPopulation>();
             population.Initialize(new BotWorld { Player = survivor, Hand = hand, survivorPrefab = survivor, handPrefab = hand, Bots = population });
@@ -471,16 +503,45 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 "Start and destination have no direct link and the map has no rigidbody blocks");
             if (direct || world.blocks.Count != 0) failures++;
             // Pin fixture start before gameplay. The motor must make every later transition.
-            bot.Motor.Teleport(Vector3.up * .06f, Quaternion.LookRotation(relay.position - start.position));
+            bot.Motor.Teleport(world.spawnPoint + Vector3.up * .06f, Quaternion.LookRotation(relay.position - start.position));
             bot.SetJourneyDestination(goal, 35);
-            started = EditorApplication.timeSinceStartup;
+            StartMovementStage();
         }
         static void TickStaticCourse()
         {
             var support = bot.Motor.StandingSurface;
-            if (bot.Motor.Grounded && support && support.transform == relay) touchedRelay = true;
+            if (replacementRelay && !relayChanged && bot.Motor.Grounded && support && support.transform == staticStart)
+            {
+                // Change the layout only after the real planner selects this landing and before the bot leaves the start.
+                Vector3 planned = bot.Goal;
+                if ((originalRelayCollider.ClosestPoint(planned) - planned).sqrMagnitude <= .01f)
+                {
+                    report.AppendLine($"Original relay selected at sim={Time.timeAsDouble-movementStageStart:F3}s feet={bot.transform.position} planned={planned}");
+                    relay.gameObject.SetActive(false);
+                    replacementRelay.gameObject.SetActive(true);
+                    relay = replacementRelay;
+                    relayChanged = true;
+                    Physics.SyncTransforms();
+                }
+            }
+            if ((!replacementRelay || relayChanged) && bot.Motor.Grounded && support && support.transform == relay) touchedRelay = true;
             bool reached = bot.Motor.Grounded && support && support.transform == staticTarget;
-            if (!reached && EditorApplication.timeSinceStartup - started < 30) return;
+            if (replacementRelay || SessionState.GetBool(Key+"TransformedLedges",false))
+            {
+                double now = Time.timeAsDouble;
+                if (!reached) targetGroundedSince = -1;
+                else if (targetGroundedSince < 0) targetGroundedSince = now;
+                reached = reached && now - targetGroundedSince >= .2;
+                if (!reached && now - movementStageStart < 30 && EditorApplication.timeSinceStartup - started < 120) return;
+                report.AppendLine($"Route sim={now-movementStageStart:F3}s groundedDwell={(targetGroundedSince<0?0:now-targetGroundedSince):F3}s");
+            }
+            else if (!reached && EditorApplication.timeSinceStartup - started < 30) return;
+            if (replacementRelay)
+            {
+                bool valid = relayChanged && bot.Motor.Alive && bot.Respawns == 0;
+                report.AppendLine((valid ? "PASS " : "FAIL ") + $"Observed live relay replacement and original bot survival; changed={relayChanged} respawns={bot.Respawns}");
+                if (!valid) failures++;
+            }
             report.AppendLine((reached && touchedRelay ? "PASS " : "FAIL ") +
                 "Actual bot traversed the required static relay before reaching the destination; relay=" + touchedRelay +
                 " destination=" + reached + " feet=" + bot.transform.position + " last route=" + bot.LastRouteSearch);
@@ -550,7 +611,13 @@ namespace DeadlyJenga.CastlePrototype.Editor
             EditorApplication.update-=Tick;SessionState.SetBool(Key,false);
             report.AppendLine("Failures: "+failures+". Initial fixture placement only; routes use actual bot commands and survivor physics. No mid-route teleporting.");
             report.AppendLine("Not verified: 100-bot Quest performance, real multiplayer, arbitrary map reachability.");
-            string name=staticCourse ? "BotNavigationStaticLedges" : "BotNavigation";
+            string name = "BotNavigation";
+            if (staticCourse)
+            {
+                name = "BotNavigationStaticLedges";
+                if (replacementRelay) name = "BotNavigationChangedRelay";
+                else if (SessionState.GetBool(Key+"TransformedLedges",false)) name = "BotNavigationTransformedLedges";
+            }
             Directory.CreateDirectory("Logs/Validation");
             File.WriteAllText(Path.Combine("Logs","Validation",name+".txt"),report.ToString());
             if(Guid.TryParseExact(SessionState.GetString("DJWarm.id",""),"N",out var id))

@@ -145,6 +145,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunCanopyBoroughFarRouteBatch() => RunFarActorRoute("epic-canopy-borough");
         public static void RunPivotingCausewayBatch() => Begin(new[] { "sparse-prototype-pivoting-causeway" }, true);
         public static void RunMapDrafterEvan1Batch() => Begin(new[] { "MapDrafterEvan1" }, true, geometrySeconds: 250);
+        public static void RunSphinxRailCrossingsBatch() => Begin(new[] { "mode-sphinx-junction" }, true, railCrossings: true);
         public static void RunFossilBasinCatalogBatch() => Begin(new[] { "fossil-basin" }, true);
         public static void RunBlockSpiresCatalogBatch() => Begin(new[] { "block-spires" }, true);
         public static void RunNeedlefrostKeepCatalogBatch() => Begin(new[] { "mode-needlefrost-keep" }, true);
@@ -242,7 +243,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void Begin(string[] ids, bool runActors = false, ExhaustiveSelection exhaustive = null,
             string extendedOrigin = "", string extendedStratum = "", bool movingActors = false,
             int geometrySeconds = StandardGeometrySeconds, ModeReplay modePolicy = ModeReplay.None,
-            bool ordinarySpawnRecovery = false, string[] strataByMap = null)
+            bool ordinarySpawnRecovery = false, string[] strataByMap = null, bool railCrossings = false)
         {
             RequireBatchEditor();
             if (strataByMap != null && strataByMap.Length != ids.Length)
@@ -261,6 +262,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (modePolicy != ModeReplay.None) StartModeReplayOutput(modePolicy);
             StartExhaustiveOutput(exhaustive);
             SessionState.SetBool(Actors, runActors);
+            SessionState.SetBool(Actors + ".RailCrossings", railCrossings);
             SessionState.SetBool(MovingActors, movingActors);
             SessionState.SetInt(GeometrySeconds, geometrySeconds);
             if (geometrySeconds != StandardGeometrySeconds)
@@ -479,7 +481,7 @@ namespace DeadlyJenga.DevTools.Editor
                         rejectedSlope++;
                         continue;
                     }
-                    if (!Clearance(hit.point))
+                    if (!Clearance(hit))
                     {
                         rejectedClearance++;
                         continue;
@@ -502,11 +504,30 @@ namespace DeadlyJenga.DevTools.Editor
             return index;
         }
 
-        static bool Clearance(Vector3 feet)
+        static readonly Collider[] ClearanceContacts = new Collider[2];
+
+        static bool Clearance(RaycastHit floor)
         {
             float probeRadius = Mathf.Min(radius * .96f, height * .45f);
-            var lower = feet + Vector3.up * (probeRadius + skin);
-            var upper = feet + Vector3.up * Mathf.Max(probeRadius + skin, height - probeRadius);
+            float lowerHeight = probeRadius + skin;
+            float upperHeight = Mathf.Max(lowerHeight, height - probeRadius);
+            var lower = floor.point + Vector3.up * lowerHeight;
+            var upper = floor.point + Vector3.up * upperHeight;
+            if (!Physics.CheckCapsule(lower, upper, probeRadius, mask, QueryTriggerInteraction.Ignore)) return true;
+
+            // A convex support lies below its contact plane. On a steep enough face the lower sphere
+            // overlaps that plane despite the vertical skin lift. Keep the upper sphere fixed.
+            float normalY = floor.normal.y;
+            var support = floor.collider;
+            if (normalY <= 0 || lowerHeight * normalY >= probeRadius ||
+                !(support is BoxCollider || support is MeshCollider mesh && mesh.convex)) return false;
+            float tangentHeight = (probeRadius + .001f) / normalY;
+            if (tangentHeight >= upperHeight) return false;
+
+            // Check every original contact, including sibling shapes on the support's rigidbody.
+            int count = Physics.OverlapCapsuleNonAlloc(lower, upper, probeRadius, ClearanceContacts, mask, QueryTriggerInteraction.Ignore);
+            if (count != 1 || ClearanceContacts[0] != support) return false;
+            lower = floor.point + Vector3.up * tangentHeight;
             return !Physics.CheckCapsule(lower, upper, probeRadius, mask, QueryTriggerInteraction.Ignore);
         }
 
@@ -591,7 +612,7 @@ namespace DeadlyJenga.DevTools.Editor
                     step * 2 + skin, mask, QueryTriggerInteraction.Ignore))
                 probe.result = "unknown-gap";
             else if (floor.normal.y < slope || Mathf.Abs(floor.point.y - probe.previousHeight) > step ||
-                     Mathf.Abs(floor.point.y - point.y) > step || !Clearance(floor.point))
+                     Mathf.Abs(floor.point.y - point.y) > step || !Clearance(floor))
                 probe.result = "blocked-or-nonwalk";
             else if (probe.completed >= probe.samples)
                 probe.result = "walk-sampled";
@@ -637,8 +658,74 @@ namespace DeadlyJenga.DevTools.Editor
             Append($"{(complete ? "SAMPLED" : "PARTIAL")} {selected.id} columns={ColumnRows.Count} unknownBudgetColumns={supportedCells.Length - ColumnRows.Count} hitCap={overflowColumns} noHit={emptyColumns} slopeOrWaterExclusions={rejectedSlope} clearanceExclusions={rejectedClearance} supports={Supports.Count} coarseSupports={coarseSupports} spawnRefinedSupports={Supports.Count - coarseSupports} weakWalkProbeGroups={groups} sheltered={sheltered} outdoor={Supports.Count-sheltered} supportsWithNearbyGrip={Supports.Count(node => node.gripFaces>0)} directedWalkProbes={walkProbes} unresolvedNeighborProbes={unresolvedLinks} supportSourcesNotProbed={coarseSupports - edgeNode}");
         }
 
+        // The coarse raster can miss the seam between separately supported railway spans.
+        // Verify the route independently with the survivor motor before asking a bot to cross.
+        static void PlanRailCrossing(int from, int to)
+        {
+            var first = world.Blocks.First(body => body && body.name == $"Railway span {from}");
+            var second = world.Blocks.First(body => body && body.name == $"Railway span {to}");
+            var facing = Quaternion.LookRotation(Vector3.ProjectOnPlane(second.position - first.position, Vector3.up));
+            bool Floor(Rigidbody body, out RaycastHit hit) =>
+                Physics.Raycast(body.position + Vector3.up, Vector3.down, out hit, 2, mask, QueryTriggerInteraction.Ignore) &&
+                SupportBody(hit.collider) == body && hit.normal.y >= slope && Clearance(hit);
+            if (!Floor(first, out var start) || !Floor(second, out var end))
+                throw new InvalidOperationException($"Could not verify standing clearance on railway spans {from} and {to}.");
+
+            var original = avatar.FootPosition;
+            var rotation = avatar.transform.rotation;
+            var cameraRotation = avatar.viewCamera.transform.localRotation;
+            bool driven = avatar.externallyDriven, suspended = avatar.InputSuspended;
+            try
+            {
+                avatar.externallyDriven = true;
+                avatar.InputSuspended = false;
+                avatar.Teleport(start.point + Vector3.up * skin, facing);
+                avatar.viewCamera.transform.rotation = facing;
+                for (int i = 0; i < 20; i++) avatar.Simulate(Vector2.zero, false, .02f);
+                if (!avatar.Grounded || avatar.StandingBody != first)
+                    throw new InvalidOperationException($"Player could not settle on railway span {from}.");
+                int dwell = 0;
+                for (int i = 0; i < 300 && dwell < 11; i++)
+                {
+                    var delta = Vector3.ProjectOnPlane(end.point - avatar.FootPosition, Vector3.up);
+                    var local = Quaternion.Inverse(facing) * delta;
+                    var input = delta.magnitude <= ArrivalRadius ? Vector2.zero : Vector2.ClampMagnitude(new Vector2(local.x, local.z) * 4, 1);
+                    avatar.Simulate(input, false, .02f);
+                    dwell = avatar.Grounded && avatar.StandingBody == second &&
+                        Vector3.Distance(avatar.FootPosition, end.point) <= ArrivalRadius ? dwell + 1 : 0;
+                }
+                if (dwell < 11)
+                    throw new InvalidOperationException($"Independent player traversal unresolved from span {from} to {to}, last feet {avatar.FootPosition:F3}.");
+                Append($"RAIL PLAYER {from}->{to} start={start.point:F3} end={end.point:F3} groundedDwell={dwell * .02f:F3}");
+            }
+            finally
+            {
+                avatar.Teleport(original, rotation);
+                avatar.viewCamera.transform.localRotation = cameraRotation;
+                avatar.externallyDriven = driven;
+                avatar.InputSuspended = suspended;
+            }
+            int target = AddSupport(end, -1, -1, true);
+            Trials.Add(new ActorTrial { originKind = $"railway-span-{from}", stratum = $"span-{to}",
+                origin = start.point, originSupport = start.collider, destination = target, seconds = 15,
+                hops = 1, sampledPath = $"player-walk-{from}-to-{to}", seed = Seed + Trials.Count });
+        }
+
         static void ProbeSpawns()
         {
+            if (SessionState.GetBool(Actors + ".RailCrossings", false))
+            {
+                foreach (var (from, to) in new[] { (16, 17), (17, 16) })
+                {
+                    try { PlanRailCrossing(from, to); }
+                    catch (InvalidOperationException error)
+                    {
+                        Append($"RAIL UNRESOLVED from span {from}: {error.Message}");
+                        SessionState.SetBool(Failed, true);
+                    }
+                }
+                return;
+            }
             if (exhaustiveSelection?.tikiSkybridge == true)
             {
                 var start = Supports.FirstOrDefault(node => InExhaustiveScope(node) &&
@@ -665,7 +752,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             if (!Physics.Raycast(spawn + Vector3.up * .5f, Vector3.down, out var floor,
                     1.5f, mask, QueryTriggerInteraction.Ignore) || floor.normal.y < slope ||
-                !AboveWaterForProfile(floor.point) || !Clearance(floor.point) ||
+                !AboveWaterForProfile(floor.point) || !Clearance(floor) ||
                 expectedSupport && floor.collider != expectedSupport)
             {
                 Append($"SPAWN-UNKNOWN {selected.id} {kind} at {spawn}: no nearby independently sampled standing support.");
@@ -717,7 +804,7 @@ namespace DeadlyJenga.DevTools.Editor
                     Vector3 expected = floor.point + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * distance;
                     if (!Physics.Raycast(expected + Vector3.up * .3f, Vector3.down, out var target, .6f,
                             mask, QueryTriggerInteraction.Ignore) || target.normal.y < slope ||
-                        !AboveWaterForProfile(target.point) || !Clearance(target.point))
+                        !AboveWaterForProfile(target.point) || !Clearance(target))
                         continue;
                     string outbound = Probe(floor.point, target.point);
                     if (outbound != "walk-sampled") continue;

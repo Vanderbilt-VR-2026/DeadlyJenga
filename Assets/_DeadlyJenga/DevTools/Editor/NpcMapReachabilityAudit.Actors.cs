@@ -696,7 +696,7 @@ namespace DeadlyJenga.DevTools.Editor
         static bool SupportStillAt(Collider expected, Vector3 point) =>
             expected && Physics.Raycast(point + Vector3.up * VerticalTolerance, Vector3.down,
                 out var hit, VerticalTolerance * 2, mask, QueryTriggerInteraction.Ignore) &&
-            hit.collider == expected && hit.normal.y >= slope && Clearance(hit.point);
+            hit.collider == expected && hit.normal.y >= slope && Clearance(hit);
 
         static bool StandingAt(Collider expected, Vector3 point)
         {
