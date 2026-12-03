@@ -94,6 +94,7 @@ namespace DeadlyJenga.CastlePrototype
         public const int MaxMetrics = 32, MaxParticipants = 256;
         readonly List<StatDefinition> definitions = new List<StatDefinition>();
         readonly List<Func<SurvivorStatSample, double>> readers = new List<Func<SurvivorStatSample, double>>();
+        ParticipantStats[] previousRows = Array.Empty<ParticipantStats>();
         int revision;
         public SessionStats()
         {
@@ -112,18 +113,25 @@ namespace DeadlyJenga.CastlePrototype
             if (!Finite(time) || time < 0 || survivors.Count > MaxParticipants) throw new ArgumentException("Invalid stat sample.");
             var ids = new Dictionary<string, int>(survivors.Count, StringComparer.Ordinal);
             var rows = new ParticipantStats[survivors.Count];
+            Span<double> scratch = stackalloc double[MaxMetrics];
             for (int p = 0; p < survivors.Count; p++)
             {
                 var source = survivors[p];
                 if (!ids.TryAdd(source.Id, p)) throw new ArgumentException("Duplicate participant ID.");
-                var values = new double[definitions.Count];
+                var values = scratch.Slice(0, definitions.Count);
+                var previous = p < previousRows.Length ? previousRows[p] : null;
+                bool unchanged = previous != null && previous.Id == source.Id && previous.IsBot == source.IsBot &&
+                    previous.Values.Count == values.Length;
                 for (int m = 0; m < values.Length; m++)
                 {
                     values[m] = readers[m](source);
                     ValidateValue(definitions[m], values[m]);
+                    if (unchanged && BitConverter.DoubleToInt64Bits(values[m]) != BitConverter.DoubleToInt64Bits(previous.Values[m]))
+                        unchanged = false;
                 }
-                rows[p] = new ParticipantStats(source.Id, source.IsBot, Array.AsReadOnly(values));
+                rows[p] = unchanged ? previous : new ParticipantStats(source.Id, source.IsBot, Array.AsReadOnly(values.ToArray()));
             }
+            previousRows = rows;
             return new SessionStatsSnapshot(++revision, time, definitions.ToArray(), rows, DefiningMetricId, ids);
         }
         internal static bool Finite(double value) => !double.IsNaN(value) && !double.IsInfinity(value);
