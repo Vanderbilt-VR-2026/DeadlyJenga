@@ -27,13 +27,17 @@ namespace DeadlyJenga.DevTools.Editor
         const float StandSeconds = 20;
         static int errors; static bool failed;
         static Camera camera;
-        static string Report => Folder + "/needlefrost-blender.txt";
+        const string GrottoOnly = Key + ".GrottoOnly", GrottoEvidence = Key + ".GrottoEvidence";
+        static string Report => SessionState.GetBool(GrottoOnly, false)
+            ? NpcFixtureEvidence.Output(GrottoEvidence, "NeedlefrostGrottoMotor.txt")
+            : Folder + "/needlefrost-blender.txt";
 
         static NeedlefrostBlenderChecks() { EditorApplication.playModeStateChanged += State; }
 
         public static void Run() => StartFixture(standOnly: false);
 
         public static void RunStand() => StartFixture(standOnly: true);
+        public static void RunGrottoMotor() => StartFixture(standOnly: false, grottoOnly: true);
 
         public static void RunUpperBearing() => StartFixture(standOnly: false, upperBearing: true);
 
@@ -41,10 +45,12 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunScore() => StartFixture(standOnly: false, scoreOnly: true);
         public static void RunSoundscape() => StartFixture(standOnly: false, soundOnly: true);
 
-        static void StartFixture(bool standOnly, bool upperBearing = false, bool artOnly = false, bool soundOnly = false, bool scoreOnly = false)
+        static void StartFixture(bool standOnly, bool upperBearing = false, bool artOnly = false, bool soundOnly = false, bool scoreOnly = false, bool grottoOnly = false)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Start in Edit Mode");
-            Directory.CreateDirectory(Folder);
+            SessionState.SetBool(GrottoOnly, grottoOnly);
+            if (grottoOnly) NpcFixtureEvidence.Begin(GrottoEvidence, "NeedlefrostGrottoMotor");
+            else Directory.CreateDirectory(Folder);
             File.WriteAllText(Report, "Needlefrost Keep (provisional Blender full-map import) normal match flow: Lobby.unity -> match settings -> Game.unity round\n");
             SessionState.SetBool(Key, true);
             SessionState.SetBool(Key + "StandOnly", standOnly);
@@ -72,6 +78,8 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if (state != PlayModeStateChange.EnteredEditMode) return;
             NeedlefrostBlenderCastle.Enabled = false;
+            if (SessionState.GetBool(GrottoOnly, false)) NpcFixtureEvidence.Announce(GrottoEvidence, "end");
+            SessionState.EraseBool(GrottoOnly);
             SessionState.SetBool(Key, false); Application.logMessageReceived -= Log;
             MatchSetup.FromLobby = SessionState.GetBool(Key + "FromLobby", false);
             MatchSetup.StartLocalSession = SessionState.GetBool(Key + "Local", false);
@@ -157,7 +165,7 @@ namespace DeadlyJenga.DevTools.Editor
             for (until = Time.realtimeSinceStartup + 5; room.ModeIndex != mode && Time.realtimeSinceStartup < until;) yield return null;
             room.SelectMap(mapIndex);
             for (until = Time.realtimeSinceStartup + 5; room.MapIndex != mapIndex && Time.realtimeSinceStartup < until;) yield return null;
-            var setup = room.Setup; setup.population = 1; setup.hands = 0;
+            var setup = room.Setup; setup.population = SessionState.GetBool(GrottoOnly, false) ? 0 : 1; setup.hands = 0;
             setup.rules.countdownSeconds = 0; setup.rules.automaticDisasters = false;   // the Earthquake is started from the menu below
             room.ConfigureSetup(setup);
             yield return Wait(1);
@@ -183,6 +191,13 @@ namespace DeadlyJenga.DevTools.Editor
             for (until = Time.realtimeSinceStartup + 60; session.Modes.Frame.phase != RoundPhase.Playing && Time.realtimeSinceStartup < until;) yield return null;
             Check(session.Modes.Frame.phase == RoundPhase.Playing, $"A real {session.Modes.Rules.mode} round is playing");
             session.SetMenu(false); if (session.Social != null) session.Social.VoiceEnabled = false;
+            if (SessionState.GetBool(GrottoOnly, false))
+            {
+                for (until = Time.realtimeSinceStartup + 120; !castle.Settled && Time.realtimeSinceStartup < until;) yield return null;
+                Check(castle.Settled, "The imported joints finished calibrating");
+                yield return CheckGrottoMotor(castle, session.Player as CastleSurvivor);
+                yield break;
+            }
             if (SessionState.GetBool(Key + "Score", false))
             {
                 // A warm editor runs behind other windows. Exercise the focused player's mix.
@@ -725,6 +740,111 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 CandyAudio.CandyAudioEngine.SoundPlayed -= Record;
                 if (probe) Object.Destroy(probe);
+            }
+        }
+
+        sealed class GrottoWalkInput : ICastleSurvivorDriver
+        {
+            public Vector3 Goal;
+            public bool Released;
+            public CastleBotCommand ReadCommand(CastleSurvivor motor, float dt)
+            {
+                if (!Released) return default;
+                Vector3 delta = Vector3.ProjectOnPlane(Goal - motor.transform.position, Vector3.up);
+                return new CastleBotCommand { move = Vector3.ClampMagnitude(delta * 3, 1), look = delta.normalized };
+            }
+        }
+
+        static IEnumerator CheckGrottoMotor(NeedlefrostBlenderCastle castle, CastleSurvivor motor)
+        {
+            Check(motor && motor.Alive && motor.Capsule, "A real survivor motor is live");
+            var start = castle.transform.TransformPoint(new Vector3(-96.07f, 4.98f, -11.99f));
+            var goal = castle.transform.TransformPoint(new Vector3(-97.97f, 6.65f, -9.88f));
+            int mask = TraversalCollision.Mask & Physics.DefaultRaycastLayers;
+            bool Floor(Vector3 point, out RaycastHit hit) =>
+                Physics.Raycast(point + Vector3.up * .55f, Vector3.down, out hit, 1.1f, mask, QueryTriggerInteraction.Ignore)
+                && hit.normal.y >= Mathf.Cos(motor.Capsule.slopeLimit * Mathf.Deg2Rad)
+                && hit.rigidbody && hit.rigidbody.GetComponent<NeedlefrostPiece>();
+            Check(Floor(start, out var launch), "Original start has an authored slope-qualified tread");
+            Check(Floor(goal, out var landing), "Original goal has an authored slope-qualified tread");
+            var controller = motor.Capsule;
+            float radius = controller.radius, height = controller.height, skin = Mathf.Max(.025f, controller.skinWidth);
+            Check(Mathf.Abs(radius - .12f) < .001f && Mathf.Abs(height - .85f) < .001f && Mathf.Abs(skin - .025f) < .001f,
+                $"Motor retains original audit profile radius={radius:F3}, height={height:F3}, auditSkin={skin:F3}, capsuleSkin={controller.skinWidth:F3}");
+            float probeRadius = Mathf.Min(radius * .96f, height * .45f);
+            float horizontal = Mathf.Clamp(radius * 1.8f, .16f, .30f);
+            float vertical = Mathf.Clamp(Mathf.Max(skin, controller.stepOffset) + skin * 2, .075f, .13f);
+            Line($"AUTHORED start={launch.point:F3} support={PathOf(launch.transform)} goal={landing.point:F3} support={PathOf(landing.transform)} arrival={horizontal:F3}/{vertical:F3}");
+            Collider[] ClearanceOverlaps(Vector3 feet)
+            {
+                var lower = feet + Vector3.up * (probeRadius + skin);
+                var upper = feet + Vector3.up * Mathf.Max(probeRadius + skin, height - probeRadius);
+                return Physics.OverlapCapsule(lower, upper, probeRadius, mask, QueryTriggerInteraction.Ignore);
+            }
+            var overlaps = ClearanceOverlaps(launch.point);
+            Line($"AUDIT start capsule overlaps={overlaps.Length}");
+            foreach (var hit in overlaps)
+                Line($"AUDIT OVERLAP collider={PathOf(hit.transform)} rigidbody={(hit.attachedRigidbody ? PathOf(hit.attachedRigidbody.transform) : "none")} " +
+                    $"type={hit.GetType().Name} layer={hit.gameObject.layer} isStartSupport={hit == launch.collider} bounds={hit.bounds}");
+            Check(ClearanceOverlaps(landing.point).Length == 0, "Exact goal passes the unchanged clearance capsule");
+
+            var driver = new GrottoWalkInput { Goal = landing.point };
+            var originalDriver = motor.InputDriver;
+            bool driven = motor.externallyDriven, suspended = motor.InputSuspended;
+            motor.externallyDriven = true;
+            motor.RefreshMode();
+            motor.InputDriver = driver;
+            motor.InputSuspended = false;
+            motor.Place(launch.point + Vector3.up * .035f, Quaternion.identity);
+            try
+            {
+                yield return RequireGroundedDwell(launch, 4, "start");
+                driver.Released = true;
+                yield return RequireGroundedDwell(landing, 12, "goal");
+            }
+            finally
+            {
+                motor.InputDriver = originalDriver;
+                motor.externallyDriven = driven;
+                motor.InputSuspended = suspended;
+            }
+
+            IEnumerator RequireGroundedDwell(RaycastHit expected, float seconds, string phase)
+            {
+                float until = Time.time + seconds, wallCap = Time.realtimeSinceStartup + 80;
+                float stable = -1, next = 0;
+                while (motor.Alive && Time.time < until && Time.realtimeSinceStartup < wallCap)
+                {
+                    var feet = motor.transform.position;
+                    var offset = feet - expected.point;
+                    bool anchored = expected.collider && expected.collider.enabled && expected.collider.gameObject.activeInHierarchy
+                        && motor.Grounded && motor.StandingSurface == expected.collider
+                        && Mathf.Abs(offset.y) <= vertical && offset.x * offset.x + offset.z * offset.z <= horizontal * horizontal;
+                    if (anchored)
+                    {
+                        if (stable < 0) stable = Time.time;
+                        if (Time.time - stable >= .2f)
+                        {
+                            Check(true, $"Grotto {phase}: exact live support and {Time.time - stable:F3}s grounded dwell at {feet:F3}");
+                            yield break;
+                        }
+                    }
+                    else stable = -1;
+                    if (Time.time >= next)
+                    {
+                        next = Time.time + .5f;
+                        Line($"MOTOR {phase} feet={feet:F3} grounded={motor.Grounded} support={(motor.StandingSurface ? PathOf(motor.StandingSurface.transform) : "none")}");
+                    }
+                    yield return null;
+                }
+                Check(false, $"Grotto {phase}: no stable motor foothold at the original coordinates within {seconds}s");
+            }
+
+            static string PathOf(Transform node)
+            {
+                string path = node.name;
+                while (node.parent) { node = node.parent; path = node.name + "/" + path; }
+                return path;
             }
         }
 
