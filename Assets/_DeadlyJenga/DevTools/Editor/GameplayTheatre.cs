@@ -492,10 +492,14 @@ namespace DeadlyJenga.DevTools.Editor
             if (string.IsNullOrEmpty(root)) return;
             string folder = Path.Combine(root, $"shot-{selectedShot + 1:D2}");
             if (!Directory.Exists(folder) || !File.Exists(Path.Combine(root, "index.html"))) return;
-            int last = Directory.GetFiles(folder, "*.png").Length - 1;
-            if (last < 0) return;
-            previewFrame = EditorGUILayout.IntSlider("Review rendered frame", Mathf.Max(0, previewFrame), 0, last);
-            string file = Path.Combine(folder, $"{previewFrame:D05}.png");
+            string file = Path.Combine(folder, "poster.png");
+            if (!File.Exists(file))
+            {
+                int last = Directory.GetFiles(folder, "*.png").Length - 1;
+                if (last < 0) return;
+                previewFrame = EditorGUILayout.IntSlider("Review rendered frame", Mathf.Max(0, previewFrame), 0, last);
+                file = Path.Combine(folder, $"{previewFrame:D05}.png");
+            }
             if (file != previewPath && File.Exists(file))
             {
                 if (!preview) preview = new Texture2D(2, 2);
@@ -1426,8 +1430,11 @@ namespace DeadlyJenga.DevTools.Editor
                     throw new IOException("FFmpeg failed: " + string.Join("\n", EncoderErrors));
                 StopEncoder();
                 if (plan.discardEncodedFrames)
+                {
+                    File.Copy(Path.Combine(frames[i], $"{counts[i] / 2:D05}.png"), Path.Combine(frames[i], "poster.png"));
                     for (int frame = 0; frame < counts[i]; frame++)
                         File.Delete(Path.Combine(frames[i], $"{frame:D05}.png"));
+                }
             }
             if (plan.edit != null && plan.edit.Length > 0)
             {
@@ -2047,7 +2054,8 @@ namespace DeadlyJenga.DevTools.Editor
             html.Append("<main>");
             for (int i = 0; i < counts.Length; i++)
             {
-                string folder = $"shot-{i + 1:D2}", poster = $"{counts[i] / 2:D05}.png";
+                string folder = $"shot-{i + 1:D2}";
+                string poster = plan.discardEncodedFrames ? "poster.png" : $"{counts[i] / 2:D05}.png";
                 html.Append($"<article><video controls preload='metadata' poster='{folder}/{poster}' src='{folder}/clip.mp4'></video><h2>{Html(plan.shots[i].name)}</h2><p>{counts[i] / (float)plan.fps:F2} s · <a href='{folder}/clip.mp4'>MP4</a> · <a href='{folder}/{poster}'>Still</a></p></article>");
             }
             html.Append("</main>");
