@@ -144,6 +144,8 @@ namespace DeadlyJenga.CastlePrototype
                 choice.focusGlow.effectColor=new Color(edge.r,edge.g,edge.b,focused?(pressed?.85f:.45f):0);
 
             }
+            if(choice.studioAppearance)
+            {choice.studioAppearance.ApplyState(hover,pressed,usable);return;}
             if(choice.physical)
             {choice.label.color=usable?(choice.keyColor.grayscale>.6f?CandyInk:CandyCream):CandyMuted;return;}
             if(!choice.candy)

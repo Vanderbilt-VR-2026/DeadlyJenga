@@ -1,0 +1,23 @@
+fileFormatVersion: 2
+guid: 4b1248ed598343ec9d3d982b16b8a714
+AudioImporter:
+  externalObjects: {}
+  serializedVersion: 7
+  defaultSettings:
+    serializedVersion: 2
+    loadType: 1
+    sampleRateSetting: 0
+    sampleRateOverride: 44100
+    compressionFormat: 1
+    quality: 0.6
+    conversionMode: 0
+  platformSettingOverrides: {}
+  forceToMono: 0
+  normalize: 0
+  preloadAudioData: 1
+  loadInBackground: 1
+  ambisonic: 0
+  3D: 1
+  userData: Approved Ice Castle audition brig-canvas-fills-v3
+  assetBundleName:
+  assetBundleVariant:

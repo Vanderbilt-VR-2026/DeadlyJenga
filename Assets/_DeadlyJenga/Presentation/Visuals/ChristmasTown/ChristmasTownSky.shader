@@ -68,6 +68,12 @@ Shader "DeadlyJenga/ChristmasTown/Winter Sky"
                 float2 mountainUV = float2(uv.x, .5 + (uv.y - .5) * invHeight);
                 half4 ranges = SAMPLE_TEXTURE2D_GRAD(_MountainPanorama, sampler_MountainPanorama,
                     mountainUV, dx * float2(1, invHeight), dy * float2(1, invHeight));
+                // A hazier shoulder behind the authored ridge separates the far ranges at player height.
+                float2 farUV = float2(frac(mountainUV.x + .31), mountainUV.y - .014);
+                half4 farRange = SAMPLE_TEXTURE2D_GRAD(_MountainPanorama, sampler_MountainPanorama,
+                    farUV, dx * float2(1, invHeight), dy * float2(1, invHeight));
+                half3 distanceColor = lerp(farRange.rgb * _MountainExposure, _HorizonFog.rgb, .58);
+                color = lerp(color, distanceColor, farRange.a * .72);
                 color = lerp(color, ranges.rgb * _MountainExposure, ranges.a);
                 float fogHeight = (d.y - .009) * (d.y > .009 ? 24 : 11);
                 float mist = exp2(-fogHeight * fogHeight);

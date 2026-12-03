@@ -471,7 +471,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 SetHazard(slot++,hazard.kind,hazard.label??hazard.kind,hazard.warning);
             }
             if(slot<hazardRows.Length&&frame.disasterWarningRemaining>0&&!string.IsNullOrEmpty(frame.disasterWarning))
-                SetHazard(slot++,frame.disasterWarning,CandyDisasterWarningCard.DisplayName(frame.disasterWarning),frame.disasterWarningRemaining);
+                SetHazard(slot++,frame.disasterWarning,frame.disasterWarning,frame.disasterWarningRemaining);
             liveHazards.text=slot==0?"DISASTERS   None active or incoming":"DISASTERS";
             for(;slot<hazardRows.Length;slot++)
             {
@@ -494,7 +494,7 @@ namespace DeadlyJenga.CandyArt.Marina
         void SetHazard(int slot,string kind,string title,float warning)
         {
             SetLiveImage(hazardArt[slot],CandyDisasterWarningCard.GetImage(kind)??CandyDisasterWarningCard.GetImage(title));
-            hazardRows[slot].text=CandyHudContent.Safe(title,24)+(warning>0?$" in {Mathf.CeilToInt(warning)}s":" active");
+            hazardRows[slot].text=CandyHudContent.Safe(CandyDisasterWarningCard.DisplayName(title),24)+(warning>0?$" in {Mathf.CeilToInt(warning)}s":" active");
         }
 
         static void FitPreview(RawImage image,Text missing)

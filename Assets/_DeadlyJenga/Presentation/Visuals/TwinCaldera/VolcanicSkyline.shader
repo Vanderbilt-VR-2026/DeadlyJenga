@@ -22,8 +22,8 @@ Shader "DeadlyJenga/Caldera/VolcanicSkyline"
             #include "CalderaNoise.cginc"
             TEXTURE2D(_RockSurface);
             SAMPLER(sampler_RockSurface);
-            struct Input { float4 vertex:POSITION; float3 normal:NORMAL; float4 color:COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
-            struct Data { float4 pos:SV_POSITION; float3 world:TEXCOORD0; float3 normal:TEXCOORD1; float2 paint:TEXCOORD2; float fog:TEXCOORD3; float dist:TEXCOORD4; UNITY_VERTEX_OUTPUT_STEREO };
+            struct Input { float4 vertex:POSITION; float3 normal:NORMAL; float4 color:COLOR; float2 coneXZ:TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct Data { float4 pos:SV_POSITION; float3 world:TEXCOORD0; float3 normal:TEXCOORD1; float3 paint:TEXCOORD2; float fog:TEXCOORD3; float dist:TEXCOORD4; float2 coneXZ:TEXCOORD5; UNITY_VERTEX_OUTPUT_STEREO };
 
             float3 PullIn(float3 world)
             {
@@ -39,37 +39,71 @@ Shader "DeadlyJenga/Caldera/VolcanicSkyline"
                 o.dist=length(o.world-_WorldSpaceCameraPos);
                 o.pos=TransformWorldToHClip(PullIn(o.world));
                 o.normal=TransformObjectToWorldNormal(v.normal);
-                o.paint=v.color.rg; o.fog=ComputeFogFactor(o.pos.z);
+                o.coneXZ=v.coneXZ;
+                o.paint=v.color.rgb; o.fog=ComputeFogFactor(o.pos.z);
                 return o;
+            }
+
+            float3 ErodedNormal(float3 world, float3 n, float relief, float strength)
+            {
+                float3 dx=ddx(world), dy=ddy(world);
+                float3 tangent=cross(dy,n), across=cross(n,dx);
+                float area=dot(dx,tangent);
+                float3 gradient=tangent*ddx(relief)+across*ddy(relief);
+                return normalize(n-gradient*strength*sign(area)/max(abs(area),1e-4));
             }
 
             half4 frag(Data i):SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 float3 n=normalize(i.normal);
-                float2 p=i.world.xz*.035+i.world.y*.05;
-                float grain=strata(p*3.1), crags=strata(float2(i.world.x+i.world.z,i.world.y*2.2)*.02);
-                float sun=saturate(dot(n,normalize(float3(-.48,.62,-.62))));
-                float shade=sun*sun*.9+.06+.1*saturate(n.y);
-                // Black crags with plum-brown faces, pale ash on the gentle upper slopes.
-                float3 rock=lerp(float3(.006,.005,.006),float3(.082,.042,.061),shade*(.35+crags*.9));
-                // Coarse exposed layers share the same packed stone as the playable basalt.
-                float2 strataUV=float2(i.world.x+i.world.z*.71,i.world.y+i.world.z*.35)*.046;
-                float surface=SAMPLE_TEXTURE2D(_RockSurface,sampler_RockSurface,strataUV).r;
-                rock*=(.45+grain*.9)*(.54+surface*.90);
-                float3 ash=float3(.13,.093,.119)*(.35+.75*shade)*(.7+grain*.45);
-                rock=lerp(rock,ash,saturate(i.paint.g*.9));
-                // Lava rivers: dim red edges, orange body, yellow core, with a slow pulse.
-                float flow=strata(float2(i.world.x*.03,i.world.y*.09-_Time.y*.18));
-                float lava=saturate(i.paint.r*(.75+.5*flow));
-                float3 heat=lava<.5?lerp(float3(.25,.012,0),float3(1.62,.26,.02),lava*2):lerp(float3(1.62,.26,.02),float3(2.7,1.14,.27),lava*2-1);
-                rock=lerp(rock,heat,smoothstep(.06,.3,lava));
-                // Underlit by the lava sea, then hazed by distance into the ash sky.
-                rock+=float3(.10,.018,.004)*saturate(-n.y*.6+.4)*exp(-max(0,i.world.y)*.012);
-                // Light haze only: the scene fog would bleach the silhouettes, so use half of it.
-                float haze=1-exp(-i.dist*.0015);
-                rock=lerp(rock,float3(.127,.036,.078),haze*.56);
-                return half4(lerp(rock,MixFog(rock,i.fog),.20),1);
+                float height=i.world.y;
+                float radialLength=length(i.coneXZ);
+                float2 radial=i.coneXZ/max(radialLength,3);
+                float2 gullyCoordinates=radial*17+height*float2(.018,.023);
+                float gullies=strata(gullyCoordinates + 2.9 * float2(strata(i.world.xz*.032),strata(i.world.zx*.045+11)));
+                float eroded=1-pow(saturate(1-gullies),2);
+                float2 strataUV=float2(i.world.x+i.world.z*.71,height+i.world.z*.35)*.041;
+                float3 surface=SAMPLE_TEXTURE2D(_RockSurface,sampler_RockSurface,strataUV).rgb;
+                float coarse=strata(float2(i.world.x+i.world.z,height*2.7)*.018);
+                float relief=eroded*.72+surface.g*.23+coarse*.16;
+                float reliefStrength=4.2*(1-smoothstep(340,1550,i.dist)*.59)
+                    *smoothstep(3,21,radialLength);
+                n=ErodedNormal(i.world,n,relief,reliefStrength);
+                float key=saturate(dot(n,float3(-.66,.40,-.63)));
+                float rim=saturate(dot(n,float3(-.35,.079,.935)));
+                float floorGlow=exp(-max(0,height)*.018);
+                float porosity=smoothstep(.29,.63,surface.r);
+                float3 albedo=lerp(float3(.019,.013,.021),float3(.095,.063,.079),coarse*.7+porosity*.30);
+                albedo*=.54+.54*eroded;
+                float ashMask=saturate(i.paint.g)*smoothstep(.37,.88,n.y)*(.45+.55*coarse);
+                albedo=lerp(albedo,float3(.09,.063,.079),ashMask*.65);
+                float3 light=float3(.10,.09,.16)+key*float3(.32,.21,.21)
+                    +rim*float3(.44,.18,.12)+floorGlow*float3(.44,.092,.025);
+                float3 rock=albedo*light;
+                // Narrow hot cores run through branching tongues of cooler slag.
+                float streak=strata(float2(radial.x*33+radial.y*16,height*.049-_Time.y*.12));
+                float lava=saturate(i.paint.r*(.61+streak*.65)+(surface.r-.47)*.085);
+                float branches = strata(i.world.xz*.12 + height*.032);
+                lava *= lerp(.32,1.28,smoothstep(.19,.78,branches + .24*gullies));
+                float channel=smoothstep(.12,.56,lava);
+                float core=smoothstep(.42,.91,lava);
+                float3 heat=lerp(float3(.49,.037,.004),float3(3.0,.91,.060),core);
+                heat*=.79+streak*.35;
+                float finger = 1-smoothstep(.018,.085,abs(gullies-.48));
+                float tributary = finger*smoothstep(.08,.51,i.paint.r)*(1-core);
+                rock = lerp(rock,heat,max(channel,tributary*.81));
+                rock += floorGlow*float3(.024,.006,.002)*eroded;
+                rock += float3(.018,.019,.032)*key*porosity*eroded;
+                float haze=1-exp(-i.dist*.00073);
+                // Ash between the map and the outer range veils the high-contrast
+                // gullies behind the crossing while the nearer vents stay distinct.
+                float veil=smoothstep(420,860,i.dist);
+                rock=lerp(rock,float3(.026,.012,.021),max(haze*.55,veil*.86));
+                float stormHeight=smoothstep(10,170,height);
+                float3 northMist=lerp(float3(.042,.015,.019),float3(.018,.010,.021),stormHeight);
+                rock=lerp(rock,northMist,i.paint.b*(.59+.20*stormHeight));
+                return half4(lerp(rock,MixFog(rock,i.fog),.12),1);
             }
             ENDHLSL
         }

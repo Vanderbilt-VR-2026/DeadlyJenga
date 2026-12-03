@@ -449,17 +449,24 @@ namespace DeadlyJenga.CastlePrototype
             for(int i=0;i<size&&desktopDisasterOffset+i<Demo.DisasterCount;i++)
             {
                 int choice=desktopDisasterOffset+i;
-                DesktopChoiceCard(i,Demo.DisasterLabel(choice),choice==desktopDisaster,()=>desktopDisaster=choice);
+                DesktopChoiceCard(i, CandyDisasterWarningCard.DisplayName(Demo.DisasterLabel(choice)), choice==desktopDisaster,
+                    () => { desktopDisaster = choice; disasterStatus = ""; });
             }
             int index=desktopDisaster;
-            Panel(new Rect(203,215,136,78),CandyHudVisuals.Panel);
-            GUI.Label(new Rect(207,217,128,74),Demo.DisasterLabel(index),desktopWheelCenter);
+            string label = Demo.DisasterLabel(index);
+            string name = CandyDisasterWarningCard.DisplayName(label);
+            var thumbnail = CandyDisasterWarningCard.GetImage(label);
+            Panel(new Rect(203,196,136,116), CandyHudVisuals.Panel);
+            if (thumbnail)
+                GUI.DrawTexture(new Rect(217,203,108,72), thumbnail, ScaleMode.ScaleToFit);
+            GUI.Label(thumbnail ? new Rect(207,277,128,30) : new Rect(207,217,128,74), name, desktopWheelCenter);
             GUI.Label(new Rect(490,124,330,48),"DISASTER CONTROLS",heading);
             DesktopWheelButton(new Rect(490,180,330,48),Demo.DisasterIsToggle(index)?"TOGGLE SELECTED":"LAUNCH SELECTED",()=>disasterStatus=Demo.LaunchDisaster(index),CanCommand,CandyHudVisuals.Peach);
             DesktopWheelButton(new Rect(490,238,330,42),"STOP ALL DISASTERS",()=>Demo.Run(DemoCommand.StopDisasters),CanCommand);
-            DesktopWheelButton(new Rect(490,297,154,36),"PREVIOUS",()=>{desktopDisasterOffset-=size;desktopDisaster=desktopDisasterOffset;},desktopDisasterOffset>0);
-            DesktopWheelButton(new Rect(666,297,154,36),"NEXT",()=>{desktopDisasterOffset+=size;desktopDisaster=desktopDisasterOffset;},desktopDisasterOffset+size<Demo.DisasterCount);
-            GUI.Label(new Rect(490,342,330,64),!string.IsNullOrEmpty(disasterStatus)?disasterStatus:Demo.DisasterDescription(index),small);
+            DesktopWheelButton(new Rect(490,297,154,36),"PREVIOUS",()=>{desktopDisasterOffset-=size;desktopDisaster=desktopDisasterOffset;disasterStatus="";},desktopDisasterOffset>0);
+            DesktopWheelButton(new Rect(666,297,154,36),"NEXT",()=>{desktopDisasterOffset+=size;desktopDisaster=desktopDisasterOffset;disasterStatus="";},desktopDisasterOffset+size<Demo.DisasterCount);
+            string copy = CandyDisasterWarningCard.Description(label, Demo.DisasterDescription(index));
+            GUI.Label(new Rect(490,342,330,64),!string.IsNullOrEmpty(disasterStatus)?disasterStatus:copy,small);
             var definitions=Demo.DisasterParameters(index);var values=Demo.DisasterValues(index);
             float y=422;
             Panel(new Rect(8,y,824,definitions.Count*64+23),CandyHudVisuals.Card);

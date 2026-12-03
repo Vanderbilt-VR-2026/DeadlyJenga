@@ -622,13 +622,22 @@ namespace DeadlyJenga.CandyPlayers
             for (int i = 0; i < 5; i++)
             {
                 var crystal = assembly.parent.Find(names[i + 2]);
-                float arrival = Ease(.38f + i * .065f, .54f + i * .065f, phase);
-                bool visible = reloading ? arrival > .001f : i < lit;
+                // The cell energizes each socket as it seats. Grow from the crystal's base.
+                float growth = reloading ? Ease(.62f + i * .047f, .77f + i * .047f, phase) : 1;
+                bool visible = reloading ? growth > .001f : i < lit;
                 crystal.gameObject.SetActive(visible);
                 crystal.localScale = Vector3.one;
-                crystal.localPosition = reloading && visible
-                    ? new Vector3((secondary ? -1 : 1) * (.035f + .012f * i), .18f, -.075f) * (1 - arrival)
-                    : Vector3.zero;
+                crystal.localPosition = Vector3.zero;
+                if (visible && growth < 1 && crystal.childCount > 0 &&
+                    crystal.GetChild(0).TryGetComponent<MeshFilter>(out var lens))
+                {
+                    var bounds = lens.sharedMesh.bounds;
+                    var basePoint = new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
+                    float width = Mathf.Lerp(.55f, 1, growth);
+                    var size = new Vector3(width, growth, width);
+                    crystal.localScale = size;
+                    crystal.localPosition = basePoint - Vector3.Scale(basePoint, size);
+                }
             }
             return true;
         }
@@ -656,6 +665,18 @@ namespace DeadlyJenga.CandyPlayers
             }
         }
 
+        // Dimensions and normalized beats from the reviewed musket reload study.
+        const float RocketStickLength = 1.40f;
+        const float RocketStickFront = .046f;
+        const float RocketCandySeat = .027f;
+        const float RocketCandyDiameter = .65f;
+        const float RocketFeedStart = 14f / 90;
+        const float RocketStrokeStart = 20f / 90;
+        const float RocketStrokeEnd = 68f / 90;
+        const int RocketStrokes = 5;
+        const float RocketFirstTravel = RocketStickLength - RocketStickFront + .025f;
+        const float RocketStrokeTravel = (RocketFirstTravel - .12f) / RocketStrokes;
+
         void PresentRocketCandy(Transform weapon, EquipmentState state, bool reloading, float phase)
         {
             if (!rocketCandy || rocketCandy.parent != weapon)
@@ -671,16 +692,18 @@ namespace DeadlyJenga.CandyPlayers
                     rocketStickMaterial.SetFloat("_Smoothness",.40f);
                 }
                 var head=Resources.GetBuiltinResource<Mesh>("Sphere.fbx");
-                rocketCandyHead=MakeCandyPart(rocketCandy,"Round lollipop",head,rocketSugarMaterial,.203f,Vector3.one*.352f);
+                float center = RocketCandySeat + RocketCandyDiameter * .5f;
+                rocketCandyHead=MakeCandyPart(rocketCandy,"Round lollipop",head,rocketSugarMaterial,center,Vector3.one*RocketCandyDiameter);
                 var cylinder=Resources.GetBuiltinResource<Mesh>("Cylinder.fbx");
-                rocketCandySeam=MakeCandyPart(rocketCandy,"Molded candy seam",cylinder,rocketSugarMaterial,.203f,new Vector3(.367f,.022f,.367f));
+                rocketCandySeam=MakeCandyPart(rocketCandy,"Molded candy seam",cylinder,rocketSugarMaterial,center,new Vector3(.677f,.038f,.677f));
                 rocketCandySeam.transform.localRotation=Quaternion.Euler(90,0,0);
-                var stick=MakeCandyPart(rocketCandy,"White bore-fit stick",cylinder,rocketStickMaterial,-.265f,new Vector3(.045f,.292f,.045f));
+                var stick=MakeCandyPart(rocketCandy,"White bore-fit stick",cylinder,rocketStickMaterial,
+                    RocketStickFront - RocketStickLength * .5f, new Vector3(.045f, RocketStickLength * .5f, .045f));
                 stick.transform.localRotation=Quaternion.Euler(90,0,0);
                 rocketCandyTint ??= new MaterialPropertyBlock();
                 shownCandyVariant=-1;
             }
-            bool visible = reloading ? phase >= .37f : !state.magazineInitialized || state.rounds > 0;
+            bool visible = reloading ? phase >= .13f : !state.magazineInitialized || state.rounds > 0;
             rocketCandy.gameObject.SetActive(visible);
             if(!visible)return;
             if(shownCandyVariant!=state.rocketCandyVariant)
@@ -699,21 +722,48 @@ namespace DeadlyJenga.CandyPlayers
         {
             var spec=EquipmentSpecifications.Get(EquipmentKind.RocketLauncher);
             float phase=1-Mathf.Clamp01(state.reloadRemaining/spec.reloadSeconds);
-            float reach=Ease(.24f,.37f,phase)*(1-Ease(.88f,.99f,phase));
-            float side=supportLeft?-1:1;
-            var stickGrip=RocketMuzzle+RocketCandyOffset(phase)+new Vector3(side*.064f,-.027f,.058f);
-            var target=weapon.position+weapon.rotation*stickGrip*ModelScale(EquipmentKind.RocketLauncher,scale);
-            hand.position=Vector3.Lerp(hand.position,target,reach);
-            hand.rotation=Quaternion.Slerp(hand.rotation,weapon.rotation*Quaternion.Euler(4,side*24,side*78),reach);
-            hand.skeleton=BlendGrip(hand.skeleton,CandyHandSkeleton.ControllerGrip(supportLeft,.88f,.64f),reach);
-            hand.skeletonTracked=true;
+            float reach = Ease(.07f, RocketFeedStart, phase) * (1 - Ease(.79f, .93f, phase));
+            float side = supportLeft ? -1 : 1;
+            RocketStroke(phase, out int stroke, out float beat);
+            float depth = Mathf.Lerp(.23f, .06f + RocketStrokeTravel, Ease(RocketFeedStart, RocketStrokeStart, phase));
+            if (phase >= RocketStrokeStart)
+            {
+                float pressing = Ease(0, .62f, beat);
+                float resetting = Ease(.66f, 1, beat);
+                depth = .06f + RocketStrokeTravel * (1 - pressing + resetting);
+                if (stroke == RocketStrokes - 1)
+                    depth = Mathf.Lerp(depth, RocketCandySeat + RocketCandyDiameter + .02f +
+                        RocketCandyOffset(phase).z, Ease(0, .18f, beat));
+            }
+            if (phase >= RocketStrokeEnd) depth = RocketCandySeat + RocketCandyDiameter + .02f;
+            var contact = RocketMuzzle + new Vector3(side * .04f, -.025f, depth);
+            var target = weapon.position + weapon.rotation * contact * ModelScale(EquipmentKind.RocketLauncher, scale);
+            hand.position = Vector3.Lerp(hand.position, target, reach);
+            hand.rotation = Quaternion.Slerp(hand.rotation, weapon.rotation * Quaternion.Euler(15, side * 15, side * 78), reach);
+            float close = 1 - Ease(0, .62f, beat) + Ease(.66f, 1, beat);
+            float grip = Mathf.Lerp(.4f, .86f, close);
+            hand.skeleton = BlendGrip(hand.skeleton, CandyHandSkeleton.ControllerGrip(supportLeft, grip, .64f), reach);
+            hand.skeletonTracked = true;
+        }
+
+        static void RocketStroke(float phase, out int stroke, out float beat)
+        {
+            float timeline = Mathf.InverseLerp(RocketStrokeStart, RocketStrokeEnd, phase) * RocketStrokes;
+            stroke = Mathf.Min((int)timeline, RocketStrokes - 1);
+            beat = timeline - stroke;
         }
 
         static Vector3 RocketCandyOffset(float phase)
         {
-            float align=Ease(.37f,.60f,phase);
-            float insert=Ease(.60f,.91f,phase);
-            return Vector3.forward*(.292f*(1-insert))+Vector3.down*(.13f*(1-align));
+            if (phase < RocketStrokeStart)
+            {
+                float align = Ease(.13f, RocketFeedStart, phase);
+                return new Vector3(0, -.16f * (1 - align),
+                    RocketFirstTravel - .12f * Ease(RocketFeedStart, RocketStrokeStart, phase));
+            }
+
+            RocketStroke(phase, out int stroke, out float beat);
+            return Vector3.forward * Mathf.Max(0, (RocketStrokes - stroke - Ease(0, .62f, beat)) * RocketStrokeTravel);
         }
 
         static MeshRenderer MakeCandyPart(Transform parent,string name,Mesh mesh,Material material,float z,Vector3 scale)

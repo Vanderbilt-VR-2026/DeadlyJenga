@@ -302,7 +302,7 @@ namespace DeadlyJenga.CandyPlayers
                         EquipmentKind.ChainGun=>new Vector3(0,CandyWeaponVisual.ChainGunBarrelHeight,CandyWeaponVisual.ChainGunMuzzleDepth),
                         EquipmentKind.Chainsaw when state.shotgun=>new Vector3(0,0,.78f),
                         EquipmentKind.NeedleDrill=>new Vector3(0,.145f,.693f),
-                        EquipmentKind.CompactSidearm=>new Vector3(0,.145f,.517f),
+                        EquipmentKind.CompactSidearm=>new Vector3(0,.145f,.653f),
                         EquipmentKind.StockPistol=>CandyWeaponVisual.StockPistolMuzzle,
                         EquipmentKind.DualUzi=>new Vector3(0,.12f,.51f),
                         EquipmentKind.WristLaser=>CandyWeaponVisual.WristLaserMuzzle,

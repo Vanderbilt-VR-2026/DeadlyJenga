@@ -19,6 +19,10 @@ Material:
         m_Texture: {fileID: 2800000, guid: a65eaa15188c4e3eb5d6737e13f5454b, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _Cleavage:
+        m_Texture: {fileID: 2800000, guid: c4a362e798614554887dfb5c3840d56a, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats: []
     m_Colors: []

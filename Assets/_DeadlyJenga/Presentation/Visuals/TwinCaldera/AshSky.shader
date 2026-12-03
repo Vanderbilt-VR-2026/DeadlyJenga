@@ -3,6 +3,7 @@ Shader "DeadlyJenga/Caldera/AshSky"
     Properties
     {
         [NoScaleOffset] _SkyPanorama("Volcanic ash panorama", 2D) = "gray" {}
+        [NoScaleOffset] _RidgeAtlas("Far volcanic skyline", 2D) = "black" {}
     }
     SubShader
     {
@@ -20,6 +21,7 @@ Shader "DeadlyJenga/Caldera/AshSky"
             #include "CalderaNoise.cginc"
 
             sampler2D _SkyPanorama;
+            sampler2D _RidgeAtlas;
 
             struct SkyData
             {
@@ -55,7 +57,17 @@ Shader "DeadlyJenga/Caldera/AshSky"
                         float2(dx.x,0),float2(dy.x,0)).rgb;
                     sky = lerp(sky,horizon,calderaHorizonBlend(d.y));
                 }
-                return half4(sky*calderaSkyTint(d.y),1);
+                sky *= calderaSkyTint(d.y);
+                float2 ridgeDx = float2(dx.x,ddx(d.y)*3.074);
+                float2 ridgeDy = float2(dy.x,ddy(d.y)*3.074);
+                if (d.y > -.012 && d.y < .15)
+                {
+                    float elevation = saturate((d.y+.012)/.162);
+                    float2 ridgeUV = float2(uv.x,.501+elevation*.498);
+                    float4 ridge = tex2Dgrad(_RidgeAtlas,ridgeUV,ridgeDx,ridgeDy);
+                    sky = lerp(sky,ridge.rgb*float3(.43,.33,.43),ridge.a*.83);
+                }
+                return half4(sky,1);
             }
             ENDCG
         }

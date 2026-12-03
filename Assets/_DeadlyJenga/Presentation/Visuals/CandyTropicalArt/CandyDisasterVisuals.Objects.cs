@@ -20,8 +20,8 @@ namespace DeadlyJenga.CandyArt
         Texture3D stormNoise;
         Mesh rock,quad;Material stone,chipMaterial,smoke,flame,dust,storm,stormMist,stormRibbon,stormFlash,acid,gravityBubble;
         readonly List<Matrix4x4> windPuffs=new List<Matrix4x4>(112);
-        const int AcidStreakLimit=960,MobileAcidStreakLimit=640;
-        readonly List<Matrix4x4> acidStreaks=new List<Matrix4x4>(AcidStreakLimit);
+        const int RainStreakLimit = 3069, MobileRainStreakLimit = 2046;
+        readonly List<Matrix4x4> acidStreaks = new(RainStreakLimit);
         IDisasterState drawingSource;
         readonly List<Matrix4x4> candyChips=new List<Matrix4x4>(384);
         Mesh shard; Material shardMaterial;
@@ -464,19 +464,25 @@ namespace DeadlyJenga.CandyArt
         }
         void Rain(DisasterFrame f)
         {
-            if(f.values==null||f.values.Length<2)return;
-            var skin=CurrentRainSkin();
-            rainMaterial=RainDropMaterial(skin);
-            int limit=Application.isMobilePlatform?MobileAcidStreakLimit:AcidStreakLimit;
-            int count=Mathf.Min(limit-acidStreaks.Count,Mathf.RoundToInt(f.values[1]*3.5f));
-            for(int i=0;i<count;i++)
+            if (f.values == null || f.values.Length < 2) return;
+            var skin = CurrentRainSkin();
+            rainMaterial = RainDropMaterial(skin);
+            bool mobile = Application.isMobilePlatform;
+            int limit = mobile ? MobileRainStreakLimit : RainStreakLimit;
+            // Falling streaks have a separate visual budget from the landing probes.
+            int count = Mathf.Min(limit - acidStreaks.Count, Mathf.RoundToInt(f.values[1] * (mobile ? 10f : 15f)));
+            float fall = Time.time * .45f;
+            var rotation = billboard * Quaternion.Euler(0, 0, -7);
+            for (int i = 0; i < count; i++)
             {
-                float h=Mathf.Repeat(Hash(i+300)-Time.time*.45f,1);
-                var position=f.center+new Vector3((Hash(i)-.5f)*f.size.x,(h-.4f)*(f.size.y+30),(Hash(i+800)-.5f)*f.size.z);
-                RainDropShape(skin,Hash(i+33),out float width,out float length);
-                Puff(acidStreaks,position,width,length,-7);
+                int seed = i * 4;
+                float h = Mathf.Repeat(Hash(seed + 1) - fall, 1);
+                var position = f.center + new Vector3((Hash(seed) - .5f) * f.size.x,
+                    (h - .4f) * (f.size.y + 30), (Hash(seed + 2) - .5f) * f.size.z);
+                RainDropShape(skin, Hash(seed + 3), out float width, out float length);
+                acidStreaks.Add(Matrix4x4.TRS(position, rotation, new Vector3(width, length, 1)));
             }
-            RainLandings(f,skin);
+            RainLandings(f, skin);
         }
         void ClearObjects(){meteorLooks.Clear();fragments.Clear();landings.Clear();impacts.Clear();lastTornado=null;ReleaseTornadoDepth();}
         void DestroyObjects(){DestroyRainSkins();DestroyRockKit();DestroyMeteorSkins();DestroyImpacts();DestroyMeteorTails();foreach(var m in new[]{stone,chipMaterial,smoke,flame,dust,storm,stormMist,stormRibbon,stormFlash,acid,gravityBubble,tornadoSpray,tornadoFoam,tornadoRemnants})if(m)Destroy(m);if(rock)Destroy(rock);if(quad)Destroy(quad);if(stormNoise)Destroy(stormNoise);if(stormRibbons)Destroy(stormRibbons);}

@@ -15,11 +15,19 @@ namespace DeadlyJenga.CandyPlayers
             float tilt = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0, .18f, phase)) *
                 (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.78f, 1, phase)));
             float side = handLeft ? -1 : 1;
-            if(state.kind==EquipmentKind.RocketLauncher)
+            if (state.kind == EquipmentKind.RocketLauncher)
             {
-                var lowered=pose.position+pose.rotation*new Vector3(-side*.04f,-.10f,.025f)*(tilt*Scale);
-                var turned=pose.rotation*Quaternion.Euler(7*tilt,-57*side*tilt,side*11*tilt);
-                return new Pose(lowered,turned);
+                float stance = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0, 14f / 90, phase)) *
+                    (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(70f / 90, 84f / 90, phase)));
+                var yaw = Quaternion.Euler(0, pose.rotation.eulerAngles.y, 0);
+                var forward = yaw * Vector3.forward;
+                var direction = (Vector3.up + yaw * new Vector3(side * .13f, 0, .30f)).normalized;
+                var upright = Quaternion.LookRotation(direction, forward);
+                var basePoint = motor.transform.position + yaw * new Vector3(side * .25f, .055f, .57f) * Scale;
+                float modelScale = CandyWeaponVisual.ModelScale(EquipmentKind.RocketLauncher, Scale);
+                var planted = basePoint - upright * new Vector3(0, .205f, -.34f) * modelScale;
+                return new Pose(Vector3.Lerp(pose.position, planted, stance),
+                    Quaternion.Slerp(pose.rotation, upright, stance));
             }
             return new Pose(pose.position, pose.rotation * Quaternion.Euler(17 * tilt, 0, side * 23 * tilt));
         }

@@ -24,7 +24,7 @@ namespace DeadlyJenga.CandyAudio
         sealed class Voice
         {
             public AudioSource source;public AudioLowPassFilter filter;public CandyAudioCue cue;
-            public Transform follow;public bool looping,reserved;public float gain,target,requestedAt,muffling,lastFilter;public int owner;
+            public Transform follow;public bool looping,reserved;public float gain,target,requestedAt,muffling,lastFilter;public int owner,requestedFrame;
         }
         readonly Dictionary<CandySound,CandyAudioCue> cues=new Dictionary<CandySound,CandyAudioCue>();
         readonly Dictionary<CandySound,int> previousClip=new Dictionary<CandySound,int>();
@@ -155,7 +155,7 @@ namespace DeadlyJenga.CandyAudio
             if(FindCue(sound,out var cue))LoopCue(cue,owner,intensity,local,pitch,muffling);
         }
         // Same as Loop, for cues built at runtime (such as the approved weapon suite).
-        public void LoopCue(CandyAudioCue cue,Transform owner,float intensity,bool local=false,float pitch=1,float muffling=0)
+        public void LoopCue(CandyAudioCue cue,Transform owner,float intensity,bool local=false,float pitch=1,float muffling=0,bool startAtBeginning=false)
         {
             if(cue!=null&&cues.TryGetValue(cue.sound,out var authored))cue=authored;
             if(!bank||!owner||intensity<.005f||cue==null||!cue.enabled||cue.variants==null||cue.variants.Length==0||!Audible(cue,owner.position,local))return;
@@ -172,7 +172,15 @@ namespace DeadlyJenga.CandyAudio
                     if(v.source.isPlaying&&v.gain>.02f){v.target=0;v.requestedAt=Time.unscaledTime;return;}
                     v.source.Stop();v.cue=null;
                 }
-                foreach(var v in voices)if(v.looping&&v.reserved==local&&!v.source.isPlaying){selected=v;break;}
+                if (IsMatchMusic(sound))
+                    foreach (var v in voices)
+                        if (v.looping && v.owner == id && v.cue != null && IsMatchMusic(v.cue.sound))
+                        {
+                            selected = v;
+                            break;
+                        }
+                if (selected == null)
+                    foreach(var v in voices)if(v.looping&&v.reserved==local&&!v.source.isPlaying){selected=v;break;}
                 if(selected==null)
                 {
                     // Contact friction is more informative than another distant
@@ -182,14 +190,18 @@ namespace DeadlyJenga.CandyAudio
                     if(selected==null)return;
                 }
                 if(!Prepare(selected,cue,owner.position,local,pitch))return;
-                selected.owner=id;selected.follow=owner;selected.gain=0;selected.source.volume=0;selected.source.loop=true;selected.source.time=Random.Range(0,Mathf.Max(0,selected.source.clip.length-.05f));selected.source.Play();
+                selected.owner=id;selected.follow=owner;selected.gain=0;selected.source.volume=0;selected.source.loop=true;
+                bool mapScore = startAtBeginning || sound == CandySound.GingerbreadMusic || sound == CandySound.LastLightOverTheBasin || sound == CandySound.WaterparkMusic;
+                selected.source.time = mapScore ? 0 : Random.Range(0, Mathf.Max(0, selected.source.clip.length - .05f));
+                selected.source.Play();
 #if UNITY_EDITOR
                 SoundPlayed?.Invoke(cue.sound,selected.source.clip);
 #endif
             }
-            selected.target=Mathf.Clamp01(intensity);selected.requestedAt=Time.unscaledTime;
+            selected.target=Mathf.Clamp01(intensity);selected.requestedAt=Time.unscaledTime;selected.requestedFrame=Time.frameCount;
             selected.source.pitch=Mathf.Clamp(pitch,.65f,1.5f);selected.muffling=Mathf.Clamp01(muffling);
         }
+        static bool IsMatchMusic(CandySound sound) => sound == CandySound.Music || sound == CandySound.WaterparkMusic;
         internal void MakeRoomForFeedback()=>duckUntil=Time.unscaledTime+.22f;
 
         float Importance(float gain,CandyAudioCue cue,int priority)
@@ -223,11 +235,11 @@ namespace DeadlyJenga.CandyAudio
                 // Stop can reach the audio thread after this frame; a released
                 // voice must not be mixed using the cue that was just cleared.
                 if(voice.cue==null){if(voice.source.isPlaying)voice.source.Stop();continue;}
-                if((CandyHomeMusic.Active||CandyLobbyMusic.Active)&&voice.cue.sound==CandySound.Music){voice.source.Stop();voice.cue=null;continue;}
+                if((CandyHomeMusic.Active||CandyLobbyMusic.Active)&&voice.cue.bus==CandyBus.Music){voice.source.Stop();voice.cue=null;continue;}
                 if(!voice.source.isPlaying)continue;
                 if(voice.looping)
                 {
-                    if(!voice.follow||!voice.follow.gameObject.activeInHierarchy||Time.unscaledTime-voice.requestedAt>.25f)voice.target=0;
+                    if(!voice.follow||!voice.follow.gameObject.activeInHierarchy||(Time.frameCount - voice.requestedFrame > 1 && Time.unscaledTime-voice.requestedAt>.25f))voice.target=0;
                     if(voice.follow&&voice.source.spatialBlend>.5f)voice.source.transform.position=voice.follow.position;
                     voice.gain=Mathf.MoveTowards(voice.gain,voice.target,Time.unscaledDeltaTime*2);
                     if(voice.target==0&&voice.gain<.001f){voice.source.Stop();voice.cue=null;continue;}

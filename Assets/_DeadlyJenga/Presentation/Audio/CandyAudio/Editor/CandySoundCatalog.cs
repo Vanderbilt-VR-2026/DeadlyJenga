@@ -40,13 +40,67 @@ namespace DeadlyJenga.CandyAudio.Editor
                 entries.Add(new CandySoundEntry { id = id, title = Label(id.ToString()), category = Category(id),
                     trigger = Describe(id), symbol = "CandySound." + id, fallback = () => CandyAudioDefaults.Find(captured) });
             }
+            foreach (var cue in EgyptianCowboySoundscape.CreateCues().Append(EgyptianCowboySoundscape.CreateScore()))
+                entries.Add(new CandySoundEntry { id = cue.sound, title = cue.displayName, category = cue.category,
+                    trigger = cue.triggerNotes, symbol = "EgyptianCowboySoundscape", fallback = () => cue });
             AddDirect(entries, CandyDirectAudio.Home, "Home menu / Shorebreak", "Music / Menus", "CandyHomeMusic",
                 "Loops while the home screen is active; stops when the home screen closes.", "CandyMenuMusic/Shorebreak-Home");
             AddDirect(entries, CandyDirectAudio.Lobby, "Lobby / Ready Set Splash", "Music / Menus", "CandyLobbyMusic",
                 "Loops while the local player is present in the lobby. Pauses when the player leaves for the match.", "CandyMenuMusic/ReadySetSplash-Lobby");
             AddDirect(entries, CandyDirectAudio.Gulls, "Marina gull calls", "Map ambience / Marina", "MarinaGullAmbience",
-                "Marina-only calls from four positions. First call after 5 seconds, then roughly every 13–21 seconds while the local player is in the lobby.", "CandyAudio/MarinaGullCalls");
+                "Marina-only calls from four positions. First call after 5 seconds, then roughly every 13–21 seconds while the local player is in the lobby.", "CandyAudio/MarinaGullCalls", CandyBus.Ambience, false);
+            entries.Add(new CandySoundEntry {
+                id = CandyDirectAudio.BlackwaterCall, direct = true, title = "Spinosaurus territorial call",
+                category = "Map ambience / Extinction Event", symbol = "FossilBasinSwimmer.SamplePose",
+                trigger = "From the muzzle as the swimming animal rears and opens its jaw, once per patrol.",
+                fallback = () => new CandyAudioCue { sound = CandyDirectAudio.BlackwaterCall, bus = CandyBus.Ambience,
+                    volume = 1, pitch = Vector2.one, variants = new[] { AssetDatabase.LoadAssetAtPath<AudioClip>(
+                        AssetDatabase.GUIDToAssetPath("97ea9652c205411b93fc8ed3cb13280a")) } }
+            });
 
+            AddDirect(entries, CandyDirectAudio.EstuarineAir, "Dusk canopy and birdsong", "Map ambience / Extinction Event",
+                "ExtinctionSoundscape.Update", "Palm rustle, soft coos and short canopy whistles above the shore.", "CandyAudio/Extinction/Dusk air", CandyBus.Ambience, true);
+            AddDirect(entries, CandyDirectAudio.TarShore, "Tar at the footings", "Map ambience / Extinction Event",
+                "ExtinctionSoundscape.Update", "Gentle overlapping laps and droplets at the three low shore stations.", "CandyAudio/Extinction/Tar shore", CandyBus.Ambience, true);
+            AddDirect(entries, CandyDirectAudio.IslandCalls, "Offshore answering calls", "Map ambience / Extinction Event",
+                "ExtinctionSoundscape.Update", "Hollow low calls and a high answering whistle rotate between the three Jurassic islands.", "CandyAudio/Extinction/Island antiphony", CandyBus.Ambience, false);
+            AddDirect(entries, CandyDirectAudio.BlackwaterEntry, "Spinosaurus water entry", "Map ambience / Extinction Event",
+                "ExtinctionSoundscape.WaterEntry", "The snout or chest enters the water at speed.", "CandyAudio/Extinction/Blackwater entry", CandyBus.Ambience, false);
+
+            AddDirect(entries, CandyDirectAudio.SpinoSnort, "Spino surfacing snort", "Map ambience / Extinction Event",
+                "FossilBasinSwimmer.SamplePose", "Muzzle clears the surface.", "CandyAudio/Extinction/Spino surfacing snort", CandyBus.Ambience, false);
+            AddDirect(entries, CandyDirectAudio.SpinoRake, "Spino claw rake", "Map ambience / Extinction Event",
+                "FossilBasinSwimmer.SamplePose", "A claw strokes through the surface.", "CandyAudio/Extinction/Spino claw rake", CandyBus.Ambience, false);
+            AddDirect(entries, CandyDirectAudio.SpinoWake, "Spino sail wake", "Map ambience / Extinction Event",
+                "FossilBasinSwimmer.SamplePose", "Quiet wake during fin-only swimming.", "CandyAudio/Extinction/Spino sail wake", CandyBus.Ambience, true);
+            AddDirect(entries, CandyDirectAudio.SpinoLaunch, "Spino breach launch", "Map ambience / Extinction Event",
+                "FossilBasinSwimmer.SamplePose", "Underwater thrust before the breach.", "CandyAudio/Extinction/Spino breach launch", CandyBus.Ambience, false);
+
+            entries.Add(new CandySoundEntry { id = CandySignatureSounds.Id("ice-castle/FrostRace"),
+                title = "Frost Race (full score)", category = "Maps / Ice Castle", symbol = "CandyAudioWorld.Update",
+                trigger = "Starts at the opening in an Ice Castle match and repeats on the Music bus.",
+                fallback = () => IceCastleAmbience.Score });
+            string[] polarTitles = { "Floe coast", "Blue grotto", "Palace glass" };
+            string[] polarTriggers = { "Wind and surf recede under cover and carry further near the two water channels.",
+                "Retired grotto audition. Manual preview only.", "Retired palace audition. Manual preview only." };
+            for (int i = 0; i < IceCastleAmbience.Layers.Length; i++)
+            {
+                int layer = i;
+                entries.Add(new CandySoundEntry { id = CandySignatureSounds.Id("ice-castle/" + IceCastleAmbience.Layers[i]),
+                    title = polarTitles[i], category = "Maps / Ice Castle", symbol = "IceCastleAmbience.Mix",
+                    trigger = polarTriggers[i], fallback = () => IceCastleAmbience.Describe(layer) });
+            }
+            string[] actionTitles = { "Brig canvas fills", "Brig rigging takes load", "Frosted stair step", "Coastal slab enters water" };
+            string[] actionTriggers = { "Periodic local gust at the imported sail.", "Rigging strains shortly after a sail gust.",
+                "Grounded stride on an imported stair step or frosted tread.", "A falling glacier slab crosses the waterline." };
+            foreach (IceCastleAmbience.Action action in Enum.GetValues(typeof(IceCastleAmbience.Action)))
+            {
+                var cue = IceCastleAmbience.DescribeAction(action);
+                entries.Add(new CandySoundEntry { id = cue.sound, title = actionTitles[(int)action], category = "Maps / Ice Castle",
+                    symbol = action == IceCastleAmbience.Action.Stair ? "CandyPlayerAudio.LateUpdate" :
+                        action == IceCastleAmbience.Action.Slab ? "CandyAudioWorld.Splash" : "CandyAudioWorld.ShipSounds",
+                    trigger = actionTriggers[(int)action], fallback = () => cue });
+            }
             foreach (EquipmentKind kind in Enum.GetValues(typeof(EquipmentKind)))
             {
                 if (kind <= EquipmentKind.PoweredArmor || kind == EquipmentKind.FlyingHand) continue;
@@ -166,11 +220,11 @@ namespace DeadlyJenga.CandyAudio.Editor
             Add("stamina", "empty", "The local survivor reaches stamina exhaustion.", "CandyPlayerAudio.ObserveStamina");
         }
 
-        static void AddDirect(List<CandySoundEntry> entries, CandySound id, string title, string category, string symbol, string trigger, string resource)
+        static void AddDirect(List<CandySoundEntry> entries, CandySound id, string title, string category, string symbol, string trigger, string resource, CandyBus bus = CandyBus.Music, bool loop = true)
         {
             entries.Add(new CandySoundEntry { id = id, title = title, category = category, symbol = symbol, direct = true, trigger = trigger,
                 fallback = () => new CandyAudioCue { sound = id, variants = new[] { Resources.Load<AudioClip>(resource) }, volume = 1,
-                    pitch = Vector2.one, bus = id == CandyDirectAudio.Gulls ? CandyBus.Ambience : CandyBus.Music, loop = id != CandyDirectAudio.Gulls } });
+                    pitch = Vector2.one, bus = bus, loop = loop } });
         }
         static void AddWeapon(List<CandySoundEntry> entries, EquipmentKind kind, EquipmentAction action, bool wide)
         {
@@ -184,6 +238,7 @@ namespace DeadlyJenga.CandyAudio.Editor
 
         static string Category(CandySound sound)
         {
+            if (sound == CandySound.LastLightOverTheBasin) return "Music / Extinction Event";
             string s = sound.ToString();
             if (s.StartsWith("Kraken")) return "Disasters / Kraken";
             if (s.StartsWith("Wave") || s == "PuddleDrain") return "Disasters / Tsunami";
@@ -209,8 +264,11 @@ namespace DeadlyJenga.CandyAudio.Editor
             if (s.StartsWith("Footstep") || s.StartsWith("Land") || s == "Jump" || s == "FallWind" || s == "PlayerSplash") return "Player / Movement";
             if (s.StartsWith("Player") || s.StartsWith("Health") || s.Contains("Death")) return "Player / Health and death";
             if (s.StartsWith("Beam") || s.StartsWith("Spawn") || s.StartsWith("Respawn") || s == "LobbyLaunch") return "Player / Travel and spawning";
+            if (s.StartsWith("Ginger") && sound != CandySound.GingerbreadMusic) return "Map ambience / Gingerbread Kingdom";
+            if (sound == CandySound.WaterparkMusic) return "Music / Match";
+            if (s.StartsWith("Waterpark")) return "Map ambience / Waterpark";
             if (s == "BeachWind" || s == "Surf") return "Map ambience / Ocean";
-            if (s == "Music") return "Music / Match";
+            if (s == "Music" || sound == CandySound.GingerbreadMusic) return "Music / Match";
             if (s == "UiClick" || s.StartsWith("Score") || s.StartsWith("Point") || s == "RoundResults" || s == "ClaimWin") return "UI / Menus and results";
             return "Player / Emotes";
         }
@@ -240,8 +298,27 @@ namespace DeadlyJenga.CandyAudio.Editor
                 CandySound.GripWarning => "Legacy grip-warning cue, also used by hand-look audio styling. Current player stamina warnings use Stamina Low/Empty/Usable; see linked callers.",
                 CandySound.HandFlight => "Giant hand movement speed exceeds 0.5 m/s; loop gain and pitch increase with speed.",
                 CandySound.BeachWind => "Ambient loop follows the listener. Height and exposure increase wind; shelter reduces and muffles it.",
+                CandySound.WaterparkFlumeRun => "Supplied open slide panels carry a bright running stream. Dry panels fall silent.",
+                CandySound.WaterparkDeckStep => "Grounded Waterpark footsteps slap against the wet deck.",
+                CandySound.WaterparkStairStep => "A grounded step on a sloping Waterpark route sounds hollow underfoot.",
+                CandySound.WaterparkCoast => "Low shore surf with distant gulls and a whistle recedes with elevation.",
+                CandySound.WaterparkCut => "The first new water breach cracks open at its spilling edge.",
+                CandySound.WaterparkMusic => "Typhoon Ride plays from the opening and loops during Waterpark matches.",
+                CandySound.WaterparkTipBell => "Three bell strokes and a wooden groan sound as the summit bucket begins to tip.",
+                CandySound.WaterparkLatch => "A hollow latch catches when the bucket swings back upright.",
+                CandySound.WaterparkWheelStop => "The wheel inlet loses supply and its ratchet chatters to a stop.",
+                CandySound.WaterparkBreach => "Falling water hisses at the nearest active spill landing after a slide or river cut.",
+                CandySound.WaterparkRiver => "Follows the nearest visibly wet lazy-river panel and recedes as the river drains.",
+                CandySound.WaterparkWheel => "The lower wheel inlet and tipping pails modulate the paddle wash while supplied.",
+                CandySound.WaterparkBucket => "A broad sheet of water roars during the summit bucket dump and fades as the flow stops.",
                 CandySound.Surf => "Ambient ocean loop follows the listener, becoming quieter with height and muffled under shelter.",
-                CandySound.Music => "Match music loop while world music is enabled and neither dedicated home nor lobby music is active. Mix follows tension.",
+                CandySound.GingerPineWind => "Outdoor wind softens and muffles below cover.",
+                CandySound.GingerTavernHearth => "Spatial hearth and pub interior behind the tavern door.",
+                CandySound.GingerClockToll => "An occasional distant toll at the physical clock bell.",
+                CandySound.GingerEaveSlip => "Occasional powder slips from a nearby roof.",
+                CandySound.GingerbreadMusic => "CandyAudioWorld plays Snowfall Over the Gables from its opening and loops during Gingerbread Kingdom matches.",
+                CandySound.LastLightOverTheBasin => "Fire in the Sky plays from its opening and loops alongside the island soundscape while match music is enabled.",
+                CandySound.Music => "Default match music when world music is enabled and no dedicated map, home or lobby score is active. Mix follows tension.",
                 CandySound.BlockTap => "Block collision strength is at most 0.24; a small contact accent is selected.",
                 CandySound.BlockHit => "Block collision strength is above 0.24 and at most 0.72; the medium impact is selected.",
                 CandySound.BlockSmash => "Block collision strength exceeds 0.72, or presentation reports a block-break accent. Voice limits prevent every debris impact from overlapping.",
@@ -277,17 +354,30 @@ namespace DeadlyJenga.CandyAudio.Editor
                 CandySound.FrostBlockImpact => "Heavy block collision above 0.72 normalized impact strength during Icey. Plays at the contact.",
                 CandySound.FrostSkid => "Local grounded survivor slows while still moving during Icey. Suppressed while climbing, vaulting, or input is paused.",
                 CandySound.FrostThaw => "Plays once when active Icey disappears in the same session.",
-                CandySound.LowGravityHum => "Low-gravity disaster ambience while AntiGravity is active.",
-                CandySound.PowerDown => "PowerOutage begins.", CandySound.PowerUp => "PowerOutage ends.",
-                CandySound.OutageHum => "Low electrical bed during PowerOutage.",
+                CandySound.LowGravityWarning => "Plays once when the Anti-Gravity warning countdown is announced.",
+                CandySound.LowGravityOnset => "The field switches on when the hazard starts reducing gravity.",
+                CandySound.LowGravityHum => "Pulsing field loop while Anti-Gravity reduces gravity. Level follows gravity reduction and listener proximity.",
+                CandySound.LowGravityBlockLift => "A nearby loose block begins rising faster than 0.8 m/s during the field.",
+                CandySound.LowGravityJump => "A survivor jumps within the low-gravity area.",
+                CandySound.LowGravityBlockPass => "An unsupported drifting block is approaching and predicted to pass within 5 m of the listener.",
+                CandySound.LowGravityBlockBump => "Two blocks collide while at least one was observed drifting in the field.",
+                CandySound.LowGravityRestore => "The last active low-gravity field in the current session ends.",
+                CandySound.LowGravityLanding => "A survivor or block that was airborne during the field makes a hard landing within three seconds of normal gravity returning.",
+                CandySound.OutageWarning => "Electrical stutter when the Power Outage countdown is announced.",
+                CandySound.PowerDown => "Breaker snap and discharge when the blackout begins.",
+                CandySound.OutageHum => "Pulsing electrical bed during Power Outage.",
+                CandySound.OutageFailedRestart => "A failed electrical restart after four seconds of blackout and then at ten-second intervals if the outage continues.",
+                CandySound.OutageNeon => "Plays at the nearest selected neon block when the listener approaches within four metres.",
+                CandySound.PowerUp => "Relay and motor restart when the blackout ends and normal lighting returns.",
                 CandySound.MeteorFlyby => "Approaching meteor, with gain and pitch driven by distance.",
                 CandySound.MeteorImpact => "MeteorLandContact is reported.", CandySound.MeteorWaterImpact => "MeteorWaterContact is reported.",
                 CandySound.PlanetApproach => "Approaching planet-killer hazard, scaled by distance.",
                 CandySound.PlanetImpact => "PlanetLandContact or PlanetWaterContact is reported.",
-                CandySound.VampireSizzle => "Listener becomes exposed to sun during Vampire.", CandySound.VampireShade => "Listener reaches shade during Vampire.",
+                CandySound.VampireSizzle => "Loop while the living local survivor is in direct sunlight during Vampire.",
+                CandySound.VampireShade => "One-shot when the exposed local survivor moves into the shade cast by blocks during Vampire.",
                 CandySound.RewindStart => "Rewind state changes from inactive to active.", CandySound.RewindBed => "Loop while rewind is active.",
                 CandySound.RewindRelease => "Rewind finishes in the same session.",
-                CandySound.DisasterWarningTone => "Accepted upcoming disaster warning; see the countdown/announcement gate in CandyFeedback.DisasterMix.",
+                CandySound.DisasterWarningTone => "Plays once when the local incoming disaster card opens or switches to a new warning. Countdown refreshes are silent.",
                 CandySound.WaveRoar => "Nearby tsunami body roar, scaled by wave proximity.",
                 CandySound.WaveDrawback => "Once per tsunami when its warning starts: the sea draining off the island.",
                 CandySound.WaveCrest => "Loop at the crest while the wave is close to the listener.",

@@ -14,8 +14,8 @@ namespace DeadlyJenga.CastlePrototype
 
         IEnumerator CheckJunctionPeer(SphinxJunctionMap map, CastlePlaySession session, bool host)
         {
-            var shoe = map.Blocks.Single(b => b.name == "Timber trestle bent 10");
-            var span = map.Blocks.Single(b => b.name == "Railway span 10");
+            var shoe = map.Blocks.Single(b => b.name == "Timber trestle bent 14");
+            var span = map.Blocks.Single(b => b.name == "Railway span 14");
             var engine = map.Blocks.Single(b => b.name == "Copper Canyon locomotive");
             var grab = shoe.GetComponent<IGrabbable>();
             Require(shoe.isKinematic != host && engine.isKinematic, "World authority and rail drive have the expected owners");

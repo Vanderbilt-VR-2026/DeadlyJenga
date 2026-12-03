@@ -1,0 +1,23 @@
+fileFormatVersion: 2
+guid: 47451233b79f4ac692ccf6097048c291
+AudioImporter:
+  externalObjects: {}
+  serializedVersion: 7
+  defaultSettings:
+    serializedVersion: 2
+    loadType: 1
+    sampleRateSetting: 0
+    sampleRateOverride: 44100
+    compressionFormat: 1
+    quality: 0.6
+    conversionMode: 0
+  platformSettingOverrides: {}
+  forceToMono: 0
+  normalize: 0
+  preloadAudioData: 1
+  loadInBackground: 1
+  ambisonic: 0
+  3D: 1
+  userData: Approved Ice Castle audition coastal-slab-water-entry
+  assetBundleName:
+  assetBundleVariant:
