@@ -448,6 +448,35 @@ namespace DeadlyJenga.DevTools.Editor
 
         static int Awake(CastleGenerator map) => map.Bodies.Count(b => b && !b.isKinematic && !b.IsSleeping());
 
+        static IEnumerator LogNaturalRestMotion(CastleGenerator map)
+        {
+            var originals = map.Bodies.Select((body, index) => (body, index))
+                .Where(member => member.body && !member.body.isKinematic).ToArray();
+            var before = originals.Select(member => member.body.position).ToArray();
+            float water = Services.World.WaterHeight(map.transform.position);
+            for (int sample = 1; sample <= 3; sample++)
+            {
+                yield return Wait(1);
+                var motion = new List<(int index, float distance, float speed, bool nearWater)>();
+                for (int i = 0; i < originals.Length; i++)
+                {
+                    var (body, index) = originals[i];
+                    if (!body || !body.gameObject.activeInHierarchy || body.isKinematic) continue;
+                    var collider = body.GetComponent<Collider>();
+                    motion.Add((index, Vector3.Distance(before[i], body.position), body.linearVelocity.magnitude,
+                        collider && collider.bounds.min.y <= water + .05f));
+                    before[i] = body.position;
+                }
+                var moving = motion.Where(member => member.distance >= .005f).ToArray();
+                Line($"REST natural sample {sample}: eligible={motion.Count} awake={Awake(map)} " +
+                    $"moved >=5 mm={moving.Length}, near water={moving.Count(member => member.nearWater)} " +
+                    $"moved >=20 mm={moving.Count(member => member.distance >= .02f)}");
+                foreach (var member in moving.OrderByDescending(member => member.distance).Take(8))
+                    Line($"  {ShrineCityLayout.BodyId(member.index)} delta={member.distance:F4}m " +
+                        $"speed={member.speed:F4}m/s nearWater={member.nearWater}");
+            }
+        }
+
         // Direct timing without profiler markers: run physics steps by hand and time each one with a stopwatch.
         static void PhysicsStepProbe(int steps)
         {
@@ -655,6 +684,7 @@ namespace DeadlyJenga.DevTools.Editor
             Line($"SLEEP after the 20 s stand: awake={Awake(map)} of {map.Bodies.Count(b => b && !b.isKinematic)} dynamic");
             var restTracker = map.GetComponentInChildren<ShrineCityJoints>();
             if (restTracker) { Line($"REST joints broken during the stand: {restTracker.BreakLog.Count}; calibrated at t={restTracker.CalibratedAt:F1}s; town slept at t={restTracker.SleptAt:F1}s (-1 = never; still moving at the last check: {restTracker.StillMoving})"); foreach (var b in restTracker.BreakLog) Line("  rest broke " + b); }
+            if (part == "wake") yield return LogNaturalRestMotion(map);
             yield return WakeProbe(map, part == "wake");
             PhysicsStepProbe(25);
             if (parked) parked.SetActive(true);
