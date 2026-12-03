@@ -46,6 +46,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunCompetitiveCargo1() => StartCompetitive("castle", 0);
         public static void RunCompetitiveCargo2() => StartCompetitive("castle", 4);
+        public static void RunCargoHillFooting() => Start("castle:hill:hill-footing");
         public static void RunCompetitivePileup1() => StartCompetitive("block-spires", 0);
         public static void RunCompetitivePileup2() => StartCompetitive("block-spires", 4);
         public static void RunCompetitiveCircuit1() => StartCompetitive("tidal-circuit", 0);
@@ -266,8 +267,11 @@ namespace DeadlyJenga.DevTools.Editor
                             "Original root and compound child shapes resolve the same dynamic climb and impact owner");
                     }
                 }
-                if (mode == "hill")
-                    Check(bounds.Contains(session.Modes.Frame.hill), "King of the Hill objective is within the live arena");
+                if (scope == "hill-footing")
+                    yield return CheckHillFooting(session.Modes, player, bounds);
+                else if (mode == "hill")
+                    Check(bounds.Contains(session.Modes.Frame.hill),
+                        $"King of the Hill objective is within the live arena ({session.Modes.Frame.hill:F3}, arena {bounds.min:F3} to {bounds.max:F3})");
                 bool warned = false, triggered = false;
                 deadline = Time.realtimeSinceStartup + 90;
                 while (session.Modes.Frame.phase != RoundPhase.Results && Time.realtimeSinceStartup < deadline)
@@ -345,6 +349,30 @@ namespace DeadlyJenga.DevTools.Editor
             while (!(IslandLobby.Current && Services.Session is IslandLobby) && Time.realtimeSinceStartup < deadline)
                 yield return null;
             Check(IslandLobby.Current && Services.Session is IslandLobby, "match returns through the real lobby flow");
+        }
+
+        static IEnumerator CheckHillFooting(MatchModeRuntime modes, CastleSurvivor player, Bounds bounds)
+        {
+            var hill = modes.Frame.hill;
+            Note($"Hill center={hill:F3}, arena={bounds.min:F3} to {bounds.max:F3}, radius={modes.Rules.hillRadius:F2}");
+            var nearest = bounds.ClosestPoint(hill);
+            Check(Mathf.Abs(hill.x - nearest.x) < .01f && Mathf.Abs(hill.z - nearest.z) < .01f,
+                "Hill is within the arena footprint");
+            int supports = (1 << Layers.Block) | (1 << Layers.Surface) | 1;
+            if (!Check(Physics.Raycast(hill + Vector3.up * .20f, Vector3.down, out var footing, .70f,
+                       supports, QueryTriggerInteraction.Ignore) && footing.normal.y >= .65f,
+                    "Hill has a walkable physical support under its marker")) yield break;
+            Note($"Hill support={footing.collider.name}, supportY={footing.point.y:F3}, marker clearance={hill.y - footing.point.y:F3}m");
+            string actor = modes.LocalActorId;
+            float HillSeconds() => modes.Frame.players.FirstOrDefault(frame => frame.id == actor)?.hillSeconds ?? 0f;
+            float before = HillSeconds();
+            player.Teleport(footing.point + Vector3.up * .15f, Quaternion.identity);
+            float stop = Time.realtimeSinceStartup + 15;
+            while (modes.Frame.phase == RoundPhase.Playing && Time.realtimeSinceStartup < stop &&
+                   (!player.Grounded || HillSeconds() - before < .5f)) yield return null;
+            Check(player.Grounded && player.Alive && Vector3.Distance(player.FootPosition, hill) <= modes.Rules.hillRadius,
+                $"Real survivor grounds inside the Hill at {player.FootPosition:F3}");
+            Check(HillSeconds() - before >= .5f, $"Live Hill score increments after grounded arrival ({before:F2}s to {HillSeconds():F2}s)");
         }
 
         static IEnumerator SampleCastleWithoutCcd(IWorldQuery world)
