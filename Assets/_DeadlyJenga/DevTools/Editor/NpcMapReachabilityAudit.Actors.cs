@@ -284,9 +284,22 @@ namespace DeadlyJenga.DevTools.Editor
             File.WriteAllText(PinnedOutput, "map,originKind,stratum,priorSource,actorSeed,reconstructedSerial,originX,originY,originZ,targetX,targetY,targetZ,expectedSupport,status,reason\n");
         }
 
+        // Reproduce the three foundation routes together, in their original spawn order.
+        static readonly PinnedRoutes WalledCatalogRoutes = new PinnedRoutes(
+            "1687493230a2f1a77f997f22b39e1606a22270a8", "Mode_walled-castle(Clone)/Fixed Foundation",
+            new Vector3(-11, 0, -21),
+            ("near", new Vector3(-19.375f, 0, -11.375f), 20261202, 0, 11.703f),
+            ("middle", new Vector3(-19.375f, 0, 14.625f), 20261203, 0, 21.312f),
+            ("far", new Vector3(9.0417f, 0, 24.375f), 20261204, 0, 29.688f));
+
         static bool TryCurrentPin(string map, out PinnedRoutes routes)
         {
             routes = null;
+            if (map == "mode-walled-castle" && extendedActorOrigin == "actual-local-foot-position" && !SingleLongActorReplay)
+            {
+                routes = WalledCatalogRoutes;
+                return true;
+            }
             return LongActorReplay && PinnedReplays.TryGetValue((map, extendedActorOrigin), out routes);
         }
 
