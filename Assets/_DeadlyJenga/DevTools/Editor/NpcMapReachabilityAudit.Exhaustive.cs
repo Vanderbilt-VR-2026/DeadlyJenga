@@ -26,8 +26,8 @@ namespace DeadlyJenga.DevTools.Editor
         {
             public string sourceCommit, requiredGraph;
             public int offset, count;
-            public bool tikiPier, entirePier, tikiSkybridge;
-            public bool FullWindow => entirePier || tikiSkybridge;
+            public bool tikiPier, entirePier, tikiSkybridge, fossilCamp;
+            public bool FullWindow => entirePier || tikiSkybridge || fossilCamp;
         }
 
         sealed class PinnedHitOrder : IComparer<RaycastHit>
@@ -67,6 +67,13 @@ namespace DeadlyJenga.DevTools.Editor
             RequireBatchEditor();
             var selection = new ExhaustiveSelection { sourceCommit = ReadCheckoutSha(), tikiSkybridge = true };
             Begin(new[] { "mode-tiki-resort" }, true, selection);
+        }
+
+        public static void RunFossilCampCrossingsBatch()
+        {
+            RequireBatchEditor();
+            var selection = new ExhaustiveSelection { sourceCommit = ReadCheckoutSha(), fossilCamp = true };
+            Begin(new[] { "fossil-basin" }, true, selection);
         }
 
         static ExhaustiveSelection ReadExhaustiveSelection(bool tikiPier)
@@ -141,6 +148,8 @@ namespace DeadlyJenga.DevTools.Editor
 
         static bool InExhaustiveScope(Support node)
         {
+            if (exhaustiveSelection?.fossilCamp == true)
+                return node.collider.name.Contains("Open excavation camp deck ", StringComparison.Ordinal);
             if (exhaustiveSelection?.tikiSkybridge == true)
                 return node.collider.name.EndsWith("lookout floor", StringComparison.Ordinal) ||
                     node.collider.name.EndsWith("Skybridge", StringComparison.Ordinal);
@@ -184,7 +193,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void PrepareExhaustiveWindow()
         {
-            string scope = exhaustiveSelection.tikiPier ? "tiki-pier" : exhaustiveSelection.tikiSkybridge ? "tiki-lookouts-and-skybridge" : "map-bounds";
+            string scope = exhaustiveSelection.fossilCamp ? "fossil-excavation-camp" : exhaustiveSelection.tikiPier ? "tiki-pier" : exhaustiveSelection.tikiSkybridge ? "tiki-lookouts-and-skybridge" : "map-bounds";
             if (exhaustiveSelection.tikiPier)
                 Append("EXHAUSTIVE EVIDENCE TikiRuntimeChecks independently capsule-casts the continuous pier; authored deck and landing colliders supply the explicit slice and initial supported anchor.");
             exhaustiveProfile = Digest(FormattableString.Invariant($"scope={scope}|seed={Seed}|grid={countX}x{countZ}|cell={cellX:F6}/{cellZ:F6}|radius={radius:F6}|height={height:F6}|skin={skin:F6}|step={step:F6}|slope={slope:F6}|mask={mask}|linkSampling=resumable|anchorProbeLimit={MaximumImmediateProbeSamples}|arrival={ArrivalRadius:F6}|vertical={VerticalTolerance:F6}"));
@@ -213,8 +222,18 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if (exhaustiveSelection.FullWindow)
             {
-                // Counts come from the archived Tiki geometry survey.
-                if (stands < 20 || Trials.Count - stands < (exhaustiveSelection.tikiSkybridge ? 42 : 56))
+                if (exhaustiveSelection.fossilCamp)
+                {
+                    // Preserve the three-deck survey denominator even if a later layout loses a connection.
+                    bool allThreeDecks = Enumerable.Range(1, 3).All(number => Trials.Any(trial => !trial.checkDirectedEdge &&
+                        Supports[trial.destination].collider.name.EndsWith($"Open excavation camp deck {number}", StringComparison.Ordinal)));
+                    if (!allThreeDecks || stands < 11 || Trials.Count - stands < 26 || stands != scopedSupports)
+                    {
+                        Append("EXHAUSTIVE UNRESOLVED the camp graph lost historical coverage or contains disconnected standing samples.");
+                        SessionState.SetBool(Failed, true);
+                    }
+                }
+                else if (stands < 20 || Trials.Count - stands < (exhaustiveSelection.tikiSkybridge ? 42 : 56))
                     throw new InvalidOperationException("The live Tiki plan lost previously sampled coverage.");
                 exhaustiveSelection.count = Trials.Count;
             }

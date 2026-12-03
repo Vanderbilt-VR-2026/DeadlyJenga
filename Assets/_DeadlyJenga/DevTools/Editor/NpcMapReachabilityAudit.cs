@@ -726,7 +726,14 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 return;
             }
-            if (exhaustiveSelection?.tikiSkybridge == true)
+            if (exhaustiveSelection?.fossilCamp == true)
+            {
+                var deck = Supports.Where(node => node.collider.name.EndsWith("Open excavation camp deck 3", StringComparison.Ordinal))
+                    .OrderBy(node => (node.feet - node.collider.bounds.center).sqrMagnitude).FirstOrDefault();
+                if (deck == null) throw new InvalidOperationException("No standing sample on excavation camp deck 3.");
+                ReportSpawnReach("excavation-camp-deck-3", deck.feet, deck.collider);
+            }
+            else if (exhaustiveSelection?.tikiSkybridge == true)
             {
                 var start = Supports.FirstOrDefault(node => InExhaustiveScope(node) &&
                     node.collider.transform.parent?.name == "Signal lookout");
