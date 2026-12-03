@@ -67,6 +67,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunCompetitiveWaterpark2() => StartCompetitive("mode-tycoon", 4);
         public static void RunCompetitiveCastle1() => StartCompetitive("mode-walled-castle", 0);
         public static void RunCompetitiveCastle2() => StartCompetitive("mode-walled-castle", 4);
+        public static void RunWalledCastleSurvivalFinish() => Start("mode-walled-castle:survival:survival-finish");
         public static void RunCompetitiveGingerbread1() => StartCompetitive("mode-gingerbread-kingdom", 0);
         public static void RunCompetitiveGingerbread2() => StartCompetitive("mode-gingerbread-kingdom", 4);
 
@@ -292,9 +293,19 @@ namespace DeadlyJenga.DevTools.Editor
                 else if (mode == "hill")
                     CheckHillSupport(session.Modes.Frame.hill, session.Modes.Rules.hillRadius, bounds, out _);
                 bool warned = false, triggered = false;
-                deadline = Time.realtimeSinceStartup + 90;
+                float modeStarted = Time.realtimeSinceStartup;
+                float victoryStarted = -1;
+                deadline = modeStarted + 90;
                 while (session.Modes.Frame.phase != RoundPhase.Results && Time.realtimeSinceStartup < deadline)
                 {
+                    if (scope == "survival-finish" && victoryStarted < 0 &&
+                        session.Modes.Frame.phase == RoundPhase.Victory)
+                    {
+                        victoryStarted = Time.realtimeSinceStartup;
+                        Note($"Victory reached after {victoryStarted - modeStarted:F1}s wall time");
+                        // Keep the bound for reaching Victory, then time Results separately.
+                        deadline = victoryStarted + 25;
+                    }
                     warned |= !string.IsNullOrEmpty(session.Modes.Frame.disasterWarning);
                     if (!triggered && warned)
                         triggered = DisasterStates.Active.Count > 0 || Tracked.Waves.Count > 0 ||
@@ -302,6 +313,8 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return null;
                 }
                 var result = session.Modes.Frame;
+                if (scope == "survival-finish" && victoryStarted >= 0)
+                    Note($"Victory to {result.phase} took {Time.realtimeSinceStartup - victoryStarted:F1}s wall time");
                 if (mode == "survival")
                     Check(warned && triggered, "a scheduled Survival disaster displayed its warning and activated");
                 Check(result.phase == RoundPhase.Results,
