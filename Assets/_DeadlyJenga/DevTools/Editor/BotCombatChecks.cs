@@ -18,7 +18,7 @@ namespace DeadlyJenga.DevTools.Editor
     {
         const string Key="BotCombatChecks";
         static readonly string[] AllCases={"approach-face-hit","too-close","sustained-combat","hill-hit","territory-push","infection-conversion","mystery-murder","airborne-opponent","gap-reach","ground-lip","wall","remembered-only","unleased-target","friendly-target","ally-interception","disabled","carrier-attacker","carrier-flank","cancel-windup","dodge-windup","cancel-climb","hill-contact","territory-contact","ctf-contact","survivor-repel","retreat-repel","mystery-unknown-contact","mystery-repel","survival-option",
-            "weapon-ffa-lane","weapon-rocket-range","weapon-plasma-ally","weapon-plasma-survivor","weapon-plasma-neutral","weapon-friendly","weapon-infected-ally","weapon-demo-neutral","weapon-mystery-downed","mixed-role-priority",
+            "weapon-ffa-lane","weapon-rocket-range","weapon-same-target-swap","weapon-plasma-ally","weapon-plasma-survivor","weapon-plasma-neutral","weapon-friendly","weapon-infected-ally","weapon-demo-neutral","weapon-mystery-downed","mixed-role-priority",
             "ctf-escort-unobserved","ctf-escort-intercept","ctf-escort-distractor","ctf-escort-crowded","vip-escort-intercept"};
         static string[] Cases=AllCases;
         [Serializable] sealed class Request { public string[] cases; }
@@ -68,6 +68,8 @@ namespace DeadlyJenga.DevTools.Editor
         static MysterySimulation fixtureMystery;
         static int weaponAttempts, weaponAccepted;
         static bool sawWithheld;
+        static int swapShots,swapAttempts,swapDamage;
+        static float swapAt;
         static CastleSurvivor mixedEnemy;
         static float mixedEnemyHealth;
         static int mixedPhase, mixedEnemyDamage;
@@ -93,6 +95,7 @@ namespace DeadlyJenga.DevTools.Editor
         [MenuItem("Tools/Deadly Jenga/Validation/Check Bot Combat")]
         public static void Run()=>Begin(AllCases);
         public static void RunWeapons()=>Begin(AllCases.Where(Weapon).ToArray());
+        public static void RunWeaponSwap()=>Begin(new[]{"weapon-same-target-swap"});
         public static void RunNeutralBystander()=>Begin(new[]{"weapon-plasma-neutral"});
         public static void RunMixedRoles()=>Begin(new[]{"mixed-role-priority"});
         public static void RunCarrierEscort()=>Begin(AllCases.Where(name=>CarrierEscortFixture(name)&&!VipEscortFixture(name)).ToArray());
@@ -238,7 +241,7 @@ namespace DeadlyJenga.DevTools.Editor
             string name=Cases[stage];
             var mode=name.StartsWith("carrier")||name=="ctf-contact"?GameModeKind.CaptureFlag:name=="hill-hit"||name=="hill-contact"?GameModeKind.KingOfHill:name=="territory-push"||name=="territory-contact"?GameModeKind.BlockControl:name=="infection-conversion"||name=="survivor-repel"?GameModeKind.Infection:name.StartsWith("mystery-")?GameModeKind.MurderMystery:name=="survival-option"?GameModeKind.Survival:GameModeKind.TeamTickets;
             if(CarrierEscortFixture(name))mode=VipEscortFixture(name)?GameModeKind.Vip:GameModeKind.CaptureFlag;
-            if (name is "weapon-ffa-lane" or "weapon-rocket-range") mode = GameModeKind.KingOfHill;
+            if (name is "weapon-ffa-lane" or "weapon-rocket-range" or "weapon-same-target-swap") mode = GameModeKind.KingOfHill;
             if (name is "weapon-infected-ally" or "weapon-plasma-survivor") mode = GameModeKind.Infection;
             if (name is "weapon-demo-neutral" or "weapon-plasma-neutral") mode = GameModeKind.Demo;
             if (name == "weapon-mystery-downed") mode = GameModeKind.MurderMystery;
@@ -371,7 +374,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (name == "weapon-infected-ally") victim = session.Bots().Bots[1].Motor;
             target.victim = victim.gameObject;
             attacker.Motor.Place(new Vector3(100,10.05f,100),Quaternion.LookRotation(Vector3.right));
-            float distance = name == "weapon-rocket-range" ? 38 : 6;
+            float distance = name is "weapon-rocket-range" or "weapon-same-target-swap" ? 38 : 6;
             victim.Place(new Vector3(100+distance,10.05f,100),Quaternion.LookRotation(Vector3.left));
             if (name == "weapon-ffa-lane") ally.Place(new Vector3(103,10.05f,100),Quaternion.identity);
             bool plasma = name is "weapon-plasma-ally" or "weapon-plasma-survivor" or "weapon-plasma-neutral";
@@ -386,10 +389,9 @@ namespace DeadlyJenga.DevTools.Editor
             }
 
             EquipmentKind kind = name == "weapon-rocket-range" ? EquipmentKind.RocketLauncher :
-                plasma ? EquipmentKind.Blaster : EquipmentKind.CompactSidearm;
-            var grant = typeof(MatchModeRuntime).GetMethod("GiveEquipmentTo",BindingFlags.Instance|BindingFlags.NonPublic);
-            if (!(bool)grant.Invoke(session.Modes,new object[]{attacker.Motor.ActorId,kind,false,true}))
-                throw new Exception("Unable to equip the test bot through the authority grant");
+                name == "weapon-same-target-swap" ? EquipmentKind.DualRifle : plasma ? EquipmentKind.Blaster : EquipmentKind.CompactSidearm;
+            GrantWeapon(kind);
+            swapAt=-1;
             attacker.Motor.InputDriver = new StationaryCombatDriver(attacker);
             healthBefore = victim.Health;
             allyHealth = ally.Health;
@@ -399,8 +401,49 @@ namespace DeadlyJenga.DevTools.Editor
             Physics.SyncTransforms();
         }
 
+        static void GrantWeapon(EquipmentKind kind)
+        {
+            var grant = typeof(MatchModeRuntime).GetMethod("GiveEquipmentTo",BindingFlags.Instance|BindingFlags.NonPublic);
+            if (!(bool)grant.Invoke(session.Modes,new object[]{attacker.Motor.ActorId,kind,false,true}))
+                throw new Exception("Unable to equip the test bot through the authority grant");
+        }
+
+        static void SampleWeaponSwap(string name,float elapsed)
+        {
+            if(elapsed>16 || swapAt>=0 && (attacker.ObjectiveAssignment!=1 || attacker.ObjectiveId!="fixture-attack" || target.victim!=victim.gameObject))
+            {FinishWeapon(false,name,elapsed);return;}
+            if(swapAt<0)
+            {
+                if(attacker.WeaponShotsAccepted<=weaponAccepted || damageEvents==0 || victim.Health>=healthBefore)return;
+                if(attacker.ObjectiveAssignment!=1 || attacker.ObjectiveId!="fixture-attack"){FinishWeapon(false,name,elapsed);return;}
+                swapShots=attacker.WeaponShotsAccepted;
+                swapAttempts=attacker.WeaponShotsAttempted;
+                swapDamage=damageEvents;
+                swapAt=elapsed;
+                ReportLine("Rifle hit the tracked rival at 38 m; replacing it under the same attack assignment.");
+                GrantWeapon(EquipmentKind.RocketLauncher);
+                return;
+            }
+            if(session.Modes.EquipmentFor(attacker.Motor.ActorId).kind!=EquipmentKind.RocketLauncher)
+            {FinishWeapon(false,name,elapsed);return;}
+            if(!changed)
+            {
+                sawWithheld|=attacker.WeaponReason.StartsWith("Outside effective range",StringComparison.Ordinal);
+                if(attacker.WeaponShotsAttempted!=swapAttempts || damageEvents!=swapDamage){FinishWeapon(false,name,elapsed);return;}
+                if(elapsed-swapAt<2 || !sawWithheld)return;
+                ReportLine("Rocket withheld for "+F(elapsed-swapAt)+"s at 38 m; moving the same rival into range at 12 m.");
+                victim.Place(new Vector3(112,10.05f,100),Quaternion.LookRotation(Vector3.left));
+                Physics.SyncTransforms();
+                changed=true;
+                return;
+            }
+            if(attacker.WeaponShotsAccepted>swapShots && damageEvents>swapDamage)
+                FinishWeapon(pushes==0 && ally.Health==allyHealth,name,elapsed);
+        }
+
         static void SampleWeapon(string name,float elapsed)
         {
+            if(name=="weapon-same-target-swap"){SampleWeaponSwap(name,elapsed);return;}
             bool expectsShot = name is "weapon-ffa-lane" or "weapon-rocket-range" or "weapon-plasma-ally" or "weapon-plasma-survivor" or "weapon-plasma-neutral";
             string reason = attacker.WeaponReason;
             sawWithheld |= name == "weapon-rocket-range" ? reason.StartsWith("Outside effective range",StringComparison.Ordinal) :
