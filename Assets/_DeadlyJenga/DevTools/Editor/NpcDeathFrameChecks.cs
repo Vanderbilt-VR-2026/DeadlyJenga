@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using DeadlyJenga.CandyAudio;
 using DeadlyJenga.CandyPlayers;
 using DeadlyJenga.CastleBots;
 using DeadlyJenga.CastlePrototype;
@@ -244,6 +245,16 @@ namespace DeadlyJenga.DevTools.Editor
             bool oldSuspended=victim.InputSuspended;
             int hits=0,eliminationFrame=-1,hiddenFrame=-1,returnFrame=-1;
             GameObject lethalSource=null;
+            int hurtFrame=-1,hurtPlays=0;
+            string hurtClip=null;
+            var heavyHurt=CandySignatureSounds.Id("suite/body_hurt-heavy");
+            void OnSound(CandySound sound,AudioClip clip)
+            {
+                if(sound!=heavyHurt || !clip)return;
+                hurtFrame=Time.frameCount;
+                hurtClip=clip.name;
+                hurtPlays++;
+            }
             var bursts=new List<(int frame,bool victim,bool local,string name)>();
             void OnDamage(GameObject who,float amount){if(who==bot.gameObject && amount>0)hits++;}
             void OnDeath(GameObject who,GameObject source)
@@ -296,6 +307,7 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 Record();
                 int impactFrame=Time.frameCount;
+                CandyAudioEngine.SoundPlayed+=OnSound;
                 bool accepted=session.Modes.RequestPunch(striker.gameObject,origin,direction,4);
                 File.AppendAllText(report,$"Punch accepted={accepted} damageEvents={hits} impactFrame={impactFrame} hitBody={startingBody.name} botBodyRenderer={body.name} graphicsDevice={SystemInfo.graphicsDeviceType}\n");
                 if(!accepted || hits!=1)
@@ -347,10 +359,14 @@ namespace DeadlyJenga.DevTools.Editor
                     session.Modes.Frame.teams[end.team].tickets==ticketsBefore-1;
                 File.AppendAllText(report,$"{(pass?"PASS":"FAIL")} solid combat renderer state: impact={impactFrame} elimination={eliminationFrame} hidden={hiddenFrame} visibleAgain={returnFrame} authoritativeSource={lethalSource==striker.gameObject} cameraCapture={canCapture}. Renderer state sampled each frame.\n");
                 if(!pass)throw new InvalidOperationException("The accepted punch did not complete the elimination and body renderer lifecycle.");
+                bool hurtPass=hurtPlays==1 && hurtFrame>=impactFrame && hurtFrame<returnFrame;
+                File.AppendAllText(report,$"{(hurtPass?"PASS":"FAIL")} heavy hurt audio issued to AudioSource: plays={hurtPlays} clip={hurtClip} impact={impactFrame} played={hurtFrame} respawn={returnFrame}\n");
+                if(!hurtPass)throw new InvalidOperationException("Expected one heavy hurt sound between the punch and respawn.");
                 if(!piecesPass)throw new InvalidOperationException("The victim's prewarmed physical pieces did not complete their retirement.");
             }
             finally
             {
+                CandyAudioEngine.SoundPlayed-=OnSound;
                 GameEvents.Damaged-=OnDamage;
                 GameEvents.Eliminated-=OnDeath;
                 GameEvents.BodyBurst-=OnBurst;
