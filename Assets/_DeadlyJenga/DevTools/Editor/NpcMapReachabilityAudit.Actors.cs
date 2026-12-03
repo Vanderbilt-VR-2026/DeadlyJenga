@@ -332,6 +332,13 @@ namespace DeadlyJenga.DevTools.Editor
         static void PlanPrototypeCrossings()
         {
             var castle = actorSession.Generator().BlenderCastle;
+            var grottoStart = new Vector3(-96.07f,4.98f,-11.99f);
+            var grottoEnd = new Vector3(-97.97f,6.65f,-9.88f);
+            if (SessionState.GetBool(PrototypeGrotto, false))
+            {
+                Add("east grotto stair", grottoStart, grottoEnd, seed: 20261209, serial: 8);
+                return;
+            }
             // The authored motor walkthrough uses these same castle-local endpoints.
             Add("west shelf stair", new Vector3(-24.6f,3.85f,-39.3f), new Vector3(-24.6f,8,-25.8f));
             Add("east switchback lower", new Vector3(22.2f,3.58f,-37), new Vector3(35.5f,5.5f,-37));
@@ -341,8 +348,6 @@ namespace DeadlyJenga.DevTools.Editor
 
             Add("east switchback upper", new Vector3(35.5f,5.58f,-31), new Vector3(22.2f,8,-31));
             Add("link bridge deck", new Vector3(-105,6.45f,8), new Vector3(-58,3.58f,8));
-            var grottoStart = new Vector3(-96.07f,4.98f,-11.99f);
-            var grottoEnd = new Vector3(-97.97f,6.65f,-9.88f);
             Add("east grotto stair", grottoStart, grottoEnd);
             // Compare adjacent positions on the same tread without replacing the authored result.
             if (FloorIssue(grottoStart, out var blocked) != null && blocked.collider && !Clearance(blocked))
@@ -369,7 +374,7 @@ namespace DeadlyJenga.DevTools.Editor
                 return null;
             }
 
-            void Add(string route, Vector3 start, Vector3 goal)
+            void Add(string route, Vector3 start, Vector3 goal, int? seed = null, int serial = 0)
             {
                 string startIssue = FloorIssue(start, out var from);
                 string goalIssue = FloorIssue(goal, out var to);
@@ -388,7 +393,7 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 int node = AddSupport(to, -1, -1, true);
                 Trials.Add(new ActorTrial { originKind = "authored-crossing", stratum = route, origin = from.point,
-                    originSupport = from.collider, destination = node, seed = Seed + Trials.Count,
+                    originSupport = from.collider, destination = node, seed = seed ?? Seed + Trials.Count, serial = serial,
                     seconds = ActorSimLimitSeconds, hops = -1, sampledPath = "authored endpoints" });
                 Append(FormattableString.Invariant($"CROSSING {route} from={PathOf(from.collider.transform)} at {from.point:F3} to={PathOf(to.collider.transform)} at {to.point:F3}."));
             }
@@ -575,7 +580,7 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 if (trial.serial > 0)
                     Append(FormattableString.Invariant($"LONG ACTOR INSTANCE {selected.id}/{trial.originKind}/{trial.stratum} reconstructedOriginalSerial={trial.serial} liveSerial={PopulationSerial.GetValue(population)} rngSeed={trial.seed} brainSeed={runner.Seed:F3}"));
-                if (LongActorReplay && selected.id == "mode-walled-castle") runner.diagnostics = true;
+                if (LongActorReplay && selected.id == "mode-walled-castle" || SessionState.GetBool(PrototypeGrotto, false)) runner.diagnostics = true;
                 BeginModeReplayActor();
                 runner.Motor.InputSuspended = true;
                 if (trial.originKind == OrdinaryBotOrigin)
@@ -682,7 +687,7 @@ namespace DeadlyJenga.DevTools.Editor
                 nextActorTrace = Time.time + .5f;
                 string traceKey = trial.exhaustiveKey ?? $"{selected.id}/{trial.originKind}/{trial.stratum}";
                 string support = runner.Motor.StandingSurface ? PathOf(runner.Motor.StandingSurface.transform) : "none";
-                string detail = LongActorReplay ? FormattableString.Invariant($" nextGoal={runner.Goal:F3} waypoints={runner.RemainingWaypoints} plannerAge={runner.PlannerAge:F2} search={runner.LastRouteSearch} stationary={runner.StationaryReason} debug={runner.DebugState} brainSeed={runner.Seed:F3}") : "";
+                string detail = LongActorReplay || SessionState.GetBool(PrototypeGrotto, false) ? FormattableString.Invariant($" nextGoal={runner.Goal:F3} waypoints={runner.RemainingWaypoints} plannerAge={runner.PlannerAge:F2} search={runner.LastRouteSearch} stationary={runner.StationaryReason} debug={runner.DebugState} brainSeed={runner.Seed:F3}") : "";
                 File.AppendAllText(ActorTrace, FormattableString.Invariant($"{traceKey} time={Time.time - routeStarted:F3} feet={runner.transform.position:F3} destination={goalFeet:F3} trip={runner.TripDestination:F3} objective={runner.ObjectiveId} closest={closestDistance:F3} grounded={runner.Motor.Grounded} support={support} intent={runner.Intent} routeChange={runner.LastRouteChange} routeFailures={runner.RouteFailures} recoveries={runner.Recoveries}{detail}\n"));
             }
             if (Time.time - routeStarted >= trial.seconds)
