@@ -19,6 +19,7 @@ namespace DeadlyJenga.CastlePrototype
         const int Ready = 1, Welcome = 2, World = 3, Ack = 5, WelcomeAck = 6, Rules=7, Command=8, Admin=9;
         const int LivePose = 20, LivePoses = 21, PoseReceiptGroup = 23, WorldResync=24, HotpathBundle=25, WorldReceiptProbe=26, WorldReceiptReplay=27, WorldRecoveryProbe=28, WorldRecoveryReplay=29;
         const int PoseWindow = 6, MaxPoseSize = 4096, MaxLiveBatchSize=64*1024;
+        const float WelcomeRetryInterval = 8;
         const float InitialWorldTimeout = 60, PeerIdleTimeout = 20, WorldReceiptProbeAfter = 8, WorldRecoveryProbeAfter = 16, LivePoseGrace = 5, ActiveGuestWorldTimeout = 40;
         internal static class LivePoseCodec
         {
@@ -188,7 +189,7 @@ namespace DeadlyJenga.CastlePrototype
             internal static int NextSequence(ref int sequence){sequence=unchecked(sequence+1);if(sequence==0)sequence=1;return sequence;}
         }
 
-        sealed class Peer { public readonly WorldDeltaCodec.Sender world=new WorldDeltaCodec.Sender();public int worldResyncs;public float nextWorldResync;public byte[] pendingWorldResync;public bool probedWorldReceipt,probedWorldRecovery,replacedWorld,replacedArrivalWorld,worldAcknowledged;public int pendingWorldBytes; public readonly LivePoseWindow posesInFlight = new LivePoseWindow(PoseWindow,384*1024,MaxLiveBatchSize+LivePoseCodec.HeaderBytes);public readonly LivePoseReceipts receipts=new LivePoseReceipts(); public int lastPoseSequence,lastNativePoseSequence;public float lastNativePoseAt;public bool hasPoseSequence; public bool ready; public string rules; public byte[] welcome; public int waiting; public float lastPose, sentAt, lastCommand; public string admin; public byte[] disasters; public byte[] match; public float lastModeCommand; public int mysteryRound=-1,trailCount; }
+        sealed class Peer { public readonly WorldDeltaCodec.Sender world=new WorldDeltaCodec.Sender();public int worldResyncs;public float nextWorldResync;public byte[] pendingWorldResync;public bool probedWorldReceipt,probedWorldRecovery,replacedWorld,replacedArrivalWorld,worldAcknowledged;public int pendingWorldBytes; public readonly LivePoseWindow posesInFlight = new LivePoseWindow(PoseWindow,384*1024,MaxLiveBatchSize+LivePoseCodec.HeaderBytes);public readonly LivePoseReceipts receipts=new LivePoseReceipts(); public int lastPoseSequence,lastNativePoseSequence;public float lastNativePoseAt;public bool hasPoseSequence; public bool ready; public string rules; public byte[] welcome; public float nextWelcomeAt; public int waiting; public float lastPose, sentAt, lastCommand; public string admin; public byte[] disasters; public byte[] match; public float lastModeCommand; public int mysteryRound=-1,trailCount; }
         readonly Dictionary<PlayerRef, Peer> peers = new Dictionary<PlayerRef, Peer>();
         NetworkRunner runner;
         NetworkDelegates callbacks;
@@ -655,7 +656,13 @@ namespace DeadlyJenga.CastlePrototype
                         // Ready stays active until the guest can apply its first world and send a pose.
                         var loading = peers[player];
                         if (!loading.worldAcknowledged) loading.lastPose = Time.unscaledTime;
-                        if (!loading.ready) Send(player, Welcome, loading.welcome, serial);
+                        // A burst of Ready messages can arrive together after a slow scene load.
+                        // Leave room for the initial world while Fusion delivers the reliable welcome.
+                        if (!loading.ready && Time.unscaledTime >= loading.nextWelcomeAt)
+                        {
+                            loading.nextWelcomeAt = Time.unscaledTime + WelcomeRetryInterval;
+                            Send(player, Welcome, loading.welcome, serial);
+                        }
                     }
                     else if (peers.TryGetValue(player, out var peer))
                     {
