@@ -26,7 +26,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunStructures() => Start("castle", "block-spires", "tidal-circuit");
         public static void RunTraversalFollowups() => Start("tidal-circuit::move", "mode-twin-caldera::move", "mode-gingerbread-kingdom::move");
         public static void RunIslands() => Start("fossil-basin", "mode-tycoon", "mode-walled-castle");
-        public static void RunApprovedMapScores() => Start("tidal-circuit::score", "castle::score", "mode-walled-castle::score");
+        public static void RunApprovedMapScores() => Start("block-spires::score", "tidal-circuit::score", "castle::score", "mode-walled-castle::score");
         public static void RunCastleCargoScores() => Start("mode-walled-castle::score", "castle::score");
         public static void RunWalledCastle() => Start("mode-walled-castle");
         public static void RunNewMaps() => Start("mode-twin-caldera", "mode-gingerbread-kingdom", "mode-shrine-city");
@@ -230,6 +230,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 string clipName = mapId switch
                 {
+                    "block-spires" => "PressureLock",
                     "tidal-circuit" => "Breakwater",
                     "castle" => "DocksideMachinery",
                     "mode-walled-castle" => "MinstrelOnTheWall",
