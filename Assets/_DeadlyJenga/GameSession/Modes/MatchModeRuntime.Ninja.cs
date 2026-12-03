@@ -39,14 +39,22 @@ namespace DeadlyJenga.Modes
             var world = Services.World; lanternPerches.Clear();
             float water = world.WaterHeight(world.Center); var bounds = world.PlayableBounds;
             int ground = 0;
+            bool solidGround = Rules.island == IslandRule.Walkable && AuthoredLayout() is not { sinkingGround:true };
             for (int i = 0; i < 24; i++)
             {
                 float a = (float)lanternRandom.NextDouble() * Mathf.PI * 2, r = opening ? .3f : .25f + (float)lanternRandom.NextDouble() * .6f;
                 var probe = new Vector3(world.Center.x + Mathf.Sin(a) * bounds.extents.x * r, bounds.max.y + 5, world.Center.z + Mathf.Cos(a) * bounds.extents.z * r);
                 if (!Physics.Raycast(probe, Vector3.down, out var hit, bounds.size.y + 40, (1 << Layers.Block) | (1 << Layers.Surface) | 1, QueryTriggerInteraction.Ignore)) continue;
-                if (hit.rigidbody || hit.normal.y < .9f || hit.point.y < water + .2f || hit.point.y > bounds.min.y + 1.5f) continue;
-                if (Physics.CheckCapsule(hit.point + Vector3.up * .64f, hit.point + Vector3.up * 1.35f, .58f, (1 << Layers.Block) | (1 << Layers.Surface) | 1, QueryTriggerInteraction.Ignore)) continue;
+                var support = LootBody(hit.collider);
+                if (solidGround ? support : !StableLootSupport(support)) continue;
+                if (hit.normal.y < .9f || hit.point.y < water + .2f || hit.point.y > bounds.min.y + 1.5f ||
+                    !LanternStandingRoom(hit.point)) continue;
                 lanternPerches.Add(hit.point + Vector3.up * .95f); ground++;
+            }
+            if (!solidGround && ground == 0)
+            {
+                CollectLowLanternSupports(world, bounds, water);
+                ground = lanternPerches.Count;
             }
             if (!opening) foreach (var body in world.Blocks)
             {
@@ -74,6 +82,25 @@ namespace DeadlyJenga.Modes
             }
             return best;
         }
+
+        void CollectLowLanternSupports(IWorldQuery world, Bounds bounds, float water)
+        {
+            foreach (var body in world.Blocks)
+            {
+                if (!StableLootSupport(body) || !body.TryGetComponent<Collider>(out var shape)) continue;
+                var deck = shape.bounds;
+                if (deck.max.y < water + .2f || deck.max.y > bounds.min.y + 1.5f ||
+                    deck.extents.x < .8f || deck.extents.z < .8f) continue;
+                var above = new Vector3(deck.center.x, deck.max.y + 1.5f, deck.center.z);
+                if (!Physics.Raycast(above, Vector3.down, out var hit, 2, LanternSolidMask, QueryTriggerInteraction.Ignore) ||
+                    LootBody(hit.collider) != body || hit.normal.y < .9f ||
+                    hit.point.y < world.WaterHeight(hit.point) + .2f || !LanternStandingRoom(hit.point)) continue;
+                lanternPerches.Add(hit.point + Vector3.up * .75f);
+            }
+        }
+
+        static bool LanternStandingRoom(Vector3 feet) => !Physics.CheckCapsule(
+            feet + Vector3.up * .64f, feet + Vector3.up * 1.35f, .58f, LanternSolidMask, QueryTriggerInteraction.Ignore);
 
         sealed partial class MatchBotFacts
         {

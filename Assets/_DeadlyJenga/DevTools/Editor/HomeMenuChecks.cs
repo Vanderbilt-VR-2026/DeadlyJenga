@@ -86,6 +86,12 @@ namespace DeadlyJenga.DevTools.Editor
             RunLanternQuickPlayBatch();
         }
 
+        public static void RunLanternPerchRulesBatch()
+        {
+            SessionState.SetBool(Key+"LanternPerchRules",true);
+            RunLanternQuickPlayBatch();
+        }
+
         static void StartQuickPlayCheck(bool lantern)
         {
             SessionState.SetBool(Key+"LanternQuickPlay", lantern);
@@ -176,6 +182,7 @@ namespace DeadlyJenga.DevTools.Editor
                     SessionState.SetBool(Key+"WardrobeExitOnly",false);
                     SessionState.SetBool(Key+"LanternQuickPlay",false);
                     SessionState.SetBool(Key+"LanternRimApproach",false);
+                    SessionState.SetBool(Key+"LanternPerchRules",false);
                     SessionState.SetBool(Key+"VipQuickPlayOnly",false);
                     SessionState.SetBool(Key+"VipPressure",false);
                     SessionState.SetBool(Key+"NaturalWeaponSwapOnly",false);
@@ -472,6 +479,8 @@ namespace DeadlyJenga.DevTools.Editor
             log.WriteLine("sim,actor,alive,feetX,feetY,feetZ,lanternX,lanternY,lanternZ,distance,goal,assignment,routeFailures,carrier,points");
             var frame = match.Modes.Frame;
             float nextSample = frame.elapsed;
+            bool examinePerches = SessionState.GetBool(Key+"LanternPerchRules",false);
+            bool scored = false, supportedLow = false, elevated = false;
             var observation = new RoundObservation(frame, 90);
             while (match)
             {
@@ -480,6 +489,26 @@ namespace DeadlyJenga.DevTools.Editor
                 if (frame.elapsed < nextSample || frame.lantern == null) { yield return null; continue; }
                 nextSample = frame.elapsed + .5f;
                 var light = frame.lantern;
+                if (examinePerches && string.IsNullOrEmpty(light.carrier) && Services.World is { } world &&
+                    Physics.Raycast(light.position + Vector3.up * .15f, Vector3.down, out var ground,
+                        1.35f, CastleBotNavigation.QueryMask, QueryTriggerInteraction.Ignore))
+                {
+                    bool support = Climbables.TryGet(ground.collider, out var climbable)
+                        ? climbable.Body != null
+                        : ground.rigidbody != null;
+                    if (!supportedLow && support && frame.elapsed < 20 && ground.point.y <= world.PlayableBounds.min.y + 1.5f)
+                    {
+                        supportedLow = true;
+                        Require(true, FormattableString.Invariant(
+                            $"Opening lantern has real standing support {ground.collider.name} at {ground.point:F3}"));
+                    }
+                    if (!elevated && support && frame.elapsed > 15 && ground.point.y > world.PlayableBounds.min.y + 3)
+                    {
+                        elevated = true;
+                        Require(true, FormattableString.Invariant(
+                            $"Ordinary later lantern perched on elevated {ground.collider.name} at {ground.point:F3}"));
+                    }
+                }
                 foreach (var member in match.SurvivorBots.Members)
                 {
                     if (!member || !member.TryGetComponent<CastleBotBrain>(out var bot)) continue;
@@ -489,13 +518,21 @@ namespace DeadlyJenga.DevTools.Editor
                     var target = light.position;
                     float distance = Vector3.Distance(feet, target);
                     log.WriteLine(FormattableString.Invariant($"{frame.elapsed:F3},{actor.id},{actor.alive},{feet.x:F3},{feet.y:F3},{feet.z:F3},{target.x:F3},{target.y:F3},{target.z:F3},{distance:F3},{Csv(bot.ObjectiveId)},{bot.ObjectiveAssignment},{bot.RouteFailures},{light.carrier},{actor.lanternPoints:F3}"));
-                    if (actor.alive && actor.id == light.carrier && actor.lanternPoints > 0)
+                    if (!scored && actor.alive && actor.id == light.carrier && actor.lanternPoints > 0)
                     {
                         Require(true, FormattableString.Invariant($"Ordinary bot {actor.id} holds the lantern with {actor.lanternPoints:F3} authoritative points at {frame.elapsed:F3}s"));
-                        yield break;
+                        scored = true;
+                        if (!examinePerches) yield break;
                     }
                 }
+                if (scored && supportedLow && elevated) yield break;
                 yield return null;
+            }
+            if (examinePerches)
+            {
+                Require(supportedLow && elevated, $"Ordinary round showed both supported low and raised perches. low={supportedLow} elevated={elevated}");
+                Require(scored, $"Ordinary bot carried and scored the lantern. Phase={frame.phase}, sim={frame.elapsed:F2}");
+                yield break;
             }
             Require(false, $"No live bot observed carrying and scoring the lantern before the observation ended. Phase={frame.phase}, sim={frame.elapsed:F2}");
         }
