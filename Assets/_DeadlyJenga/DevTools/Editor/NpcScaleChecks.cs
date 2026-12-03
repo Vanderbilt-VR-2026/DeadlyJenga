@@ -489,6 +489,8 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 allocationTrace.WritePeak(NpcFixtureEvidence.Output(Evidence, "NpcWaveAllocationTree.txt"), 12);
                 File.AppendAllText(Report, $"Allocation diagnostic Unity frames {allocationMarked} through {frame}. Verified 100 live bots with active wave={valid}. Capture includes adjacent frames and profiler overhead.\n");
+                DenseWaveChecks.CheckReducedSkinWeights();
+                File.AppendAllText(Report, "PASS Both reduced levels of the candy body and head preserve every bone influence and bind pose.\n");
                 Finish();
                 return true;
             }

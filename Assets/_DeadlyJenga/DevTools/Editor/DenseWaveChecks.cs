@@ -112,6 +112,38 @@ namespace DeadlyJenga.DevTools.Editor
             foreach(var p in threats){if(p.y<point.y-.5f||p.y>point.y+8)continue;float x=p.x-point.x,z=p.z-point.z,d=x*x+z*z;if(d<9)cost+=(3-Mathf.Sqrt(d))*.8f;}
             return cost;
         }
+        internal static void CheckReducedSkinWeights()
+        {
+            foreach (string asset in new[] {"Candy Body.asset", "Candy Head.asset"})
+            {
+                var mesh = AssetDatabase.LoadAssetAtPath<Mesh>(ProjectPath.Find(asset));
+                var positions = mesh.vertices;
+                var original = mesh.boneWeights;
+                for (int level = 1; level <= 2; level++)
+                {
+                    float size = level == 1 ? .009f : .022f;
+                    var representatives = Enumerable.Range(0, positions.Length).GroupBy(i =>
+                    {
+                        var w = original[i];
+                        return (Vector3Int.RoundToInt(positions[i] / size), w.boneIndex0, w.boneIndex1,
+                            w.boneIndex2, w.boneIndex3, Mathf.RoundToInt(w.weight0 * 8), Mathf.RoundToInt(w.weight1 * 8));
+                    }).Select(g => original[g.First()]).ToArray();
+                    var reduced = CandyAvatarDetail.Reduced(mesh, level);
+                    var reference = new Mesh();
+                    try
+                    {
+                        reference.vertices = reduced.vertices;
+                        reference.bindposes = mesh.bindposes;
+                        reference.boneWeights = representatives;
+                        if (!reference.GetAllBoneWeights().ToArray().SequenceEqual(reduced.GetAllBoneWeights().ToArray()) ||
+                            !reference.GetBonesPerVertex().ToArray().SequenceEqual(reduced.GetBonesPerVertex().ToArray()) ||
+                            !reference.bindposes.SequenceEqual(reduced.bindposes))
+                            throw new InvalidOperationException($"Changed skin weights or bindings on {asset} level {level}.");
+                    }
+                    finally { UnityEngine.Object.DestroyImmediate(reference); }
+                }
+            }
+        }
         static void Check(bool pass,string text)
         {if(!pass)throw new Exception(text);checks++;File.AppendAllText(Report,"PASS "+text+"\n");}
     }

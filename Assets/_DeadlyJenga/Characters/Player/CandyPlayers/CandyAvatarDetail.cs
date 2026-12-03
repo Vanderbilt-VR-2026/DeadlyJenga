@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Unity.Collections;
 using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -15,6 +16,8 @@ namespace DeadlyJenga.CandyPlayers
         static int lastRendererBuildFrame = -1;
         static readonly ProfilerMarker BuildRenderer = new("DJ.Avatar.BuildDetailRenderer");
         static readonly ProfilerMarker ReduceMesh = new("DJ.Avatar.ReduceDetailMesh");
+        static readonly ProfilerMarker ReadMesh = new("DJ.Avatar.ReadDetailMesh");
+        static readonly ProfilerMarker WriteSkin = new("DJ.Avatar.WriteDetailSkin");
         static MeshWorkspace meshWorkspace;
         readonly List<Material> sharedMaterials = new List<Material>();
         CandyPlayerRig rig;
@@ -163,9 +166,12 @@ namespace DeadlyJenga.CandyPlayers
             // Skin partitions stop neighbouring fingers or differently driven joints welding together.
             var work = meshWorkspace ??= new MeshWorkspace();
             var positions = work.positions; var normals = work.normals; var uv = work.uv;
-            source.GetVertices(positions); source.GetNormals(normals); source.GetUVs(0, uv);
             var weights = work.weights;
-            source.GetBoneWeights(weights);
+            using (ReadMesh.Auto())
+            {
+                source.GetVertices(positions); source.GetNormals(normals); source.GetUVs(0, uv);
+                source.GetBoneWeights(weights);
+            }
             if (weights.Count != positions.Count || normals.Count != positions.Count || uv.Count != positions.Count) return source;
             float size = level == 1 ? .009f : .022f;
             var groups = work.groups; var vertices = work.vertices; var ns = work.mergedNormals;
@@ -186,7 +192,8 @@ namespace DeadlyJenga.CandyPlayers
             }
             for (int i = 0; i < vertices.Count; i++) { vertices[i] /= counts[i]; ns[i] = ns[i].normalized; tex[i] /= counts[i]; }
             var mesh = new Mesh { name = source.name + " external detail " + level, indexFormat = vertices.Count > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16, hideFlags = HideFlags.DontSave };
-            mesh.SetVertices(vertices); mesh.SetNormals(ns); mesh.SetUVs(0, tex); mesh.boneWeights = skin.ToArray(); mesh.bindposes = source.bindposes;
+            mesh.SetVertices(vertices); mesh.SetNormals(ns); mesh.SetUVs(0, tex);
+            WriteDetailSkin(mesh, source, skin);
             mesh.subMeshCount = source.subMeshCount;
             var triangles = work.triangles; var indices = work.indices;
             for (int sub = 0; sub < source.subMeshCount; sub++)
@@ -202,6 +209,36 @@ namespace DeadlyJenga.CandyPlayers
             }
             mesh.bounds = source.bounds;
             meshes[(source, level)] = mesh; return mesh;
+        }
+        static void WriteDetailSkin(Mesh mesh, Mesh source, List<BoneWeight> skin)
+        {
+            using var measurement = WriteSkin.Auto();
+            mesh.SetBindposes(source.GetBindposes());
+            using var counts = new NativeArray<byte>(skin.Count, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
+            using var weights = new NativeArray<BoneWeight1>(skin.Count * 4, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
+            int used = PackWeights(skin, counts, weights);
+            mesh.SetBoneWeights(counts, weights.GetSubArray(0, used));
+        }
+        static int PackWeights(List<BoneWeight> skin, NativeArray<byte> counts, NativeArray<BoneWeight1> weights)
+        {
+            int end = 0;
+            for (int i = 0; i < skin.Count; i++)
+            {
+                int start = end;
+                var vertex = skin[i];
+                Add(vertex.boneIndex0, vertex.weight0);
+                Add(vertex.boneIndex1, vertex.weight1);
+                Add(vertex.boneIndex2, vertex.weight2);
+                Add(vertex.boneIndex3, vertex.weight3);
+                counts[i] = (byte)(end - start);
+            }
+            return end;
+
+            void Add(int bone, float weight)
+            {
+                if (weight > 0)
+                    weights[end++] = new BoneWeight1 { boneIndex = bone, weight = weight };
+            }
         }
         void OnDestroy() { if(--users<=0)Reset(); }
         void OnDisable()
