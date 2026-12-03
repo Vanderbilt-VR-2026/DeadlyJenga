@@ -22,7 +22,7 @@ namespace DeadlyJenga.DevTools.Editor
         [Serializable] public sealed class Request
         {
             public int bots=10,maxSeconds=300,waveSeed,fireReplayBlock;
-            public bool enemyVisuals, ascentFixture, mysteryInteractions, liveWave, waveAtSpawnHeight, liveFire, concurrentRain, deathFrameProbe, deathAllocationTrace, sandDeathCpu, combatDeath, waveSupportTrace;
+            public bool enemyVisuals, ascentFixture, mysteryInteractions, liveWave, waveAtSpawnHeight, liveFire, concurrentRain, deathFrameProbe, deathAllocationTrace, sandDeathCpu, combatDeath, waveSupportTrace, fireRecoveryWitness;
             public GameModeKind[] modes={GameModeKind.Demo,GameModeKind.Survival,GameModeKind.KingOfHill,GameModeKind.BlockControl,GameModeKind.TeamTickets,GameModeKind.Infection,GameModeKind.MurderMystery,GameModeKind.CaptureFlag};
         }
         [Serializable] sealed class SavedScene { public string path; public bool loaded,active; }
@@ -69,11 +69,14 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunFireSupport92Batch() => RunModeBatch(GameModeKind.Survival,liveFire:true,fireReplayBlock:92);
         public static void RunFireSupport93Batch() => RunModeBatch(GameModeKind.Survival,liveFire:true,fireReplayBlock:93);
 
-        static void RunModeBatch(GameModeKind mode,bool liveWave=false,bool waveAtSpawnHeight=false,bool liveFire=false,int waveSeed=0,bool concurrentRain=false,bool waveSupportTrace=false,int fireReplayBlock=0)
+        public static void RunFireSupport93RecoveryBatch() =>
+            RunModeBatch(GameModeKind.Survival,liveFire:true,fireReplayBlock:93,fireRecoveryWitness:true);
+
+        static void RunModeBatch(GameModeKind mode,bool liveWave=false,bool waveAtSpawnHeight=false,bool liveFire=false,int waveSeed=0,bool concurrentRain=false,bool waveSupportTrace=false,int fireReplayBlock=0,bool fireRecoveryWitness=false)
         {
             if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Use an idle batch editor for a single-mode acceptance run.");
-            Begin(new Request { bots = 6, maxSeconds = 100, modes = new[] { mode }, liveWave=liveWave, waveAtSpawnHeight=waveAtSpawnHeight, liveFire=liveFire, waveSeed=waveSeed, concurrentRain=concurrentRain, waveSupportTrace=waveSupportTrace,fireReplayBlock=fireReplayBlock },true);
+            Begin(new Request { bots = 6, maxSeconds = 100, modes = new[] { mode }, liveWave=liveWave, waveAtSpawnHeight=waveAtSpawnHeight, liveFire=liveFire, waveSeed=waveSeed, concurrentRain=concurrentRain, waveSupportTrace=waveSupportTrace,fireReplayBlock=fireReplayBlock,fireRecoveryWitness=fireRecoveryWitness },true);
         }
 
         static void Begin(Request input,bool singleModeBatch=false)
@@ -91,6 +94,9 @@ namespace DeadlyJenga.DevTools.Editor
                 throw new ArgumentException("Choose valid modes.");
             if(input.fireReplayBlock!=0 && (!input.liveFire || input.fireReplayBlock is not (92 or 93)))
                 throw new ArgumentException("Select a recorded fire support in a live fire trial.");
+            if(input.fireRecoveryWitness && (!singleModeBatch || input.fireReplayBlock!=93 || input.bots<2 ||
+                input.modes.Length!=1 || input.modes[0]!=GameModeKind.Survival))
+                throw new ArgumentException("Fire recovery observation requires the pinned block 93 Survival batch.");
             if(input.waveSupportTrace && (!singleModeBatch || !input.liveWave))
                 throw new ArgumentException("Wave support tracing requires a single-mode live wave batch.");
             if(input.deathFrameProbe)
@@ -189,7 +195,11 @@ namespace DeadlyJenga.DevTools.Editor
                 bool pass=outcome&&(request.mysteryInteractions&&mode==GameModeKind.MurderMystery||moved>=Mathf.Max(1,request.bots/2))&&session.Bots().Bots.All(b=>b.UnexplainedIdleSeconds<Mathf.Max(10,elapsed*.6f));
                 if(!pass)failures++;
                 if(request.liveFire && fireActor)
-                    File.AppendAllText(Report,$"FIRE VERDICT original={fireActor.GetComponent<IModeActor>().ActorId} fireActive={fireSource&&fireSource.Active} escaped={fireEscaped} recovered={fireRecovered} health={fireActor.Motor.Health:F2} worstStationaryEvadeLoss={worstFireLoss:P1}\n");
+                {
+                        File.AppendAllText(Report,$"FIRE VERDICT original={fireActor.GetComponent<IModeActor>().ActorId} phase={frame.phase} winner={frame.winner} winnerActor={SurvivalWinner(frame)?.id} fireActive={fireSource&&fireSource.Active} escaped={fireEscaped} recovered={fireRecovered} health={fireActor.Motor.Health:F2} worstStationaryEvadeLoss={worstFireLoss:P1}\n");
+                    if(fireWitness)
+                        File.AppendAllText(Report,$"FIRE witness final actor={fireWitness.GetComponent<IModeActor>().ActorId} health={fireWitness.Motor.Health:F2} grounded={fireWitness.Motor.Grounded} survivors={frame.survivorsLeft}\n");
+                }
                 if(request.liveWave)
                 {
                     File.AppendAllText(Report,$"WAVE VERDICT phase={frame.phase} outcome={outcome} waveEnded={waveEnded} survival20={frame.players.Count(p=>p.bot&&p.alive&&p.survivalSeconds>=20)}\n");
@@ -215,9 +225,16 @@ namespace DeadlyJenga.DevTools.Editor
                 case GameModeKind.Demo:return session.Bots().Bots.Any(b=>b.TravelDistance>4);
                 case GameModeKind.Survival:
                     if (!frame.players.Any(IsSurvivingBot)) return false;
-                    if (request.liveFire && !(fireRecovered && (!fireSource || !fireSource.Active) && worstFireLoss<.25f &&
-                        fireActor && fireActor.Motor.Alive && fireActor.Respawns==0 &&
-                        frame.players.Any(p=>p.id==fireActor.GetComponent<IModeActor>().ActorId && IsSurvivingBot(p)))) return false;
+                    if (request.liveFire)
+                    {
+                        if (!fireEscaped || worstFireLoss>=.25f || !fireActor || !fireActor.Motor.Alive || fireActor.Respawns!=0)
+                            return false;
+                        string original=fireActor.GetComponent<IModeActor>().ActorId;
+                        if (!frame.players.Any(p=>p.id==original && IsSurvivingBot(p))) return false;
+                        bool recoveredAfterFire=fireRecovered && (!fireSource || !fireSource.Active);
+                        bool wonRound=!request.fireRecoveryWitness && SurvivalWinner(frame)?.id==original;
+                        if (!recoveredAfterFire && !wonRound) return false;
+                    }
                     return !request.liveWave || WaveSurvived(frame.players);
                 case GameModeKind.KingOfHill:return maxHill>=1;
                 case GameModeKind.BlockControl:return owned>=2&&frame.teams.Any(t=>t.points>1);
@@ -228,6 +245,13 @@ namespace DeadlyJenga.DevTools.Editor
                 default:return false;
             }
         }
+        static MatchPlayerFrame SurvivalWinner(MatchFrame frame)
+        {
+            if (frame.phase!=RoundPhase.Victory || frame.survivorsLeft!=1) return null;
+            var survivors=frame.players.Where(p=>p.alive && !p.dying && p.role!="spectator" && p.role!="infected").ToArray();
+            return survivors.Length==1 && survivors[0].name==frame.winner ? survivors[0] : null;
+        }
+
         static bool IsSurvivingBot(MatchPlayerFrame player) =>
             player.bot && player.alive && !player.dying && player.role!="spectator" && player.survivalSeconds>=20;
 
@@ -329,6 +353,8 @@ namespace DeadlyJenga.DevTools.Editor
                 fireClearSince=-1;lastFireDamageAt=-1;nextFireSample=0;fireExitProbe=0;
                 fireStillSince=-1;worstFireLoss=0;
                 if(!session.Modes.Rules.deathEnabled)throw new InvalidOperationException("Fire trial requires ordinary death rules.");
+                fireWitness=null;fireWitnessSupport=null;
+                if(request.fireRecoveryWitness)PlaceFireRecoveryWitness();
             }
             if(request.liveWave)
             {
@@ -341,7 +367,48 @@ namespace DeadlyJenga.DevTools.Editor
             File.AppendAllText(Report,"BEGIN "+mode+" bots="+request.bots+"\n");
         }
 
-        static CastleBotBrain fireActor;
+        static CastleBotBrain fireActor,fireWitness;
+        static Collider fireWitnessSupport;
+        static Vector3 fireWitnessFeet;
+
+        static void PlaceFireRecoveryWitness()
+        {
+            var world=Services.World;
+            var witness=session.Bots().Bots[session.Bots().Bots.Count-1];
+            var area=world.PlayableBounds;
+            var feet=new Vector3(area.max.x+15,area.min.y+2,area.center.z);
+            // The Survival foundation is below the waterline. Give the stationary control a
+            // real non-fuel platform beyond the board, where it cannot change escape routes.
+            var platform=new GameObject("Fire recovery witness footing");
+            platform.layer=Layers.Surface;
+            platform.transform.position=feet-Vector3.up*.2f;
+            var footing=platform.AddComponent<BoxCollider>();
+            footing.size=new Vector3(2,.4f,2);
+            Physics.SyncTransforms();
+            if(world.Blocks.Any(block=>block && Vector3.ProjectOnPlane(block.position-feet,Vector3.up).sqrMagnitude<144) ||
+                !CastleBotNavigation.Ground(feet+Vector3.up*.5f,1,out var ground) || ground.collider!=footing ||
+                feet.y<world.WaterHeight(feet)+.5f || !CastleBotNavigation.Room(witness.Motor,feet+Vector3.up*.04f))
+                throw new InvalidOperationException("The second participant's footing is not dry, clear and separate from the block layout.");
+
+            fireWitness=witness;
+            fireWitnessFeet=ground.point;
+            fireWitnessSupport=footing;
+            witness.Motor.Place(ground.point+Vector3.up*.04f,Quaternion.identity);
+            witness.Motor.InputSuspended=true;
+            File.AppendAllText(Report,$"FIRE recovery witness actor={witness.GetComponent<IModeActor>().ActorId} support={footing.name} feet={ground.point:F3} minimumBlockClearance=12m.\n");
+        }
+
+        static void VerifyFireRecoveryWitness()
+        {
+            if(!request.fireRecoveryWitness)return;
+            if(!fireWitness || !fireWitness.Motor.Alive || !fireWitness.Motor.Grounded ||
+                fireWitness.Motor.StandingSurface!=fireWitnessSupport || fireWitness.Motor.Health<fireWitness.Motor.MaxHealth-.01f ||
+                (fireWitness.transform.position-fireWitnessFeet).sqrMagnitude>.25f ||
+                BotHazardRisk.Cost(fireWitness.transform.position)>=1 ||
+                !session.Modes.Frame.players.Any(p=>p.id==fireWitness.GetComponent<IModeActor>().ActorId &&
+                    p.alive && !p.dying && p.role!="spectator" && p.role!="infected"))
+                throw new InvalidOperationException("The second participant is no longer eligible and safe on the witnessed support.");
+        }
         static FireHazard fireSource;
         static int fireIndex;
         static Vector3 fireStart;
@@ -396,6 +463,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             if(Time.time-began<3 || Time.time<nextFireSample)return;
             nextFireSample=Time.time+.1f;
+            VerifyFireRecoveryWitness();
             if(fireIndex<0)
             {
                 var blocks=Services.World.Blocks;
