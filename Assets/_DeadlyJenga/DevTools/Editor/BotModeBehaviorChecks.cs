@@ -352,7 +352,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 fireActor=null;fireSource=null;fireIndex=-1;fireCommand=fireEscaped=fireRecovered=firePushed=false;
                 fireClearSince=-1;lastFireDamageAt=-1;nextFireSample=0;fireExitProbe=0;
-                fireExposureBand=-1;lastFireRouteDiagnostic=null;
+                fireExposureBand=-1;lastFireRouteDiagnostic=null;fireRaisedProbeCount=0;nextFireRaisedProbe=0;
                 fireStillSince=-1;worstFireLoss=0;
                 if(!session.Modes.Rules.deathEnabled)throw new InvalidOperationException("Fire trial requires ordinary death rules.");
                 fireWitness=null;fireWitnessSupport=null;fireWitnessBody=null;fireWitnessUnconfirmedSince=-1;
@@ -434,7 +434,8 @@ namespace DeadlyJenga.DevTools.Editor
         static string lastFireRouteDiagnostic;
         static bool fireCommand,fireEscaped,fireRecovered,firePushed;
         static float fireClearSince,lastFireDamageAt,nextFireSample;
-        static int fireExitProbe;
+        static int fireExitProbe,fireRaisedProbeCount;
+        static float nextFireRaisedProbe;
         static Vector3 fireStillPosition;
         static float fireStillSince,fireStillPeak,worstFireLoss;
 
@@ -493,6 +494,31 @@ namespace DeadlyJenga.DevTools.Editor
                 File.AppendAllText(Report,$"FIRE exposure t={Time.time-began:F3} feet={point:F3} risk={exposure:F3} hp={fireActor.Motor.Health:F2} grounded={fireActor.Motor.Grounded} \n"+
                     (newRefuge ? route+"\n" : ""));
             }
+        }
+
+        static void InspectLowFireAscent(Vector3 feet)
+        {
+            // The integrated replay climbed these two treads after spending nine seconds below them.
+            var trapped=new Vector3(-14.513f,2.006f,3.897f);
+            if(request.fireReplayBlock!=93 || (feet-trapped).sqrMagnitude>.36f ||
+                fireRaisedProbeCount>=14 || Time.time<nextFireRaisedProbe)return;
+            nextFireRaisedProbe=Time.time+.75f;
+            fireRaisedProbeCount++;
+
+            var motor=fireActor.Motor;
+            var middle=new Vector3(-13.823f,4.001f,4.293f);
+            var exit=new Vector3(-14.339f,5.997f,3.740f);
+            bool middleRoom=CastleBotNavigation.Landing(motor,middle,out var middleHit);
+            bool exitRoom=CastleBotNavigation.Landing(motor,exit,out var exitHit);
+            CastleBotRoute first=default,second=default;
+            bool firstLink=middleRoom && CastleBotNavigation.TryLink(motor,feet,middleHit.point,out first,out _);
+            bool secondLink=middleRoom && exitRoom && CastleBotNavigation.TryLink(motor,middleHit.point,exitHit.point,out second,out _);
+            bool firstSafe=firstLink && BotHazardRisk.EscapeCorridorSafe(feet,middleHit.point);
+            bool secondSafe=secondLink && BotHazardRisk.EscapeCorridorSafe(middleHit.point,exitHit.point);
+            string middleContact=$"{middleHit.collider?.name}/{middleRoom}/{firstLink}/{first}/{firstSafe}";
+            string exitContact=$"{exitHit.collider?.name}/{exitRoom}/{secondLink}/{second}/{secondSafe}";
+            File.AppendAllText(Report,FormattableString.Invariant(
+                $"FIRE RAISED WITNESS t={Time.time-began:F3} feet={feet:F3} hp={motor.Health:F2} middle={middleContact} exit={exitContact} risk={BotHazardRisk.Cost(feet):F3}->{BotHazardRisk.Cost(middle):F3}->{BotHazardRisk.Cost(exit):F3}\n"));
         }
 
         static void ObserveFire()
@@ -560,6 +586,7 @@ namespace DeadlyJenga.DevTools.Editor
                 else
                 {
                     fireStillPeak=Mathf.Max(fireStillPeak,health);
+                    if(fireActor.Motor.Grounded && Time.time-fireStillSince>=1)InspectLowFireAscent(position);
                     if(Time.time-fireStillSince>=5)
                     {
                         worstFireLoss=Mathf.Max(worstFireLoss,fireStillPeak-health);
