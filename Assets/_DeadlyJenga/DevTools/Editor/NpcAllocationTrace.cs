@@ -16,10 +16,12 @@ namespace DeadlyJenga.DevTools.Editor
     {
         public static void AnalyzePlayerDeathCapturesBatch() => AnalyzePlayerDeaths(false);
         public static void ComparePlayerDeathCapturesBatch() => AnalyzePlayerDeaths(true);
-        public static void AnalyzePeerSteadyCpuBatch() => AnalyzePlayerCaptures(true, false);
-        static void AnalyzePlayerDeaths(bool compare) => AnalyzePlayerCaptures(false, compare);
-        static void AnalyzePlayerCaptures(bool peer, bool compare)
+        public static void AnalyzePeerSteadyCpuBatch() => AnalyzePlayerCaptures("DeadlyJenga-NpcPeerSteadyCpu", false);
+        public static void AnalyzePeerWorldReadyCpuBatch() => AnalyzePlayerCaptures("DeadlyJenga-NpcPeerWorldReadyCpu", false);
+        static void AnalyzePlayerDeaths(bool compare) => AnalyzePlayerCaptures(null, compare);
+        static void AnalyzePlayerCaptures(string peerFolder, bool compare)
         {
+            bool peer = peerFolder != null;
             string evidenceKey = peer ? "NpcPlayerPeerCpu.Analysis" : "NpcPlayerDeathCpu.Analysis";
             int code=1;
             bool wasRecording=ProfilerDriver.enabled;
@@ -31,7 +33,7 @@ namespace DeadlyJenga.DevTools.Editor
                 ProfilerDriver.enabled=false;
                 if (peer)
                 {
-                    string capture = Path.Combine(Path.GetTempPath(), "DeadlyJenga-NpcPeerSteadyCpu", "host-steady-cpu.raw");
+                    string capture = Path.Combine(Path.GetTempPath(), peerFolder, "host-steady-cpu.raw");
                     AnalyzeCapture(capture, "steady", NpcFixtureEvidence.Output(evidenceKey, "steady"), "DJ.Match.SteadyCpu");
                 }
                 else foreach(string label in new[]{"sand-control","sand-death","solid-death"})
