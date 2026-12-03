@@ -48,6 +48,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         // Diagnostic: the 20 s stand, then why bodies stay awake (wake probe) and the physics step cost; no quake or collapse.
         public static void RunWake() { SessionState.SetString(Key + "Part", "wake"); Start("Shrine City wake diagnosis (stand, wake probe) in Game.unity"); }
+        public static void RunGroundRestComparison() { SessionState.SetString(Key + "Part", "wake-ground"); Start("Shrine City terrain contact comparison in Game.unity"); }
 
         public static void Run() { SessionState.SetString(Key + "Part", ""); Start("Shrine City physics preview in Game.unity"); }
 
@@ -481,6 +482,45 @@ namespace DeadlyJenga.DevTools.Editor
 
         static int Awake(CastleGenerator map) => map.Bodies.Count(b => b && !b.isKinematic && !b.IsSleeping());
 
+        static IEnumerator CompareHallGroundContact(CastleGenerator map)
+        {
+            var body = map.Bodies[718];
+            var hall = map.GetComponentsInChildren<MeshCollider>().Single(collider => collider.name == "Hall mud island");
+            var seat = map.GetComponentsInChildren<MeshCollider>().Single(collider => collider.name == "Shrine foundation mud seat");
+            var shapes = body.GetComponentsInChildren<BoxCollider>()
+                .Where(collider => collider.enabled && !collider.isTrigger && collider.attachedRigidbody == body).ToArray();
+            var hallOverlaps = new List<BoxCollider>();
+            foreach (var ground in new[] { hall, seat })
+            {
+                for (int i = 0; i < shapes.Length; i++)
+                {
+                    var shape = shapes[i];
+                    if (Physics.GetIgnoreCollision(shape, ground)) continue;
+                    if (!Physics.ComputePenetration(shape, shape.transform.position, shape.transform.rotation,
+                            ground, ground.transform.position, ground.transform.rotation, out var axis, out float depth) || depth < .001f) continue;
+                    Line($"GROUND {ground.name}: storey box {i} center={shape.bounds.center:F3} separationAxis={axis:F3} depth={depth:F4}m");
+                    if (ground == hall) hallOverlaps.Add(shape);
+                }
+            }
+            Line($"GROUND unignored Hall mud penetrations >=1 mm: {hallOverlaps.Count}");
+            if (hallOverlaps.Count == 0) yield break;
+
+            var origin = body.position;
+            int joints = map.GetComponentsInChildren<FixedJoint>().Length;
+            try
+            {
+                foreach (var shape in hallOverlaps) Physics.IgnoreCollision(shape, hall, true);
+                yield return Timed("isolated Hall mud contacts", 3);
+                Line($"GROUND contrast: awake={Awake(map)} storey displacement={Vector3.Distance(origin, body.position):F4}m " +
+                    $"height delta={body.position.y - origin.y:F4}m joints lost={joints - map.GetComponentsInChildren<FixedJoint>().Length}");
+            }
+            finally
+            {
+                foreach (var shape in hallOverlaps)
+                    if (shape && hall) Physics.IgnoreCollision(shape, hall, false);
+            }
+        }
+
         static IEnumerator LogNaturalRestMotion(CastleGenerator map)
         {
             var originals = map.Bodies.Select((body, index) => (body, index))
@@ -560,7 +600,8 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator Checks(string part)
         {
-            bool physics = part != "spawn" && part != "transfer" && part != "transferB", spawning = part != "physics" && part != "wake";
+            bool wake = part == "wake" || part == "wake-ground";
+            bool physics = part != "spawn" && part != "transfer" && part != "transferB", spawning = part != "physics" && !wake;
             bool lakeAndSpawn = part != "transfer" && part != "transferB";
             Application.runInBackground = true; AudioListener.volume = 0;
             float until = Time.realtimeSinceStartup + 45; CastlePlaySession session;
@@ -711,12 +752,18 @@ namespace DeadlyJenga.DevTools.Editor
             int standJoints = map.GetComponentsInChildren<FixedJoint>().Length;
             Capture(map, "ShrineCity-Stand-Start.png");
             // The wake diagnosis measures the town alone: a survivor standing on a body keeps its island awake.
-            var parked = part == "wake" ? Services.Session?.Player?.transform.gameObject : null;
+            var parked = wake ? Services.Session?.Player?.transform.gameObject : null;
             if (parked) { parked.SetActive(false); Line("WAKE survivor parked (inactive) for the stand and the wake probe"); }
             yield return Timed("stand", 20);
             Line($"SLEEP after the 20 s stand: awake={Awake(map)} of {map.Bodies.Count(b => b && !b.isKinematic)} dynamic");
             var restTracker = map.GetComponentInChildren<ShrineCityJoints>();
             if (restTracker) { Line($"REST joints broken during the stand: {restTracker.BreakLog.Count}; calibrated at t={restTracker.CalibratedAt:F1}s; town slept at t={restTracker.SleptAt:F1}s (-1 = never; still moving at the last check: {restTracker.StillMoving})"); foreach (var b in restTracker.BreakLog) Line("  rest broke " + b); }
+            if (part == "wake-ground")
+            {
+                yield return CompareHallGroundContact(map);
+                if (parked) parked.SetActive(true);
+                yield break;
+            }
             if (part == "wake") yield return LogNaturalRestMotion(map);
             yield return WakeProbe(map, part == "wake");
             PhysicsStepProbe(25);
