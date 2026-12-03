@@ -34,7 +34,7 @@ namespace DeadlyJenga.CastleBots
         Vector3 sandEscapeHeading;
         CastleBotLanding sandEscapeLanding;
         Vector3 previousSandClimbStart;
-        float sandTraverseSide;
+        float sandTraverseSide, sandApproachDistance, sandApproachTime;
         bool followingSandFace;
         int sandProbeDirection;
         float nextSandProbe;
@@ -1109,11 +1109,19 @@ namespace DeadlyJenga.CastleBots
         {
             Vector3 feet = transform.position;
             float rise = motor.vaultMaxRise + .10f;
+            var tangent = Vector3.Cross(Vector3.up, command.look).normalized;
             if (sandEscapeLanding.surface)
             {
                 var offset = sandEscapeLanding.Point - feet;
-                if (!StableLanding(sandEscapeLanding) || offset.y < -.10f || offset.y > rise ||
-                    Vector3.ProjectOnPlane(offset, Vector3.up).sqrMagnitude > 2.4f)
+                float remaining = offset.magnitude;
+                if (remaining < sandApproachDistance - .15f)
+                {
+                    sandApproachDistance = remaining;
+                    sandApproachTime = Time.time;
+                }
+                if (!StableLanding(sandEscapeLanding) || offset.y < -1.4f || offset.y > rise + 1.5f ||
+                    Vector3.ProjectOnPlane(offset, Vector3.up).sqrMagnitude > 10 ||
+                    Time.time - sandApproachTime > 1.5f)
                     sandEscapeLanding = default;
             }
             if (!sandEscapeLanding.surface && Time.time >= nextSandProbe &&
@@ -1122,26 +1130,41 @@ namespace DeadlyJenga.CastleBots
                 BotPlanningBudget.BeginWork();
                 try
                 {
-                    // Try the lip under the climber, then its two shoulders and the top beyond the face.
-                    var right = Vector3.Cross(Vector3.up, command.look).normalized;
-                    int index = sandProbeDirection++ % 4;
+                    // Alternate immediate mantle checks with a look along either side of the wall.
+                    int sample = sandProbeDirection++ % 8;
+                    bool lookAhead = (sample & 1) != 0;
+                    int index = sample / 2;
                     float side = index == 1 ? -.65f : index == 2 ? .65f : 0;
                     float forward = index == 3 ? .45f : -.18f;
-                    Vector3 origin = feet + Vector3.up * rise + command.look * forward + right * side;
-                    if (CastleBotNavigation.Ground(origin, rise + .08f, out var top) &&
+                    if (lookAhead)
+                    {
+                        side = (index % 2 == 0 ? -1 : 1) * (index < 2 ? 1.5f : 2.4f);
+                        forward = .45f;
+                    }
+                    float height = lookAhead ? rise + 1.5f : rise;
+                    Vector3 origin = feet + Vector3.up * height + command.look * forward + tangent * side;
+                    if (CastleBotNavigation.Ground(origin, height + (lookAhead ? 1.4f : .08f), out var top) &&
                         top.normal.y >= .85f && CastleBotLanding.SupportBody(top) &&
                         CastleBotNavigation.Room(motor, top.point + Vector3.up * .04f) &&
                         RouteHazardAcceptable(feet, top.point))
+                    {
                         sandEscapeLanding = CastleBotLanding.FromHit(top);
+                        sandApproachDistance = Vector3.Distance(top.point, feet);
+                        sandApproachTime = Time.time;
+                    }
                     nextSandProbe = Time.time + .10f;
                 }
                 finally { BotPlanningBudget.EndWork(); }
             }
-            motor.ClimbLandingGoal = sandEscapeLanding.surface ? sandEscapeLanding.Point : null;
-            var tangent = Vector3.Cross(Vector3.up, command.look).normalized;
+            motor.ClimbLandingGoal = null;
             if (sandEscapeLanding.surface)
             {
-                command.move += tangent * Mathf.Clamp(Vector3.Dot(sandEscapeLanding.Point - feet, tangent) * 2, -.7f, .7f);
+                Vector3 offset = sandEscapeLanding.Point - feet;
+                bool withinMantle = offset.y >= -.10f && offset.y <= rise &&
+                    Vector3.ProjectOnPlane(offset, Vector3.up).sqrMagnitude <= 2.4f;
+                if (withinMantle) motor.ClimbLandingGoal = sandEscapeLanding.Point;
+                else command.move = command.look * Mathf.Clamp(offset.y, -1, 1);
+                command.move += tangent * Mathf.Clamp(Vector3.Dot(offset, tangent) * 2, -.85f, .85f);
             }
             else command.move += tangent * (.85f * sandTraverseSide);
         }
