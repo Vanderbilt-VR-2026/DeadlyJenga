@@ -56,27 +56,6 @@ namespace DeadlyJenga.CastlePrototype
         public static string Building(int index) => Load().bodies[index].building;
         public static string BodyId(int index) => Load().bodies[index].id;
 
-#if UNITY_EDITOR
-        public static bool EditorGroupTraversalOrientations { get; set; }
-
-        static void AddGroupedTraversalBox(Transform walk, Dictionary<(Vector3, Vector3), Transform> holders,
-            Box box, Vector3 position, Quaternion rotation)
-        {
-            var orientation = (V(box.z), V(box.y));
-            if (!holders.TryGetValue(orientation, out var holder))
-            {
-                holder = new GameObject("Walkable box").transform;
-                holder.gameObject.layer = walk.gameObject.layer;
-                holder.SetParent(walk, false);
-                holder.SetLocalPositionAndRotation(position, rotation);
-                holders.Add(orientation, holder);
-            }
-            var collider = holder.gameObject.AddComponent<BoxCollider>();
-            collider.center = Quaternion.Inverse(holder.localRotation) * (position - holder.localPosition);
-            collider.size = V(box.s);
-        }
-#endif
-
         public static List<CastlePlacement> Build()
         {
             var d = Load();
@@ -100,10 +79,6 @@ namespace DeadlyJenga.CastlePrototype
             Vector3 origin = V(rootBox.c); Quaternion turn = Rotation(rootBox); Quaternion back = Quaternion.Inverse(turn);
             var rootCollider = body.GetComponent<BoxCollider>();
             Transform frame = null, walk = null, look = null;
-#if UNITY_EDITOR
-            var traversalHolders = EditorGroupTraversalOrientations && (index == 296 || index == 718)
-                ? new Dictionary<(Vector3, Vector3), Transform>() : null;
-#endif
             for (int i = 0; i < data.boxes.Length; i++)
             {
                 if (i == root) continue;
@@ -146,10 +121,6 @@ namespace DeadlyJenga.CastlePrototype
                 if (block)
                 {
                     if (!walk) walk = block.CreateTraversalFrame();
-#if UNITY_EDITOR
-                    if (walk && traversalHolders != null) AddGroupedTraversalBox(walk, traversalHolders, box, at, spin);
-                    else
-#endif
                     if (walk) ShrineTownLayout.ColliderBox(walk, "Walkable box", at, V(box.s), spin);
                 }
             }

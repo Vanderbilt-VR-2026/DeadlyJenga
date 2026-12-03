@@ -23,9 +23,6 @@ namespace DeadlyJenga.DevTools.Editor
             { "survival", "hill", "blockcontrol", "ctf", "infection", "teamtickets", "mystery", "ninja" };
         static int failures;
         static string context;
-        const string BushidoPackingBaseline = "orientation-baseline";
-        const string BushidoPackingGrouped = "orientation-grouped";
-        static BushidoPackingSnapshot bushidoPackingBaseline;
 
         static ApprovedMapMatchChecks() => EditorApplication.playModeStateChanged += OnState;
 
@@ -47,8 +44,6 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunBushidoTraversal() => Start("mode-shrine-city::move");
         public static void RunBushidoManagedProfile() => Start("mode-shrine-city::managed-profile");
         public static void RunBushidoSolverContrast() => Start("mode-shrine-city::solver-contrast");
-        public static void RunBushidoOrientationContrast() =>
-            Start("mode-shrine-city::" + BushidoPackingBaseline, "mode-shrine-city::" + BushidoPackingGrouped);
         public static void RunBushidoTraversalProfile() =>
             Start("mode-shrine-city:survival:profile", "mode-shrine-city:hill", "mode-shrine-city::move");
         public static void RunFinalGaps() => Start("mode-gingerbread-kingdom::move", "mode-walled-castle::hazards");
@@ -94,7 +89,6 @@ namespace DeadlyJenga.DevTools.Editor
             if (state == PlayModeStateChange.EnteredPlayMode)
             {
                 failures = 0;
-                bushidoPackingBaseline = null;
                 context = "startup";
                 Application.logMessageReceived += CaptureError;
                 var driver = new GameObject("Approved map match checks");
@@ -102,8 +96,6 @@ namespace DeadlyJenga.DevTools.Editor
                 driver.AddComponent<ApprovedMapMatchDriver>().StartCoroutine(RunMaps());
             }
             if (state != PlayModeStateChange.EnteredEditMode) return;
-            ShrineCityLayout.EditorGroupTraversalOrientations = false;
-            bushidoPackingBaseline = null;
             Application.logMessageReceived -= CaptureError;
             SessionState.SetBool(Key, false);
             ValidationRunGate.Release(Key);
@@ -224,22 +216,17 @@ namespace DeadlyJenga.DevTools.Editor
             }
             room.ConfigureSetup(setup);
             yield return null;
+            room.Launch();
 
             CastlePlaySession session = null;
-            ShrineCityLayout.EditorGroupTraversalOrientations = scope == BushidoPackingGrouped;
-            try
+            deadline = Time.realtimeSinceStartup + 80;
+            while (Time.realtimeSinceStartup < deadline)
             {
-                room.Launch();
-                deadline = Time.realtimeSinceStartup + 80;
-                while (Time.realtimeSinceStartup < deadline)
-                {
-                    session = Services.Session as CastlePlaySession;
-                    if (session && session.Modes && session.Survivor() && Services.World?.Blocks?.Count > 0 &&
-                        session.Modes.Frame?.phase == RoundPhase.Playing) break;
-                    yield return null;
-                }
+                session = Services.Session as CastlePlaySession;
+                if (session && session.Modes && session.Survivor() && Services.World?.Blocks?.Count > 0 &&
+                    session.Modes.Frame?.phase == RoundPhase.Playing) break;
+                yield return null;
             }
-            finally { ShrineCityLayout.EditorGroupTraversalOrientations = false; }
             if (!Check(session && session.Modes && session.Survivor() && Services.World?.Blocks?.Count > 0 &&
                        session.Modes.Frame?.phase == RoundPhase.Playing && MatchSetup.MapId == mapId,
                        "active Game session has the selected world, blocks, survivor, and playing round")) yield break;
@@ -329,8 +316,6 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return CheckCrateRendering(session, world);
             else if (scope == "proxy-grouping" || scope == "remaining-proxy-grouping")
                 yield return CompareBushidoProxyGrouping(world, player, scope == "remaining-proxy-grouping");
-            else if (scope == BushidoPackingBaseline || scope == BushidoPackingGrouped)
-                yield return CompareBushidoOrientations(world, player, scope == BushidoPackingGrouped);
             else if (scope == "managed-profile")
             {
                 yield return DenseWavePerformance.SampleTimings(Report, "bushido-grounded-match", 12, world.Blocks);
@@ -469,171 +454,6 @@ namespace DeadlyJenga.DevTools.Editor
                     $"{owner.Body.name} restores every traversal shape to the original shared body");
             }
             yield return DenseWavePerformance.SampleTimings(Report, "bushido-grouped-restored", 8, world.Blocks);
-        }
-
-        sealed class BushidoPackingSnapshot
-        {
-            public int[] SurfaceCounts;
-            public string[] NativeScopes;
-            public Dictionary<int, BushidoProxyBox[]> TargetBoxes;
-        }
-
-        sealed class BushidoProxyBox
-        {
-            public Matrix4x4 Pose;
-            public Vector3[] Corners;
-            public string Settings;
-        }
-
-        static string ColliderSettings(Collider shape) =>
-            $"{shape.GetType().Name}/{shape.gameObject.layer}/{shape.includeLayers.value}/{shape.excludeLayers.value}/" +
-            $"{shape.layerOverridePriority}/{shape.enabled}/{shape.isTrigger}/{shape.contactOffset:R}/{shape.sharedMaterial?.name}";
-
-        static Vector3[] WorldBoxCorners(BoxCollider shape)
-        {
-            var corners = new Vector3[8];
-            var half = shape.size * .5f;
-            for (int index = 0; index < corners.Length; index++)
-            {
-                var delta = new Vector3((index & 1) == 0 ? -half.x : half.x, (index & 2) == 0 ? -half.y : half.y,
-                    (index & 4) == 0 ? -half.z : half.z);
-                corners[index] = shape.transform.TransformPoint(shape.center + delta);
-            }
-            return corners;
-        }
-
-        static BushidoPackingSnapshot InspectBushidoOrientationScope(IWorldQuery world, bool grouped)
-        {
-            if (!Check(world is CastleGenerator && world.Blocks.Count == ShrineCityLayout.BodyCount,
-                $"loaded all {ShrineCityLayout.BodyCount} authored Bushido bodies")) return null;
-            var bodies = world.Blocks;
-            var bodyIndex = bodies.Select((body, index) => (body, index)).ToDictionary(pair => pair.body, pair => pair.index);
-            var shapesByBody = new Dictionary<Rigidbody, List<BoxCollider>>();
-            foreach (var shape in Object.FindObjectsByType<BoxCollider>(FindObjectsInactive.Include, FindObjectsSortMode.None))
-            {
-                if (shape.gameObject.layer != CastleBlock.SurfaceLayer ||
-                    !Climbables.TryGet(shape, out var owner) || !owner.Body || !bodyIndex.ContainsKey(owner.Body))
-                    continue;
-                if (!shapesByBody.TryGetValue(owner.Body, out var shapes))
-                    shapesByBody.Add(owner.Body, shapes = new List<BoxCollider>());
-                shapes.Add(shape);
-            }
-            var nativeScopes = new string[bodies.Count];
-            var surfaceCounts = new int[bodies.Count];
-            int nativeTotal = 0, jointTotal = 0;
-            for (int index = 0; index < bodies.Count; index++)
-            {
-                var body = bodies[index];
-                var native = body.GetComponentsInChildren<Collider>(true).Where(shape => shape.attachedRigidbody == body)
-                    .Select(ColliderSettings).OrderBy(settings => settings).ToArray();
-                var ties = body.GetComponents<FixedJoint>().Select(joint =>
-                    joint.connectedBody && bodyIndex.TryGetValue(joint.connectedBody, out int connected) ? connected : -1)
-                    .OrderBy(connected => connected).ToArray();
-                nativeScopes[index] = $"{body.isKinematic}/{body.collisionDetectionMode}/{body.solverIterations}/" +
-                    $"{body.solverVelocityIterations}/{string.Join("|", native)}/{string.Join(",", ties)}";
-                surfaceCounts[index] = shapesByBody.TryGetValue(body, out var shapes) ? shapes.Count : 0;
-                nativeTotal += native.Length;
-                jointTotal += ties.Length;
-            }
-            Note($"Orientation comparison scope: native colliders={nativeTotal}, joints={jointTotal}, registered Surface boxes={surfaceCounts.Sum()}");
-            var targets = new Dictionary<int, BushidoProxyBox[]>();
-            foreach (int index in new[] { 296, 718 })
-            {
-                int expectedChildren = index == 296 ? 136 : 357;
-                int expectedHolders = grouped ? (index == 296 ? 2 : 13) : expectedChildren;
-                if (!Check(shapesByBody.TryGetValue(bodies[index], out var shapes) && shapes.Count == expectedChildren + 1,
-                    $"body {index} retained its root and {expectedChildren} registered Surface boxes")) continue;
-                var proxyRoot = shapes.FirstOrDefault(shape => shape.attachedRigidbody &&
-                    shape.attachedRigidbody.transform == shape.transform);
-                var owner = bodies[index].GetComponent<CastleBlock>();
-                if (!Check(proxyRoot && owner && proxyRoot.attachedRigidbody.isKinematic &&
-                    shapes.All(shape => shape.attachedRigidbody == proxyRoot.attachedRigidbody &&
-                        Climbables.TryGet(shape, out var resolved) && ReferenceEquals(resolved, owner) && resolved.Body == bodies[index]),
-                    $"body {index} keeps each collider on the same kinematic traversal body and Climbables owner")) continue;
-                Check(shapes.Select(shape => shape.transform).Distinct().Count() == expectedHolders + 1,
-                    $"body {index} has {expectedHolders} expected child transforms and one root");
-                var transform = proxyRoot.transform;
-                targets[index] = shapes.Select(shape => new BushidoProxyBox
-                {
-                    Pose = transform.localToWorldMatrix,
-                    Corners = WorldBoxCorners(shape),
-                    Settings = ColliderSettings(shape)
-                }).ToArray();
-            }
-            return new BushidoPackingSnapshot { SurfaceCounts = surfaceCounts, NativeScopes = nativeScopes, TargetBoxes = targets };
-        }
-
-        static bool MatchBushidoBoxes(BushidoProxyBox[] baseline, BushidoProxyBox[] grouped, out float maxError)
-        {
-            const float tolerance = .0005f; // Half a millimetre covers float roundoff across the two transform paths.
-            maxError = 0;
-            if (baseline.Length != grouped.Length || baseline.Length == 0) return false;
-            var restore = grouped[0].Pose * baseline[0].Pose.inverse;
-            var remaining = new List<BushidoProxyBox>(grouped);
-            foreach (var box in baseline)
-            {
-                var expected = box.Corners.Select(point => restore.MultiplyPoint3x4(point)).ToArray();
-                bool found = false;
-                for (int candidate = 0; candidate < remaining.Count; candidate++)
-                {
-                    var other = remaining[candidate];
-                    if (box.Settings != other.Settings) continue;
-                    float error = 0;
-                    for (int i = 0; i < expected.Length; i++)
-                        error = Mathf.Max(error, Vector3.Distance(expected[i], other.Corners[i]));
-                    if (error > tolerance) continue;
-                    maxError = Mathf.Max(maxError, error);
-                    remaining.RemoveAt(candidate);
-                    found = true;
-                    break;
-                }
-                if (!found) return false;
-            }
-            return remaining.Count == 0;
-        }
-
-        static IEnumerator CompareBushidoOrientations(IWorldQuery world, CastleSurvivor player, bool grouped)
-        {
-            if (!Check(player.Alive && player.Grounded, "orientation timing starts grounded")) yield break;
-            var current = InspectBushidoOrientationScope(world, grouped);
-            if (current == null) yield break;
-            if (grouped)
-            {
-                var baseline = bushidoPackingBaseline;
-                if (!Check(baseline != null, "grounded baseline was retained from the first Lobby match")) yield break;
-                Check(baseline.SurfaceCounts.SequenceEqual(current.SurfaceCounts), "all per-body registered Surface collider counts match");
-                Check(baseline.NativeScopes.SequenceEqual(current.NativeScopes),
-                    "native collider settings, dynamic/kinematic state, solver settings and joint endpoints match by body");
-                foreach (var (index, boxes) in baseline.TargetBoxes)
-                {
-                    float maxError = 0;
-                    bool matches = current.TargetBoxes.TryGetValue(index, out var trial) &&
-                        MatchBushidoBoxes(boxes, trial, out maxError);
-                    Check(matches, $"body {index} retains each box's eight world corners and Surface settings (max error {maxError:F6}m)");
-                }
-            }
-            else bushidoPackingBaseline = current;
-            Check(current.TargetBoxes.Count == 2, "both intended comparison roots were observed");
-
-            yield return null;
-            double fixedTime = Time.fixedTimeAsDouble;
-            double gameTime = Time.timeAsDouble;
-            int frame = Time.frameCount;
-            var label = grouped ? "bushido-orientations-grouped" : "bushido-orientations-baseline";
-            var timing = DenseWavePerformance.SampleTimings(Report, label, 8, world.Blocks);
-            bool grounded = true;
-            try
-            {
-                while (timing.MoveNext())
-                {
-                    grounded &= player.Alive && player.Grounded && player.StandingSurface;
-                    yield return timing.Current;
-                }
-            }
-            finally { (timing as IDisposable)?.Dispose(); }
-            Check(grounded && player.Alive && player.Grounded, "live survivor keeps footing throughout the timing window");
-            Note($"{label} fixedSteps={Math.Round((Time.fixedTimeAsDouble - fixedTime) / Time.fixedDeltaTime)}, " +
-                $"frames={Time.frameCount - frame}, gameSeconds={Time.timeAsDouble - gameTime:F2}");
         }
 
         static IEnumerator CompareBushidoSolver(CastleGenerator map, CastleSurvivor player)
