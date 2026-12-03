@@ -77,8 +77,12 @@ namespace DeadlyJenga.DevTools.Editor
                 EditorSceneManager.OpenScene(ProjectPath.Find("Home.unity"));
             Start();
         }
-        public static void RunVipQuickPlayBatch()
+        public static void RunVipQuickPlayBatch() => StartQuickPlayCheck(false);
+        public static void RunLanternQuickPlayBatch() => StartQuickPlayCheck(true);
+
+        static void StartQuickPlayCheck(bool lantern)
         {
+            SessionState.SetBool(Key+"LanternQuickPlay", lantern);
             SessionState.SetBool(Key+"VipQuickPlayOnly",true);
             if(string.IsNullOrEmpty(SceneManager.GetActiveScene().path))
                 EditorSceneManager.OpenScene(ProjectPath.Find("Home.unity"));
@@ -146,6 +150,7 @@ namespace DeadlyJenga.DevTools.Editor
                     SessionState.SetBool(Key+"HostedPlayOnly",false);
                     SessionState.SetBool(Key+"QuestOffline",false);
                     SessionState.SetBool(Key+"WardrobeExitOnly",false);
+                    SessionState.SetBool(Key+"LanternQuickPlay",false);
                     SessionState.SetBool(Key+"VipQuickPlayOnly",false);
                     SessionState.SetBool(Key+"VipPressure",false);
                     int result=errors==0?0:2;
@@ -207,13 +212,17 @@ namespace DeadlyJenga.DevTools.Editor
                 settings.backgroundBehavior = background;
             }
         }
-        static IEnumerator VerifyVipQuickPlay(HomeSession home)
+        static IEnumerator VerifyQuickPlay(HomeSession home)
         {
-            int mode = Array.IndexOf(home.QuickPlayModes, "VIP");
-            Require(mode >= 0, "Quick Play exposes VIP in its normal mode list");
+            bool lantern = SessionState.GetBool(Key+"LanternQuickPlay", false);
+            string modeName = lantern ? "Shadow Lantern" : "VIP";
+            string mapId = lantern ? "mode-ninja-temple" : "mode-tickets";
+            int mode = Array.IndexOf(home.QuickPlayModes, modeName);
+            Require(mode >= 0, "Quick Play exposes " + modeName + " in its normal mode list");
             home.SelectQuickPlayMode(mode);
-            int map = Array.IndexOf(home.QuickPlayMaps, "Last Stand Citadel");
-            Require(map >= 0, "VIP exposes Last Stand Citadel");
+            string mapTitle = IslandRoomConnection.Instance.Catalog.maps.First(m => m.id == mapId).title;
+            int map = Array.IndexOf(home.QuickPlayMaps, mapTitle);
+            Require(map >= 0, modeName + " exposes " + mapTitle);
             home.StartQuickPlay(map);
             CastlePlaySession match = null;
             float deadline = Time.realtimeSinceStartup + 75;
@@ -230,6 +239,13 @@ namespace DeadlyJenga.DevTools.Editor
             string details = $"room={room?.GamePhase}/{room?.GameStatus} profile={room?.ProfileId} " +
                 $"map={MatchSetup.MapId} mode={frame?.rules?.mode}/{frame?.phase} " +
                 $"bots={match?.SurvivorBots?.Count}/{match?.SurvivorBots?.TargetPopulation} status={match?.SurvivorBots?.Status}";
+            if (lantern)
+            {
+                Require(room?.GamePhase == RoomGamePhase.Playing && MatchSetup.MapId == mapId &&
+                    frame?.rules?.mode == GameModeKind.Ninja && frame.phase == RoundPhase.Playing, "Ordinary Play starts Shadow Lantern. " + details);
+                yield return ObserveLanternScore(match);
+                yield break;
+            }
             Require(room?.GamePhase == RoomGamePhase.Playing && room.ProfileId == "play:vip/mode-tickets" &&
                 frame?.rules?.mode == GameModeKind.Vip && frame.phase == RoundPhase.Playing, "Ordinary Play starts the actual VIP round. " + details);
             int[] teams = frame.players.Where(p => p.isVip && p.alive).Select(p => p.team).OrderBy(team => team).ToArray();
@@ -239,6 +255,40 @@ namespace DeadlyJenga.DevTools.Editor
             if (SessionState.GetBool(Key+"VipPressure",false))
                 yield return ObserveVipPressure(match);
         }
+        static IEnumerator ObserveLanternScore(CastlePlaySession match)
+        {
+            using var log = new StreamWriter(ProjectPath.Report("LanternQuickPlay.csv"));
+            log.WriteLine("sim,actor,alive,feetX,feetY,feetZ,lanternX,lanternY,lanternZ,distance,goal,assignment,routeFailures,carrier,points");
+            var frame = match.Modes.Frame;
+            float nextSample = frame.elapsed;
+            float deadline = Time.realtimeSinceStartup + frame.rules.roundSeconds + 90;
+            while (match && Time.realtimeSinceStartup < deadline)
+            {
+                frame = match.Modes.Frame;
+                if (frame.phase != RoundPhase.Playing) break;
+                if (frame.elapsed < nextSample || frame.lantern == null) { yield return null; continue; }
+                nextSample = frame.elapsed + .5f;
+                var light = frame.lantern;
+                foreach (var member in match.SurvivorBots.Members)
+                {
+                    if (!member || !member.TryGetComponent<CastleBotBrain>(out var bot)) continue;
+                    var actor = frame.players.FirstOrDefault(row => row.id == bot.Motor.ActorId);
+                    if (actor == null) continue;
+                    var feet = actor.position;
+                    var target = light.position;
+                    float distance = Vector3.Distance(feet, target);
+                    log.WriteLine(FormattableString.Invariant($"{frame.elapsed:F3},{actor.id},{actor.alive},{feet.x:F3},{feet.y:F3},{feet.z:F3},{target.x:F3},{target.y:F3},{target.z:F3},{distance:F3},{Csv(bot.ObjectiveId)},{bot.ObjectiveAssignment},{bot.RouteFailures},{light.carrier},{actor.lanternPoints:F3}"));
+                    if (actor.alive && actor.id == light.carrier && actor.lanternPoints > 0)
+                    {
+                        Require(true, FormattableString.Invariant($"Ordinary bot {actor.id} holds the lantern with {actor.lanternPoints:F3} authoritative points at {frame.elapsed:F3}s"));
+                        yield break;
+                    }
+                }
+                yield return null;
+            }
+            Require(false, $"No live bot observed carrying and scoring the lantern before the observation ended. Phase={frame.phase}, sim={frame.elapsed:F2}");
+        }
+
         sealed class VipPressure
         {
             public int samples, executingSamples, enemyVipInRangeSamples, enemyVipInSightSamples, recognizedVipSamples, escortSamples, interceptSamples, attackSamples, blockedSamples, nearbyThreatSamples;
@@ -432,7 +482,7 @@ namespace DeadlyJenga.DevTools.Editor
             Require(Resources.LoadAll<Texture2D>("HomeSlides").Length==4,"All four supplied slides load");
             if (SessionState.GetBool(Key+"VipQuickPlayOnly",false))
             {
-                yield return VerifyVipQuickPlay(home);
+                yield return VerifyQuickPlay(home);
                 yield break;
             }
             if (SessionState.GetBool(Key+"WardrobeExitOnly",false))
