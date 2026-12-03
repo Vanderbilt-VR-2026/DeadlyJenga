@@ -11,6 +11,7 @@ namespace DeadlyJenga.Modes
         readonly List<IWavePeakProfile> tacticalProfiles=new();
         readonly List<IWaveSupportForecast> tacticalSupportForecasts=new();
         readonly Dictionary<Collider,float> tacticalSupportRisk=new();
+        readonly Dictionary<Collider,float> transitSupportRisk=new();
         readonly List<Vector3> tacticalPoints=new List<Vector3>();
         readonly HashSet<Vector3Int> tacticalCells = new HashSet<Vector3Int>();
         readonly List<Vector3> nearbyRefuges = new List<Vector3>(49);
@@ -22,7 +23,7 @@ namespace DeadlyJenga.Modes
             if(Time.time>=nextTacticalSample)
             {
                 nextTacticalSample=Time.time+.5f;tacticalHazards.Clear();tacticalWaves.Clear();tacticalProfiles.Clear();
-                tacticalSupportForecasts.Clear();tacticalSupportRisk.Clear();
+                tacticalSupportForecasts.Clear();tacticalSupportRisk.Clear();transitSupportRisk.Clear();
                 foreach(var source in DisasterStates.Active){var f=source.Capture();if(f!=null&&!f.residualOnly)tacticalHazards.Add(f);}
                 if(disasters.Pending=="AcidRain")
                     tacticalHazards.Add(new DisasterFrame{kind="AcidRain",warning=disasters.WarningRemaining(simulation.Elapsed)});
@@ -52,7 +53,7 @@ namespace DeadlyJenga.Modes
             Vector3? activeRefuge=null;
             if(tacticalWaves.Count>0 && botDirector!=null && botDirector.TryGet(actor.ActorId,out var objective,out var policy) && policy.hazardRefuge)
                 activeRefuge=objective.position;
-            ModeHazardTactics.Select(actor.transform.position,height,supportCandidates,tacticalHazards,tacticalWaves,Services.World.IsSheltered,tacticalPoints,nearbyRefuges,descendingRefuges,tacticalProfiles,supportWaveContacts,contact,unstable,tacticalSupportForecasts,tacticalSupportRisk,activeRefuge);
+            ModeHazardTactics.Select(actor.transform.position,height,supportCandidates,tacticalHazards,tacticalWaves,Services.World.IsSheltered,tacticalPoints,nearbyRefuges,descendingRefuges,tacticalProfiles,supportWaveContacts,contact,unstable,tacticalSupportForecasts,tacticalSupportRisk,activeRefuge,!actor.Grounded,transitSupportRisk);
             tacticalCells.Clear();
             foreach (var point in tacticalPoints)
             {

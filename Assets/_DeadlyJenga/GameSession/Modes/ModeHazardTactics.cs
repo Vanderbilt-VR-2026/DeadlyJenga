@@ -31,7 +31,7 @@ namespace DeadlyJenga.Modes
         public static float Risk(Vector3 feet,float height,bool sheltered,IList<DisasterFrame> hazards,IList<WaveFrame> waves)
             => Risk(feet,height,sheltered,hazards,waves,null);
         static float Risk(Vector3 feet,float height,bool sheltered,IList<DisasterFrame> hazards,IList<WaveFrame> waves,
-            IList<IWavePeakProfile> profiles, float supportRisk=0)
+            IList<IWavePeakProfile> profiles, float supportRisk=0, float? waveLead=null)
         {
             float risk=0;
             for (int h = 0; h < hazards.Count; h++)
@@ -51,23 +51,17 @@ namespace DeadlyJenga.Modes
                         risk+=Mathf.Max(0,1-distance/Mathf.Max(2,p.size+2))*4;
                     }
             }
-            float waterRisk=WaveRisk(feet,waves,profiles);
+            float waterRisk=0;
+            for (int w = 0; w < waves.Count; w++) waterRisk+=WaveRisk(feet,waves[w],profiles?[w],waveLead);
             // A dry actor can be thrown when water catches the unanchored block underneath.
             waterRisk=Mathf.Max(waterRisk,supportRisk);
             return risk+waterRisk;
         }
-        static float WaveRisk(Vector3 feet,IList<WaveFrame> waves,IList<IWavePeakProfile> profiles)
-        {
-            float risk=0;
-            for (int w = 0; w < waves.Count; w++) risk+=WaveRisk(feet,waves[w],profiles?[w]);
-            return risk;
-        }
-
-        static float WaveRisk(Vector3 feet,WaveFrame wave,IWavePeakProfile profile)
+        static float WaveRisk(Vector3 feet,WaveFrame wave,IWavePeakProfile profile,float? waveLead=null)
         {
             if(profile is IWaveTrajectoryForecast forecast)
             {
-                float wet = forecast.PointContactDepth(feet,wave,TrajectoryLead(wave));
+                float wet = forecast.PointContactDepth(feet,wave,waveLead??TrajectoryLead(wave));
                 return wet > 0 ? 3 + wet * .5f : 0;
             }
             if (wave.active && profile != null && wave.depth > 0 && wave.width > 0)
@@ -77,7 +71,7 @@ namespace DeadlyJenga.Modes
                 float normalizedAlong = Vector3.Dot(offset,forward) / wave.depth;
                 float lateral = Vector3.Dot(offset,Vector3.Cross(Vector3.up,forward)) / wave.width;
                 // Crossing half a wide crest can take longer than the local motor's warning.
-                float travel = Mathf.Max(0,wave.speed) * WaveLead(wave) / wave.depth;
+                float travel = Mathf.Max(0,wave.speed) * (waveLead??WaveLead(wave)) / wave.depth;
                 if (forward.sqrMagnitude < .5f || Mathf.Abs(lateral) >= .5f || normalizedAlong <= -.5f || normalizedAlong - travel >= .5f) return 0;
                 float crest = profile.PeakAlong(normalizedAlong-travel,normalizedAlong,lateral);
                 float lead = wave.speed > 0 ? Mathf.Clamp((normalizedAlong-crest)*wave.depth/wave.speed,0,1.5f) : 0;
@@ -96,7 +90,7 @@ namespace DeadlyJenga.Modes
         static float TrajectoryLead(WaveFrame wave) => Mathf.Clamp(12f + wave.width * .25f, 18f, 36f);
 
         static float SupportRisk(Collider collider, IList<WaveFrame> waves, IList<IWavePeakProfile> profiles,
-            IList<IWaveSupportForecast> forecasts, Dictionary<Collider,float> cache)
+            IList<IWaveSupportForecast> forecasts, Dictionary<Collider,float> cache, float? waveLead=null)
         {
             if(!collider || waves.Count==0)return 0;
             if(cache!=null&&cache.TryGetValue(collider,out var prior))return prior;
@@ -108,10 +102,10 @@ namespace DeadlyJenga.Modes
                 if(forecast==null)
                 {
                     var bounds=collider.bounds;
-                    risk+=WaveRisk(new Vector3(bounds.center.x,bounds.min.y,bounds.center.z),wave,profiles?[i]);
+                    risk+=WaveRisk(new Vector3(bounds.center.x,bounds.min.y,bounds.center.z),wave,profiles?[i],waveLead);
                     continue;
                 }
-                float lead=forecast is IWaveTrajectoryForecast ? TrajectoryLead(wave) : WaveLead(wave);
+                float lead=waveLead??(forecast is IWaveTrajectoryForecast ? TrajectoryLead(wave) : WaveLead(wave));
                 float depth=forecast.SupportContactDepth(collider,wave,lead);
                 if(forecast is IWaveBearingSupportForecast bearing)
                     depth=Mathf.Max(depth,bearing.BearingContactDepth(collider,wave,lead)*.5f);
@@ -129,7 +123,7 @@ namespace DeadlyJenga.Modes
             IList<WaveFrame> waves, Func<Vector3, bool> sheltered, List<Vector3> result, List<Vector3> nearest, List<Vector3> descent,
             IList<IWavePeakProfile> profiles = null, Dictionary<Vector3,MovingLanding> supportContacts = null, Collider currentSupport = null,
             bool supportUnstable = false, IList<IWaveSupportForecast> forecasts = null, Dictionary<Collider,float> supportRiskCache = null,
-            Vector3? activeRefuge = null)
+            Vector3? activeRefuge = null, bool betweenSupports = false, Dictionary<Collider,float> transitSupportRisk = null)
         {
             result.Clear();
             nearest.Clear();
@@ -155,6 +149,7 @@ namespace DeadlyJenga.Modes
             float waveSide=seekWaveExit?Vector3.Dot(feet-waves[0].center,across):0;
             float margin=seekWaveExit?waves[0].width*.5f+1:0;
             var refugeCell = activeRefuge.HasValue ? Vector3Int.RoundToInt(activeRefuge.Value) : default;
+            const float airborneLookAhead = 8;
             float retainedDistance = float.PositiveInfinity;
             Vector3 retained = default;
             for (int i = 0; i < candidates.Count; i++)
@@ -166,7 +161,7 @@ namespace DeadlyJenga.Modes
                 {
                     float distance=(p-activeRefuge.Value).sqrMagnitude;
                     if(distance<Mathf.Min(3,retainedDistance) && Vector3Int.RoundToInt(p)==refugeCell &&
-                        CandidateRisk(p,rain&&sheltered(p+Vector3.up*coverHeight))<=.2f)
+                        CandidateRisk(p,rain&&sheltered(p+Vector3.up*coverHeight),betweenSupports?airborneLookAhead:null)<=.2f)
                     {retained=p;retainedDistance=distance;}
                 }
                 if(seekWaveExit && lateral<=waveReach*waveReach && d.y>=-12 && d.y<=24)
@@ -194,7 +189,7 @@ namespace DeadlyJenga.Modes
                 if(rightExtent>0 && !nearest.Contains(right))nearest.Add(right);
                 if(high.y>feet.y && !nearest.Contains(high))nearest.Add(high);
             }
-            float CandidateRisk(Vector3 point,bool covered)
+            float CandidateRisk(Vector3 point,bool covered,float? waveLead=null)
             {
                 Collider contact=null;
                 if(seekWaveExit && supportContacts!=null && supportContacts.TryGetValue(point,out var landing))
@@ -202,12 +197,14 @@ namespace DeadlyJenga.Modes
                     if(!landing.StillUsable(point))return float.PositiveInfinity;
                     contact=landing.collider;
                 }
-                return Risk(point,height,covered,hazards,waves,profiles,SupportRisk(contact,waves,profiles,forecasts,supportRiskCache));
+                // The short transit check must stay separate from the usual per-support strategic cache.
+                float supportRisk=SupportRisk(contact,waves,profiles,forecasts,waveLead.HasValue?transitSupportRisk:supportRiskCache,waveLead);
+                return Risk(point,height,covered,hazards,waves,profiles,supportRisk,waveLead);
             }
             float first=float.PositiveInfinity,second=float.PositiveInfinity,third=float.PositiveInfinity;
             if(!float.IsPositiveInfinity(retainedDistance))
             {
-                // A dry assigned refuge stays eligible while an exposed journey crosses transient dry footing.
+                // Reassess the full forecast once the actor is on a support again.
                 result.Add(retained);
                 first=float.NegativeInfinity;
             }
