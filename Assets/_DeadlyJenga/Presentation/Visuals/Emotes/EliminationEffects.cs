@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.UI;
 using DeadlyJenga.Core;
@@ -14,6 +15,8 @@ namespace DeadlyJenga.CastlePrototype
     public sealed class EliminationEffects : MonoBehaviour
     {
         static EliminationEffects instance;
+        static readonly ProfilerMarker BurstMarker=new ProfilerMarker("DJ.Death.BodyBurst");
+        static readonly ProfilerMarker PiecesMarker=new ProfilerMarker("DJ.Death.CandyPieces");
 
         sealed class Fx { public GameObject go; public float born, life; public Action<Fx, float> tick; public Vector3 a, b; }
         readonly List<Fx> effects = new List<Fx>();
@@ -45,9 +48,11 @@ namespace DeadlyJenga.CastlePrototype
 
         void OnBurst(GameObject who, Vector3 feet, Color color, string name, bool local)
         {
+            using var measurement=BurstMarker.Auto();
             var center = feet + Vector3.up * .9f;
             Color[] palette = { color, Color.Lerp(color, Color.white, .5f), Color.white, new Color(1, .5f, .75f), new Color(.35f, 1, .8f) };
-            for (int i = 0; i < 26; i++) Piece(center + UnityEngine.Random.insideUnitSphere * .35f, palette[i % palette.Length]);
+            using (PiecesMarker.Auto())
+                for (int i = 0; i < 26; i++) Piece(center + UnityEngine.Random.insideUnitSphere * .35f, palette[i % palette.Length]);
             Shockwave(feet + Vector3.up * .1f);
             Flash(center);
             Wisp(center, color);

@@ -22,7 +22,7 @@ namespace DeadlyJenga.DevTools.Editor
         [Serializable] public sealed class Request
         {
             public int bots=10,maxSeconds=300,waveSeed;
-            public bool ascentFixture, mysteryInteractions, liveWave, waveAtSpawnHeight, liveFire, concurrentRain, deathFrameProbe, waveSupportTrace;
+            public bool ascentFixture, mysteryInteractions, liveWave, waveAtSpawnHeight, liveFire, concurrentRain, deathFrameProbe, deathAllocationTrace, waveSupportTrace;
             public GameModeKind[] modes={GameModeKind.Demo,GameModeKind.Survival,GameModeKind.KingOfHill,GameModeKind.BlockControl,GameModeKind.TeamTickets,GameModeKind.Infection,GameModeKind.MurderMystery,GameModeKind.CaptureFlag};
         }
         [Serializable] sealed class SavedScene { public string path; public bool loaded,active; }
@@ -59,6 +59,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunSurvivalWaveSupportTraceBatch() => RunModeBatch(GameModeKind.Survival,true,true,waveSeed:20261202,waveSupportTrace:true);
         public static void RunSurvivalRainWaveBatch() => RunModeBatch(GameModeKind.Survival,true,true,waveSeed:20261202,concurrentRain:true);
         public static void RunSandDeathFramesBatch() => Begin(new Request{bots=1,deathFrameProbe=true,modes=new[]{GameModeKind.TeamTickets}},true);
+        public static void RunSandDeathAllocationBatch() => Begin(new Request{bots=1,deathFrameProbe=true,deathAllocationTrace=true,modes=new[]{GameModeKind.TeamTickets}},true);
         static System.Collections.IEnumerator deathFrames;
         static int deathFrameNumber;
         public static void RunSurvivalFireBatch() => RunModeBatch(GameModeKind.Survival,liveFire:true);
@@ -150,7 +151,7 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     if(deathFrameNumber==Time.frameCount)return;
                     deathFrameNumber=Time.frameCount;
-                    deathFrames??=NpcDeathFrameChecks.Run(session,Report,NpcFixtureEvidence.Output(Key+"Evidence",""));
+                    deathFrames??=NpcDeathFrameChecks.Run(session,Report,NpcFixtureEvidence.Output(Key+"Evidence",""),request.deathAllocationTrace);
                     if(!deathFrames.MoveNext())Finish();
                     return;
                 }

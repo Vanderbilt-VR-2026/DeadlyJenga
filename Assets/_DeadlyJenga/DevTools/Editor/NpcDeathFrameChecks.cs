@@ -9,6 +9,9 @@ using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using DeadlyJenga.Presentation;
 using Unity.Profiling;
+using UnityEditor.Profiling;
+using UnityEditorInternal;
+using UnityEngine.Profiling;
 using UnityEngine;
 
 namespace DeadlyJenga.DevTools.Editor
@@ -21,7 +24,7 @@ namespace DeadlyJenga.DevTools.Editor
         const float ReferenceHalfWindowSeconds=.5f;
         static readonly string[] Counters={"Main Thread","Physics.Simulate","GC Allocated In Frame","DJ.Bot.Command",
             "DJ.Death.IslandElimination","DJ.Death.Eliminated","DJ.Death.ApplyOutcome","DJ.Death.Respawn",
-            "DJ.Match.CaptureStats","DJ.Death.Visuals","DJ.Death.MeltSpawn"};
+            "DJ.Match.CaptureStats","DJ.Death.Visuals","DJ.Death.MeltSpawn","DJ.Death.BodyBurst","DJ.Death.CandyPieces"};
         struct Row
         {
             public int frame,deaths,respawns,tickets,population;
@@ -30,7 +33,7 @@ namespace DeadlyJenga.DevTools.Editor
             public bool alive,dying,sinking,visible;
         }
 
-        internal static IEnumerator Run(CastlePlaySession session,string report,string evidenceDirectory)
+        internal static IEnumerator Run(CastlePlaySession session,string report,string evidenceDirectory,bool traceAllocation=false)
         {
             var bot=session.Bots().Bots[0];
             var actor=bot.GetComponent<IModeActor>();
@@ -56,7 +59,13 @@ namespace DeadlyJenga.DevTools.Editor
             CandyMelt.SuppressForProfiling=true;
             int eventFrame=-1,events=0,failedCases=0;
             float eventAt=-1;
-            void OnDeath(GameObject who,GameObject source){if(who==bot.gameObject){eventFrame=Time.frameCount;eventAt=Time.time;events++;}}
+            var trace=traceAllocation ? new DeathAllocationTrace() : null;
+            void OnDeath(GameObject who,GameObject source)
+            {
+                if(who!=bot.gameObject)return;
+                eventFrame=Time.frameCount;eventAt=Time.time;events++;
+                trace?.MarkDeath();
+            }
             GameEvents.Eliminated+=OnDeath;
             var recorders=new ProfilerRecorder[Counters.Length];
             var counts=new int[Counters.Length];
@@ -64,7 +73,8 @@ namespace DeadlyJenga.DevTools.Editor
             var rows=new Row[Capacity];
             try
             {
-                for(int trial=0;trial<9;trial++)
+                int trials=traceAllocation?3:9;
+                for(int trial=0;trial<trials;trial++)
                 {
                     int repeat=trial/3;
                     // Rotate the order so each condition runs first in one repetition.
@@ -99,6 +109,11 @@ namespace DeadlyJenga.DevTools.Editor
                         if(index>=Capacity)throw new InvalidOperationException("Death capture buffer exhausted.");
                         var frame=FindPlayer(session,actor.ActorId);
                         float simElapsed=Time.time-start;
+                        if(traceAllocation && condition==1)
+                        {
+                            if(eventFrame<0 && motor.SinkProgress>=.65f)trace.Start();
+                            if(eventFrame>=0 && Time.frameCount>=eventFrame+6)trace.Stop();
+                        }
                         bool visible=actor.Visual && actor.Visual.gameObject.activeInHierarchy &&
                             (!bodyRenderer || bodyRenderer.enabled && !bodyRenderer.forceRenderingOff && bodyRenderer.gameObject.activeInHierarchy);
                         rows[index]=new Row{frame=Time.frameCount,wall=(now-previous)*1000,deaths=frame.deaths,
@@ -153,6 +168,8 @@ namespace DeadlyJenga.DevTools.Editor
                     pass &= session.Modes.Frame.teams[end.team].tickets==expectedTickets && session.SurvivorBots.Count==1 && CandyMelt.ProfileSpawnCount==meltCount;
                     int worst=0;for(int i=1;i<index;i++)if(rows[i].wall>rows[worst].wall)worst=i;
                     File.AppendAllText(report,$"{(pass?"PASS":"FAIL")} {label} repetition={repeat+1} n={index} worst={rows[worst].wall:F3}ms frame={rows[worst].frame} eliminatedFrame={eventFrame} events={events-beforeEvents} dying={sawDying} hiddenOrDead={sawHidden} returned={sawReturn}\n");
+                    if(traceAllocation && condition==1)
+                        trace.Write(Path.Combine(evidenceDirectory,"sand-death-allocation-tree.txt"),eventFrame);
                     var captured=rows.Take(index);
                     File.AppendAllText(report,$"  first-alive-3s {Describe(captured.Where(row=>row.simElapsed<=MatchedStartSeconds && row.alive && !row.dying))}\n"+
                         $"  matched-reference kind={referenceKind} center={referenceText}s {Describe(captured.Where(row=>row.simBefore>=reference-ReferenceHalfWindowSeconds && row.simElapsed<=reference+ReferenceHalfWindowSeconds))}\n"+
@@ -162,13 +179,111 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return null;
                     float settle=Time.time+1;while(Time.time<settle)yield return null;
                 }
-                if(failedCases>0)throw new InvalidOperationException($"{failedCases} of 9 death profiling cases failed. See the per-case report.");
+                if(failedCases>0)throw new InvalidOperationException($"{failedCases} of {trials} death profiling cases failed. See the per-case report.");
             }
             finally
             {
+                trace?.Stop();
                 GameEvents.Eliminated-=OnDeath;
                 CandyMelt.SuppressForProfiling=oldSuppress;
                 foreach(var rec in recorders)if(rec.Valid)rec.Dispose();
+            }
+        }
+
+        sealed class DeathAllocationTrace
+        {
+            const string ReferenceName="DJ.Death.AllocationReference";
+            static readonly ProfilerMarker Reference=new ProfilerMarker(ReferenceName);
+            bool recording,wasEnabled,wasDriver,wasStacks;
+            int firstFrame,lastFrame;
+
+            public void Start()
+            {
+                if(recording)return;
+                wasEnabled=Profiler.enabled;
+                wasDriver=ProfilerDriver.enabled;
+                wasStacks=Profiler.enableAllocationCallstacks;
+                firstFrame=ProfilerDriver.lastFrameIndex;
+                ProfilerDriver.enabled=true;
+                Profiler.enabled=true;
+                Profiler.enableAllocationCallstacks=true;
+                recording=true;
+            }
+
+            public void MarkDeath()
+            {
+                if(!recording)return;
+                Reference.Begin();
+                Reference.End();
+            }
+
+            public void Stop()
+            {
+                if(!recording)return;
+                lastFrame=ProfilerDriver.lastFrameIndex;
+                Profiler.enableAllocationCallstacks=wasStacks;
+                Profiler.enabled=wasEnabled;
+                ProfilerDriver.enabled=wasDriver;
+                recording=false;
+            }
+
+            public void Write(string path,int unityFrame)
+            {
+                Stop();
+                int anchor=-1;
+                for(int f=lastFrame;f>=Mathf.Max(firstFrame,ProfilerDriver.firstFrameIndex,0) && anchor<0;f--)
+                {
+                    using var raw=ProfilerDriver.GetRawFrameDataView(f,0);
+                    if(raw==null || !raw.valid)continue;
+                    int marker=raw.GetMarkerId(ReferenceName);
+                    if(marker<0)continue;
+                    for(int i=0;i<raw.sampleCount;i++)
+                        if(raw.GetSampleMarkerId(i)==marker){anchor=f;break;}
+                }
+                using var writer=new StreamWriter(path);
+                writer.WriteLine($"Sand elimination Unity frame={unityFrame} profiler reference={anchor}. Thread paths show inclusive allocated bytes. Nested rows overlap.");
+                if(anchor<0)throw new InvalidOperationException("Profiler did not capture sand elimination reference.");
+                var children=new List<int>();
+                var stack=new List<ulong>();
+                for(int f=Mathf.Max(firstFrame,anchor-2,0);f<=Mathf.Min(lastFrame,anchor+3);f++)
+                {
+                    for(int thread=0;;thread++)
+                    {
+                        using var raw=ProfilerDriver.GetRawFrameDataView(f,thread);
+                        if(raw==null || !raw.valid)break;
+                        using var tree=ProfilerDriver.GetHierarchyFrameDataView(f,thread,HierarchyFrameDataView.ViewModes.MergeSamplesWithTheSameName,HierarchyFrameDataView.columnGcMemory,false);
+                        if(tree==null || !tree.valid)continue;
+                        if(thread!=0 && tree.GetItemColumnDataAsDouble(tree.GetRootItemID(),HierarchyFrameDataView.columnGcMemory)<65536)continue;
+                        writer.WriteLine($"Profiler frame={f} relative={f-anchor} thread={raw.threadName} wall={tree.frameTimeMs:F3}ms");
+                        WriteAllocationNodes(tree,writer,children,stack);
+                    }
+                }
+            }
+
+            static void WriteAllocationNodes(HierarchyFrameDataView tree,StreamWriter writer,List<int> children,List<ulong> stack)
+            {
+                var pending=new Stack<(int id,string parent)>();
+                pending.Push((tree.GetRootItemID(),""));
+                while(pending.Count>0)
+                {
+                    var (id,parent)=pending.Pop();
+                    string name=tree.GetItemName(id);
+                    double bytes=tree.GetItemColumnDataAsDouble(id,HierarchyFrameDataView.columnGcMemory);
+                    if(bytes<65536 && parent.Length!=0)continue;
+                    string node=parent.Length==0?name:parent+" / "+name;
+                    writer.WriteLine($"  {bytes:F0} bytes {node}");
+                    if(name=="GC.Alloc")
+                    {
+                        stack.Clear();tree.GetItemCallstack(id,stack);
+                        foreach(ulong address in stack)
+                        {
+                            var method=tree.ResolveMethodInfo(address);
+                            writer.WriteLine($"    {method.methodName} {method.sourceFileName} {method.sourceFileLine}");
+                        }
+                    }
+                    children.Clear();tree.GetItemChildren(id,children);
+                    for(int i=children.Count-1;i>=0;i--)pending.Push((children[i],node));
+                }
             }
         }
 
