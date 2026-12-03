@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Globalization;
+using System.Linq;
+using UnityEditor;
 using Unity.Profiling;
 using UnityEditor.Profiling;
 using UnityEditorInternal;
@@ -11,6 +14,76 @@ namespace DeadlyJenga.DevTools.Editor
 {
     internal sealed class NpcAllocationTrace : IDeathFrameTrace
     {
+        public static void AnalyzePlayerDeathCapturesBatch()
+        {
+            const string evidenceKey="NpcPlayerDeathCpu.Analysis";
+            int code=1;
+            bool wasRecording=ProfilerDriver.enabled;
+            try
+            {
+                NpcFixtureEvidence.Begin(evidenceKey,"NpcPlayerDeathCpu");
+                var source=Environment.GetEnvironmentVariable("DJ_NPC_DEATH_PROFILE_DIR");
+                if(string.IsNullOrEmpty(source))source=Path.Combine(Path.GetTempPath(),"DeadlyJenga-NpcDeathProfile");
+                ProfilerDriver.enabled=false;
+                foreach(string label in new[]{"sand-control","sand-death","solid-death"})
+                    AnalyzeCapture(Path.Combine(source,label+".raw"),label,NpcFixtureEvidence.Output(evidenceKey,label));
+                code=0;
+            }
+            catch(Exception error){Debug.LogException(error);}
+            finally
+            {
+                ProfilerDriver.enabled=wasRecording;
+                NpcFixtureEvidence.Announce(evidenceKey,"end code="+code);
+                if(string.IsNullOrEmpty(SessionState.GetString("DJWarm.id","")))EditorApplication.Exit(code);
+                else
+                {
+                    Directory.CreateDirectory("Logs/Warm");
+                    File.WriteAllText("Logs/Warm/exit.txt",code.ToString(CultureInfo.InvariantCulture));
+                }
+            }
+        }
+
+        static void AnalyzeCapture(string path,string label,string output)
+        {
+            if(!File.Exists(path) || !ProfilerDriver.LoadProfile(path,false))throw new IOException("Could not load "+path);
+            var frames=new List<(int frame,double ms)>();
+            int reference=-1;
+            for(int frame=Math.Max(0,ProfilerDriver.firstFrameIndex);frame<=ProfilerDriver.lastFrameIndex;frame++)
+            {
+                using var raw=ProfilerDriver.GetRawFrameDataView(frame,0);
+                if(raw==null || !raw.valid)continue;
+                frames.Add((frame,raw.frameTimeMs));
+                int marker=raw.GetMarkerId("DJ.Death.AllocationReference."+label);
+                if(marker<0)continue;
+                for(int sample=0;sample<raw.sampleCount;sample++)
+                    if(raw.GetSampleMarkerId(sample)==marker){reference=frame;break;}
+            }
+            if(reference<0)throw new InvalidDataException("Reference missing from "+path);
+            using(var csv=new StreamWriter(output+"-frames.csv"))
+            {
+                csv.WriteLine("profile_frame,relative_to_reference,main_frame_ms");
+                foreach(var frame in frames)
+                    csv.WriteLine(FormattableString.Invariant($"{frame.frame},{frame.frame-reference},{frame.ms:F3}"));
+            }
+            using var writer=new StreamWriter(output+"-threads.txt");
+            var selected=new SortedSet<int>(frames.OrderByDescending(f=>f.ms).Take(3).Select(f=>f.frame));
+            for(int frame=reference-1;frame<=reference+1;frame++)if(frames.Exists(f=>f.frame==frame))selected.Add(frame);
+            var children=new List<int>();
+            foreach(int frame in selected)
+            {
+                for(int thread=0;;thread++)
+                {
+                    using var raw=ProfilerDriver.GetRawFrameDataView(frame,thread);
+                    if(raw==null || !raw.valid)break;
+                    using var tree=ProfilerDriver.GetHierarchyFrameDataView(frame,thread,
+                        HierarchyFrameDataView.ViewModes.MergeSamplesWithTheSameName,HierarchyFrameDataView.columnTotalTime,false);
+                    if(tree==null || !tree.valid)continue;
+                    writer.WriteLine($"frame={frame} relative={frame-reference} thread={raw.threadName} frameMs={tree.frameTimeMs:F3}");
+                    WriteCpuNodes(tree,writer,children);
+                }
+            }
+        }
+
         readonly string referenceName;
         readonly ProfilerMarker reference;
         readonly string label;
