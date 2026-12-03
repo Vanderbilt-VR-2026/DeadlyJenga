@@ -23,6 +23,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             public int bots=10,maxSeconds=300,waveSeed,fireReplayBlock;
             public bool ascentFixture, mysteryInteractions, liveWave, waveAtSpawnHeight, liveFire, concurrentRain, deathFrameProbe, deathAllocationTrace, waveSupportTrace, waveTransferTrace;
+            public float waveFixtureHeight;
             public GameModeKind[] modes={GameModeKind.Demo,GameModeKind.Survival,GameModeKind.KingOfHill,GameModeKind.BlockControl,GameModeKind.TeamTickets,GameModeKind.Infection,GameModeKind.MurderMystery,GameModeKind.CaptureFlag};
         }
         [Serializable] sealed class SavedScene { public string path; public bool loaded,active; }
@@ -56,6 +57,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunSurvivalHighWaveBatch() => RunModeBatch(GameModeKind.Survival,true,true);
 
         public static void RunSeededSurvivalWaveBatch() => RunModeBatch(GameModeKind.Survival,true,true,waveSeed:20261202);
+        public static void RunSurvivalWaveInboardRecoveryBatch() =>
+            RunModeBatch(GameModeKind.Survival, true, true, waveSeed: 20261202, waveSupportTrace: true, waveFixtureHeight: 43.28f);
         public static void RunSurvivalWaveTransferTraceBatch() =>
             RunModeBatch(GameModeKind.Survival, true, true, waveSeed: 20261202, waveSupportTrace: true, waveTransferTrace: true);
         public static void RunSurvivalWaveSupportTraceBatch() => RunModeBatch(GameModeKind.Survival,true,true,waveSeed:20261202,waveSupportTrace:true);
@@ -68,11 +71,11 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunFireSupport92Batch() => RunModeBatch(GameModeKind.Survival,liveFire:true,fireReplayBlock:92);
         public static void RunFireSupport93Batch() => RunModeBatch(GameModeKind.Survival,liveFire:true,fireReplayBlock:93);
 
-        static void RunModeBatch(GameModeKind mode,bool liveWave=false,bool waveAtSpawnHeight=false,bool liveFire=false,int waveSeed=0,bool concurrentRain=false,bool waveSupportTrace=false,int fireReplayBlock=0,bool waveTransferTrace=false)
+        static void RunModeBatch(GameModeKind mode,bool liveWave=false,bool waveAtSpawnHeight=false,bool liveFire=false,int waveSeed=0,bool concurrentRain=false,bool waveSupportTrace=false,int fireReplayBlock=0,bool waveTransferTrace=false,float waveFixtureHeight=0)
         {
             if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Use an idle batch editor for a single-mode acceptance run.");
-            Begin(new Request { bots = 6, maxSeconds = 100, modes = new[] { mode }, liveWave=liveWave, waveAtSpawnHeight=waveAtSpawnHeight, liveFire=liveFire, waveSeed=waveSeed, concurrentRain=concurrentRain, waveSupportTrace=waveSupportTrace,waveTransferTrace=waveTransferTrace,fireReplayBlock=fireReplayBlock },true);
+            Begin(new Request { bots = 6, maxSeconds = 100, modes = new[] { mode }, liveWave=liveWave, waveAtSpawnHeight=waveAtSpawnHeight, liveFire=liveFire, waveSeed=waveSeed, concurrentRain=concurrentRain, waveSupportTrace=waveSupportTrace,waveTransferTrace=waveTransferTrace,fireReplayBlock=fireReplayBlock,waveFixtureHeight=waveFixtureHeight },true);
         }
 
         static void Begin(Request input,bool singleModeBatch=false)
@@ -711,7 +714,8 @@ namespace DeadlyJenga.DevTools.Editor
             float original=demo.DisasterValues(index)[height];
             var world=Services.World;
             float high=session.Bots().Bots.Max(bot=>bot.transform.position.y);
-            float requested=parameters[height].Clamp(high-world.WaterHeight(world.Center)+5);
+            float requested=parameters[height].Clamp(request.waveFixtureHeight > 0
+                ? request.waveFixtureHeight : high-world.WaterHeight(world.Center)+5);
             var randomState=UnityEngine.Random.state;
             try
             {

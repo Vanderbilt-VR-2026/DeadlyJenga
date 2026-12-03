@@ -58,6 +58,9 @@ namespace DeadlyJenga.CastleBots
                     wetDepth=Mathf.Max(wetDepth,bearing.BearingContactDepth(collider,frame,warningSeconds)*.5f);
                 return wetDepth>.02f ? 1+wetDepth*.5f : 0;
             }
+            public bool ThreatensOffshoreTransport(Vector3 point, Vector3 inland)
+                => Vector3.Dot(forward, inland) < -.5f && Risk(point) >= 1f;
+
             public float Risk(Vector3 point)
             {
                 if(point.y>top+(profile==null?0:heightRate*1.5f) || forward.sqrMagnitude<.5f)return 0;
@@ -248,6 +251,13 @@ namespace DeadlyJenga.CastleBots
                     }
             }
             foreach(var source in Tracked.Waves){var wave=source.Wave;if(wave.active)waves.Add(new WaveExposure(wave,source as IWaveSurfaceProfile,source as IWaveSupportForecast));}
+        }
+
+        internal static bool WaveThreatensOffshoreTransport(Vector3 point, Vector3 inland)
+        {
+            foreach(var wave in waves)
+                if(wave.ThreatensOffshoreTransport(point,inland))return true;
+            return false;
         }
 
         internal static float WaveSupportRisk(Rigidbody body)

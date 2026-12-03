@@ -520,9 +520,11 @@ namespace DeadlyJenga.CastleBots
             float threatWeight = 1 + personality.survivalPriority * 2;
             float seed = bot.Seed, noiseTime = Time.time * .025f;
             var towardRefuge = escaping ? bot.WaveRefugeDirection(feet) : Vector3.zero;
+            var inland = escaping ? bot.WaveInboardDirection(feet) : Vector3.zero;
             float EscapeScore(Vector3 point,float distance,float danger,float supportRisk) =>
                 -Mathf.Max(population.NearbyDisasterCost(point),supportRisk)*3-danger*4-population.NearbyCrowding(point,bot)-distance*.1f+
-                Mathf.Clamp(Vector3.Dot(point-feet,towardRefuge),-2,2)*.5f;
+                Mathf.Clamp(Vector3.Dot(point-feet,towardRefuge),-2,2)*.5f +
+                CastleBotBrain.InboardWaveProgress(point-feet,inland);
             population.BeginNearbyScoring(escaping);
             var samples=nearbySamples;
             float maximumDrop = MaximumDrop(motor);

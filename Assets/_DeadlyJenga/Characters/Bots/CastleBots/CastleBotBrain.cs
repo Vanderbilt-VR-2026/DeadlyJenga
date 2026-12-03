@@ -348,6 +348,7 @@ namespace DeadlyJenga.CastleBots
         {
             float best = float.PositiveInfinity;
             var towardRefuge = WaveRefugeDirection(feet);
+            var inland = WaveInboardDirection(feet);
             if(checkingSecondLeg)
             {
                 if(!BotPlanningBudget.TryEdge(owner,population))return;
@@ -401,7 +402,8 @@ namespace DeadlyJenga.CastleBots
                 }
                 float score = risk * 4 + Vector3.Distance(feet, point) * .12f +
                     Population.Crowding(point, this) + (route == CastleBotRoute.Walk ? 0 : .35f) -
-                    Mathf.Clamp(Vector3.Dot(point-feet,towardRefuge),-2,2)*.5f;
+                    Mathf.Clamp(Vector3.Dot(point-feet,towardRefuge),-2,2)*.5f -
+                    InboardWaveProgress(point-feet,inland);
                 if (score >= best) continue;
                 best = score;
                 goal = candidate;
@@ -414,7 +416,7 @@ namespace DeadlyJenga.CastleBots
             }
             Intent = hasGoal ? "Taking a lower-exposure route" : "Looking for reachable shelter";
             if(diagnostics)DebugState += " escape candidates="+disasterLandingCursor+"/"+candidates.Count+" exposure="+exposure+
-                " shelters="+refugeCount+" footholds="+checkingFootholds;
+                " shelters="+refugeCount+" footholds="+checkingFootholds+" inboard="+(inland.sqrMagnitude>.5f);
 
         }
 
@@ -434,6 +436,17 @@ namespace DeadlyJenga.CastleBots
 
         float LandingExposure(CastleBotLanding landing) =>
             Mathf.Max(Population.DisasterCost(landing.Point), BotHazardRisk.WaveSupportRisk(landing.body));
+        internal Vector3 WaveInboardDirection(Vector3 feet)
+        {
+            var world = Services.World;
+            if (!evadingDisaster || !BotHazardRisk.HasWaveRisk || world == null) return Vector3.zero;
+            var inland = Vector3.ProjectOnPlane(world.Center-feet,Vector3.up).normalized;
+            return BotHazardRisk.WaveThreatensOffshoreTransport(feet,inland) ? inland : Vector3.zero;
+        }
+
+        internal static float InboardWaveProgress(Vector3 delta, Vector3 inland)
+            => Mathf.Clamp(Vector3.Dot(delta,inland),-3,3) * (delta.y > .35f ? .25f : .8f);
+
         internal Vector3 WaveRefugeDirection(Vector3 feet) =>
             hasObjective && executionPolicy.hazardRefuge && BotHazardRisk.HasWaveRisk
                 ? Vector3.ProjectOnPlane(selectedObjective.position-feet,Vector3.up).normalized
