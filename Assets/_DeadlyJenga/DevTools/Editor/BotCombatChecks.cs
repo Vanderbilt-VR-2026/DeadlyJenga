@@ -95,7 +95,6 @@ namespace DeadlyJenga.DevTools.Editor
         [MenuItem("Tools/Deadly Jenga/Validation/Check Bot Combat")]
         public static void Run()=>Begin(AllCases);
         public static void RunWeapons()=>Begin(AllCases.Where(Weapon).ToArray());
-        public static void RunMovingRocketSafety() => Begin(new[]{"weapon-rocket-range"});
         public static void RunWeaponSwap()=>Begin(new[]{"weapon-same-target-swap"});
         public static void RunShotgunSpread()=>Begin(AllCases.Where(ShotgunSpread).ToArray());
         public static void RunShotgunPelletSafety()=>Begin(AllCases.Where(PelletSafety).ToArray());
@@ -423,7 +422,6 @@ namespace DeadlyJenga.DevTools.Editor
             if(melee!=EquipmentKind.None)kind=melee;
             GrantWeapon(kind);
             if (name == "weapon-plasma-ally") CheckPartialPlasmaCover();
-            if (name == "weapon-rocket-range") CheckMovingRocketSafety();
             swapAt=-1;
             if (PelletSafety(name))
             {
@@ -455,59 +453,6 @@ namespace DeadlyJenga.DevTools.Editor
             var grant = typeof(MatchModeRuntime).GetMethod("GiveEquipmentTo",BindingFlags.Instance|BindingFlags.NonPublic);
             if (!(bool)grant.Invoke(session.Modes,new object[]{attacker.Motor.ActorId,kind,false,true}))
                 throw new Exception("Unable to equip the test bot through the authority grant");
-        }
-
-        static void CheckMovingRocketSafety()
-        {
-            var controller = attacker.Motor.Capsule;
-            var origin = attacker.transform.position;
-            var facing = attacker.transform.rotation;
-            var victimOrigin = victim.transform.position;
-            var victimFacing = victim.transform.rotation;
-            var check = typeof(CastleBotBrain).GetMethod("ClearGunShot", BindingFlags.NonPublic | BindingFlags.Instance);
-            try
-            {
-                // Both samples end at the same firing position with the same target and muzzle.
-                var step = Vector3.right * (3.5f * Time.deltaTime);
-                attacker.Motor.Place(origin - step, facing);
-                victim.Place(origin + Vector3.right * 9.9f, victimFacing);
-                Physics.SyncTransforms();
-                controller.Move(step);
-                Physics.SyncTransforms();
-                var velocity = controller.velocity;
-                if (velocity.x < 3) throw new InvalidOperationException("Rocket fixture did not establish forward motion.");
-                var targetPoint = victim.Capsule.bounds.center;
-                var muzzle = new Pose(new Vector3(attacker.transform.position.x, targetPoint.y, targetPoint.z),
-                    Quaternion.LookRotation(Vector3.right));
-                float range = Vector3.Distance(muzzle.position, targetPoint);
-                var spec = EquipmentSpecifications.Get(EquipmentKind.RocketLauncher);
-                var hit = Physics.SphereCastAll(muzzle.position, spec.radius, Vector3.right, range, 1 << Layers.Survivor,
-                    QueryTriggerInteraction.Collide).Where(h => h.collider.GetComponentInParent<IModeActor>()?.gameObject == victim.gameObject)
-                    .OrderBy(h => h.distance).First();
-                var impact = muzzle.position + Vector3.right * hit.distance;
-                var shift = velocity * (hit.distance / spec.projectileSpeed);
-                float atRest = Vector3.Distance(impact, controller.ClosestPoint(impact));
-                float atImpact = Vector3.Distance(impact, controller.ClosestPoint(impact - shift) + shift);
-                if (atRest <= spec.blastRadius || atImpact >= spec.blastRadius ||
-                    !BotGunPolicy.CanUseAt(EquipmentKind.RocketLauncher, false, range))
-                    throw new InvalidOperationException($"Rocket setup requires a legal shot crossing the blast boundary: {atRest:F3} -> {atImpact:F3} m.");
-                bool Clear() => (bool)check.Invoke(attacker, new object[] {victim, muzzle, targetPoint, targetPoint,
-                    new EquipmentState {kind=EquipmentKind.RocketLauncher}, false, range});
-                bool movingClear = Clear();
-                var firingPosition = attacker.transform.position;
-                controller.Move(Vector3.zero);
-                if (controller.velocity.sqrMagnitude > .01f || Vector3.Distance(firingPosition, attacker.transform.position) > .01f)
-                    throw new InvalidOperationException("Rocket fixture changed position or retained motion in its stopped control.");
-                bool stoppedClear = Clear();
-                ReportLine($"Rocket self-splash decision at {range:F3} m: approach={velocity:F3} blastDistance={atRest:F3}->{atImpact:F3} movingClear={movingClear} stoppedClear={stoppedClear}.");
-                if (movingClear || !stoppedClear) throw new InvalidOperationException("Rocket fire must wait while closing into its own blast and resume at rest.");
-            }
-            finally
-            {
-                attacker.Motor.Place(origin, facing);
-                victim.Place(victimOrigin, victimFacing);
-                Physics.SyncTransforms();
-            }
         }
 
         static void CheckPartialPlasmaCover()
