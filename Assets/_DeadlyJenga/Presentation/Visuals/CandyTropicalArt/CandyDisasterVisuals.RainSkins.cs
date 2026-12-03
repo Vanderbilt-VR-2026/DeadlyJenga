@@ -27,7 +27,7 @@ namespace DeadlyJenga.CandyArt
         {
             string id = (mapId ?? "").ToLowerInvariant();
             if (id.Contains("caldera") || id.Contains("volcan") || id.Contains("lava")) return RainSkin.Lava;
-            if (id.Contains("christmas") || id.Contains("snow") || id.Contains("frost") || id.Contains("ice")) return RainSkin.DryIce;
+            if (IsWinterDisasterMap(id)) return RainSkin.DryIce;
             return RainSkin.Acid;
         }
 

@@ -13,6 +13,7 @@ Shader "Candy Tropical/Contact Tsunami"
         _Glints("Sun sparkle",Range(0,1))=.3
         _Shine("Candy gloss",Range(0,1))=.85
         _FoamStrength("Gentle crest foam",Range(0,1))=.2
+        _Lava("Opaque lava crest",Range(0,1))=0
         _WaveHeight("Wave height (metres)",Range(0,.5))=.32
         _WaveSpeed("Rolling wave speed",Range(0,2))=.9
         _WaveChop("Wave roundness",Range(0,1))=.4
@@ -49,7 +50,7 @@ Shader "Candy Tropical/Contact Tsunami"
             CBUFFER_START(UnityPerMaterial)
             float4 _Shallow,_Deep,_Foam,_Reflection,_Horizon,_Island;
             float4 _TerrainBounds;
-            float _RippleScale,_Speed,_Glints,_Shine,_FoamStrength;
+            float _RippleScale,_Speed,_Glints,_Shine,_FoamStrength,_Lava;
             float4 _SurgeOrigin, _SurgeDirection;
             float _SurgeWidth, _SurgeDepth, _SurgeHeight;
             float _WaveHeight,_WaveSpeed,_WaveChop,_WaveExtent,_Submersion,_SandTop,_SandDepth,_Plateau,_WaterHeight,_HasTerrain;
@@ -223,7 +224,10 @@ float ContactSurgeCrestScale(float across)
                 float alpha=lerp(.19,.99,deep);alpha=max(alpha,smoothstep(.15,2,i.wave)*.98);alpha=max(alpha,saturate(fresnel*.82+foam));
                 float border=i.cap>.5?1:(1-smoothstep(.65,.66,abs(i.uv.x)))*(1-smoothstep(.88,1.25,abs(i.uv.y)));
                 clip(border-.002);
-                return half4(color,alpha*border*(1-smoothstep(.965,1,i.uv.y+.5))*lerp(1,.28,_DJWaveInside));
+                float crestFade=1-smoothstep(.965,1,i.uv.y+.5);
+                // The water fade shows the background through the lip. Keep molten lava solid outside.
+                alpha=lerp(alpha*crestFade,1,_Lava);
+                return half4(color,alpha*border*lerp(1,.28,_DJWaveInside));
             }
             ENDHLSL
         }

@@ -21,6 +21,53 @@ namespace DeadlyJenga.CastlePrototype
                 LocalPoint(x-w/2,y+h,z+d/2), LocalPoint(x+w/2,y+h,z+d/2),h/dimensions.y,material);
         }
 
+        void AddEnamelSign(TycoonDeckProfile profile, Vector3 size)
+        {
+            var sign = profile.Finish == TycoonDeckFinish.RiverPump ? WaterparkSign.Pump : profile.Sign;
+            bool front = sign == WaterparkSign.Entrance;
+            float width = Mathf.Min(7.8f, size.x * .91f);
+            float bottom = front ? -1.55f : 3.10f - width * .1875f;
+            float z = front ? -size.z * .5f : size.z * .41f;
+            float x = 0;
+            if (sign == WaterparkSign.Pump)
+            {
+                width = 1.75f;
+                x = ((profile.Openings & TycoonRailOpening.Front) != 0 ? -1 : 1) * (size.x * .5f + 1);
+                bottom = 1.48f;
+                z = 1.30f;
+            }
+            float height = width * .1875f;
+            Slab(x, bottom, z, width, height, .11f, 2);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float face = z + side * .059f;
+                float left = x + side * width * .5f;
+                float right = x - side * width * .5f;
+                int start = uv.Count;
+                Quad(LocalPoint(left,bottom,face), LocalPoint(left,bottom+height,face),
+                    LocalPoint(right,bottom+height,face),LocalPoint(right,bottom,face),4);
+                float top = 1f - ((int)sign - 1) * .25f;
+                for (int j = start; j < uv.Count; j++)
+                    uv[j] = new Vector2(uv[j].x, top - .25f + uv[j].y * .25f);
+            }
+        }
+
+        void RentalTube(float x, float y, float z, int stripe)
+        {
+            const int slices = 24, sides = 8;
+            Vector3 Surface(int slice, int side)
+            {
+                float a = slice * (2 * Mathf.PI / slices);
+                float b = side * (2 * Mathf.PI / sides);
+                float radius = .51f + .19f * Mathf.Cos(b);
+                return LocalPoint(x + radius * Mathf.Cos(a), y + .16f * Mathf.Sin(b), z + radius * Mathf.Sin(a));
+            }
+            for (int i = 0; i < slices; i++)
+                for (int j = 0; j < sides; j++)
+                    Quad(Surface(i,j), Surface(i,j+1), Surface(i+1,j+1), Surface(i+1,j),
+                        (i + stripe) % 6 < 2 ? 2 : stripe % 2 == 0 ? 3 : 1);
+        }
+
         void AddParkDetails(TycoonDeckProfile profile,Vector3 size)
         {
             dimensions=size;
@@ -130,13 +177,21 @@ namespace DeadlyJenga.CastlePrototype
                     Slab(0,0,.55f,w*.64f,.16f,1.05f,3);
                     Slab(0,.16f,.55f,w*.56f,.92f,.74f,2);
                     Slab(0,1.08f,.55f,w*.67f,.16f,1.14f,3);
-                    // Three flavors in a small counter-top ice pop display.
-                    Slab(0,1.24f,.58f,1.65f,.18f,.42f,2);
-                    for(int flavor=0;flavor<3;flavor++)
+                    if (profile.Sign == WaterparkSign.Rentals)
                     {
-                        float x=(flavor-1)*.49f;
-                        Slab(x,1.42f,.58f,.09f,.18f,.09f,2);
-                        Slab(x,1.60f,.58f,.34f,.43f,.19f,flavor+1);
+                        for (int ring = 0; ring < 3; ring++)
+                            RentalTube(-w * .32f, .17f + ring * .31f, -.82f, ring);
+                    }
+                    else
+                    {
+                        // Three flavors in a small counter-top ice pop display.
+                        Slab(0,1.24f,.58f,1.65f,.18f,.42f,2);
+                        for(int flavor=0;flavor<3;flavor++)
+                        {
+                            float x=(flavor-1)*.49f;
+                            Slab(x,1.42f,.58f,.09f,.18f,.09f,2);
+                            Slab(x,1.60f,.58f,.34f,.43f,.19f,flavor+1);
+                        }
                     }
                     for(int i=0;i<9;i++)
                     {
@@ -318,8 +373,10 @@ namespace DeadlyJenga.CastlePrototype
                 Wedge(i,32,2.2f,0,3.6f,5.2f,(i/2)%2==0?3:2);
                 Wedge(i,32,0,0,2.2f,0,2);
                 Wedge(i,32,2.22f,.08f,2.34f,.46f,2);
-                Wedge(i,32,3.62f,5.22f,3.38f,5.22f,2);
-                Wedge(i,32,3.38f,5.22f,0,4.85f,1);
+                Wedge(i,32,3.54f,4.96f,3.70f,5.06f,2);
+                Wedge(i,32,3.70f,5.06f,3.73f,5.22f,2);
+                Wedge(i,32,3.73f,5.22f,3.38f,5.30f,2);
+                Wedge(i,32,3.38f,5.30f,0,4.85f,1);
             }
             for(int i=0;i<20;i++)
             {

@@ -66,6 +66,9 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void Run() => Start("candidate");
         public static void RunBaseline() => Start("baseline");
+        public static void CaptureBlasterPanel() => Start("blaster-panel-images");
+        public static void RunBlasterPanel() => Start("blaster-panel");
+        public static void RunDroppedWeapon() => Start("dropped-weapon");
 
         static void Start(string label)
         {
@@ -179,6 +182,18 @@ namespace DeadlyJenga.DevTools.Editor
             player.InputSuspended = true;
             yield return new WaitForSeconds(1);
 
+            if (Label == "dropped-weapon")
+            {
+                yield return DroppedWeapon();
+                yield break;
+            }
+
+            if (Label == "blaster-panel")
+            {
+                yield return AlienBlaster(false);
+                yield break;
+            }
+
             view = session.ActiveCamera;
             rt = new RenderTexture(1280, 800, 24);
             pixels = new Texture2D(1280, 800, TextureFormat.RGB24, false);
@@ -188,9 +203,11 @@ namespace DeadlyJenga.DevTools.Editor
             close.nearClipPlane = .02f;
             close.clearFlags = CameraClearFlags.SolidColor;
             close.backgroundColor = new Color(.10f, .11f, .13f);
+            if (Label == "blaster-panel-images") close.clearFlags = CameraClearFlags.Skybox;
             try
             {
                 yield return AlienBlaster();
+                if (Label == "blaster-panel-images") yield break;
                 yield return Daggers();
                 yield return Pickups();
                 yield return Stamina();
@@ -209,7 +226,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         // ---------------------------------------------------------------- Alien Blaster
-        static IEnumerator AlienBlaster()
+        static IEnumerator AlienBlaster(bool capture = true)
         {
             Check(runtime.GiveEquipment(EquipmentKind.Blaster), "Alien Blaster equips from a normal developer grant");
             session.SetMenu(false);
@@ -218,25 +235,15 @@ namespace DeadlyJenga.DevTools.Editor
             var model = player.transform.Find("Visual - Blaster");
             Check(model, "Held Alien Blaster model exists");
             if (!model) yield break;
-            bool reviewed = model.Find("Crimson Alien Blaster body opaque");
-            Check(reviewed, "The reviewed Blender Alien Blaster loads (not the code-built fallback)");
-            Note("Held Alien Blaster renderers (first person and third person draw this same model):");
-            DescribeRenderers(model);
-
-            // Charge lights: material, placement against the reviewed shell, and the rings.
-            var bars = Enumerable.Range(0, 5).Select(i => model.Find("Blaster charge segment " + i)?.GetComponent<Renderer>()).ToArray();
-            Check(bars.All(b => b), "Five charge segments exist");
-            if (bars.All(b => b))
-            {
-                foreach (var bar in bars)
-                    Note($"{bar.name}: local position {model.InverseTransformPoint(bar.bounds.center):F3}, size {bar.bounds.size:F3}, " +
-                        $"material {bar.sharedMaterial.name}, emission keyword {bar.sharedMaterial.IsKeywordEnabled("_EMISSION")}");
-                Check(bars.All(b => b.sharedMaterial.IsKeywordEnabled("_EMISSION")),
-                    "Charge segment material has emission switched on (a property block cannot switch it on)");
-                var rings = Enumerable.Range(0, 3).Select(i => model.Find("Blaster induction ring " + i)).Where(r => r).ToArray();
-                float nearestRing = rings.Length == 0 ? 1 : bars.Min(b => rings.Min(r => Mathf.Abs(model.InverseTransformPoint(b.bounds.center).z - r.localPosition.z)));
-                Check(nearestRing > .05f, $"Charge segments sit clear of the induction rings (nearest {nearestRing:F3} m)");
-            }
+            var closed = model.Find("Crimson Alien Blaster body opaque")?.GetComponent<MeshRenderer>();
+            var open = model.Find("Open cooling hatch pose/Crimson Alien cooling pose opaque")?.GetComponent<SkinnedMeshRenderer>();
+            Check(closed && open, "Both reviewed Alien Blaster hatch poses load");
+            if (!closed || !open) yield break;
+            Check(!model.Find("Blaster charge segment 0"), "The top charge overlay is gone");
+            CheckSideLenses(closed.GetComponent<MeshFilter>().sharedMesh, "closed");
+            CheckSideLenses(open.sharedMesh, "open");
+            if (capture) DescribeRenderers(model);
+            bool panelImages = Label == "blaster-panel-images";
 
             var spec = EquipmentSpecifications.Get(EquipmentKind.Blaster);
             var held = (IHeldEquipmentRuntime)runtime;
@@ -245,7 +252,38 @@ namespace DeadlyJenga.DevTools.Editor
             IEnumerator Shots(string state)
             {
                 yield return null;
-                ReportBars(bars, state);
+                var paint = new MaterialPropertyBlock();
+                if (panelImages && state == "3-overheat-vent")
+                {
+                    float peakDeadline = Time.time + .28f;
+                    while (open.gameObject.activeInHierarchy && Time.time < peakDeadline)
+                    {
+                        open.GetPropertyBlock(paint);
+                        if (paint.GetFloat("_BlasterVentFlash") > .88f) break;
+                        yield return null;
+                    }
+                }
+                var panel = open.gameObject.activeInHierarchy ? (Renderer)open : closed;
+                panel.GetPropertyBlock(paint);
+                float remaining = paint.GetFloat("_BlasterCharge");
+                float flash = paint.GetFloat("_BlasterVentFlash");
+                Note($"Side panel at {state}: charge {remaining:F2}, flash {flash:F2}");
+                if (state == "1-ready" || state == "4-recovered")
+                    Check(remaining > .98f && flash == 0, "Side lenses show full charge at " + state);
+                if (state == "2-spent")
+                    Check(remaining > 0 && remaining < .97f && flash == 0, "Side lenses show charge use");
+                if (state == "3-overheat-vent")
+                    Check(panel == open && remaining == 0 && flash > 0, "Open hatch pose flashes its side lenses red");
+                if (!capture) yield break;
+                if (panelImages)
+                {
+                    var focus = model.TransformPoint(new Vector3(0, .045f, .20f));
+                    close.transform.position = model.TransformPoint(new Vector3(.94f, .37f, .035f));
+                    close.transform.LookAt(focus, model.up);
+                    Shoot(close, "Blaster-" + state + "-side.png");
+                    ShootFirstPerson("Blaster-" + state + "-first-person.png");
+                    yield break;
+                }
                 ShootFirstPerson("Blaster-" + state + "-first-person.jpg");
                 var bounds = BoundsOf(model.gameObject);
                 // From above and behind the sight, where the player looks along the gun.
@@ -258,17 +296,14 @@ namespace DeadlyJenga.DevTools.Editor
                 Shoot(close, "Blaster-" + state + "-side.jpg");
             }
             yield return Shots("1-ready");
-            // Spent: two charged shots use up part of the charge.
+            // Use the same accepted attack entry point as the vent check.
             for (int shot = 0; shot < 2; shot++)
             {
-                held.RequestEquipmentTrigger(true, aim);
-                float release = Time.time + spec.charge + .1f;
-                while (Time.time < release) { held.RequestEquipmentTrigger(true, aim); yield return new WaitForSeconds(.05f); }
-                held.RequestEquipmentTrigger(false, aim);
-                // Picture the second shot straight away, before the heat cools again.
-                if (shot == 1) { yield return null; yield return Shots("2-spent"); }
-                else yield return new WaitForSeconds(Mathf.Max(.1f, spec.cooldown + .05f));
+                Check(runtime.RequestEquipmentAttack(aim), $"Partial-charge shot {shot + 1} fires");
+                if (shot == 0) yield return new WaitForSeconds(spec.cooldown + .04f);
             }
+            yield return new WaitForSeconds(.14f);
+            yield return Shots("2-spent");
             // Overheat: keep firing until the authoritative vent starts.
             float deadline = Time.time + 8;
             while (runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining <= 0 && Time.time < deadline)
@@ -282,10 +317,23 @@ namespace DeadlyJenga.DevTools.Editor
             Check(venting, "The Alien Blaster reaches its overheat vent");
             yield return new WaitForSeconds(.3f);
             yield return Shots("3-overheat-vent");
+            var flashPaint = new MaterialPropertyBlock();
+            float low = 1, high = 0;
+            float flashUntil = Time.time + .4f;
+            while (Time.time < flashUntil && open.gameObject.activeInHierarchy)
+            {
+                open.GetPropertyBlock(flashPaint);
+                float flash = flashPaint.GetFloat("_BlasterVentFlash");
+                low = Mathf.Min(low, flash);
+                high = Mathf.Max(high, flash);
+                yield return null;
+            }
+            Check(high - low > .4f, "Red refill indicator pulses");
             deadline = Time.time + spec.reloadSeconds + 3;
             while (runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining > 0 && Time.time < deadline) yield return null;
-            yield return new WaitForSeconds(1.2f);
+            yield return new WaitForSeconds(1.5f);
             yield return Shots("4-recovered");
+            if (!capture || panelImages) yield break;
 
             // Pickup: the same model as the world pickup draws it.
             var lying = player.transform.position + player.transform.right * 3 + Vector3.up * .6f;
@@ -300,19 +348,25 @@ namespace DeadlyJenga.DevTools.Editor
             Shoot(close, "Blaster-5-pickup.jpg");
         }
 
-        static void ReportBars(Renderer[] bars, string state)
+        static void CheckSideLenses(Mesh mesh, string pose)
         {
-            if (!bars.All(b => b)) return;
-            var block = new MaterialPropertyBlock();
-            var line = new List<string>();
-            foreach (var bar in bars)
+            var finishes = new List<Vector4>();
+            mesh.GetUVs(0, finishes);
+            var positions = mesh.vertices;
+            var left = new HashSet<int>();
+            var right = new HashSet<int>();
+            int tagged = 0;
+            for (int i = 0; i < finishes.Count; i++)
             {
-                bar.GetPropertyBlock(block);
-                var emission = block.GetColor("_EmissionColor");
-                line.Add($"{emission.maxColorComponent:F2}");
+                if (finishes[i].w >= 0) continue;
+                tagged++;
+                int segment = Mathf.RoundToInt(-finishes[i].w);
+                if (positions[i].x < -.095f) left.Add(segment);
+                if (positions[i].x > .095f) right.Add(segment);
             }
-            var state0 = runtime.EquipmentFor(runtime.LocalActorId);
-            Note($"Charge lights at {state}: emission peaks [{string.Join(", ", line)}], charge {state0.charge:F2}, vent {state0.reloadRemaining:F2}s");
+            var expected = Enumerable.Range(1, 5);
+            Check(tagged == 600 && left.SetEquals(expected) && right.SetEquals(expected),
+                "Only the five lenses on each side are tagged for the " + pose + " hatch pose");
         }
 
         // Exact renderer and material identity, plus how many surfaces would glow pale (the white patches).
@@ -414,6 +468,43 @@ namespace DeadlyJenga.DevTools.Editor
                 close.transform.LookAt(spot);
                 Shoot(close, $"Pickup-{kind}-far.jpg");
             }
+        }
+
+        static IEnumerator DroppedWeapon()
+        {
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.name = "Dropped weapon fixture floor";
+            floor.transform.position = player.transform.position + Vector3.up * 4;
+            floor.transform.localScale = new Vector3(8, .25f, 8);
+            player.Place(floor.transform.position + Vector3.up * .15f, Quaternion.identity);
+            Physics.SyncTransforms();
+            const EquipmentKind kind = EquipmentKind.SheriffHammer;
+            Check(runtime.GiveEquipment(kind), "Fixture equips the Sheriff");
+            yield return new WaitForSeconds(.65f);
+            var existing = runtime.Frame.pickups.Select(p => p.id).ToHashSet();
+            Check(runtime.RequestDropEquipment(), "The player drops the weapon through the normal action");
+            var drop = runtime.Frame.pickups.FirstOrDefault(p => p.kind == kind && !existing.Contains(p.id));
+            Check(drop != null, "The drop creates a live weapon pickup");
+            if (drop == null) yield break;
+            yield return null;
+            CheckDropLook(drop.position, "while settling");
+            yield return new WaitForSeconds(1.1f);
+            CheckDropLook(drop.position, "once ready");
+        }
+
+        static void CheckDropLook(Vector3 point, string state)
+        {
+            var root = Object.FindObjectsByType<Transform>(FindObjectsSortMode.None)
+                .FirstOrDefault(t => t.name.StartsWith("Visual - ") && t.name.EndsWith(" pickup") &&
+                    (t.position - point).sqrMagnitude < .0025f);
+            Check(root, "Drop visual is present " + state);
+            if (!root) return;
+            var contents = root.GetComponentsInChildren<Transform>().Select(t => t.name).ToArray();
+            Check(contents.Count(name => name is "Pickup bubble shell" or "Outer pickup shell" or "Inner pickup shell") == 1,
+                "Exactly one visible bubble shell " + state);
+            Check(contents.Contains("Live equipment model"), "The weapon is visible in the bubble " + state);
+            Check(!contents.Contains("Pickup comet") && !contents.Contains("Pickup sugar lattice"),
+                "Extra outlines are hidden " + state);
         }
 
         // ---------------------------------------------------------------- Stamina
@@ -686,7 +777,8 @@ namespace DeadlyJenga.DevTools.Editor
                 RenderTexture.active = rt;
                 pixels.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
                 pixels.Apply();
-                File.WriteAllBytes(Path.Combine(Output, file), pixels.EncodeToJPG(90));
+                var image = file.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? pixels.EncodeToPNG() : pixels.EncodeToJPG(90);
+                File.WriteAllBytes(Path.Combine(Output, file), image);
                 var colors = pixels.GetPixels32();
                 int magenta = 0;
                 foreach (var c in colors) if (c.r > 245 && c.g < 12 && c.b > 245) magenta++;

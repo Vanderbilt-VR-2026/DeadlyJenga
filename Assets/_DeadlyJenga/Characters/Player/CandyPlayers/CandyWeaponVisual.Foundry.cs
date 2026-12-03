@@ -160,6 +160,8 @@ namespace DeadlyJenga.CandyPlayers
                 TryBuildReviewedWeapon(root, kind, "BlackBrassChaingun", ChaingunArtParts)) return true;
             if (kind == EquipmentKind.RocketLauncher &&
                 TryBuildReviewedWeapon(root, kind, "CharcoalLollipopLauncher", RocketArtParts)) return true;
+            if (kind == EquipmentKind.BarbedBat &&
+                TryBuildReviewedWeapon(root, kind, "PeppermintSlugger", PeppermintBatParts)) return true;
             if (kind == EquipmentKind.LaserAxe && (TryBuildBakedStormAxe(root) ||
                 TryBuildReviewedWeapon(root, kind, "BattlewornStormAxe", AxeArtParts))) return true;
             if (kind == EquipmentKind.Chainsaw &&

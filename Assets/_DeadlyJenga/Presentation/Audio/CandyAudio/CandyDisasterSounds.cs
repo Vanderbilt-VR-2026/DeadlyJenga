@@ -24,17 +24,22 @@ namespace DeadlyJenga.CandyAudio
                 sound==CandySound.EarthRumble||sound==CandySound.FireCrackle||sound==CandySound.HandSwirl||
                 sound==CandySound.IslandSink||sound==CandySound.WaveRoar||sound==CandySound.CycloneDebris||sound==CandySound.FrostCreak||sound==CandySound.LowGravityHum||sound==CandySound.OutageHum||
                 sound==CandySound.AcidRoofRain||sound==CandySound.MeteorFlyby||sound==CandySound.PlanetApproach||sound==CandySound.TornadoPressure||sound==CandySound.RewindBed;
-            if(!clips.TryGetValue(sound,out var clip)||!clip)clips[sound]=clip=Make(sound,loop);
+            bool warning = sound == CandySound.DisasterWarningTone;
+            if (!clips.TryGetValue(sound, out var clip) || !clip)
+            {
+                if (warning) clip = Resources.Load<AudioClip>("CandyAudio/DisasterPopupSiren");
+                if (!clip) clip = Make(sound, loop);
+                clips[sound] = clip;
+            }
             bool travel=sound==CandySound.LobbyLaunch||sound==CandySound.SpawnSlam;
             bool storm=sound==CandySound.WaveRoar||sound==CandySound.CycloneWind||sound==CandySound.PlanetApproach||sound==CandySound.PlanetImpact;
-            bool warning=sound==CandySound.DisasterWarningTone;
             bool threat=sound==CandySound.AcidBurn||sound==CandySound.EarthJolt||sound==CandySound.TornadoPass;
             bool ambience=sound==CandySound.FrostCreak||sound==CandySound.LowGravityHum||sound==CandySound.OutageHum;
             return new CandyAudioCue { sound=sound,variants=new[]{clip},bus=warning?CandyBus.UI:travel?CandyBus.Character:CandyBus.World,loop=loop,
                 volume=warning?.68f:travel?.9f:ambience?.28f:sound==CandySound.FingerFlex?.12f:threat?.62f:.45f,
                 priority=warning?16:travel?20:sound==CandySound.DisasterHorn?25:threat?38:storm?50:ambience?115:90,
                 maxVoices=sound==CandySound.FingerFlex?2:4,cooldown=sound==CandySound.FingerFlex?.18f:.12f,
-                pitch=new Vector2(.97f,1.03f),minDistance=storm?8:3,maxDistance=storm?240:100 };
+                pitch=warning?Vector2.one:new Vector2(.97f,1.03f),minDistance=storm?8:3,maxDistance=storm?240:100 };
         }
         static AudioClip Make(CandySound kind,bool loop)
         {

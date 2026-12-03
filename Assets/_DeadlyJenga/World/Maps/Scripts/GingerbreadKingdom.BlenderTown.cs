@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -30,17 +31,21 @@ namespace DeadlyJenga.CastlePrototype
         const float LoadMargin = 3f;
         // Lightly loaded glue still holds this many times the lighter piece's weight.
         const float GlueStrength = 15f;
+        const float BearingGlueStrength = 5f;
+        const float BearingLoadMargin = 2f;
 
-        [Serializable] sealed class BoxSpec { public Vector3 p, size, forward, up; }
-        [Serializable] sealed class BodySpec { public string name; public float mass; public Vector3 p; public BoxSpec[] boxes; public int[] hulls, visuals; }
+        [Serializable] sealed class BoxSpec { public Vector3 p, size, forward, up; public string climbRoute; }
+        [Serializable] sealed class BodySpec { public string name; public float mass; public Vector3 p; public bool independent, smoothBearingSeat; public BoxSpec[] boxes; public int[] hulls, visuals; }
         [Serializable] sealed class StaticSpec { public string name, group; public int collider, visual; }
-        [Serializable] sealed class JointSpec { public int a, b, count; public Vector3 at; public float impulse; }
+        [Serializable] sealed class JointSpec { public int a, b, count; public bool bearingSeam; public Vector3 at; public float impulse; }
         [Serializable] sealed class LayoutSpec
         {
             public float blenderHz; public bool hasSpawn; public Vector3 spawn, bodyMin, bodyMax;
             public BodySpec[] bodies; public StaticSpec[] statics; public JointSpec[] joints;
         }
-        sealed class Glue { public FixedJoint joint; public float floor, cap, load, twist; }
+        sealed class Glue { public FixedJoint joint; public float floor, cap, margin, load, twist; }
+
+        PhysicsMaterial bridgeSeat;
 
         bool builtBlender;
         Vector3 blenderSpawn;
@@ -98,9 +103,13 @@ namespace DeadlyJenga.CastlePrototype
                     // Blender breaks glue on impulse per substep; PhysX breaks on force.
                     // Never stronger than Blender, and weak enough for gameplay to break.
                     float lighter = j.b >= 0 ? Mathf.Min(a.mass, b.mass) : a.mass;
-                    float cap = j.impulse * layout.blenderHz, floor = Mathf.Min(cap, GlueStrength * 9.81f * lighter);
+                    float cap = j.impulse * layout.blenderHz;
+                    // Restored front bearings need to release when pulled out from under their span.
+                    float strength = j.bearingSeam ? BearingGlueStrength : GlueStrength;
+                    float margin = j.bearingSeam ? BearingLoadMargin : LoadMargin;
+                    float floor = Mathf.Min(cap, strength * 9.81f * lighter);
                     joint.breakForce = joint.breakTorque = float.PositiveInfinity;
-                    blenderGlue.Add(new Glue { joint = joint, floor = floor, cap = cap });
+                    blenderGlue.Add(new Glue { joint = joint, floor = floor, cap = cap, margin = margin });
                 }
                 // Spawn and bounds stay in map space; the properties convert them to world space.
                 if (first && layout.hasSpawn) blenderSpawn = offset + layout.spawn;
@@ -195,8 +204,8 @@ namespace DeadlyJenga.CastlePrototype
             foreach (var g in blenderGlue)
                 if (g.joint)
                 {
-                    g.joint.breakForce = Mathf.Min(g.cap, Mathf.Max(g.floor, g.load * LoadMargin));
-                    g.joint.breakTorque = Mathf.Min(g.cap, Mathf.Max(g.floor * .75f, g.twist * LoadMargin));
+                    g.joint.breakForce = Mathf.Min(g.cap, Mathf.Max(g.floor, g.load * g.margin));
+                    g.joint.breakTorque = Mathf.Min(g.cap, Mathf.Max(g.floor * .75f, g.twist * g.margin));
                 }
         }
 
@@ -208,7 +217,7 @@ namespace DeadlyJenga.CastlePrototype
             for (int i = 0; i < host.Length; i++) host[i] = i;
             for (int i = 0; i < host.Length; i++)
             {
-                if (bodies[i].mass > 3) continue;
+                if (bodies[i].independent || bodies[i].mass > 3) continue;
                 int best = -1;
                 foreach (var j in layout.joints)
                 {
@@ -236,37 +245,54 @@ namespace DeadlyJenga.CastlePrototype
             var piece = go.AddComponent<GingerbreadPiece>(); piece.rigid = rb;
             piece.art = new GameObject("Visual").transform; piece.art.SetParent(go.transform, false);
             for (int i = 0; i < all.Length; i++)
-                if (host[i] == index) AddParts(piece, all[i], all[i].p - spec.p, shapes);
+                if (host[i] == index) AddParts(piece, all[i], all[i].p - spec.p, shapes, part.name);
             pieces.Add(rb);
             return piece;
         }
 
-        void AddParts(GingerbreadPiece piece, BodySpec spec, Vector3 shift, List<(Mesh mesh, int[] finishes)> shapes)
+        void AddParts(GingerbreadPiece piece, BodySpec spec, Vector3 shift, List<(Mesh mesh, int[] finishes)> shapes, string partName)
         {
             var go = piece.gameObject;
+            var material = spec.smoothBearingSeat ? WestBridgeSeat() : friction;
             foreach (var box in spec.boxes)
             {
-                var shape = new GameObject("Shape") { layer = Layers.Block };
+                var shape = new GameObject(string.IsNullOrEmpty(box.climbRoute) ? "Shape" : box.climbRoute) { layer = Layers.Block };
                 shape.transform.SetParent(go.transform, false);
                 shape.transform.localPosition = box.p + shift;
                 shape.transform.localRotation = Quaternion.LookRotation(box.forward, box.up);
                 var col = shape.AddComponent<BoxCollider>(); col.size = box.size;
-                Shape(piece, col);
+                Shape(piece, col, material);
             }
             foreach (int h in spec.hulls)
             {
                 var shape = new GameObject("Hull") { layer = Layers.Block };
                 shape.transform.SetParent(go.transform, false); shape.transform.localPosition = shift;
                 var col = shape.AddComponent<MeshCollider>(); col.convex = true; col.sharedMesh = shapes[h].mesh;
-                Shape(piece, col);
+                Shape(piece, col, material);
             }
             bool roof = spec.name.IndexOf("roof slab", StringComparison.OrdinalIgnoreCase) >= 0;
-            foreach (int v in spec.visuals) Art(piece.art, shapes[v], building: true, roof: roof).localPosition = shift;
+            bool landmark = partName != "GingerbreadPhysicsTown";
+            bool windows = partName != BigBenResource || spec.name.IndexOf("candy-cane shaft", StringComparison.OrdinalIgnoreCase) >= 0;
+            foreach (int v in spec.visuals)
+                Art(piece.art, shapes[v], building: true, roof: roof, buildingName: windows ? spec.name : null,
+                    landmark: landmark).localPosition = shift;
         }
 
-        void Shape(GingerbreadPiece piece, Collider col)
+        PhysicsMaterial WestBridgeSeat()
         {
-            col.sharedMaterial = friction;
+            if (!bridgeSeat)
+                bridgeSeat = new PhysicsMaterial("West bridge loose bearing")
+                {
+                    staticFriction = .025f,
+                    dynamicFriction = .02f,
+                    frictionCombine = PhysicsMaterialCombine.Minimum
+                };
+            return bridgeSeat;
+        }
+
+        void Shape(GingerbreadPiece piece, Collider col, PhysicsMaterial material)
+        {
+            col.sharedMaterial = material;
             // Survivors climb and stand on the moving pieces themselves.
             col.includeLayers = 1 << Layers.Survivor; col.layerOverridePriority = 12;
             piece.shapes.Add(col); Climbables.Register(col, piece);
@@ -282,7 +308,7 @@ namespace DeadlyJenga.CastlePrototype
             Art(go.transform, shapes[spec.visual], snowbank: spec.name == "Rolling banks beneath the pine horizon");
         }
 
-        Transform Art(Transform owner, (Mesh mesh, int[] finishes) art, bool building = false, bool snowbank = false, bool roof = false)
+        Transform Art(Transform owner, (Mesh mesh, int[] finishes) art, bool building = false, bool snowbank = false, bool roof = false, string buildingName = "", bool landmark = false)
         {
             var go = new GameObject("Art"); go.transform.SetParent(owner, false);
             if (snowbank) ShapeSnowbanks(art.mesh);
@@ -295,9 +321,13 @@ namespace DeadlyJenga.CastlePrototype
                 // The Blender building export puts white roof and wall decoration in the snow slot.
                 if (building && finish == Snow)
                 {
-                    RoundFrosting(art.mesh, i);
+                    SmoothConfection(art.mesh, i);
                     finish = Ice;
                 }
+                else if (building && (finish == Pink || finish == Violet || finish == Red))
+                    SmoothConfection(art.mesh, i);
+                else if (building && finish == Glow && buildingName != null)
+                    MapWindowPanes(art.mesh, i, buildingName, landmark);
                 else if (roof && finish == Cocoa) finish = RoofFinish;
                 mats[i] = finishes[Mathf.Clamp(finish, 0, finishes.Length - 1)];
             }
@@ -305,7 +335,103 @@ namespace DeadlyJenga.CastlePrototype
             return go.transform;
         }
 
-        static void RoundFrosting(Mesh mesh, int slot)
+        // Store one frame per connected pane so its display stays attached during a collapse.
+        static void MapWindowPanes(Mesh mesh, int slot, string buildingName, bool landmark)
+        {
+            var vertices = mesh.vertices;
+            var triangles = mesh.GetTriangles(slot);
+            var roots = new Dictionary<Vector3Int, Vector3Int>();
+            Vector3Int Key(int index) => Vector3Int.RoundToInt(vertices[index] * 1000);
+            Vector3Int Root(Vector3Int key)
+            {
+                if (!roots.ContainsKey(key)) roots[key] = key;
+                while (key != roots[key])
+                {
+                    roots[key] = roots[roots[key]];
+                    key = roots[key];
+                }
+                return key;
+            }
+            for (int i = 0; i < triangles.Length; i += 3)
+            {
+                var root = Root(Key(triangles[i]));
+                roots[Root(Key(triangles[i + 1]))] = root;
+                roots[Root(Key(triangles[i + 2]))] = root;
+            }
+            var bounds = new Dictionary<Vector3Int, Bounds>();
+            var used = new HashSet<int>(triangles);
+            foreach (int index in used)
+            {
+                var root = Root(Key(index));
+                if (!bounds.TryGetValue(root, out var box)) box = new Bounds(vertices[index], Vector3.zero);
+                box.Encapsulate(vertices[index]);
+                bounds[root] = box;
+            }
+            var uv = new List<Vector4>();
+            mesh.GetUVs(2, uv);
+            if (uv.Count == 0) uv.AddRange(new Vector4[vertices.Length]);
+            int seed = 17;
+            foreach (char c in buildingName) seed = unchecked(seed * 31 + c);
+            foreach (var pane in used.GroupBy(index => Root(Key(index))))
+            {
+                var box = bounds[pane.Key];
+                if (box.size.y < .30f || Mathf.Max(box.size.x, box.size.z) < .25f) continue;
+                // The long axis of the actual glass works on rotated facades too.
+                Vector3 middle = Vector3.zero;
+                foreach (int index in pane) middle += vertices[index];
+                middle /= pane.Count();
+                float xx = 0, xz = 0, zz = 0;
+                foreach (int index in pane)
+                {
+                    var q = vertices[index] - middle;
+                    xx += q.x * q.x;
+                    xz += q.x * q.z;
+                    zz += q.z * q.z;
+                }
+                float angle = .5f * Mathf.Atan2(2 * xz, xx - zz);
+                var across = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
+                var normal = Vector3.Cross(across, Vector3.up);
+                float min = float.PositiveInfinity, max = float.NegativeInfinity, depth = 0;
+                foreach (int index in pane)
+                {
+                    var q = vertices[index] - middle;
+                    float width = Vector3.Dot(q, across);
+                    min = Mathf.Min(min, width);
+                    max = Mathf.Max(max, width);
+                    depth = Mathf.Max(depth, Mathf.Abs(Vector3.Dot(q, normal)));
+                }
+                if (max - min < .20f || (landmark && depth > .14f * (max - min))) continue;
+                var cell = Vector3Int.RoundToInt(box.center * 5);
+                uint pattern = (uint)(seed ^ cell.x * 73856093 ^ cell.y * 19349663 ^ cell.z * 83492791);
+                float aspect = (max - min) / box.size.y;
+                int display;
+                if (buildingName.StartsWith("Sugarplum Grocer", StringComparison.Ordinal) && buildingName.EndsWith("00437", StringComparison.Ordinal))
+                    display = 2;
+                else if (buildingName.StartsWith("Holly & Hearth", StringComparison.Ordinal) && buildingName.EndsWith("00426", StringComparison.Ordinal))
+                    display = 3;
+                else if (buildingName.StartsWith("Holly & Hearth", StringComparison.Ordinal) && buildingName.EndsWith("00428", StringComparison.Ordinal))
+                    display = 4;
+                else if (aspect < .72f || aspect > 1.65f)
+                    display = 31 + (int)(pattern % 10); // Central subjects tolerate deep side or top crops.
+                else
+                {
+                    display = 5 + (int)(pattern % 26);
+                    if (pattern % 29 == 0) display = 1; // Lace and holly.
+                    else if (pattern % 3 == 0 && buildingName.StartsWith("Sugarplum Grocer", StringComparison.Ordinal))
+                        display = 9 + (int)((pattern / 3) % 4);
+                    else if (pattern % 3 == 0 && buildingName.StartsWith("Holly & Hearth", StringComparison.Ordinal))
+                        display = 5 + (int)((pattern / 3) % 4);
+                }
+                foreach (int index in pane)
+                {
+                    float u = (Vector3.Dot(vertices[index] - middle, across) - min) / (max - min);
+                    uv[index] = new Vector4(u, (vertices[index].y - box.min.y) / box.size.y, display, aspect);
+                }
+            }
+            mesh.SetUVs(2, uv);
+        }
+
+        static void SmoothConfection(Mesh mesh, int slot)
         {
             var vertices = mesh.vertices;
             var normals = mesh.normals;

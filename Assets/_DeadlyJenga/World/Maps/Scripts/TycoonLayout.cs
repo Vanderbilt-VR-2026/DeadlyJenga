@@ -59,7 +59,7 @@ namespace DeadlyJenga.CastlePrototype
                 Box(plan, red, P(x,17,-24),P(2.85f,2,2.85f));
                 var openings = Mathf.Abs(i)==2 ? TycoonRailOpening.Front : TycoonRailOpening.None;
                 if(i==-2 || i==0) openings |= TycoonRailOpening.Rear;
-                Deck(plan,red,x,18.6f,-24,9,7,TycoonDeckFinish.Railed,openings);
+                Deck(plan,red,x,18.6f,-24,9,7,TycoonDeckFinish.Railed,openings, i == 0 ? WaterparkSign.Entrance : WaterparkSign.None);
             }
             Walk(plan,5,P(-8,7,-39),P(-18,12,-38),P(-18,18.6f,-27.5f));
             Walk(plan,4,P(8,7,-39),P(18,12,-38),P(18,18.6f,-27.5f));
@@ -80,7 +80,7 @@ namespace DeadlyJenga.CastlePrototype
             Deck(plan,purple,-27,18.6f,-24,9,5);
             Deck(plan,purple,-26,26,-2,13,3);
             Segment(plan,purple,4,P(-21,26,-.5f),P(-26,36.6f,19.5f));
-            Deck(plan,green,-24,36.6f,24,12,9,TycoonDeckFinish.Awning);
+            Deck(plan,green,-24,36.6f,24,12,9,TycoonDeckFinish.Awning, sign: WaterparkSign.Lookout);
 
             // Shaded lower route and a broad upper sundeck connect to the east terrace.
             PlankBay(plan,32,12,-13,18,18,green,TycoonDeckFinish.Mint);
@@ -98,7 +98,7 @@ namespace DeadlyJenga.CastlePrototype
             LandedRoute(plan, purple, 4, TycoonDeckFinish.OpenDeck,
                 new[] { P(23,24,-8), P(16,24,-8), P(-8,24,-12), P(-9,24,-6) },
                 end: (P(-11,24,-5.92f), P(-6.38f,24,-5.92f)));
-            Deck(plan,red,-27,7.6f,-40,6,4,TycoonDeckFinish.Awning);
+            Deck(plan,red,-27,7.6f,-40,6,4,TycoonDeckFinish.Awning, sign: WaterparkSign.Rentals);
             Deck(plan,purple,0,60,7.25f,24,4,TycoonDeckFinish.Bucket);
             // Appended last so the indices of earlier pieces stay stable for tests and saved layouts.
             WaterPark(plan);
@@ -222,13 +222,13 @@ namespace DeadlyJenga.CastlePrototype
         }
 
         static void Deck(List<CastlePlacement> plan, CastleSection section, float x, float top, float z, float width, float depth,
-            TycoonDeckFinish finish = TycoonDeckFinish.Plain, TycoonRailOpening openings = TycoonRailOpening.None)
+            TycoonDeckFinish finish = TycoonDeckFinish.Plain, TycoonRailOpening openings = TycoonRailOpening.None, WaterparkSign sign = WaterparkSign.None)
         {
             var position=P(x,top-.3f,z);
             var size=P(width,.6f,depth);
             if(finish==TycoonDeckFinish.Plain) Box(plan,section,position,size);
             else plan.Add(new CastlePlacement(position,Quaternion.identity,section,Mathf.FloorToInt(top/2),size,
-                TycoonDeckProfile.Rectangle(finish,openings)));
+                TycoonDeckProfile.Rectangle(finish,openings,sign)));
         }
 
         static void Box(List<CastlePlacement> plan, CastleSection section, Vector3 position, Vector3 size)

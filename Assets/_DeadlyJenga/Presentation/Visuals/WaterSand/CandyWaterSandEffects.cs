@@ -158,6 +158,12 @@ namespace DeadlyJenga.Presentation
             if (cursor > 100000000) cursor = 0;
         }
 
+        internal void EmitAnimalSplash(Vector3 point, float width, Vector3 velocity)
+        {
+            var drift = Vector2.ClampMagnitude(new Vector2(velocity.x, velocity.z) / 8f, 1f);
+            Splash(point, new Vector3(width, 0, width), Mathf.Abs(velocity.y), drift, null);
+        }
+
         void Splash(Vector3 at, Vector3 size, float speed, Vector2 drift, Rigidbody block)
         {
             float footprint = Mathf.Clamp(new Vector2(size.x, size.z).magnitude * .5f, .32f, 2.4f);
