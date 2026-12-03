@@ -140,10 +140,11 @@ namespace DeadlyJenga.Modes
                             {contacts=new List<BotObjective>();owner.CollectMystery(actor.id,contacts,publicMystery);mysteries[actor.id]=contacts;}
                         }
                         else {Known(actor);contacts=knownHostiles;}
-                        // Finish the approach to a visible VIP already in melee reach before switching to a nearby guard.
+                        // Keep pursuing an observed VIP through the last few steps of an existing attack.
+                        // A guard at arm's length can otherwise interrupt every approach between nearby levels.
                         if (owner.Rules.mode == GameModeKind.Vip &&
                             observedVips.TryGetValue(actor.id, out var closeVip) && closeVip.subject &&
-                            visibleHostiles.Contains((actor.id, closeVip.id)) &&
+                            (closeVip.position - actor.position).sqrMagnitude <= 4f * 4f &&
                             owner.ObjectiveDirector.TryGet(actor.id, out var current, out _) &&
                             current.subject == closeVip.subject && current.id.StartsWith("attack-vip/", StringComparison.Ordinal))
                             return;
