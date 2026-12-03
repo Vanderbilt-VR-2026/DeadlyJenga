@@ -813,12 +813,11 @@ namespace DeadlyJenga.DevTools.Editor
             var join = view.transform.Find("JOIN");
             var host = view.transform.Find("HOST");
             var setup = view.transform.Find("MAP + MODE");
-            var back = view.transform.Find("Marina detail back control");
-            var wardrobe = view.transform.Find("WARDROBE");
+            var wardrobe = view.transform.Find("Wardrobe");
             var styleEntry = view.transform.Find("Marina wardrobe entry");
             var keyboard = view.GiantKeyboard;
-            Check(join && host && setup && back && wardrobe && styleEntry && keyboard, "All Marina terminals have mounts");
-            var mounts = new[] { join, host, setup, back, wardrobe, styleEntry };
+            Check(join && host && setup && wardrobe && styleEntry && keyboard, "All Marina terminals have mounts");
+            var mounts = new[] { join, host, setup, wardrobe, styleEntry };
             var positions = mounts.Select(mount => mount.localPosition).ToArray();
             var rotations = mounts.Select(mount => mount.localRotation).ToArray();
             var scales = mounts.Select(mount => mount.localScale).ToArray();
@@ -834,7 +833,7 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     player.Place(lobby.transform.TransformPoint(new Vector3(side * 2, 1.9f, 6.5f)),
                         lobby.transform.rotation * Quaternion.Euler(0, side * 35, 0));
-                    foreach (var page in new[] { "join", "host", "modes", "maps", "settings" })
+                    foreach (var page in new[] { "join-code", "host", "modes", "maps", "settings" })
                     {
                         open.Invoke(view, new object[] { page });
                         yield return null;
@@ -843,30 +842,30 @@ namespace DeadlyJenga.DevTools.Editor
                         yield return null;
                     }
                 }
-                open.Invoke(view, new object[] { "join" });
+                open.Invoke(view, new object[] { "join-code" });
                 yield return null;
-                Check(join.gameObject.activeInHierarchy && !keyboard.gameObject.activeSelf, "Join opens at the pavilion mount with its keyboard hidden");
-                lobby.FocusCode();
+                Check(join.gameObject.activeInHierarchy, "Join opens at its dedicated cabinet");
                 yield return Wait(.15f);
                 Check(lobby.CodeFocused && keyboard.gameObject.activeInHierarchy &&
                     Vector3.Distance(keyboard.position, player.ViewCamera.transform.position) < 1.25f,
                     "Code focus floats the keyboard in front of the local player");
-                var slots = join.GetComponentsInChildren<RectTransform>(true).Where(rect => rect.name.StartsWith("Code character ", StringComparison.Ordinal)).ToArray();
+                var slots = join.GetComponentsInChildren<RectTransform>(true).Where(rect => rect.name.StartsWith("Room code token ", StringComparison.Ordinal)).ToArray();
                 var codeLayout = slots.Select(slot => (slot.anchoredPosition, slot.sizeDelta)).ToArray();
                 string originalCode = lobby.EnteredCode;
                 try
                 {
-                    lobby.EnteredCode = "ABCDEFGHIJKL";
+                    lobby.EnteredCode = "US-ABCDEF";
+                    open.Invoke(view, new object[] { "join-code" });
                     yield return Wait(.15f);
-                    Check(Anchored() && slots.Length == 12 && slots.Select((slot, i) =>
+                    Check(Anchored() && slots.Length == 6 &&
+                        string.Concat(slots.Select(slot => slot.GetComponentInChildren<Text>(true).text)) == "ABCDEF" && slots.Select((slot, i) =>
                         (slot.anchoredPosition, slot.sizeDelta) == codeLayout[i]).All(stable => stable),
                         "Typing a full room code leaves every code slot and terminal fixed");
                 }
                 finally { lobby.EnteredCode = originalCode; }
-                lobby.UnfocusCode();
+                close.Invoke(view, null);
                 yield return Wait(.15f);
                 Check(!keyboard.gameObject.activeSelf && Anchored(), "Closing the keyboard keeps the terminal mounts still");
-                close.Invoke(view, null);
                 player.Place(view.WardrobePosition + Vector3.up * .04f, lobby.transform.rotation * MayhemMarina.StyleScreenFacing);
                 yield return Wait(.15f);
                 Check(!view.WardrobeOpen && styleEntry.gameObject.activeInHierarchy, "Entering the boutique leaves the wardrobe closed until selected");
