@@ -25,6 +25,8 @@ namespace DeadlyJenga.DevTools.Editor
         const string ExtendedActorOrigin = "NpcMapReachabilityAudit.ExtendedActorOrigin";
         const string ExtendedActorStratum = "NpcMapReachabilityAudit.ExtendedActorStratum";
         const string MovingActors = "NpcMapReachabilityAudit.MovingActors";
+        const string Prototype = "NpcMapReachabilityAudit.NeedlefrostPrototype";
+        const string PreviousPrototype = Prototype + ".Previous";
         const string GeometrySeconds = "NpcMapReachabilityAudit.GeometrySeconds";
         const string ModeReplayPolicy = "NpcMapReachabilityAudit.ModeReplayPolicy";
         const string OrdinarySpawnRecovery = "NpcMapReachabilityAudit.OrdinarySpawnRecovery";
@@ -110,6 +112,8 @@ namespace DeadlyJenga.DevTools.Editor
                 else if (state == PlayModeStateChange.EnteredEditMode)
                 {
                     EditorApplication.update -= Tick;
+                    if (SessionState.GetBool(Prototype, false))
+                        NeedlefrostBlenderCastle.Enabled = SessionState.GetBool(PreviousPrototype, false);
                     RestoreMovingObjective();
                     RestoreRouteObjectiveFilter();
                     if (!SessionState.GetBool(FinishedMap, false))
@@ -146,6 +150,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunFossilBasinCatalogBatch() => Begin(new[] { "fossil-basin" }, true);
         public static void RunBlockSpiresCatalogBatch() => Begin(new[] { "block-spires" }, true);
         public static void RunNeedlefrostKeepCatalogBatch() => Begin(new[] { "mode-needlefrost-keep" }, true);
+        public static void RunNeedlefrostPrototypeBatch() => Begin(new[] { "mode-needlefrost-keep" }, true, needlefrostPrototype: true);
         public static void RunCollapseOuterBypassBatch() => Begin(new[] { CollapseReplayMap }, true,
             extendedOrigin: "actual-local-foot-position", extendedStratum: "far");
         public static void RunCargoFailedRouteBatch() => Begin(new[] { "castle" }, true,
@@ -228,7 +233,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void Begin(string[] ids, bool runActors = false, ExhaustiveSelection exhaustive = null,
             string extendedOrigin = "", string extendedStratum = "", bool movingActors = false,
             int geometrySeconds = StandardGeometrySeconds, ModeReplay modePolicy = ModeReplay.None,
-            bool ordinarySpawnRecovery = false)
+            bool ordinarySpawnRecovery = false, bool needlefrostPrototype = false)
         {
             RequireBatchEditor();
             var catalog = Catalog();
@@ -244,6 +249,8 @@ namespace DeadlyJenga.DevTools.Editor
             if (extendedOrigin.Length > 0 && ids.Any(PinnedReplays.ContainsKey)) StartPinnedOutput();
             if (modePolicy != ModeReplay.None) StartModeReplayOutput(modePolicy);
             StartExhaustiveOutput(exhaustive);
+            SessionState.SetBool(Prototype, needlefrostPrototype);
+            if (needlefrostPrototype) SessionState.SetBool(PreviousPrototype, NeedlefrostBlenderCastle.Enabled);
             SessionState.SetBool(Actors, runActors);
             SessionState.SetBool(MovingActors, movingActors);
             SessionState.SetInt(GeometrySeconds, geometrySeconds);
@@ -335,6 +342,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void SelectMap()
         {
             if (!SessionState.GetBool(Pending, false)) return;
+            if (SessionState.GetBool(Prototype, false)) NeedlefrostBlenderCastle.Enabled = true;
             var map = SelectedMap();
             MatchSetup.FromLobby = false;
             MatchSetup.StartLocalSession = false;
@@ -405,6 +413,13 @@ namespace DeadlyJenga.DevTools.Editor
             if (!session || !session.HasWorldAuthority || !avatar || !avatar.Capsule || world == null ||
                 MatchSetup.SelectedMap?.id != selected.id)
                 throw new InvalidOperationException("The active lobby map and real solo survivor motor could not be verified.");
+            if (SessionState.GetBool(Prototype, false))
+            {
+                var castle = session.Generator()?.BlenderCastle;
+                if (!castle || world.Blocks.Count == 0)
+                    throw new InvalidOperationException("The requested Needlefrost Blender prototype did not build.");
+                Append($"Verified Needlefrost Blender prototype with {world.Blocks.Count} registered blocks.");
+            }
             session.SurvivorBots.AutoFill = false;
             session.SurvivorBots.Clear();
             session.HandBots.Clear();
