@@ -66,7 +66,7 @@ namespace DeadlyJenga.Presentation
             board=CandyHudCards.Create(root,"Standings",new Vector2(438,88),new Vector2(350,350),20);
             teams=CandyHudCards.Create(root,"Team scores",new Vector2(0,289),new Vector2(384,36),17,TextAnchor.MiddleCenter);
             status=CandyHudCards.Create(root,"Round and spectators",new Vector2(0,334),new Vector2(295,40),17,TextAnchor.MiddleCenter);
-            warning = new CandyDisasterWarningCard(HudStudioLayout.LiveContainer(root, "disaster-warning"));
+            warning = new CandyDisasterWarningCard(HudStudioLayout.LiveContainer(root, "disaster-warning"), HudStudioLayout.ActiveProfile());
             activeDisasters = BuildActiveDisasters(HudStudioLayout.LiveContainer(root, "active-disasters"));
             sinkWarning = CandyHudCards.Create(root, "Sinking escape warning", new Vector2(0, 130),
                 new Vector2(480, 74), 20, TextAnchor.MiddleCenter);

@@ -6,6 +6,7 @@ using DeadlyJenga.Presentation;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
 namespace DeadlyJenga.DevTools.Editor
@@ -158,6 +159,7 @@ namespace DeadlyJenga.DevTools.Editor
                 });
 
                 Section("Asset persistence", () => CheckPersistence(window, authored, Check));
+                Section("Saved warning artwork and drag mapping", () => CheckArtwork(window, Check));
 
                 Section("Warning clock and replay", () =>
                 {
@@ -205,6 +207,60 @@ namespace DeadlyJenga.DevTools.Editor
                     File.WriteAllLines(reportPath, report);
                     SignalWarm(receipt, failures == 0 ? 0 : 1);
                 }
+            }
+        }
+
+        static void CheckArtwork(HudStudioWindow window, Action<bool, string> check)
+        {
+            string suffix = Guid.NewGuid().ToString("N");
+            string imagePath = "Assets/HudStudioCheckImage-" + suffix + ".asset";
+            string profilePath = "Assets/HudStudioCheckDesign-" + suffix + ".asset";
+            var image = new Texture2D(16, 16) { name = "Fixture warning artwork" };
+            try
+            {
+                image.SetPixels(Enumerable.Repeat(new Color(.92f, .08f, .52f), 16 * 16).ToArray());
+                image.Apply();
+                AssetDatabase.CreateAsset(image, imagePath);
+                window.ConfigureForTest("disaster-warning", "tsunami");
+                var before = Capture(window, "warning-art-before", SampleTime);
+                window.ConfigureWarningForTest("tsunami", "Tsunami Incoming", image);
+                bool saved = window.TrySaveProfile(profilePath, out string error);
+                check(saved, "Saves title and referenced Unity texture " + error);
+                if (!saved) return;
+                string guid = AssetDatabase.AssetPathToGUID(profilePath);
+                window.LoadProfileForTest(null);
+                AssetDatabase.ImportAsset(profilePath, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+                var profile = AssetDatabase.LoadAssetAtPath<HudStudioLayoutProfile>(profilePath);
+                check(profile && !profile.enabledInGame && AssetDatabase.AssetPathToGUID(profilePath) == guid,
+                    "Reopened design retains identity and stays unapplied");
+                window.LoadProfileForTest(profile);
+                var edited = Capture(window, "warning-art-after", SampleTime);
+                check(window.WarningGraphicForTest("Warning title") is Text title && title.text == "Tsunami Incoming" &&
+                    window.WarningGraphicForTest("Illustration") is RawImage art && AssetDatabase.GetAssetPath(art.texture) == imagePath,
+                    "Shared warning renderer uses the exact reopened title and texture");
+                check(DifferentPixels(before, edited) > 100, "The saved artwork changes visible warning pixels");
+                window.ConfigureForTest("disaster-warning", "power-outage");
+                Capture(window, "warning-art-other-variant", SampleTime);
+                check(window.WarningGraphicForTest("Warning title") is Text other && other.text == "Power Outage",
+                    "Editing Tsunami leaves Power Outage at default");
+                var offset = HudStudioWindow.PointerOffset(new Vector2(36, -20), new Rect(0, 0, 640, 400));
+                check(offset == new Vector2(72, 40), "Viewport drag converts display pixels to reference units and flips Y");
+                window.ConfigureForTest("weapon", "normal");
+                var originalWeapon = Capture(window, "weapon-drag-before", SampleTime);
+                window.ConfigureLayoutForTest(-offset, 1);
+                var movedWeapon = Capture(window, "weapon-drag-after", SampleTime);
+                check(movedWeapon.bounds.center.x < originalWeapon.bounds.center.x &&
+                    movedWeapon.bounds.center.y < originalWeapon.bounds.center.y,
+                    "Shared weapon renderer moves with the drag conversion");
+                check(!HudStudioLayoutProfile.FitsGameFrame(new HudStudioLayoutProfile.Placement
+                    { id = "weapon", offset = new Vector2(640, 0) }), "Unsafe weapon placement is rejected before applying");
+            }
+            finally
+            {
+                window.LoadProfileForTest(null);
+                if (AssetDatabase.LoadMainAssetAtPath(profilePath)) AssetDatabase.DeleteAsset(profilePath);
+                if (AssetDatabase.LoadMainAssetAtPath(imagePath)) AssetDatabase.DeleteAsset(imagePath);
+                else if (image) Object.DestroyImmediate(image);
             }
         }
 

@@ -8,7 +8,26 @@ namespace DeadlyJenga.CastlePrototype
 {
     public static class HudStudioMatchPreview
     {
-        public static Action<float> Create(string id, RectTransform parent, string scenario, bool vr)
+        static (string label, string map) WarningSample(string scenario) =>
+            scenario == "power-outage" ? ("Power Outage", "") :
+            scenario == "lava" ? ("Tsunami", "twin-caldera") : ("Tsunami", "");
+
+        public static string WarningVariant(string scenario)
+        {
+            var (label, map) = WarningSample(scenario);
+            return CandyDisasterWarningCard.ImageKey(label, map);
+        }
+
+        public static string WarningDefaultTitle(string scenario)
+        {
+            var (label, map) = WarningSample(scenario);
+            return CandyDisasterWarningCard.DisplayName(label, map);
+        }
+
+        public static Texture2D WarningDefaultImage(string scenario) =>
+            CandyDisasterWarningCard.GetImageForKey(WarningVariant(scenario));
+
+        public static Action<float> Create(string id, RectTransform parent, string scenario, HudStudioLayoutProfile profile)
         {
             switch (id)
             {
@@ -23,9 +42,8 @@ namespace DeadlyJenga.CastlePrototype
                     };
                     return _ => CandyMatchHud.ShowActiveDisasters(list, labels, copy, "");
                 case "disaster-warning":
-                    var warning = new CandyDisasterWarningCard(parent);
-                    var label = scenario == "power-outage" ? "Power Outage" : "Tsunami";
-                    var mapId = scenario == "lava" ? "twin-caldera" : "";
+                    var warning = new CandyDisasterWarningCard(parent, profile);
+                    var (label, mapId) = WarningSample(scenario);
                     return elapsed =>
                     {
                         if (elapsed >= 8) warning.Hide();

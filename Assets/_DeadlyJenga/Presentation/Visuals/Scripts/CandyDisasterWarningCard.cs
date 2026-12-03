@@ -12,11 +12,10 @@ namespace DeadlyJenga.Presentation
     internal sealed class CandyDisasterWarningCard
     {
         static readonly System.Collections.Generic.Dictionary<string, Texture2D> Images = new();
-        internal static Texture2D GetImage(string label) => GetImage(label, MatchChoices.MapId);
+        internal static Texture2D GetImage(string label) => GetImageForKey(ImageKey(label, MatchChoices.MapId));
 
-        static Texture2D GetImage(string label, string mapId)
+        internal static Texture2D GetImageForKey(string key)
         {
-            var key = ImageKey(label, mapId);
             if(!Images.TryGetValue(key,out var image))
                 Images[key]=image=Resources.Load<Texture2D>("DisasterWarnings/"+key);
             return image;
@@ -103,11 +102,13 @@ namespace DeadlyJenga.Presentation
 
         readonly Text eyebrow, title, countdown, description;
         readonly Image background;
-        string currentLabel;
+        readonly HudStudioLayoutProfile profile;
+        string currentLabel, currentMap, currentDefaultName;
         int displayedSeconds;
 
-        public CandyDisasterWarningCard(RectTransform parent)
+        public CandyDisasterWarningCard(RectTransform parent, HudStudioLayoutProfile profile = null)
         {
+            this.profile = profile;
             border = Panel(parent, "Disaster warning", Peach, new Vector2(480, 108), new Vector2(0, 233), 0.8f);
             background = Panel(border.rectTransform, "Background", new Color32(23, 21, 43, 255),
                 new Vector2(477, 105), Vector2.zero, 0.8f);
@@ -119,6 +120,8 @@ namespace DeadlyJenga.Presentation
 
             eyebrow = Label(background.rectTransform, "DISASTER INCOMING", Peach, 15, new Vector2(217, 22), new Vector2(26, 17));
             title = Label(background.rectTransform, "", Ivory, 29, new Vector2(217, 40), new Vector2(26, -11));
+            title.gameObject.name = "Warning title";
+            title.supportRichText = false;
             title.resizeTextForBestFit = true;
             title.resizeTextMinSize = 18;
             title.resizeTextMaxSize = 29;
@@ -148,17 +151,21 @@ namespace DeadlyJenga.Presentation
             }
 
             bool newWarning = false;
-            if (!string.Equals(currentLabel, label, StringComparison.Ordinal))
+            if (currentLabel != label || currentMap != mapId)
             {
-                var name = DisplayName(label, mapId);
-                newWarning = !string.Equals(title.text, name, StringComparison.OrdinalIgnoreCase);
+                string variant = ImageKey(label, mapId);
+                string name = DisplayName(label, mapId);
+                newWarning = !string.Equals(currentDefaultName, name, StringComparison.OrdinalIgnoreCase);
                 currentLabel = label;
-                art.texture = GetImage(label, mapId);
+                currentMap = mapId;
+                currentDefaultName = name;
+                var design = profile ? profile.FindWarning(variant) : null;
+                art.texture = design != null && design.image ? design.image : GetImageForKey(variant);
                 bool illustrated = art.texture != null;
                 art.transform.parent.gameObject.SetActive(illustrated);
                 UpdateDescription(Description(label, mapId, null), illustrated);
 
-                title.text = name;
+                title.text = string.IsNullOrWhiteSpace(design?.title) ? name : design.title.Trim();
             }
 
             int remaining = Mathf.CeilToInt(seconds);
