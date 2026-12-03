@@ -4,7 +4,7 @@ using DeadlyJenga.Core;
 
 namespace DeadlyJenga.CastlePrototype
 {
-    public sealed partial class CastleSurvivor
+    public sealed partial class CastleSurvivor : IVrClimbModeSettings
     {
         [Header("Short scramble / cling")]
         public bool climbingEnabled=true;
@@ -45,6 +45,7 @@ namespace DeadlyJenga.CastlePrototype
         const string ClimbPreferencePrefix = "SurvivorVR.Climb.";
         void RestoreClimbTuning()
         {
+            useArClimb = PlayerPrefs.GetInt(ClimbPreferencePrefix + "UseArClimb", 0) != 0;
             vrGripReach = PlayerPrefs.GetFloat(ClimbPreferencePrefix + "Reach", vrGripReach);
             vrGripBuffer = PlayerPrefs.GetFloat(ClimbPreferencePrefix + "Buffer", vrGripBuffer);
             vrReleaseSmoothing = PlayerPrefs.GetFloat(ClimbPreferencePrefix + "Smoothing", vrReleaseSmoothing);
@@ -57,7 +58,28 @@ namespace DeadlyJenga.CastlePrototype
 
         int drivingGrip = -1;
         readonly float[] gripPressUntil = new float[2];
-        bool ManualVRClimb => IsVR && !externallyDriven;
+        bool useArClimb;
+        public bool UseArClimb
+        {
+            get => useArClimb;
+            set
+            {
+                if (!IsVR || externallyDriven || useArClimb == value) return;
+                if (Climbing) ReleaseClimb("Climb mode changed", false);
+                sinkVaultPending = toggleClimbActive = false;
+                climbHold = 0;
+                ResetVRJump();
+                for (int side = 0; side < 2; side++)
+                {
+                    gripPressUntil[side] = float.NegativeInfinity;
+                    gripWasHeld[side] = HybridXRInput.GripHeld(side == 0);
+                }
+                useArClimb = value;
+                PlayerPrefs.SetInt(ClimbPreferencePrefix + "UseArClimb", value ? 1 : 0);
+                PlayerPrefs.Save();
+            }
+        }
+        bool ManualVRClimb => useArClimb && IsVR && !externallyDriven;
         readonly Collider[] gripContacts = new Collider[32];
         readonly Collider[] heldFaces = new Collider[2];
         readonly Vector3[] localGrip = new Vector3[2];

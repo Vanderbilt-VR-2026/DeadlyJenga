@@ -474,30 +474,44 @@ namespace DeadlyJenga.CastlePrototype
             MovementToggle("Haptics", 7, 16, () => HapticsEnabled, SetTabletHaptics);
             MovementToggle("Head bob", 8, -52, () => HeadBobEnabled, SetTabletHeadBob);
 
-            // Bottom Row (y = -215):
+            const float climbRowY = -192;
+            TabletRule(comfortMainGroup, new Vector2(0, climbRowY), new Vector2(990, 60), new Color(.27f, .10f, .30f), true);
+            MovementIcon(3, new Vector2(-453, climbRowY), 68);
+            TabletText(comfortMainGroup, "Climb & Vault Mode (VR)", new Vector2(-283, climbRowY),
+                new Vector2(270, 50), 21, TextAnchor.MiddleLeft);
+            IVrClimbModeSettings ClimbSettings() => session.Player as IVrClimbModeSettings;
+            bool CanSetClimbMode() => session.IsVR && ClimbSettings() != null;
+            TabletControl(tabletActions, comfortMainGroup, () => "Simple Jump", new Vector2(-35, climbRowY), new Vector2(190, 48),
+                () => ClimbSettings().UseArClimb = false, () => CanSetClimbMode() && !ClimbSettings().UseArClimb,
+                CanSetClimbMode, TabletCoral, font: 24);
+            TabletControl(tabletActions, comfortMainGroup, () => "AR Climb", new Vector2(195, climbRowY), new Vector2(190, 48),
+                () => ClimbSettings().UseArClimb = true, () => CanSetClimbMode() && ClimbSettings().UseArClimb,
+                CanSetClimbMode, TabletCoral, font: 24);
+
+            // Footer below the six movement rows.
             // Left: Speed / Snap Angle Traversal with stacked ▲ / ▼ buttons to the right
             TabletControl(tabletActions, comfortMainGroup, () => Settings?.TurnLabel == "Snap"
                 ? $"Snap angle  {Settings.SnapAngle:0}°" : Settings?.TurnLabel == "PhysicalOnly"
                 ? "Physical turning" : $"Turn speed  {Settings?.SmoothTurnSpeed:0}°/s",
-                new Vector2(-310, -215), new Vector2(300, 64),
+                new Vector2(-310, -277), new Vector2(300, 64),
                 () => OpenComfortSlider(),
                 allowed: () => Settings != null && Settings.TurnLabel != "PhysicalOnly",
                 accent: TabletCoral, font: 22);
 
             // Stacked directly to the right: ▲ (up) directly above ▼ (down)
-            TabletControl(tabletActions, comfortMainGroup, () => "▲", new Vector2(-125, -199), new Vector2(50, 30),
+            TabletControl(tabletActions, comfortMainGroup, () => "▲", new Vector2(-125, -261), new Vector2(50, 30),
                 () => StepTurnPreset(true), allowed: () => Settings != null && Settings.TurnLabel != "PhysicalOnly",
                 accent: TabletCoral, font: 18);
 
-            TabletControl(tabletActions, comfortMainGroup, () => "▼", new Vector2(-125, -231), new Vector2(50, 30),
+            TabletControl(tabletActions, comfortMainGroup, () => "▼", new Vector2(-125, -293), new Vector2(50, 30),
                 () => StepTurnPreset(false), allowed: () => Settings != null && Settings.TurnLabel != "PhysicalOnly",
                 accent: TabletCoral, font: 18);
 
             // Right: Recenter height & Reset to default (blue)
-            TabletControl(tabletActions, comfortMainGroup, () => "Recenter height", new Vector2(105, -215), new Vector2(230, 64),
+            TabletControl(tabletActions, comfortMainGroup, () => "Recenter height", new Vector2(105, -277), new Vector2(230, 64),
                 () => Settings?.RecalibrateSeatedHeight(), allowed: () => Settings != null, accent: TabletCoral, font: 22);
 
-            TabletControl(tabletActions, comfortMainGroup, () => "Reset default", new Vector2(360, -215), new Vector2(210, 64),
+            TabletControl(tabletActions, comfortMainGroup, () => "Reset default", new Vector2(360, -277), new Vector2(210, 64),
                 () => ResetSeatedHeightDefault(), allowed: () => Settings != null, accent: new Color(.18f, .55f, .95f), font: 22);
 
             BuildComfortSliderOverlay(page);

@@ -36,6 +36,11 @@ namespace DeadlyJenga.Core
         void SetOffset(bool left, Vector3 degrees);
     }
 
+    public interface IVrClimbModeSettings
+    {
+        bool UseArClimb { get; set; }
+    }
+
     public interface IVrClimbTuning
     {
         float GripReach { get; set; }
