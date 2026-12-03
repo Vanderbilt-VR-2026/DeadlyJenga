@@ -390,7 +390,7 @@ namespace DeadlyJenga.Modes
                 HandShotCoolingDown(id, state, command))) return false;
             if (!CanUseEquipmentDuringTraversal(source, state.kind, command.handSpecific ? command.left : state.leftHanded)) return false;
             if(Physics.Linecast(source.ViewPose.position,command.position,(1<<Layers.Surface)|(1<<Layers.Block)|1,QueryTriggerInteraction.Ignore))return false;
-            if(state.kind>EquipmentKind.PoweredArmor)return AttackArsenal(id,state,command);
+            if(state.kind>EquipmentKind.PoweredArmor)return AttackArsenal(id,source,participant.frame,state,command);
             var specification=EquipmentSpecifications.Get(state.kind);
             if(specification.magazine>0){if(!state.magazineInitialized){state.magazineInitialized=true;state.rounds=specification.magazine;}if(state.reloadRemaining>0)return false;if(state.rounds==0){BeginMagazineReload(id,state);return false;}}
             if(weaponCooldown.TryGetValue(id,out float ready)&&Time.time<ready)return false;
@@ -405,7 +405,7 @@ namespace DeadlyJenga.Modes
                     AddBlasterHeat(state);
                     equipment[id] = state;
                 }
-                CommitLegacyShot(id, state, command, cooldown, specification.magazine > 0);
+                CommitEquipmentShot(id, state, command, cooldown, specification.magazine > 0);
                 plasma.Add(new Shot{id=++nextPlasmaId,owner=id,kind=state.kind,position=command.position,direction=command.forward.normalized,life=5});
                 AnnounceEquipment(id,state,EquipmentAction.Shot,command.position);return true;
             }
@@ -436,12 +436,12 @@ namespace DeadlyJenga.Modes
                 if(target==null)continue;
                 bool alreadyHit = hits.TryGetValue(target, out var prior);
                 // Only the nearest contact on a pellet will receive its impact.
-                if (checkBotSpread && !alreadyHit && ProtectedPelletContact(participant.frame,target.ActorId,teamMode))
+                if (checkBotSpread && !alreadyHit && ProtectedBotGunContact(participant.frame,target.ActorId,teamMode))
                     return false;
                 float damage=state.kind==EquipmentKind.BoxingGlove?80:state.kind==EquipmentKind.MurderSword?60:revolver?(state.shotgun?10:85):state.shotgun?13:55;
                 hits[target]=alreadyHit?(prior.damage+damage,prior.point):(damage,endpoint);
             }
-            CommitLegacyShot(id, state, command, cooldown, specification.magazine > 0);
+            CommitEquipmentShot(id, state, command, cooldown, specification.magazine > 0);
             AnnounceEquipment(id,state,EquipmentAction.Shot,command.position,endpoints);
             foreach(var hit in hits)
             {
@@ -456,14 +456,14 @@ namespace DeadlyJenga.Modes
             return true;
         }
 
-        bool ProtectedPelletContact(MatchPlayerFrame source, string targetId, bool teamMode)
+        bool ProtectedBotGunContact(MatchPlayerFrame source, string targetId, bool teamMode)
         {
             var target = simulation.Find(targetId);
             return target != null && target.present && target.frame.alive && !target.frame.dying &&
                 PublicRelationship(Rules,teamMode,source,target.frame) is BotRelationship.Friendly or BotRelationship.Neutral;
         }
 
-        void CommitLegacyShot(string id, EquipmentState state, EquipmentCommand command, float cooldown, bool magazine)
+        void CommitEquipmentShot(string id, EquipmentState state, EquipmentCommand command, float cooldown, bool magazine)
         {
             SetShotCooldown(id,state,command,cooldown);
             if (!magazine) return;
