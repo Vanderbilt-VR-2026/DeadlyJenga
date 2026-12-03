@@ -355,8 +355,9 @@ namespace DeadlyJenga.World.Hazards
                     point.z += (i % 2 == 0 ? -.65f : .65f) * bounds.extents.z;
                 }
                 // Check the sampled underside belongs to this shape, including when the block tilts.
-                if (!support.Raycast(new Ray(point, Vector3.up), out var underside, .37f) ||
-                    !Physics.Raycast(underside.point - .015f * Vector3.up, Vector3.down, out var hit, .35f,
+                if (!support.Raycast(new Ray(point, Vector3.up), out var underside, .37f)) continue;
+                // Start above the shared face so the cast can see a touching lower collider.
+                if (!Physics.Raycast(underside.point + .08f * Vector3.up, Vector3.down, out var hit, .45f,
                         1 << Layers.Block, QueryTriggerInteraction.Ignore) ||
                     hit.collider == previous || !hit.rigidbody || hit.rigidbody == support.attachedRigidbody ||
                     hit.rigidbody.isKinematic || hit.normal.y < .6f) continue;
