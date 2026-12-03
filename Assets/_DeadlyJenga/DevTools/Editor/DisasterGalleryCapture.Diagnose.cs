@@ -114,6 +114,11 @@ namespace DeadlyJenga.DevTools.Editor
                 const float fov = 60;
                 Time.timeScale = 0;
                 float frozenTime = Time.time;
+                var camera = CaptureCamera(session);
+                var rotation = Quaternion.LookRotation(target - eye);
+                camera.transform.SetPositionAndRotation(eye, rotation);
+                camera.fieldOfView = fov;
+                camera.farClipPlane = 2500;
                 var arms = new[] { (label: "stock", gain: stock), (label: "neutral", gain: 1f), (label: "restored", gain: stock) };
                 foreach (var arm in arms)
                 {
@@ -121,8 +126,10 @@ namespace DeadlyJenga.DevTools.Editor
                     material.SetFloat("_Glow", arm.gain);
                     while (Time.frameCount == lastFrame) yield return null;
                     if (!art.TryMeteor(out var heldRock) || (heldRock - rock).sqrMagnitude > .0001f ||
-                        !Mathf.Approximately(Time.time, frozenTime) || material.GetTexture("_TailAtlas") != atlas)
-                        throw new InvalidOperationException("The matched meteor sample or atlas changed between arms.");
+                        !Mathf.Approximately(Time.time, frozenTime) || material.GetTexture("_TailAtlas") != atlas ||
+                        (camera.transform.position - eye).sqrMagnitude > .0001f ||
+                        Quaternion.Angle(camera.transform.rotation, rotation) > .01f)
+                        throw new InvalidOperationException("The matched meteor sample, camera or atlas changed between arms.");
                     string label = "PlanetTailGain-" + arm.label;
                     var tablet = Object.FindFirstObjectByType<CastleWorldMenu>(FindObjectsInactive.Include);
                     bool restoreTablet = tablet && tablet.gameObject.activeSelf;
