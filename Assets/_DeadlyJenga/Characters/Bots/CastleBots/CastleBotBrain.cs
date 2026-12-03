@@ -265,6 +265,16 @@ namespace DeadlyJenga.CastleBots
             if (exposure < 1)
             {
                 if (!evadingDisaster) return;
+                if (fireRetreat && !BotHazardRisk.HasWaveRisk && BotHazardRisk.HasBlockFire &&
+                    Motor.Health<Motor.MaxHealth*.35f)
+                {
+                    // Recover on verified clear footing before pursuing ordinary goals again.
+                    // Any renewed exposure takes the escape branch on the next motor update.
+                    hasGoal=false;
+                    clearDisasterSince=-1;
+                    Intent="Recovering on clear footing while the fire is active";
+                    return;
+                }
                 if (clearDisasterSince < 0) clearDisasterSince = Time.time;
                 if (Time.time - clearDisasterSince < .65f) return;
                 evadingDisaster = scanningDisasterLandings = fireWalkingStep = fireRetreat = false;
