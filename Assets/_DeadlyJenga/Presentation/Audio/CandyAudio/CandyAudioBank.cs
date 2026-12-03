@@ -35,7 +35,7 @@ namespace DeadlyJenga.CandyAudio
         LowGravityBlockPass, LowGravityBlockBump, LowGravityRestore, LowGravityLanding,
         OutageWarning, OutageFailedRestart, OutageNeon,
         LastLightOverTheBasin = 718,
-        WalledCastleMusic = 740, CargoMusic = 741,
+        WalledCastleMusic = 740, CargoMusic = 741, ObstacleCircuitMusic = 742,
         GingerbreadMusic = 730,
         GingerPineWind = 731, GingerTavernHearth = 732, GingerClockToll = 733, GingerEaveSlip = 734
     }

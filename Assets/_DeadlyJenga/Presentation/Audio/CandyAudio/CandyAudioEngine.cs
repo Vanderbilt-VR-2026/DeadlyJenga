@@ -175,7 +175,7 @@ namespace DeadlyJenga.CandyAudio
             selected.target=Mathf.Clamp01(intensity);selected.requestedAt=Time.unscaledTime;selected.requestedFrame=Time.frameCount;
             selected.source.pitch=Mathf.Clamp(pitch,.65f,1.5f);selected.muffling=Mathf.Clamp01(muffling);
         }
-        static bool IsMatchMusic(CandySound sound) => sound is CandySound.Music or CandySound.WaterparkMusic or CandySound.WalledCastleMusic or CandySound.CargoMusic;
+        static bool IsMatchMusic(CandySound sound) => sound is CandySound.Music or CandySound.WaterparkMusic or CandySound.WalledCastleMusic or CandySound.CargoMusic or CandySound.ObstacleCircuitMusic;
         internal void MakeRoomForFeedback()=>duckUntil=Time.unscaledTime+.22f;
 
         float Importance(float gain,CandyAudioCue cue,int priority)
