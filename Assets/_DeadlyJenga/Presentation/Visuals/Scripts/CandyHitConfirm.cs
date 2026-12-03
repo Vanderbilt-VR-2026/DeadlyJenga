@@ -43,8 +43,10 @@ namespace DeadlyJenga.Presentation
             if (canvas) Destroy(canvas.gameObject);
         }
 
+        static readonly Unity.Profiling.ProfilerMarker FeedbackMarker = new("DJ.Feedback.HitMarker");
         void Confirm(MatchSoundCue cue,Vector3 point)
         {
+            using var measurement = FeedbackMarker.Auto();
             if(cue!=MatchSoundCue.HitConfirm&&cue!=MatchSoundCue.KillConfirm)return;
             if (!canvas) BuildMarkers();
             var marker = markers[nextMarker];

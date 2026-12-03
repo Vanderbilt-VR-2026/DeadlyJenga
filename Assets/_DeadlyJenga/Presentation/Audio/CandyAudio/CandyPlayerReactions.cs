@@ -34,8 +34,10 @@ namespace DeadlyJenga.CandyAudio
         }
         void OnEnable(){GameEvents.Damaged+=Damage;GameEvents.Eliminated+=Death;GameEvents.MatchSound+=MatchSound;}
         void OnDisable(){GameEvents.Damaged-=Damage;GameEvents.Eliminated-=Death;GameEvents.MatchSound-=MatchSound;}
+        static readonly Unity.Profiling.ProfilerMarker FeedbackMarker = new("DJ.Feedback.MatchSound");
         void MatchSound(MatchSoundCue cue,Vector3 position)
         {
+            using var measurement = FeedbackMarker.Auto();
             if(MatchRuntime.Current==null||Services.Session==null)return;
             var engine=CandyAudioEngine.Instance;
             if(!engine||!engine.bank)return;

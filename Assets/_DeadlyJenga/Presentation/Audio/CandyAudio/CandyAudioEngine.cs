@@ -74,8 +74,10 @@ namespace DeadlyJenga.CandyAudio
             if(!bank||!FindCue(sound,out var cue)){Culled++;return false;}
             return PlayCue(cue,position,intensity,owner,pitch,local);
         }
+        static readonly Unity.Profiling.ProfilerMarker FeedbackMarker = new("DJ.Feedback.PlayCue");
         public bool PlayCue(CandyAudioCue cue,Vector3 position,float intensity=1,int owner=0,float pitch=1,bool local=false)
         {
+            using var measurement = FeedbackMarker.Auto();
             if(cue!=null&&cues.TryGetValue(cue.sound,out var authored))cue=authored;
             if(!bank||cue==null||!cue.enabled||cue.variants==null||cue.variants.Length==0||!Audible(cue,position,local)){Culled++;return false;}
             long key=((long)owner<<32)^(uint)cue.sound;float now=Time.unscaledTime;

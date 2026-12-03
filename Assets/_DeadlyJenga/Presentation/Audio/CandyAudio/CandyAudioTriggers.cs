@@ -56,8 +56,10 @@ namespace DeadlyJenga.CandyAudio
                 (!binding.localPlayerOnly || actorIsLocal) &&
                 (string.IsNullOrWhiteSpace(binding.filter) || string.Equals(binding.filter.Trim(), filter, StringComparison.OrdinalIgnoreCase));
 
+        static readonly Unity.Profiling.ProfilerMarker FeedbackMarker = new("DJ.Feedback.AudioTrigger");
         void Emit(CandyAudioTrigger trigger, Vector3 position, string filter = "", float strength = 1, GameObject actor = null)
         {
+            using var measurement = FeedbackMarker.Auto();
             if (!engine || !engine.bank || engine.bank.bindings == null) return;
             var player = Services.Session?.Player;
             bool isLocal = !actor || player != null && player.gameObject &&
