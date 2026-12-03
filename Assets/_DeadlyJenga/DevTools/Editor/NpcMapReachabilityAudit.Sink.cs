@@ -26,6 +26,9 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunPowerupIslandSinkBatch() => Begin(new[] {"mode-powerup-test"},true,
             extendedOrigin:"registered-safe-spawn",modePolicy:ModeReplay.IslandSink);
 
+        public static void RunNinjaTempleMarshSurvivalBatch() => Begin(new[] { "mode-ninja-temple" }, true,
+            extendedOrigin: "actual-local-foot-position", extendedStratum: "near", modePolicy: ModeReplay.IslandSink);
+
         static void StartSinkReplayOutput()
         {
             File.WriteAllText(SinkOutput,
@@ -44,7 +47,7 @@ namespace DeadlyJenga.DevTools.Editor
             maximumSinkProgress=0;
             nextSinkTrace=float.NegativeInfinity;
             Append(FormattableString.Invariant(
-                $"ISLAND SINK ORIGINS map={selected.id} authoredSafeSpawn={world.SafeSpawnPoint():F3} ordinaryBotSpawn={runner.transform.position:F3} actualLocalFeet={avatar.transform.position:F3}. The test then places the bot on the independently sampled registry origin."));
+                $"ISLAND SINK ORIGINS map={selected.id} authoredSafeSpawn={world.SafeSpawnPoint():F3} ordinaryBotSpawn={runner.transform.position:F3} actualLocalFeet={avatar.transform.position:F3}. Trial origin={Trials[trialIndex].originKind} at {Trials[trialIndex].origin:F3}."));
         }
 
         static void RecordSinkAuthorityDeath(string actorId,string killerId,MatchSoundCue? cause)
