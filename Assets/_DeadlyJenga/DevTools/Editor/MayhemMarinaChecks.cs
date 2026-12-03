@@ -683,6 +683,7 @@ namespace DeadlyJenga.DevTools.Editor
                     SessionState.SetBool(Key + "LobbyCloseout", false);
                     yield return CheckLobbyTablet(lobby);
                     yield return CheckTerminalLayout(lobby, view);
+                    yield return CheckStorefrontView(lobby);
                 }
                 yield break;
             }
@@ -771,6 +772,48 @@ namespace DeadlyJenga.DevTools.Editor
                 lobby.enabled=true;
             }
         }
+        static IEnumerator CheckStorefrontView(IslandLobby lobby)
+        {
+            var player = lobby.Player;
+            var camera = player.ViewCamera;
+            var oldTarget = camera.targetTexture;
+            var position = player.transform.position;
+            var rotation = player.transform.rotation;
+            var rt = new RenderTexture(960, 600, 24);
+            var pixels = new Texture2D(rt.width, rt.height, TextureFormat.RGB24, false);
+            try
+            {
+                var eye = lobby.transform.TransformPoint(new Vector3(2.35f, 3.51f, 6.1f));
+                var target = lobby.transform.TransformPoint(new Vector3(7.95f, 3.51f, 3.8f));
+                var facing = Quaternion.LookRotation(target - eye);
+                player.Place(eye - Vector3.up * (camera.transform.position.y - position.y), facing);
+                camera.targetTexture = rt;
+                for (int i = 0; i < 8; i++) yield return null;
+                camera.Render();
+                var oldActive = RenderTexture.active;
+                try
+                {
+                    RenderTexture.active = rt;
+                    pixels.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+                    pixels.Apply();
+                }
+                finally { RenderTexture.active = oldActive; }
+                File.WriteAllBytes(Path.Combine(Path.GetDirectoryName(Report), "Marina-player-storefront.png"), pixels.EncodeToPNG());
+                var colors = pixels.GetPixels32();
+                int dark = colors.Count(c => c.r < 3 && c.g < 3 && c.b < 3);
+                float fraction = (float)dark / colors.Length;
+                Check(fraction < .15f, $"Player storefront view retains shadow detail ({fraction:P1} near black at {camera.transform.position})");
+            }
+            finally
+            {
+                camera.targetTexture = oldTarget;
+                player.Place(position, rotation);
+                rt.Release();
+                Object.Destroy(rt);
+                Object.Destroy(pixels);
+            }
+        }
+
         static IEnumerator CheckLobbyTablet(IslandLobby lobby)
         {
             bool wasOpen = lobby.MenuOpen;
