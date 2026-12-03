@@ -679,7 +679,7 @@ namespace DeadlyJenga.DevTools.Editor
             attacker.Motor.Place(new Vector3(100,10.05f,100),Quaternion.LookRotation(Vector3.right));
             bool crowded=name=="ctf-escort-crowded";
             ally.Place(new Vector3(crowded?107.6f:103.4f,10.05f,100),Quaternion.LookRotation(Vector3.left));
-            escortRivalStart=crowded?new Vector3(113,10.05f,100):new Vector3(107,10.05f,102.25f);
+            escortRivalStart=crowded?new Vector3(114,10.05f,100):new Vector3(107,10.05f,102.25f);
             victim.Place(escortRivalStart,Quaternion.LookRotation(Vector3.left));
             wall=Support(new Vector3(105.3f,12,100),new Vector3(.25f,4,8));
             wall.layer=0;
@@ -701,7 +701,6 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 EscortCrowd.AddRange(session.Bots().Bots.Select(bot=>bot.Motor).Where(motor=>motor!=victim&&motor.Team==victim.Team).Take(24));
                 if (EscortCrowd.Count!=24) throw new InvalidOperationException("Crowded escort needs 24 real opposing decoys.");
-                foreach (var decoy in EscortCrowd) WeakenEscortDecoy(decoy);
             }
             if (name=="ctf-escort-distractor")
             {
@@ -739,7 +738,7 @@ namespace DeadlyJenga.DevTools.Editor
             genericEscortCount=GenericEscortTargets.Count;
             observedEscortDecoys=EscortCrowd.Count(decoy=>HasObserved(source,decoy.ActorId)&&
                 Vector3.Distance(decoy.transform.position,ally.transform.position)>7);
-            crowdThreatPruned=genericEscortCount==24&&!GenericEscortTargets.Any(item=>item.id==victim.ActorId);
+            crowdThreatPruned=genericEscortCount==24&&!GenericEscortTargets.Any(item=>item.subject==victim.gameObject||item.id==victim.ActorId);
             crowdThreatRetained=SpecificEscortTargets.Any(item=>item.subject==victim.gameObject);
             return observedEscortDecoys==24&&crowdThreatPruned&&crowdThreatRetained&&
                 objective.kind==BotObjectiveKind.Attack&&objective.subject==victim.gameObject&&
@@ -773,7 +772,11 @@ namespace DeadlyJenga.DevTools.Editor
                     if (escortDistractor)
                         escortDistractor.Place(new Vector3(103,10.05f,90),Quaternion.LookRotation(Vector3.forward));
                     for (int i=0;i<EscortCrowd.Count;i++)
-                        EscortCrowd[i].Place(new Vector3(100.15f+i%6*1.55f,10.05f,109+i/6*1.5f),Quaternion.LookRotation(Vector3.back));
+                    {
+                        var decoy=EscortCrowd[i];
+                        decoy.Place(new Vector3(100.5f+i%8*.85f,10.05f,108.5f+i/8*.85f),Quaternion.LookRotation(Vector3.back));
+                        WeakenEscortDecoy(decoy);
+                    }
                     wall.SetActive(false);Physics.SyncTransforms();
                     if (EscortCrowd.Count==0)
                     {
@@ -781,9 +784,12 @@ namespace DeadlyJenga.DevTools.Editor
                     }
                 }
             }
-            else if(EscortCrowd.Count>0&&carrying&&rivalObserved&&CrowdedEscortSelection(source,objective))
+            else if(EscortCrowd.Count>0&&escortPhase==1&&carrying&&rivalObserved&&CrowdedEscortSelection(source,objective))
             {
-                FinishCarrierEscort(true,name,elapsed,objective,carrying);return;
+                escortPhase=2;
+                victim.InputDriver=new ApproachCarrierDriver(ally);victim.InputSuspended=false;
+                attacker.enabled=true;attacker.Motor.InputDriver=attacker;attacker.Motor.InputSuspended=false;
+                ReportLine("PASS Twenty-four visible decoys filled the generic list. The separate carrier-threat ranking retained the rival and assigned the defender to intercept.");
             }
             else if(EscortCrowd.Count==0&&escortPhase==1&&rivalObserved&&assigned&&objective.kind==BotObjectiveKind.Attack&&
                 objective.subject==victim.gameObject&&objective.id.StartsWith(vipMode?"protect-vip/":"protect-carrier/",StringComparison.Ordinal)&&
@@ -832,7 +838,7 @@ namespace DeadlyJenga.DevTools.Editor
                 FinishCarrierEscort(modes.Frame.winnerTeam == ally.Team,name,elapsed,objective,carrying);
                 return;
             }
-            float exposureLimit=EscortCrowd.Count==0?17f:4f;
+            float exposureLimit=EscortCrowd.Count==0?17f:escortPhase==1?4f:20f;
             if(escortPhase==0&&elapsed<6 || escortPhase>0&&Time.time-escortExposedAt<exposureLimit) return;
             FinishCarrierEscort(false,name,elapsed,objective,carrying);
         }
@@ -848,7 +854,10 @@ namespace DeadlyJenga.DevTools.Editor
                     " distractorHealth="+F(escortDistractor.Health)+" distractorChased="+escortChasedDistractor+
                     " distractorDamage="+escortDistractorDamage:"")+(EscortCrowd.Count>0?
                     " observedDecoys="+observedEscortDecoys+" genericCount="+genericEscortCount+
-                    " genericPrunedRival="+crowdThreatPruned+" escortRetainedRival="+crowdThreatRetained:""));
+                    " genericPrunedRival="+crowdThreatPruned+" escortRetainedRival="+crowdThreatRetained+
+                    " rivalHealth="+F(victim.Health)+" highestDecoyFrameHealth="+F(EscortCrowd.Max(decoy=>Sim().Find(decoy.ActorId)?.frame.health??-1))+
+                    " rivalGenericUtility="+string.Join(",",GenericEscortTargets.Where(item=>item.id==victim.ActorId).Select(item=>F(item.utility)))+
+                    " lowestGenericUtility="+(GenericEscortTargets.Count>0?F(GenericEscortTargets[^1].utility):"none"):""));
             Next();
         }
         static GameObject Support(Vector3 position,Vector3 scale)
