@@ -43,7 +43,7 @@ namespace DeadlyJenga.DevTools.Editor
         public Vector3 mapAnchor;
         public string ffmpeg = "ffmpeg", replaySource = "";
         public bool observedMatch;
-        public bool environmentOnly, muteDelivery;
+        public bool environmentOnly, muteDelivery, discardEncodedFrames, captureChaosStats;
         public bool fightSet, rooftopBattleSet;
         public TheatreActor[] cast;
         public TheatreShot[] shots;
@@ -60,7 +60,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             public string id;
             public int color;
-            public bool live, customLook;
+            public bool live, customLook, keepSpawn;
             public AvatarAppearance appearance;
             public Vector3 start;
             public TheatreMove[] moves;
@@ -89,9 +89,10 @@ namespace DeadlyJenga.DevTools.Editor
 
         [Serializable] public sealed class TheatreShot
         {
-            public string name, subject, second;
+            public string name, subject, second, creatureFocus;
             public float start, duration = 2, fov = 52, roll;
-            public bool avoidWalls, autoFocus, firstPerson, frameKraken;
+            public bool avoidWalls, autoFocus, firstPerson, frameKraken, mapRelative;
+            public float railYaw;
             public Vector3 from, to, look;
         }
 
@@ -616,6 +617,78 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunCinematicCargoKraken() => RunDirectedExampleRecipe("cinematic-cargo-kraken");
         public static void RunTsunamiCrossfire() => RunDirectedExampleRecipe("tsunami-crossfire");
 
+        static void RunLibraryPlan(TheatrePlan plan) => RunRecipeBatch("", Path.Combine(
+            SpectatorRecordingPlan.ProjectRoot, "Logs", "Validation", "DirectedPrompt"), plan);
+
+        public static void RunCinematicCargo() => RunLibraryPlan(MapLibraryPlan("castle", "Cargo", -32));
+        public static void RunCinematicPileup() => RunLibraryPlan(MapLibraryPlan("block-spires", "Pileup", 25));
+        public static void RunCinematicCircuit() => RunLibraryPlan(MapLibraryPlan("tidal-circuit", "Obstacle Circuit", 80));
+        public static void RunCinematicExtinction() => RunLibraryPlan(MapLibraryPlan("fossil-basin", "Extinction Event", -55));
+        public static void RunCinematicWaterpark() => RunLibraryPlan(MapLibraryPlan("mode-tycoon", "Waterpark", 52));
+        public static void RunCinematicCastle() => RunLibraryPlan(MapLibraryPlan("mode-walled-castle", "Castle", -12));
+        public static void RunCinematicRagnarok() => RunLibraryPlan(MapLibraryPlan("mode-twin-caldera", "Ragnarok", 106));
+        public static void RunCinematicGingerbread() => RunLibraryPlan(MapLibraryPlan("mode-gingerbread-kingdom", "Gingerbread Kingdom", -78));
+        public static void RunCinematicBushido() => RunLibraryPlan(MapLibraryPlan("mode-shrine-city", "Bushido", 12));
+
+        public static void RunCinematicFlyingDragon() => RunLibraryPlan(CreatureLibraryPlan("mode-shrine-city", "Flying Dragon", "FlyingDragon", 1));
+        public static void RunCinematicGroundDragon() => RunLibraryPlan(CreatureLibraryPlan("mode-shrine-city", "Dragon Attack", "DragonAttack", 1));
+        public static void RunCinematicCat() => RunLibraryPlan(CreatureLibraryPlan("workshop-under-the-tree", "CatAttack", "CatAttack", 1.3f));
+        public static void RunCinematicSanta() => RunLibraryPlan(CreatureLibraryPlan("workshop-under-the-tree", "EvilSanta", "EvilSanta", 1.5f));
+
+        static TheatrePlan MapLibraryPlan(string map, string title, float yaw)
+        {
+            TheatrePlan.TheatreShot Wide(string name, float start, float fov, Vector3 from, Vector3 to, Vector3 look) =>
+                new TheatrePlan.TheatreShot { name = name, start = start, duration = 5, fov = fov, mapRelative = true,
+                    railYaw = yaw, from = from, to = to, look = look };
+            const float impact = 7;
+            return new TheatrePlan
+            {
+                title = title + " cinematic library", map = map, fps = 30, width = 1280, height = 720, warmup = 1.5f,
+                discardEncodedFrames = true, captureChaosStats = true,
+                cast = Enumerable.Range(0, 10).Select(i => new TheatrePlan.TheatreActor {
+                    id = "bot-" + (i + 1), color = i, live = true, keepSpawn = true }).ToArray(),
+                shots = new[]
+                {
+                    Wide("Map - descending reveal", 0, 48, new Vector3(-2.5f, 1.65f, -1.95f), new Vector3(-1.85f, 1.1f, -1.85f), Vector3.zero),
+                    Wide("Map - low approach", 0, 54, new Vector3(-.95f, .45f, -2.35f), new Vector3(.1f, .24f, -1.6f), new Vector3(0, -.12f, .05f)),
+                    Wide("Map - lateral parallax", 0, 52, new Vector3(2.05f, .58f, -.75f), new Vector3(1.72f, .74f, .88f), new Vector3(.15f, -.13f, 0)),
+                    Wide("Map - rising reverse", 0, 56, new Vector3(.17f, .45f, 1.85f), new Vector3(-.7f, 1.3f, 2.35f), new Vector3(-.17f, -.12f, 0)),
+                    Wide("Chaos - destruction geography", impact, 62, new Vector3(-2.15f, 1.75f, -1.8f), new Vector3(-1.65f, 1.37f, -1.9f), Vector3.zero),
+                    Wide("Chaos - side of the collapse", impact, 53, new Vector3(.65f, .33f, 1.9f), new Vector3(1.35f, .48f, 1.52f), Vector3.zero),
+                    Wide("Chaos - overhead escape", impact, 49, new Vector3(-1.24f, 2.5f, 1.31f), new Vector3(-.37f, 2.2f, 1.06f), new Vector3(0, -.16f, 0)),
+                    new TheatrePlan.TheatreShot { name = "Chaos - survivor chase", start = impact, duration = 5, fov = 62,
+                        from = new Vector3(-5, 2.6f, -6), to = new Vector3(-2.1f, 2.2f, -4.5f),
+                        look = new Vector3(0, 1.2f, 0), subject = "bot-1", avoidWalls = true },
+                },
+                cues = new[]
+                {
+                    new TheatrePlan.TheatreCue { at = 5.05f, action = "hazard", hazard = "Earthquake" },
+                    new TheatrePlan.TheatreCue { at = 5.55f, action = "hazard", hazard = "MeteorShower" },
+                    new TheatrePlan.TheatreCue { at = 7.75f, action = "collapse", strength = 12 }
+                }
+            };
+        }
+
+        static TheatrePlan CreatureLibraryPlan(string map, string prefab, string kind, float distance)
+        {
+            TheatrePlan.TheatreShot Angle(string name, float fov, Vector3 from, Vector3 to, Vector3 look) =>
+                new TheatrePlan.TheatreShot { name = name, start = .0334f, duration = 5, fov = fov, creatureFocus = kind,
+                    from = from * distance, to = to * distance, look = look * distance };
+            return new TheatrePlan
+            {
+                title = prefab + " entrance", map = map, fps = 30, width = 1280, height = 720, warmup = 1.5f,
+                environmentOnly = true, discardEncodedFrames = true, cast = Array.Empty<TheatrePlan.TheatreActor>(),
+                cues = new[] { new TheatrePlan.TheatreCue { at = 0, action = "hazard", hazard = prefab } },
+                shots = new[]
+                {
+                    Angle("Low tracking reveal", 57, new Vector3(-42, 10, 54), new Vector3(-28, 12, 43), new Vector3(0, 8, 0)),
+                    Angle("Lateral emergence", 52, new Vector3(62, 21, 33), new Vector3(51, 16, 53), new Vector3(0, 10, 0)),
+                    Angle("Aerial entrance", 61, new Vector3(-95, 70, 83), new Vector3(-114, 57, 31), new Vector3(0, 12, 0)),
+                    Angle("Trailing angle", 53, new Vector3(48, 20, -61), new Vector3(63, 13, -42), new Vector3(0, 8, 0))
+                }
+            };
+        }
+
         static void RunDirectedExampleRecipe(string example)
         {
             string root = SpectatorRecordingPlan.ProjectRoot;
@@ -634,13 +707,13 @@ namespace DeadlyJenga.DevTools.Editor
             File.WriteAllText(Path.Combine("Logs", "Warm", "exit.txt"), code.ToString());
         }
 
-        static void RunRecipeBatch(string recipe, string output)
+        static void RunRecipeBatch(string recipe, string output, TheatrePlan supplied = null)
         {
             try
             {
                 if (Array.IndexOf(Environment.GetCommandLineArgs(), "-theatreInstallMixer") >= 0)
                     TheatreAudioCapture.InstallMixer();
-                var plan = recipe.Length == 0 ? TheatrePlan.Showcase() : JsonUtility.FromJson<TheatrePlan>(File.ReadAllText(recipe));
+                var plan = supplied ?? (recipe.Length == 0 ? TheatrePlan.Showcase() : JsonUtility.FromJson<TheatrePlan>(File.ReadAllText(recipe)));
                 if (Array.IndexOf(Environment.GetCommandLineArgs(), "-theatreStuntFixture") >= 0)
                     TheatreStuntImport.AttachFixture(plan);
                 if (Arg("-theatreFfmpeg") is string ffmpeg && ffmpeg.Length > 0) plan.ffmpeg = ffmpeg;
@@ -1059,7 +1132,10 @@ namespace DeadlyJenga.DevTools.Editor
                 var motor = member.GetComponent<CastleSurvivor>();
                 var avatar = member.GetComponent<CandyPlayerAvatar>();
                 if (!motor || !avatar) throw new InvalidOperationException("Cast member lacks its normal survivor rig.");
-                if (track.live && !replay) motor.Teleport(stage + track.start, Quaternion.identity);
+                if (track.live && !replay)
+                {
+                    if (!track.keepSpawn) motor.Teleport(stage + track.start, Quaternion.identity);
+                }
                 else motor.enabled = false;
                 if (track.performance?.Length > 0 || track.stunt?.Length > 0)
                 {
@@ -1187,6 +1263,11 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 else audio = new TheatreAudioCapture(Path.Combine(job.folder, "take.wav"));
                 Dictionary<Rigidbody, float> waveStarts = null;
+                Dictionary<Rigidbody, Vector3> chaosBlocks = null;
+                Dictionary<string, Vector3> chaosActors = null;
+                var movingActors = new HashSet<string>();
+                var displacedBlocks = new HashSet<Rigidbody>();
+                int peakHazards = 0;
                 TsunamiHazard observedWave = null;
                 int peakWaveTargets = 0;
                 for (int frame = 0; frame < end; frame++)
@@ -1256,6 +1337,19 @@ namespace DeadlyJenga.DevTools.Editor
                         tape.WriteFrame();
                         if (existingMatch) job.recordedFrame = frame;
                     }
+                    if (plan.captureChaosStats && time >= 5)
+                    {
+                        chaosBlocks ??= world.Blocks.Where(body => body && body.gameObject.activeInHierarchy).Distinct()
+                            .ToDictionary(body => body, body => body.position);
+                        chaosActors ??= actors.ToDictionary(pair => pair.Key, pair => pair.Value.position);
+                        peakHazards = Mathf.Max(peakHazards, DisasterStates.Active.Count(source => source?.Capture() != null));
+                        foreach (var body in chaosBlocks)
+                            if (!body.Key || !body.Key.gameObject.activeInHierarchy || (body.Key.position - body.Value).sqrMagnitude >= 1)
+                                displacedBlocks.Add(body.Key);
+                        foreach (var actor in actors)
+                            if ((actor.Value.position - chaosActors[actor.Key]).sqrMagnitude >= 4)
+                                movingActors.Add(actor.Key);
+                    }
                     for (int i = 0; i < plan.shots.Length; i++)
                     {
                         var shot = plan.shots[i];
@@ -1275,6 +1369,10 @@ namespace DeadlyJenga.DevTools.Editor
                 if (existingMatch) job.recordedFrame = -1;
                 if (!replay && cueIndex != cues.Length) throw new InvalidDataException("A cue falls after the last sampled frame.");
                 audio?.Complete(end, plan.fps);
+                if (plan.captureChaosStats)
+                    File.AppendAllText(Path.Combine(job.folder, "take.txt"),
+                        $"Peak simultaneous disaster states={peakHazards}\nBots moving at least 2m={movingActors.Count}/{actors.Count}\n" +
+                        $"Blocks displaced at least 1m or removed={displacedBlocks.Count}/{chaosBlocks?.Count ?? 0}\n");
                 if (waveStarts != null)
                     File.AppendAllText(Path.Combine(job.folder, "take.txt"),
                         $"Peak tsunami targets={peakWaveTargets}; blocks at least 0.5m lower after wave onset={waveStarts.Count(p => p.Key && p.Value - p.Key.position.y >= .5f)}\n");
@@ -1319,6 +1417,9 @@ namespace DeadlyJenga.DevTools.Editor
                 if (encoder.ExitCode != 0 || new FileInfo(Path.Combine(frames[i], "clip.mp4")).Length <= 0)
                     throw new IOException("FFmpeg failed: " + string.Join("\n", EncoderErrors));
                 StopEncoder();
+                if (plan.discardEncodedFrames)
+                    for (int frame = 0; frame < counts[i]; frame++)
+                        File.Delete(Path.Combine(frames[i], $"{frame:D05}.png"));
             }
             if (plan.edit != null && plan.edit.Length > 0)
             {
@@ -1811,7 +1912,27 @@ namespace DeadlyJenga.DevTools.Editor
                 if (!string.IsNullOrEmpty(shot.second) && actors.TryGetValue(shot.second, out var second))
                     anchor = (anchor + second.position) * .5f;
             }
-            var orientation = Quaternion.identity;
+            var orientation = Quaternion.Euler(0, shot.railYaw, 0);
+            float railScale = 1;
+            if (shot.mapRelative && Services.World is { } map)
+            {
+                var bounds = map.PlayableBounds;
+                railScale = Mathf.Max(9, bounds.extents.x, bounds.extents.z, bounds.extents.y);
+                anchor = bounds.center;
+            }
+            if (!string.IsNullOrEmpty(shot.creatureFocus))
+            {
+                var creature = DisasterStates.Active.Select(source => source?.Capture())
+                    .FirstOrDefault(frame => frame?.kind == shot.creatureFocus && frame.points?.Length > 0);
+                if (creature != null)
+                {
+                    var body = creature.points[0];
+                    anchor = body.position;
+                    if (Services.World is { } world) anchor.y = Mathf.Max(anchor.y, world.WaterHeight(anchor));
+                    var forward = Vector3.ProjectOnPlane(body.velocity, Vector3.up);
+                    if (forward.sqrMagnitude > .01f) orientation = Quaternion.LookRotation(forward) * orientation;
+                }
+            }
             if (shot.frameKraken)
             {
                 var kraken = DisasterStates.Active.Select(source => source?.Capture())
@@ -1824,8 +1945,8 @@ namespace DeadlyJenga.DevTools.Editor
                     if (towardMap.sqrMagnitude > .01f) orientation = Quaternion.LookRotation(towardMap);
                 }
             }
-            var position = anchor + orientation * Vector3.Lerp(shot.from, shot.to, Mathf.SmoothStep(0, 1, u));
-            var look = anchor + orientation * shot.look;
+            var position = anchor + orientation * Vector3.Lerp(shot.from, shot.to, Mathf.SmoothStep(0, 1, u)) * railScale;
+            var look = anchor + orientation * shot.look * railScale;
             if (shot.avoidWalls && Physics.SphereCast(look, .12f, (position - look).normalized, out var obstruction,
                 Vector3.Distance(look, position), (1 << Layers.Block) | (1 << Layers.Surface), QueryTriggerInteraction.Ignore))
                 position = look + (position - look).normalized * Mathf.Max(.25f, obstruction.distance - .12f);
