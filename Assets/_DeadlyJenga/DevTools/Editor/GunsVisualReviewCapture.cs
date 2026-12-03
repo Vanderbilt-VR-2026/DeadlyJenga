@@ -71,6 +71,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void CaptureBlasterRingContrast() => Start("blaster-ring-contrast");
         public static void RunBlasterPanel() => Start("blaster-panel");
         public static void RunDroppedWeapon() => Start("dropped-weapon");
+        public static void RunDroppedPvpPistol() => Start("dropped-pvp-pistol");
 
         static void Start(string label)
         {
@@ -184,9 +185,10 @@ namespace DeadlyJenga.DevTools.Editor
             player.InputSuspended = true;
             yield return new WaitForSeconds(1);
 
-            if (Label == "dropped-weapon")
+            if (Label is "dropped-weapon" or "dropped-pvp-pistol")
             {
-                yield return DroppedWeapon();
+                var kind = Label == "dropped-pvp-pistol" ? EquipmentKind.CompactSidearm : EquipmentKind.SheriffHammer;
+                yield return DroppedWeapon(kind);
                 yield break;
             }
 
@@ -583,7 +585,10 @@ namespace DeadlyJenga.DevTools.Editor
 
             var pickup = player.transform.position - player.transform.right * 4.5f +
                 player.transform.forward * 2.6f + Vector3.up * .7f;
-            runtime.RegisterPickup(new PickupSource { Kind = kind, Position = pickup });
+            int pickupId = runtime.RegisterPickup(new PickupSource { Kind = kind, Position = pickup });
+            Check(pickupId > 0 && runtime.Frame.pickups.Any(item => item.id == pickupId && item.kind == kind),
+                "The authoritative frame publishes the registered PvP pistol pickup");
+            if (pickupId <= 0) yield break;
             yield return new WaitForSeconds(.65f);
             var pickupView = Object.FindObjectsByType<Transform>(FindObjectsSortMode.None)
                 .FirstOrDefault(item => item.name == "Visual - " + specification.name + " pickup" &&
@@ -631,7 +636,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
-        static IEnumerator DroppedWeapon()
+        static IEnumerator DroppedWeapon(EquipmentKind kind)
         {
             var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
             floor.name = "Dropped weapon fixture floor";
@@ -639,8 +644,7 @@ namespace DeadlyJenga.DevTools.Editor
             floor.transform.localScale = new Vector3(8, .25f, 8);
             player.Place(floor.transform.position + Vector3.up * .15f, Quaternion.identity);
             Physics.SyncTransforms();
-            const EquipmentKind kind = EquipmentKind.SheriffHammer;
-            Check(runtime.GiveEquipment(kind), "Fixture equips the Sheriff");
+            Check(runtime.GiveEquipment(kind), "Fixture equips " + kind);
             yield return new WaitForSeconds(.65f);
             var existing = runtime.Frame.pickups.Select(p => p.id).ToHashSet();
             Check(runtime.RequestDropEquipment(), "The player drops the weapon through the normal action");
@@ -651,6 +655,15 @@ namespace DeadlyJenga.DevTools.Editor
             CheckDropLook(drop.position, "while settling");
             yield return new WaitForSeconds(1.1f);
             CheckDropLook(drop.position, "once ready");
+            if (kind == EquipmentKind.CompactSidearm)
+            {
+                Check(runtime.GiveEquipment(EquipmentKind.Dagger), "A dagger can be held before swapping to the pistol");
+                Check(runtime.RequestPickup(drop.id, true), "The dropped production pistol can be picked up through the swap action");
+                var recovered = runtime.EquipmentFor(runtime.LocalActorId);
+                Check(recovered.kind == kind && recovered.drawn &&
+                    (drop.rounds < 0 || recovered.magazineInitialized && recovered.rounds == drop.rounds),
+                    "The pistol draws on swap and keeps its dropped ammunition count");
+            }
         }
 
         static void CheckDropLook(Vector3 point, string state)
