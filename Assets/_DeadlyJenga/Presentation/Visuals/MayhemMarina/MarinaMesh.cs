@@ -53,12 +53,14 @@ namespace DeadlyJenga.CandyArt.Marina
             b.Vertex(e,n,new Vector2(Vector3.Dot(e,u),Vector3.Dot(e,v))*.25f);
             b.Triangle(s,s+1,s+2,n);b.Triangle(s+1,s+3,s+2,n);
         }
-        public void SolidBox(Vector3 center, Vector3 size)
+        public void SolidBox(Vector3 center, Vector3 size, Quaternion? rotation = null)
         {
             Vector3 h = size * .5f;
+            var turn = rotation ?? Quaternion.identity;
             void Face(Vector3 normal, Vector3 a, Vector3 b)
             {
-                var c = center + Vector3.Scale(normal, h);
+                var c = center + turn * Vector3.Scale(normal, h);
+                a = turn * a; b = turn * b; normal = turn * normal;
                 Quad(collision, c-a-b, c+a-b, c-a+b, c+a+b, normal);
             }
             foreach (float side in new[] {-1f, 1f})

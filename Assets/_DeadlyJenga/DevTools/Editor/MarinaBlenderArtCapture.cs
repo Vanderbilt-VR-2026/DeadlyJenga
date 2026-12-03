@@ -26,11 +26,13 @@ namespace DeadlyJenga.DevTools.Editor
         [MenuItem("Tools/Deadly Jenga/Lobby/Capture Marina Blender art")]
         public static void Run() => StartCapture(false);
         public static void RunShop() => StartCapture(true);
+        public static void RunTrainingCourse() => StartCapture(false,true);
 
-        static void StartCapture(bool shopOnly)
+        static void StartCapture(bool shopOnly,bool courseOnly=false)
         {
             Directory.CreateDirectory(Output);
             SessionState.SetBool(Key+"ShopOnly",shopOnly);
+            SessionState.SetBool(Key+"CourseOnly",courseOnly);
             SessionState.SetInt(Key+"Shots",0);
             SessionState.SetBool(Key+"Failed",false);
             File.WriteAllText(Path.Combine(Output,"report.txt"),"Marina studio shop, local plants, canopy and wardrobe, real Lobby.unity Play Mode, desktop only. No headset or network claim.\n");
@@ -57,6 +59,7 @@ namespace DeadlyJenga.DevTools.Editor
                 int prior=SessionState.GetInt(Key+"Legacy",-1);
                 if(prior<0)PlayerPrefs.DeleteKey(IslandLobby.LegacyLobbyPreference);else PlayerPrefs.SetInt(IslandLobby.LegacyLobbyPreference,prior);
                 int expected=SessionState.GetBool(Key+"ShopOnly",false)?3:10;
+                if(SessionState.GetBool(Key+"CourseOnly",false)) expected=2;
                 Check(SessionState.GetInt(Key+"Shots",0)==expected, $"Completed all {expected} requested views");
                 int exitCode=failed?2:0;
                 Log("COMPLETE "+(failed?"FAIL":"PASS"));
@@ -100,6 +103,28 @@ namespace DeadlyJenga.DevTools.Editor
             Check(marina&&marina.BlenderArt,"Blender art root present");
             if(!marina||!marina.BlenderArt)yield break;
             lobby.SetMenu(false);
+            if (SessionState.GetBool(Key+"CourseOnly",false))
+            {
+                var pose = marina.transform;
+                var course = marina.BlenderArt.parent.Find("Jump Vault Climb");
+                Check(course && course.childCount == 6, "All six crate paint batches loaded in normal Lobby");
+                foreach (var word in new[] {"Jump","Vault","Climb"})
+                    Check(course && course.Find(word)?.GetComponent<Renderer>()?.sharedMaterial.GetTexture("_BaseMap"), word+" stencil bound");
+                Physics.SyncTransforms();
+                var floor = lobby.transform.Find("Island floor (sand shape)").GetComponent<MeshCollider>();
+                bool Top(float x,float z,float y) =>
+                    floor.Raycast(new Ray(pose.TransformPoint(new Vector3(x,y+.3f,z)), -pose.up),out var hit,.5f) &&
+                    Mathf.Abs(pose.InverseTransformPoint(hit.point).y-y)<.03f;
+                Check(Top(-10.55f,7.6f,1.285f),"Clear run-up on connector landing");
+                Check(Top(-12.736f,7.6f,2.255f) && Top(-14.496f,8.275f,4.855f) && Top(-16.965f,7.831f,10.505f),
+                    "Jump, vault and climb tops match Blender elevations");
+                Check(floor.Raycast(new Ray(pose.TransformPoint(new Vector3(-14.5f,6,7.83f)), -pose.right),out var face,3) &&
+                    Mathf.Abs(Vector3.Dot(face.normal,pose.up))<.1f && Climbables.TryGet(face.collider,out var surface) && surface.CanClimb,
+                    "Tower presents a climbable vertical face from above green");
+                Capture(pose.TransformPoint(new Vector3(-7.75f,3.5f,7.6f)),pose.TransformPoint(new Vector3(-16,5.3f,7.6f)),75,"course-approach.png",1440,900);
+                Capture(pose.TransformPoint(new Vector3(-7,12,-1)),pose.TransformPoint(new Vector3(-15,4.5f,8)),55,"course-overview.png",1440,900);
+                yield break;
+            }
             if(Services.Session?.SurvivorBots!=null){Services.Session.SurvivorBots.AutoFill=false;Services.Session.SurvivorBots.Running=false;Services.Session.SurvivorBots.Clear();}
             var motor=lobby.Survivor();
             if(motor){motor.InputSuspended=true;foreach(var r in motor.GetComponentsInChildren<Renderer>(true))r.enabled=false;}
