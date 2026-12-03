@@ -18,7 +18,7 @@ namespace DeadlyJenga.DevTools.Editor
     {
         const string Key="BotCombatChecks";
         static readonly string[] AllCases={"approach-face-hit","too-close","sustained-combat","hill-hit","territory-push","infection-conversion","mystery-murder","airborne-opponent","gap-reach","ground-lip","wall","remembered-only","unleased-target","friendly-target","ally-interception","disabled","carrier-attacker","carrier-flank","cancel-windup","dodge-windup","cancel-climb","hill-contact","territory-contact","ctf-contact","survivor-repel","retreat-repel","mystery-unknown-contact","mystery-repel","survival-option",
-            "weapon-ffa-lane","weapon-rocket-range","weapon-same-target-swap","weapon-shotgun-hostile","weapon-shotgun-ally","weapon-shotgun-neutral","weapon-pellet-ally-edge","weapon-pellet-neutral-beyond","weapon-plasma-ally","weapon-plasma-survivor","weapon-plasma-neutral","weapon-friendly","weapon-infected-ally","weapon-demo-neutral","weapon-mystery-downed","mixed-role-priority",
+            "weapon-close-dagger","weapon-close-bat","weapon-close-staff","weapon-ffa-lane","weapon-rocket-range","weapon-same-target-swap","weapon-shotgun-hostile","weapon-shotgun-ally","weapon-shotgun-neutral","weapon-pellet-ally-edge","weapon-pellet-neutral-beyond","weapon-plasma-ally","weapon-plasma-survivor","weapon-plasma-neutral","weapon-friendly","weapon-infected-ally","weapon-demo-neutral","weapon-mystery-downed","mixed-role-priority",
             "ctf-escort-unobserved","ctf-escort-intercept","ctf-escort-distractor","ctf-escort-crowded","vip-escort-intercept"};
         static string[] Cases=AllCases;
         [Serializable] sealed class Request { public string[] cases; }
@@ -98,6 +98,14 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunWeaponSwap()=>Begin(new[]{"weapon-same-target-swap"});
         public static void RunShotgunSpread()=>Begin(AllCases.Where(ShotgunSpread).ToArray());
         public static void RunShotgunPelletSafety()=>Begin(AllCases.Where(PelletSafety).ToArray());
+        public static void RunMeleeApproach()=>Begin(AllCases.Where(name=>MeleeApproach(name)!=EquipmentKind.None).ToArray());
+        static EquipmentKind MeleeApproach(string name)=>name switch
+        {
+            "weapon-close-dagger" => EquipmentKind.Dagger,
+            "weapon-close-bat" => EquipmentKind.BarbedBat,
+            "weapon-close-staff" => EquipmentKind.SawStaff,
+            _ => EquipmentKind.None
+        };
         static bool PelletSafety(string name)=>name.StartsWith("weapon-pellet-",StringComparison.Ordinal);
         static bool ShotgunSpread(string name)=>name.StartsWith("weapon-shotgun-",StringComparison.Ordinal);
         public static void RunNeutralBystander()=>Begin(new[]{"weapon-plasma-neutral"});
@@ -398,6 +406,8 @@ namespace DeadlyJenga.DevTools.Editor
             EquipmentKind kind = name == "weapon-rocket-range" ? EquipmentKind.RocketLauncher :
                 (name == "weapon-same-target-swap" || PelletSafety(name)) ? EquipmentKind.DualRifle : ShotgunSpread(name) ? EquipmentKind.SheriffHammer :
                 plasma ? EquipmentKind.Blaster : EquipmentKind.CompactSidearm;
+            var melee=MeleeApproach(name);
+            if(melee!=EquipmentKind.None)kind=melee;
             GrantWeapon(kind);
             swapAt=-1;
             if (PelletSafety(name))
@@ -414,7 +424,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if (!((IBotEquipmentRuntime)session.Modes).SetBotWeapon(attacker.gameObject,true,true))
                     throw new InvalidOperationException("The authority refused to set the fixture's shotgun state.");
             }
-            else attacker.Motor.InputDriver = new StationaryCombatDriver(attacker);
+            else if(melee==EquipmentKind.None) attacker.Motor.InputDriver = new StationaryCombatDriver(attacker);
             healthBefore = victim.Health;
             allyHealth = ally.Health;
             weaponAttempts = attacker.WeaponShotsAttempted;
@@ -599,6 +609,27 @@ namespace DeadlyJenga.DevTools.Editor
         }
         static void SampleWeapon(string name,float elapsed)
         {
+            var kind=MeleeApproach(name);
+            if(kind!=EquipmentKind.None)
+            {
+                bool advanced=attacker.transform.position.x>102;
+                bool namedImpact=session.Modes.Frame.equipmentActions.Any(a=>a.actor==attacker.Motor.ActorId &&
+                    a.kind==kind && a.action==EquipmentAction.Impact);
+                if(Time.time>=nextCsv)
+                {
+                    nextCsv=Time.time+.1f;
+                    var p=attacker.transform.position;
+                    File.AppendAllText(Csv,string.Join(",",name,F(elapsed),"Melee",attacker.WeaponReason.Replace(',',';'),
+                        F(p.x),F(p.y),F(p.z),F(victim.Health),attacker.WeaponShotsAttempted-weaponAttempts,
+                        attacker.WeaponShotsAccepted-weaponAccepted,0)+"\n");
+                }
+                if(elapsed<14 && !(namedImpact && damageEvents>0))return;
+                bool pass=advanced && namedImpact && damageEvents>0 && attacker.WeaponShotsAccepted>weaponAccepted &&
+                    ally.Health==allyHealth && pushes==0;
+                ReportLine($"Melee {kind} six-metre approach: advanced={advanced} namedImpact={namedImpact} victimHealth={victim.Health:F2} actor={attacker.transform.position:F3}.");
+                FinishWeapon(pass,name,elapsed);
+                return;
+            }
             if(name=="weapon-same-target-swap"){SampleWeaponSwap(name,elapsed);return;}
             if(ShotgunSpread(name)){SampleShotgunSpread(name,elapsed);return;}
             if(PelletSafety(name)){SamplePelletSafety(name,elapsed);return;}
