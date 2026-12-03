@@ -28,6 +28,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void Run() => StartCapture(false);
         public static void RunShop() => StartCapture(true);
         public static void RunBeachLife() => StartCapture(true,beachLife:true);
+        public static void ExportPhysicalMap() => StartCapture(false,exportPhysical:true);
         public static void RunPerformers() => StartCapture(true,performers:true);
         public static void RunCandyResidents() => StartCapture(true,residents:true);
         public static void RunExhibit() => StartCapture(true,exhibit:true);
@@ -35,8 +36,9 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunShore() => StartCapture(false,shore:true);
 
-        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false,bool exhibit=false,bool beachLife=false,bool residents=false,bool performers=false)
+        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false,bool exhibit=false,bool beachLife=false,bool residents=false,bool performers=false,bool exportPhysical=false)
         {
+            SessionState.SetBool(Key+"ExportPhysical",exportPhysical);
             SessionState.SetBool(Key+"Performers",performers);
             SessionState.SetBool(Key+"Residents",residents);
             SessionState.SetBool(Key+"BeachLife",beachLife);
@@ -77,6 +79,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(SessionState.GetBool(Key+"Exhibit",false)) expected=8;
                 if(SessionState.GetBool(Key+"Shore",false)) expected=5;
                 if(SessionState.GetBool(Key+"Performers",false)) expected=4;
+                if(SessionState.GetBool(Key+"ExportPhysical",false)) expected=0;
                 Check(SessionState.GetInt(Key+"Shots",0)==expected, $"Completed all {expected} requested views");
                 int exitCode=failed?2:0;
                 Log("COMPLETE "+(failed?"FAIL":"PASS"));
@@ -120,6 +123,11 @@ namespace DeadlyJenga.DevTools.Editor
             Check(marina&&marina.BlenderArt,"Blender art root present");
             if(!marina||!marina.BlenderArt)yield break;
             lobby.SetMenu(false);
+            if(SessionState.GetBool(Key+"ExportPhysical",false))
+            {
+                int count=MarinaPhysicalExport.Write(lobby.transform,Path.Combine(Output,"PhysicalMap"));
+                Check(count>0,$"Exported {count} physical mesh instances");yield break;
+            }
             if(SessionState.GetBool(Key+"Performers",false))
             {
                 var roles=new[]{"Cashier","Guitar","Trumpet","Violin","Drifter","Worker","Janitor"};
