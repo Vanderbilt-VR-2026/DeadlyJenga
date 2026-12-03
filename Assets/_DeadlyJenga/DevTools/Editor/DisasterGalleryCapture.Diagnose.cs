@@ -1,8 +1,6 @@
-using System;
 using System.Collections;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using DeadlyJenga.Core;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.CandyArt;
@@ -70,92 +68,6 @@ namespace DeadlyJenga.DevTools.Editor
             }
             finally { CandyDisasterVisuals.FireLayers = 15; }
             DemoDisasters.StopAll(session);
-        }
-
-        static IEnumerator PlanetTailGainShots(CastlePlaySession session)
-        {
-            auditFailures = 0;
-            if (!DemoDisasters.ExecuteForMode(session, "PlanetKillerMeteor"))
-                throw new InvalidOperationException("The production Planet Killer did not start.");
-
-            const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
-            var materialField = typeof(CandyDisasterVisuals).GetField("planetTailMaterial", instance);
-            var tailCountField = typeof(CandyDisasterVisuals).GetField("lastTailCount", instance);
-            if (materialField == null || tailCountField == null)
-                throw new InvalidOperationException("The live planet-tail diagnostics are unavailable.");
-
-            float deadline = Time.realtimeSinceStartup + 35;
-            var world = Services.World;
-            CandyDisasterVisuals art = null;
-            Material material = null;
-            Vector3 rock = default;
-            float stock = 0, originalTimeScale = Time.timeScale;
-            try
-            {
-                while (Time.realtimeSinceStartup < deadline)
-                {
-                    art = Art;
-                    if (art && art.TryMeteor(out rock) && rock.y < world.Center.y + world.TopHeight * 4)
-                    {
-                        material = materialField.GetValue(art) as Material;
-                        if (material) break;
-                    }
-                    yield return null;
-                }
-                if (!material || !material.HasProperty("_Glow") || !material.HasProperty("_TailAtlas") ||
-                    !(material.GetTexture("_TailAtlas") is Texture2D atlas))
-                    throw new InvalidOperationException("No pre-impact Planet Killer using the live tail atlas was found.");
-
-                stock = material.GetFloat("_Glow");
-                if (!Mathf.Approximately(stock, 1.5f))
-                    throw new InvalidOperationException($"Unexpected source gain {stock}.");
-                Vector3 eye = rock + new Vector3(.6f, .35f, -1).normalized * 85;
-                Vector3 target = rock + Vector3.up * 12;
-                const float fov = 60;
-                Time.timeScale = 0;
-                float frozenTime = Time.time;
-                var camera = CaptureCamera(session);
-                var rotation = Quaternion.LookRotation(target - eye);
-                camera.transform.SetPositionAndRotation(eye, rotation);
-                camera.fieldOfView = fov;
-                camera.farClipPlane = 2500;
-                var arms = new[] { (label: "stock", gain: stock), (label: "neutral", gain: 1f), (label: "restored", gain: stock) };
-                foreach (var arm in arms)
-                {
-                    int lastFrame = Time.frameCount;
-                    material.SetFloat("_Glow", arm.gain);
-                    while (Time.frameCount == lastFrame) yield return null;
-                    if (!art.TryMeteor(out var heldRock) || (heldRock - rock).sqrMagnitude > .0001f ||
-                        !Mathf.Approximately(Time.time, frozenTime) || material.GetTexture("_TailAtlas") != atlas ||
-                        (camera.transform.position - eye).sqrMagnitude > .0001f ||
-                        Quaternion.Angle(camera.transform.rotation, rotation) > .01f)
-                        throw new InvalidOperationException("The matched meteor sample, camera or atlas changed between arms.");
-                    string label = "PlanetTailGain-" + arm.label;
-                    var tablet = Object.FindFirstObjectByType<CastleWorldMenu>(FindObjectsInactive.Include);
-                    bool restoreTablet = tablet && tablet.gameObject.activeSelf;
-                    if (restoreTablet) tablet.gameObject.SetActive(false);
-                    try { View(session, label, eye, target, fov); }
-                    finally { if (restoreTablet && tablet) tablet.gameObject.SetActive(true); }
-                    if ((int)tailCountField.GetValue(art) != 1)
-                        throw new InvalidOperationException("The capture did not render exactly one live meteor tail.");
-                    File.AppendAllText(Report, $"  {label}: gain={arm.gain}, frame={Time.frameCount}, " +
-                        $"sampleTime={frozenTime:R}, rock={heldRock}, fov={fov}, atlas={atlas.name} {atlas.width}x{atlas.height}\n");
-                    LogSky(label);
-                    LogArt(label, false);
-                }
-                var stockFrame = File.ReadAllBytes(output.PathFor("PlanetTailGain-stock.png"));
-                var neutralFrame = File.ReadAllBytes(output.PathFor("PlanetTailGain-neutral.png"));
-                var restoredFrame = File.ReadAllBytes(output.PathFor("PlanetTailGain-restored.png"));
-                bool matched = stockFrame.SequenceEqual(restoredFrame) && !stockFrame.SequenceEqual(neutralFrame);
-                File.AppendAllText(Report, $"  {(matched ? "PASS" : "FAIL")} camera repeat: stock and restored match, neutral differs\n");
-                if (!matched || auditFailures > 0) failed = true;
-            }
-            finally
-            {
-                if (material && stock > 0) material.SetFloat("_Glow", stock);
-                Time.timeScale = originalTimeScale;
-                DemoDisasters.StopAll(session);
-            }
         }
 
         static IEnumerator MeteorBaseline(CastlePlaySession session, string kind)
