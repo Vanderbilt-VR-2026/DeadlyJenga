@@ -412,12 +412,7 @@ namespace DeadlyJenga.DevTools.Editor
             session.SurvivorBots.AutoFill = false;
             session.SurvivorBots.Clear();
             session.HandBots.Clear();
-            if (modeReplay == ModeReplay.PlayingRoute)
-            {
-                var before = session.Modes.Frame.phase;
-                if (before != RoundPhase.Playing) session.Modes.StartRound();
-                Append($"PLAYING ROUTE {selected.id} phase before round request={before}; after={session.Modes.Frame.phase}.");
-            }
+            if (modeReplay == ModeReplay.PlayingRoute) PreparePlayingRoute(session);
             bounds = world.PlayableBounds;
             if (!float.IsFinite(bounds.size.sqrMagnitude) || bounds.size.x <= 0 || bounds.size.y <= 0 || bounds.size.z <= 0)
                 throw new InvalidOperationException("World reported invalid playable bounds.");

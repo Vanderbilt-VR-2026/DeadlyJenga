@@ -17,6 +17,27 @@ namespace DeadlyJenga.DevTools.Editor
         static ModeReplay modeReplay;
         static RouteObjectiveFilter modeFilter;
         static bool observedModePreemption;
+        static CastleBotBrain preRoundRunner;
+
+        static void PreparePlayingRoute(CastlePlaySession session)
+        {
+            var population = session.Bots();
+            var target = PinnedReplays[selected.id].targets.Single(route => route.name == extendedActorStratum);
+            if (PopulationSerial?.FieldType != typeof(int) || population.Count != 0 || target.serial < 1)
+                throw new InvalidOperationException("The Playing replay could not prepare the original actor before round start.");
+
+            PopulationSerial.SetValue(population, target.serial - 1);
+            UnityEngine.Random.InitState(target.seed);
+            preRoundRunner = population.SpawnBot();
+            if (!preRoundRunner)
+                throw new InvalidOperationException("The Playing replay could not spawn its pre-round actor.");
+            preRoundRunner.Motor.InputSuspended = true;
+
+            // Survival registers late arrivals as spectators. Stage this actor before a regular round start.
+            var before = session.Modes.Frame.phase;
+            session.Modes.StartRound();
+            Append($"PLAYING ROUTE {selected.id} actor staged before round request; phase {before} -> {session.Modes.Frame.phase}.");
+        }
 
         public static void RunInterruptedRoutesOnlyBatch() => RunModeRouteReplay(ModeReplay.RouteOnly);
         public static void RunInterruptedRoutesInModesBatch() => RunModeRouteReplay(ModeReplay.Observe);
@@ -492,7 +513,13 @@ namespace DeadlyJenga.DevTools.Editor
                     return;
                 }
                 var population = actorSession.Bots();
-                if (trial.serial > 0)
+                if (modeReplay == ModeReplay.PlayingRoute &&
+                    (!preRoundRunner || !preRoundRunner.Motor.Alive || preRoundRunner.Respawning))
+                {
+                    RecordActorTrial("unresolved", "The prepared participant did not survive until survey completion.");
+                    return;
+                }
+                if (trial.serial > 0 && modeReplay != ModeReplay.PlayingRoute)
                 {
                     if (PopulationSerial?.FieldType != typeof(int) || population.Count != 0)
                     {
@@ -502,7 +529,9 @@ namespace DeadlyJenga.DevTools.Editor
                     PopulationSerial.SetValue(population, trial.serial - 1);
                 }
                 UnityEngine.Random.InitState(trial.seed);
-                if (ordinarySpawnWitness && trial.originKind == OrdinaryBotOrigin)
+                if (modeReplay == ModeReplay.PlayingRoute)
+                    runner = preRoundRunner;
+                else if (ordinarySpawnWitness && trial.originKind == OrdinaryBotOrigin)
                 {
                     runner = ordinarySpawnWitness;
                     ordinarySpawnWitness = null;
