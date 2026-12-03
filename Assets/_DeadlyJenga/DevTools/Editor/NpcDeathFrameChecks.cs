@@ -1,0 +1,196 @@
+using System;
+using System.Collections;
+using System.Globalization;
+using System.IO;
+using DeadlyJenga.CastleBots;
+using DeadlyJenga.CastlePrototype;
+using DeadlyJenga.Core;
+using DeadlyJenga.Presentation;
+using Unity.Profiling;
+using UnityEngine;
+
+namespace DeadlyJenga.DevTools.Editor
+{
+    internal static class NpcDeathFrameChecks
+    {
+        const int Capacity=2048;
+        static readonly string[] Counters={"Main Thread","Physics.Simulate","GC Allocated In Frame","DJ.Bot.Command",
+            "DJ.Death.IslandElimination","DJ.Death.Eliminated","DJ.Death.ApplyOutcome","DJ.Death.Respawn",
+            "DJ.Match.CaptureStats","DJ.Death.Visuals","DJ.Death.MeltSpawn"};
+        struct Row
+        {
+            public int frame,deaths,respawns,tickets,population;
+            public double wall;
+            public bool alive,dying,sinking,visible;
+        }
+
+        internal static IEnumerator Run(CastlePlaySession session,string report)
+        {
+            var bot=session.Bots().Bots[0];
+            var actor=bot.GetComponent<IModeActor>();
+            var motor=bot.Motor;
+            float deadline=Time.time+20;
+            while(session.Modes.Frame.phase!=RoundPhase.Playing || !motor.Grounded)
+            {
+                if(Time.time>=deadline)throw new InvalidOperationException("No stable starting block for the solid-floor control.");
+                yield return null;
+            }
+            Vector3 solid=motor.StandingBody?bot.transform.position:FindSolidBlock(Services.World,bot.transform.position);
+            var bodyRenderer=actor.Visual.GetComponentInChildren<SkinnedMeshRenderer>();
+            Vector3 sand=FindIslandFloor(Services.World);
+            string directory=Path.GetDirectoryName(report);
+            File.AppendAllText(report,$"Death frame probe: one bot, tickets, physical island floor {sand:F2}, solid {solid:F2}. Only CandyMelt creation is suppressed. Desktop editor. Wall interval ends at the sampled frame. Recorder values are completed samples available at that frame (nanoseconds, except GC bytes); -1 denotes no new sample.\n");
+            bool oldSuppress=CandyMelt.SuppressForProfiling;
+            int meltCount=CandyMelt.ProfileSpawnCount;
+            CandyMelt.SuppressForProfiling=true;
+            int eventFrame=-1,events=0,failedCases=0;
+            void OnDeath(GameObject who,GameObject source){if(who==bot.gameObject){eventFrame=Time.frameCount;events++;}}
+            GameEvents.Eliminated+=OnDeath;
+            var recorders=new ProfilerRecorder[Counters.Length];
+            var counts=new int[Counters.Length];
+            var samples=new long[Capacity,Counters.Length];
+            var rows=new Row[Capacity];
+            try
+            {
+                for(int trial=0;trial<9;trial++)
+                {
+                    int repeat=trial/3;
+                    // Rotate the order so each condition runs first in one repetition.
+                    int condition=(trial+repeat)%3;
+                    string label=condition==0?"sand-control":condition==1?"sand-death":"solid-death";
+                    var anchor=condition==2?solid:sand;
+                    motor.Place(anchor+Vector3.up*.06f,Quaternion.identity);
+                    bot.SetJourneyDestination(anchor,12);
+                    float wait=Time.time+6;
+                    while(!motor.Grounded || (condition==2 ? !motor.StandingBody : !motor.Sinking))
+                    {
+                        if(Time.time>wait)throw new InvalidOperationException("Failed to establish "+label+" at "+motor.transform.position);
+                        yield return null;
+                    }
+                    var initial=FindPlayer(session,actor.ActorId);
+                    int deathsBefore=initial.deaths, ticketsBefore=session.Modes.Frame.teams[initial.team].tickets;
+                    int beforeEvents=events,index=0;eventFrame=-1;
+                    bool delivered=false,sawDying=false,sawHidden=false,sawReturn=false;
+                    float start=Time.time,returnAt=-1;
+                    double previous;
+                    for(int i=0;i<Counters.Length;i++)
+                    {
+                        var category=i==0?ProfilerCategory.Internal:i==1?ProfilerCategory.Physics:i==2?ProfilerCategory.Memory:ProfilerCategory.Scripts;
+                        recorders[i]=ProfilerRecorder.StartNew(category,Counters[i],Capacity);
+                        counts[i]=0;
+                    }
+                    previous=Time.realtimeSinceStartupAsDouble;
+                    while(Time.time-start<14)
+                    {
+                        yield return null;
+                        double now=Time.realtimeSinceStartupAsDouble;
+                        if(index>=Capacity)throw new InvalidOperationException("Death capture buffer exhausted.");
+                        var frame=FindPlayer(session,actor.ActorId);
+                        bool visible=actor.Visual && actor.Visual.gameObject.activeInHierarchy &&
+                            (!bodyRenderer || bodyRenderer.enabled && !bodyRenderer.forceRenderingOff && bodyRenderer.gameObject.activeInHierarchy);
+                        rows[index]=new Row{frame=Time.frameCount,wall=(now-previous)*1000,deaths=frame.deaths,
+                            respawns=bot.Respawns,tickets=session.Modes.Frame.teams[frame.team].tickets,population=session.SurvivorBots.Count,
+                            alive=motor.Alive,dying=frame.dying,sinking=motor.Sinking,visible=visible};
+                        previous=now;
+                        for(int i=0;i<Counters.Length;i++)
+                        {
+                            var rec=recorders[i];
+                            int count=rec.Valid?rec.Count:0;
+                            samples[index,i]=count>counts[i]?rec.LastValue:-1;
+                            counts[i]=count;
+                        }
+                        index++;
+                        if(condition==0 && Time.time-start>=3)break;
+                        if(condition==2 && !delivered && Time.time-start>=4)
+                        {
+                            if(!motor.Grounded || !motor.StandingBody)throw new InvalidOperationException("Victim left solid ground.");
+                            delivered=true;((IDamageable)motor).Damage(motor.MaxHealth+1,session.Player.gameObject);
+                        }
+                        if(frame.dying)sawDying=true;
+                        if(!visible || !motor.Alive)sawHidden=true;
+                        if(events>beforeEvents && frame.deaths==deathsBefore+1 && !frame.dying && frame.alive && motor.Alive)
+                        {
+                            sawReturn=true;
+                            if(returnAt<0)returnAt=Time.time;
+                            if(Time.time-returnAt>=1.25f)break;
+                        }
+                    }
+                    for(int i=0;i<recorders.Length;i++){recorders[i].Dispose();recorders[i]=default;}
+                    string file=Path.Combine(directory,$"death-{repeat+1}-{label}.csv");
+                    using(var writer=new StreamWriter(file))
+                    {
+                        writer.WriteLine("frame,interval_ms,eliminated_frame,motor_alive,dying,sinking,visual_active,deaths,bot_revives,tickets,population,"+string.Join(",",Counters));
+                        for(int j=0;j<index;j++)
+                        {
+                            var r=rows[j];
+                            writer.Write(FormattableString.Invariant($"{r.frame},{r.wall:F3},{eventFrame},{r.alive},{r.dying},{r.sinking},{r.visible},{r.deaths},{r.respawns},{r.tickets},{r.population}"));
+                            for(int i=0;i<Counters.Length;i++)writer.Write(","+samples[j,i].ToString(CultureInfo.InvariantCulture));
+                            writer.WriteLine();
+                        }
+                    }
+                    var end=FindPlayer(session,actor.ActorId);
+                    bool pass=condition==0 ? events==beforeEvents && end.deaths==deathsBefore && motor.Sinking :
+                        events==beforeEvents+1 && sawDying && sawHidden && sawReturn && end.deaths==deathsBefore+1;
+                    int expectedTickets=ticketsBefore-(condition==0?0:1);
+                    pass &= session.Modes.Frame.teams[end.team].tickets==expectedTickets && session.SurvivorBots.Count==1 && CandyMelt.ProfileSpawnCount==meltCount;
+                    int worst=0;for(int i=1;i<index;i++)if(rows[i].wall>rows[worst].wall)worst=i;
+                    File.AppendAllText(report,$"{(pass?"PASS":"FAIL")} {label} repetition={repeat+1} n={index} worst={rows[worst].wall:F3}ms frame={rows[worst].frame} eliminatedFrame={eventFrame} events={events-beforeEvents} dying={sawDying} hiddenOrDead={sawHidden} returned={sawReturn}\n");
+                    if(!pass)failedCases++;
+                    motor.Place(solid+Vector3.up*.06f,Quaternion.identity);
+                    yield return null;
+                    float settle=Time.time+1;while(Time.time<settle)yield return null;
+                }
+            }
+            finally
+            {
+                GameEvents.Eliminated-=OnDeath;
+                CandyMelt.SuppressForProfiling=oldSuppress;
+                foreach(var rec in recorders)if(rec.Valid)rec.Dispose();
+            }
+        }
+
+        static MatchPlayerFrame FindPlayer(CastlePlaySession session,string id)
+        {
+            foreach(var player in session.Modes.Frame.players)if(player.id==id)return player;
+            throw new InvalidOperationException("Tracked bot disappeared from the score frame.");
+        }
+
+        static Vector3 FindSolidBlock(IWorldQuery world,Vector3 origin)
+        {
+            float best=float.PositiveInfinity;
+            Vector3 landing=default;
+            foreach(var body in world.Blocks)
+            {
+                if(!body || !body.TryGetComponent<Collider>(out var shape) || !shape.enabled)continue;
+                var bounds=shape.bounds;
+                var point=new Vector3(bounds.center.x,bounds.max.y+.25f,bounds.center.z);
+                if(!shape.Raycast(new Ray(point,Vector3.down),out var hit,1) || hit.normal.y<.85f ||
+                    hit.point.y<=world.WaterHeight(hit.point)+.35f ||
+                    Physics.CheckCapsule(hit.point+Vector3.up*.38f,hit.point+Vector3.up*1.55f,.3f,
+                        (1<<Layers.Block)|(1<<Layers.Surface)|1,QueryTriggerInteraction.Ignore))continue;
+                float distance=(origin-hit.point).sqrMagnitude;
+                if(distance<best){best=distance;landing=hit.point;}
+            }
+            if(float.IsPositiveInfinity(best))throw new InvalidOperationException("No clear solid-block control surface.");
+            return landing;
+        }
+
+        static Vector3 FindIslandFloor(IWorldQuery world)
+        {
+            var bounds=world.PlayableBounds;
+            int mask=(1<<Layers.Surface)|(1<<Layers.Block)|1;
+            for(int ring=1;ring<=12;ring++)
+                for(int k=0;k<12;k++)
+                {
+                    float angle=k*Mathf.PI/6;
+                    var start=world.Center+ring*3*new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle));
+                    start.y=bounds.max.y+2;
+                    if(!Physics.Raycast(start,Vector3.down,out var hit,bounds.size.y+80,mask,QueryTriggerInteraction.Ignore) ||
+                        hit.rigidbody || hit.normal.y<.85f || hit.collider.TryGetComponent<ILethalGround>(out _) ||
+                        hit.point.y<=world.WaterHeight(hit.point)+.35f)continue;
+                    return hit.point;
+                }
+            throw new InvalidOperationException("No ordinary sinking island surface found.");
+        }
+    }
+}

@@ -1,3 +1,4 @@
+using Unity.Profiling;
 using System;
 using System.Collections.Generic;
 using DeadlyJenga.Core;
@@ -136,8 +137,10 @@ namespace DeadlyJenga.Modes
             if(command.StartsWith("hand:")){if(float.TryParse(command.Substring(5),System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out float time)&&!float.IsNaN(time)&&!float.IsInfinity(time))simulation.HandPower(sender,Mathf.Clamp(time,1,120));return;}
             if(command.StartsWith("configure:"))try{var rules=JsonUtility.FromJson<ModeRules>(command.Substring(10));if(rules!=null)ConfigureDevelopmentAuthorized(rules);}catch{}
         }
+        static readonly ProfilerMarker eliminateMarker=new ProfilerMarker("DJ.Death.Eliminated");
         void OnEliminated(string id,EliminationOutcome outcome)
         {
+            using var measurement=eliminateMarker.Auto();
             if(CuratedActorDeferred(id))return;
             var deadActor=FindActor(id);if(deadActor!=null)DropEquipment(id,deadActor.transform.position);
             if(corpseDeaths.Contains(id)){ApplyOutcome(id,outcome);return;}
@@ -158,8 +161,10 @@ namespace DeadlyJenga.Modes
             var done=new List<string>();foreach(var p in transitionUntil){var actor=simulation.Find(p.Key);if(actor!=null){actor.frame.deathRemaining=Mathf.Max(0,p.Value-Time.time);actor.frame.deathProgress=Mathf.Clamp01(1-actor.frame.deathRemaining/.9f);}if(Time.time>=p.Value)done.Add(p.Key);}
             foreach(string id in done){transitionUntil.Remove(id);var p=simulation.Find(id);if(p!=null){p.frame.dying=false;p.frame.deathProgress=0;p.frame.deathRemaining=0;p.frame.pendingOutcome=null;}var outcome=delayedOutcomes[id];delayedOutcomes.Remove(id);ApplyOutcome(id,outcome);}
         }
+        static readonly ProfilerMarker outcomeMarker=new ProfilerMarker("DJ.Death.ApplyOutcome");
         void ApplyOutcome(string id,EliminationOutcome outcome)
         {
+            using var measurement=outcomeMarker.Auto();
             if(CuratedActorDeferred(id))return;
             var enemy=FindActor(id)?.gameObject.GetComponent<IEnemyActor>();if(enemy?.IsEnemy==true){enemy.Despawn();return;}
             CaptureStats();
@@ -179,8 +184,10 @@ namespace DeadlyJenga.Modes
             }
             Respawn(id,simulation.Find(id)?.frame.role??"survivor");CaptureStats();
         }
+        static readonly ProfilerMarker respawnMarker=new ProfilerMarker("DJ.Death.Respawn");
         void Respawn(string id,string role)
         {
+            using var measurement=respawnMarker.Auto();
             if(CuratedActorDeferred(id))return;
             var actor=FindActor(id);var p=simulation.Find(id);if(actor==null||p==null)return;
             if(id!=LocalActorId&&!actor.IsBot){pendingSpawns.Remove(id);ResetRemoteHealth(id);RemoteEliminated?.Invoke(id,EliminationOutcome.Respawn);return;}
@@ -336,8 +343,10 @@ namespace DeadlyJenga.Modes
                 DemoDisasters.StopAll(session);
             }
         }
+        static readonly ProfilerMarker captureStatsMarker=new ProfilerMarker("DJ.Match.CaptureStats");
         void CaptureStats()
         {
+            using var measurement=captureStatsMarker.Auto();
             if(!Authority||stats==null||analyzer==null)return;
             var samples=new List<SurvivorStatSample>();
             foreach(var p in simulation.Participants)if(p.present)samples.Add(new SurvivorStatSample(p.frame.id,p.frame.alive&&!p.frame.dying&&p.frame.role!="infected"&&p.frame.role!="hand"&&p.frame.role!="spectator",p.frame.bot,p.frame.height));

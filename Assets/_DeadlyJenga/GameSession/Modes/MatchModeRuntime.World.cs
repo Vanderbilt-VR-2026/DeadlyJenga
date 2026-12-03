@@ -1,3 +1,4 @@
+using Unity.Profiling;
 using System.Collections.Generic;
 using DeadlyJenga.Core;
 using UnityEngine;
@@ -218,8 +219,10 @@ namespace DeadlyJenga.Modes
                 if(Time.time-sinkStarted[pair.Key]>=rules.sinkGraceSeconds)EliminateActor(actor,MatchSoundCue.IslandDeath);
             }
         }
+        static readonly ProfilerMarker islandEliminateMarker=new ProfilerMarker("DJ.Death.IslandElimination");
         void EliminateActor(IModeActor actor,MatchSoundCue cause)
         {
+            using var measurement=islandEliminateMarker.Auto();
             if(actor.gameObject.GetComponent<IDeveloperGodMode>()?.GodModeEnabled==true)return;
             if(actorIds.TryGetValue(actor.gameObject,out string id)){var p=simulation.Find(id);if(p!=null){p.frame.health=0;simulation.Kill(id,null,cause);}}
             if(actor.gameObject.TryGetComponent<IDamageable>(out var damageable))damageable.Eliminate(gameObject);

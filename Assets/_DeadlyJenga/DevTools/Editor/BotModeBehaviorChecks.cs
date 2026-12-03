@@ -22,7 +22,7 @@ namespace DeadlyJenga.DevTools.Editor
         [Serializable] public sealed class Request
         {
             public int bots=10,maxSeconds=300,waveSeed;
-            public bool ascentFixture, mysteryInteractions, liveWave, waveAtSpawnHeight, liveFire, concurrentRain;
+            public bool ascentFixture, mysteryInteractions, liveWave, waveAtSpawnHeight, liveFire, concurrentRain, deathFrameProbe;
             public GameModeKind[] modes={GameModeKind.Demo,GameModeKind.Survival,GameModeKind.KingOfHill,GameModeKind.BlockControl,GameModeKind.TeamTickets,GameModeKind.Infection,GameModeKind.MurderMystery,GameModeKind.CaptureFlag};
         }
         [Serializable] sealed class SavedScene { public string path; public bool loaded,active; }
@@ -57,6 +57,9 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunSeededSurvivalWaveBatch() => RunModeBatch(GameModeKind.Survival,true,true,waveSeed:20261202);
         public static void RunSurvivalRainWaveBatch() => RunModeBatch(GameModeKind.Survival,true,true,waveSeed:20261202,concurrentRain:true);
+        public static void RunSandDeathFramesBatch() => Begin(new Request{bots=1,deathFrameProbe=true,modes=new[]{GameModeKind.TeamTickets}},true);
+        static System.Collections.IEnumerator deathFrames;
+        static int deathFrameNumber;
         public static void RunSurvivalFireBatch() => RunModeBatch(GameModeKind.Survival,liveFire:true);
 
         static void RunModeBatch(GameModeKind mode,bool liveWave=false,bool waveAtSpawnHeight=false,bool liveFire=false,int waveSeed=0,bool concurrentRain=false)
@@ -114,7 +117,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(request==null)
                 {
                     request=JsonUtility.FromJson<Request>(SessionState.GetString(Key+"Request",""));stage=-1;failures=runtimeErrors=0;ready=false;pendingRound=pendingStage=false;pendingInteractionAt=0;boot=EditorApplication.timeSinceStartup;
-                    Time.captureFramerate=60;Time.timeScale=1;Application.targetFrameRate=60;
+                    Time.captureFramerate=request.deathFrameProbe?0:60;Time.timeScale=1;Application.targetFrameRate=60;
                     Application.logMessageReceived+=OnLog;GameEvents.Damaged+=OnDamage;GameEvents.Eliminated+=OnEliminated;
                     if(request.liveWave)GameEvents.Pushed+=OnWavePush;
                     if(request.liveFire)GameEvents.Pushed+=OnFirePush;
@@ -132,6 +135,14 @@ namespace DeadlyJenga.DevTools.Editor
                 if(pendingInteractionAt>0){if(Time.time<pendingInteractionAt)return;pendingInteractionAt=0;SetupMysteryInteraction();began=nextSample=Time.time;return;}
                 if(pendingMurderAt>0){if(Time.time<pendingMurderAt)return;pendingMurderAt=0;PrepareSheriffBody();began=nextSample=Time.time;return;}
                 var frame=session.Modes.Frame;var mode=request.modes[stage];
+                if(request.deathFrameProbe)
+                {
+                    if(deathFrameNumber==Time.frameCount)return;
+                    deathFrameNumber=Time.frameCount;
+                    deathFrames??=NpcDeathFrameChecks.Run(session,Report);
+                    if(!deathFrames.MoveNext())Finish();
+                    return;
+                }
                 if(request.liveWave) ObserveWave();
                 if(request.liveFire) ObserveFire();
                 peakInfected=Mathf.Max(peakInfected,frame.players.Count(p=>p.bot&&p.role=="infected"));
@@ -215,6 +226,11 @@ namespace DeadlyJenga.DevTools.Editor
         {
             var mode=request.modes[stage];
             var rules=ModeSimulation.Defaults(mode);rules.countdownSeconds=0;rules.roundSeconds=0;rules.automaticDisasters=false;rules.starterInfected=false;
+            if(request.deathFrameProbe)
+            {
+                rules.island=IslandRule.Sink;rules.sinkGraceSeconds=5;rules.tickets=30;
+                rules.healthEnabled=true;rules.deathEnabled=true;
+            }
             rules.mystery.firstDisasterSeconds=3600;
             if(request.mysteryInteractions)rules.mystery.attackGraceSeconds=0;
             MatchSetup.FromLobby=true;MatchSetup.BotTarget=request.bots+1;MatchSetup.StartLocalSession=false;
@@ -594,6 +610,7 @@ namespace DeadlyJenga.DevTools.Editor
         static string F(float value)=>value.ToString("F3",CultureInfo.InvariantCulture);
         static void Finish()
         {
+            (deathFrames as IDisposable)?.Dispose();deathFrames=null;
             if(restoring)return;restoring=true;
             Application.logMessageReceived-=OnLog;GameEvents.Damaged-=OnDamage;GameEvents.Eliminated-=OnEliminated;
             GameEvents.Pushed-=OnWavePush;GameEvents.Pushed-=OnFirePush;

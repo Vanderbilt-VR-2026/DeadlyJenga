@@ -1,3 +1,4 @@
+using Unity.Profiling;
 using System.Collections.Generic;
 using DeadlyJenga.Core;
 using UnityEngine;
@@ -249,8 +250,10 @@ namespace DeadlyJenga.Presentation
             var local=Services.Session?.Player;
             if(actor.IsLocal&&NetworkActors.Alive(local)&&who==local.gameObject&&local.gameObject.GetComponent<IDamageable>()?.Health<=0&&MatchRuntime.Current?.Frame?.phase==RoundPhase.Playing)CandyDeathOverlay.ShowLocalDeath(actor.Color);
         }
+        static readonly ProfilerMarker deathVisualsMarker=new ProfilerMarker("DJ.Death.Visuals");
         void Deaths(IMatchRuntime runtime,MatchFrame frame)
         {
+            using var measurement=deathVisualsMarker.Auto();
             if(!ReferenceEquals(Services.Session,GetComponent<ISessionInfo>())||!ReferenceEquals(runtime,MatchRuntime.Current))return;
             foreach(var p in frame.players)
             {
@@ -373,10 +376,22 @@ namespace DeadlyJenga.Presentation
         void Awake(){counted=countedRagdoll=true;alive++;ragdolling++;lastSpawnFrame=Time.frameCount;}
         void EndRagdollCount(){if(countedRagdoll){countedRagdoll=false;ragdolling--;}}
         public static void Spawn(Transform visual,Color color)=>Spawn(visual,color,float.NaN);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        public static bool SuppressForProfiling {get;set;}
+        public static int ProfileSpawnCount {get;private set;}
+#endif
+        static readonly ProfilerMarker meltSpawnMarker=new ProfilerMarker("DJ.Death.MeltSpawn");
         public static void Spawn(Transform visual,Color color,float floor)
         {
+            using var measurement=meltSpawnMarker.Auto();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if(SuppressForProfiling)return;
+#endif
             if(!visual)return;
             var shader=Resources.Load<Shader>("CandyScenery/CandyDeathMelt");if(!shader)return;
+            #if UNITY_EDITOR || DEVELOPMENT_BUILD
+            ProfileSpawnCount++;
+#endif
             var root=new GameObject("Visual - melting candy ghost");var driver=root.AddComponent<CandyMelt>();driver.born=Time.unscaledTime;
             var snapshots=new List<(Renderer renderer,Mesh mesh)>();Bounds bounds=default;bool found=false;
             foreach(var renderer in visual.GetComponentsInChildren<Renderer>(true))
