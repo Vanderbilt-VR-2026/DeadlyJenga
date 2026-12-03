@@ -55,6 +55,29 @@ namespace DeadlyJenga.CastleBots
         int fillFrame=-1,fillAttempts;
         double fillWorkSeconds;
         readonly List<CastleBotBrain> planningQueue=new List<CastleBotBrain>();
+        readonly Queue<CastleBotBrain> initialPlans = new Queue<CastleBotBrain>();
+        internal bool HasQueuedInitialPlans => initialPlans.Count > 0;
+        internal void QueueInitialPlan(CastleBotBrain bot) => initialPlans.Enqueue(bot);
+
+        void ServiceQueuedInitialPlans(int maxStarts)
+        {
+            // A shared denial keeps the oldest demand at the head. A personal credit deficit lets another owner use the slot.
+            int attempts = Mathf.Min(initialPlans.Count, 12);
+            for (int i = 0; i < attempts && maxStarts > 0; i++)
+            {
+                var actor = initialPlans.Peek();
+                if (!actor)
+                {
+                    initialPlans.Dequeue();
+                    continue;
+                }
+                bool finished = actor.TryServeInitialPlan(out bool started, out bool sharedLimit);
+                if (sharedLimit) break;
+                initialPlans.Dequeue();
+                if (!finished) initialPlans.Enqueue(actor);
+                if (started) maxStarts--;
+            }
+        }
         public int PlanningCount => Mathf.Max(1,planningQueue.Count);
         int serial;
         public BotWalkingRoutes WalkingRoutes { get; } = new BotWalkingRoutes();
@@ -204,12 +227,15 @@ namespace DeadlyJenga.CastleBots
                 nextPopulation=Time.time+.25f*fillAttempts;
         }
         void RemoveLast(){var bot=bots[bots.Count-1];bots.RemoveAt(bots.Count-1);if(bot){bot.gameObject.SetActive(false);Destroy(bot.gameObject);}}
-        public void ClearBots(){autoFill=false;while(bots.Count>0)RemoveLast();Status="NPCs cleared";}
+        public void ClearBots(){autoFill=false;while(bots.Count>0)RemoveLast();initialPlans.Clear();Status="NPCs cleared";}
         public void CastleRebuilt(){foreach(var bot in bots)if(bot){bot.Motor.jumpHeight=Session.Player.jumpHeight;if(Place(bot))bot.Spawned(false);}}
         void Update()
         {
             if(Session?.world==null)return;
             bots.RemoveAll(b=>!b);
+            // Alternate the first budget opportunity between waiting starts and established searches.
+            bool startFirst = (Time.frameCount & 1) == 0;
+            if (startFirst) ServiceQueuedInitialPlans(1);
             if (bots.Count > 0)
             {
                 CastleBotJourneyPlanner.AdvanceGeometry(Session.world);
@@ -219,6 +245,7 @@ namespace DeadlyJenga.CastleBots
             foreach(var bot in bots)if(bot.PlanningPending)planningQueue.Add(bot);
             planningQueue.Sort((a,b)=>b.PlanningPriority.CompareTo(a.PlanningPriority));
             foreach(var bot in planningQueue)bot.AdvancePlanning();
+            ServiceQueuedInitialPlans(startFirst ? 2 : 3);
             if(Time.time>=nextPopulation){nextPopulation=Time.time+1;if(autoFill)Reconcile();}
             UpdateFallingBlockThreats();
         }

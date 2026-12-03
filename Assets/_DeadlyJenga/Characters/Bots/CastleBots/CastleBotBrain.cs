@@ -738,17 +738,63 @@ namespace DeadlyJenga.CastleBots
             if ((denial & BotPlanningBudget.SenseDenial.FrameTime) != 0) InitialFrameTimeDenials++;
         }
 #endif
+        bool initialPlanQueued;
+
         void Plan()
         {
-            if(!BotPlanningBudget.TrySense(PlanningOwner,Population.Bots.Count,out var denial))
+            if (initialPlanQueued) return;
+            if (Population.HasQueuedInitialPlans)
+            {
+                QueueInitialPlan();
+                return;
+            }
+            if (!BotPlanningBudget.TrySense(PlanningOwner, Population.Bots.Count, out var denial))
             {
 #if UNITY_EDITOR
                 RecordInitialDenial(denial);
 #endif
-                nextPlan=Time.time+.12f;
+                QueueInitialPlan();
                 return;
             }
             StartInitialPlan();
+        }
+
+        void QueueInitialPlan()
+        {
+            initialPlanQueued = true;
+            Population.QueueInitialPlan(this);
+            nextPlan = Time.time + .12f;
+        }
+
+        internal bool TryServeInitialPlan(out bool started, out bool sharedLimit)
+        {
+            started = sharedLimit = false;
+            if (!initialPlanQueued || !Motor || !Motor.Alive || !isActiveAndEnabled || Respawning || Motor.InputSuspended ||
+                !Motor.Grounded || Motor.Vaulting || Motor.Climbing || hasGoal || planner != null || evadingDisaster ||
+                Time.time < waitUntil || TacticalHold || MatchRuntime.Current?.RulesFor(gameObject)?.moveScale <= 0)
+            {
+                initialPlanQueued = false;
+#if UNITY_EDITOR
+                FirstDeniedInitialPlan = -1;
+#endif
+                return true;
+            }
+
+            if (!BotPlanningBudget.TrySense(PlanningOwner, Population.Bots.Count, out var denial))
+            {
+#if UNITY_EDITOR
+                RecordInitialDenial(denial);
+#endif
+                sharedLimit = (denial & (BotPlanningBudget.SenseDenial.SharedCredits | BotPlanningBudget.SenseDenial.FrameTime)) != 0;
+                return false;
+            }
+
+            initialPlanQueued = false;
+            ValidateExecutionLease();
+            nextPlan = Time.time + Personality.decisionInterval * variation;
+            StartInitialPlan();
+            started = true;
+            return true;
         }
 
         void StartInitialPlan()
