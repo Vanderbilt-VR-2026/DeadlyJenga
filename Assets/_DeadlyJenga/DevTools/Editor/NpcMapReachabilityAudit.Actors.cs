@@ -663,6 +663,12 @@ namespace DeadlyJenga.DevTools.Editor
                 string traceKey = trial.exhaustiveKey ?? $"{selected.id}/{trial.originKind}/{trial.stratum}";
                 string support = runner.Motor.StandingSurface ? PathOf(runner.Motor.StandingSurface.transform) : "none";
                 string detail = LongActorReplay ? FormattableString.Invariant($" nextGoal={runner.Goal:F3} waypoints={runner.RemainingWaypoints} plannerAge={runner.PlannerAge:F2} search={runner.LastRouteSearch} stationary={runner.StationaryReason} debug={runner.DebugState} brainSeed={runner.Seed:F3}") : "";
+                if (trial.checkDirectedEdge && distance < .3f)
+                {
+                    var standing = runner.Motor.StandingSurface;
+                    bool sameBody = standing && standing.attachedRigidbody && standing.attachedRigidbody == goal.collider.attachedRigidbody;
+                    detail += $" exactCollider={standing == goal.collider} sameBody={sameBody} standingBounds={standing?.bounds} targetBounds={goal.collider.bounds} dwell={maximumExactDwell:F3}";
+                }
                 File.AppendAllText(ActorTrace, FormattableString.Invariant($"{traceKey} time={Time.time - routeStarted:F3} feet={runner.transform.position:F3} destination={goalFeet:F3} trip={runner.TripDestination:F3} objective={runner.ObjectiveId} closest={closestDistance:F3} grounded={runner.Motor.Grounded} support={support} intent={runner.Intent} routeChange={runner.LastRouteChange} routeFailures={runner.RouteFailures} recoveries={runner.Recoveries}{detail}\n"));
             }
             if (Time.time - routeStarted >= trial.seconds)

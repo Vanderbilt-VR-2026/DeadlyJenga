@@ -1172,7 +1172,13 @@ namespace DeadlyJenga.CastleBots
             }
             if(goal.route==CastleBotRoute.Walk&&journey.Count>0&&!PrecisionTraversal)SmoothWalkingRoute();
             var destination=goal.Point;var delta=Vector3.ProjectOnPlane(destination-transform.position,Vector3.up);float distance=delta.magnitude;
-            float arrival=goal.route==CastleBotRoute.Walk&&journey.Count>0&&journey.Peek().route!=CastleBotRoute.Walk?.025f:.12f;
+            // AtDirectedDestination already holds the bot when its feet have the requested support.
+            // Until then a final walk may need to cross a seam within the ordinary waypoint radius.
+            bool finalDirectedWalk = directedJourney && !hasObjective && !evadingDisaster && journey.Count == 0 &&
+                (destination - tripDestination).sqrMagnitude <= .025f * .025f;
+            bool preciseWalk = goal.route == CastleBotRoute.Walk &&
+                (finalDirectedWalk || journey.Count > 0 && journey.Peek().route != CastleBotRoute.Walk);
+            float arrival = preciseWalk ? .025f : .12f;
             bool groundedAtWaypoint = motor.Grounded && (goal.route != CastleBotRoute.StepJump ||
                 motor.StandingSurface && (goal.body ? motor.StandingBody == goal.body :
                     motor.StandingSurface.transform == goal.surface));
