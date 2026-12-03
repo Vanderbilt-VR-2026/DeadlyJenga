@@ -48,7 +48,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void StartFairnessOutput()
         {
             if (PursuitRun)
-                File.WriteAllText(InitialPlanCsv, "population,case,runActorId,lastSampleSimSeconds,sharedCreditDenials,personalCreditDenials,frameTimeDenials,planStarts,startsWithGoalOrPlanner,maxObservedOpenWaitSimSeconds,maxResolvedWaitSimSeconds\n");
+                File.WriteAllText(InitialPlanCsv, "population,case,seed,scene,map,mode,runActorId,lastSampleSimSeconds,sharedCreditDenials,personalCreditDenials,frameTimeDenials,planStarts,startsWithGoalOrPlanner,maxObservedOpenWaitSimSeconds,maxResolvedWaitSimSeconds\n");
             File.WriteAllText(FairnessCsv, "population,case,seed,scene,map,mode,simulationSeconds,eligiblePlannerBots,observedPendingWithoutServiceAtLeast1s,blockedWithoutEligiblePlanner,currentUnexplainedIdleAtLeast2s,lifetimeLongestIdleAtLeast2s,maxObservedPendingGapSeconds,maxPlannerAgeSeconds,longestWaitingBotRunInstanceId,botsDeniedInitialSenseInInterval,botsDeniedFallbackSenseInInterval,botsGrantedInitialSenseInInterval,blockedAfterInitialSenseDenial\n");
         }
 
