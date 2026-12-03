@@ -2121,6 +2121,8 @@ namespace DeadlyJenga.DevTools.Editor
             var material = RenderSettings.skybox;
             var scene = captureCamera.gameObject.scene;
             var frustum = GeometryUtility.CalculateFrustumPlanes(captureCamera);
+            bool gameplayPostProcessing = gameplayCamera.TryGetComponent<UniversalAdditionalCameraData>(out var gameplayData)
+                && gameplayData.renderPostProcessing;
             var scenery = Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None)
                 .Where(renderer => renderer.gameObject.scene == scene &&
                     (renderer.name.Contains("outer coast") || renderer.name.Contains("distant island")))
@@ -2130,7 +2132,7 @@ namespace DeadlyJenga.DevTools.Editor
                     $"Sky shader: {material?.shader?.name}",
                     $"Gameplay far clip: {gameplayCamera.farClipPlane}", $"Theatre far clip: {captureCamera.farClipPlane}",
                     $"Global fog: {RenderSettings.fog}, {RenderSettings.fogMode}",
-                    $"Gameplay post-processing: {gameplayCamera.GetUniversalAdditionalCameraData().renderPostProcessing}",
+                    $"Gameplay post-processing: {gameplayPostProcessing}",
                     $"Theatre post-processing: {captureCamera.GetUniversalAdditionalCameraData().renderPostProcessing}" }.Concat(scenery));
         }
 
@@ -2149,7 +2151,7 @@ namespace DeadlyJenga.DevTools.Editor
             camera.nearClipPlane = .08f;
             camera.farClipPlane = gameplayCamera ? gameplayCamera.farClipPlane : 1600;
             if (!gameplayCamera) camera.clearFlags = CameraClearFlags.Skybox;
-            camera.allowHDR = true;
+            camera.allowHDR = !gameplayCamera || gameplayCamera.allowHDR;
             var cameraData = camera.GetUniversalAdditionalCameraData();
             cameraData.allowXRRendering = false;
             if (gameplayCamera && gameplayCamera.TryGetComponent<UniversalAdditionalCameraData>(out var gameplayData))
@@ -2159,7 +2161,7 @@ namespace DeadlyJenga.DevTools.Editor
                 cameraData.renderShadows = gameplayData.renderShadows;
                 cameraData.antialiasing = gameplayData.antialiasing;
             }
-            else cameraData.renderPostProcessing = true;
+            else cameraData.renderPostProcessing = !gameplayCamera;
             cameraData.volumeTrigger = camera.transform;
             return cameraData;
         }
