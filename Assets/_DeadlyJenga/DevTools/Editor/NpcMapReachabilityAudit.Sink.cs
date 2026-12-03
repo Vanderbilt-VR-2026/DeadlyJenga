@@ -85,6 +85,11 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void FinishSinkReplayActor(ActorTrial trial,string routeStatus)
         {
+            if (observedSinkSimulation == null)
+            {
+                Append($"ISLAND SINK RESULT {selected.id}/{trial.stratum} rawRoute={routeStatus} actor observation did not start.");
+                return;
+            }
             if(runner && routeStartedMoving && !sinkDeathRecorded)WriteSinkObservation(trial);
             Append(FormattableString.Invariant(
                 $"ISLAND SINK RESULT {selected.id}/{trial.stratum} rawRoute={routeStatus} maxObservedSink={maximumSinkProgress:F5} authorityObserved={sinkDeathRecorded} cause={sinkDeathCause?.ToString()??"none"}"));
@@ -112,6 +117,9 @@ namespace DeadlyJenga.DevTools.Editor
                 Append(FormattableString.Invariant(
                     $"ISLAND SINK WALK REFUGE sample={walkSupport} pos={Supports[walkSupport].feet:F3} support={PathOf(Supports[walkSupport].collider.transform)}"));
             else Append("ISLAND SINK WALK REFUGE no body-backed destination in the independently sampled directed walk component. Unsampled movement is unresolved.");
+            float closestDistance = float.PositiveInfinity;
+            Vector3 closestSurface = default;
+            Collider closestCollider = null;
             foreach(var body in world.Blocks.Where(body=>body))
                 foreach(var collider in body.GetComponentsInChildren<Collider>())
                 {
@@ -119,9 +127,24 @@ namespace DeadlyJenga.DevTools.Editor
                     var nearest=collider.bounds.ClosestPoint(origin.point);
                     float horizontal=Vector3.ProjectOnPlane(nearest-origin.point,Vector3.up).magnitude;
                     bool canGrip=Climbables.TryGet(collider,out var owner) && owner.CanClimb;
+                    if (canGrip && (collider is BoxCollider || collider is SphereCollider ||
+                        collider is CapsuleCollider || collider is MeshCollider { convex: true }) &&
+                        collider.bounds.SqrDistance(origin.point) < closestDistance * closestDistance)
+                    {
+                        var surface = collider.ClosestPoint(origin.point);
+                        float distance = Vector3.Distance(origin.point, surface);
+                        if (distance < closestDistance)
+                        {
+                            closestDistance = distance;
+                            closestSurface = surface;
+                            closestCollider = collider;
+                        }
+                    }
                     Append(FormattableString.Invariant(
                         $"ISLAND SINK BODY BOUNDS support={PathOf(collider.transform)} horizontalLowerBound={horizontal:F3}m boundsTop={collider.bounds.max.y:F3}m authoredClimbable={canGrip}; bounds do not establish a landing or grip."));
                 }
+            if (closestCollider)
+                Append(FormattableString.Invariant($"ISLAND SINK NEAREST CLIMBABLE SURFACE support={PathOf(closestCollider.transform)} point={closestSurface:F3} distanceFromFeet={closestDistance:F3}m; sampled primitive and convex colliders only, grip and escape unverified."));
         }
     }
 }
