@@ -9,7 +9,32 @@ namespace DeadlyJenga.Modes
         struct Sighting { public Vector3 position; public float seen, recognizedAt; }
         readonly Dictionary<(string observer, string target), Sighting> botSightings =
             new Dictionary<(string, string), Sighting>();
-        void ResetBotPerception(){botSightings.Clear();nextTeamRoles=0;teamRoles.Clear();}
+        const int SightingLimit = 20000;
+        readonly Queue<(string observer, string target)> sightingOrder = new();
+
+        void ResetBotPerception()
+        {
+            botSightings.Clear();
+            sightingOrder.Clear();
+            nextTeamRoles=0;
+            teamRoles.Clear();
+        }
+
+        void MakeRoomForSighting()
+        {
+            // Keep recent contacts when an expired one is nearby in the queue.
+            // The longest consumer is the flag-thief search, which remembers 30 seconds.
+            for (int i = 0; i < 8; i++)
+            {
+                var oldest = sightingOrder.Dequeue();
+                if (Time.time - botSightings[oldest].seen >= 30 || i == 7)
+                {
+                    botSightings.Remove(oldest);
+                    return;
+                }
+                sightingOrder.Enqueue(oldest);
+            }
+        }
         bool ObserveOpponent(MatchPlayerFrame observer,MatchPlayerFrame target,out Vector3 position)
             => ObserveOpponent(observer,target,out position,out _);
 
@@ -23,7 +48,11 @@ namespace DeadlyJenga.Modes
             {
                 if(!known||Time.time-sighting.seen>6)sighting.recognizedAt=Time.time+.18f;
                 sighting.position=target.position;sighting.seen=Time.time;
-                if(botSightings.Count>20000)botSightings.Clear();
+                if (!known)
+                {
+                    if (sightingOrder.Count == SightingLimit) MakeRoomForSighting();
+                    sightingOrder.Enqueue(key);
+                }
                 botSightings[key]=sighting;
             }
             position=sighting.position;

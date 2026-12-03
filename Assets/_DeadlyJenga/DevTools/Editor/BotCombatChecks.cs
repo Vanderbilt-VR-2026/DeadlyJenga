@@ -844,16 +844,7 @@ namespace DeadlyJenga.DevTools.Editor
             ReportLine("FIXTURE Both Team Tickets opponents start equally distant and within view, with a closer teammate outside the attack lane. Only the enemy moves before combat.");
         }
 
-        static bool HasObserved(string observer,string actor)
-        {
-            var field=typeof(MatchModeRuntime).GetField("botSightings",BindingFlags.Instance|BindingFlags.NonPublic);
-            var sightings=(System.Collections.IDictionary)field.GetValue(session.Modes);
-            var row=sightings[(observer,actor)];
-            if(row==null)return false;
-            float recognized=(float)row.GetType().GetField("recognizedAt").GetValue(row);
-            float seen=(float)row.GetType().GetField("seen").GetValue(row);
-            return Time.time>=recognized && Time.time-seen<.55f;
-        }
+        static bool HasObserved(string observer,string actor) => session.Modes.RecentlyRecognized(observer, actor);
 
         static void SampleMixedRoles(float elapsed)
         {

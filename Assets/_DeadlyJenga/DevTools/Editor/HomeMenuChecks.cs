@@ -241,7 +241,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
         sealed class VipPressure
         {
-            public int samples, executingSamples, enemyVipInRangeSamples, enemyVipInSightSamples, escortSamples, interceptSamples, attackSamples, blockedSamples, nearbyThreatSamples;
+            public int samples, executingSamples, enemyVipInRangeSamples, enemyVipInSightSamples, recognizedVipSamples, escortSamples, interceptSamples, attackSamples, blockedSamples, nearbyThreatSamples;
             public int punchAttempts, shotAttempts, acceptedAttacks, scoutArrivals, scoutCompletions;
             public float lowestVipHealth=1, closestEscort=float.PositiveInfinity, closestAttack=float.PositiveInfinity;
             public float largestApproach;
@@ -253,7 +253,7 @@ namespace DeadlyJenga.DevTools.Editor
             var previous=new Dictionary<string,(string objective, Vector3 feet, float distance, int failures)>();
             var last=new Dictionary<string,(int punches, int shots, int accepted)>();
             var scoutEvents=new HashSet<(long assignment,BotAssignmentOutcome outcome)>();
-            const string header="seconds,team,bot,lease,executing,x,y,z,subject,subjectTeam,subjectVip,goalDistance,botTravel,routeFailures,lastRouteSearch,combatState,combatReason,weaponReason,enemyVipDistance,enemyVipGeometryOpen,enemyVipInView,punchAttempts,shotAttempts,accepted,vipHealth,teamPoints";
+            const string header="seconds,team,bot,lease,executing,x,y,z,subject,subjectTeam,subjectVip,goalDistance,botTravel,routeFailures,lastRouteSearch,combatState,combatReason,weaponReason,enemyVipDistance,enemyVipGeometryOpen,enemyVipInView,punchAttempts,shotAttempts,accepted,vipHealth,teamPoints,recentlyRecognizedVip";
             string detail=ProjectPath.Report("VipQuickPlayPressure.csv");
             using var trace=new StreamWriter(detail,false);
             trace.WriteLine(header);
@@ -360,9 +360,11 @@ namespace DeadlyJenga.DevTools.Editor
                             if (inView) row.enemyVipInSightSamples++;
                         }
                     }
+                    bool recognizedVip = opposingVip != null && opposingVip.alive && runtime.RecentlyRecognized(id, opposingVip.id);
+                    if (recognizedVip) row.recognizedVipSamples++;
                     float points=frame.teams.FirstOrDefault(team=>team.id==self.team)?.points??-1;
                     trace.WriteLine(FormattableString.Invariant(
-                        $"{frame.elapsed:F2},{self.team},{id},{lease},{executing},{self.position.x:F2},{self.position.y:F2},{self.position.z:F2},{target?.id},{target?.team??-1},{target?.isVip??false},{distance:F2},{bot.TravelDistance:F2},{bot.RouteFailures},{Csv(bot.LastRouteSearch)},{bot.CombatState},{Csv(bot.CombatReason)},{Csv(bot.WeaponReason)},{enemyDistance:F2},{openSight},{inView},{counters.punches},{counters.shots},{counters.accepted},{health:F3},{points:F3}"));
+                        $"{frame.elapsed:F2},{self.team},{id},{lease},{executing},{self.position.x:F2},{self.position.y:F2},{self.position.z:F2},{target?.id},{target?.team??-1},{target?.isVip??false},{distance:F2},{bot.TravelDistance:F2},{bot.RouteFailures},{Csv(bot.LastRouteSearch)},{bot.CombatState},{Csv(bot.CombatReason)},{Csv(bot.WeaponReason)},{enemyDistance:F2},{openSight},{inView},{counters.punches},{counters.shots},{counters.accepted},{health:F3},{points:F3},{recognizedVip}"));
                 }
                 yield return null;
             }
@@ -371,11 +373,12 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 var row=rows[team];
                 File.AppendAllText(Report,FormattableString.Invariant(
-                    $"VIP PRESSURE team={team} samples={row.samples} executingSamples={row.executingSamples} enemyVipInRangeSamples={row.enemyVipInRangeSamples} enemyVipInSightSamples={row.enemyVipInSightSamples} escortSamples={row.escortSamples} nearestEscort={row.closestEscort:F2} interceptSamples={row.interceptSamples} attackingVipSamples={row.attackSamples} nearestAttack={row.closestAttack:F2} closeAttackSamples={row.nearbyThreatSamples} largestClosingStep={row.largestApproach:F2} routeFailureSamples={row.blockedSamples} punchAttempts={row.punchAttempts} shotAttempts={row.shotAttempts} accepted={row.acceptedAttacks} scoutArrivals={row.scoutArrivals} scoutCompletions={row.scoutCompletions} lowestVipHealth={row.lowestVipHealth:F3} finalPoints={frame.teams.FirstOrDefault(t=>t.id==team)?.points??-1:F3}\n"));
+                    $"VIP PRESSURE team={team} samples={row.samples} executingSamples={row.executingSamples} enemyVipInRangeSamples={row.enemyVipInRangeSamples} enemyVipInSightSamples={row.enemyVipInSightSamples} recognizedVipSamples={row.recognizedVipSamples} escortSamples={row.escortSamples} nearestEscort={row.closestEscort:F2} interceptSamples={row.interceptSamples} attackingVipSamples={row.attackSamples} nearestAttack={row.closestAttack:F2} closeAttackSamples={row.nearbyThreatSamples} largestClosingStep={row.largestApproach:F2} routeFailureSamples={row.blockedSamples} punchAttempts={row.punchAttempts} shotAttempts={row.shotAttempts} accepted={row.acceptedAttacks} scoutArrivals={row.scoutArrivals} scoutCompletions={row.scoutCompletions} lowestVipHealth={row.lowestVipHealth:F3} finalPoints={frame.teams.FirstOrDefault(t=>t.id==team)?.points??-1:F3}\n"));
             }
             Require(rows.All(row=>row.executingSamples>0),"Observed live, executing bot choices on both teams from ordinary VIP entry");
             Require(rows.Any(row=>row.scoutCompletions>0),"Ordinary scouting finished a leased approach instead of dropping it near the destination");
             Require(rows.Any(row=>row.enemyVipInSightSamples>0),"At least one side gained ordinary visual contact with the opposing VIP during the round");
+            Require(rows.Any(row=>row.recognizedVipSamples>0),"The ordinary perception system registered a recent opposing VIP sighting after its reaction delay");
             Require(winner.Length>0,FormattableString.Invariant($"Natural VIP round resolved at sim={frame.elapsed:F2} phase={frame.phase} {winner}"));
         }
         static string Csv(string value) => "\"" + (value ?? "").Replace("\"","\"\"") + "\"";
