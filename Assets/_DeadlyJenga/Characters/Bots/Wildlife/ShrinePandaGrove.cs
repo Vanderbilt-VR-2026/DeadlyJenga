@@ -24,13 +24,12 @@ namespace DeadlyJenga.Wildlife
             for (int i = 0; i < Builds.Length; i++)
             {
                 residents[i] = LoadResident(population,coat,i,Centers[i]);
-
             }
         }
 
         internal static Resident CreateBeachPanda(Transform clearing)
         {
-            return LoadResident(clearing,Resources.Load<Material>("ShrinePandas/Panda Lacquer"),3,Vector2.zero,true);
+            return LoadResident(clearing,Resources.Load<Material>("ShrinePandas/Beach panda coat"),3,Vector2.zero,true);
         }
 
         static Resident LoadResident(Transform parent,Material coat,int i,Vector2 center,bool followGround=false)

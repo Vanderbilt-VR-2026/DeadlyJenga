@@ -68,7 +68,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(prior<0)PlayerPrefs.DeleteKey(IslandLobby.LegacyLobbyPreference);else PlayerPrefs.SetInt(IslandLobby.LegacyLobbyPreference,prior);
                 int expected=SessionState.GetBool(Key+"ShopOnly",false)?3:10;
                 if(SessionState.GetBool(Key+"CourseOnly",false)) expected=2;
-                if(SessionState.GetBool(Key+"BeachLife",false)) expected=5;
+                if(SessionState.GetBool(Key+"BeachLife",false)) expected=6;
                 if(SessionState.GetBool(Key+"Exhibit",false)) expected=6;
                 if(SessionState.GetBool(Key+"Shore",false)) expected=5;
                 Check(SessionState.GetInt(Key+"Shots",0)==expected, $"Completed all {expected} requested views");
@@ -244,7 +244,15 @@ namespace DeadlyJenga.DevTools.Editor
                 var sea=visual.Find("Marina ocean wildlife");
                 Check(sea && sea.GetComponentsInChildren<Transform>(true).Count(t=>t.name.StartsWith("Seagull "))>=8 &&
                     sea.Find("Dolphin") && sea.Find("Humpback whale"),"Marina ocean has gulls, dolphins and the humpback");
-                ShopView(new Vector3(-27,5.8f,24),new Vector3(-16.2f,1.4f,15.1f),19,"beach-carvings.png");
+                ShopView(new Vector3(-17.4f,3.65f,10.9f),new Vector3(-22,1.6f,17.5f),17,"beach-carvings.png");
+                var panda=lobby.transform.Find("Marina panda clearing/Dumpling");
+                if(panda)
+                {
+                    var bounds=panda.GetComponentInChildren<SkinnedMeshRenderer>().bounds;
+                    var target=bounds.center;
+                    var eye=target+new Vector3(-2.8f,1.05f,2.2f);
+                    Capture(eye,target,43,"beach-panda.png",1440,900);
+                }
                 ShopView(new Vector3(-26.7f,3.1f,-31.8f),new Vector3(-20.8f,.9f,-26.8f),22,"moored-launch.png");
                 if(sea)
                 {
