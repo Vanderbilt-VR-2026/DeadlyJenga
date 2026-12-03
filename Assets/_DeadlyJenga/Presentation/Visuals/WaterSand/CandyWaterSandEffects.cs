@@ -426,14 +426,26 @@ namespace DeadlyJenga.Presentation
         // ---------- cinnamon-sugar sand coating ----------
         sealed class Coat
         {
-            public Component owner; public ISandState sand;
+            public Component owner;
             public float sandSeconds, coatedAt = -1, dustNext;
             public readonly List<CandySugarSurface> surfaces = new();
             public Material material;
             public float footOffset, waistOffset;
 
+            public void Begin(float now)
+            {
+                coatedAt = now;
+                RenderPipelineManager.beginCameraRendering += SyncSurfaces;
+            }
+
+            void SyncSurfaces(ScriptableRenderContext context, Camera camera)
+            {
+                foreach (var surface in surfaces) surface.Sync();
+            }
+
             public void Remove()
             {
+                if (coatedAt >= 0) RenderPipelineManager.beginCameraRendering -= SyncSurfaces;
                 foreach (var surface in surfaces) surface.Dispose();
                 surfaces.Clear();
                 if (material) Object.Destroy(material);
@@ -450,8 +462,10 @@ namespace DeadlyJenga.Presentation
             foreach (var mover in Tracked.Movers)
             {
                 if (!(mover is ISandState sand) || !(mover is Component owner) || !owner) continue;
+                // Elimination also clears InSand. Only a living survivor leaving sand acquires sugar.
+                if (mover is IModeActor actor && !actor.Alive) continue;
                 int id = owner.GetInstanceID();
-                if (!coats.TryGetValue(id, out var coat)) coats[id] = coat = new Coat { owner = owner, sand = sand };
+                if (!coats.TryGetValue(id, out var coat)) coats[id] = coat = new Coat { owner = owner };
                 if (sand.InSand) { coat.sandSeconds += Time.deltaTime; continue; }
                 if (coat.sandSeconds >= SandSecondsToCoat) Apply(coat);
                 coat.sandSeconds = 0;
@@ -460,7 +474,12 @@ namespace DeadlyJenga.Presentation
             foreach (var pair in coats)
             {
                 var coat = pair.Value;
-                if (!coat.owner) { coat.Remove(); goneCoats.Add(pair.Key); continue; }
+                if (!coat.owner || !coat.owner.gameObject.activeInHierarchy || coat.owner is IModeActor actor && !actor.Alive)
+                {
+                    coat.Remove();
+                    goneCoats.Add(pair.Key);
+                    continue;
+                }
                 if (coat.coatedAt < 0) continue;
                 float age = Time.time - coat.coatedAt;
                 if (age >= CoatSeconds) { coat.Remove(); continue; }
@@ -528,7 +547,7 @@ namespace DeadlyJenga.Presentation
             coat.material.SetFloat("_Coverage", 1);
             foreach (var r in bodies)
                 coat.surfaces.Add(new CandySugarSurface(r, coat.material, feet + coat.footOffset, feet + coat.waistOffset));
-            coat.coatedAt = Time.time;
+            coat.Begin(Time.time);
         }
 
         ParticleSystem SugarParticles()

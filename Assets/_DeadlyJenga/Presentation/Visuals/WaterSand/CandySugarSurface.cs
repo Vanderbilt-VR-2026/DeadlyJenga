@@ -41,14 +41,11 @@ namespace DeadlyJenga.Presentation
             }
             overlay.shadowCastingMode = ShadowCastingMode.Off;
             overlay.receiveShadows = true;
-            RenderPipelineManager.beginCameraRendering += BeforeCamera;
             Sync();
         }
 
-        void BeforeCamera(ScriptableRenderContext context, Camera camera) => Sync();
-
         // Avatar owners select their camera-specific mesh before this subscriber runs.
-        void Sync()
+        public void Sync()
         {
             if (!source || !overlay) return;
             overlay.enabled = source.enabled && !source.forceRenderingOff &&
@@ -117,7 +114,6 @@ namespace DeadlyJenga.Presentation
 
         public void Dispose()
         {
-            RenderPipelineManager.beginCameraRendering -= BeforeCamera;
             if (overlay) Object.Destroy(overlay.gameObject);
             foreach (var mesh in meshes.Values) Object.Destroy(mesh);
             if (sampledMesh) Object.Destroy(sampledMesh);
