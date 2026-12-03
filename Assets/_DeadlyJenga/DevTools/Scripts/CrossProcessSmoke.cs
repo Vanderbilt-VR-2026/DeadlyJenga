@@ -546,7 +546,9 @@ namespace DeadlyJenga.CastlePrototype
             }
             // Each player starts its hold after local readiness, so loading skews the end times.
             var complete = Mark(role + "-scale-hold-complete");
-            File.WriteAllText(complete + ".pending", VipMatch ? string.Join("\n",vipSamples) : "ready");
+            string holdRecord=VipMatch ? string.Join("\n",vipSamples) : "ready";
+            if(VipRoundResult)holdRecord+="\n"+vipResultRecord;
+            File.WriteAllText(complete + ".pending",holdRecord);
             File.Move(complete + ".pending", complete);
             int completed = 0;
             double nextCheck = 0;
@@ -565,7 +567,11 @@ namespace DeadlyJenga.CastlePrototype
             {
                 var agreed=new HashSet<string>(vipSamples,StringComparer.Ordinal);
                 foreach(var path in Directory.EnumerateFiles(folder,"*-scale-hold-complete"))
-                    agreed.IntersectWith(File.ReadAllLines(path));
+                {
+                    var peerRecords=File.ReadAllLines(path);
+                    agreed.IntersectWith(peerRecords);
+                    if(VipRoundResult)Require(peerRecords.Contains(vipResultRecord),"Peer reports the same VIP round and winning team");
+                }
                 Require(agreed.Count>=3,$"VIP teams and designated actor IDs agree across peers in {agreed.Count} distinct simulation seconds");
             }
             var leave = room.Leave();
@@ -581,6 +587,8 @@ namespace DeadlyJenga.CastlePrototype
         // Chosen while the host is alone: a joined guest standing in a lobby slot blocks terminal changes.
         static bool VipPlaylist => Environment.GetCommandLineArgs().Contains("--dj-vip-playlist");
         static bool VipMatch => VipPlaylist || Environment.GetCommandLineArgs().Contains("--dj-vip-match");
+        static bool VipRoundResult => VipMatch && Environment.GetCommandLineArgs().Contains("--dj-vip-round-result");
+        string vipResultRecord;
         readonly List<string> vipSamples=new List<string>();
 
         IEnumerator ChooseScaleMatch(IslandLobby lobby, int population)
@@ -637,12 +645,30 @@ namespace DeadlyJenga.CastlePrototype
             if(VipPlaylist)Require(RoomGameExperience.Current && RoomGameExperience.Current.ProfileId=="play:vip/mode-tickets",
                 "Both players enter the curated VIP profile");
             vipSamples.Clear();
+            vipResultRecord=null;
+            string roundEpoch=session.Modes.Frame.eliminationEpoch;
             int lastSecond=-1;
             double end=Time.realtimeSinceStartupAsDouble+seconds;
+            // Full-round coverage leaves the playlist timer and all damage sources under gameplay control.
+            bool observeResult=VipRoundResult;
+            if(observeResult)end+=Math.Max(120,session.Modes.Frame.rules.roundSeconds*3);
             while(Time.realtimeSinceStartupAsDouble<end)
             {
                 if(!room.Connected || room.HumanCount!=humans) Require(false,"VIP peers remain connected");
                 var frame=session.Modes.Frame;
+                if(observeResult && (frame.phase==RoundPhase.Victory || frame.phase==RoundPhase.Results))
+                {
+                    Require(frame.eliminationEpoch==roundEpoch && !string.IsNullOrEmpty(roundEpoch),"VIP result belongs to the observed round");
+                    var blue=frame.players.Single(p=>p.team==0 && p.isVip);
+                    var red=frame.players.Single(p=>p.team==1 && p.isVip);
+                    float blueHealth=blue.alive && !blue.dying ? blue.health : 0;
+                    float redHealth=red.alive && !red.dying ? red.health : 0;
+                    int expected=blueHealth==redHealth ? -1 : blueHealth>redHealth ? 0 : 1;
+                    Require(frame.winnerTeam==expected && (expected>=0 || frame.winner=="Draw"),
+                        $"VIP result team={frame.winnerTeam} agrees with VIP health blue={blueHealth} red={redHealth}");
+                    vipResultRecord=$"result|{roundEpoch}|{frame.winnerTeam}";
+                    break;
+                }
                 int tick=Mathf.FloorToInt(frame.elapsed);
                 if(frame.phase==RoundPhase.Playing && tick!=lastSecond)
                 {
@@ -655,6 +681,7 @@ namespace DeadlyJenga.CastlePrototype
                 }
                 yield return null;
             }
+            if(observeResult)Require(vipResultRecord!=null,"Observed the ordinary VIP round result before timeout");
             Require(vipSamples.Count>=3,"Observed live VIP designations across the match");
         }
 
