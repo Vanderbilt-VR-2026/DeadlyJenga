@@ -37,7 +37,17 @@ namespace DeadlyJenga.CandyAudio
 #endif
         }
         public void Configure(CandyAudioBank value){bank=value;Rebuild();}
-        void Awake(){if(Instance&&Instance!=this){Destroy(gameObject);return;}Instance=this;}
+        void Awake()
+        {
+            if (Instance && Instance != this) { Destroy(gameObject); return; }
+            Instance = this;
+        }
+        void OnEnable()
+        {
+            if (Instance != this) return;
+            StartCoroutine(CandyWeaponSuite.WarmHurt("hurt-heavy"));
+            StartCoroutine(CandyWeaponSuite.WarmHurt("hurt-light"));
+        }
         void Rebuild()
         {
             foreach(var voice in voices)if(voice.source)Destroy(voice.source.gameObject);voices.Clear();cues.Clear();cooldowns.Clear();previousClip.Clear();

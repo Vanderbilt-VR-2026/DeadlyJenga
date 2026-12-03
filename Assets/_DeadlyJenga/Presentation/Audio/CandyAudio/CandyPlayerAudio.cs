@@ -243,7 +243,7 @@ namespace DeadlyJenga.CandyAudio
             if(who!=gameObject||amount<=0||float.IsNaN(amount)||!CandyAudioWorld.Near(transform.position,70)||Time.time<nextHurt)return;
             using var measurement = HurtMarker.Auto();
             nextHurt=Time.time+.15f;
-            CandyWeaponSuite.PlayExtra("body",amount>=25?"hurt-heavy":"hurt-light",transform.position+Vector3.up*motor.Height*.6f,GetInstanceID());
+            CandyWeaponSuite.PlayHurt(amount>=25,transform.position+Vector3.up*motor.Height*.6f,GetInstanceID());
         }
         void OnEffectStarted(GameObject who,EffectType type)
         {
