@@ -26,9 +26,126 @@ namespace DeadlyJenga.Modes
         {
             public ModeRules mutableRules;
             public ModeActorRuleView observed;
+            public UnobservedRuleValues observedBase;
             public GameObject actor;
             public bool authority, hasObserved;
         }
+        // These fields are not overridden per actor. Freeze their shallow values at the first observer read
+        // so a later public caller receives the same complete snapshot even if the source is edited in place.
+        readonly struct UnobservedRuleValues
+        {
+            readonly SpawnRule spawn;
+            readonly ScoreMetric metric;
+            readonly int tickets;
+            readonly int flagTarget;
+            readonly bool defaultDagger;
+            readonly bool blockDestruction;
+            readonly bool sameHumanTeam;
+            readonly bool friendlyFire;
+            readonly bool flagWinByTwo;
+            readonly bool starterInfected;
+            readonly float hillInterval;
+            readonly float hillRadius;
+            readonly float claimSeconds;
+            readonly float reclaimSeconds;
+            readonly float claimDecaySeconds;
+            readonly float pointsPerBlockSecond;
+            readonly float handPowerSeconds;
+            readonly float roundSeconds;
+            readonly float countdownSeconds;
+            readonly float victorySeconds;
+            readonly float sinkSpeed;
+            readonly string environmentSkin;
+            readonly bool automaticDisasters;
+            readonly float disasterMinInterval;
+            readonly float disasterMaxInterval;
+            readonly float disasterLateInterval;
+            readonly float disasterWarningSeconds;
+            readonly int maxConcurrentDisasters;
+            readonly float lanternTarget;
+            readonly float lanternHoldSeconds;
+            readonly float lanternIdleSeconds;
+            readonly float gongInterval;
+            readonly float gongSeconds;
+            readonly MysterySettings mystery;
+
+            public UnobservedRuleValues(ModeRules source)
+            {
+                spawn = source.spawn;
+                metric = source.metric;
+                tickets = source.tickets;
+                flagTarget = source.flagTarget;
+                defaultDagger = source.defaultDagger;
+                blockDestruction = source.blockDestruction;
+                sameHumanTeam = source.sameHumanTeam;
+                friendlyFire = source.friendlyFire;
+                flagWinByTwo = source.flagWinByTwo;
+                starterInfected = source.starterInfected;
+                hillInterval = source.hillInterval;
+                hillRadius = source.hillRadius;
+                claimSeconds = source.claimSeconds;
+                reclaimSeconds = source.reclaimSeconds;
+                claimDecaySeconds = source.claimDecaySeconds;
+                pointsPerBlockSecond = source.pointsPerBlockSecond;
+                handPowerSeconds = source.handPowerSeconds;
+                roundSeconds = source.roundSeconds;
+                countdownSeconds = source.countdownSeconds;
+                victorySeconds = source.victorySeconds;
+                sinkSpeed = source.sinkSpeed;
+                environmentSkin = source.environmentSkin;
+                automaticDisasters = source.automaticDisasters;
+                disasterMinInterval = source.disasterMinInterval;
+                disasterMaxInterval = source.disasterMaxInterval;
+                disasterLateInterval = source.disasterLateInterval;
+                disasterWarningSeconds = source.disasterWarningSeconds;
+                maxConcurrentDisasters = source.maxConcurrentDisasters;
+                lanternTarget = source.lanternTarget;
+                lanternHoldSeconds = source.lanternHoldSeconds;
+                lanternIdleSeconds = source.lanternIdleSeconds;
+                gongInterval = source.gongInterval;
+                gongSeconds = source.gongSeconds;
+                mystery = source.mystery;
+            }
+
+            public void CopyValuesTo(ModeRules target)
+            {
+                target.spawn = spawn;
+                target.metric = metric;
+                target.tickets = tickets;
+                target.flagTarget = flagTarget;
+                target.defaultDagger = defaultDagger;
+                target.blockDestruction = blockDestruction;
+                target.sameHumanTeam = sameHumanTeam;
+                target.friendlyFire = friendlyFire;
+                target.flagWinByTwo = flagWinByTwo;
+                target.starterInfected = starterInfected;
+                target.hillInterval = hillInterval;
+                target.hillRadius = hillRadius;
+                target.claimSeconds = claimSeconds;
+                target.reclaimSeconds = reclaimSeconds;
+                target.claimDecaySeconds = claimDecaySeconds;
+                target.pointsPerBlockSecond = pointsPerBlockSecond;
+                target.handPowerSeconds = handPowerSeconds;
+                target.roundSeconds = roundSeconds;
+                target.countdownSeconds = countdownSeconds;
+                target.victorySeconds = victorySeconds;
+                target.sinkSpeed = sinkSpeed;
+                target.environmentSkin = environmentSkin;
+                target.automaticDisasters = automaticDisasters;
+                target.disasterMinInterval = disasterMinInterval;
+                target.disasterMaxInterval = disasterMaxInterval;
+                target.disasterLateInterval = disasterLateInterval;
+                target.disasterWarningSeconds = disasterWarningSeconds;
+                target.maxConcurrentDisasters = maxConcurrentDisasters;
+                target.lanternTarget = lanternTarget;
+                target.lanternHoldSeconds = lanternHoldSeconds;
+                target.lanternIdleSeconds = lanternIdleSeconds;
+                target.gongInterval = gongInterval;
+                target.gongSeconds = gongSeconds;
+                target.mystery = mystery;
+            }
+        }
+
         SessionStats stats;
         RoundStatAnalyzer analyzer;
         MatchFrame frame=new MatchFrame();
@@ -415,6 +532,7 @@ namespace DeadlyJenga.Modes
             {
                 // The observer may have been the first reader of this epoch, before the public object was needed.
                 entry.observed.CopyValuesTo(rules);
+                entry.observedBase.CopyValuesTo(rules);
                 entry.mutableRules = rules;
                 ruleCache[id] = entry;
             }
@@ -455,7 +573,9 @@ namespace DeadlyJenga.Modes
                 }
             }
 
-            new ModeActorRuleView(Rules).CopyValuesTo(observedRulesScratch);
+            var defaults = Rules;
+            new ModeActorRuleView(defaults).CopyValuesTo(observedRulesScratch);
+            var unobserved = id == null ? default : new UnobservedRuleValues(defaults);
             bool registered = ApplyActorRuleOverrides(actor, id, observedRulesScratch);
             rules = new ModeActorRuleView(observedRulesScratch);
             if (registered && id != null)
@@ -464,6 +584,7 @@ namespace DeadlyJenga.Modes
                 entry.authority = authority;
                 entry.hasObserved = true;
                 entry.observed = rules;
+                entry.observedBase = unobserved;
                 ruleCache[id] = entry;
             }
             return true;
