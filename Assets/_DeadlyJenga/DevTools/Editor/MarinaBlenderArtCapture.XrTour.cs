@@ -41,6 +41,8 @@ namespace DeadlyJenga.DevTools.Editor
                 // The player camera capture below retains the original XR size and transform.
                 var go=new GameObject("Tour detail copy",typeof(RectTransform),typeof(Canvas));
                 var detail=go.GetComponent<Canvas>();
+                detail.overrideSorting=true;
+                detail.sortingOrder=card.sortingOrder;
                 var rect=(RectTransform)UnityEngine.Object.Instantiate(card.transform.GetChild(0),go.transform,false);
                 rect.anchorMin=rect.anchorMax=new Vector2(.5f,.5f);
                 rect.anchoredPosition=Vector2.zero;
@@ -101,7 +103,7 @@ namespace DeadlyJenga.DevTools.Editor
                     for(int phase=0;phase<3;phase++)
                     {
                         yield return Wait(.35f);
-                                                Frame($"{page+1:D2}-{phase}");
+                                Frame($"{page+1:D2}-{phase}");
                         if(phase==1) ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(Output,$"xr-game-{page+1:D2}.png"));
                     }
                     yield return null;

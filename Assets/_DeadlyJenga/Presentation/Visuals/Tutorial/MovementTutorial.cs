@@ -257,6 +257,9 @@ namespace DeadlyJenga.CastlePrototype
             if (layoutCamera == view && layoutVR == session.IsVR) return;
             layoutCamera = view; layoutVR = session.IsVR;
             CandyHudLayout.Configure(canvas, transform, view, layoutVR);
+            // The close-up tour must draw in front of the world-space terminal and spectator screens.
+            canvas.overrideSorting = layoutVR;
+            canvas.sortingOrder = layoutVR ? 350 : 30;
         }
 
         void Build()
