@@ -249,27 +249,44 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunStormCathedralRefugeRoutesBatch()
         {
             RequireIdleBatch();
-            Waypoint Landing(string region, string owner, float x, float y, float z, float seconds)
-            {
-                return new Waypoint { region = region, supportAncestorPrefix = owner, exactSupport = true,
-                    feet = new Vector3(x, y, z), radius = .42f, verticalTolerance = .18f, seconds = seconds };
-            }
-
             const string evidence = "The live wave trace issues the same eastern high refuge from this western tower. Demo keeps the same catalog terrain and normal motor while excluding automatic Survival disasters.";
             RunPlan(JsonUtility.ToJson(new Plan { routes = new[]
             {
                 new Route { id = "storm-cathedral-single-refuge", mapId = "mode-survival", modeId = "demo",
                     seed = 20261202, seedAtSpawn = true, isolateTravel = true, evidence = evidence,
-                    start = Landing("Western tower top", "Wall_Course19_Block094", -16.21f, 40, 4.86f, 8),
-                    legs = new[] { Landing("Eastern high refuge", "Wall_Course19_Block287", 6.992f, 40, -13.061f, 55) } },
+                    start = StormLanding("Western tower top", "Wall_Course19_Block094", -16.21f, 40, 4.86f, 8),
+                    legs = new[] { StormLanding("Eastern high refuge", "Wall_Course19_Block287", 6.992f, 40, -13.061f, 55) } },
                 new Route { id = "storm-cathedral-known-approach-refuge", mapId = "mode-survival", modeId = "demo",
                     seed = 20261202, seedAtSpawn = true, isolateTravel = true, evidence = evidence,
-                    start = Landing("Western tower top", "Wall_Course19_Block094", -16.21f, 40, 4.86f, 8),
-                    legs = new[] { Landing("Eastern edge of the western tower", "Wall_Course19_Block095", -12.27f, 40, 2.77f, 12),
-                        Landing("Next tower after the observed drop", "Wall_Course15_Block055", -13.002f, 32, -2.603f, 12),
-                        Landing("Eastern high refuge", "Wall_Course19_Block287", 6.992f, 40, -13.061f, 55) } }
+                    start = StormLanding("Western tower top", "Wall_Course19_Block094", -16.21f, 40, 4.86f, 8),
+                    legs = new[] { StormLanding("Eastern edge of the western tower", "Wall_Course19_Block095", -12.27f, 40, 2.77f, 12),
+                        StormLanding("Next tower after the observed drop", "Wall_Course15_Block055", -13.002f, 32, -2.603f, 12),
+                        StormLanding("Eastern high refuge", "Wall_Course19_Block287", 6.992f, 40, -13.061f, 55) } }
             } }));
         }
+
+        public static void RunStormCathedralMiddleTransfersBatch()
+        {
+            RequireIdleBatch();
+            const string evidence = "Storm Cathedral raster nodes 400, 413, 414 and 348 resolve the physically distinct tower surfaces. Their nearby walk links supply no claim of a climb or drop. Demo isolates the normal motor.";
+            var start = StormLanding("West middle tower edge", "Wall_Course15_Block055", -12.5f, 32, -4.1667f, 8);
+            var shallow = StormLanding("Central tower upper lip", "Wall_Course13_Block178", -7.5f, 28, -4.1667f, 15);
+            var deep = StormLanding("Central tower lower lip", "Wall_Course11_Block174", -7.5f, 24, -4.1667f, 15);
+            var upper = StormLanding("Central tower next upper step", "Wall_Course15_Block182", -7.5f, 32, -5.8333f, 20);
+            RunPlan(JsonUtility.ToJson(new Plan { routes = new[]
+            {
+                new Route { id = "storm-middle-shallow-transfer", mapId = "mode-survival", modeId = "demo",
+                    seed = 20261202, seedAtSpawn = true, isolateTravel = true, evidence = evidence, start = start, legs = new[] { shallow } },
+                new Route { id = "storm-middle-deep-transfer", mapId = "mode-survival", modeId = "demo",
+                    seed = 20261202, seedAtSpawn = true, isolateTravel = true, evidence = evidence, start = start, legs = new[] { deep } },
+                new Route { id = "storm-middle-climb-transfer", mapId = "mode-survival", modeId = "demo",
+                    seed = 20261202, seedAtSpawn = true, isolateTravel = true, evidence = evidence, start = shallow, legs = new[] { upper } }
+            } }));
+        }
+
+        static Waypoint StormLanding(string region, string owner, float x, float y, float z, float seconds)
+            => new Waypoint { region = region, supportAncestorPrefix = owner, exactSupport = true,
+                feet = new Vector3(x, y, z), radius = .42f, verticalTolerance = .18f, seconds = seconds };
 
         public static void RunBreakwaterPinnedRiserBatch()
         {
