@@ -246,9 +246,40 @@ namespace DeadlyJenga.DevTools.Editor
             public float lowestVipHealth=1, closestEscort=float.PositiveInfinity, closestAttack=float.PositiveInfinity;
             public float largestApproach;
         }
+        sealed class VipDamageWitness : IDisposable
+        {
+            readonly MatchModeRuntime runtime;
+            readonly List<string> hits = new();
+            public int Count => hits.Count;
+
+            public VipDamageWitness(MatchModeRuntime runtime)
+            {
+                this.runtime = runtime;
+                runtime.ConfirmedCombatDamage += OnDamage;
+            }
+
+            void OnDamage(IModeActor source, IModeActor target)
+            {
+                if (!source.IsBot || source.Team < 0 || target.Team < 0 || source.Team == target.Team) return;
+                var frame = runtime.Frame;
+                if (!frame.players.Any(player => player.isVip && player.id == target.ActorId)) return;
+                var director = runtime.ObjectiveDirector;
+                string lease = director != null && director.TryGet(source.ActorId, out var goal, out _)
+                    ? goal.id : "none";
+                hits.Add(FormattableString.Invariant($"VIP HIT frame={Time.frameCount} sim={frame.elapsed:F2} attacker={source.ActorId} victim={target.ActorId} objective={lease}"));
+            }
+
+            public void Dispose()
+            {
+                runtime.ConfirmedCombatDamage -= OnDamage;
+                File.AppendAllLines(Report, hits);
+            }
+        }
+
         static IEnumerator ObserveVipPressure(CastlePlaySession match)
         {
             var runtime=match.Modes;
+            using var damageWitness = new VipDamageWitness(runtime);
             var rows=new[] { new VipPressure(), new VipPressure() };
             var previous=new Dictionary<string,(string objective, Vector3 feet, float distance, int failures)>();
             var last=new Dictionary<string,(int punches, int shots, int accepted)>();
@@ -386,6 +417,7 @@ namespace DeadlyJenga.DevTools.Editor
             Require(rows.Any(row=>row.recognizedVipSamples>0),"The ordinary perception system registered a recent opposing VIP sighting after its reaction delay");
             Require(rows.Any(row=>row.acceptedAttacks>0),"A bot executed a motor-accepted attack while intercepting a threat or targeting the opposing VIP");
             Require(rows.Any(row=>row.lowestVipHealth<1), "At least one designated VIP took damage during the ordinary match");
+            Require(damageWitness.Count > 0, "An opposing bot dealt confirmed combat damage to a designated VIP");
             Require(winner.Length>0,FormattableString.Invariant($"Natural VIP round resolved at sim={frame.elapsed:F2} phase={frame.phase} {winner}"));
         }
         static string Csv(string value) => "\"" + (value ?? "").Replace("\"","\"\"") + "\"";
