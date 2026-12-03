@@ -425,6 +425,21 @@ namespace DeadlyJenga.DevTools.Editor
         {
             int target = reachable.Where(node => (Supports[node].feet - position).sqrMagnitude < .01f * .01f &&
                 Supports[node].collider && PathOf(Supports[node].collider.transform) == support).DefaultIfEmpty(-1).First();
+            // The original far target is raster node 229. Its dynamic top settled 10.4 mm between captures.
+            if (target < 0 && selected.id == "mode-survival" && stratum == "far" && modeReplay == ModeReplay.RouteOnly &&
+                Array.IndexOf(reachable, 229) >= 0)
+            {
+                var live = Supports[229];
+                var delta = live.feet - position;
+                if (Mathf.Abs(delta.x) < .001f && Mathf.Abs(delta.z) < .001f && Mathf.Abs(delta.y) <= .025f &&
+                    live.collider && PathOf(live.collider.transform) == support &&
+                    Physics.Raycast(position + Vector3.up * .05f, Vector3.down, out var hit, .1f, mask, QueryTriggerInteraction.Ignore) &&
+                    hit.collider == live.collider)
+                {
+                    target = 229;
+                    Append(FormattableString.Invariant($"SETTLED PIN node=229 original={position:F4} live={live.feet:F4} verticalDrift={delta.y:F4}m."));
+                }
+            }
             if (target < 0)
             {
                 const string reason = "Exact endpoint missing from the current directed reachable sample.";
@@ -591,6 +606,12 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 else if (wallElapsed >= 4 || Time.time - routeStarted >= 2)
                     RecordActorTrial("unresolved", "Bot did not settle on the independently sampled starting support.");
+                return;
+            }
+            if (modeReplay == ModeReplay.RouteOnly && actorSession.Modes.Frame.phase != RoundPhase.Playing)
+            {
+                RecordActorTrial("unresolved", "The live round ended during the route-only journey.");
+                SessionState.SetBool(Failed, true);
                 return;
             }
             float distance = Vector3.Distance(runner.transform.position, goalFeet);

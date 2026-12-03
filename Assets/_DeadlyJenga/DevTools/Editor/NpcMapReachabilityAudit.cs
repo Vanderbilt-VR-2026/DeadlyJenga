@@ -102,6 +102,8 @@ namespace DeadlyJenga.DevTools.Editor
                     geometryLimitSeconds = SessionState.GetInt(GeometrySeconds, StandardGeometrySeconds);
                     extendedActorOrigin = SessionState.GetString(ExtendedActorOrigin, "");
                     extendedActorStratum = SessionState.GetString(ExtendedActorStratum, "");
+                    string strata = SessionState.GetString(ExtendedActorStratum + ".ByMap", "");
+                    if (strata.Length > 0) extendedActorStratum = strata.Split('\n')[SessionState.GetInt(Index, 0)];
                     modeReplay = (ModeReplay)SessionState.GetInt(ModeReplayPolicy, 0);
                     PinnedOutcomes.Clear();
                     began = EditorApplication.timeSinceStartup;
@@ -150,6 +152,8 @@ namespace DeadlyJenga.DevTools.Editor
             extendedOrigin: "actual-local-foot-position", extendedStratum: "far");
         public static void RunInfectionSurvivalSpawnRoutesBatch() => Begin(new[] { "mode-infection", "mode-survival" }, true,
             extendedOrigin: "registered-safe-spawn", modePolicy: ModeReplay.ActiveRound);
+        public static void RunSurvivalSpawnRoutesOnlyBatch() => Begin(new[] { "mode-survival", "mode-survival", "mode-survival" }, true,
+            extendedOrigin: "registered-safe-spawn", modePolicy: ModeReplay.RouteOnly, strataByMap: new[] { "near", "middle", "far" });
         public static void RunInfectionLocalRoutesBatch() => Begin(new[] { "mode-infection" }, true,
             extendedOrigin: "actual-local-foot-position", modePolicy: ModeReplay.ActiveRound);
         public static void RunCargoFailedRouteBatch() => Begin(new[] { "castle" }, true,
@@ -232,9 +236,11 @@ namespace DeadlyJenga.DevTools.Editor
         static void Begin(string[] ids, bool runActors = false, ExhaustiveSelection exhaustive = null,
             string extendedOrigin = "", string extendedStratum = "", bool movingActors = false,
             int geometrySeconds = StandardGeometrySeconds, ModeReplay modePolicy = ModeReplay.None,
-            bool ordinarySpawnRecovery = false)
+            bool ordinarySpawnRecovery = false, string[] strataByMap = null)
         {
             RequireBatchEditor();
+            if (strataByMap != null && strataByMap.Length != ids.Length)
+                throw new ArgumentException("Each map visit requires one route stratum.");
             var catalog = Catalog();
             NpcFixtureEvidence.Begin(Evidence, "NpcMapAudit");
             File.WriteAllText(Report, "Independent desktop collider samples over actual lobby catalog maps. Sample groups are a diagnostic denominator. Narrow, moving, climb, jump and unsampled paths are unresolved until independently checked.\n");
@@ -255,6 +261,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Append($"GEOMETRY REPLAY single-map budget={geometrySeconds}s frame-budget={FrameBudgetMs}ms.");
             SessionState.SetString(ExtendedActorOrigin, extendedOrigin);
             SessionState.SetString(ExtendedActorStratum, extendedStratum);
+            SessionState.SetString(ExtendedActorStratum + ".ByMap", strataByMap == null ? "" : string.Join("\n", strataByMap));
             SessionState.SetInt(ModeReplayPolicy, (int)modePolicy);
             SessionState.SetBool(OrdinarySpawnRecovery, ordinarySpawnRecovery);
             if (extendedOrigin.Length > 0)
