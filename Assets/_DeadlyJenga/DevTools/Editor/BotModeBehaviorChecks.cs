@@ -22,6 +22,7 @@ namespace DeadlyJenga.DevTools.Editor
         [Serializable] public sealed class Request
         {
             public int bots=10,maxSeconds=300,waveSeed,fireReplayBlock;
+            public bool calderaHighGround;
             public bool enemyVisuals, ascentFixture, mysteryInteractions, liveWave, waveAtSpawnHeight, liveFire, concurrentRain, deathFrameProbe, deathAllocationTrace, sandDeathCpu, combatDeath, waveSupportTrace, fireRecoveryWitness;
             public GameModeKind[] modes={GameModeKind.Demo,GameModeKind.Survival,GameModeKind.KingOfHill,GameModeKind.BlockControl,GameModeKind.TeamTickets,GameModeKind.Infection,GameModeKind.MurderMystery,GameModeKind.CaptureFlag};
         }
@@ -53,6 +54,9 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunHillBatch() => RunModeBatch(GameModeKind.KingOfHill);
         public static void RunBlockControlBatch() => RunModeBatch(GameModeKind.BlockControl);
         public static void RunSurvivalWaveBatch() => RunModeBatch(GameModeKind.Survival,true);
+        public static void RunCalderaSurvivalHighGroundBatch() => Begin(new Request {
+            bots=6, maxSeconds=75, calderaHighGround=true, modes=new[]{GameModeKind.Survival}
+        },true);
         public static void RunSurvivalHighWaveBatch() => RunModeBatch(GameModeKind.Survival,true,true);
 
         public static void RunSeededSurvivalWaveBatch() => RunModeBatch(GameModeKind.Survival,true,true,waveSeed:20261202);
@@ -172,6 +176,7 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 if(request.liveWave) ObserveWave();
                 if(request.liveFire) ObserveFire();
+                if(request.calderaHighGround) ObserveCalderaHighGround();
                 peakInfected=Mathf.Max(peakInfected,frame.players.Count(p=>p.bot&&p.role=="infected"));
                 owned=Mathf.Max(owned,frame.teams.Sum(t=>t.ownedBlocks));captures=Mathf.Max(captures,frame.teams.Sum(t=>t.captures));
                 if(mode==GameModeKind.KingOfHill)maxHill=Mathf.Max(maxHill,frame.players.Where(p=>p.bot).Select(p=>p.metric).DefaultIfEmpty().Max());
@@ -225,6 +230,8 @@ namespace DeadlyJenga.DevTools.Editor
                 case GameModeKind.Demo:return session.Bots().Bots.Any(b=>b.TravelDistance>4);
                 case GameModeKind.Survival:
                     if (!frame.players.Any(IsSurvivingBot)) return false;
+                    if (request.calderaHighGround) return calderaReached && calderaWitness && calderaWitness.Motor.Alive &&
+                        calderaWitness.Respawns == calderaRespawns && frame.players.Any(p=>p.id==calderaActor && IsSurvivingBot(p));
                     if (request.liveFire)
                     {
                         if (!fireEscaped || worstFireLoss>=.25f || !fireActor || !fireActor.Motor.Alive || fireActor.Respawns!=0)
@@ -290,6 +297,12 @@ namespace DeadlyJenga.DevTools.Editor
         {
             var mode=request.modes[stage];
             string map=mode==GameModeKind.CaptureFlag?"ctf":mode==GameModeKind.BlockControl?"territory":mode==GameModeKind.TeamTickets?"tickets":mode==GameModeKind.Infection?"infection":mode==GameModeKind.KingOfHill||mode==GameModeKind.MurderMystery?"koth":"survival";
+            if (request.calderaHighGround)
+            {
+                map="twin-caldera";
+                MatchChoices.MapId="mode-twin-caldera";
+                MatchChoices.ModeId="survival";
+            }
             var prefab=Resources.Load<GameObject>("ModeMaps/Mode_"+map);if(!prefab)throw new Exception("Missing mode map "+map);
             var root=UnityEngine.Object.Instantiate(prefab);
             if(previousWorld){previousWorld.SetActive(false);UnityEngine.Object.Destroy(previousWorld);previousWorld=null;}foreach(var c in root.GetComponentsInChildren<MonoBehaviour>())if(c is IRebuildable builder){builder.Rebuild();break;}
@@ -314,6 +327,7 @@ namespace DeadlyJenga.DevTools.Editor
             MatchSetup.FromLobby=true;MatchSetup.BotTarget=request.bots+1;MatchSetup.StartLocalSession=false;
             session.Modes.Configure(rules);session.SurvivorBots.AutoFill=false;session.SurvivorBots.Clear();
             if(request.fireReplayBlock!=0)UnityEngine.Random.InitState(20261203);
+            if(request.calderaHighGround)UnityEngine.Random.InitState(20261202);
             for(int i=0;i<request.bots;i++)if(!session.SurvivorBots.SpawnOne())throw new Exception("Bot spawn failed");
             foreach(var bot in session.Bots().Bots){SocialBots.Attach(bot.gameObject);bot.diagnostics=true;}
             if(mode==GameModeKind.MurderMystery)
@@ -329,6 +343,17 @@ namespace DeadlyJenga.DevTools.Editor
                 else {preferences[session.Bots().Bots[0].GetComponent<ISocialBot>().NetworkId]=MysteryRole.Murderer;preferences[session.Bots().Bots[1].GetComponent<ISocialBot>().NetworkId]=MysteryRole.Sheriff;}
             }
             session.Modes.StartRound();session.Survivor().InputSuspended=true;
+            if (request.calderaHighGround)
+            {
+                calderaWitness = session.Bots().Bots[0];
+                calderaActor = calderaWitness.GetComponent<IModeActor>().ActorId;
+                calderaStartHeight = calderaWitness.transform.position.y;
+                calderaRespawns = calderaWitness.Respawns;
+                calderaAssignment = -1;
+                calderaDrySince = -1;
+                calderaReached = false;
+                File.AppendAllText(Report,$"Tracking normally spawned Survival actor {calderaActor} from {calderaWitness.transform.position:F3} without giving it a route.\n");
+            }
             if(mode==GameModeKind.Infection)
             {
                 var sim=(ModeSimulation)typeof(MatchModeRuntime).GetField("simulation",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(session.Modes);
@@ -370,6 +395,44 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         static CastleBotBrain fireActor,fireWitness;
+        static CastleBotBrain calderaWitness;
+        static string calderaActor;
+        static float calderaStartHeight, calderaDrySince;
+        static int calderaRespawns;
+        static long calderaAssignment;
+        static bool calderaReached;
+
+        static void ObserveCalderaHighGround()
+        {
+            if (calderaReached) return;
+            var director = session.Modes.ObjectiveDirector;
+            if (!calderaWitness || !calderaWitness.Motor.Alive || calderaWitness.Respawns != calderaRespawns ||
+                session.Modes.Frame.phase != RoundPhase.Playing || director == null ||
+                !director.TryGet(calderaActor, out var goal, out var policy) ||
+                !goal.id.StartsWith("high-ground/", StringComparison.Ordinal))
+            {
+                calderaDrySince = -1;
+                return;
+            }
+            if (calderaAssignment != policy.assignment)
+            {
+                calderaAssignment = policy.assignment;
+                calderaDrySince = -1;
+                File.AppendAllText(Report,$"HIGH GROUND assignment={policy.assignment} id={goal.id} target={goal.position:F3} radius={goal.radius:F3} actor={calderaActor}\n");
+            }
+            var motor = calderaWitness.Motor;
+            var feet = calderaWitness.transform.position;
+            if (!motor.Grounded || !motor.StandingSurface || motor.Sinking || feet.y < calderaStartHeight + 2 ||
+                Vector3.Distance(feet, goal.position) > goal.radius)
+            {
+                calderaDrySince = -1;
+                return;
+            }
+            if (calderaDrySince < 0) calderaDrySince = Time.time;
+            if (Time.time - calderaDrySince < .2f) return;
+            calderaReached = true;
+            File.AppendAllText(Report,$"HIGH GROUND supported arrival actor={calderaActor} assignment={calderaAssignment} feet={feet:F3} target={goal.position:F3} gain={feet.y-calderaStartHeight:F3} dryHold={Time.time-calderaDrySince:F3} support={motor.StandingSurface.name}\n");
+        }
         static Collider fireWitnessSupport;
         static Rigidbody fireWitnessBody;
         static Vector3 fireWitnessFeet;
