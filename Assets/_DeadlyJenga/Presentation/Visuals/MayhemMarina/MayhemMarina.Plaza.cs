@@ -77,35 +77,8 @@ namespace DeadlyJenga.CandyArt.Marina
                 mesh.Box(p, new Vector3(.86f, .2f, .42f), F.Ivory, .07f, false, Quaternion.Euler(0, a + 90, 0));
             }
             // Low lanterns ring the plaza edge so it reads as a stage at every time of day.
-            float[] posts = { -160f, 140f, 180f };
-            foreach (float a in posts)
-            {
-                var foot = OnPlaza(a, PlazaRadius - .55f, PlazaTop - PlazaCenter.y);
-                DeckLight(foot);
-                mesh.Beam(foot+Vector3.up*.58f,foot+Vector3.up*3.19f,.065f,F.DarkWood);
-                mesh.Ellipsoid(foot+Vector3.up*3.16f,new Vector3(.085f,.09f,.085f),F.Brass,rings:5,sides:8);
-            }
-
-            // Festive pennant bunting strung between neighbouring lantern posts, high above head height.
-            F[] pennants = { F.CandyCoral, F.CandyMint, F.CandyLilac, F.Brass };
-            for (int p = 0; p < posts.Length; p++)
-            {
-                float a0 = posts[p], a1 = posts[(p + 1) % posts.Length];
-                if (a1 <= a0) a1 += 360;
-                if (a1 - a0 > 110 || (a0 < 0 && a1 > 0)) continue;
-                var from = OnPlaza(a0, PlazaRadius - .55f, PlazaTop - PlazaCenter.y + 3.1f);
-                var to = OnPlaza(a1, PlazaRadius - .55f, PlazaTop - PlazaCenter.y + 3.1f);
-                var rope = new List<Vector3>();
-                for (int i = 0; i <= 12; i++)
-                {
-                    float t = i / 12f;
-                    rope.Add(Vector3.Lerp(from, to, t) + Vector3.down * Mathf.Sin(t * Mathf.PI) * .55f);
-                }
-                mesh.Tube(rope, .015f, F.CreamFabric, 6);
-                var along = Quaternion.LookRotation(Vector3.ProjectOnPlane(to - from, Vector3.up));
-                for (int i = 1; i < 12; i++)
-                    mesh.Box(rope[i] + Vector3.down * .145f, new Vector3(.02f, .3f, .22f), pennants[(i + p) % pennants.Length], .01f, false, along);
-            }
+            foreach (float angle in new[] { -160f, 140f, 180f })
+                DeckLight(OnPlaza(angle, PlazaRadius - .55f, PlazaTop - PlazaCenter.y));
             // Flower planters between the lanterns soften the open-water edge.
             foreach (float a in new[] { -145f, -75f, 128f, 160f })
                 Pot(OnPlaza(a, PlazaRadius - .7f, PlazaTop - PlazaCenter.y), .42f, .7f, (int)a + 400);
