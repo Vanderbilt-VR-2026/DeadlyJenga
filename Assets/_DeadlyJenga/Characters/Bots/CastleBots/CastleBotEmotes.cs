@@ -93,10 +93,16 @@ namespace DeadlyJenga.CastleBots
         {
             if(!brain.Population)return false;
             var session=brain.Population.Session;
-            float radius=1.3f;
-            if(session!=null&&session.Player&&session.Player.gameObject.activeInHierarchy&&(session.Player.transform.position-transform.position).sqrMagnitude<radius*radius)return true;
-            foreach(var bot in brain.Population.Bots)
-                if(bot&&bot!=brain&&!bot.Respawning&&(bot.transform.position-transform.position).sqrMagnitude<radius*radius)return true;
+            const float radius = 1.3f;
+            var feet = transform.position;
+            if(session!=null&&session.Player&&session.Player.gameObject.activeInHierarchy&&(session.Player.transform.position-feet).sqrMagnitude<radius*radius)return true;
+            var bots = brain.Population.Bots;
+            for (int i = 0; i < bots.Count; i++)
+            {
+                var bot = bots[i];
+                if (bot && bot != brain && !bot.Respawning && (bot.transform.position - feet).sqrMagnitude < radius * radius)
+                    return true;
+            }
             return false;
         }
         // Composed by the brain before the single final rig pass.
