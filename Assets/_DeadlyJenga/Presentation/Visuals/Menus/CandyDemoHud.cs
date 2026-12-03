@@ -34,7 +34,7 @@ namespace DeadlyJenga.CastlePrototype
         }
         int page,selection;Vector2 scroll;bool lastMenu;float nextHintSample;string lastContext="";
         [Flags]
-        enum BasicAction { None = 0, Look = 1, Move = 2, Jump = 4, All = Look | Move | Jump }
+        enum BasicAction { None = 0, Look = 1, Move = 2, Jump = 4, Climb = 8, All = Look | Move | Jump | Climb }
         BasicAction completedActions;
         string introKey;
         Transform introPlayer;
@@ -44,10 +44,10 @@ namespace DeadlyJenga.CastlePrototype
         float walkedDistance;
         bool introWasGrounded;
         RectTransform hintStrip;
-        readonly RectTransform[] hintRows = new RectTransform[3];
+        readonly RectTransform[] hintRows = new RectTransform[4];
         float uiSize=1;GUIStyle title,heading,cardHeading,body,small,button,compactButton,box;GUISkin themed;bool ready;
         Canvas hintCanvas;CanvasGroup hintGroup;Text roleText,statusText,menuText;
-        readonly Text[] hintKeys=new Text[3],hintNames=new Text[3];readonly RawImage[] hintIcons=new RawImage[3];
+        readonly Text[] hintKeys=new Text[4],hintNames=new Text[4];readonly RawImage[] hintIcons=new RawImage[4];
         readonly System.Collections.Generic.List<Action> navActions=new System.Collections.Generic.List<Action>();int navCount,drawIndex;bool activate;
         readonly System.Collections.Generic.List<float> navTops=new System.Collections.Generic.List<float>();
         bool HasFriends=>session!=null&&session.Multiplayer!=null;
@@ -734,17 +734,20 @@ namespace DeadlyJenga.CastlePrototype
             if(walkedDistance>=.4f) completedActions|=BasicAction.Move;
             if(introWasGrounded && !motion.Grounded && !motion.Climbing && !motion.Vaulting && motion.VerticalSpeed>.8f)
                 completedActions|=BasicAction.Jump;
+            if(motion.Climbing) completedActions|=BasicAction.Climb;
             lastMovePosition=position;
             introWasGrounded=motion.Grounded;
             if(previous==completedActions)return;
             PlayerPrefs.SetInt(introKey,(int)completedActions);
             nextHintSample=0;
+            CelebrateLearned(previous,completedActions);
         }
 
         Hint[] IntroHints()
         {
             if(!session.IsVR)return new[]{
-                new Hint(CandyHudIcon.Look,"MOUSE","Look"),new Hint(CandyHudIcon.Move,"W A S D","Move"),new Hint(CandyHudIcon.Key,"SPACE","Jump")};
+                new Hint(CandyHudIcon.Look,"MOUSE","Look"),new Hint(CandyHudIcon.Move,"W A S D","Move"),new Hint(CandyHudIcon.Key,"SPACE","Jump"),
+                new Hint(CandyHudIcon.Climb,"HOLD SPACE","Climb a wall")};
             Controllers(out bool left,out bool right);
             bool dominantLeft=left!=right?left:session.Player?.gameObject.GetComponent<IBlasterControls>()?.LeftHanded==true;
             bool handsOnly=!left&&!right;
@@ -753,7 +756,8 @@ namespace DeadlyJenga.CastlePrototype
                 Controller(dominantLeft,ControllerPart.Primary,"Jump");
             var move=handsOnly?new Hint(CandyHudIcon.Move,"CONNECT CONTROLLER","Move"):
                 Controller(left!=right?left:!dominantLeft,ControllerPart.Stick,"Move");
-            return new[]{new Hint(CandyHudIcon.Look,"TURN YOUR HEAD","Look around"),move,jump};
+            var climb=jump;climb.key="Hold "+jump.key;climb.text="Climb a wall";
+            return new[]{new Hint(CandyHudIcon.Look,"TURN YOUR HEAD","Look around"),move,jump,climb};
         }
 
         void BuildHints()
@@ -767,7 +771,7 @@ namespace DeadlyJenga.CastlePrototype
             roleText=Text(role,"",new Vector2(226,21),new Vector2(0,9),16);roleText.fontStyle=FontStyle.Bold;roleText.color=CandyHudCards.Ink;roleText.GetComponent<Outline>().enabled=false;
             statusText=Text(role,"",new Vector2(226,18),new Vector2(0,-9),14);statusText.color=CandyHudCards.Accent;statusText.GetComponent<Outline>().enabled=false;
             hintStrip=Pill(go.transform,new Vector2(225,151),new Vector2(18,18),Vector2.zero,CandyHudCards.Background);CandyHudCards.Trim(hintStrip.GetComponent<Image>(),CandyHudCards.Coral);
-            for(int i=0;i<3;i++)
+            for(int i=0;i<hintRows.Length;i++)
             {
                 var card=new GameObject("Control row",typeof(RectTransform)).GetComponent<RectTransform>();
                 hintRows[i]=card;
@@ -839,6 +843,7 @@ namespace DeadlyJenga.CastlePrototype
                 if(context!=lastContext)
                 {
                     lastContext=context;
+                    for(int i=hints.Length;i<hintRows.Length;i++)hintRows[i].gameObject.SetActive(false);
                     int visibleCount=0;
                     for(int i=0;i<hints.Length;i++)
                     {
@@ -868,6 +873,7 @@ namespace DeadlyJenga.CastlePrototype
                 Controllers(out bool menuLeft,out bool menuRight);
                 menuText.text=session.IsVR?(menuLeft?"Y / native  Menu":menuRight?"Grip+B  Menu":TrackedHands?"Thumb + middle  Menu":"Track controller  Menu"):"Esc  Menu     F1  Hints";
             }
+            UpdateLearnedToast();
             float opacity=hidden?0:hintOpacity*(adaptive?.76f:1);
             hintGroup.alpha=Mathf.MoveTowards(hintGroup.alpha,opacity,Time.unscaledDeltaTime*5);
             hintCanvas.enabled=hintGroup.alpha>.001f;
