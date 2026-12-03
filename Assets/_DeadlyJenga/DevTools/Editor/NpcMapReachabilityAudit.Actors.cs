@@ -188,6 +188,12 @@ namespace DeadlyJenga.DevTools.Editor
         // Origins, destinations, support paths and seeds come from the original catalog reports.
         static readonly Dictionary<(string map, string origin), PinnedRoutes> PinnedReplays = new()
         {
+            { ("mode-twin-caldera", "registered-safe-spawn"), new PinnedRoutes("4c675b73c9a7865b8021cbfcda5e3b27bd5183e3",
+                "Mode_twin-caldera(Clone)/Generated Castle Blocks/Spire west landing 5/Survivor contact",
+                new Vector3(18.8002f, 17.5997f, 14.0004f),
+                ("near", new Vector3(18.8002f, 17.5996f, 14.6504f), 20261202, 0, 9f),
+                ("middle", new Vector3(20.1002f, 17.5996f, 14.0004f), 20261203, 0, 9.420f),
+                ("far", new Vector3(18.8002f, 17.5997f, 12.7004f), 20261204, 0, 9.420f)) },
             { ("mode-prismatic-citadel", FoundationOrigin), new PinnedRoutes("ea7bdd5fd888b02b3b2e785fa5c5bc8d96d31f50",
                 "Mode_prismatic-citadel(Clone)/Fixed Foundation", new Vector3(-13.5417f, 0, -21.875f),
                 ("west", new Vector3(-35.2083f, 0, 15.625f), 20261241, 0, 9),

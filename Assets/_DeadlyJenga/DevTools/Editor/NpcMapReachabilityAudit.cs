@@ -166,6 +166,10 @@ namespace DeadlyJenga.DevTools.Editor
             extendedOrigin: "actual-local-foot-position", modePolicy: ModeReplay.ActiveRound);
         public static void RunCargoFailedRouteBatch() => Begin(new[] { "castle" }, true,
             extendedOrigin: "actual-local-foot-position", extendedStratum: "far");
+        public static void RunTwinCalderaLandingRoutesBatch() => Begin(new[] { "mode-twin-caldera" }, true,
+            extendedOrigin: "registered-safe-spawn", modePolicy: ModeReplay.RouteOnly);
+        public static void RunTwinCalderaLandingSurvivalBatch() => Begin(new[] { "mode-twin-caldera" }, true,
+            extendedOrigin: "registered-safe-spawn", modePolicy: ModeReplay.ActiveRound);
         const string FoundationOrigin = "sampled-foundation-start";
         public static void RunPrismaticFoundationRoutesBatch() => Begin(new[] { "mode-prismatic-citadel" }, true,
             extendedOrigin: FoundationOrigin);
