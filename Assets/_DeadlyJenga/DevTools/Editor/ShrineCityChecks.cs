@@ -49,6 +49,7 @@ namespace DeadlyJenga.DevTools.Editor
         // Diagnostic: the 20 s stand, then why bodies stay awake (wake probe) and the physics step cost; no quake or collapse.
         public static void RunWake() { SessionState.SetString(Key + "Part", "wake"); Start("Shrine City wake diagnosis (stand, wake probe) in Game.unity"); }
         public static void RunWakeParkedBeforeMap() { SessionState.SetString(Key + "Part", "wake-parked"); Start("Shrine City stand with survivor parked before map load in Game.unity"); }
+        public static void RunRestLifecycle() { SessionState.SetString(Key + "Part", "rest-lifecycle"); Start("Shrine City natural sleep on first load and rebuild in Game.unity"); }
         public static void RunGroundRestComparison() { SessionState.SetString(Key + "Part", "wake-ground"); Start("Shrine City terrain contact comparison in Game.unity"); }
         public static void RunHallClearanceComparison() { SessionState.SetString(Key + "Part", "hall-clearance"); Start("Shrine City Hall collider clearance comparison in Game.unity"); }
 
@@ -503,6 +504,43 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
+        static IEnumerator ObserveRestLifecycle(CastleGenerator map, string arm)
+        {
+            var joints = map.GetComponentInChildren<ShrineCityJoints>();
+            Check(joints, $"{arm} has its authored joint tracker");
+            var bodies = map.Bodies.Where(body => body && !body.isKinematic).ToArray();
+            var initial = bodies.Select(body => body.position).ToArray();
+            var phases = new List<string>();
+            var loop = PlayerLoop.GetCurrentPlayerLoop();
+            int tick = 0;
+            int sleepTick = -1;
+
+            void Checkpoint(string stage)
+            {
+                if (stage == "before fixed scripts") tick++;
+                if (sleepTick < 0 && joints.SleptAt >= 0) sleepTick = tick;
+                if (sleepTick < 0 || tick - sleepTick > 5) return;
+                var awake = bodies.Where(body => body && !body.IsSleeping()).ToArray();
+                phases.Add($"REST {arm} sleep tick +{tick - sleepTick}, {stage}: awake={awake.Length}, " +
+                    $"first={string.Join(", ", awake.Take(3).Select(body => body.name))}");
+            }
+
+            bool watching = InstallWakeCheckpoints(loop, Checkpoint);
+            Check(watching, $"{arm} observes fixed scripts and native physics");
+            try
+            {
+                yield return Timed(arm, 25);
+            }
+            finally
+            {
+                if (watching) PlayerLoop.SetPlayerLoop(loop);
+                foreach (string phase in phases) Line(phase);
+                float maxDrift = bodies.Select((body, index) => body ? Vector3.Distance(initial[index], body.position) : 0f).Max();
+                Line($"REST {arm}: awake={Awake(map)}/{bodies.Length}, jointsBroken={joints.BreakLog.Count}, " +
+                    $"calibrated={joints.CalibratedAt:F2}s, sleepIssued={joints.SleptAt:F2}s, maxDrift={maxDrift:F3}m");
+            }
+        }
+
         static IEnumerator CompareHallClearance(CastleGenerator map)
         {
             var player = Services.Session?.Player?.transform.gameObject;
@@ -652,7 +690,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator Checks(string part)
         {
-            bool parkBeforeMap = part == "wake-parked";
+            bool parkBeforeMap = part == "wake-parked" || part == "rest-lifecycle";
             bool wake = parkBeforeMap || part == "wake" || part == "wake-ground" || part == "hall-clearance";
             bool physics = part != "spawn" && part != "transfer" && part != "transferB", spawning = part != "physics" && !wake;
             bool lakeAndSpawn = part != "transfer" && part != "transferB";
@@ -676,6 +714,22 @@ namespace DeadlyJenga.DevTools.Editor
             Check(map.Bodies.Count == ShrineCityLayout.BodyCount, $"All {ShrineCityLayout.BodyCount} authored bodies spawned");
             int joints = map.GetComponentsInChildren<FixedJoint>().Length;
             Check(joints > 1000, $"Timber joints built ({joints})");
+            if (part == "rest-lifecycle")
+            {
+                Check(parkedBeforeLoad && !parkedBeforeLoad.activeSelf, "The survivor stays parked before the first load");
+                try
+                {
+                    yield return ObserveRestLifecycle(map, "first load");
+                    map.Rebuild();
+                    yield return ObserveRestLifecycle(map, "unmodified rebuild");
+                }
+                finally
+                {
+                    if (parkedBeforeLoad) parkedBeforeLoad.SetActive(true);
+                }
+                yield break;
+            }
+
             if (part == "hall-clearance")
             {
                 yield return CompareHallClearance(map);
