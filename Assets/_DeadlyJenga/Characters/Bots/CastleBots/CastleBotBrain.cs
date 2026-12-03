@@ -66,7 +66,7 @@ namespace DeadlyJenga.CastleBots
         bool checkingFootholds;
         float intermediateSpeed;
         bool checkingSecondLeg, followingIntermediate, resumeRefuge;
-        bool fireWalkingStep;
+        bool fireWalkingStep, fireRetreat;
         int fireWalkBearing;
         Vector3 rejectedFireWalk;
         float fireWalkRetryAt, fireWalkRiskLimit, fireWalkScore;
@@ -151,7 +151,7 @@ namespace DeadlyJenga.CastleBots
             ReleaseExecution("Spawned");
             directedJourney = resumeRequestedTravel = false;
             requestedTravelUntil = 0;
-            evadingDisaster = scanningDisasterLandings = false; nextDisasterPlan = 0; clearDisasterSince = -1;
+            evadingDisaster = scanningDisasterLandings = fireRetreat = false; nextDisasterPlan = 0; clearDisasterSince = -1;
             trackedClimbSince = -1; failedClimbUntil = 0;
             Motor.Revive();traversalProgress.Reset();transitReturns.Clear();transitAscending=false;ascentCommittedUntil=0;observedFeet=false;idleFor=0;progressSampleAt=0;steeringVelocity=Vector3.zero;hasObjective=false;nextObjective=0;recovering=false;hasGoal=false;StopJourneySearch();journey.Clear();tripUntil=0;waitUntil=0;Respawning=false;Motor.InputSuspended=false;
             if(avatar&&avatar.Rig)avatar.Rig.gameObject.SetActive(true);
@@ -257,13 +257,16 @@ namespace DeadlyJenga.CastleBots
             if (!Motor.Grounded || Motor.Climbing || Motor.Vaulting) return;
             Vector3 feet = transform.position;
             float exposure = Population.DisasterCost(feet,Motor.StandingHeight);
+            bool blockFire = !BotHazardRisk.HasWaveRisk && BotHazardRisk.InBlockFire(feet,Motor.StandingHeight);
             if (BotHazardRisk.HasWaveRisk) exposure = Mathf.Max(exposure, BotHazardRisk.WaveSupportRisk(Motor.StandingBody));
+            else if (blockFire) fireRetreat=true;
+            else if (fireRetreat && exposure<1) exposure=NearbyFireExposure(feet);
             if (exposure < 1)
             {
                 if (!evadingDisaster) return;
                 if (clearDisasterSince < 0) clearDisasterSince = Time.time;
                 if (Time.time - clearDisasterSince < .65f) return;
-                evadingDisaster = scanningDisasterLandings = fireWalkingStep = false;
+                evadingDisaster = scanningDisasterLandings = fireWalkingStep = fireRetreat = false;
                 fireWalkTrail?.Clear();
                 hasGoal = false;
                 nextPlan = 0;
@@ -288,7 +291,6 @@ namespace DeadlyJenga.CastleBots
                 waitUntil = 0;
             }
             if (Time.time < nextDisasterPlan) return;
-            bool blockFire = !BotHazardRisk.HasWaveRisk && BotHazardRisk.InBlockFire(feet,Motor.StandingHeight);
             if (hasGoal && fireWalkingStep)
             {
                 if (blockFire && Time.time-goalSince<3 && GoalSafe() &&
@@ -505,8 +507,24 @@ namespace DeadlyJenga.CastleBots
                 possibleRefuges[nearestSlot]=candidate;
         }
 
-        float LandingExposure(CastleBotLanding landing) =>
-            Mathf.Max(Population.DisasterCost(landing.Point,Motor.StandingHeight), BotHazardRisk.WaveSupportRisk(landing.body));
+        float LandingExposure(CastleBotLanding landing)
+        {
+            Vector3 point=landing.Point;
+            float exposure=Mathf.Max(Population.DisasterCost(point,Motor.StandingHeight),BotHazardRisk.WaveSupportRisk(landing.body));
+            return fireRetreat && !BotHazardRisk.HasWaveRisk && exposure<1 ? NearbyFireExposure(point) : exposure;
+        }
+
+        float NearbyFireExposure(Vector3 point)
+        {
+            // A clear tread beside the fire is an intermediate refuge while heat is still spreading.
+            int hot=0;
+            const float margin=1.8f;
+            if (BotHazardRisk.InBlockFire(point+Vector3.right*margin,Motor.StandingHeight)) hot++;
+            if (BotHazardRisk.InBlockFire(point-Vector3.right*margin,Motor.StandingHeight)) hot++;
+            if (BotHazardRisk.InBlockFire(point+Vector3.forward*margin,Motor.StandingHeight)) hot++;
+            if (BotHazardRisk.InBlockFire(point-Vector3.forward*margin,Motor.StandingHeight)) hot++;
+            return hot>0 ? 1+hot*.25f : 0;
+        }
 #if UNITY_EDITOR
         public bool TryGetDiagnosticRefuge(int index,out CastleBotLanding landing)
         {
