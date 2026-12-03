@@ -16,18 +16,25 @@ namespace DeadlyJenga.DevTools.Editor
     {
         public static void AnalyzePlayerDeathCapturesBatch() => AnalyzePlayerDeaths(false);
         public static void ComparePlayerDeathCapturesBatch() => AnalyzePlayerDeaths(true);
-        static void AnalyzePlayerDeaths(bool compare)
+        public static void AnalyzePeerSteadyCpuBatch() => AnalyzePlayerCaptures(true, false);
+        static void AnalyzePlayerDeaths(bool compare) => AnalyzePlayerCaptures(false, compare);
+        static void AnalyzePlayerCaptures(bool peer, bool compare)
         {
-            const string evidenceKey="NpcPlayerDeathCpu.Analysis";
+            string evidenceKey = peer ? "NpcPlayerPeerCpu.Analysis" : "NpcPlayerDeathCpu.Analysis";
             int code=1;
             bool wasRecording=ProfilerDriver.enabled;
             try
             {
-                NpcFixtureEvidence.Begin(evidenceKey,"NpcPlayerDeathCpu");
+                NpcFixtureEvidence.Begin(evidenceKey,peer ? "NpcPlayerPeerCpu" : "NpcPlayerDeathCpu");
                 var source=Environment.GetEnvironmentVariable("DJ_NPC_DEATH_PROFILE_DIR");
                 if(string.IsNullOrEmpty(source))source=Path.Combine(Path.GetTempPath(),"DeadlyJenga-NpcDeathProfile");
                 ProfilerDriver.enabled=false;
-                foreach(string label in new[]{"sand-control","sand-death","solid-death"})
+                if (peer)
+                {
+                    string capture = Path.Combine(Path.GetTempPath(), "DeadlyJenga-NpcPeerSteadyCpu", "host-steady-cpu.raw");
+                    AnalyzeCapture(capture, "steady", NpcFixtureEvidence.Output(evidenceKey, "steady"), "DJ.Match.SteadyCpu");
+                }
+                else foreach(string label in new[]{"sand-control","sand-death","solid-death"})
                 {
                     AnalyzeCapture(Path.Combine(source,label+".raw"),label,NpcFixtureEvidence.Output(evidenceKey,label));
                     if(compare) AnalyzeCapture(Path.Combine(source,"candidate",label+".raw"),label,
@@ -49,7 +56,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
-        static void AnalyzeCapture(string path,string label,string output)
+        static void AnalyzeCapture(string path,string label,string output,string referenceMarker=null)
         {
             if(!File.Exists(path) || !ProfilerDriver.LoadProfile(path,false))throw new IOException("Could not load "+path);
             var frames=new List<(int frame,double ms,double sound,double load,int loads,double open,double read)>();
@@ -58,7 +65,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 using var raw=ProfilerDriver.GetRawFrameDataView(frame,0);
                 if(raw==null || !raw.valid)continue;
-                int marker=raw.GetMarkerId("DJ.Death.AllocationReference."+label);
+                int marker=raw.GetMarkerId(referenceMarker ?? "DJ.Death.AllocationReference."+label);
                 int sound=raw.GetMarkerId("DJ.Feedback.MatchSound"),load=raw.GetMarkerId("SoundManager.LoadFMODSound");
                 int open=raw.GetMarkerId("File.Open"),read=raw.GetMarkerId("File.Read");
                 double soundMs=0,loadMs=0,openMs=0,readMs=0;
@@ -84,6 +91,8 @@ namespace DeadlyJenga.DevTools.Editor
             }
             using var writer=new StreamWriter(output+"-threads.txt");
             var selected=new SortedSet<int>(frames.OrderByDescending(f=>f.ms).Take(3).Select(f=>f.frame));
+            if (referenceMarker != null)
+                foreach (var item in frames) selected.Add(item.frame);
             for(int frame=reference-1;frame<=reference+1;frame++)if(frames.Exists(f=>f.frame==frame))selected.Add(frame);
             var children=new List<int>();
             foreach(int frame in selected)
