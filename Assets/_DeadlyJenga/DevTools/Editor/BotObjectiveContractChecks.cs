@@ -54,6 +54,20 @@ namespace DeadlyJenga.DevTools.Editor
             File.WriteAllLines(ReportPath, lines);
             Debug.Log(string.Join("\n", lines));
         }
+
+        public static void RunBatch()
+        {
+            if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
+                throw new InvalidOperationException("Use an idle batch editor.");
+            const string evidence = "BotObjectiveContractChecks.Evidence";
+            NpcFixtureEvidence.Begin(evidence, "NpcObjectiveContracts");
+            Run();
+            File.Copy(ReportPath, NpcFixtureEvidence.Output(evidence, "BotObjectiveContracts.txt"));
+            int exitCode = LastPassed ? 0 : 1;
+            NpcFixtureEvidence.Announce(evidence, $"end code={exitCode}");
+            if (string.IsNullOrEmpty(SessionState.GetString("DJWarm.id", ""))) EditorApplication.Exit(exitCode);
+            else File.WriteAllText("Logs/Warm/exit.txt", exitCode.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
         static void Check(bool condition, string message)
         { assertions++; if (!condition) throw new Exception(message); }
         static BotObjectiveTemplate Template(string id, string query, int minimum = 0, int maximum = 100, float utility = 1) =>
