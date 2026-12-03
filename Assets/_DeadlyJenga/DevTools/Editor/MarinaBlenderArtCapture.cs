@@ -425,6 +425,11 @@ namespace DeadlyJenga.DevTools.Editor
             if (SessionState.GetBool(Key+"PhysicalReview",false))
             {
                 Check(shop.GetComponentsInChildren<MeshRenderer>().Count(r=>r.transform.parent==shop)==37,"All 37 direct studio shell and interior mesh batches");
+                var plinth = GameObject.Find("Live map plinth");
+                var timber = plinth ? plinth.GetComponent<MeshRenderer>().sharedMaterial : null;
+                Check(timber && timber.GetTexture("_BaseMap")?.name == "CoastalDeck" &&
+                    timber.GetTexture("_BumpMap") && plinth.GetComponent<MeshFilter>().sharedMesh.HasVertexAttribute(
+                        UnityEngine.Rendering.VertexAttribute.Tangent), "Live hologram table uses scanned timber and relief");
                 var parts=visual.GetComponentsInChildren<MeshFilter>();
                 var finishes=parts.Select(p=>p.GetComponent<Renderer>()?.sharedMaterial).Where(m=>m).Distinct().ToArray();
                 Check(finishes.Count(m=>m.name.EndsWith("Paint") && m.GetTexture("_BaseMap") && m.GetTexture("_BaseMap").name.StartsWith("Physical"))==6,"Six authored chipped pigment swatches");

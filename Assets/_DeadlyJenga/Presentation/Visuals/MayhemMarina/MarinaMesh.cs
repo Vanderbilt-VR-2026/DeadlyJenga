@@ -341,14 +341,6 @@ namespace DeadlyJenga.CandyArt.Marina
         {
             foreach(var entry in batches)
             {
-                string scan = entry.Key switch
-                {
-                    MarinaFinish.Stone => "Tile",
-                    MarinaFinish.Rock => "Rock",
-                    MarinaFinish.Wood or MarinaFinish.DarkWood => "Deck",
-                    MarinaFinish.CarvedWood => "Carving",
-                    _ => null
-                };
                 if (entry.Key is MarinaFinish.Stone or MarinaFinish.Wood or MarinaFinish.DarkWood)
                 {
                     // Project in map metres so adjacent planks and slabs have a consistent grain scale.
@@ -369,7 +361,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 if (!mesh)
                 {
                     mesh = Make(entry.Value, objectName);
-                    if (scan != null || entry.Key is MarinaFinish.StudioBark or MarinaFinish.StudioBarkRings)
+                    if (ScanFor(entry.Key) != null || entry.Key is MarinaFinish.StudioBark or MarinaFinish.StudioBarkRings)
                         mesh.RecalculateTangents();
                 }
                 meshes.Add(mesh);
@@ -384,27 +376,6 @@ namespace DeadlyJenga.CandyArt.Marina
                     _ => null
                 };
                 if (!material) { material = MaterialFor(entry.Key); materials.Add(material); }
-                if (scan != null)
-                {
-                    const string prefix = "MayhemMarina/Studio/Coastal";
-                    var albedo = Resources.Load<Texture2D>(prefix + scan);
-                    var normal = Resources.Load<Texture2D>(prefix + scan + "Normal");
-                    if (albedo)
-                    {
-                        material.SetTexture("_BaseMap", albedo);
-                        material.SetFloat("_SmoothnessTextureChannel", 1);
-                        material.SetFloat("_Smoothness", 1);
-                        material.EnableKeyword("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A");
-                        material.SetColor("_BaseColor", entry.Key == MarinaFinish.DarkWood ? new Color(.52f,.40f,.35f) : Color.white);
-                    }
-                    if (normal)
-                    {
-                        material.EnableKeyword("_NORMALMAP");
-                        material.SetTexture("_BumpMap", normal);
-                        material.SetFloat("_BumpScale", entry.Key == MarinaFinish.Stone ? .25f : .55f);
-                    }
-                }
-                if (MayhemMarina.UseBlenderArt) ApplyBakedFinish(entry.Key,material);
                 var renderer=go.GetComponent<MeshRenderer>();
                 renderer.sharedMaterial=material;
                 if(entry.Key==MarinaFinish.Sand&&material.HasProperty("_WaterHeight"))
@@ -412,6 +383,38 @@ namespace DeadlyJenga.CandyArt.Marina
             }
             CollisionMesh=Make(collision,"Marina walkable architecture");meshes.Add(CollisionMesh);batches.Clear();
         }
+        static string ScanFor(MarinaFinish finish) => finish switch
+        {
+            MarinaFinish.Stone => "Tile",
+            MarinaFinish.Rock => "Rock",
+            MarinaFinish.Wood or MarinaFinish.DarkWood => "Deck",
+            MarinaFinish.CarvedWood => "Carving",
+            _ => null
+        };
+
+        static void ApplyCoastalScan(MarinaFinish finish, Material material)
+        {
+            var scan = ScanFor(finish);
+            if (scan == null) return;
+            const string prefix = "MayhemMarina/Studio/Coastal";
+            var albedo = Resources.Load<Texture2D>(prefix + scan);
+            var normal = Resources.Load<Texture2D>(prefix + scan + "Normal");
+            if (albedo)
+            {
+                material.SetTexture("_BaseMap", albedo);
+                material.SetFloat("_SmoothnessTextureChannel", 1);
+                material.SetFloat("_Smoothness", 1);
+                material.EnableKeyword("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A");
+                material.SetColor("_BaseColor", finish == MarinaFinish.DarkWood ? new Color(.52f,.40f,.35f) : Color.white);
+            }
+            if (normal)
+            {
+                material.EnableKeyword("_NORMALMAP");
+                material.SetTexture("_BumpMap", normal);
+                material.SetFloat("_BumpScale", finish == MarinaFinish.Stone ? .25f : .55f);
+            }
+        }
+
         static void ApplyBakedFinish(MarinaFinish finish, Material material)
         {
             const string path="MayhemMarina/Studio/Physical";
@@ -514,6 +517,8 @@ namespace DeadlyJenga.CandyArt.Marina
             }
             if(finish==MarinaFinish.BlueLed){m.EnableKeyword("_EMISSION");m.SetColor("_EmissionColor",new Color(.015f,.16f,1f)*2f);}
             if(finish==MarinaFinish.Glow){m.EnableKeyword("_EMISSION");m.SetColor("_EmissionColor",new Color(1,.56f,.16f)*2.0f);}
+            ApplyCoastalScan(finish, m);
+            if (MayhemMarina.UseBlenderArt) ApplyBakedFinish(finish, m);
             return m;
         }
         static Texture2D netTexture;
