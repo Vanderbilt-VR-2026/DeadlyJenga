@@ -166,13 +166,17 @@ namespace DeadlyJenga.DevTools.Editor
             extendedOrigin: "actual-local-foot-position", modePolicy: ModeReplay.ActiveRound);
         public static void RunCargoFailedRouteBatch() => Begin(new[] { "castle" }, true,
             extendedOrigin: "actual-local-foot-position", extendedStratum: "far");
-        public static void RunTwinCalderaLandingRoutesBatch() => Begin(new[] { "mode-twin-caldera" }, true,
-            extendedOrigin: "registered-safe-spawn", modePolicy: ModeReplay.RouteOnly);
-        public static void RunTwinCalderaLandingSurvivalBatch() => Begin(new[] { "mode-twin-caldera" }, true,
-            extendedOrigin: "registered-safe-spawn", modePolicy: ModeReplay.ActiveRound);
+        public static void RunTwinCalderaLandingRoutesBatch() => RunTwinCalderaLandings(ModeReplay.RouteOnly);
+        public static void RunTwinCalderaLandingSurvivalBatch() => RunTwinCalderaLandings(ModeReplay.ActiveRound);
+        static void RunTwinCalderaLandings(ModeReplay policy) => Begin(
+            new[] { "mode-twin-caldera", "mode-twin-caldera", "mode-twin-caldera" }, true,
+            extendedOrigin: "registered-safe-spawn", modePolicy: policy, strataByMap: new[] { "near", "middle", "far" });
+
         const string FoundationOrigin = "sampled-foundation-start";
         public static void RunPrismaticFoundationRoutesBatch() => Begin(new[] { "mode-prismatic-citadel" }, true,
-            extendedOrigin: FoundationOrigin);
+            extendedOrigin: FoundationOrigin, modePolicy: ModeReplay.IslandSink);
+        public static void RunPrismaticWalkableFoundationBatch() => Begin(new[] { "mode-prismatic-citadel" }, true,
+            extendedOrigin: FoundationOrigin, modePolicy: ModeReplay.IslandSink, walkableGround: true);
         public static void RunWalledCastleFoundationRoutesBatch() => Begin(new[] { "mode-walled-castle" }, true,
             extendedOrigin: "actual-local-foot-position");
         public static void RunWalledCastleFoundationBatch() => Begin(new[] { "mode-walled-castle" }, true,
@@ -255,7 +259,8 @@ namespace DeadlyJenga.DevTools.Editor
         static void Begin(string[] ids, bool runActors = false, ExhaustiveSelection exhaustive = null,
             string extendedOrigin = "", string extendedStratum = "", bool movingActors = false,
             int geometrySeconds = StandardGeometrySeconds, ModeReplay modePolicy = ModeReplay.None,
-            bool ordinarySpawnRecovery = false, string[] strataByMap = null, bool railCrossings = false, bool campGapCrossings = false)
+            bool ordinarySpawnRecovery = false, string[] strataByMap = null, bool railCrossings = false, bool campGapCrossings = false,
+            bool walkableGround = false)
         {
             RequireBatchEditor();
             if (strataByMap != null && strataByMap.Length != ids.Length)
@@ -274,6 +279,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (modePolicy != ModeReplay.None) StartModeReplayOutput(modePolicy);
             StartExhaustiveOutput(exhaustive);
             SessionState.SetBool(Actors, runActors);
+            SessionState.SetBool(Actors + ".WalkableGround", walkableGround);
             SessionState.SetBool(Actors + ".RailCrossings", railCrossings);
             SessionState.SetBool(Actors + ".CampGapCrossings", campGapCrossings);
             SessionState.SetBool(MovingActors, movingActors);
@@ -437,6 +443,14 @@ namespace DeadlyJenga.DevTools.Editor
             if (!session || !session.HasWorldAuthority || !avatar || !avatar.Capsule || world == null ||
                 MatchSetup.SelectedMap?.id != selected.id)
                 throw new InvalidOperationException("The active lobby map and real solo survivor motor could not be verified.");
+            if (SessionState.GetBool(Actors + ".WalkableGround", false))
+            {
+                var rules = session.Modes.Rules.Copy();
+                rules.island = IslandRule.Walkable;
+                session.Modes.Configure(rules);
+                if (session.Modes.Rules.island != IslandRule.Walkable)
+                    throw new InvalidOperationException("The authority did not apply the requested walkable island rule.");
+            }
             session.SurvivorBots.AutoFill = false;
             session.SurvivorBots.Clear();
             session.HandBots.Clear();
