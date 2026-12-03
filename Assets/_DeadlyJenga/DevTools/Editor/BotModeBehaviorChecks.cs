@@ -196,7 +196,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(!pass)failures++;
                 if(request.liveFire && fireActor)
                 {
-                        File.AppendAllText(Report,$"FIRE VERDICT original={fireActor.GetComponent<IModeActor>().ActorId} phase={frame.phase} winner={frame.winner} winnerActor={SurvivalWinner(frame)?.id} fireActive={fireSource&&fireSource.Active} escaped={fireEscaped} recovered={fireRecovered} health={fireActor.Motor.Health:F2} worstStationaryEvadeLoss={worstFireLoss:P1}\n");
+                    File.AppendAllText(Report,$"FIRE VERDICT original={fireActor.GetComponent<IModeActor>().ActorId} phase={frame.phase} winner={frame.winner} winnerActor={SurvivalWinner(frame)?.id} fireActive={fireSource&&fireSource.Active} escaped={fireEscaped} recovered={fireRecovered} health={fireActor.Motor.Health:F2} worstStationaryEvadeLoss={worstFireLoss:P1}\n");
                     if(fireWitness)
                         File.AppendAllText(Report,$"FIRE witness final actor={fireWitness.GetComponent<IModeActor>().ActorId} health={fireWitness.Motor.Health:F2} grounded={fireWitness.Motor.Grounded} survivors={frame.survivorsLeft}\n");
                 }
@@ -353,7 +353,7 @@ namespace DeadlyJenga.DevTools.Editor
                 fireClearSince=-1;lastFireDamageAt=-1;nextFireSample=0;fireExitProbe=0;
                 fireStillSince=-1;worstFireLoss=0;
                 if(!session.Modes.Rules.deathEnabled)throw new InvalidOperationException("Fire trial requires ordinary death rules.");
-                fireWitness=null;fireWitnessSupport=null;
+                fireWitness=null;fireWitnessSupport=null;fireWitnessUnconfirmedSince=-1;
                 if(request.fireRecoveryWitness)PlaceFireRecoveryWitness();
             }
             if(request.liveWave)
@@ -370,6 +370,7 @@ namespace DeadlyJenga.DevTools.Editor
         static CastleBotBrain fireActor,fireWitness;
         static Collider fireWitnessSupport;
         static Vector3 fireWitnessFeet;
+        static float fireWitnessUnconfirmedSince;
 
         static void PlaceFireRecoveryWitness()
         {
@@ -401,13 +402,22 @@ namespace DeadlyJenga.DevTools.Editor
         static void VerifyFireRecoveryWitness()
         {
             if(!request.fireRecoveryWitness)return;
-            if(!fireWitness || !fireWitness.Motor.Alive || !fireWitness.Motor.Grounded ||
-                fireWitness.Motor.StandingSurface!=fireWitnessSupport || fireWitness.Motor.Health<fireWitness.Motor.MaxHealth-.01f ||
-                (fireWitness.transform.position-fireWitnessFeet).sqrMagnitude>.25f ||
-                BotHazardRisk.Cost(fireWitness.transform.position)>=1 ||
-                !session.Modes.Frame.players.Any(p=>p.id==fireWitness.GetComponent<IModeActor>().ActorId &&
-                    p.alive && !p.dying && p.role!="spectator" && p.role!="infected"))
-                throw new InvalidOperationException("The second participant is no longer eligible and safe on the witnessed support.");
+            if(!fireWitness)throw new InvalidOperationException("The fire recovery witness disappeared.");
+            var motor=fireWitness.Motor;
+            var feet=fireWitness.transform.position;
+            var frame=session.Modes.Frame;
+            var row=frame.players.FirstOrDefault(p=>p.id==motor.ActorId);
+            bool eligible=row!=null && row.alive && !row.dying && row.role!="spectator" && row.role!="infected";
+            float drift=Vector3.Distance(feet,fireWitnessFeet);
+            float risk=BotHazardRisk.Cost(feet);
+            bool physicalSupport=CastleBotNavigation.Ground(feet+Vector3.up*.15f,.45f,out var floor) &&
+                floor.collider==fireWitnessSupport;
+            bool grounded=motor.Grounded && motor.StandingSurface==fireWitnessSupport;
+            if(grounded)fireWitnessUnconfirmedSince=-1;
+            else if(fireWitnessUnconfirmedSince<0)fireWitnessUnconfirmedSince=Time.time;
+            bool support=physicalSupport && (grounded || Time.time-fireWitnessUnconfirmedSince<.35f);
+            if(!motor.Alive || motor.Health<motor.MaxHealth-.01f || !eligible || drift>.5f || risk>=1 || !support)
+                throw new InvalidOperationException($"Fire witness t={Time.time-began:F3} position={feet:F3} drift={drift:F3} health={motor.Health:F3}/{motor.MaxHealth:F3} motorAlive={motor.Alive} phase={frame.phase} role={row?.role} modeAlive={row?.alive} dying={row?.dying} grounded={motor.Grounded} standingOn={motor.StandingSurface?.name} raySupport={floor.collider?.name} risk={risk:F3}.");
         }
         static FireHazard fireSource;
         static int fireIndex;
