@@ -31,6 +31,7 @@ namespace DeadlyJenga.CastlePrototype.Editor
         static CastleBotPopulation population;
         static Vector3 goal;
         static double started;
+        static double movementStageStart;
         static int stage,failures,carrierStepVaults,carrierStepClimbs;
         static double nextTrace;
         static bool staticCourse, touchedRelay;
@@ -420,7 +421,12 @@ namespace DeadlyJenga.CastlePrototype.Editor
             Box("Carrier stair upper",new Vector3(94,1.25f,0),new Vector3(2,2,6),Quaternion.identity);
             bot.Personality.exploration=0;bot.Personality.goofiness=0;bot.Personality.journeyDrive=1;
             bot.Motor.Teleport(new Vector3(0,.31f,1.1f),Quaternion.identity);
-            goal=new Vector3(0,.29f,4);bot.SetJourneyDestination(goal,30);started=EditorApplication.timeSinceStartup;
+            goal=new Vector3(0,.29f,4);bot.SetJourneyDestination(goal,30);StartMovementStage();
+        }
+        static void StartMovementStage()
+        {
+            started = EditorApplication.timeSinceStartup;
+            movementStageStart = Time.timeAsDouble;
         }
         static Transform StaticPlatform(string name, Vector3 center, float width)
         {
@@ -490,14 +496,20 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 nextTrace=EditorApplication.timeSinceStartup+1;
                 report.AppendLine("TRACE stage="+stage+" feet="+bot.transform.position+" goal="+bot.Goal+" grounded="+bot.Motor.Grounded+" paused="+bot.Motor.InputSuspended+" capsule="+bot.Motor.Capsule.enabled+" state="+bot.DebugState);
             }
-            double elapsed=EditorApplication.timeSinceStartup-started;
+            double elapsed = Time.timeAsDouble - movementStageStart;
+            double wall = EditorApplication.timeSinceStartup - started;
+            if (wall >= 120 && elapsed < 18)
+            {
+                report.AppendLine($"UNRESOLVED stage={stage}: only {elapsed:F3}s of gameplay in {wall:F3}s of editor time.");
+                failures++; Finish(); return;
+            }
             if(stage==4)
             {
                 if(elapsed<.35)return;
                 bool supported=bot.Motor.Grounded;bot.Motor.Simulate(Vector2.zero,true,.02f);
                 bool jumps=bot.Motor.VerticalSpeed>0;
                 report.AppendLine((supported&&jumps?"PASS ":"FAIL ")+"Wall-adjacent floor remains grounded and permits a real jump");if(!supported||!jumps)failures++;
-                bot.Motor.Teleport(new Vector3(70,1.5f,0),Quaternion.identity);stage=5;started=EditorApplication.timeSinceStartup;return;
+                bot.Motor.Teleport(new Vector3(70,1.5f,0),Quaternion.identity);stage=5;StartMovementStage();return;
             }
             if(stage==5)
             {
@@ -508,9 +520,9 @@ namespace DeadlyJenga.CastlePrototype.Editor
             if(stage==3)arrived&=bot.Motor.VaultCount>carrierStepVaults&&bot.Climbs==carrierStepClimbs;
             if(!arrived&&elapsed<18)return;
             string title=stage==0?"Socially distracted bot crosses a gap":stage==1?"Socially distracted bot climbs yaw tower through seam":stage==2?"Slower flag carrier crosses gap using permitted jump/vault":"Flag carrier executes actual 2m stair jump and slow vault without climbing";
-            report.AppendLine((arrived?"PASS ":"FAIL ")+title+" position="+bot.transform.position+" jumps="+bot.Jumps+" climbs="+bot.Climbs+" failures="+bot.RouteFailures+" intent="+bot.Intent);
+            report.AppendLine((arrived?"PASS ":"FAIL ")+title+" position="+bot.transform.position+" jumps="+bot.Jumps+" climbs="+bot.Climbs+" failures="+bot.RouteFailures+" intent="+bot.Intent+$" sim={elapsed:F3}s wall={wall:F3}s");
             if(!arrived)failures++;
-            stage++;started=EditorApplication.timeSinceStartup;
+            stage++;StartMovementStage();
             if(stage==1)
             {
                 bot.Motor.Teleport(new Vector3(10,.31f,1.1f),Quaternion.identity);
