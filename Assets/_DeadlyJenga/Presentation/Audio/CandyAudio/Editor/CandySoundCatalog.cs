@@ -191,7 +191,9 @@ namespace DeadlyJenga.CandyAudio.Editor
                 "sheriff", "spikers", "stock-pistol", "storm-axe", "sugar-corps", "wrist-laser" })
                 Add(weapon, "reload", "Accepted magazine reload begins.");
             Add("water-pistol", "fire", "Accepted shot from the mounted water pistol.", "CandyWaterPistolShots.PresentShot");
-            Add("water-pistol", "slosh", "A partly filled reservoir jolts or turns sharply.", "CandyWaterPistolShots.LateUpdate");
+            Add("water-pistol", "slosh-low", "The drawn reservoir jolts with less than 30% juice.", "CandyWaterPistolShots.LateUpdate");
+            Add("water-pistol", "slosh-high", "The nearly full reservoir jolts with little air space.", "CandyWaterPistolShots.LateUpdate");
+            Add("water-pistol", "slosh", "The reservoir jolts with 30% to 74% juice.", "CandyWaterPistolShots.LateUpdate");
             Add("water-pistol", "open", "The blue stopper lifts from the reservoir.", "CandyWaterPistolShots.SampleReservoir");
             Add("water-pistol", "pour-loop", "Juice flows during the animated refill window.", "CandyWaterPistolShots.SampleReservoir");
             Add("water-pistol", "seat", "The stopper snaps back into its seat.", "CandyWaterPistolShots.SampleReservoir");

@@ -64,8 +64,13 @@ def render(take):
 if __name__ == "__main__":
     for take in range(1,5):
         for name,y,peak in render(take):
+            if name in ("slosh", "fire"):
+                continue  # These cues are now mastered from recordings.
             if name!="pour-loop":
                 y[:24]*=np.linspace(0,1,24)
                 y[-160:]*=np.linspace(1,0,160)
             out=np.round(y*(peak*32767/max(abs(y)))).astype("<i2")
             wavfile.write(BANK/f"water-pistol_{name}_{take:02d}.wav",RATE,out)
+
+    from recorded_audio import master
+    master()

@@ -46,7 +46,7 @@ namespace DeadlyJenga.Presentation
                 if (previousPhase == 0 && fill > .025f && fill < .98f &&
                     (jolt || twist) && Time.time >= nextSlosh)
                 {
-                    Play("slosh");
+                    Play(fill < .30f ? "slosh-low" : fill > .74f ? "slosh-high" : "slosh");
                     nextSlosh = Time.time + .44f;
                 }
                 previousVelocity = velocity;

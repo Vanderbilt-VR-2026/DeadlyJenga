@@ -72,7 +72,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var shots = instance.GetComponent<CandyWaterPistolShots>();
                 VerifyBinding(view, "sampled", shots, "SampleReservoir");
                 VerifyBinding(shots, "bindActor", view, "BindActor");
-                foreach (var cue in new[] { "fire", "slosh", "open", "pour-loop", "seat" })
+                foreach (var cue in new[] { "fire", "slosh-low", "slosh", "slosh-high", "open", "pour-loop", "seat" })
                 {
                     var sound = DeadlyJenga.CandyAudio.CandyWeaponSuite.DescribeHandling("water-pistol", cue);
                     if (sound?.variants?.Length != 4 || sound.loop != (cue == "pour-loop"))

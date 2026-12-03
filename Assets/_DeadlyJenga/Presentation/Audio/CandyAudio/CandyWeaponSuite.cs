@@ -200,7 +200,8 @@ namespace DeadlyJenga.CandyAudio
                 minDistance = explosion ? 6 : fire ? 3 : swing ? 1.3f : 2,
                 maxDistance = explosion ? 160 : fire ? 90 : swing ? 24 : 70
             };
-            if (weapon == "water-pistol" && cue is "slosh" or "open" or "pour-loop" or "seat")
+            if (weapon == "water-pistol" && fire) made.volume = 1f;
+            if (weapon == "water-pistol" && cue is "slosh-low" or "slosh" or "slosh-high" or "open" or "pour-loop" or "seat")
             {
                 made.minDistance = .8f;
                 made.maxDistance = 10;
