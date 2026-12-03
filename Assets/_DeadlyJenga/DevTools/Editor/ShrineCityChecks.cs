@@ -10,6 +10,7 @@ using UnityEditor.SceneManagement;
 using Unity.Profiling;
 using Unity.Profiling.LowLevel.Unsafe;
 using UnityEngine;
+using UnityEngine.LowLevel;
 using Object = UnityEngine.Object;
 
 namespace DeadlyJenga.DevTools.Editor
@@ -263,17 +264,40 @@ namespace DeadlyJenga.DevTools.Editor
             var movingKinematic = Object.FindObjectsByType<Rigidbody>(FindObjectsSortMode.None).Where(b => b.isKinematic && (b.linearVelocity.sqrMagnitude > 1e-6f || b.angularVelocity.sqrMagnitude > 1e-6f)).Select(b => b.name).Take(8).ToList();
             Line($"WAKE kinematic bodies with velocity: {movingKinematic.Count} {string.Join(", ", movingKinematic)}");
             var before = dynamic.ToDictionary(b => b, b => b.position);
-            foreach (var b in dynamic) b.Sleep();
-            int steps = 0;
-            foreach (int target in new[] { 1, 5, 20 })
+            var loop = PlayerLoop.GetCurrentPlayerLoop();
+            var checkpoints = new List<string>();
+            var firstFixedTick = 0;
+            void Checkpoint(string stage)
             {
-                while (steps < target) { yield return new WaitForFixedUpdate(); steps++; }
-                var awake = dynamic.Where(b => !b.IsSleeping()).ToList();
-                var fastest = awake.OrderByDescending(b => b.linearVelocity.sqrMagnitude).FirstOrDefault();
-                Line($"WAKE after {target} steps: awake={awake.Count} (atWaterLine={awake.Count(Wet)}) " +
-                     $"meanSpeed={(awake.Count > 0 ? awake.Average(b => b.linearVelocity.magnitude) : 0):F4} m/s meanSpin={(awake.Count > 0 ? awake.Average(b => b.angularVelocity.magnitude) : 0):F4} rad/s" +
-                     (fastest ? $" fastest={fastest.name} v={fastest.linearVelocity.magnitude:F4} w={fastest.angularVelocity.magnitude:F4} energy/mass={0.5f * fastest.linearVelocity.sqrMagnitude:F5}" : ""));
+                if (stage == "before fixed scripts") firstFixedTick++;
+                if (firstFixedTick < 1 || firstFixedTick > 5) return;
+                var awake = dynamic.Where(body => body && body.gameObject.activeSelf && !body.isKinematic && !body.IsSleeping()).ToArray();
+                var watchBody = map.Bodies.Count > 718 ? map.Bodies[718] : null;
+                checkpoints.Add($"WAKE fixed tick {firstFixedTick} {stage}: awake={awake.Length}, " +
+                    $"water-line={awake.Count(Wet)}, first={string.Join(", ", awake.Take(3).Select(body => body.name))}, " +
+                    (watchBody ? $"body 718 awake={!watchBody.IsSleeping()} speed={watchBody.linearVelocity.magnitude:F4}m/s" : "body 718 unavailable"));
             }
+            bool installed = isolateFixedWriters && InstallWakeCheckpoints(loop, Checkpoint);
+            if (isolateFixedWriters && !installed) Line("WAKE fixed-loop checkpoints unavailable in this editor");
+            try
+            {
+                foreach (var b in dynamic) b.Sleep();
+                int steps = 0;
+                foreach (int target in new[] { 1, 5, 20 })
+                {
+                    while (steps < target) { yield return new WaitForFixedUpdate(); steps++; }
+                    var awake = dynamic.Where(b => !b.IsSleeping()).ToList();
+                    var fastest = awake.OrderByDescending(b => b.linearVelocity.sqrMagnitude).FirstOrDefault();
+                    Line($"WAKE after {target} steps: awake={awake.Count} (atWaterLine={awake.Count(Wet)}) " +
+                         $"meanSpeed={(awake.Count > 0 ? awake.Average(b => b.linearVelocity.magnitude) : 0):F4} m/s meanSpin={(awake.Count > 0 ? awake.Average(b => b.angularVelocity.magnitude) : 0):F4} rad/s" +
+                         (fastest ? $" fastest={fastest.name} v={fastest.linearVelocity.magnitude:F4} w={fastest.angularVelocity.magnitude:F4} energy/mass={0.5f * fastest.linearVelocity.sqrMagnitude:F5}" : ""));
+                }
+            }
+            finally
+            {
+                if (installed) PlayerLoop.SetPlayerLoop(loop);
+            }
+            foreach (string checkpoint in checkpoints) Line(checkpoint);
             // Real drift or jitter: net movement over the 20 steps against speed x time.
             var moving = dynamic.Where(b => !b.IsSleeping()).ToList();
             if (moving.Count > 0)
@@ -387,6 +411,39 @@ namespace DeadlyJenga.DevTools.Editor
             Line("WAKE interpolation: " + string.Join(", ", dynamic.GroupBy(b => b.interpolation).Select(g => $"{g.Key}={g.Count()}")) +
                  (map.Bodies.Count > 718 ? $"; storey 003 = {map.Bodies[718].interpolation}" : ""));
             if (map.Bodies.Count > 762) Line($"WAKE body 762 = {ShrineCityLayout.Building(762)}/{ShrineCityLayout.BodyId(762)}; body 718 = {ShrineCityLayout.BodyId(718)}");
+        }
+
+        sealed class WakeCheckpointMarker { }
+
+        static bool InstallWakeCheckpoints(PlayerLoopSystem original, Action<string> snapshot)
+        {
+            if (original.subSystemList == null) return false;
+            var phases = original.subSystemList.ToArray();
+            int fixedIndex = Array.FindIndex(phases, phase => phase.type == typeof(UnityEngine.PlayerLoop.FixedUpdate));
+            if (fixedIndex < 0 || phases[fixedIndex].subSystemList == null) return false;
+            var callbacks = phases[fixedIndex].subSystemList;
+            var scriptType = typeof(UnityEngine.PlayerLoop.FixedUpdate.ScriptRunBehaviourFixedUpdate);
+            var physicsType = typeof(UnityEngine.PlayerLoop.FixedUpdate.PhysicsFixedUpdate);
+            if (!callbacks.Any(callback => callback.type == scriptType) ||
+                !callbacks.Any(callback => callback.type == physicsType)) return false;
+            PlayerLoopSystem Marker(string stage) => new PlayerLoopSystem
+            {
+                type = typeof(WakeCheckpointMarker), updateDelegate = () => snapshot(stage)
+            };
+            var instrumented = new List<PlayerLoopSystem>(callbacks.Length + 4);
+            foreach (var callback in callbacks)
+            {
+                if (callback.type == scriptType) instrumented.Add(Marker("before fixed scripts"));
+                if (callback.type == physicsType) instrumented.Add(Marker("before native physics"));
+                instrumented.Add(callback);
+                if (callback.type == scriptType) instrumented.Add(Marker("after fixed scripts"));
+                if (callback.type == physicsType) instrumented.Add(Marker("after native physics"));
+            }
+            phases[fixedIndex].subSystemList = instrumented.ToArray();
+            var modified = original;
+            modified.subSystemList = phases;
+            PlayerLoop.SetPlayerLoop(modified);
+            return true;
         }
 
         static int Awake(CastleGenerator map) => map.Bodies.Count(b => b && !b.isKinematic && !b.IsSleeping());
