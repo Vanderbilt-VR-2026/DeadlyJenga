@@ -82,17 +82,35 @@ namespace DeadlyJenga.CastlePrototype
             float radius = vrGripReach * playerScale;
             int count = Physics.OverlapSphereNonAlloc(palm, radius, gripContacts, ClimbMask, QueryTriggerInteraction.Ignore);
             Collider nearest = null;
+            Collider meshContact = null;
             float best = radius * radius;
             for (int i = 0; i < count; i++)
             {
                 var face = gripContacts[i];
                 if (!Climbables.TryGet(face, out var block) || !AllowsGrip(block)) continue;
+                if (face is MeshCollider { convex: false })
+                {
+                    // The overlap already confirmed reach. ClosestPoint rejects concave meshes.
+                    if (!meshContact) meshContact = face;
+                    continue;
+                }
                 float distance = (face.ClosestPoint(palm) - palm).sqrMagnitude;
                 if (distance > best) continue;
                 nearest = face;
                 best = distance;
             }
-            return nearest;
+            return nearest ? nearest : meshContact;
+        }
+
+        bool GripWithinReach(Collider face, Vector3 palm, float radius)
+        {
+            if (face is not MeshCollider { convex: false })
+                return (face.ClosestPoint(palm) - palm).sqrMagnitude <= radius * radius;
+
+            int count = Physics.OverlapSphereNonAlloc(palm, radius, gripContacts, ClimbMask, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++)
+                if (gripContacts[i] == face) return true;
+            return false;
         }
 
         bool UpdateGripClimb(float dt)
@@ -163,7 +181,7 @@ namespace DeadlyJenga.CastlePrototype
                     climbPointVelocity = climbBody ? climbBody.GetPointVelocity(anchor) : Vector3.zero;
                     correction = anchor - hand.position;
                     if (!UnsafeClimb(climbPointVelocity, dt, newSupport) && correction.magnitude <= .55f * playerScale &&
-                        (attempt == 0 || Vector3.Distance(face.ClosestPoint(hand.position), hand.position) <= .20f * playerScale))
+                        (attempt == 0 || GripWithinReach(face, hand.position, .20f * playerScale)))
                     {
                         climbLastVelocity = climbPointVelocity;
                         climbLastRotation = block.Anchor.rotation;
