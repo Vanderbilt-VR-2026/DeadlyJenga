@@ -40,6 +40,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunModeExamples() => Start("mode-twin-caldera:survival", "mode-shrine-city:survival", "mode-shrine-city:hill");
         public static void RunDenseMapProfiles() => Start("mode-shrine-city:survival:profile", "mode-walled-castle::arrival");
         public static void RunBushidoProxyGroupingContrast() => Start("mode-shrine-city::proxy-grouping");
+        public static void RunBushidoRemainingProxyGroupingContrast() => Start("mode-shrine-city::remaining-proxy-grouping");
         public static void RunBushidoTraversal() => Start("mode-shrine-city::move");
         public static void RunBushidoManagedProfile() => Start("mode-shrine-city::managed-profile");
         public static void RunBushidoTraversalProfile() =>
@@ -301,8 +302,8 @@ namespace DeadlyJenga.DevTools.Editor
             }
             else if (scope == "crate-rendering")
                 yield return CheckCrateRendering(session, world);
-            else if (scope == "proxy-grouping")
-                yield return CompareBushidoProxyGrouping(world, player);
+            else if (scope == "proxy-grouping" || scope == "remaining-proxy-grouping")
+                yield return CompareBushidoProxyGrouping(world, player, scope == "remaining-proxy-grouping");
             else if (scope == "managed-profile")
             {
                 yield return DenseWavePerformance.SampleTimings(Report, "bushido-grounded-match", 12, world.Blocks);
@@ -381,8 +382,9 @@ namespace DeadlyJenga.DevTools.Editor
             Check(IslandLobby.Current && Services.Session is IslandLobby, "match returns through the real lobby flow");
         }
 
-        static IEnumerator CompareBushidoProxyGrouping(IWorldQuery world, CastleSurvivor player)
+        static IEnumerator CompareBushidoProxyGrouping(IWorldQuery world, CastleSurvivor player, bool remaining)
         {
+            int minimum = remaining ? 16 : 64;
             var selected = new List<(Transform proxy, Transform original, Collider[] shapes, IClimbable owner)>();
             foreach (var group in Object.FindObjectsByType<CastleSurfaceGroup>(FindObjectsSortMode.None))
             {
@@ -391,8 +393,10 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     var proxy = original.GetChild(index);
                     var shapes = proxy.GetComponentsInChildren<Collider>();
-                    if (shapes.Length >= 64 && Climbables.TryGet(shapes[0], out var owner) &&
-                        owner.Body && world.Blocks.Contains(owner.Body))
+                    if (shapes.Length >= minimum && Climbables.TryGet(shapes[0], out var owner) &&
+                        owner.Body && world.Blocks.Contains(owner.Body) &&
+                        (!remaining || (shapes.Length < 64 && !owner.Body.isKinematic &&
+                            !proxy.TryGetComponent<Rigidbody>(out _))))
                         selected.Add((proxy, original, shapes, owner));
                 }
             }
