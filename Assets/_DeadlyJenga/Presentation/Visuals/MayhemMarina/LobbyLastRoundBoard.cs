@@ -24,7 +24,7 @@ namespace DeadlyJenga.Presentation
         sealed class Result
         {
             public string headline, mode;
-            public Standing[] standings, infections;
+            public Standing[] standings, infections, awards;
             public GameObject statues;
             public CandyScorePodium podium;
             public int nextPortrait, portraitPass;
@@ -105,6 +105,7 @@ namespace DeadlyJenga.Presentation
                 latest.mode = CandyHudContent.Mode(mode) + "  \u00B7  " + CandyHudContent.Safe(frame.metricLabel);
                 latest.standings = Rows(ranked, false);
                 latest.infections = split ? Rows(CandyResultsHud.Rank(players, true, true), true) : null;
+                latest.awards = Awards(players);
                 latest.nextPortrait = 0;
                 latest.portraitPass = 0;
                 latest.podium.SetWorldPlayers(match, ranked, StepTops);
@@ -245,7 +246,28 @@ namespace DeadlyJenga.Presentation
             }
         }
 
-        int Pages => latest == null ? 1 : Mathf.Max(1, (latest.standings.Length + PageSize - 1) / PageSize);
+        int StandingPages => latest == null ? 1 : Mathf.Max(1, (latest.standings.Length + PageSize - 1) / PageSize);
+        bool HasAwards => latest?.awards != null && latest.awards.Length > 0;
+        int Pages => StandingPages + (HasAwards ? 1 : 0);
+        bool OnAwards => HasAwards && page == StandingPages;
+
+        // Fun superlatives for the last match, shown as their own page.
+        static Standing[] Awards(IEnumerable<MatchPlayerFrame> players)
+        {
+            var list = players.ToArray();
+            var awards = new List<Standing>();
+            void Add(string title, System.Func<MatchPlayerFrame, float> score, System.Func<float, string> label)
+            {
+                var best = list.OrderByDescending(score).FirstOrDefault();
+                if (best == null || score(best) <= 0) return;
+                awards.Add(new Standing { player = best.Copy(), text = title + "   \u00B7   " + label(score(best)) });
+            }
+            Add("MOST ELIMINATIONS", p => p.kills, v => v.ToString("0") + (v == 1 ? " elimination" : " eliminations"));
+            Add("LONGEST SURVIVOR", p => p.survivalSeconds, v => v.ToString("0") + "s alive");
+            Add("MOST CAPTURES", p => p.captures + p.blocksClaimed, v => v.ToString("0") + " captured");
+            Add("MOST INFECTIONS", p => p.infections, v => v.ToString("0") + " infected");
+            return awards.ToArray();
+        }
 
         void Draw()
         {
@@ -254,7 +276,8 @@ namespace DeadlyJenga.Presentation
             bool split = latest?.infections != null;
             title.text = latest?.headline ?? "No completed match yet";
             details.text = latest?.mode ?? "";
-            heading.text = latest == null ? "" : split ? "LONGEST SURVIVORS" : "FINAL STANDINGS";
+            if (OnAwards) split = false;
+            heading.text = latest == null ? "" : OnAwards ? "MATCH AWARDS" : split ? "LONGEST SURVIVORS" : "FINAL STANDINGS";
             infectionHeading.text = split ? "SURVIVORS INFECTED" : "";
             SetColumn(heading, split ? -225 : 0, split ? 430 : 870);
             SetColumn(infectionHeading, 225, 430);
@@ -266,6 +289,16 @@ namespace DeadlyJenga.Presentation
         void DrawRows()
         {
             drawnPortraits = latest?.portraits.Count ?? 0;
+            if (OnAwards)
+            {
+                for (int i = 0; i < PageSize; i++)
+                {
+                    SetAward(left[i], i < latest.awards.Length ? latest.awards[i] : null);
+                    SetRow(right[i], null, i, 225, 430);
+                }
+                Mirror();
+                return;
+            }
             bool split = latest?.infections != null;
             for (int i = 0; i < PageSize; i++)
             {
@@ -281,6 +314,7 @@ namespace DeadlyJenga.Presentation
             var entry = standings != null && index < standings.Length ? standings[index] : null;
             row.text.text = entry==null?"":$"{index+1}.  {CandyHudContent.Safe(entry.player.name,36)}";
             row.stats.text=entry==null?"":entry.text.Substring(entry.text.IndexOf("·",System.StringComparison.Ordinal)+1).Trim();
+            row.stats.color=new Color(.76f,.88f,.89f);
             row.portrait.gameObject.SetActive(entry != null);
             float leftEdge = x - width * .5f;
             SetColumn(row.text, x + 23, width - 46);
@@ -290,6 +324,22 @@ namespace DeadlyJenga.Presentation
             if (entry == null) { row.portrait.texture = null; return; }
             latest.portraits.TryGetValue(entry.player.id, out var portrait);
             CandyScorePortraits.Show(row.portrait, row.initial, portrait, entry.player);
+        }
+
+        static void SetAward(Row row, Standing award)
+        {
+            row.portrait.gameObject.SetActive(award != null);
+            if (award == null) { row.text.text = row.stats.text = ""; row.portrait.texture = null; return; }
+            int dot = award.text.IndexOf("\u00B7", System.StringComparison.Ordinal);
+            row.text.text = CandyHudContent.Safe(award.player.name, 30);
+            row.stats.text = award.text.Substring(0, dot).Trim() + "   \u00B7   " + award.text.Substring(dot + 1).Trim();
+            row.stats.color = Mint;
+            SetColumn(row.text, 23, 634);
+            SetColumn(row.stats, 23, 634);
+            var rect = row.portrait.rectTransform;
+            rect.anchoredPosition = new Vector2(-340 + 17, rect.anchoredPosition.y);
+            latest.portraits.TryGetValue(award.player.id, out var portrait);
+            CandyScorePortraits.Show(row.portrait, row.initial, portrait, award.player);
         }
 
         static void SetColumn(Text label, float x, float width)
