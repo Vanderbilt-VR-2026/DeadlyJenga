@@ -33,7 +33,7 @@ namespace DeadlyJenga.CastlePrototype
                 z<.5f+.95f/crate.lossyScale.z && Mathf.Max(x,z)>.43f;
             if(!motor.Climbing || !alongside)
             {
-                bool exhausted=gripping && fullLap && motor.Stamina<=.002f;
+                bool exhausted=gripping && fullLap && motor.Stamina<=0;
                 ResetLap();
                 bodyText.text=local.y>=.49f?"Hop out, turn, and grip":"Grab purple and circle it";
                 return exhausted;
@@ -78,7 +78,7 @@ namespace DeadlyJenga.CastlePrototype
             var proxy=new GameObject("Local purple target") { layer=2 };
             proxy.transform.SetParent(crates[2],false);
             practiceTarget=proxy.AddComponent<BoxCollider>();
-            practiceTarget.isTrigger=true;
+            practiceTarget.isTrigger=true; practiceTarget.excludeLayers=~0;
             Physics.SyncTransforms();
             if(!GetComponent<CandyEquipmentView>()) gameObject.AddComponent<CandyEquipmentView>();
             practice=Session.Player.gameObject.GetComponent<ILobbyCombatPractice>();
@@ -171,7 +171,7 @@ namespace DeadlyJenga.CastlePrototype
             }
             if(index==3)
             {
-                bodyText.text=vr?"Off-hand primary or pinch · reload":gamepad?"X · reload pistol":"R · reload pistol";
+                bodyText.text=vr?(Single?"Press controller primary to reload":left || right?"Off-hand primary · reload":"Off-hand pinch · reload"):gamepad?"X · reload pistol":"R · reload pistol";
                 if(practice.ManualReloads>reloadBaseline) next=practice.Hits>=3 && practice.ScopedHits>0?4:2;
             }
             if(index!=next)

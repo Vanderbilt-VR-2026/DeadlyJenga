@@ -55,7 +55,7 @@ namespace DeadlyJenga.CandyPlayers
             var eye = avatar.viewCamera.transform;
             bool vr = motor.IsVR;
             bool fireHeld = PickupFireHeld();
-            bool weaponInHand = current.drawn && !current.builtIn && current.kind != EquipmentKind.Dagger;
+            bool weaponInHand = !(practice != null && HybridXRInput.SingleController) && current.drawn && !current.builtIn && current.kind != EquipmentKind.Dagger;
             // The weapon hand keeps its grip. The other hand (even a support grip) can squeeze loot to swap.
             var leftPoint = PickupHand(true, vr, !fireHeld && (!weaponInHand || !left), ref leftGrabUntil);
             var rightPoint = PickupHand(false, vr, !fireHeld && (!weaponInHand || left), ref rightGrabUntil);

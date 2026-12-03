@@ -39,14 +39,14 @@ namespace DeadlyJenga.CandyPlayers
             if (practice == null) return;
             if (!practice.target || !(Services.Session is ILobbyControls) || Services.Session.Player != motor || !motor.Alive)
             { End(); return; }
-            if (!PistolEquipped || Rounds >= 3 || motor.InputSuspended || Services.Session.MenuOpen) return;
+            if (!PistolEquipped) return;
             bool gesture = motor.IsVR && avatar.tracking && !HybridXRInput.ControllerTracked(!left) &&
                 (left ? avatar.tracking.RightPinching : avatar.tracking.LeftPinching);
             bool reloadHeld = HybridXRInput.PrimaryHeld(HybridXRInput.SingleController ? left : !left) || gesture;
             bool reload = motor.IsVR ? reloadHeld && !practice.pinch :
                 Keyboard.current?.rKey.wasPressedThisFrame == true || DesktopGamepad.InteractPressed;
             practice.pinch = reloadHeld;
-            if (reload) { practice.state.rounds = 3; practice.reloads++; }
+            if (reload && Rounds < 3 && !motor.InputSuspended && !Services.Session.MenuOpen) { practice.state.rounds = 3; practice.reloads++; }
         }
 
         sealed class Practice : IEquipmentRuntime
