@@ -20,16 +20,16 @@ namespace DeadlyJenga.CandyArt.Marina
         // The style stage (wardrobe) stands on the cinema's right side, where the podium was; its vanity backs onto the right edge.
         static readonly Quaternion StyleStageTurn = Quaternion.Euler(0, 90, 0);
         static readonly Quaternion FameTurn = Quaternion.identity;
-        public static readonly Vector3 Wardrobe = new(5.12f, CinemaFloor + .22f, .7f);
+        public static readonly Vector3 Wardrobe = new(5.85f, CinemaFloor + .12f, 1.6f);
         public static readonly Vector3 PlayScreen=new(0,3.85f,11.1f);
         public static readonly Vector3 CodeKeyboard = new(-4.87f, 2.84f, 10.30f);
         public static readonly Quaternion CodeKeyboardFacing = Quaternion.Euler(61, 0, 0);
         // The wardrobe controls are a tablet on a stand, just off the stage to the player's left, tilted up.
-        public static readonly Vector3 StyleScreen = new Vector3(Wardrobe.x, CinemaFloor, Wardrobe.z) + StyleStageTurn * new Vector3(-1.85f, 1.2f, .3f);
+        public static readonly Vector3 StyleScreen = new Vector3(Wardrobe.x, CinemaFloor, Wardrobe.z) + StyleStageTurn * new Vector3(-.78f, 1.10f, .32f);
         public static readonly Quaternion StyleScreenFacing = StyleStageTurn;
         public static readonly Quaternion StyleTabletFacing = StyleStageTurn * Quaternion.Euler(0, -81, 0) * Quaternion.Euler(28, 0, 0);
-        public static readonly Vector3 StyleMirror = Wardrobe + StyleStageTurn * new Vector3(0, 1.85f, 1.88f);
-        public static readonly Quaternion StyleMirrorFacing = StyleStageTurn;
+        public static readonly Vector3 StyleMirror = new Vector3(7.15f, CinemaFloor + 1.12f, Wardrobe.z);
+        public static readonly Quaternion StyleMirrorFacing = StyleStageTurn * Quaternion.Euler(7, 0, 0);
         // The compact recent-match board sits behind the winners' steps.
         // The last-match board hangs where the cinema sign was, readable from the plaza and from inside.
         public static readonly Vector3 FameBoard = new(0, 6.2f, CinemaFront - .25f);

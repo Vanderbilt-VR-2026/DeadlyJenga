@@ -35,6 +35,21 @@ namespace DeadlyJenga.CandyArt.Marina
             Debug.Log($"[Marina] Blender canopy: {canopyTriangles} triangles, bounds {canopy.bounds}");
         }
 
+        // Land the shop-side hem on the first barrel-roof panels. Only this half of
+        // the cloth contracts in depth, so both end ribs finish inside the gable trim.
+        internal static Vector3 FitCanopyToShop(Vector3 p)
+        {
+            float t = Mathf.SmoothStep(0,1,Mathf.Clamp01(p.x/8.55f));
+            float endZ = Mathf.Lerp(-2.23f,10.43f,Mathf.InverseLerp(-3.2f,12.9f,p.z));
+            const float halfWidth = 6.45f, rise = 1.7f;
+            const float radius = (halfWidth*halfWidth + rise*rise)/(2*rise);
+            float offset = endZ-ShopDoorZ;
+            float roofY = CinemaFloor + ShopWall + .1f + rise - radius +
+                Mathf.Sqrt(radius*radius-offset*offset) + .08f;
+            float depth = Mathf.Clamp((p.z-4.85f)/8.05f,-1,1);
+            return p + new Vector3(-.58f,roofY-(5.95f-.12f*depth*depth),endZ-p.z)*t;
+        }
+
         static Mesh ReadMesh(byte[] bytes,string name)
         {
             using var reader=new BinaryReader(new MemoryStream(bytes));
@@ -49,6 +64,16 @@ namespace DeadlyJenga.CandyArt.Marina
                 normals[i]=new Vector3(reader.ReadSingle(),reader.ReadSingle(),reader.ReadSingle());
                 uv[i]=new Vector2(reader.ReadSingle(),reader.ReadSingle());
                 kind[i]=new Vector2(reader.ReadSingle(),0);
+            }
+            for (int i=0;i<vertexCount;i++)
+            {
+                var p=positions[i];
+                if (p.x<=0) continue;
+                var n=normals[i];
+                var dx=(FitCanopyToShop(p+Vector3.right*.01f)-FitCanopyToShop(p-Vector3.right*.01f))*50;
+                var dz=(FitCanopyToShop(p+Vector3.forward*.01f)-FitCanopyToShop(p-Vector3.forward*.01f))*50;
+                normals[i]=(Vector3.Cross(Vector3.up,dz)*n.x + Vector3.Cross(dz,dx)*n.y + Vector3.Cross(dx,Vector3.up)*n.z).normalized;
+                positions[i]=FitCanopyToShop(p);
             }
             var indices=new int[indexCount];
             for(int i=0;i<indexCount;i++)indices[i]=reader.ReadInt32();

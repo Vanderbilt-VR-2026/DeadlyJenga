@@ -26,13 +26,15 @@ namespace DeadlyJenga.DevTools.Editor
         [MenuItem("Tools/Deadly Jenga/Lobby/Capture Marina Blender art")]
         public static void Run() => StartCapture(false);
         public static void RunShop() => StartCapture(true);
+        public static void RunExhibit() => StartCapture(true,exhibit:true);
         public static void RunTrainingCourse() => StartCapture(false,true);
 
         public static void RunShore() => StartCapture(false,shore:true);
 
-        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false)
+        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false,bool exhibit=false)
         {
             SessionState.SetBool(Key+"Shore",shore);
+            SessionState.SetBool(Key+"Exhibit",exhibit);
             Directory.CreateDirectory(Output);
             SessionState.SetBool(Key+"ShopOnly",shopOnly);
             SessionState.SetBool(Key+"CourseOnly",courseOnly);
@@ -63,6 +65,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(prior<0)PlayerPrefs.DeleteKey(IslandLobby.LegacyLobbyPreference);else PlayerPrefs.SetInt(IslandLobby.LegacyLobbyPreference,prior);
                 int expected=SessionState.GetBool(Key+"ShopOnly",false)?3:10;
                 if(SessionState.GetBool(Key+"CourseOnly",false)) expected=2;
+                if(SessionState.GetBool(Key+"Exhibit",false)) expected=6;
                 if(SessionState.GetBool(Key+"Shore",false)) expected=5;
                 Check(SessionState.GetInt(Key+"Shots",0)==expected, $"Completed all {expected} requested views");
                 int exitCode=failed?2:0;
@@ -219,6 +222,12 @@ namespace DeadlyJenga.DevTools.Editor
             ShopView(new Vector3(2.35f,3.51f,6.1f), new Vector3(7.95f,4.16f,3.8f),20,"studio-storefront.png");
             ShopView(new Vector3(8.35f,3.46f,4.1f), new Vector3(15.35f,3.11f,4.1f),16,"studio-interior.png");
             ShopView(new Vector3(12.75f,3.46f,3.7f), new Vector3(16.75f,3.06f,4.1f),18,"studio-checkout.png");
+            if (SessionState.GetBool(Key+"Exhibit",false))
+            {
+                ShopView(new Vector3(-4,10,-9),new Vector3(7.9f,6.9f,4.2f),23,"exhibit-roof.png");
+                ShopView(new Vector3(2.55f,3.45f,3.75f),new Vector3(7.25f,3.05f,2.6f),19,"exhibit-mirror.png");
+                ShopView(new Vector3(12.3f,3.46f,5.1f),new Vector3(12.8f,3.0f,10.1f),19,"exhibit-vault.png");
+            }
             if (!shopOnly)
                 Capture(m.TransformPoint(new Vector3(-15,3.1f,14)),m.TransformPoint(new Vector3(-17.5f,5,20.5f)),60,"studio-palms.png");
             var controller = motor ? motor.GetComponent<CharacterController>() : null;

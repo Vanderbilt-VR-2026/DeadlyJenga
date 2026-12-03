@@ -28,6 +28,11 @@ def unity(p):
 
 for group in groups:
     for obj in bpy.data.collections[group].objects:
+        if group == "Figures (game avatars)":
+            # The imported dinosaur, gargoyle and werewolf in the vault overlap the moving suit pods.
+            center = obj.matrix_world @ (sum((Vector(v) for v in obj.bound_box), Vector()) / 8)
+            if 10.5 < -center.x < 15.6 and -center.y > 8.3:
+                continue
         if obj.hide_render:
             continue
         if obj.type == "LIGHT":

@@ -90,25 +90,27 @@ namespace DeadlyJenga.CandyArt.Marina
             Vector3 At(float x, float y, float z) => new Vector3(Wardrobe.x, CinemaFloor, Wardrobe.z) + turn * new Vector3(x, y, z);
 
             // Raised runway disk with a glowing rim; the wardrobe places the player on it.
-            mesh.Disk(At(0, 0, 0), 1.35f, .2f, F.Stone, true, 48);
-            mesh.ArcSlab(At(0, 0, 0), Vector2.one * 1.35f, Vector2.one * 1.47f, .05f, 0, 360, F.Glow, false, 48);
-            mesh.ArcSlab(At(0, .2f, 0), Vector2.one * 1.12f, Vector2.one * 1.2f, .008f, 0, 360, F.Brass, false, 48);
+            mesh.Disk(At(0, 0, 0), .79f, .10f, F.Stone, true, 48);
+            mesh.ArcSlab(At(0, 0, 0), Vector2.one * .79f, Vector2.one * .84f, .04f, 0, 360, F.Glow, false, 48);
+            mesh.ArcSlab(At(0, .10f, 0), Vector2.one * .68f, Vector2.one * .71f, .008f, 0, 360, F.Brass, false, 48);
 
-            // Free-standing oval mirror on a wooden base, with a wooden back so it reads from behind too.
-            mesh.Box(At(0, .12f, 2.3f), new Vector3(4.1f, .24f, .62f), F.DarkWood, .08f, true, turn);
-            mesh.Ellipsoid(At(0, 2.07f, 2.06f), new Vector3(1.38f, 1.9f, .04f), F.Wood, turn, 9, 32);
-            var ring = new List<Vector3>();
-            for (int i = 0; i <= 64; i++)
+            Vector3 Mirror(float x,float y,float z) => StyleMirror + StyleMirrorFacing * new Vector3(x,y,z);
+            mesh.Ellipsoid(Mirror(0,0,.045f),new Vector3(.48f,.99f,.035f),F.DarkWood,StyleMirrorFacing,12,40);
+            var bezel = new List<Vector3>();
+            for (int i=0; i<=64; i++)
             {
-                float a = i * Mathf.PI / 32;
-                ring.Add(At(Mathf.Cos(a) * 1.38f, 2.07f + Mathf.Sin(a) * 1.9f, 2.0f));
+                float angle=i*Mathf.PI/32;
+                bezel.Add(Mirror(.47f*Mathf.Cos(angle),.98f*Mathf.Sin(angle),.002f));
             }
-            mesh.Tube(ring, .14f, F.Wood, 10);
-            mesh.Tube(ring, .065f, F.Glow, 10);
-            for (int i = 0; i < 20; i++)
+            mesh.Tube(bezel,.035f,F.Brass,10);
+            foreach (float side in new[] {-1f,1f})
             {
-                float a = i * Mathf.PI / 10;
-                mesh.Ellipsoid(At(Mathf.Cos(a) * 1.4f, 2.07f + Mathf.Sin(a) * 1.91f, 1.86f), Vector3.one * .06f, F.Glow, rings: 5, sides: 8);
+                var hinge = Mirror(side*.26f,.18f,.08f);
+                var heel = new Vector3(StyleMirror.x+.48f,CinemaFloor+.025f,StyleMirror.z+side*.29f);
+                var toe = new Vector3(StyleMirror.x-.14f,CinemaFloor+.025f,heel.z);
+                mesh.Beam(hinge,heel,.025f,F.Brass,true);
+                mesh.Beam(Mirror(side*.25f,-.78f,.035f),toe,.028f,F.DarkWood,true);
+                mesh.Beam(heel,toe,.016f,F.Brass);
             }
 
             // Keep the cabinet and clothing rack on opposite sides of the mirror.

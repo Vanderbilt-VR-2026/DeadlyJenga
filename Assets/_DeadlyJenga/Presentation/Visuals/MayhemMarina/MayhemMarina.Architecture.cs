@@ -245,8 +245,15 @@ namespace DeadlyJenga.CandyArt.Marina
                 float x=side*7.4f;
                 float z=CinemaFront+.45f;
                 mesh.Box(new Vector3(x,CinemaFloor+.17f,z),new Vector3(.78f,.34f,.78f),F.Stone,.08f,true);
-                mesh.Beam(new Vector3(x,CinemaFloor+.22f,z),new Vector3(x,6.72f,z),.18f,F.Wood,true);
-                mesh.Beam(new Vector3(x,5.08f,z),new Vector3(side*6.55f,7.0f,z),.13f,F.Wood);
+                var cap = new Vector3(x,6.72f,z);
+                var brace = new Vector3(side*6.55f,7.0f,z);
+                if (studio != null && side > 0)
+                {
+                    cap = FitCanopyToShop(cap);
+                    brace = FitCanopyToShop(brace);
+                }
+                mesh.Beam(new Vector3(x,CinemaFloor+.22f,z),cap,.18f,F.Wood,true);
+                mesh.Beam(new Vector3(x,5.08f,z),brace,.13f,F.Wood);
                 Lantern(new Vector3(x,4.4f,z-.35f),.16f);
             }
             BuildBeachCinema();

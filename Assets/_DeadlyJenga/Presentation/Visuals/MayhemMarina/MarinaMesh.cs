@@ -244,7 +244,11 @@ namespace DeadlyJenga.CandyArt.Marina
         {
             bool net=finish==MarinaFinish.NetCloth;
             var b=Get(finish);const int nx=40,nz=12;int start=b.vertices.Count;
-            Vector3 P(float x,float z)=>center+new Vector3(x*width*.5f,rise*Mathf.Pow(Mathf.Max(0,1-x*x),.62f)-.12f*z*z,z*depth*.5f);
+            Vector3 P(float x,float z)
+            {
+                var point=center+new Vector3(x*width*.5f,rise*Mathf.Pow(Mathf.Max(0,1-x*x),.62f)-.12f*z*z,z*depth*.5f);
+                return net && MayhemMarina.UseBlenderArt ? MayhemMarina.FitCanopyToShop(point) : point;
+            }
             for(int iz=0;iz<=nz;iz++)for(int ix=0;ix<=nx;ix++)
             {
                 float x=ix*2f/nx-1,z=iz*2f/nz-1;var p=P(x,z);
