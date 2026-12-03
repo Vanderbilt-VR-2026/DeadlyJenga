@@ -259,6 +259,9 @@ namespace DeadlyJenga.CastleBots
             return Population.DisasterCorridorCost(from,to,Motor.StandingHeight) <= Mathf.Max(1, current + .15f);
         }
 
+        static bool DeepFireDrop(Vector3 feet,CastleBotLanding landing) =>
+            landing.route==CastleBotRoute.Drop && feet.y-landing.Point.y>=3;
+
         void UpdateDisasterResponse()
         {
             if (!Motor.Grounded || Motor.Climbing || Motor.Vaulting)
@@ -268,8 +271,14 @@ namespace DeadlyJenga.CastleBots
             }
             Vector3 feet = transform.position;
             float exposure = Population.DisasterCost(feet,Motor.StandingHeight);
-            bool blockFire = !BotHazardRisk.HasWaveRisk && BotHazardRisk.InBlockFire(feet,Motor.StandingHeight);
-            if (BotHazardRisk.HasWaveRisk) exposure = Mathf.Max(exposure, BotHazardRisk.WaveSupportRisk(Motor.StandingBody));
+            bool waveRisk=BotHazardRisk.HasWaveRisk;
+            bool blockFire = !waveRisk && BotHazardRisk.InBlockFire(feet,Motor.StandingHeight);
+            if (waveRisk)
+            {
+                deferredFireDrop=default;
+                deferredFireDropUntil=0;
+                exposure=Mathf.Max(exposure,BotHazardRisk.WaveSupportRisk(Motor.StandingBody));
+            }
             else if (blockFire) fireRetreat=true;
             else if (fireRetreat && exposure<1) exposure=NearbyFireExposure(feet);
             if (exposure < 1)
@@ -395,6 +404,8 @@ namespace DeadlyJenga.CastleBots
                 if (!hasGoal) FindDisasterLanding(feet, exposure, owner, population);
                 if (deferredFireDrop.surface)
                 {
+                    // The scan can select an earlier edge before discovering why the drop should wait.
+                    if (hasGoal && DeepFireDrop(feet,goal)) hasGoal=followingIntermediate=false;
                     if (!hasGoal && (Time.time<deferredFireDropUntil || !BotPlanningBudget.TryEdge(owner,population))) return;
                     ResolveDeferredFireDrop(feet,exposure);
                 }
@@ -641,9 +652,8 @@ namespace DeadlyJenga.CastleBots
 
         bool DeferFireDrop(Vector3 feet,CastleBotLanding landing)
         {
-            if (!fireRetreat || BotHazardRisk.HasWaveRisk || landing.route!=CastleBotRoute.Drop) return false;
+            if (!fireRetreat || BotHazardRisk.HasWaveRisk || !DeepFireDrop(feet,landing)) return false;
             var point=landing.Point;
-            if (feet.y-point.y<3) return false;
 
             // Another deep drop cannot replace the pending fallback as a closer-height escape.
             if (deferredFireDrop.surface) return true;
