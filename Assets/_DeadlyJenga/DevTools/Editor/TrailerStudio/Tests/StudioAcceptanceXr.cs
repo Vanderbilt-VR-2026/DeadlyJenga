@@ -19,12 +19,13 @@ namespace DeadlyJenga.DevTools.Editor.TrailerStudio
     {
         // The emulated devices: the same Input System device types as the game's PC-simulated XR (PcSimulatedVR),
         // but posed by the test instead of the keyboard and mouse. Poses are in tracking space, like a real headset's.
-        static class XrDevices
+        internal static class XrDevices
         {
             public static Pose head = new Pose(Vector3.zero, Quaternion.identity);
             public static Pose left = new Pose(new Vector3(-.2f, -.35f, .4f), Quaternion.identity);
             public static Pose right = new Pose(new Vector3(.2f, -.35f, .4f), Quaternion.identity);
             public static Vector2 rightStick;
+            public static bool rightTrigger;
             public static bool headTracked = true;   // false = the headset reports "not tracked" (taken off, lost tracking)
             public static string Layouts = "";
 
@@ -79,6 +80,7 @@ namespace DeadlyJenga.DevTools.Editor.TrailerStudio
             {
                 if (!on) return;
                 on = false;
+                rightTrigger = false;
                 InputSystem.onBeforeUpdate -= Feed;
                 InputSystem.onAfterUpdate -= Watch;
                 foreach (var device in new[] { hmd, leftDevice, rightDevice })
@@ -108,6 +110,7 @@ namespace DeadlyJenga.DevTools.Editor.TrailerStudio
                     Set(device, e, "isTracked", tracked ? 1f : 0f);
                     Set(device, e, "trackingState", tracked ? 3 : 0);
                     if (!isHead) Set(device, e, "primary2DAxis", stick);
+                    if (device == rightDevice) Set(device, e, "triggerPressed", rightTrigger ? 1f : 0f);
                     InputSystem.QueueEvent(e);
                 }
             }

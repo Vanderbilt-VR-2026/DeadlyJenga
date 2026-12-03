@@ -16,7 +16,7 @@ namespace DeadlyJenga.DevTools.Editor
     // Real Lobby.unity Play Mode pictures of the Blender canopy, from the same cameras as the
     // Blender renders (11 under, 12 arrival, 13 aerial), plus the old net canopy for comparison.
     [InitializeOnLoad]
-    public static class MarinaBlenderArtCapture
+    public static partial class MarinaBlenderArtCapture
     {
         const string Key="MarinaBlenderArtCapture";
         static string Output=>Path.GetFullPath("Logs/MarinaBlenderArt");
@@ -39,8 +39,9 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunShore() => StartCapture(false,shore:true);
 
-        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false,bool exhibit=false,bool beachLife=false,bool residents=false,bool performers=false,bool exportPhysical=false,bool resort=false)
+        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false,bool exhibit=false,bool beachLife=false,bool residents=false,bool performers=false,bool exportPhysical=false,bool resort=false,bool xrTour=false)
         {
+            SessionState.SetBool(Key+"XrTour",xrTour); if(xrTour) TourPreferences(true);
             SessionState.SetBool(Key+"Resort",resort);
             SessionState.SetBool(Key+"ExportPhysical",exportPhysical);
             SessionState.SetBool(Key+"Performers",performers);
@@ -54,6 +55,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetInt(Key+"Shots",0);
             SessionState.SetBool(Key+"Failed",false);
             File.WriteAllText(Path.Combine(Output,"report.txt"),"Marina studio shop, local plants, canopy and wardrobe, real Lobby.unity Play Mode, desktop only. No headset or network claim.\n");
+            if(xrTour) File.WriteAllText(Path.Combine(Output,"report.txt"),"Real Lobby, simulated headset and two controllers.\n");
             SessionState.SetInt(Key+"Legacy",PlayerPrefs.GetInt(IslandLobby.LegacyLobbyPreference,-1));
             PlayerPrefs.DeleteKey(IslandLobby.LegacyLobbyPreference);
             SessionState.SetBool(Key,true);
@@ -85,6 +87,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(SessionState.GetBool(Key+"Performers",false)) expected=4;
                 if(SessionState.GetBool(Key+"Resort",false)) expected=SessionState.GetBool(Key+"Performers",false) ? 22 : 6;
                 if(SessionState.GetBool(Key+"ExportPhysical",false)) expected=0;
+                if(SessionState.GetBool(Key+"XrTour",false)) { expected=32; TourPreferences(false); }
                 Check(SessionState.GetInt(Key+"Shots",0)==expected, $"Completed all {expected} requested views");
                 int exitCode=failed?2:0;
                 Log("COMPLETE "+(failed?"FAIL":"PASS"));
@@ -102,7 +105,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator Guard()
         {
-            var run=Shots();
+            var run=SessionState.GetBool(Key+"XrTour",false) ? XrTour() : Shots();
             while(true)
             {
                 bool next;
