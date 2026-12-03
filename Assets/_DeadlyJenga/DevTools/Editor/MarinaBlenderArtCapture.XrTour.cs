@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Linq;
+using DeadlyJenga.CandyPlayers;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using UnityEditor;
@@ -25,6 +26,59 @@ namespace DeadlyJenga.DevTools.Editor
                 if(value<0) PlayerPrefs.DeleteKey(key); else PlayerPrefs.SetInt(key,value);
             }
             if(!prepare) PlayerPrefs.Save();
+        }
+
+        static void SetSimGrip(bool left,bool held)
+        {
+            if(left) SimRig.leftGrip=held;
+            else SimRig.rightGrip=held;
+        }
+
+        static void PosePalm(CandyTrackingSource tracking,bool left,Vector3 world)
+        {
+            Vector3 offset=tracking.style ? tracking.style.controllerPalmOffset : Vector3.zero;
+            var pose=new Pose(tracking.trackingOrigin.InverseTransformPoint(world)-offset,Quaternion.identity);
+            if(left) SimRig.left=pose;
+            else SimRig.right=pose;
+        }
+
+        static Vector3 CratePalm(Transform crate,Vector3 feet)
+        {
+            Vector3 palm=crate.InverseTransformPoint(feet+Vector3.up*.9f);
+            bool faceX=Mathf.Abs(palm.x)>Mathf.Abs(palm.z);
+            palm.x=faceX ? Mathf.Sign(palm.x)*.5f : Mathf.Clamp(palm.x,-.49f,.49f);
+            palm.z=faceX ? Mathf.Clamp(palm.z,-.49f,.49f) : Mathf.Sign(palm.z)*.5f;
+            palm.y=Mathf.Clamp(palm.y,-.49f,.49f);
+            return crate.TransformPoint(palm);
+        }
+
+        static IEnumerator GripPull(CandyTrackingSource tracking,bool left,Vector3 palm,Vector3 displacement)
+        {
+            PosePalm(tracking,left,palm);
+            yield return null;
+            SetSimGrip(left,true);
+            yield return null;
+            yield return null;
+            SetSimGrip(!left,false);
+            PosePalm(tracking,left,palm-displacement);
+            yield return null;
+            yield return null;
+        }
+
+        static Vector3[] BurnoutRoute(Transform crate,Vector3 feet,float margin)
+        {
+            float x=crate.lossyScale.x*.5f;
+            float z=crate.lossyScale.z*.5f;
+            float diagonal=margin*.707107f;
+            var offsets=new Vector2[] {
+                new Vector2(x,-z-margin),new Vector2(x+diagonal,-z-diagonal),new Vector2(x+margin,-z),
+                new Vector2(x+margin,z),new Vector2(x+diagonal,z+diagonal),new Vector2(x,z+margin),
+                new Vector2(-x,z+margin),new Vector2(-x-diagonal,z+diagonal),new Vector2(-x-margin,z),
+                new Vector2(-x-margin,-z),new Vector2(-x-diagonal,-z-diagonal),new Vector2(-x,-z-margin),
+                new Vector2(.4f,-z-margin)
+            };
+            Vector3 center=new Vector3(crate.position.x,feet.y,crate.position.z);
+            return offsets.Select(point=>center+crate.right*point.x+crate.forward*point.y).ToArray();
         }
 
         static void CaptureEye(Camera view, Canvas card, string name)
@@ -83,6 +137,8 @@ namespace DeadlyJenga.DevTools.Editor
         static IEnumerator XrTour()
         {
             var savedHead=SimRig.head;
+            var savedLeft=SimRig.left;
+            var savedRight=SimRig.right;
             SimRig.head=new Pose(new Vector3(0,1.45f,0),Quaternion.identity);
             SimRig.Start();
             try
@@ -210,6 +266,30 @@ namespace DeadlyJenga.DevTools.Editor
                             "Local 3D pin marks the "+titles[step]+" crate");
                         Vector3 toward=Vector3.ProjectOnPlane(goal.position-motor.FootPosition,Vector3.up).normalized;
                         motor.transform.rotation=Quaternion.LookRotation(toward);
+                        if(step==2)
+                        {
+                            var tracker=motor.GetComponent<CandyTrackingSource>();
+                            Check(tracker&&tracker.trackingOrigin,"Tracked-grip lesson has a live tracking origin");
+                            for(int i=0;i<150&&Showing(titles[step]);i++)
+                            {
+                                Vector3 feet=motor.FootPosition;
+                                Vector3 palm=CratePalm(goal,feet);
+                                Vector3 approach=Vector3.ProjectOnPlane(palm-feet,Vector3.up);
+                                if(!motor.Climbing && approach.magnitude>motor.Capsule.radius+.13f)
+                                {
+                                    Drive(Vector2.up,false);
+                                    yield return null;
+                                    continue;
+                                }
+                                Drive(Vector2.zero,false);
+                                yield return GripPull(tracker,i%2==0,palm,Vector3.up*.32f);
+                            }
+                            SetSimGrip(true,false);
+                            SetSimGrip(false,false);
+                            Check(!Showing(titles[step]),"Climb completed through tracked grips at "+motor.FootPosition);
+                            yield return Wait(.82f);
+                            continue;
+                        }
                         float airborne=0;
                         bool jumped=false, secondPress=false;
                         for(int i=0;i<550 && Showing(titles[step]);i++)
@@ -222,7 +302,7 @@ namespace DeadlyJenga.DevTools.Editor
                             bool vault=step==1 && !secondPress && airborne>.06f && motor.TryFindLedge(out _,out _);
                             if(vault) secondPress=true;
                             bool atTop=local.y>=.48f && Mathf.Abs(local.x)<.46f && Mathf.Abs(local.z)<.46f;
-                            Drive(atTop?Vector2.zero:Vector2.up,launch || vault || step==2 && !atTop);
+                            Drive(atTop?Vector2.zero:Vector2.up,launch || vault);
                             yield return null;
                         }
                         Drive(Vector2.zero,false);
@@ -232,8 +312,7 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(Showing("Grip burnout") && PlayerPrefs.GetInt(Seen)!=1,"Climb leads to grip burnout");
                     Frame("05-burnout");
                     var purple=targets[2];
-                    // The jump off the summit is optional. Stage an airborne side approach like the
-                    // motor fixture; the actual XR primary button must acquire and retain the grip.
+                    // Stage the optional dismount. The lap itself uses alternating tracked grip input.
                     deadline=Time.realtimeSinceStartup+20;
                     while(motor.Stamina<.99f && Time.realtimeSinceStartup<deadline) yield return null;
                     Vector3 entry=purple.TransformPoint(new Vector3(0,.16f,-.5f))
@@ -241,8 +320,12 @@ namespace DeadlyJenga.DevTools.Editor
                     motor.Teleport(entry,Quaternion.LookRotation(purple.forward));
                     Drive(Vector2.zero,false);
                     yield return null;
+                    var tracking=motor.GetComponent<CandyTrackingSource>();
+                    Check(tracking&&tracking.trackingOrigin,"Burnout uses the active tracked hands");
+                    var route=BurnoutRoute(purple,motor.FootPosition,motor.Capsule.radius+.09f);
                     bool caught=false,completedLap=false;
-                    float lowestGrip=1,until=Time.realtimeSinceStartup+65;
+                    float lowestGrip=1,until=Time.realtimeSinceStartup+35;
+                    int grip=0,waypoint=0;
                     while(Showing("Grip burnout") && Time.realtimeSinceStartup<until)
                     {
                         if(motor.Climbing)
@@ -251,13 +334,17 @@ namespace DeadlyJenga.DevTools.Editor
                             caught=true;
                             completedLap|=Showing("Hold until grip runs out");
                             lowestGrip=Mathf.Min(lowestGrip,motor.Stamina);
-                            Drive(completedLap?Vector2.zero:Vector2.right,true);
                         }
                         else if(caught) break;
-                        else Drive(Vector2.zero,true);
-                        yield return null;
+                        if(completedLap) { yield return null; continue; }
+                        var feet=motor.FootPosition;
+                        while(waypoint<route.Length-1 && Vector3.Distance(feet,route[waypoint])<.12f) waypoint++;
+                        Vector3 pull=Vector3.ClampMagnitude(route[waypoint]-feet,.34f);
+                        yield return GripPull(tracking,grip++%2==0,CratePalm(purple,feet),pull);
                     }
-                    Log($"XR burnout caught={caught} lap={completedLap} minimum grip={lowestGrip:F3} final grip={motor.Stamina:F3} feet={motor.FootPosition} status={motor.ActionStatus}");
+                    Log($"XR burnout caught={caught} lap={completedLap} handoffs={grip} waypoint={waypoint} minimum grip={lowestGrip:F3} final grip={motor.Stamina:F3} feet={motor.FootPosition} status={motor.ActionStatus}");
+                    SetSimGrip(true,false);
+                    SetSimGrip(false,false);
                     Drive(Vector2.zero,false); yield return Wait(.85f);
                     Check(Showing("Open your tablet") && PlayerPrefs.GetInt(Seen)!=1,"Continuous lap and exhaustion lead to tablet lesson");
                     lobby.SetMenu(true);
@@ -268,7 +355,7 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 finally { Drive(Vector2.zero,false); }
             }
-            finally { SimRig.Stop(); SimRig.head=savedHead; }
+            finally { SimRig.Stop(); SimRig.head=savedHead; SimRig.left=savedLeft; SimRig.right=savedRight; }
         }
     }
 }
