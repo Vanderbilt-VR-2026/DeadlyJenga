@@ -276,17 +276,40 @@ namespace DeadlyJenga.DevTools.Editor
             if (SessionState.GetBool(Key+"VipPressure",false))
                 yield return ObserveVipPressure(match);
         }
+        sealed class RoundObservation
+        {
+            readonly float lastSimulatedSecond;
+            float progressAt, progressDeadline;
+
+            public RoundObservation(MatchFrame initial, float grace)
+            {
+                lastSimulatedSecond = Mathf.Max(initial.elapsed, initial.rules.roundSeconds) + grace;
+                progressAt = initial.elapsed;
+                progressDeadline = Time.realtimeSinceStartup + grace;
+            }
+
+            public bool Advancing(float elapsed)
+            {
+                if (elapsed >= progressAt + 1)
+                {
+                    progressAt = elapsed;
+                    progressDeadline = Time.realtimeSinceStartup + 75;
+                }
+                return elapsed <= lastSimulatedSecond && Time.realtimeSinceStartup <= progressDeadline;
+            }
+        }
+
         static IEnumerator ObserveLanternScore(CastlePlaySession match)
         {
             using var log = new StreamWriter(ProjectPath.Report("LanternQuickPlay.csv"));
             log.WriteLine("sim,actor,alive,feetX,feetY,feetZ,lanternX,lanternY,lanternZ,distance,goal,assignment,routeFailures,carrier,points");
             var frame = match.Modes.Frame;
             float nextSample = frame.elapsed;
-            float deadline = Time.realtimeSinceStartup + frame.rules.roundSeconds + 90;
-            while (match && Time.realtimeSinceStartup < deadline)
+            var observation = new RoundObservation(frame, 90);
+            while (match)
             {
                 frame = match.Modes.Frame;
-                if (frame.phase != RoundPhase.Playing) break;
+                if (frame.phase != RoundPhase.Playing || !observation.Advancing(frame.elapsed)) break;
                 if (frame.elapsed < nextSample || frame.lantern == null) { yield return null; continue; }
                 nextSample = frame.elapsed + .5f;
                 var light = frame.lantern;
@@ -627,11 +650,11 @@ namespace DeadlyJenga.DevTools.Editor
             using var trace=new StreamWriter(detail,false);
             trace.WriteLine(header);
             var initial=runtime.Frame;
-            float deadline=Time.realtimeSinceStartup+initial.rules.roundSeconds+75;
+            var observation = new RoundObservation(initial, 75);
             float nextSample=initial.elapsed;
             MatchFrame frame=initial;
             string winner="";
-            while (Time.realtimeSinceStartup<deadline && match)
+            while (match)
             {
                 frame=runtime.Frame;
                 if (frame.phase is RoundPhase.Victory or RoundPhase.Results)
@@ -639,6 +662,7 @@ namespace DeadlyJenga.DevTools.Editor
                     winner=$"winnerTeam={frame.winnerTeam} winner={frame.winner}";
                     break;
                 }
+                if (!observation.Advancing(frame.elapsed)) break;
                 if (frame.phase!=RoundPhase.Playing || frame.elapsed<nextSample)
                 {
                     yield return null;
