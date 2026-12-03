@@ -36,7 +36,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             public string id, mapId, evidence, mapRelativeTo, modeId;
             public bool directClimb, isolateTravel, seedAtSpawn, directedDrop, retainOrdinarySpawn, verifyPowerupGrip;
-            public bool flagCarrier = false;
+            public bool requireSinkStances, flagCarrier = false;
             public int seed;
             public Waypoint start;
             public Waypoint[] legs;
@@ -361,6 +361,24 @@ namespace DeadlyJenga.DevTools.Editor
             } }));
         }
 
+        public static void RunPrismaticFoundationShelfBatch()
+        {
+            RequireIdleBatch();
+            var start = Landmark("west foundation", "Fixed Foundation", -13.5417f, 0, -21.875f, 12);
+            var shelf = Landmark("west shelf 239", "CastleLongBlock(Clone) [survivor surface]",
+                -13.5417f, 5.996f, -15.625f, 90);
+            start.exactSupport = shelf.exactSupport = true;
+            start.verticalTolerance = shelf.verticalTolerance = .075f;
+            RunPlan(JsonUtility.ToJson(new Plan { routes = new[] { false, true }.Select(direct => new Route
+            {
+                id = direct ? "prismatic-foundation-shelf-direct" : "prismatic-foundation-shelf-assigned",
+                mapId = "mode-prismatic-citadel", seed = 20261202, seedAtSpawn = true,
+                directClimb = direct, requireSinkStances = true, isolateTravel = true,
+                start = start, legs = new[] { shelf },
+                evidence = "Independent collider survey identified shelf 239 above the west sinking foundation. Compare an assigned route and direct movement input from the same footing."
+            }).ToArray() }));
+        }
+
         public static void RunPowerupIslandGripBatch()
         {
             RequireIdleBatch();
@@ -562,6 +580,8 @@ namespace DeadlyJenga.DevTools.Editor
                 throw new InvalidOperationException("The selected solo catalog map or bot runtime did not initialize.");
             Time.timeScale = 1;
             session.SurvivorBots.AutoFill = false;
+            if (current.requireSinkStances && MatchRuntime.Current.Rules.island != IslandRule.Sink)
+                throw new InvalidOperationException("Expected the stock sinking island rule.");
             if (current.isolateTravel)
             {
                 previousObjectives = BotObjectives.Current;
@@ -619,7 +639,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if (checkCourse ? !HasAncestor(owner, waypoint.supportAncestorPrefix) :
                     !hit.collider.name.EndsWith(waypoint.supportNameEnding, StringComparison.Ordinal))
                     throw new InvalidOperationException($"Independent support probe for {waypoint.region} at {hit.point:F3} hit {HierarchyPath(hit.transform)} owned by {HierarchyPath(owner)}.");
-                if (checkCourse)
+                if (checkCourse || current.requireSinkStances)
                 {
                     var motor = bot.Motor;
                     float radius = motor.Capsule.radius * .96f;
