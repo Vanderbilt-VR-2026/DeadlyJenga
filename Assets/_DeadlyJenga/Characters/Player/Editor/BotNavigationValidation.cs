@@ -40,7 +40,35 @@ namespace DeadlyJenga.CastlePrototype.Editor
         static Vector3 debrisOrigin;
         static bool sawEvasion, clearedPath;
         static Transform relay, staticTarget, replacementRelay, staticStart;
-        static Collider originalRelayCollider;
+        // Observe the finished planner result before the next motor input consumes it.
+        sealed class ChangedRelayDriver : ICastleSurvivorDriver
+        {
+            readonly ICastleSurvivorDriver input;
+            readonly FieldInfo plannerField = typeof(CastleBotBrain).GetField("planner", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new MissingFieldException(nameof(CastleBotBrain), "planner");
+
+            public ChangedRelayDriver(ICastleSurvivorDriver input) => this.input = input;
+
+            public CastleBotCommand ReadCommand(CastleSurvivor motor, float dt)
+            {
+                if (!relayChanged && motor.Grounded && motor.StandingSurface && motor.StandingSurface.transform == staticStart &&
+                    plannerField.GetValue(bot) is CastleBotJourneyPlanner planner && planner.Complete)
+                {
+                    foreach (var landing in planner.Result)
+                    {
+                        if (landing.surface != relay) continue;
+                        report.AppendLine($"Original relay selected before movement at sim={Time.timeAsDouble-movementStageStart:F3}s feet={motor.FootPosition:F3} planned={landing.Point:F3}");
+                        relay.gameObject.SetActive(false);
+                        replacementRelay.gameObject.SetActive(true);
+                        relay = replacementRelay;
+                        relayChanged = true;
+                        Physics.SyncTransforms();
+                        break;
+                    }
+                }
+                return input.ReadCommand(motor, dt);
+            }
+        }
         static bool relayChanged;
         static readonly StringBuilder report=new StringBuilder();
         static BotNavigationValidation()
@@ -468,7 +496,6 @@ namespace DeadlyJenga.CastlePrototype.Editor
             if (SessionState.GetBool(Key+"ChangedRelay",false))
             {
                 staticStart = start;
-                originalRelayCollider = relay.GetComponent<Collider>();
                 Vector3 otherSide = relay.position + Vector3.up * .25f;
                 otherSide.z = -otherSide.z;
                 replacementRelay = StaticPlatform("Replacement relay", otherSide, nominalJump * .42f);
@@ -504,26 +531,13 @@ namespace DeadlyJenga.CastlePrototype.Editor
             if (direct || world.blocks.Count != 0) failures++;
             // Pin fixture start before gameplay. The motor must make every later transition.
             bot.Motor.Teleport(world.spawnPoint + Vector3.up * .06f, Quaternion.LookRotation(relay.position - start.position));
+            if (replacementRelay) bot.Motor.InputDriver = new ChangedRelayDriver(bot.Motor.InputDriver);
             bot.SetJourneyDestination(goal, 35);
             StartMovementStage();
         }
         static void TickStaticCourse()
         {
             var support = bot.Motor.StandingSurface;
-            if (replacementRelay && !relayChanged && bot.Motor.Grounded && support && support.transform == staticStart)
-            {
-                // Change the layout only after the real planner selects this landing and before the bot leaves the start.
-                Vector3 planned = bot.Goal;
-                if ((originalRelayCollider.ClosestPoint(planned) - planned).sqrMagnitude <= .01f)
-                {
-                    report.AppendLine($"Original relay selected at sim={Time.timeAsDouble-movementStageStart:F3}s feet={bot.transform.position} planned={planned}");
-                    relay.gameObject.SetActive(false);
-                    replacementRelay.gameObject.SetActive(true);
-                    relay = replacementRelay;
-                    relayChanged = true;
-                    Physics.SyncTransforms();
-                }
-            }
             if ((!replacementRelay || relayChanged) && bot.Motor.Grounded && support && support.transform == relay) touchedRelay = true;
             bool reached = bot.Motor.Grounded && support && support.transform == staticTarget;
             if (replacementRelay || SessionState.GetBool(Key+"TransformedLedges",false))
