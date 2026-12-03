@@ -4,6 +4,8 @@ Shader "Candy Tropical/Sand"
     {
         _BaseColor("Warm molded sand",Color)=(.86,.67,.4,1)
         _WaterHeight("Water surface",Float)=.08
+        [NoScaleOffset] _ShoreDetail("Marina sand slope and roughness",2D)="gray"{}
+        [HideInInspector] _ShoreDetailAmount("Marina scan strength",Float)=0
         _Grain("Sand grain",Range(0,1))=.55
         _ScenicStyle("Scenic style",Float)=0
         [HideInInspector] _CoastShadow("Castle shore shadow",2D)="black"{}
@@ -29,9 +31,11 @@ Shader "Candy Tropical/Sand"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "../../../Resources/CandyScenery/CandyCoastCaustics.hlsl"
             TEXTURE2D(_CoastSandGrain);SAMPLER(sampler_CoastSandGrain);
+            TEXTURE2D(_ShoreDetail);SAMPLER(sampler_ShoreDetail);
             TEXTURE2D(_CoastShadow);SAMPLER(sampler_CoastShadow);
             CBUFFER_START(UnityPerMaterial)
             float4 _BaseColor;float _WaterHeight,_Grain,_ScenicStyle,_CatwalksCoast,_CoastShadowReady,_CoastDayWater,_CoastHasGrain;
+            float _ShoreDetailAmount;
             float4x4 _CoastShadowVP;
             CBUFFER_END
             struct Attributes{float4 positionOS:POSITION;float3 normalOS:NORMAL;UNITY_VERTEX_INPUT_INSTANCE_ID};
@@ -68,6 +72,15 @@ Shader "Candy Tropical/Sand"
                 float facing=saturate(i.normal.y);
                 slope*=facing*_Grain*lerp(1.2,.78,wet);
                 float3 n=normalize(i.normal-float3(slope.x,0,slope.y));
+
+                float sheenScale=1;
+                if (_ShoreDetailAmount>.5 && distanceToEye<28)
+                {
+                    float detailFade=(1-smoothstep(8,28,distanceToEye))*facing;
+                    half3 scan=SAMPLE_TEXTURE2D(_ShoreDetail,sampler_ShoreDetail,p*.74).rgb;
+                    n=normalize(n+float3(scan.r*2-1,0,scan.g*2-1)*(.52*detailFade));
+                    sheenScale=lerp(1,1.45-scan.b,detailFade*.55);
+                }
 
                 float2 grains=p*35;
                 float grainFade=(1-smoothstep(4,19,distanceToEye))*
@@ -111,7 +124,7 @@ Shader "Candy Tropical/Sand"
                 float3 view=normalize(_WorldSpaceCameraPos-i.world);
                 float nh=saturate(dot(n,normalize(view+light.direction)));
                 float sheen=pow(nh,10)*.035+pow(nh,36)*wet*.18;
-                color=color*illumination+light.color*sheen*light.shadowAttenuation;
+                color=color*illumination+light.color*sheen*sheenScale*light.shadowAttenuation;
                 if(_CatwalksCoast>.5)
                 {
                     float fade=(1-smoothstep(1.3,5.0,submerged))*(1-smoothstep(33,142,distanceToEye));

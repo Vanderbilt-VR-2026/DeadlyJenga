@@ -26,6 +26,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         [MenuItem("Tools/Deadly Jenga/Lobby/Capture Marina Blender art")]
         public static void Run() => StartCapture(false);
+        public static void RunPhysicalReview() => StartCapture(true,physicalReview:true);
         public static void RunShop() => StartCapture(true);
         public static void RunBeachLife() => StartCapture(true,beachLife:true);
         public static void ExportPhysicalMap() => StartCapture(false,exportPhysical:true);
@@ -40,8 +41,9 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunPaintedIslands() => StartCapture(false,paintedIslands:true);
         public static void RunShore() => StartCapture(false,shore:true);
 
-        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false,bool exhibit=false,bool beachLife=false,bool residents=false,bool performers=false,bool exportPhysical=false,bool resort=false,bool xrTour=false,bool paintedIslands=false)
+        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false,bool exhibit=false,bool beachLife=false,bool residents=false,bool performers=false,bool exportPhysical=false,bool resort=false,bool xrTour=false,bool paintedIslands=false,bool physicalReview=false)
         {
+            SessionState.SetBool(Key+"PhysicalReview",physicalReview);
             SessionState.SetBool(Key+"Islands",paintedIslands);
             SessionState.SetBool(Key+"XrTour",xrTour); if(xrTour) TourPreferences(true);
             SessionState.SetBool(Key+"Resort",resort);
@@ -90,6 +92,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(SessionState.GetBool(Key+"Resort",false)) expected=SessionState.GetBool(Key+"Performers",false) ? 22 : 6;
                 if(SessionState.GetBool(Key+"ExportPhysical",false)) expected=0;
                 if(SessionState.GetBool(Key+"Islands",false)) expected=3;
+                if(SessionState.GetBool(Key+"PhysicalReview",false)) expected=14;
                 if(SessionState.GetBool(Key+"XrTour",false)) { expected=62; TourPreferences(false); }
                 Check(SessionState.GetInt(Key+"Shots",0)==expected, $"Completed all {expected} requested views");
                 int exitCode=failed?2:0;
@@ -403,7 +406,7 @@ namespace DeadlyJenga.DevTools.Editor
             var two=demo.Register("bot",Color.magenta,true,false);
             Check(one.frame.team==-1 && two.frame.team==-1 && one.frame.color!=two.frame.color,
                 "Fresh Demo rules preserve individual colors and assign neither participant a team");
-            Check(visual.Find("Candy island settlements")?.GetComponent<MeshFilter>()?.sharedMesh,
+            Check(visual.Find("Painted candy resort islands")?.GetComponent<MeshFilter>()?.sharedMesh,
                 "Candy resort horizon loaded in Marina");
             var boards=visual.GetComponentsInChildren<TextMesh>().Where(label=>label.text=="COMING SOON").ToArray();
             Check(boards.Length==2 && Vector3.Dot(boards[0].transform.forward,boards[1].transform.forward)<-.85f,
@@ -419,6 +422,42 @@ namespace DeadlyJenga.DevTools.Editor
             ShopView(new Vector3(2.35f,3.51f,6.1f), new Vector3(7.95f,4.16f,3.8f),20,"studio-storefront.png");
             ShopView(new Vector3(8.35f,3.46f,4.1f), new Vector3(15.35f,3.11f,4.1f),16,"studio-interior.png");
             ShopView(new Vector3(12.75f,3.46f,3.7f), new Vector3(16.75f,3.06f,4.1f),18,"studio-checkout.png");
+            if (SessionState.GetBool(Key+"PhysicalReview",false))
+            {
+                Check(shop.GetComponentsInChildren<MeshRenderer>().Count(r=>r.transform.parent==shop)==37,"All 37 direct studio shell and interior mesh batches");
+                var parts=visual.GetComponentsInChildren<MeshFilter>();
+                var finishes=parts.Select(p=>p.GetComponent<Renderer>()?.sharedMaterial).Where(m=>m).Distinct().ToArray();
+                Check(finishes.Count(m=>m.name.EndsWith("Paint") && m.GetTexture("_BaseMap") && m.GetTexture("_BaseMap").name.StartsWith("Physical"))==6,"Six authored chipped pigment swatches");
+                Check(finishes.Any(m=>m.name=="Marina Brass" && m.IsKeywordEnabled("_METALLICSPECGLOSSMAP")),"Baked metal finish on brass");
+                foreach(var name in new[]{"Rock","Sand"})
+                {
+                    var part=parts.SingleOrDefault(f=>f.sharedMesh && f.sharedMesh.name=="Sculpted shore "+name);
+                    Check(part && !part.GetComponent<Collider>() && part.sharedMesh!=collision.sharedMesh,
+                        "Blender "+name+" relief replaces only the render mesh");
+                }
+                foreach(var finish in new[]{"Rock","Stone","Wood","DarkWood","CarvedWood"})
+                {
+                    var mat=parts.Select(f=>f.GetComponent<Renderer>()?.sharedMaterial).FirstOrDefault(x=>x && x.name=="Marina "+finish);
+                    Check(mat && mat.IsKeywordEnabled("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A") && mat.GetTexture("_BumpMap"),
+                        finish+" scan, microrelief and roughness bound");
+                }
+                Check(parts.Any(p=>p.sharedMesh && p.sharedMesh.name=="Sculpted shore Sand" &&
+                    p.GetComponent<Renderer>().sharedMaterial.GetTexture("_ShoreDetail")),"Sand scanned slope and roughness bound");
+                Check(visual.Find("Carving inlay and tool marks")?.childCount==2,"Tiki incisions and shell inlay loaded");
+                Check(visual.Find("Terminal cabinet finishes")?.childCount>0 && visual.Find("Resort stonework and signage")?.childCount==8,
+                    "Cabinet and resort finish batches active");
+                ShopView(new(-24.9f,2.25f,-25.5f),new(-18.6f,1.32f,-25.5f),27,"physical-dock.png");
+                ShopView(new(-28.2f,1.14f,14.2f),new(-17.4f,1.1f,20.3f),30,"physical-strand.png");
+                ShopView(new(-24.8f,1.05f,23.5f),new(-22.1f,1.06f,20.7f),37,"physical-reef.png");
+                ShopView(new(-6.9f,3.18f,-1.9f),new(5.5f,6,7.9f),25,"physical-canopy.png");
+                ShopView(new(-18.2352f,2.3338f,18.4367f),new(-15.2557f,2.1769f,18.7498f),17,"physical-carving.png");
+                ShopView(new(1.45f,3.45f,.9f),new(1.0237f,3.4559f,3.8695f),28,"physical-terminals.png");
+                ShopView(new(1.7f,5.92f,4.1f),new(4.6877f,6.1912f,4.1f),24,"physical-gable.png");
+                ShopView(new(-6.7f,3.7f,-11.5f),new(-9.1161f,2.7518f,-9.9956f),30,"physical-lounge.png");
+                ShopView(new(4,4.8f,-11.6f),new(2.7834f,3.5956f,-9.1364f),32,"physical-showtime.png");
+                ShopView(new(-6,6.2f,0),new(-8.0946f,5.1294f,1.8619f),27,"physical-course.png");
+                ShopView(new(-3.8f,2.5f,-1.35f),new(3.2f,1.95f,3.7f),32,"physical-tile.png");
+            }
             if (SessionState.GetBool(Key+"Residents",false))
             {
                 ShopView(new Vector3(12.4f,3.3f,2.9f),new Vector3(12.1f,3.17f,-1.29f),19,"live-wardrobe-wall.png");

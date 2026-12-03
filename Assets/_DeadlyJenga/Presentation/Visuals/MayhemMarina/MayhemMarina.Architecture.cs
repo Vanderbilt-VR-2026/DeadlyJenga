@@ -252,7 +252,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 var brace = new Vector3(side*6.55f,7.0f,z);
                 mesh.Beam(new Vector3(x,CinemaFloor+.22f,z),cap,.18f,F.Wood,true);
                 mesh.Beam(new Vector3(x,5.08f,z),brace,.13f,F.Wood);
-                Lantern(new Vector3(x,4.4f,z-.35f),.16f);
+                if (!UseBlenderArt) Lantern(new Vector3(x,4.4f,z-.35f),.16f);
             }
             GiftShopSignStand();
             if (!UseBlenderArt)
@@ -261,10 +261,13 @@ namespace DeadlyJenga.CandyArt.Marina
                 WindowMarquee("CLOTHES", ShopDoorZ - 3.55f);
             }
             BuildBeachCinema();
-            Lantern(new Vector3(-3.4f,5.46f,2.6f),.21f);
-            Lantern(new Vector3(3.4f,5.46f,2.6f),.21f);
-            Lantern(new Vector3(-3.8f,5.35f,8.3f),.22f);
-            Lantern(new Vector3(3.8f,5.35f,8.3f),.22f);
+            if (!UseBlenderArt)
+            {
+                Lantern(new Vector3(-3.4f,5.46f,2.6f),.21f);
+                Lantern(new Vector3(3.4f,5.46f,2.6f),.21f);
+                Lantern(new Vector3(-3.8f,5.35f,8.3f),.22f);
+                Lantern(new Vector3(3.8f,5.35f,8.3f),.22f);
+            }
         }
         void WindowMarquee(string word, float z)
         {

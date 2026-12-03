@@ -18,6 +18,7 @@ namespace DeadlyJenga.CandyArt.Marina
             if(!UseBlenderArt)return;
             BuildFinishBatches("Terminal cabinet finishes", "TerminalFinishes", "TerminalCabinets");
             BuildFinishBatches("Resort stonework and signage", "ResortFinishes", "ResortSurfaces");
+            BuildFinishBatches("Carving inlay and tool marks", "CarvingJoineryFinishes", "CarvingJoinery");
             BuildGableGlow();
             var data=Resources.Load<TextAsset>("MayhemMarina/MarinaCanopy");
             var shader=Resources.Load<Shader>("MayhemMarina/MarinaSailcloth");
@@ -37,6 +38,15 @@ namespace DeadlyJenga.CandyArt.Marina
             renderer.shadowCastingMode=ShadowCastingMode.Off;
             extraMeshes.Add(canopy);extraMaterials.Add(material);
             Debug.Log($"[Marina] Blender canopy: {canopyTriangles} triangles, bounds {canopy.bounds}");
+        }
+
+        internal static Mesh LoadShoreRelief(MarinaFinish finish)
+        {
+            var data = Resources.Load<TextAsset>("MayhemMarina/ShoreRelief" + finish);
+            if (!data) return null;
+            using var zip = new GZipStream(new MemoryStream(data.bytes), CompressionMode.Decompress);
+            using var reader = new BinaryReader(zip);
+            return ReadStudioBatch(reader, "Sculpted shore " + finish);
         }
 
         void BuildGableGlow()

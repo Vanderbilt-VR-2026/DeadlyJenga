@@ -1,0 +1,38 @@
+{
+  "materials": [
+    {
+      "name": "Cut timber incisions",
+      "color": [
+        0.065,
+        0.035,
+        0.022
+      ],
+      "alpha": 1,
+      "metal": 0,
+      "rough": 0.67,
+      "strength": 0,
+      "glow": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Shell inlaid chevron",
+      "color": [
+        0.44,
+        0.36,
+        0.23
+      ],
+      "alpha": 1,
+      "metal": 0,
+      "rough": 0.67,
+      "strength": 0,
+      "glow": [
+        0,
+        0,
+        0
+      ]
+    }
+  ]
+}
