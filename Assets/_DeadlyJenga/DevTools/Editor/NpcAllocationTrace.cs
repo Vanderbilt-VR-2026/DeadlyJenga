@@ -48,17 +48,52 @@ namespace DeadlyJenga.DevTools.Editor
             reference.End();
         }
 
-        public void BeginPeakWindow() => firstFrame=ProfilerDriver.lastFrameIndex+1;
+        int lastPeakScan = -1, peakReference = -1;
 
-        public void WritePeak(string path)
+        public System.Collections.IEnumerator MarkPeakWindow()
+        {
+            // The fixture ticks in the editor. Put the reference inside the actual player loop.
+            yield return null;
+            MarkReference();
+        }
+
+        public bool HasPeakWindow(int frameCount)
+        {
+            int newest = ProfilerDriver.lastFrameIndex;
+            if (peakReference < 0 && newest != lastPeakScan)
+            {
+                int oldest = Mathf.Max(ProfilerDriver.firstFrameIndex, 0, newest - 64);
+                if (newest > lastPeakScan) oldest = Mathf.Max(oldest, lastPeakScan + 1);
+                for (int f = newest; f >= oldest; f--)
+                {
+                    using var raw = ProfilerDriver.GetRawFrameDataView(f, 0);
+                    if (raw == null || !raw.valid) continue;
+                    int marker = raw.GetMarkerId(referenceName);
+                    if (marker < 0) continue;
+                    for (int i = 0; i < raw.sampleCount; i++)
+                    {
+                        if (raw.GetSampleMarkerId(i) != marker) continue;
+                        peakReference = f;
+                        break;
+                    }
+                    if (peakReference >= 0) break;
+                }
+                lastPeakScan = newest;
+            }
+            return peakReference >= 0 && newest >= peakReference + frameCount - 1;
+        }
+
+        public void WritePeak(string path, int frameCount)
         {
             Stop();
+            firstFrame = peakReference;
+            lastFrame = peakReference + frameCount - 1;
             int anchor=-1;
             double peak=-1;
             for(int f=Mathf.Max(firstFrame,ProfilerDriver.firstFrameIndex,0);f<=lastFrame;f++)
             {
                 using var tree=ProfilerDriver.GetHierarchyFrameDataView(f,0,HierarchyFrameDataView.ViewModes.MergeSamplesWithTheSameName,HierarchyFrameDataView.columnGcMemory,false);
-                if(tree==null || !tree.valid)continue;
+                if(tree==null || !tree.valid)throw new InvalidOperationException($"Missing native main-thread frame {f} in {label}.");
                 double bytes=tree.GetItemColumnDataAsDouble(tree.GetRootItemID(),HierarchyFrameDataView.columnGcMemory);
                 if(bytes<=peak)continue;
                 peak=bytes;
