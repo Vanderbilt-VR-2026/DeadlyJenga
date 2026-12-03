@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Linq;
+using System.Reflection;
 using DeadlyJenga.CandyPlayers;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
@@ -15,6 +16,7 @@ namespace DeadlyJenga.DevTools.Editor
     {
         const string Seen = "DeadlyJenga.MovementTutorialSeen.VR";
         const string Mode = "DeadlyJenga.PreferredControlMode";
+        static readonly FieldInfo GripDriver = typeof(CastleSurvivor).GetField("drivingGrip", BindingFlags.Instance | BindingFlags.NonPublic);
         public static void RunXrTour() => StartCapture(false,xrTour:true);
 
         static void TourPreferences(bool prepare)
@@ -34,6 +36,15 @@ namespace DeadlyJenga.DevTools.Editor
             else SimRig.rightGrip=held;
         }
 
+        static int ActiveGrip(CastleSurvivor motor) => (int)GripDriver.GetValue(motor);
+
+        static bool NextGripIsLeft(CastleSurvivor motor,int stroke) => ActiveGrip(motor) switch
+        {
+            0 => false,
+            1 => true,
+            _ => stroke%2==0
+        };
+
         static void PosePalm(CandyTrackingSource tracking,bool left,Vector3 world)
         {
             Vector3 offset=tracking.style ? tracking.style.controllerPalmOffset : Vector3.zero;
@@ -52,15 +63,21 @@ namespace DeadlyJenga.DevTools.Editor
             return crate.TransformPoint(palm);
         }
 
-        static IEnumerator GripPull(CandyTrackingSource tracking,bool left,Vector3 palm,Vector3 displacement)
+        static IEnumerator GripPull(CastleSurvivor motor,CandyTrackingSource tracking,bool left,Vector3 palm,Vector3 displacement)
         {
             PosePalm(tracking,left,palm);
             yield return null;
             SetSimGrip(left,true);
-            yield return null;
-            yield return null;
+            int side=left ? 0 : 1;
+            for(int frame=0;frame<4 && ActiveGrip(motor)!=side;frame++) yield return null;
+            if(ActiveGrip(motor)!=side)
+            {
+                SetSimGrip(left,false);
+                yield return null;
+                yield break;
+            }
             SetSimGrip(!left,false);
-            PosePalm(tracking,left,palm-displacement);
+            PosePalm(tracking,left,palm-Vector3.ClampMagnitude(displacement,.38f*motor.playerScale));
             yield return null;
             yield return null;
         }
@@ -293,12 +310,12 @@ namespace DeadlyJenga.DevTools.Editor
                                 Drive(Vector2.zero,false);
                                 float y=Mathf.Clamp(goal.InverseTransformPoint(feet+Vector3.up*.9f).y,-.49f,.49f);
                                 Vector3 palm=goal.TransformPoint(new Vector3(face.x,y,face.z))+outward*.015f;
-                                bool left=pulls%2==0;
-                                yield return GripPull(tracker,left,palm,Vector3.up*.32f);
+                                bool left=NextGripIsLeft(motor,pulls);
+                                yield return GripPull(motor,tracker,left,palm,Vector3.up*.32f);
                                 if(pulls++<3)
                                 {
                                     var observed=tracker.WorldHand(left);
-                                    Log($"Tracked climb stroke {pulls}: input {HybridXRInput.GripHeld(left)} tracked {observed.tracked} palm {observed.position} target {palm} feet {motor.FootPosition} motor {motor.ActionStatus}.");
+                                    Log($"Tracked climb stroke {pulls}: scale {motor.playerScale:F3} driver {ActiveGrip(motor)} input {HybridXRInput.GripHeld(left)} tracked {observed.tracked} palm {observed.position} target {palm} feet {motor.FootPosition} motor {motor.ActionStatus}.");
                                 }
                             }
                             SetSimGrip(true,false);
@@ -358,7 +375,7 @@ namespace DeadlyJenga.DevTools.Editor
                         var feet=motor.FootPosition;
                         while(waypoint<route.Length-1 && Vector3.Distance(feet,route[waypoint])<.12f) waypoint++;
                         Vector3 pull=Vector3.ClampMagnitude(route[waypoint]-feet,.34f);
-                        yield return GripPull(tracking,grip++%2==0,CratePalm(purple,feet),pull);
+                        yield return GripPull(motor,tracking,NextGripIsLeft(motor,grip++),CratePalm(purple,feet),pull);
                     }
                     Log($"XR burnout caught={caught} lap={completedLap} handoffs={grip} waypoint={waypoint} minimum grip={lowestGrip:F3} final grip={motor.Stamina:F3} feet={motor.FootPosition} status={motor.ActionStatus}");
                     SetSimGrip(true,false);
