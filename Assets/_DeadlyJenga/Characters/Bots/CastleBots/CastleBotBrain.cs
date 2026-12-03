@@ -30,6 +30,10 @@ namespace DeadlyJenga.CastleBots
         Vector3 outwardVaultOutside, outwardVaultInward, outwardVaultTarget;
         float outwardVaultLaunchedAt;
         bool outwardVaultTapped;
+        Collider sandEscapeFace;
+        Vector3 sandEscapeHeading;
+        int sandProbeDirection;
+        float nextSandProbe;
         CandyPlayerAvatar avatar;
         CastleBotEmotes poseEmotes;
         bool hasGoal;
@@ -159,6 +163,9 @@ namespace DeadlyJenga.CastleBots
         public void Spawned(bool respawn)
         {
             ResetCombat();
+            sandEscapeFace = null;
+            nextSandProbe = 0;
+            sandProbeDirection = 0;
             ReleaseExecution("Spawned");
             directedJourney = resumeRequestedTravel = false;
             requestedTravelUntil = 0;
@@ -1026,6 +1033,54 @@ namespace DeadlyJenga.CastleBots
         }
 
         static readonly Unity.Profiling.ProfilerMarker MovementCommandMarker = new("DJ.Bot.MovementCommand");
+        bool TryEscapeSinkingGround(CastleSurvivor motor, out CastleBotCommand command)
+        {
+            command = default;
+            if (sandEscapeFace && motor.Climbing)
+            {
+                command.look = command.move = -motor.ClimbNormal;
+                command.climbHeld = true;
+                Intent = "Climbing out of the sand";
+                return true;
+            }
+            if (!motor.Sinking || motor.CarryingFlag || !motor.climbingEnabled ||
+                ModeActorRuleView.Read(MatchRuntime.Current, gameObject)?.canClimb == false)
+            {
+                sandEscapeFace = null;
+                return false;
+            }
+            var chest = transform.position + Vector3.up * (motor.StandingHeight * .8f);
+            const float searchDistance = 2.5f;
+            if (Time.time >= nextSandProbe && BotPlanningBudget.TryEdge(PlanningOwner, Population.Bots.Count))
+            {
+                BotPlanningBudget.BeginWork();
+                try
+                {
+                    Vector3 direction = sandEscapeFace ? sandEscapeHeading :
+                        Quaternion.Euler(0, 45 * sandProbeDirection, 0) * Vector3.forward;
+                    sandEscapeFace = null;
+                    if (Physics.Raycast(chest, direction, out var hit, searchDistance, CastleBotNavigation.QueryMask,
+                            QueryTriggerInteraction.Ignore) && Mathf.Abs(hit.normal.y) < .35f &&
+                        Climbables.TryGet(hit.collider, out var grip) && grip.CanClimb && grip.Grip > 0 &&
+                        (motor.ClimbPermission == null || motor.ClimbPermission(grip)) &&
+                        (MatchRuntime.Current == null || MatchRuntime.Current.CanClimb(gameObject, grip)))
+                    {
+                        sandEscapeFace = hit.collider;
+                        sandEscapeHeading = direction;
+                    }
+                    sandProbeDirection = (sandProbeDirection + 1) % 8;
+                    nextSandProbe = Time.time + (sandEscapeFace ? .20f : .07f);
+                }
+                finally { BotPlanningBudget.EndWork(); }
+            }
+            if (!sandEscapeFace || !sandEscapeFace.enabled || !sandEscapeFace.gameObject.activeInHierarchy)
+                return false;
+            motor.ClimbLandingGoal = null;
+            command.look = command.move = sandEscapeHeading;
+            command.climbHeld = true;
+            Intent = "Reaching for a grip above the sand";
+            return true;
+        }
         CastleBotCommand ReadMovementCommand(CastleSurvivor motor,float dt)
         {
             using var measurement = MovementCommandMarker.Auto();
@@ -1040,6 +1095,7 @@ namespace DeadlyJenga.CastleBots
             if(diagnostics)DebugState="grounded="+motor.Grounded+" goal="+hasGoal+" planner="+(planner!=null)+" planIn="+(nextPlan-Time.time)+" budget="+BotPlanningBudget.EdgesUsed+" vault="+motor.Vaulting+" wait="+(waitUntil-Time.time);
             var command=new CastleBotCommand();
             if(motor.Vaulting){Intent="Vaulting";return command;}
+            if ((motor.Sinking || sandEscapeFace) && TryEscapeSinkingGround(motor, out command)) return command;
             UpdateDisasterResponse();
             ResumeRequestedTravel(motor);
             if (AtDirectedDestination(motor))
