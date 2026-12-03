@@ -181,6 +181,15 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunCatalogPart23() => RunPart(22);
         public static void RunCatalogPart24() => RunPart(23);
 
+        public static void RunMissingActorWorkshopBatch() => Begin(
+            new[] {"workshop-terraces","workshop-viaduct","fossil-basin","andy"}, true);
+        public static void RunMissingActorGrandBatch() => Begin(
+            new[] {"sparse-terrace-grand","sparse-viaduct-grand","sparse-keep-grand","workshop-crown-grand"}, true);
+        public static void RunMissingActorFestivalCityBatch() => Begin(
+            new[] {"sparse-festival-city","sparse-festival-city-packed","sparse-festival-city-surface-mesh","sparse-festival-city-optimized"}, true);
+        public static void RunMissingActorFestivalAndTerraceBatch() => Begin(
+            new[] {"sparse-festival-megastructure","workshop-terraces-grand"}, true);
+
         static void RunPart(int part)
         {
             RequireBatchEditor();
