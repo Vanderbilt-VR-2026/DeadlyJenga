@@ -18,6 +18,7 @@ namespace DeadlyJenga.CandyArt.Marina
             if(!UseBlenderArt)return;
             BuildFinishBatches("Terminal cabinet finishes", "TerminalFinishes", "TerminalCabinets");
             BuildFinishBatches("Resort stonework and signage", "ResortFinishes", "ResortSurfaces");
+            BuildGableGlow();
             var data=Resources.Load<TextAsset>("MayhemMarina/MarinaCanopy");
             var shader=Resources.Load<Shader>("MayhemMarina/MarinaSailcloth");
             if(!data||!shader){Debug.LogWarning("[Marina] Blender canopy missing; keeping the old net canopy.");return;}
@@ -36,6 +37,39 @@ namespace DeadlyJenga.CandyArt.Marina
             renderer.shadowCastingMode=ShadowCastingMode.Off;
             extraMeshes.Add(canopy);extraMaterials.Add(material);
             Debug.Log($"[Marina] Blender canopy: {canopyTriangles} triangles, bounds {canopy.bounds}");
+        }
+
+        void BuildGableGlow()
+        {
+            var texture = Resources.Load<Texture2D>("MayhemMarina/Studio/GableTubeGlow");
+            var shader = Resources.Load<Shader>("MayhemMarina/MarinaTubeGlow");
+            if (!texture || !shader) return;
+            var points = new Vector3[8];
+            var uv = new Vector2[8];
+            void Panel(int first, float left, float right)
+            {
+                for (int j = 0; j < 4; j++)
+                {
+                    float z = (j == 0 || j == 3) ? left : right;
+                    float v = j < 2 ? 0 : 1;
+                    points[first+j] = new Vector3(7.526f,6.215f + .77f*v,z);
+                    uv[first+j] = new Vector2((8.42f-z)/8.84f,v);
+                }
+            }
+            Panel(0,8.42f,5.58f);
+            Panel(4,2.69f,-.42f);
+            var mesh = new Mesh { name="Gable neon spill", vertices=points, uv=uv,
+                triangles=new[]{0,1,2,0,2,3,4,5,6,4,6,7} };
+            var glow = new Material(shader) { name="Cyan glass glow", mainTexture=texture };
+            var part = new GameObject(mesh.name,typeof(MeshFilter),typeof(MeshRenderer));
+            part.transform.SetParent(visual,false);
+            part.GetComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = part.GetComponent<MeshRenderer>();
+            renderer.sharedMaterial = glow;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            extraMaterials.Add(glow);
+            extraMeshes.Add(mesh);
         }
 
         void BuildFinishBatches(string rootName, string layoutName, string meshName)

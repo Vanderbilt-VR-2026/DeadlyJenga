@@ -409,6 +409,7 @@ namespace DeadlyJenga.CandyArt.Marina
             m.SetColor("_BaseColor",finish switch
             {
                 MarinaFinish.CarvedWood => new Color(.36f,.23f,.14f),
+                MarinaFinish.Sand => new Color(.89f,.84f,.76f),
                 MarinaFinish.BlueLed => new Color(.10f,.39f,1f),
                 MarinaFinish.TerminalGlass => new Color(.65f,.87f,.95f,.085f),
                 MarinaFinish.ShellPaint => new Color(.96f,.87f,.70f),

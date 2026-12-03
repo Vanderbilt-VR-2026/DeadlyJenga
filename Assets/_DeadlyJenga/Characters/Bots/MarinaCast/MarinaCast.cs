@@ -11,7 +11,7 @@ namespace DeadlyJenga.Characters
         static readonly string[] Roles = { "Cashier", "Guitar", "Trumpet", "Violin", "Drifter", "Worker", "Janitor" };
         static readonly Vector3[] Marks = {
             new(16.06f,1.91f,4.12f), new(2.95f,.71f,-5.95f), new(4.55f,.71f,-5.95f),
-            new(6.05f,.71f,-5.80f), new(-14.4f,.5f,13.1f), new(13.1f,1.91f,2.55f), new(-3.6f,1.86f,.4f)
+            new(6.05f,.71f,-5.80f), new(-10.5f,.5f,18.2f), new(14.08f,1.91f,2.65f), new(-3.6f,1.86f,.4f)
         };
         [System.Serializable] sealed class Finish { public string name; public float r,g,b,metal,smooth; }
         [System.Serializable] sealed class Palette { public Finish[] entries; }
@@ -24,6 +24,11 @@ namespace DeadlyJenga.Characters
             {
                 var m=new Material(shader){name=f.name};
                 m.SetColor("_BaseColor",new Color(f.r,f.g,f.b).gamma);
+                if (f.name.Contains("candy glaze") || f.name.Contains("charro wool"))
+                {
+                    m.EnableKeyword("_EMISSION");
+                    m.SetColor("_EmissionColor",new Color(f.r,f.g,f.b).gamma * .07f);
+                }
                 m.SetFloat("_Metallic",f.metal);
                 m.SetFloat("_Smoothness",f.smooth);
                 finishes.Add(f.name,m);
@@ -167,7 +172,7 @@ namespace DeadlyJenga.Characters
                     if(Walk(a,a.Destination,i==6?.62f:.47f))continue;
                     Play(a,i==6?"Perform":"Idle");
                     if(clock<a.Until)continue;
-                    a.Destination=a.Home+(i==6?Offset(Range(-2,1.5f),Range(.1f,2.8f)):Offset(Range(-.32f,.25f),Range(-.3f,2.9f)));
+                    a.Destination=a.Home+(i==6?Offset(Range(-2,1.5f),Range(.1f,2.8f)):Offset(Range(-.09f,.09f),Range(-.15f,2.8f)));
                     a.Until=clock+(a.Destination-a.Body.position).magnitude/(i==6?.62f:.47f)+Range(4,10);
                 }
             }

@@ -151,7 +151,7 @@ namespace DeadlyJenga.DevTools.Editor
                 View(new Vector3(-7.9f,2.5f,16.7f),new Vector3(-3.27f,2,19.29f),"gold-carving.png");
                 if (!SessionState.GetBool(Key+"Performers",false)) yield break;
                 View(new Vector3(-23,3,-28),new Vector3(-17,1.2f,-19),"dock-boards.png");
-                View(new Vector3(-23,2.1f,15),new Vector3(-16,1.2f,19),"beach-and-rock.png");
+                View(new Vector3(-24.8f,2.4f,23.5f),new Vector3(-18.8f,1.05f,19.6f),"beach-and-rock.png");
                 var shopShell = marina.BlenderArt.parent.Find("Seaside Souvenirs (studio)");
                 Check(shopShell && !shopShell.Find("SB Life ring red") && !shopShell.Find("SB Life ring white"), "Shopfront life rings removed");
 
@@ -172,6 +172,8 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(players.All(p=>p && p["Carry"]!=null && p["Perform"]!=null && p["Perform"].length>1.8f),"All seven imported performance and carry clips");
                 if(players.Any(p=>!p))yield break;
                 bool song=false, resumed=false, mopped=false, rolled=false, drank=false, workerMoved=false;
+                int nextPhase=0;
+                float[] phases={.12f,.38f,.74f};
                 float until=Time.realtimeSinceStartup+62;
                 while(Time.realtimeSinceStartup<until)
                 {
@@ -182,6 +184,19 @@ namespace DeadlyJenga.DevTools.Editor
                         Check(players.Skip(1).Take(3).All(p=>p.IsPlaying("Perform")),"Three musicians perform together during recording");
                         Check(Mathf.Abs(band.clip.length-14.62f)<.06f,"Supplied song duration");
                         CastView(new Vector3(3.3f,2.3f,-2.1f),new Vector3(5,1.65f,-6.45f),"mariachi-performance.png");
+                    }
+                    if (SessionState.GetBool(Key+"Resort",false) && song && nextPhase<phases.Length &&
+                        players[2].IsPlaying("Perform") && players[2]["Perform"].normalizedTime>=phases[nextPhase])
+                    {
+                        foreach (int index in new[]{1,2,3})
+                        {
+                            var actor=actors[index];
+                            var focus=actor.position+Vector3.up*1.28f;
+                            var eye=focus+actor.forward*2.15f+actor.right*(nextPhase<2 ? .58f : -.78f)+Vector3.up*.14f;
+                            Capture(eye,focus,46,roles[index]+"-"+Mathf.RoundToInt(phases[nextPhase]*100)+".png",960,600);
+                        }
+                        Log($"Live performance sample {nextPhase+1}: {players[2]["Perform"].normalizedTime:F3} loops");
+                        nextPhase++;
                     }
                     if(song && players[2].IsPlaying("Carry"))resumed=true;
                     mopped|=players[6].IsPlaying("Perform");rolled|=players[6].IsPlaying("Carry");
@@ -200,19 +215,6 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 if (SessionState.GetBool(Key+"Resort",false))
                 {
-                    // Sample the imported clips on the spawned actors after the live choreography check.
-                    foreach (int index in new[]{1,2,3})
-                    {
-                        var actor = actors[index];
-                        var focus = actor.position + Vector3.up * 1.34f;
-                        foreach (float phase in new[]{.12f,.38f,.74f})
-                        {
-                            var clip = players[index]["Perform"].clip;
-                            clip.SampleAnimation(players[index].gameObject, phase * clip.length);
-                            var eye = focus + actor.forward * 1.85f + actor.right * (phase < .5f ? .52f : -.62f) + Vector3.up * .13f;
-                            Capture(eye,focus,46,roles[index]+"-"+Mathf.RoundToInt(phase*100)+".png",960,600);
-                        }
-                    }
                     var worker=actors[5];
                     Capture(worker.position+worker.forward*2.2f+Vector3.up*1.24f,worker.position+Vector3.up*.79f,44,"worker.png",960,600);
                 }
