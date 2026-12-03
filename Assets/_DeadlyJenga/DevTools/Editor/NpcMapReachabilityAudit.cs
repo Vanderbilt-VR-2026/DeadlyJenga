@@ -197,6 +197,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunCatalogPart17() => RunPart(16);
         public static void RunCatalogPart18() => RunPart(17);
         public static void RunCatalogPart19() => RunPart(18);
+        public static void RunTycoonAndPrismaticCatalogBatch() =>
+            Begin(new[] { "mode-tycoon", "mode-prismatic-citadel" }, true);
         public static void RunCatalogPart20() => RunPart(19);
         public static void RunCatalogPart21() => RunPart(20);
         public static void RunCatalogPart22() => RunPart(21);
