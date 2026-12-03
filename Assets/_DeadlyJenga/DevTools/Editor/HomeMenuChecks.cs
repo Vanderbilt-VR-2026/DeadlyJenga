@@ -481,6 +481,7 @@ namespace DeadlyJenga.DevTools.Editor
             float nextSample = frame.elapsed;
             bool examinePerches = SessionState.GetBool(Key+"LanternPerchRules",false);
             bool scored = false, supportedLow = false, elevated = false;
+            var openingFeet = new Dictionary<string, Vector3>(StringComparer.Ordinal);
             var observation = new RoundObservation(frame, 90);
             while (match)
             {
@@ -515,12 +516,18 @@ namespace DeadlyJenga.DevTools.Editor
                     var actor = frame.players.FirstOrDefault(row => row.id == bot.Motor.ActorId);
                     if (actor == null) continue;
                     var feet = actor.position;
+                    if (examinePerches && frame.elapsed < 1 && actor.alive)
+                        openingFeet.TryAdd(actor.id, feet);
                     var target = light.position;
                     float distance = Vector3.Distance(feet, target);
                     log.WriteLine(FormattableString.Invariant($"{frame.elapsed:F3},{actor.id},{actor.alive},{feet.x:F3},{feet.y:F3},{feet.z:F3},{target.x:F3},{target.y:F3},{target.z:F3},{distance:F3},{Csv(bot.ObjectiveId)},{bot.ObjectiveAssignment},{bot.RouteFailures},{light.carrier},{actor.lanternPoints:F3}"));
                     if (!scored && actor.alive && actor.id == light.carrier && actor.lanternPoints > 0)
                     {
-                        Require(true, FormattableString.Invariant($"Ordinary bot {actor.id} holds the lantern with {actor.lanternPoints:F3} authoritative points at {frame.elapsed:F3}s"));
+                        float traveled = openingFeet.TryGetValue(actor.id, out var opening)
+                            ? Vector3.ProjectOnPlane(feet - opening, Vector3.up).magnitude
+                            : 0;
+                        if (examinePerches && traveled < .45f) continue;
+                        Require(true, FormattableString.Invariant($"Ordinary bot {actor.id} holds the lantern with {actor.lanternPoints:F3} authoritative points at {frame.elapsed:F3}s after moving {traveled:F3}m from its measured opening position"));
                         scored = true;
                         if (!examinePerches) yield break;
                     }
