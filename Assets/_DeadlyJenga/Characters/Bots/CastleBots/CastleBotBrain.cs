@@ -641,19 +641,17 @@ namespace DeadlyJenga.CastleBots
 
         bool DeferFireDrop(Vector3 feet,CastleBotLanding landing)
         {
-            if (!fireRetreat || BotHazardRisk.HasWaveRisk || landing.route!=CastleBotRoute.Drop ||
-                deferredFireDropUntil!=0 && Time.time>=deferredFireDropUntil) return false;
+            if (!fireRetreat || BotHazardRisk.HasWaveRisk || landing.route!=CastleBotRoute.Drop) return false;
             var point=landing.Point;
-            if (feet.y-point.y<3 || !(BotHazardRisk.InBlockFire(point+Vector3.up*2.25f,Motor.StandingHeight) ||
-                BotHazardRisk.InBlockFire(point+Vector3.up*4.5f,Motor.StandingHeight))) return false;
+            if (feet.y-point.y<3) return false;
 
-            // Keep the first checked drop available while testing closer-height routes.
-            if (!deferredFireDrop.surface)
-            {
-                deferredFireDrop=landing;
-                deferredFireDropUntil=Time.time+.35f;
-                if (diagnostics) LastRouteChange=$"Fire refuge deferred {landing.surface.name} at {point:F2} below active fire";
-            }
+            // Another deep drop cannot replace the pending fallback as a closer-height escape.
+            if (deferredFireDrop.surface) return true;
+            if (deferredFireDropUntil!=0 || !(BotHazardRisk.InBlockFire(point+Vector3.up*2.25f,Motor.StandingHeight) ||
+                BotHazardRisk.InBlockFire(point+Vector3.up*4.5f,Motor.StandingHeight))) return false;
+            deferredFireDrop=landing;
+            deferredFireDropUntil=Time.time+.35f;
+            if (diagnostics) LastRouteChange=$"Fire refuge deferred {landing.surface.name} at {point:F2} below active fire";
             return true;
         }
 
