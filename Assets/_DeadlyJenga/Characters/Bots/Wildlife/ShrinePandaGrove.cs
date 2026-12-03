@@ -23,27 +23,38 @@ namespace DeadlyJenga.Wildlife
             population.rotation = transform.rotation;
             for (int i = 0; i < Builds.Length; i++)
             {
-                string path = "ShrinePandas/" + Builds[i];
-                var prefab = Resources.Load<GameObject>(path);
-                if (!prefab) { Debug.LogError("Missing grove panda: " + Builds[i],this); continue; }
-                var model = Instantiate(prefab,population);
-                model.name = Builds[i];
-                var animation = model.GetComponentInChildren<Animation>();
-                var clip = animation ? animation.clip : null;
-                if (!clip)
-                    foreach (var take in Resources.LoadAll<AnimationClip>(path))
-                        if (!take.name.StartsWith("__preview__")) { clip = take; break; }
-                var skin = model.GetComponentInChildren<SkinnedMeshRenderer>();
-                if (!clip || !skin || !coat)
-                {
-                    Debug.LogError("Incomplete grove panda asset: " + Builds[i],model);
-                    Destroy(model);
-                    continue;
-                }
-                if (animation) { animation.Stop(); animation.enabled = false; }
-                skin.sharedMaterial = coat;
-                residents[i] = new Resident(model,clip,skin,i);
+                residents[i] = LoadResident(population,coat,i,Centers[i]);
+
             }
+        }
+
+        internal static Resident CreateBeachPanda(Transform clearing)
+        {
+            return LoadResident(clearing,Resources.Load<Material>("ShrinePandas/Panda Lacquer"),3,Vector2.zero,true);
+        }
+
+        static Resident LoadResident(Transform parent,Material coat,int i,Vector2 center,bool followGround=false)
+        {
+            string path = "ShrinePandas/" + Builds[i];
+            var prefab = Resources.Load<GameObject>(path);
+            if (!prefab) { Debug.LogError("Missing grove panda: " + Builds[i],parent); return null; }
+            var model = Instantiate(prefab,parent);
+            model.name = Builds[i];
+            var animation = model.GetComponentInChildren<Animation>();
+            var clip = animation ? animation.clip : null;
+            if (!clip)
+                foreach (var take in Resources.LoadAll<AnimationClip>(path))
+                    if (!take.name.StartsWith("__preview__")) { clip = take; break; }
+            var skin = model.GetComponentInChildren<SkinnedMeshRenderer>();
+            if (!clip || !skin || !coat)
+            {
+                Debug.LogError("Incomplete grove panda asset: " + Builds[i],model);
+                Destroy(model);
+                return null;
+            }
+            if (animation) { animation.Stop(); animation.enabled = false; }
+            skin.sharedMaterial = coat;
+            return new Resident(model,clip,skin,i,center,followGround);
         }
 
         void Update()
@@ -59,23 +70,27 @@ namespace DeadlyJenga.Wildlife
             if (population) Destroy(population.gameObject);
         }
 
-        sealed class Resident
+        internal sealed class Resident
         {
             enum Activity { Walk, Sit, Eat, Stand }
             readonly GameObject model;
             readonly AnimationClip clip;
             readonly int index;
+            readonly Vector2 center;
+            readonly bool followGround;
             readonly float radius, speed;
             readonly Quaternion facingCorrection;
             Activity activity;
             float angle, elapsed, duration, stride;
             int stops;
 
-            public Resident(GameObject model, AnimationClip clip, SkinnedMeshRenderer skin, int index)
+            public Resident(GameObject model, AnimationClip clip, SkinnedMeshRenderer skin, int index,Vector2 center,bool followGround)
             {
                 this.model = model;
                 this.clip = clip;
                 this.index = index;
+                this.center=center;
+                this.followGround=followGround;
                 radius = index == 4 ? .82f : 1.20f;
                 speed = index == 4 ? .42f : .55f + .055f * index;
                 angle = index * 2.39996f;
@@ -101,9 +116,12 @@ namespace DeadlyJenga.Wildlife
 
             void Place()
             {
-                var center = Centers[index];
+
                 var direction = index % 2 == 0 ? 1 : -1;
                 model.transform.localPosition = new Vector3(center.x + radius*Mathf.Cos(angle),0,center.y + radius*Mathf.Sin(angle));
+                if (followGround && Physics.Raycast(model.transform.position+Vector3.up,Vector3.down,out var hit,2,
+                    IslandWildlife.GroundMask,QueryTriggerInteraction.Ignore))
+                    model.transform.position=hit.point;
                 var tangent = direction * new Vector3(-Mathf.Sin(angle),0,Mathf.Cos(angle));
                 model.transform.localRotation = Quaternion.LookRotation(tangent) * facingCorrection;
             }

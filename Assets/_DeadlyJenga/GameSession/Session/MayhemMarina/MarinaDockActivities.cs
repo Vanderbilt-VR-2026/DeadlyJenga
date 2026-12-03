@@ -9,10 +9,9 @@ namespace DeadlyJenga.CastlePrototype
     public sealed class MarinaDockActivities : MonoBehaviour
     {
         const int SolidMask = 1 | (1 << Layers.Surface);
-        static readonly Vector3 DockReturn = new(-20.6f, 1.29f, -24.85f);
+        static readonly Vector3 Berth = new(-20.8f,-.12f,-27.72f);
         static readonly Vector3 KnifeRack = new(11.5f, 4.96f, 15.25f);
-        static readonly Vector3[] Berths = { new(-23, -.12f, -27.45f), new(-20.4f, -.12f, -27.45f) };
-        readonly Transform[] skis = new Transform[2];
+        Rigidbody boat;
         readonly List<Knife> knives = new(3);
 
         sealed class Knife
@@ -23,14 +22,9 @@ namespace DeadlyJenga.CastlePrototype
         }
 
         IslandLobby lobby;
-        InputAction ride, steering, throwKnife;
-        Transform riderParent, mounted;
-        CharacterController riderBody;
-        int berth;
-        float speed, nextThrow;
+        InputAction throwKnife;
+        float nextThrow;
         bool knifeArmed;
-        internal bool IsRiding => mounted != null;
-        internal void ReturnRiderToDock() => ReturnToDock(false);
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Register() => GameEvents.LobbyStarted += Attach;
@@ -44,14 +38,16 @@ namespace DeadlyJenga.CastlePrototype
         void Start()
         {
             lobby = GetComponent<IslandLobby>();
-            ride = new InputAction("Marina board or return", InputActionType.Button, "<XRController>{RightHand}/gripPressed");
-            steering = new InputAction("Marina jet ski steer", InputActionType.Value, "<XRController>{LeftHand}/primary2DAxis", expectedControlType: "Vector2");
             throwKnife = new InputAction("Marina practice throw", InputActionType.Button, "<XRController>{RightHand}/triggerPressed");
-            ride.Enable();
-            steering.Enable();
             throwKnife.Enable();
-            for (int i = 0; i < skis.Length; i++)
-                skis[i] = Body("Marina jet ski " + (i + 1), Berths[i], Quaternion.Euler(0, 180, 0), "MarinaJetSki");
+            var hull = Body("Moored Benchy", Berth, Quaternion.Euler(0,90,0), "MarinaBenchy");
+            var collider = hull.gameObject.AddComponent<BoxCollider>();
+            collider.center = Vector3.up * .16f;
+            collider.size = new Vector3(1.68f,.70f,4.55f);
+            boat = hull.gameObject.AddComponent<Rigidbody>();
+            boat.mass = 320;
+            boat.useGravity = false;
+            boat.interpolation = RigidbodyInterpolation.Interpolate;
             Body("Marina practice knife rack", KnifeRack, Quaternion.identity, "MarinaKnifeRack");
             for (int i = 0; i < 6; i++)
             {
@@ -79,96 +75,31 @@ namespace DeadlyJenga.CastlePrototype
                 lobby.Player.gameObject.activeInHierarchy && !lobby.StartPending && lobby.Room && !lobby.Room.Connected && !lobby.Room.Busy;
             if (!active || lobby.MenuOpen)
             {
-                if (mounted) ReturnToDock(active);
+
                 knifeArmed = false;
                 if (!active) ClearKnives();
                 else StepKnives();
                 return;
             }
 
-            var keyboard = Keyboard.current;
-            bool interact = lobby.Player.IsVR ? ride.WasPressedThisFrame() : keyboard?.eKey.wasPressedThisFrame == true;
-            if (mounted)
-            {
-                if (interact) ReturnToDock(true);
-                else Drive(ReadSteering(keyboard), Mathf.Min(Time.deltaTime, .05f));
-            }
-            else if (interact) TryBoard();
-
-            if (!mounted) CheckKnifeInput(interact);
+            CheckKnifeInput(Keyboard.current?.eKey.wasPressedThisFrame == true);
             StepKnives();
         }
 
-        void TryBoard()
+        void FixedUpdate()
         {
-            if (lobby.Player.InputSuspended) return;
-            var feet = lobby.Player.transform.position;
-            int closest = -1;
-            float distance = 2.3f;
-            for (int i = 0; i < skis.Length; i++)
-            {
-                float reach = Vector3.Distance(feet, skis[i].TransformPoint(Vector3.up * .45f));
-                if (reach < distance) { closest = i; distance = reach; }
-            }
-            if (closest < 0 || !lobby.Player.gameObject.TryGetComponent(out riderBody) || !riderBody.enabled) return;
-
-            berth = closest;
-            mounted = skis[closest];
-            riderParent = lobby.Player.transform.parent;
-            var seat = mounted.TransformPoint(new Vector3(0, .56f, -.28f));
-            (lobby.Player as ITeleportable)?.Teleport(seat, mounted.rotation);
-            riderBody.enabled = false;
-            lobby.Player.InputSuspended = true;
-            lobby.Player.transform.SetParent(mounted, false);
-            lobby.Player.transform.SetLocalPositionAndRotation(new Vector3(0, .56f, -.28f), Quaternion.identity);
-            knifeArmed = false;
-            speed = 0;
-        }
-
-        Vector2 ReadSteering(Keyboard keyboard)
-        {
-            if (lobby.Player.IsVR) return Vector2.ClampMagnitude(steering.ReadValue<Vector2>(), 1);
-            if (keyboard == null) return Vector2.zero;
-            return new Vector2((keyboard.dKey.isPressed ? 1 : 0) - (keyboard.aKey.isPressed ? 1 : 0),
-                (keyboard.wKey.isPressed ? 1 : 0) - (keyboard.sKey.isPressed ? 1 : 0));
-        }
-
-        void Drive(Vector2 input, float dt)
-        {
-            speed = Mathf.MoveTowards(speed, input.y * (input.y >= 0 ? 8 : 2.4f), dt * 4);
-            float steer = input.x * (35 + 32 * Mathf.Clamp01(Mathf.Abs(speed) / 5)) * dt;
-            var rotation = mounted.rotation * Quaternion.Euler(0, steer, 0);
-            var delta = rotation * Vector3.forward * (speed * dt);
-            var position = mounted.position;
-            var next = position + delta;
-            var relative = transform.InverseTransformPoint(next);
-            var motionOrigin = position + Vector3.up * .24f;
-            if (delta.sqrMagnitude > .000001f && (new Vector2(relative.x, relative.z).sqrMagnitude > 48 * 48 ||
-                Physics.SphereCast(motionOrigin, .42f, delta.normalized, out _, delta.magnitude + .55f, SolidMask, QueryTriggerInteraction.Ignore) ||
-                Physics.Raycast(next + Vector3.up * 2, Vector3.down, 1.97f, SolidMask, QueryTriggerInteraction.Ignore)))
-            {
-                speed = 0;
-                next = position;
-            }
-            mounted.SetPositionAndRotation(next, rotation);
-        }
-
-        void ReturnToDock(bool restoreInput)
-        {
-            if (!mounted) return;
-            var ski=mounted;
-            mounted=null;
-            if (NetworkActors.Alive(lobby.Player))
-            {
-                var player = lobby.Player;
-                player.transform.SetParent(riderParent, true);
-                if (riderBody) riderBody.enabled = true;
-                (player as ITeleportable)?.Teleport(transform.TransformPoint(DockReturn), transform.rotation);
-                if (restoreInput) lobby.SetMenu(lobby.MenuOpen);
-            }
-            ski.SetLocalPositionAndRotation(Berths[berth], Quaternion.Euler(0, 180, 0));
-            riderBody = null;
-            speed = 0;
+            if (!boat || !lobby || lobby.MatchResident) return;
+            float t=Time.fixedTime;
+            var offset = new Vector3(.045f*Mathf.Sin(.53f*t),.09f*Mathf.Sin(1.14f*t)+.035f*Mathf.Sin(.76f*t),0);
+            var center = transform.TransformPoint(Berth+offset);
+            boat.AddForce((center-boat.position)*11f-boat.linearVelocity*5.4f,ForceMode.Acceleration);
+            var target = transform.rotation * Quaternion.Euler(2.2f*Mathf.Sin(.87f*t),90+1.1f*Mathf.Sin(.42f*t),3.3f*Mathf.Sin(1.08f*t));
+            var error = target * Quaternion.Inverse(boat.rotation);
+            error.ToAngleAxis(out float angle,out var axis);
+            if (angle>180) angle-=360;
+            if (angle>.001f || angle<-.001f)
+                boat.AddTorque(axis*(angle*Mathf.Deg2Rad*9),ForceMode.Acceleration);
+            boat.AddTorque(-boat.angularVelocity*4.8f,ForceMode.Acceleration);
         }
 
         void CheckKnifeInput(bool interact)
@@ -244,14 +175,11 @@ namespace DeadlyJenga.CastlePrototype
 
         void OnDisable()
         {
-            if (mounted) ReturnToDock(false);
             ClearKnives();
         }
 
         void OnDestroy()
         {
-            ride?.Dispose();
-            steering?.Dispose();
             throwKnife?.Dispose();
         }
     }

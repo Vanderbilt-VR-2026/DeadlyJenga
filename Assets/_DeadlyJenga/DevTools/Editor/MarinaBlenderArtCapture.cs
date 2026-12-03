@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.IO;
+using System.Linq;
 using DeadlyJenga.CandyArt.Marina;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
@@ -26,13 +27,15 @@ namespace DeadlyJenga.DevTools.Editor
         [MenuItem("Tools/Deadly Jenga/Lobby/Capture Marina Blender art")]
         public static void Run() => StartCapture(false);
         public static void RunShop() => StartCapture(true);
+        public static void RunBeachLife() => StartCapture(true,beachLife:true);
         public static void RunExhibit() => StartCapture(true,exhibit:true);
         public static void RunTrainingCourse() => StartCapture(false,true);
 
         public static void RunShore() => StartCapture(false,shore:true);
 
-        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false,bool exhibit=false)
+        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false,bool exhibit=false,bool beachLife=false)
         {
+            SessionState.SetBool(Key+"BeachLife",beachLife);
             SessionState.SetBool(Key+"Shore",shore);
             SessionState.SetBool(Key+"Exhibit",exhibit);
             Directory.CreateDirectory(Output);
@@ -65,6 +68,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(prior<0)PlayerPrefs.DeleteKey(IslandLobby.LegacyLobbyPreference);else PlayerPrefs.SetInt(IslandLobby.LegacyLobbyPreference,prior);
                 int expected=SessionState.GetBool(Key+"ShopOnly",false)?3:10;
                 if(SessionState.GetBool(Key+"CourseOnly",false)) expected=2;
+                if(SessionState.GetBool(Key+"BeachLife",false)) expected=5;
                 if(SessionState.GetBool(Key+"Exhibit",false)) expected=6;
                 if(SessionState.GetBool(Key+"Shore",false)) expected=5;
                 Check(SessionState.GetInt(Key+"Shots",0)==expected, $"Completed all {expected} requested views");
@@ -222,6 +226,40 @@ namespace DeadlyJenga.DevTools.Editor
             ShopView(new Vector3(2.35f,3.51f,6.1f), new Vector3(7.95f,4.16f,3.8f),20,"studio-storefront.png");
             ShopView(new Vector3(8.35f,3.46f,4.1f), new Vector3(15.35f,3.11f,4.1f),16,"studio-interior.png");
             ShopView(new Vector3(12.75f,3.46f,3.7f), new Vector3(16.75f,3.06f,4.1f),18,"studio-checkout.png");
+            if (SessionState.GetBool(Key+"BeachLife",false))
+            {
+                var animals=lobby.GetComponentsInChildren<IWildlifeActor>();
+                Check(animals.Select(a=>a.Species).Distinct().Count()==12,"Twelve original beach species are active");
+                Check(lobby.transform.Find("Marina panda clearing/Dumpling"),"Dumpling at the beach");
+                var boat=lobby.transform.Find("Moored Benchy")?.GetComponent<Rigidbody>();
+                Check(boat && !boat.isKinematic && boat.GetComponent<Collider>() && boat.GetComponentInChildren<MeshRenderer>() &&
+                    !lobby.transform.Find("Marina jet ski 1") && !lobby.transform.Find("Marina jet ski 2"),"Benchy hull and dynamic berth replace both jet skis");
+                if(boat)
+                {
+                    float low=boat.position.y,high=low;
+                    float until=Time.time+2;
+                    while(Time.time<until){low=Mathf.Min(low,boat.position.y);high=Mathf.Max(high,boat.position.y);yield return null;}
+                    Check(high-low>.012f && Vector3.Distance(m.InverseTransformPoint(boat.position),new Vector3(-20.8f,-.12f,-27.72f))<.4f,"Boat heaves within its mooring");
+                }
+                var sea=visual.Find("Marina ocean wildlife");
+                Check(sea && sea.GetComponentsInChildren<Transform>(true).Count(t=>t.name.StartsWith("Seagull "))>=8 &&
+                    sea.Find("Dolphin") && sea.Find("Humpback whale"),"Marina ocean has gulls, dolphins and the humpback");
+                ShopView(new Vector3(-27,5.8f,24),new Vector3(-16.2f,1.4f,15.1f),19,"beach-carvings.png");
+                ShopView(new Vector3(-26.7f,3.1f,-31.8f),new Vector3(-20.8f,.9f,-26.8f),22,"moored-launch.png");
+                if(sea)
+                {
+                    var dolphin=sea.Find("Dolphin");var whale=sea.Find("Humpback whale");
+                    bool leapt=false,breached=false;
+                    float end=Time.time+65;
+                    while(dolphin && whale && Time.time<end && !(leapt && breached))
+                    {
+                        leapt |= dolphin.gameObject.activeInHierarchy && dolphin.localPosition.y>1;
+                        breached |= whale.gameObject.activeInHierarchy && whale.localPosition.y>1;
+                        yield return null;
+                    }
+                    Check(leapt && breached,"Observed dolphin leap and humpback breach above the Marina water");
+                }
+            }
             if (SessionState.GetBool(Key+"Exhibit",false))
             {
                 ShopView(new Vector3(-4,10,-9),new Vector3(7.9f,6.9f,4.2f),23,"exhibit-roof.png");

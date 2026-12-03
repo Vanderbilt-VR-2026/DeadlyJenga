@@ -13,6 +13,8 @@ namespace DeadlyJenga.Wildlife
         ISessionInfo session;
         IWorldQuery world;
         int serial;
+        ShrinePandaGrove.Resident beachPanda;
+        GameObject pandaModel;
         public IReadOnlyList<string> Species => species;
         public int Count { get { animals.RemoveAll(a=>!a);return animals.Count; } }
         public bool Available => session!=null&&session.Multiplayer?.CanLeave!=true;
@@ -68,6 +70,8 @@ namespace DeadlyJenga.Wildlife
         {
             point = default;
             if (world == null) return false;
+            if (session is ILobbyControls && world.Radius >= 30 && TryMarinaBeach(id,clearance,out point))
+                return true;
 
             var bounds = world.PlayableBounds;
             float radiusX = Mathf.Min(bounds.extents.x, world.Radius);
@@ -118,6 +122,22 @@ namespace DeadlyJenga.Wildlife
                 point = floor;
             }
             return !float.IsNegativeInfinity(best);
+        }
+        // Landward of the surf, with breaks for the course and pavilion ramps.
+        static readonly Vector2[] BeachHomes = { new(-23,6),new(-22,12),new(-21,15),new(-19,17),
+            new(-16,18),new(-25,4),new(-24,11),new(-14,16),new(-9,15),new(-6,18),new(-4,21),new(-2,15) };
+        bool TryMarinaBeach(string id,(float radius,float lower,float upper) clearance,out Vector3 point)
+        {
+            var home=BeachHomes[System.Array.IndexOf(species,id)];
+            for (int i=0;i<16;i++)
+            {
+                float angle=i*2.39996f;
+                var at=transform.TransformPoint(new Vector3(home.x+Mathf.Cos(angle)*i*.13f,3,home.y+Mathf.Sin(angle)*i*.13f));
+                if (TryGround(at,at.y,3.1f,out point) && IsDry(point) && point.y<transform.position.y+1.25f &&
+                    HasClearance(point,clearance)) return true;
+            }
+            point=default;
+            return false;
         }
         bool IsNearShore(Vector3 floor)
         {
@@ -188,6 +208,23 @@ namespace DeadlyJenga.Wildlife
             // Retained lobby animals sleep while the original lobby player is parked.
             bool present=!(session is ILobbyControls)||(session?.Player!=null&&session.Player.gameObject&&session.Player.gameObject.activeInHierarchy);
             bool active=present&&Available;
+            if (present && session is ILobbyControls && world != null && world.Radius >= 30 && !pandaModel)
+            {
+                var at=transform.TransformPoint(new Vector3(-17.8f,3,16.3f));
+                if (TryGround(at,at.y,3,out var floor) && IsDry(floor))
+                {
+                    var clearing=new GameObject("Marina panda clearing").transform;
+                    clearing.SetParent(transform,false);
+                    clearing.position=floor;
+                    beachPanda=ShrinePandaGrove.CreateBeachPanda(clearing);
+                    pandaModel=clearing.gameObject;
+                }
+            }
+            if (pandaModel)
+            {
+                if (pandaModel.activeSelf!=present) pandaModel.SetActive(present);
+                if (present) beachPanda?.Step(Time.deltaTime);
+            }
             for(int i=animals.Count-1;i>=0;i--)
             {
                 var animal=animals[i];if(!animal){animals.RemoveAt(i);continue;}

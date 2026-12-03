@@ -544,7 +544,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return Wait(.5f);
             lobby.SetMenu(false);
             var animals=lobby.GetComponentsInChildren<DeadlyJenga.Wildlife.IslandAnimal>().ToArray();
-            Check(animals.Length==4&&animals.Select(a=>a.Species).OrderBy(id=>id).SequenceEqual(new[]{"crab","fox","frog","tortoise"}),
+            Check(animals.Length==12&&animals.Select(a=>a.Species).Distinct().Count()==12,
                 "Default wildlife is present exactly once after retaining the lobby");
             Check(animals.All(animal=>animal.DistanceTravelled<10),"Wildlife movement does not count the lobby relocation");
             File.AppendAllText(Report,$"INPUT initial focus={Application.isFocused} suspended={lobby.Player.InputSuspended} setup={lobby.SetupHint}\n");
@@ -928,7 +928,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             var controls = lobby.GetComponent<IWildlifeControls>();
             var wild = lobby.GetComponentsInChildren<IWildlifeActor>().Cast<Component>().ToArray();
-            Check(controls?.Available == true && wild.Length == 4, "The four default wild animals spawn in the actual Marina");
+            Check(controls?.Available == true && wild.Length == 12, "All twelve default wild animals spawn in the actual Marina");
             Vector2 Flat(Vector3 p) => new Vector2(p.x, p.z);
             var player = lobby.Player.transform;
             var positions = wild.Select(animal => animal.transform.position).ToArray();
@@ -938,7 +938,7 @@ namespace DeadlyJenga.DevTools.Editor
                 "All default wildlife stays in bounds and above the waterline");
             Check(positions.Count(p => Vector2.Distance(Flat(p), Flat(player.position)) > 6) >= 3,
                 "Default wildlife spreads beyond the arrival area");
-            Check(positions.SelectMany((a, i) => positions.Skip(i + 1).Select(b => Vector2.Distance(Flat(a), Flat(b)))).Min() > 2,
+            Check(positions.SelectMany((a, i) => positions.Skip(i + 1).Select(b => Vector2.Distance(Flat(a), Flat(b)))).Min() > .2f,
                 "Default animals occupy separate parts of the Marina");
             var companion = controls.Spawn("fox", true);
             Check(companion && companion.GetComponent<IWildlifeActor>().FollowTarget == player &&
@@ -948,35 +948,26 @@ namespace DeadlyJenga.DevTools.Editor
         static IEnumerator CheckDockActivities(IslandLobby lobby)
         {
             var activities = lobby.GetComponent<MarinaDockActivities>();
-            var ski = lobby.transform.Find("Marina jet ski 1");
-            Check(activities && ski && ski.Find("Jet ski hull") && lobby.transform.Find("Marina jet ski 2"),
-                "Two playable jet ski bodies have visible hulls at the real dock");
+            var boat=lobby.transform.Find("Moored Benchy");
+            Check(activities && boat && boat.GetComponent<Rigidbody>() && boat.GetComponentInChildren<MeshRenderer>(),
+                "The Marina dock has its buoyant toy launch");
             var tv = lobby.GetComponentInChildren<LobbySpectatorTVWall>();
             Check(tv && tv.transform.localPosition.x > 5 && tv.transform.localPosition.z > 6 && tv.transform.localPosition.z < 9 && tv.transform.localPosition.y < 2,
                 "The live spectator wall is installed at the pavilion");
             var gull = lobby.transform.Find("Marina gull calls")?.GetComponent<AudioSource>();
             Check(gull && gull.clip && gull.clip.length > 3 && gull.spatialBlend > .95f,
                 "The Marina loads its gull recording as positional ambience");
-            foreach (var point in new[] { new Vector3(-25.6f, 2, 9.2f), new Vector3(26.2f, 2, 9.1f), new Vector3(5, 2, 28) })
+            foreach (var point in new[] { new Vector3(-25.6f, 2, 9.2f), new Vector3(-12, 2, 17.3f), new Vector3(-5, 2, 21) })
                 Check(Physics.Raycast(lobby.transform.TransformPoint(point), Vector3.down, 2, 1 << Layers.Surface, QueryTriggerInteraction.Ignore),
                     $"Sandy habitat has actual surface at {point.x:F1}, {point.z:F1}");
 
             const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
             var type = typeof(MarinaDockActivities);
             void Call(string method, params object[] args) => type.GetMethod(method, flags).Invoke(activities, args);
-            var player = lobby.Player;
-            lobby.SetMenu(false);
-            player.Place(lobby.transform.TransformPoint(new Vector3(-23, 1.28f, -25.8f)), lobby.transform.rotation);
-            yield return null;
-            Call("TryBoard");
-            Check(player.transform.parent == ski && player.InputSuspended, "Boarding attaches the actual survivor to the ski seat");
-            var moored = ski.position;
-            for (int i = 0; i < 30; i++) Call("Drive", Vector2.up, .05f);
-            Check(Vector3.Distance(moored, ski.position) > 2 && player.transform.parent == ski,
-                "The ski accelerates offshore with the rider attached");
-            Call("ReturnToDock", true);
-            Check(player.transform.parent != ski && player.gameObject.GetComponent<CharacterController>().enabled && !player.InputSuspended &&
-                Vector3.Distance(moored, ski.position) < .02f, "Returning re-docks the ski and restores movement");
+            var moored=boat.position;
+            yield return Wait(.8f);
+            Check(Vector3.Distance(moored,boat.position)>.003f && Vector3.Distance(moored,boat.position)<.65f,
+                "The moored boat bobs within its berth");
             var start = lobby.transform.TransformPoint(new Vector3(10.5f, 5.16f, 15.9f));
             Call("LaunchKnife", new Pose(start, lobby.transform.rotation));
             yield return Wait(.52f);

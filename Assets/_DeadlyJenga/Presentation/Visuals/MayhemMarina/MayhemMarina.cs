@@ -220,7 +220,7 @@ namespace DeadlyJenga.CandyArt.Marina
             Planting();
             mesh.UseLocalPlantFinishes = false;
             GiftShopWing();
-            MarshAndBeach();JetSkiDock();LightingFixtures();SignMounts();
+            MarshAndBeach();BoatDock();LightingFixtures();SignMounts();
             mesh.Disk(new Vector3(0, OceanLevel - SeabedDepth - .12f, 3), 38, .12f, MarinaFinish.Sand, false, 80);
             mesh.Flush(visual,transform.TransformPoint(Vector3.up*OceanLevel).y);
             if(controls!=null)controls.SetFloor(mesh.CollisionMesh,visual);
@@ -319,6 +319,10 @@ namespace DeadlyJenga.CandyArt.Marina
                 extraMeshes.Add(oceanMesh);
                 ocean = WaterSurface("Marina ocean", new Vector3(0, OceanLevel, 3), oceanMesh, oceanMaterial);
                 ocean.transform.localScale = new Vector3(size, 1, size);
+                var fauna = new GameObject("Marina ocean wildlife").transform;
+                fauna.SetParent(visual,false);
+                fauna.localPosition = Vector3.up*OceanLevel;
+                fauna.gameObject.AddComponent<CandySeaLife>().Build(32,64,false,ocean.transform);
                 oceanProperties = new MaterialPropertyBlock();
                 oceanProperties.SetFloat("_HasTerrain", 0);
                 oceanProperties.SetFloat("_Submersion", SeabedDepth);
@@ -470,7 +474,7 @@ namespace DeadlyJenga.CandyArt.Marina
         void Signs()
         {
             var cream = new Color(.95f, .88f, .69f);
-            Sign("JET SKIS", new Vector3(-22.7f, 2.69f, -24.115f), .047f, cream, new Vector3(0, 180, 0));
+            Sign("BOAT DOCK", new Vector3(-22.7f, 2.69f, -24.115f), .047f, cream, new Vector3(0, 180, 0));
             Sign("SOLO  /  E OR GRIP", new Vector3(-22.7f, 2.46f, -24.115f), .024f, cream, new Vector3(0, 180, 0));
 
             Sign("SHOWTIME PLAZA", OnPlaza(-114, 4.7f, PlazaTop - PlazaCenter.y + .018f), .05f,

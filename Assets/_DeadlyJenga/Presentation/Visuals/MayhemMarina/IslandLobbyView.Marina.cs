@@ -12,6 +12,7 @@ namespace DeadlyJenga.CastlePrototype
     {
         MayhemMarina marina;
         MarinaScreen marinaScreen;
+        CandyBenchyFleet dockBoat;
         RectTransform marinaBack,marinaMirror,marinaStylePrompt;
         Texture2D marinaMaskTexture;
         Sprite marinaMaskSprite;
@@ -636,14 +637,9 @@ namespace DeadlyJenga.CastlePrototype
             var root = body.transform;
             switch (cue)
             {
-                case "MarinaJetSki":
-                    var color = root.localPosition.x < -22 ? new Color(.11f, .74f, .69f) : new Color(1, .36f, .19f);
-                    Ellipsoid(root, "Jet ski hull", new Vector3(0, .06f, .05f), new Vector3(1.07f, .43f, 2.62f), new Color(.09f, .13f, .20f));
-                    Ellipsoid(root, "Jet ski deck", new Vector3(0, .24f, .19f), new Vector3(1.03f, .38f, 2.28f), color);
-                    Ellipsoid(root, "Seat", new Vector3(0, .47f, -.27f), new Vector3(.46f, .19f, .88f), new Color(.12f, .14f, .20f));
-                    Ellipsoid(root, "Bow cowling", new Vector3(0, .42f, .62f), new Vector3(.69f, .45f, 1.06f), color);
-                    Box(root, "Steering post", new Vector3(0, .64f, .38f), new Vector3(.08f, .30f, .09f), CandyInk);
-                    Box(root, "Handlebar", new Vector3(0, .78f, .39f), new Vector3(.62f, .07f, .09f), CandyInk);
+                case "MarinaBenchy":
+                    dockBoat?.Dispose();
+                    dockBoat = new CandyBenchyFleet(root,true);
                     break;
                 case "MarinaKnifeRack":
                     Box(root, "Practice knife rack", Vector3.down * .12f, new Vector3(1.16f, .24f, .62f), CandyInk);
@@ -671,6 +667,6 @@ namespace DeadlyJenga.CastlePrototype
             Ellipsoid(root, "Knife blade", offset + Vector3.forward * .12f, new Vector3(.075f, .025f, .27f), new Color(.79f, .88f, .95f));
         }
         partial void DisposeMayhemMarina()
-        {DisposeMarinaRoomScreens();GameEvents.Emoted -= MarinaActivityArt;if(marinaScreen)Destroy(marinaScreen);if(marina)Destroy(marina);if(marinaBack)Destroy(marinaBack.gameObject);if(marinaStylePrompt)Destroy(marinaStylePrompt.gameObject);if(marinaMirror)Destroy(marinaMirror.gameObject);if(marinaMaskSprite)Destroy(marinaMaskSprite);if(marinaMaskTexture)Destroy(marinaMaskTexture);}
+        {dockBoat?.Dispose();DisposeMarinaRoomScreens();GameEvents.Emoted -= MarinaActivityArt;if(marinaScreen)Destroy(marinaScreen);if(marina)Destroy(marina);if(marinaBack)Destroy(marinaBack.gameObject);if(marinaStylePrompt)Destroy(marinaStylePrompt.gameObject);if(marinaMirror)Destroy(marinaMirror.gameObject);if(marinaMaskSprite)Destroy(marinaMaskSprite);if(marinaMaskTexture)Destroy(marinaMaskTexture);}
     }
 }

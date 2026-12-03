@@ -17,7 +17,7 @@ namespace DeadlyJenga.CandyArt
         readonly Material white, red, dark;
         readonly Mesh whiteMesh, redMesh;
 
-        public CandyBenchyFleet(Transform parent)
+        public CandyBenchyFleet(Transform parent, bool moored=false)
         {
             root = new GameObject("Toy boat fleet · visual only");
             root.transform.SetParent(parent, false);
@@ -28,6 +28,12 @@ namespace DeadlyJenga.CandyArt
             dark = Candy(lit, new Color(.08f, .1f, .14f));
             whiteMesh = LoadMesh("BenchyWhite");
             redMesh = LoadMesh("BenchyRed");
+            if (moored)
+            {
+                var display = whiteMesh && redMesh ? BuildBenchy("Harbor launch",4.8f) : Build("Harbor launch",1.65f);
+                display.SetParent(root.transform,false);
+                return;
+            }
             // Far rings only, so boats never come near the island or its reefs.
             (float radius, float scale, float speed, float start, bool clockwise)[] fleet =
             {

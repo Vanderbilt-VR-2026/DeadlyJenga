@@ -30,7 +30,6 @@ namespace DeadlyJenga.CastlePrototype
         public void BeginDeparture(float seconds)
         {
             if(departing||!NetworkActors.Alive(Player))return;
-            GetComponent<MarinaDockActivities>()?.ReturnRiderToDock();
             SetMenu(false);departing=true;departureAt=Time.unscaledTime;departureSeconds=seconds;
             departurePose=new Pose(Player.transform.position,Player.transform.rotation);Player.InputSuspended=true;
         }
@@ -61,6 +60,11 @@ namespace DeadlyJenga.CastlePrototype
             var wildlife=GetComponent<IWildlifeControls>();
             if(wildlife?.Available!=true)return;
             lobbyWildlifeSeeded=true;
+            if (UsesMarinaSpawns)
+            {
+                foreach (var species in wildlife.Species) wildlife.Spawn(species,false);
+                return;
+            }
             wildlife.Spawn("fox",false);
             wildlife.Spawn("tortoise",false);
             wildlife.Spawn("frog",false);
@@ -134,8 +138,7 @@ namespace DeadlyJenga.CastlePrototype
             bool outside=(feet-Center).sqrMagnitude>lobbyLayoutReturnDistance*lobbyLayoutReturnDistance;
             if (UsesMarinaSpawns)
             {
-                var dock=GetComponent<MarinaDockActivities>();
-                if ((outside||feet.y<WaterHeight(feet)-.025f) && !(dock&&dock.IsRiding))
+                if (outside||feet.y<WaterHeight(feet)-.025f)
                     RecoverMarinaPlayer();
             }
             else if (outside||feet.y<-.9f) PlaceLocalLobbyArrival();
@@ -194,8 +197,7 @@ namespace DeadlyJenga.CastlePrototype
         {
             MenuOpen=open;
             if (!NetworkActors.Alive(Player)) return;
-            var dock=GetComponent<MarinaDockActivities>();
-            Player.InputSuspended=(marinaArrivalPending&&!marinaArrivalPlaced)||departing||!focused||open||(dock&&dock.IsRiding);
+            Player.InputSuspended=(marinaArrivalPending&&!marinaArrivalPlaced)||departing||!focused||open;
             Cursor.lockState=!Player.IsVR&&focused&&!open?CursorLockMode.Locked:CursorLockMode.None;
             Cursor.visible=!Player.IsVR&&(open||!focused);
         }

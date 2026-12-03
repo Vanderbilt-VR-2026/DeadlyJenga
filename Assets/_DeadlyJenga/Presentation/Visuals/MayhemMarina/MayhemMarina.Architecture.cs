@@ -104,7 +104,7 @@ namespace DeadlyJenga.CandyArt.Marina
             Ramp(new Vector3(-12f,1.285f,14f),new Vector3(-12f,.40f,17.3f),2.7f,false);
         }
 
-        void JetSkiDock()
+        void BoatDock()
         {
             mesh.Box(new Vector3(-20.8f, 1.12f, -25.0f), new Vector3(6.8f, .24f, 2.8f), F.Wood, .045f, true);
             // Mark the open water edge with a flush contrasting trim.

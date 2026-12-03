@@ -26,6 +26,9 @@ namespace DeadlyJenga.CandyArt.Marina
                 for (int j=0;j<4;j++)
                     Shrub(BeachPoint(station+(j-1.5f)*.18f,.31f+.09f*(j%3)),.72f+j*.14f,i*7+j);
             }
+            BeachCarving(BeachPoint(4.25f,.59f),148,1.04f);
+            BeachCarving(BeachPoint(6.55f,.60f),158,.79f);
+            BeachCarving(BeachPoint(9.8f,.56f),-117,1.22f);
             Vector3[] pots={new(-16.5f,1.285f,2.72f),new(-16.9f,1.285f,12.1f),new(6.9f,CinemaFloor,11.05f)};
             for(int i=0;i<pots.Length;i++)Pot(pots[i],.45f+(i%3)*.07f,.72f+(i%2)*.12f,i+20);
             for(int i=0;i<18;i++)
@@ -41,6 +44,30 @@ namespace DeadlyJenga.CandyArt.Marina
             mesh.Beam(new Vector3(-16.5f,1.24f,-20.1f),new Vector3(-16.5f,2.48f,-20.1f),.10f,F.DarkWood);
             LifeRing(new Vector3(-16.5f,1.98f,-20.28f),Quaternion.Euler(0,25,0));
         }
+        void BeachCarving(Vector3 sand,float yaw,float size)
+        {
+            var facing=Quaternion.Euler(0,yaw,0);
+            Vector3 At(float x,float y,float z) => sand + facing*new Vector3(x,y,z)*size;
+            void Oval(float x,float y,float z,float w,float h,float d,F finish) =>
+                mesh.Ellipsoid(At(x,y,z),new Vector3(w,h,d)*size,finish,facing,9,16);
+            mesh.Box(At(0,1.10f,0),new Vector3(1.42f,2.85f,1.02f)*size,F.Wood,.23f*size,true,facing);
+            Oval(0,2.30f,0,.79f,.32f,.58f,F.DarkWood);
+            for(int i=-2;i<=2;i++)
+                mesh.Beam(At(i*.25f,2.31f,.46f),At(i*.26f+.11f,2.50f,.41f),.035f*size,F.Brass);
+            for(int side=-1;side<=1;side+=2)
+            {
+                Oval(side*.67f,1.36f,0,.18f,.44f,.28f,F.DarkWood);
+                Oval(side*.32f,1.67f,.50f,.25f,.13f,.065f,F.DarkWood);
+                Oval(side*.32f,1.66f,.558f,.10f,.069f,.028f,F.Teal);
+                mesh.Beam(At(side*.09f,1.79f,.52f),At(side*.61f,1.99f,.46f),.105f*size,F.Wood);
+                mesh.Beam(At(side*.52f,1.32f,.49f),At(side*.32f,1.16f,.53f),.045f*size,F.Brass);
+            }
+            Oval(0,1.45f,.52f,.16f,.35f,.23f,F.Wood);
+            Oval(0,.86f,.49f,.45f,.22f,.071f,F.DarkWood);
+            mesh.Tube(new[]{At(-.42f,.90f,.55f),At(0,1.00f,.56f),At(.42f,.90f,.55f)},.057f*size,F.Wood,8);
+            mesh.Beam(At(-.31f,.75f,.54f),At(.31f,.75f,.54f),.05f*size,F.Wood);
+        }
+
         void Palm(Vector3 p,float height,float lean,int seed)
         {
             Vector3 offset=new(Mathf.Sin(seed*1.7f)*lean,0,Mathf.Cos(seed*2.2f)*lean);var path=new List<Vector3>();
