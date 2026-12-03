@@ -600,8 +600,11 @@ namespace DeadlyJenga.DevTools.Editor
                 typeof(CandyTsunamiVisuals).GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic)?.Invoke(art, null);
             var rt = RenderTexture.GetTemporary(1280, 720, 24); var old = RenderTexture.active;
             var texture = new Texture2D(1280, 720, TextureFormat.RGB24, false);
+            var tablet = Object.FindFirstObjectByType<CastleWorldMenu>();
+            var tabletRoot = tablet ? tablet.gameObject : null;
             try
             {
+                if (tabletRoot) tabletRoot.SetActive(false);
                 camera.targetTexture = rt; camera.Render(); RenderTexture.active = rt;
                 texture.ReadPixels(new Rect(0, 0, 1280, 720), 0, 0); texture.Apply();
                 string path = output.PathFor(file + ".png");
@@ -610,7 +613,14 @@ namespace DeadlyJenga.DevTools.Editor
                 File.AppendAllText(Report, "  shot " + file + " camera=" + position + " focus=" + focus + "\n");
                 Audit(texture, file);
             }
-            finally { camera.targetTexture = null; RenderTexture.active = old; RenderTexture.ReleaseTemporary(rt); Object.Destroy(texture); }
+            finally
+            {
+                if (tabletRoot) tabletRoot.SetActive(true);
+                camera.targetTexture = null;
+                RenderTexture.active = old;
+                RenderTexture.ReleaseTemporary(rt);
+                Object.Destroy(texture);
+            }
         }
 
         // Pixel audit for every frame: missing-shader magenta and blown-out white are logged as PASS/FAIL lines.
