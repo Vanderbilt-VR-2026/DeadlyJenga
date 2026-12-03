@@ -270,7 +270,9 @@ namespace DeadlyJenga.CandyArt.Marina
                 "01017F0101","0304780403" };
             const float pitch = .054f;
             float width = (word.Length * 6 - 1) * pitch;
-            mesh.Box(new Vector3(7.67f,5.50f,z),new Vector3(.09f,.54f,width+.24f),F.Metal,.035f);
+            foreach (float offset in new[] {-width*.35f,width*.35f})
+                mesh.Box(new Vector3(7.51f,5.50f,z+offset),new Vector3(.42f,.12f,.10f),F.Metal);
+            mesh.Box(new Vector3(7.29f,5.50f,z),new Vector3(.09f,.54f,width+.24f),F.Metal,.035f);
             for (int letter=0; letter<word.Length; letter++)
             {
                 string glyph = columns[alphabet.IndexOf(word[letter])];
@@ -279,7 +281,7 @@ namespace DeadlyJenga.CandyArt.Marina
                     int bits = System.Convert.ToInt32(glyph.Substring(col*2,2),16);
                     for (int row=0; row<7; row++)
                         if ((bits & (1<<row)) != 0)
-                            mesh.Box(new Vector3(7.615f,5.50f+(3-row)*pitch,
+                            mesh.Box(new Vector3(7.235f,5.50f+(3-row)*pitch,
                                 z+width*.5f-(letter*6+col+.5f)*pitch),new Vector3(.018f,.043f,.043f),F.BlueLed);
                 }
             }

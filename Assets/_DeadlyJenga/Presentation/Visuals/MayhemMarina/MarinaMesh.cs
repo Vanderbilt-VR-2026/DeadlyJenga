@@ -321,7 +321,7 @@ namespace DeadlyJenga.CandyArt.Marina
             var sandShader=finish==MarinaFinish.Sand?Shader.Find("Candy Tropical/Sand"):null;
             var m=new Material(sandShader?sandShader:Shader.Find("Universal Render Pipeline/Lit"))
                 {name="Marina "+finish,enableInstancing=true};
-            m.SetColor("_BaseColor",finish == MarinaFinish.BlueLed ? new Color(.25f,.76f,1f) : colors[(int)finish]);
+            m.SetColor("_BaseColor",finish == MarinaFinish.BlueLed ? new Color(.10f,.39f,1f) : colors[(int)finish]);
             if(sandShader)
             {
                 m.SetFloat("_CatwalksCoast",1);
@@ -368,7 +368,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 m.SetFloat("_Surface",1);m.SetFloat("_ZWrite",0);m.SetFloat("_Cull",0);m.SetFloat("_SrcBlend",(float)BlendMode.SrcAlpha);m.SetFloat("_DstBlend",(float)BlendMode.OneMinusSrcAlpha);m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");m.SetOverrideTag("RenderType","Transparent");m.renderQueue=3000;
                 m.SetTexture("_BaseMap",NetTexture());m.SetTextureScale("_BaseMap",new Vector2(14,12));m.SetFloat("_Smoothness",.15f);
             }
-            if(finish==MarinaFinish.BlueLed){m.EnableKeyword("_EMISSION");m.SetColor("_EmissionColor",new Color(.07f,.48f,1f)*3f);}
+            if(finish==MarinaFinish.BlueLed){m.EnableKeyword("_EMISSION");m.SetColor("_EmissionColor",new Color(.015f,.16f,1f)*2f);}
             if(finish==MarinaFinish.Glow){m.EnableKeyword("_EMISSION");m.SetColor("_EmissionColor",new Color(1,.56f,.16f)*2.0f);}
             return m;
         }

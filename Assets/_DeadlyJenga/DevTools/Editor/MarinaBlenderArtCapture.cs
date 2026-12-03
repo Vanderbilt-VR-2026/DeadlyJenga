@@ -69,7 +69,7 @@ namespace DeadlyJenga.DevTools.Editor
                 int expected=SessionState.GetBool(Key+"ShopOnly",false)?3:10;
                 if(SessionState.GetBool(Key+"CourseOnly",false)) expected=2;
                 if(SessionState.GetBool(Key+"BeachLife",false)) expected=6;
-                if(SessionState.GetBool(Key+"Exhibit",false)) expected=7;
+                if(SessionState.GetBool(Key+"Exhibit",false)) expected=8;
                 if(SessionState.GetBool(Key+"Shore",false)) expected=5;
                 Check(SessionState.GetInt(Key+"Shots",0)==expected, $"Completed all {expected} requested views");
                 int exitCode=failed?2:0;
@@ -128,6 +128,13 @@ namespace DeadlyJenga.DevTools.Editor
                     var animation=card ? card.GetComponentsInChildren<UnityEngine.UI.RawImage>().FirstOrDefault(i=>i.name=="Player and training crate") : null;
                     Check(animation && animation.texture && animation.texture.name=="Jump" && animation.uvRect.width==.125f,
                         "Jump card pairs the player atlas with the Space key");
+                    if (card)
+                    {
+                        yield return Wait(.5f);
+                        var camera=Services.Session.ActiveCamera;
+                        Capture(camera.transform.position,camera.transform.position+camera.transform.forward,
+                            camera.fieldOfView,"movement-tour-jump.png",1440,900,card);
+                    }
                     tour.SendMessage("Show",1);
                     yield return null;
                     Check(card && card.GetComponentsInChildren<UnityEngine.UI.Text>().Any(t=>t.text=="W"),"Walk card shows the WASD keys");
@@ -330,7 +337,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         }
 
-        static void Capture(Vector3 eye,Vector3 target,float fov,string filename,int w=3840,int h=2160)
+        static void Capture(Vector3 eye,Vector3 target,float fov,string filename,int w=3840,int h=2160,Canvas overlay=null)
         {
             var go=new GameObject("Marina review camera");var camera=go.AddComponent<Camera>();
             camera.enabled=false;camera.clearFlags=CameraClearFlags.Skybox;camera.fieldOfView=fov;
@@ -340,13 +347,24 @@ namespace DeadlyJenga.DevTools.Editor
             var rt=new RenderTexture(w,h,24);camera.targetTexture=rt;var old=RenderTexture.active;
             try
             {
+                if (overlay)
+                {
+                    overlay.renderMode=RenderMode.ScreenSpaceCamera;
+                    overlay.worldCamera=camera;
+                    overlay.planeDistance=.35f;
+                    Canvas.ForceUpdateCanvases();
+                }
                 camera.Render();RenderTexture.active=rt;
                 var image=new Texture2D(w,h,TextureFormat.RGB24,false);image.ReadPixels(new Rect(0,0,w,h),0,0);image.Apply();
                 File.WriteAllBytes(Path.Combine(Output,filename),image.EncodeToPNG());Object.Destroy(image);
                 SessionState.SetInt(Key+"Shots",SessionState.GetInt(Key+"Shots",0)+1);
                 Log($"CAPTURE {filename}; eye={eye}; target={target}; FOV={fov}");
             }
-            finally{RenderTexture.active=old;rt.Release();Object.Destroy(rt);Object.Destroy(go);}
+            finally
+            {
+                if (overlay) { overlay.worldCamera=null; overlay.renderMode=RenderMode.ScreenSpaceOverlay; }
+                RenderTexture.active=old;rt.Release();Object.Destroy(rt);Object.Destroy(go);
+            }
         }
     }
 }
