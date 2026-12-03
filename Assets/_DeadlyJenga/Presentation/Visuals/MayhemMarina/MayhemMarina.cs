@@ -269,7 +269,7 @@ namespace DeadlyJenga.CandyArt.Marina
             Accent("Arrival", new Vector3(-12.5f, 2.45f, -10.25f), amber, 2, 5.5f);
             Accent("West terrace", new Vector3(-13.8f, 6.65f, 17.9f), amber, 3, 6.5f);
         }
-        void Accent(string zone, Vector3 position, Color color, float intensity, float range)
+        Light Accent(string zone, Vector3 position, Color color, float intensity, float range)
         {
             var fixture = new GameObject("Marina light · " + zone);
             fixture.transform.SetParent(visual, false);
@@ -280,6 +280,7 @@ namespace DeadlyJenga.CandyArt.Marina
             light.intensity = intensity;
             light.range = range;
             light.shadows = LightShadows.None;
+            return light;
         }
         void ApplyLighting(CandyEnvironment environment)
         {

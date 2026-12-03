@@ -13,6 +13,7 @@ from mathutils import Vector
 out = Path(sys.argv[sys.argv.index("--") + 1])
 out.mkdir(parents=True, exist_ok=True)
 layout_only = "--reuse-mesh" in sys.argv and (out/"StudioMesh.bytes").exists()
+reuse_bakes = "--reuse-bakes" in sys.argv
 groups = ["Shell", "Storefront", "Roof and cupola", "Porch", "Fixtures", "Merchandise",
           "Lights", "Figures (game avatars)", "Beach storefront details"]
 deps = bpy.context.evaluated_depsgraph_get()
@@ -30,11 +31,14 @@ for group in groups:
         if obj.hide_render:
             continue
         if obj.type == "LIGHT":
-            if obj.name.startswith(("Chandelier light", "Ship lantern light", "Shop fill")):
+            if obj.name.startswith(("Chandelier light", "Ship lantern light", "Shop fill", "Display spot")):
                 lamps.append(dict(name=obj.name, p=unity(obj.matrix_world.translation),
-                                  color=list(obj.data.color), watts=obj.data.energy))
+                                  color=list(obj.data.color), watts=obj.data.energy,
+                                  aim=unity(obj.matrix_world.to_quaternion() @ Vector((0,0,-1)))))
             continue
         if obj.type not in ("MESH", "FONT", "CURVE"):
+            continue
+        if layout_only and not obj.name.startswith(solids):
             continue
         ev = obj.evaluated_get(deps)
         me = ev.to_mesh()
@@ -115,7 +119,7 @@ for name in names + ["LB Leaf","LB LeafLight","LB Wood","LB DarkWood"]:
     entry = dict(name=name, color=color, rough=prop("Roughness",.5), metal=prop("Metallic",0),
                  alpha=alpha, glow=list(prop("Emission Color",[0,0,0,1]))[:3],
                  strength=prop("Emission Strength",0), texture="")
-    entry.update(normal="", mask="")
+    entry.update(normal="", mask="", coat=prop("Coat Weight",0), coatRough=prop("Coat Roughness",.1))
     if bs:
         copy = mat.copy()
         tree = copy.node_tree
@@ -128,10 +132,13 @@ for name in names + ["LB Leaf","LB LeafLight","LB Wood","LB DarkWood"]:
         stem = re.sub("[^a-zA-Z0-9]+","_",name)
         def render_channel(socket, key, prefix, transform):
             entry[key] = prefix + stem
+            if reuse_bakes and (out/(entry[key]+".png")).exists():
+                return False
             tree.links.new(socket,emission.inputs[0])
             stage.view_settings.view_transform = transform
             stage.render.filepath = str(out/(entry[key]+".png"))
             bpy.ops.render.render(scene=stage.name,write_still=True)
+            return True
         if shader.inputs["Base Color"].is_linked:
             render_channel(shader.inputs["Base Color"].links[0].from_socket,"texture","Finish_","Standard")
         if shader.inputs["Normal"].is_linked:
@@ -141,9 +148,18 @@ for name in names + ["LB Leaf","LB LeafLight","LB Wood","LB DarkWood"]:
             encode.inputs[2].default_value = (.5,.5,.5)
             tree.links.new(shader.inputs["Normal"].links[0].from_socket,encode.inputs[0])
             render_channel(encode.outputs[0],"normal","Normal_","Raw")
-        if shader.inputs["Roughness"].is_linked:
+        roughness, metallic = shader.inputs["Roughness"], shader.inputs["Metallic"]
+        if roughness.is_linked or metallic.is_linked:
             # URP Lit reads metal from red and smoothness from alpha.
-            render_channel(shader.inputs["Roughness"].links[0].from_socket,"mask","Mask_","Raw")
+            channels = tree.nodes.new("ShaderNodeCombineColor")
+            for source, dest in [(metallic, channels.inputs[0]), (roughness, channels.inputs[1])]:
+                if source.is_linked:
+                    tree.links.new(source.links[0].from_socket, dest)
+                else:
+                    dest.default_value = source.default_value
+            if not render_channel(channels.outputs[0],"mask","Mask_","Raw"):
+                materials.append(entry)
+                continue
             import numpy as np
             path = str(out/(entry["mask"]+".png"))
             packed = bpy.data.images.load(path, check_existing=False)
@@ -151,8 +167,7 @@ for name in names + ["LB Leaf","LB LeafLight","LB Wood","LB DarkWood"]:
             pixels = np.empty(len(packed.pixels), dtype=np.float32)
             packed.pixels.foreach_get(pixels)
             rgba = pixels.reshape((-1,4))
-            rgba[:,3] = 1 - rgba[:,0]
-            rgba[:,0] = entry["metal"]
+            rgba[:,3] = 1 - rgba[:,1]
             rgba[:,1:3] = 1
             packed.alpha_mode = "CHANNEL_PACKED"
             packed.pixels.foreach_set(pixels)

@@ -19,7 +19,9 @@
    "strength": 0.0,
    "texture": "Finish_SB_Dark_timber",
    "normal": "Normal_SB_Dark_timber",
-   "mask": "Mask_SB_Dark_timber"
+   "mask": "Mask_SB_Dark_timber",
+   "coat": 0.15000000596046448,
+   "coatRough": 0.11999999731779099
   },
   {
    "name": "SB Glass float amber",
@@ -40,7 +42,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "SB Glass float green",
@@ -61,7 +65,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "SB Hemp rope",
@@ -82,7 +88,9 @@
    "strength": 0.0,
    "texture": "Finish_SB_Hemp_rope",
    "normal": "Normal_SB_Hemp_rope",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "SB Lantern glow",
@@ -103,7 +111,9 @@
    "strength": 18.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "SB Life ring red",
@@ -124,7 +134,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "Normal_SB_Life_ring_red",
-   "mask": "Mask_SB_Life_ring_red"
+   "mask": "Mask_SB_Life_ring_red",
+   "coat": 0.25,
+   "coatRough": 0.10000000149011612
   },
   {
    "name": "SB Life ring white",
@@ -145,7 +157,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "Normal_SB_Life_ring_white",
-   "mask": "Mask_SB_Life_ring_white"
+   "mask": "Mask_SB_Life_ring_white",
+   "coat": 0.25,
+   "coatRough": 0.10000000149011612
   },
   {
    "name": "SB Sailcloth cream",
@@ -166,7 +180,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "Normal_SB_Sailcloth_cream",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "SB Sailcloth teal",
@@ -187,7 +203,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "Normal_SB_Sailcloth_teal",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "SB Sea glass teal",
@@ -208,7 +226,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "Normal_SB_Sea_glass_teal",
-   "mask": "Mask_SB_Sea_glass_teal"
+   "mask": "Mask_SB_Sea_glass_teal",
+   "coat": 0.25,
+   "coatRough": 0.10000000149011612
   },
   {
    "name": "SB Shell cream",
@@ -229,7 +249,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "Normal_SB_Shell_cream",
-   "mask": "Mask_SB_Shell_cream"
+   "mask": "Mask_SB_Shell_cream",
+   "coat": 0.25,
+   "coatRough": 0.10000000149011612
   },
   {
    "name": "SB Surfboard coral",
@@ -250,7 +272,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.8999999761581421,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "SB Surfboard sea",
@@ -271,7 +295,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.8999999761581421,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "SB Surfboard sun",
@@ -292,7 +318,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.8999999761581421,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "SB Weathered teak planks",
@@ -313,7 +341,9 @@
    "strength": 0.0,
    "texture": "Finish_SB_Weathered_teak_planks",
    "normal": "Normal_SB_Weathered_teak_planks",
-   "mask": "Mask_SB_Weathered_teak_planks"
+   "mask": "Mask_SB_Weathered_teak_planks",
+   "coat": 0.05000000074505806,
+   "coatRough": 0.11999999731779099
   },
   {
    "name": "SS Brass",
@@ -334,7 +364,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": "Mask_SS_Brass"
+   "mask": "Mask_SS_Brass",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "SS Bulb",
@@ -355,7 +387,9 @@
    "strength": 30.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.07999999821186066
   },
   {
    "name": "SS Candy body 0",
@@ -376,7 +410,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.800000011920929,
+   "coatRough": 0.07999999821186066
   },
   {
    "name": "SS Candy body 1",
@@ -397,7 +433,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.800000011920929,
+   "coatRough": 0.07999999821186066
   },
   {
    "name": "SS Candy body 2",
@@ -418,7 +456,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.800000011920929,
+   "coatRough": 0.07999999821186066
   },
   {
    "name": "SS Candy body 3",
@@ -439,7 +479,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.800000011920929,
+   "coatRough": 0.07999999821186066
   },
   {
    "name": "SS Candy body 4",
@@ -460,7 +502,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.800000011920929,
+   "coatRough": 0.07999999821186066
   },
   {
    "name": "SS Candy body 5",
@@ -481,7 +525,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.800000011920929,
+   "coatRough": 0.07999999821186066
   },
   {
    "name": "SS Candy body 6",
@@ -502,7 +548,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.800000011920929,
+   "coatRough": 0.07999999821186066
   },
   {
    "name": "SS Carrara marble",
@@ -523,7 +571,9 @@
    "strength": 0.0,
    "texture": "Finish_SS_Carrara_marble",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.6000000238418579,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "SS Coral",
@@ -544,7 +594,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.8999999761581421,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "SS Cream",
@@ -565,7 +617,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "Normal_SS_Cream",
-   "mask": "Mask_SS_Cream"
+   "mask": "Mask_SS_Cream",
+   "coat": 0.25,
+   "coatRough": 0.10000000149011612
   },
   {
    "name": "SS Dark wood",
@@ -586,7 +640,9 @@
    "strength": 0.0,
    "texture": "Finish_SS_Dark_wood",
    "normal": "Normal_SS_Dark_wood",
-   "mask": "Mask_SS_Dark_wood"
+   "mask": "Mask_SS_Dark_wood",
+   "coat": 0.4000000059604645,
+   "coatRough": 0.11999999731779099
   },
   {
    "name": "SS Deep coral",
@@ -607,7 +663,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.8999999761581421,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "SS Floor planks",
@@ -628,7 +686,9 @@
    "strength": 0.0,
    "texture": "Finish_SS_Floor_planks",
    "normal": "Normal_SS_Floor_planks",
-   "mask": "Mask_SS_Floor_planks"
+   "mask": "Mask_SS_Floor_planks",
+   "coat": 0.44999998807907104,
+   "coatRough": 0.11999999731779099
   },
   {
    "name": "SS Glass",
@@ -649,7 +709,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "SS Gloss white",
@@ -670,7 +732,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.8999999761581421,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "SS Gold leaf",
@@ -691,7 +755,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": "Mask_SS_Gold_leaf"
+   "mask": "Mask_SS_Gold_leaf",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "SS Grape",
@@ -712,7 +778,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.8999999761581421,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "SS Honey wood",
@@ -733,7 +801,9 @@
    "strength": 0.0,
    "texture": "Finish_SS_Honey_wood",
    "normal": "Normal_SS_Honey_wood",
-   "mask": "Mask_SS_Honey_wood"
+   "mask": "Mask_SS_Honey_wood",
+   "coat": 0.3499999940395355,
+   "coatRough": 0.11999999731779099
   },
   {
    "name": "SS Ink",
@@ -754,7 +824,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.07999999821186066
   },
   {
    "name": "SS Ivory trim",
@@ -775,7 +847,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "Normal_SS_Ivory_trim",
-   "mask": "Mask_SS_Ivory_trim"
+   "mask": "Mask_SS_Ivory_trim",
+   "coat": 0.25,
+   "coatRough": 0.10000000149011612
   },
   {
    "name": "SS Lemon",
@@ -796,7 +870,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.8999999761581421,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "SS Lilac",
@@ -817,7 +893,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.8999999761581421,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "SS Mint clapboard",
@@ -838,7 +916,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "Normal_SS_Mint_clapboard",
-   "mask": "Mask_SS_Mint_clapboard"
+   "mask": "Mask_SS_Mint_clapboard",
+   "coat": 0.25,
+   "coatRough": 0.10000000149011612
   },
   {
    "name": "SS Mint glow",
@@ -859,7 +939,9 @@
    "strength": 7.5,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.07999999821186066
   },
   {
    "name": "SS Palm leaf",
@@ -880,7 +962,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.30000001192092896,
+   "coatRough": 0.07999999821186066
   },
   {
    "name": "SS Teal",
@@ -901,7 +985,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.8999999761581421,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "SS Teal enamel",
@@ -922,7 +1008,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "Normal_SS_Teal_enamel",
-   "mask": "Mask_SS_Teal_enamel"
+   "mask": "Mask_SS_Teal_enamel",
+   "coat": 0.25,
+   "coatRough": 0.10000000149011612
   },
   {
    "name": "SS Wallpaper stripes",
@@ -943,7 +1031,9 @@
    "strength": 0.0,
    "texture": "Finish_SS_Wallpaper_stripes",
    "normal": "Normal_SS_Wallpaper_stripes",
-   "mask": ""
+   "mask": "Mask_SS_Wallpaper_stripes",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "SS Warm LED",
@@ -964,7 +1054,9 @@
    "strength": 15.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.07999999821186066
   },
   {
    "name": "m109_Mist-green_gargoyle_eyes_4",
@@ -985,7 +1077,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "m142_Mango_rex_1",
@@ -1006,7 +1100,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "m146_Dark_candy_18",
@@ -1027,7 +1123,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "m164_Dark_candy_5",
@@ -1048,7 +1146,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "m225_Ripped_cranberry_flannel_sleeves_23",
@@ -1069,7 +1169,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "m238_Vanilla_7",
@@ -1090,7 +1192,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "m23_Deep_gray_sugared_stone_1",
@@ -1111,7 +1215,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "m24_Warm_ginger_guard_fur_7",
@@ -1132,7 +1238,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "m3_Candy_Character",
@@ -1153,7 +1261,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "m40_Dark_smoky_wings_2",
@@ -1174,7 +1284,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "m49_Toasted_caramel_muzzle_5",
@@ -1195,7 +1307,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "m4_Hard_candy_hair",
@@ -1216,7 +1330,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "m50_Deep_chocolate_mouth_and_nose_6",
@@ -1237,7 +1353,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "m51_Vanilla_20",
@@ -1258,7 +1376,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "m54_Vanilla_13",
@@ -1279,7 +1399,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "m65_Burnt_sugar_brow_3",
@@ -1300,7 +1422,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "m6_Dark_cocoa_werewolf_fur_3",
@@ -1321,7 +1445,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "m71_Strawberry_candy_ties",
@@ -1342,7 +1468,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "m74_Orange_amber_werewolf_eyes_10",
@@ -1363,7 +1491,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "m85_Dark_candy_11",
@@ -1384,7 +1514,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "m97_Vanilla_jaw_15",
@@ -1405,7 +1537,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "m9_Recessed_caramel_jaw_seam_16",
@@ -1426,7 +1560,9 @@
    "strength": 0.0,
    "texture": "",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.0,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "LB Leaf",
@@ -1447,7 +1583,9 @@
    "strength": 0.0,
    "texture": "Finish_LB_Leaf",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.20000000298023224,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "LB LeafLight",
@@ -1468,7 +1606,9 @@
    "strength": 0.0,
    "texture": "Finish_LB_LeafLight",
    "normal": "",
-   "mask": ""
+   "mask": "",
+   "coat": 0.20000000298023224,
+   "coatRough": 0.029999999329447746
   },
   {
    "name": "LB Wood",
@@ -1489,7 +1629,9 @@
    "strength": 0.0,
    "texture": "Finish_LB_Wood",
    "normal": "Normal_LB_Wood",
-   "mask": "Mask_LB_Wood"
+   "mask": "Mask_LB_Wood",
+   "coat": 0.20000000298023224,
+   "coatRough": 0.11999999731779099
   },
   {
    "name": "LB DarkWood",
@@ -1510,7 +1652,9 @@
    "strength": 0.0,
    "texture": "Finish_LB_DarkWood",
    "normal": "Normal_LB_DarkWood",
-   "mask": "Mask_LB_DarkWood"
+   "mask": "Mask_LB_DarkWood",
+   "coat": 0.25,
+   "coatRough": 0.11999999731779099
   }
  ],
  "meshCount": 68,
@@ -2088,7 +2232,12 @@
     0.7799999713897705,
     0.5199999809265137
    ],
-   "watts": 312.0
+   "watts": 312.0,
+   "aim": [
+    -0.0,
+    -1.0,
+    -0.0
+   ]
   },
   {
    "name": "Chandelier light.001",
@@ -2102,7 +2251,12 @@
     0.7799999713897705,
     0.5199999809265137
    ],
-   "watts": 208.0
+   "watts": 208.0,
+   "aim": [
+    -0.0,
+    -1.0,
+    -0.0
+   ]
   },
   {
    "name": "Chandelier light.002",
@@ -2116,7 +2270,12 @@
     0.7799999713897705,
     0.5199999809265137
    ],
-   "watts": 208.0
+   "watts": 208.0,
+   "aim": [
+    -0.0,
+    -1.0,
+    -0.0
+   ]
   },
   {
    "name": "Chandelier light.003",
@@ -2130,7 +2289,88 @@
     0.7799999713897705,
     0.5199999809265137
    ],
-   "watts": 208.0
+   "watts": 208.0,
+   "aim": [
+    -0.0,
+    -1.0,
+    -0.0
+   ]
+  },
+  {
+   "name": "Display spot",
+   "p": [
+    15.80000114440918,
+    5.760000228881836,
+    8.09999942779541
+   ],
+   "color": [
+    1.0,
+    0.8600000143051147,
+    0.6800000071525574
+   ],
+   "watts": 84.0,
+   "aim": [
+    -0.0,
+    -1.0,
+    -0.0
+   ]
+  },
+  {
+   "name": "Display spot.001",
+   "p": [
+    15.799999237060547,
+    5.760000228881836,
+    0.09999942779541016
+   ],
+   "color": [
+    1.0,
+    0.8600000143051147,
+    0.6800000071525574
+   ],
+   "watts": 84.0,
+   "aim": [
+    -0.0,
+    -1.0,
+    -0.0
+   ]
+  },
+  {
+   "name": "Display spot.002",
+   "p": [
+    10.59999942779541,
+    5.760000228881836,
+    -0.4999995231628418
+   ],
+   "color": [
+    1.0,
+    0.8600000143051147,
+    0.6800000071525574
+   ],
+   "watts": 98.0,
+   "aim": [
+    -0.0,
+    -1.0,
+    -0.0
+   ]
+  },
+  {
+   "name": "Display spot.003",
+   "p": [
+    14.34999942779541,
+    5.760000228881836,
+    -0.7000007629394531
+   ],
+   "color": [
+    1.0,
+    0.8600000143051147,
+    0.6800000071525574
+   ],
+   "watts": 70.0,
+   "aim": [
+    -0.0,
+    -1.0,
+    -0.0
+   ]
   },
   {
    "name": "Shop fill",
@@ -2144,7 +2384,12 @@
     0.8600000143051147,
     0.699999988079071
    ],
-   "watts": 260.0
+   "watts": 260.0,
+   "aim": [
+    -0.0,
+    -1.0,
+    -0.0
+   ]
   },
   {
    "name": "Ship lantern light",
@@ -2158,7 +2403,12 @@
     0.699999988079071,
     0.4000000059604645
    ],
-   "watts": 45.0
+   "watts": 45.0,
+   "aim": [
+    -0.0,
+    -1.0,
+    -0.0
+   ]
   },
   {
    "name": "Ship lantern light.001",
@@ -2172,7 +2422,12 @@
     0.699999988079071,
     0.4000000059604645
    ],
-   "watts": 45.0
+   "watts": 45.0,
+   "aim": [
+    -0.0,
+    -1.0,
+    -0.0
+   ]
   }
  ]
 }

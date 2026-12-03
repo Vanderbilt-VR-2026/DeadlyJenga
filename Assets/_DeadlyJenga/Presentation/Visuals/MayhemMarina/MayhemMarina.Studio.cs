@@ -20,10 +20,10 @@ namespace DeadlyJenga.CandyArt.Marina
         {
             public string name, texture, normal, mask;
             public float[] color, glow;
-            public float alpha, rough, metal, strength;
+            public float alpha, rough, metal, strength, coat, coatRough;
         }
         [Serializable] sealed class Shape { public string name; public float[] p, size; }
-        [Serializable] sealed class Practical { public string name; public float[] p, color; public float watts; }
+        [Serializable] sealed class Practical { public string name; public float[] p, color, aim; public float watts; }
 
         StudioLayout studio;
 
@@ -40,12 +40,14 @@ namespace DeadlyJenga.CandyArt.Marina
             var recipe = JsonUtility.FromJson<StudioLayout>(layout.text);
             var root = new GameObject("Seaside Souvenirs (studio)").transform;
             root.SetParent(visual, false);
+            var glossy = Resources.Load<Material>(StudioPath + "Studio clear coat");
+            var texturedGloss = Resources.Load<Material>(StudioPath + "Studio textured clear coat");
             using var input = new GZipStream(new MemoryStream(data.bytes), CompressionMode.Decompress);
             using var reader = new BinaryReader(input);
             for (int i = 0; i < recipe.materials.Length; i++)
             {
                 var finish = recipe.materials[i];
-                var material = StudioMaterial(finish);
+                var material = StudioMaterial(finish, string.IsNullOrEmpty(finish.normal) ? glossy : texturedGloss);
                 extraMaterials.Add(material);
                 if (finish.name == "LB Wood") mesh.StudioBark = material;
                 if (finish.name == "LB DarkWood") mesh.StudioBarkRings = material;
@@ -60,12 +62,38 @@ namespace DeadlyJenga.CandyArt.Marina
                 var go = new GameObject(finish.name, typeof(MeshFilter), typeof(MeshRenderer));
                 go.transform.SetParent(root, false);
                 go.GetComponent<MeshFilter>().sharedMesh = meshPart;
-                go.GetComponent<MeshRenderer>().sharedMaterial = material;
+                var renderer = go.GetComponent<MeshRenderer>();
+                renderer.sharedMaterial = material;
+                if (finish.alpha < .99f) renderer.shadowCastingMode = ShadowCastingMode.Off;
             }
             studio = recipe;
             foreach (var lamp in studio.lights)
-                Accent(lamp.name, Position(lamp.p), Tint(lamp.color), Mathf.Sqrt(lamp.watts) * .20f,
+            {
+                var light = Accent(lamp.name, Position(lamp.p), Tint(lamp.color), Mathf.Sqrt(lamp.watts) * .20f,
                     lamp.name.StartsWith("Ship lantern") ? 2.5f : 5f);
+                if (lamp.name.StartsWith("Display spot"))
+                {
+                    light.type = LightType.Spot;
+                    light.transform.localRotation = Quaternion.LookRotation(Position(lamp.aim), Vector3.forward);
+                    light.spotAngle = 90;
+                    light.innerSpotAngle = 45;
+                }
+            }
+            var panorama = Resources.Load<Cubemap>(StudioPath + "StudioReflection");
+            if (panorama)
+            {
+                var anchor = new GameObject("Shop interior reflection").transform;
+                anchor.SetParent(root, false);
+                anchor.localPosition = new Vector3(11.1f, 3.51f, 4.1f);
+                var probe = anchor.gameObject.AddComponent<ReflectionProbe>();
+                probe.mode = ReflectionProbeMode.Custom;
+                probe.customBakedTexture = panorama;
+                probe.boxProjection = true;
+                probe.center = new Vector3(1.25f, .45f, 0);
+                probe.size = new Vector3(9, 4.2f, 12);
+                probe.blendDistance = .45f;
+                probe.importance = 2;
+            }
             return true;
         }
 
@@ -89,9 +117,17 @@ namespace DeadlyJenga.CandyArt.Marina
             return mesh;
         }
 
-        static Material StudioMaterial(Finish finish)
+        static Material StudioMaterial(Finish finish, Material coatTemplate)
         {
-            var material = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = finish.name };
+            // The two templates retain the plain and mapped coat variants in player builds.
+            var material = finish.coat > 0 && coatTemplate ? new Material(coatTemplate)
+                : new Material(Shader.Find("Universal Render Pipeline/Lit"));
+            material.name = finish.name;
+            if (finish.coat > 0 && coatTemplate)
+            {
+                material.SetFloat("_ClearCoatMask", finish.coat);
+                material.SetFloat("_ClearCoatSmoothness", 1 - finish.coatRough);
+            }
             var tint = Tint(finish.color);
             if (!string.IsNullOrEmpty(finish.texture))
             {
