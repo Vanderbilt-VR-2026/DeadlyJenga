@@ -206,13 +206,14 @@ namespace DeadlyJenga.Modes
                 var actor=pair.Value;var p=simulation.Find(pair.Key);
                 if(p==null||!p.frame.alive||p.frame.role=="hand"||p.frame.role=="spectator"||transitionUntil.ContainsKey(pair.Key)||!NetworkActors.Alive(actor))continue;
                 p.frame.sinking=false;p.frame.sinkProgress=0;
-                var rules=RulesFor(actor.gameObject);
                 var view=actor.ViewPose.position;
                 if(view.y<=world.WaterHeight(view)+.25f){EliminateActor(actor,MatchSoundCue.DrowningDeath);continue;}
                 Vector3 feet=actor.transform.position;
                 RaycastHit hit=default;
                 bool onIsland=actor.Grounded&&!actor.StandingBody&&Physics.Raycast(feet+Vector3.up*.2f,Vector3.down,out hit,.65f,(1<<Layers.Surface)|1,QueryTriggerInteraction.Ignore)&&hit.normal.y>.4f;
-                if(!onIsland||rules.island==IslandRule.Walkable){sinkStarted.Remove(pair.Key);continue;}
+                if(!onIsland){sinkStarted.Remove(pair.Key);continue;}
+                var rules=RulesFor(actor.gameObject);
+                if(rules.island==IslandRule.Walkable){sinkStarted.Remove(pair.Key);continue;}
                 if(rules.island==IslandRule.Lethal||hit.collider.TryGetComponent<ILethalGround>(out _)){EliminateActor(actor,MatchSoundCue.IslandDeath);continue;}
                 if(!sinkStarted.ContainsKey(pair.Key))sinkStarted[pair.Key]=Time.time;
                 p.frame.sinking=true;p.frame.sinkProgress=Mathf.Clamp01((Time.time-sinkStarted[pair.Key])/Mathf.Max(.2f,rules.sinkGraceSeconds));
