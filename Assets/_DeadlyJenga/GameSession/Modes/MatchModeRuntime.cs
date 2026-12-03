@@ -355,19 +355,20 @@ namespace DeadlyJenga.Modes
         public ModeRules RulesFor(GameObject actor)
         {
             if (session && session.VisitingLobby && actor &&
-                actor.GetComponent<IModeActor>()?.ActorId is string lobbyId&&
+                actor.TryGetComponent<IModeActor>(out var lobbyActor) && lobbyActor.ActorId is string lobbyId&&
                 (lobbyId=="lobby-visitor"||lobbyId.StartsWith("lobby-bot-",StringComparison.Ordinal)))
                 return new ModeRules { island=IslandRule.Walkable, deathEnabled=false };
             string id=actor&&actorIds.TryGetValue(actor,out var found)?found:null;
             if(id!=null&&ruleCache.TryGetValue(id,out var cached))return cached;
             var rules=Rules.Copy();
             if(AuthoredLayout() is { sinkingGround:true })rules.island=IslandRule.Sink;
-            var enemy=actor?actor.GetComponent<IEnemyActor>():null;
+            IEnemyActor enemy = null;
+            if (actor) actor.TryGetComponent(out enemy);
             if(enemy?.IsEnemy==true){rules.island=IslandRule.Walkable;rules.healthEnabled=true;rules.deathEnabled=true;rules.punchEnabled=true;rules.punchDamage=enemy.HitDamage;rules.punchDistance=2;
                 if(enemy.ArchetypeId=="longhand"){rules.moveScale*=.85f;rules.punchCooldown=1.6f;}
                 if(enemy.ArchetypeId=="gum-brute"){rules.moveScale*=.6f;rules.punchCooldown=2;rules.punchDistance=12;}
             }
-            if(actor&&actor.GetComponent<IEnemyMovement>() is IEnemyMovement enemyMovement&&!enemyMovement.CanClimb)rules.canClimb=rules.canVault=false;
+            if(actor&&actor.TryGetComponent<IEnemyMovement>(out var enemyMovement)&&!enemyMovement.CanClimb)rules.canClimb=rules.canVault=false;
             MatchPlayerFrame f=null;if(Authority)f=simulation.Find(id)?.frame;else foreach(var row in frame.players)if(row.id==id){f=row;break;}
             if(f==null)return rules;
             if(!Authority)rules.fallDamage=false;
