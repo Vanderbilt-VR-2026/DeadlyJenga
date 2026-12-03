@@ -70,7 +70,7 @@ namespace DeadlyJenga.Modes
         }
         public MatchFrame Snapshot()
         {
-            foreach(var participant in players.Values)if(!participant.frame.name.StartsWith(ModeNames.NameFor(participant.frame.color,participant.noun),StringComparison.Ordinal))Rename(participant);
+            foreach(var participant in players.Values)if(!ModeNames.MatchesName(participant.frame.name,participant.frame.color,participant.noun))Rename(participant);
             var rows=new List<MatchPlayerFrame>();int alive=0;
             foreach(var p in players.Values)if(p.present){var f=CopyScoredFrame(p);f.handPowerRemaining=Mathf.Max(0,p.powerUntil-Elapsed);f.handReturnRole=p.previousRole;f.heightObservedSeconds=p.observedSeconds;f.rank=0;rows.Add(f);if(f.alive&&f.role!="infected")alive++;}
             bool privateRound=Rules.mode==GameModeKind.MurderMystery&&Phase!=RoundPhase.Victory&&Phase!=RoundPhase.Results;
