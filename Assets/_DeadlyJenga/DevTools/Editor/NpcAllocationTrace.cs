@@ -100,16 +100,18 @@ namespace DeadlyJenga.DevTools.Editor
         public static void AnalyzeCandyComparisonBatch() => AnalyzePlayerDeaths(true, true);
         public static void AnalyzeDeathWarmComparisonBatch() => AnalyzePlayerDeaths(true, true, true);
         public static void AnalyzeWorldLabelControlBatch() => AnalyzePlayerDeaths(true, true, true, true);
+        public static void AnalyzePaletteResidualBatch() => AnalyzePlayerDeaths(true, true, true, true, "NpcPaletteResidual");
 
-        static void AnalyzePlayerDeaths(bool compare, bool candy = false, bool warm = false, bool worldLabel = false)
+        static void AnalyzePlayerDeaths(bool compare, bool candy = false, bool warm = false, bool worldLabel = false,
+            string profileName = null)
         {
             const string evidenceKey="NpcPlayerDeathCpu.Analysis";
             int code=1;
             bool wasRecording=ProfilerDriver.enabled;
             try
             {
-                string suite = worldLabel ? "NpcWorldLabelCpu" : warm ? "NpcDeathWarmCpu" :
-                    candy ? "NpcCandyNativeCpu" : "NpcPlayerDeathCpu";
+                string suite = profileName ?? (worldLabel ? "NpcWorldLabelCpu" : warm ? "NpcDeathWarmCpu" :
+                    candy ? "NpcCandyNativeCpu" : "NpcPlayerDeathCpu");
                 string inputVariable = worldLabel ? "DJ_NPC_DEATH_WORLD_LABEL_PROFILE_DIR" :
                     warm ? "DJ_NPC_DEATH_WARM_PROFILE_DIR" :
                     candy ? "DJ_NPC_CANDY_PROFILE_DIR" : "DJ_NPC_DEATH_PROFILE_DIR";
@@ -118,7 +120,9 @@ namespace DeadlyJenga.DevTools.Editor
                     candy ? "DeadlyJenga-NpcCandyProfile" : "DeadlyJenga-NpcDeathProfile";
                 NpcFixtureEvidence.Begin(evidenceKey, suite);
                 var source = Environment.GetEnvironmentVariable(inputVariable);
-                if (string.IsNullOrEmpty(source))
+                if (profileName != null)
+                    source = Path.Combine(Path.GetTempPath(), "DeadlyJenga-" + profileName);
+                else if (string.IsNullOrEmpty(source))
                     source = Path.Combine(Path.GetTempPath(), defaultInput);
                 ProfilerDriver.enabled=false;
                 foreach(string label in new[]{"sand-control","sand-death","solid-death"})
@@ -154,7 +158,8 @@ namespace DeadlyJenga.DevTools.Editor
             string[] markers =
             {
                 "DJ.Death.CandyPieces.Warmup", "DJ.Death.MatchRules.Warmup", "DJ.Death.Visuals.Warmup",
-                "DJ.Death.BodyBurst.Warmup", "DJ.Death.WorldGlyphs.Warmup", "Font.CacheFontForText"
+                "DJ.Death.BodyBurst.Warmup", "DJ.Death.WorldGlyphs.Warmup", "DJ.Death.CandyPalette.Warmup",
+                "Font.CacheFontForText"
             };
             using var csv = new StreamWriter(output);
             csv.WriteLine("capture,profile_frame,main_frame_ms," + string.Join(",", markers));
