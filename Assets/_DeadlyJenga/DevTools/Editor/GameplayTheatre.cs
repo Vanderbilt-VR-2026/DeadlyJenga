@@ -627,6 +627,13 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunCinematicCargo() => RunLibraryPlan(MapLibraryPlan("castle", "Cargo", -32));
         public static void RunCinematicPileup() => RunLibraryPlan(MapLibraryPlan("block-spires", "Pileup", 25, "Tornado", "Earthquake"));
         public static void RunCinematicCircuit() => RunLibraryPlan(MapLibraryPlan("tidal-circuit", "Obstacle Circuit", 80, "Tsunami", "Tornado"));
+        public static void RunCinematicCircuitChaos()
+        {
+            var plan = MapLibraryPlan("tidal-circuit", "Obstacle Circuit", 80, "Tsunami", "Tornado");
+            plan.title = "Obstacle Circuit chaos";
+            plan.shots = plan.shots.Skip(4).ToArray();
+            RunLibraryPlan(plan);
+        }
         public static void RunCinematicExtinction() => RunLibraryPlan(MapLibraryPlan("fossil-basin", "Extinction Event", -55, "MeteorShower", "Earthquake"));
         public static void RunCinematicWaterpark() => RunLibraryPlan(MapLibraryPlan("mode-tycoon", "Waterpark", 52, "Tsunami", "Earthquake"));
         public static void RunCinematicCastle() => RunLibraryPlan(MapLibraryPlan("mode-walled-castle", "Castle", -12));
@@ -1195,6 +1202,7 @@ namespace DeadlyJenga.DevTools.Editor
             var hiddenPlayerRenderers = Array.Empty<Renderer>();
             int[] counts = new int[plan.shots.Length];
             var frames = new string[plan.shots.Length];
+            string frameExtension = plan.discardEncodedFrames ? "jpg" : "png";
             for (int i = 0; i < frames.Length; i++)
                 Directory.CreateDirectory(frames[i] = Path.Combine(job.folder, $"shot-{i + 1:D2}"));
             File.WriteAllText(Path.Combine(job.folder, "cues.txt"), "Simulation seconds and executed cues\n");
@@ -1374,7 +1382,11 @@ namespace DeadlyJenga.DevTools.Editor
                             audioRig.transform.SetPositionAndRotation(camera.transform.position, camera.transform.rotation);
                         focus.active = shot.autoFocus;
                         if (focus.active) focus.focusDistance.Override(Mathf.Max(.2f, distance));
-                        Render(camera, target, image, Path.Combine(frames[i], $"{counts[i]++:D05}.png"));
+                        int frameIndex = counts[i]++;
+                        Render(camera, target, image, Path.Combine(frames[i], $"{frameIndex:D05}.{frameExtension}"),
+                            plan.discardEncodedFrames);
+                        if (plan.discardEncodedFrames && frameIndex == length / 2)
+                            File.WriteAllBytes(Path.Combine(frames[i], "poster.png"), image.EncodeToPNG());
                     }
                     audio?.CaptureFrame();
                     Status = $"Staging frame {frame + 1}/{end}, {counts.Sum()} camera frames.";
@@ -1420,7 +1432,7 @@ namespace DeadlyJenga.DevTools.Editor
                 int expected = Mathf.CeilToInt(plan.shots[i].duration * plan.fps);
                 if (counts[i] != expected) throw new InvalidDataException($"Shot {i + 1} captured {counts[i]} frames, expected {expected}.");
                 Status = $"Encoding {i + 1}/{counts.Length}.";
-                StartEncoder(plan, frames[i], Mathf.RoundToInt(plan.shots[i].start * plan.fps), counts[i]);
+                StartEncoder(plan, frames[i], Mathf.RoundToInt(plan.shots[i].start * plan.fps), counts[i], frameExtension);
                 var timer = Stopwatch.StartNew();
                 while (!encoder.HasExited)
                 {
@@ -1432,11 +1444,8 @@ namespace DeadlyJenga.DevTools.Editor
                     throw new IOException("FFmpeg failed: " + string.Join("\n", EncoderErrors));
                 StopEncoder();
                 if (plan.discardEncodedFrames)
-                {
-                    File.Copy(Path.Combine(frames[i], $"{counts[i] / 2:D05}.png"), Path.Combine(frames[i], "poster.png"));
                     for (int frame = 0; frame < counts[i]; frame++)
-                        File.Delete(Path.Combine(frames[i], $"{frame:D05}.png"));
-                }
+                        File.Delete(Path.Combine(frames[i], $"{frame:D05}.{frameExtension}"));
             }
             if (plan.edit != null && plan.edit.Length > 0)
             {
@@ -2002,7 +2011,7 @@ namespace DeadlyJenga.DevTools.Editor
             camera.fieldOfView = shot.fov;
             return direction.magnitude;
         }
-        static void Render(Camera camera, RenderTexture target, Texture2D image, string path)
+        static void Render(Camera camera, RenderTexture target, Texture2D image, string path, bool jpeg = false)
         {
             var old = RenderTexture.active;
             try
@@ -2012,12 +2021,12 @@ namespace DeadlyJenga.DevTools.Editor
                 RenderTexture.active = target;
                 image.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0);
                 image.Apply(false);
-                File.WriteAllBytes(path, image.EncodeToPNG());
+                File.WriteAllBytes(path, jpeg ? image.EncodeToJPG(98) : image.EncodeToPNG());
             }
             finally { camera.targetTexture = null; RenderTexture.active = old; }
         }
 
-        static void StartEncoder(TheatrePlan plan, string folder, int startFrame, int frameCount)
+        static void StartEncoder(TheatrePlan plan, string folder, int startFrame, int frameCount, string frameExtension)
         {
             EncoderErrors.Clear();
             var start = new ProcessStartInfo(plan.ffmpeg) { WorkingDirectory = folder, UseShellExecute = false,
@@ -2026,7 +2035,7 @@ namespace DeadlyJenga.DevTools.Editor
             string duration = (frameCount / (double)plan.fps).ToString("F9", CultureInfo.InvariantCulture);
             start.Arguments = "-hide_banner -loglevel error -nostdin -n -framerate " +
                 plan.fps.ToString(CultureInfo.InvariantCulture) +
-                $" -i %05d.png -i ../take.wav -map 0:v:0 -map 1:a:0 -af atrim=start={from},asetpts=PTS-STARTPTS,apad" +
+                $" -i %05d.{frameExtension} -i ../take.wav -map 0:v:0 -map 1:a:0 -af atrim=start={from},asetpts=PTS-STARTPTS,apad" +
                 (plan.muteDelivery ? ",volume=0" : "") +
                 $" -t {duration} -c:v libx264 -preset fast -crf 17 -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart clip.mp4";
             RunEncoder(start);
