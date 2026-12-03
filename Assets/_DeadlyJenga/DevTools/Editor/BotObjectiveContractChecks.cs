@@ -202,7 +202,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
         sealed class EscortAndPredatorFacts : IBotModeFacts
         {
-            public bool escort, predatorObserved, unarmed, disaster;
+            public bool escort, predatorObserved, unarmed, disaster, terrain;
             public bool SupportsQuery(string name)=>true;
             public bool SupportsCondition(string name)=>true;
             public bool SupportsInteraction(string name)=>name=="collect-pickup";
@@ -210,6 +210,7 @@ namespace DeadlyJenga.DevTools.Editor
             public void Query(string name,BotDirectorActor actor,List<BotDirectorTarget> results)
             {
                 if (name=="hazard-refuge"&&disaster) results.Add(new BotDirectorTarget{id="refuge",position=Vector3.left*3});
+                if (name=="high-ground"&&terrain) results.Add(new BotDirectorTarget{id="ridge",position=Vector3.forward*8});
                 if (name=="unarmed-escape-routes"&&unarmed&&predatorObserved) results.Add(new BotDirectorTarget{id="retreat",position=Vector3.left*5});
                 if (name=="hostiles"&&!unarmed) results.Add(new BotDirectorTarget{id="spar-partner",position=Vector3.right*5});
                 if (name!="escort-threats"||!escort) return;
@@ -244,7 +245,19 @@ namespace DeadlyJenga.DevTools.Editor
                 "A predator distracted the bot from immediate disaster refuge or the movement policy omitted the refuge role");
             facts.unarmed=facts.disaster=false;demo.Tick(3,actors);
             Check(demo.TryGet("bot-0",out goal,out _)&&goal.id=="spar/spar-partner","Armed Demo lost its permitted spar assignment");
-            lines.Add("PASS protected flag carrier, bounded escort interception and unarmed Demo predator safety allocation.");
+            facts.terrain=facts.unarmed=true;
+            facts.predatorObserved=false;
+            var survival=new BotObjectiveDirector(BotModeDefinition.FromJson(Resources.Load<TextAsset>("BotModes/Survival").text),facts);
+            survival.Tick(0,actors);
+            Check(survival.TryGet("bot-0",out goal,out _)&&goal.id=="high-ground/ridge","The unseen predator interrupted ordinary Survival travel");
+            facts.predatorObserved=true;
+            survival.Tick(1,actors);
+            Check(survival.TryGet("bot-0",out goal,out _)&&goal.id=="evade-predator/retreat"&&goal.kind==BotObjectiveKind.Travel,
+                "Unarmed Survival did not leave its normal goal to avoid an observed predator");
+            facts.disaster=true;
+            survival.Tick(2,actors);
+            Check(survival.TryGet("bot-0",out goal,out _)&&goal.id=="survive/refuge","Predator escape displaced immediate disaster refuge");
+            lines.Add("PASS protected flag carrier and bounded predator avoidance during ordinary terrain and disaster objectives.");
         }
 
         sealed class VipScoutFacts : IBotModeFacts

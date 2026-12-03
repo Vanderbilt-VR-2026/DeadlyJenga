@@ -110,6 +110,7 @@ namespace DeadlyJenga.DevTools.Editor
         static bool ShotgunSpread(string name)=>name.StartsWith("weapon-shotgun-",StringComparison.Ordinal);
         public static void RunNeutralBystander()=>Begin(new[]{"weapon-plasma-neutral"});
         public static void RunMixedRoles()=>Begin(new[]{"mixed-role-priority"});
+        public static void RunMixedSurvivorThreats()=>Begin(new[]{"mixed-role-priority","unarmed-survival-threat"});
         public static void RunCarrierEscort()=>Begin(AllCases.Where(name=>CarrierEscortFixture(name)&&!VipEscortFixture(name)).ToArray());
         public static void RunCarrierEscortDistractor()=>Begin(new[]{"ctf-escort-distractor"});
         public static void RunCrowdedCarrierEscort()=>Begin(new[]{"ctf-escort-crowded"});
@@ -251,7 +252,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void Spawn()
         {
             string name=Cases[stage];
-            var mode=name.StartsWith("carrier")||name=="ctf-contact"?GameModeKind.CaptureFlag:name=="hill-hit"||name=="hill-contact"?GameModeKind.KingOfHill:name=="territory-push"||name=="territory-contact"?GameModeKind.BlockControl:name=="infection-conversion"||name=="survivor-repel"?GameModeKind.Infection:name.StartsWith("mystery-")?GameModeKind.MurderMystery:name=="survival-option"?GameModeKind.Survival:GameModeKind.TeamTickets;
+            var mode=name.StartsWith("carrier")||name=="ctf-contact"?GameModeKind.CaptureFlag:name=="hill-hit"||name=="hill-contact"?GameModeKind.KingOfHill:name=="territory-push"||name=="territory-contact"?GameModeKind.BlockControl:name=="infection-conversion"||name=="survivor-repel"?GameModeKind.Infection:name.StartsWith("mystery-")?GameModeKind.MurderMystery:(name=="survival-option"||name=="unarmed-survival-threat")?GameModeKind.Survival:GameModeKind.TeamTickets;
             if(CarrierEscortFixture(name))mode=VipEscortFixture(name)?GameModeKind.Vip:GameModeKind.CaptureFlag;
             if (name is "weapon-ffa-lane" or "weapon-rocket-range" or "weapon-same-target-swap") mode = GameModeKind.KingOfHill;
             if (name is "weapon-infected-ally" or "weapon-plasma-survivor") mode = GameModeKind.Infection;
@@ -360,6 +361,7 @@ namespace DeadlyJenga.DevTools.Editor
             if(Cases[stage]=="ground-lip")PrepareGroundProbe();
             if (Weapon(Cases[stage])) PrepareWeapon(Cases[stage]);
             if (Cases[stage]=="mixed-role-priority") PrepareMixedRoles();
+            if (Cases[stage]=="unarmed-survival-threat") PrepareUnarmedSurvivalThreat();
             if (CarrierEscortFixture(Cases[stage])) PrepareCarrierEscort(Cases[stage]);
             if(Production(Cases[stage]))
             {
@@ -683,6 +685,99 @@ namespace DeadlyJenga.DevTools.Editor
             fixtureMystery = null;
             Next();
         }
+        static CastleSurvivor survivalPredator;
+        static int survivalThreatPhase;
+        static float initialPredatorRange;
+        static Vector3 survivalRetreatStart;
+        static bool OrdinarySurvivalGoal(BotObjective goal) =>
+            goal.id!=null && (goal.id.StartsWith("high-ground/",StringComparison.Ordinal) ||
+                goal.id.StartsWith("explore-crossings/",StringComparison.Ordinal));
+
+        static void PrepareUnarmedSurvivalThreat()
+        {
+            attacker.enabled=false;
+            attacker.Motor.InputDriver=null;
+            attacker.Motor.InputSuspended=true;
+            attacker.Motor.Place(new Vector3(100,10.05f,100),Quaternion.LookRotation(Vector3.right));
+            victim.Place(new Vector3(100.6f,10.05f,101.3f),Quaternion.LookRotation(Vector3.left));
+            var spawned=(session.SurvivorBots as IEnemyPopulation)?.SpawnEnemy(new EnemySpawnSettings());
+            if (!spawned || !spawned.TryGetComponent<CastleBotBrain>(out var predator))
+                throw new InvalidOperationException("Ordinary Survival authority did not spawn a predator.");
+            predator.enabled=false;
+            survivalPredator=predator.Motor;
+            survivalPredator.InputDriver=null;
+            survivalPredator.InputSuspended=true;
+            survivalPredator.Place(new Vector3(107,10.05f,100),Quaternion.LookRotation(Vector3.left));
+            wall=Support(new Vector3(104,12,100),new Vector3(.25f,4,7));
+            wall.layer=0;
+            Physics.SyncTransforms();
+            attacker.Spawned(false);
+            attacker.Motor.InputSuspended=true;
+            const BindingFlags modeMethods=BindingFlags.Instance|BindingFlags.NonPublic;
+            typeof(MatchModeRuntime).GetMethod("ResetBotPerception",modeMethods).Invoke(session.Modes,null);
+            typeof(MatchModeRuntime).GetMethod("ResetObjectiveDirector",modeMethods).Invoke(session.Modes,new object[]{"Survival predator fixture placement"});
+            BotObjectives.Current=session.Modes;
+            survivalThreatPhase=0;
+            healthBefore=victim.Health;
+            attemptsAtStart=attacker.PunchAttempts;
+        }
+
+        static void SampleUnarmedSurvivalThreat(float elapsed)
+        {
+            string source=attacker.Motor.ActorId;
+            var modes=session.Modes;
+            var relationship=(IBotRelationshipRuntime)modes;
+            BotObjective goal=default;
+            bool assigned=modes.ObjectiveDirector!=null && modes.ObjectiveDirector.TryGet(source,out goal,out _);
+            bool neutral=relationship.RelationshipFor(attacker.gameObject,victim.gameObject)==BotRelationship.Neutral;
+            bool armed=modes.RulesFor(attacker.gameObject).punchEnabled;
+            if (survivalThreatPhase==0 && elapsed>=1 && neutral && !armed &&
+                relationship.RelationshipFor(attacker.gameObject,survivalPredator.gameObject)==BotRelationship.Hostile)
+            {
+                if (HasObserved(source,survivalPredator.ActorId) || goal.kind==BotObjectiveKind.Attack)
+                    throw new InvalidOperationException("Survival targeted a protected actor or used information through cover.");
+                if (assigned && OrdinarySurvivalGoal(goal))
+                {
+                    ReportLine("PASS The unarmed survivor kept its ordinary "+goal.id+" lease near a neutral actor and could not see the real predator through cover.");
+                    survivalThreatPhase=1;
+                    wall.SetActive(false);
+                    survivalPredator.Place(new Vector3(102.30f,10.05f,100),Quaternion.LookRotation(Vector3.left));
+                    Physics.SyncTransforms();
+                    survivalRetreatStart=attacker.transform.position;
+                    initialPredatorRange=Vector3.Distance(survivalRetreatStart,survivalPredator.transform.position);
+                }
+            }
+            else if (survivalThreatPhase==1 && assigned && goal.kind==BotObjectiveKind.Travel && !goal.subject &&
+                goal.id.StartsWith("evade-predator/",StringComparison.Ordinal) && HasObserved(source,survivalPredator.ActorId))
+            {
+                survivalThreatPhase=2;
+                attacker.enabled=true;
+                attacker.Motor.InputDriver=attacker;
+                attacker.Motor.InputSuspended=false;
+                ReportLine("PASS Real perception displaced the terrain objective with a supported retreat from the observed hostile.");
+            }
+            else if (survivalThreatPhase==2 && (attacker.transform.position-survivalRetreatStart).sqrMagnitude>=2.25f &&
+                Vector3.Distance(attacker.transform.position,survivalPredator.transform.position)>initialPredatorRange+1)
+            {
+                survivalThreatPhase=3;
+                ReportLine("PASS The real motor retreated from the stationary predator by more than one metre.");
+                (session.SurvivorBots as IEnemyPopulation).ClearEnemies();
+            }
+            else if (survivalThreatPhase==3 && assigned && OrdinarySurvivalGoal(goal) && neutral && !armed &&
+                damageEvents==0 && victim.Health==healthBefore && attacker.PunchAttempts==attemptsAtStart)
+            {
+                ReportLine("PASS Unarmed Survival resumed its ordinary objective with the neutral unharmed and no punch attempts.");
+                Next();
+                return;
+            }
+            if (elapsed<18) return;
+            failures++;
+            ReportLine("FAIL unarmed-survival-threat phase="+survivalThreatPhase+" objective="+goal.id+
+                " neutral="+neutral+" armed="+armed+" attempts="+(attacker.PunchAttempts-attemptsAtStart)+
+                " neutralDamageEvents="+damageEvents+" seconds="+F(elapsed));
+            Next();
+        }
+
         static void PrepareMixedRoles()
         {
             if (!session.Modes.Authority || victim.Team<0 || victim.Team==attacker.Motor.Team)
@@ -695,12 +790,14 @@ namespace DeadlyJenga.DevTools.Editor
             attacker.Motor.Place(new Vector3(100,10.05f,100),Quaternion.LookRotation(Vector3.right));
             victim.Place(new Vector3(102.65f,10.05f,101.25f),Quaternion.LookRotation(Vector3.left));
             mixedEnemy.Place(new Vector3(102.65f,10.05f,98.75f),Quaternion.LookRotation(Vector3.left));
+            ally.Place(new Vector3(100.75f,10.05f,101.45f),Quaternion.LookRotation(Vector3.left));
             Physics.SyncTransforms();
             mixedEnemyHealth=mixedEnemy.Health;mixedEnemyDamage=mixedPhase=0;mixedPlayerLease=0;
             attacker.Spawned(false);
             BotObjectives.Current=session.Modes;
             healthBefore=victim.Health;
-            ReportLine("FIXTURE Mixed roles uses the real Team Tickets ObjectiveDirector. Both opponents start at equal distance and within view; only the enemy's distance changes before combat.");
+            allyHealth=ally.Health;
+            ReportLine("FIXTURE Both Team Tickets opponents start equally distant and within view, with a closer teammate outside the attack lane. Only the enemy moves before combat.");
         }
 
         static bool HasObserved(string observer,string actor)
@@ -727,6 +824,8 @@ namespace DeadlyJenga.DevTools.Editor
                 var role=Sim().Find(mixedEnemy.ActorId);
                 if(role==null||role.frame.team!=-2||role.frame.role!="infected"||!mixedEnemy.GetComponent<IEnemyActor>().IsEnemy)
                     throw new InvalidOperationException("Spawned threat did not register in the live enemy faction");
+                if (((IBotRelationshipRuntime)session.Modes).RelationshipFor(attacker.gameObject,ally.gameObject)!=BotRelationship.Friendly)
+                    throw new InvalidOperationException("The closer mixed-role bystander was not registered as friendly.");
                 mixedPlayerLease=lease.assignment;mixedPhase=1;
                 ReportLine("PASS Mixed roles preferred the opposing participant while both targets were observed and equally distant.");
                 mixedEnemy.Place(new Vector3(101.32f,10.05f,100),Quaternion.LookRotation(Vector3.left));Physics.SyncTransforms();
@@ -739,12 +838,12 @@ namespace DeadlyJenga.DevTools.Editor
                 ReportLine("PASS Mixed roles reassigned to the immediate spawned threat while the competing participant remained observed.");
             }
             bool passed=mixedPhase==2&&mixedEnemyDamage>0&&mixedEnemy.Health<mixedEnemyHealth&&victim.Health==healthBefore&&
-                session.Modes.Authority&&attacker.PunchesAccepted>0;
+                session.Modes.Authority&&attacker.PunchesAccepted>0&&ally.Health==allyHealth&&pushes==0;
             if (!passed && elapsed<7) return;
             if (!passed) failures++;
             ReportLine((passed?"PASS ":"FAIL ")+"mixed-role-priority authority="+session.Modes.Authority+" phase="+mixedPhase+
                 " finalObjective="+objective.id+" acceptedPunches="+attacker.PunchesAccepted+" enemyDamageEvents="+mixedEnemyDamage+
-                " opposingParticipantDamage="+damageEvents+" seconds="+F(elapsed));
+                " opposingParticipantDamage="+damageEvents+" friendlyDamage="+F(allyHealth-ally.Health)+" friendlyPushes="+pushes+" seconds="+F(elapsed));
             mixedEnemy=null;
             Next();
         }
@@ -994,6 +1093,7 @@ namespace DeadlyJenga.DevTools.Editor
             string name=Cases[stage];float elapsed=Time.time-began;
             if (Weapon(name)) { SampleWeapon(name,elapsed); return; }
             if (name=="mixed-role-priority") { SampleMixedRoles(elapsed); return; }
+            if (name=="unarmed-survival-threat") { SampleUnarmedSurvivalThreat(elapsed); return; }
             if (CarrierEscortFixture(name)) { SampleCarrierEscort(name,elapsed); return; }
             if(Production(name)&&session.Modes.ObjectiveDirector!=null&&session.Modes.ObjectiveDirector.TryGet(attacker.Motor.ActorId,out var contact,out _)&&contact.kind==BotObjectiveKind.Attack&&contact.id.StartsWith("repel/",StringComparison.Ordinal))sawContactTask=true;
             sawWindup|=attacker.CombatState==BotCombatState.Windup;sawFlank|=attacker.CombatState==BotCombatState.Flank;sawApproach|=attacker.CombatState==BotCombatState.Approach;
