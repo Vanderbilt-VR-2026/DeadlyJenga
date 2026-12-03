@@ -128,7 +128,19 @@ namespace DeadlyJenga.Presentation
                 }
             }
 
-            float now = Time.unscaledTime;
+            Draw(match, match?.LocalActorId, visible, Time.unscaledTime);
+        }
+
+        internal void AddNotice(MatchPlayerFrame victim, MatchPlayerFrame killer, float now)
+        {
+            if (notices.Count == Capacity) notices.RemoveAt(0);
+            notices.Add(new Notice { victim = victim, killer = killer, expires = now + Lifetime });
+        }
+
+        internal void ShowPreview(string localActorId, float elapsed) => Draw(null, localActorId, true, elapsed);
+
+        void Draw(IMatchRuntime match, string localActorId, bool visible, float now)
+        {
             notices.RemoveAll(item => item.expires <= now);
             for (int i = 0; i < rows.Length; i++)
             {
@@ -147,21 +159,27 @@ namespace DeadlyJenga.Presentation
                 {
                     row.shownVictim = notice.victim;
                     row.shownKiller = notice.killer;
-                    portraits.SetName(row.message, paired ? Name(notice.killer, match.LocalActorId) : Name(notice.victim, match.LocalActorId));
+                    SetName(row.message, Name(paired ? notice.killer : notice.victim, localActorId));
                     string first = row.message.text;
                     if (paired)
                     {
-                        portraits.SetName(row.victimName, Name(notice.victim, match.LocalActorId));
+                        SetName(row.victimName, Name(notice.victim, localActorId));
                     }
                     else row.message.text = first + "\nwas eliminated";
                     row.action.text=paired?"ELIMINATED":"";
-                    row.group.GetComponent<Image>().color=notice.victim.id==match.LocalActorId?new Color(1,.82f,.81f,.97f):paired&&notice.killer.id==match.LocalActorId?new Color(.72f,1,.87f,.97f):new Color(.96f,.92f,1,.97f);
+                    row.group.GetComponent<Image>().color=notice.victim.id==localActorId?new Color(1,.82f,.81f,.97f):paired&&notice.killer.id==localActorId?new Color(.72f,1,.87f,.97f):new Color(.96f,.92f,1,.97f);
                 }
                 row.killerPortrait.gameObject.SetActive(paired);
                 if (paired)
-                    CandyScorePortraits.Show(row.killerPortrait, row.killerInitial, portraits.Get(match, notice.killer), notice.killer);
-                CandyScorePortraits.Show(row.victimPortrait, row.victimInitial, portraits.Get(match, notice.victim), notice.victim);
+                    CandyScorePortraits.Show(row.killerPortrait, row.killerInitial, portraits?.Get(match, notice.killer), notice.killer);
+                CandyScorePortraits.Show(row.victimPortrait, row.victimInitial, portraits?.Get(match, notice.victim), notice.victim);
             }
+        }
+
+        void SetName(Text label, string name)
+        {
+            if (portraits) portraits.SetName(label, name);
+            else label.text = name;
         }
 
         static string Name(MatchPlayerFrame player, string local) =>
@@ -181,8 +199,7 @@ namespace DeadlyJenga.Presentation
                 if (!announce) continue;
                 var victim = Find(match, frame, entry.victim, "Player");
                 var killer = string.IsNullOrEmpty(entry.killer) ? null : Find(match, frame, entry.killer, "Attacker");
-                if (notices.Count == Capacity) notices.RemoveAt(0);
-                notices.Add(new Notice { victim = victim, killer = killer, expires = Time.unscaledTime + Lifetime });
+                AddNotice(victim, killer, Time.unscaledTime);
             }
         }
 

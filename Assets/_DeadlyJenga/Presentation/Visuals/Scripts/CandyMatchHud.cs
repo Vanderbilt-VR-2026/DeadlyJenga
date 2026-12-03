@@ -66,10 +66,8 @@ namespace DeadlyJenga.Presentation
             board=CandyHudCards.Create(root,"Standings",new Vector2(438,88),new Vector2(350,350),20);
             teams=CandyHudCards.Create(root,"Team scores",new Vector2(0,289),new Vector2(384,36),17,TextAnchor.MiddleCenter);
             status=CandyHudCards.Create(root,"Round and spectators",new Vector2(0,334),new Vector2(295,40),17,TextAnchor.MiddleCenter);
-            warning=new CandyDisasterWarningCard(root);
-            activeDisasters=Label("Active disasters",new Vector2(310,170),new Vector2(382,42),TextAnchor.MiddleRight,20);
-            activeDisasters.color=new Color(1,.91f,.78f);
-            activeDisasters.enabled=false;
+            warning = new CandyDisasterWarningCard(HudStudioLayout.LiveContainer(root, "disaster-warning"));
+            activeDisasters = BuildActiveDisasters(HudStudioLayout.LiveContainer(root, "active-disasters"));
             sinkWarning = CandyHudCards.Create(root, "Sinking escape warning", new Vector2(0, 130),
                 new Vector2(480, 74), 20, TextAnchor.MiddleCenter);
             CandyHudCards.Badge(sinkWarning);
@@ -104,15 +102,38 @@ namespace DeadlyJenga.Presentation
             CandyHudCards.Tint(menuHint,CandyHudVisuals.Lavender,.55f);
             CandyHudCards.Visible(menuHint,false);
             scorePortraits = CandyScorePortraits.For(gameObject);
-            eliminationFeed = new CandyEliminationFeed(root, scorePortraits);
+            eliminationFeed = new CandyEliminationFeed(HudStudioLayout.LiveContainer(root, "kill-feed"), scorePortraits);
             BuildStandingsRows();
             claim=Label("Block ownership",new Vector2(400,36),new Vector2(0,-246),TextAnchor.MiddleCenter,17);
             var fill=new GameObject("Claim juice",typeof(RectTransform),typeof(Image));fill.transform.SetParent(root,false);claimFill=fill.GetComponent<Image>();claimFill.color=new Color(.25f,1,.8f,.8f);claimFill.raycastTarget=false;claimFill.rectTransform.anchoredPosition=new Vector2(-160,-268);claimFill.rectTransform.pivot=new Vector2(0,.5f);claimFill.rectTransform.sizeDelta=new Vector2(0,6);
 
         }
-        Text Label(string name,Vector2 size,Vector2 position,TextAnchor alignment,int fontSize)
+        internal static Text BuildActiveDisasters(RectTransform parent)
         {
-            var go=new GameObject(name,typeof(RectTransform),typeof(Text),typeof(Outline));go.transform.SetParent(root,false);var t=go.GetComponent<Text>();t.font=Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");t.fontSize=fontSize;t.fontStyle=FontStyle.Bold;t.alignment=alignment;t.color=Color.white;t.supportRichText=true;t.raycastTarget=false;t.rectTransform.sizeDelta=size;t.rectTransform.anchoredPosition=position;go.GetComponent<Outline>().effectColor=new Color(.08f,.025f,.14f,.85f);return t;
+            var list = BuildLabel(parent, "Active disasters", new Vector2(310, 170), new Vector2(382, 42),
+                TextAnchor.MiddleRight, 20);
+            list.color = new Color(1, .91f, .78f);
+            list.enabled = false;
+            return list;
+        }
+
+        internal static void ShowActiveDisasters(Text list, IReadOnlyList<string> labels, StringBuilder copy, string mapId)
+        {
+            list.enabled = labels.Count > 0;
+            if (!list.enabled) return;
+            copy.Clear().Append("ACTIVE DISASTERS");
+            foreach (var label in labels)
+                copy.Append('\n').Append(CandyDisasterWarningCard.DisplayName(label, mapId));
+            var display = copy.ToString();
+            if (list.text != display) list.text = display;
+        }
+
+        Text Label(string name, Vector2 size, Vector2 position, TextAnchor alignment, int fontSize) =>
+            BuildLabel(root, name, size, position, alignment, fontSize);
+
+        static Text BuildLabel(RectTransform parent, string name, Vector2 size, Vector2 position, TextAnchor alignment, int fontSize)
+        {
+            var go=new GameObject(name,typeof(RectTransform),typeof(Text),typeof(Outline));go.transform.SetParent(parent,false);var t=go.GetComponent<Text>();t.font=Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");t.fontSize=fontSize;t.fontStyle=FontStyle.Bold;t.alignment=alignment;t.color=Color.white;t.supportRichText=true;t.raycastTarget=false;t.rectTransform.sizeDelta=size;t.rectTransform.anchoredPosition=position;go.GetComponent<Outline>().effectColor=new Color(.08f,.025f,.14f,.85f);return t;
         }
         // All sources are replicated presentation views or host snapshots; no local scheduling.
         internal static string IncomingDisaster(MatchFrame frame,out float seconds,System.Collections.Generic.List<string> active=null)
@@ -313,15 +334,7 @@ namespace DeadlyJenga.Presentation
                 bool survival=f.rules.mode==GameModeKind.Survival;
                 var next=IncomingDisaster(f,out float seconds,survival?disasterLabels:null);
                 warning.Show(next == null ? null : CandyDisasterWarningCard.DisplayName(next), seconds);
-                activeDisasters.enabled=disasterLabels.Count>0;
-                if(activeDisasters.enabled)
-                {
-                    disasterCopy.Clear().Append("ACTIVE DISASTERS");
-                    foreach(var label in disasterLabels)
-                        disasterCopy.Append('\n').Append(CandyDisasterWarningCard.DisplayName(label));
-                    var display=disasterCopy.ToString();
-                    if(activeDisasters.text!=display)activeDisasters.text=display;
-                }
+                ShowActiveDisasters(activeDisasters, disasterLabels, disasterCopy, MatchChoices.MapId);
             }
             else{warning.Hide();activeDisasters.enabled=false;}
             CandyHudCards.Visible(board,Expanded);CandyHudCards.Visible(teams,!Expanded&&f.teams.Length>0);

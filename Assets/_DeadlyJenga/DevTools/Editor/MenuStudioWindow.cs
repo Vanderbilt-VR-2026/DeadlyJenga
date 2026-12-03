@@ -116,6 +116,7 @@ namespace DeadlyJenga.DevTools.Editor
             toolbar.Add(ActionButton("Undo", Undo.PerformUndo));
             toolbar.Add(ActionButton("Redo", Undo.PerformRedo));
             toolbar.Add(ActionButton("Validate", Refresh));
+            toolbar.Add(ActionButton("HUD Studio", HudStudioWindow.Open));
             rootVisualElement.Add(header); rootVisualElement.Add(toolbar);
             var optIn = new Foldout { text = "Try this draft in Lobby — explicit opt-in", value = false };
             optIn.Add(new HelpBox("To try this in Lobby, select the existing MapModePilot asset under Resources/MenuStudio. Enable the checkbox in the draft, save explicitly, then re-enter Lobby. Unity's global save does not apply Menu Studio drafts.", HelpBoxMessageType.Info));

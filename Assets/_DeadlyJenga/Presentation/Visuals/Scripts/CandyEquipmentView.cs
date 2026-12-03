@@ -64,12 +64,13 @@ namespace DeadlyJenga.Presentation
                 if (kind == lastKind) wasVisible = false;
             }
 
-            public void Present(EquipmentState equipment, bool vr)
+            public void Present(EquipmentState equipment, bool vr) => Present(equipment, vr, Time.unscaledTime, true);
+
+            public void Present(EquipmentState equipment, bool vr, float now, bool useLiveInput)
             {
                 EquipmentKind kind = equipment?.kind ?? EquipmentKind.None;
                 bool drawn = equipment?.drawn == true;
                 bool alternate = equipment?.shotgun == true;
-                float now = Time.unscaledTime;
                 if (!wasVisible || kind != lastKind || drawn != wasDrawn || vr != lastVr)
                 {
                     hintUntil = now + (drawn ? 4.5f : 2.25f);
@@ -115,7 +116,7 @@ namespace DeadlyJenga.Presentation
                 if (!drawn)
                 {
                     value.fontSize = 17;
-                    value.text = DrawButton(equipment, vr, vr ? null : MenuGamepad.Current) + "  DRAW";
+                    value.text = DrawButton(equipment, vr, !vr && useLiveInput ? MenuGamepad.Current : null) + "  DRAW";
                 }
                 else if (reloading)
                 {
@@ -169,7 +170,7 @@ namespace DeadlyJenga.Presentation
                 hintPlate.gameObject.SetActive(drawn && now < hintUntil);
                 if (hintPlate.gameObject.activeSelf)
                 {
-                    hint.text = ControlHint(equipment, spec, vr);
+                    hint.text = ControlHint(equipment, spec, vr, !vr && useLiveInput ? MenuGamepad.Current : null);
                     float hintWidth = Mathf.Clamp(Mathf.CeilToInt(hint.preferredWidth) + 24, 130, 450);
                     float hintHeight = vr && spec.modeSwitch ? 42 : 28;
                     Place(hintPlate.rectTransform, (width - hintWidth) * .5f,
@@ -181,9 +182,8 @@ namespace DeadlyJenga.Presentation
             static string DrawButton(EquipmentState equipment, bool vr, Gamepad pad) =>
                 vr ? (equipment.leftHanded ? "Y" : "B") : pad?.buttonNorth.shortDisplayName ?? pad?.buttonNorth.displayName ?? "V";
 
-            static string ControlHint(EquipmentState equipment, EquipmentSpecification spec, bool vr)
+            static string ControlHint(EquipmentState equipment, EquipmentSpecification spec, bool vr, Gamepad pad)
             {
-                var pad = vr ? null : MenuGamepad.Current;
                 string triggerButton = vr ? "Trigger" : pad?.rightTrigger.shortDisplayName ?? pad?.rightTrigger.displayName ?? "Click";
                 string holdButton = !vr && pad == null ? "left click" : triggerButton;
                 string action;
@@ -246,6 +246,41 @@ namespace DeadlyJenga.Presentation
                 rect.anchoredPosition = new Vector2(x, y);
                 rect.sizeDelta = new Vector2(width, height);
             }
+        }
+
+        internal static System.Action<float> CreateWeaponPreview(RectTransform parent, string scenario, bool vr)
+        {
+            bool paired = scenario == "dual";
+            bool reload = scenario == "reload";
+            var kind = paired ? EquipmentKind.DualUzi : EquipmentKind.StockPistol;
+            var spec = EquipmentSpecifications.Get(kind);
+            var equipment = new EquipmentState { kind = kind, drawn = true, magazineInitialized = true };
+            equipment.rounds = scenario switch
+            {
+                "low" => Mathf.CeilToInt(spec.magazine * .15f),
+                "empty" or "reload" => 0,
+                _ => spec.magazine * 3 / 4
+            };
+            if (paired)
+            {
+                int extraSpent = spec.magazine - equipment.rounds;
+                equipment.spikerLeftSpent = extraSpent / 3;
+                equipment.spikerRightSpent = extraSpent - equipment.spikerLeftSpent;
+            }
+
+            var readout = new WeaponReadout(parent);
+            void Present(float elapsed)
+            {
+                float now = Mathf.Max(0, elapsed);
+                if (reload)
+                {
+                    equipment.reloadRemaining = Mathf.Max(0, spec.reloadSeconds - now);
+                    equipment.rounds = equipment.reloadRemaining > 0 ? 0 : spec.magazine;
+                }
+                readout.Present(equipment, vr, now, false);
+            }
+            Present(0);
+            return Present;
         }
 
         sealed class PickupVisual
@@ -360,7 +395,7 @@ namespace DeadlyJenga.Presentation
                 message += " · " + receipt;
             dropReceiptAt=action.action==EquipmentAction.Drop?Time.unscaledTime:float.NegativeInfinity;
             receipt = message;
-            receiptUntil = Time.unscaledTime + 2.2f;
+            receiptUntil = Time.unscaledTime + EquipmentReceiptDuration;
         }
         static void PhysicalControllers(out bool left, out bool right)
         {
@@ -425,6 +460,22 @@ namespace DeadlyJenga.Presentation
             return hint;
         }
 
+        internal const float EquipmentReceiptDuration = 2.2f;
+
+        internal static Text BuildEquipmentReceipt(RectTransform parent)
+        {
+            var notice = CandyHudCards.Create(parent, "Equipment receipt",
+                new Vector2(0, -89), new Vector2(530, 42), 16, TextAnchor.MiddleCenter);
+            CandyHudCards.Badge(notice);
+            return notice;
+        }
+
+        internal static void PaintEquipmentReceipt(Text notice, string message)
+        {
+            notice.text = message;
+            CandyHudCards.Tint(notice, CandyHudVisuals.Peach, .52f);
+        }
+
         internal static string EquipmentReceipt(EquipmentActionFrame action, string actor)
         {
             if (action == null || string.IsNullOrEmpty(actor) || action.actor != actor) return null;
@@ -450,12 +501,10 @@ namespace DeadlyJenga.Presentation
             if(!canvas)
             {
                 var go=new GameObject("Equipment HUD",typeof(RectTransform),typeof(Canvas),typeof(CanvasScaler));go.transform.SetParent(transform,false);canvas=go.GetComponent<Canvas>();canvas.sortingOrder=35;
-                weaponReadout = new WeaponReadout(go.GetComponent<RectTransform>());
+                weaponReadout = new WeaponReadout(HudStudioLayout.LiveContainer(go.GetComponent<RectTransform>(), "weapon"));
                 status=CandyHudCards.Create(go.GetComponent<RectTransform>(),"Equipped item",new Vector2(272,-217),new Vector2(360,75),16,TextAnchor.MiddleCenter);
 
-                receiptNotice=CandyHudCards.Create(go.GetComponent<RectTransform>(),"Equipment receipt",
-                    new Vector2(0,-89),new Vector2(530,42),16,TextAnchor.MiddleCenter);
-                CandyHudCards.Badge(receiptNotice);
+                receiptNotice=BuildEquipmentReceipt(HudStudioLayout.LiveContainer(go.GetComponent<RectTransform>(), "equipment-receipt"));
                 weaponOutline=new GameObject("Weapon outline",typeof(RectTransform),typeof(Image)).GetComponent<Image>();
                 weaponOutline.transform.SetParent(status.transform.parent,false);
                 weaponOutline.rectTransform.anchoredPosition=new Vector2(-140,0);
@@ -476,11 +525,7 @@ namespace DeadlyJenga.Presentation
             bool showPickup = canvas.enabled && !session.PlayingHand &&
                 session.Player?.InputSuspended == false && match.Frame.phase == RoundPhase.Playing && pending != null;
             bool showPickupTag = false;
-            if(showReceipt)
-            {
-                receiptNotice.text=receipt;
-                CandyHudCards.Tint(receiptNotice,CandyHudVisuals.Peach,.52f);
-            }
+            if(showReceipt)PaintEquipmentReceipt(receiptNotice,receipt);
             CandyHudCards.Visible(receiptNotice,showReceipt);
             if (canvas.enabled && !session.PlayingHand) weaponReadout.Present(equipment, vr);
             else weaponReadout.Hide();

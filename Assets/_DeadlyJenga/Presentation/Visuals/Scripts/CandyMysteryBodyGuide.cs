@@ -92,7 +92,7 @@ namespace DeadlyJenga.Presentation
         }
 
         public void Show(Camera eye, Vector3 target, string id, string label, Kind kind, float interactDistance,
-            bool reachable, bool visible, bool choices, float reportDelay = 0)
+            bool reachable, bool visible, bool choices, float reportDelay = 0, float? visualTime = null)
         {
             if (eye != headingCamera)
             {
@@ -121,7 +121,7 @@ namespace DeadlyJenga.Presentation
 
             bool canPin = false, showEdge = false;
             bool inFront = eye.WorldToViewportPoint(target).z > eye.nearClipPlane;
-            if (marker.Show(id, kind, visible && inFront, Time.unscaledTime) &&
+            if (marker.Show(id, kind, visible && inFront, visualTime ?? Time.unscaledTime) &&
                 RectTransformUtility.ScreenPointToLocalPointInRectangle(root, eye.WorldToScreenPoint(target),
                     canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : eye, out var local))
             {

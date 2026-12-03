@@ -12,14 +12,15 @@ namespace DeadlyJenga.Presentation
     internal sealed class CandyDisasterWarningCard
     {
         static readonly System.Collections.Generic.Dictionary<string, Texture2D> Images = new();
-        internal static Texture2D GetImage(string label)
+        internal static Texture2D GetImage(string label) => GetImage(label, MatchChoices.MapId);
+
+        static Texture2D GetImage(string label, string mapId)
         {
-            var key = ImageKey(label);
+            var key = ImageKey(label, mapId);
             if(!Images.TryGetValue(key,out var image))
                 Images[key]=image=Resources.Load<Texture2D>("DisasterWarnings/"+key);
             return image;
         }
-        static string ImageKey(string label) => ImageKey(label, MatchChoices.MapId);
 
         internal static string ImageKey(string label, string mapId)
         {
@@ -48,7 +49,10 @@ namespace DeadlyJenga.Presentation
             };
         }
 
-        internal static string Description(string label, string fallback = null) => ImageKey(label) switch
+        internal static string Description(string label, string fallback = null) =>
+            Description(label, MatchChoices.MapId, fallback);
+
+        static string Description(string label, string mapId, string fallback) => ImageKey(label, mapId) switch
         {
             "lowgravity" => "Gravity weakens across the arena. Loose blocks fall slowly and survivors spend longer in the air.",
             "sandtsunami" => "A towering wall of sand sweeps across the dunes, carrying away exposed survivors and loose blocks.",
@@ -71,7 +75,9 @@ namespace DeadlyJenga.Presentation
         static readonly Color32 Ivory = new(255, 248, 237, 255);
         readonly Image border;
         readonly RawImage art;
-        internal static string DisplayName(string label) => ImageKey(label) switch
+        internal static string DisplayName(string label) => DisplayName(label, MatchChoices.MapId);
+
+        internal static string DisplayName(string label, string mapId) => ImageKey(label, mapId) switch
         {
             "acidrain" => "Acid Rain",
             "lowgravity" => "Low Gravity",
@@ -129,22 +135,28 @@ namespace DeadlyJenga.Presentation
 
         public void Show(string label, float seconds)
         {
+            if (ShowVisual(label, seconds, MatchChoices.MapId))
+                CandySoundSuite.Local(CandySound.DisasterWarningTone);
+        }
+
+        internal bool ShowVisual(string label, float seconds, string mapId)
+        {
             if (string.IsNullOrEmpty(label))
             {
                 Hide();
-                return;
+                return false;
             }
 
             bool newWarning = false;
             if (!string.Equals(currentLabel, label, StringComparison.Ordinal))
             {
-                var name = DisplayName(label);
+                var name = DisplayName(label, mapId);
                 newWarning = !string.Equals(title.text, name, StringComparison.OrdinalIgnoreCase);
                 currentLabel = label;
-                art.texture = GetImage(label);
+                art.texture = GetImage(label, mapId);
                 bool illustrated = art.texture != null;
                 art.transform.parent.gameObject.SetActive(illustrated);
-                UpdateDescription(Description(label), illustrated);
+                UpdateDescription(Description(label, mapId, null), illustrated);
 
                 title.text = name;
             }
@@ -158,7 +170,7 @@ namespace DeadlyJenga.Presentation
 
             bool opening = !border.gameObject.activeSelf;
             if (opening) border.gameObject.SetActive(true);
-            if (opening || newWarning) CandySoundSuite.Local(CandySound.DisasterWarningTone);
+            return opening || newWarning;
         }
 
         void UpdateDescription(string copy, bool illustrated = true)
