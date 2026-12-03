@@ -501,7 +501,15 @@ namespace DeadlyJenga.CastleBots
             {
                 if (!CastleBotNavigation.TryLink(Motor, feet, top.point, out route, out dropSpeed)) return false;
             }
-            else if (!CastleBotNavigation.Walkable(Motor, feet, top.point)) return false;
+            else if (!CastleBotNavigation.Walkable(Motor, feet, top.point))
+            {
+                var delta = top.point - feet;
+                float drop = -delta.y;
+                // A legal walk-off can be short across the gap even when the landing is far below.
+                if (drop <= 0 || drop > CastleBotNavigation.MaximumDrop(Motor) || delta.x * delta.x + delta.z * delta.z > 49 ||
+                    !CastleBotNavigation.TryLink(Motor, feet, top.point, out route, out dropSpeed) || route != CastleBotRoute.Drop)
+                    return false;
+            }
 
             var landing = CastleBotLanding.FromHit(top, route);
             if (route == CastleBotRoute.Climb && IsCoolingClimb(feet, landing)) return false;

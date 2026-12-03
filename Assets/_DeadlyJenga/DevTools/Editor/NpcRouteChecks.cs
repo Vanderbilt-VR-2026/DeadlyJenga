@@ -487,7 +487,7 @@ namespace DeadlyJenga.DevTools.Editor
                 bool checkCourse = !string.IsNullOrWhiteSpace(waypoint.supportAncestorPrefix);
                 if (!checkCourse && string.IsNullOrWhiteSpace(waypoint.supportNameEnding)) continue;
                 float tolerance = waypoint.verticalTolerance;
-                int mask = checkCourse ? TraversalCollision.Mask : (1 << Layers.Surface) | (1 << Layers.Block);
+                int mask = checkCourse || waypoint.exactSupport ? TraversalCollision.Mask : (1 << Layers.Surface) | (1 << Layers.Block);
                 if (!Physics.Raycast(waypoint.feet + Vector3.up * tolerance, Vector3.down, out var hit, tolerance * 2,
                         mask, QueryTriggerInteraction.Ignore))
                     throw new InvalidOperationException($"Independent support ray for {waypoint.region} hit nothing at {waypoint.feet}.");
