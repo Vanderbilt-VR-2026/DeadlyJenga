@@ -35,7 +35,7 @@ namespace DeadlyJenga.DevTools.Editor
         sealed class Route
         {
             public string id, mapId, evidence, mapRelativeTo, modeId;
-            public bool directClimb, isolateTravel, seedAtSpawn, directedDrop;
+            public bool directClimb, isolateTravel, seedAtSpawn, directedDrop, retainOrdinarySpawn, verifyPowerupGrip;
             public bool flagCarrier = false;
             public int seed;
             public Waypoint start;
@@ -283,6 +283,45 @@ namespace DeadlyJenga.DevTools.Editor
             } }));
         }
 
+        public static void RunPowerupOrdinaryLedgeBatch()
+        {
+            RequireIdleBatch();
+            const string ledge = "Tower ledge 5";
+            RunPlan(JsonUtility.ToJson(new Plan { routes = new[] {
+                new Route {
+                    id = "powerup-normal-spawn-ledge", mapId = "mode-powerup-test", seed = 20261202,
+                    seedAtSpawn = true, retainOrdinarySpawn = true,
+                    start = PowerupPoint("ordinary spawning corner", ledge, 2.590f, 15.175f, 2.590f),
+                    legs = new[] {
+                        PowerupPoint("south ledge sample", ledge, 1.4167f, 15.175f, -1.4167f),
+                        PowerupPoint("west ledge sample", ledge, -1.4167f, 15.175f, -1.4167f),
+                        PowerupPoint("north ledge sample", ledge, -1.4167f, 15.175f, 1.4167f)
+                    },
+                    evidence = "The ordinary population spawned onto Tower ledge 5 in two prior live runs. The three destinations are from the independent collision survey."
+                }
+            } }));
+        }
+
+        public static void RunPowerupIslandGripBatch()
+        {
+            RequireIdleBatch();
+            RunPlan(JsonUtility.ToJson(new Plan { routes = new[] { false, true }.Select(direct => new Route
+            {
+                id = direct ? "powerup-island-grip-direct-motor" : "powerup-island-grip-ordinary-bot",
+                mapId = "mode-powerup-test", seed = 20261202, seedAtSpawn = true,
+                verifyPowerupGrip = true, directClimb = direct,
+                start = PowerupPoint("ground inside the tower grip distance", "Fixed island ground", 0, 0, -2.34f),
+                legs = new[] { PowerupPoint("first body-backed tower ledge", "Tower ledge 1", 0, 3.175f, -2.26f) },
+                evidence = "The authored tower reaches the island floor. A separate independent grip ray and exact clear starting/landing capsule checks qualify this short approach."
+            }).ToArray() }));
+        }
+
+        static Waypoint PowerupPoint(string region, string support, float x, float y, float z) => new Waypoint
+        {
+            region = region, supportAncestorPrefix = support, feet = new Vector3(x, y, z),
+            radius = .216f, verticalTolerance = .075f, exactSupport = true, seconds = 12
+        };
+
         static string ModeFor(Route route) => string.IsNullOrWhiteSpace(route.modeId) ? "demo" : route.modeId;
 
         static Waypoint Landmark(string name, string supportNameEnding, float x, float y, float z, float seconds) =>
@@ -488,7 +527,9 @@ namespace DeadlyJenga.DevTools.Editor
             }
             bot.diagnostics = true;
             bot.Motor.InputSuspended = true;
-            bot.Motor.Teleport(current.start.feet + Vector3.up * .035f, Quaternion.identity);
+            if (current.retainOrdinarySpawn)
+                Log(FormattableString.Invariant($"ORDINARY SPAWN {current.id} feet={bot.transform.position:F3} noTeleport=true"));
+            else bot.Motor.Teleport(current.start.feet + Vector3.up * .035f, Quaternion.identity);
             initialRespawns = bot.Respawns;
             placed = true;
             ResetDeadline();
@@ -533,6 +574,25 @@ namespace DeadlyJenga.DevTools.Editor
                 waypoint.feet.y = hit.point.y;
                 waypoint.supportPathSuffix = HierarchyPath(hit.collider.transform);
             }
+            if (current.verifyPowerupGrip) ValidatePowerupGrip();
+        }
+
+        static void ValidatePowerupGrip()
+        {
+            if (MatchRuntime.Current.Rules.island != IslandRule.Sink)
+                throw new InvalidOperationException("Powerup grip test requires the live sinking-island rule.");
+            var start = current.start.feet;
+            var aim = Vector3.ProjectOnPlane(current.legs[0].feet - start, Vector3.up).normalized;
+            float reach = bot.Motor.Capsule.radius + .48f * (bot.Motor.StandingHeight / 1.7f);
+            if (!Physics.Raycast(start + Vector3.up * bot.Motor.StandingHeight * .62f, aim, out var grip, reach,
+                    TraversalCollision.ClimbMask, QueryTriggerInteraction.Ignore))
+                throw new InvalidOperationException("The independently probed floor stance could not reach the tower face.");
+            float angle = Vector3.Angle(grip.normal, Vector3.up);
+            if (angle < 55 || angle > 100 || !Climbables.TryGet(grip.collider, out var owner) ||
+                !owner.CanClimb || owner.Grip <= 0 || !MatchRuntime.Current.CanClimb(bot.gameObject, owner) ||
+                !owner.Body || !HasAncestor(owner.Body.transform, "Single climbable tower"))
+                throw new InvalidOperationException($"The expected grippable tower face was obstructed by {HierarchyPath(grip.transform)}.");
+            Log(FormattableString.Invariant($"GRIP {current.id} point={grip.point:F3} distance={grip.distance:F3} support={HierarchyPath(grip.transform)} sinkGrace={MatchRuntime.Current.Rules.sinkGraceSeconds:F3}"));
         }
 
         static bool HasAncestor(Transform support, string prefix)
