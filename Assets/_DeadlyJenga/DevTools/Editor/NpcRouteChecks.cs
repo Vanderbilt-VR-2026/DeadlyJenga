@@ -261,6 +261,28 @@ namespace DeadlyJenga.DevTools.Editor
             } }));
         }
 
+        public static void RunFossilWestApronBatch()
+        {
+            RequireIdleBatch();
+            var start = new Waypoint
+            {
+                region = "Stego hind-foot apron deck", supportAncestorPrefix = "A2 • Stego hind-foot apron deck ",
+                feet = new Vector3(-7.2f, 1.55f, -15.64492f), radius = .216f, verticalTolerance = .075f,
+                exactSupport = true, seconds = 8
+            };
+            var goal = new Waypoint
+            {
+                region = "Tail cross-span deck", supportAncestorPrefix = "B2 • Tail cross-span deck ",
+                feet = new Vector3(-12.52f, 5.3f, -9.18877f), radius = .216f, verticalTolerance = .075f,
+                exactSupport = true, seconds = 40
+            };
+            RunPlan(JsonUtility.ToJson(new Plan { routes = new[] {
+                new Route { id = "fossil-west-apron-tail-cross-span", mapId = "fossil-basin", seed = 20261202,
+                    seedAtSpawn = true, start = start, legs = new[] { goal },
+                    evidence = "FossilBasinFaceoff authors both deck centers. FossilBasinMap.BuildFaceoff constructs their West apron to tail cross-span flight." }
+            } }));
+        }
+
         static string ModeFor(Route route) => string.IsNullOrWhiteSpace(route.modeId) ? "demo" : route.modeId;
 
         static Waypoint Landmark(string name, string supportNameEnding, float x, float y, float z, float seconds) =>
