@@ -88,6 +88,11 @@ namespace DeadlyJenga.DevTools.Editor
             if(runner && routeStartedMoving && !sinkDeathRecorded)WriteSinkObservation(trial);
             Append(FormattableString.Invariant(
                 $"ISLAND SINK RESULT {selected.id}/{trial.stratum} rawRoute={routeStatus} maxObservedSink={maximumSinkProgress:F5} authorityObserved={sinkDeathRecorded} cause={sinkDeathCause?.ToString()??"none"}"));
+            var director = actorSession.Modes.ObjectiveDirector;
+            if (sinkActor != null && director != null)
+                foreach (var entry in director.History)
+                    if (entry.actor == sinkActor.ActorId)
+                        Append(FormattableString.Invariant($"ISLAND OBJECTIVE sim={entry.time:F3} id={entry.objective} assignment={entry.assignment} outcome={entry.outcome} reason={entry.reason}"));
             RestoreSinkReplay();
         }
 
