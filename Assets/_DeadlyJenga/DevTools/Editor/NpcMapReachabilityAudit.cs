@@ -96,6 +96,7 @@ namespace DeadlyJenga.DevTools.Editor
                     geometryLimitSeconds = SessionState.GetInt(GeometrySeconds, StandardGeometrySeconds);
                     extendedActorOrigin = SessionState.GetString(ExtendedActorOrigin, "");
                     extendedActorStratum = SessionState.GetString(ExtendedActorStratum, "");
+                    PinnedOutcomes.Clear();
                     began = EditorApplication.timeSinceStartup;
                     EditorApplication.update += Tick;
                 }
@@ -218,6 +219,7 @@ namespace DeadlyJenga.DevTools.Editor
             File.WriteAllText(Links, "map,sourceNode,destinationNode,status,case,seed,scene,mode\n");
             if (runActors) StartActorOutput();
             if (movingActors) StartMovingActorOutput();
+            if (extendedOrigin.Length > 0 && ids.Any(PinnedReplays.ContainsKey)) StartPinnedOutput();
             StartExhaustiveOutput(exhaustive);
             SessionState.SetBool(Actors, runActors);
             SessionState.SetBool(MovingActors, movingActors);
@@ -691,6 +693,9 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void FinishMap()
         {
+            if (LongActorReplay)
+                FinishPinnedOutcomes(Requested()[SessionState.GetInt(Index, 0)],
+                    "The current map could not verify an exact directed sample and complete this replay.");
             RestoreMovingObjective();
             EditorApplication.update -= Tick;
             SessionState.SetBool(FinishedMap, true);

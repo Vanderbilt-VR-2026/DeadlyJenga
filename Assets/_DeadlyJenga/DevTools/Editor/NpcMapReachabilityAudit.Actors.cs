@@ -32,9 +32,11 @@ namespace DeadlyJenga.DevTools.Editor
             : LongActorReplay ? LongActorWallLimitSeconds : ActorWallLimitSeconds;
         static string ActorOutput => NpcFixtureEvidence.Output(Evidence, "NpcMapActorRoutes.csv");
         static string ActorTrace => NpcFixtureEvidence.Output(Evidence, "NpcMapActorTrace.txt");
+        static string PinnedOutput => NpcFixtureEvidence.Output(Evidence, "NpcMapPinnedRouteResults.csv");
         static readonly List<ActorTrial> Trials = new List<ActorTrial>(6);
         static readonly List<Vector3> PlannedOrigins = new List<Vector3>(2);
         static readonly HashSet<int> ObservedTargets = new HashSet<int>();
+        static readonly HashSet<string> PinnedOutcomes = new HashSet<string>();
         static CastlePlaySession actorSession;
         static CastleBotBrain runner;
         static int trialIndex, lastActorFrame, initialRespawns, passedTrials, failedTrials, unresolvedTrials;
@@ -130,6 +132,36 @@ namespace DeadlyJenga.DevTools.Editor
         {
             File.WriteAllText(ActorOutput, "map,scene,mode,seed,spawnKind,stratum,destinationNode,graphHops,graphPath,destinationSupport,deadlineSeconds,status,reason,elapsedSimSeconds,closestDistance,finalX,finalY,finalZ,closestX,closestY,closestZ,closestGrounded,closestStandingSupport,maximumExactDwellSeconds\n");
             File.WriteAllText(ActorTrace, "One initial placement per case. Paths in the CSV describe independent directed probes; each real bot is given a destination and uses its own controller and navigation.\n");
+        }
+
+        static void StartPinnedOutput()
+        {
+            File.WriteAllText(PinnedOutput, "map,originKind,stratum,priorSource,actorSeed,reconstructedSerial,originX,originY,originZ,targetX,targetY,targetZ,expectedSupport,status,reason\n");
+        }
+
+        static bool TryCurrentPin(string map, out PinnedRoutes routes)
+        {
+            routes = null;
+            return LongActorReplay && PinnedReplays.TryGetValue(map, out routes);
+        }
+
+        static void RecordPinnedOutcome(string map, string name, string status, string reason)
+        {
+            if (!TryCurrentPin(map, out var routes)) return;
+            var target = routes.targets.FirstOrDefault(entry => entry.name == name);
+            if (target.name == null || !PinnedOutcomes.Add(name)) return;
+            var origin = routes.origin;
+            var goal = target.feet;
+            File.AppendAllText(PinnedOutput, FormattableString.Invariant(
+                $"{map},{extendedActorOrigin},{name},{routes.source},{target.seed},{target.serial},{origin.x:F4},{origin.y:F4},{origin.z:F4},{goal.x:F4},{goal.y:F4},{goal.z:F4},{Quote(routes.support)},{status},{Quote(reason)}\n"));
+        }
+
+        static void FinishPinnedOutcomes(string map, string reason)
+        {
+            if (!TryCurrentPin(map, out var routes)) return;
+            foreach (var target in routes.targets)
+                if (!SingleLongActorReplay || target.name == extendedActorStratum)
+                    RecordPinnedOutcome(map, target.name, "unresolved", reason);
         }
 
         static void ResetActorTrials(CastlePlaySession session)
@@ -457,6 +489,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Append(FormattableString.Invariant($"LONG ACTOR RESULT {selected.id}/{trial.originKind}/{trial.stratum} status={status} elapsed={elapsed:F3}s longestStill15cm={longestStill:F3}s longestWithout25cmCloser={longestWithoutApproach:F3}s closest={closestDistance:F3}m"));
             if (exhaustiveSelection != null) RecordExhaustiveResult(trial, status, reason);
             if (movingActorCases) RecordMovingResult(trial, status, reason);
+            if (trial.originKind == extendedActorOrigin) RecordPinnedOutcome(selected.id, trial.stratum, status, reason);
             actorSession.SurvivorBots.Clear();
             runner = null;
             routeStartedMoving = false;
