@@ -21,6 +21,7 @@ namespace DeadlyJenga.Presentation
         CandyDisasterWarningCard warning;
         CandyRoundCountdown countdown;
         CandyRoundBanner roundBanner;
+        CandySpectatorCard spectatorCard;
         Text activeDisasters;
         readonly System.Collections.Generic.List<string> disasterLabels=new(4);
         readonly System.Text.StringBuilder disasterCopy=new();
@@ -71,6 +72,7 @@ namespace DeadlyJenga.Presentation
             warning=new CandyDisasterWarningCard(root);
             countdown=new CandyRoundCountdown(root);
             roundBanner=new CandyRoundBanner(root);
+            spectatorCard=new CandySpectatorCard(root,scorePortraits);
             activeDisasters=CandyHudCards.Create(root,"Active disasters",new Vector2(0,233),new Vector2(440,42),18,TextAnchor.MiddleCenter);
             CandyHudCards.Tint(activeDisasters,CandyHudVisuals.Peach,.3f);
             activeDisasters.color=new Color(1,.91f,.78f);
@@ -295,12 +297,14 @@ namespace DeadlyJenga.Presentation
                 roundBanner.Update(match,false,vr);
                 podium?.Hide();
                 board.text=teams.text=claim.text="";claimFill.enabled=false;
-                status.text=vr?"WATCHING "+spectator.WatchedName(0)+"\nRight stick switches players":"";
-                CandyHudCards.Visible(status, vr);
+                status.text="";
+                CandyHudCards.Visible(status, false);
+                spectatorCard.Update(match,spectator,canvas.enabled,vr);
                 foreach(var plate in plates.Values)if(plate)plate.gameObject.SetActive(false);
                 waypoints.Begin(false);waypoints.End();CandyHudCards.Visible(board,false);CandyHudCards.Visible(teams,false);warning.Hide();CandyHudCards.Visible(activeDisasters,false);CandyHudCards.Visible(objective,false);
                 return;
             }
+            spectatorCard.Update(match,spectator,false,vr);
             if (!Expanded || !canvas.enabled) podium?.Hide();
             else podium?.Draw();
             UpdateRoundIntro(match,canvas.enabled&&!Expanded);
