@@ -9,6 +9,8 @@ namespace DeadlyJenga.Modes
         readonly List<DisasterFrame> tacticalHazards=new List<DisasterFrame>();
         readonly List<WaveFrame> tacticalWaves=new List<WaveFrame>();
         readonly List<IWavePeakProfile> tacticalProfiles=new();
+        readonly List<IWaveSupportForecast> tacticalSupportForecasts=new();
+        readonly Dictionary<Collider,float> tacticalSupportRisk=new();
         readonly List<Vector3> tacticalPoints=new List<Vector3>();
         readonly HashSet<Vector3Int> tacticalCells = new HashSet<Vector3Int>();
         readonly List<Vector3> nearbyRefuges = new List<Vector3>(49);
@@ -20,6 +22,7 @@ namespace DeadlyJenga.Modes
             if(Time.time>=nextTacticalSample)
             {
                 nextTacticalSample=Time.time+.5f;tacticalHazards.Clear();tacticalWaves.Clear();tacticalProfiles.Clear();
+                tacticalSupportForecasts.Clear();tacticalSupportRisk.Clear();
                 foreach(var source in DisasterStates.Active){var f=source.Capture();if(f!=null&&!f.residualOnly)tacticalHazards.Add(f);}
                 if(disasters.Pending=="AcidRain")
                     tacticalHazards.Add(new DisasterFrame{kind="AcidRain",warning=disasters.WarningRemaining(simulation.Elapsed)});
@@ -29,6 +32,7 @@ namespace DeadlyJenga.Modes
                     if(!wave.active)continue;
                     tacticalWaves.Add(wave);
                     tacticalProfiles.Add(source as IWavePeakProfile);
+                    tacticalSupportForecasts.Add(source as IWaveSupportForecast);
                 }
             }
             return tacticalHazards.Count>0||tacticalWaves.Count>0;
@@ -37,15 +41,15 @@ namespace DeadlyJenga.Modes
         {
             if(actor==null)return;
             RefreshSupportGoals();float height=Mathf.Clamp(actor.ViewPose.position.y-actor.transform.position.y,.8f,5);
-            Vector3? contact=null;
+            Collider contact=null;
             bool unstable=false;
             if(tacticalWaves.Count>0 && actor.Grounded && actor.StandingBody is Rigidbody body && body && !body.isKinematic &&
                 body.TryGetComponent<Collider>(out var collider))
             {
-                contact=BottomCenter(collider.bounds);
+                contact=collider;
                 unstable=body.GetPointVelocity(actor.transform.position).sqrMagnitude>9f;
             }
-            ModeHazardTactics.Select(actor.transform.position,height,supportCandidates,tacticalHazards,tacticalWaves,Services.World.IsSheltered,tacticalPoints,nearbyRefuges,descendingRefuges,tacticalProfiles,supportWaveContacts,contact,unstable);
+            ModeHazardTactics.Select(actor.transform.position,height,supportCandidates,tacticalHazards,tacticalWaves,Services.World.IsSheltered,tacticalPoints,nearbyRefuges,descendingRefuges,tacticalProfiles,supportWaveContacts,contact,unstable,tacticalSupportForecasts,tacticalSupportRisk);
             tacticalCells.Clear();
             foreach (var point in tacticalPoints)
             {

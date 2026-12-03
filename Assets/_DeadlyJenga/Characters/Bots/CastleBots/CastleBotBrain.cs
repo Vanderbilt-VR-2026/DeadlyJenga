@@ -251,6 +251,7 @@ namespace DeadlyJenga.CastleBots
             if (!Motor.Grounded || Motor.Climbing || Motor.Vaulting) return;
             Vector3 feet = transform.position;
             float exposure = Population.DisasterCost(feet);
+            if (BotHazardRisk.HasWaveRisk) exposure = Mathf.Max(exposure, BotHazardRisk.WaveSupportRisk(Motor.StandingBody));
             if (exposure < 1)
             {
                 if (!evadingDisaster) return;
@@ -276,9 +277,9 @@ namespace DeadlyJenga.CastleBots
                 waitUntil = 0;
             }
             if (Time.time < nextDisasterPlan) return;
-            if (hasGoal && GoalSafe() && (Population.DisasterCost(goal.Point) < exposure - .15f ||
-                followingIntermediate && StableLanding(refuge) && Population.DisasterCost(refuge.Point)<exposure-.15f &&
-                Population.DisasterCost(goal.Point)<=exposure+.01f) &&
+            if (hasGoal && GoalSafe() && (LandingExposure(goal) < exposure - .15f ||
+                followingIntermediate && StableLanding(refuge) && LandingExposure(refuge)<exposure-.15f &&
+                LandingExposure(goal)<=exposure+.01f) &&
                 RouteHazardAcceptable(feet, goal.Point))
             {
                 nextDisasterPlan = Time.time + .25f;
@@ -335,8 +336,8 @@ namespace DeadlyJenga.CastleBots
                 if(!BotPlanningBudget.TryEdge(owner,population))return;
                 refuge=possibleRefuges[nextRefuge++];
                 checkingSecondLeg=nextRefuge<refugeCount;
-                if(StableLanding(intermediate) && StableLanding(refuge) && Population.DisasterCost(refuge.Point)<exposure-.15f &&
-                    Population.DisasterCost(intermediate.Point)<=exposure+.01f &&
+                if(StableLanding(intermediate) && StableLanding(refuge) && LandingExposure(refuge)<exposure-.15f &&
+                    LandingExposure(intermediate)<=exposure+.01f &&
                     RouteHazardAcceptable(intermediate.Point,refuge.Point) &&
                     CastleBotNavigation.TryLink(Motor,intermediate.Point,refuge.Point,out _,out _))
                 {
@@ -355,7 +356,7 @@ namespace DeadlyJenga.CastleBots
                 var candidate = candidates[disasterLandingCursor++];
                 if (!candidate.surface) continue;
                 Vector3 point = candidate.Point;
-                float risk = Population.DisasterCost(point);
+                float risk = LandingExposure(candidate);
                 bool lower=risk<exposure-.15f;
                 if (!lower && (!checkingFootholds || hasGoal || risk>exposure+.01f || (point-feet).sqrMagnitude<.64f)) continue;
                 if (!StableLanding(candidate) || !CastleBotNavigation.Landing(Motor, point, out var top) || !candidate.Matches(top)) continue;
@@ -397,6 +398,9 @@ namespace DeadlyJenga.CastleBots
                 " shelters="+refugeCount+" footholds="+checkingFootholds;
 
         }
+
+        float LandingExposure(CastleBotLanding landing) =>
+            Mathf.Max(Population.DisasterCost(landing.Point), BotHazardRisk.WaveSupportRisk(landing.body));
 #if UNITY_EDITOR
         public float LastPlanSenseDenied { get; private set; } = -1;
         public float LastFallbackSenseDenied { get; private set; } = -1;

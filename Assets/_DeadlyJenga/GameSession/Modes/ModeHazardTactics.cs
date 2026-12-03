@@ -11,18 +11,18 @@ namespace DeadlyJenga.Modes
         {
             readonly Rigidbody body;
             readonly Vector3 localLanding;
-            internal readonly Vector3 bottom;
+            internal readonly Collider collider;
 
-            internal MovingLanding(Rigidbody body,Vector3 landing,Vector3 bottom)
+            internal MovingLanding(Rigidbody body,Vector3 landing,Collider collider)
             {
                 this.body=body;
-                this.bottom=bottom;
+                this.collider=collider;
                 localLanding=Quaternion.Inverse(body.rotation)*(landing-body.position);
             }
 
             internal bool StillUsable(Vector3 landing)
             {
-                if(!body || !body.gameObject.activeInHierarchy)return false;
+                if(!body || !collider || !collider.enabled || !body.gameObject.activeInHierarchy)return false;
                 var current=body.position+body.rotation*localLanding;
                 return (current-landing).sqrMagnitude<=.25f && body.GetPointVelocity(current).sqrMagnitude<=9f;
             }
@@ -31,7 +31,7 @@ namespace DeadlyJenga.Modes
         public static float Risk(Vector3 feet,float height,bool sheltered,IList<DisasterFrame> hazards,IList<WaveFrame> waves)
             => Risk(feet,height,sheltered,hazards,waves,null);
         static float Risk(Vector3 feet,float height,bool sheltered,IList<DisasterFrame> hazards,IList<WaveFrame> waves,
-            IList<IWavePeakProfile> profiles, Vector3? supportContact=null)
+            IList<IWavePeakProfile> profiles, float supportRisk=0)
         {
             float risk=0;
             for (int h = 0; h < hazards.Count; h++)
@@ -53,38 +53,61 @@ namespace DeadlyJenga.Modes
             }
             float waterRisk=WaveRisk(feet,waves,profiles);
             // A dry actor can be thrown when water catches the unanchored block underneath.
-            if(supportContact.HasValue)waterRisk=Mathf.Max(waterRisk,WaveRisk(supportContact.Value,waves,profiles));
+            waterRisk=Mathf.Max(waterRisk,supportRisk);
             return risk+waterRisk;
         }
         static float WaveRisk(Vector3 feet,IList<WaveFrame> waves,IList<IWavePeakProfile> profiles)
         {
             float risk=0;
-            for (int w = 0; w < waves.Count; w++)
+            for (int w = 0; w < waves.Count; w++) risk+=WaveRisk(feet,waves[w],profiles?[w]);
+            return risk;
+        }
+
+        static float WaveRisk(Vector3 feet,WaveFrame wave,IWavePeakProfile profile)
+        {
+            if (wave.active && profile != null && wave.depth > 0 && wave.width > 0)
             {
-                var wave = waves[w];
-                var profile = profiles?[w];
-                if (wave.active && profile != null && wave.depth > 0 && wave.width > 0)
+                var forward = Vector3.ProjectOnPlane(wave.direction,Vector3.up).normalized;
+                var offset = feet - wave.center;
+                float normalizedAlong = Vector3.Dot(offset,forward) / wave.depth;
+                float lateral = Vector3.Dot(offset,Vector3.Cross(Vector3.up,forward)) / wave.width;
+                // Crossing half a wide crest can take longer than the local motor's warning.
+                float travel = Mathf.Max(0,wave.speed) * WaveLead(wave) / wave.depth;
+                if (forward.sqrMagnitude < .5f || Mathf.Abs(lateral) >= .5f || normalizedAlong <= -.5f || normalizedAlong - travel >= .5f) return 0;
+                float crest = profile.PeakAlong(normalizedAlong-travel,normalizedAlong,lateral);
+                float lead = wave.speed > 0 ? Mathf.Clamp((normalizedAlong-crest)*wave.depth/wave.speed,0,1.5f) : 0;
+                float surface = wave.waterHeight + (wave.height + Mathf.Max(0,wave.heightRate)*lead)*profile.SurfaceFraction(crest,lateral);
+                float depthAboveFeet = surface - feet.y;
+                return depthAboveFeet > 0 ? 3 + depthAboveFeet * .5f : 0;
+            }
+            if(!wave.active||wave.warningRemaining>8||feet.y>wave.waterHeight+wave.height+.5f)return 0;
+            var delta=feet-wave.center;var direction=Vector3.ProjectOnPlane(wave.direction,Vector3.up).normalized;
+            float along=Vector3.Dot(delta,direction),across=Vector3.ProjectOnPlane(delta-direction*along,Vector3.up).magnitude;
+            return across<wave.width*.5f+1&&along> -wave.depth*.5f-2&&along<wave.depth*.5f+wave.speed*3 ? 3 : 0;
+        }
+
+        static float WaveLead(WaveFrame wave) => Mathf.Clamp(8f + wave.width / 7f, 8f, 24f);
+
+        static float SupportRisk(Collider collider, IList<WaveFrame> waves, IList<IWavePeakProfile> profiles,
+            IList<IWaveSupportForecast> forecasts, Dictionary<Collider,float> cache)
+        {
+            if(!collider || waves.Count==0)return 0;
+            if(cache!=null&&cache.TryGetValue(collider,out var prior))return prior;
+            float risk=0;
+            for(int i=0;i<waves.Count;i++)
+            {
+                var wave=waves[i];
+                var forecast=forecasts?[i];
+                if(forecast==null)
                 {
-                    var forward = Vector3.ProjectOnPlane(wave.direction,Vector3.up).normalized;
-                    var offset = feet - wave.center;
-                    float normalizedAlong = Vector3.Dot(offset,forward) / wave.depth;
-                    float lateral = Vector3.Dot(offset,Vector3.Cross(Vector3.up,forward)) / wave.width;
-                    // Crossing half a wide crest can take longer than the local motor's warning.
-                    float leadSeconds = Mathf.Clamp(8f + wave.width / 7f, 8f, 24f);
-                    float travel = Mathf.Max(0,wave.speed) * leadSeconds / wave.depth;
-                    if (forward.sqrMagnitude < .5f || Mathf.Abs(lateral) >= .5f || normalizedAlong <= -.5f || normalizedAlong - travel >= .5f) continue;
-                    float crest = profile.PeakAlong(normalizedAlong-travel,normalizedAlong,lateral);
-                    float lead = wave.speed > 0 ? Mathf.Clamp((normalizedAlong-crest)*wave.depth/wave.speed,0,1.5f) : 0;
-                    float surface = wave.waterHeight + (wave.height + Mathf.Max(0,wave.heightRate)*lead)*profile.SurfaceFraction(crest,lateral);
-                    float depthAboveFeet = surface - feet.y;
-                    if (depthAboveFeet > 0) risk += 3 + depthAboveFeet * .5f;
+                    var bounds=collider.bounds;
+                    risk+=WaveRisk(new Vector3(bounds.center.x,bounds.min.y,bounds.center.z),wave,profiles?[i]);
                     continue;
                 }
-                if(!wave.active||wave.warningRemaining>8||feet.y>wave.waterHeight+wave.height+.5f)continue;
-                var delta=feet-wave.center;var direction=Vector3.ProjectOnPlane(wave.direction,Vector3.up).normalized;
-                float along=Vector3.Dot(delta,direction),across=Vector3.ProjectOnPlane(delta-direction*along,Vector3.up).magnitude;
-                if(across<wave.width*.5f+1&&along> -wave.depth*.5f-2&&along<wave.depth*.5f+wave.speed*3)risk+=3;
+                float depth=forecast.SupportContactDepth(collider,wave,WaveLead(wave));
+                if(depth>.02f)risk+=3+depth*.5f;
             }
+            if(cache!=null)cache[collider]=risk;
             return risk;
         }
         public static void Select(Vector3 feet,float height,IList<Vector3> candidates,IList<DisasterFrame> hazards,IList<WaveFrame> waves,Func<Vector3,bool> sheltered,List<Vector3> result)
@@ -94,7 +117,8 @@ namespace DeadlyJenga.Modes
 
         internal static void Select(Vector3 feet, float height, IList<Vector3> candidates, IList<DisasterFrame> hazards,
             IList<WaveFrame> waves, Func<Vector3, bool> sheltered, List<Vector3> result, List<Vector3> nearest, List<Vector3> descent,
-            IList<IWavePeakProfile> profiles = null, Dictionary<Vector3,MovingLanding> supportContacts = null, Vector3? currentSupport = null, bool supportUnstable = false)
+            IList<IWavePeakProfile> profiles = null, Dictionary<Vector3,MovingLanding> supportContacts = null, Collider currentSupport = null,
+            bool supportUnstable = false, IList<IWaveSupportForecast> forecasts = null, Dictionary<Collider,float> supportRiskCache = null)
         {
             result.Clear();
             nearest.Clear();
@@ -104,7 +128,7 @@ namespace DeadlyJenga.Modes
                 if (hazards[i].kind == "AcidRain") { rain = true; break; }
             float coverHeight=height*.55f;
             bool cover=rain && sheltered(feet+Vector3.up*coverHeight);
-            float current=Risk(feet,height,cover,hazards,waves,profiles,currentSupport);
+            float current=Risk(feet,height,cover,hazards,waves,profiles,SupportRisk(currentSupport,waves,profiles,forecasts,supportRiskCache));
             if(supportUnstable)current+=3f;
             if(current<.2f)
             {
@@ -151,13 +175,13 @@ namespace DeadlyJenga.Modes
             }
             float CandidateRisk(Vector3 point,bool covered)
             {
-                Vector3? contact=null;
+                Collider contact=null;
                 if(seekWaveExit && supportContacts!=null && supportContacts.TryGetValue(point,out var landing))
                 {
                     if(!landing.StillUsable(point))return float.PositiveInfinity;
-                    contact=landing.bottom;
+                    contact=landing.collider;
                 }
-                return Risk(point,height,covered,hazards,waves,profiles,contact);
+                return Risk(point,height,covered,hazards,waves,profiles,SupportRisk(contact,waves,profiles,forecasts,supportRiskCache));
             }
             float first=float.PositiveInfinity,second=float.PositiveInfinity,third=float.PositiveInfinity;
             foreach(var point in nearest)

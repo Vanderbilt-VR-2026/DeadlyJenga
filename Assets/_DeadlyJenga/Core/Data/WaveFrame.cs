@@ -22,6 +22,12 @@ namespace DeadlyJenga.Core
         // Along coordinate of the highest surface within this interval at the given lateral coordinate.
         float PeakAlong(float fromAlong, float toAlong, float lateral);
     }
+    public interface IWaveSupportForecast
+    {
+        // Estimated water depth on a support collider above its lowest point.
+        // A zero horizon samples current contact only.
+        float SupportContactDepth(Collider support, WaveFrame wave, float horizonSeconds);
+    }
     public interface IWorldAuthority { bool HasWorldAuthority { get; } }
     public interface IHazardMotion { Vector3 HazardVelocity { get; } }
     public interface IWaterResistance { float WaterResistance { get; } }

@@ -22,7 +22,7 @@ namespace DeadlyJenga.DevTools.Editor
         [Serializable] public sealed class Request
         {
             public int bots=10,maxSeconds=300,waveSeed;
-            public bool ascentFixture, mysteryInteractions, liveWave, waveAtSpawnHeight, liveFire, concurrentRain, deathFrameProbe;
+            public bool ascentFixture, mysteryInteractions, liveWave, waveAtSpawnHeight, liveFire, concurrentRain, deathFrameProbe, waveSupportTrace;
             public GameModeKind[] modes={GameModeKind.Demo,GameModeKind.Survival,GameModeKind.KingOfHill,GameModeKind.BlockControl,GameModeKind.TeamTickets,GameModeKind.Infection,GameModeKind.MurderMystery,GameModeKind.CaptureFlag};
         }
         [Serializable] sealed class SavedScene { public string path; public bool loaded,active; }
@@ -56,17 +56,18 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunSurvivalHighWaveBatch() => RunModeBatch(GameModeKind.Survival,true,true);
 
         public static void RunSeededSurvivalWaveBatch() => RunModeBatch(GameModeKind.Survival,true,true,waveSeed:20261202);
+        public static void RunSurvivalWaveSupportTraceBatch() => RunModeBatch(GameModeKind.Survival,true,true,waveSeed:20261202,waveSupportTrace:true);
         public static void RunSurvivalRainWaveBatch() => RunModeBatch(GameModeKind.Survival,true,true,waveSeed:20261202,concurrentRain:true);
         public static void RunSandDeathFramesBatch() => Begin(new Request{bots=1,deathFrameProbe=true,modes=new[]{GameModeKind.TeamTickets}},true);
         static System.Collections.IEnumerator deathFrames;
         static int deathFrameNumber;
         public static void RunSurvivalFireBatch() => RunModeBatch(GameModeKind.Survival,liveFire:true);
 
-        static void RunModeBatch(GameModeKind mode,bool liveWave=false,bool waveAtSpawnHeight=false,bool liveFire=false,int waveSeed=0,bool concurrentRain=false)
+        static void RunModeBatch(GameModeKind mode,bool liveWave=false,bool waveAtSpawnHeight=false,bool liveFire=false,int waveSeed=0,bool concurrentRain=false,bool waveSupportTrace=false)
         {
             if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Use an idle batch editor for a single-mode acceptance run.");
-            Begin(new Request { bots = 6, maxSeconds = 100, modes = new[] { mode }, liveWave=liveWave, waveAtSpawnHeight=waveAtSpawnHeight, liveFire=liveFire, waveSeed=waveSeed, concurrentRain=concurrentRain },true);
+            Begin(new Request { bots = 6, maxSeconds = 100, modes = new[] { mode }, liveWave=liveWave, waveAtSpawnHeight=waveAtSpawnHeight, liveFire=liveFire, waveSeed=waveSeed, concurrentRain=concurrentRain, waveSupportTrace=waveSupportTrace },true);
         }
 
         static void Begin(Request input,bool singleModeBatch=false)
@@ -82,6 +83,8 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if(input.modes==null||input.modes.Length==0||input.modes.Any(m=>!Enum.IsDefined(typeof(GameModeKind),m)))
                 throw new ArgumentException("Choose valid modes.");
+            if(input.waveSupportTrace && (!singleModeBatch || !input.liveWave))
+                throw new ArgumentException("Wave support tracing requires a single-mode live wave batch.");
             if(input.deathFrameProbe)
             {
                 if(input.bots!=1||input.modes.Length!=1||input.modes[0]!=GameModeKind.TeamTickets)
@@ -105,6 +108,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetString(Key+"Request",JsonUtility.ToJson(input));SessionState.SetBool(Key,true);
             File.WriteAllText(Report,"Actual Game scene, ordinary bot motors and authoritative outcomes. Per-mode maps; Mystery uses the KOTH map because no dedicated Mystery map is shipped. Controlled initial setups are described per fixture below. Subsequent movement, interactions, damage, claims, infection conversions and scoring use ordinary gameplay. Disasters disabled to isolate objectives.\n");
             File.WriteAllText(Csv,"mode,time,id,objective,action,state,x,y,z,health,role,travel,idle,tripX,tripY,tripZ,goalX,goalY,goalZ,debug,routeChange,combat,combatReason,punchAttempts,punchAccepted,punchWithheld,grounded,standingBlock,supportVx,supportVy,supportVz,motorVx,motorVy,motorVz,submersion,pushObserved\n");
+            if(input.waveSupportTrace)File.WriteAllText(WaveSupportTrace,"time,actor,action,support,centerDepth,shapeDepth,forecast8s,supportSpeed,underlyingBody,underlyingShapeDepth,underlyingSpeed,survivorSubmersion\n");
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));EditorApplication.EnterPlaymode();
         }
         static void Tick()
@@ -314,6 +318,7 @@ namespace DeadlyJenga.DevTools.Editor
             if(request.liveWave)
             {
                 waveLaunched=waveObserved=waveEnded=false;rainWaveActors.Clear();overlapRain=null;nextRainObservation=0;rainActive=false;
+                nextWaveSupportSample=0;
                 waveTrials.Clear();waveCohort.Clear();escapedWave.Clear();
                 waveExposed.Clear();wavePushed.Clear();peakWaveSurface=float.NegativeInfinity;
                 if(!session.Modes.Rules.deathEnabled)throw new InvalidOperationException("Survival wave requires normal death rules.");
@@ -451,6 +456,67 @@ namespace DeadlyJenga.DevTools.Editor
             return ","+string.Join(",",motor.Grounded,player?.standingBlock??-1,F(support.x),F(support.y),F(support.z),
                 F(motion.x),F(motion.y),F(motion.z),F(Submersion(motor.Capsule.bounds)),wavePushed.Contains(bot));
         }
+        static string WaveSupportTrace => NpcFixtureEvidence.Output(Key+"Evidence","NpcWaveSupportContacts.csv");
+        static float nextWaveSupportSample;
+        static readonly RaycastHit[] waveContactHits=new RaycastHit[12];
+        static void ObserveWaveSupports()
+        {
+            if(!request.waveSupportTrace || Time.time<nextWaveSupportSample)return;
+            nextWaveSupportSample=Time.time+.25f;
+            var source=Tracked.Waves.FirstOrDefault(candidate=>candidate.Wave.active && candidate is IWaveSupportForecast);
+            if(!(source is IWaveSupportForecast forecast))return;
+            var wave=source.Wave;
+            using var writer=File.AppendText(WaveSupportTrace);
+            foreach(var bot in session.Bots().Bots)
+            {
+                var body=bot.Motor.StandingBody;
+                if(!body || !body.TryGetComponent<Collider>(out var collider))continue;
+                var bounds=collider.bounds;
+                var bottom=new Vector3(bounds.center.x,bounds.min.y,bounds.center.z);
+                float center=Mathf.Max(0,TsunamiHazard.SurfaceHeight(wave,bottom)-bottom.y);
+                float depth=forecast.SupportContactDepth(collider,wave,0);
+                float horizon=forecast.SupportContactDepth(collider,wave,8);
+                var under=FindWetSupportBelow(body,bounds,wave,forecast,out float underDepth);
+                writer.WriteLine(string.Join(",",F(Time.time-began),bot.GetComponent<IModeActor>().ActorId,bot.CurrentAction,
+                    BlockOrdinal(body),F(center),F(depth),F(horizon),F(body.GetPointVelocity(bot.transform.position).magnitude),
+                    BlockOrdinal(under),F(underDepth),F(under?under.linearVelocity.magnitude:0),F(Submersion(bot.Motor.Capsule.bounds))));
+            }
+        }
+
+        static int BlockOrdinal(Rigidbody body)
+        {
+            if(body)
+            {
+                var blocks=Services.World.Blocks;
+                for(int i=0;i<blocks.Count;i++)if(blocks[i]==body)return i;
+            }
+            return -1;
+        }
+
+        static Rigidbody FindWetSupportBelow(Rigidbody body,Bounds bounds,WaveFrame wave,IWaveSupportForecast forecast,out float depth)
+        {
+            depth=0;
+            Rigidbody strongest=null;
+            for(int i=0;i<4;i++)
+            {
+                var point=new Vector3(bounds.center.x+(i<2?-.65f:.65f)*bounds.extents.x,bounds.min.y+.08f,
+                    bounds.center.z+(i%2==0?-.65f:.65f)*bounds.extents.z);
+                int count=Physics.RaycastNonAlloc(point,Vector3.down,waveContactHits,.45f,1<<Layers.Block,QueryTriggerInteraction.Ignore);
+                Collider nearest=null;
+                float distance=float.PositiveInfinity;
+                for(int j=0;j<count;j++)
+                {
+                    var hit=waveContactHits[j];
+                    if(!hit.rigidbody || hit.rigidbody==body || hit.normal.y<.6f || hit.distance>=distance)continue;
+                    nearest=hit.collider;
+                    distance=hit.distance;
+                }
+                if(!nearest)continue;
+                float wet=forecast.SupportContactDepth(nearest,wave,0);
+                if(!strongest || wet>depth){depth=wet;strongest=nearest.attachedRigidbody;}
+            }
+            return strongest;
+        }
         static void OnWavePush(GameObject who,Vector3 force)
         {
             if(waveLaunched && !waveEnded && force.sqrMagnitude>0 && who && who.TryGetComponent<CastleBotBrain>(out var bot))
@@ -546,6 +612,7 @@ namespace DeadlyJenga.DevTools.Editor
                 return;
             }
             waveObserved=true;
+            ObserveWaveSupports();
             foreach(var entry in waveCohort)
             {
                 var member=entry.Value;

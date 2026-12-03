@@ -5,7 +5,7 @@ using DeadlyJenga.Core;
 
 namespace DeadlyJenga.World.Hazards
 {
-    public sealed class TsunamiHazard : MapHazard, IWaveState, IWavePeakProfile, IWaveTuning, IDemoHazard
+    public sealed class TsunamiHazard : MapHazard, IWaveState, IWavePeakProfile, IWaveSupportForecast, IWaveTuning, IDemoHazard
     {
         static readonly ProfilerMarker DJTsunamiMarker = new ProfilerMarker("DJ.Tsunami");
         [Header("Shape (metres)")]
@@ -167,8 +167,6 @@ namespace DeadlyJenga.World.Hazards
             wetTargets.Clear(); wetPlaces.Clear();
             bool shelterOn = obstacleShelter > 0;
             if (shelterOn) { System.Array.Clear(shelterWeight, 0, shelterWeight.Length); System.Array.Clear(shelterTop, 0, shelterTop.Length); }
-            float crest = depth * TsunamiProfile.CrestAlong;
-            float flatWidth = width * .425f;
             float maximumSurface = water + Wave.height;
             for (int i = 0; i < count; i++)
             {
@@ -189,22 +187,7 @@ namespace DeadlyJenga.World.Hazards
                 Vector3 point = bounds.center;
                 var relative = point - Wave.center;
                 float along = Vector3.Dot(relative, direction), lateral = Vector3.Dot(relative, across);
-                float surface = SurfaceHeight(Wave, along, lateral);
-                if (surface < bounds.max.y && collider.gameObject.layer == Layers.Block && collider is BoxCollider box)
-                {
-                    // Projected AABB intervals bound the best surface any point on this collider can reach.
-                    float halfAlong = Vector3.Dot(bounds.extents, alongExtents);
-                    float bestAlong = Mathf.Clamp(crest, along - halfAlong, along + halfAlong);
-                    float bestLateral = Mathf.Sign(lateral) * Mathf.Max(0, Mathf.Abs(lateral) - Vector3.Dot(bounds.extents, acrossExtents));
-                    if (SurfaceHeight(Wave, bestAlong, bestLateral) > Mathf.Max(surface, bounds.min.y))
-                    {
-                        var sample = point + direction * (crest - along) + across * (Mathf.Clamp(lateral, -flatWidth, flatWidth) - lateral);
-                        var nearest = box.ClosestPoint(sample);
-                        var offset = nearest - Wave.center;
-                        float edgeSurface = SurfaceHeight(Wave, Vector3.Dot(offset, direction), Vector3.Dot(offset, across));
-                        if (edgeSurface > surface) { point = nearest; surface = edgeSurface; }
-                    }
-                }
+                float surface = ContactSurface(collider, bounds, Wave, along, lateral, ref point);
                 float submerged = Mathf.Clamp01((surface - bounds.min.y) / Mathf.Max(.1f, bounds.size.y));
                 if (submerged <= 0 || respectShelter && world.IsSheltered(point)) continue;
                 if (!alreadyWet || submerged > previous.submerged)
@@ -292,6 +275,59 @@ namespace DeadlyJenga.World.Hazards
             Vector3 relative = point - wave.center;
             return SurfaceHeight(wave, Vector3.Dot(relative, wave.direction),
                 Vector3.Dot(relative, Vector3.Cross(Vector3.up, wave.direction)));
+        }
+
+        float ContactSurface(Collider collider, Bounds bounds, WaveFrame wave, float along, float lateral, ref Vector3 point)
+        {
+            float surface = SurfaceHeight(wave, along, lateral);
+            if (surface >= bounds.max.y || collider.gameObject.layer != Layers.Block || !(collider is BoxCollider box)) return surface;
+            float crest = wave.depth * TsunamiProfile.CrestAlong;
+            float halfAlong = Vector3.Dot(bounds.extents, alongExtents);
+            float bestAlong = Mathf.Clamp(crest, along - halfAlong, along + halfAlong);
+            float bestLateral = Mathf.Sign(lateral) * Mathf.Max(0, Mathf.Abs(lateral) - Vector3.Dot(bounds.extents, acrossExtents));
+            if (SurfaceHeight(wave, bestAlong, bestLateral) <= Mathf.Max(surface, bounds.min.y)) return surface;
+            float flatWidth = wave.width * .425f;
+            var sample = point + direction * (crest - along) + across * (Mathf.Clamp(lateral, -flatWidth, flatWidth) - lateral);
+            var nearest = box.ClosestPoint(sample);
+            var offset = nearest - wave.center;
+            float edgeSurface = SurfaceHeight(wave, Vector3.Dot(offset, direction), Vector3.Dot(offset, across));
+            if (edgeSurface <= surface) return surface;
+            point = nearest;
+            return edgeSurface;
+        }
+
+        public float SupportContactDepth(Collider support, WaveFrame wave, float horizonSeconds)
+        {
+            if (!support || !support.enabled || !wave.active || wave.width <= 0 || wave.depth <= 0) return 0;
+            var bounds = support.bounds;
+            var point = bounds.center;
+            var offset = point - wave.center;
+            float along = Vector3.Dot(offset, direction), lateral = Vector3.Dot(offset, across);
+            float extentAlong = Vector3.Dot(bounds.extents, alongExtents);
+            float extentAcross = Vector3.Dot(bounds.extents, acrossExtents);
+            float travel = Mathf.Max(0, Mathf.Min(wave.remaining, horizonSeconds) * wave.speed);
+            if (Mathf.Abs(lateral) - extentAcross >= wave.width * .5f || along + extentAlong <= -wave.depth * .5f ||
+                along - extentAlong - travel >= wave.depth * .5f) return 0;
+            float highest = ContactSurface(support, bounds, wave, along, lateral, ref point);
+            if (travel <= 0 || highest >= bounds.max.y) return Mathf.Max(0, highest - bounds.min.y);
+
+            float closestSide = Mathf.Sign(lateral) * Mathf.Max(0, Mathf.Abs(lateral) - extentAcross);
+            float peak = TsunamiProfile.PeakAlong((along - extentAlong - travel) / wave.depth,
+                (along + extentAlong) / wave.depth, closestSide / wave.width) * wave.depth;
+            float first = Mathf.Clamp(along - extentAlong - peak, 0, travel);
+            float middle = Mathf.Clamp(along - peak, 0, travel);
+            highest = Mathf.Max(highest, PredictedSurface(first));
+            if (middle > first) highest = Mathf.Max(highest, PredictedSurface(middle));
+            return Mathf.Max(0, highest - bounds.min.y);
+
+            float PredictedSurface(float advance)
+            {
+                var next = wave;
+                next.center += direction * advance;
+                next.height += Mathf.Max(0, wave.heightRate) * Mathf.Min(1.5f, advance / wave.speed);
+                var sample = bounds.center;
+                return ContactSurface(support, bounds, next, along - advance, lateral, ref sample);
+            }
         }
 
         static float SurfaceHeight(WaveFrame wave, float along, float lateral)

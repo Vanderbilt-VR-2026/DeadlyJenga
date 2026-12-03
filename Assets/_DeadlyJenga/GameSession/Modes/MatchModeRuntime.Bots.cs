@@ -76,10 +76,9 @@ namespace DeadlyJenga.Modes
                     (1<<Layers.Block)|(1<<Layers.Surface)|1,QueryTriggerInteraction.Ignore))continue;
                 var landing=hit.point+Vector3.up*.05f;
                 pendingSupportCandidates.Add(landing);
-                if(!body.isKinematic)pendingWaveContacts[landing]=new ModeHazardTactics.MovingLanding(body,landing,BottomCenter(bounds));
+                if(!body.isKinematic)pendingWaveContacts[landing]=new ModeHazardTactics.MovingLanding(body,landing,collider);
             }
         }
-        static Vector3 BottomCenter(Bounds bounds) => new Vector3(bounds.center.x,bounds.min.y,bounds.center.z);
         void RankSupportGoals()
         {
             supportGoals.Clear();

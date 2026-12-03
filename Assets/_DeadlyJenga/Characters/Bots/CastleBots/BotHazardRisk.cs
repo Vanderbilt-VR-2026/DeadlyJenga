@@ -24,15 +24,20 @@ namespace DeadlyJenga.CastleBots
         static readonly List<(int fire,int next)> fireLinks=new();
         static readonly List<DisasterFrame> tornadoes=new List<DisasterFrame>();
         static readonly List<WaveExposure> waves=new List<WaveExposure>();
+        static readonly Dictionary<Rigidbody,float> waveSupportRisk=new();
         readonly struct WaveExposure
         {
             readonly Vector3 center,forward,across;
             readonly float halfWidth,halfDepth,top,advance,warningSeconds;
             readonly IWaveSurfaceProfile profile;
+            readonly IWaveSupportForecast supportForecast;
+            readonly WaveFrame frame;
             readonly float water,height,heightRate,depth,width,crest;
-            public WaveExposure(WaveFrame wave,IWaveSurfaceProfile profile)
+            public WaveExposure(WaveFrame wave,IWaveSurfaceProfile profile,IWaveSupportForecast supportForecast)
             {
                 this.profile=profile;
+                this.supportForecast=supportForecast;
+                frame=wave;
                 water=wave.waterHeight;height=wave.height;heightRate=Mathf.Max(0,wave.heightRate);
                 depth=wave.depth;width=wave.width;crest=(profile?.CrestAlong??0)*depth;
                 center=wave.center;
@@ -44,6 +49,12 @@ namespace DeadlyJenga.CastleBots
                 // A shaped crest can rule out dry ground and give time for several legal climbs.
                 warningSeconds=profile!=null ? 8f : 1.5f;
                 advance=Mathf.Max(0,wave.speed)*warningSeconds;
+            }
+            public float SupportRisk(Collider collider)
+            {
+                if(supportForecast==null)return 0;
+                float wetDepth=supportForecast.SupportContactDepth(collider,frame,warningSeconds);
+                return wetDepth>.02f ? 1+wetDepth*.5f : 0;
             }
             public float Risk(Vector3 point)
             {
@@ -136,7 +147,7 @@ namespace DeadlyJenga.CastleBots
         static int sampleVersion;
         static Vector3Int Cell(Vector3 p)=>new Vector3Int(Mathf.FloorToInt(p.x/CellSize),Mathf.FloorToInt(p.y/CellSize),Mathf.FloorToInt(p.z/CellSize));
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        public static void Reset(){refreshAt=-1;sampledWorld=null;sampleVersion++;cells.Clear();fires.Clear();fireGroups.Clear();fireLinks.Clear();tornadoes.Clear();waves.Clear();largeRegions.Clear();breaths.Clear();}
+        public static void Reset(){refreshAt=-1;sampledWorld=null;sampleVersion++;cells.Clear();fires.Clear();fireGroups.Clear();fireLinks.Clear();tornadoes.Clear();waves.Clear();waveSupportRisk.Clear();largeRegions.Clear();breaths.Clear();}
         static void Add(Bounds bounds,float cost,bool burning,(Vector3Int min,Vector3Int max)? playableCells)
         {
             var min=Cell(bounds.min);var max=Cell(bounds.max);
@@ -192,7 +203,7 @@ namespace DeadlyJenga.CastleBots
             sampledRevision = revision;
             refreshAt = Time.time + .5f;
             sampleVersion++;
-            cells.Clear();fires.Clear();fireGroups.Clear();fireLinks.Clear(); tornadoes.Clear(); waves.Clear(); largeRegions.Clear(); breaths.Clear();
+            cells.Clear();fires.Clear();fireGroups.Clear();fireLinks.Clear(); tornadoes.Clear(); waves.Clear(); waveSupportRisk.Clear(); largeRegions.Clear(); breaths.Clear();
             (Vector3Int min,Vector3Int max)? playableCells=null;
             void IndexRegion(Bounds bounds,float cost,bool burning)
             {
@@ -234,7 +245,19 @@ namespace DeadlyJenga.CastleBots
                         IndexRegion(new Bounds(predicted,Vector3.one*diameter),7,false);
                     }
             }
-            foreach(var source in Tracked.Waves){var wave=source.Wave;if(wave.active)waves.Add(new WaveExposure(wave,source as IWaveSurfaceProfile));}
+            foreach(var source in Tracked.Waves){var wave=source.Wave;if(wave.active)waves.Add(new WaveExposure(wave,source as IWaveSurfaceProfile,source as IWaveSupportForecast));}
+        }
+
+        internal static float WaveSupportRisk(Rigidbody body)
+        {
+            if(!body||body.isKinematic)return 0;
+            Refresh();
+            if(waves.Count==0)return 0;
+            if(waveSupportRisk.TryGetValue(body,out var risk))return risk;
+            if(body.TryGetComponent<Collider>(out var collider))
+                foreach(var wave in waves)risk+=wave.SupportRisk(collider);
+            waveSupportRisk[body]=risk;
+            return risk;
         }
         // Sample intermediate exposure even when both landings are outside the danger.
         // For nonwalking links these are conservative corridor samples, not a physics forecast.
@@ -282,6 +305,7 @@ namespace DeadlyJenga.CastleBots
             return sampleVersion;
         }
         internal static bool HasSampledRisk => cells.Count != 0 || largeRegions.Count != 0 || tornadoes.Count != 0 || waves.Count != 0 || breaths.Count != 0;
+        internal static bool HasWaveRisk => waves.Count != 0;
         static float FireCost(int index,Vector3 point,in Ray ray,float distance,bool includeFireDepth)
         {
             var region=fires[index-1];

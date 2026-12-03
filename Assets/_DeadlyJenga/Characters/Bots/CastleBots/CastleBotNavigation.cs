@@ -504,8 +504,8 @@ namespace DeadlyJenga.CastleBots
             float dangerWeight = 1 + personality.survivalPriority * 3;
             float threatWeight = 1 + personality.survivalPriority * 2;
             float seed = bot.Seed, noiseTime = Time.time * .025f;
-            float EscapeScore(Vector3 point,float distance,float danger) =>
-                -population.NearbyDisasterCost(point)*3-danger*4-population.NearbyCrowding(point,bot)-distance*.1f;
+            float EscapeScore(Vector3 point,float distance,float danger,float supportRisk) =>
+                -Mathf.Max(population.NearbyDisasterCost(point),supportRisk)*3-danger*4-population.NearbyCrowding(point,bot)-distance*.1f;
             population.BeginNearbyScoring(escaping);
             var samples=nearbySamples;
             float maximumDrop = MaximumDrop(motor);
@@ -527,7 +527,7 @@ namespace DeadlyJenga.CastleBots
                 if(escaping)
                 {
                     float danger=body ? body.linearVelocity.magnitude*.8f+body.angularVelocity.magnitude*2 : 0;
-                    score=EscapeScore(terrain.point,probeDistance,danger);
+                    score=EscapeScore(terrain.point,probeDistance,danger,BotHazardRisk.WaveSupportRisk(body));
                 }
                 else score=Progress(terrain.point)-Mathf.Abs(angle)*.01f-population.NearbyThreatCost(terrain.point);
                 landing.score = score;
@@ -540,7 +540,7 @@ namespace DeadlyJenga.CastleBots
                 if(!BotGeometrySamples.Near(rb,feet,above,below,9))continue;
                 BotGeometrySamples.Fill(rb,samples);
                 Transform surface = null;
-                float danger = 0, revisit = 0;
+                float danger = 0, revisit = 0, supportRisk = 0;
                 foreach(var p in samples)
                 {
                     var delta=p-feet;
@@ -550,12 +550,13 @@ namespace DeadlyJenga.CastleBots
                     {
                         surface = rb.transform;
                         danger = rb.linearVelocity.magnitude*.8f + rb.angularVelocity.magnitude*2;
-                        if (!escaping) revisit = bot.RevisitCost(rb);
+                        if (escaping) supportRisk = BotHazardRisk.WaveSupportRisk(rb);
+                        else revisit = bot.RevisitCost(rb);
                     }
                     // No unconditional reward for climbing: local fallbacks should not pin every bot to the roof.
                     float score;
                     if (escaping)
-                        score = EscapeScore(p,distance,danger);
+                        score = EscapeScore(p,distance,danger,supportRisk);
                     else
                     {
                         score = -distance*.08f-danger*dangerWeight-population.NearbyThreatCost(p)*threatWeight-population.NearbyCrowding(p,bot);
