@@ -33,6 +33,9 @@ namespace DeadlyJenga.CastleBots
         Collider sandEscapeFace;
         Vector3 sandEscapeHeading;
         CastleBotLanding sandEscapeLanding;
+        Vector3 previousSandClimbStart;
+        float sandTraverseSide;
+        bool followingSandFace;
         int sandProbeDirection;
         float nextSandProbe;
         CandyPlayerAvatar avatar;
@@ -166,6 +169,8 @@ namespace DeadlyJenga.CastleBots
             ResetCombat();
             sandEscapeFace = null;
             sandEscapeLanding = default;
+            sandTraverseSide = 0;
+            followingSandFace = false;
             nextSandProbe = 0;
             sandProbeDirection = 0;
             ReleaseExecution("Spawned");
@@ -1041,11 +1046,23 @@ namespace DeadlyJenga.CastleBots
             if (sandEscapeFace && motor.Climbing)
             {
                 command.look = command.move = -motor.ClimbNormal;
+                if (!followingSandFace)
+                {
+                    var right = Vector3.Cross(Vector3.up, command.look).normalized;
+                    bool sameStart = (transform.position - previousSandClimbStart).sqrMagnitude < 2.25f;
+                    if (sandTraverseSide == 0)
+                        sandTraverseSide = Vector3.Dot(tripDestination - transform.position, right) >= 0 ? 1 : -1;
+                    else if (sameStart)
+                        sandTraverseSide = -sandTraverseSide;
+                    previousSandClimbStart = transform.position;
+                    followingSandFace = true;
+                }
                 LookForSandLanding(motor, ref command);
                 command.climbHeld = true;
                 Intent = "Climbing out of the sand";
                 return true;
             }
+            followingSandFace = false;
             if (!motor.Sinking || motor.CarryingFlag || !motor.climbingEnabled ||
                 ModeActorRuleView.Read(MatchRuntime.Current, gameObject)?.canClimb == false)
             {
@@ -1121,11 +1138,12 @@ namespace DeadlyJenga.CastleBots
                 finally { BotPlanningBudget.EndWork(); }
             }
             motor.ClimbLandingGoal = sandEscapeLanding.surface ? sandEscapeLanding.Point : null;
+            var tangent = Vector3.Cross(Vector3.up, command.look).normalized;
             if (sandEscapeLanding.surface)
             {
-                var right = Vector3.Cross(Vector3.up, command.look).normalized;
-                command.move += right * Mathf.Clamp(Vector3.Dot(sandEscapeLanding.Point - feet, right) * 2, -.7f, .7f);
+                command.move += tangent * Mathf.Clamp(Vector3.Dot(sandEscapeLanding.Point - feet, tangent) * 2, -.7f, .7f);
             }
+            else command.move += tangent * (.85f * sandTraverseSide);
         }
         CastleBotCommand ReadMovementCommand(CastleSurvivor motor,float dt)
         {
