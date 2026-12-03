@@ -143,6 +143,65 @@ namespace DeadlyJenga.DevTools.Editor
             population.ClearEnemies();
 
         }
+        internal static IEnumerator CheckEnemyVisualDiscovery(CastlePlaySession session,string report)
+        {
+            void Require(bool ok,string message)
+            {
+                File.AppendAllText(report,(ok?"PASS ":"FAIL ")+message+"\n");
+                if(!ok)throw new InvalidOperationException(message);
+            }
+            var population=(IEnemyPopulation)session.SurvivorBots;
+            var block=new MaterialPropertyBlock();
+            try
+            {
+                foreach(string id in new[]{"mushroom","longhand","gum-brute"})
+                {
+                    var enemy=population.SpawnEnemy(new EnemySpawnSettings{archetypeId=id});
+                    Require(enemy,"Ordinary population spawned "+id);
+                    var actor=enemy.GetComponent<IModeActor>();
+                    bool tall=id!="mushroom";
+                    bool sawShader=false;
+                    float deadline=Time.time+5;
+                    while(enemy && actor.Alive && Time.time<deadline)
+                    {
+                        if(enemy.TryGetComponent<CandyEnemyHealth>(out _) && actor.Visual)
+                        {
+                            foreach(var part in actor.Visual.GetComponentsInChildren<Renderer>())
+                            {
+                                part.GetPropertyBlock(block);
+                                if(block.GetFloat("_Enemy")>.5f && block.GetFloat("_Top")>block.GetFloat("_Bottom") &&
+                                    Mathf.Abs(block.GetFloat("_Health")-actor.Health/Mathf.Max(1,actor.MaxHealth))<.02f)
+                                {sawShader=true;break;}
+                            }
+                        }
+                        if(sawShader && (!tall || enemy.TryGetComponent<CandyMayhemEnemyFinish>(out _)))break;
+                        yield return null;
+                    }
+                    Require(sawShader,id+" receives the live health shader properties on its own model");
+                    float nextScan=Time.time+1.2f;
+                    while(Time.time<nextScan)yield return null;
+                    Require(enemy && enemy.GetComponents<CandyEnemyHealth>().Length==1 &&
+                        enemy.GetComponents<CandyMayhemEnemyFinish>().Length==(tall?1:0),id+" receives its expected visual components once");
+                    if(tall)
+                    {
+                        var old=Object.FindObjectsByType<CandyMayhemEnemyFinish>(FindObjectsSortMode.None).Select(f=>f.GetInstanceID()).ToHashSet();
+                        enemy.GetComponent<IDamageable>().Eliminate(session.Player.gameObject);
+                        yield return null;
+                        bool splat=Object.FindObjectsByType<CandyMayhemEnemyFinish>(FindObjectsSortMode.None).Any(f=>
+                            !old.Contains(f.GetInstanceID()) && f.gameObject.name=="Visual - melted mayhem enemy" &&
+                            f.GetComponentsInChildren<MeshRenderer>().Length>0);
+                        Require(splat,id+" elimination creates its own rendered splat");
+                    }
+                    population.ClearEnemies();
+                    yield return null;
+                }
+                foreach(var bot in session.Bots().Bots)
+                    Require(!bot.GetComponent<CandyEnemyHealth>() && !bot.GetComponent<CandyMayhemEnemyFinish>(),
+                        "Ordinary survivor keeps its normal appearance: "+bot.name);
+            }
+            finally{population.ClearEnemies();}
+        }
+
         static IEnumerator Strike(CastlePlaySession session,DeadlyJenga.CastleBots.CastleEnemyActor enemy)
         {
             var player=session.Survivor();var old=player.transform.position;var rotation=player.transform.rotation;bool paused=player.InputSuspended;
