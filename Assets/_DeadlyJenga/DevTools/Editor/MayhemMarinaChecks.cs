@@ -50,6 +50,12 @@ namespace DeadlyJenga.DevTools.Editor
         }
         public static void RunBackup(){RunLayout(true);}
         public static void RunDefault(){RunLayout(false);}
+        public static void RunPartyFleet()
+        {
+            SessionState.SetBool(Key + "PartyFleet", true);
+            RunLayout(false);
+        }
+
         public static void RunWildlifeDistribution()
         {
             SessionState.SetBool(Key + "WildlifeDistribution", true);
@@ -651,6 +657,23 @@ namespace DeadlyJenga.DevTools.Editor
             Check(legacy?!lobby.GetComponent<MayhemMarina>():lobby.GetComponent<MayhemMarina>().Built,"Correct layout art selected");
             Check(NetworkActors.Alive(lobby.Player),"Local survivor alive");Physics.SyncTransforms();
             Check(Physics.Raycast(lobby.SafeSpawnPoint()+Vector3.up*2,Vector3.down,5,~(1<<Layers.Survivor),QueryTriggerInteraction.Ignore),"Selected lobby safe spawn has solid support");
+            if (SessionState.GetBool(Key + "PartyFleet", false))
+            {
+                SessionState.SetBool(Key + "PartyFleet", false);
+                var fleet = lobby.GetComponentInChildren<MarinaCruiseShips>(true);
+                Check(fleet && fleet.transform.childCount == 3, "Actual Marina builds all three liners");
+                var decks = fleet.GetComponentsInChildren<MeshRenderer>(true)
+                    .Where(r => r.name == "Animated party deck").ToArray();
+                Check(decks.Length == 3, "One party renderer per liner");
+                var paint = decks.First().sharedMaterial;
+                Check(paint && paint.shader.isSupported && !ShaderUtil.ShaderHasError(paint.shader)
+                    && paint.mainTexture && paint.mainTexture.width == 1024 && paint.mainTexture.height == 2048,
+                    "Atlas imports at full size and the party shader is supported without import errors");
+                foreach (var deck in decks)
+                    Check(deck.sharedMaterial == paint && deck.GetComponent<MeshFilter>().sharedMesh.vertexCount == 92
+                        && !deck.GetComponent<Collider>(), "Shared paint and 23 scenery quads on " + deck.transform.parent.name);
+                yield break;
+            }
             if (SessionState.GetBool(Key + "WildlifeDistribution", false))
             {
                 SessionState.SetBool(Key + "WildlifeDistribution", false);
