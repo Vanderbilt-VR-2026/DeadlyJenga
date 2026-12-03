@@ -144,6 +144,32 @@ namespace DeadlyJenga.DevTools.Editor
                 }
             }
         }
+        internal static void CheckLandingCache(DeadlyJenga.CastlePrototype.CastleSurvivor motor)
+        {
+            var floor = new GameObject("Landing cache check");
+            var origin = new Vector3(1024, 1024, 1024);
+            try
+            {
+                floor.layer = DeadlyJenga.Core.Layers.Surface;
+                floor.AddComponent<BoxCollider>().size = new Vector3(4, 1, 8);
+                for (int layout = 0; layout < 2; layout++)
+                {
+                    floor.transform.position = origin + new Vector3(1.5f + 4 * layout, -.5f, 3.5f);
+                    Physics.SyncTransforms();
+                    BotTraversalCache.Reset();
+                    for (int visit = 0; visit < 2; visit++)
+                        for (int x = 0; x < 8; x++)
+                            for (int z = 0; z < 8; z++)
+                            {
+                                var point = origin + new Vector3(x, 0, z);
+                                bool direct = CastleBotNavigation.Landing(motor, point, out _);
+                                if (direct != (x / 4 == layout) || BotTraversalCache.Landing(motor, point) != direct)
+                                    throw new InvalidOperationException($"Incorrect landing at {point} in layout {layout}, visit {visit}.");
+                            }
+                }
+            }
+            finally { UnityEngine.Object.DestroyImmediate(floor); BotTraversalCache.Reset(); }
+        }
         static void Check(bool pass,string text)
         {if(!pass)throw new Exception(text);checks++;File.AppendAllText(Report,"PASS "+text+"\n");}
     }

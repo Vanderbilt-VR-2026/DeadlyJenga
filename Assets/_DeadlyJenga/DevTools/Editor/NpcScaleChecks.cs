@@ -491,6 +491,8 @@ namespace DeadlyJenga.DevTools.Editor
                 File.AppendAllText(Report, $"Allocation diagnostic Unity frames {allocationMarked} through {frame}. Verified 100 live bots with active wave={valid}. Capture includes adjacent frames and profiler overhead.\n");
                 DenseWaveChecks.CheckReducedSkinWeights();
                 File.AppendAllText(Report, "PASS Both reduced levels of the candy body and head preserve every bone influence and bind pose.\n");
+                DenseWaveChecks.CheckLandingCache(session.Bots().Bots[0].Motor);
+                File.AppendAllText(Report, "PASS Repeated landing probes match direct physics at 64 points before and after relocating their support and resetting the cache.\n");
                 Finish();
                 return true;
             }

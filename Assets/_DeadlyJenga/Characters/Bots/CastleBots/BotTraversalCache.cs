@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using DeadlyJenga.Core;
 using DeadlyJenga.CastlePrototype;
 using UnityEngine;
@@ -8,7 +7,7 @@ namespace DeadlyJenga.CastleBots
     public static class BotTraversalCache
     {
         // Four slots per bucket keep misses bounded even when moving blocks produce many new keys.
-        const int LinkBuckets = 4096, LinksPerBucket = 4;
+        const int Buckets = 4096, EntriesPerBucket = 4;
         struct LinkEntry
         {
             public (Vector3Int from, Vector3Int to, int capability) key;
@@ -17,31 +16,37 @@ namespace DeadlyJenga.CastleBots
             public CastleBotRoute route;
             public float speed, until;
         }
-        static readonly LinkEntry[] links = new LinkEntry[LinkBuckets * LinksPerBucket];
-        static uint linkGeneration;
-        struct LandingEntry { public bool valid; public float until; }
-        static readonly Dictionary<(Vector3Int,int,int,int),LandingEntry> landings=new Dictionary<(Vector3Int,int,int,int),LandingEntry>();
+        static readonly LinkEntry[] links = new LinkEntry[Buckets * EntriesPerBucket];
+        static uint cacheGeneration;
+        struct LandingEntry
+        {
+            public (Vector3Int cell, int height, int radius, int support) key;
+            public uint generation;
+            public bool valid;
+            public float until;
+        }
+        static readonly LandingEntry[] landings = new LandingEntry[Buckets * EntriesPerBucket];
         static IWorldQuery world;
         static int worldRevision;
         public static int Hits { get; private set; }
         public static int Misses { get; private set; }
         static Vector3Int Cell(Vector3 p) => Vector3Int.RoundToInt(p * 50);
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        public static void Reset() { InvalidateLinks(); landings.Clear(); world = null; worldRevision = 0; Hits = Misses = 0; }
-        static void InvalidateLinks()
+        public static void Reset() { InvalidateCaches(); world = null; worldRevision = 0; Hits = Misses = 0; }
+        static void InvalidateCaches()
         {
-            // A revision invalidates all old links without clearing the buffer on a gameplay frame.
-            if (++linkGeneration != 0) return;
+            // A revision expires both caches without clearing their buffers on a gameplay frame.
+            if (++cacheGeneration != 0) return;
             System.Array.Clear(links, 0, links.Length);
-            linkGeneration = 1;
+            System.Array.Clear(landings, 0, landings.Length);
+            cacheGeneration = 1;
         }
         static void CheckWorld()
         {
             var active = Services.World;
             int revision = (active as ISyncedWorld)?.Revision ?? 0;
             if (ReferenceEquals(world, active) && worldRevision == revision) return;
-            InvalidateLinks();
-            landings.Clear();
+            InvalidateCaches();
             world = active;
             worldRevision = revision;
         }
@@ -54,11 +59,21 @@ namespace DeadlyJenga.CastleBots
             CheckWorld();
             int supportId = support.body ? support.body.GetInstanceID() : support.surface ? support.surface.GetInstanceID() : 0;
             var key=(Cell(point),Mathf.RoundToInt(motor.StandingHeight*1000),Mathf.RoundToInt(motor.Capsule.radius*1000),supportId);
-            if(landings.TryGetValue(key,out var entry)&&Time.time<entry.until)return entry.valid;
+            int first = (key.GetHashCode() & (Buckets - 1)) * EntriesPerBucket;
+            int replace = first;
+            float oldest = float.PositiveInfinity;
+            float now = Time.time;
+            for (int i = first; i < first + EntriesPerBucket; i++)
+            {
+                ref var entry = ref landings[i];
+                if (entry.generation == cacheGeneration && entry.until > now && entry.key.Equals(key))
+                    return entry.valid;
+                float expires = entry.generation == cacheGeneration ? entry.until : float.NegativeInfinity;
+                if (expires < oldest) { oldest = expires; replace = i; }
+            }
             bool valid = CastleBotNavigation.Landing(motor, point, out var hit) &&
                 (supportId == 0 || support.Matches(hit));
-            if(landings.Count>16000)landings.Clear();
-            landings[key]=new LandingEntry{valid=valid,until=Time.time+.4f};
+            landings[replace] = new LandingEntry { key = key, generation = cacheGeneration, valid = valid, until = now + .4f };
             return valid;
         }
         public static bool TryLink(CastleSurvivor motor, Vector3 from, Vector3 to, out CastleBotRoute route, out float speed)
@@ -90,28 +105,28 @@ namespace DeadlyJenga.CastleBots
                 capability = capability * 31 + Mathf.RoundToInt(CastleBotNavigation.MaximumDrop(motor)*100);
             }
             var key = (Cell(from), Cell(to), capability);
-            int first = (key.GetHashCode() & (LinkBuckets - 1)) * LinksPerBucket;
+            int first = (key.GetHashCode() & (Buckets - 1)) * EntriesPerBucket;
             int replace = first;
             float oldest = float.PositiveInfinity;
             float now = Time.time;
-            for (int i = first; i < first + LinksPerBucket; i++)
+            for (int i = first; i < first + EntriesPerBucket; i++)
             {
                 ref var cached = ref links[i];
-                if (cached.generation == linkGeneration && cached.until > now && cached.key.Equals(key))
+                if (cached.generation == cacheGeneration && cached.until > now && cached.key.Equals(key))
                 {
                     Hits++;
                     route = cached.route;
                     speed = cached.speed;
                     return cached.valid;
                 }
-                float expires = cached.generation == linkGeneration ? cached.until : float.NegativeInfinity;
+                float expires = cached.generation == cacheGeneration ? cached.until : float.NegativeInfinity;
                 if (expires < oldest) { oldest = expires; replace = i; }
             }
             Misses++;
             bool valid = CastleBotNavigation.TryLink(motor, from, to, out route, out speed);
             links[replace] = new LinkEntry
             {
-                key = key, generation = linkGeneration, valid = valid, route = route, speed = speed, until = now + .5f
+                key = key, generation = cacheGeneration, valid = valid, route = route, speed = speed, until = now + .5f
             };
             return valid;
         }
