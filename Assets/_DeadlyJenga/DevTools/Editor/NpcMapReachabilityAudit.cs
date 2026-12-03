@@ -165,6 +165,8 @@ namespace DeadlyJenga.DevTools.Editor
             extendedOrigin: "actual-local-foot-position", modePolicy: ModeReplay.ActiveRound);
         public static void RunCargoFailedRouteBatch() => Begin(new[] { "castle" }, true,
             extendedOrigin: "actual-local-foot-position", extendedStratum: "far");
+        public static void RunWalledCastleFoundationRoutesBatch() => Begin(new[] { "mode-walled-castle" }, true,
+            extendedOrigin: "actual-local-foot-position");
         public static void RunWalledCastleFoundationBatch() => Begin(new[] { "mode-walled-castle" }, true,
             extendedOrigin: "actual-local-foot-position", extendedStratum: "near");
         public static void RunDrafter2FailedRoutesBatch() => Begin(new[] { "MapDrafterEvan2" }, true,
