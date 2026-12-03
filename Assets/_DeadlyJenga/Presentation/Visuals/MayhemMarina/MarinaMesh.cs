@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 
 namespace DeadlyJenga.CandyArt.Marina
 {
-    public enum MarinaFinish { Ivory, Stone, Wood, DarkWood, Coral, Teal, Red, Green, Purple, Leaf, LeafLight, Sand, Rock, Metal, Brass, Glow, CreamFabric, MintFabric, CoralFabric, Glass, CandyCream, CandyCoral, CandyLilac, CandyMint, CandyGrape, CanopyLining, NetCloth, StudioLeaf, StudioLeafLight, StudioBark, StudioBarkRings, BlueLed }
+    public enum MarinaFinish { Ivory, Stone, Wood, DarkWood, Coral, Teal, Red, Green, Purple, Leaf, LeafLight, Sand, Rock, Metal, Brass, Glow, CreamFabric, MintFabric, CoralFabric, Glass, CandyCream, CandyCoral, CandyLilac, CandyMint, CandyGrape, CanopyLining, NetCloth, StudioLeaf, StudioLeafLight, StudioBark, StudioBarkRings, BlueLed, TerminalGlass, ShellPaint, LagoonPaint, JadePaint, OchrePaint, VermilionPaint, CharcoalPaint }
 
     // Static art is combined by finish. The lobby receives a separate simplified solid mesh.
     public sealed class MarinaMesh : IDisposable
@@ -132,6 +132,25 @@ namespace DeadlyJenga.CandyArt.Marina
                 int offset=collision.vertices.Count;
                 for(int i=start;i<b.vertices.Count;i++)collision.Vertex(b.vertices[i],b.normals[i],b.uv[i]);
                 for(int i=firstIndex;i<b.indices.Count;i++)collision.indices.Add(offset+b.indices[i]-start);
+            }
+        }
+        // Wide bands follow the recessed sockets and mouth across their full width.
+        public void CarvingStrip(Vector3[] points,int columns,Vector3 forward,MarinaFinish finish)
+        {
+            var batch=Get(finish);
+            int first=batch.vertices.Count;
+            for(int i=0;i<points.Length;i++)
+            {
+                int row=i-i%columns;
+                var across=points[row+columns-1]-points[row];
+                var along=points[Mathf.Min(points.Length-columns,row+columns)+columns/2]-points[Mathf.Max(0,row-columns)+columns/2];
+                var normal=Vector3.Cross(across,along).normalized;
+                if(Vector3.Dot(normal,forward)<0)normal=-normal;
+                batch.Vertex(points[i],normal,Vector2.zero);
+                if(row==0||i%columns==0)continue;
+                int at=first+i;
+                batch.Triangle(at-columns-1,at-columns,at,normal);
+                batch.Triangle(at-columns-1,at,at-1,normal);
             }
         }
         public void CarvedLog(Func<float,float,Vector3> surface,Vector3 crown,MarinaFinish finish)
@@ -348,7 +367,18 @@ namespace DeadlyJenga.CandyArt.Marina
             var sandShader=finish==MarinaFinish.Sand?Shader.Find("Candy Tropical/Sand"):null;
             var m=new Material(sandShader?sandShader:Shader.Find("Universal Render Pipeline/Lit"))
                 {name="Marina "+finish,enableInstancing=true};
-            m.SetColor("_BaseColor",finish == MarinaFinish.BlueLed ? new Color(.10f,.39f,1f) : colors[(int)finish]);
+            m.SetColor("_BaseColor",finish switch
+            {
+                MarinaFinish.BlueLed => new Color(.10f,.39f,1f),
+                MarinaFinish.TerminalGlass => new Color(.65f,.87f,.95f,.085f),
+                MarinaFinish.ShellPaint => new Color(.96f,.87f,.70f),
+                MarinaFinish.LagoonPaint => new Color(.075f,.62f,.67f),
+                MarinaFinish.JadePaint => new Color(.20f,.55f,.32f),
+                MarinaFinish.OchrePaint => new Color(.85f,.60f,.20f),
+                MarinaFinish.VermilionPaint => new Color(.71f,.18f,.14f),
+                MarinaFinish.CharcoalPaint => new Color(.145f,.09f,.08f),
+                _ => colors[(int)finish]
+            });
             if(sandShader)
             {
                 m.SetFloat("_CatwalksCoast",1);
@@ -371,7 +401,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 MarinaFinish.CreamFabric or MarinaFinish.MintFabric or MarinaFinish.CoralFabric => .24f,
                 _ => .46f,
             };
-            m.SetFloat("_Smoothness",gloss);
+            m.SetFloat("_Smoothness",finish >= MarinaFinish.ShellPaint ? .24f : gloss);
             m.SetFloat("_Metallic",finish is MarinaFinish.Metal or MarinaFinish.Brass ? .42f : 0f);
             if(finish is MarinaFinish.CanopyLining or MarinaFinish.Leaf or MarinaFinish.LeafLight)
             {
@@ -385,7 +415,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 float tintFloor=finish is MarinaFinish.CandyLilac or MarinaFinish.CandyMint ? .42f : .075f;
                 m.SetColor("_EmissionColor",colors[(int)finish]*tintFloor);
             }
-            if(finish==MarinaFinish.Glass)
+            if(finish is MarinaFinish.Glass or MarinaFinish.TerminalGlass)
             {
                 m.SetFloat("_Surface",1);m.SetFloat("_ZWrite",0);m.SetFloat("_SrcBlend",(float)BlendMode.SrcAlpha);m.SetFloat("_DstBlend",(float)BlendMode.OneMinusSrcAlpha);m.SetFloat("_Smoothness",.88f);m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");m.SetOverrideTag("RenderType","Transparent");m.renderQueue=3000;
             }

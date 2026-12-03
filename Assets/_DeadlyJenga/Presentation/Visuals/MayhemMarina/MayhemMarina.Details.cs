@@ -75,21 +75,45 @@ namespace DeadlyJenga.CandyArt.Marina
             }
             mesh.CarvedLog(Surface,At(0,2.68f,0),studio!=null?F.StudioBark:F.Wood);
             mesh.SolidBox(At(0,1.13f,0),new Vector3(1.23f,2.75f,1.06f)*size,facing);
-            for(int side=-1;side<=1;side+=2)
+            ApplyCarvingPaint(design, size, facing, Surface);
+        }
+
+        [System.Serializable]
+        sealed class CarvingStrip
+        {
+            public int design, columns;
+            public string paint;
+            public Vector3[] samples;
+        }
+        [System.Serializable]
+        sealed class CarvingPattern { public CarvingStrip[] strips; }
+        static CarvingPattern carvingPattern;
+
+        void ApplyCarvingPaint(int design, float size, Quaternion rotation,
+            System.Func<float,float,Vector3> surface)
+        {
+            if (carvingPattern == null)
             {
-                var eye=Surface(side*.43f,2f/2.95f);
-                mesh.Ellipsoid(eye,new Vector3(.159f,.067f,.052f)*size,F.Ivory,facing,6,16);
-                mesh.Ellipsoid(eye+facing*Vector3.forward*.044f*size,new Vector3(.059f,.051f,.024f)*size,F.DarkWood,facing,6,12);
-                for(int ridge=0;ridge<3;ridge++)
+                var asset = Resources.Load<TextAsset>("MayhemMarina/TikiCarving");
+                if (!asset) return;
+                carvingPattern = JsonUtility.FromJson<CarvingPattern>(asset.text);
+            }
+            foreach (var strip in carvingPattern.strips)
+            {
+                if (strip.design != design) continue;
+                var finish = strip.paint switch
                 {
-                    var line=new List<Vector3>();
-                    for(int k=0;k<=10;k++)
-                    {
-                        float u=k*.1f;
-                        line.Add(Surface(side*(.44f+.68f*u),(1.52f+.30f*u-.07f*ridge)/2.95f));
-                    }
-                    mesh.Tube(line,.013f*size,ridge==1?F.Ivory:F.DarkWood,5);
+                    "Lagoon" => F.LagoonPaint, "Jade" => F.JadePaint, "Ochre" => F.OchrePaint,
+                    "Vermilion" => F.VermilionPaint, "Shell" => F.ShellPaint, _ => F.CharcoalPaint
+                };
+                var points = new Vector3[strip.samples.Length];
+                for (int i=0;i<points.Length;i++)
+                {
+                    var sample=strip.samples[i];
+                    var outward=rotation*new Vector3(Mathf.Sin(sample.x),0,Mathf.Cos(sample.x));
+                    points[i]=surface(sample.x,(sample.y+.27f)/2.95f)+outward*(sample.z*size);
                 }
+                mesh.CarvingStrip(points, strip.columns, rotation*Vector3.forward, finish);
             }
         }
 

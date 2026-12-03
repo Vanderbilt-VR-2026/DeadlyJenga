@@ -322,7 +322,7 @@ namespace DeadlyJenga.CandyArt.Marina
         {
             float Top(Vector3 p)=>MarinaMesh.CurvedRoofHeight(roof,17.1f,roofDepth,2.08f,p.x,p.z)-.2f;
             float floor=CinemaFloor+.25f;
-            GlassRun(new Vector3(-7.9f,0,BackGlassZ),new Vector3(EastGlassX,0,BackGlassZ),floor,Top,true);
+            GlassRun(new Vector3(-7.9f,0,BackGlassZ),new Vector3(EastGlassX,0,BackGlassZ),floor,Top,true,F.TerminalGlass);
             if (studio != null)
             {
                 GlassRun(new Vector3(EastGlassX,0,CinemaFront+.05f),new Vector3(EastGlassX,0,ShopDoorZ-ShopWidth*.5f),floor,Top,true);
@@ -344,7 +344,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 GlassRun(new Vector3(EastGlassX,0,z),new Vector3(shopFront,0,z),floor,_=>CinemaFloor+ShopWall,true);
             }
         }
-        void GlassRun(Vector3 from,Vector3 to,float bottom,System.Func<Vector3,float> top,bool sill)
+        void GlassRun(Vector3 from,Vector3 to,float bottom,System.Func<Vector3,float> top,bool sill,F glazing=F.Glass)
         {
             from.y=to.y=0;float length=Vector3.Distance(from,to);
             if(length<.2f)return;
@@ -357,7 +357,7 @@ namespace DeadlyJenga.CandyArt.Marina
             for(int i=0;i<panes*steps;i++)
             {
                 float a=i/(float)(panes*steps),b=(i+1)/(float)(panes*steps);
-                mesh.Pane(At(a,bottom),At(b,bottom),At(a,Top(a)),At(b,Top(b)),F.Glass,true);
+                mesh.Pane(At(a,bottom),At(b,bottom),At(a,Top(a)),At(b,Top(b)),glazing,true);
             }
             for(int i=0;i<=panes;i++){float t=i/(float)panes;mesh.Beam(At(t,bottom),At(t,Top(t)+.1f),.055f,F.Wood);}
             var cap=new List<Vector3>();

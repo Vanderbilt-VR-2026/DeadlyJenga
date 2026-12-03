@@ -8,7 +8,7 @@ Shader "DeadlyJenga/Marina Sailcloth"
   _Teal("Teal stripe",Color)=(.08,.45,.47,1)
   _Rope("Rope",Color)=(.57,.46,.30,1)
   _Stripe("Stripe width (m)",Float)=.6708
-  _Cover("Cloth cover cream, teal, valance cream, valance teal",Vector)=(.58,.74,.80,.88)
+  _Cover("Cloth cover cream, teal, valance cream, valance teal",Vector)=(.38,.55,.66,.76)
   _Glow("Sunlight through the cloth",Float)=.85
  }
  SubShader
