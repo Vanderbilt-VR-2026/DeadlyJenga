@@ -417,6 +417,9 @@ namespace DeadlyJenga.DevTools.Editor
             trace.WriteLine("sim,event,actor,team,action,weapon,authoritativeKills,x,y,z");
             using var opportunities=new StreamWriter(ProjectPath.Report("NaturalWeaponOpportunities.csv"),false);
             opportunities.WriteLine("sim,actor,priorShot,held,rounds,magazineInitialized,magazine,reloadRemaining,pickupId,replacement,station,availableIn,distance,feetX,feetY,feetZ,pickupX,pickupY,pickupZ,authorityCanTake,clearLaneInReach,roomToDrop,noticeRoll,action,objective");
+            using var assignments=new StreamWriter(ProjectPath.Report("NaturalWeaponAssignments.csv"),false);
+            assignments.WriteLine("sim,event,priorDrop,actor,equipment,offeredPickup,objective,assignment,completionAge");
+            var reportedAssignments=new HashSet<long>();
             var observation=new ReplacementObservation();
             while(Time.realtimeSinceStartup<deadline && match)
             {
@@ -444,9 +447,11 @@ namespace DeadlyJenga.DevTools.Editor
                             use.swap=null;
                             break;
                         case EquipmentAction.Pickup:
+                            TraceWeaponAssignment(runtime,frame,item,null,stationActors,reportedAssignments,assignments);
                             use.lastShot=use.lastDrop=use.swap=null;
                             break;
                         case EquipmentAction.Swap:
+                            TraceWeaponAssignment(runtime,frame,item,use.lastDrop,stationActors,reportedAssignments,assignments);
                             swaps++;
                             bool sameGun=use.lastShot!=null && use.lastDrop?.kind==use.lastShot.kind &&
                                 use.lastDrop.id+1==item.id;
@@ -489,6 +494,35 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return null;
             }
             Require(false,FormattableString.Invariant($"No same-bot ranged shot/swap/shot chain. elapsed={frame.elapsed:F3} phase={frame.phase} guns={distinctGuns} shots={shots} swaps={swaps} armedSwaps={armedSwaps} bots={users.Count} nearPairs={observation.NearCount} actionablePairs={observation.ActionableCount} controlledLoot={controlledLoot} upgradeLoot={upgradeLootStarted} stationOffers={stationActors.Count}."));
+        }
+
+        static void TraceWeaponAssignment(MatchModeRuntime runtime,MatchFrame frame,EquipmentActionFrame item,
+            EquipmentActionFrame previousDrop,Dictionary<string,(int pickup,Vector3 point)> stationActors,
+            HashSet<long> reportedAssignments,StreamWriter trace)
+        {
+            const string pickupObjective="collect-equipment/";
+            const string reloadObjective="replace-dry-weapon/";
+            int stationId=stationActors.TryGetValue(item.actor,out var station) &&
+                (item.position-station.point).sqrMagnitude<.09f ? station.pickup : 0;
+            string stationSuffix=stationId==0 ? null : "/"+stationId;
+            BotAssignmentEvent found=default;
+            if(runtime.ObjectiveDirector!=null)
+                foreach(var result in runtime.ObjectiveDirector.History)
+                {
+                    // The owner records completion before publishing the same equipment frame.
+                    if(result.actor!=item.actor || result.outcome!=BotAssignmentOutcome.Succeeded ||
+                        result.reason!="Authoritative interaction completed" || Time.time-result.time>1.25f ||
+                        reportedAssignments.Contains(result.assignment) ||
+                        (!result.objective.StartsWith(pickupObjective,StringComparison.Ordinal) &&
+                         !result.objective.StartsWith(reloadObjective,StringComparison.Ordinal)) ||
+                        (stationSuffix!=null && !result.objective.EndsWith(stationSuffix,StringComparison.Ordinal)))continue;
+                    found=result;
+                }
+            if(found.assignment!=0)reportedAssignments.Add(found.assignment);
+            int drop=previousDrop?.id+1==item.id?previousDrop.id:0;
+            string age=found.assignment==0?"":(Time.time-found.time).ToString("F3",System.Globalization.CultureInfo.InvariantCulture);
+            trace.WriteLine(FormattableString.Invariant(
+                $"{frame.elapsed:F3},{item.id},{drop},{item.actor},{item.kind},{stationId},{found.objective},{found.assignment},{age}"));
         }
 
         sealed class SwapStation : IEquipmentPickupSource
