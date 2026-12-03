@@ -91,6 +91,7 @@ namespace DeadlyJenga.Presentation
             CandyHudCards.Trim(face, new Color(rim.r, rim.g, rim.b, .95f));
             shownAt = Time.unscaledTime;
             CandyAudioEngine.Instance?.Play(won ? CandySound.ClaimWin : CandySound.RoundResults, Vector3.zero, .9f, 0, 1, true);
+            CandyAudioEngine.Instance?.DuckBackground(2.5f);
             if (vr) CandyFeedback.Pulse(won ? .6f : .35f, won ? .25f : .15f);
         }
     }

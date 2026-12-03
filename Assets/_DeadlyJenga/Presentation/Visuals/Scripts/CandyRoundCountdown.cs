@@ -76,6 +76,7 @@ namespace DeadlyJenga.Presentation
                     label.text = seconds.ToString();
                     label.color = Cream;
                     CandyAudioEngine.Instance?.Play(CandySound.UiClick, Vector3.zero, .8f, 0, 1f + (3 - Mathf.Min(seconds, 3)) * .12f, true);
+                    CandyAudioEngine.Instance?.DuckBackground(1.1f);
                     if (vr) CandyFeedback.Pulse(.22f, .05f);
                 }
             }
@@ -100,6 +101,7 @@ namespace DeadlyJenga.Presentation
             label.text = "GO!";
             label.color = GoColor;
             CandyAudioEngine.Instance?.Play(CandySound.LobbyLaunch, Vector3.zero, .9f, 0, 1.1f, true);
+            CandyAudioEngine.Instance?.DuckBackground(1f);
             if (vr) CandyFeedback.Pulse(.5f, .14f);
         }
     }

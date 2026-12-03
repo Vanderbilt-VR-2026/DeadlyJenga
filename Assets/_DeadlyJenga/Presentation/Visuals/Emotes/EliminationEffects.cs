@@ -52,7 +52,7 @@ namespace DeadlyJenga.CastlePrototype
             Flash(center);
             Wisp(center, color);
             Label(center + Vector3.up * 1.4f, local ? "YOU'RE OUT!" : name + " is OUT!", color);
-            if (local) Banner();
+            if (local) { Banner(); CandyAudioEngine.Instance?.DuckBackground(1.5f); }
             var engine = CandyAudioEngine.Instance;
             if (engine)
             {

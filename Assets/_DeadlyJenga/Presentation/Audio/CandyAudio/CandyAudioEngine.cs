@@ -177,6 +177,8 @@ namespace DeadlyJenga.CandyAudio
         }
         static bool IsMatchMusic(CandySound sound) => sound == CandySound.Music || sound == CandySound.WaterparkMusic;
         internal void MakeRoomForFeedback()=>duckUntil=Time.unscaledTime+.22f;
+        // Longer dip under music and ambience for big moments (countdown, round end, elimination).
+        internal void DuckBackground(float seconds)=>duckUntil=Mathf.Max(duckUntil,Time.unscaledTime+seconds);
 
         float Importance(float gain,CandyAudioCue cue,int priority)
             => gain*cue.volume*bank.Gain(cue.bus)*CandySoundSuite.MixGain(cue.sound)*(257-Mathf.Clamp(priority,0,256));
