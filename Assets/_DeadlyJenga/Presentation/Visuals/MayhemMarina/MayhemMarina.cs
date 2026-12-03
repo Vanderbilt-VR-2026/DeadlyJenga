@@ -60,7 +60,7 @@ namespace DeadlyJenga.CandyArt.Marina
         Material poolWater, signMaterial;
         Vector3 waterOrigin = new(float.PositiveInfinity, 0, 0);
         ReflectionProbe reflection;
-        Renderer paintedHorizon;
+        Renderer paintedHorizon, paintedResorts;
         void LateUpdate()
         {
             if (waterOrigin == transform.position) return;
@@ -88,6 +88,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 horizonProperties.SetFloat("_CoastStyle",3);
                 horizonProperties.SetFloat("_CoastWater",transform.position.y+OceanLevel);
                 paintedHorizon.SetPropertyBlock(horizonProperties);
+                if(paintedResorts) paintedResorts.SetPropertyBlock(horizonProperties);
             }
         }
         IEnumerator CaptureReflection()
@@ -384,16 +385,46 @@ namespace DeadlyJenga.CandyArt.Marina
             var strip=new Mesh{name="Marina painted horizon",vertices=vertices,uv=uv,colors=colors,triangles=triangles};
             strip.RecalculateNormals();strip.RecalculateBounds();extraMeshes.Add(strip);
             paintedHorizon=WaterSurface("Marina distant island backdrop",Vector3.zero,strip,material);
-            var settlements=CandyCatwalksCoast.ResortBackdrop();
-            extraMeshes.Add(settlements);
-            var villages=WaterSurface("Candy island settlements",Vector3.up*OceanLevel,settlements,material);
-            var settings=new MaterialPropertyBlock();
-            settings.SetFloat("_CoastStyle",0);
-            villages.SetPropertyBlock(settings);
-            villages.receiveShadows=false;
+            PaintedResorts(shader);
             paintedHorizon.receiveShadows=false;
             paintedHorizon.lightProbeUsage=LightProbeUsage.Off;
             paintedHorizon.reflectionProbeUsage=ReflectionProbeUsage.Off;
+        }
+        void PaintedResorts(Shader shader)
+        {
+            var atlas=Resources.Load<Texture2D>("CandyScenery/MarinaResortIsles");
+            if(!atlas) return;
+            var material=new Material(shader){name="Marina painted resort islands"};
+            material.SetTexture("_CoastHorizon",atlas);
+            extraMaterials.Add(material);
+
+            var vertices=new List<Vector3>();
+            var uvs=new List<Vector2>();
+            var triangles=new List<int>();
+            // Coordinates cover the three illustrated shorelines in the 2048 x 1024 atlas.
+            void Island(float bearing,float distance,float width,int top,int bottom,float waterInset)
+            {
+                var outward=Quaternion.Euler(0,bearing,0)*Vector3.forward;
+                var right=Vector3.Cross(Vector3.up,outward)*width*.5f;
+                var shore=outward*distance+Vector3.up*(OceanLevel-waterInset);
+                var height=Vector3.up*(width*(bottom-top)/2016f);
+                int a=vertices.Count;
+                vertices.Add(shore-right); vertices.Add(shore-right+height); vertices.Add(shore+right); vertices.Add(shore+right+height);
+                float low=1-bottom/1024f, high=1-top/1024f;
+                uvs.Add(new Vector2(16f/2048,low)); uvs.Add(new Vector2(16f/2048,high));
+                uvs.Add(new Vector2(2032f/2048,low)); uvs.Add(new Vector2(2032f/2048,high));
+                triangles.AddRange(new[]{a,a+1,a+2,a+1,a+3,a+2});
+            }
+            Island(120,345,160,6,227,.3f);     // Lagoon hotel and cabanas
+            Island(291,530,204,251,575,.4f);    // Distant hillside villas
+            Island(217,228,122,595,984,2.2f);   // Bonbon resort across the dock
+            var mesh=new Mesh{name="Three illustrated resort islands"};
+            mesh.SetVertices(vertices); mesh.SetUVs(0,uvs); mesh.SetTriangles(triangles,0);
+            mesh.RecalculateNormals(); mesh.RecalculateBounds(); extraMeshes.Add(mesh);
+            paintedResorts=WaterSurface("Painted candy resort islands",Vector3.zero,mesh,material);
+            paintedResorts.receiveShadows=false;
+            paintedResorts.lightProbeUsage=LightProbeUsage.Off;
+            paintedResorts.reflectionProbeUsage=ReflectionProbeUsage.Off;
         }
         Renderer WaterSurface(string label, Vector3 position, Mesh surface, Material material)
         {

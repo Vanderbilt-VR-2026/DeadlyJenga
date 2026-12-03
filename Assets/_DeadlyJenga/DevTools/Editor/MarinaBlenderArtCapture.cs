@@ -37,10 +37,12 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunResortCourt() => StartCapture(true,resort:true);
 
+        public static void RunPaintedIslands() => StartCapture(false,paintedIslands:true);
         public static void RunShore() => StartCapture(false,shore:true);
 
-        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false,bool exhibit=false,bool beachLife=false,bool residents=false,bool performers=false,bool exportPhysical=false,bool resort=false,bool xrTour=false)
+        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false,bool exhibit=false,bool beachLife=false,bool residents=false,bool performers=false,bool exportPhysical=false,bool resort=false,bool xrTour=false,bool paintedIslands=false)
         {
+            SessionState.SetBool(Key+"Islands",paintedIslands);
             SessionState.SetBool(Key+"XrTour",xrTour); if(xrTour) TourPreferences(true);
             SessionState.SetBool(Key+"Resort",resort);
             SessionState.SetBool(Key+"ExportPhysical",exportPhysical);
@@ -87,6 +89,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(SessionState.GetBool(Key+"Performers",false)) expected=4;
                 if(SessionState.GetBool(Key+"Resort",false)) expected=SessionState.GetBool(Key+"Performers",false) ? 22 : 6;
                 if(SessionState.GetBool(Key+"ExportPhysical",false)) expected=0;
+                if(SessionState.GetBool(Key+"Islands",false)) expected=3;
                 if(SessionState.GetBool(Key+"XrTour",false)) { expected=62; TourPreferences(false); }
                 Check(SessionState.GetInt(Key+"Shots",0)==expected, $"Completed all {expected} requested views");
                 int exitCode=failed?2:0;
@@ -131,6 +134,19 @@ namespace DeadlyJenga.DevTools.Editor
             Check(marina&&marina.BlenderArt,"Blender art root present");
             if(!marina||!marina.BlenderArt)yield break;
             lobby.SetMenu(false);
+            if(SessionState.GetBool(Key+"Islands",false))
+            {
+                var cards=marina.GetComponentsInChildren<MeshFilter>().FirstOrDefault(f=>f.name=="Painted candy resort islands");
+                Check(cards && cards.sharedMesh.vertexCount==12 && cards.GetComponent<Renderer>().sharedMaterial.GetTexture("_CoastHorizon"),"Three resort paintings share a single textured mesh");
+                Check(!marina.GetComponentsInChildren<MeshFilter>().Any(f=>f.name=="Candy island settlements"),"Old Marina settlement geometry removed");
+                foreach(var shot in new[]{(120,"lagoon-hotel"),(291,"hill-villas"),(217,"bonbon-resort")})
+                {
+                    var direction=Quaternion.Euler(0,shot.Item1,0)*Vector3.forward;
+                    var eye=marina.transform.TransformPoint(direction*26+Vector3.up*2.4f);
+                    Capture(eye,eye+direction*100+Vector3.up*4,48,shot.Item2+".png",1440,900);
+                }
+                yield break;
+            }
             if (SessionState.GetBool(Key+"Resort",false))
             {
                 var finishes = marina.BlenderArt.parent.Find("Resort stonework and signage");
