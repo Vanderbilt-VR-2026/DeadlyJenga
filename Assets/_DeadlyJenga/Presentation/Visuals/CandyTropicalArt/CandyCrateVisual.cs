@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using DeadlyJenga.Core;
 using UnityEngine;
 
 namespace DeadlyJenga.CandyArt
@@ -24,9 +25,17 @@ namespace DeadlyJenga.CandyArt
         float nextRefresh;
         static Camera view;
         static float nextCameraCheck;
+        static Mesh cargoMesh;
+        static bool triedCargoMesh;
+        bool inGameScene;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetView() { view = null; nextCameraCheck = 0; }
-        void OnEnable() { Refresh(); if (Application.isPlaying) CandyCrateBatchRenderer.Register(this); }
+        static void ResetView() { view = null; nextCameraCheck = 0; cargoMesh = null; triedCargoMesh = false; }
+        void OnEnable()
+        {
+            inGameScene = gameObject.scene.name == "Game";
+            Refresh();
+            if (Application.isPlaying) CandyCrateBatchRenderer.Register(this);
+        }
         void OnDisable() { CandyCrateBatchRenderer.Unregister(this); if(meshRenderer)meshRenderer.forceRenderingOff=false; }
         internal Mesh Mesh => filter ? filter.sharedMesh : null;
         internal MeshRenderer Renderer => meshRenderer ? meshRenderer : meshRenderer=GetComponent<MeshRenderer>();
@@ -57,6 +66,23 @@ namespace DeadlyJenga.CandyArt
             Vector3 size = transform.lossyScale;
             size = new Vector3(Mathf.Max(.01f,Mathf.Abs(size.x)),Mathf.Max(.01f,Mathf.Abs(size.y)),Mathf.Max(.01f,Mathf.Abs(size.z)));
             int detail = Detail(size);
+            if (inGameScene && Application.isPlaying && !authoredNearMesh && detail < 2 && MatchChoices.MapId == "castle")
+            {
+                if (!triedCargoMesh)
+                {
+                    triedCargoMesh = true;
+                    var model = Resources.Load<GameObject>("MarinaCargoBlock");
+                    if (model) cargoMesh = model.GetComponentInChildren<MeshFilter>()?.sharedMesh;
+                }
+                if (cargoMesh)
+                {
+                    if (filter.sharedMesh != cargoMesh) filter.sharedMesh = cargoMesh;
+                    lastDetail = detail;
+                    lastKey = null;
+                    lastSize = Vector3.zero;
+                    return;
+                }
+            }
             if (authoredNearMesh && (!Application.isPlaying ||
                 view && (transform.position - view.transform.position).sqrMagnitude < AuthoredMeshDistance * AuthoredMeshDistance))
             {
