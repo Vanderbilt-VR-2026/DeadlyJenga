@@ -190,6 +190,7 @@ namespace DeadlyJenga.CandyAudio.Editor
             foreach (var weapon in new[] { "chaingun", "compact-sidearm", "needle-drill", "rpg", "saw-shooter",
                 "sheriff", "spikers", "stock-pistol", "storm-axe", "sugar-corps", "wrist-laser" })
                 Add(weapon, "reload", "Accepted magazine reload begins.");
+            Add("water-pistol", "pass", "A water pistol bullet passes within 1.5 metres of the listener.", "CandyBulletTrails.TryPassSound");
             Add("alien-blaster", "reload", "The Blaster starts its heat vent.", "CandyPlayerAudio");
             Add("duplex", "reload", "Audition only. Duplex has no magazine reload action.");
             foreach (var weapon in new[] { "duplex", "saw-shooter", "stock-pistol", "storm-axe" })

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using DeadlyJenga.CandyPlayers;
+using DeadlyJenga.Presentation;
 using UnityEditor;
 using UnityEngine;
 
@@ -68,7 +69,13 @@ namespace DeadlyJenga.DevTools.Editor
                 ExpectFill(mesh, .33f);
                 view.ShowReload(.8f, .8f, 0);
                 ExpectFill(mesh, .8f);
-                File.WriteAllText(report, "PASS: imported prefab, empty refill, partial start and target, hand target, lid, cancel and zero pour.");
+                var shots = instance.GetComponent<CandyWaterPistolShots>();
+                var trails = instance.AddComponent<CandyBulletTrails>();
+                shots.PresentShot(trails, Vector3.zero, new[]{Vector3.forward * 5}, 1);
+                if (trails.ActiveCount != 1) throw new Exception("Water pistol did not emit a tracer.");
+                var head = instance.GetComponentsInChildren<Transform>().Single(t => t.name == "Visual bullet head");
+                if (head.localScale.x > .02f) throw new Exception("Unexpected water pistol projectile profile.");
+                File.WriteAllText(report, "PASS: water pistol shot and narrow tracer, imported prefab, empty refill, partial start and target, hand target, lid, cancel and zero pour.");
                 SessionState.SetInt(Key + "Exit", 0);
             }
             catch (Exception ex) { File.WriteAllText(report, "FAIL: " + ex); Debug.LogException(ex); }
