@@ -784,6 +784,7 @@ namespace DeadlyJenga.CastleBots
                     }
                 }
             }
+            if (TryLateralClimb()) return;
             reusablePlanner??=new CastleBotJourneyPlanner(this);
             reusablePlanner.Begin(tripDestination, HasDirectedJourney && !evadingDisaster);
             planner=reusablePlanner;Intent="Planning stepping stones";
@@ -799,6 +800,28 @@ namespace DeadlyJenga.CastleBots
                 LocalFallbackWork(retryCorridor);
             }
         }
+        float nextLateralClimb;
+        int lateralClimbCursor;
+
+        bool TryLateralClimb()
+        {
+            if (evadingDisaster || !hasObjective || !HasDirectedJourney || !Motor.Grounded ||
+                Time.time - objectiveProgressAt < 1.25f ||
+                !CastleBotNavigation.ShouldStageAscent(Motor.FootPosition, tripDestination, false) ||
+                Time.time < nextLateralClimb) return false;
+            nextLateralClimb = Time.time + .65f + Mathf.Repeat(Seed, .25f);
+            int sample = lateralClimbCursor;
+            lateralClimbCursor = (lateralClimbCursor + 3) % 12;
+            if (!CastleBotNavigation.TryLateralClimbApproach(this, tripDestination, sample,
+                out var approach, out var climb)) return false;
+            journey.Enqueue(approach);
+            journey.Enqueue(climb);
+            if (!TakeWaypoint()) return false;
+            Intent = "Walking to a clear climbing face";
+            lateralClimbCursor = 0;
+            return true;
+        }
+
         bool TryDirectDestination()
         {
             var feet = transform.position;

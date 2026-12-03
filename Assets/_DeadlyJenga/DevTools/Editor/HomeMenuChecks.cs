@@ -550,7 +550,7 @@ namespace DeadlyJenga.DevTools.Editor
             using var links = new StreamWriter(ProjectPath.Report("LanternElevatedLinks.csv"));
             using var relays = new StreamWriter(ProjectPath.Report("LanternElevatedRelays.csv"));
             relays.WriteLine("sim,actor,launchX,launchY,launchZ,landingX,landingY,landingZ,approach,link,route,hit");
-            log.WriteLine("sim,actor,deaths,phase,assigned,feetX,feetY,feetZ,grounded,perchX,perchY,perchZ,distance,continuousAdvance,groundedRise,movement,stationary,score");
+            log.WriteLine("sim,actor,deaths,phase,assigned,feetX,feetY,feetZ,grounded,perchX,perchY,perchZ,distance,continuousAdvance,groundedRise,movement,stationary,intent,score");
             links.WriteLine("sim,actor,index,x,y,z,floor,water,support,normalY,island,hasRoom,safeLanding,link,route");
             var approaches = new Dictionary<string, RaisedApproach>(StringComparer.Ordinal);
             var observation = new RoundObservation(match.Modes.Frame, 45);
@@ -616,7 +616,7 @@ namespace DeadlyJenga.DevTools.Editor
                     deepestAdvance = Mathf.Max(deepestAdvance, advance);
                     largestRise = Mathf.Max(largestRise, rise);
                     log.WriteLine(FormattableString.Invariant(
-                        $"{frame.elapsed:F3},{actor.id},{actor.deaths},{frame.phase},{assigned},{feet.x:F3},{feet.y:F3},{feet.z:F3},{bot.Motor.Grounded},{perch.x:F3},{perch.y:F3},{perch.z:F3},{distance:F3},{advance:F3},{rise:F3},{bot.MovementState},{Csv(bot.StationaryReason)},{actor.lanternPoints:F3}"));
+                        $"{frame.elapsed:F3},{actor.id},{actor.deaths},{frame.phase},{assigned},{feet.x:F3},{feet.y:F3},{feet.z:F3},{bot.Motor.Grounded},{perch.x:F3},{perch.y:F3},{perch.z:F3},{distance:F3},{advance:F3},{rise:F3},{bot.MovementState},{Csv(bot.StationaryReason)},{Csv(bot.Intent)},{actor.lanternPoints:F3}"));
                     if (distance < nearest)
                     {
                         nearest = distance;

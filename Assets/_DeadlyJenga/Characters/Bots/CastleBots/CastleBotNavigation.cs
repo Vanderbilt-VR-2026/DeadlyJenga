@@ -318,6 +318,58 @@ namespace DeadlyJenga.CastleBots
             }
             return true;
         }
+        static readonly RaycastHit[] lateralClimbHits = new RaycastHit[8];
+
+        internal static bool TryLateralClimbApproach(CastleBotBrain bot, Vector3 target, int firstSample,
+            out CastleBotLanding approach, out CastleBotLanding climb)
+        {
+            approach = climb = default;
+            var motor = bot.Motor;
+            if (!motor.climbingEnabled || motor.CarryingFlag) return false;
+            var feet = motor.FootPosition;
+            var forward = Vector3.ProjectOnPlane(target - feet, Vector3.up).normalized;
+            var side = Vector3.Cross(Vector3.up, forward);
+            int owner = bot.PlanningOwner, population = bot.Population.Bots.Count;
+            int checks = 8;
+            bool Spend() => checks-- > 0 && BotPlanningBudget.TryEdge(owner, population);
+            for (int sample = 0; sample < 3; sample++)
+            {
+                if (!Spend()) break;
+                int index = (firstSample + sample) % 12;
+                float lateral = (index % 2 == 0 ? -1 : 1) * (index < 6 ? 1.65f : .55f);
+                float ahead = (2 - (index / 2) % 3) * .55f;
+                var launch = feet + forward * ahead + side * lateral;
+                if (!Ground(launch + Vector3.up * .6f, 1.1f, out var start) ||
+                    !Landing(motor, start.point, out _) || !Walkable(motor, feet, start.point) ||
+                    !bot.RouteHazardAcceptable(feet, start.point)) continue;
+
+                for (int direction = 0; direction < 5; direction++)
+                {
+                    if (!Spend()) return false;
+                    float angle = direction == 4 ? 0 : (direction % 2 == 0 ? -1 : 1) * (direction / 2 + 1) * 45;
+                    var heading = Quaternion.Euler(0, angle, 0) * forward;
+                    var above = start.point + heading * 1.8f + Vector3.up * 6.2f;
+                    int count = Physics.RaycastNonAlloc(above, Vector3.down, lateralClimbHits, 4.1f,
+                        QueryMask, QueryTriggerInteraction.Ignore);
+                    for (int hitIndex = 0; hitIndex < count; hitIndex++)
+                    {
+                        var hit = lateralClimbHits[hitIndex];
+                        if (hit.point.y > target.y + .4f) continue;
+                        if (!Spend()) return false;
+                        if (!Landing(motor, hit.point, out var land) ||
+                            !bot.RouteHazardAcceptable(start.point, land.point) ||
+                            !ClimbLink(motor, start.point, land.point, out _)) continue;
+                        var ledge = CastleBotLanding.FromHit(land, CastleBotRoute.Climb);
+                        if (bot.IsCoolingClimb(start.point, ledge)) continue;
+                        approach = CastleBotLanding.FromHit(start);
+                        climb = ledge;
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
         static bool PermittedClimbFace(CastleSurvivor motor, RaycastHit hit)
         {
             return Mathf.Abs(hit.normal.y) < .55f &&
