@@ -84,8 +84,17 @@ namespace DeadlyJenga.CastleBots
             return rb.position+rb.rotation*Vector3.Scale(p,rb.transform.lossyScale);
         }
         public static bool Landing(CastleSurvivor motor,Vector3 point,out RaycastHit hit)
-            =>Ground(point+Vector3.up*.18f,.38f,out hit)&&Mathf.Abs(hit.point.y-point.y)<.13f&&Room(motor,hit.point+Vector3.up*.035f);
-        internal enum WalkBlock { None, TooFar, NoSupport, SteepSupport, WrongFloor, Capsule }
+            =>Ground(point+Vector3.up*.18f,.38f,out hit)&&Mathf.Abs(hit.point.y-point.y)<.13f&&
+              (!motor.AvoidIslandFooting || !IsIslandFooting(hit.collider)) && Room(motor,hit.point+Vector3.up*.035f);
+
+        static bool IsIslandFooting(Collider floor)
+        {
+            int layer = floor.gameObject.layer;
+            if (layer != 0 && layer != Layers.Surface) return false;
+            return Climbables.TryGet(floor, out var owner) ? !owner.Body : !floor.attachedRigidbody;
+        }
+
+        internal enum WalkBlock { None, TooFar, NoSupport, SteepSupport, WrongFloor, Capsule, UnsafeIsland }
 
         public static bool Walkable(CastleSurvivor motor, Vector3 start, Vector3 end)
             => FollowWalkingGround(motor, start, end, true, out _, out _);
@@ -114,6 +123,8 @@ namespace DeadlyJenga.CastleBots
             float maxRise = Mathf.Max(.18f, distance / count * Mathf.Tan(maxAngle * Mathf.Deg2Rad) + .1f);
             float floorSkin = Mathf.Max(.065f, motor.Capsule.skinWidth * 3);
             int mask = QueryMask;
+            bool avoidIsland = motor.AvoidIslandFooting && !motor.Sinking;
+            Collider lastFloor = null;
             for (int i = 1; i <= count; i++)
             {
                 var probe = start + lateral * (i / (float)count);
@@ -122,6 +133,12 @@ namespace DeadlyJenga.CastleBots
                 { blocked = WalkBlock.NoSupport; blockedAt = probe; return false; }
                 if (hit.normal.y < normalY)
                 { blocked = WalkBlock.SteepSupport; blockedAt = hit.point; return false; }
+                if (avoidIsland && hit.collider != lastFloor)
+                {
+                    lastFloor = hit.collider;
+                    if (IsIslandFooting(lastFloor))
+                    { blocked = WalkBlock.UnsafeIsland; blockedAt = hit.point; return false; }
+                }
                 support[i] = hit.point;
             }
             if (verifyHeight && Mathf.Abs(support[count].y - end.y) > .14f)

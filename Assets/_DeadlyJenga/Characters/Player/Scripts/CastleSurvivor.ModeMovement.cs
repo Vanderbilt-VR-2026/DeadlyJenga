@@ -15,6 +15,7 @@ namespace DeadlyJenga.CastlePrototype
         bool sinkVaultPending;
         public bool CarryingFlag { get; private set; }
         public bool HasWalkableIsland => modeRules!=null&&modeRules.island==IslandRule.Walkable;
+        internal bool AvoidIslandFooting => modeRules != null && modeRules.island != IslandRule.Walkable;
         public bool PunchEnabled { get; private set; }
         public bool FallDamageEnabled { get; set; }
         public bool IgnoreFatalDamage { get; set; }
