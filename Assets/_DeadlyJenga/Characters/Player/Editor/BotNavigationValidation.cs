@@ -356,6 +356,38 @@ namespace DeadlyJenga.CastlePrototype.Editor
             if (!passed) failures++;
             root.SetActive(false);
         }
+        static void CheckUnreadableMesh()
+        {
+            var root = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            root.name = "Cooked mesh landing sample check";
+            root.transform.SetParent(fixture.transform);
+            root.transform.position = new Vector3(45, 2, 4);
+            root.GetComponent<BoxCollider>().enabled = false;
+            var body = root.AddComponent<Rigidbody>();
+            body.isKinematic = true;
+            var shape = root.AddComponent<MeshCollider>();
+            var mesh = UnityEngine.Object.Instantiate(root.GetComponent<MeshFilter>().sharedMesh);
+            shape.convex = true;
+            shape.sharedMesh = mesh;
+            Physics.SyncTransforms();
+            mesh.UploadMeshData(true);
+            try
+            {
+                var points = new List<Vector3>();
+                BotGeometrySamples.Fill(body, points);
+                bool passed = !mesh.isReadable && points.Count == 9 && points.TrueForAll(point =>
+                    shape.Raycast(new Ray(point + Vector3.up, Vector3.down), out var hit, 2) &&
+                    Vector3.Distance(hit.point, point) < .01f && hit.normal.y >= .4f);
+                report.AppendLine($"{(passed ? "PASS" : "FAIL")} Cooked non-readable mesh collider supplied {points.Count} walkable samples");
+                if (!passed) failures++;
+            }
+            finally
+            {
+                root.SetActive(false);
+                shape.sharedMesh = null;
+                UnityEngine.Object.Destroy(mesh);
+            }
+        }
         static void Build()
         {
             report.Clear();staticCourse=false;stage=0;failures=0;
@@ -371,6 +403,7 @@ namespace DeadlyJenga.CastlePrototype.Editor
             report.AppendLine((sampled?"PASS ":"FAIL ")+"World-up sampling finds inverted block top");if(!sampled)failures++;
             CheckMirroredBox();
             CheckGeometryVersionRefresh();
+            CheckUnreadableMesh();
             var survivor=AssetDatabase.LoadAssetAtPath<GameObject>(ProjectPath.Find("CastleSurvivor.prefab")).GetComponent<CastleSurvivor>();
             var hand=AssetDatabase.LoadAssetAtPath<GameObject>(ProjectPath.Find("CastleFlyingHand.prefab")).GetComponent<CastleHandActor>();
             population=fixture.AddComponent<CastleBotPopulation>();

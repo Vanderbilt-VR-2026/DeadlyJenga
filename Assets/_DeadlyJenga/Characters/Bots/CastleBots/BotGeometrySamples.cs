@@ -191,8 +191,14 @@ namespace DeadlyJenga.CastleBots
                 }
                 return;
             }
+            SampleColliderHits(shape, points, true);
+        }
+
+        static void SampleColliderHits(Collider shape, List<Vector3> points, bool local)
+        {
             var bounds = shape.bounds;
-            int layers = Mathf.Clamp(Mathf.CeilToInt(bounds.size.y / 2), 1, 4);
+            var anchor = shape.transform;
+            int layers = shape is MeshCollider mesh && mesh.convex ? 1 : Mathf.Clamp(Mathf.CeilToInt(bounds.size.y / 2), 1, 4);
             for (int x = 0; x < 3; x++)
             for (int z = 0; z < 3; z++)
             {
@@ -206,7 +212,7 @@ namespace DeadlyJenga.CastleBots
                         above = Mathf.Lerp(bounds.max.y, bounds.min.y, (level + 1f) / layers);
                         continue;
                     }
-                    if (hit.normal.y >= .4f) points.Add(anchor.InverseTransformPoint(hit.point));
+                    if (hit.normal.y >= .4f) points.Add(local ? anchor.InverseTransformPoint(hit.point) : hit.point);
                     above = hit.point.y - .15f;
                     if (above < bounds.min.y) break;
                 }
@@ -268,6 +274,11 @@ namespace DeadlyJenga.CastleBots
                 }
                 else if(shape is MeshCollider mesh&&mesh.sharedMesh)
                 {
+                    if (!mesh.sharedMesh.isReadable)
+                    {
+                        SampleColliderHits(mesh, points, false);
+                        continue;
+                    }
                     if(!meshSamples.TryGetValue(mesh.sharedMesh,out var faces))
                     {
                         var vertices=mesh.sharedMesh.vertices;var triangles=mesh.sharedMesh.triangles;faces=new List<FaceSample>();
