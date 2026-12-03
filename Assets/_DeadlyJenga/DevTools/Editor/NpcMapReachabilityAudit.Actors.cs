@@ -343,16 +343,31 @@ namespace DeadlyJenga.DevTools.Editor
             Add("link bridge deck", new Vector3(-105,6.45f,8), new Vector3(-58,3.58f,8));
             Add("east grotto stair", new Vector3(-96.07f,4.98f,-11.99f), new Vector3(-97.97f,6.65f,-9.88f));
 
-            bool Floor(Vector3 local, out RaycastHit hit) =>
-                Physics.Raycast(castle.transform.TransformPoint(local) + Vector3.up * .55f, Vector3.down,
-                    out hit, 1.1f, mask, QueryTriggerInteraction.Ignore) && hit.rigidbody &&
-                hit.rigidbody.GetComponent<NeedlefrostPiece>() && hit.normal.y >= slope && Clearance(hit.point);
+            string FloorIssue(Vector3 local, out RaycastHit hit)
+            {
+                if (!Physics.Raycast(castle.transform.TransformPoint(local) + Vector3.up * .55f, Vector3.down,
+                    out hit, 1.1f, mask, QueryTriggerInteraction.Ignore)) return "no floor within the authored probe";
+                string path = PathOf(hit.collider.transform);
+                if (!hit.rigidbody || !hit.rigidbody.GetComponent<NeedlefrostPiece>()) return $"unexpected support {path}";
+                if (hit.normal.y < slope) return $"steep support {path} (normal.y={hit.normal.y:F3})";
+                if (!Clearance(hit.point)) return $"insufficient character clearance on {path}";
+                return null;
+            }
 
             void Add(string route, Vector3 start, Vector3 goal)
             {
-                if (!Floor(start, out var from) || !Floor(goal, out var to) || from.rigidbody == to.rigidbody)
+                string startIssue = FloorIssue(start, out var from);
+                string goalIssue = FloorIssue(goal, out var to);
+                if (startIssue != null || goalIssue != null)
                 {
-                    Append($"UNRESOLVED {route}: two distinct supported prototype pieces could not be verified.");
+                    Append($"UNRESOLVED {route}: start {start:F3} {startIssue ?? "valid"}; goal {goal:F3} {goalIssue ?? "valid"}.");
+                    SessionState.SetBool(Failed, true);
+                    return;
+                }
+                // One continuous deck can support both ends of a real crossing.
+                if (Vector3.Distance(from.point, to.point) <= ArrivalRadius * 2)
+                {
+                    Append($"UNRESOLVED {route}: start and goal arrival regions overlap.");
                     SessionState.SetBool(Failed, true);
                     return;
                 }
