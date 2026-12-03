@@ -32,7 +32,10 @@ namespace DeadlyJenga.CastleBots
         bool outwardVaultTapped;
         Collider sandEscapeFace;
         Vector3 sandEscapeHeading;
-        CastleBotLanding sandEscapeLanding;
+        CastleBotLanding sandEscapeLanding, sandRefuge;
+        int sandRefugeProbe;
+        float sandRefugeUntil;
+        bool probeSandRefuge;
         Vector3 previousSandClimbStart;
         float sandTraverseSide;
         bool followingSandFace;
@@ -169,6 +172,9 @@ namespace DeadlyJenga.CastleBots
             ResetCombat();
             sandEscapeFace = null;
             sandEscapeLanding = default;
+            sandRefuge = default;
+            sandRefugeProbe = 0;
+            probeSandRefuge = true;
             sandTraverseSide = 0;
             followingSandFace = false;
             nextSandProbe = 0;
@@ -193,7 +199,7 @@ namespace DeadlyJenga.CastleBots
             bool matchOwnsLife=Population.Session.lobbyWorld==null&&MatchRuntime.Current!=null;
             if(matchOwnsLife)
             {
-                if(!Motor.Alive){Respawning=true;Motor.InputSuspended=true;Intent="Eliminated — watching survivors";return;}
+                if(!Motor.Alive){Respawning=true;Motor.InputSuspended=true;Intent="Eliminated â€” watching survivors";return;}
                 if(Respawning){Respawning=false;Motor.InputSuspended=false;Motor.Capsule.enabled=true;}
                 if(transform.position.y<Population.deathHeight){Motor.Eliminate(null);return;}
             }
@@ -205,7 +211,7 @@ namespace DeadlyJenga.CastleBots
             }
             if(!matchOwnsLife&&(transform.position.y<Population.deathHeight||Vector3.Distance(transform.position,Population.Session.world.Center)>Mathf.Max(200,Population.Session.world.PlayableBounds.size.magnitude+30)))
             {
-                Respawning=true;Intent="Knocked out — respawning";Motor.InputSuspended=true;Motor.Capsule.enabled=false;
+                Respawning=true;Intent="Knocked out â€” respawning";Motor.InputSuspended=true;Motor.Capsule.enabled=false;
                 if(avatar&&avatar.Rig)avatar.Rig.gameObject.SetActive(false);
                 respawnAt=Time.time+Population.respawnDelay*variation;return;
             }
@@ -1043,6 +1049,8 @@ namespace DeadlyJenga.CastleBots
         bool TryEscapeSinkingGround(CastleSurvivor motor, out CastleBotCommand command)
         {
             command = default;
+            if (Time.time >= sandRefugeUntil || !StableLanding(sandRefuge))
+                sandRefuge = default;
             if (sandEscapeFace && motor.Climbing)
             {
                 command.look = command.move = -motor.ClimbNormal;
@@ -1054,6 +1062,11 @@ namespace DeadlyJenga.CastleBots
                         sandTraverseSide = Vector3.Dot(tripDestination - transform.position, right) >= 0 ? 1 : -1;
                     else if (sameStart)
                         sandTraverseSide = -sandTraverseSide;
+                    if (sandRefuge.surface)
+                    {
+                        float alongWall = Vector3.Dot(sandRefuge.Point - transform.position, right);
+                        if (Mathf.Abs(alongWall) > .5f) sandTraverseSide = Mathf.Sign(alongWall);
+                    }
                     previousSandClimbStart = transform.position;
                     followingSandFace = true;
                 }
@@ -1079,21 +1092,34 @@ namespace DeadlyJenga.CastleBots
                 BotPlanningBudget.BeginWork();
                 try
                 {
-                    Vector3 direction = sandEscapeFace ? sandEscapeHeading :
-                        Quaternion.Euler(0, 45 * sandProbeDirection, 0) * Vector3.forward;
-                    sandEscapeFace = null;
-                    if (Physics.Raycast(chest, direction, out var hit, searchDistance, CastleBotNavigation.QueryMask,
-                            QueryTriggerInteraction.Ignore) && Mathf.Abs(hit.normal.y) < .35f &&
-                        (TraversalCollision.ClimbMask & (1 << hit.collider.gameObject.layer)) != 0 &&
-                        Climbables.TryGet(hit.collider, out var grip) && grip.CanClimb && grip.Grip > 0 &&
-                        (motor.ClimbPermission == null || motor.ClimbPermission(grip)) &&
-                        (MatchRuntime.Current == null || MatchRuntime.Current.CanClimb(gameObject, grip)))
+                    // Share the existing probe budget between finding a grip and looking for its exit.
+                    if (!sandRefuge.surface && probeSandRefuge)
                     {
-                        sandEscapeFace = hit.collider;
-                        sandEscapeHeading = direction;
+                        probeSandRefuge = false;
+                        ProbeSandRefuge(motor);
+                        nextSandProbe = Time.time + .07f;
                     }
-                    sandProbeDirection = (sandProbeDirection + 1) % 8;
-                    nextSandProbe = Time.time + (sandEscapeFace ? .20f : .07f);
+                    else
+                    {
+                        probeSandRefuge = true;
+                        Vector3 direction = sandEscapeFace ? sandEscapeHeading :
+                            Quaternion.Euler(0, 45 * (sandRefuge.surface ? sandProbeDirection / 2 : sandProbeDirection), 0) * Vector3.forward;
+                        if (!sandEscapeFace && sandRefuge.surface && (sandProbeDirection & 1) == 0)
+                            direction = Vector3.ProjectOnPlane(sandRefuge.Point - transform.position, Vector3.up).normalized;
+                        sandEscapeFace = null;
+                        if (Physics.Raycast(chest, direction, out var hit, searchDistance, CastleBotNavigation.QueryMask,
+                                QueryTriggerInteraction.Ignore) && Mathf.Abs(hit.normal.y) < .35f &&
+                            (TraversalCollision.ClimbMask & (1 << hit.collider.gameObject.layer)) != 0 &&
+                            Climbables.TryGet(hit.collider, out var grip) && grip.CanClimb && grip.Grip > 0 &&
+                            (motor.ClimbPermission == null || motor.ClimbPermission(grip)) &&
+                            (MatchRuntime.Current == null || MatchRuntime.Current.CanClimb(gameObject, grip)))
+                        {
+                            sandEscapeFace = hit.collider;
+                            sandEscapeHeading = direction;
+                        }
+                        sandProbeDirection = (sandProbeDirection + 1) % (sandRefuge.surface ? 16 : 8);
+                        nextSandProbe = Time.time + (sandEscapeFace ? .20f : .07f);
+                    }
                 }
                 finally { BotPlanningBudget.EndWork(); }
             }
@@ -1105,6 +1131,23 @@ namespace DeadlyJenga.CastleBots
             Intent = "Reaching for a grip above the sand";
             return true;
         }
+        void ProbeSandRefuge(CastleSurvivor motor)
+        {
+            Vector3 feet = transform.position;
+            int sample = sandRefugeProbe;
+            sandRefugeProbe = (sample + 1) % 16;
+            float distance = sample < 8 ? 6 : 3;
+            float height = Mathf.Clamp(motor.climbSpeed * motor.climbGripSeconds, 2, 10);
+            Vector3 heading = Quaternion.Euler(0, 45 * (sample % 8), 0) * Vector3.forward;
+            Vector3 origin = feet + heading * distance + Vector3.up * height;
+            if (!CastleBotNavigation.Ground(origin, height - .15f, out var hit) ||
+                hit.normal.y < .85f || !CastleBotLanding.SupportBody(hit) ||
+                !CastleBotNavigation.Room(motor, hit.point + Vector3.up * .04f) ||
+                !RouteHazardAcceptable(feet, hit.point)) return;
+            sandRefuge = CastleBotLanding.FromHit(hit);
+            sandRefugeUntil = Time.time + motor.climbGripSeconds + 2;
+        }
+
         void LookForSandLanding(CastleSurvivor motor, ref CastleBotCommand command)
         {
             Vector3 feet = transform.position;
@@ -1142,6 +1185,11 @@ namespace DeadlyJenga.CastleBots
             if (sandEscapeLanding.surface)
             {
                 command.move += tangent * Mathf.Clamp(Vector3.Dot(sandEscapeLanding.Point - feet, tangent) * 2, -.7f, .7f);
+            }
+            else if (sandRefuge.surface)
+            {
+                float alongWall = Vector3.Dot(sandRefuge.Point - feet, tangent);
+                command.move += tangent * Mathf.Clamp(alongWall, -.85f, .85f);
             }
             else command.move += tangent * (.85f * sandTraverseSide);
         }

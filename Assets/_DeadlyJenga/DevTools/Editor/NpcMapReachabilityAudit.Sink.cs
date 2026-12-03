@@ -44,7 +44,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void StartSinkReplayOutput()
         {
             File.WriteAllText(SinkOutput,
-                "map,case,actorSeed,frame,simSeconds,phase,islandRule,graceSeconds,moveScale,walkSpeed,canJump,canClimb,canVault,sinking,sinkProgress,grounded,solidBody,support,feetX,feetY,feetZ,viewY,waterY,intent,objective,tripX,tripY,tripZ,authorityCause\n");
+                "map,case,actorSeed,frame,simSeconds,phase,islandRule,graceSeconds,moveScale,walkSpeed,canJump,canClimb,canVault,sinking,sinkProgress,grounded,solidBody,support,feetX,feetY,feetZ,viewY,waterY,intent,objective,tripX,tripY,tripZ,authorityCause,gripRemaining,climbing,vaulting\n");
         }
 
         static void BeginSinkReplayActor()
@@ -104,7 +104,7 @@ namespace DeadlyJenga.DevTools.Editor
             string body=runner.Motor.StandingBody?runner.Motor.StandingBody.name:"none";
             string cause=sinkDeathRecorded?sinkDeathCause?.ToString()??"no-cause":"";
             File.AppendAllText(SinkOutput,FormattableString.Invariant(
-                $"{selected.id},{trial.stratum},{trial.seed},{Time.frameCount},{Time.time-routeStarted:F3},{actorSession.Modes.Frame.phase},{rules.island},{rules.sinkGraceSeconds:F3},{rules.moveScale:F3},{runner.Motor.EffectiveWalkSpeed:F3},{rules.canJump},{rules.canClimb},{rules.canVault},{player?.sinking??false},{player?.sinkProgress??0:F5},{runner.Motor.Grounded},{Quote(body)},{Quote(support)},{feet.x:F4},{feet.y:F4},{feet.z:F4},{view.y:F4},{world.WaterHeight(view):F4},{Quote(runner.Intent)},{Quote(runner.ObjectiveId)},{trip.x:F4},{trip.y:F4},{trip.z:F4},{cause}\n"));
+                $"{selected.id},{trial.stratum},{trial.seed},{Time.frameCount},{Time.time-routeStarted:F3},{actorSession.Modes.Frame.phase},{rules.island},{rules.sinkGraceSeconds:F3},{rules.moveScale:F3},{runner.Motor.EffectiveWalkSpeed:F3},{rules.canJump},{rules.canClimb},{rules.canVault},{player?.sinking??false},{player?.sinkProgress??0:F5},{runner.Motor.Grounded},{Quote(body)},{Quote(support)},{feet.x:F4},{feet.y:F4},{feet.z:F4},{view.y:F4},{world.WaterHeight(view):F4},{Quote(runner.Intent)},{Quote(runner.ObjectiveId)},{trip.x:F4},{trip.y:F4},{trip.z:F4},{cause},{runner.Motor.GripRemaining:F3},{runner.Motor.Climbing},{runner.Motor.Vaulting}\n"));
         }
 
         static void FinishSinkReplayActor(ActorTrial trial,string routeStatus)
