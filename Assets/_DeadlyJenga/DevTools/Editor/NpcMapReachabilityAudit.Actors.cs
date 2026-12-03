@@ -335,6 +335,9 @@ namespace DeadlyJenga.DevTools.Editor
             // The authored motor walkthrough uses these same castle-local endpoints.
             Add("west shelf stair", new Vector3(-24.6f,3.85f,-39.3f), new Vector3(-24.6f,8,-25.8f));
             Add("east switchback lower", new Vector3(22.2f,3.58f,-37), new Vector3(35.5f,5.5f,-37));
+            Add("low ravine crossing", new Vector3(6.2f,2.7f,-36), new Vector3(17.8f,2.6f,-36));
+            Add("upper ravine crossing", new Vector3(6.2f,8.1f,-21), new Vector3(18.35f,7.6f,-21));
+            Add("grand stair", new Vector3(0,3.65f,-45.25f), new Vector3(0,14,-16.65f));
 
             bool Floor(Vector3 local, out RaycastHit hit) =>
                 Physics.Raycast(castle.transform.TransformPoint(local) + Vector3.up * .55f, Vector3.down,
