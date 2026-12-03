@@ -160,12 +160,13 @@ namespace DeadlyJenga.CastleBots
             {
                 var size = box.size;
                 var scale = anchor.lossyScale;
+                var normals = anchor.worldToLocalMatrix.transpose;
                 for (int axis = 0; axis < 3; axis++)
                 for (int sign = -1; sign <= 1; sign += 2)
                 {
                     Vector3 normal = Vector3.zero;
                     normal[axis] = sign;
-                    if (anchor.TransformDirection(normal).y < .4f) continue;
+                    if (normals.MultiplyVector(normal).normalized.y < .4f) continue;
                     int a = (axis + 1) % 3, b = (axis + 2) % 3;
                     int width = Mathf.Clamp(Mathf.CeilToInt(Mathf.Abs(size[a] * scale[a]) / 3), 2, 10);
                     int depth = Mathf.Clamp(Mathf.CeilToInt(Mathf.Abs(size[b] * scale[b]) / 3), 2, 10);
@@ -209,10 +210,11 @@ namespace DeadlyJenga.CastleBots
             foreach(var shape in shapes)
             {
                 if(!shape||!shape.enabled||shape.isTrigger||!shape.gameObject.activeInHierarchy||shape.attachedRigidbody!=body)continue;
-                var anchor=shape.transform;var matrix=anchor.localToWorldMatrix;var rotation=anchor.rotation;
+                var anchor=shape.transform;var matrix=anchor.localToWorldMatrix;
                 if(shape is BoxCollider box)
                 {
                     var size=box.size;var center=box.center;var scale=anchor.lossyScale;var pattern=Vector3Int.zero;
+                    scale=new Vector3(Mathf.Abs(scale.x),Mathf.Abs(scale.y),Mathf.Abs(scale.z));
                     for(int axis=0;axis<3;axis++)
                     {
                         int a=(axis+1)%3,b=(axis+2)%3;int longAxis=size[a]*scale[a]>=size[b]*scale[b]?a:b;int shortAxis=longAxis==a?b:a;
@@ -251,7 +253,8 @@ namespace DeadlyJenga.CastleBots
                         }
                         boxSamples[key]=faces;
                     }
-                    foreach(var face in faces)if((rotation*face.normal).y>=.4f)
+                    var normals=anchor.worldToLocalMatrix.transpose;
+                    foreach(var face in faces)if(normals.MultiplyVector(face.normal).normalized.y>=.4f)
                         foreach(var point in face.points)points.Add(matrix.MultiplyPoint3x4(point));
                 }
                 else if(shape is MeshCollider mesh&&mesh.sharedMesh)

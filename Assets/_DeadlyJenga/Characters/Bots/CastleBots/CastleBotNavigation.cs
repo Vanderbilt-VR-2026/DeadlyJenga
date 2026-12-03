@@ -46,13 +46,14 @@ namespace DeadlyJenga.CastleBots
         public static void SurfaceSamples(Rigidbody body,BoxCollider box,List<Vector3> points)
         {
             points.Clear();
-            var anchor=body.transform;var matrix=anchor.localToWorldMatrix;var rotation=anchor.rotation;
+            var anchor=box.transform;var matrix=anchor.localToWorldMatrix;var normals=anchor.worldToLocalMatrix.transpose;
             var size=box.size;var center=box.center;var scale=anchor.lossyScale;
+            scale=new Vector3(Mathf.Abs(scale.x),Mathf.Abs(scale.y),Mathf.Abs(scale.z));
             for(int face=0;face<6;face++)
             {
                 int axis=face/2;float sign=face%2==0?1:-1;
                 Vector3 normal=Vector3.zero;normal[axis]=sign;
-                if((rotation*normal).y<.4f)continue;
+                if(normals.MultiplyVector(normal).normalized.y<.4f)continue;
                 int a=(axis+1)%3,b=(axis+2)%3;
                 for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++)
                 {

@@ -293,6 +293,36 @@ namespace DeadlyJenga.CastlePrototype.Editor
             go.transform.SetPositionAndRotation(position,rotation);go.transform.localScale=scale;go.layer=Layers.Surface;
             var body=go.AddComponent<Rigidbody>();body.isKinematic=true;go.AddComponent<NavigationClimbStandIn>();world.blocks.Add(body);return body;
         }
+        static void CheckMirroredBox()
+        {
+            var root = new GameObject("Mirrored landing sample check");
+            root.transform.SetParent(fixture.transform);
+            var body = root.AddComponent<Rigidbody>();
+            body.isKinematic = true;
+            var child = new GameObject("Offset reflected box");
+            child.transform.SetParent(root.transform, false);
+            child.transform.localPosition = new Vector3(39, 2, 4);
+            child.transform.localScale = new Vector3(-12, -2, 3);
+            child.transform.localRotation = Quaternion.Euler(0, 35, 12);
+            var box = child.AddComponent<BoxCollider>();
+            box.center = new Vector3(.2f, .3f, 0);
+            Physics.SyncTransforms();
+            var points = new List<Vector3>();
+            bool HitsTop(Vector3 point) => box.Raycast(new Ray(point + Vector3.up * 4, Vector3.down), out var hit, 5)
+                && hit.normal.y >= .4f && Vector3.Distance(point, hit.point) < .01f;
+            BotGeometrySamples.Fill(body, points);
+            bool bodyPass = points.Count >= 9 && points.TrueForAll(HitsTop);
+            CastleBotNavigation.SurfaceSamples(body, box, points);
+            bool boxPass = points.Count >= 9 && points.TrueForAll(HitsTop);
+            points.Clear();
+            var sampleStatic = typeof(BotGeometrySamples).GetMethod("SampleStatic", BindingFlags.Static | BindingFlags.NonPublic);
+            sampleStatic.Invoke(null, new object[] {box, points});
+            bool staticPass = points.Count >= 9 && points.TrueForAll(p => HitsTop(child.transform.TransformPoint(p)));
+            bool passed = bodyPass && boxPass && staticPass;
+            report.AppendLine($"{(passed ? "PASS" : "FAIL")} Mirrored child box matches collider top: body={bodyPass}, box={boxPass}, static={staticPass}");
+            if (!passed) failures++;
+            root.SetActive(false);
+        }
         static void Build()
         {
             report.Clear();staticCourse=false;stage=0;failures=0;
@@ -306,6 +336,7 @@ namespace DeadlyJenga.CastlePrototype.Editor
             var points=new System.Collections.Generic.List<Vector3>();CastleBotNavigation.SurfaceSamples(inverted,inverted.GetComponent<BoxCollider>(),points);
             bool sampled=points.Count>0&&points.TrueForAll(p=>Mathf.Abs(p.y-.5f)<.01f);
             report.AppendLine((sampled?"PASS ":"FAIL ")+"World-up sampling finds inverted block top");if(!sampled)failures++;
+            CheckMirroredBox();
             var survivor=AssetDatabase.LoadAssetAtPath<GameObject>(ProjectPath.Find("CastleSurvivor.prefab")).GetComponent<CastleSurvivor>();
             var hand=AssetDatabase.LoadAssetAtPath<GameObject>(ProjectPath.Find("CastleFlyingHand.prefab")).GetComponent<CastleHandActor>();
             population=fixture.AddComponent<CastleBotPopulation>();
