@@ -1122,6 +1122,10 @@ namespace DeadlyJenga.DevTools.Editor
                     EndBatch(passed ? 0 : 1);
             }
         }
+        const string ControlPreference = "DeadlyJenga.PreferredControlMode";
+        static bool restoreDesktopPreference;
+        static int? previousControlPreference;
+
         static void BeginCapture()
         {
             errors = 0; lastFrame = -1; Save();
@@ -1139,6 +1143,13 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 take = null;
                 RestoreTime();
+                if (restoreDesktopPreference)
+                {
+                    if (previousControlPreference is int previous)
+                        PlayerPrefs.SetInt(ControlPreference, previous);
+                    else PlayerPrefs.DeleteKey(ControlPreference);
+                    restoreDesktopPreference = false;
+                }
                 StopEncoder();
                 if (captureLocked)
                 {
@@ -1192,8 +1203,16 @@ namespace DeadlyJenga.DevTools.Editor
                 if (watch.Elapsed.TotalSeconds > 30) throw new TimeoutException("Game session never initialized.");
                 yield return 0;
             }
-            if (session.IsVR || !session.HasWorldAuthority || session.Network && session.Network.HumanCount > 1)
-                throw new InvalidOperationException("Theatre requires a local desktop match.");
+            if (job.batch && !existingMatch && session.Player is CastleSurvivor survivor)
+            {
+                previousControlPreference = PlayerPrefs.HasKey(ControlPreference) ? PlayerPrefs.GetInt(ControlPreference) : (int?)null;
+                restoreDesktopPreference = true;
+                PlayerPrefs.SetInt(ControlPreference, 1);
+                survivor.RefreshMode();
+            }
+            int humans = session.Network ? session.Network.HumanCount : 1;
+            if (session.IsVR || !session.HasWorldAuthority || humans > 1)
+                throw new InvalidOperationException($"Theatre requires a local desktop match. VR={session.IsVR}, authority={session.HasWorldAuthority}, humans={humans}.");
             if (existingMatch && job.batch)
             {
                 while (Services.World == null || CurrentCast().Count == 0)
