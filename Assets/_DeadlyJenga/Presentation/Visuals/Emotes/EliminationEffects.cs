@@ -25,6 +25,11 @@ namespace DeadlyJenga.CastlePrototype
         IMatchRuntime glyphMatch;
         int nextGlyphActor;
         static readonly ProfilerMarker PiecesMarker=new ProfilerMarker("DJ.Death.CandyPieces");
+#if ENABLE_MONO
+        const int DeathWarmupSteps = 4;
+        static readonly ProfilerMarker DeathWarmupMarker = new ProfilerMarker("DJ.Death.VisualMethods.Warmup");
+        int deathWarmupStep;
+#endif
 
         sealed class Fx { public GameObject go; public float born, life; public Action<Fx, float> tick; public Vector3 a, b; }
         readonly List<Fx> effects = new List<Fx>();
@@ -302,9 +307,38 @@ namespace DeadlyJenga.CastlePrototype
             return t;
         }
 
+#if ENABLE_MONO
+        void WarmDeathVisualMethods()
+        {
+            using var measurement = DeathWarmupMarker.Auto();
+            // Compile one measured cold path per frame without creating any death effects.
+            switch (deathWarmupStep++)
+            {
+                case 0:
+                    ((Action<GameObject, Vector3, Color, string, bool>)OnBurst).Method.MethodHandle.GetFunctionPointer();
+                    break;
+                case 1:
+                    ((Action<Vector3, Color>)Piece).Method.MethodHandle.GetFunctionPointer();
+                    break;
+                case 2:
+                    ((Action<Vector3, Color>)Wisp).Method.MethodHandle.GetFunctionPointer();
+                    break;
+                case 3:
+                    ((Action<Transform, Color, float>)DeadlyJenga.Presentation.CandyMelt.Spawn)
+                        .Method.MethodHandle.GetFunctionPointer();
+                    break;
+            }
+        }
+#endif
+
         void Update()
         {
             UpdatePieces();
+#if ENABLE_MONO
+            if (deathWarmupStep < DeathWarmupSteps && MatchRuntime.Current?.Frame != null)
+                WarmDeathVisualMethods();
+            else
+#endif
             if (sparePieces.Count + flyingPieces.Count >= BurstPieces) WarmOutGlyphs();
             for (int i = effects.Count - 1; i >= 0; i--)
             {
