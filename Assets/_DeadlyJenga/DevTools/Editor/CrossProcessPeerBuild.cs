@@ -51,6 +51,55 @@ namespace DeadlyJenga.CastlePrototype.Editor
             };
         });
 
+        public static void RunDeathGameSessionPayloadBatch()
+        {
+            try
+            {
+                string id = Guid.NewGuid().ToString("N");
+                string root = Path.GetFullPath(Path.Combine("Logs", "Validation", "DeathGameSessionPayload", id));
+                string output = Path.GetFullPath(Path.Combine("Temp", "DeathGameSessionPayload", id));
+                var disk = new DriveInfo(Path.GetPathRoot(root));
+                if (disk.AvailableFreeSpace < (1280L << 20))
+                    throw new IOException("Death mode script compilation needs at least 1.25 GiB free.");
+                Directory.CreateDirectory(output);
+                var settings = new UnityEditor.Build.Player.ScriptCompilationSettings
+                {
+                    target = BuildTarget.StandaloneWindows64,
+                    group = BuildTargetGroup.Standalone,
+                    options = UnityEditor.Build.Player.ScriptCompilationOptions.DevelopmentBuild
+                };
+                var result = UnityEditor.Build.Player.PlayerBuildInterface.CompilePlayerScripts(settings, output);
+                const string assembly = "DeadlyJenga.GameSession.dll";
+                var paths = Directory.GetFiles(output, assembly, SearchOption.AllDirectories);
+                if (result.assemblies == null || !result.assemblies.Any(item => Path.GetFileName(item) == assembly)
+                    || paths.Length != 1)
+                    throw new InvalidOperationException("Unity did not return an unambiguous GameSession player assembly.");
+                var bytes = File.ReadAllBytes(paths[0]);
+                var names = System.Text.Encoding.ASCII.GetString(bytes);
+                if (!names.Contains("NetworkBehaviourWeavedAttribute") || !names.Contains("CopyBackingFieldsToState")
+                    || !names.Contains("CopyStateToBackingFields"))
+                    throw new InvalidOperationException("Expected Fusion weaving was absent from the GameSession payload.");
+                using var hash = SHA256.Create();
+                Directory.CreateDirectory(root);
+                string payload = Path.Combine(root, assembly);
+                File.WriteAllBytes(payload, bytes);
+                var artifact = new PlayerArtifact
+                {
+                    path = payload,
+                    sha256 = BitConverter.ToString(hash.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant()
+                };
+                string receipt = Path.Combine(root, "payload-receipt.json");
+                File.WriteAllText(receipt, JsonUtility.ToJson(artifact, true));
+                Debug.Log("Death GameSession payload receipt " + receipt);
+                EditorApplication.Exit(0);
+            }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                EditorApplication.Exit(1);
+            }
+        }
+
         public static void RunBatch() => BuildAndExit(false);
         public static void RunScriptsOnlyBatch() => BuildAndExit(true);
 
