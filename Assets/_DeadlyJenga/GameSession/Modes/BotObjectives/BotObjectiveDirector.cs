@@ -90,6 +90,23 @@ namespace DeadlyJenga.Modes
         static readonly Unity.Profiling.ProfilerMarker AuctionMarker = new("DJ.Mode.DirectorAuction");
         static readonly Unity.Profiling.ProfilerMarker PublishMarker = new("DJ.Mode.DirectorPublish");
 
+        static readonly Unity.Profiling.ProfilerMarker MidfieldMarker = new("DJ.Mode.Query.Midfield");
+        static readonly Unity.Profiling.ProfilerMarker RegroupMarker = new("DJ.Mode.Query.Regroup");
+        static readonly Unity.Profiling.ProfilerMarker CloseThreatsMarker = new("DJ.Mode.Query.CloseThreats");
+        static readonly Unity.Profiling.ProfilerMarker HazardRefugeMarker = new("DJ.Mode.Query.HazardRefuge");
+        static readonly Unity.Profiling.ProfilerMarker HostilesMarker = new("DJ.Mode.Query.Hostiles");
+        static readonly Unity.Profiling.ProfilerMarker OtherMarker = new("DJ.Mode.Query.Other");
+
+        static Unity.Profiling.ProfilerMarker SpecificQueryMarker(string query) => query switch
+        {
+            "midfield" => MidfieldMarker,
+            "regroup" => RegroupMarker,
+            "close-threats" => CloseThreatsMarker,
+            "hazard-refuge" => HazardRefugeMarker,
+            "hostiles" => HostilesMarker,
+            _ => OtherMarker
+        };
+
         public void Tick(float time, IReadOnlyList<BotDirectorActor> members)
         {
             long tickStarted=System.Diagnostics.Stopwatch.GetTimestamp();
@@ -124,7 +141,8 @@ namespace DeadlyJenga.Modes
                 foreach (var template in definition.objectives)
                 {
                     targets.Clear();
-                    using (QueryMarker.Auto()) facts.Query(template.query, actor, targets);
+                    using (QueryMarker.Auto())
+                    using (SpecificQueryMarker(template.query).Auto()) facts.Query(template.query, actor, targets);
                     if (targets.Count > 32) throw new InvalidOperationException(template.query + " exceeded 32 targets; bound and rank the query.");
                     int desired = Mathf.Clamp(Mathf.CeilToInt(populations[actor.team]*template.fraction),template.minimum,template.maximum);
                     targetIds.Clear();

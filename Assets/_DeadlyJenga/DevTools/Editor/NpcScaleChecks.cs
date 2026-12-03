@@ -53,7 +53,8 @@ namespace DeadlyJenga.DevTools.Editor
             "DJ.Mode.DirectorAuction", "DJ.Mode.DirectorPublish", "DJ.Mode.HostilesUncached",
             "DJ.Mode.PickupQuery", "DJ.Mode.PickupContext", "DJ.Bot.InitialPlan",
             "DJ.Bot.Plan.DirectDestination", "DJ.Bot.Plan.Departure", "DJ.Bot.Plan.SearchStart",
-            "DJ.Bot.Plan.LocalFallback"
+            "DJ.Bot.Plan.LocalFallback",
+            "DJ.Mode.Query.Midfield", "DJ.Mode.Query.Regroup", "DJ.Mode.Query.CloseThreats", "DJ.Mode.Query.HazardRefuge", "DJ.Mode.Query.Hostiles", "DJ.Mode.Query.Other"
         };
         static readonly ProfilerRecorder[] AiRecorders = new ProfilerRecorder[AiMarkers.Length];
         static readonly List<ProfilerRecorderHandle> AvailableMarkers = new List<ProfilerRecorderHandle>(512);
@@ -90,6 +91,7 @@ namespace DeadlyJenga.DevTools.Editor
             public long DirectorTick, DirectorCandidates, DirectorQueries, DirectorAuction, DirectorPublish;
             public long HostilesUncached, PickupQuery, PickupContext, InitialPlan, DirectDestination;
             public long Departure, SearchStart, LocalFallback;
+            public long QueryMidfield, QueryRegroup, QueryCloseThreats, QueryHazardRefuge, QueryHostiles, QueryOther;
         }
 
         static NpcScaleChecks()
@@ -169,7 +171,7 @@ namespace DeadlyJenga.DevTools.Editor
             File.WriteAllText(Csv, "population,frame,elapsedSeconds,skippedObservationFrames,alive,intervalMs,mainThreadNs,physicsNs,fixedScriptsNs,allocatedBytes,activeWave,phase,preparationSeconds,case,seed,scene,map,mode,botGeometryNs,botNearbyNs,botNeighborsNs,avatarPoseNs,botThreatNs,combatNs,motorUpdateNs,motorSyncNs,botCommandNs" +
                 (AvatarRun ? ",avatarFeetNs,avatarFingersNs,avatarPaletteNs,movementCommandNs,steeringNs,walkQueriesNs,linkQueriesNs,groundRecoveryNs,probeGroundNs,moveCapsuleNs,walkingCorridorNs" : "") +
                 (WaveRun ? ",waveBearingForecastNs" : "") +
-                (PursuitRun ? ",directorTickNs,directorCandidatesNs,directorQueriesNs,directorAuctionNs,directorPublishNs,hostilesUncachedNs,pickupQueryNs,pickupContextNs,initialPlanNs,directDestinationNs,departureNs,searchStartNs,localFallbackNs" : "") + "\n");
+                (PursuitRun ? ",directorTickNs,directorCandidatesNs,directorQueriesNs,directorAuctionNs,directorPublishNs,hostilesUncachedNs,pickupQueryNs,pickupContextNs,initialPlanNs,directDestinationNs,departureNs,searchStartNs,localFallbackNs,queryMidfieldNs,queryRegroupNs,queryCloseThreatsNs,queryHazardRefugeNs,queryHostilesNs,queryOtherNs" : "") + "\n");
             StartFairnessOutput();
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
             SessionState.SetBool(Pending, true);
@@ -260,7 +262,13 @@ namespace DeadlyJenga.DevTools.Editor
                     DirectDestination = PursuitRun ? Read(AiRecorders[30]) : -1,
                     Departure = PursuitRun ? Read(AiRecorders[31]) : -1,
                     SearchStart = PursuitRun ? Read(AiRecorders[32]) : -1,
-                    LocalFallback = PursuitRun ? Read(AiRecorders[33]) : -1
+                    LocalFallback = PursuitRun ? Read(AiRecorders[33]) : -1,
+                    QueryMidfield = PursuitRun ? Read(AiRecorders[34]) : -1,
+                    QueryRegroup = PursuitRun ? Read(AiRecorders[35]) : -1,
+                    QueryCloseThreats = PursuitRun ? Read(AiRecorders[36]) : -1,
+                    QueryHazardRefuge = PursuitRun ? Read(AiRecorders[37]) : -1,
+                    QueryHostiles = PursuitRun ? Read(AiRecorders[38]) : -1,
+                    QueryOther = PursuitRun ? Read(AiRecorders[39]) : -1
                 });
                 if (steady)
                 {
@@ -474,7 +482,7 @@ namespace DeadlyJenga.DevTools.Editor
                 writer.WriteLine(FormattableString.Invariant($"{population},{sample.Frame},{sample.Age:F6},{sample.Skipped},{sample.Alive},{sample.Interval:F6},{sample.MainThread},{sample.Physics},{sample.FixedScripts},{sample.Allocated},{sample.ActiveWave},{(sample.Steady ? "steady" : "warmup")},{preparationSeconds:F6},{scenario},{sample.BotGeometry},{sample.BotNearby},{sample.BotNeighbors},{sample.AvatarPose},{sample.BotThreat},{sample.Combat},{sample.MotorUpdate},{sample.MotorSync},{sample.BotCommand}") +
                     (AvatarRun ? $",{sample.AvatarFeet},{sample.AvatarFingers},{sample.AvatarPalette},{sample.MovementCommand},{sample.Steering},{sample.WalkQueries},{sample.LinkQueries},{sample.GroundRecovery},{sample.ProbeGround},{sample.MoveCapsule},{sample.WalkingCorridor}" : "") +
                     (WaveRun ? $",{sample.WaveBearingForecast}" : "") +
-                    (PursuitRun ? $",{sample.DirectorTick},{sample.DirectorCandidates},{sample.DirectorQueries},{sample.DirectorAuction},{sample.DirectorPublish},{sample.HostilesUncached},{sample.PickupQuery},{sample.PickupContext},{sample.InitialPlan},{sample.DirectDestination},{sample.Departure},{sample.SearchStart},{sample.LocalFallback}" : ""));
+                    (PursuitRun ? $",{sample.DirectorTick},{sample.DirectorCandidates},{sample.DirectorQueries},{sample.DirectorAuction},{sample.DirectorPublish},{sample.HostilesUncached},{sample.PickupQuery},{sample.PickupContext},{sample.InitialPlan},{sample.DirectDestination},{sample.Departure},{sample.SearchStart},{sample.LocalFallback},{sample.QueryMidfield},{sample.QueryRegroup},{sample.QueryCloseThreats},{sample.QueryHazardRefuge},{sample.QueryHostiles},{sample.QueryOther}" : ""));
         }
 
         static void DescribeMarker(string name, IEnumerable<long> durations) =>
