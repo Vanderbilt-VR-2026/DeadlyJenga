@@ -482,7 +482,7 @@ namespace DeadlyJenga.DevTools.Editor
                         rejectedSlope++;
                         continue;
                     }
-                    if (!Clearance(hit.point))
+                    if (!Clearance(hit))
                     {
                         rejectedClearance++;
                         continue;
@@ -505,11 +505,30 @@ namespace DeadlyJenga.DevTools.Editor
             return index;
         }
 
-        static bool Clearance(Vector3 feet)
+        static readonly Collider[] ClearanceContacts = new Collider[2];
+
+        static bool Clearance(RaycastHit floor)
         {
             float probeRadius = Mathf.Min(radius * .96f, height * .45f);
-            var lower = feet + Vector3.up * (probeRadius + skin);
-            var upper = feet + Vector3.up * Mathf.Max(probeRadius + skin, height - probeRadius);
+            float lowerHeight = probeRadius + skin;
+            float upperHeight = Mathf.Max(lowerHeight, height - probeRadius);
+            var lower = floor.point + Vector3.up * lowerHeight;
+            var upper = floor.point + Vector3.up * upperHeight;
+            if (!Physics.CheckCapsule(lower, upper, probeRadius, mask, QueryTriggerInteraction.Ignore)) return true;
+
+            // A convex support lies below its contact plane. On a steep enough face the lower sphere
+            // overlaps that plane despite the vertical skin lift. Keep the upper sphere fixed.
+            float normalY = floor.normal.y;
+            var support = floor.collider;
+            if (normalY <= 0 || lowerHeight * normalY >= probeRadius ||
+                !(support is BoxCollider || support is MeshCollider mesh && mesh.convex)) return false;
+            float tangentHeight = (probeRadius + .001f) / normalY;
+            if (tangentHeight >= upperHeight) return false;
+
+            // Check every original contact, including sibling shapes on the support's rigidbody.
+            int count = Physics.OverlapCapsuleNonAlloc(lower, upper, probeRadius, ClearanceContacts, mask, QueryTriggerInteraction.Ignore);
+            if (count != 1 || ClearanceContacts[0] != support) return false;
+            lower = floor.point + Vector3.up * tangentHeight;
             return !Physics.CheckCapsule(lower, upper, probeRadius, mask, QueryTriggerInteraction.Ignore);
         }
 
@@ -594,7 +613,7 @@ namespace DeadlyJenga.DevTools.Editor
                     step * 2 + skin, mask, QueryTriggerInteraction.Ignore))
                 probe.result = "unknown-gap";
             else if (floor.normal.y < slope || Mathf.Abs(floor.point.y - probe.previousHeight) > step ||
-                     Mathf.Abs(floor.point.y - point.y) > step || !Clearance(floor.point))
+                     Mathf.Abs(floor.point.y - point.y) > step || !Clearance(floor))
                 probe.result = "blocked-or-nonwalk";
             else if (probe.completed >= probe.samples)
                 probe.result = "walk-sampled";
@@ -661,7 +680,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             if (!Physics.Raycast(spawn + Vector3.up * .5f, Vector3.down, out var floor,
                     1.5f, mask, QueryTriggerInteraction.Ignore) || floor.normal.y < slope ||
-                !AboveWaterForProfile(floor.point) || !Clearance(floor.point) ||
+                !AboveWaterForProfile(floor.point) || !Clearance(floor) ||
                 expectedSupport && floor.collider != expectedSupport)
             {
                 Append($"SPAWN-UNKNOWN {selected.id} {kind} at {spawn}: no nearby independently sampled standing support.");
@@ -713,7 +732,7 @@ namespace DeadlyJenga.DevTools.Editor
                     Vector3 expected = floor.point + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * distance;
                     if (!Physics.Raycast(expected + Vector3.up * .3f, Vector3.down, out var target, .6f,
                             mask, QueryTriggerInteraction.Ignore) || target.normal.y < slope ||
-                        !AboveWaterForProfile(target.point) || !Clearance(target.point))
+                        !AboveWaterForProfile(target.point) || !Clearance(target))
                         continue;
                     string outbound = Probe(floor.point, target.point);
                     if (outbound != "walk-sampled") continue;

@@ -345,7 +345,7 @@ namespace DeadlyJenga.DevTools.Editor
             var grottoEnd = new Vector3(-97.97f,6.65f,-9.88f);
             Add("east grotto stair", grottoStart, grottoEnd);
             // Compare adjacent positions on the same tread without replacing the authored result.
-            if (FloorIssue(grottoStart, out var blocked) != null && blocked.collider && !Clearance(blocked.point))
+            if (FloorIssue(grottoStart, out var blocked) != null && blocked.collider && !Clearance(blocked))
             {
                 for (int probe = 0; probe < 16; probe++)
                 {
@@ -365,7 +365,7 @@ namespace DeadlyJenga.DevTools.Editor
                 string path = PathOf(hit.collider.transform);
                 if (!hit.rigidbody || !hit.rigidbody.GetComponent<NeedlefrostPiece>()) return $"unexpected support {path}";
                 if (hit.normal.y < slope) return $"steep support {path} (normal.y={hit.normal.y:F3})";
-                if (!Clearance(hit.point)) return $"insufficient character clearance on {path}";
+                if (!Clearance(hit)) return $"insufficient character clearance on {path}";
                 return null;
             }
 
@@ -716,7 +716,7 @@ namespace DeadlyJenga.DevTools.Editor
         static bool SupportStillAt(Collider expected, Vector3 point) =>
             expected && Physics.Raycast(point + Vector3.up * VerticalTolerance, Vector3.down,
                 out var hit, VerticalTolerance * 2, mask, QueryTriggerInteraction.Ignore) &&
-            hit.collider == expected && hit.normal.y >= slope && Clearance(hit.point);
+            hit.collider == expected && hit.normal.y >= slope && Clearance(hit);
 
         static bool StandingAt(Collider expected, Vector3 point)
         {
