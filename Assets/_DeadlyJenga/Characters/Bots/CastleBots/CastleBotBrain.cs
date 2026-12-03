@@ -788,9 +788,11 @@ namespace DeadlyJenga.CastleBots
         {
             if(tryWalkingCorridor && Population.WalkingRoutes.TryWaypoint(this,tripDestination,out goal))
             {hasGoal=true;goalSince=Time.time;Intent="Following a walking corridor";return;}
-            CastleBotNavigation.Nearby(this,candidates);
+            // Local routes are consumed in this call. Disaster scans retain their own cursor across frames.
+            using var lease = UnityEngine.Pool.ListPool<CastleBotLanding>.Get(out var nearby);
+            CastleBotNavigation.Nearby(this, nearby);
             int checkedRoutes=0;
-            foreach(var candidate in candidates)
+            foreach(var candidate in nearby)
             {
                 if(checkedRoutes++>=32)break;
                 if (!CastleBotNavigation.Landing(Motor, candidate.Point, out var top) || !candidate.Matches(top)) continue;

@@ -550,8 +550,10 @@ namespace DeadlyJenga.CastleBots
                 candidates.Add(landing);
             }
             var blocks = session.world.Blocks;
-            foreach(var rb in broadPhase ? GatherNearbyBodies(blocks, feet, above, below) : blocks)
+            var nearbyBlocks = broadPhase ? GatherNearbyBodies(blocks, feet, above, below) : blocks;
+            for (int i = 0; i < nearbyBlocks.Count; i++)
             {
+                var rb = nearbyBlocks[i];
                 if(!rb||!rb.gameObject.activeInHierarchy)continue;
                 if(!BotGeometrySamples.Near(rb,feet,above,below,9))continue;
                 BotGeometrySamples.Fill(rb,samples);

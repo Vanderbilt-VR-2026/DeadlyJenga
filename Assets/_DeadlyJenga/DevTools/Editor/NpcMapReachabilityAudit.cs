@@ -148,6 +148,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunNeedlefrostKeepCatalogBatch() => Begin(new[] { "mode-needlefrost-keep" }, true);
         public static void RunCollapseOuterBypassBatch() => Begin(new[] { CollapseReplayMap }, true,
             extendedOrigin: "actual-local-foot-position", extendedStratum: "far");
+        public static void RunInfectionLocalRoutesBatch() => Begin(new[] { "mode-infection" }, true,
+            extendedOrigin: "actual-local-foot-position", modePolicy: ModeReplay.ActiveRound);
         public static void RunCargoFailedRouteBatch() => Begin(new[] { "castle" }, true,
             extendedOrigin: "actual-local-foot-position", extendedStratum: "far");
         public static void RunWalledCastleFoundationBatch() => Begin(new[] { "mode-walled-castle" }, true,

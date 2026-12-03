@@ -13,7 +13,7 @@ namespace DeadlyJenga.DevTools.Editor
 {
     public static partial class NpcMapReachabilityAudit
     {
-        enum ModeReplay { None, RouteOnly, Observe, IslandSink }
+        enum ModeReplay { None, RouteOnly, Observe, IslandSink, ActiveRound }
         static ModeReplay modeReplay;
         static RouteObjectiveFilter modeFilter;
         static bool observedModePreemption;
@@ -99,7 +99,7 @@ namespace DeadlyJenga.DevTools.Editor
                 FinishSinkReplayActor(trial,routeStatus);
                 return;
             }
-            string verdict=modeReplay==ModeReplay.RouteOnly?"route-only-result":
+            string verdict=modeReplay==ModeReplay.ActiveRound?"active-round-result":modeReplay==ModeReplay.RouteOnly?"route-only-result":
                 observedModePreemption?"mode-preemption-confirmed":"mode-preemption-unresolved";
             WriteModeDecision(trial,verdict,runner?runner.ObjectiveId:"",0,routeStatus);
             if(modeReplay==ModeReplay.Observe && !observedModePreemption)
@@ -184,6 +184,10 @@ namespace DeadlyJenga.DevTools.Editor
         // Origins, destinations, support paths and seeds come from the original catalog reports.
         static readonly Dictionary<string, PinnedRoutes> PinnedReplays = new()
         {
+            { "mode-infection", new PinnedRoutes("ec1ed58b52164699f835eb0cecf704fbbcc55488", SharedCastleBlock,
+                new Vector3(-2.016f,95.810f,-.028f),
+                ("near",new Vector3(-1.5560f,95.8119f,.4320f),20261205,4,9),
+                ("far",new Vector3(-2.9349f,95.8053f,-.9469f),20261207,6,9)) },
             { "mode-territory", new PinnedRoutes(ModeCatalogSource, SharedCastleBlock,
                 new Vector3(-1.995f,31.980f,-.004f), ("near",new Vector3(-1.0417f,31.9798f,1.0417f),20261202,1,16.874f)) },
             { "mode-koth", new PinnedRoutes(ModeCatalogSource, SharedCastleBlock,
