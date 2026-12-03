@@ -21,7 +21,7 @@ namespace DeadlyJenga.DevTools.Editor
         const string Key="BotModeBehaviorChecks";
         [Serializable] public sealed class Request
         {
-            public int bots=10,maxSeconds=300,waveSeed;
+            public int bots=10,maxSeconds=300,waveSeed,fireReplayBlock;
             public bool ascentFixture, mysteryInteractions, liveWave, waveAtSpawnHeight, liveFire, concurrentRain, deathFrameProbe, waveSupportTrace;
             public GameModeKind[] modes={GameModeKind.Demo,GameModeKind.Survival,GameModeKind.KingOfHill,GameModeKind.BlockControl,GameModeKind.TeamTickets,GameModeKind.Infection,GameModeKind.MurderMystery,GameModeKind.CaptureFlag};
         }
@@ -62,12 +62,14 @@ namespace DeadlyJenga.DevTools.Editor
         static System.Collections.IEnumerator deathFrames;
         static int deathFrameNumber;
         public static void RunSurvivalFireBatch() => RunModeBatch(GameModeKind.Survival,liveFire:true);
+        public static void RunFireSupport92Batch() => RunModeBatch(GameModeKind.Survival,liveFire:true,fireReplayBlock:92);
+        public static void RunFireSupport93Batch() => RunModeBatch(GameModeKind.Survival,liveFire:true,fireReplayBlock:93);
 
-        static void RunModeBatch(GameModeKind mode,bool liveWave=false,bool waveAtSpawnHeight=false,bool liveFire=false,int waveSeed=0,bool concurrentRain=false,bool waveSupportTrace=false)
+        static void RunModeBatch(GameModeKind mode,bool liveWave=false,bool waveAtSpawnHeight=false,bool liveFire=false,int waveSeed=0,bool concurrentRain=false,bool waveSupportTrace=false,int fireReplayBlock=0)
         {
             if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Use an idle batch editor for a single-mode acceptance run.");
-            Begin(new Request { bots = 6, maxSeconds = 100, modes = new[] { mode }, liveWave=liveWave, waveAtSpawnHeight=waveAtSpawnHeight, liveFire=liveFire, waveSeed=waveSeed, concurrentRain=concurrentRain, waveSupportTrace=waveSupportTrace },true);
+            Begin(new Request { bots = 6, maxSeconds = 100, modes = new[] { mode }, liveWave=liveWave, waveAtSpawnHeight=waveAtSpawnHeight, liveFire=liveFire, waveSeed=waveSeed, concurrentRain=concurrentRain, waveSupportTrace=waveSupportTrace,fireReplayBlock=fireReplayBlock },true);
         }
 
         static void Begin(Request input,bool singleModeBatch=false)
@@ -83,6 +85,8 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if(input.modes==null||input.modes.Length==0||input.modes.Any(m=>!Enum.IsDefined(typeof(GameModeKind),m)))
                 throw new ArgumentException("Choose valid modes.");
+            if(input.fireReplayBlock!=0 && (!input.liveFire || input.fireReplayBlock is not (92 or 93)))
+                throw new ArgumentException("Select a recorded fire support in a live fire trial.");
             if(input.waveSupportTrace && (!singleModeBatch || !input.liveWave))
                 throw new ArgumentException("Wave support tracing requires a single-mode live wave batch.");
             if(input.deathFrameProbe)
@@ -384,9 +388,23 @@ namespace DeadlyJenga.DevTools.Editor
             if(fireIndex<0)
             {
                 var blocks=Services.World.Blocks;
+                int pinned=request.fireReplayBlock;
+                if(pinned!=0 && !fireActor)
+                {
+                    // These are the two occupied feet positions recorded at ordinary ignition.
+                    var expected=pinned==92?new Vector3(-15.73f,37.97f,3.81f):new Vector3(-15.72f,37.98f,6.04f);
+                    fireActor=session.Bots().Bots[0];
+                    if(pinned>=blocks.Count || !blocks[pinned] || !CastleBotNavigation.Ground(expected+Vector3.up*.35f,.7f,out var floor) ||
+                        (Climbables.TryGet(floor.collider,out var support)?support.Body:floor.rigidbody)!=blocks[pinned] || !CastleBotNavigation.Room(fireActor.Motor,floor.point+Vector3.up*.04f))
+                        throw new InvalidOperationException("The historical fire support or capsule clearance changed at "+expected);
+                    fireActor.Motor.Place(floor.point+Vector3.up*.04f,Quaternion.identity);
+                    File.AppendAllText(Report,$"PINNED FIRE actor={fireActor.GetComponent<IModeActor>().ActorId} block={pinned} placed={floor.point:F3}. Ordinary ignition and movement follow.\n");
+                    return;
+                }
                 foreach(var bot in session.Bots().Bots)
                 {
                     var body=bot.Motor.StandingBody;
+                    if(pinned!=0 && (bot!=fireActor || body!=blocks[pinned]))continue;
                     if(!body || !bot.Motor.Alive || bot.Respawns!=0)continue;
                     for(int i=0;i<blocks.Count;i++)
                         if(blocks[i]==body){fireIndex=i;break;}
@@ -400,7 +418,7 @@ namespace DeadlyJenga.DevTools.Editor
                     File.AppendAllText(Report,$"FIRE ignited support {fireIndex} actor={bot.GetComponent<IModeActor>().ActorId} start={fireStart:F2}\n");
                     break;
                 }
-                if(!fireActor && Time.time-began>15)throw new InvalidOperationException("No surviving grounded bot on an indexed block.");
+                if(fireIndex<0 && Time.time-began>15)throw new InvalidOperationException("No surviving grounded bot on an indexed block.");
                 return;
             }
             if(!fireActor || !fireActor.Motor.Alive || fireActor.Respawns!=0)
