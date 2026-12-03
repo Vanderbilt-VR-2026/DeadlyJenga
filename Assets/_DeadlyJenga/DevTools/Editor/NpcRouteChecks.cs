@@ -19,6 +19,7 @@ namespace DeadlyJenga.DevTools.Editor
         const string PlanKey = "NpcRouteChecks.Plan";
         const string IndexKey = "NpcRouteChecks.Index";
         const string FailureKey = "NpcRouteChecks.Failures";
+        const string UnresolvedKey = "NpcRouteChecks.Unresolved";
         const string FinishedKey = "NpcRouteChecks.FinishedCase";
         const float StableSeconds = .2f;
         static string Report => NpcFixtureEvidence.Output(Evidence, "NpcRoutes.txt");
@@ -34,7 +35,7 @@ namespace DeadlyJenga.DevTools.Editor
         sealed class Route
         {
             public string id, mapId, evidence, mapRelativeTo, modeId;
-            public bool directClimb, isolateTravel, seedAtSpawn;
+            public bool directClimb, isolateTravel, seedAtSpawn, directedDrop;
             public bool flagCarrier = false;
             public int seed;
             public Waypoint start;
@@ -73,6 +74,8 @@ namespace DeadlyJenga.DevTools.Editor
         static float started, stableSince, nextTrace;
         static double wallStarted;
         static bool placed;
+        static bool observedDrop;
+        static int jumpsAtRelease;
 
         static NpcRouteChecks()
         {
@@ -111,8 +114,9 @@ namespace DeadlyJenga.DevTools.Editor
                     {
                         SessionState.SetBool(Pending, false);
                         int failures = SessionState.GetInt(FailureKey, 0);
-                        File.AppendAllText(Report, $"\nCases={next}, failures={failures}. Review trace and independent route inventory before making broader traversal claims.\n");
-                        EditorApplication.delayCall += () => CompleteBatch(failures == 0 ? 0 : 1);
+                        int unresolved = SessionState.GetInt(UnresolvedKey, 0);
+                        File.AppendAllText(Report, $"\nCases={next}, failures={failures}, unresolved={unresolved}. Review trace and independent route inventory before making broader traversal claims.\n");
+                        EditorApplication.delayCall += () => CompleteBatch(failures == 0 && unresolved == 0 ? 0 : 1);
                     }
                 }
             };
@@ -229,6 +233,19 @@ namespace DeadlyJenga.DevTools.Editor
             } }));
         }
 
+        public static void RunCrownDirectedDropBatch()
+        {
+            RequireIdleBatch();
+            RunPlan(JsonUtility.ToJson(new Plan { routes = new[]
+            {
+                new Route { id = "crown-north-bridge-directed-drop", mapId = "mode-koth", modeId = "hill",
+                    seed = 20261212, seedAtSpawn = true, directedDrop = true, isolateTravel = true,
+                    evidence = "ModeMapLayout places an upper X bridge and a lower north-to-center Z bridge. Test the downward connection only.",
+                    start = Course("Upper north bridge lip", 18, -2.4f, 38, -9.7f, 8),
+                    legs = new[] { Course("Lower north-to-center bridge", 13, 0, 28, -5.4f, 12) } }
+            } }));
+        }
+
         public static void RunBreakwaterPinnedRiserBatch()
         {
             RequireIdleBatch();
@@ -261,6 +278,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetString(PlanKey, json);
             SessionState.SetInt(IndexKey, 0);
             SessionState.SetInt(FailureKey, 0);
+            SessionState.SetInt(UnresolvedKey, 0);
             SessionState.SetBool(Pending, true);
             OpenGame();
         }
@@ -308,6 +326,8 @@ namespace DeadlyJenga.DevTools.Editor
                     throw new ArgumentException($"Route {route.id} cannot load the catalog scene for {route.mapId}.");
                 if (route.flagCarrier)
                     throw new ArgumentException($"Route {route.id} requests flag carrying. This Demo fixture uses normal match rules; exercise actual flag possession in a CTF fixture.");
+                if (route.directedDrop && (route.directClimb || route.legs.Length != 1))
+                    throw new ArgumentException($"Route {route.id} needs a single drop under the ordinary bot driver.");
                 ValidateWaypoint(route.id, route.start);
                 Waypoint previous = route.start;
                 foreach (var goal in route.legs)
@@ -382,12 +402,15 @@ namespace DeadlyJenga.DevTools.Editor
                 if (legIndex >= 0 && directInput != null && !ReferenceEquals(bot.Motor.InputDriver, directInput))
                     throw new InvalidOperationException("A different driver replaced the ordinary motor probe.");
                 Waypoint waypoint = legIndex < 0 ? current.start : current.legs[legIndex];
+                if (current.directedDrop && legIndex >= 0) ObserveDrop(waypoint);
                 bool movementEnabled = !current.isolateTravel || MatchRuntime.Current.RulesFor(bot.gameObject)?.moveScale > 0;
                 if (OnSupport(bot, waypoint) && (legIndex >= 0 || movementEnabled))
                 {
                     if (stableSince < 0) stableSince = Time.time;
                     if (Time.time - stableSince >= StableSeconds)
                     {
+                        if (current.directedDrop && legIndex >= 0 && (!observedDrop || bot.Jumps != jumpsAtRelease))
+                            throw new InvalidOperationException("The actor arrived without a witnessed walk-off and descent.");
                         Log(FormattableString.Invariant($"PASS {current.id} leg={legIndex} region={waypoint.region} elapsed={Time.time - started:F3}s feet={bot.transform.position:F3}"));
                         Advance();
                         return;
@@ -430,7 +453,12 @@ namespace DeadlyJenga.DevTools.Editor
             if (current.seedAtSpawn) UnityEngine.Random.InitState(current.seed);
             bot = session.Bots().SpawnBot();
             if (!bot) throw new InvalidOperationException("Survivor bot could not spawn.");
-            ResolveLandmarks();
+            try { ResolveLandmarks(); }
+            catch (InvalidOperationException error) when (current.directedDrop)
+            {
+                UnresolvedDrop(error.Message);
+                return;
+            }
             if (current.directClimb)
             {
                 directInput = new DirectClimbInput();
@@ -479,7 +507,7 @@ namespace DeadlyJenga.DevTools.Editor
                         throw new InvalidOperationException($"Independent stance check blocked for {waypoint.region} at {hit.point}.");
                     Log($"SUPPORT {current.id} region={waypoint.region} feet={hit.point:F3} collider={HierarchyPath(hit.transform)} owner={HierarchyPath(owner)}");
                 }
-                if (checkCourse || waypoint.exactSupport) waypoint.resolvedSupport = hit.collider;
+                if (checkCourse || waypoint.exactSupport || current.directedDrop) waypoint.resolvedSupport = hit.collider;
                 waypoint.feet.y = hit.point.y;
                 waypoint.supportPathSuffix = HierarchyPath(hit.collider.transform);
             }
@@ -523,15 +551,104 @@ namespace DeadlyJenga.DevTools.Editor
                 return;
             }
             var waypoint = current.legs[legIndex];
+            if (current.directedDrop && !VerifyDrop(current.start, waypoint, out string geometry))
+            {
+                UnresolvedDrop(geometry);
+                return;
+            }
             bot.Motor.InputSuspended = false;
             if (directInput != null) directInput.Target = waypoint;
             else bot.SetJourneyDestination(waypoint.feet, waypoint.seconds + 1);
+            if (current.directedDrop)
+            {
+                observedDrop = false;
+                jumpsAtRelease = bot.Jumps;
+            }
             if (current.isolateTravel)
             {
                 bool linked = CastleBotNavigation.TryLink(bot.Motor, bot.transform.position, waypoint.feet, out var route, out _);
                 Log($"LINK {current.id} leg={legIndex} nativeEstimate={linked} route={route} from={bot.transform.position:F3} to={waypoint.feet:F3}");
             }
             ResetDeadline();
+        }
+
+        static bool VerifyDrop(Waypoint start, Waypoint destination, out string reason)
+        {
+            var motor = bot.Motor;
+            var rules = MatchRuntime.Current.RulesFor(bot.gameObject);
+            float height = start.feet.y - destination.feet.y;
+            float radius = motor.Capsule.radius;
+            var horizontal = Vector3.ProjectOnPlane(destination.feet - start.feet, Vector3.up);
+            float range = horizontal.magnitude;
+            if (height <= motor.EffectiveJumpHeight + motor.vaultMaxRise || range <= radius || range > 8 || motor.gravity <= 0 ||
+                rules == null || rules.fallDamage || destination.feet.y <= Services.World.WaterHeight(destination.feet))
+            {
+                reason = "Expected a dry lower support and fall-damage-free normal rules within the bounded corridor.";
+                return false;
+            }
+
+            int mask = TraversalCollision.Mask;
+            var direction = horizontal / range;
+            var up = Vector3.up;
+            float edge = 0;
+            for (int i = 1; i <= 48; i++)
+            {
+                float distance = range * i / 48;
+                var probe = start.feet + direction * distance;
+                if (!Physics.Raycast(probe + up * .15f, Vector3.down, out var hit, .3f, mask, QueryTriggerInteraction.Ignore) ||
+                    hit.collider != start.resolvedSupport)
+                {
+                    edge = distance;
+                    break;
+                }
+            }
+            float departure = edge + radius;
+            float seconds = Mathf.Sqrt(2 * height / motor.gravity);
+            float speed = (range - departure) / seconds;
+            if (edge <= 0 || speed <= .4f || speed > motor.EffectiveWalkSpeed)
+            {
+                reason = $"No supported walk-off at a reachable falling speed (edge={edge:F3}, requiredSpeed={speed:F3}).";
+                return false;
+            }
+
+            var aboveFeet = up * (radius + .055f);
+            var belowHead = up * (motor.StandingHeight - radius + .03f);
+            var last = start.feet;
+            for (int i = 0; i <= 24; i++)
+            {
+                float progress = i / 24f;
+                var point = start.feet + direction * Mathf.Lerp(departure, range, progress) - up * (height * progress * progress);
+                var delta = point - last;
+                if (Physics.CapsuleCast(last + aboveFeet, last + belowHead, radius * .95f, delta.normalized,
+                        out var obstruction, delta.magnitude, mask, QueryTriggerInteraction.Ignore))
+                {
+                    reason = $"Independent drop corridor hit {HierarchyPath(obstruction.collider.transform)} at {obstruction.point:F3}.";
+                    return false;
+                }
+                last = point;
+            }
+            Log($"DROP-GEOMETRY {current.id} upper={start.feet:F3} lower={destination.feet:F3} lipDistance={edge:F3} fallHeight={height:F3} requiredSpeed={speed:F3} direction=downward-only");
+            reason = "";
+            return true;
+        }
+
+        static void ObserveDrop(Waypoint destination)
+        {
+            var motor = bot.Motor;
+            var feet = bot.transform.position;
+            if (!motor.Grounded && motor.VerticalSpeed < -.25f && feet.y < current.start.feet.y - .25f)
+                observedDrop = true;
+            if (!observedDrop) return;
+            var direction = Vector3.ProjectOnPlane(destination.feet - current.start.feet, Vector3.up).normalized;
+            float side = Vector3.Dot(feet - current.start.feet, Vector3.Cross(direction, Vector3.up));
+            if (Mathf.Abs(side) > .6f || motor.Grounded && motor.StandingSurface != destination.resolvedSupport)
+                throw new InvalidOperationException("The actor left the checked drop corridor or landed on an intermediate support.");
+        }
+
+        static void UnresolvedDrop(string reason)
+        {
+            Log($"UNRESOLVED {current.id}: {reason}");
+            FinishCase(false, true);
         }
 
         static void ResetDeadline()
@@ -541,12 +658,16 @@ namespace DeadlyJenga.DevTools.Editor
             wallStarted = EditorApplication.timeSinceStartup;
         }
 
-        static void FinishCase(bool success)
+        static void FinishCase(bool success, bool unresolved = false)
         {
             if (current.isolateTravel && BotObjectives.Current == null)
                 BotObjectives.Current = previousObjectives;
             previousObjectives = null;
-            if (!success) SessionState.SetInt(FailureKey, SessionState.GetInt(FailureKey, 0) + 1);
+            if (!success)
+            {
+                string outcomeKey = unresolved ? UnresolvedKey : FailureKey;
+                SessionState.SetInt(outcomeKey, SessionState.GetInt(outcomeKey, 0) + 1);
+            }
             SessionState.SetBool(FinishedKey, true);
             EditorApplication.update -= Tick;
             EditorApplication.ExitPlaymode();
