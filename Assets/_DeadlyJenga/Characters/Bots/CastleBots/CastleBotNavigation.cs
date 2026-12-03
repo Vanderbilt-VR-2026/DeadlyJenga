@@ -5,7 +5,7 @@ using DeadlyJenga.Core;
 
 namespace DeadlyJenga.CastleBots
 {
-    public enum CastleBotRoute { Walk, Jump, Vault, Ability, Drop, Climb, StepJump }
+    public enum CastleBotRoute { Walk, Jump, Vault, Ability, Drop, Climb, StepJump, OutwardVault }
     public struct CastleBotLanding
     {
         public Transform surface;
@@ -318,6 +318,67 @@ namespace DeadlyJenga.CastleBots
             }
             return true;
         }
+        internal static bool OutwardVault(CastleSurvivor motor, Vector3 start, RaycastHit top,
+            out Vector3 outside, out Vector3 inward)
+        {
+            outside = inward = default;
+            if (top.collider is not BoxCollider box || !motor.Grounded || !motor.StandingSurface ||
+                !motor.climbingEnabled || motor.CarryingFlag || motor.gravity <= 0 || motor.EffectiveWalkSpeed <= 0)
+                return false;
+
+            float rise = top.point.y - start.y;
+            float jump = motor.EffectiveJumpHeight;
+            var separation = Vector3.ProjectOnPlane(top.point - start, Vector3.up);
+            if (rise <= jump || rise > jump + motor.vaultMaxRise - .02f || separation.sqrMagnitude > 1 ||
+                Mathf.Abs(Vector3.Dot(box.transform.up, Vector3.up)) < .995f)
+                return false;
+            var rules = MatchRuntime.Current?.RulesFor(motor.gameObject);
+            if (rules != null && (!rules.canJump || !rules.canClimb || !rules.canVault)) return false;
+
+            float apexTime = Mathf.Sqrt(2 * jump / motor.gravity);
+            var sweep = new RouteCapsuleSweep(motor);
+            float nearest = float.PositiveInfinity;
+            for (int side = 0; side < 4; side++)
+            {
+                var axis = side < 2 ? box.transform.forward : box.transform.right;
+                var outward = Vector3.ProjectOnPlane((side % 2 == 0 ? 1 : -1) * axis, Vector3.up).normalized;
+                var lipStart = top.point + outward * (.9f + motor.Capsule.radius) - Vector3.up * .28f;
+                if (!Physics.Raycast(lipStart, -outward, out var face, 1.1f + motor.Capsule.radius,
+                        TraversalCollision.ClimbMask, QueryTriggerInteraction.Ignore) || face.collider != box ||
+                    Vector3.Dot(face.normal, outward) < .95f || !PermittedClimbFace(motor, face))
+                    continue;
+
+                var escape = face.point + outward * (motor.Capsule.radius + .06f);
+                escape.y = start.y;
+                var displacement = escape - start;
+                float distance = displacement.magnitude, exitTime = distance / motor.EffectiveWalkSpeed;
+                if (distance < .12f || distance >= nearest || exitTime > apexTime * .58f ||
+                    Vector3.Dot(displacement.normalized, outward) < .94f) continue;
+                var apex = escape + Vector3.up * jump;
+                if (apex.y + motor.StandingHeight * 1.08f < face.point.y) continue;
+
+                var previous = start;
+                bool clear = true;
+                for (int sample = 1; sample <= 8; sample++)
+                {
+                    float t = apexTime * sample / 8;
+                    var feet = start + displacement * Mathf.Min(1, t / exitTime);
+                    feet.y += motor.gravity * t * (apexTime - .5f * t);
+                    if (!sweep.Clear(previous, feet)) { clear = false; break; }
+                    previous = feet;
+                }
+                var lifted = escape;
+                lifted.y = top.point.y + .06f;
+                if (!clear || !sweep.Clear(apex, lifted) || !sweep.Clear(lifted, top.point + Vector3.up * .06f))
+                    continue;
+
+                nearest = distance;
+                outside = escape;
+                inward = -outward;
+            }
+            return float.IsFinite(nearest);
+        }
+
         static bool VaultIntercept(CastleSurvivor motor,Vector3 start,Vector3 end,float v,in RouteCapsuleSweep sweep,out float speed)
         {
             speed=0;
