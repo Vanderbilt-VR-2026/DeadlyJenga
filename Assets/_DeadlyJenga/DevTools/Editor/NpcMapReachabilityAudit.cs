@@ -734,7 +734,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
-        static void PlanCampGapCrossings()
+        static void VerifyCampGapCrossings(bool addWalksToGraph)
         {
             int verified = 0;
             for (int from = 0; from < Supports.Count; from++)
@@ -763,6 +763,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var facing = Quaternion.LookRotation(Vector3.ProjectOnPlane(b.feet - a.feet, Vector3.up));
                 foreach (bool jump in new[] { false, true })
                 {
+                    if (addWalksToGraph && jump) break;
                     bool crossed = DrivePlayerCrossing(a.feet, b.feet, facing,
                         () => avatar.StandingSurface == a.collider, () => avatar.StandingSurface == b.collider,
                         jump, out var feet, out float dwell, out float peakRise);
@@ -770,6 +771,11 @@ namespace DeadlyJenga.DevTools.Editor
                     Append($"CAMP GAP PLAYER {from}->{to} action={action} crossed={crossed} final={feet:F3} exactDwell={dwell:F3} peakRise={peakRise:F3}");
                     if (!crossed) continue;
                     verified++;
+                    if (addWalksToGraph)
+                    {
+                        if (!a.walkTo.Contains(to)) RecordLink(from, to, "player-walk");
+                        return;
+                    }
                     Trials.Add(new ActorTrial { originKind = $"camp-node-{from}", stratum = $"node-{to}",
                         origin = a.feet, originSupport = a.collider, destination = to, seconds = 9,
                         hops = 1, sampledPath = $"player-{action}-{from}-to-{to}", seed = Seed + Trials.Count,
@@ -784,7 +790,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             if (SessionState.GetBool(Actors + ".CampGapCrossings", false))
             {
-                PlanCampGapCrossings();
+                VerifyCampGapCrossings(addWalksToGraph: false);
                 return;
             }
             if (SessionState.GetBool(Actors + ".RailCrossings", false))
@@ -802,6 +808,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if (exhaustiveSelection?.fossilCamp == true)
             {
+                VerifyCampGapCrossings(addWalksToGraph: true);
                 var deck = Supports.Where(node => node.collider.name.EndsWith("Open excavation camp deck 3", StringComparison.Ordinal))
                     .OrderBy(node => (node.feet - node.collider.bounds.center).sqrMagnitude).FirstOrDefault();
                 if (deck == null) throw new InvalidOperationException("No standing sample on excavation camp deck 3.");
@@ -909,7 +916,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void RecordLink(int from, int to, string status)
         {
             LinkRows.Add($"{selected.id},{from},{to},{status},{Scenario}");
-            if (status == "walk-sampled")
+            if (status == "walk-sampled" || status == "player-walk")
             {
                 Supports[from].walkTo.Add(to);
                 Supports[Root(from)].group = Root(to);

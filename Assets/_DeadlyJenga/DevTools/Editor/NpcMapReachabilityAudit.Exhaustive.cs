@@ -224,10 +224,10 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 if (exhaustiveSelection.fossilCamp)
                 {
-                    // Preserve the three-deck survey denominator even if a later layout loses a connection.
-                    bool allThreeDecks = Enumerable.Range(1, 3).All(number => Trials.Any(trial => !trial.checkDirectedEdge &&
+                    // Preserve all four sampled decks and the six independently walked connections.
+                    bool allFourDecks = Enumerable.Range(0, 4).All(number => Trials.Any(trial => !trial.checkDirectedEdge &&
                         Supports[trial.destination].collider.name.EndsWith($"Open excavation camp deck {number}", StringComparison.Ordinal)));
-                    if (!allThreeDecks || stands < 11 || Trials.Count - stands < 26 || stands != scopedSupports)
+                    if (!allFourDecks || stands < 14 || Trials.Count - stands < 36 || stands != scopedSupports)
                     {
                         Append("EXHAUSTIVE UNRESOLVED the camp graph lost historical coverage or contains disconnected standing samples.");
                         SessionState.SetBool(Failed, true);
