@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
+using Unity.Collections;
+using UnityEngine.Rendering;
 using UnityEngine;
 
 namespace DeadlyJenga.DevTools.Editor
@@ -33,17 +35,29 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 if(meshes.TryGetValue(mesh,out int id))return id;
                 id=meshes.Count; meshes.Add(mesh,id);
-                var vertices=mesh.vertices;var uv=mesh.uv;var normals=mesh.normals;var colors=mesh.colors32;
+                using var access=MeshUtility.AcquireReadOnlyMeshData(mesh);
+                var data=access[0];
+                using var vertices=new NativeArray<Vector3>(data.vertexCount,Allocator.Temp);
+                using var uv=new NativeArray<Vector2>(data.vertexCount,Allocator.Temp);
+                using var normals=new NativeArray<Vector3>(data.vertexCount,Allocator.Temp);
+                using var colors=new NativeArray<Color32>(data.vertexCount,Allocator.Temp);
+                data.GetVertices(vertices);
+                if(data.HasVertexAttribute(VertexAttribute.Normal))data.GetNormals(normals);
+                if(data.HasVertexAttribute(VertexAttribute.TexCoord0))data.GetUVs(0,uv);
+                bool hasColor=data.HasVertexAttribute(VertexAttribute.Color);
+                if(hasColor)data.GetColors(colors);
                 writer.Write(id);writer.Write(vertices.Length);writer.Write(mesh.subMeshCount);
                 for(int i=0;i<vertices.Length;i++)
                 {
                     var v=vertices[i];var n=i<normals.Length?normals[i]:Vector3.zero;var t=i<uv.Length?uv[i]:Vector2.zero;
-                    var c=i<colors.Length?colors[i]:new Color32(255,255,255,255);
+                    var c=hasColor?colors[i]:new Color32(255,255,255,255);
                     writer.Write(v.x);writer.Write(v.y);writer.Write(v.z);writer.Write(n.x);writer.Write(n.y);writer.Write(n.z);
                     writer.Write(t.x);writer.Write(t.y);writer.Write(c.r);writer.Write(c.g);writer.Write(c.b);writer.Write(c.a);
                 }
                 for(int s=0;s<mesh.subMeshCount;s++){
-                    var idx=mesh.GetTopology(s)==MeshTopology.Triangles?mesh.GetTriangles(s):Array.Empty<int>();
+                    var sub=data.GetSubMesh(s);
+                    using var idx=new NativeArray<int>(sub.topology==MeshTopology.Triangles?sub.indexCount:0,Allocator.Temp);
+                    if(idx.Length>0)data.GetIndices(idx,s);
                     writer.Write(idx.Length);foreach(int k in idx)writer.Write(k);
                 }
                 return id;
