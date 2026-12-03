@@ -37,6 +37,8 @@ namespace DeadlyJenga.DevTools.Editor
             Vector3 feet=victim.StandingBody?victim.transform.position:FindSolidBlock(Services.World,victim.transform.position);
             var pair=FindPunchPair(feet);
             bool oldSuspended=victim.InputSuspended;
+            bool menuBeforePunch=false;
+            bool sampledMenu=false;
             int hits=0,eliminationFrame=-1,hiddenFrame=-1,returnFrame=-1;
             GameObject lethalSource=null;
             int hurtFrame=-1,hurtPlays=0;
@@ -127,6 +129,9 @@ namespace DeadlyJenga.DevTools.Editor
                 IEnumerator PunchOnPlayerFrame()
                 {
                     yield return null;
+                    menuBeforePunch=session.MenuOpen;
+                    sampledMenu=true;
+                    session.SetMenu(false);
                     impactFrame=Time.frameCount;
                     try {accepted=session.Modes.RequestPunch(striker.gameObject,origin,direction,4);}
                     catch(Exception error){punchError=error;}
@@ -230,6 +235,7 @@ namespace DeadlyJenga.DevTools.Editor
                 GameEvents.Eliminated-=OnDeath;
                 GameEvents.BodyBurst-=OnBurst;
                 if(victim && victim.Alive)victim.InputSuspended=oldSuspended;
+                if(sampledMenu && session)session.SetMenu(menuBeforePunch);
             }
         }
 
