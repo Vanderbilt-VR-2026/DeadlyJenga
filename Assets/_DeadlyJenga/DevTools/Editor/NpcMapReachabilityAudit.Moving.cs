@@ -118,7 +118,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (startAvailable && startDisplacement > VerticalTolerance) startState = "relocated";
             if (goalAvailable && goalDisplacement > VerticalTolerance) goalState = "relocated";
             if (!goalAvailable) failure = $"Sampled destination support became {goalState}.";
-            else if (!startAvailable && !routeStartedMoving) failure = $"Sampled origin support became {startState}.";
+            else if (!startAvailable && (!routeStartedMoving || trial.checkDirectedEdge)) failure = $"Sampled origin support became {startState}.";
             else if (movingObjective != null && !ReferenceEquals(BotObjectives.Current, movingObjective))
                 failure = "Mode replaced the moving-support diagnostic objective.";
             else failure = null;
