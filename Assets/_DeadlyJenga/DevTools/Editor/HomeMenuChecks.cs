@@ -336,21 +336,32 @@ namespace DeadlyJenga.DevTools.Editor
             links.WriteLine("sim,actor,index,x,y,z,floor,water,support,safeLanding,link,route");
             var pad = InputSystem.AddDevice<Gamepad>();
             float nextPlayerSample = 0, nextNpcProbe = 0, closest = float.PositiveInfinity, walk = 0;
-            bool triedRoof = false, sawFloorAttempt = false, witnessedRoof = false;
+            float nextJump = 1.8f, holdJumpUntil = 0;
+            bool triedRoof = false, sawFloorAttempt = false, witnessedRoof = false, sentInput = false;
             var observation = new RoundObservation(match.Modes.Frame, 60);
             try
             {
                 while (match && match.Modes.Frame is { phase: RoundPhase.Playing } frame && observation.Advancing(frame.elapsed))
                 {
                     var feet = motor.FootPosition;
-                    bool towardRoof = frame.elapsed < 25 && motor.Alive;
+                    bool towardRoof = frame.elapsed < 70 && motor.Alive && !witnessedRoof;
                     var objective = Vector3.ProjectOnPlane(opening - feet, Vector3.up);
                     if (towardRoof)
                     {
                         var forward = Vector3.ProjectOnPlane(motor.transform.forward, Vector3.up);
                         var local = motor.transform.InverseTransformDirection(objective.normalized);
                         float yaw = Vector3.SignedAngle(forward, objective, Vector3.up);
-                        bool jump = frame.elapsed > 1.8f && !witnessedRoof;
+                        if (motor.Grounded && frame.elapsed >= nextJump)
+                        {
+                            nextJump = frame.elapsed + .40f;
+                            var lead = feet + objective.normalized * .85f;
+                            if (!CastleBotNavigation.Walkable(motor, feet, lead))
+                            {
+                                holdJumpUntil = frame.elapsed + .8f;
+                                nextJump = frame.elapsed + 1.3f;
+                            }
+                        }
+                        bool jump = motor.Climbing || frame.elapsed < holdJumpUntil;
                         var state = new GamepadState
                         {
                             leftStick = Vector2.ClampMagnitude(new Vector2(local.x, local.z), 1),
@@ -358,6 +369,7 @@ namespace DeadlyJenga.DevTools.Editor
                         };
                         InputSystem.QueueStateEvent(pad, state.WithButton(GamepadButton.South, jump));
                         pad.MakeCurrent();
+                        sentInput = true;
                         triedRoof |= jump;
                         walk = Mathf.Max(walk, Vector3.ProjectOnPlane(feet - spawn, Vector3.up).magnitude);
                         closest = Mathf.Min(closest, objective.magnitude);
@@ -370,9 +382,10 @@ namespace DeadlyJenga.DevTools.Editor
                                 WriteLanternLinks(links, frame.elapsed, motor, feet, feet + objective.normalized * 6, world);
                         }
                     }
-                    else
+                    else if (sentInput)
                     {
                         InputSystem.QueueStateEvent(pad, new GamepadState());
+                        sentInput = false;
                     }
                     if (frame.elapsed >= nextNpcProbe && frame.lantern is { } light &&
                         Services.World is { } map && light.position.y < 3 && light.position.z > 24)
