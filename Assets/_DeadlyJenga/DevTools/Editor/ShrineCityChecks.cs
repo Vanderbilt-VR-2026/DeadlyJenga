@@ -7,6 +7,7 @@ using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using UnityEditor;
 using UnityEditor.SceneManagement;
+using Unity.Collections;
 using Unity.Profiling;
 using Unity.Profiling.LowLevel.Unsafe;
 using UnityEngine;
@@ -266,19 +267,42 @@ namespace DeadlyJenga.DevTools.Editor
             var before = dynamic.ToDictionary(b => b, b => b.position);
             var loop = PlayerLoop.GetCurrentPlayerLoop();
             var checkpoints = new List<string>();
+            var contacts = new List<string>();
+            var watchBody = map.Bodies.Count > 718 ? map.Bodies[718] : null;
             var firstFixedTick = 0;
             void Checkpoint(string stage)
             {
                 if (stage == "before fixed scripts") firstFixedTick++;
                 if (firstFixedTick < 1 || firstFixedTick > 5) return;
                 var awake = dynamic.Where(body => body && body.gameObject.activeSelf && !body.isKinematic && !body.IsSleeping()).ToArray();
-                var watchBody = map.Bodies.Count > 718 ? map.Bodies[718] : null;
                 checkpoints.Add($"WAKE fixed tick {firstFixedTick} {stage}: awake={awake.Length}, " +
                     $"water-line={awake.Count(Wet)}, first={string.Join(", ", awake.Take(3).Select(body => body.name))}, " +
                     (watchBody ? $"body 718 awake={!watchBody.IsSleeping()} speed={watchBody.linearVelocity.magnitude:F4}m/s" : "body 718 unavailable"));
             }
+            void WatchContacts(PhysicsScene scene, NativeArray<ContactPairHeader>.ReadOnly headers)
+            {
+                if (!watchBody || firstFixedTick < 1 || firstFixedTick > 3) return;
+                for (int i = 0; i < headers.Length && contacts.Count < 30; i++)
+                {
+                    var header = headers[i];
+                    bool first = header.body == watchBody;
+                    if (!first && header.otherBody != watchBody) continue;
+                    for (int p = 0; p < header.pairCount && contacts.Count < 30; p++)
+                    {
+                        var pair = header.GetContactPair(p);
+                        if (pair.isCollisionExit || pair.contactCount == 0) continue;
+                        var other = first ? pair.otherCollider : pair.collider;
+                        var own = first ? pair.collider : pair.otherCollider;
+                        var at = pair.GetContactPoint(0);
+                        contacts.Add($"WAKE contact tick {firstFixedTick}: {own?.name} against {other?.name} " +
+                            $"host={other?.transform.parent?.name} count={pair.contactCount} " +
+                            $"impulse={pair.impulseSum.magnitude:F3}N·s at={at.position} enter={pair.isCollisionEnter}");
+                    }
+                }
+            }
             bool installed = isolateFixedWriters && InstallWakeCheckpoints(loop, Checkpoint);
             if (isolateFixedWriters && !installed) Line("WAKE fixed-loop checkpoints unavailable in this editor");
+            if (installed) Physics.ContactEvent += WatchContacts;
             try
             {
                 foreach (var b in dynamic) b.Sleep();
@@ -295,9 +319,18 @@ namespace DeadlyJenga.DevTools.Editor
             }
             finally
             {
-                if (installed) PlayerLoop.SetPlayerLoop(loop);
+                if (installed)
+                {
+                    Physics.ContactEvent -= WatchContacts;
+                    PlayerLoop.SetPlayerLoop(loop);
+                }
             }
             foreach (string checkpoint in checkpoints) Line(checkpoint);
+            if (installed)
+            {
+                Line($"WAKE storey contact pairs through tick 3 (up to 30): {contacts.Count}");
+                foreach (string contact in contacts) Line(contact);
+            }
             // Real drift or jitter: net movement over the 20 steps against speed x time.
             var moving = dynamic.Where(b => !b.IsSleeping()).ToList();
             if (moving.Count > 0)
