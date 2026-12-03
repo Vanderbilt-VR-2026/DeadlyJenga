@@ -199,11 +199,12 @@ namespace DeadlyJenga.DevTools.Editor
             switch(mode)
             {
                 case GameModeKind.Demo:return session.Bots().Bots.Any(b=>b.TravelDistance>4);
-                case GameModeKind.Survival:return (!request.liveFire || fireRecovered && (!fireSource || !fireSource.Active) && worstFireLoss<.25f && fireActor && fireActor.Motor.Alive && fireActor.Respawns==0 &&
-                    frame.players.Any(p=>p.id==fireActor.GetComponent<IModeActor>().ActorId && p.alive && p.survivalSeconds>=20)) && (!request.liveWave || waveEnded && escapedWave.Any(bot=>bot && bot.Motor.Alive && bot.Respawns==0 &&
-                    (!request.concurrentRain || rainWaveActors.Contains(bot)) &&
-                    (!request.waveAtSpawnHeight || waveTrials[bot].ReducedPeak && !waveCohort.Values.Any(member=>member.LeftDryGround)))) &&
-                    frame.players.Any(p=>p.bot&&p.alive&&p.survivalSeconds>=20);
+                case GameModeKind.Survival:
+                    if (!frame.players.Any(IsSurvivingBot)) return false;
+                    if (request.liveFire && !(fireRecovered && (!fireSource || !fireSource.Active) && worstFireLoss<.25f &&
+                        fireActor && fireActor.Motor.Alive && fireActor.Respawns==0 &&
+                        frame.players.Any(p=>p.id==fireActor.GetComponent<IModeActor>().ActorId && IsSurvivingBot(p)))) return false;
+                    return !request.liveWave || WaveSurvived(frame.players);
                 case GameModeKind.KingOfHill:return maxHill>=1;
                 case GameModeKind.BlockControl:return owned>=2&&frame.teams.Any(t=>t.points>1);
                 case GameModeKind.TeamTickets:return frame.players.Any(p=>p.bot&&p.kills>0)&&damage>0;
@@ -213,6 +214,22 @@ namespace DeadlyJenga.DevTools.Editor
                 default:return false;
             }
         }
+        static bool IsSurvivingBot(MatchPlayerFrame player) =>
+            player.bot && player.alive && !player.dying && player.role!="spectator" && player.survivalSeconds>=20;
+
+        static bool WaveSurvived(MatchPlayerFrame[] players)
+        {
+            if (!waveEnded || request.waveAtSpawnHeight && waveCohort.Values.Any(member=>member.LeftDryGround)) return false;
+            foreach (var bot in escapedWave)
+            {
+                if (!bot || !bot.Motor.Alive || bot.Respawns!=0 || !waveTrials.TryGetValue(bot,out var trial)) continue;
+                if (request.concurrentRain && !rainWaveActors.Contains(bot)) continue;
+                if (request.waveAtSpawnHeight && !trial.ReducedPeak) continue;
+                if (players.Any(p=>p.id==trial.actorId && p.deaths==0 && IsSurvivingBot(p))) return true;
+            }
+            return false;
+        }
+
         static void Next()
         {
             session.SurvivorBots.AutoFill=false;session.SurvivorBots.Clear();session.HandBots.Clear();
