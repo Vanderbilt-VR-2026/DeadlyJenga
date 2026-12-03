@@ -17,7 +17,6 @@ namespace DeadlyJenga.Modes
         readonly Dictionary<string,float> sinkStarted=new Dictionary<string,float>();
         readonly Dictionary<string,float> transitionUntil=new Dictionary<string,float>();
         readonly Dictionary<string,EliminationOutcome> delayedOutcomes=new Dictionary<string,EliminationOutcome>();
-        readonly Dictionary<string,ModeRules> ruleCache=new Dictionary<string,ModeRules>();
         SessionStats stats;
         RoundStatAnalyzer analyzer;
         MatchFrame frame=new MatchFrame();
@@ -356,7 +355,7 @@ namespace DeadlyJenga.Modes
         {
             if (Authority && !session.VisitingLobby && actor && actorIds.TryGetValue(actor, out var id))
             {
-                if (ruleCache.TryGetValue(id, out var cached))
+                if (TryReadPublishedRules(id, actor, true, out var cached))
                 {
                     sinking = cached.sinking;
                     progress = cached.sinkProgress;
@@ -383,8 +382,14 @@ namespace DeadlyJenga.Modes
                 (lobbyId=="lobby-visitor"||lobbyId.StartsWith("lobby-bot-",StringComparison.Ordinal)))
                 return new ModeRules { island=IslandRule.Walkable, deathEnabled=false };
             string id=actor&&actorIds.TryGetValue(actor,out var found)?found:null;
-            if(id!=null&&ruleCache.TryGetValue(id,out var cached))return cached;
-            var rules=Rules.Copy();
+            bool authority = Authority;
+            if (TryReadPublishedRules(id, actor, authority, out var cached)) return cached;
+            MatchPlayerFrame f = null;
+            if (authority) f = simulation.Find(id)?.frame;
+            else foreach (var row in frame.players) if (row.id == id) { f = row; break; }
+            bool registered = id != null && f != null;
+            var rules = registered ? ruleScratch : Rules.Copy();
+            if (registered) CopyRuleFields(Rules, rules);
             if(AuthoredLayout() is { sinkingGround:true })rules.island=IslandRule.Sink;
             IEnemyActor enemy = null;
             if (actor) actor.TryGetComponent(out enemy);
@@ -393,23 +398,22 @@ namespace DeadlyJenga.Modes
                 if(enemy.ArchetypeId=="gum-brute"){rules.moveScale*=.6f;rules.punchCooldown=2;rules.punchDistance=12;}
             }
             if(actor&&actor.TryGetComponent<IEnemyMovement>(out var enemyMovement)&&!enemyMovement.CanClimb)rules.canClimb=rules.canVault=false;
-            MatchPlayerFrame f=null;if(Authority)f=simulation.Find(id)?.frame;else foreach(var row in frame.players)if(row.id==id){f=row;break;}
             if(f==null)return rules;
-            if(!Authority)rules.fallDamage=false;
-            bool carrying=Authority&&simulation.CarriesFlag(id);
-            if(!Authority)foreach(var flag in frame.flags)if(flag.carrier==id){carrying=true;break;}
+            if(!authority)rules.fallDamage=false;
+            bool carrying=authority&&simulation.CarriesFlag(id);
+            if(!authority)foreach(var flag in frame.flags)if(flag.carrier==id){carrying=true;break;}
             rules.carryingFlag=carrying;
             if(carrying&&Rules.mode==GameModeKind.Ninja){rules.punchEnabled=false;rules.moveScale*=.85f;}
             else if(carrying){rules.punchEnabled=false;rules.canClimb=false;rules.moveScale=.65f;rules.vaultScale=.55f;}
             if(Rules.mode==GameModeKind.Ninja&&!carrying&&GongSurge&&f.role=="survivor"){rules.moveScale*=1.3f;rules.vaultScale*=1.15f;}
-            if(MysteryActive&&(Authority?mystery?.Role(id)==MysteryRole.Murderer:id==LocalActorId&&Personal.role==MysteryRole.Murderer))rules.moveScale*=1.06f;
+            if(MysteryActive&&(authority?mystery?.Role(id)==MysteryRole.Murderer:id==LocalActorId&&Personal.role==MysteryRole.Murderer))rules.moveScale*=1.06f;
             if(f.role=="infected"){rules.island=IslandRule.Walkable;rules.punchEnabled=true;rules.punchDamage=enemy?.IsEnemy==true?enemy.HitDamage:100;if(enemy?.ArchetypeId!="gum-brute")rules.punchDistance=2;}
-            if(Rules.mode==GameModeKind.MurderMystery&&(Authority?mystery?.IsDowned(id)==true:Array.IndexOf(frame.mystery.downed,id)>=0)){rules.downed=true;rules.punchEnabled=false;rules.canJump=rules.canClimb=rules.canVault=false;rules.moveScale=.18f;if(rules.island!=IslandRule.Walkable)rules.island=IslandRule.Lethal;}
+            if(Rules.mode==GameModeKind.MurderMystery&&(authority?mystery?.IsDowned(id)==true:Array.IndexOf(frame.mystery.downed,id)>=0)){rules.downed=true;rules.punchEnabled=false;rules.canJump=rules.canClimb=rules.canVault=false;rules.moveScale=.18f;if(rules.island!=IslandRule.Walkable)rules.island=IslandRule.Lethal;}
             if(f.dying||f.role=="spectator"||transitionUntil.ContainsKey(id)){rules.punchEnabled=false;rules.canJump=rules.canClimb=rules.canVault=false;rules.moveScale=0;}
             if(f.sinking&&rules.island==IslandRule.Sink){rules.sinking=true;rules.sinkProgress=f.sinkProgress;rules.canJump=false;rules.moveScale=rules.sinkMoveScale;}
-            var phase=Authority?simulation.Phase:frame.phase;
+            var phase=authority?simulation.Phase:frame.phase;
             if(phase!=RoundPhase.Playing){rules.punchEnabled=false;rules.canJump=rules.canClimb=rules.canVault=false;rules.moveScale=0;rules.deathEnabled=false;rules.fallDamage=false;rules.sinking=false;}
-            if(id!=null)ruleCache[id]=rules;return rules;
+            return registered ? PublishRules(id, actor, authority) : rules;
         }
         public bool CanClimb(GameObject actor,IClimbable climbable)
         {

@@ -342,7 +342,7 @@ namespace DeadlyJenga.Modes
                 };
             }
             frame.pickups = visiblePickups;
-            PublishEquipmentAnnouncements();WritePowerupFrame();ruleCache.Clear();
+            PublishEquipmentAnnouncements();WritePowerupFrame();AdvanceRulePublication();
         }
         void ResetEquipment(){holsteredDaggers.Clear();ResetArsenal();loadoutAlive.Clear();ResetRandomPickups();ResetEquipmentAnnouncements();equipment.Clear();pickups.Clear();authoredPickups.Clear();weaponCooldown.Clear();handCooldowns.Clear();thrustSeen.Clear();sheriffDrops.Clear();stationsSeeded=false;PublishEquipment();}
         void RestoreEquipment(MatchFrame saved)
