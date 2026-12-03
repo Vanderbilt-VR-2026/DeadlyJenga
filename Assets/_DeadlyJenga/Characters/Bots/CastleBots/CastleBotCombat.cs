@@ -57,10 +57,10 @@ namespace DeadlyJenga.CastleBots
                 ? BotRelationship.Friendly : relationship;
         }
 
-        void ResetCombat()
+        void ResetCombat(string reason = "No attack assignment")
         {
             combatSubject=null;combatToken=0;combatWindup=-1;combatSeenAt=0;hasCombatStep=false;combatRepositionUntil=0;
-            combatVelocity=Vector3.zero;CombatState=BotCombatState.None;CombatReason="No valid visible attack target";
+            combatVelocity=Vector3.zero;CombatState=BotCombatState.None;CombatReason=reason;
         }
         bool ReadCombatCommand(ref CastleBotCommand command)
         {
@@ -72,17 +72,23 @@ namespace DeadlyJenga.CastleBots
         }
         bool BuildCombatCommand(ref CastleBotCommand command)
         {
-            var rules=ModeActorRuleView.Read(MatchRuntime.Current,gameObject);
-            if(!hasObjective||selectedObjective.kind!=BotObjectiveKind.Attack||!selectedObjective.subject||!Motor.PunchEnabled||rules?.punchEnabled==false||Motor.CarryingFlag||Motor.Climbing||Motor.Vaulting||!Motor.Grounded)
-            {ResetCombat();return false;}
+            if (!hasObjective || selectedObjective.kind != BotObjectiveKind.Attack || !selectedObjective.subject)
+            { ResetCombat(); return false; }
+            if (Motor.Climbing || Motor.Vaulting || !Motor.Grounded)
+            { ResetCombat("Waiting for stable footing"); return false; }
+            if (!Motor.PunchEnabled || Motor.CarryingFlag ||
+                ModeActorRuleView.Read(MatchRuntime.Current, gameObject)?.punchEnabled == false)
+            { ResetCombat("Punch unavailable under current rules"); return false; }
             var subject=selectedObjective.subject;
             var target=subject.GetComponent<IModeActor>();
             if(!CanAttack(target, out var targetRules))
-            {ResetCombat();return false;}
+            {ResetCombat("Target is ineligible for attack");return false;}
             Vector3 feet=target.transform.position,contact=feet+Vector3.up*.6f,origin=Motor.ViewPose.position;
             Vector3 aim=contact-origin;
-            if(Vector3.Distance(transform.position,feet)>7||Physics.Raycast(origin,aim.normalized,aim.magnitude,CombatMask,QueryTriggerInteraction.Ignore))
-            {ResetCombat();return false;}
+            if(Vector3.Distance(transform.position,feet)>7)
+            {ResetCombat("Outside melee approach distance");return false;}
+            if(Physics.Raycast(origin,aim.normalized,aim.magnitude,CombatMask,QueryTriggerInteraction.Ignore))
+            {ResetCombat("Melee line of sight blocked");return false;}
             if(combatSubject!=subject||combatToken!=ObjectiveAssignment)
             {
                 ResetCombat();combatSubject=subject;combatToken=ObjectiveAssignment;
