@@ -210,6 +210,54 @@ namespace DeadlyJenga.DevTools.Editor
             _ => "marina-close"
         };
 
+        static IEnumerator CheckDesktopComfort(CastlePlaySession game)
+        {
+            game.SetMenu(true);
+            var settings = InputSystem.settings;
+            var previousBackground = settings.backgroundBehavior;
+            var previousRouting = settings.editorInputBehaviorInPlayMode;
+            Mouse mouse = null;
+            try
+            {
+                Button controls = null;
+                var deadline = Time.realtimeSinceStartup + 3;
+                while (!controls && Time.realtimeSinceStartup < deadline)
+                {
+                    yield return null;
+                    var tablet = Object.FindObjectsByType<CastleWorldMenu>(FindObjectsSortMode.None)
+                        .FirstOrDefault(menu => menu.isActiveAndEnabled && menu.gameObject.scene == game.gameObject.scene);
+                    var label = tablet ? tablet.GetComponentsInChildren<Text>()
+                        .FirstOrDefault(text => text.text == "CONTROLS / LEFT OR RIGHT HAND") : null;
+                    if (label) controls = label.GetComponentInParent<Button>();
+                }
+                Check(controls, "The live desktop tablet exposes the controls and dominant hand card");
+                if (!controls) yield break;
+
+                var point = game.ActiveCamera.WorldToScreenPoint(controls.transform.position);
+                Check(point.z > 0 && game.ActiveCamera.pixelRect.Contains((Vector2)point),
+                    "The controls card projects into the player camera");
+                settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+                settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+                mouse = InputSystem.AddDevice<Mouse>();
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = point });
+                yield return null;
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = point, buttons = 1 });
+                yield return null;
+                yield return null;
+                Check(mouse.leftButton.isPressed, "The desktop input fixture received the mouse press");
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = point });
+                yield return null;
+                Check(CandyComfortPanel.Showing(game), "The desktop mouse press opens the actual controls and comfort panel");
+            }
+            finally
+            {
+                if (mouse != null) InputSystem.RemoveDevice(mouse);
+                settings.backgroundBehavior = previousBackground;
+                settings.editorInputBehaviorInPlayMode = previousRouting;
+                game.SetMenu(false);
+            }
+        }
+
         static IEnumerator RunPlayRotationScene()
         {
             var home=Object.FindFirstObjectByType<HomeSession>();
@@ -267,41 +315,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(game.Modes.Frame.rules.healthEnabled,"Disaster Survival always enables health");
                 Check(!game.Modes.Frame.pickups.Any(p=>p.kind>=EquipmentKind.Blaster&&p.kind<=EquipmentKind.Dagger),
                     "Disaster Survival has no opening weapon pickups");
-                if(!game.IsVR)
-                {
-                    game.SetMenu(true);
-                    yield return null;
-                    yield return null;
-                    var tablet=Object.FindObjectsByType<CastleWorldMenu>(FindObjectsSortMode.None).Single(menu=>menu.isActiveAndEnabled);
-                    var controls=tablet.GetComponentsInChildren<Text>(true).Single(label=>label.text=="Controls");
-                    var point=game.ActiveCamera.WorldToScreenPoint(controls.transform.position);
-                    var settings=InputSystem.settings;
-                    var previousBackground=settings.backgroundBehavior;
-                    var previousRouting=settings.editorInputBehaviorInPlayMode;
-                    settings.backgroundBehavior=InputSettings.BackgroundBehavior.IgnoreFocus;
-                    settings.editorInputBehaviorInPlayMode=InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
-                    var mouse=InputSystem.AddDevice<Mouse>();
-                    try
-                    {
-                        InputSystem.QueueStateEvent(mouse,new MouseState{position=point});
-                        yield return null;
-                        InputSystem.QueueStateEvent(mouse,new MouseState{position=point,buttons=1});
-                        yield return null;
-                        yield return null;
-                        Check(mouse.leftButton.isPressed,"The focused input fixture received the desktop mouse press");
-                        InputSystem.QueueStateEvent(mouse,new MouseState{position=point});
-                        yield return null;
-                        Check(tablet.transform.Find("Controls page").gameObject.activeInHierarchy,
-                            "Desktop mouse press opens the Controls page");
-                    }
-                    finally
-                    {
-                        InputSystem.RemoveDevice(mouse);
-                        settings.backgroundBehavior=previousBackground;
-                        settings.editorInputBehaviorInPlayMode=previousRouting;
-                        game.SetMenu(false);
-                    }
-                }
+                if (!game.IsVR) yield return CheckDesktopComfort(game);
                 var matchArt=Object.FindObjectsByType<CandyEnvironment>(FindObjectsSortMode.None)
                     .Single(art=>art.gameObject.scene==game.gameObject.scene);
                 float waterY=matchArt.waterRenderer.transform.position.y;
