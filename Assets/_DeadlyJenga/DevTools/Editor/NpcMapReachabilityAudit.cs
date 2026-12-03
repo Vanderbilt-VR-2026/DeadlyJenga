@@ -26,6 +26,7 @@ namespace DeadlyJenga.DevTools.Editor
         const string ExtendedActorStratum = "NpcMapReachabilityAudit.ExtendedActorStratum";
         const string MovingActors = "NpcMapReachabilityAudit.MovingActors";
         const string Prototype = "NpcMapReachabilityAudit.NeedlefrostPrototype";
+        const string PrototypeCrossings = Prototype + ".Crossings";
         const string PreviousPrototype = Prototype + ".Previous";
         const string GeometrySeconds = "NpcMapReachabilityAudit.GeometrySeconds";
         const string ModeReplayPolicy = "NpcMapReachabilityAudit.ModeReplayPolicy";
@@ -151,6 +152,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunBlockSpiresCatalogBatch() => Begin(new[] { "block-spires" }, true);
         public static void RunNeedlefrostKeepCatalogBatch() => Begin(new[] { "mode-needlefrost-keep" }, true);
         public static void RunNeedlefrostPrototypeBatch() => Begin(new[] { "mode-needlefrost-keep" }, true, needlefrostPrototype: true);
+        public static void RunNeedlefrostStairCrossingsBatch() => Begin(new[] { "mode-needlefrost-keep" }, true,
+            needlefrostPrototype: true, prototypeCrossings: true);
         public static void RunCollapseOuterBypassBatch() => Begin(new[] { CollapseReplayMap }, true,
             extendedOrigin: "actual-local-foot-position", extendedStratum: "far");
         public static void RunCargoFailedRouteBatch() => Begin(new[] { "castle" }, true,
@@ -233,7 +236,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void Begin(string[] ids, bool runActors = false, ExhaustiveSelection exhaustive = null,
             string extendedOrigin = "", string extendedStratum = "", bool movingActors = false,
             int geometrySeconds = StandardGeometrySeconds, ModeReplay modePolicy = ModeReplay.None,
-            bool ordinarySpawnRecovery = false, bool needlefrostPrototype = false)
+            bool ordinarySpawnRecovery = false, bool needlefrostPrototype = false, bool prototypeCrossings = false)
         {
             RequireBatchEditor();
             var catalog = Catalog();
@@ -250,6 +253,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (modePolicy != ModeReplay.None) StartModeReplayOutput(modePolicy);
             StartExhaustiveOutput(exhaustive);
             SessionState.SetBool(Prototype, needlefrostPrototype);
+            SessionState.SetBool(PrototypeCrossings, prototypeCrossings);
             if (needlefrostPrototype) SessionState.SetBool(PreviousPrototype, NeedlefrostBlenderCastle.Enabled);
             SessionState.SetBool(Actors, runActors);
             SessionState.SetBool(MovingActors, movingActors);
@@ -383,7 +387,8 @@ namespace DeadlyJenga.DevTools.Editor
                     while (column == supportedCells.Length && edgeNode < Supports.Count && elapsed.Elapsed.TotalMilliseconds < FrameBudgetMs)
                         AdvanceEdgeProbe();
                     if (column < supportedCells.Length || edgeNode < Supports.Count) return;
-                    ProbeSpawns();
+                    if (SessionState.GetBool(PrototypeCrossings, false)) PlanPrototypeCrossings();
+                    else ProbeSpawns();
                     initialSpawnsProbed = true;
                 }
                 if (recoverOrdinarySpawn && Trials.Count == 0 && !ProbeOrdinarySpawn()) return;

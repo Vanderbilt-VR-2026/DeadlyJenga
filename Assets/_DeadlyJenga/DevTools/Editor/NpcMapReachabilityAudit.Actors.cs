@@ -329,6 +329,34 @@ namespace DeadlyJenga.DevTools.Editor
             return true;
         }
 
+        static void PlanPrototypeCrossings()
+        {
+            var castle = actorSession.Generator().BlenderCastle;
+            // The authored motor walkthrough uses these same castle-local endpoints.
+            Add("west shelf stair", new Vector3(-24.6f,3.85f,-39.3f), new Vector3(-24.6f,8,-25.8f));
+            Add("east switchback lower", new Vector3(22.2f,3.58f,-37), new Vector3(35.5f,5.5f,-37));
+
+            bool Floor(Vector3 local, out RaycastHit hit) =>
+                Physics.Raycast(castle.transform.TransformPoint(local) + Vector3.up * .55f, Vector3.down,
+                    out hit, 1.1f, mask, QueryTriggerInteraction.Ignore) && hit.rigidbody &&
+                hit.rigidbody.GetComponent<NeedlefrostPiece>() && hit.normal.y >= slope && Clearance(hit.point);
+
+            void Add(string route, Vector3 start, Vector3 goal)
+            {
+                if (!Floor(start, out var from) || !Floor(goal, out var to) || from.rigidbody == to.rigidbody)
+                {
+                    Append($"UNRESOLVED {route}: two distinct supported prototype pieces could not be verified.");
+                    SessionState.SetBool(Failed, true);
+                    return;
+                }
+                int node = AddSupport(to, -1, -1, true);
+                Trials.Add(new ActorTrial { originKind = "authored-crossing", stratum = route, origin = from.point,
+                    originSupport = from.collider, destination = node, seed = Seed + Trials.Count,
+                    seconds = ActorSimLimitSeconds, hops = -1, sampledPath = "authored endpoints" });
+                Append(FormattableString.Invariant($"CROSSING {route} from={PathOf(from.collider.transform)} at {from.point:F3} to={PathOf(to.collider.transform)} at {to.point:F3}."));
+            }
+        }
+
         static void PlanActorTrials(string originKind, RaycastHit origin, int anchor)
         {
             if (TryCurrentPin(selected.id, out _) && originKind != extendedActorOrigin) return;
@@ -675,7 +703,11 @@ namespace DeadlyJenga.DevTools.Editor
                 if (modeReplay != ModeReplay.Observe || !observedModePreemption)
                     SessionState.SetBool(Failed, true);
             }
-            else unresolvedTrials++;
+            else
+            {
+                unresolvedTrials++;
+                if (SessionState.GetBool(PrototypeCrossings, false)) SessionState.SetBool(Failed, true);
+            }
             string support = goal.collider ? Quote(PathOf(goal.collider.transform)) : Quote("despawned");
             bool observedArrival = float.IsFinite(closestDistance) && routeStartedMoving;
             string closest = observedArrival ?
