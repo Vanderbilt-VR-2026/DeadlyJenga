@@ -85,6 +85,11 @@ namespace DeadlyJenga.Modes
             // Tokens deliberately do not reset; stale feedback cannot match a new round.
         }
 
+        static readonly Unity.Profiling.ProfilerMarker CandidatesMarker = new("DJ.Mode.DirectorCandidates");
+        static readonly Unity.Profiling.ProfilerMarker QueryMarker = new("DJ.Mode.DirectorQueries");
+        static readonly Unity.Profiling.ProfilerMarker AuctionMarker = new("DJ.Mode.DirectorAuction");
+        static readonly Unity.Profiling.ProfilerMarker PublishMarker = new("DJ.Mode.DirectorPublish");
+
         public void Tick(float time, IReadOnlyList<BotDirectorActor> members)
         {
             long tickStarted=System.Diagnostics.Stopwatch.GetTimestamp();
@@ -111,13 +116,15 @@ namespace DeadlyJenga.Modes
             foreach (var id in remove) assignments.Remove(id);
             PruneFailures(); candidates.Clear();
             if (objectiveKeys.Count > 4096) objectiveKeys.Clear();
+            using (CandidatesMarker.Auto())
             foreach (var actor in members)
             {
                 int emitted = 0;
                 assignments.TryGetValue(actor.id, out var previous);
                 foreach (var template in definition.objectives)
                 {
-                    targets.Clear(); facts.Query(template.query, actor, targets);
+                    targets.Clear();
+                    using (QueryMarker.Auto()) facts.Query(template.query, actor, targets);
                     if (targets.Count > 32) throw new InvalidOperationException(template.query + " exceeded 32 targets; bound and rank the query.");
                     int desired = Mathf.Clamp(Mathf.CeilToInt(populations[actor.team]*template.fraction),template.minimum,template.maximum);
                     targetIds.Clear();
@@ -141,41 +148,47 @@ namespace DeadlyJenga.Modes
                     }
                 }
             }
-            candidates.Sort((a, b) =>
+            using (AuctionMarker.Auto())
             {
-                int c = b.template.tier.CompareTo(a.template.tier); if (c != 0) return c;
-                c = b.score.CompareTo(a.score); if (c != 0) return c;
-                c = string.CompareOrdinal(a.actor.id, b.actor.id); return c != 0 ? c : string.CompareOrdinal(a.key, b.key);
-            });
-            chosen.Clear(); counts.Clear();
-            // Mandatory personal tasks and emergencies outrank lower-tier staffing needs.
-            int start = 0;
-            while (start < candidates.Count && chosen.Count < members.Count)
-            {
-                int end = start + 1;
-                while (end < candidates.Count && candidates[end].template.tier == candidates[start].template.tier) end++;
-                for (int pass = 0; pass < 3; pass++)
-                    for (int index = start; index < end && chosen.Count < members.Count; index++)
-                    {
-                        var c = candidates[index];
-                        if (chosen.ContainsKey(c.actor.id)) continue;
-                        counts.TryGetValue(c.group, out int used);
-                        int limit = pass == 0 ? c.template.minimum : pass == 1 ? c.desired : c.template.maximum;
-                        if (used >= limit) continue;
-                        chosen.Add(c.actor.id, c); counts[c.group] = used + 1;
-                    }
-                start = end;
+                candidates.Sort((a, b) =>
+                {
+                    int c = b.template.tier.CompareTo(a.template.tier); if (c != 0) return c;
+                    c = b.score.CompareTo(a.score); if (c != 0) return c;
+                    c = string.CompareOrdinal(a.actor.id, b.actor.id); return c != 0 ? c : string.CompareOrdinal(a.key, b.key);
+                });
+                chosen.Clear(); counts.Clear();
+                // Mandatory personal tasks and emergencies outrank lower-tier staffing needs.
+                int start = 0;
+                while (start < candidates.Count && chosen.Count < members.Count)
+                {
+                    int end = start + 1;
+                    while (end < candidates.Count && candidates[end].template.tier == candidates[start].template.tier) end++;
+                    for (int pass = 0; pass < 3; pass++)
+                        for (int index = start; index < end && chosen.Count < members.Count; index++)
+                        {
+                            var c = candidates[index];
+                            if (chosen.ContainsKey(c.actor.id)) continue;
+                            counts.TryGetValue(c.group, out int used);
+                            int limit = pass == 0 ? c.template.minimum : pass == 1 ? c.desired : c.template.maximum;
+                            if (used >= limit) continue;
+                            chosen.Add(c.actor.id, c); counts[c.group] = used + 1;
+                        }
+                    start = end;
+                }
             }
-            remove.Clear();
-            foreach (var pair in assignments)
-                if (!chosen.TryGetValue(pair.Key, out var selected) || selected.key != pair.Value.candidate.key)
-                { Record(pair.Value, BotAssignmentOutcome.Cancelled, "Opportunity ended or reassigned"); remove.Add(pair.Key); }
-            foreach (var id in remove) assignments.Remove(id);
-            foreach (var pair in chosen)
+            using (PublishMarker.Auto())
             {
-                if (assignments.TryGetValue(pair.Key, out var a)) { a.candidate.Update(pair.Value); continue; }
-                a = new Assignment { candidate = pair.Value.Snapshot(), initialTarget = pair.Value.target, token = System.Threading.Interlocked.Increment(ref sequence), started = now, feedbackAt = now };
-                assignments.Add(pair.Key, a); Record(a, BotAssignmentOutcome.Assigned, "Capacity and utility allocation");
+                remove.Clear();
+                foreach (var pair in assignments)
+                    if (!chosen.TryGetValue(pair.Key, out var selected) || selected.key != pair.Value.candidate.key)
+                    { Record(pair.Value, BotAssignmentOutcome.Cancelled, "Opportunity ended or reassigned"); remove.Add(pair.Key); }
+                foreach (var id in remove) assignments.Remove(id);
+                foreach (var pair in chosen)
+                {
+                    if (assignments.TryGetValue(pair.Key, out var a)) { a.candidate.Update(pair.Value); continue; }
+                    a = new Assignment { candidate = pair.Value.Snapshot(), initialTarget = pair.Value.target, token = System.Threading.Interlocked.Increment(ref sequence), started = now, feedbackAt = now };
+                    assignments.Add(pair.Key, a); Record(a, BotAssignmentOutcome.Assigned, "Capacity and utility allocation");
+                }
             }
             LastMilliseconds=(System.Diagnostics.Stopwatch.GetTimestamp()-tickStarted)*1000.0/System.Diagnostics.Stopwatch.Frequency;
             PeakMilliseconds=Math.Max(PeakMilliseconds,LastMilliseconds);

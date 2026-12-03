@@ -116,8 +116,10 @@ namespace DeadlyJenga.Modes
             readonly EquipmentState pickupEquipment = new EquipmentState();
             readonly List<BotObjective> pickupHostiles=new List<BotObjective>(24);
 
+            static readonly Unity.Profiling.ProfilerMarker PickupContextMarker = new("DJ.Mode.PickupContext");
             (float range,bool tight,float seen) PickupContext(BotDirectorActor actor,MatchPlayerFrame person)
             {
+                using var measurement = PickupContextMarker.Auto();
                 float range=0;
                 if(!owner.MysteryActive)
                 {
@@ -136,8 +138,10 @@ namespace DeadlyJenga.Modes
                 return (range,tight,Time.time);
             }
 
+            static readonly Unity.Profiling.ProfilerMarker PickupQueryMarker = new("DJ.Mode.PickupQuery");
             void PickupQuery(BotDirectorActor actor,List<BotDirectorTarget> results)
             {
+                using var measurement = PickupQueryMarker.Auto();
                 if(owner.pickups.Count==0)return;
                 var person=Sim.Find(actor.id);
                 if(person==null || person.frame.role=="infected" || owner.simulation.CarriesFlag(actor.id) ||

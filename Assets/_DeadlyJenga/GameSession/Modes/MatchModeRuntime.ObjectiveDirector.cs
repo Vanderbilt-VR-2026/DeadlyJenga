@@ -37,6 +37,7 @@ namespace DeadlyJenga.Modes
             botDirector = null; botFacts = null; nextBotDirector = 0; botDefinitionFailed = false;
         }
 
+        static readonly Unity.Profiling.ProfilerMarker DirectorTickMarker = new("DJ.Mode.BotDirectorTick");
         void RefreshBotDirector()
         {
             if(!Authority||simulation==null||simulation.Phase!=RoundPhase.Playing)return;
@@ -52,6 +53,7 @@ namespace DeadlyJenga.Modes
                     botDirector = new BotObjectiveDirector(BotModeDefinition.FromJson(asset.text), botFacts);
                 }
                 if (Time.time < nextBotDirector) return;
+                using var measurement = DirectorTickMarker.Auto();
                 nextBotDirector = Time.time + .5f; directorActors.Clear();
                 foreach (var p in simulation.Participants)
                 {
@@ -299,9 +301,11 @@ namespace DeadlyJenga.Modes
                 return enemy;
             }
 
+            static readonly Unity.Profiling.ProfilerMarker HostilesMarker = new("DJ.Mode.HostilesUncached");
             void Hostiles(BotDirectorActor actor, List<BotObjective> results)
             {
                 if(hostileCache.TryGetValue(actor.id,out var cached)){results.AddRange(cached);return;}
+                using var measurement = HostilesMarker.Auto();
                 var self = Sim.Find(actor.id); if (self == null) return;
                 bool infection = owner.Rules.mode == GameModeKind.Infection;
                 bool demo = owner.Rules.mode == GameModeKind.Demo;

@@ -738,8 +738,10 @@ namespace DeadlyJenga.CastleBots
             try { PlanWork(); }
             finally { BotPlanningBudget.EndWork(); }
         }
+        static readonly Unity.Profiling.ProfilerMarker InitialPlanMarker = new("DJ.Bot.InitialPlan");
         void PlanWork()
         {
+            using var measurement = InitialPlanMarker.Auto();
             hasGoal=false;
             if(journey.Count>0&&TakeWaypoint())return;
             if(planner!=null)return;
@@ -799,8 +801,10 @@ namespace DeadlyJenga.CastleBots
                 LocalFallbackWork(retryCorridor);
             }
         }
+        static readonly Unity.Profiling.ProfilerMarker DirectDestinationMarker = new("DJ.Bot.Plan.DirectDestination");
         bool TryDirectDestination()
         {
+            using var measurement = DirectDestinationMarker.Auto();
             var feet = transform.position;
             float distance = Vector3.Distance(feet, tripDestination);
             var destination = tripDestination;
@@ -962,8 +966,10 @@ namespace DeadlyJenga.CastleBots
             try { LocalFallbackWork(); }
             finally { BotPlanningBudget.EndWork(); }
         }
+        static readonly Unity.Profiling.ProfilerMarker LocalFallbackMarker = new("DJ.Bot.Plan.LocalFallback");
         void LocalFallbackWork(bool tryWalkingCorridor = true)
         {
+            using var measurement = LocalFallbackMarker.Auto();
             if(tryWalkingCorridor && Population.WalkingRoutes.TryWaypoint(this,tripDestination,out goal))
             {hasGoal=true;goalSince=Time.time;Intent="Following a walking corridor";return;}
             // Local routes are consumed in this call. Disaster scans retain their own cursor across frames.

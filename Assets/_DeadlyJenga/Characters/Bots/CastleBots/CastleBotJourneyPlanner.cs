@@ -394,8 +394,10 @@ namespace DeadlyJenga.CastleBots
         }
         public static bool DepartureStage(CastleBotBrain bot,Vector3 destination,out Vector3 stage)
             => DepartureStage(bot,destination,out stage,out _,out _);
+        static readonly Unity.Profiling.ProfilerMarker DepartureMarker = new("DJ.Bot.Plan.Departure");
         public static bool DepartureStage(CastleBotBrain bot,Vector3 destination,out Vector3 stage,out Vector3 approach,out CastleBotRoute traversal)
         {
+            using var measurement = DepartureMarker.Auto();
             stage=default;approach=default;traversal=CastleBotRoute.Walk;
             var graph=Geometry(bot.Population.Session.world);var feet=bot.transform.position;
             var toward=Vector3.ProjectOnPlane(destination-feet,Vector3.up).normalized;
@@ -512,8 +514,10 @@ namespace DeadlyJenga.CastleBots
             searchingFloor = false;
             Result.Clear();
         }
+        static readonly Unity.Profiling.ProfilerMarker SearchStartMarker = new("DJ.Bot.Plan.SearchStart");
         internal void Begin(Vector3 destination, bool searchLevelFloor = false)
         {
+            using var measurement = SearchStartMarker.Auto();
             discovered.Clear();validity.Clear();open.Clear();closed.Clear();
             neighbors.Clear();localNeighbors.Clear();descentNeighbors.Clear();
             expanding=best=escapeBest=descentBest=-1;

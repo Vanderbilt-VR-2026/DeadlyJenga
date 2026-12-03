@@ -48,7 +48,12 @@ namespace DeadlyJenga.DevTools.Editor
             "DJ.BotThreat", "DeadlyJenga.Bots.Combat", "DJ.Survivor.Update", "DJ.Survivor.SyncTransforms", "DJ.Bot.Command",
             "DJ.Avatar.Feet", "DJ.Avatar.Fingers", "DJ.Avatar.Palette",
             "DJ.Bot.MovementCommand", "DJ.Bot.Steering", "DJ.Bot.WalkQueries", "DJ.Bot.LinkQueries", "DJ.Bot.GroundRecovery",
-            "DJ.Survivor.ProbeGround", "DJ.Survivor.MoveCapsule", "DJ.Bot.WalkingCorridor", "DJ.Tsunami.BearingForecast"
+            "DJ.Survivor.ProbeGround", "DJ.Survivor.MoveCapsule", "DJ.Bot.WalkingCorridor", "DJ.Tsunami.BearingForecast",
+            "DJ.Mode.BotDirectorTick", "DJ.Mode.DirectorCandidates", "DJ.Mode.DirectorQueries",
+            "DJ.Mode.DirectorAuction", "DJ.Mode.DirectorPublish", "DJ.Mode.HostilesUncached",
+            "DJ.Mode.PickupQuery", "DJ.Mode.PickupContext", "DJ.Bot.InitialPlan",
+            "DJ.Bot.Plan.DirectDestination", "DJ.Bot.Plan.Departure", "DJ.Bot.Plan.SearchStart",
+            "DJ.Bot.Plan.LocalFallback"
         };
         static readonly ProfilerRecorder[] AiRecorders = new ProfilerRecorder[AiMarkers.Length];
         static readonly List<ProfilerRecorderHandle> AvailableMarkers = new List<ProfilerRecorderHandle>(512);
@@ -82,6 +87,9 @@ namespace DeadlyJenga.DevTools.Editor
             public long MotorUpdate, MotorSync, BotCommand, AvatarFeet, AvatarFingers, AvatarPalette;
             public long MovementCommand, Steering, WalkQueries, LinkQueries, GroundRecovery, ProbeGround, MoveCapsule, WalkingCorridor;
             public long WaveBearingForecast;
+            public long DirectorTick, DirectorCandidates, DirectorQueries, DirectorAuction, DirectorPublish;
+            public long HostilesUncached, PickupQuery, PickupContext, InitialPlan, DirectDestination;
+            public long Departure, SearchStart, LocalFallback;
         }
 
         static NpcScaleChecks()
@@ -160,7 +168,8 @@ namespace DeadlyJenga.DevTools.Editor
             File.WriteAllText(Report, $"Desktop Game.unity, {(floorCrowd ? "Walled Castle" : "Territory")}, normal survivor controllers, voice and hand bots off. Death disabled to hold the requested workload. Tsunami stress={tsunami}, require bearing work={bearing}, team pursuit={pursuit}. Started UTC {DateTime.UtcNow:O}.\n");
             File.WriteAllText(Csv, "population,frame,elapsedSeconds,skippedObservationFrames,alive,intervalMs,mainThreadNs,physicsNs,fixedScriptsNs,allocatedBytes,activeWave,phase,preparationSeconds,case,seed,scene,map,mode,botGeometryNs,botNearbyNs,botNeighborsNs,avatarPoseNs,botThreatNs,combatNs,motorUpdateNs,motorSyncNs,botCommandNs" +
                 (AvatarRun ? ",avatarFeetNs,avatarFingersNs,avatarPaletteNs,movementCommandNs,steeringNs,walkQueriesNs,linkQueriesNs,groundRecoveryNs,probeGroundNs,moveCapsuleNs,walkingCorridorNs" : "") +
-                (WaveRun ? ",waveBearingForecastNs" : "") + "\n");
+                (WaveRun ? ",waveBearingForecastNs" : "") +
+                (PursuitRun ? ",directorTickNs,directorCandidatesNs,directorQueriesNs,directorAuctionNs,directorPublishNs,hostilesUncachedNs,pickupQueryNs,pickupContextNs,initialPlanNs,directDestinationNs,departureNs,searchStartNs,localFallbackNs" : "") + "\n");
             StartFairnessOutput();
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
             SessionState.SetBool(Pending, true);
@@ -238,7 +247,20 @@ namespace DeadlyJenga.DevTools.Editor
                     MovementCommand = Read(AiRecorders[12]), Steering = Read(AiRecorders[13]),
                     WalkQueries = Read(AiRecorders[14]), LinkQueries = Read(AiRecorders[15]), GroundRecovery = Read(AiRecorders[16]),
                     ProbeGround = Read(AiRecorders[17]), MoveCapsule = Read(AiRecorders[18]),
-                    WalkingCorridor = Read(AiRecorders[19]), WaveBearingForecast = bearingTime
+                    WalkingCorridor = Read(AiRecorders[19]), WaveBearingForecast = bearingTime,
+                    DirectorTick = PursuitRun ? Read(AiRecorders[21]) : -1,
+                    DirectorCandidates = PursuitRun ? Read(AiRecorders[22]) : -1,
+                    DirectorQueries = PursuitRun ? Read(AiRecorders[23]) : -1,
+                    DirectorAuction = PursuitRun ? Read(AiRecorders[24]) : -1,
+                    DirectorPublish = PursuitRun ? Read(AiRecorders[25]) : -1,
+                    HostilesUncached = PursuitRun ? Read(AiRecorders[26]) : -1,
+                    PickupQuery = PursuitRun ? Read(AiRecorders[27]) : -1,
+                    PickupContext = PursuitRun ? Read(AiRecorders[28]) : -1,
+                    InitialPlan = PursuitRun ? Read(AiRecorders[29]) : -1,
+                    DirectDestination = PursuitRun ? Read(AiRecorders[30]) : -1,
+                    Departure = PursuitRun ? Read(AiRecorders[31]) : -1,
+                    SearchStart = PursuitRun ? Read(AiRecorders[32]) : -1,
+                    LocalFallback = PursuitRun ? Read(AiRecorders[33]) : -1
                 });
                 if (steady)
                 {
@@ -389,7 +411,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var description = ProfilerRecorderHandle.GetDescription(handle);
                 int index = Array.IndexOf(AiMarkers, description.Name);
                 if (index >= 0 && (index < 9 || index == BearingMarkerIndex && WaveRun ||
-                    AvatarRun && index < BearingMarkerIndex) && !AiRecorders[index].Valid)
+                    AvatarRun && index < BearingMarkerIndex || PursuitRun && index > BearingMarkerIndex) && !AiRecorders[index].Valid)
                     AiRecorders[index] = ProfilerRecorder.StartNew(description.Category, description.Name, 1);
             }
         }
@@ -451,7 +473,8 @@ namespace DeadlyJenga.DevTools.Editor
             foreach (var sample in Samples)
                 writer.WriteLine(FormattableString.Invariant($"{population},{sample.Frame},{sample.Age:F6},{sample.Skipped},{sample.Alive},{sample.Interval:F6},{sample.MainThread},{sample.Physics},{sample.FixedScripts},{sample.Allocated},{sample.ActiveWave},{(sample.Steady ? "steady" : "warmup")},{preparationSeconds:F6},{scenario},{sample.BotGeometry},{sample.BotNearby},{sample.BotNeighbors},{sample.AvatarPose},{sample.BotThreat},{sample.Combat},{sample.MotorUpdate},{sample.MotorSync},{sample.BotCommand}") +
                     (AvatarRun ? $",{sample.AvatarFeet},{sample.AvatarFingers},{sample.AvatarPalette},{sample.MovementCommand},{sample.Steering},{sample.WalkQueries},{sample.LinkQueries},{sample.GroundRecovery},{sample.ProbeGround},{sample.MoveCapsule},{sample.WalkingCorridor}" : "") +
-                    (WaveRun ? $",{sample.WaveBearingForecast}" : ""));
+                    (WaveRun ? $",{sample.WaveBearingForecast}" : "") +
+                    (PursuitRun ? $",{sample.DirectorTick},{sample.DirectorCandidates},{sample.DirectorQueries},{sample.DirectorAuction},{sample.DirectorPublish},{sample.HostilesUncached},{sample.PickupQuery},{sample.PickupContext},{sample.InitialPlan},{sample.DirectDestination},{sample.Departure},{sample.SearchStart},{sample.LocalFallback}" : ""));
         }
 
         static void DescribeMarker(string name, IEnumerable<long> durations) =>
