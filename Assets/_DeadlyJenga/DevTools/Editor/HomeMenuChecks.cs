@@ -103,6 +103,11 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key+"ControlledSwapLoot",true);
             RunNaturalWeaponSwapBatch();
         }
+        public static void RunControlledStationWeaponSwapBatch()
+        {
+            SessionState.SetBool(Key+"ControlledSwapStation",true);
+            RunControlledLootWeaponSwapBatch();
+        }
         public static void RunWardrobeExitBatch()
         {
             SessionState.SetBool(Key+"WardrobeExitOnly",true);
@@ -163,6 +168,7 @@ namespace DeadlyJenga.DevTools.Editor
                     SessionState.SetBool(Key+"VipPressure",false);
                     SessionState.SetBool(Key+"NaturalWeaponSwapOnly",false);
                     SessionState.SetBool(Key+"ControlledSwapLoot",false);
+                    SessionState.SetBool(Key+"ControlledSwapStation",false);
                     int result=errors==0?0:2;
                     if (observedQuickPlay && !string.IsNullOrEmpty(SessionState.GetString("DJWarm.id","")))
                     {
@@ -273,6 +279,7 @@ namespace DeadlyJenga.DevTools.Editor
             float nextSample;
             public int NearCount=>near.Count;
             public int ActionableCount=>actionable.Count;
+            public bool ClearPath(Vector3 from,Vector3 to)=>clearPath(from,to);
 
             public ReplacementObservation()
             {
@@ -309,7 +316,7 @@ namespace DeadlyJenga.DevTools.Editor
                         if(eligible && lane && roomToDrop)actionable.Add(pair);
                         var point=pickup.position;
                         trace.WriteLine(FormattableString.Invariant(
-                            $"{frame.elapsed:F3},{state.actor},{use.lastShot.id},{state.kind},{state.rounds},{pickup.id},{pickup.kind},{pickup.station},{pickup.availableIn:F3},{distance:F3},{feet.x:F3},{feet.y:F3},{feet.z:F3},{point.x:F3},{point.y:F3},{point.z:F3},{eligible},{lane},{roomToDrop},{brain?.CurrentAction},{brain?.ObjectiveId.Replace(',', '|')}"));
+                            $"{frame.elapsed:F3},{state.actor},{use.lastShot.id},{state.kind},{state.rounds},{state.magazineInitialized},{EquipmentSpecifications.Get(state.kind).magazine},{pickup.id},{pickup.kind},{pickup.station},{pickup.availableIn:F3},{distance:F3},{feet.x:F3},{feet.y:F3},{feet.z:F3},{point.x:F3},{point.y:F3},{point.z:F3},{eligible},{lane},{roomToDrop},{BotEquipmentValue.NoticeRoll(state.actor,pickup.id):F3},{brain?.CurrentAction},{brain?.ObjectiveId.Replace(',', '|')}"));
                     }
                 }
             }
@@ -352,6 +359,12 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator VerifyControlledWeaponSwap(HomeSession home)
         {
+            var dry=new EquipmentState{kind=EquipmentKind.RocketLauncher,magazineInitialized=true,rounds=0};
+            Require(BotEquipmentValue.NearbyRangedReplacement(dry,EquipmentKind.DualRifle,-1,.6f,2.1f,.3f) &&
+                !BotEquipmentValue.NearbyRangedReplacement(dry,EquipmentKind.DualRifle,0,.6f,2.1f,.3f) &&
+                !BotEquipmentValue.NearbyRangedReplacement(dry,EquipmentKind.DualRifle,-1,.6f,3.1f,.3f) &&
+                !BotEquipmentValue.NearbyRangedReplacement(dry,EquipmentKind.DualRifle,-1,.6f,2.1f,1.2f),
+                "Nearby replacement policy recognizes an empty magazine and respects useful stock, distance and height");
             home.Demo();
             yield return Until(()=>IslandLobby.Current&&IslandLobby.Current.CanStart,"Developer lobby opened for the controlled loot scenario",60);
             Require(IslandLobby.Current.SelectMap("castle"),"Developer lobby selects the supported Castle map");
@@ -375,8 +388,10 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator ObserveWeaponSwap(CastlePlaySession match,MatchModeRuntime runtime,bool controlledLoot)
         {
+            bool controlledStation=controlledLoot && SessionState.GetBool(Key+"ControlledSwapStation",false);
             bool upgradeLootStarted=false;
-            if(controlledLoot) ConfigureSwapLoot(runtime,EquipmentKind.Blaster);
+            if(controlledLoot) ConfigureSwapLoot(runtime,controlledStation?EquipmentKind.RocketLauncher:EquipmentKind.Blaster);
+            var stationActors=new Dictionary<string,(int pickup,Vector3 point)>();
             var users=new Dictionary<string,NativeWeaponUse>();
             var frame=runtime.Frame;
             string epoch=frame.equipmentEpoch;
@@ -387,7 +402,7 @@ namespace DeadlyJenga.DevTools.Editor
             using var trace=new StreamWriter(ProjectPath.Report("NaturalWeaponSwap.csv"),false);
             trace.WriteLine("sim,event,actor,team,action,weapon,authoritativeKills,x,y,z");
             using var opportunities=new StreamWriter(ProjectPath.Report("NaturalWeaponOpportunities.csv"),false);
-            opportunities.WriteLine("sim,actor,priorShot,held,rounds,pickupId,replacement,station,availableIn,distance,feetX,feetY,feetZ,pickupX,pickupY,pickupZ,authorityCanTake,clearLaneInReach,roomToDrop,action,objective");
+            opportunities.WriteLine("sim,actor,priorShot,held,rounds,magazineInitialized,magazine,pickupId,replacement,station,availableIn,distance,feetX,feetY,feetZ,pickupX,pickupY,pickupZ,authorityCanTake,clearLaneInReach,roomToDrop,noticeRoll,action,objective");
             var observation=new ReplacementObservation();
             while(Time.realtimeSinceStartup<deadline && match)
             {
@@ -430,7 +445,11 @@ namespace DeadlyJenga.DevTools.Editor
                             if(!IsRangedWeapon(item.kind))break;
                             shots++;
                             if(guns.Add(item.kind))distinctGuns++;
-                            if(use.swap?.kind==item.kind)
+                            bool registeredStationUsed=!controlledStation ||
+                                stationActors.TryGetValue(item.actor,out var station) &&
+                                use.swap!=null && (use.swap.position-station.point).sqrMagnitude<.09f &&
+                                !frame.pickups.Any(pickup=>pickup.id==station.pickup);
+                            if(use.swap?.kind==item.kind && registeredStationUsed)
                             {
                                 Require(true,FormattableString.Invariant($"Bot {item.actor} team={actor.team} fired {use.oldShot.kind} event={use.oldShot.id}, physically swapped to {item.kind} event={use.swap.id}, and fired it event={item.id} at sim={frame.elapsed:F3}; authoritative kills={actor.kills}."));
                                 File.AppendAllText(Report,$"Stock replacement actor/pickup pairs: near={observation.NearCount} actionable={observation.ActionableCount}.\n");
@@ -441,7 +460,9 @@ namespace DeadlyJenga.DevTools.Editor
                     }
                 }
                 observation.Sample(runtime,frame,users,opportunities);
-                if(controlledLoot && !upgradeLootStarted &&
+                if(controlledStation && stationActors.Count<2)
+                    OfferStationUpgrade(runtime,frame,users,stationActors,observation);
+                if(controlledLoot && !controlledStation && !upgradeLootStarted &&
                     frame.equipment.Count(state=>state.kind==EquipmentKind.Blaster &&
                         users.TryGetValue(state.actor,out var use) && use.lastShot?.kind==state.kind)>=2)
                 {
@@ -450,7 +471,47 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 yield return null;
             }
-            Require(false,FormattableString.Invariant($"No same-bot ranged shot/swap/shot chain. elapsed={frame.elapsed:F3} phase={frame.phase} guns={distinctGuns} shots={shots} swaps={swaps} armedSwaps={armedSwaps} bots={users.Count} nearPairs={observation.NearCount} actionablePairs={observation.ActionableCount} controlledLoot={controlledLoot} upgradeLoot={upgradeLootStarted}."));
+            Require(false,FormattableString.Invariant($"No same-bot ranged shot/swap/shot chain. elapsed={frame.elapsed:F3} phase={frame.phase} guns={distinctGuns} shots={shots} swaps={swaps} armedSwaps={armedSwaps} bots={users.Count} nearPairs={observation.NearCount} actionablePairs={observation.ActionableCount} controlledLoot={controlledLoot} upgradeLoot={upgradeLootStarted} stationOffers={stationActors.Count}."));
+        }
+
+        sealed class SwapStation : IEquipmentPickupSource
+        {
+            public EquipmentKind Kind=>EquipmentKind.DualRifle;
+            public Vector3 Position { get; set; }
+            public float Duration=>20;
+        }
+
+        static void OfferStationUpgrade(MatchModeRuntime runtime,MatchFrame frame,Dictionary<string,NativeWeaponUse> users,
+            Dictionary<string,(int pickup,Vector3 point)> stationActors,ReplacementObservation observation)
+        {
+            foreach(var held in frame.equipment)
+            {
+                if(held.kind!=EquipmentKind.RocketLauncher || held.rounds!=0 || !held.magazineInitialized ||
+                    stationActors.ContainsKey(held.actor) || !users.TryGetValue(held.actor,out var use) ||
+                    use.lastShot?.kind!=held.kind)continue;
+                var actor=runtime.FindActor(held.actor);
+                if(actor==null || !actor.Alive || !actor.Grounded ||
+                    !actor.gameObject.TryGetComponent<CastleBotBrain>(out var brain) ||
+                    !brain.ObjectiveId.StartsWith("search/",StringComparison.Ordinal))continue;
+                var feet=actor.transform.position;
+                var ahead=Vector3.ProjectOnPlane(actor.ViewPose.rotation*Vector3.forward,Vector3.up).normalized;
+                for(int turn=0;turn<3;turn++)
+                {
+                    var direction=Quaternion.Euler(0,(turn-1)*35,0)*ahead;
+                    if(!CastleBotNavigation.Landing(brain.Motor,feet+direction*2.15f,out var floor) ||
+                        Mathf.Abs(floor.point.y-feet.y)>.4f ||
+                        !CastleBotNavigation.Walkable(brain.Motor,feet,floor.point))continue;
+                    var point=floor.point+Vector3.up*.30f;
+                    float distance=Vector3.Distance(feet,point);
+                    if(distance<=1.65f || distance>2.5f || !observation.ClearPath(actor.ViewPose.position,point))continue;
+                    int id=runtime.RegisterPickup(new SwapStation{Position=point});
+                    Require(id>0,"Authority registered the authored test pickup");
+                    stationActors.Add(held.actor,(id,point));
+                    File.AppendAllText(Report,FormattableString.Invariant(
+                        $"STATION sim={frame.elapsed:F3} actor={held.actor} previousShot={use.lastShot.id} pickup={id} distance={distance:F3} feet={feet:F3} pickupPoint={point:F3} goal={brain.ObjectiveId}.\n"));
+                    return;
+                }
+            }
         }
 
         static void ConfigureSwapLoot(MatchModeRuntime runtime,EquipmentKind kind)
