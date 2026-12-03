@@ -154,6 +154,8 @@ namespace DeadlyJenga.DevTools.Editor
             extendedOrigin: "registered-safe-spawn", modePolicy: ModeReplay.ActiveRound);
         public static void RunSurvivalSpawnRoutesOnlyBatch() => Begin(new[] { "mode-survival", "mode-survival", "mode-survival" }, true,
             extendedOrigin: "registered-safe-spawn", modePolicy: ModeReplay.RouteOnly, strataByMap: new[] { "near", "middle", "far" });
+        public static void RunNinjaTempleLocalRouteBatch() => Begin(new[] { "mode-ninja-temple" }, true,
+            extendedOrigin: "actual-local-foot-position", extendedStratum: "near", modePolicy: ModeReplay.RouteOnly);
         public static void RunInfectionLocalRoutesBatch() => Begin(new[] { "mode-infection" }, true,
             extendedOrigin: "actual-local-foot-position", modePolicy: ModeReplay.ActiveRound);
         public static void RunCargoFailedRouteBatch() => Begin(new[] { "castle" }, true,

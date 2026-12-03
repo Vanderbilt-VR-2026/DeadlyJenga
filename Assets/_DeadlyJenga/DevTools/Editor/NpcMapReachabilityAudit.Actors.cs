@@ -187,6 +187,9 @@ namespace DeadlyJenga.DevTools.Editor
         // Origins, destinations, support paths and seeds come from the original catalog reports.
         static readonly Dictionary<(string map, string origin), PinnedRoutes> PinnedReplays = new()
         {
+            { ("mode-ninja-temple", "actual-local-foot-position"), new PinnedRoutes("4c675b73c9a7865b8021cbfcda5e3b27bd5183e3", SharedCastleBlock,
+                new Vector3(-11.5f,1.9f,-33.95f),
+                ("near",new Vector3(-7.25f,1.9f,-34),20261205,4,23.424f)) },
             { ("mode-infection", "actual-local-foot-position"), new PinnedRoutes("ec1ed58b52164699f835eb0cecf704fbbcc55488", SharedCastleBlock,
                 new Vector3(-2.016f,95.810f,-.028f),
                 ("near",new Vector3(-1.5560f,95.8119f,.4320f),20261205,4,9),
