@@ -43,11 +43,12 @@ namespace DeadlyJenga.DevTools.Editor
             }
             Vector3 solid=motor.StandingBody?bot.transform.position:FindSolidBlock(Services.World,bot.transform.position);
             var bodyRenderer=actor.Visual.GetComponentInChildren<SkinnedMeshRenderer>();
-            var island=FindIslandFloor(Services.World);
+            float viewAboveFeet=actor.ViewPose.position.y-actor.transform.position.y;
+            var island=FindIslandFloor(Services.World,viewAboveFeet);
             Vector3 sand=island.point;
             var rules=session.Modes.Rules;
             File.AppendAllText(report,
-                FormattableString.Invariant($"Death frame probe: one bot, physical island floor {sand:F2} on {island.collider.name}, solid {solid:F2}. Only CandyMelt creation is suppressed. Desktop editor. Wall interval ends at the sampled frame. Recorder values are completed samples available at that frame (nanoseconds, except GC bytes); -1 denotes no new sample.\n")+
+                FormattableString.Invariant($"Death frame probe: one bot, physical island floor {sand:F2} on {island.collider.name}, water={Services.World.WaterHeight(sand):F3}m, standing view above feet={viewAboveFeet:F3}m, solid {solid:F2}. Only CandyMelt creation is suppressed. Desktop editor. Wall interval ends at the sampled frame. Recorder values are completed samples available at that frame (nanoseconds, except GC bytes); -1 denotes no new sample.\n")+
                 FormattableString.Invariant($"Effective rules mode={rules.mode} island={rules.island} sinkGrace={rules.sinkGraceSeconds:F3}s sinkSpeed={rules.sinkSpeed:F3} sinkMoveScale={rules.sinkMoveScale:F3} deaths={rules.deathEnabled} health={rules.healthEnabled} tickets={rules.tickets} disasters={rules.automaticDisasters} timeScale={Time.timeScale:F3} captureRate={Time.captureFramerate} targetFrameRate={Application.targetFrameRate}.\n")+
                 FormattableString.Invariant($"Matched windows include only full sampled intervals: first {MatchedStartSeconds:F1} simulated seconds while alive, then a separate ±{ReferenceHalfWindowSeconds:F1}s reference window around real elimination or a pseudo-event at {ControlReferenceSeconds:F1}s in sand control. Full lifecycle rows are retained.\n"));
             bool oldSuppress=CandyMelt.SuppressForProfiling;
@@ -208,10 +209,11 @@ namespace DeadlyJenga.DevTools.Editor
             return landing;
         }
 
-        static RaycastHit FindIslandFloor(IWorldQuery world)
+        static RaycastHit FindIslandFloor(IWorldQuery world,float viewAboveFeet)
         {
             var bounds=world.PlayableBounds;
-            int mask=(1<<Layers.Surface)|(1<<Layers.Block)|1;
+            int islandMask=(1<<Layers.Surface)|1;
+            int mask=islandMask|(1<<Layers.Block);
             for(int ring=1;ring<=12;ring++)
                 for(int k=0;k<12;k++)
                 {
@@ -219,8 +221,11 @@ namespace DeadlyJenga.DevTools.Editor
                     var start=world.Center+ring*3*new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle));
                     start.y=bounds.max.y+2;
                     if(!Physics.Raycast(start,Vector3.down,out var hit,bounds.size.y+80,mask,QueryTriggerInteraction.Ignore) ||
-                        hit.rigidbody || hit.normal.y<.85f || hit.collider.TryGetComponent<ILethalGround>(out _) ||
-                        hit.point.y<=world.WaterHeight(hit.point)+.35f)continue;
+                        ((1<<hit.collider.gameObject.layer)&islandMask)==0 || hit.normal.y<.85f ||
+                        hit.collider.TryGetComponent<ILethalGround>(out _))continue;
+                    var body=Climbables.TryGet(hit.collider,out var owner)?owner.Body:hit.rigidbody;
+                    // Tickets can sink feet on the ordinary foundation while the standing view remains above water.
+                    if(body||hit.point.y+viewAboveFeet<=world.WaterHeight(hit.point)+.25f)continue;
                     return hit;
                 }
             throw new InvalidOperationException("No ordinary sinking island surface found.");
