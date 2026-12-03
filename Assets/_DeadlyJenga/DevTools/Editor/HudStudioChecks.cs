@@ -53,6 +53,16 @@ namespace DeadlyJenga.DevTools.Editor
                 report.Add((pass ? "PASS " : "FAIL ") + description);
             }
 
+            void Section(string name, Action run)
+            {
+                try { run(); }
+                catch (Exception error)
+                {
+                    failures++;
+                    report.Add("FAIL " + name + "\n" + error);
+                }
+            }
+
             int previousPreviewScenes = EditorSceneManager.previewSceneCount;
             var previousTarget = RenderTexture.active;
             HudStudioWindow window = null;
@@ -110,51 +120,59 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(scaled.bounds.width < original.bounds.width * .9f && VisiblePixels(scaled) >= 16,
                     "Authored scale shrinks the graphics and retains visible pixels");
 
-                window.ConfigureLayoutForTest(Vector2.zero, 1f);
-                window.ConfigureCombinedForTest();
-                var combined = Capture(window, "combined-default", SampleTime);
-                window.ConfigureLayoutForTest(new Vector2(72f, 0f), 1f);
-                var editedCombined = Capture(window, "combined-offset", SampleTime);
-                Rect editRegion = Union(new[] { original.bounds, moved.bounds });
-                Check(combined.graphics > original.graphics && VisiblePixels(combined) > VisiblePixels(original),
-                    "Combined viewport displays additional HUD graphics and rendered pixels");
-                Check(DifferentPixels(combined, editedCombined) >= 16 &&
-                    DifferentPixels(combined, editedCombined, editRegion) >= 16,
-                    "Selected placement remains visible when edited in the combined viewport");
-                Check(DifferentPixels(combined, editedCombined) -
-                    DifferentPixels(combined, editedCombined, editRegion) <= 8,
-                    "Combined placement edit leaves pixels outside the selected HUD region intact");
+                Section("Combined viewport", () =>
+                {
+                    window.ConfigureLayoutForTest(Vector2.zero, 1f);
+                    window.ConfigureCombinedForTest();
+                    var combined = Capture(window, "combined-default", SampleTime);
+                    window.ConfigureLayoutForTest(new Vector2(72f, 0f), 1f);
+                    var editedCombined = Capture(window, "combined-offset", SampleTime);
+                    Rect editRegion = Union(new[] { original.bounds, moved.bounds });
+                    Check(combined.graphics > original.graphics && VisiblePixels(combined) > VisiblePixels(original),
+                        "Combined viewport displays additional HUD graphics and rendered pixels");
+                    Check(DifferentPixels(combined, editedCombined) >= 16 &&
+                        DifferentPixels(combined, editedCombined, editRegion) >= 16,
+                        "Selected placement remains visible when edited in the combined viewport");
+                    Check(DifferentPixels(combined, editedCombined) -
+                        DifferentPixels(combined, editedCombined, editRegion) <= 8,
+                        "Combined placement edit leaves pixels outside the selected HUD region intact");
+                });
 
-                const string guide = "mystery-body-guide";
-                window.ConfigureForTest(guide, Scenario);
-                Prime(window);
-                var normalGuide = Capture(window, "body-guide-in-view", 1f);
-                window.ConfigureForTest(guide, "off-screen");
-                Prime(window);
-                var offscreenGuide = Capture(window, "body-guide-off-screen", 1f);
-                window.ConfigureForTest(guide, "behind");
-                Prime(window);
-                var behindGuide = Capture(window, "body-guide-behind", 1f);
-                Check(HasViewportBounds(normalGuide.bounds) && HasViewportBounds(offscreenGuide.bounds) &&
-                    HasViewportBounds(behindGuide.bounds) && VisiblePixels(behindGuide) >= 16,
-                    "Body guide remains in the viewport with in-view, off-screen and behind targets");
-                Check(DifferentPixels(normalGuide, offscreenGuide) >= 16 &&
-                    DifferentPixels(normalGuide, behindGuide) >= 16 && behindGuide.graphics < normalGuide.graphics,
-                    "Off-screen body guide changes appearance; behind target removes its projected pin");
+                Section("Projected body guide", () =>
+                {
+                    const string guide = "mystery-body-guide";
+                    window.ConfigureForTest(guide, Scenario);
+                    var normalGuide = Capture(window, "body-guide-in-view", 1f);
+                    window.ConfigureForTest(guide, "off-screen");
+                    Prime(window);
+                    var offscreenGuide = Capture(window, "body-guide-off-screen", 1f);
+                    window.ConfigureForTest(guide, "behind");
+                    Prime(window);
+                    var behindGuide = Capture(window, "body-guide-behind", 1f);
+                    Check(HasViewportBounds(normalGuide.bounds) && HasViewportBounds(offscreenGuide.bounds) &&
+                        HasViewportBounds(behindGuide.bounds) && VisiblePixels(behindGuide) >= 16,
+                        "Body guide remains in the viewport with in-view, off-screen and behind targets");
+                    Check(DifferentPixels(normalGuide, offscreenGuide) >= 16 &&
+                        DifferentPixels(normalGuide, behindGuide) >= 16 && behindGuide.graphics < normalGuide.graphics,
+                        "Off-screen body guide changes appearance; behind target removes its projected pin");
+                });
 
-                CheckPersistence(window, authored, Check);
+                Section("Asset persistence", () => CheckPersistence(window, authored, Check));
 
-                const string timed = "disaster-warning";
-                window.ConfigureForTest(timed, Scenario);
-                window.ConfigureLayoutForTest(Vector2.zero, 1f);
-                window.ReplayForTest();
-                var warning = Capture(window, "warning-start", SampleTime);
-                var advanced = Capture(window, "warning-advanced", 60f);
-                window.ReplayForTest();
-                var replayed = Capture(window, "warning-replayed", SampleTime);
-                Check(DifferentPixels(warning, advanced) >= 16, "Warning advances from its initial visual state");
-                Check(VisiblePixels(replayed) >= 16 && DifferentPixels(warning, replayed) <= 8,
-                    "Replay restores the initial warning appearance");
+                Section("Warning clock and replay", () =>
+                {
+                    const string timed = "disaster-warning";
+                    window.ConfigureForTest(timed, Scenario);
+                    window.ConfigureLayoutForTest(Vector2.zero, 1f);
+                    window.ReplayForTest();
+                    var warning = Capture(window, "warning-start", SampleTime);
+                    var advanced = Capture(window, "warning-advanced", 60f);
+                    window.ReplayForTest();
+                    var replayed = Capture(window, "warning-replayed", SampleTime);
+                    Check(DifferentPixels(warning, advanced) >= 16, "Warning advances from its initial visual state");
+                    Check(VisiblePixels(replayed) >= 16 && DifferentPixels(warning, replayed) <= 8,
+                        "Replay restores the initial warning appearance");
+                });
 
                 window.ConfigureForTest("weapon", Scenario, true);
                 var xr = Capture(window, "weapon-simulated-xr", SampleTime);
@@ -239,7 +257,9 @@ namespace DeadlyJenga.DevTools.Editor
             if (!texture) throw new InvalidOperationException("No preview texture for " + name);
             try
             {
-                File.WriteAllBytes(ProjectPath.Report(Prefix + "-" + name + ".png"), texture.EncodeToPNG());
+                string path = ProjectPath.Report(Prefix + "-" + name + ".png");
+                File.WriteAllBytes(path, texture.EncodeToPNG());
+                Debug.Log("CAPTURE FILE " + Path.GetFullPath(path));
                 if (texture.width != Width || texture.height != Height)
                     throw new InvalidOperationException("Unexpected preview dimensions for " + name);
                 var bounds = window.BoundsForTest();

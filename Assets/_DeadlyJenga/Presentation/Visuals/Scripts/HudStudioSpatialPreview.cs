@@ -6,28 +6,19 @@ namespace DeadlyJenga.CastlePrototype
 {
     public static class HudStudioSpatialPreview
     {
-        public static Action<float> Create(string id, RectTransform parent, string scenario, Camera previewCamera)
+        public static Action<float> Create(string id, RectTransform parent, Canvas surface, string scenario, Camera previewCamera)
         {
-            if (!parent || !previewCamera || (id != "objective-waypoints" && id != "mystery-body-guide"))
-                return null;
-
-            var surface = parent.GetComponentInParent<Canvas>();
-            if (!surface) return null;
-            if (!parent.GetComponent<Canvas>())
+            return id switch
             {
-                var canvas = parent.gameObject.AddComponent<Canvas>();
-                canvas.renderMode = surface.renderMode;
-                canvas.worldCamera = previewCamera;
-            }
-
-            return id == "objective-waypoints"
-                ? CreateWaypoints(parent, scenario, previewCamera)
-                : CreateBodyGuide(parent, scenario, previewCamera);
+                "objective-waypoints" => CreateWaypoints(parent, surface, scenario, previewCamera),
+                "mystery-body-guide" => CreateBodyGuide(parent, surface, scenario, previewCamera),
+                _ => throw new ArgumentException("Unknown projected HUD: " + id, nameof(id))
+            };
         }
 
-        static Action<float> CreateWaypoints(RectTransform parent, string scenario, Camera camera)
+        static Action<float> CreateWaypoints(RectTransform parent, Canvas surface, string scenario, Camera camera)
         {
-            var layer = new CandyWaypointLayer(parent);
+            var layer = new CandyWaypointLayer(parent, surface);
             return elapsed =>
             {
                 layer.Begin(false);
@@ -42,13 +33,14 @@ namespace DeadlyJenga.CastlePrototype
             };
         }
 
-        static Action<float> CreateBodyGuide(RectTransform parent, string scenario, Camera camera)
+        static Action<float> CreateBodyGuide(RectTransform parent, Canvas surface, string scenario, Camera camera)
         {
-            var guide = new CandyMysteryBodyGuide(parent);
+            var guide = new CandyMysteryBodyGuide(parent, surface);
             var kind = scenario == "revive" ? CandyMysteryBodyGuide.Kind.Revive :
                 scenario == "sheriff" ? CandyMysteryBodyGuide.Kind.Sheriff : CandyMysteryBodyGuide.Kind.Evidence;
             string label = kind == CandyMysteryBodyGuide.Kind.Revive ? "REVIVE BERRY" :
                 kind == CandyMysteryBodyGuide.Kind.Sheriff ? "SHERIFF SIGNAL" : "BODY SIGNAL";
+            bool firstFrame = true;
             return elapsed =>
             {
                 bool offScreen = scenario == "off-screen";
@@ -60,6 +52,9 @@ namespace DeadlyJenga.CastlePrototype
                     : camera.ViewportToWorldPoint(new Vector3(x, .53f, depth));
                 bool visible = scenario != "blocked";
                 float reportDelay = scenario == "report-delay" ? Mathf.Max(0, 3 - elapsed) : 0;
+                if (firstFrame && elapsed > 0)
+                    guide.Show(camera, target, "preview-body", label, kind, 2f, reachable, visible, false, reportDelay, 0);
+                firstFrame = false;
                 guide.Show(camera, target, "preview-body", label, kind, 2f, reachable, visible, false, reportDelay, elapsed);
             };
         }

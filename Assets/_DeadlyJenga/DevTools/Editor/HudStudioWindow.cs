@@ -74,7 +74,7 @@ namespace DeadlyJenga.DevTools.Editor
         readonly List<Action<float>> present = new List<Action<float>>();
         Vector2 scroll;
         int selected, scenario, aspect;
-        bool vr, combined, showBounds = true, playing, dirty = true;
+        bool vr, combined, showBounds = true, playing, stageTriggered, dirty;
         float elapsed;
         double started;
         string sampleOverride, renderError, search = "";
@@ -343,6 +343,7 @@ namespace DeadlyJenga.DevTools.Editor
         void Trigger(bool all)
         {
             combined = all;
+            stageTriggered = true;
             elapsed = 0;
             started = EditorApplication.timeSinceStartup;
             playing = true;
@@ -352,7 +353,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         void ClearStage()
         {
-            playing = combined = false;
+            playing = combined = stageTriggered = false;
             elapsed = 0;
             renderError = null;
             ReleasePreview();
@@ -420,7 +421,7 @@ namespace DeadlyJenga.DevTools.Editor
             ReleasePreview();
             dirty = false;
             renderError = null;
-            if (!combined && !Catalog[selected].Ready) return;
+            if (!stageTriggered || (!combined && !Catalog[selected].Ready)) return;
             try
             {
                 renderer = new PreviewRenderUtility();
@@ -448,10 +449,10 @@ namespace DeadlyJenga.DevTools.Editor
                 if (combined)
                 {
                     foreach (var entry in Catalog.Where(entry => entry.Ready).OrderBy(entry => LayerOrder(entry.id)))
-                        AddWidget(entry.id, "together");
+                        AddWidget(canvas, entry.id, "together");
                 }
                 else
-                    AddWidget(Catalog[selected].id, sampleOverride ?? Catalog[selected].cases[scenario].ToLowerInvariant().Replace(' ', '-'));
+                    AddWidget(canvas, Catalog[selected].id, sampleOverride ?? Catalog[selected].cases[scenario].ToLowerInvariant().Replace(' ', '-'));
                 root.SetActive(true);
             }
             catch (Exception error)
@@ -463,8 +464,8 @@ namespace DeadlyJenga.DevTools.Editor
 
         static int LayerOrder(string id) => id switch
         {
-            "active-disasters" => 0,
-            "disaster-warning" => 1,
+            "disaster-warning" => 0,
+            "active-disasters" => 1,
             "kill-feed" => 2,
             "objective-waypoints" => 3,
             "mystery-body-guide" => 4,
@@ -473,7 +474,7 @@ namespace DeadlyJenga.DevTools.Editor
             _ => 7
         };
 
-        void AddWidget(string id, string state)
+        void AddWidget(Canvas surface, string id, string state)
         {
             var group = HudStudioLayout.Container(previewRoot, id);
             var placement = draft.Find(id);
@@ -484,7 +485,7 @@ namespace DeadlyJenga.DevTools.Editor
                 "weapon" => HudStudioWeaponPreview.Create(group, state, vr),
                 "equipment-receipt" => HudStudioAuxPreview.Create(group, state),
                 "objective-waypoints" or "mystery-body-guide" =>
-                    HudStudioSpatialPreview.Create(id, group, state, renderer.camera),
+                    HudStudioSpatialPreview.Create(id, group, surface, state, renderer.camera),
                 _ => HudStudioMatchPreview.Create(id, group, state, vr)
             };
             if (tick == null) throw new InvalidOperationException("Missing preview adapter for " + id);
@@ -500,7 +501,8 @@ namespace DeadlyJenga.DevTools.Editor
             camera.aspect = target.width / (float)target.height;
             Vector2 size = CandyHudLayout.ReferenceSize;
             canvas.scaleFactor = Mathf.Min(target.width / size.x, target.height / size.y);
-            foreach (var tick in present) tick?.Invoke(Mathf.Max(0, time));
+            Canvas.ForceUpdateCanvases();
+            foreach (var tick in present) tick(Mathf.Max(0, time));
             Canvas.ForceUpdateCanvases();
             LayoutRebuilder.ForceRebuildLayoutImmediate(previewRoot);
             foreach (var graphic in previewRoot.GetComponentsInChildren<Graphic>(false))

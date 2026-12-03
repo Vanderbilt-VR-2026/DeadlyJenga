@@ -8,11 +8,18 @@ namespace DeadlyJenga.Presentation
     public sealed class CandyWaypointLayer
     {
         readonly RectTransform root;
+        readonly Canvas previewSurface;
         readonly List<Text> labels=new List<Text>();
         readonly List<Rect> occupied=new List<Rect>();
         readonly Vector2 size=new Vector2(238,68);
         int used;
-        public CandyWaypointLayer(RectTransform root){this.root=root;}
+        public CandyWaypointLayer(RectTransform root) : this(root, null) { }
+
+        internal CandyWaypointLayer(RectTransform root, Canvas previewSurface)
+        {
+            this.root = root;
+            this.previewSurface = previewSurface;
+        }
         public void Begin(bool mystery,bool choices=false)
         {
             used=0;occupied.Clear();
@@ -26,7 +33,7 @@ namespace DeadlyJenga.Presentation
             if(!eye||used>=8)return false;
             var p=eye.WorldToViewportPoint(world);var delta=eye.transform.InverseTransformPoint(world);
             Vector2 projected;
-            var canvas=root.GetComponent<Canvas>();
+            var canvas=previewSurface ? previewSurface : root.GetComponent<Canvas>();
             if(p.z>0&&RectTransformUtility.ScreenPointToLocalPointInRectangle(root,eye.WorldToScreenPoint(world),canvas.renderMode==RenderMode.ScreenSpaceOverlay?null:eye,out var local))projected=local;
             else projected=new Vector2(delta.x>=0?580:-580,-105);
             var bounds=new Rect(-600,-145,1200,325);Rect placed=default;bool found=false;

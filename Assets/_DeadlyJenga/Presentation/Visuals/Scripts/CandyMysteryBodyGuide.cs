@@ -56,10 +56,10 @@ namespace DeadlyJenga.Presentation
             }
         }
 
-        public CandyMysteryBodyGuide(RectTransform root)
+        public CandyMysteryBodyGuide(RectTransform root, Canvas surface = null)
         {
             this.root = root;
-            canvas = root.GetComponent<Canvas>();
+            canvas = surface ? surface : root.GetComponent<Canvas>();
             card = Panel(root, "Body signal tracker", new Vector2(365, 84), new Vector2(0, -176), Ink);
             bezel = Panel(card.rectTransform, "Signal accent", new Vector2(4, 51), new Vector2(-169, 0), Evidence);
             var dial = Panel(card.rectTransform, "Bearing dial", new Vector2(46, 46), new Vector2(-139, 0), new Color32(54, 44, 76, 255));
