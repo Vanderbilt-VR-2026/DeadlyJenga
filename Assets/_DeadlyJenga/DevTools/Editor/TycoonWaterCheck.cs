@@ -22,19 +22,22 @@ namespace DeadlyJenga.DevTools.Editor
     {
         const string Key = "TycoonWaterCheck";
         static readonly Stack<IEnumerator> steps = new Stack<IEnumerator>();
+        enum CheckScope { Full, BreachTrace, NearbyBreach }
+
         static int failures;
-        static bool breachOnly;
+        static CheckScope scope;
         static double startAt;
         static string Output => Path.GetFullPath("Logs/TycoonWater");
 
         static TycoonWaterCheck() { EditorApplication.playModeStateChanged += PlayStateChanged; }
 
-        public static void Run() => Start(false);
-        public static void RunRiverBreach() => Start(true);
+        public static void Run() => Start(CheckScope.Full);
+        public static void RunRiverBreach() => Start(CheckScope.BreachTrace);
+        public static void RunNearbyRiverBreach() => Start(CheckScope.NearbyBreach);
 
-        static void Start(bool breachOnly)
+        static void Start(CheckScope requested)
         {
-            SessionState.SetBool(Key + "BreachOnly", breachOnly);
+            SessionState.SetInt(Key + "Scope", (int)requested);
             Directory.CreateDirectory(Output);
             File.WriteAllText(Path.Combine(Output, "report.txt"), "Tycoon water network check in Game.unity\n");
             SessionState.SetInt(Key + "Errors", 0);
@@ -78,8 +81,8 @@ namespace DeadlyJenga.DevTools.Editor
                 startAt = EditorApplication.timeSinceStartup + 1.5;
                 steps.Clear();
                 failures = 0;
-                breachOnly = SessionState.GetBool(Key + "BreachOnly", false);
-                SessionState.EraseBool(Key + "BreachOnly");
+                scope = (CheckScope)SessionState.GetInt(Key + "Scope", 0);
+                SessionState.EraseInt(Key + "Scope");
                 steps.Push(Steps());
                 EditorApplication.update += Advance;
             }
@@ -113,8 +116,8 @@ namespace DeadlyJenga.DevTools.Editor
             catch (Exception error) { Report("FAIL " + error); }
             EditorApplication.update -= Advance;
             int exit = SessionState.GetInt(Key + "Exit", 1), errors = SessionState.GetInt(Key + "Errors", 0);
-            var scope = breachOnly ? "Waterpark river breach" : "Tycoon water network";
-            Report(exit == 0 && errors == 0 ? $"PASS {scope}" : $"FAIL {scope}: exit={exit} errors={errors}");
+            var reportTitle = scope == CheckScope.Full ? "Tycoon water network" : "Waterpark river breach";
+            Report(exit == 0 && errors == 0 ? $"PASS {reportTitle}" : $"FAIL {reportTitle}: exit={exit} errors={errors}");
             int code = errors == 0 ? exit : 1;
             if (SessionState.GetString("DJWarm.id", "") != "")
             {
@@ -157,7 +160,7 @@ namespace DeadlyJenga.DevTools.Editor
             readonly Dictionary<CandyAudioCue, float> ranges = new Dictionary<CandyAudioCue, float>();
             readonly HashSet<CandySound> heard = new HashSet<CandySound>();
 
-            public CueProbe(CandyAudioEngine engine)
+            public CueProbe(CandyAudioEngine engine, bool keepBreachRange)
             {
                 foreach (var id in new[] { CandySound.WaterparkTipBell, CandySound.WaterparkLatch,
                     CandySound.WaterparkBreach, CandySound.WaterparkCut, CandySound.WaterparkWheelStop })
@@ -165,7 +168,9 @@ namespace DeadlyJenga.DevTools.Editor
                     if (!engine.TryGetCue(id, out var cue)) throw new InvalidOperationException("Missing cue " + id);
                     ranges[cue] = cue.maxDistance;
                 }
-                foreach (var cue in ranges.Keys) cue.maxDistance = 1000;
+                foreach (var cue in ranges.Keys)
+                    if (!keepBreachRange || cue.sound != CandySound.WaterparkBreach)
+                        cue.maxDistance = 1000;
                 CandyAudioEngine.SoundPlayed += Observe;
             }
 
@@ -250,6 +255,23 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
+        static void CheckNearbyBreach(CandyAudioEngine audio)
+        {
+            audio.TryGetCue(CandySound.WaterparkBreach, out var cue);
+            var voice = audio.GetComponentsInChildren<AudioSource>().FirstOrDefault(source =>
+                source.isPlaying && source.loop && source.spatialBlend > .5f &&
+                source.clip == cue.variants[0]);
+            var distance = voice && audio.Listener ? Vector3.Distance(voice.transform.position, audio.Listener.position) : -1;
+            if (!voice || distance < 0 || distance >= cue.maxDistance ||
+                !Mathf.Approximately(voice.maxDistance, cue.maxDistance) || voice.volume <= .001f)
+            {
+                Fail($"The nearby breach has no audible loop at its authored {cue.maxDistance:F1} m range. " +
+                    $"Listener distance was {distance:F2} m.");
+                return;
+            }
+            Report($"Nearby breach loop is playing at {distance:F2} m within its authored {cue.maxDistance:F1} m range; gain={voice.volume:F3}.");
+        }
+
         static IEnumerator Steps()
         {
             CastleGenerator world = null;
@@ -284,7 +306,7 @@ namespace DeadlyJenga.DevTools.Editor
                 throw new InvalidOperationException("Survivor does not fit inside the river trough");
             Report($"River floor at {stand.point.y - world.transform.position.y:F2} m; wading clearance ok.");
 
-            if (!breachOnly) yield return CaptureInitialViews(world);
+            if (scope == CheckScope.Full) yield return CaptureInitialViews(world);
 
             // Idle: nothing releases, nothing spills.
             var rest = bodies.Select(b => b.position).ToArray();
@@ -320,26 +342,37 @@ namespace DeadlyJenga.DevTools.Editor
             if (water.ActiveSpills != 0) throw new InvalidOperationException("Spill appeared while idle");
             Report($"Idle 8 s: all {bodies.Length} pieces pinned, peak drift {drift:F4} m, no spills.");
 
-            using var probe = new CueProbe(audio);
+            bool nearby = scope == CheckScope.NearbyBreach;
+            using var probe = new CueProbe(audio, nearby);
             yield return Wait(17);
             probe.Require(CandySound.WaterparkTipBell);
             probe.Require(CandySound.WaterparkLatch);
 
             // 1. Knock a front river panel out. Both cut ends keep flowing from the pump and spill.
+            int k = river.ToList().IndexOf(front);
+            int left = river[(k - 1 + river.Count) % river.Count], right = river[(k + 1) % river.Count];
+            if (nearby)
+            {
+                var neighbor = bodies[left].position;
+                if (!Physics.Raycast(neighbor + Vector3.up * 1.5f, Vector3.down, out var footing, 2,
+                    1 << Layers.Surface, QueryTriggerInteraction.Ignore))
+                    throw new InvalidOperationException("No survivor footing on the intact river panel beside the test cut.");
+                Services.Session.Player.Place(footing.point + Vector3.up * .03f, world.transform.rotation);
+                yield return Wait(.2f);
+            }
             Knock(world, bodies[front], -world.transform.forward * 9 + Vector3.up * 3);
             yield return WaitFor(bodies[front], () => !water.IsIntact(front), 6, "front river panel never left its place");
             water.Solve();
-            int k = river.ToList().IndexOf(front);
-            int left = river[(k - 1 + river.Count) % river.Count], right = river[(k + 1) % river.Count];
             Report($"River cut: neighbours fed={water.IsFed(left)},{water.IsFed(right)} intact={water.IsIntact(left)},{water.IsIntact(right)}; spills={water.ActiveSpills}");
             if (!water.IsFed(left) || !water.IsFed(right) || water.ActiveSpills < 2)
                 Fail("River cut did not spill from both ends");
-            if (breachOnly) yield return TraceRiverBreach(world, water, audio);
-            else yield return Wait(1.5f);
+            if (scope == CheckScope.Full) yield return Wait(1.5f);
+            else yield return TraceRiverBreach(world, water, audio);
             probe.Require(CandySound.WaterparkBreach);
             probe.Require(CandySound.WaterparkCut);
+            if (nearby) CheckNearbyBreach(audio);
             Capture(world, "04-River-cut-spilling", new Vector3(16, 12, -72), new Vector3(0, 3, -49));
-            if (breachOnly) yield break;
+            if (scope != CheckScope.Full) yield break;
 
             // 2. Break the green slide mid-run: everything after the cut dries, the panel before spills.
             var green = water.Lanes[2];
