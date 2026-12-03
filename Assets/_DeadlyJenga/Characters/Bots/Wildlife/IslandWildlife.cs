@@ -21,7 +21,7 @@ namespace DeadlyJenga.Wildlife
         public string Status { get;private set; }="Local wildlife preview. Wild animals wander; companions follow you.";
         public IWorldQuery World => world;
         public ISessionInfo Session => session;
-        internal float BodyScale => session is ILobbyControls ? (world != null && world.Radius >= 30 ? .65f : .35f) : 1f;
+        internal float BodyScale => session is ILobbyControls ? (world != null && world.Radius >= 30 ? .91f : .35f) : 1f;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Register()
         {
@@ -44,7 +44,7 @@ namespace DeadlyJenga.Wildlife
             Vector3 point = default;
             if (!tame && animals.Count == 0) Physics.SyncTransforms();
             bool found = !tame && TryWildSpawn(id, origin, clearance, out point);
-            if (!found) found = TryNearbySpawn(player.transform, clearance, !tame, out point);
+            if (!found && (tame || !MarinaBeach)) found = TryNearbySpawn(player.transform, clearance, !tame, out point);
             if (!found)
             {
                 Status = tame ? "No nearby supported ground. Stand on a wider platform or the island."
@@ -70,8 +70,7 @@ namespace DeadlyJenga.Wildlife
         {
             point = default;
             if (world == null) return false;
-            if (session is ILobbyControls && world.Radius >= 30 && TryMarinaBeach(id,clearance,out point))
-                return true;
+            if (MarinaBeach) return TryMarinaBeach(id,clearance,out point);
 
             var bounds = world.PlayableBounds;
             float radiusX = Mathf.Min(bounds.extents.x, world.Radius);
@@ -126,13 +125,40 @@ namespace DeadlyJenga.Wildlife
         // Landward of the surf, with breaks for the course and pavilion ramps.
         static readonly Vector2[] BeachHomes = { new(-23,6),new(-22,12),new(-21,15),new(-19,17),
             new(-16,18),new(-25,4),new(-24,11),new(-14,16),new(-9,15),new(-6,18),new(-4,21),new(-2,15) };
+        internal bool MarinaBeach => session is ILobbyControls && world!=null && world.Radius>=30;
+        // Centreline of the sand ribbon. Successive short legs follow the curved shore.
+        static readonly Vector2[] SandRoute={new(-22,1.8f),new(-23,5),new(-24,9),new(-23,13.4f),new(-21,16.8f),
+            new(-17,18.6f),new(-13,17.2f),new(-9,15.5f),new(-6,18.2f),new(-2,19),new(3,16.2f),
+            new(7.5f,15),new(12,15.7f),new(17,14.5f),new(18.7f,10),new(18.5f,6.3f)};
+        int NearestBeachPoint(Vector3 worldPoint)
+        {
+            Vector3 local=transform.InverseTransformPoint(worldPoint);
+            Vector2 p=new Vector2(local.x,local.z); int best=0;
+            for(int i=1;i<SandRoute.Length;i++) if((p-SandRoute[i]).sqrMagnitude<(p-SandRoute[best]).sqrMagnitude) best=i;
+            return best;
+        }
+        internal bool BeachFloor(Vector3 sample,out Vector3 floor)
+        {
+            var local=transform.InverseTransformPoint(sample);
+            return TryGround(sample,transform.position.y+2.7f,3.4f,out floor) && IsDry(floor) &&
+                floor.y<transform.position.y+1.26f && (new Vector2(local.x,local.z)-SandRoute[NearestBeachPoint(sample)]).sqrMagnitude<19;
+        }
+        internal Vector3 BeachGoal(Vector3 current,ref int direction,float variation)
+        {
+            int nearest=NearestBeachPoint(current);
+            if(nearest==0)direction=1; else if(nearest==SandRoute.Length-1)direction=-1;
+            var next=SandRoute[nearest+direction];
+            var lateral=Vector2.Perpendicular((next-SandRoute[nearest]).normalized)*(variation-.5f)*1.8f;
+            return transform.TransformPoint(new Vector3(next.x+lateral.x,0,next.y+lateral.y));
+        }
         bool TryMarinaBeach(string id,(float radius,float lower,float upper) clearance,out Vector3 point)
         {
             var home=BeachHomes[System.Array.IndexOf(species,id)];
-            for (int i=0;i<16;i++)
+            for (int i=0;i<48;i++)
             {
+                if(i>=16) home=SandRoute[(i+System.Array.IndexOf(species,id))%SandRoute.Length];
                 float angle=i*2.39996f;
-                var at=transform.TransformPoint(new Vector3(home.x+Mathf.Cos(angle)*i*.13f,3,home.y+Mathf.Sin(angle)*i*.13f));
+                var at=transform.TransformPoint(new Vector3(home.x+Mathf.Cos(angle)*(i%16)*.13f,3,home.y+Mathf.Sin(angle)*(i%16)*.13f));
                 if (TryGround(at,at.y,3.1f,out point) && IsDry(point) && point.y<transform.position.y+1.25f &&
                     HasClearance(point,clearance)) return true;
             }

@@ -117,7 +117,6 @@ namespace DeadlyJenga.CandyArt.Marina
                 mesh.Beam(point - Vector3.up * 1.65f, point + Vector3.up * .32f, .12f, F.DarkWood);
                 mesh.Disk(point + Vector3.up * .28f, .15f, .065f, F.Brass, false, 14);
             }
-            DirectionBoard(new Vector3(-22.7f, 1.24f, -24.2f), Quaternion.Euler(0, 180, 0), 2.8f);
         }
 
         // Kept only as named spots (the review camera and the lobby checks use them).
@@ -486,7 +485,7 @@ namespace DeadlyJenga.CandyArt.Marina
         {
             const float floor = 1.285f;
             BuildTrainingCourse();
-            foreach (var p in new[] { new Vector3(-18.6f, floor, 3.0f), new Vector3(-11.6f, floor, 3.0f), new Vector3(-17.8f, floor, 13.6f) })
+            foreach (var p in new[] { new Vector3(-18.6f, floor, 3.0f), new Vector3(-11.6f, floor, 3.0f) })
                 Pot(p, .5f, .85f, (int)(p.x * 7 + p.z));
         }
 

@@ -228,7 +228,7 @@ namespace DeadlyJenga.CandyArt.Marina
             mesh.Flush(visual,transform.TransformPoint(Vector3.up*OceanLevel).y);
             if(controls!=null)controls.SetFloor(mesh.CollisionMesh,visual);
             BlenderArtPass();
-            Environment(environment);PaintedHorizon();Water(environment);CruiseShips();Signs();BuildProjectorBeam();
+            Environment(environment);PaintedHorizon();BuildOuterIslands();Water(environment);CruiseShips();Signs();BuildProjectorBeam();
             Mark("Arrival",Arrival);Mark("Wardrobe",Wardrobe);Mark("Play screen",PlayScreen);
             Mark("Play interaction",new Vector3(0,1.285f,3.4f));Mark("Lounge",new Vector3(13,1.28f,5));
             Mark("Beacon Walk", Vector3.Lerp(BeaconWalkStart, BeaconWalkEnd, .5f));
@@ -417,8 +417,7 @@ namespace DeadlyJenga.CandyArt.Marina
             }
             Island(120,345,160,6,227,.3f);     // Lagoon hotel and cabanas
             Island(291,530,204,251,575,.4f);    // Distant hillside villas
-            Island(217,228,122,595,984,2.2f);   // Bonbon resort across the dock
-            var mesh=new Mesh{name="Three illustrated resort islands"};
+            var mesh=new Mesh{name="Two illustrated resort islands"};
             mesh.SetVertices(vertices); mesh.SetUVs(0,uvs); mesh.SetTriangles(triangles,0);
             mesh.RecalculateNormals(); mesh.RecalculateBounds(); extraMeshes.Add(mesh);
             paintedResorts=WaterSurface("Painted candy resort islands",Vector3.zero,mesh,material);
@@ -513,13 +512,9 @@ namespace DeadlyJenga.CandyArt.Marina
 
         void Signs()
         {
-            var cream = new Color(.95f, .88f, .69f);
-            Sign("BOAT DOCK", new Vector3(-22.7f, 2.69f, -24.115f), .047f, cream, new Vector3(0, 180, 0));
-            Sign("SOLO  /  E OR GRIP", new Vector3(-22.7f, 2.46f, -24.115f), .024f, cream, new Vector3(0, 180, 0));
 
             Sign("SHOWTIME PLAZA", OnPlaza(-114, 4.7f, PlazaTop - PlazaCenter.y + .018f), .05f,
                 new Color(.23f, .16f, .10f), new Vector3(90, 66, 0));
-            Sign("MAYHEM MARINA", new Vector3(-10, 1.352f, -10.1f), .06f, new Color(.23f, .16f, .10f), new Vector3(90, 0, 0));
         }
         TextMesh Sign(string text,Vector3 position,float size,Color color,Vector3? rotation=null)
         {

@@ -14,6 +14,7 @@ namespace DeadlyJenga.Wildlife
         float nextThink,nextStep,nextPose,vertical,phase,travel,stuckAt;
         Vector3 lastPosition;
         uint random;
+        int beachDirection;
         float sizeScale=1,visualBaseY;
         float stridePhase,visualMotion,lastPoseAt;
         public string Species {get;private set;}
@@ -28,7 +29,7 @@ namespace DeadlyJenga.Wildlife
         {
             sizeScale=owner.BodyScale;
             population=owner;Species=species;random=(uint)(seed*7919+1);phase=Next()*20;
-            home=goal=lastPosition=transform.position;
+            home=goal=lastPosition=transform.position; beachDirection=seed%2==0?1:-1;
             var child=new GameObject("Visual");visual=child.transform;visual.SetParent(transform,false);
             model=child.AddComponent<IslandAnimalModel>();model.Build(species);visual.localScale=Vector3.one*sizeScale;
             if(sizeScale<1)
@@ -94,6 +95,21 @@ namespace DeadlyJenga.Wildlife
                 return;
             }
             if((goal-transform.position).sqrMagnitude>.7f*sizeScale*sizeScale&&Time.unscaledTime-stuckAt<3)return;
+            if(population.MarinaBeach)
+            {
+                if(travel<.12f && (goal-transform.position).sqrMagnitude>1) beachDirection=-beachDirection;
+                var candidate=population.BeachGoal(transform.position,ref beachDirection,Next());
+                for(int i=0;i<8;i++)
+                {
+                    var offset=Quaternion.Euler(0,(i%2==0?1:-1)*i*14,0)*(candidate-transform.position);
+                    var sample=transform.position+Vector3.ClampMagnitude(offset,3.4f);
+                    if(!population.BeachFloor(sample,out var p)) continue;
+                    var delta=Vector3.ProjectOnPlane(p-transform.position,Vector3.up);
+                    if(delta.sqrMagnitude<.09f || Physics.SphereCast(transform.position+Vector3.up*.60f,controller.radius,delta.normalized,out _,delta.magnitude,IslandWildlife.GroundMask,QueryTriggerInteraction.Ignore))continue;
+                    goal=p; stuckAt=Time.unscaledTime;return;
+                }
+                goal=transform.position;beachDirection=-beachDirection;return;
+            }
             if(Next()<.25f){goal=transform.position;return;}
             for(int i=0;i<6;i++)
             {
@@ -117,7 +133,7 @@ namespace DeadlyJenga.Wildlife
                 direction.Normalize();
                 var probe=transform.position+direction*(controller.radius+.30f);
                 // Stop at unsupported edges instead of walking off platforms or teleporting.
-                if(!population.TryGround(probe,transform.position.y+.8f,1.6f,out _)){go=false;goal=transform.position;nextThink=now+.4f;}
+                if(!Tame && population.MarinaBeach && !population.BeachFloor(probe,out _) || !population.TryGround(probe,transform.position.y+.8f,1.6f,out _)){go=false;goal=transform.position;nextThink=now+.4f;}
                 else transform.rotation=Quaternion.RotateTowards(transform.rotation,Quaternion.LookRotation(direction),dt*170);
             }
             float speed=Speed*(Tame?1.25f:1);

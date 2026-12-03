@@ -277,6 +277,17 @@ namespace DeadlyJenga.CandyPlayers
             var spec = EquipmentSpecifications.Get(kind);
             if (spec.reloadSeconds <= 0 || spec.melee && !state.shotgun) return;
             float phase = 1 - Mathf.Clamp01(state.reloadRemaining / spec.reloadSeconds);
+            if (waterPistol && kind == EquipmentKind.CompactSidearm)
+            {
+                bool left = !state.leftHanded;
+                var support = left ? frame.left : frame.right;
+                var target = waterPistol.SupportHandGrip;
+                float weight = waterPistol.SupportHandWeight;
+                support.position = Vector3.Lerp(support.position, target.position, weight);
+                support.rotation = Quaternion.Slerp(support.rotation, target.rotation * Quaternion.Euler(15, left ? -30 : 30, left ? -80 : 80), weight);
+                if (left) frame.left = support; else frame.right = support;
+                return;
+            }
             bool secondary = kind == EquipmentKind.DualUzi && phase >= .49f;
             var assembly = secondary ? pairedFeed : feed;
             bool energy = kind == EquipmentKind.WristLaser || kind == EquipmentKind.LaserAxe;
@@ -623,8 +634,14 @@ namespace DeadlyJenga.CandyPlayers
             {
                 var crystal = assembly.parent.Find(names[i + 2]);
                 // The cell energizes each socket as it seats. Grow from the crystal's base.
-                float growth = reloading ? Ease(.62f + i * .047f, .77f + i * .047f, phase) : 1;
-                bool visible = reloading ? growth > .001f : i < lit;
+                float growth = i < lit ? 1f : 0f;
+                if (reloading)
+                {
+                    float outgoing = growth * (1 - Ease(.06f, .38f, phase));
+                    float incoming = Ease(.62f + i * .047f, .77f + i * .047f, phase);
+                    growth = Mathf.Max(outgoing, incoming);
+                }
+                bool visible = growth > .001f;
                 crystal.gameObject.SetActive(visible);
                 crystal.localScale = Vector3.one;
                 crystal.localPosition = Vector3.zero;

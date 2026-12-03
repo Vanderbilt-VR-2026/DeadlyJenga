@@ -6,7 +6,7 @@ using F = DeadlyJenga.CandyArt.Marina.MarinaFinish;
 namespace DeadlyJenga.CandyArt.Marina
 {
     // Three storybook resort cruise ships sailing past the Marina.
-    // Each crossing picks a new lane and direction across the open southern sea, far from the island.
+    // The ships follow separated offshore lanes tangent to the island.
     // Pure scenery: no colliders, no gameplay. They hide whenever the Marina ocean is hidden.
     public sealed class MarinaCruiseShips : MonoBehaviour
     {
@@ -15,8 +15,8 @@ namespace DeadlyJenga.CandyArt.Marina
         sealed class Ship
         {
             public Transform root;
-            public Vector3 laneStart, laneEnd;
-            public float speed, travelled, length, bobSeed, wait;
+            public float bearing, radius, winding;
+            public float speed, length, bobSeed;
         }
 
         // Finish slot -> paint, per design. Unlisted finishes keep the shared Marina material.
@@ -60,12 +60,12 @@ namespace DeadlyJenga.CandyArt.Marina
         // Raise the model so more hull shows; the boot stripe then sits at the waterline.
         const float FreeboardLift = 1.5f;
         // Lanes stay this far from the island centre and only cross the southern half of the sea.
-        const float LaneClearance = 230, LaneRadius = 640;
+        const float InnerRoute = 250, RouteSpacing = 80;
 
         readonly List<Ship> ships = new();
         readonly List<MarinaMesh> meshes = new();
         readonly List<Material> liveryMaterials = new();
-        readonly System.Random random = new(4117);
+
         Material partyMaterial;
         readonly List<Mesh> partyMeshes = new();
         Transform ocean;
@@ -81,7 +81,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 partyMaterial = new Material(shader) { name = "Marina party decks", mainTexture = atlas };
             AddShip("Cruise ship · Coral Dream", Design.Resort, 150, 3.8f, .3f);
             AddShip("Cruise ship · Splash Coaster", Design.Waterpark, 130, 4.4f, .65f);
-            AddShip("Cruise ship · Royal Sovereign", Design.Regal, 185, 3.0f, .1f);
+            AddShip("Cruise ship · Royal Sovereign", Design.Regal, 185, 3.0f, .98f);
         }
 
         void AddShip(string name, Design design, float length, float speed, float startFraction)
@@ -113,8 +113,9 @@ namespace DeadlyJenga.CandyArt.Marina
             }
             if (partyMaterial) AddPartyDeck(root, design, s);
             var ship = new Ship { root = root, speed = speed, length = length, bobSeed = length };
-            PickLane(ship);
-            ship.travelled = Vector3.Distance(ship.laneStart, ship.laneEnd) * startFraction;
+            ship.radius=InnerRoute+ships.Count*RouteSpacing;
+            ship.bearing=startFraction*Mathf.PI*2;
+            ship.winding=ships.Count==1?-1:1;
             ships.Add(ship);
         }
 
@@ -163,21 +164,6 @@ namespace DeadlyJenga.CandyArt.Marina
         }
 
         // A straight chord across a big circle, always south of the island and never closer than LaneClearance.
-        void PickLane(Ship ship)
-        {
-            float side = Mathf.Lerp(-70, 70, (float)random.NextDouble()) * Mathf.Deg2Rad;
-            var normal = new Vector3(Mathf.Sin(side), 0, -Mathf.Cos(side));
-            float offset = Mathf.Lerp(LaneClearance, LaneRadius - 120, (float)random.NextDouble());
-            float half = Mathf.Sqrt(LaneRadius * LaneRadius - offset * offset);
-            var along = new Vector3(-normal.z, 0, normal.x) * (random.Next(2) == 0 ? 1 : -1);
-            // Keep ships apart: nudge this lane outward if another ship already uses a similar offset.
-            foreach (var other in ships)
-                if (other != ship && Mathf.Abs(Vector3.Dot(other.laneStart, normal) - offset) < 40) offset = Mathf.Min(LaneRadius - 60, offset + 60);
-            ship.laneStart = normal * offset - along * half;
-            ship.laneEnd = normal * offset + along * half;
-            ship.travelled = 0;
-        }
-
         // Shared hull: rounded bow and stern, boot stripe, trim, stacked decks with windows and balconies.
         static void BuildHull(MarinaMesh m, float s, Design design)
         {
@@ -323,11 +309,10 @@ namespace DeadlyJenga.CandyArt.Marina
             {
                 if (ship.root.gameObject.activeSelf != visible) ship.root.gameObject.SetActive(visible);
                 if (!visible) continue;
-                float lane = Vector3.Distance(ship.laneStart, ship.laneEnd);
-                ship.travelled += ship.speed * Time.deltaTime;
-                if (ship.travelled >= lane) { PickLane(ship); lane = Vector3.Distance(ship.laneStart, ship.laneEnd); }
-                var direction = (ship.laneEnd - ship.laneStart) / lane;
-                var position = ship.laneStart + direction * ship.travelled;
+                ship.bearing=Mathf.Repeat(ship.bearing+ship.winding*ship.speed*Time.deltaTime/ship.radius,Mathf.PI*2);
+                float x=Mathf.Cos(ship.bearing), z=Mathf.Sin(ship.bearing);
+                var position=new Vector3(x*ship.radius,0,z*ship.radius);
+                var direction=new Vector3(-z,0,x)*ship.winding;
                 float t = Time.time * .35f + ship.bobSeed;
                 position.y = waterY + FreeboardLift * ship.length / 100f + Mathf.Sin(t) * .12f;
                 ship.root.localPosition = position;

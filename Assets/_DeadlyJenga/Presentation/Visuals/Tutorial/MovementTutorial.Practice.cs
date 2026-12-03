@@ -17,10 +17,16 @@ namespace DeadlyJenga.CastlePrototype
         int lastHits;
         int edges;
         float previousAngle, arc, outsideSince, stageSince;
-        Texture2D orbitArt;
+        Texture2D orbitArt, dismountArt;
+        bool showDismount;
         void ResetLap() { gripping=fullLap=false; arc=0; edges=0; }
         void AnimateOrbit()
         {
+            bool onTop = crates[2] && Session?.Player != null &&
+                crates[2].InverseTransformPoint(Session.Player.transform.position).y >= .49f && !gripping;
+            if (onTop != showDismount) { showDismount = onTop; shownAt = Time.unscaledTime; }
+            clip.texture = onTop ? (dismountArt ??= Resources.Load<Texture2D>("MarinaControlArt/Dismount")) :
+                (orbitArt ??= Resources.Load<Texture2D>("MarinaControlArt/CornerOrbit"));
             int frame=(int)((Time.unscaledTime-shownAt)*16)%64;
             clip.uvRect=new Rect(frame%8/8f,(7-frame/8)/8f,.125f,.125f);
         }

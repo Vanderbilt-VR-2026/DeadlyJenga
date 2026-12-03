@@ -93,7 +93,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(SessionState.GetBool(Key+"Performers",false)) expected=4;
                 if(SessionState.GetBool(Key+"Resort",false)) expected=SessionState.GetBool(Key+"Performers",false) ? 22 : 6;
                 if(SessionState.GetBool(Key+"ExportPhysical",false)) expected=0;
-                if(SessionState.GetBool(Key+"Islands",false)) expected=3;
+                if(SessionState.GetBool(Key+"Islands",false)) expected=7;
                 if(SessionState.GetBool(Key+"PhysicalReview",false)) expected=14;
                 if(SessionState.GetBool(Key+"XrTour",false)) { expected=14; TourPreferences(false); }
                 if(SessionState.GetBool(Key+"Practice",false)) expected=0;
@@ -142,10 +142,12 @@ namespace DeadlyJenga.DevTools.Editor
             lobby.SetMenu(false);
             if(SessionState.GetBool(Key+"Islands",false))
             {
+                var bake = BakeWeaponLessons();
+                while (bake.MoveNext()) yield return bake.Current;
                 var cards=marina.GetComponentsInChildren<MeshFilter>().FirstOrDefault(f=>f.name=="Painted candy resort islands");
-                Check(cards && cards.sharedMesh.vertexCount==12 && cards.GetComponent<Renderer>().sharedMaterial.GetTexture("_CoastHorizon"),"Three resort paintings share a single textured mesh");
+                Check(cards && cards.sharedMesh.vertexCount==8 && cards.GetComponent<Renderer>().sharedMaterial.GetTexture("_CoastHorizon"),"Two resort paintings share a single textured mesh");
                 Check(!marina.GetComponentsInChildren<MeshFilter>().Any(f=>f.name=="Candy island settlements"),"Old Marina settlement geometry removed");
-                foreach(var shot in new[]{(120,"lagoon-hotel"),(291,"hill-villas"),(217,"bonbon-resort")})
+                foreach(var shot in new[]{(120,"lagoon-hotel"),(291,"hill-villas"),(166,"longback-ridge"),(274,"needle-stack"),(335,"split-saddle"),(35,"shell-cay"),(109,"pelican-keys")})
                 {
                     var direction=Quaternion.Euler(0,shot.Item1,0)*Vector3.forward;
                     var eye=marina.transform.TransformPoint(direction*26+Vector3.up*2.4f);
