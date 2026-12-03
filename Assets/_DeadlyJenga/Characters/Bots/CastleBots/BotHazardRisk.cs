@@ -14,7 +14,14 @@ namespace DeadlyJenga.CastleBots
         }
         static readonly Dictionary<Vector3Int,HazardCell> cells=new();
         static readonly List<ExposureRegion> fires=new();
-        static readonly List<Bounds> overflowFireBounds=new();
+        struct FireGroup
+        {
+            public Bounds bounds;
+            public int head;
+            public float highestRisk;
+        }
+        static readonly List<FireGroup> fireGroups=new();
+        static readonly List<(int fire,int next)> fireLinks=new();
         static readonly List<DisasterFrame> tornadoes=new List<DisasterFrame>();
         static readonly List<WaveExposure> waves=new List<WaveExposure>();
         readonly struct WaveExposure
@@ -129,7 +136,7 @@ namespace DeadlyJenga.CastleBots
         static int sampleVersion;
         static Vector3Int Cell(Vector3 p)=>new Vector3Int(Mathf.FloorToInt(p.x/CellSize),Mathf.FloorToInt(p.y/CellSize),Mathf.FloorToInt(p.z/CellSize));
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        public static void Reset(){refreshAt=-1;sampledWorld=null;sampleVersion++;cells.Clear();fires.Clear();overflowFireBounds.Clear();tornadoes.Clear();waves.Clear();largeRegions.Clear();breaths.Clear();}
+        public static void Reset(){refreshAt=-1;sampledWorld=null;sampleVersion++;cells.Clear();fires.Clear();fireGroups.Clear();fireLinks.Clear();tornadoes.Clear();waves.Clear();largeRegions.Clear();breaths.Clear();}
         static void Add(Bounds bounds,float cost,bool burning,(Vector3Int min,Vector3Int max)? playableCells)
         {
             var min=Cell(bounds.min);var max=Cell(bounds.max);
@@ -155,18 +162,22 @@ namespace DeadlyJenga.CastleBots
                 else if(burning && cell.thirdFire==0)cell.thirdFire=fireIndex;
                 else if(burning)
                 {
-                    // Preserve clear space above, below and beside crowded fires with one extra bounds test.
+                    FireGroup group;
                     if(cell.overflowFire==0)
                     {
-                        overflowFireBounds.Add(bounds);
-                        cell.overflowFire=overflowFireBounds.Count;
+                        group=new FireGroup{bounds=bounds};
+                        fireGroups.Add(group);
+                        cell.overflowFire=fireGroups.Count;
                     }
                     else
                     {
-                        var combined=overflowFireBounds[cell.overflowFire-1];
-                        combined.Encapsulate(bounds);
-                        overflowFireBounds[cell.overflowFire-1]=combined;
+                        group=fireGroups[cell.overflowFire-1];
+                        group.bounds.Encapsulate(bounds);
                     }
+                    fireLinks.Add((fireIndex,group.head));
+                    group.head=fireLinks.Count;
+                    group.highestRisk=Mathf.Max(group.highestRisk,cost+.5f*Mathf.Min(bounds.extents.x,bounds.extents.z));
+                    fireGroups[cell.overflowFire-1]=group;
                 }
                 else cell.cost=Mathf.Max(cell.cost,cost);
                 cells[key]=cell;
@@ -181,7 +192,7 @@ namespace DeadlyJenga.CastleBots
             sampledRevision = revision;
             refreshAt = Time.time + .5f;
             sampleVersion++;
-            cells.Clear();fires.Clear();overflowFireBounds.Clear(); tornadoes.Clear(); waves.Clear(); largeRegions.Clear(); breaths.Clear();
+            cells.Clear();fires.Clear();fireGroups.Clear();fireLinks.Clear(); tornadoes.Clear(); waves.Clear(); largeRegions.Clear(); breaths.Clear();
             (Vector3Int min,Vector3Int max)? playableCells=null;
             void IndexRegion(Bounds bounds,float cost,bool burning)
             {
@@ -290,9 +301,17 @@ namespace DeadlyJenga.CastleBots
                 if(cell.thirdFire>0)risk=Mathf.Max(risk,FireCost(cell.thirdFire,point,ray,rayLength,includeFireDepth));
                 if(cell.overflowFire>0)
                 {
-                    var bounds=overflowFireBounds[cell.overflowFire-1];
-                    if(bounds.Contains(point) || rayLength>0 && bounds.IntersectRay(ray,out var hit) && hit<=rayLength)
-                        risk=Mathf.Max(risk,8);
+                    var group=fireGroups[cell.overflowFire-1];
+                    float upperBound=includeFireDepth ? group.highestRisk : 8;
+                    // The group bounds reject distant queries; only individual blocks can burn a clear gap.
+                    if(risk<upperBound && (group.bounds.Contains(point) ||
+                        rayLength>0 && group.bounds.IntersectRay(ray,out float hit) && hit<=rayLength))
+                        for(int link=group.head;link!=0 && risk<upperBound;)
+                        {
+                            var entry=fireLinks[link-1];
+                            risk=Mathf.Max(risk,FireCost(entry.fire,point,ray,rayLength,includeFireDepth));
+                            link=entry.next;
+                        }
                 }
                 touchesFire=risk>0;
                 risk=Mathf.Max(risk,cell.cost);

@@ -75,6 +75,14 @@ namespace DeadlyJenga.CastlePrototype.Editor
                     BotHazardRisk.CorridorCost(side,side+Vector3.forward)==0 &&
                     BotHazardRisk.CorridorCost(side,side-Vector3.forward*3)>=8,
                     "Seven burning blocks in one cell preserve side and overhead clearance and reject a crossing");
+                for(int i=0;i<clustered.Length;i++)
+                    world.blocks[clustered[i]].position=new Vector3(i<4?8.5f:11.4f,2,9+i%2);
+                Physics.SyncTransforms();BotHazardRisk.Reset();
+                var gap=new Vector3(10,2,9.5f);
+                Check(BotHazardRisk.Cost(gap)==0 && BotHazardRisk.CorridorCost(gap,gap+Vector3.forward)==0 &&
+                    BotHazardRisk.Cost(new Vector3(11.4f,2,9.7f))>=8 &&
+                    BotHazardRisk.CorridorCost(gap,new Vector3(11.4f,2,9.7f))>=8,
+                    "Disjoint crowded fires leave an actual escape lane between burning blocks");
                 state.frame.blocks=new[]{0};BotHazardRisk.Reset();
                 Check(BotHazardRisk.Cost(new Vector3(8.5f,2,8.8f))==0,
                     "A refreshed fire index releases old overlapping bounds");
