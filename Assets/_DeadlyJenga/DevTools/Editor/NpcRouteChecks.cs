@@ -36,6 +36,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             public string id, mapId, evidence, mapRelativeTo, modeId;
             public bool directClimb, isolateTravel, seedAtSpawn, directedDrop, retainOrdinarySpawn, verifyPowerupGrip;
+            public bool powerupCollarJump;
             public bool flagCarrier = false;
             public int seed;
             public Waypoint start;
@@ -60,14 +61,61 @@ namespace DeadlyJenga.DevTools.Editor
         sealed class DirectClimbInput : ICastleSurvivorDriver
         {
             public Waypoint Target;
+            public bool CollarJump;
+            bool launched, tappedVault, observedGrip, observedVault;
 
             public CastleBotCommand ReadCommand(CastleSurvivor motor, float dt)
             {
                 if (Target == null || OnSupport(bot, Target)) return default;
+                if (CollarJump) return ReadCollarJump(motor);
                 var delta = Target.feet - motor.transform.position;
                 Vector3 direction = Vector3.ProjectOnPlane(delta, Vector3.up).normalized;
                 bool climbing = motor.Climbing || delta.y > .2f;
                 return new CastleBotCommand { look = direction, move = direction, climbHeld = climbing };
+            }
+
+            CastleBotCommand ReadCollarJump(CastleSurvivor motor)
+            {
+                Vector3 inward = Vector3.forward;
+                if (!launched)
+                {
+                    if (!motor.Grounded) return default;
+                    launched = true;
+                    Log(FormattableString.Invariant($"COLLAR INPUT {current.id} jump feet={motor.transform.position:F3} height={motor.EffectiveJumpHeight:F3}"));
+                    return new CastleBotCommand { look = inward, move = -inward, jump = true };
+                }
+
+                if (motor.Vaulting)
+                {
+                    if (!observedVault)
+                    {
+                        observedVault = true;
+                        Log(FormattableString.Invariant($"COLLAR INPUT {current.id} vault feet={motor.transform.position:F3}"));
+                    }
+                    return default;
+                }
+
+                if (motor.Climbing)
+                {
+                    if (!observedGrip)
+                    {
+                        observedGrip = true;
+                        Log(FormattableString.Invariant($"COLLAR INPUT {current.id} grip feet={motor.transform.position:F3}"));
+                    }
+                    return new CastleBotCommand { look = inward, move = inward, climbHeld = true };
+                }
+
+                float outside = Target.resolvedSupport.bounds.min.z - motor.Capsule.radius - .06f;
+                if (motor.transform.position.z > outside)
+                    return new CastleBotCommand { look = inward, move = -inward };
+
+                bool vault = !tappedVault && Target.feet.y - motor.transform.position.y <= motor.vaultMaxRise;
+                if (vault)
+                {
+                    tappedVault = true;
+                    Log(FormattableString.Invariant($"COLLAR INPUT {current.id} vault tap feet={motor.transform.position:F3}"));
+                }
+                return new CastleBotCommand { look = inward, climbHeld = true, jump = vault };
             }
         }
         static int legIndex, lastFrame, initialRespawns;
@@ -375,6 +423,20 @@ namespace DeadlyJenga.DevTools.Editor
             }).ToArray() }));
         }
 
+        public static void RunPowerupCollarTransferBatch()
+        {
+            RequireIdleBatch();
+            RunPlan(JsonUtility.ToJson(new Plan { routes = new[] { false, true }.Select(direct => new Route
+            {
+                id = direct ? "powerup-collar-transfer-normal-input" : "powerup-collar-transfer-ordinary-bot",
+                mapId = "mode-powerup-test", seed = 20261202, seedAtSpawn = true,
+                powerupCollarJump = true, directClimb = direct,
+                start = PowerupPoint("first collar south launch edge", "Tower ledge 1", 0, 3.175f, -3.22f),
+                legs = new[] { PowerupPoint("second collar south landing", "Tower ledge 2", 0, 6.175f, -3.24f) },
+                evidence = "Separated collar tops and outside capsule strip are checked against authored geometry. The mechanical control uses one normal jump and an ordinary grip or vault input."
+            }).ToArray() }));
+        }
+
         static Waypoint PowerupPoint(string region, string support, float x, float y, float z) => new Waypoint
         {
             region = region, supportAncestorPrefix = support, feet = new Vector3(x, y, z),
@@ -581,7 +643,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if (current.directClimb)
             {
-                directInput = new DirectClimbInput();
+                directInput = new DirectClimbInput { CollarJump = current.powerupCollarJump };
                 bot.Motor.InputDriver = directInput;
             }
             bot.diagnostics = true;
@@ -634,6 +696,35 @@ namespace DeadlyJenga.DevTools.Editor
                 waypoint.supportPathSuffix = HierarchyPath(hit.collider.transform);
             }
             if (current.verifyPowerupGrip) ValidatePowerupGrip();
+            if (current.powerupCollarJump) ValidatePowerupCollars();
+        }
+
+        static void ValidatePowerupCollars()
+        {
+            var motor = bot.Motor;
+            var start = current.start.feet;
+            var target = current.legs[0];
+            var upper = target.resolvedSupport;
+            float predictedApex = start.y + motor.EffectiveJumpHeight;
+            float highestGripProbe = predictedApex + motor.StandingHeight * 1.08f;
+            float vaultRise = target.feet.y - predictedApex;
+            float outside = upper.bounds.min.z - motor.Capsule.radius - .06f;
+            float faceY = upper.bounds.min.y + .07f;
+            var rayOrigin = new Vector3(target.feet.x, faceY, outside);
+            if (highestGripProbe < faceY || vaultRise > motor.vaultMaxRise ||
+                !Physics.Raycast(rayOrigin, Vector3.forward, out var lip, motor.vaultReach,
+                    TraversalCollision.Mask, QueryTriggerInteraction.Ignore) || lip.collider != upper)
+                throw new InvalidOperationException("The independent outer-lip geometry is outside normal jump and vault bounds.");
+
+            float radius = motor.Capsule.radius * .96f;
+            var pathBottom = new Vector3(start.x, start.y + radius + .055f, outside);
+            var pathTop = new Vector3(start.x, target.feet.y + motor.StandingHeight - radius, outside);
+            if (Physics.CheckCapsule(pathBottom, pathTop, radius, TraversalCollision.Mask, QueryTriggerInteraction.Ignore))
+                throw new InvalidOperationException("The outer capsule strip is physically obstructed.");
+
+            bool grippable = Climbables.TryGet(upper, out var owner) && owner.CanClimb && owner.Grip > 0 &&
+                MatchRuntime.Current.CanClimb(bot.gameObject, owner);
+            Log(FormattableString.Invariant($"COLLAR GEOMETRY {current.id} apex={predictedApex:F3} highGrip={highestGripProbe:F3} lip={lip.point:F3} grippable={grippable} vaultRise={vaultRise:F3}/{motor.vaultMaxRise:F3} clearOutsideZ={outside:F3}"));
         }
 
         static void ValidatePowerupGrip()
