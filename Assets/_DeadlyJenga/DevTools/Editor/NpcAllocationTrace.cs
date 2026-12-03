@@ -14,6 +14,87 @@ namespace DeadlyJenga.DevTools.Editor
 {
     internal sealed class NpcAllocationTrace : IDeathFrameTrace
     {
+        const string CandyStartupKey = "NpcCandyStartup";
+        const string CandyWarmupMarker = "DJ.Death.CandyPieces.Warmup";
+        const string CandyUpdateMarker = "DeadlyJenga.Presentation.dll!DeadlyJenga.CastlePrototype::EliminationEffects.Update() [Invoke]";
+        static int nextCandyFrame, firstCandyFrame;
+
+        public static void RunCandyStartupCombatParityBatch()
+        {
+            NpcFixtureEvidence.Begin(CandyStartupKey, "NpcCandyStartup");
+            SessionState.SetBool(CandyStartupKey + ".previous", ProfilerDriver.enabled);
+            SessionState.SetBool(CandyStartupKey + ".active", true);
+            try { BotModeBehaviorChecks.RunSolidCombatDeathBatch(); }
+            catch
+            {
+                FinishCandyStartup();
+                throw;
+            }
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        static void StartCandyStartupCapture()
+        {
+            if (!SessionState.GetBool(CandyStartupKey + ".active", false)) return;
+            ProfilerDriver.enabled = true;
+            firstCandyFrame = -1;
+            nextCandyFrame = Math.Max(0, ProfilerDriver.lastFrameIndex + 1);
+            EditorApplication.update += ObserveCandyStartup;
+            EditorApplication.playModeStateChanged += CandyStartupPlayModeChanged;
+        }
+
+        static void ObserveCandyStartup()
+        {
+            if (!EditorApplication.isPlaying) return;
+            int last = ProfilerDriver.lastFrameIndex;
+            while (firstCandyFrame < 0 && nextCandyFrame <= last)
+            {
+                using var raw = ProfilerDriver.GetRawFrameDataView(nextCandyFrame, 0);
+                if (raw != null && raw.valid && CandyMarkerTime(raw, CandyUpdateMarker) > 0)
+                    firstCandyFrame = nextCandyFrame;
+                nextCandyFrame++;
+            }
+
+            if (firstCandyFrame < 0 || last < firstCandyFrame + 4) return;
+            using var writer = new StreamWriter(NpcFixtureEvidence.Output(CandyStartupKey, "CandyStartupFrames.csv"));
+            writer.WriteLine("profile_frame,relative_to_first_piece_update,main_ms,elimination_update_ms,candy_warmup_ms");
+            for (int frame = Math.Max(ProfilerDriver.firstFrameIndex, firstCandyFrame - 4); frame <= firstCandyFrame + 4; frame++)
+            {
+                using var raw = ProfilerDriver.GetRawFrameDataView(frame, 0);
+                if (raw == null || !raw.valid) continue;
+                writer.WriteLine(FormattableString.Invariant($"{frame},{frame - firstCandyFrame},{raw.frameTimeMs:F3},{CandyMarkerTime(raw, CandyUpdateMarker):F3},{CandyMarkerTime(raw, CandyWarmupMarker):F3}"));
+            }
+            FinishCandyStartup();
+        }
+
+        static double CandyMarkerTime(RawFrameDataView raw, string name)
+        {
+            int marker = raw.GetMarkerId(name);
+            if (marker < 0) return 0;
+            double time = 0;
+            for (int sample = 0; sample < raw.sampleCount; sample++)
+                if (raw.GetSampleMarkerId(sample) == marker)
+                    time += raw.GetSampleTimeMs(sample);
+            return time;
+        }
+
+        static void CandyStartupPlayModeChanged(PlayModeStateChange change)
+        {
+            if (change != PlayModeStateChange.ExitingPlayMode) return;
+            File.WriteAllText(NpcFixtureEvidence.Output(CandyStartupKey, "CandyStartupUnresolved.txt"),
+                "No complete first candy-update frame window was recorded.");
+            FinishCandyStartup();
+        }
+
+        static void FinishCandyStartup()
+        {
+            EditorApplication.update -= ObserveCandyStartup;
+            EditorApplication.playModeStateChanged -= CandyStartupPlayModeChanged;
+            ProfilerDriver.enabled = SessionState.GetBool(CandyStartupKey + ".previous", false);
+            SessionState.SetBool(CandyStartupKey + ".active", false);
+            NpcFixtureEvidence.Announce(CandyStartupKey, "end");
+        }
+
         public static void AnalyzePlayerDeathCapturesBatch() => AnalyzePlayerDeaths(false);
         public static void ComparePlayerDeathCapturesBatch() => AnalyzePlayerDeaths(true);
         static void AnalyzePlayerDeaths(bool compare)
