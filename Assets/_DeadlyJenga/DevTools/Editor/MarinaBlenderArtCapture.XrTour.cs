@@ -231,12 +231,15 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(Showing("Grip burnout") && PlayerPrefs.GetInt(Seen)!=1,"Climb leads to grip burnout");
                     Frame("05-burnout");
                     var purple=targets[2];
-                    // Recover on top, then step off the center of a known face. Forward input during the
-                    // catch drives a mantle; use neutral until the motor actually reports a grip.
+                    // The jump off the summit is optional. Stage an airborne side approach like the
+                    // motor fixture; the actual XR primary button must acquire and retain the grip.
                     deadline=Time.realtimeSinceStartup+20;
                     while(motor.Stamina<.99f && Time.realtimeSinceStartup<deadline) yield return null;
-                    Vector3 lip=purple.TransformPoint(new Vector3(0,.5f,-.5f));
-                    Vector3 entry=lip-purple.forward*(motor.Capsule.radius+.12f);
+                    Vector3 entry=purple.TransformPoint(new Vector3(0,.16f,-.5f))
+                        -purple.forward*(motor.Capsule.radius+.055f);
+                    motor.Teleport(entry,Quaternion.LookRotation(purple.forward));
+                    Drive(Vector2.zero,false);
+                    yield return null;
                     bool caught=false,completedLap=false;
                     float lowestGrip=1,until=Time.realtimeSinceStartup+65;
                     while(Showing("Grip burnout") && Time.realtimeSinceStartup<until)
@@ -250,16 +253,7 @@ namespace DeadlyJenga.DevTools.Editor
                             Drive(completedLap?Vector2.zero:Vector2.right,true);
                         }
                         else if(caught) break;
-                        else
-                        {
-                            var delta=Vector3.ProjectOnPlane(entry-motor.FootPosition,Vector3.up);
-                            motor.transform.rotation=Quaternion.LookRotation(purple.forward);
-                            var heading=Vector3.ClampMagnitude(delta*4,1);
-                            var forward=motor.MovementForward;
-                            var right=Vector3.Cross(Vector3.up,forward);
-                            Drive(new Vector2(Vector3.Dot(heading,right),Vector3.Dot(heading,forward)),
-                                !motor.Grounded && motor.FootPosition.y<lip.y-.35f);
-                        }
+                        else Drive(Vector2.zero,true);
                         yield return null;
                     }
                     Log($"XR burnout caught={caught} lap={completedLap} minimum grip={lowestGrip:F3} final grip={motor.Stamina:F3} feet={motor.FootPosition} status={motor.ActionStatus}");
