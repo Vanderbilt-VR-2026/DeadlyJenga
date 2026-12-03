@@ -18,7 +18,7 @@ namespace DeadlyJenga.DevTools.Editor
     {
         const string Key="BotCombatChecks";
         static readonly string[] AllCases={"approach-face-hit","too-close","sustained-combat","hill-hit","territory-push","infection-conversion","mystery-murder","airborne-opponent","gap-reach","ground-lip","wall","remembered-only","unleased-target","friendly-target","ally-interception","disabled","carrier-attacker","carrier-flank","cancel-windup","dodge-windup","cancel-climb","hill-contact","territory-contact","ctf-contact","survivor-repel","retreat-repel","mystery-unknown-contact","mystery-repel","survival-option",
-            "weapon-close-dagger","weapon-close-bat","weapon-close-staff","weapon-ffa-lane","weapon-rocket-range","weapon-rocket-blast-ally","weapon-grenade-blast-ally","weapon-same-target-swap","weapon-shotgun-hostile","weapon-shotgun-ally","weapon-shotgun-neutral","weapon-pellet-ally-edge","weapon-pellet-neutral-beyond","weapon-plasma-ally","weapon-plasma-survivor","weapon-plasma-neutral","weapon-friendly","weapon-infected-ally","weapon-demo-neutral","weapon-mystery-downed","mixed-role-priority","unarmed-survival-threat",
+            "weapon-close-dagger","weapon-close-bat","weapon-close-staff","weapon-ffa-lane","weapon-rocket-range","weapon-rocket-blast-ally","weapon-grenade-blast-ally","weapon-rocket-covered-ally","weapon-grenade-covered-ally","weapon-same-target-swap","weapon-shotgun-hostile","weapon-shotgun-ally","weapon-shotgun-neutral","weapon-pellet-ally-edge","weapon-pellet-neutral-beyond","weapon-plasma-ally","weapon-plasma-survivor","weapon-plasma-neutral","weapon-friendly","weapon-infected-ally","weapon-demo-neutral","weapon-mystery-downed","mixed-role-priority","unarmed-survival-threat",
             "ctf-escort-unobserved","ctf-escort-intercept","ctf-escort-distractor","ctf-escort-crowded","vip-escort-intercept"};
         static string[] Cases=AllCases;
         [Serializable] sealed class Request { public string[] cases; }
@@ -106,7 +106,9 @@ namespace DeadlyJenga.DevTools.Editor
             "weapon-close-staff" => EquipmentKind.SawStaff,
             _ => EquipmentKind.None
         };
-        static bool ArsenalBlastAlly(string name) => name is "weapon-rocket-blast-ally" or "weapon-grenade-blast-ally";
+        static bool CoveredBlastAlly(string name) => name is "weapon-rocket-covered-ally" or "weapon-grenade-covered-ally";
+        static bool ArsenalBlastAlly(string name) => CoveredBlastAlly(name) || name is "weapon-rocket-blast-ally" or "weapon-grenade-blast-ally";
+        public static void RunArsenalBlastCover() => Begin(AllCases.Where(CoveredBlastAlly).ToArray());
         public static void RunArsenalBlastBystanders() => Begin(AllCases.Where(ArsenalBlastAlly).ToArray());
         static float shooterHealth;
         static bool PelletSafety(string name)=>name.StartsWith("weapon-pellet-",StringComparison.Ordinal);
@@ -415,7 +417,7 @@ namespace DeadlyJenga.DevTools.Editor
             EquipmentKind kind = name == "weapon-rocket-range" ? EquipmentKind.RocketLauncher :
                 (name == "weapon-same-target-swap" || PelletSafety(name)) ? EquipmentKind.DualRifle : ShotgunSpread(name) ? EquipmentKind.SheriffHammer :
                 plasma ? EquipmentKind.Blaster : EquipmentKind.CompactSidearm;
-            if (ArsenalBlastAlly(name)) kind = name=="weapon-rocket-blast-ally" ? EquipmentKind.RocketLauncher : EquipmentKind.GrenadeLauncher;
+            if (ArsenalBlastAlly(name)) kind = name.StartsWith("weapon-rocket-",StringComparison.Ordinal) ? EquipmentKind.RocketLauncher : EquipmentKind.GrenadeLauncher;
             var melee=MeleeApproach(name);
             if(melee!=EquipmentKind.None)kind=melee;
             GrantWeapon(kind);
@@ -704,6 +706,12 @@ namespace DeadlyJenga.DevTools.Editor
                 if (!clean || !sawWithheld) { FinishWeapon(false,name,elapsed); return; }
                 changed = true;
                 if (name == "weapon-rocket-range") victim.Place(new Vector3(112,10.05f,100),Quaternion.LookRotation(Vector3.left));
+                else if (CoveredBlastAlly(name))
+                {
+                    // Keep the ally next to the target and shield only the sideways explosion path.
+                    wall = Support(new Vector3(112,12,100.6f),new Vector3(5,4,.12f));
+                    wall.name = "Blast cover between target and teammate";
+                }
                 else ally.Place(new Vector3(125,10.05f,113),Quaternion.identity);
                 Physics.SyncTransforms();
             }
@@ -713,7 +721,7 @@ namespace DeadlyJenga.DevTools.Editor
             bool correctFaction = name switch
             {
                 "weapon-ffa-lane" or "weapon-rocket-range" => attacker.Motor.Team == -1 && victim.Team == -1,
-                "weapon-rocket-blast-ally" or "weapon-grenade-blast-ally" or "weapon-plasma-ally" => attacker.Motor.Team >= 0 && ally.Team == attacker.Motor.Team && victim.Team != attacker.Motor.Team,
+                _ when ArsenalBlastAlly(name) || name=="weapon-plasma-ally" => attacker.Motor.Team >= 0 && ally.Team == attacker.Motor.Team && victim.Team != attacker.Motor.Team,
                 "weapon-plasma-survivor" => attacker.Motor.Team == -1 && ally.Team == -1 && victim.Team == -2,
                 "weapon-plasma-neutral" => victim.GetComponent<IEnemyActor>()?.IsEnemy==true &&
                     ((IBotRelationshipRuntime)session.Modes).RelationshipFor(attacker.gameObject,victim.gameObject)==BotRelationship.Hostile &&
@@ -726,6 +734,14 @@ namespace DeadlyJenga.DevTools.Editor
             };
             if (ArsenalBlastAlly(name))
                 correctFaction &= session.Modes.Rules.friendlyFire && attacker.Motor.Health == shooterHealth;
+            if (CoveredBlastAlly(name))
+            {
+                var from = victim.transform.position + Vector3.up * .6f;
+                var to = ally.transform.position + Vector3.up * .6f;
+                correctFaction &= wall && Vector3.Distance(from,to) < 1.5f &&
+                    Physics.Linecast(from,to,out var coverHit,1<<Layers.Surface,QueryTriggerInteraction.Ignore) &&
+                    coverHit.collider.gameObject == wall;
+            }
             FinishWeapon(correctFaction && sawWithheld && (expectsShot ? changed && hit && pushes == 0 && ally.Health == allyHealth : clean),name,elapsed);
         }
 
