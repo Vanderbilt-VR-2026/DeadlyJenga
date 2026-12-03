@@ -369,13 +369,26 @@ namespace DeadlyJenga.Modes
 
             void SafeSupports(BotDirectorActor actor,List<BotDirectorTarget> results,bool patrol)
             {
+                BotObjective current = default;
+                bool finishingLanding = !patrol && owner.botDirector != null &&
+                    owner.botDirector.TryGet(actor.id, out current, out _) &&
+                    current.id.StartsWith("high-ground/", StringComparison.Ordinal);
+                if (finishingLanding)
+                {
+                    float remaining = (current.position - actor.position).sqrMagnitude;
+                    finishingLanding = remaining > current.radius * current.radius && remaining <= 2.25f * 2.25f;
+                }
                 owner.RefreshSupportGoals();ranked.Clear();
                 foreach(var point in owner.supportCandidates)
                 {
                     var delta=point-actor.position;
                     if(delta.y>12||delta.y< -6||delta.sqrMagnitude>40*40)continue;
+                    float water = patrol ? 0 : (Services.World?.WaterHeight(point) ?? 0);
                     var item=new BotDirectorTarget{id=PointId(point),position=point,radius=patrol?.8f:.65f,
-                        utility=patrol?-.025f*delta.magnitude:ModeBotTactics.SupportUtility(actor.position,point,Services.World?.WaterHeight(point)??0)};
+                        utility=patrol?-.025f*delta.magnitude:ModeBotTactics.SupportUtility(actor.position,point,water)};
+                    // Finish the last step onto a still-sampled dry ledge before choosing another summit.
+                    if (finishingLanding && (point - current.position).sqrMagnitude < .01f &&
+                        point.y > water + .25f) item.utility += 2;
                     if(patrol&&TestTactic("visited",actor,item))continue;
                     Rank(item,8);
                 }
