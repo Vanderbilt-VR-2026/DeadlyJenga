@@ -270,22 +270,40 @@ namespace DeadlyJenga.DevTools.Editor
                         {
                             var tracker=motor.GetComponent<CandyTrackingSource>();
                             Check(tracker&&tracker.trackingOrigin,"Tracked-grip lesson has a live tracking origin");
+                            Vector3 firstPalm=CratePalm(goal,motor.FootPosition);
+                            Vector3 face=goal.InverseTransformPoint(firstPalm);
+                            bool faceX=Mathf.Abs(face.x)>.495f;
+                            Vector3 outward=faceX ? goal.right*Mathf.Sign(face.x) : goal.forward*Mathf.Sign(face.z);
+                            Vector3 shoulder=firstPalm+outward*(motor.Capsule.radius+.085f);
+                            bool reachedFace=false;
+                            int pulls=0;
                             for(int i=0;i<150&&Showing(titles[step]);i++)
                             {
                                 Vector3 feet=motor.FootPosition;
-                                Vector3 palm=CratePalm(goal,feet);
-                                Vector3 approach=Vector3.ProjectOnPlane(palm-feet,Vector3.up);
-                                if(!motor.Climbing && approach.magnitude>motor.Capsule.radius+.13f)
+                                Vector3 approach=Vector3.ProjectOnPlane(shoulder-feet,Vector3.up);
+                                if(!reachedFace && approach.magnitude>.11f)
                                 {
-                                    Drive(Vector2.up,false);
+                                    Vector3 forward=Vector3.ProjectOnPlane(motor.ViewCamera.transform.forward,Vector3.up).normalized;
+                                    Vector3 right=Vector3.Cross(Vector3.up,forward);
+                                    Drive(Vector2.ClampMagnitude(new Vector2(Vector3.Dot(approach,right),Vector3.Dot(approach,forward))*3f,1),false);
                                     yield return null;
                                     continue;
                                 }
+                                reachedFace=true;
                                 Drive(Vector2.zero,false);
-                                yield return GripPull(tracker,i%2==0,palm,Vector3.up*.32f);
+                                float y=Mathf.Clamp(goal.InverseTransformPoint(feet+Vector3.up*.9f).y,-.49f,.49f);
+                                Vector3 palm=goal.TransformPoint(new Vector3(face.x,y,face.z))+outward*.015f;
+                                bool left=pulls%2==0;
+                                yield return GripPull(tracker,left,palm,Vector3.up*.32f);
+                                if(pulls++<3)
+                                {
+                                    var observed=tracker.WorldHand(left);
+                                    Log($"Tracked climb stroke {pulls}: input {HybridXRInput.GripHeld(left)} tracked {observed.tracked} palm {observed.position} target {palm} feet {motor.FootPosition} motor {motor.ActionStatus}.");
+                                }
                             }
                             SetSimGrip(true,false);
                             SetSimGrip(false,false);
+                            Log($"Tracked climb reached face {reachedFace}; handoffs {pulls}.");
                             Check(!Showing(titles[step]),"Climb completed through tracked grips at "+motor.FootPosition);
                             yield return Wait(.82f);
                             continue;
