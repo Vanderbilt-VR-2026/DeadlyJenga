@@ -166,6 +166,9 @@ namespace DeadlyJenga.DevTools.Editor
             extendedOrigin: "actual-local-foot-position", modePolicy: ModeReplay.ActiveRound);
         public static void RunCargoFailedRouteBatch() => Begin(new[] { "castle" }, true,
             extendedOrigin: "actual-local-foot-position", extendedStratum: "far");
+        const string FoundationOrigin = "sampled-foundation-start";
+        public static void RunPrismaticFoundationRoutesBatch() => Begin(new[] { "mode-prismatic-citadel" }, true,
+            extendedOrigin: FoundationOrigin);
         public static void RunWalledCastleFoundationRoutesBatch() => Begin(new[] { "mode-walled-castle" }, true,
             extendedOrigin: "actual-local-foot-position");
         public static void RunWalledCastleFoundationBatch() => Begin(new[] { "mode-walled-castle" }, true,
@@ -804,6 +807,11 @@ namespace DeadlyJenga.DevTools.Editor
                         SessionState.SetBool(Failed, true);
                     }
                 }
+                return;
+            }
+            if (TryPinnedOrigin(FoundationOrigin, out var foundationFeet))
+            {
+                ReportSpawnReach(FoundationOrigin, foundationFeet);
                 return;
             }
             if (exhaustiveSelection?.fossilCamp == true)
