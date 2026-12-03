@@ -82,6 +82,8 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator XrTour()
         {
+            var savedHead=SimRig.head;
+            SimRig.head=new Pose(new Vector3(0,1.45f,0),Quaternion.identity);
             SimRig.Start();
             try
             {
@@ -168,7 +170,14 @@ namespace DeadlyJenga.DevTools.Editor
                         SimRig.leftStickClick=!originalLeft && click; SimRig.rightStickClick=originalLeft && click;
                         clicked|=click;
                         var heading=Vector3.ProjectOnPlane(entrance.position-motor.FootPosition,Vector3.up).normalized;
-                        var forward=Vector3.ProjectOnPlane(view.transform.forward,Vector3.up).normalized;
+                        var forward=motor.MovementForward;
+                        if(i==6 || i==25 || i==80)
+                        {
+                            var controller=DeadlyJenga.CandyPlayers.HybridXRInput.MovementController(originalLeft);
+                            var axis=DeadlyJenga.CandyPlayers.HybridXRInput.Stick(controller);
+                            bool blocked=Physics.SphereCast(motor.FootPosition+Vector3.up*.5f,.18f,heading,out var hit,2,~(1<<motor.gameObject.layer),QueryTriggerInteraction.Ignore);
+                            Log($"Approach frame {i}: stick {axis}, owner {controller}, feet {motor.FootPosition}, head {view.transform.localPosition}, forward {forward}, grounded {motor.Grounded}, active {motor.isActiveAndEnabled}, driven {motor.externallyDriven}, contact {(blocked?hit.collider.name:"clear")}, status {motor.ActionStatus}, dt {Time.deltaTime}");
+                        }
                         var right=Vector3.Cross(Vector3.up,forward);
                         Drive(near?Vector2.zero:new Vector2(Vector3.Dot(heading,right),Vector3.Dot(heading,forward))*(clicked?1f:.5f),false);
                         yield return null;
@@ -245,7 +254,7 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 finally { Drive(Vector2.zero,false); }
             }
-            finally { SimRig.Stop(); }
+            finally { SimRig.Stop(); SimRig.head=savedHead; }
         }
     }
 }
