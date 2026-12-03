@@ -52,6 +52,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunCompetitiveCargo1() => StartCompetitive("castle", 0);
         public static void RunCompetitiveCargo2() => StartCompetitive("castle", 4);
         public static void RunCargoHillFooting() => Start("castle:hill:hill-footing");
+        public static void RunPileupAndCircuitHillFooting() =>
+            Start("block-spires:hill:hill-footing", "tidal-circuit:hill:hill-footing");
         public static void RunCompetitivePileup1() => StartCompetitive("block-spires", 0);
         public static void RunCompetitivePileup2() => StartCompetitive("block-spires", 4);
         public static void RunCompetitiveCircuit1() => StartCompetitive("tidal-circuit", 0);
