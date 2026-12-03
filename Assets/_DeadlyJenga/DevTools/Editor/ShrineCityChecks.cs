@@ -721,6 +721,7 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     yield return ObserveRestLifecycle(map, "first load");
                     map.Rebuild();
+                    yield return Wait(1);
                     yield return ObserveRestLifecycle(map, "unmodified rebuild");
                 }
                 finally
