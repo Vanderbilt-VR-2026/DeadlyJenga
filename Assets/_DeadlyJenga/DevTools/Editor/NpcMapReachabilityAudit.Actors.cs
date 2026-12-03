@@ -76,6 +76,9 @@ namespace DeadlyJenga.DevTools.Editor
         // Origins, destinations, support paths and seeds come from the original catalog reports.
         static readonly Dictionary<string, PinnedRoutes> PinnedReplays = new()
         {
+            { "mode-walled-castle", new PinnedRoutes("ec1ed58b52164699f835eb0cecf704fbbcc55488",
+                "Mode_walled-castle(Clone)/Fixed Foundation", new Vector3(-11, 0, -21),
+                ("near", new Vector3(-19.375f, 0, -11.375f), 20261202, 0, 9)) },
             { "epic-tideway", PinCity("epic-tideway", new Vector3(-56.5f, .33f, -56.5f),
                 new Vector3(23.0541f, .33f, -23.1440f), new Vector3(69.0830f, .33f, -145.6256f),
                 new Vector3(176.4838f, .33f, 38.0969f)) },
@@ -352,6 +355,7 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 if (trial.serial > 0)
                     Append(FormattableString.Invariant($"LONG ACTOR INSTANCE {selected.id}/{trial.originKind}/{trial.stratum} reconstructedOriginalSerial={trial.serial} liveSerial={PopulationSerial.GetValue(population)} rngSeed={trial.seed} brainSeed={runner.Seed:F3}"));
+                if (LongActorReplay && selected.id == "mode-walled-castle") runner.diagnostics = true;
                 runner.Motor.InputSuspended = true;
                 runner.Motor.Teleport(originFeet + Vector3.up * Mathf.Max(.035f, skin), Quaternion.identity);
                 initialRespawns = runner.Respawns;
@@ -424,7 +428,8 @@ namespace DeadlyJenga.DevTools.Editor
                 nextActorTrace = Time.time + .5f;
                 string traceKey = trial.exhaustiveKey ?? $"{selected.id}/{trial.originKind}/{trial.stratum}";
                 string support = runner.Motor.StandingSurface ? PathOf(runner.Motor.StandingSurface.transform) : "none";
-                File.AppendAllText(ActorTrace, FormattableString.Invariant($"{traceKey} time={Time.time - routeStarted:F3} feet={runner.transform.position:F3} destination={goalFeet:F3} trip={runner.TripDestination:F3} objective={runner.ObjectiveId} closest={closestDistance:F3} grounded={runner.Motor.Grounded} support={support} intent={runner.Intent} routeChange={runner.LastRouteChange} routeFailures={runner.RouteFailures} recoveries={runner.Recoveries}\n"));
+                string detail = LongActorReplay ? FormattableString.Invariant($" nextGoal={runner.Goal:F3} waypoints={runner.RemainingWaypoints} plannerAge={runner.PlannerAge:F2} search={runner.LastRouteSearch} stationary={runner.StationaryReason} debug={runner.DebugState} brainSeed={runner.Seed:F3}") : "";
+                File.AppendAllText(ActorTrace, FormattableString.Invariant($"{traceKey} time={Time.time - routeStarted:F3} feet={runner.transform.position:F3} destination={goalFeet:F3} trip={runner.TripDestination:F3} objective={runner.ObjectiveId} closest={closestDistance:F3} grounded={runner.Motor.Grounded} support={support} intent={runner.Intent} routeChange={runner.LastRouteChange} routeFailures={runner.RouteFailures} recoveries={runner.Recoveries}{detail}\n"));
             }
             if (Time.time - routeStarted >= trial.seconds)
             {
