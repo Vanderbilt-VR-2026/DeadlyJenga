@@ -19,6 +19,7 @@ namespace DeadlyJenga.CandyArt
             public MeshRenderer renderer;
             public Batch batch;
             public float refreshAt;
+            public float refreshStagger;
             public bool hidden;
             public Transform transform;
             public Matrix4x4 matrix;
@@ -49,42 +50,50 @@ namespace DeadlyJenga.CandyArt
                 go.hideFlags=HideFlags.DontSave;
                 instance=go.AddComponent<CandyCrateBatchRenderer>();
             }
-            instance.visuals[visual]=new Entry{visual=visual,renderer=visual.Renderer,transform=visual.Renderer.transform};
+            var renderer=visual.Renderer;
+            instance.visuals[visual]=new Entry
+            {
+                visual=visual, renderer=renderer, transform=renderer.transform,
+                refreshStagger=(visual.GetInstanceID()&31)*.004f
+            };
         }
         internal static void Unregister(CandyCrateVisual visual)
         {if(instance)instance.visuals.Remove(visual);}
         void Awake(){supported=SystemInfo.supportsInstancing;}
         void Refresh(Entry entry)
         {
-                var visual=entry.visual;var renderer=entry.renderer;var mesh=visual.Mesh;
-                var material=renderer.sharedMaterial;
-                // Property blocks (for example ice tint) and custom artwork retain ordinary rendering.
-                bool batch=supported&&visual.Distant&&mesh&&mesh.subMeshCount==1&&material&&material.enableInstancing
-                    &&!renderer.HasPropertyBlock();
-                entry.batch=null;
-                if(!batch)return;
-                var key=(mesh,material,renderer.gameObject.layer,renderer.shadowCastingMode,renderer.receiveShadows,renderer.renderingLayerMask);
-                if(!batches.TryGetValue(key,out var group))
+            entry.batch=null;
+            var visual=entry.visual;
+            // Property blocks (for example ice tint) and custom artwork retain ordinary rendering.
+            if(!supported||!visual.Distant)return;
+            var mesh=visual.Mesh;
+            if(!mesh||mesh.subMeshCount!=1)return;
+            var renderer=entry.renderer;
+            var material=renderer.sharedMaterial;
+            if(!material||!material.enableInstancing||renderer.HasPropertyBlock())return;
+            var key=(mesh,material,renderer.gameObject.layer,renderer.shadowCastingMode,renderer.receiveShadows,renderer.renderingLayerMask);
+            if(!batches.TryGetValue(key,out var group))
+            {
+                group=new Batch{mesh=mesh,parameters=new RenderParams(material)
                 {
-                    group=new Batch{mesh=mesh,parameters=new RenderParams(material)
-                    {
-                        layer=renderer.gameObject.layer,shadowCastingMode=renderer.shadowCastingMode,
-                        receiveShadows=renderer.receiveShadows,renderingLayerMask=renderer.renderingLayerMask,
-                        lightProbeUsage=LightProbeUsage.BlendProbes
-                    }};
-                    batches.Add(key,group);
-                }
-                entry.batch=group;
+                    layer=renderer.gameObject.layer,shadowCastingMode=renderer.shadowCastingMode,
+                    receiveShadows=renderer.receiveShadows,renderingLayerMask=renderer.renderingLayerMask,
+                    lightProbeUsage=LightProbeUsage.BlendProbes
+                }};
+                batches.Add(key,group);
+            }
+            entry.batch=group;
         }
         void LateUpdate()
         {
             using var measurement = DJCrateBatchesMarker.Auto();
+            float now=Time.unscaledTime;
             foreach(var entry in visuals.Values)
             {
-                if(Time.unscaledTime>=entry.refreshAt)
+                if(now>=entry.refreshAt)
                 {
                     Refresh(entry);
-                    entry.refreshAt=Time.unscaledTime+.22f+(entry.visual.GetInstanceID()&31)*.004f;
+                    entry.refreshAt=now+.22f+entry.refreshStagger;
                 }
                 bool batch=entry.batch!=null&&entry.renderer.enabled&&entry.visual.Distant;
                 if(entry.hidden!=batch){entry.renderer.forceRenderingOff=batch;entry.hidden=batch;}
