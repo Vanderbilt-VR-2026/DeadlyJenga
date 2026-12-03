@@ -66,7 +66,7 @@ namespace DeadlyJenga.CastleBots
         bool checkingFootholds;
         float intermediateSpeed;
         bool checkingSecondLeg, followingIntermediate, resumeRefuge;
-        bool fireEscapeStep, fireRetreat;
+        bool fireEscapeStep, fireRetreat, testingFireAscentEarly;
         const int FireWalkProbeCount = 16;
         const float FireWalkSearchDelay = .65f;
         int fireWalkBearing, fireAscentCursor, fireAscentExitCursor;
@@ -381,6 +381,7 @@ namespace DeadlyJenga.CastleBots
                     disasterLandingCursor = 0;
                     fireWalkBearing = fireAscentCursor = fireAscentExitCursor = 0;
                     fireAscentFirst = default;
+                    testingFireAscentEarly = false;
                     fireWalkScore = float.PositiveInfinity;
                     fireWalkChoice = default;
                     scanningDisasterLandings = true;
@@ -391,6 +392,17 @@ namespace DeadlyJenga.CastleBots
                 {
                     if (!TryFireWalkingStep(feet,exposure,owner,population)) return;
                     if (hasGoal && diagnostics) LastRouteChange=$"Early fire walk from {feet:F2} to {goal.Point:F2}";
+                }
+                float scanAge=Time.time-disasterScanStarted;
+                if (!hasGoal && blockFire && !checkingSecondLeg && !deferredFireDrop.surface &&
+                    refugeCount>0 && fireWalkTrail is { Count: >=2 } && disasterLandingCursor<candidates.Count &&
+                    scanAge>=.65f && scanAge<1.05f)
+                {
+                    // A limited ascent pass leaves the broader search and its direct escapes available.
+                    testingFireAscentEarly=true;
+                    TryFireAscent(feet,exposure,owner,population,workLimit:2,candidateLimit:24);
+                    if (hasGoal && diagnostics)
+                        LastRouteChange=$"Fire refuge chose early ascent on {goal.surface.name} at {goal.Point:F2} toward {refuge.surface.name} at {refuge.Point:F2} risk {LandingExposure(refuge):F2}";
                 }
                 if (!hasGoal) FindDisasterLanding(feet, exposure, owner, population);
                 if (deferredFireDrop.surface)
@@ -406,8 +418,17 @@ namespace DeadlyJenga.CastleBots
                 if (!hasGoal && blockFire && !checkingSecondLeg && disasterLandingCursor>=candidates.Count)
                 {
                     if (!TryFireWalkingStep(feet,exposure,owner,population)) return;
-                    if (!hasGoal && fireWalkTrail is { Count: >=2 } && !TryFireAscent(feet,exposure,owner,population))
-                        return;
+                    if (!hasGoal && fireWalkTrail is { Count: >=2 })
+                    {
+                        if (testingFireAscentEarly)
+                        {
+                            // Recheck the full list with its final refuge shortlist.
+                            fireAscentCursor=fireAscentExitCursor=0;
+                            fireAscentFirst=default;
+                            testingFireAscentEarly=false;
+                        }
+                        if (!TryFireAscent(feet,exposure,owner,population)) return;
+                    }
                 }
                 if (hasGoal || !checkingSecondLeg && disasterLandingCursor >= candidates.Count)
                 {
@@ -455,12 +476,13 @@ namespace DeadlyJenga.CastleBots
             return true;
         }
 
-        bool TryFireAscent(Vector3 feet,float exposure,int owner,int population)
+        bool TryFireAscent(Vector3 feet,float exposure,int owner,int population,int workLimit=4,int candidateLimit=int.MaxValue)
         {
             const float sameContactDepth=.4f;
             float ceiling=exposure+sameContactDepth;
             int exitCount=refugeCount+Mathf.Min(12,candidates.Count);
-            for (int work=0;work<4;work++)
+            int maximumCandidates=Mathf.Min(candidateLimit,candidates.Count);
+            for (int work=0;work<workLimit;work++)
             {
                 if (!BotPlanningBudget.TryEdge(owner,population)) return false;
                 if (fireAscentFirst.surface)
@@ -480,7 +502,7 @@ namespace DeadlyJenga.CastleBots
                     continue;
                 }
 
-                if (fireAscentCursor>=candidates.Count || exitCount==0) return true;
+                if (fireAscentCursor>=maximumCandidates || exitCount==0) return true;
                 var candidate=candidates[fireAscentCursor++];
                 if (!StableLanding(candidate) || candidate.body==Motor.StandingBody) continue;
                 Vector3 point=candidate.Point;
