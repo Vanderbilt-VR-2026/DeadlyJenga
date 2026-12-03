@@ -179,6 +179,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void PlanActorTrials(string originKind, RaycastHit origin, int anchor)
         {
+            if (TryCurrentPin(selected.id, out _) && originKind != extendedActorOrigin) return;
             if (PlannedOrigins.Any(point => (point - origin.point).sqrMagnitude < .0025f))
             {
                 Append($"ACTOR ALIAS {selected.id} {originKind} shares an already planned physical spawn.");
@@ -258,7 +259,11 @@ namespace DeadlyJenga.DevTools.Editor
             int target = reachable.Where(node => (Supports[node].feet - position).sqrMagnitude < .01f * .01f &&
                 Supports[node].collider && PathOf(Supports[node].collider.transform) == support).DefaultIfEmpty(-1).First();
             if (target < 0)
-                Append(FormattableString.Invariant($"LONG ACTOR UNRESOLVED {selected.id}/{stratum} pinnedTarget={position:F4} support={support}: exact endpoint missing from the current directed reachable sample."));
+            {
+                const string reason = "Exact endpoint missing from the current directed reachable sample.";
+                Append(FormattableString.Invariant($"LONG ACTOR UNRESOLVED {selected.id}/{stratum} pinnedTarget={position:F4} support={support}: {reason}"));
+                RecordPinnedOutcome(selected.id, stratum, "unresolved", reason);
+            }
             else
                 Append(FormattableString.Invariant($"LONG ACTOR PIN {selected.id}/{stratum} source={source} target={position:F4} node={target}"));
             return target;
