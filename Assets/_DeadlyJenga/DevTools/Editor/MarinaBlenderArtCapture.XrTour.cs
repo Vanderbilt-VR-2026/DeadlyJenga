@@ -152,6 +152,10 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 try
                 {
+                    // A pooled editor has no foreground window. Model the same focus gain as a headset resuming.
+                    if(!motor.HasInputFocus) motor.SendMessage("OnApplicationFocus",true,SendMessageOptions.RequireReceiver);
+                    yield return Wait(.25f);
+                    Check(motor.HasInputFocus,"Local XR player has input focus before traversal");
                     motor.InputSuspended=false;
                     float started=Time.realtimeSinceStartup;
                     bool clicked=false;
