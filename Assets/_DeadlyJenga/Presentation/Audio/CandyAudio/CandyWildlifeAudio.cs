@@ -40,6 +40,8 @@ namespace DeadlyJenga.CandyAudio
         public static readonly string[] Species={"otter","fox","tortoise","jaguar","penguin","ray","crab","frog","boar","monkey","seal","beetle"};
         readonly Dictionary<Transform,float> due=new Dictionary<Transform,float>();
         readonly List<Transform> expired=new List<Transform>();
+        Transform panda;
+        float nextPanda;
         ISessionInfo session;
         float nextScan,nextCall;
 
@@ -48,6 +50,7 @@ namespace DeadlyJenga.CandyAudio
         {
             foreach(var cue in Cues.Values)foreach(var clip in cue.variants)if(clip)Destroy(clip);
             Cues.Clear();
+            System.Array.Clear(beachCues,0,beachCues.Length);
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -74,6 +77,14 @@ namespace DeadlyJenga.CandyAudio
             var eye=session.ActiveCamera;
             if(!engine||!eye)return;
 
+            if(session is ILobbyControls && now>=nextPanda)
+            {
+                if(!panda)panda=transform.Find("Marina panda clearing/Dumpling");
+                nextPanda=now+2;
+                if(panda && panda.gameObject.activeInHierarchy && (panda.position-eye.transform.position).sqrMagnitude<18*18 &&
+                    PlayBeach(BeachCall.Panda,panda.position,panda.GetInstanceID()))
+                    nextPanda=now+Random.Range(11f,21f);
+            }
             expired.Clear();
             foreach(var pair in due)if(!pair.Key||pair.Key.parent!=transform)expired.Add(pair.Key);
             foreach(var animal in expired)due.Remove(animal);
@@ -105,6 +116,31 @@ namespace DeadlyJenga.CandyAudio
                 due[closest]=now+Random.Range(7,15);
                 nextCall=now+1.2f;
             }
+        }
+
+        public enum BeachCall { DolphinCall, DolphinBreach, DolphinLanding, WhaleBlow, WhaleImpact, WhaleSubmerge, Panda }
+        static readonly string[][] recordings={
+            new[]{"Skipper_call"},new[]{"Skipper_breach"},new[]{"Pebble_reentry-splash"},
+            new[]{"Polaris_blow"},new[]{"Polaris_fluke-slap"},new[]{"Polaris_submerge"},
+            new[]{"panda_huff_01","panda_bleat_02"}
+        };
+        static readonly CandyAudioCue[] beachCues=new CandyAudioCue[recordings.Length];
+        public static CandyAudioCue BeachCue(BeachCall call)
+        {
+            int index=(int)call;
+            if(beachCues[index]!=null)return beachCues[index];
+            bool pandaCall=call==BeachCall.Panda;
+            var clips=System.Array.ConvertAll(recordings[index],name=>Resources.Load<AudioClip>("CandyAudio/"+name));
+            return beachCues[index]=new CandyAudioCue {
+                sound=(CandySound)(920+index),bus=CandyBus.Ambience,variants=clips,
+                volume=call==BeachCall.WhaleImpact?.63f:.48f,minDistance=pandaCall?3:16,
+                maxDistance=pandaCall?18:155,cooldown=.8f,maxVoices=1,priority=145
+            };
+        }
+        public static bool PlayBeach(BeachCall call,Vector3 at,int owner)
+        {
+            var engine=CandyAudioEngine.Instance;
+            return engine && engine.PlayCue(BeachCue(call),at,1,owner);
         }
 
         public static CandyAudioCue Cue(string species)

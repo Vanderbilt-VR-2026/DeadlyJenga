@@ -131,6 +131,11 @@ namespace DeadlyJenga.CandyAudio.Editor
                     symbol = "CandyWildlifeAudio", trigger = "Nearest eligible " + species + " within 18 m. Each animal waits 7–15 seconds between calls; wildlife calls share a 1.2-second global gap.",
                     fallback = () => CandyWildlifeAudio.Cue(species) });
             }
+            foreach(CandyWildlifeAudio.BeachCall call in Enum.GetValues(typeof(CandyWildlifeAudio.BeachCall)))
+                entries.Add(new CandySoundEntry { id=(CandySound)(920+(int)call), title=call.ToString(),
+                    category="Wildlife / Marina",symbol="CandyWildlifeAudio.PlayBeach",
+                    trigger=call==CandyWildlifeAudio.BeachCall.Panda?"Near the resident beach panda":"Synchronized Marina sea life animation",
+                    fallback=()=>CandyWildlifeAudio.BeachCue(call) });
             var ninja = new[] {
                 ("Rain", "rain", "Steady rain in Ninja Temple", true),
                 ("Wind", "bamboo wind", "Wind through temple bamboo", true),
@@ -265,7 +270,7 @@ namespace DeadlyJenga.CandyAudio.Editor
             if (s.StartsWith("Player") || s.StartsWith("Health") || s.Contains("Death")) return "Player / Health and death";
             if (s.StartsWith("Beam") || s.StartsWith("Spawn") || s.StartsWith("Respawn") || s == "LobbyLaunch") return "Player / Travel and spawning";
             if (s.StartsWith("Ginger") && sound != CandySound.GingerbreadMusic) return "Map ambience / Gingerbread Kingdom";
-            if (sound == CandySound.WaterparkMusic) return "Music / Match";
+            if (sound is CandySound.WaterparkMusic or CandySound.WalledCastleMusic or CandySound.CargoMusic or CandySound.ObstacleCircuitMusic or CandySound.PileupMusic) return "Music / Match";
             if (s.StartsWith("Waterpark")) return "Map ambience / Waterpark";
             if (s == "BeachWind" || s == "Surf") return "Map ambience / Ocean";
             if (s == "Music" || sound == CandySound.GingerbreadMusic) return "Music / Match";
@@ -303,6 +308,10 @@ namespace DeadlyJenga.CandyAudio.Editor
                 CandySound.WaterparkStairStep => "A grounded step on a sloping Waterpark route sounds hollow underfoot.",
                 CandySound.WaterparkCoast => "Low shore surf with distant gulls and a whistle recedes with elevation.",
                 CandySound.WaterparkCut => "The first new water breach cracks open at its spilling edge.",
+                CandySound.WalledCastleMusic => "Minstrel on the Wall plays from its opening and loops during Castle matches.",
+                CandySound.PileupMusic => "Pressure Lock plays from its opening and loops during Pileup matches.",
+                CandySound.ObstacleCircuitMusic => "Breakwater plays from its opening and loops during Obstacle Circuit matches.",
+                CandySound.CargoMusic => "Dockside Machinery plays from its opening and loops during Cargo matches.",
                 CandySound.WaterparkMusic => "Typhoon Ride plays from the opening and loops during Waterpark matches.",
                 CandySound.WaterparkTipBell => "Three bell strokes and a wooden groan sound as the summit bucket begins to tip.",
                 CandySound.WaterparkLatch => "A hollow latch catches when the bucket swings back upright.",

@@ -6,6 +6,7 @@ using System.Linq;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using DeadlyJenga.Modes;
+using DeadlyJenga.World.Hazards;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -17,21 +18,68 @@ namespace DeadlyJenga.DevTools.Editor
     public static class ApprovedMapMatchChecks
     {
         const string Key = "ApprovedMapMatchChecks";
-        const string Report = "ApprovedMapMatchChecks.report.txt";
+        static string Report => ProjectPath.Report("ApprovedMapMatchChecks.report.txt");
+        static readonly string[] CompetitiveModes =
+            { "survival", "hill", "blockcontrol", "ctf", "infection", "teamtickets", "mystery", "ninja" };
         static int failures;
         static string context;
 
         static ApprovedMapMatchChecks() => EditorApplication.playModeStateChanged += OnState;
 
+        public static void RunMarinaLiveViews() => Start(
+            "castle::marina", "block-spires::marina", "tidal-circuit::marina", "fossil-basin::marina",
+            "mode-tycoon::marina", "mode-walled-castle::marina", "mode-twin-caldera::marina",
+            "mode-gingerbread-kingdom::marina", "mode-shrine-city::marina");
+
         public static void RunStructures() => Start("castle", "block-spires", "tidal-circuit");
         public static void RunTraversalFollowups() => Start("tidal-circuit::move", "mode-twin-caldera::move", "mode-gingerbread-kingdom::move");
         public static void RunIslands() => Start("fossil-basin", "mode-tycoon", "mode-walled-castle");
+        public static void RunApprovedMapScores() => Start("block-spires::score", "tidal-circuit::score", "castle::score", "mode-walled-castle::score");
+        public static void RunCastleCargoScores() => Start("mode-walled-castle::score", "castle::score");
         public static void RunWalledCastle() => Start("mode-walled-castle");
+        public static void RunWalledCastleHazards() => Start("mode-walled-castle::hazards");
+        public static void RunCastleArrivalAndRespawn() => Start("mode-walled-castle::arrival");
+        public static void RunCastleCrateRendering() => Start("mode-walled-castle::crate-rendering");
+        public static void RunCastleSettlingProfile() => Start("mode-walled-castle::settling-profile");
+        public static void RunCastleCcdContrast() => Start("mode-walled-castle::arrival", "mode-walled-castle::discrete");
         public static void RunNewMaps() => Start("mode-twin-caldera", "mode-gingerbread-kingdom", "mode-shrine-city");
-        public static void RunModeExamples() => Start("mode-twin-caldera:survival", "mode-shrine-city:hill");
+        public static void RunModeExamples() => Start("mode-twin-caldera:survival", "mode-shrine-city:survival", "mode-shrine-city:hill");
+        public static void RunDenseMapProfiles() => Start("mode-shrine-city:survival:profile", "mode-walled-castle::arrival");
+        public static void RunBushidoProxyGroupingContrast() => Start("mode-shrine-city::proxy-grouping");
+        public static void RunBushidoRemainingProxyGroupingContrast() => Start("mode-shrine-city::remaining-proxy-grouping");
+        public static void RunBushidoTraversal() => Start("mode-shrine-city::move");
+        public static void RunBushidoManagedProfile() => Start("mode-shrine-city::managed-profile");
+        public static void RunBushidoPoseProfile() => Start("mode-shrine-city::pose-profile");
+        public static void RunBushidoSolverContrast() => Start("mode-shrine-city::solver-contrast");
+        public static void RunBushidoTraversalProfile() =>
+            Start("mode-shrine-city:survival:profile", "mode-shrine-city:hill", "mode-shrine-city::move");
         public static void RunFinalGaps() => Start("mode-gingerbread-kingdom::move", "mode-walled-castle::hazards");
         public static void RunPileupMaterialHazards() => Start("block-spires::material-hazards");
+        public static void RunWaterparkWaveContacts() => Start("mode-tycoon::wave-1", "mode-tycoon::wave-2");
         public static void RunNeedlefrost() => Start("mode-needlefrost-keep");
+
+        public static void RunCompetitiveCargo1() => StartCompetitive("castle", 0);
+        public static void RunCompetitiveCargo2() => StartCompetitive("castle", 4);
+        public static void RunCargoHillFooting() => Start("castle:hill:hill-footing");
+        public static void RunWalledCastleHillFooting() => Start("mode-walled-castle:hill:hill-footing");
+        public static void RunPileupAndCircuitHillFooting() =>
+            Start("block-spires:hill:hill-footing", "tidal-circuit:hill:hill-footing");
+        public static void RunCompetitivePileup1() => StartCompetitive("block-spires", 0);
+        public static void RunCompetitivePileup2() => StartCompetitive("block-spires", 4);
+        public static void RunCompetitiveCircuit1() => StartCompetitive("tidal-circuit", 0);
+        public static void RunCompetitiveCircuit2() => StartCompetitive("tidal-circuit", 4);
+        public static void RunCircuitFlagCapture() => Start("tidal-circuit:ctf:flag-capture");
+        public static void RunCircuitShadowLantern() => Start("tidal-circuit:ninja:lantern-score");
+        public static void RunCompetitiveWaterpark1() => StartCompetitive("mode-tycoon", 0);
+        public static void RunCompetitiveWaterpark2() => StartCompetitive("mode-tycoon", 4);
+        public static void RunCompetitiveCastle1() => StartCompetitive("mode-walled-castle", 0);
+        public static void RunCompetitiveCastle2() => StartCompetitive("mode-walled-castle", 4);
+        public static void RunWalledCastleSurvivalFinish() => Start("mode-walled-castle:survival:survival-finish");
+        public static void RunCompetitiveGingerbread1() => StartCompetitive("mode-gingerbread-kingdom", 0);
+        public static void RunCompetitiveGingerbread2() => StartCompetitive("mode-gingerbread-kingdom", 4);
+
+        static void StartCompetitive(string mapId, int offset) =>
+            Start(CompetitiveModes.Skip(offset).Take(4).Select(mode => mapId + ":" + mode).ToArray());
 
         static void Start(params string[] maps)
         {
@@ -159,7 +207,7 @@ namespace DeadlyJenga.DevTools.Editor
                 "selected map and mode can launch from lobby")) yield break;
 
             var setup = room.Setup;
-            setup.population = selected.id == "demo" ? 1 : 3;
+            setup.population = selected.id == "demo" || scope == "lantern-score" ? 1 : 3;
             setup.hands = 0;
             setup.rules.healthEnabled = true;
             setup.rules.countdownSeconds = 0;
@@ -169,6 +217,17 @@ namespace DeadlyJenga.DevTools.Editor
                 setup.rules.roundSeconds = mode == "survival" ? 30 : 12;
                 setup.rules.victorySeconds = 2;
                 setup.rules.automaticDisasters = mode == "survival";
+                if (scope == "flag-capture")
+                {
+                    setup.rules.roundSeconds = 45;
+                    setup.rules.flagTarget = 1;
+                    setup.rules.flagWinByTwo = false;
+                }
+                if (scope == "lantern-score")
+                {
+                    setup.rules.roundSeconds = 35;
+                    setup.rules.lanternTarget = 3;
+                }
             }
             room.ConfigureSetup(setup);
             yield return null;
@@ -196,22 +255,71 @@ namespace DeadlyJenga.DevTools.Editor
                 float.IsFinite(bounds.size.sqrMagnitude) && float.IsFinite(bounds.center.sqrMagnitude),
                 $"disaster bounds {bounds}");
             var initialSpawn = player.FootPosition;
-            float settleBy = Time.time + 3;
-            deadline = Time.realtimeSinceStartup + 65;
-            while (player.Alive && !player.Grounded && Time.time < settleBy &&
+            var arrival = session.GetComponent<PlayerSpawnArrival>();
+            float arrivalWallStart = Time.realtimeSinceStartup, arrivalGameStart = Time.time;
+            int arrivalFrame = Time.frameCount;
+            deadline = arrivalWallStart + 90;
+            yield return null;
+            while (player.Alive && ((arrival && arrival.Active) || !player.Grounded || !player.StandingSurface) &&
                    Time.realtimeSinceStartup < deadline) yield return null;
-            Check(player.Alive && player.Grounded,
-                $"initial survivor spawn found footing: {initialSpawn} to {player.FootPosition}");
+            Check(player.Alive && player.Grounded && player.StandingSurface && (!arrival || !arrival.Active),
+                $"initial survivor spawn found footing: {initialSpawn} to {player.FootPosition}, " +
+                $"surface={player.StandingSurface}, frames={Time.frameCount - arrivalFrame}, " +
+                $"game={Time.time - arrivalGameStart:F2}s wall={Time.realtimeSinceStartup - arrivalWallStart:F2}s");
 
             if (mode != null)
             {
                 Check(session.Modes.Rules.mode == MatchModeRuntime.ParseMode(mode), "mode rules reached the live match");
-                if (mode == "hill")
-                    Check(bounds.Contains(session.Modes.Frame.hill), "King of the Hill objective is within the live arena");
-                bool warned = false, triggered = false;
-                deadline = Time.realtimeSinceStartup + 90;
-                while (session.Modes.Frame.phase == RoundPhase.Playing && Time.realtimeSinceStartup < deadline)
+                if (scope == "profile")
                 {
+                    yield return DenseWavePerformance.SampleTimings(Report, "bushido-survival-editor", 12, world.Blocks);
+                    Note($"Profile complete at elapsed={session.Modes.Frame.elapsed:F2}s, bodies={world.Blocks.Count}");
+                    var proxyGroups = Object.FindObjectsByType<CastleSurfaceGroup>(FindObjectsSortMode.None);
+                    float widest = 0;
+                    foreach (var group in proxyGroups)
+                    {
+                        var root = group.transform;
+                        if (root.childCount == 0) continue;
+                        var spread = new Bounds(root.GetChild(0).position, Vector3.zero);
+                        for (int child = 1; child < root.childCount; child++)
+                            spread.Encapsulate(root.GetChild(child).position);
+                        widest = Mathf.Max(widest, spread.size.magnitude);
+                    }
+                    Note($"Traversal proxy groups={proxyGroups.Length}, widest member-position span={widest:F2}m");
+                    if (world is ITraversalCollisionWorld traversal && traversal.UsesOriginalColliders)
+                    {
+                        var shapes = world.Blocks.Where(body => body && !body.isKinematic)
+                            .Select(body => body.GetComponentsInChildren<BoxCollider>())
+                            .FirstOrDefault(colliders => colliders.Length > 1);
+                        Check(proxyGroups.Length == 0, "Bushido no longer keeps separate moving traversal proxies");
+                        Check(shapes != null && shapes.All(shape =>
+                            Climbables.TryGet(shape, out var owner) && owner.Body == shape.attachedRigidbody &&
+                            HitAbilities.Get<IPushable>(shape) != null),
+                            "Original root and compound child shapes resolve the same dynamic climb and impact owner");
+                    }
+                }
+                if (scope == "hill-footing")
+                    yield return CheckHillFooting(session.Modes, player, bounds);
+                else if (scope == "flag-capture")
+                    yield return CheckFlagCapture(session.Modes, player, world);
+                else if (scope == "lantern-score")
+                    yield return CheckShadowLanternScore(session.Modes, player, world);
+                else if (mode == "hill")
+                    CheckHillSupport(session.Modes.Frame.hill, session.Modes.Rules.hillRadius, bounds, out _);
+                bool warned = false, triggered = false;
+                float modeStarted = Time.realtimeSinceStartup;
+                float victoryStarted = -1;
+                deadline = modeStarted + 90;
+                while (session.Modes.Frame.phase != RoundPhase.Results && Time.realtimeSinceStartup < deadline)
+                {
+                    if (scope == "survival-finish" && victoryStarted < 0 &&
+                        session.Modes.Frame.phase == RoundPhase.Victory)
+                    {
+                        victoryStarted = Time.realtimeSinceStartup;
+                        Note($"Victory reached after {victoryStarted - modeStarted:F1}s wall time");
+                        // Keep the bound for reaching Victory, then time Results separately.
+                        deadline = victoryStarted + 25;
+                    }
                     warned |= !string.IsNullOrEmpty(session.Modes.Frame.disasterWarning);
                     if (!triggered && warned)
                         triggered = DisasterStates.Active.Count > 0 || Tracked.Waves.Count > 0 ||
@@ -219,11 +327,85 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return null;
                 }
                 var result = session.Modes.Frame;
+                if (scope == "survival-finish" && victoryStarted >= 0)
+                    Note($"Victory to {result.phase} took {Time.realtimeSinceStartup - victoryStarted:F1}s wall time");
                 if (mode == "survival")
                     Check(warned && triggered, "a scheduled Survival disaster displayed its warning and activated");
-                Check(result.phase is RoundPhase.Victory or RoundPhase.Results,
+                Check(result.phase == RoundPhase.Results,
                     $"live round reached {result.phase}, elapsed={result.elapsed:F1}s and winner={result.winner}");
+                var report = session.Modes.LatestReport;
+                Check(!string.IsNullOrWhiteSpace(result.winner) && report != null &&
+                    !string.IsNullOrWhiteSpace(report.Title) && report.Rows.Count > 0,
+                    "live results have a winner or draw and a populated match report");
             }
+            else if (scope == "solver-contrast")
+                yield return CompareBushidoSolver(world as CastleGenerator, player);
+            else if (scope == "crate-rendering")
+                yield return CheckCrateRendering(session, world);
+            else if (scope == "proxy-grouping" || scope == "remaining-proxy-grouping")
+                yield return CompareBushidoProxyGrouping(world, player, scope == "remaining-proxy-grouping");
+            else if (scope == "pose-profile")
+                yield return SampleBushidoTraversalPoses(world);
+            else if (scope == "managed-profile")
+            {
+                yield return DenseWavePerformance.SampleTimings(Report, "bushido-grounded-match", 12, world.Blocks);
+                yield return DenseWavePerformance.ProfileTop(20, Note);
+            }
+            else if (scope == "settling-profile")
+            {
+                float groundedAt = Time.time;
+                yield return DenseWavePerformance.SampleTimings(Report, "castle-after-arrival", 8, world.Blocks);
+                float deadlineAfterArrival = Time.realtimeSinceStartup + 180;
+                while (Time.time - groundedAt < 22 && Time.realtimeSinceStartup < deadlineAfterArrival) yield return null;
+                float settledSeconds = Time.time - groundedAt;
+                if (Check(settledSeconds >= 22, $"Castle simulated {settledSeconds:F1}s after grounded arrival before the late sample"))
+                {
+                    yield return DenseWavePerformance.SampleTimings(Report, "castle-after-settling", 8, world.Blocks);
+                    yield return DenseWavePerformance.ProfileTop(20, Note);
+                }
+                yield return CheckWaterRespawn(world, player);
+            }
+            else if (scope == "arrival" || scope == "discrete")
+            {
+                Note($"intact bodies={world.Blocks.Count}, maximumDeltaTime={Time.maximumDeltaTime:F3}, " +
+                    $"fixedDeltaTime={Time.fixedDeltaTime:F3}, timeScale={Time.timeScale:F2}");
+                if (scope == "discrete")
+                    yield return SampleCastleWithoutCcd(world);
+                else
+                    yield return DenseWavePerformance.SampleTimings(Report, "castle-intact-editor", 12, world.Blocks);
+                yield return CheckWaterRespawn(world, player);
+            }
+            else if (scope == "wave-1" || scope == "wave-2")
+                yield return CheckWaterparkWave(session, world, player);
+            else if (scope == "score")
+            {
+                string clipName = mapId switch
+                {
+                    "block-spires" => "PressureLock",
+                    "tidal-circuit" => "Breakwater",
+                    "castle" => "DocksideMachinery",
+                    "mode-walled-castle" => "MinstrelOnTheWall",
+                    _ => throw new ArgumentException($"No expected score for {mapId}")
+                };
+                var engine = DeadlyJenga.CandyAudio.CandyAudioEngine.Instance;
+                AudioSource source = null;
+                deadline = Time.realtimeSinceStartup + 12;
+                while (engine && Time.realtimeSinceStartup < deadline)
+                {
+                    source = engine.GetComponentsInChildren<AudioSource>().FirstOrDefault(s =>
+                        s.clip && s.clip.name == clipName && s.isPlaying && s.volume > 0);
+                    if (source) break;
+                    yield return null;
+                }
+                if (Check(source && source.loop && source.spatialBlend == 0, $"playing local score {clipName} on a looping source"))
+                {
+                    int firstSample = source.timeSamples;
+                    yield return new WaitForSecondsRealtime(.35f);
+                    Check(source.isPlaying && source.timeSamples > firstSample, "score playback cursor advances");
+                }
+            }
+            else if (scope == "marina")
+                yield return CheckMarinaViews(session);
             else if (scope == "hazards" || scope == "material-hazards")
             {
                 var pending = scope == "material-hazards"
@@ -242,6 +424,470 @@ namespace DeadlyJenga.DevTools.Editor
             while (!(IslandLobby.Current && Services.Session is IslandLobby) && Time.realtimeSinceStartup < deadline)
                 yield return null;
             Check(IslandLobby.Current && Services.Session is IslandLobby, "match returns through the real lobby flow");
+        }
+
+        sealed class TraversalPoseSample
+        {
+            internal Rigidbody body;
+            internal Transform proxy;
+            internal int shapes;
+            internal bool dedicated;
+            internal Pose native, rendered, copied;
+        }
+
+        static Pose ReadTransformPose(Transform transform) => new Pose(transform.position, transform.rotation);
+
+        static bool SamePose(Pose a, Pose b) => a.position.Equals(b.position) && a.rotation.Equals(b.rotation);
+
+        static IEnumerator SampleBushidoTraversalPoses(IWorldQuery world)
+        {
+            var mapBodies = new HashSet<Rigidbody>(world.Blocks);
+            var samples = new List<TraversalPoseSample>();
+            foreach (var group in Object.FindObjectsByType<CastleSurfaceGroup>(FindObjectsSortMode.None))
+            {
+                foreach (Transform proxy in group.transform)
+                {
+                    var shapes = proxy.GetComponentsInChildren<Collider>().Where(shape => shape.enabled).ToArray();
+                    if (shapes.Length == 0 || !Climbables.TryGet(shapes[0], out var owner) ||
+                        !owner.Body || owner.Body.isKinematic || !mapBodies.Contains(owner.Body))
+                        continue;
+                    var body = owner.Body;
+                    samples.Add(new TraversalPoseSample
+                    {
+                        body = body,
+                        proxy = proxy,
+                        shapes = shapes.Length,
+                        dedicated = proxy.TryGetComponent<Rigidbody>(out _),
+                        native = new Pose(body.position, body.rotation),
+                        rendered = ReadTransformPose(body.transform),
+                        copied = ReadTransformPose(proxy),
+                    });
+                }
+            }
+            if (!Check(samples.Any(sample => sample.dedicated) && samples.Any(sample => !sample.dedicated),
+                $"Found {samples.Count} dynamic traversal copies in the live map")) yield break;
+
+            var nativeAndCopied = new long[2];
+            var renderOnly = new long[2];
+            var copyOnly = new long[2];
+            var nativeOnly = new long[2];
+            int frames = 0;
+            void Sample()
+            {
+                frames++;
+                foreach (var sample in samples)
+                {
+                    if (!sample.body.gameObject.activeInHierarchy || !sample.proxy.gameObject.activeInHierarchy)
+                        continue;
+                    var native = new Pose(sample.body.position, sample.body.rotation);
+                    var rendered = ReadTransformPose(sample.body.transform);
+                    var copied = ReadTransformPose(sample.proxy);
+                    bool nativeChanged = !SamePose(native, sample.native);
+                    bool renderedChanged = !SamePose(rendered, sample.rendered);
+                    bool copyChanged = !SamePose(copied, sample.copied);
+                    int group = sample.dedicated ? 1 : 0;
+                    if (copyChanged && nativeChanged) nativeAndCopied[group] += sample.shapes;
+                    else if (copyChanged && renderedChanged) renderOnly[group] += sample.shapes;
+                    else if (copyChanged) copyOnly[group] += sample.shapes;
+                    else if (nativeChanged) nativeOnly[group] += sample.shapes;
+                    sample.native = native;
+                    sample.rendered = rendered;
+                    sample.copied = copied;
+                }
+            }
+
+            yield return DenseWavePerformance.SampleTimings(Report, "bushido-traversal-pose-observer", 8, world.Blocks, Sample);
+            Check(frames > 1, $"Observed {frames} live frames without modifying the map or solver");
+            for (int group = 0; group < 2; group++)
+            {
+                bool dedicated = group == 1;
+                var cohort = samples.Where(sample => sample.dedicated == dedicated).ToArray();
+                Note($"{(dedicated ? "Dedicated" : "Shared")} traversal: {cohort.Length} copies and " +
+                    $"{cohort.Sum(sample => sample.shapes)} shapes; shape-weighted pose changes in same sampled interval " +
+                    $"native+proxy={nativeAndCopied[group]}, rendered+proxy only={renderOnly[group]}, " +
+                    $"proxy only={copyOnly[group]}, native only={nativeOnly[group]}");
+            }
+        }
+
+        static IEnumerator CompareBushidoProxyGrouping(IWorldQuery world, CastleSurvivor player, bool remaining)
+        {
+            int minimum = remaining ? 16 : 64;
+            var selected = new List<(Transform proxy, Transform original, Collider[] shapes, IClimbable owner)>();
+            foreach (var group in Object.FindObjectsByType<CastleSurfaceGroup>(FindObjectsSortMode.None))
+            {
+                var original = group.transform;
+                for (int index = 0; index < original.childCount; index++)
+                {
+                    var proxy = original.GetChild(index);
+                    var shapes = proxy.GetComponentsInChildren<Collider>();
+                    if (shapes.Length >= minimum && Climbables.TryGet(shapes[0], out var owner) &&
+                        owner.Body && world.Blocks.Contains(owner.Body) &&
+                        (!remaining || (shapes.Length < 64 && !owner.Body.isKinematic &&
+                            !proxy.TryGetComponent<Rigidbody>(out _))))
+                        selected.Add((proxy, original, shapes, owner));
+                }
+            }
+            if (!Check(selected.Count > 0, $"Found {selected.Count} large compound traversal copies")) yield break;
+            Note($"Isolated copies would retain {selected.Sum(entry => entry.shapes.Length)} authored collision shapes");
+
+            yield return DenseWavePerformance.SampleTimings(Report, "bushido-grouped-before", 8, world.Blocks);
+            var isolated = new List<Rigidbody>();
+            try
+            {
+                foreach (var (proxy, _, shapes, owner) in selected)
+                {
+                    if (!Check(!proxy.TryGetComponent<Rigidbody>(out _),
+                            $"{owner.Body.name} participates in the original shared traversal body"))
+                        continue;
+                    var enabled = shapes.Select(shape => shape.enabled).ToArray();
+                    var body = proxy.gameObject.AddComponent<Rigidbody>();
+                    isolated.Add(body);
+                    body.isKinematic = true;
+                    body.useGravity = false;
+                    Check(shapes.Where((shape, index) => shape && shape.enabled == enabled[index] &&
+                        shape.attachedRigidbody == body && Climbables.TryGet(shape, out var currentOwner) &&
+                        currentOwner == owner).Count() == shapes.Length,
+                        $"{owner.Body.name} preserves all {shapes.Length} original traversal shapes and their gameplay owner");
+                }
+                Physics.SyncTransforms();
+                yield return null;
+                yield return DenseWavePerformance.SampleTimings(Report, "bushido-dedicated-large-proxies", 8, world.Blocks);
+                Check(player.Alive && player.Grounded, "Live survivor keeps footing during the grouping contrast");
+            }
+            finally
+            {
+                foreach (var body in isolated)
+                    if (body) Object.Destroy(body);
+            }
+
+            yield return null;
+            Physics.SyncTransforms();
+            foreach (var (_, original, shapes, owner) in selected)
+            {
+                var sharedBody = original.GetComponent<Rigidbody>();
+                Check(sharedBody && shapes.All(shape => shape && shape.attachedRigidbody == sharedBody),
+                    $"{owner.Body.name} restores every traversal shape to the original shared body");
+            }
+            yield return DenseWavePerformance.SampleTimings(Report, "bushido-grouped-restored", 8, world.Blocks);
+        }
+
+        static IEnumerator CompareBushidoSolver(CastleGenerator map, CastleSurvivor player)
+        {
+            if (!Check(map, "The local match has the authored Bushido castle")) yield break;
+            var seams = map.GetComponentInChildren<ShrineCityJoints>();
+            float deadline = Time.realtimeSinceStartup + 45;
+            while (seams && !seams.Calibrated && Time.realtimeSinceStartup < deadline) yield return null;
+            if (!Check(seams && seams.Calibrated, "The original Bushido solver calibrated its authored joints"))
+                yield break;
+
+            var bodies = map.Bodies.Where(body => body && !body.isKinematic)
+                .Select(body => (body, body.solverIterations, body.solverVelocityIterations)).ToArray();
+            if (!Check(bodies.Length > 0 && bodies.All(state => state.solverIterations == 20 && state.solverVelocityIterations == 8),
+                    $"Measured {bodies.Length} dynamic bodies with the original 20/8 solver settings"))
+                yield break;
+            int initialBreaks = seams.BreakLog.Count;
+            yield return DenseWavePerformance.SampleTimings(Report, "bushido-solver-original", 8, map.Bodies);
+
+            var startPose = bodies.Select(state => state.body.position).ToArray();
+            int beforeAltered = seams.BreakLog.Count;
+            try
+            {
+                foreach (var (body, _, _) in bodies)
+                {
+                    body.solverIterations = 12;
+                    body.solverVelocityIterations = 4;
+                }
+                yield return DenseWavePerformance.SampleTimings(Report, "bushido-solver-12-4", 8, map.Bodies);
+                float maxDrift = bodies.Select((state, index) => Vector3.Distance(state.body.position, startPose[index])).Max();
+                Note($"Solver contrast original seam breaks={beforeAltered - initialBreaks}, " +
+                    $"altered seam breaks={seams.BreakLog.Count - beforeAltered}, altered max body drift={maxDrift:F3}m");
+                Check(player.Alive && player.Grounded, "The local survivor stays grounded during the solver comparison");
+            }
+            finally
+            {
+                foreach (var (body, iterations, velocityIterations) in bodies)
+                {
+                    body.solverIterations = iterations;
+                    body.solverVelocityIterations = velocityIterations;
+                }
+            }
+
+            Check(bodies.All(state => state.body.solverIterations == state.solverIterations &&
+                    state.body.solverVelocityIterations == state.solverVelocityIterations),
+                "All original per-body solver settings were restored");
+            yield return DenseWavePerformance.SampleTimings(Report, "bushido-solver-restored", 8, map.Bodies);
+        }
+
+        static IEnumerator CheckCrateRendering(CastlePlaySession session, IWorldQuery world)
+        {
+            var camera = session.ActiveCamera;
+            if (!Check(camera && camera == Camera.main && SystemInfo.supportsInstancing,
+                    "The live local game camera and instancing are available")) yield break;
+
+            var art = world.Blocks.Where(body => body && body.gameObject.activeInHierarchy)
+                .Select(body => body.GetComponentInChildren<DeadlyJenga.CandyArt.CandyCrateVisual>())
+                .FirstOrDefault(visual => visual && visual.isActiveAndEnabled &&
+                    visual.TryGetComponent<MeshRenderer>(out var meshRenderer) &&
+                    meshRenderer.sharedMaterial && meshRenderer.sharedMaterial.enableInstancing &&
+                    !meshRenderer.HasPropertyBlock());
+            if (!Check(art, "An actual map block has batch-eligible crate artwork")) yield break;
+            var renderer = art.GetComponent<MeshRenderer>();
+            var filter = art.GetComponent<MeshFilter>();
+            var pose = new Pose(camera.transform.position, camera.transform.rotation);
+
+            try
+            {
+                camera.transform.position = art.transform.position + Vector3.up * 4;
+                art.Refresh();
+                yield return new WaitForSecondsRealtime(.65f);
+                var nearby = filter.sharedMesh;
+                Check(nearby && !renderer.forceRenderingOff, "Nearby artwork uses its original individual renderer");
+
+                camera.transform.position = art.transform.position + Vector3.up * 250;
+                art.Refresh();
+                yield return new WaitForSecondsRealtime(.65f);
+                var distant = filter.sharedMesh;
+                Check(distant && distant != nearby && renderer.forceRenderingOff,
+                    "Distant artwork switches to reduced geometry and hides its individual renderer for batching");
+
+                var tint = new MaterialPropertyBlock();
+                tint.SetColor("_BaseColor", new Color(.36f, .72f, .9f));
+                renderer.SetPropertyBlock(tint);
+                yield return new WaitForSecondsRealtime(.65f);
+                Check(renderer.HasPropertyBlock() && !renderer.forceRenderingOff && filter.sharedMesh == distant,
+                    "A live material override uses the individual renderer without changing distant geometry");
+
+                renderer.SetPropertyBlock(null);
+                yield return new WaitForSecondsRealtime(.65f);
+                Check(!renderer.HasPropertyBlock() && renderer.forceRenderingOff,
+                    "Clearing the override restores distant batching");
+            }
+            finally
+            {
+                if (renderer) renderer.SetPropertyBlock(null);
+                if (camera) camera.transform.SetPositionAndRotation(pose.position, pose.rotation);
+            }
+        }
+
+        static bool CheckHillSupport(Vector3 hill, float radius, Bounds bounds, out RaycastHit footing)
+        {
+            Note($"Hill center={hill:F3}, arena={bounds.min:F3} to {bounds.max:F3}, radius={radius:F2}");
+            var nearest = bounds.ClosestPoint(hill);
+            Check(Mathf.Abs(hill.x - nearest.x) < .01f && Mathf.Abs(hill.z - nearest.z) < .01f,
+                "Hill is within the arena footprint");
+            int supports = (1 << Layers.Block) | (1 << Layers.Surface) | 1;
+            bool supported = Physics.Raycast(hill + Vector3.up * .20f, Vector3.down, out footing, .70f,
+                supports, QueryTriggerInteraction.Ignore) && footing.normal.y >= .65f;
+            if (Check(supported, "Hill has a walkable physical support under its marker"))
+                Note($"Hill support={footing.collider.name}, supportY={footing.point.y:F3}, marker clearance={hill.y - footing.point.y:F3}m");
+            return supported;
+        }
+
+        static IEnumerator CheckHillFooting(MatchModeRuntime modes, CastleSurvivor player, Bounds bounds)
+        {
+            var hill = modes.Frame.hill;
+            if (!CheckHillSupport(hill, modes.Rules.hillRadius, bounds, out var footing)) yield break;
+            string actor = modes.LocalActorId;
+            float HillSeconds() => modes.Frame.players.FirstOrDefault(frame => frame.id == actor)?.hillSeconds ?? 0f;
+            float before = HillSeconds();
+            player.Teleport(footing.point + Vector3.up * .15f, Quaternion.identity);
+            float stop = Time.realtimeSinceStartup + 15;
+            while (modes.Frame.phase == RoundPhase.Playing && Time.realtimeSinceStartup < stop &&
+                   (!player.Grounded || HillSeconds() - before < .5f)) yield return null;
+            Check(player.Grounded && player.Alive && Vector3.Distance(player.FootPosition, hill) <= modes.Rules.hillRadius,
+                $"Real survivor grounds inside the Hill at {player.FootPosition:F3}");
+            Check(HillSeconds() - before >= .5f, $"Live Hill score increments after grounded arrival ({before:F2}s to {HillSeconds():F2}s)");
+        }
+
+        static IEnumerator CheckShadowLanternScore(MatchModeRuntime modes, CastleSurvivor player, IWorldQuery world)
+        {
+            const int supports = (1 << Layers.Block) | (1 << Layers.Surface) | 1;
+            var actorId = modes.LocalActorId;
+            MatchPlayerFrame Actor() => modes.Frame.players.FirstOrDefault(actor => actor.id == actorId);
+            float Score() => Actor()?.lanternPoints ?? 0;
+
+            var opening = modes.Frame.lantern;
+            if (!Check(modes.Rules.lanternTarget == 3 && opening != null && opening.active &&
+                       string.IsNullOrEmpty(opening.carrier) && Actor() != null, "Real Shadow Lantern round has an unclaimed lantern"))
+                yield break;
+            if (!Check(Physics.Raycast(opening.position + Vector3.up * .2f, Vector3.down, out var floor, 2,
+                           supports, QueryTriggerInteraction.Ignore) && floor.normal.y >= .65f &&
+                       floor.point.y >= world.WaterHeight(floor.point), "Opening lantern is over dry walkable support"))
+                yield break;
+
+            var scoreBefore = Score();
+            player.Teleport(floor.point + Vector3.up * .15f, Quaternion.identity);
+            float stop = Time.realtimeSinceStartup + 15;
+            while (modes.Frame.phase == RoundPhase.Playing && Time.realtimeSinceStartup < stop &&
+                   (!player.Grounded || modes.Frame.lantern.carrier != actorId || Score() - scoreBefore < .4f))
+                yield return null;
+            if (!Check(player.Grounded && modes.Frame.lantern.carrier == actorId && Score() - scoreBefore >= .4f,
+                       "Grounded survivor collects the actual lantern and starts scoring"))
+                yield break;
+
+            float health = player.Health;
+            int beforeHit = modes.Frame.lantern.eventSequence;
+            player.Damage(4, null);
+            stop = Time.realtimeSinceStartup + 10;
+            while (modes.Frame.phase == RoundPhase.Playing && Time.realtimeSinceStartup < stop &&
+                   modes.Frame.lantern.eventSequence == beforeHit)
+                yield return null;
+            var dropped = modes.Frame.lantern;
+            if (!Check(player.Alive && player.Health < health && dropped.eventKind == "knock" &&
+                       dropped.eventVictim == actorId && string.IsNullOrEmpty(dropped.carrier),
+                       "Nonlethal damage knocks the lantern free from the real survivor"))
+                yield break;
+
+            float kept = Score();
+            stop = Time.realtimeSinceStartup + 20;
+            while (modes.Frame.phase == RoundPhase.Playing && Time.realtimeSinceStartup < stop)
+                yield return null;
+            var winner = Actor();
+            Check(winner != null && kept < 3 && winner.lanternPoints >= 3 && modes.Frame.winner == winner.name &&
+                  modes.Frame.elapsed < modes.Rules.roundSeconds &&
+                  (modes.Frame.phase == RoundPhase.Victory || modes.Frame.phase == RoundPhase.Results),
+                  "Survivor recollects the lantern and wins by reaching the score target before timeout");
+        }
+
+        static IEnumerator CheckFlagCapture(MatchModeRuntime modes, CastleSurvivor player, IWorldQuery world)
+        {
+            if (!Check(modes.Rules.flagTarget == 1 && !modes.Rules.flagWinByTwo,
+                    "The live round applies the fixture's one-capture finish rule")) yield break;
+
+            string actorId = modes.LocalActorId;
+            MatchPlayerFrame LocalActor() => modes.Frame.players.FirstOrDefault(actor => actor.id == actorId);
+            var actor = LocalActor();
+            if (!Check(actor != null && actor.team >= 0, "Local survivor has a real Capture the Flag team"))
+                yield break;
+
+            FlagFrame FindFlag(int team) => modes.Frame.flags.FirstOrDefault(flag => flag.team == team);
+            var home = FindFlag(actor.team);
+            var enemy = modes.Frame.flags.FirstOrDefault(flag => flag.team != actor.team);
+            if (!Check(home != null && enemy != null && home.atHome && enemy.atHome, "Both live flags start at their bases"))
+                yield break;
+
+            int supportLayers = (1 << Layers.Block) | (1 << Layers.Surface) | 1;
+            bool FindFooting(Vector3 flag, out RaycastHit hit) =>
+                Physics.Raycast(flag + Vector3.up * .25f, Vector3.down, out hit, .85f, supportLayers,
+                    QueryTriggerInteraction.Ignore) && hit.normal.y >= .65f &&
+                hit.point.y >= world.WaterHeight(hit.point);
+
+            bool homeSupported = FindFooting(home.home, out var homeFooting);
+            bool enemySupported = FindFooting(enemy.home, out var enemyFooting);
+            Note($"Home flag={home.home:F3}, footing={homeFooting.collider}, normalY={homeFooting.normal.y:F2}; enemy flag={enemy.home:F3}, footing={enemyFooting.collider}, normalY={enemyFooting.normal.y:F2}");
+            if (!Check(homeSupported && enemySupported, "Both live flag bases have dry walkable footing"))
+                yield break;
+
+            int enemyTeam = enemy.team;
+            int homeTeam = actor.team;
+            int capturesBefore = actor.captures;
+            int teamCapturesBefore = modes.Frame.teams.First(team => team.id == homeTeam).captures;
+            player.Teleport(enemyFooting.point + Vector3.up * .15f, Quaternion.identity);
+            float stop = Time.realtimeSinceStartup + 15;
+            while (modes.Frame.phase == RoundPhase.Playing && player.Alive && Time.realtimeSinceStartup < stop &&
+                   (!player.Grounded || FindFlag(enemyTeam)?.carrier != actorId)) yield return null;
+            if (!Check(player.Alive && player.Grounded && FindFlag(enemyTeam)?.carrier == actorId,
+                    "The staged survivor reaches ground while carrying the live enemy flag"))
+                yield break;
+
+            player.Teleport(homeFooting.point + Vector3.up * .15f, Quaternion.identity);
+            stop = Time.realtimeSinceStartup + 15;
+            while (modes.Frame.phase == RoundPhase.Playing && player.Alive && Time.realtimeSinceStartup < stop &&
+                   (LocalActor()?.captures ?? 0) <= capturesBefore) yield return null;
+            var scoredTeam = modes.Frame.teams.First(team => team.id == homeTeam);
+            Check((LocalActor()?.captures ?? 0) == capturesBefore + 1 && scoredTeam.captures == teamCapturesBefore + 1,
+                "Returning the enemy flag credits the actual survivor and their team");
+            Check(FindFlag(enemyTeam)?.atHome == true, "Scored enemy flag returns to its base");
+            Check((modes.Frame.phase == RoundPhase.Victory || modes.Frame.phase == RoundPhase.Results) &&
+                    modes.Frame.winnerTeam == homeTeam && modes.Frame.elapsed < modes.Rules.roundSeconds,
+                "The scoring team wins immediately at the configured capture limit");
+        }
+
+        static IEnumerator SampleCastleWithoutCcd(IWorldQuery world)
+        {
+            var changed = world.Blocks.Where(body => body && !body.isKinematic &&
+                    body.collisionDetectionMode != CollisionDetectionMode.Discrete)
+                .Select(body => (body, mode: body.collisionDetectionMode)).ToArray();
+            try
+            {
+                foreach (var (body, _) in changed) body.collisionDetectionMode = CollisionDetectionMode.Discrete;
+                Note($"Diagnostic sampled {changed.Length} dynamic bodies with continuous collision temporarily disabled");
+                yield return DenseWavePerformance.SampleTimings(Report, "castle-discrete-diagnostic", 12, world.Blocks);
+            }
+            finally
+            {
+                foreach (var (body, mode) in changed)
+                    if (body && !body.isKinematic) body.collisionDetectionMode = mode;
+            }
+        }
+
+        static IEnumerator CheckWaterRespawn(IWorldQuery world, CastleSurvivor player)
+        {
+            var feet = world.Center + Vector3.right * (world.Radius + 60);
+            feet.y = world.WaterHeight(feet) - 2;
+            float started = Time.realtimeSinceStartup, gameStarted = Time.time;
+            int startFrame = Time.frameCount;
+            bool eliminated = false;
+            void OnEliminated(GameObject target, GameObject source) => eliminated |= target == player.gameObject;
+            bool OnDryGround() => player.Alive && player.Grounded && player.StandingSurface &&
+                player.FootPosition.y > world.WaterHeight(player.FootPosition) &&
+                Vector3.Distance(feet, player.FootPosition) > 4;
+
+            GameEvents.Eliminated += OnEliminated;
+            try
+            {
+                player.Teleport(feet, Quaternion.identity);
+                while ((!eliminated || !OnDryGround()) && Time.realtimeSinceStartup < started + 190)
+                    yield return null;
+            }
+            finally
+            {
+                GameEvents.Eliminated -= OnEliminated;
+            }
+            Check(eliminated, "production ocean fall registers survivor elimination");
+            Check(OnDryGround(),
+                $"survivor respawns on dry ground at {player.FootPosition}, surface={player.StandingSurface}, " +
+                $"frames={Time.frameCount - startFrame}, game={Time.time - gameStarted:F2}s " +
+                $"wall={Time.realtimeSinceStartup - started:F2}s");
+        }
+
+        static IEnumerator CheckMarinaViews(CastlePlaySession session)
+        {
+            session.VisitLobby();
+            yield return null;
+            var annex = Object.FindObjectsByType<IslandLobby>(FindObjectsSortMode.None).FirstOrDefault(lobby => lobby.VisitingLobby);
+            if (!Check(annex, "Live lobby visit created")) yield break;
+            try
+            {
+                var viewer = annex.Player;
+                var view = annex.GetComponentInChildren<IslandLobbyView>(true);
+                var mini = annex.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "Visual-only miniature");
+                if (!Check(view && mini, "Marina wardrobe and tabletop built")) yield break;
+                viewer.Place(annex.transform.TransformPoint(new Vector3(0,1.92f,5.2f)), annex.transform.rotation);
+                float until = Time.realtimeSinceStartup + 20;
+                LobbySpectatorTVWall wall = null;
+                while (Time.realtimeSinceStartup < until)
+                {
+                    wall = annex.GetComponentInChildren<LobbySpectatorTVWall>();
+                    if (wall && wall.ReadyChannels > 0 && mini.gameObject.activeInHierarchy && mini.childCount > 0 &&
+                        wall.GetComponentsInChildren<UnityEngine.UI.RawImage>().Count(i => i.texture is RenderTexture) == 2) break;
+                    yield return null;
+                }
+                Check(wall && wall.ReadyChannels == 1 && wall.GetComponentsInChildren<UnityEngine.UI.RawImage>().Count(i=>i.texture is RenderTexture)==2,
+                    "Both live terminal screens received camera frames");
+                Check(mini.gameObject.activeInHierarchy && mini.GetComponentsInChildren<MeshRenderer>().Any(r => r.enabled),
+                    "Visible tabletop contains live playable map geometry");
+                viewer.Place(view.WardrobePosition, annex.transform.rotation);
+                view.SetWardrobeOpen(true);
+                yield return null;
+                var fitting = view.GetComponentsInChildren<Camera>().FirstOrDefault(c=>c.name=="Wardrobe third-person scene camera");
+                Check(view.WardrobeOpen && fitting && fitting.enabled && !fitting.targetTexture &&
+                    Vector3.Dot(fitting.transform.forward, annex.transform.right)>.9f, "Third-person camera faces the shop");
+                view.SetWardrobeOpen(false);
+                yield return null;
+                Check(viewer.ViewCamera && viewer.ViewCamera.enabled && !view.WardrobeOpen,"Wardrobe returns control of the camera");
+            }
+            finally { session.ReturnToMatch(); }
         }
 
         static IEnumerator GameplayChecks(CastlePlaySession session, string mode, IWorldQuery world, CastleSurvivor player, bool movementOnly)
@@ -282,6 +928,118 @@ namespace DeadlyJenga.DevTools.Editor
                 $"Only {gameElapsed:F2}s of {seconds:F2}s game time elapsed in {wallElapsed:F1}s wall time.");
             if (wallElapsed > 7 && wallElapsed > 10 * gameElapsed)
                 Note($"Slow simulation window: {gameElapsed:F2}s game time in {wallElapsed:F1}s wall time.");
+        }
+
+        static bool TryPlaceOnWaterparkPlankBay(CastleGenerator map, CastleSurvivor player)
+        {
+            int mask = (1 << Layers.Block) | (1 << Layers.Surface);
+            foreach (float x in new[] { 13f, -13f, 26f, -26f })
+            {
+                Vector3 top = map.transform.TransformPoint(x, 7, -37);
+                if (!Physics.Raycast(top + Vector3.up * 4, Vector3.down, out var hit, 5,
+                    mask, QueryTriggerInteraction.Ignore) || hit.normal.y < .85f ||
+                    Mathf.Abs(hit.point.y - top.y) > .5f || hit.point.y < map.WaterHeight(hit.point) + .5f)
+                    continue;
+                if (Physics.CheckCapsule(hit.point + Vector3.up * .45f, hit.point + Vector3.up * 1.55f,
+                    .3f, mask, QueryTriggerInteraction.Ignore)) continue;
+                player.Teleport(hit.point + Vector3.up * .08f, player.transform.rotation);
+                return true;
+            }
+            return false;
+        }
+
+        static IEnumerator CheckWaterparkWave(CastlePlaySession session, IWorldQuery world, CastleSurvivor player)
+        {
+            var prefab = DemoDisasters.Prefabs.FirstOrDefault(item => item && item.name == "Tsunami");
+            if (!Check(world is CastleGenerator && prefab && prefab.GetComponent<TsunamiHazard>(),
+                "Waterpark uses the authored world and exposes the production Tsunami")) yield break;
+            if (!Check(TryPlaceOnWaterparkPlankBay((CastleGenerator)world, player),
+                "found an unobstructed dry Waterpark Plank Bay below the wave crest")) yield break;
+            yield return Wait(1);
+            if (!Check(player.Alive && player.Grounded && player.StandingSurface,
+                $"live survivor is grounded on {player.StandingSurface} at {player.FootPosition}")) yield break;
+
+            var structure = world.Blocks.Where(body => body).ToDictionary(body => body.gameObject, body => body.position);
+            yield return Wait(1);
+            if (!Check(structure.Count > 0 && world.Blocks.Count(body => body &&
+                structure.TryGetValue(body.gameObject, out var start) && (body.position - start).sqrMagnitude > 1) < 12,
+                "original Waterpark layout is present without comparable pre-wave movement")) yield break;
+
+            var settings = DemoDisasters.Parameters(prefab).Select(parameter => parameter.initial).ToArray();
+            settings[0] = 23;
+            settings[2] = 27;
+            settings[4] = 1;
+            var randomState = UnityEngine.Random.state;
+            bool started;
+            try
+            {
+                UnityEngine.Random.InitState(71293);
+                started = DemoDisasters.ExecuteForMode(session, prefab.name, settings);
+            }
+            finally { UnityEngine.Random.state = randomState; }
+            if (!Check(started, "Tsunami activated through normal mode routing")) yield break;
+
+            var wave = session.GetComponentsInChildren<TsunamiHazard>().FirstOrDefault(item => item.Active);
+            if (!Check(wave && Tracked.Waves.Contains(wave), "the live wave registered with the game"))
+            {
+                DemoDisasters.StopAll(session);
+                yield break;
+            }
+            var direction = wave.Wave.direction;
+            var pushDirection = (direction * wave.pushAcceleration + Vector3.up * wave.liftAcceleration).normalized;
+            var pushed = new HashSet<GameObject>();
+            int playerContacts = 0, ended = 0;
+            float carry = 0, peakDownstreamSpeed = 0, firstPushTime = 0;
+            Vector3 contact = default;
+            void OnPush(GameObject actor, Vector3 force)
+            {
+                if (!wave || !wave.Active || Vector3.Dot(force.normalized, pushDirection) < .99f) return;
+                if (actor == player.gameObject && player.Alive &&
+                    TsunamiHazard.SurfaceHeight(wave.Wave, player.FootPosition) > player.FootPosition.y)
+                {
+                    if (playerContacts == 0)
+                    {
+                        contact = player.FootPosition;
+                        firstPushTime = Time.time;
+                    }
+                    playerContacts++;
+                }
+                else if (structure.ContainsKey(actor)) pushed.Add(actor);
+            }
+            var type = wave.Type;
+            void OnEnd(HazardType hazard, Vector3 point) { if (hazard == type) ended++; }
+            GameEvents.Pushed += OnPush;
+            GameEvents.HazardEnded += OnEnd;
+            try
+            {
+                int shifted = 0;
+                float deadline = Time.realtimeSinceStartup + 60;
+                while ((carry < .25f || shifted < 12) && Time.realtimeSinceStartup < deadline && wave && wave.Active)
+                {
+                    if (player.Alive && playerContacts > 0)
+                    {
+                        carry = Mathf.Max(carry, Vector3.Dot(player.FootPosition - contact, direction));
+                        peakDownstreamSpeed = Mathf.Max(peakDownstreamSpeed, Vector3.Dot(player.HazardVelocity, direction));
+                    }
+                    shifted = world.Blocks.Count(body => body && pushed.Contains(body.gameObject) &&
+                        (body.position - structure[body.gameObject]).sqrMagnitude > 1);
+                    yield return null;
+                }
+                Check(playerContacts > 0 && carry >= .25f,
+                    $"live survivor received {playerContacts} wet wave pushes and moved {carry:F2}m downstream, " +
+                    $"peak downstream hazard velocity {peakDownstreamSpeed:F2}m/s, first push at t={firstPushTime:F2}s");
+                Check(shifted >= 12, $"wave pushed {pushed.Count} original Waterpark bodies and moved {shifted} over 1m");
+            }
+            finally
+            {
+                GameEvents.Pushed -= OnPush;
+                DemoDisasters.StopAll(session);
+                GameEvents.HazardEnded -= OnEnd;
+            }
+            yield return null;
+            yield return null;
+            Check(!wave && !Tracked.Waves.Contains(wave) && ended == 1,
+                $"wave instance and live registration cleared with {ended} end event");
         }
 
         static IEnumerator ExerciseHazard(CastlePlaySession session, IWorldQuery world, CastleSurvivor player, GameObject prefab)
@@ -377,9 +1135,19 @@ namespace DeadlyJenga.DevTools.Editor
                         }
                     }
                 }
+                var bushidoProxies = world is CastleGenerator castle && castle.settings.layoutPreset == ShrineCityLayout.Preset
+                    ? Object.FindObjectsByType<CastleSurfaceGroup>(FindObjectsSortMode.None)
+                        .SelectMany(group => group.GetComponentsInChildren<Collider>())
+                        .Select(shape => (shape, body: Climbables.TryGet(shape, out var owner) ? owner.Body : null))
+                        .Where(entry => entry.body)
+                        .ToLookup(entry => entry.body, entry => entry.shape)
+                    : null;
                 foreach (var body in world.Blocks.Where(body => body).OrderBy(body => (body.position - home).sqrMagnitude))
                 {
-                    foreach (var collider in body.GetComponentsInChildren<Collider>())
+                    var shapes = bushidoProxies?.Contains(body) == true
+                        ? bushidoProxies[body]
+                        : body.GetComponentsInChildren<Collider>();
+                    foreach (var collider in shapes)
                     {
                         if (!collider.enabled || collider.isTrigger ||
                             !Climbables.TryGet(collider, out var grip) || !grip.CanClimb) continue;

@@ -1,0 +1,86 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d9ed8ea72fde5e6478fc9e0574d88975, type: 3}
+  m_Name: Harbor gull
+  m_EditorClassIdentifier:
+  cues:
+  - sound: 38034
+    displayName: Harbor gull / Call
+    category: Wildlife / Harbor gull
+    triggerNotes: Individual gull calling
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 05080778039b54cab3c7f5d9f9113484, type: 3}
+    - {fileID: 8300000, guid: 0ea7197dae79502fa85b47a5ffc174fe, type: 3}
+    - {fileID: 8300000, guid: 055ac3e740885924983e701b356c98d1, type: 3}
+    bus: 2
+    volume: 0.68
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 1.1
+    maxVoices: 2
+    priority: 178
+    minDistance: 3
+    maxDistance: 76
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38035
+    displayName: Harbor gull / Flock
+    category: Wildlife / Harbor gull
+    triggerNotes: Distant flock answers
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 93ee76fce1ea575380d82f8fed8755bf, type: 3}
+    - {fileID: 8300000, guid: b911ffd5c35c55eb97a699e092b23aed, type: 3}
+    bus: 2
+    volume: 0.68
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 1.1
+    maxVoices: 2
+    priority: 178
+    minDistance: 3
+    maxDistance: 76
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38036
+    displayName: Harbor gull / Flyby
+    category: Wildlife / Harbor gull
+    triggerNotes: Nearby banking flyby
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 64f06889e5735d789bef0ee93cd7a0ac, type: 3}
+    bus: 2
+    volume: 0.68
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 1.1
+    maxVoices: 2
+    priority: 178
+    minDistance: 3
+    maxDistance: 76
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38037
+    displayName: Harbor gull / Flap
+    category: Wildlife / Harbor gull
+    triggerNotes: Powering up from a glide
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: fd73be0c2d7d578ca4b230246fa053e3, type: 3}
+    bus: 2
+    volume: 0.68
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 1.1
+    maxVoices: 2
+    priority: 178
+    minDistance: 3
+    maxDistance: 76
+    loop: 0
+    output: {fileID: 0}

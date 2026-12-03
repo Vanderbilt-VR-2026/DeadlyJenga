@@ -37,9 +37,9 @@ namespace DeadlyJenga.DevTools.Editor
                     throw new InvalidOperationException("Save scene edits before running Marina checks.");
             Directory.CreateDirectory(Output);
             File.WriteAllText(Path.Combine(Output,"report.txt"),"Actual Marina Play Mode: collision routes and rendered scenery. No headset or network claim.\n");
-            SessionState.SetInt(Key+"Legacy",PlayerPrefs.GetInt(IslandLobby.LegacyLobbyPreference,-1));
+            SessionState.SetBool(Key+"Legacy",SessionState.GetBool(IslandLobby.LegacyLobbyPreference,false));
             SessionState.SetFloat(Key+"Volume",AudioListener.volume);
-            PlayerPrefs.DeleteKey(IslandLobby.LegacyLobbyPreference);
+            SessionState.EraseBool(IslandLobby.LegacyLobbyPreference);
             SessionState.SetBool(Key,true);
             SessionState.SetBool(Key+"Failed",false);
             EditorSceneManager.OpenScene(ProjectPath.Find("Lobby.unity"));
@@ -70,9 +70,8 @@ namespace DeadlyJenga.DevTools.Editor
                 EditorApplication.update-=Pump;
                 Application.logMessageReceived-=OnLog;
                 steps.Clear();
-                int prior=SessionState.GetInt(Key+"Legacy",-1);
-                if(prior<0)PlayerPrefs.DeleteKey(IslandLobby.LegacyLobbyPreference);
-                else PlayerPrefs.SetInt(IslandLobby.LegacyLobbyPreference,prior);
+                if(SessionState.GetBool(Key+"Legacy",false))SessionState.SetBool(IslandLobby.LegacyLobbyPreference,true);
+                else SessionState.EraseBool(IslandLobby.LegacyLobbyPreference);
                 AudioListener.volume=SessionState.GetFloat(Key+"Volume",1);
                 SessionState.SetBool(Key,false);
                 Log("COMPLETE "+(SessionState.GetBool(Key+"Failed",false)?"FAIL":"PASS")+"; stable Edit Mode");

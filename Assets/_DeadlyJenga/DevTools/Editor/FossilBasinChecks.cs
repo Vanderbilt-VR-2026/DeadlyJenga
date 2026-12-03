@@ -5,6 +5,7 @@ using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using DeadlyJenga.Core.Testing;
 using DeadlyJenga.CastleBots;
+using DeadlyJenga.World.Hazards;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -38,6 +39,11 @@ namespace DeadlyJenga.DevTools.Editor
         static Vector3 westBefore;
         static Rigidbody foot;
         static (Rigidbody body, Vector3 start, float peak)[] westSamples;
+        static (Rigidbody body, Vector3 start, float peak, float lowestY, int joints)[] fullQuakeSamples;
+        static QuakeBearingTrace[] quakeBearingTraces;
+        static EarthquakeHazard fullQuake;
+        static float fullQuakeLastSample;
+        static float fullQuakeDeepestActive;
         static FixedJoint bridgeSeat;
         static Rigidbody bridgeTarget;
         static Vector3 hitStart;
@@ -52,6 +58,7 @@ namespace DeadlyJenga.DevTools.Editor
         static int resetRevision;
         static int bodyCountBeforeReset;
         static bool ViaLobby => SessionState.GetBool(Key+".westLobby",false);
+        static bool FullLobby => SessionState.GetBool(Key+".fullLobby",false);
         static string report;
         static bool valid;
         static System.Collections.IEnumerator peer;
@@ -90,10 +97,13 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunMatchedReference()=>Begin(false, referenceOnly: true);
         public static void RunBrontoRepair()=>Begin(false, brontoRepair: true);
         public static void RunWestLobby()=>Begin(false, brontoRepair: true, westLobby: true);
+        public static void RunFullLobby() => Begin(false, brontoRepair: true, westLobby: true, fullLobby: true);
         static void Begin(bool sceneryOnly, bool faceoff = false, bool referenceOnly = false, bool brontoRepair = false,
-            bool westLobby = false)
+            bool westLobby = false, bool fullLobby = false)
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Start in Edit Mode");
+            if (fullLobby && !EditorApplication.ExecuteMenuItem("Tools/Deadly Jenga/Validate Disaster Setup"))
+                throw new InvalidOperationException("Disaster validator unavailable.");
             Directory.CreateDirectory(Folder);
             SessionState.EraseInt(Key+".result");
             SessionState.SetBool(Key+".scenery",sceneryOnly);
@@ -101,6 +111,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key+".reference",referenceOnly);
             SessionState.SetBool(Key+".brontoRepair",brontoRepair);
             SessionState.SetBool(Key+".westLobby",westLobby);
+            SessionState.SetBool(Key+".fullLobby",fullLobby);
             SessionState.SetBool(Key+".savedFromLobby",MatchSetup.FromLobby);
             SessionState.SetString(Key+".savedMap",MatchSetup.MapId);
             SessionState.SetString(Key+".savedMode",MatchSetup.ModeId);
@@ -156,6 +167,9 @@ namespace DeadlyJenga.DevTools.Editor
             GameEvents.Pushed -= ObserveBridgeHit;
             GameEvents.Eliminated -= ObserveTarFall;
             if (ViaLobby && walker) walker.externallyDriven = false;
+            fullQuakeSamples = null;
+            fullQuake = null;
+            quakeBearingTraces = null;
             File.WriteAllText(Folder+"/checks.txt",report);
             Debug.Log(report);
             SessionState.SetInt(Key+".result",valid?0:2);
@@ -615,6 +629,7 @@ namespace DeadlyJenga.DevTools.Editor
                 float drift = map.Blocks.Select((body, i) => Vector3.Distance(body.position, initial[i])).Max();
                 Check(drift < .7f && map.Blocks.All(body => body.gameObject.activeSelf), $"untouched stand, max drift {drift:F3} m");
                 Check(HasFloor(map.SafeSpawnPoint()), "intact spawn has safe footing above tar");
+                if (FullLobby) MatchedShots("-full-stand");
                 Check(intactCausewayPins == 5 && CausewayBearingCount() == intactCausewayPins,
                     "all five low causeway base joints survive the untouched stand");
                 var bridge = BodyNamed(SkullBridge);
@@ -632,7 +647,12 @@ namespace DeadlyJenga.DevTools.Editor
                 if (ViaLobby)
                 {
                     walker = session.Player.gameObject.GetComponent<CastleSurvivor>();
-                    Check(walker && walker.Alive && HasFloor(walker.transform.position), "Lobby-selected match spawns a live survivor on solid footing");
+                    if (FullLobby)
+                        Check(walker && walker.Alive && walker.Grounded && walker.StandingSurface &&
+                            walker.FootPosition.y > map.WaterHeight(walker.FootPosition) + .2f,
+                            $"actual Lobby spawn {session.LastSpawnFeet}, actor {walker?.FootPosition}, bearing {walker?.StandingSurface}");
+                    else
+                        Check(walker && walker.Alive && HasFloor(walker.transform.position), "Lobby-selected match spawns a live survivor on solid footing");
                     if (!walker) { End(); return; }
                     session.SetMenu(false);
                     walker.externallyDriven = true;
@@ -655,9 +675,35 @@ namespace DeadlyJenga.DevTools.Editor
                 for (int i = 0; i < westSamples.Length; i++)
                 {
                     ref var sample = ref westSamples[i];
+                    if (!sample.body.gameObject.activeInHierarchy) continue;
                     sample.peak = Mathf.Max(sample.peak, Vector3.Distance(sample.start, sample.body.position));
                 }
-                if (dt < 10) return;
+                if (FullLobby && Time.fixedTime > fullQuakeLastSample)
+                {
+                    fullQuakeLastSample = Time.fixedTime;
+                    for (int i = 0; i < fullQuakeSamples.Length; i++)
+                    {
+                        ref var sample = ref fullQuakeSamples[i];
+                        if (!sample.body.gameObject.activeInHierarchy) continue;
+                        Vector3 position = sample.body.position;
+                        sample.peak = Mathf.Max(sample.peak, Vector3.Distance(sample.start, position));
+                        sample.lowestY = Mathf.Min(sample.lowestY, position.y);
+                        fullQuakeDeepestActive = Mathf.Max(fullQuakeDeepestActive, map.WaterHeight(position) -
+                            sample.body.worldCenterOfMass.y);
+                    }
+                    foreach (var trace in quakeBearingTraces) trace.Sample(dt);
+                }
+                if (dt < 10 || (FullLobby && fullQuake && fullQuake.Active)) return;
+                if (FullLobby)
+                {
+                    report += $"QUAKE deepest active debris {fullQuakeDeepestActive:F3} m below the waterline\n";
+                    ReportQuakeSector("West expansion", float.NegativeInfinity, -30);
+                    ReportQuakeSector("Central excavation", -30, 30);
+                    ReportQuakeSector("East expansion", 30, float.PositiveInfinity);
+                    ReportEastBearings();
+                    foreach (var trace in quakeBearingTraces) report += trace.Describe();
+                    MatchedShots("-full-post-quake");
+                }
                 float bridgeTravel = westSamples.First(sample => sample.body.name == SkullBridge).peak;
                 float causewayTravel = westSamples.First(sample => sample.body.name == TideCauseway).peak;
                 var piers = westSamples.Where(sample => sample.body.name.StartsWith(TideCauseway + " pier ")).ToArray();
@@ -733,8 +779,11 @@ namespace DeadlyJenga.DevTools.Editor
                 return;
             }
             Vector3 feetAfter = session.Player.transform.position;
-            bool respawned = tarEliminatedPlayer && session.Player.gameObject.GetComponent<IDamageable>().Health > 0 &&
-                HasFloor(feetAfter);
+            bool groundedRespawn = FullLobby && walker
+                ? walker.Grounded && walker.StandingSurface &&
+                    walker.FootPosition.y > map.WaterHeight(walker.FootPosition) + .2f
+                : HasFloor(feetAfter);
+            bool respawned = tarEliminatedPlayer && session.Player.gameObject.GetComponent<IDamageable>().Health > 0 && groundedRespawn;
             if (!respawned && dt < 10) return;
             Check(tarEliminatedPlayer, "live survivor is eliminated by the tar fall");
             Check(respawned, $"live survivor respawns above tar on solid footing at {feetAfter}");
@@ -848,14 +897,137 @@ namespace DeadlyJenga.DevTools.Editor
             StartWestQuake(session);
         }
 
+        static void ReportQuakeSector(string name, float from, float to)
+        {
+            var sector = fullQuakeSamples.Where(sample =>
+            {
+                float x = map.transform.InverseTransformPoint(sample.start).x;
+                return x >= from && x < to;
+            }).ToArray();
+            int mobile = sector.Count(sample => sample.peak > .03f);
+            int displaced = sector.Count(sample => sample.peak > 1);
+            int before = sector.Sum(sample => sample.joints);
+            int after = sector.Sum(sample => sample.body.GetComponents<FixedJoint>().Length);
+            Check(sector.Length > 0 && sector.All(sample => !sample.body.isKinematic),
+                $"{name}: {sector.Length} destructible bodies are dynamic");
+            Check(displaced > 0 && after < before,
+                $"{name} stock quake: {mobile}/{sector.Length} move >3 cm, {displaced} move >1 m, joints {before} -> {after}");
+        }
+
+        static void ReportEastBearings()
+        {
+            var eastTargets = new[] { "Link stair Triceratops landing to tower", "Link causeway wharf to tower",
+                "L1 column +0/-8 unit 0", "L1 column +0/+8 unit 0", "Egg nest" };
+            var bearings = fullQuakeSamples.Where(sample => eastTargets.Contains(sample.body.name) ||
+                sample.body.name.StartsWith("Link causeway wharf to tower pier ", StringComparison.Ordinal)).ToArray();
+            Check(bearings.Length == 9, $"five named east targets and four causeway piers sampled, found {bearings.Length}");
+            foreach (var bearing in bearings)
+                report += $"{bearing.body.name}: {bearing.peak:F3} m peak while active, {bearing.start.y - bearing.lowestY:F3} m maximum drop, " +
+                    $"joints {bearing.joints} -> {bearing.body.GetComponents<FixedJoint>().Length}\n";
+        }
+
+        sealed class QuakeBearingTrace
+        {
+            readonly Rigidbody body;
+            readonly Vector3 start;
+            readonly (FixedJoint joint, string endpoint)[] seams;
+            Vector3 previousVelocity, peakHorizontalOffset;
+            float peakHorizontalSpeed, peakSpeedTime, firstBreakTime = -1;
+            string firstBrokenSeam = "";
+            Vector3 firstBreakBefore, firstBreakAfter;
+            float peakStep, peakStepTime;
+            float waterlineTime = -1;
+            Vector3 waterlineVelocity;
+            Vector3 peakStepBefore, peakStepAfter;
+
+            internal QuakeBearingTrace(Rigidbody body)
+            {
+                this.body = body;
+                start = body.position;
+                previousVelocity = body.linearVelocity;
+                seams = body.GetComponents<FixedJoint>().Select(joint =>
+                    (joint, joint.connectedBody ? joint.connectedBody.name : "world")).ToArray();
+            }
+
+            internal void Sample(float elapsed)
+            {
+                if (!body.gameObject.activeInHierarchy) return;
+                Vector3 offset = Vector3.ProjectOnPlane(body.position - start, Vector3.up);
+                if (offset.sqrMagnitude > peakHorizontalOffset.sqrMagnitude) peakHorizontalOffset = offset;
+                Vector3 velocity = body.linearVelocity;
+                Vector3 center = body.worldCenterOfMass;
+                if (waterlineTime < 0 && center.y <= map.WaterHeight(center))
+                {
+                    waterlineTime = elapsed;
+                    waterlineVelocity = velocity;
+                }
+                float horizontalSpeed = Vector3.ProjectOnPlane(velocity, Vector3.up).magnitude;
+                if (horizontalSpeed > peakHorizontalSpeed)
+                {
+                    peakHorizontalSpeed = horizontalSpeed;
+                    peakSpeedTime = elapsed;
+                }
+                float change = (velocity - previousVelocity).magnitude;
+                if (change > peakStep)
+                {
+                    peakStep = change;
+                    peakStepTime = elapsed;
+                    peakStepBefore = previousVelocity;
+                    peakStepAfter = velocity;
+                }
+                if (firstBreakTime < 0)
+                {
+                    foreach (var seam in seams)
+                    {
+                        if (seam.joint) continue;
+                        firstBreakTime = elapsed;
+                        firstBrokenSeam = seam.endpoint;
+                        firstBreakBefore = previousVelocity;
+                        firstBreakAfter = velocity;
+                        break;
+                    }
+                }
+                previousVelocity = velocity;
+            }
+
+            internal string Describe()
+            {
+                string separation = firstBreakTime < 0 ? "no sampled seam loss" :
+                    $"first seam to {firstBrokenSeam} at {firstBreakTime:F2}s, v {firstBreakBefore} -> {firstBreakAfter}";
+                string waterline = waterlineTime < 0 ? "no sampled COM crossing" :
+                    $"COM crossed the waterline at {waterlineTime:F2}s, v {waterlineVelocity}";
+                return $"TRACE {body.name}: horizontal excursion {peakHorizontalOffset}, speed {peakHorizontalSpeed:F2} m/s " +
+                    $"at {peakSpeedTime:F2}s; max sampled velocity change {peakStep:F2} m/s at {peakStepTime:F2}s " +
+                    $"({peakStepBefore} -> {peakStepAfter}); {separation}; {waterline}; " +
+                    $"final COM {body.worldCenterOfMass}, active={body.gameObject.activeInHierarchy}\n";
+            }
+        }
+
         static void StartWestQuake(CastlePlaySession session)
         {
+            if (FullLobby)
+            {
+                fullQuakeSamples = map.Blocks.Select(body =>
+                    (body, body.position, 0f, body.position.y, body.GetComponents<FixedJoint>().Length)).ToArray();
+                var targets = new[] { SkullBridge, TideCauseway, "Link stair Triceratops landing to tower",
+                    "Link causeway wharf to tower", "L1 column +0/-8 unit 0", "L1 column +0/+8 unit 0", "Egg nest" };
+                quakeBearingTraces = map.Blocks.Where(body => targets.Contains(body.name))
+                    .Select(body => new QuakeBearingTrace(body)).ToArray();
+                Check(quakeBearingTraces.Length == targets.Length, "all named east and west movement traces initialized");
+            }
             westSamples = map.Blocks.Where(body => map.transform.InverseTransformPoint(body.position).x < -30)
                 .Select(body => (body, body.position, 0f)).ToArray();
             Check(westSamples.Length >= 139 && westSamples.All(sample => !sample.body.isKinematic),
                 $"all {westSamples.Length} west pieces are dynamic");
             westJoints = westSamples.Sum(sample => sample.body.GetComponents<FixedJoint>().Length);
             Check(DemoDisasters.ExecuteForMode(session,"Earthquake"), "stock Earthquake starts through the production session");
+            if (FullLobby)
+            {
+                fullQuake = session.GetComponentsInChildren<EarthquakeHazard>().FirstOrDefault(quake => quake.Active);
+                Check(fullQuake, "live stock Earthquake is active for the whole-map sampling window");
+                fullQuakeLastSample = Time.fixedTime;
+                fullQuakeDeepestActive = 0;
+            }
             clock = Time.fixedTime;
             phase = 2;
         }

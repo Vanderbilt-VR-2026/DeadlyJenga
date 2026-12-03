@@ -549,15 +549,9 @@ namespace DeadlyJenga.CandyPlayers
                 }
                 if (CandyHairMeshes.IsHairMaterial(material))
                 {
-                    if (useShade) CandyHairMeshes.ApplyShade(p.renderer, properties, shade);
-                    else if (appearance.skin == AvatarSkin.RagDoll || appearance.skin == AvatarSkin.Santa ||
-                        appearance.skin == AvatarSkin.MrsClaus)
-                    {
-                        properties.Clear();
-                        properties.SetColor("_BaseColor", ColorFor(Tone.Hair, primary, teamed));
-                        p.renderer.SetPropertyBlock(properties);
-                    }
-                    else p.renderer.SetPropertyBlock(null);
+                    // Old saves use Original. Loose hair always takes its color from the candy body.
+                    CandyHairMeshes.ApplyShade(p.renderer, properties,
+                        CandyCosmeticShade.PlayerShade(playerColor, appearance.hairShade));
                     continue;
                 }
                 if (CandyHairMeshes.IsTieMaterial(material)) continue;
@@ -592,7 +586,7 @@ namespace DeadlyJenga.CandyPlayers
             switch(tone){case Tone.Green:return skinTeam?primary:new Color(.16f,.55f,.08f);case Tone.Primary:return appearance.skin==AvatarSkin.Penguin&&!teamed?Color.white:primary;
                 case Tone.Dark:return teamed?primary*.16f:new Color(.035f,.035f,.05f);
                 case Tone.White:return skinTeam?primary:Color.white;
-                case Tone.Hair:if(appearance.skin==AvatarSkin.RagDoll)return new Color(.8f,.055f,.02f);if(appearance.skin==AvatarSkin.MrsClaus||appearance.skin==AvatarSkin.Santa)return Color.white;return new Color(.018f,.02f,.027f);
+                case Tone.Hair:return CandyCosmeticShade.PlayerShade(lastPlayerColor,appearance.hairShade);
                 case Tone.Black:return skinTeam&&(appearance.skin==AvatarSkin.Penguin||appearance.skin==AvatarSkin.Witch||appearance.skin==AvatarSkin.Vampire)?primary*.10f:new Color(.018f,.02f,.027f);
                 case Tone.Orange:return skinTeam&&(appearance.skin==AvatarSkin.JackOLantern||appearance.skin==AvatarSkin.Witch)?primary:new Color(1,.30f,.035f);
                 case Tone.Cream:return new Color(1,.92f,.78f);case Tone.Yellow:return new Color(1,.77f,.07f);case Tone.Blue:return new Color(.32f,.75f,1);

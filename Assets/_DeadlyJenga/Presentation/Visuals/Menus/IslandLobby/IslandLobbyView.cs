@@ -22,6 +22,7 @@ namespace DeadlyJenga.CastlePrototype
         partial void UpdateMayhemMarina();
         partial void DisposeMayhemMarina();
         partial void MarinaInteractionRange(ref float distance);
+        SessionPresentation tabletDriver;
         ILobbyControls lobby;
         ISessionInfo session;
         IPlayableCharacter Player=>session.Player;
@@ -62,6 +63,7 @@ namespace DeadlyJenga.CastlePrototype
             // LobbySpectatorTVWall) is kept; set ShowSpectatorTVs to true to bring it back.
             if(ShowSpectatorTVs)BuildTVWall();
             SessionPresentation.AttachLobbyTablet(this,info);
+            tabletDriver = GetComponent<SessionPresentation>();
         }
         void BuildIsland()
         {
@@ -142,7 +144,7 @@ namespace DeadlyJenga.CastlePrototype
             draggingKeyboard=false;
         }
         bool TabletOwnsLobbyInput => session?.MenuOpen == true && !wardrobeOpen && lobby?.CodeFocused != true &&
-            (session.IsVR || SessionPresentation.LobbyDeveloperAvailable(session));
+            (session.IsVR || (tabletDriver && tabletDriver.TabletVisible) || SessionPresentation.LobbyDeveloperAvailable(session));
 
         bool LocalModalBlocked => TabletOwnsLobbyInput || MenuAim.InputConsumed ||
             GameExperiencePanel.Showing(session) || CandyComfortPanel.Showing(session) ||
@@ -222,6 +224,8 @@ namespace DeadlyJenga.CastlePrototype
                 MenuAim.Consume();
                 return;
             }
+            if (fittingCamera && fittingVr)
+                ray = new Ray(fittingOrigin + fittingRotation * (ray.origin - trackingOrigin), fittingRotation * ray.direction);
             Point(ray,pressed,pointerHeld,pointerDevice);
             UpdateStations();
         }
@@ -385,6 +389,8 @@ namespace DeadlyJenga.CastlePrototype
             if(lobby==null||!NetworkActors.Alive(Player)||!Player.gameObject.activeInHierarchy||Player.IsVR)return;
             if(LocalModalBlocked)return;
             if(session.MenuOpen&&GUI.Button(new Rect(490,15,330,60),"CONTROLS / LEFT OR RIGHT HAND"))DeadlyJenga.Presentation.CandyComfortPanel.Open(session);
+            if (session.MenuOpen && !lobby.CodeFocused && !wardrobeOpen && GUI.Button(new Rect(490,81,330,52),"HOW TO PLAY"))
+                tabletDriver.OpenLobbyControls();
             bool typing=lobby.CodeFocused;
             string escapeHint=SessionPresentation.LobbyDeveloperAvailable(session)?"Esc opens tablet":"Esc releases mouse";
             bool gamepad = MenuGamepad.Current != null;

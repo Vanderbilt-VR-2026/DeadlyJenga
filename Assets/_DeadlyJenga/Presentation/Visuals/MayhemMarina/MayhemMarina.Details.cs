@@ -8,21 +8,34 @@ namespace DeadlyJenga.CandyArt.Marina
     {
         void Planting()
         {
-            for(int i=0;i<28;i++)
+            // Rock shelves and sea grape break up the two ends of the north cove.
+            foreach (float head in new[] { 1.5f, 5.4f, 9.8f, 14.4f, 18.7f })
+                for (int i=0; i<4; i++)
+                {
+                    var p = BeachPoint(head+i*.22f,.72f+.06f*(i%3));
+                    Rock(p-Vector3.up*.22f,new Vector3(.72f+i*.15f,.52f+i*.13f,.95f),i+(int)(head*11),true);
+                }
+            Palm(BeachPoint(3.8f,.50f),6.8f,.65f,0);
+            Palm(BeachPoint(1.7f,.53f),4.6f,-.4f,7);
+            float[] groves = { 2, 4.8f, 5.5f, 6.1f, 8.8f, 9.5f, 10.3f, 12.3f, 15.1f, 18.9f };
+            for (int i=0; i<groves.Length; i++)
             {
-                float a=Mathf.Lerp(-106,117,i/27f)*Mathf.Deg2Rad;
-                var shore=new Vector3(Mathf.Sin(a)*24.0f,-.15f,4+Mathf.Cos(a)*21);
-                if(Mathf.Abs(shore.z-9.0f)<2.7f && Mathf.Abs(shore.x)>21)continue;
-                if(Mathf.Abs(shore.x-1.1f)<3.2f && shore.z>23)continue;
-                Rock(shore,new Vector3(1.4f+i%3*.38f,1.1f+i%2*.32f,1.6f),i+50,true);
+                float station=groves[i];
+                bool besideCarving = i == 3 || i == 5;
+                var p=BeachPoint(station,besideCarving ? .09f : .41f+.09f*(i%3));
+                if(Mathf.Abs(p.x-PlayScreen.x)<6 && Mathf.Abs(p.z-PlayScreen.z)<7) p=BeachPoint(station,.69f);
+                Palm(p,3.9f+(i*7%9)*.41f,i%2==0?1.25f+(i%3)*.34f:-.78f,i+10);
+                for (int j=0;j<4;j++)
+                {
+                    bool nearCarving = besideCarving || (i == 2 && j >= 2);
+                    float across = nearCarving ? .075f+.03f*j : .31f+.09f*(j%3);
+                    Shrub(BeachPoint(station+(j-1.5f)*.18f,across),.72f+j*.14f,i*7+j);
+                }
             }
-            Palm(new Vector3(-18.8f,1.285f,11.6f),6.8f,.65f,0);Palm(new Vector3(-13.5f,.38f,19.5f),5.2f,-.4f,1);
-            Palm(new Vector3(-17.5f,.38f,20.5f),6.1f,.45f,2);Palm(new Vector3(-9.5f,.38f,22.5f),4.7f,.5f,3);
-            Palm(new Vector3(-2.5f,.38f,21.5f),5.8f,-.5f,4);Palm(new Vector3(23.8f,.38f,12.6f),5.9f,-.5f,5);
-            Palm(new Vector3(21.0f,.38f,-3.4f),5.3f,.6f,6);Palm(new Vector3(-22,1.3f,-1.5f),4.6f,-.4f,7);
-            Palm(new Vector3(23.4f,.38f,14.8f),5.7f,.45f,8);
-            Palm(new Vector3(12.6f,.38f,-4.8f),5.1f,.55f,9);Palm(new Vector3(21.2f,.38f,19.8f),6.2f,-.35f,10);
-            Vector3[] pots={new(-16.5f,1.285f,2.72f),new(-16.9f,1.285f,12.1f),new(6.9f,CinemaFloor,11.05f)};
+            BeachCarving(BeachPoint(4.25f,.59f),-57,1.04f,0);
+            BeachCarving(BeachPoint(6.55f,.60f),-96,.79f,1);
+            BeachCarving(BeachPoint(9.8f,.56f),-117,1.22f,2);
+            Vector3[] pots={new(-15.4f,1.285f,2.42f),new(6.9f,CinemaFloor,11.05f)};
             for(int i=0;i<pots.Length;i++)Pot(pots[i],.45f+(i%3)*.07f,.72f+(i%2)*.12f,i+20);
             for(int i=0;i<18;i++)
             {
@@ -32,25 +45,99 @@ namespace DeadlyJenga.CandyArt.Marina
                 var p=new Vector3(Mathf.Sin(a)*21.2f,1.25f,4+Mathf.Cos(a)*18.7f);
                 // Leave clear approaches to the beach ramps.
                 if(Mathf.Abs(p.z-9.0f)<2.0f && Mathf.Abs(p.x)>19) continue;
-                Shrub(p,.6f+(i%3)*.15f,i);
+                Shrub(BeachPoint(1.1f+i*.96f,.30f+.16f*Mathf.Sin(i*1.6f)),.48f+(i%4)*.16f,i);
             }
             mesh.Beam(new Vector3(-16.5f,1.24f,-20.1f),new Vector3(-16.5f,2.48f,-20.1f),.10f,F.DarkWood);
             LifeRing(new Vector3(-16.5f,1.98f,-20.28f),Quaternion.Euler(0,25,0));
         }
+        void BeachCarving(Vector3 sand,float yaw,float size,int design)
+        {
+            var facing=Quaternion.Euler(0,yaw,design==1?-3:design==2?2:0);
+            Vector3 At(float x,float y,float z)=>sand+facing*new Vector3(x,y,z)*size;
+            float Bell(float x)=>Mathf.Exp(-x*x);
+            Vector3 Surface(float a,float t)
+            {
+                float y=t*2.95f-.27f,front=Mathf.Cos(a);
+                float radius=(.77f+design*.035f)*(.87f+.13f*Mathf.Sin(t*Mathf.PI))*(1-.08f*Bell((y-.56f)/.22f));
+                float x=radius*Mathf.Sin(a),ax=Mathf.Abs(x);
+                float z=front*.68f;
+                float band=Bell((y-2.17f)/.028f)+Bell((y-2.55f)/.03f);
+                float chevron=Bell((y-2.30f-.10f*Mathf.Cos(a*(7+design)+design))/.037f);
+                float split=Mathf.Pow(Mathf.Max(0,Mathf.Cos(a*17+.22f*Mathf.Sin(y*4)+design)),28);
+                float cut=.042f*band+.042f*chevron+.015f*split+.010f*Mathf.Sin(a*33+y);
+                x-=Mathf.Sin(a)*cut; z-=front*cut;
+                if(front>0)
+                {
+                    float socket=Bell((ax-.32f)/.24f)*Bell((y-1.73f)/.15f);
+                    float brow=Bell((ax-.32f)/.33f)*Bell((y-1.91f-.20f*ax)/.095f);
+                    float nose=Bell(x/.15f)*Bell((y-1.54f)/.40f)+.54f*Bell(x/.24f)*Bell((y-1.34f)/.105f);
+                    float cheek=Bell((ax-.46f)/.16f)*Bell((y-1.38f-.27f*ax)/.22f);
+                    float lip=.83f+design*.05f+.18f*x*x+.035f*Mathf.Cos(x*6+design);
+                    float lips=Bell(x/.43f)*(Bell((y-lip-.118f)/.067f)+.85f*Bell((y-lip+.12f)/.072f));
+                    float hollow=Bell(x/.40f)*Bell((y-lip)/.082f);
+                    z+=front*(.20f*brow-.19f*socket+.40f*nose+.15f*cheek+.16f*lips-.22f*hollow);
+                }
+                return At(x,y,z);
+            }
+            mesh.CarvedLog(Surface,At(0,2.68f,0),studio!=null?F.CarvedWood:F.Wood);
+            mesh.SolidBox(At(0,1.13f,0),new Vector3(1.23f,2.75f,1.06f)*size,facing);
+            ApplyCarvingPaint(design, size, facing, Surface);
+        }
+
+        [System.Serializable]
+        sealed class CarvingStrip
+        {
+            public int design, columns;
+            public string paint;
+            public Vector3[] samples;
+        }
+        [System.Serializable]
+        sealed class CarvingPattern { public CarvingStrip[] strips; }
+        static CarvingPattern carvingPattern;
+
+        void ApplyCarvingPaint(int design, float size, Quaternion rotation,
+            System.Func<float,float,Vector3> surface)
+        {
+            if (carvingPattern == null)
+            {
+                var asset = Resources.Load<TextAsset>("MayhemMarina/TikiCarving");
+                if (!asset) return;
+                carvingPattern = JsonUtility.FromJson<CarvingPattern>(asset.text);
+            }
+            foreach (var strip in carvingPattern.strips)
+            {
+                if (strip.design != design) continue;
+                var finish = strip.paint switch
+                {
+                    "Lagoon" => F.LagoonPaint, "Jade" => F.JadePaint, "Ochre" => F.OchrePaint,
+                    "Vermilion" => F.VermilionPaint, "Shell" => F.ShellPaint, _ => F.CharcoalPaint
+                };
+                var points = new Vector3[strip.samples.Length];
+                for (int i=0;i<points.Length;i++)
+                {
+                    var sample=strip.samples[i];
+                    var outward=rotation*new Vector3(Mathf.Sin(sample.x),0,Mathf.Cos(sample.x));
+                    points[i]=surface(sample.x,(sample.y+.27f)/2.95f)+outward*(sample.z*size);
+                }
+                mesh.CarvingStrip(points, strip.columns, rotation*Vector3.forward, finish);
+            }
+        }
+
         void Palm(Vector3 p,float height,float lean,int seed)
         {
             Vector3 offset=new(Mathf.Sin(seed*1.7f)*lean,0,Mathf.Cos(seed*2.2f)*lean);var path=new List<Vector3>();
             for(int i=0;i<=16;i++){float t=i/16f;path.Add(p+Vector3.up*(height*t)+offset*t*t);}
-            mesh.Tube(path,.21f,F.Wood,12,false,.13f);Vector3 crown=path[path.Count-1];
+            float girth=.78f+.50f*Mathf.Abs(Mathf.Sin(seed*2.12f));
+            mesh.Tube(path,.21f*girth,F.Wood,12,false,.13f*girth);Vector3 crown=path[path.Count-1];
             for(int i=0;i<14;i++)
             {
                 float t=(i+.5f)/15f;var center=p+Vector3.up*(height*t)+offset*t*t;
-                mesh.Ellipsoid(center,new Vector3(Mathf.Lerp(.215f,.14f,t),.027f,Mathf.Lerp(.215f,.14f,t)),F.DarkWood,rings:4,sides:12);
+                mesh.Ellipsoid(center,new Vector3(girth*Mathf.Lerp(.215f,.14f,t),.027f,girth*Mathf.Lerp(.215f,.14f,t)),F.DarkWood,rings:4,sides:12);
             }
             for(int leaf=0;leaf<8;leaf++)
             {
                 float angle=(leaf/8f*Mathf.PI*2)+seed*.37f;Vector3 dir=new(Mathf.Cos(angle),0,Mathf.Sin(angle)),side=Vector3.Cross(Vector3.up,dir);
-                float length=height*.52f;var stem=new List<Vector3>();
+                float length=height*(.43f+.13f*Mathf.Abs(Mathf.Sin(seed+leaf*1.73f)));var stem=new List<Vector3>();
                 for(int i=0;i<=16;i++){float t=i/16f;stem.Add(crown+dir*(length*t)+Vector3.up*(Mathf.Sin(t*Mathf.PI)*.8f-.95f*t*t));}
                 mesh.Tube(stem,.032f,F.LeafLight,5,false,.009f);
                 for(int i=1;i<15;i++)
@@ -74,10 +161,11 @@ namespace DeadlyJenga.CandyArt.Marina
         }
         void Shrub(Vector3 p,float scale,int seed)
         {
-            for(int i=0;i<8;i++)
+            int blades=5+Mathf.Abs(seed*7)%7;
+            for(int i=0;i<blades;i++)
             {
-                float a=i*Mathf.PI*.764f+seed;Vector3 d=new(Mathf.Cos(a),0,Mathf.Sin(a));
-                mesh.Leaf(p,d,scale*(.8f+(i%3)*.16f),scale*.18f,scale*.58f,i%2==0?F.LeafLight:F.Leaf);
+                float a=i*2.39996f+seed;Vector3 d=new(Mathf.Cos(a),0,Mathf.Sin(a));
+                mesh.Leaf(p,d,scale*(.8f+(i%3)*.16f),scale*(.12f+.04f*(seed%4)),scale*(.32f+.13f*((seed+i)%5)),i%2==0?F.LeafLight:F.Leaf);
             }
             if(seed%3!=0)return;
             for(int i=0;i<3;i++)

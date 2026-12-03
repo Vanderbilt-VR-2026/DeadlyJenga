@@ -81,7 +81,7 @@ Shader "Candy Tropical/Catwalks Coast"
                         color*=1+filter*(polyps*.24-.045);
                     }
                 }
-                if(_CoastStyle>1.5 && _CoastStyle<2.5)
+                if(_WaterparkIslandPaint<.5 && _CoastStyle>1.5 && _CoastStyle<2.5)
                 {
                     float stratum=sin(i.world.y*.82+sin(i.world.x*.043+i.world.z*.071)*.65);
                     float grain=sin(i.world.x*.76+i.world.z*.42)*sin(i.world.z*.54-i.world.x*.25);
@@ -118,13 +118,24 @@ Shader "Candy Tropical/Catwalks Coast"
                 }
                 if (_WaterparkIslandPaint>.5 && ((_CoastStyle>1.5 && _CoastStyle<2.5) || (_CoastStyle>3.5 && _CoastStyle<4.5)))
                 {
-                    // Sample the painted palette by surface type while preserving mesh relief and grain.
-                    half leaf=smoothstep(.003,.065,i.color.g-i.color.r);
-                    half light=saturate(diffuse*.72+normal.y*.14+.14);
-                    half3 stone=lerp(half3(.25,.16,.22),half3(.92,.60,.39),light);
-                    half3 grove=lerp(half3(.038,.15,.13),half3(.48,.64,.16),light);
-                    half blend=.47*smoothstep(.06,1.1,i.world.y-_CoastWater);
-                    color=lerp(color,lerp(stone,grove,leaf),blend);
+                    // Project brushwork from the actual coast painting along each face of the mesh.
+                    float3 n=normalize(i.normal);
+                    float3 axis=n*n;
+                    axis*=axis;
+                    axis/=max(.001,axis.x+axis.y+axis.z);
+                    float scale=_CoastStyle<3 ? .073 : .31;
+                    float3 pos=i.world*scale;
+                    half3 rock=SAMPLE_TEXTURE2D(_CoastGranite,sampler_CoastGranite,pos.zy).rgb*axis.x
+                        +SAMPLE_TEXTURE2D(_CoastGranite,sampler_CoastGranite,pos.xz).rgb*axis.y
+                        +SAMPLE_TEXTURE2D(_CoastGranite,sampler_CoastGranite,pos.xy).rgb*axis.z;
+                    half3 leaves=SAMPLE_TEXTURE2D(_CoastCanopy,sampler_CoastCanopy,
+                        pos.xz*.79+pos.y*float2(.17,.29)).rgb;
+                    // Vertex tints identify rock and foliage, including their shaded faces.
+                    half green=smoothstep(.002,.048,i.color.g-i.color.r);
+                    half3 pigment=lerp(rock,leaves,green);
+                    half shade=.64+.36*saturate(dot(n,sun.direction)*.76+n.y*.24);
+                    half shore=smoothstep(.10,.82,i.world.y-_CoastWater);
+                    color=lerp(color,pigment*shade*sun.color,shore);
                 }
                 if(_CoastStyle>4.5)
                 {

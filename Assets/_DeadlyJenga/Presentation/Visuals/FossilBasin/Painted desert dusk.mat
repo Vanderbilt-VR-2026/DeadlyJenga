@@ -32,8 +32,9 @@ Material:
     - _MarineHaze: 1
     - _Exposure: 0.88
     - _HighlightRolloff: 0.48
-    - _Rotation: 331.7
-    - _HorizonBias: 0.014
-    m_Colors: []
+    - _Rotation: 330
+    - _HorizonBias: 0.018
+    m_Colors:
+    - _MarineHazeBand: {r: 0.0055, g: 0.018, b: 0, a: 0}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

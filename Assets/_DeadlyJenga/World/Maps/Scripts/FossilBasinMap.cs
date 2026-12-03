@@ -10,6 +10,8 @@ namespace DeadlyJenga.CastlePrototype
     {
         public Material stone;
         const string Version="fossil-basin/10/";
+        const int MaxDebrisRetiredPerSweep = 24;
+        const int DebrisSweepPasses = 6;
         readonly List<Rigidbody> bodies=new();
         readonly List<FossilMember> decks=new();
         readonly List<Link> links=new();
@@ -147,11 +149,17 @@ namespace DeadlyJenga.CastlePrototype
             FinishSettling();
             if(!Authority || Time.time<nextSweep || bodies.Count==0)return;
             nextSweep=Time.time+.16f; TrackBreaks();RestoreSeparatedContacts();
-            for(int i=0;i<24;i++)
+            int checks = Mathf.Min(bodies.Count, Mathf.Max(MaxDebrisRetiredPerSweep,
+                (bodies.Count + DebrisSweepPasses - 1) / DebrisSweepPasses));
+            int retired = 0;
+            for (int i = 0; i < checks && retired < MaxDebrisRetiredPerSweep; i++)
             {
-                var b=bodies[cleanup];cleanup=(cleanup+1)%bodies.Count;
-                if(b.gameObject.activeSelf && b.worldCenterOfMass.y<WaterHeight(b.position)-8)
-                    b.gameObject.SetActive(false);
+                var body = bodies[cleanup];
+                cleanup = (cleanup + 1) % bodies.Count;
+                if (!body.gameObject.activeSelf || body.worldCenterOfMass.y >= WaterHeight(body.position) - 8)
+                    continue;
+                body.gameObject.SetActive(false);
+                retired++;
             }
         }
         public Vector3 SafeSpawnPoint()

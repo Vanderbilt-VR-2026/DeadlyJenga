@@ -22,6 +22,7 @@ namespace DeadlyJenga.CandyArt
         static readonly Color[] Coral = { new(1f,.12f,.27f), new(1f,.54f,.055f), new(.60f,.25f,.88f) };
         static readonly Color Grass = new(.28f,.61f,.29f);
         readonly bool waterpark;
+        readonly bool offshoreOnly;
         readonly GameObject root;
         readonly Material material;
         readonly Texture2D waterSpectrum;
@@ -46,7 +47,8 @@ namespace DeadlyJenga.CandyArt
 
         public CandyCatwalksCoast(Transform owner, CandySandbar terrain, Vector3 origin, float waterLevel, Shader shader, IWorldQuery world, Renderer waterRenderer, Renderer sandRenderer)
         {
-            waterpark = MatchChoices.MapId == "mode-tycoon";
+            waterpark = CandyEnvironment.ApprovedTropicalCoast;
+            offshoreOnly = !terrain;
             water = waterLevel;
             root = new GameObject("Catwalks coast · visual only");
             root.transform.SetParent(owner,false);
@@ -60,6 +62,11 @@ namespace DeadlyJenga.CandyArt
             if(caustics) material.SetTexture("_CoastCaustics",caustics);
             var granite=Resources.Load<Texture2D>("CandyScenery/CastleIslandGranite");
             var canopy=Resources.Load<Texture2D>("CandyScenery/CastleIslandCanopy");
+            if (waterpark)
+            {
+                granite=Resources.Load<Texture2D>("CandyScenery/WaterparkPaintedStone");
+                canopy=Resources.Load<Texture2D>("CandyScenery/WaterparkPaintedGrove");
+            }
             if(granite) material.SetTexture("_CoastGranite",granite);
             if(canopy) material.SetTexture("_CoastCanopy",canopy);
             reflection=new CandyCoastReflection(world,waterRenderer,sandRenderer,material,waterLevel);
@@ -67,6 +74,7 @@ namespace DeadlyJenga.CandyArt
             var random = new System.Random(61011);
             for (int i=0;i<reefs.Length;i++)
             {
+                if(offshoreOnly) { reefs[i]=new Vector4(-100000,-100000,1,1); continue; }
                 Vector2 direction=ReefDirections[i].normalized;
                 float low=0,high=terrain.HalfSize.magnitude;
                 for (int step=0;step<14;step++)
@@ -79,12 +87,13 @@ namespace DeadlyJenga.CandyArt
                 reefs[i]=new Vector4(origin.x+center.x,origin.z+center.y,13f,9f);
                 BuildReef(i,center,terrain,random,i<schools.Length);
             }
-            for(int i=0;i<Islets.Length;i++) BuildIslet(i,random);
+            for(int i=0;!offshoreOnly && i<Islets.Length;i++) BuildIslet(i,random);
             bool blockSpires = MatchChoices.MapId is "block-spires" or "block-spires-classic";
-            if (!blockSpires) BuildPaintedHorizon();
+            if (!blockSpires || waterpark) BuildPaintedHorizon();
             if (waterpark) BuildWaterparkCoast();
             BuildHorizon(random);
-            BuildRay();
+            Draw("Candy island settlements", SettlementChain(), 0);
+            if(!offshoreOnly) BuildRay();
             if (!blockSpires) boats=new CandyBenchyFleet(root.transform);
         }
 
@@ -112,6 +121,7 @@ namespace DeadlyJenga.CandyArt
 
         Vector4 WorldIslet(int index)
         {
+            if(offshoreOnly) return new Vector4(-100000,-100000,1,1);
             Vector4 island=Islets[index];
             return new Vector4(root.transform.position.x+island.x,root.transform.position.z+island.y,island.z,island.w);
         }
@@ -155,6 +165,7 @@ namespace DeadlyJenga.CandyArt
         internal void Animate()
         {
             boats?.Animate();
+            if(offshoreOnly) return;
             float time=Time.time;
             for (int i=0;i<schools.Length;i++)
             {
@@ -320,6 +331,7 @@ namespace DeadlyJenga.CandyArt
                 float angle=i*2.39996f,spread=Range(random,.18f,.76f);
                 var foot=Ground(Mathf.Cos(angle)*island.z*spread,Mathf.Sin(angle)*island.w*spread);
                 float size=Range(random,.24f,.68f);
+                if (waterpark) size *= 2.1f;
                 var green=Color.Lerp(new Color(.041f,.16f,.048f),new Color(.18f,.35f,.074f),Range(random,0,1));
                 mesh.Ellipsoid(foot+Vector3.up*.09f,new Vector3(size,size*.56f,size*.82f),green,8,4);
                 if(i%3==0)
@@ -425,6 +437,99 @@ namespace DeadlyJenga.CandyArt
             }
         }
 
+        internal static Mesh ResortBackdrop() => SettlementChain().Build("Candy island settlements");
+
+        static ArtMesh SettlementChain()
+        {
+            var mesh=new ArtMesh();
+            Color cream=new(1,.90f,.65f), berry=new(.93f,.13f,.32f), lagoon=new(.06f,.67f,.68f),
+                honey=new(.95f,.55f,.18f), cocoa=new(.26f,.12f,.09f);
+            var up=Vector3.up;
+            void Island(float bearing,float distance,float width,float depth,int district)
+            {
+                var inland=Quaternion.Euler(0,bearing,0)*Vector3.forward;
+                var side=Vector3.Cross(up,inland);
+                var center=inland*distance-up*.8f;
+                float seed=1.2f+district*1.73f,height=width*.17f;
+                mesh.Land(center,new Vector2(width,depth),height,seed,1,20,inland);
+                Vector3 Ground(float x,float z)=>center+side*x+inland*z+
+                    up*(height*ArtMesh.LandHeight(x/width,z/depth,seed,1));
+                void Tower(Vector3 foot,float radius,float h,Color roof,bool dome)
+                {
+                    int facets=dome?10:4;
+                    mesh.Tube(foot-up,foot+up*h,radius,radius*.94f,cream,facets);
+                    mesh.Tube(foot+up*h*.51f,foot+up*h*.65f,radius,radius,roof,facets);
+                    var cornice=foot+up*h;
+                    if(dome)mesh.Ellipsoid(cornice,new Vector3(radius*1.16f,h*.42f,radius*1.16f),roof,10,5);
+                    else mesh.Tube(cornice,cornice+up*h*.65f,radius*1.4f,.09f,roof,4);
+                    for(int k=-1;k<=1;k++)
+                    {
+                        var w=foot-inland*radius+side*k*radius*.4f+up*h*.30f;
+                        mesh.Quad(w-side*.25f,w+side*.25f,w+side*.25f+up*.8f,w-side*.25f+up*.8f,cocoa);
+                    }
+                }
+                int count=6+district;
+                for(int i=0;i<count;i++)
+                {
+                    float x=Mathf.Lerp(-.65f,.65f,(float)i/(count-1))*width;
+                    var foot=Ground(x,depth*(-.32f+.13f*Mathf.Sin(i*1.8f)));
+                    Tower(foot,1.5f+district*.35f,2.6f+i%3+district*.55f,
+                        i%3==0?berry:i%3==1?lagoon:honey,district%2==1);
+                }
+                if(district%3==0)
+                {
+                    Tower(Ground(0,depth*.19f),width*.14f,height*1.2f,lagoon,false);
+                    for(int i=0;i<4;i++)
+                    {
+                        var pole=Ground((i-1.5f)*3.8f,-depth*.57f);
+                        mesh.Tube(pole,pole+up*2,.15f,.15f,cocoa,6);
+                        mesh.Tube(pole+up*2,pole+up*3,1.7f,.1f,i%2==0?berry:honey,8);
+                    }
+                }
+                else if(district%3==1)
+                {
+                    Tower(Ground(0,depth*.2f),4.8f,8,berry,true);
+                    foreach(int k in new[]{-1,1})Tower(Ground(k*8,depth*.24f),2.2f,12,lagoon,true);
+                }
+                else
+                {
+                    for(int k=-1;k<=1;k++)Tower(Ground(k*6,depth*.25f),2.8f,7+k,honey,false);
+                    var foot=Ground(-width*.48f,-depth*.38f);
+                    for(int k=0;k<6;k++)mesh.Tube(foot+up*k*1.55f,foot+up*(k+1)*1.55f,
+                        1.65f-k*.12f,1.53f-k*.12f,k%2==0?cream:berry,10);
+                    mesh.Ellipsoid(foot+up*10,new Vector3(1.7f,1.3f,1.7f),honey,10,5);
+                }
+                // A gumdrop-headed harbor greeter, holding one arm up toward the arriving boats.
+                var plaza=Ground(width*.37f,0);
+                float scale=1+district*.25f;
+                Vector3 At(float x,float y)=>plaza+(side*x+up*y)*scale;
+                mesh.Tube(At(0,-1),At(0,.55f),2*scale,1.65f*scale,cream,8);
+                foreach(int sign in new[]{-1,1})
+                    mesh.Tube(At(sign*.85f,.5f),At(sign*.60f,2.4f),.45f*scale,.52f*scale,berry,7);
+                mesh.Ellipsoid(At(0,3),new Vector3(1.16f,1.5f,1.16f)*scale,berry,10,6);
+                mesh.Ellipsoid(At(0,5.1f),Vector3.one*1.22f*scale,berry,12,7);
+                mesh.Tube(At(-.83f,3.6f),At(-2.1f,4.9f),.42f*scale,.31f*scale,berry,7);
+                mesh.Tube(At(.83f,3.6f),At(1.6f,2.85f),.42f*scale,.31f*scale,berry,7);
+                foreach(int sign in new[]{-1,1})
+                    mesh.Ellipsoid(At(sign*.40f,5.22f)-inland*1.08f*scale,
+                        Vector3.one*.18f*scale,cocoa,7,4);
+                for(int i=0;i<5;i++)
+                {
+                    var foot=Ground((i-2)*width*.32f,depth*.45f);
+                    var crown=foot+up*(5.5f+i%3)+side*Mathf.Sin(i*1.7f);
+                    mesh.Tube(foot,crown,.36f,.18f,cocoa,6);
+                    for(int frond=0;frond<6;frond++)
+                    {
+                        var dir=Quaternion.Euler(0,frond*60+i*17,0)*side;
+                        mesh.Leaf(crown,dir,up*1.8f,3.1f,.62f,new Color(.10f,.46f,.28f),true,3);
+                    }
+                }
+            }
+            Island(36,138,19,13,0); Island(153,219,30,19,1); Island(266,318,37,23,2);
+            Island(322,395,45,26,3); Island(87,528,55,32,4); Island(202,660,61,34,5);
+            return mesh;
+        }
+
         void BuildHorizon(System.Random random)
         {
             // Every bearing gets its own coastline and relief rather than a view-facing sprite.
@@ -466,6 +571,24 @@ namespace DeadlyJenga.CandyArt
                 var tint=Color.Lerp(new Color(.37f,.19f,.10f),new Color(.76f,.47f,.25f),Range(random,0,1));
                 mesh.Stone(point-Vector3.up*(scale*.43f),new Vector3(scale*.68f,scale*1.40f,scale*.69f),tint,azimuth);
             }
+            if (waterpark)
+            {
+                // Stagger granite ribs along the seaward slope, with crowns overlapping the ledges.
+                for (int i=0;i<16;i++)
+                {
+                    float x=(i+.5f)/16f*1.58f-.79f;
+                    float z=-.23f-.21f*Mathf.Sin(i*.86f+seed);
+                    Vector3 foot=Ground(x,z);
+                    float spine=height*Mathf.Lerp(.18f,.45f,Mathf.PerlinNoise(i*.41f,seed));
+                    float width=size.x*.075f;
+                    Vector3 summit=foot+Vector3.up*spine*.74f;
+                    mesh.Stone(foot,new Vector3(width,spine,width*.80f),new Color(.88f,.62f,.45f),seed+i);
+                    mesh.Stone(foot-side*width*.63f-inland*width*.48f,
+                        new Vector3(width*.72f,spine*.67f,width*.65f),new Color(.72f,.47f,.37f),seed+i+.8f);
+                    mesh.Ellipsoid(summit,new Vector3(width*.93f,spine*.28f,width*.79f),
+                        new Color(.18f,.43f,.10f),9,5);
+                }
+            }
             const int canopySamples=445;
             for(int i=0;i<canopySamples;i++)
             {
@@ -475,8 +598,13 @@ namespace DeadlyJenga.CandyArt
                 float vegetation=Mathf.PerlinNoise(x*5.4f+seed,z*4.5f+9);
                 if(point.y<.7f||vegetation<.33f) continue;
                 float canopy=Range(random,1.12f,3.35f);
+                if (waterpark)
+                {
+                    // Cover broad ridges with connected crowns at the scale of this island.
+                    canopy *= Mathf.Sqrt(size.x*size.y)/32f;
+                }
                 var leaves=Color.Lerp(new Color(.021f,.14f,.037f),new Color(.24f,.44f,.051f),Range(random,0,1));
-                if(i%31==0) leaves=new Color(.57f,.23f,.033f);
+                if(!waterpark && i%31==0) leaves=new Color(.57f,.23f,.033f);
                 mesh.Ellipsoid(point-Vector3.up*(canopy*.15f),
                     new Vector3(canopy,canopy*.68f,canopy*.92f),leaves,7,4);
                 if(i%3==0)

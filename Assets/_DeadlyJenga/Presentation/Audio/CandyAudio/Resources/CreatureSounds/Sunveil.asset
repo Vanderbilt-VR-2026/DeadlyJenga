@@ -1,0 +1,83 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d9ed8ea72fde5e6478fc9e0574d88975, type: 3}
+  m_Name: Sunveil
+  m_EditorClassIdentifier:
+  cues:
+  - sound: 38067
+    displayName: Sunveil / blow
+    category: Wildlife / Sunveil
+    triggerNotes: "Emit at the blowhole."
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 82adbc413451539b81bea92118d32ce4, type: 3}
+    bus: 2
+    volume: 0.75
+    pitch: {x: 0.97, y: 1.03}
+    cooldown: 5
+    maxVoices: 2
+    priority: 162
+    minDistance: 6
+    maxDistance: 160
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38068
+    displayName: Sunveil / surfacing
+    category: Wildlife / Sunveil
+    triggerNotes: "Emit along the back. Back breaks the surface at the sync point."
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 9dc43477ce7c51dc93d06c7ca51ee72c, type: 3}
+    bus: 2
+    volume: 0.7
+    pitch: {x: 0.97, y: 1.03}
+    cooldown: 0
+    maxVoices: 2
+    priority: 162
+    minDistance: 8
+    maxDistance: 150
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38069
+    displayName: Sunveil / fluke slap
+    category: Wildlife / Sunveil
+    triggerNotes: "Giant, far-carrying source. Leave headroom; duck ambience briefly on the hit. Emit where the fluke lands."
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 07bb74219e445d6a81f6c5c07a66bcd1, type: 3}
+    bus: 2
+    volume: 0.9
+    pitch: {x: 0.97, y: 1.03}
+    cooldown: 0
+    maxVoices: 2
+    priority: 162
+    minDistance: 15
+    maxDistance: 240
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38070
+    displayName: Sunveil / submerge
+    category: Wildlife / Sunveil
+    triggerNotes: "Emit at the surface, then let it fade with depth."
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: cb3d5a3abff65b5eac1abfc3c963ff38, type: 3}
+    bus: 2
+    volume: 0.65
+    pitch: {x: 0.97, y: 1.03}
+    cooldown: 0
+    maxVoices: 2
+    priority: 162
+    minDistance: 8
+    maxDistance: 140
+    loop: 0
+    output: {fileID: 0}

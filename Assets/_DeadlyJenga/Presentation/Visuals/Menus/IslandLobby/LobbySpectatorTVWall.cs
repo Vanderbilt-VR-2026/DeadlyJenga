@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 
 using UnityEngine;
 
@@ -170,6 +171,7 @@ namespace DeadlyJenga.CastlePrototype
             broadcastLabel = label;
         }
 
+        internal bool LeaderOnly { get; set; }
         float nextRoster;
         double nextFrame;
         int nextChannel, lastVisibleFrame = -1;
@@ -295,7 +297,8 @@ namespace DeadlyJenga.CastlePrototype
             int index = Mathf.FloorToInt((now - broadcastStarted) / BroadcastAngleSeconds) % BroadcastAngles.Length;
             var angle = BroadcastAngles[index];
             float spread = Mathf.Max(5f, bounds.extents.magnitude);
-            var outward = Quaternion.Euler(0, angle.yaw, 0) * Vector3.forward;
+            float progress = Mathf.Repeat(now - broadcastStarted, BroadcastAngleSeconds) / BroadcastAngleSeconds;
+            var outward = Quaternion.Euler(0, angle.yaw + Mathf.Lerp(-8f, 8f, progress), 0) * Vector3.forward;
             var offset = spread * (outward * (index == 2 ? 1f : 1.85f) + Vector3.up * angle.height);
             var cameraPosition = bounds.center + offset;
             if (!broadcastTexture) broadcastTexture = MakeTexture(448);
@@ -317,6 +320,7 @@ namespace DeadlyJenga.CastlePrototype
 
                 IModeActor actor=null;
 
+                if (LeaderOnly && rows != null) rows = CandyResultsHud.Rank(rows.Where(row => row != null && row.role != "enemy"), false);
                 if(rows!=null)foreach(var row in rows)
 
                 {
@@ -345,7 +349,7 @@ namespace DeadlyJenga.CastlePrototype
 
                 string name=actor!=null?actor.DisplayName:"STANDBY";
 
-                channel.label.text="CH "+(i+1)+" | "+name;
+                channel.label.text=LeaderOnly ? "PLAYER POV  /  "+name : "CH "+(i+1)+" | "+name;
 
             }
 

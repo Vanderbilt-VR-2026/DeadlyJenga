@@ -111,7 +111,7 @@ namespace DeadlyJenga.CastlePrototype
             RestoreClimbTuning();
         }
         void OnEnable() { if(!externallyDriven){move.Enable(); turn.Enable(); jump.Enable();} modeReady = false; Tracked.Movers.Add(this);UpdateSpectatorParticipation(); }
-        void OnDisable() { developerGodMode=false;ReleaseTrackingSystems();RestoreSpectatorParticipation();ClearSprint();ClearMovementPowerups(); move.Disable(); turn.Disable(); jump.Disable(); support = null; Vaulting = false; ResetClimb(false);ResetVRJump(); Tracked.Movers.Remove(this); }
+        void OnDisable() { lesson?.Dispose(); developerGodMode=false;ReleaseTrackingSystems();RestoreSpectatorParticipation();ClearSprint();ClearMovementPowerups(); move.Disable(); turn.Disable(); jump.Disable(); support = null; Vaulting = false; ResetClimb(false);ResetVRJump(); Tracked.Movers.Remove(this); }
         void OnDestroy() { if(tracker)tracker.enabled=false;foreach(var action in headActions)action.Dispose();move.Dispose(); turn.Dispose(); jump.Dispose(); }
 
         public void RefreshMode()
@@ -156,7 +156,7 @@ namespace DeadlyJenga.CastlePrototype
             }
         }
         static readonly Unity.Profiling.ProfilerMarker MotorUpdateMarker = new("DJ.Survivor.Update");
-        static readonly Unity.Profiling.ProfilerMarker MotorSyncMarker = new("DJ.Survivor.SyncTransforms");
+        static readonly Unity.Profiling.ProfilerMarker MotorSyncMarker = new("DJ.SurvivorMotorSync");
         static readonly Unity.Profiling.ProfilerMarker ProbeGroundMarker = new("DJ.Survivor.ProbeGround");
         static readonly Unity.Profiling.ProfilerMarker MoveCapsuleMarker = new("DJ.Survivor.MoveCapsule");
         CollisionFlags MoveCapsule(Vector3 motion)
@@ -286,6 +286,7 @@ namespace DeadlyJenga.CastlePrototype
             Capsule.enabled = false; transform.SetPositionAndRotation(feet, rotation);
             Physics.SyncTransforms(); Capsule.enabled = !spectatorPhysicsSuspended; Physics.SyncTransforms();
             iceVelocity = Vector3.zero; verticalSpeed = 0; Grounded = false; Vaulting = false; jumped = false; support = null; slopeVelocity = Vector3.zero; GroundNormal = Vector3.up;
+            waveCarryUntil = 0;
             ClearSprint();lastGrounded = -100; ActionStatus = "Spawned on top";
             ResetClimb(true);
             ResetVRJump();
@@ -321,7 +322,9 @@ namespace DeadlyJenga.CastlePrototype
                 sinkVaultPending = false;
                 jumpPressed = true;
             }
-            if (ManualVRClimb ? UpdateGripClimb(dt) : UpdateClimb(Vector2.ClampMagnitude(input,1),canClimbNow,dt,jumpPressed,climbToggle))
+            if (!LessonClimb && LessonVault && ManualVRClimb && !Vaulting && Alive && !InputSuspended && vrInputFocused &&
+                modeRules?.canVault!=false && (HybridXRInput.GripPressed(true) || HybridXRInput.GripPressed(false)) && TryGripVaultAssist()) return;
+            if (LessonClimb && (ManualVRClimb ? UpdateGripClimb(dt) : UpdateClimb(Vector2.ClampMagnitude(input,1),canClimbNow,dt,jumpPressed,climbToggle)))
             {
                 sinkVaultPending = false;
                 return;
@@ -348,8 +351,8 @@ namespace DeadlyJenga.CastlePrototype
                     verticalSpeed = Mathf.Sqrt(2 * gravity * EffectiveJumpHeight); Grounded = false;
                     jumped = true; support = null; airborneSince = Time.time; ActionStatus = "Jump";
                 }
-                else if (!ManualVRClimb && (Sinking || !Grounded && Time.time - airborneSince > .06f) && TryStartVault()) return;
-                else ActionStatus = "No reachable ledge — no double jump";
+                else if ((!ManualVRClimb || !LessonClimb) && (Sinking || !Grounded && Time.time - airborneSince > .06f) && TryStartVault()) return;
+                else ActionStatus = "No reachable ledge â€” no double jump";
             }
             if (SprintRequested && !SprintHold && Time.time >= hoverUntil && Grounded)
             {
@@ -379,9 +382,11 @@ namespace DeadlyJenga.CastlePrototype
                 // Preserve control across the slope, gradually reduce uphill traction.
                 float uphill=Vector3.Dot(movement,-downhill);
                 if(uphill>0)movement+=downhill*(uphill*steepness*.85f);
-                slopeVelocity=Vector3.MoveTowards(Vector3.ProjectOnPlane(slopeVelocity,GroundNormal),downhill*(slopeSlideSpeed*steepness),
-                    (steepness>.001f?slopeSlideAcceleration:24)*dt);
-                if(steepness>.05f)ActionStatus="Sliding — jump to escape";
+                float traction = steepness > .001f ? slopeSlideAcceleration : 24;
+                // Repeated wave pushes need to survive ground traction between physics ticks.
+                if (Time.time < waveCarryUntil) traction = Mathf.Min(traction, 1.5f);
+                slopeVelocity=Vector3.MoveTowards(Vector3.ProjectOnPlane(slopeVelocity,GroundNormal),downhill*(slopeSlideSpeed*steepness),traction*dt);
+                if(steepness>.05f)ActionStatus="Sliding â€” jump to escape";
             }
             else
             {
@@ -551,13 +556,13 @@ namespace DeadlyJenga.CastlePrototype
         }
         public bool TryStartVault()
         {
-            if (!isActiveAndEnabled || !Capsule || !Capsule.enabled || InputSuspended || (modeRules!=null&&!modeRules.canVault) || (Grounded && !Sinking) || Vaulting || !TryFindLedge(out var hit, out var destination)) return false;
+            if (!LessonVault || !isActiveAndEnabled || !Capsule || !Capsule.enabled || InputSuspended || (modeRules!=null&&!modeRules.canVault) || (Grounded && !Sinking) || Vaulting || !TryFindLedge(out var hit, out var destination)) return false;
             BeginVault(hit,destination);return true;
         }
         public bool TryGetVaultTarget(out Collider surface, out Vector3 edgePoint, out Vector3 landingPoint)
         {
             surface = null; edgePoint = landingPoint = default;
-            if ((modeRules!=null&&!modeRules.canVault) || !isActiveAndEnabled || !Capsule || !Capsule.enabled || InputSuspended || (Grounded && !Sinking) || Vaulting || Climbing
+            if (!LessonVault || (modeRules!=null&&!modeRules.canVault) || !isActiveAndEnabled || !Capsule || !Capsule.enabled || InputSuspended || (Grounded && !Sinking) || Vaulting || Climbing
                 || (!Sinking && (Time.time - airborneSince <= .06f || (!jumped && Time.time - lastGrounded < .07f)))) return false;
             if (!TryFindLedge(out var hit, out var destination)) return false;
             surface = hit.collider; edgePoint = candidateGrip; landingPoint = destination + (Feet - transform.position);
@@ -586,7 +591,7 @@ namespace DeadlyJenga.CastlePrototype
         {
             if(UpdateSpectatorParticipation()||!Capsule.enabled)return;
             if (!vaultSurface || Vector3.Angle(vaultSurface.TransformDirection(vaultNormalLocal), Vector3.up) > 32)
-            { Vaulting = false; ActionStatus = "Ledge moved — vault cancelled"; return; }
+            { Vaulting = false; ActionStatus = "Ledge moved â€” vault cancelled"; return; }
             Vector3 end = vaultSurface.TransformPoint(vaultLocal);
             Vector3 surfaceMotion=end-vaultLastDestination;
             vaultLastDestination=end;
@@ -609,7 +614,7 @@ namespace DeadlyJenga.CastlePrototype
             Vector3 desired=t<preparation?vaultStart:t<liftEnd?Vector3.Lerp(vaultStart,lifted,Mathf.SmoothStep(0,1,(t-preparation)/(liftEnd-preparation))):
                 Vector3.Lerp(lifted,end,Mathf.SmoothStep(0,1,(t-liftEnd)/(1-liftEnd)));
             MoveCapsule(desired - transform.position);
-            if (t >= 1) { Vaulting = false; verticalSpeed = -1; ActionStatus = Vector3.Distance(transform.position,end)<.12f?"Vault complete":"Vault blocked — movement stopped";ProbeGround(); }
+            if (t >= 1) { Vaulting = false; verticalSpeed = -1; ActionStatus = Vector3.Distance(transform.position,end)<.12f?"Vault complete":"Vault blocked â€” movement stopped";ProbeGround(); }
         }
     }
 }

@@ -6,7 +6,7 @@ using F = DeadlyJenga.CandyArt.Marina.MarinaFinish;
 namespace DeadlyJenga.CandyArt.Marina
 {
     // Three storybook resort cruise ships sailing past the Marina.
-    // Each crossing picks a new lane and direction across the open southern sea, far from the island.
+    // The ships follow separated offshore lanes tangent to the island.
     // Pure scenery: no colliders, no gameplay. They hide whenever the Marina ocean is hidden.
     public sealed class MarinaCruiseShips : MonoBehaviour
     {
@@ -15,8 +15,8 @@ namespace DeadlyJenga.CandyArt.Marina
         sealed class Ship
         {
             public Transform root;
-            public Vector3 laneStart, laneEnd;
-            public float speed, travelled, length, bobSeed, wait;
+            public float bearing, radius, winding;
+            public float speed, length, bobSeed;
         }
 
         // Finish slot -> paint, per design. Unlisted finishes keep the shared Marina material.
@@ -60,12 +60,14 @@ namespace DeadlyJenga.CandyArt.Marina
         // Raise the model so more hull shows; the boot stripe then sits at the waterline.
         const float FreeboardLift = 1.5f;
         // Lanes stay this far from the island centre and only cross the southern half of the sea.
-        const float LaneClearance = 230, LaneRadius = 640;
+        const float InnerRoute = 250, RouteSpacing = 80;
 
         readonly List<Ship> ships = new();
         readonly List<MarinaMesh> meshes = new();
         readonly List<Material> liveryMaterials = new();
-        readonly System.Random random = new(4117);
+
+        Material partyMaterial;
+        readonly List<Mesh> partyMeshes = new();
         Transform ocean;
         float waterY;
 
@@ -73,9 +75,13 @@ namespace DeadlyJenga.CandyArt.Marina
         {
             ocean = oceanSurface;
             waterY = oceanLevel;
+            var shader = Resources.Load<Shader>("MarinaPartyDeck");
+            var atlas = Resources.Load<Texture2D>("MarinaPartyDecks");
+            if (shader && atlas)
+                partyMaterial = new Material(shader) { name = "Marina party decks", mainTexture = atlas };
             AddShip("Cruise ship · Coral Dream", Design.Resort, 150, 3.8f, .3f);
             AddShip("Cruise ship · Splash Coaster", Design.Waterpark, 130, 4.4f, .65f);
-            AddShip("Cruise ship · Royal Sovereign", Design.Regal, 185, 3.0f, .1f);
+            AddShip("Cruise ship · Royal Sovereign", Design.Regal, 185, 3.0f, .98f);
         }
 
         void AddShip(string name, Design design, float length, float speed, float startFraction)
@@ -105,35 +111,83 @@ namespace DeadlyJenga.CandyArt.Marina
                     liveryMaterials.Add(paint);
                 }
             }
+            if (partyMaterial) AddPartyDeck(root, design, s);
             var ship = new Ship { root = root, speed = speed, length = length, bobSeed = length };
-            PickLane(ship);
-            ship.travelled = Vector3.Distance(ship.laneStart, ship.laneEnd) * startFraction;
+            ship.radius=InnerRoute+ships.Count*RouteSpacing;
+            ship.bearing=startFraction*Mathf.PI*2;
+            ship.winding=ships.Count==1?-1:1;
             ships.Add(ship);
         }
 
-        // A straight chord across a big circle, always south of the island and never closer than LaneClearance.
-        void PickLane(Ship ship)
+        // Both broadsides share a single cutout mesh. The shader advances four painted frames.
+        void AddPartyDeck(Transform root, Design design, float scale)
         {
-            float side = Mathf.Lerp(-70, 70, (float)random.NextDouble()) * Mathf.Deg2Rad;
-            var normal = new Vector3(Mathf.Sin(side), 0, -Mathf.Cos(side));
-            float offset = Mathf.Lerp(LaneClearance, LaneRadius - 120, (float)random.NextDouble());
-            float half = Mathf.Sqrt(LaneRadius * LaneRadius - offset * offset);
-            var along = new Vector3(-normal.z, 0, normal.x) * (random.Next(2) == 0 ? 1 : -1);
-            // Keep ships apart: nudge this lane outward if another ship already uses a similar offset.
-            foreach (var other in ships)
-                if (other != ship && Mathf.Abs(Vector3.Dot(other.laneStart, normal) - offset) < 40) offset = Mathf.Min(LaneRadius - 60, offset + 60);
-            ship.laneStart = normal * offset - along * half;
-            ship.laneEnd = normal * offset + along * half;
-            ship.travelled = 0;
+            var vertices = new List<Vector3>();
+            var uv = new List<Vector2>();
+            var indices = new List<int>();
+            void Panel(int left, int right, float x, float centerZ, float bottom, float width, float height)
+            {
+                int first = vertices.Count;
+                float z0 = centerZ - width / 2, z1 = centerZ + width / 2;
+                vertices.Add(new Vector3(x, bottom, z0) * scale);
+                vertices.Add(new Vector3(x, bottom, z1) * scale);
+                vertices.Add(new Vector3(x, bottom + height, z1) * scale);
+                vertices.Add(new Vector3(x, bottom + height, z0) * scale);
+                float top = 1f - ((int)design * 512 + 2.5f) / 2048;
+                float low = top - 123f / 2048;
+                float u0 = (left + 2.5f) / 1024, u1 = (right - 2.5f) / 1024;
+                uv.Add(new Vector2(u0, low)); uv.Add(new Vector2(u1, low));
+                uv.Add(new Vector2(u1, top)); uv.Add(new Vector2(u0, top));
+                indices.AddRange(new[] { first, first+1, first+2, first, first+2, first+3 });
+            }
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                for (int bay = 0; bay < 3; bay++)
+                    Panel(0, 512, side * 6.07f, -29 + 23 * bay, 8.1f, 22.7f, 2.45f);
+                for (int span = 0; span < 4; span++)
+                    Panel(768, 896, side * 5.35f, -30 + 12 * span, 14.0f, 12, 5.5f);
+                for (int band = 0; band < 4; band++)
+                    Panel(896, 1024, side * 6.53f, -31 + 19 * band, 0.15f, 19, 2.9f);
+            }
+            Panel(512, 768, 0, 3, 16.35f, 19, 17);
+            var mesh = new Mesh { name = "Deck party � " + design };
+            mesh.SetVertices(vertices); mesh.SetUVs(0, uv); mesh.SetTriangles(indices, 0);
+            partyMeshes.Add(mesh);
+            var deck = new GameObject("Animated party deck");
+            deck.transform.SetParent(root, false);
+            deck.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = deck.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = partyMaterial;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
         }
 
+        // A straight chord across a big circle, always south of the island and never closer than LaneClearance.
         // Shared hull: rounded bow and stern, boot stripe, trim, stacked decks with windows and balconies.
         static void BuildHull(MarinaMesh m, float s, Design design)
         {
             Vector3 P(float x, float y, float z) => new Vector3(x, y, z) * s;
-            m.Box(P(0, -1, -2), P(13, 9, 84), F.Purple, 2.2f * s);
-            m.Ellipsoid(P(0, -1, 38), P(6.5f, 4.5f, 14), F.Purple, rings: 8, sides: 14);
-            m.Ellipsoid(P(0, -.5f, -44), P(6.5f, 4, 4), F.Purple, rings: 6, sides: 12);
+            // Loft a flared bow and a tapered transom; keep the promenade and stripe flush amidships.
+            (float z, float halfWidth, float rail)[] hull =
+            {
+                (-49, 2.4f, 3.8f), (-46, 5.2f, 3.6f), (-43, 6.5f, 3.5f),
+                (38, 6.5f, 3.5f), (43, 5.65f, 3.8f), (48, 4.05f, 4.45f),
+                (52, 2.25f, 5.2f), (55, .12f, 6)
+            };
+            Vector3 Rim(int i, int side) => P(side * hull[i].halfWidth, hull[i].rail, hull[i].z);
+            Vector3 Keel(int i, int side) => P(side * hull[i].halfWidth * .95f, -5, hull[i].z * .96f);
+            for (int i = 1; i < hull.Length; i++)
+            {
+                foreach (int side in new[]{-1, 1})
+                {
+                    m.Pane(Rim(i-1,side), Rim(i,side), Keel(i-1,side), Keel(i,side), F.Purple);
+                    m.Beam(Rim(i-1,side), Rim(i,side), .13f * s, F.Brass);
+                }
+                m.Pane(Rim(i-1,-1), Rim(i-1,1), Rim(i,-1), Rim(i,1), F.Wood);
+            }
+            foreach (int end in new[]{0, hull.Length-1})
+                m.Pane(Rim(end,-1), Rim(end,1), Keel(end,-1), Keel(end,1), F.Purple);
             m.Box(P(0, -FreeboardLift, -2), P(13.25f, .8f, 84), F.Coral, .2f * s);
             m.Box(P(0, 3.4f, -2), P(13.3f, .35f, 82), F.Brass, .1f * s);
             // Hull portholes.
@@ -255,11 +309,10 @@ namespace DeadlyJenga.CandyArt.Marina
             {
                 if (ship.root.gameObject.activeSelf != visible) ship.root.gameObject.SetActive(visible);
                 if (!visible) continue;
-                float lane = Vector3.Distance(ship.laneStart, ship.laneEnd);
-                ship.travelled += ship.speed * Time.deltaTime;
-                if (ship.travelled >= lane) { PickLane(ship); lane = Vector3.Distance(ship.laneStart, ship.laneEnd); }
-                var direction = (ship.laneEnd - ship.laneStart) / lane;
-                var position = ship.laneStart + direction * ship.travelled;
+                ship.bearing=Mathf.Repeat(ship.bearing+ship.winding*ship.speed*Time.deltaTime/ship.radius,Mathf.PI*2);
+                float x=Mathf.Cos(ship.bearing), z=Mathf.Sin(ship.bearing);
+                var position=new Vector3(x*ship.radius,0,z*ship.radius);
+                var direction=new Vector3(-z,0,x)*ship.winding;
                 float t = Time.time * .35f + ship.bobSeed;
                 position.y = waterY + FreeboardLift * ship.length / 100f + Mathf.Sin(t) * .12f;
                 ship.root.localPosition = position;
@@ -269,6 +322,8 @@ namespace DeadlyJenga.CandyArt.Marina
 
         void OnDestroy()
         {
+            foreach (var mesh in partyMeshes) if (mesh) Destroy(mesh);
+            if (partyMaterial) Destroy(partyMaterial);
             foreach (var mesh in meshes) mesh.Dispose();
             foreach (var material in liveryMaterials) if (material) Destroy(material);
         }

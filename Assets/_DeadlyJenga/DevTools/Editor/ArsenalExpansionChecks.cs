@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using DeadlyJenga.Core;
@@ -7,6 +8,7 @@ using DeadlyJenga.Core.Testing;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.CastleBots;
 using DeadlyJenga.CandyPlayers;
+using DeadlyJenga.CandyAudio;
 using DeadlyJenga.Modes;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -308,68 +310,93 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator BarbedBatContacts(MatchModeRuntime runtime,CastleSurvivor player,CastleSurvivor target)
         {
-            var kind=EquipmentKind.BarbedBat;
-            var spec=EquipmentSpecifications.Get(kind);
-            Check(runtime.GiveEquipment(kind),"Barbed Bat equips through the production path");
-            target.Place(player.transform.position+Vector3.forward*1.05f,Quaternion.identity);
-            Physics.SyncTransforms();
-            yield return new WaitForSeconds(.25f);
-            var emitters=Object.FindObjectsByType<ParticleSystem>(FindObjectsSortMode.None);
-            var sparks=emitters.FirstOrDefault(p=>p.name=="Barbed Bat contact sparks");
-            var chips=emitters.FirstOrDefault(p=>p.name=="Barbed Bat candy chips");
-            Check(sparks && chips,"Both pooled Barbed Bat contact emitters attached");
-            var heldBat = player.transform.Find("Visual - BarbedBat/Peppermint Slugger opaque");
-            var heldMesh = heldBat ? heldBat.GetComponent<MeshFilter>().sharedMesh : null;
-            Check(heldMesh && Mathf.Abs(heldMesh.bounds.size.z - 1.086f) < .02f,
-                "The approved Peppermint Slugger mounts at the original bat length");
-            var origin=player.ViewPose.position+Vector3.forward*.35f;
-            var aim=Quaternion.LookRotation(target.transform.position+Vector3.up*.55f-origin);
-            int before=runtime.Frame.equipmentSequence;
-            float health=target.Health;
-            Check(runtime.RequestEquipmentAttack(new Pose(origin,aim)),"Barbed Bat player swing accepted");
-            yield return null;
-            yield return null;
-            Check(target.Health<health,"Player contact applies existing bat damage");
-            Check(runtime.Frame.equipmentActions.Any(e=>e.id>before&&e.kind==kind&&e.action==EquipmentAction.Impact),
-                "Player contact publishes an impact");
-            Check(sparks.particleCount>0&&chips.particleCount==0,"Player contact emits sparks only");
+            var clips = new List<string>();
+            void RecordClip(CandySound _, AudioClip clip)
+            {
+                if (clip && clip.name.StartsWith("barbed-bat_", StringComparison.Ordinal))
+                    clips.Add(clip.name);
+            }
+            void CheckClips(string contact)
+            {
+                bool swing = clips.Count(name => name.StartsWith("barbed-bat_swing_", StringComparison.Ordinal)) == 1;
+                bool impact = contact == null || clips.Count(name => name.StartsWith("barbed-bat_hit-" + contact + "_", StringComparison.Ordinal)) == 1;
+                Check(swing && impact && clips.Count == (contact == null ? 1 : 2),
+                    $"Bat audio for {contact ?? "air"}: {string.Join(", ", clips)}");
+                clips.Clear();
+            }
+            CandyAudioEngine.SoundPlayed += RecordClip;
+            try
+            {
+                var kind=EquipmentKind.BarbedBat;
+                var spec=EquipmentSpecifications.Get(kind);
+                Check(runtime.GiveEquipment(kind),"Barbed Bat equips through the production path");
+                target.Place(player.transform.position+Vector3.forward*1.05f,Quaternion.identity);
+                Physics.SyncTransforms();
+                yield return new WaitForSeconds(.25f);
+                var emitters=Object.FindObjectsByType<ParticleSystem>(FindObjectsSortMode.None);
+                var sparks=emitters.FirstOrDefault(p=>p.name=="Barbed Bat contact sparks");
+                var chips=emitters.FirstOrDefault(p=>p.name=="Barbed Bat candy chips");
+                Check(sparks && chips,"Both pooled Barbed Bat contact emitters attached");
+                var heldBat = player.transform.Find("Visual - BarbedBat/Peppermint Slugger opaque");
+                var heldMesh = heldBat ? heldBat.GetComponent<MeshFilter>().sharedMesh : null;
+                Check(heldMesh && Mathf.Abs(heldMesh.bounds.size.z - 1.086f) < .02f,
+                    "The approved Peppermint Slugger mounts at the original bat length");
+                var origin=player.ViewPose.position+Vector3.forward*.35f;
+                var aim=Quaternion.LookRotation(target.transform.position+Vector3.up*.55f-origin);
+                int before=runtime.Frame.equipmentSequence;
+                float health=target.Health;
+                Check(runtime.RequestEquipmentAttack(new Pose(origin,aim)),"Barbed Bat player swing accepted");
+                yield return null;
+                yield return null;
+                Check(target.Health<health,"Player contact applies existing bat damage");
+                Check(runtime.Frame.equipmentActions.Any(e=>e.id>before&&e.kind==kind&&e.action==EquipmentAction.Impact),
+                    "Player contact publishes an impact");
+                Check(sparks.particleCount>0&&chips.particleCount==0,"Player contact emits sparks only");
+                CheckClips("player");
 
-            target.Place(player.transform.position+Vector3.right*8,Quaternion.identity);
-            yield return new WaitForSeconds(spec.cooldown+.35f);
-            var block=GameObject.CreatePrimitive(PrimitiveType.Cube);
-            block.name="Barbed Bat contact fixture block";
-            block.layer=Layers.Block;
-            block.transform.position=origin+Vector3.forward*(spec.range*.58f);
-            block.transform.localScale=Vector3.one*.38f;
-            Physics.SyncTransforms();
-            before=runtime.Frame.equipmentSequence;
-            Check(runtime.RequestEquipmentAttack(new Pose(origin,Quaternion.identity)),"Barbed Bat block swing accepted");
-            yield return null;
-            yield return null;
-            Check(runtime.Frame.equipmentActions.Any(e=>e.id>before&&e.kind==kind&&e.action==EquipmentAction.Impact),
-                "Block contact publishes an impact");
-            Check(sparks.particleCount>0&&chips.particleCount>0,"Block contact emits sparks and chips");
+                target.Place(player.transform.position+Vector3.right*8,Quaternion.identity);
+                yield return new WaitForSeconds(spec.cooldown+.35f);
+                var block=GameObject.CreatePrimitive(PrimitiveType.Cube);
+                block.name="Barbed Bat contact fixture block";
+                block.layer=Layers.Block;
+                block.transform.position=origin+Vector3.forward*(spec.range*.58f);
+                block.transform.localScale=Vector3.one*.38f;
+                Physics.SyncTransforms();
+                before=runtime.Frame.equipmentSequence;
+                Check(runtime.RequestEquipmentAttack(new Pose(origin,Quaternion.identity)),"Barbed Bat block swing accepted");
+                yield return null;
+                yield return null;
+                Check(runtime.Frame.equipmentActions.Any(e=>e.id>before&&e.kind==kind&&e.action==EquipmentAction.Impact),
+                    "Block contact publishes an impact");
+                Check(sparks.particleCount>0&&chips.particleCount>0,"Block contact emits sparks and chips");
+                CheckClips("block");
 
-            Object.Destroy(block);
-            yield return new WaitForSeconds(spec.cooldown+.45f);
-            Physics.SyncTransforms();
-            before=runtime.Frame.equipmentSequence;
-            Check(runtime.RequestEquipmentAttack(new Pose(origin,Quaternion.identity)),"Barbed Bat air swing accepted");
-            yield return null;
-            yield return null;
-            Check(runtime.Frame.equipmentActions.Any(e=>e.id>before&&e.kind==kind&&e.action==EquipmentAction.Shot),
-                "Air swing still publishes the swing event");
-            Check(!runtime.Frame.equipmentActions.Any(e=>e.id>before&&e.kind==kind&&e.action==EquipmentAction.Impact),
-                "Air swing publishes no impact");
-            Check(sparks.particleCount==0&&chips.particleCount==0,"Air swing leaves both impact emitters clear");
+                Object.Destroy(block);
+                yield return new WaitForSeconds(spec.cooldown+.45f);
+                Physics.SyncTransforms();
+                before=runtime.Frame.equipmentSequence;
+                Check(runtime.RequestEquipmentAttack(new Pose(origin,Quaternion.identity)),"Barbed Bat air swing accepted");
+                yield return null;
+                yield return null;
+                Check(runtime.Frame.equipmentActions.Any(e=>e.id>before&&e.kind==kind&&e.action==EquipmentAction.Shot),
+                    "Air swing still publishes the swing event");
+                Check(!runtime.Frame.equipmentActions.Any(e=>e.id>before&&e.kind==kind&&e.action==EquipmentAction.Impact),
+                    "Air swing publishes no impact");
+                Check(sparks.particleCount==0&&chips.particleCount==0,"Air swing leaves both impact emitters clear");
+                CheckClips(null);
 
-            var pickupPoint = player.transform.position + Vector3.right * 4 + Vector3.up * .7f;
-            runtime.RegisterPickup(new PickupSource { Kind = kind, Position = pickupPoint, Duration = 5 });
-            yield return new WaitForSeconds(.45f);
-            Check(heldMesh && Object.FindObjectsByType<MeshFilter>(FindObjectsSortMode.None).Any(filter =>
-                    filter.sharedMesh == heldMesh && (filter.transform.position - pickupPoint).sqrMagnitude < 1 &&
-                    filter.GetComponentsInParent<Transform>().Any(t => t.name == "Live equipment model")),
-                "World pickup displays the same Peppermint Slugger mesh as the held bat");
+                var pickupPoint = player.transform.position + Vector3.right * 4 + Vector3.up * .7f;
+                runtime.RegisterPickup(new PickupSource { Kind = kind, Position = pickupPoint, Duration = 5 });
+                yield return new WaitForSeconds(.45f);
+                Check(heldMesh && Object.FindObjectsByType<MeshFilter>(FindObjectsSortMode.None).Any(filter =>
+                        filter.sharedMesh == heldMesh && (filter.transform.position - pickupPoint).sqrMagnitude < 1 &&
+                        filter.GetComponentsInParent<Transform>().Any(t => t.name == "Live equipment model")),
+                    "World pickup displays the same Peppermint Slugger mesh as the held bat");
+            }
+            finally
+            {
+                CandyAudioEngine.SoundPlayed -= RecordClip;
+            }
         }
 
         static IEnumerator CosmeticWeapons(MatchModeRuntime runtime,CastleSurvivor player,CastleSurvivor target)
@@ -882,6 +909,30 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 Check(sawTrail,"Production shot renders the exported helical bit in flight");
                 Check(sawChips,"Production block impact emits the pooled candy chips");
+                var pack = player.GetComponentsInChildren<Transform>(true).FirstOrDefault(part =>
+                    part.name == "Animated ammunition assembly" && part.GetComponentsInChildren<MeshFilter>()
+                        .Any(filter => filter.sharedMesh && filter.sharedMesh.name == "Needle Drill | Carbon rubber overmold"));
+                Check(pack, "Drill body mounts the new detachable pack on the production feed");
+                var spec = EquipmentSpecifications.Get(kind);
+                deadline = Time.realtimeSinceStartup + Mathf.Max(10f, spec.magazine * (spec.cooldown + .25f) + 4f);
+                while (runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining <= 0 && Time.realtimeSinceStartup < deadline)
+                {
+                    held.RequestEquipmentTrigger(true, pose);
+                    yield return null;
+                }
+                held.RequestEquipmentTrigger(false, pose);
+                bool withdrew = false;
+                Check(runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining > 0, "Empty needle magazine starts battery swap");
+                deadline = Time.realtimeSinceStartup + spec.reloadSeconds + 4;
+                while (runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining > 0 && Time.realtimeSinceStartup < deadline)
+                {
+                    withdrew |= pack && pack.localPosition.magnitude > .08f;
+                    yield return null;
+                }
+                yield return null;
+                Check(withdrew && pack && pack.localPosition.magnitude < .01f &&
+                    runtime.EquipmentFor(runtime.LocalActorId).rounds == spec.magazine,
+                    "Battery withdraws, reseats and restores the needle magazine");
             }
             finally
             {
@@ -1566,8 +1617,8 @@ namespace DeadlyJenga.DevTools.Editor
                             Check(pairedFeed,"Offhand spiker has a separate magazine");
                             Check(feed.Find("Prismatic power cell opaque")&&pairedFeed.Find("Prismatic power cell opaque"),
                                 "Both holders use the reviewed prismatic power cell");
-                            var mainCrystal = model.Find("Crystal 5").GetComponentInChildren<MeshFilter>();
-                            var otherCrystal = paired.Find("Crystal 5").GetComponentInChildren<MeshFilter>();
+                            var mainCrystal = model.Find("Crystal 5").GetComponentInChildren<MeshFilter>(true);
+                            var otherCrystal = paired.Find("Crystal 5").GetComponentInChildren<MeshFilter>(true);
                             Check(mainCrystal && otherCrystal && mainCrystal.sharedMesh != otherCrystal.sharedMesh,
                                 "The paired Spikers mount distinct reviewed crystal palettes");
                             var primaryCrystal = mainCrystal.sharedMesh;
@@ -1584,10 +1635,15 @@ namespace DeadlyJenga.DevTools.Editor
                             Check(risingCrystal.gameObject.activeSelf && risingCrystal.localScale.y > 0 &&
                                 risingCrystal.localScale.y < 1 && !model.Find("Crystal 5").gameObject.activeSelf,
                                 "New crystals grow through the sockets in sequence as the cell seats");
+                            state.rounds=48;
+                            state.spikerLeftSpent=state.spikerRightSpent=6;
                             state.reloadRemaining=spec.reloadSeconds*.76f;
                             visual.Present(state,frame,true);
                             Check(feed.localPosition.sqrMagnitude>.001f&&pairedFeed.localPosition.sqrMagnitude<.001f,
                                 "Primary spiker starts reloading before the offhand");
+                            Check(paired.Find("Crystal 4").gameObject.activeSelf &&
+                                !paired.Find("Crystal 5").gameObject.activeSelf,
+                                "Waiting Spiker retains its four unspent crystals until its own cell moves");
                             state.reloadRemaining=spec.reloadSeconds*.23f;
                             visual.Present(state,frame,true);
                             Check(feed.localPosition.sqrMagnitude<.001f&&pairedFeed.localPosition.sqrMagnitude>.001f,
@@ -1745,16 +1801,49 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(WeaponEffectMesh(player, "Storm Axe blade current"), "The mounted Storm Axe renders the exported blade and haft current");
                 var axeMuzzle = new Pose(player.ViewPose.position + Vector3.forward * .50f, Quaternion.identity);
                 Check(runtime.RequestEquipmentAttack(axeMuzzle), "Authority accepts the Storm Axe swing");
-                bool release = false, airborne = false, contact = false;
+                bool release = false, airborne = false, contact = false, wielder = false, wallBurst = false;
                 float axeDeadline = Time.realtimeSinceStartup + 2;
-                while ((!release || !airborne || !contact) && Time.realtimeSinceStartup < axeDeadline)
+                while ((!release || !airborne || !contact || !wielder) && Time.realtimeSinceStartup < axeDeadline)
                 {
                     yield return null;
                     release |= WeaponEffectMesh(effects, "Storm Axe release");
                     airborne |= WeaponEffectMesh(effects, "Storm Axe airborne tearing slash");
                     contact |= WeaponEffectMesh(effects, "Storm Axe electrical contact");
+                    wielder |= HasStormLine("Storm wielder current");
+                    wallBurst |= HasStormLine("Storm deck shock ring");
                 }
                 Check(release && airborne && contact, "The live swing renders the exported release, airborne slash and contact stages");
+                Check(wielder && !wallBurst, "The real wall hit shows player current without a deck burst");
+
+                yield return new WaitForSeconds(EquipmentSpecifications.Get(EquipmentKind.LaserAxe).cooldown + .1f);
+                wall.transform.position = new Vector3(150, 14, 175);
+                Physics.SyncTransforms();
+                Check(runtime.RequestEquipment(true, false, true), "Storm Axe can enter its live bolt mode");
+                yield return new WaitForSeconds(.45f);
+                int beforeDeck = runtime.Frame.equipmentSequence;
+                var deckAim = new Pose(player.ViewPose.position + Vector3.forward * .5f,
+                    Quaternion.LookRotation((Vector3.forward + Vector3.down).normalized));
+                Check(runtime.RequestEquipmentAttack(deckAim), "Authority accepts a bolt aimed at the fixture deck");
+                float deckHeight = floor.transform.position.y + floor.transform.localScale.y * .5f;
+                bool deckImpact = false, deckBurst = false;
+                axeDeadline = Time.realtimeSinceStartup + 2;
+                while ((!deckImpact || !deckBurst) && Time.realtimeSinceStartup < axeDeadline)
+                {
+                    yield return null;
+                    deckImpact |= runtime.Frame.equipmentActions.Any(action => action.id > beforeDeck &&
+                        action.kind == EquipmentKind.LaserAxe && action.action == EquipmentAction.Impact &&
+                        Mathf.Abs(action.position.y - deckHeight) < .03f);
+                    deckBurst |= HasStormLine("Storm deck shock ring");
+                }
+                Check(deckImpact && deckBurst, "A real deck contact triggers the separate Storm Axe ring");
+                runtime.RequestEquipment(false, false, false);
+                yield return null;
+                yield return null;
+                Check(!HasStormLine("Storm wielder current") && !HasStormLine("Storm deck shock ring"),
+                    "Holstering clears Storm Axe player current and deck effects");
+
+                bool HasStormLine(string prefix) => effects.GetComponentsInChildren<LineRenderer>()
+                    .Any(line => line.enabled && line.name.StartsWith(prefix, StringComparison.Ordinal));
             }
             finally
             {
@@ -1797,6 +1886,35 @@ namespace DeadlyJenga.DevTools.Editor
             var state = runtime.EquipmentFor(runtime.LocalActorId);
             Check(state.spikerLeftSpent == 7 && state.spikerRightSpent == 7 && state.rounds == 46,
                 "Each Spiker spends seven shots and the combined count remains correct");
+            var specification = EquipmentSpecifications.Get(EquipmentKind.DualUzi);
+            float deadline = Time.realtimeSinceStartup + 45;
+            int spentPairs = 0;
+            while (spentPairs < 23 && Time.realtimeSinceStartup < deadline)
+            {
+                var front = player.ViewPose.position + Vector3.forward * .6f;
+                bool left = paired.RequestHandAttack(new Pose(front + Vector3.left * .2f, Quaternion.identity), true);
+                bool right = paired.RequestHandAttack(new Pose(front + Vector3.right * .2f, Quaternion.identity), false);
+                if (!left || !right) break;
+                spentPairs++;
+                if (spentPairs == 23) break;
+                float ready = Time.time + specification.cooldown + .02f;
+                while (Time.time < ready && Time.realtimeSinceStartup < deadline) yield return null;
+            }
+            state = runtime.EquipmentFor(runtime.LocalActorId);
+            bool reloading = spentPairs == 23 && state.spikerLeftSpent == 30 && state.spikerRightSpent == 30 &&
+                state.rounds == 0 && state.reloadRemaining > 0;
+            Check(reloading, "Depleting both real Spikers starts the authoritative paired reload");
+            if (!reloading) yield break;
+
+            deadline = Time.realtimeSinceStartup + 20;
+            while (state.reloadRemaining > 0 && Time.realtimeSinceStartup < deadline)
+            {
+                yield return null;
+                state = runtime.EquipmentFor(runtime.LocalActorId);
+            }
+            Check(state.reloadRemaining == 0 && state.rounds == specification.magazine &&
+                state.spikerLeftSpent == 0 && state.spikerRightSpent == 0,
+                "The live reload replenishes both Spikers and clears both spent counts");
         }
 
         static bool WeaponEffectMesh(Component owner, string name)

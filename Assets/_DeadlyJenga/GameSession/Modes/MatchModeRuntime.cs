@@ -20,7 +20,7 @@ namespace DeadlyJenga.Modes
         readonly Dictionary<string, ActorRuleCache> ruleCache = new Dictionary<string, ActorRuleCache>();
         readonly ModeRules observedRulesScratch = new ModeRules();
         static readonly ModeActorRuleView lobbyObservedRules = new ModeActorRuleView(new ModeRules
-        { island = IslandRule.Walkable, deathEnabled = false });
+        { teamCount = 1, island = IslandRule.Walkable, deathEnabled = false });
 
         struct ActorRuleCache
         {
@@ -520,7 +520,7 @@ namespace DeadlyJenga.Modes
         public ModeRules RulesFor(GameObject actor)
         {
             if (UsesLobbyRules(actor))
-                return new ModeRules { island = IslandRule.Walkable, deathEnabled = false };
+                return new ModeRules { teamCount = 1, island = IslandRule.Walkable, deathEnabled = false };
 
             string id = actor && actorIds.TryGetValue(actor, out var found) ? found : null;
             ActorRuleCache entry = default;

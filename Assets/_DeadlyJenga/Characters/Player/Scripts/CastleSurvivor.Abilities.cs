@@ -20,6 +20,7 @@ namespace DeadlyJenga.CastlePrototype
             if(enabled)Revive();
             ClearHoverFlight();ResetClimb(true);Vaulting=false;support=null;
             verticalSpeed=peakFallSpeed=0;slopeVelocity=iceVelocity=Vector3.zero;
+            waveCarryUntil = 0;
         }
         void MoveDeveloperFlight(Vector2 walking,bool rise,bool fast,float seconds)
         {
@@ -41,6 +42,7 @@ namespace DeadlyJenga.CastlePrototype
         [Min(0)] public float healthRecoveryDelay = 10;
         [Min(0)] public float healthRecoveryPerSecond = 5;
         float lastDamageAt = float.NegativeInfinity;
+        float waveCarryUntil;
         float health = -1;
         bool eliminated;
         readonly Dictionary<EffectType, float> effectsEndAt = new Dictionary<EffectType, float>();
@@ -53,6 +55,8 @@ namespace DeadlyJenga.CastlePrototype
         public void Push(Vector3 force, GameObject source)
         {
             if(ParticipationBlocked)return;
+            if (Alive && source && source.TryGetComponent<IWaveState>(out var wave) && wave.Wave.active)
+                waveCarryUntil = Time.time + .1f;
             if(force.sqrMagnitude<=1.21f&&source&&source.TryGetComponent<IDisasterState>(out _))
             {
                 if(!Climbing&&!Vaulting)
@@ -82,6 +86,7 @@ namespace DeadlyJenga.CastlePrototype
             if(ParticipationBlocked)return;
             if (eliminated) return;
             ClearSprint();ClearMovementPowerups();
+            waveCarryUntil = 0;
             eliminated = true;
             health = 0;
             GameEvents.RaiseEliminated(gameObject, source);
@@ -91,6 +96,7 @@ namespace DeadlyJenga.CastlePrototype
         public void Revive()
         {
             ClearSprint();ClearMovementPowerups();
+            waveCarryUntil = 0;
             eliminated = false;
             health = maxHealth;
             lastDamageAt = float.NegativeInfinity;

@@ -1,0 +1,396 @@
+using System;
+using System.Collections;
+using System.Linq;
+using System.Reflection;
+using DeadlyJenga.CandyPlayers;
+using DeadlyJenga.CastlePrototype;
+using DeadlyJenga.Core;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.UI;
+using SimRig = DeadlyJenga.DevTools.Editor.TrailerStudio.StudioAcceptance.XrDevices;
+
+namespace DeadlyJenga.DevTools.Editor
+{
+    public static partial class MarinaBlenderArtCapture
+    {
+        const string Seen = "DeadlyJenga.MovementTutorialSeen.VR";
+        const string Mode = "DeadlyJenga.PreferredControlMode";
+        static readonly FieldInfo GripDriver = typeof(CastleSurvivor).GetField("drivingGrip", BindingFlags.Instance | BindingFlags.NonPublic);
+        public static void RunXrTour() => StartCapture(false,xrTour:true);
+
+        static void TourPreferences(bool prepare)
+        {
+            foreach(var key in new[]{Seen,Mode})
+            {
+                if(prepare) SessionState.SetInt(Key+key,PlayerPrefs.GetInt(key,-1));
+                int value=prepare ? (key==Seen ? -1 : 2) : SessionState.GetInt(Key+key,-1);
+                if(value<0) PlayerPrefs.DeleteKey(key); else PlayerPrefs.SetInt(key,value);
+            }
+            if(!prepare) PlayerPrefs.Save();
+        }
+
+        static void SetSimGrip(bool left,bool held)
+        {
+            if(left) SimRig.leftGrip=held;
+            else SimRig.rightGrip=held;
+        }
+
+        static int ActiveGrip(CastleSurvivor motor) => (int)GripDriver.GetValue(motor);
+
+        static bool NextGripIsLeft(CastleSurvivor motor,int stroke) => ActiveGrip(motor) switch
+        {
+            0 => false,
+            1 => true,
+            _ => stroke%2==0
+        };
+
+        static void PosePalm(CandyTrackingSource tracking,bool left,Vector3 world)
+        {
+            Vector3 offset=tracking.style ? tracking.style.controllerPalmOffset : Vector3.zero;
+            var pose=new Pose(tracking.trackingOrigin.InverseTransformPoint(world)-offset,Quaternion.identity);
+            if(left) SimRig.left=pose;
+            else SimRig.right=pose;
+        }
+
+        static Vector3 CratePalm(Transform crate,Vector3 feet)
+        {
+            Vector3 palm=crate.InverseTransformPoint(feet+Vector3.up*.9f);
+            bool faceX=Mathf.Abs(palm.x)>Mathf.Abs(palm.z);
+            palm.x=faceX ? Mathf.Sign(palm.x)*.5f : Mathf.Clamp(palm.x,-.49f,.49f);
+            palm.z=faceX ? Mathf.Clamp(palm.z,-.49f,.49f) : Mathf.Sign(palm.z)*.5f;
+            palm.y=Mathf.Clamp(palm.y,-.49f,.49f);
+            return crate.TransformPoint(palm);
+        }
+
+        static IEnumerator GripPull(CastleSurvivor motor,CandyTrackingSource tracking,bool left,Vector3 palm,Vector3 displacement)
+        {
+            PosePalm(tracking,left,palm);
+            yield return null;
+            SetSimGrip(left,true);
+            int side=left ? 0 : 1;
+            for(int frame=0;frame<4 && ActiveGrip(motor)!=side;frame++) yield return null;
+            if(ActiveGrip(motor)!=side)
+            {
+                SetSimGrip(left,false);
+                yield return null;
+                yield break;
+            }
+            SetSimGrip(!left,false);
+            PosePalm(tracking,left,palm-Vector3.ClampMagnitude(displacement,.38f*motor.playerScale));
+            yield return null;
+            yield return null;
+        }
+
+        static Vector3[] BurnoutRoute(Transform crate,Vector3 feet,float margin)
+        {
+            float x=crate.lossyScale.x*.5f;
+            float z=crate.lossyScale.z*.5f;
+            float diagonal=margin*.707107f;
+            var offsets=new Vector2[] {
+                new Vector2(x,-z-margin),new Vector2(x+diagonal,-z-diagonal),new Vector2(x+margin,-z),
+                new Vector2(x+margin,z),new Vector2(x+diagonal,z+diagonal),new Vector2(x,z+margin),
+                new Vector2(-x,z+margin),new Vector2(-x-diagonal,z+diagonal),new Vector2(-x-margin,z),
+                new Vector2(-x-margin,-z),new Vector2(-x-diagonal,-z-diagonal),new Vector2(-x,-z-margin),
+                new Vector2(.4f,-z-margin)
+            };
+            Vector3 center=new Vector3(crate.position.x,feet.y,crate.position.z);
+            return offsets.Select(point=>center+crate.right*point.x+crate.forward*point.y).ToArray();
+        }
+
+        static void CaptureEye(Camera view, Canvas card, string name)
+        {
+            Canvas.ForceUpdateCanvases();
+            if(card)
+            {
+                var panel=(RectTransform)card.transform.GetChild(0);
+                Log($"Panel {name} viewport {view.WorldToViewportPoint(panel.position):F4} local {panel.localPosition:F3} scale {panel.lossyScale:F6} alpha {card.GetComponent<CanvasGroup>().alpha} active {card.gameObject.activeInHierarchy} mask {view.cullingMask}");
+            }
+            if(card)
+            {
+                // A second view magnifies the actual live widgets for reading in the review clip.
+                // The player camera capture below retains the original XR size and transform.
+                var go=new GameObject("Tour detail copy",typeof(RectTransform),typeof(Canvas));
+                var detail=go.GetComponent<Canvas>();
+                detail.overrideSorting=true;
+                detail.sortingOrder=card.sortingOrder;
+                var rect=(RectTransform)UnityEngine.Object.Instantiate(card.transform.GetChild(0),go.transform,false);
+                rect.anchorMin=rect.anchorMax=new Vector2(.5f,.5f);
+                rect.anchoredPosition=Vector2.zero;
+                rect.localScale=Vector3.one*1.75f;
+                card.enabled=false;
+                try { Capture(view.transform.position,view.transform.position+view.transform.forward,view.fieldOfView,
+                    "xr-detail-"+name+".png",1920,1080,detail); }
+                finally { card.enabled=true; }
+                go.SetActive(false);
+                UnityEngine.Object.Destroy(go);
+            }
+            var rt=RenderTexture.GetTemporary(1920,1080,24);
+            var oldTarget=view.targetTexture;
+            var oldActive=RenderTexture.active;
+            var tex=new Texture2D(rt.width,rt.height,TextureFormat.RGB24,false);
+            try
+            {
+                view.targetTexture=rt;
+                Canvas.ForceUpdateCanvases();
+                view.Render();
+                RenderTexture.active=rt;
+                tex.ReadPixels(new Rect(0,0,rt.width,rt.height),0,0);
+                tex.Apply();
+                string file="xr-tour-"+name+".png";
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(Output,file),tex.EncodeToPNG());
+                SessionState.SetInt(Key+"Shots",SessionState.GetInt(Key+"Shots",0)+1);
+                Log("CAPTURE "+file);
+            }
+            finally
+            {
+                view.targetTexture=oldTarget;
+                RenderTexture.active=oldActive;
+                RenderTexture.ReleaseTemporary(rt);
+                UnityEngine.Object.Destroy(tex);
+            }
+        }
+
+        static IEnumerator XrTour()
+        {
+            var savedHead=SimRig.head;
+            var savedLeft=SimRig.left;
+            var savedRight=SimRig.right;
+            SimRig.head=new Pose(new Vector3(0,1.45f,0),Quaternion.identity);
+            SimRig.Start();
+            try
+            {
+                float deadline=Time.realtimeSinceStartup+90;
+                while(Services.Session?.ActiveCamera==null && Time.realtimeSinceStartup<deadline) yield return null;
+                var lobby=UnityEngine.Object.FindFirstObjectByType<IslandLobby>();
+                if(!lobby || !lobby.IsVR) throw new InvalidOperationException("XR lobby unavailable");
+                // The desktop simulator would otherwise contribute a second, stationary controller per hand.
+                var keyboardRig=DeadlyJenga.Presentation.PcSimulatedVR.Instance;
+                if(keyboardRig) keyboardRig.enabled=false;
+                lobby.SetMenu(false);
+                var view=lobby.ActiveCamera;
+                void Frame(string name) => CaptureEye(view, Card(), name);
+                Canvas Card() => view.GetComponentsInChildren<Canvas>(true).FirstOrDefault(c=>c.name=="Movement tutorial" && c.enabled);
+                Frame("00-arrival");
+                bool Showing(string title) => Card() && Card().GetComponentsInChildren<Text>().Any(t=>t.text==title);
+                while(!Showing("Try the crate course?") && Time.realtimeSinceStartup<deadline) yield return null;
+                if(!Showing("Try the crate course?")) throw new InvalidOperationException("Missing opt-in");
+                Frame("00-invitation");
+                yield return null;
+                SimRig.rightTrigger=true; yield return Wait(1); SimRig.rightTrigger=false; yield return Wait(.12f);
+                Check(PlayerPrefs.GetInt(Seen)==1,"Holding skip declines before any course step");
+                PlayerPrefs.DeleteKey(Seen);
+                deadline=Time.realtimeSinceStartup+8;
+                while(!Showing("Try the crate course?") && Time.realtimeSinceStartup<deadline) yield return null;
+                yield return null;
+                SimRig.rightTrigger=true; yield return Wait(.12f); SimRig.rightTrigger=false; yield return Wait(.12f);
+                Check(Showing("Begin Tutorial?") && !Showing("Move"),"First trigger requests start confirmation");
+                SimRig.rightTrigger=true; yield return Wait(.12f); SimRig.rightTrigger=false; yield return Wait(.12f);
+                Check(Showing("Move"),"Second trigger accepts optional course");
+                var handed=Services.Session.Player.gameObject.GetComponent<IBlasterControls>();
+                var originalLeft=handed.LeftHanded;
+                try
+                {
+                    handed.SetLeftHanded(!originalLeft); yield return null; yield return null;
+                    var device=Card().GetComponentsInChildren<RawImage>().Single(r=>r.name=="Input device");
+                    Check(device.texture.name==(originalLeft?"Quest-left":"Quest-right") && Showing("Move"),"Movement controller flips live with handedness");
+                }
+                finally { handed.SetLeftHanded(originalLeft); }
+                yield return null;
+                var motor=(CastleSurvivor)Services.Session.Player;
+                var layout=(IXrControllerLayout)motor;
+                var dominant=SimRig.ControllerDevice(originalLeft);
+                UnityEngine.InputSystem.InputSystem.DisableDevice(dominant);
+                try
+                {
+                    yield return Wait(.2f);
+                    Check(!layout.UsesController(originalLeft) && layout.UsesController(!originalLeft) &&
+                        Showing("Move") && !Showing("Look"),"Single-controller swap retains step and hides Look");
+                }
+                finally { UnityEngine.InputSystem.InputSystem.EnableDevice(dominant); }
+                yield return Wait(.2f);
+                Check(layout.UsesController(originalLeft) && layout.UsesController(!originalLeft),"Both controller owners reacquired");
+                Frame("01-waypoint");
+                SimRig.rightTrigger=true; yield return null; SimRig.rightTrigger=false; yield return null;
+                Check(Showing("Move"),"Trigger taps cannot advance the course");
+                var entrance=GameObject.Find("Marina course entrance").transform;
+                string[] titles={"Jump","Vault","Climb"};
+                var targets=new[]{"Tutorial Red - Jump","Tutorial Green - Vault","Tutorial Purple - Climb"}
+                    .Select(n=>entrance.parent.Find(n)).ToArray();
+                var direction=Vector3.ProjectOnPlane(entrance.position-motor.FootPosition,Vector3.up);
+                motor.transform.rotation=Quaternion.LookRotation(direction);
+                // Supply deterministic movement to the local motor between actual tutorial Update frames.
+                void Drive(Vector2 move,bool primary)
+                {
+                    SimRig.leftStick=originalLeft?Vector2.zero:move; SimRig.rightStick=originalLeft?move:Vector2.zero;
+                    SimRig.leftPrimary=originalLeft && primary; SimRig.rightPrimary=!originalLeft && primary;
+                }
+                try
+                {
+                    // A pooled editor has no foreground window. Model the same focus gain as a headset resuming.
+                    if(!motor.HasInputFocus) motor.SendMessage("OnApplicationFocus",true,SendMessageOptions.RequireReceiver);
+                    yield return Wait(.25f);
+                    Check(motor.HasInputFocus,"Local XR player has input focus before traversal");
+                    motor.InputSuspended=false;
+                    float started=Time.realtimeSinceStartup;
+                    bool clicked=false;
+                    for(int i=0;Time.realtimeSinceStartup-started<25 && !Showing("Jump");i++)
+                    {
+                        bool near=Vector3.ProjectOnPlane(motor.FootPosition-entrance.position,Vector3.up).magnitude<.65f;
+                        if(i==8) SimRig.head.rotation=Quaternion.Euler(0,19,0);
+                        if(i==14) SimRig.head.rotation=Quaternion.identity;
+                        bool click=!clicked && motor.Grounded && Time.realtimeSinceStartup-started>2.5f;
+                        SimRig.leftStickClick=!originalLeft && click; SimRig.rightStickClick=originalLeft && click;
+                        clicked|=click;
+                        var heading=Vector3.ProjectOnPlane(entrance.position-motor.FootPosition,Vector3.up).normalized;
+                        var forward=motor.MovementForward;
+                        if(i==6 || i==25 || i==80)
+                        {
+                            var controller=DeadlyJenga.CandyPlayers.HybridXRInput.MovementController(originalLeft);
+                            var axis=DeadlyJenga.CandyPlayers.HybridXRInput.Stick(controller);
+                            bool blocked=Physics.SphereCast(motor.FootPosition+Vector3.up*.5f,.18f,heading,out var hit,2,~(1<<motor.gameObject.layer),QueryTriggerInteraction.Ignore);
+                            object State(string n)=>typeof(CastleSurvivor).GetField(n,System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)?.GetValue(motor);
+                            var volume=motor.Capsule.bounds;
+                            var solid=Physics.OverlapCapsule(volume.center-Vector3.up*(volume.extents.y-.25f),volume.center+Vector3.up*(volume.extents.y-.25f),.24f,~(1<<motor.gameObject.layer),QueryTriggerInteraction.Ignore);
+                            Log($"Motor calibration {State("trackingRebase")}, mode {motor.IsVR}, speed {motor.vrWalkSpeed}, multiplier {motor.EffectiveWalkSpeed}, left handed {motor.GetComponent<IBlasterControls>()?.LeftHanded}, velocity {motor.Capsule.velocity}, flags {motor.Capsule.collisionFlags}, blockers {string.Join(", ",solid.Select(c=>c.name))}");
+                            Log($"Approach frame {i}: stick {axis}, owner {controller}, feet {motor.FootPosition}, head {view.transform.localPosition}, forward {forward}, grounded {motor.Grounded}, active {motor.isActiveAndEnabled}, driven {motor.externallyDriven}, contact {(blocked?hit.collider.name:"clear")}, status {motor.ActionStatus}, dt {Time.deltaTime}");
+                        }
+                        var right=Vector3.Cross(Vector3.up,forward);
+                        Drive(near?Vector2.zero:new Vector2(Vector3.Dot(heading,right),Vector3.Dot(heading,forward))*(clicked?1f:.5f),false);
+                        yield return null;
+                    }
+                    if(!Showing("Jump")) throw new InvalidOperationException($"Course entrance incomplete. Feet {motor.FootPosition}, pin {entrance.position}, focused {motor.HasInputFocus}, suspended {motor.InputSuspended}, panel {string.Join(" / ",Card().GetComponentsInChildren<Text>().Select(t=>t.text))}");
+                    for(int step=0;step<3;step++)
+                    {
+                        if(step==0)
+                        {
+                            SimRig.rightTrigger=true; yield return Wait(.12f); SimRig.rightTrigger=false; yield return Wait(.12f);
+                            Check(Showing("Go Back?") && Showing("Jump"),"First back tap preserves the current step");
+                            SimRig.rightTrigger=true; yield return Wait(.12f); SimRig.rightTrigger=false; yield return Wait(.12f);
+                            Check(!Showing("Jump"),"Second back tap returns to the course entrance step");
+                            yield return Wait(.85f);
+                        }
+                        if(!Showing(titles[step])) throw new InvalidOperationException("Did not reach "+titles[step]+" prompt. Feet "+motor.FootPosition);
+                        if(step==2) Check(Showing("Grip + pull"),"Climb shows the live XR grip instruction");
+                        var clip=Card().GetComponentsInChildren<RawImage>().Single(r=>r.name=="Player and training crate");
+                        Check(clip.uvRect.width==.125f && clip.uvRect.height==.125f,titles[step]+" first visible frame uses one atlas cell");
+                        Frame("0"+(step+2)+"-"+titles[step]);
+                        var goal=targets[step];
+                        var pin=GameObject.Find("Course waypoint");
+                        var top=goal.TransformPoint(Vector3.up*.5f);
+                        Check(pin && pin.GetComponent<MeshFilter>() && Mathf.Abs(pin.transform.position.y-top.y)<.25f &&
+                            Vector3.ProjectOnPlane(pin.transform.position-top,Vector3.up).sqrMagnitude<.001f,
+                            "Local 3D pin marks the "+titles[step]+" crate");
+                        Vector3 toward=Vector3.ProjectOnPlane(goal.position-motor.FootPosition,Vector3.up).normalized;
+                        motor.transform.rotation=Quaternion.LookRotation(toward);
+                        if(step==2)
+                        {
+                            var tracker=motor.GetComponent<CandyTrackingSource>();
+                            Check(tracker&&tracker.trackingOrigin,"Tracked-grip lesson has a live tracking origin");
+                            Vector3 firstPalm=CratePalm(goal,motor.FootPosition);
+                            Vector3 face=goal.InverseTransformPoint(firstPalm);
+                            bool faceX=Mathf.Abs(face.x)>.495f;
+                            Vector3 outward=faceX ? goal.right*Mathf.Sign(face.x) : goal.forward*Mathf.Sign(face.z);
+                            Vector3 shoulder=firstPalm+outward*(motor.Capsule.radius+.085f);
+                            bool reachedFace=false;
+                            int pulls=0;
+                            for(int i=0;i<150&&Showing(titles[step]);i++)
+                            {
+                                Vector3 feet=motor.FootPosition;
+                                Vector3 approach=Vector3.ProjectOnPlane(shoulder-feet,Vector3.up);
+                                if(!reachedFace && approach.magnitude>.11f)
+                                {
+                                    Vector3 forward=Vector3.ProjectOnPlane(motor.ViewCamera.transform.forward,Vector3.up).normalized;
+                                    Vector3 right=Vector3.Cross(Vector3.up,forward);
+                                    Drive(Vector2.ClampMagnitude(new Vector2(Vector3.Dot(approach,right),Vector3.Dot(approach,forward))*3f,1),false);
+                                    yield return null;
+                                    continue;
+                                }
+                                reachedFace=true;
+                                Drive(Vector2.zero,false);
+                                float y=Mathf.Clamp(goal.InverseTransformPoint(feet+Vector3.up*.9f).y,-.49f,.49f);
+                                Vector3 palm=goal.TransformPoint(new Vector3(face.x,y,face.z))+outward*.015f;
+                                bool left=NextGripIsLeft(motor,pulls);
+                                yield return GripPull(motor,tracker,left,palm,Vector3.up*.32f);
+                                if(pulls++<3)
+                                {
+                                    var observed=tracker.WorldHand(left);
+                                    Log($"Tracked climb stroke {pulls}: scale {motor.playerScale:F3} driver {ActiveGrip(motor)} input {HybridXRInput.GripHeld(left)} tracked {observed.tracked} palm {observed.position} target {palm} feet {motor.FootPosition} motor {motor.ActionStatus}.");
+                                }
+                            }
+                            SetSimGrip(true,false);
+                            SetSimGrip(false,false);
+                            Log($"Tracked climb reached face {reachedFace}; handoffs {pulls}.");
+                            Check(!Showing(titles[step]),"Climb completed through tracked grips at "+motor.FootPosition);
+                            yield return Wait(.82f);
+                            continue;
+                        }
+                        float airborne=0;
+                        bool jumped=false, secondPress=false;
+                        for(int i=0;i<550 && Showing(titles[step]);i++)
+                        {
+                            var local=goal.InverseTransformPoint(motor.FootPosition);
+                            float distance=Vector3.ProjectOnPlane(goal.position-motor.FootPosition,Vector3.up).magnitude;
+                            bool launch=step<2 && !jumped && motor.Grounded && distance<2.1f;
+                            if(launch) jumped=true;
+                            if(jumped && !motor.Grounded) airborne+=.02f;
+                            bool vault=step==1 && !secondPress && airborne>.06f && motor.TryFindLedge(out _,out _);
+                            if(vault) secondPress=true;
+                            bool atTop=local.y>=.48f && Mathf.Abs(local.x)<.46f && Mathf.Abs(local.z)<.46f;
+                            Drive(atTop?Vector2.zero:Vector2.up,launch || vault);
+                            yield return null;
+                        }
+                        Drive(Vector2.zero,false);
+                        Check(!Showing(titles[step]),titles[step]+" completed through the production motor at "+motor.FootPosition);
+                        yield return Wait(.82f);
+                    }
+                    Check(Showing("Grip burnout") && PlayerPrefs.GetInt(Seen)!=1,"Climb leads to grip burnout");
+                    Frame("05-burnout");
+                    var purple=targets[2];
+                    // Stage the optional dismount. The lap itself uses alternating tracked grip input.
+                    deadline=Time.realtimeSinceStartup+20;
+                    while(motor.Stamina<.99f && Time.realtimeSinceStartup<deadline) yield return null;
+                    Vector3 entry=purple.TransformPoint(new Vector3(0,.16f,-.5f))
+                        -purple.forward*(motor.Capsule.radius+.055f);
+                    motor.Teleport(entry,Quaternion.LookRotation(purple.forward));
+                    Drive(Vector2.zero,false);
+                    yield return null;
+                    var tracking=motor.GetComponent<CandyTrackingSource>();
+                    Check(tracking&&tracking.trackingOrigin,"Burnout uses the active tracked hands");
+                    var route=BurnoutRoute(purple,motor.FootPosition,motor.Capsule.radius+.09f);
+                    bool caught=false,completedLap=false;
+                    float lowestGrip=1,until=Time.realtimeSinceStartup+35;
+                    int grip=0,waypoint=0;
+                    while(Showing("Grip burnout") && Time.realtimeSinceStartup<until)
+                    {
+                        if(motor.Climbing)
+                        {
+                            if(!caught) Log($"XR caught purple at {motor.FootPosition}, grip {motor.Stamina:F3}");
+                            caught=true;
+                            completedLap|=Showing("Hold until grip runs out");
+                            lowestGrip=Mathf.Min(lowestGrip,motor.Stamina);
+                        }
+                        else if(caught) break;
+                        if(completedLap) { yield return null; continue; }
+                        var feet=motor.FootPosition;
+                        while(waypoint<route.Length-1 && Vector3.Distance(feet,route[waypoint])<.12f) waypoint++;
+                        Vector3 pull=Vector3.ClampMagnitude(route[waypoint]-feet,.34f);
+                        yield return GripPull(motor,tracking,NextGripIsLeft(motor,grip++),CratePalm(purple,feet),pull);
+                    }
+                    Log($"XR burnout caught={caught} lap={completedLap} handoffs={grip} waypoint={waypoint} minimum grip={lowestGrip:F3} final grip={motor.Stamina:F3} feet={motor.FootPosition} status={motor.ActionStatus}");
+                    SetSimGrip(true,false);
+                    SetSimGrip(false,false);
+                    Drive(Vector2.zero,false); yield return Wait(.85f);
+                    Check(Showing("Open your tablet") && PlayerPrefs.GetInt(Seen)!=1,"Continuous lap and exhaustion lead to tablet lesson");
+                    lobby.SetMenu(true);
+                    deadline=Time.realtimeSinceStartup+5;
+                    while(PlayerPrefs.GetInt(Seen)!=1 && Time.realtimeSinceStartup<deadline) yield return null;
+                    Check(PlayerPrefs.GetInt(Seen)==1,"Visiting Movement Settings finishes the tour and records completion");
+                    Frame("05-finished");
+                }
+                finally { Drive(Vector2.zero,false); }
+            }
+            finally { SimRig.Stop(); SimRig.head=savedHead; SimRig.left=savedLeft; SimRig.right=savedRight; }
+        }
+    }
+}

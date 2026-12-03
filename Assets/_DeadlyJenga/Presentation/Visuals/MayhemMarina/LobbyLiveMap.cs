@@ -14,7 +14,7 @@ namespace DeadlyJenga.Presentation
         const float MapWidth = 1.72f;
         const float SampleInterval = 1f / 20f;
         const float WatchRange = 9;
-        const float MarkerSize = .044f;
+        float MarkerSize => Mathf.Min(.018f, scale * .32f);
         // The plinth: a square frustum from the floor up to the map, with rounded corners
         // and a slope that curves over into the flat top.
         internal const float PlinthHeight = .5f;
@@ -176,6 +176,7 @@ namespace DeadlyJenga.Presentation
             mesh.SetUVs(0, uvs);
             mesh.SetTriangles(triangles, 0);
             mesh.RecalculateNormals();
+            mesh.RecalculateTangents();
             mesh.RecalculateBounds();
             return mesh;
         }
@@ -244,7 +245,8 @@ namespace DeadlyJenga.Presentation
         void MakeReplica(IWorldQuery world, IMatchRuntime match, ISyncedWorld synced)
         {
             ResetReplica();
-            var root = synced?.Root ?? (world as Component)?.transform;
+            var root = synced?.Root;
+            if (!root) root = (world as Component)?.transform;
             footprint = world.PlayableBounds;
             float size = Mathf.Max(footprint.size.x, footprint.size.z);
             if (!root || size <= .01f || float.IsNaN(size) || float.IsInfinity(size)) return;
@@ -276,6 +278,9 @@ namespace DeadlyJenga.Presentation
             }
 
             foreach (var renderer in root.GetComponentsInChildren<MeshRenderer>()) Add(renderer);
+            var environment = DeadlyJenga.CandyArt.CandyEnvironment.ForMap(world as Component);
+            if (environment && !environment.transform.IsChildOf(root) && environment.transform != root)
+                foreach (var renderer in environment.GetComponentsInChildren<MeshRenderer>()) Add(renderer);
             foreach (var body in world.Blocks)
                 if (body) foreach (var renderer in body.GetComponentsInChildren<MeshRenderer>()) Add(renderer);
             Add(sand);

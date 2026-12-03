@@ -63,6 +63,7 @@ namespace DeadlyJenga.CastlePrototype
                     ClearSprint();ClearMovementPowerups();ResetClimb(false);ResetVRJump();
                     support=null;Vaulting=false;Grounded=false;StandingSurface=null;
                     verticalSpeed=0;slopeVelocity=iceVelocity=Vector3.zero;
+                    waveCarryUntil = 0;
                     hoverUntil=0;hoverVertical=0;hoverVelocity=Vector3.zero;
                     jumped=false;peakFallSpeed=0;
                 }

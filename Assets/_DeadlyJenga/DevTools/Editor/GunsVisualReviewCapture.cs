@@ -67,6 +67,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void Run() => Start("candidate");
         public static void RunBaseline() => Start("baseline");
         public static void CaptureBlasterPanel() => Start("blaster-panel-images");
+        public static void CaptureBlasterRingContrast() => Start("blaster-ring-contrast");
         public static void RunBlasterPanel() => Start("blaster-panel");
         public static void RunDroppedWeapon() => Start("dropped-weapon");
 
@@ -203,9 +204,14 @@ namespace DeadlyJenga.DevTools.Editor
             close.nearClipPlane = .02f;
             close.clearFlags = CameraClearFlags.SolidColor;
             close.backgroundColor = new Color(.10f, .11f, .13f);
-            if (Label == "blaster-panel-images") close.clearFlags = CameraClearFlags.Skybox;
+            if (Label == "blaster-panel-images" || Label == "blaster-ring-contrast") close.clearFlags = CameraClearFlags.Skybox;
             try
             {
+                if (Label == "blaster-ring-contrast")
+                {
+                    yield return BlasterRingContrast();
+                    yield break;
+                }
                 yield return AlienBlaster();
                 if (Label == "blaster-panel-images") yield break;
                 yield return Daggers();
@@ -223,6 +229,88 @@ namespace DeadlyJenga.DevTools.Editor
                 Object.Destroy(pixels);
                 Object.Destroy(close.gameObject);
             }
+        }
+
+        static IEnumerator BlasterRingContrast()
+        {
+            Check(runtime.GiveEquipment(EquipmentKind.Blaster), "The local survivor equips the production Blaster");
+            yield return new WaitForSeconds(1.1f);
+            var model = player.transform.Find("Visual - Blaster");
+            var glass = model ? model.Find("Crimson Alien Blaster body glass")?.GetComponent<MeshRenderer>() : null;
+            var mesh = glass ? glass.GetComponent<MeshFilter>()?.sharedMesh : null;
+            Check(glass && mesh && mesh.isReadable, "The ready pose exposes the authored transparent ring mesh");
+            if (!glass || !mesh || !mesh.isReadable) yield break;
+
+            var positions = mesh.vertices;
+            var triangles = mesh.triangles;
+            var rings = new[] { new List<int>(), new List<int>(), new List<int>() };
+            int Ring(float depth) => depth < .356f ? 0 : depth < .426f ? 1 : 2;
+            for (int i = 0; i < triangles.Length; i += 3)
+            {
+                int strand = Ring(positions[triangles[i]].z);
+                if (strand != Ring(positions[triangles[i + 1]].z) || strand != Ring(positions[triangles[i + 2]].z))
+                    throw new InvalidDataException("The ring split would cut an authored triangle.");
+                rings[strand].Add(triangles[i]);
+                rings[strand].Add(triangles[i + 1]);
+                rings[strand].Add(triangles[i + 2]);
+            }
+            Check(rings.All(ring => ring.Count > 0), "Three disconnected rings retain all original triangles");
+            var stock = glass.sharedMaterial;
+            var unlitShader = Shader.Find("Universal Render Pipeline/Unlit");
+            Check(stock && unlitShader && unlitShader.isSupported, "The original glass and the unlit diagnostic each have a supported shader");
+            if (!stock || !unlitShader || !unlitShader.isSupported) yield break;
+
+            var focus = model.TransformPoint(new Vector3(0, .045f, .20f));
+            close.transform.position = model.TransformPoint(new Vector3(.94f, .37f, .035f));
+            close.transform.LookAt(focus, model.up);
+            Shoot(close, "Blaster-rings-1-stock.png");
+
+            var unlit = new Material(unlitShader) { renderQueue = stock.renderQueue };
+            var pieces = new List<(GameObject instance, Mesh mesh)>();
+            try
+            {
+                unlit.SetColor("_BaseColor", mesh.colors[0]);
+                unlit.SetFloat("_Surface", 1);
+                unlit.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                unlit.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                unlit.SetFloat("_ZWrite", 0);
+                unlit.SetOverrideTag("RenderType", "Transparent");
+                unlit.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                glass.sharedMaterial = unlit;
+                Shoot(close, "Blaster-rings-2-unlit.png");
+
+                glass.sharedMaterial = stock;
+                glass.enabled = false;
+                foreach (var ring in rings)
+                {
+                    var instance = new GameObject("Diagnostic glass ring", typeof(MeshFilter), typeof(MeshRenderer));
+                    instance.layer = glass.gameObject.layer;
+                    instance.transform.SetParent(glass.transform, false);
+                    var piece = Object.Instantiate(mesh);
+                    pieces.Add((instance, piece));
+                    piece.SetTriangles(ring, 0, false);
+                    var bounds = new Bounds(positions[ring[0]], Vector3.zero);
+                    foreach (int index in ring) bounds.Encapsulate(positions[index]);
+                    piece.bounds = bounds;
+                    instance.GetComponent<MeshFilter>().sharedMesh = piece;
+                    instance.GetComponent<MeshRenderer>().sharedMaterial = stock;
+                }
+                Shoot(close, "Blaster-rings-3-separate-draws.png");
+            }
+            finally
+            {
+                foreach (var (instance, piece) in pieces)
+                {
+                    instance.SetActive(false);
+                    Object.Destroy(instance);
+                    Object.Destroy(piece);
+                }
+                glass.enabled = true;
+                glass.sharedMaterial = stock;
+                Object.Destroy(unlit);
+            }
+
+            Shoot(close, "Blaster-rings-4-restored.png");
         }
 
         // ---------------------------------------------------------------- Alien Blaster

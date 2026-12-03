@@ -73,7 +73,7 @@ namespace DeadlyJenga.Modes
         }
         public void Configure(ModeRules input)
         {
-            Rules = input?.Copy() ?? new ModeRules();
+            Rules = input?.Copy() ?? Defaults(GameModeKind.Demo);
             if(Rules.mode==GameModeKind.Survival)Rules.healthEnabled=true;
             Rules.teamCount = Mathf.Clamp(Rules.teamCount,Rules.mode==GameModeKind.Demo?1:2,8);
             Rules.claimSeconds = Mathf.Clamp(Rules.claimSeconds,.1f,120);

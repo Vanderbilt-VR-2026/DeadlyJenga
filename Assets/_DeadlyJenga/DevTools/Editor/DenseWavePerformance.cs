@@ -178,7 +178,7 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return new WaitForSeconds(3);
                 var bots = session.Bots().Bots.ToArray();
                 var anchorPositions = world.Bodies.Select(body => body.position).ToArray();
-                yield return SampleTycoon($"{population}-bots", 6);
+                yield return SampleTimings(Report, $"{population}-bots", 6);
 
                 var prefab = DemoDisasters.Prefabs.First(hazard => hazard.name == "Tsunami");
                 var parameters = DemoDisasters.Parameters(prefab).Select(parameter => parameter.initial).ToArray();
@@ -187,7 +187,7 @@ namespace DeadlyJenga.DevTools.Editor
                 parameters[4] = 1;
                 UnityEngine.Random.InitState(71293);
                 Require(DemoDisasters.ExecuteForMode(session, "Tsunami", parameters), "Catalog tsunami started");
-                yield return SampleTycoon($"{population}-bots-tsunami", 21);
+                yield return SampleTimings(Report, $"{population}-bots-tsunami", 21);
                 int moved = world.Bodies.Where((body, i) => body && (body.position - anchorPositions[i]).sqrMagnitude > 1).Count();
                 Require(moved >= 12, $"{moved} Tycoon blocks moved more than one metre");
                 Require(bots.Count(bot => bot && bot.TravelDistance > 1) >= population / 2,
@@ -201,7 +201,7 @@ namespace DeadlyJenga.DevTools.Editor
                     var before = world.Bodies.Select(body => body.position).ToArray();
                     UnityEngine.Random.InitState(71293);
                     Require(DemoDisasters.ExecuteForMode(session, hazard), $"Catalog {hazard} started");
-                    yield return SampleTycoon($"{population}-bots-{hazard}", 20);
+                    yield return SampleTimings(Report, $"{population}-bots-{hazard}", 20);
                     int changed = world.Bodies.Where((body, i) => body && (body.position - before[i]).sqrMagnitude > 1).Count();
                     Require(changed > 0, $"{hazard} window displaced {changed} blocks more than one metre");
                 }
@@ -214,11 +214,69 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
-        static IEnumerator SampleTycoon(string label, float duration)
+        // Which scripts cost the most: record a few frames with the editor Profiler and list the script methods
+        // (Update, LateUpdate, FixedUpdate, coroutines, physics callbacks) with the highest total time per frame.
+        internal static IEnumerator ProfileTop(int frames, Action<string> write)
+        {
+            bool driverEnabled = UnityEditorInternal.ProfilerDriver.enabled;
+            bool profileEditor = UnityEditorInternal.ProfilerDriver.profileEditor;
+            bool profilerEnabled = UnityEngine.Profiling.Profiler.enabled;
+            try
+            {
+                UnityEditorInternal.ProfilerDriver.profileEditor = false;
+                UnityEditorInternal.ProfilerDriver.enabled = true;
+                UnityEngine.Profiling.Profiler.enabled = true;
+                for (int i = 0; i < frames + 2; i++) yield return null;
+
+                var totals = new Dictionary<string, double>(); int counted = 0;
+                int last = UnityEditorInternal.ProfilerDriver.lastFrameIndex, first = Mathf.Max(UnityEditorInternal.ProfilerDriver.firstFrameIndex, last - frames + 1);
+                var children = new List<int>();
+                for (int f = first; f <= last && f >= 0; f++)
+                {
+                    using var view = UnityEditorInternal.ProfilerDriver.GetHierarchyFrameDataView(f, 0,
+                        UnityEditor.Profiling.HierarchyFrameDataView.ViewModes.MergeSamplesWithTheSameName,
+                        UnityEditor.Profiling.HierarchyFrameDataView.columnTotalTime, false);
+                    if (view == null || !view.valid) continue;
+                    counted++;
+                    var stack = new Stack<(int id, int depth)>(); stack.Push((view.GetRootItemID(), 0));
+                    while (stack.Count > 0)
+                    {
+                        var (id, depth) = stack.Pop();
+                        string name = view.GetItemName(id);
+                        bool script = name.Contains("()") || name.StartsWith("Coroutine") || name.Contains("OnCollision") || name.Contains("OnTrigger");
+                        if (script && depth > 0)
+                        {
+                            totals.TryGetValue(name, out var t);
+                            totals[name] = t + view.GetItemColumnDataAsFloat(id, UnityEditor.Profiling.HierarchyFrameDataView.columnTotalTime);
+                            continue;   // count the outermost script method only
+                        }
+                        if (depth > 12) continue;
+                        children.Clear(); view.GetItemChildren(id, children);
+                        foreach (var c in children) stack.Push((c, depth + 1));
+                    }
+                }
+                write($"PROFILE frames={counted} (main thread, ms per frame, top script methods)");
+                foreach (var pair in totals.OrderByDescending(p => p.Value).Take(25))
+                    write($"  {pair.Value / Mathf.Max(1, counted),8:F1}  {pair.Key}");
+            }
+            finally
+            {
+                UnityEngine.Profiling.Profiler.enabled = profilerEnabled;
+                UnityEditorInternal.ProfilerDriver.enabled = driverEnabled;
+                UnityEditorInternal.ProfilerDriver.profileEditor = profileEditor;
+            }
+        }
+
+        internal static IEnumerator SampleTimings(string reportPath, string label, float duration,
+            IReadOnlyList<Rigidbody> bodies = null, Action sampleFrame = null)
         {
             var watched = new HashSet<string> {
                 "DJ.BotDestination", "DJ.BotGeometry", "DJ.WalkingSources", "DJ.BotThreat",
-                "Main Thread", "Physics.Simulate", "BehaviourUpdate", "BehaviourFixedUpdate", "GC Allocated In Frame"
+                "DJ.SurvivorMotorSync", "DJ.TraversalSurfaceSync", "DJ.UnifiedRecovery",
+                "DJ.CastleWaterContact", "DJ.CastleOceanElimination", "DJ.CrateBatches",
+                "Main Thread", "Render Thread", "Physics.Simulate", "Physics.SyncTransforms",
+                "BehaviourUpdate", "BehaviourFixedUpdate", "GC Allocated In Frame",
+                "Physics.Processing", "Physics.FetchResults", "Physics.ProcessReports"
             };
             var handles = new List<ProfilerRecorderHandle>();
             ProfilerRecorderHandle.GetAvailable(handles);
@@ -231,23 +289,52 @@ namespace DeadlyJenga.DevTools.Editor
                 var frames = new List<double>();
                 double last = Time.realtimeSinceStartupAsDouble;
                 double until = last + duration;
+                var physicsSamples = new List<string>();
+                var positions = bodies?.Select(body => body ? body.position : Vector3.zero).ToArray();
+                double lastFixedTime = Time.fixedTimeAsDouble;
+                double nextBodySample = last;
                 while (last < until)
                 {
                     yield return null;
                     double now = Time.realtimeSinceStartupAsDouble;
-                    frames.Add((now - last) * 1000);
+                    double elapsedMs = (now - last) * 1000;
+                    frames.Add(elapsedMs);
                     last = now;
+                    sampleFrame?.Invoke();
+                    double fixedTime = Time.fixedTimeAsDouble;
+                    if (bodies != null && (now >= nextBodySample || elapsedMs >= 100))
+                    {
+                        int fixedSteps = Mathf.RoundToInt((float)((fixedTime - lastFixedTime) / Time.fixedDeltaTime));
+                        int dynamicBodies = 0, awakeBodies = 0;
+                        float peakDriftSquared = 0, peakSpeedSquared = 0;
+                        for (int index = 0; index < positions.Length; index++)
+                        {
+                            var body = bodies[index];
+                            if (!body || body.isKinematic) continue;
+                            dynamicBodies++;
+                            if (!body.IsSleeping()) awakeBodies++;
+                            peakDriftSquared = Mathf.Max(peakDriftSquared, (body.position - positions[index]).sqrMagnitude);
+                            peakSpeedSquared = Mathf.Max(peakSpeedSquared, body.linearVelocity.sqrMagnitude);
+                        }
+                        physicsSamples.Add($"BODY {label} frame={Time.frameCount} fixedSteps={fixedSteps} " +
+                            $"wall={elapsedMs:F2}ms awake={awakeBodies}/{dynamicBodies} " +
+                            $"peakSpeed={Mathf.Sqrt(peakSpeedSquared):F3}m/s peakDrift={Mathf.Sqrt(peakDriftSquared):F3}m");
+                        nextBodySample = now + 1;
+                    }
+                    lastFixedTime = fixedTime;
                 }
+                File.AppendAllLines(reportPath, physicsSamples);
                 frames.Sort();
                 double Quantile(double p) => frames[(int)Math.Ceiling(p * frames.Count) - 1];
-                File.AppendAllText(Report, $"FRAMES {label} n={frames.Count} p50={Quantile(.5):F2} p95={Quantile(.95):F2} p99={Quantile(.99):F2} max={frames.Last():F2} ms\n");
+                File.AppendAllText(reportPath, $"FRAMES {label} n={frames.Count} p50={Quantile(.5):F2} p95={Quantile(.95):F2} p99={Quantile(.99):F2} max={frames.Last():F2} ms\n");
                 foreach (var (name, recorder) in recorders)
                 {
                     if (!recorder.Valid) continue;
                     var samples = new List<ProfilerRecorderSample>();
                     recorder.CopyTo(samples);
                     if (samples.Count == 0) continue;
-                    File.AppendAllText(Report, $"PROFILE {label} {name} n={samples.Count} mean={samples.Average(sample => (double)sample.Value):F0} max={samples.Max(sample => sample.Value)}\n");
+                    File.AppendAllText(reportPath, $"PROFILE {label} {name} n={samples.Count} calls={samples.Sum(sample => (long)sample.Count)} " +
+                        $"mean={samples.Average(sample => (double)sample.Value):F0} max={samples.Max(sample => sample.Value)}\n");
                 }
             }
             finally

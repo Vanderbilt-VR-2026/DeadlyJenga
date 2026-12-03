@@ -7,9 +7,11 @@ using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using UnityEditor;
 using UnityEditor.SceneManagement;
+using Unity.Collections;
 using Unity.Profiling;
 using Unity.Profiling.LowLevel.Unsafe;
 using UnityEngine;
+using UnityEngine.LowLevel;
 using Object = UnityEngine.Object;
 
 namespace DeadlyJenga.DevTools.Editor
@@ -46,6 +48,22 @@ namespace DeadlyJenga.DevTools.Editor
 
         // Diagnostic: the 20 s stand, then why bodies stay awake (wake probe) and the physics step cost; no quake or collapse.
         public static void RunWake() { SessionState.SetString(Key + "Part", "wake"); Start("Shrine City wake diagnosis (stand, wake probe) in Game.unity"); }
+        public static void RunWakeParkedBeforeMap() { SessionState.SetString(Key + "Part", "wake-parked"); Start("Shrine City stand with survivor parked before map load in Game.unity"); }
+        public static void RunRestLifecycle() { SessionState.SetString(Key + "Part", "rest-lifecycle"); Start("Shrine City natural sleep on first load and rebuild in Game.unity"); }
+        public static void RunGroundRestComparison() { SessionState.SetString(Key + "Part", "wake-ground"); Start("Shrine City terrain contact comparison in Game.unity"); }
+        public static void RunMeasuredHallSeatComparison() { SessionState.SetString(Key + "Part", "hall-measured"); Start("Shrine City measured Hall bearing comparison in Game.unity"); }
+        public static void RunHallClearanceComparison() { SessionState.SetString(Key + "Part", "hall-clearance"); Start("Shrine City Hall collider clearance comparison in Game.unity"); }
+        public static void RunReplicaFixedSupports()
+        {
+            SessionState.SetString(Key + "Part", "replica-fixed-supports");
+            Start("Shrine City authored fixed supports through replica authority restoration");
+        }
+
+        public static void RunHallNativeWakePairs()
+        {
+            SessionState.SetString(Key + "Part", "hall-native-wake");
+            Start("Shrine City fixed-step native Hall wake diagnostic in Game.unity");
+        }
 
         public static void Run() { SessionState.SetString(Key + "Part", ""); Start("Shrine City physics preview in Game.unity"); }
 
@@ -199,53 +217,9 @@ namespace DeadlyJenga.DevTools.Editor
         }
         static PhaseCost cost;
 
-        // Which scripts cost the most: record a few frames with the editor Profiler and list the script methods
-        // (Update, LateUpdate, FixedUpdate, coroutines, physics callbacks) with the highest total time per frame.
-        static IEnumerator ProfileTop(int frames)
-        {
-            bool was = UnityEditorInternal.ProfilerDriver.enabled;
-            UnityEditorInternal.ProfilerDriver.ClearAllFrames();
-            UnityEditorInternal.ProfilerDriver.profileEditor = false;
-            UnityEditorInternal.ProfilerDriver.enabled = true;
-            UnityEngine.Profiling.Profiler.enabled = true;
-            for (int i = 0; i < frames + 2; i++) yield return null;
-            var totals = new Dictionary<string, double>(); int counted = 0;
-            int last = UnityEditorInternal.ProfilerDriver.lastFrameIndex, first = Mathf.Max(UnityEditorInternal.ProfilerDriver.firstFrameIndex, last - frames + 1);
-            var children = new List<int>();
-            for (int f = first; f <= last && f >= 0; f++)
-            {
-                using var view = UnityEditorInternal.ProfilerDriver.GetHierarchyFrameDataView(f, 0,
-                    UnityEditor.Profiling.HierarchyFrameDataView.ViewModes.MergeSamplesWithTheSameName,
-                    UnityEditor.Profiling.HierarchyFrameDataView.columnTotalTime, false);
-                if (view == null || !view.valid) continue;
-                counted++;
-                var stack = new Stack<(int id, int depth)>(); stack.Push((view.GetRootItemID(), 0));
-                while (stack.Count > 0)
-                {
-                    var (id, depth) = stack.Pop();
-                    string name = view.GetItemName(id);
-                    bool script = name.Contains("()") || name.StartsWith("Coroutine") || name.Contains("OnCollision") || name.Contains("OnTrigger");
-                    if (script && depth > 0)
-                    {
-                        totals.TryGetValue(name, out var t);
-                        totals[name] = t + view.GetItemColumnDataAsFloat(id, UnityEditor.Profiling.HierarchyFrameDataView.columnTotalTime);
-                        continue;   // count the outermost script method only
-                    }
-                    if (depth > 12) continue;
-                    children.Clear(); view.GetItemChildren(id, children);
-                    foreach (var c in children) stack.Push((c, depth + 1));
-                }
-            }
-            UnityEngine.Profiling.Profiler.enabled = false;
-            UnityEditorInternal.ProfilerDriver.enabled = was;
-            Line($"PROFILE frames={counted} (main thread, ms per frame, top script methods)");
-            foreach (var pair in totals.OrderByDescending(p => p.Value).Take(25))
-                Line($"  {pair.Value / Mathf.Max(1, counted),8:F1}  {pair.Key}");
-        }
-
         // Why bodies stay awake: put every body to sleep, then count who wakes after 1, 5 and 20 steps and how fast
         // they really move. Bodies at the water line are counted separately (the map's water contact runs on them).
-        static IEnumerator WakeProbe(CastleGenerator map)
+        static IEnumerator WakeProbe(CastleGenerator map, bool isolateFixedWriters)
         {
             var dynamic = map.Bodies.Where(b => b && !b.isKinematic).ToList();
             float water = Services.World != null ? Services.World.WaterHeight(map.transform.position) : 0;
@@ -263,16 +237,71 @@ namespace DeadlyJenga.DevTools.Editor
             var movingKinematic = Object.FindObjectsByType<Rigidbody>(FindObjectsSortMode.None).Where(b => b.isKinematic && (b.linearVelocity.sqrMagnitude > 1e-6f || b.angularVelocity.sqrMagnitude > 1e-6f)).Select(b => b.name).Take(8).ToList();
             Line($"WAKE kinematic bodies with velocity: {movingKinematic.Count} {string.Join(", ", movingKinematic)}");
             var before = dynamic.ToDictionary(b => b, b => b.position);
-            foreach (var b in dynamic) b.Sleep();
-            int steps = 0;
-            foreach (int target in new[] { 1, 5, 20 })
+            var loop = PlayerLoop.GetCurrentPlayerLoop();
+            var checkpoints = new List<string>();
+            var contacts = new List<string>();
+            var watchBody = map.Bodies.Count > 718 ? map.Bodies[718] : null;
+            var firstFixedTick = 0;
+            void Checkpoint(string stage)
             {
-                while (steps < target) { yield return new WaitForFixedUpdate(); steps++; }
-                var awake = dynamic.Where(b => !b.IsSleeping()).ToList();
-                var fastest = awake.OrderByDescending(b => b.linearVelocity.sqrMagnitude).FirstOrDefault();
-                Line($"WAKE after {target} steps: awake={awake.Count} (atWaterLine={awake.Count(Wet)}) " +
-                     $"meanSpeed={(awake.Count > 0 ? awake.Average(b => b.linearVelocity.magnitude) : 0):F4} m/s meanSpin={(awake.Count > 0 ? awake.Average(b => b.angularVelocity.magnitude) : 0):F4} rad/s" +
-                     (fastest ? $" fastest={fastest.name} v={fastest.linearVelocity.magnitude:F4} w={fastest.angularVelocity.magnitude:F4} energy/mass={0.5f * fastest.linearVelocity.sqrMagnitude:F5}" : ""));
+                if (stage == "before fixed scripts") firstFixedTick++;
+                if (firstFixedTick < 1 || firstFixedTick > 5) return;
+                var awake = dynamic.Where(body => body && body.gameObject.activeSelf && !body.isKinematic && !body.IsSleeping()).ToArray();
+                checkpoints.Add($"WAKE fixed tick {firstFixedTick} {stage}: awake={awake.Length}, " +
+                    $"water-line={awake.Count(Wet)}, first={string.Join(", ", awake.Take(3).Select(body => body.name))}, " +
+                    (watchBody ? $"body 718 awake={!watchBody.IsSleeping()} speed={watchBody.linearVelocity.magnitude:F4}m/s" : "body 718 unavailable"));
+            }
+            void WatchContacts(PhysicsScene scene, NativeArray<ContactPairHeader>.ReadOnly headers)
+            {
+                if (!watchBody || firstFixedTick < 1 || firstFixedTick > 3) return;
+                for (int i = 0; i < headers.Length && contacts.Count < 30; i++)
+                {
+                    var header = headers[i];
+                    bool first = header.body == watchBody;
+                    if (!first && header.otherBody != watchBody) continue;
+                    for (int p = 0; p < header.pairCount && contacts.Count < 30; p++)
+                    {
+                        var pair = header.GetContactPair(p);
+                        if (pair.isCollisionExit || pair.contactCount == 0) continue;
+                        var other = first ? pair.otherCollider : pair.collider;
+                        var own = first ? pair.collider : pair.otherCollider;
+                        var at = pair.GetContactPoint(0);
+                        contacts.Add($"WAKE contact tick {firstFixedTick}: {own?.name} against {other?.name} " +
+                            $"host={other?.transform.parent?.name} count={pair.contactCount} " +
+                            $"impulse={pair.impulseSum.magnitude:F3}N·s at={at.position} enter={pair.isCollisionEnter}");
+                    }
+                }
+            }
+            bool installed = isolateFixedWriters && InstallWakeCheckpoints(loop, Checkpoint);
+            if (isolateFixedWriters && !installed) Line("WAKE fixed-loop checkpoints unavailable in this editor");
+            if (installed) Physics.ContactEvent += WatchContacts;
+            try
+            {
+                foreach (var b in dynamic) b.Sleep();
+                int steps = 0;
+                foreach (int target in new[] { 1, 5, 20 })
+                {
+                    while (steps < target) { yield return new WaitForFixedUpdate(); steps++; }
+                    var awake = dynamic.Where(b => !b.IsSleeping()).ToList();
+                    var fastest = awake.OrderByDescending(b => b.linearVelocity.sqrMagnitude).FirstOrDefault();
+                    Line($"WAKE after {target} steps: awake={awake.Count} (atWaterLine={awake.Count(Wet)}) " +
+                         $"meanSpeed={(awake.Count > 0 ? awake.Average(b => b.linearVelocity.magnitude) : 0):F4} m/s meanSpin={(awake.Count > 0 ? awake.Average(b => b.angularVelocity.magnitude) : 0):F4} rad/s" +
+                         (fastest ? $" fastest={fastest.name} v={fastest.linearVelocity.magnitude:F4} w={fastest.angularVelocity.magnitude:F4} energy/mass={0.5f * fastest.linearVelocity.sqrMagnitude:F5}" : ""));
+                }
+            }
+            finally
+            {
+                if (installed)
+                {
+                    Physics.ContactEvent -= WatchContacts;
+                    PlayerLoop.SetPlayerLoop(loop);
+                }
+            }
+            foreach (string checkpoint in checkpoints) Line(checkpoint);
+            if (installed)
+            {
+                Line($"WAKE storey contact pairs through tick 3 (up to 30): {contacts.Count}");
+                foreach (string contact in contacts) Line(contact);
             }
             // Real drift or jitter: net movement over the 20 steps against speed x time.
             var moving = dynamic.Where(b => !b.IsSleeping()).ToList();
@@ -327,11 +356,27 @@ namespace DeadlyJenga.DevTools.Editor
             Line("WAKE physics only (no scripts), awake after steps: " + string.Join("; ", pure));
             // Which per-frame operation wakes the sleeping town: each test sleeps everything, does one thing, then steps
             // physics by hand (no scripts) and counts who is awake after 5 steps.
-            int Trial(string label, System.Action action)
+            (bool active, bool kinematic, bool sleeping, float linearDamping, float angularDamping,
+                Vector3 position, Vector3 velocity) BodyState(Rigidbody body) => body
+                ? (body.gameObject.activeSelf, body.isKinematic, body.IsSleeping(), body.linearDamping,
+                    body.angularDamping, body.position, body.linearVelocity)
+                : default;
+            int Trial(string label, System.Action action, bool reportBeforeSolve = false)
             {
                 foreach (var b in dynamic) b.Sleep();
                 var keep = Physics.simulationMode; Physics.simulationMode = SimulationMode.Script;
-                try { action?.Invoke(); for (int k = 0; k < 5; k++) Physics.Simulate(Time.fixedDeltaTime); }
+                try
+                {
+                    var before = reportBeforeSolve ? dynamic.Select(BodyState).ToArray() : null;
+                    action?.Invoke();
+                    if (before != null)
+                    {
+                        var changedBodies = dynamic.Where((body, index) => BodyState(body) != before[index]).ToArray();
+                        Line($"WAKE trial {label} before native solve: changed={changedBodies.Length} " +
+                            string.Join(", ", changedBodies.Take(5).Select(body => body ? body.name : "destroyed")));
+                    }
+                    for (int k = 0; k < 5; k++) Physics.Simulate(Time.fixedDeltaTime);
+                }
                 finally { Physics.simulationMode = keep; }
                 var up = dynamic.Where(b => !b.IsSleeping()).ToList();
                 var first2 = string.Join(", ", up.Take(3).Select(b => ShrineCityLayout.BodyId(map.Bodies.IndexOf(b))));
@@ -342,6 +387,26 @@ namespace DeadlyJenga.DevTools.Editor
             Trial("Physics.SyncTransforms", Physics.SyncTransforms);
             Trial("SyncSurface on every block + SyncTransforms", () => { foreach (var b in dynamic) b.GetComponent<CastleBlock>()?.SyncSurface(); Physics.SyncTransforms(); });
             Trial("touch every Transform (hasChanged) + SyncTransforms", () => { foreach (var b in dynamic) b.transform.hasChanged = true; Physics.SyncTransforms(); });
+            if (isolateFixedWriters)
+            {
+                const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance |
+                    System.Reflection.BindingFlags.NonPublic;
+                var waterContactStep = typeof(CastleGenerator).GetMethod("UpdateBlockWaterContact", flags);
+                var debris = map.Debris;
+                var debrisStep = typeof(CastleDebris).GetMethod("FixedUpdate", flags);
+                if (waterContactStep != null) Trial("Castle block water contact alone", () => waterContactStep.Invoke(map, null), true);
+                if (debris && debrisStep != null)
+                {
+                    Trial("Castle debris update alone", () => debrisStep.Invoke(debris, null), true);
+                    if (waterContactStep != null)
+                        Trial("Castle debris then water contact", () =>
+                        {
+                            debrisStep.Invoke(debris, null);
+                            waterContactStep.Invoke(map, null);
+                        }, true);
+                }
+                else Line("WAKE no fixed-step Castle debris component on this map");
+            }
             // One real frame with all scripts after a sleep: which sleeping bodies get their Transform changed?
             foreach (var b in dynamic) { b.Sleep(); b.transform.hasChanged = false; }
             yield return null;
@@ -353,7 +418,394 @@ namespace DeadlyJenga.DevTools.Editor
             if (map.Bodies.Count > 762) Line($"WAKE body 762 = {ShrineCityLayout.Building(762)}/{ShrineCityLayout.BodyId(762)}; body 718 = {ShrineCityLayout.BodyId(718)}");
         }
 
+        sealed class WakeCheckpointMarker { }
+
+        static bool InstallWakeCheckpoints(PlayerLoopSystem original, Action<string> snapshot)
+        {
+            if (original.subSystemList == null) return false;
+            var phases = original.subSystemList.ToArray();
+            int fixedIndex = Array.FindIndex(phases, phase => phase.type == typeof(UnityEngine.PlayerLoop.FixedUpdate));
+            if (fixedIndex < 0 || phases[fixedIndex].subSystemList == null) return false;
+            var callbacks = phases[fixedIndex].subSystemList;
+            var scriptType = typeof(UnityEngine.PlayerLoop.FixedUpdate.ScriptRunBehaviourFixedUpdate);
+            var physicsType = typeof(UnityEngine.PlayerLoop.FixedUpdate.PhysicsFixedUpdate);
+            if (!callbacks.Any(callback => callback.type == scriptType) ||
+                !callbacks.Any(callback => callback.type == physicsType)) return false;
+            PlayerLoopSystem Marker(string stage) => new PlayerLoopSystem
+            {
+                type = typeof(WakeCheckpointMarker), updateDelegate = () => snapshot(stage)
+            };
+            var instrumented = new List<PlayerLoopSystem>(callbacks.Length + 4);
+            foreach (var callback in callbacks)
+            {
+                if (callback.type == scriptType) instrumented.Add(Marker("before fixed scripts"));
+                if (callback.type == physicsType) instrumented.Add(Marker("before native physics"));
+                instrumented.Add(callback);
+                if (callback.type == scriptType) instrumented.Add(Marker("after fixed scripts"));
+                if (callback.type == physicsType) instrumented.Add(Marker("after native physics"));
+            }
+            phases[fixedIndex].subSystemList = instrumented.ToArray();
+            var modified = original;
+            modified.subSystemList = phases;
+            PlayerLoop.SetPlayerLoop(modified);
+            return true;
+        }
+
         static int Awake(CastleGenerator map) => map.Bodies.Count(b => b && !b.isKinematic && !b.IsSleeping());
+
+        static void RaiseHallBoxLowerFaces(CastleGenerator map, bool measured)
+        {
+            var storey = map.Bodies[718];
+            var boxes = storey.transform.Find("Body boxes");
+            var faces = measured
+                ? new[] { (265, new Vector3(6.124f, .292f, 13.220f)), (282, new Vector3(2.074f, .288f, 16.100f)) }
+                : new[] { (264, new Vector3(4.099f, .290f, 13.220f)), (265, new Vector3(6.124f, .292f, 13.220f)) };
+            float raise = measured ? .055f : .025f;
+            Check(boxes && boxes.childCount == 357, "Hall storey 003 retains its authored compound colliders");
+            foreach (var (index, expected) in faces)
+            {
+                var shape = boxes.GetChild(index).GetComponent<BoxCollider>();
+                var relative = storey.transform.parent.InverseTransformPoint(shape.transform.TransformPoint(shape.center));
+                Check(Vector3.Distance(relative, expected) < .01f && Vector3.Dot(shape.transform.forward, Vector3.up) > .99f,
+                    $"Hall clearance box {index} matches authored position and local upward axis");
+                float clearance = raise / shape.transform.TransformVector(Vector3.forward).magnitude;
+                Check(shape.size.z > clearance, $"Hall box {index} retains a positive collider thickness");
+                shape.size -= Vector3.forward * clearance;
+                shape.center += Vector3.forward * (clearance * .5f);
+            }
+        }
+
+        static IEnumerator ObserveRestLifecycle(CastleGenerator map, string arm)
+        {
+            var joints = map.GetComponentInChildren<ShrineCityJoints>();
+            Check(joints, $"{arm} has its authored joint tracker");
+            var bodies = map.Bodies.Where(body => body && !body.isKinematic).ToArray();
+            var initial = bodies.Select(body => body.position).ToArray();
+            var phases = new List<string>();
+            var contacts = new List<string>();
+            var trainingFloor = map.Bodies[296];
+            var worshipHall = map.Bodies[718];
+            var loop = PlayerLoop.GetCurrentPlayerLoop();
+            int tick = 0;
+            int sleepTick = -1;
+
+            void Checkpoint(string stage)
+            {
+                if (stage == "before fixed scripts") tick++;
+                if (sleepTick < 0 && joints.SleptAt >= 0) sleepTick = tick;
+                if (sleepTick < 0 || tick - sleepTick > 5) return;
+                var awake = bodies.Where(body => body && !body.IsSleeping()).ToArray();
+                phases.Add($"REST {arm} sleep tick +{tick - sleepTick}, {stage}: awake={awake.Length}, " +
+                    $"first={string.Join(", ", awake.Take(3).Select(body => body.name))}");
+            }
+
+            void WatchContacts(PhysicsScene scene, NativeArray<ContactPairHeader>.ReadOnly headers)
+            {
+                int step = tick - sleepTick;
+                if (sleepTick < 0 || step > 1) return;
+                foreach (var header in headers)
+                {
+                    bool first = header.body == trainingFloor || header.body == worshipHall;
+                    if (!first && header.otherBody != trainingFloor && header.otherBody != worshipHall) continue;
+                    for (int index = 0; index < header.pairCount && contacts.Count < 120; index++)
+                    {
+                        var pair = header.GetContactPair(index);
+                        if (pair.isCollisionExit || pair.contactCount == 0) continue;
+                        var own = first ? pair.collider : pair.otherCollider;
+                        var other = first ? pair.otherCollider : pair.collider;
+                        var owner = first ? header.body : header.otherBody;
+                        if (!own || !other || !owner) continue;
+                        var deepest = pair.GetContactPoint(0);
+                        for (int point = 1; point < pair.contactCount; point++)
+                        {
+                            var contact = pair.GetContactPoint(point);
+                            if (contact.separation < deepest.separation) deepest = contact;
+                        }
+                        string shape = own.transform == owner.transform ? "root" : own.transform.GetSiblingIndex().ToString();
+                        var otherBody = other.attachedRigidbody;
+                        contacts.Add($"CONTACT {arm} sleep tick +{step}: {owner.name} box={shape} " +
+                            $"against {other.name} body={(otherBody ? otherBody.name : "static")} " +
+                            $"separation={deepest.separation:F5}m impulse={pair.impulseSum.magnitude:F2}Ns " +
+                            $"position={deepest.position:F4} normal={deepest.normal:F3}");
+                    }
+                }
+            }
+            bool watching = InstallWakeCheckpoints(loop, Checkpoint);
+            Check(watching, $"{arm} observes fixed scripts and native physics");
+            Physics.ContactEvent += WatchContacts;
+            try
+            {
+                yield return Timed(arm, 25);
+            }
+            finally
+            {
+                Physics.ContactEvent -= WatchContacts;
+                if (watching) PlayerLoop.SetPlayerLoop(loop);
+                foreach (string phase in phases) Line(phase);
+                Line($"CONTACT {arm}: {contacts.Count} pairs captured from the two known early wakes");
+                foreach (string contact in contacts) Line(contact);
+                float maxDrift = bodies.Select((body, index) => body ? Vector3.Distance(initial[index], body.position) : 0f).Max();
+                Line($"REST {arm}: awake={Awake(map)}/{bodies.Length}, jointsBroken={joints.BreakLog.Count}, " +
+                    $"calibrated={joints.CalibratedAt:F2}s, sleepIssued={joints.SleptAt:F2}s, maxDrift={maxDrift:F3}m");
+                foreach (string broken in joints.BreakLog) Line($"REST {arm} broken seam: {broken}");
+            }
+        }
+
+        static IEnumerator CompareHallClearance(CastleGenerator map, bool measured)
+        {
+            var player = Services.Session?.Player?.transform.gameObject;
+            bool active = player && player.activeSelf;
+            if (active) player.SetActive(false);
+            try
+            {
+                foreach (bool trim in new[] { false, true })
+                {
+                    string arm = trim ? (measured ? "measured Hall 55 mm clearance" : "Hall 25 mm clearance") : "authored Hall";
+                    map.Rebuild();
+                    if (trim) RaiseHallBoxLowerFaces(map, measured);
+                    Physics.SyncTransforms();
+                    if (measured)
+                    {
+                        yield return Wait(1);
+                        yield return ObserveRestLifecycle(map, arm);
+                        continue;
+                    }
+                    var calibration = map.GetComponentInChildren<ShrineCityJoints>();
+                    for (float elapsed = 0; elapsed < 20 && !calibration.Calibrated; elapsed += .5f) yield return Wait(.5f);
+                    Check(calibration.Calibrated, $"{arm} finished native seam calibration");
+                    int joints = map.GetComponentsInChildren<FixedJoint>().Length;
+                    var posed = map.Bodies.Select(body => body.position).ToArray();
+                    yield return Timed(arm, 20);
+                    var drift = map.Bodies.Select((body, index) => Vector3.Distance(body.position, posed[index])).ToArray();
+                    Line($"CLEARANCE {arm}: awake={Awake(map)} jointsLost={joints - map.GetComponentsInChildren<FixedJoint>().Length} " +
+                        $"movedOver20mm={drift.Count(distance => distance > .02f)} maxDrift={drift.Max():F4}m " +
+                        $"storeyHeightDelta={map.Bodies[718].position.y - posed[718].y:F4}m");
+                }
+            }
+            finally
+            {
+                if (active && player) player.SetActive(true);
+            }
+        }
+
+        static void CheckReplicaFixedSupports(CastleGenerator map)
+        {
+            var states = map.Bodies.Select(body => (body, body.isKinematic, body.collisionDetectionMode, body.interpolation)).ToArray();
+            int fixedCount = states.Count(state => state.isKinematic);
+            int joints = map.GetComponentsInChildren<FixedJoint>().Length;
+            Check(fixedCount == 212 && states.Length - fixedCount == 551,
+                $"Untouched Bushido contains {fixedCount} authored fixed and {states.Length - fixedCount} dynamic bodies");
+
+            try
+            {
+                for (int cycle = 1; cycle <= 2; cycle++)
+                {
+                    map.SetReplica(true);
+                    Check(states.All(state => state.body.isKinematic), $"Replica cycle {cycle} suspends local structural simulation");
+                    map.SetReplica(false);
+
+                    var unpinned = states.Where(state => state.isKinematic && !state.body.isKinematic).ToArray();
+                    var stuck = states.Count(state => !state.isKinematic && state.body.isKinematic);
+                    Line($"REPLICA cycle={cycle} releasedFixed={unpinned.Length} heldDynamic={stuck}; " +
+                        $"first released: {string.Join(", ", unpinned.Take(4).Select(state => state.body.name))}");
+                    Check(unpinned.Length == 0 && stuck == 0,
+                        $"Replica cycle {cycle} restores every body's original fixed or dynamic role");
+                    Check(map.GetComponentsInChildren<FixedJoint>().Length == joints,
+                        $"Replica cycle {cycle} preserves the map's existing seams");
+                }
+            }
+            finally
+            {
+                foreach (var state in states)
+                {
+                    if (state.isKinematic) state.body.collisionDetectionMode = CollisionDetectionMode.Discrete;
+                    state.body.isKinematic = state.isKinematic;
+                    state.body.collisionDetectionMode = state.collisionDetectionMode;
+                    state.body.interpolation = state.interpolation;
+                }
+            }
+        }
+
+        static IEnumerator CompareHallNativeWakePairs(CastleGenerator map)
+        {
+            var player = Services.Session?.Player?.transform.gameObject;
+            bool playerWasActive = player && player.activeSelf;
+            if (playerWasActive) player.SetActive(false);
+
+            var originalLoop = PlayerLoop.GetCurrentPlayerLoop();
+            var observed = new HashSet<(Collider shape, Collider ground)>();
+            bool installed = false;
+            try
+            {
+                map.Rebuild();
+                yield return null;
+                var joints = map.GetComponentInChildren<ShrineCityJoints>();
+                for (float waited = 0; waited < 14 && joints && !joints.Calibrated; waited += .5f)
+                    yield return Wait(.5f);
+                bool calibrated = joints && joints.Calibrated;
+                Check(calibrated, "Unchanged rebuild completes native seam calibration");
+                if (!calibrated) yield break;
+
+                var hall = map.Bodies[718];
+                var bodies = map.Bodies.Where(body => body && !body.isKinematic).ToArray();
+                var before = new int[5];
+                var after = new int[5];
+                int tick = 0;
+                int sample = -1;
+                bool hallWokeFirst = false;
+
+                void Checkpoint(string stage)
+                {
+                    if (sample < 0) return;
+                    if (stage == "before fixed scripts") tick++;
+                    if (tick < 1 || tick > 5) return;
+                    if (stage == "before native physics")
+                        before[tick - 1] = bodies.Count(body => body && !body.IsSleeping());
+                    if (stage == "after native physics")
+                    {
+                        after[tick - 1] = bodies.Count(body => body && !body.IsSleeping());
+                        if (tick == 1) hallWokeFirst = !hall.IsSleeping();
+                    }
+                }
+
+                void Observe(PhysicsScene scene, NativeArray<ContactPairHeader>.ReadOnly contacts)
+                {
+                    if (sample != 0 || tick != 1) return;
+                    foreach (var header in contacts)
+                    {
+                        bool own = header.body == hall;
+                        if (!own && header.otherBody != hall) continue;
+                        for (int index = 0; index < header.pairCount; index++)
+                        {
+                            var pair = header.GetContactPair(index);
+                            if (pair.isCollisionExit || pair.contactCount == 0 || pair.impulseSum.sqrMagnitude <= 0) continue;
+                            var shape = own ? pair.collider : pair.otherCollider;
+                            var ground = own ? pair.otherCollider : pair.collider;
+                            if (!shape || !ground || ground.name != "Hall mud island") continue;
+                            int shapeIndex = shape.transform.GetSiblingIndex();
+                            if ((shapeIndex != 265 && shapeIndex != 282) || Physics.GetIgnoreCollision(shape, ground)) continue;
+                            if (observed.Add((shape, ground)))
+                                Line($"NATIVE Hall pair box={shapeIndex} center={shape.bounds.center:F4} impulse={pair.impulseSum.magnitude:F2}Ns");
+                        }
+                    }
+                }
+
+                installed = InstallWakeCheckpoints(originalLoop, Checkpoint);
+                Check(installed, "Fixed-loop checkpoints bracket the native solver");
+                if (!installed) yield break;
+                Physics.ContactEvent += Observe;
+                try
+                {
+                    for (int arm = 0; arm < 3; arm++)
+                    {
+                        foreach (var (shape, ground) in observed)
+                            Physics.IgnoreCollision(shape, ground, arm == 1);
+                        if (arm > 0)
+                            Check(observed.All(pair => Physics.GetIgnoreCollision(pair.shape, pair.ground) == (arm == 1)),
+                                $"Native wake arm {arm} applies the intended Hall pair collision state");
+                        foreach (var body in bodies) body.Sleep();
+
+                        var origin = hall.position;
+                        int beforeBreaks = joints.BreakLog.Count;
+                        hallWokeFirst = false;
+                        tick = 0;
+                        sample = arm;
+                        float stop = Time.realtimeSinceStartup + 20;
+                        while (tick < 5 && Time.realtimeSinceStartup < stop) yield return null;
+                        sample = -1;
+                        Check(tick >= 5, $"Native wake arm {arm} sampled five fixed ticks");
+                        if (tick < 5) yield break;
+                        Line($"NATIVE Hall arm={arm} pre=[{string.Join(",", before)}] post=[{string.Join(",", after)}] " +
+                            $"hallWokeFirst={hallWokeFirst} hallDrift={Vector3.Distance(origin, hall.position):F4}m " +
+                            $"newSeams={joints.BreakLog.Count - beforeBreaks}");
+                        if (arm == 0 && (before[0] != 0 || !hallWokeFirst || after[4] < bodies.Length / 2 || observed.Count != 2))
+                        {
+                            Line("INCONCLUSIVE: unchanged control did not reproduce both Hall contacts and the native wake cascade.");
+                            yield break;
+                        }
+                    }
+                }
+                finally
+                {
+                    Physics.ContactEvent -= Observe;
+                }
+            }
+            finally
+            {
+                if (installed) PlayerLoop.SetPlayerLoop(originalLoop);
+                foreach (var (shape, ground) in observed)
+                    if (shape && ground && Physics.GetIgnoreCollision(shape, ground)) Physics.IgnoreCollision(shape, ground, false);
+                if (playerWasActive && player) player.SetActive(true);
+            }
+        }
+
+        static IEnumerator CompareHallGroundContact(CastleGenerator map)
+        {
+            var body = map.Bodies[718];
+            var hall = map.GetComponentsInChildren<MeshCollider>().Single(collider => collider.name == "Hall mud island");
+            var seat = map.GetComponentsInChildren<MeshCollider>().Single(collider => collider.name == "Shrine foundation mud seat");
+            var shapes = body.GetComponentsInChildren<BoxCollider>()
+                .Where(collider => collider.enabled && !collider.isTrigger && collider.attachedRigidbody == body).ToArray();
+            var hallOverlaps = new List<BoxCollider>();
+            foreach (var ground in new[] { hall, seat })
+            {
+                for (int i = 0; i < shapes.Length; i++)
+                {
+                    var shape = shapes[i];
+                    if (Physics.GetIgnoreCollision(shape, ground)) continue;
+                    if (!Physics.ComputePenetration(shape, shape.transform.position, shape.transform.rotation,
+                            ground, ground.transform.position, ground.transform.rotation, out var axis, out float depth) || depth < .001f) continue;
+                    Line($"GROUND {ground.name}: storey box {i} center={shape.bounds.center:F3} separationAxis={axis:F3} depth={depth:F4}m");
+                    if (ground == hall) hallOverlaps.Add(shape);
+                }
+            }
+            Line($"GROUND unignored Hall mud penetrations >=1 mm: {hallOverlaps.Count}");
+            if (hallOverlaps.Count == 0) yield break;
+
+            var origin = body.position;
+            int joints = map.GetComponentsInChildren<FixedJoint>().Length;
+            try
+            {
+                foreach (var shape in hallOverlaps) Physics.IgnoreCollision(shape, hall, true);
+                yield return Timed("isolated Hall mud contacts", 3);
+                Line($"GROUND contrast: awake={Awake(map)} storey displacement={Vector3.Distance(origin, body.position):F4}m " +
+                    $"height delta={body.position.y - origin.y:F4}m joints lost={joints - map.GetComponentsInChildren<FixedJoint>().Length}");
+            }
+            finally
+            {
+                foreach (var shape in hallOverlaps)
+                    if (shape && hall) Physics.IgnoreCollision(shape, hall, false);
+            }
+        }
+
+        static IEnumerator LogNaturalRestMotion(CastleGenerator map)
+        {
+            var originals = map.Bodies.Select((body, index) => (body, index))
+                .Where(member => member.body && !member.body.isKinematic).ToArray();
+            var before = originals.Select(member => member.body.position).ToArray();
+            float water = Services.World.WaterHeight(map.transform.position);
+            for (int sample = 1; sample <= 3; sample++)
+            {
+                yield return Wait(1);
+                var motion = new List<(int index, float distance, float speed, bool nearWater)>();
+                for (int i = 0; i < originals.Length; i++)
+                {
+                    var (body, index) = originals[i];
+                    if (!body || !body.gameObject.activeInHierarchy || body.isKinematic) continue;
+                    var collider = body.GetComponent<Collider>();
+                    motion.Add((index, Vector3.Distance(before[i], body.position), body.linearVelocity.magnitude,
+                        collider && collider.bounds.min.y <= water + .05f));
+                    before[i] = body.position;
+                }
+                var moving = motion.Where(member => member.distance >= .005f).ToArray();
+                Line($"REST natural sample {sample}: eligible={motion.Count} awake={Awake(map)} " +
+                    $"moved >=5 mm={moving.Length}, near water={moving.Count(member => member.nearWater)} " +
+                    $"moved >=20 mm={moving.Count(member => member.distance >= .02f)}");
+                foreach (var member in moving.OrderByDescending(member => member.distance).Take(8))
+                    Line($"  {ShrineCityLayout.BodyId(member.index)} delta={member.distance:F4}m " +
+                        $"speed={member.speed:F4}m/s nearWater={member.nearWater}");
+            }
+        }
 
         // Direct timing without profiler markers: run physics steps by hand and time each one with a stopwatch.
         static void PhysicsStepProbe(int steps)
@@ -405,7 +857,9 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator Checks(string part)
         {
-            bool physics = part != "spawn" && part != "transfer" && part != "transferB", spawning = part != "physics" && part != "wake";
+            bool parkBeforeMap = part == "wake-parked" || part == "rest-lifecycle";
+            bool wake = parkBeforeMap || part == "wake" || part == "wake-ground" || part == "hall-clearance" || part == "hall-measured";
+            bool physics = part != "spawn" && part != "transfer" && part != "transferB", spawning = part != "physics" && !wake;
             bool lakeAndSpawn = part != "transfer" && part != "transferB";
             Application.runInBackground = true; AudioListener.volume = 0;
             float until = Time.realtimeSinceStartup + 45; CastlePlaySession session;
@@ -413,6 +867,12 @@ namespace DeadlyJenga.DevTools.Editor
             Check(session, "Game.unity solo session exists");
             yield return Wait(4);
             if (Services.Session?.SurvivorBots != null) { Services.Session.SurvivorBots.AutoFill = false; Services.Session.SurvivorBots.Clear(); }
+            var parkedBeforeLoad = parkBeforeMap ? session.Player?.transform.gameObject : null;
+            if (parkBeforeMap)
+            {
+                Check(parkedBeforeLoad && parkedBeforeLoad.activeSelf, "The real survivor is active before parking");
+                parkedBeforeLoad.SetActive(false);
+            }
 
             // 1. Build
             yield return LoadMap();
@@ -421,6 +881,40 @@ namespace DeadlyJenga.DevTools.Editor
             Check(map.Bodies.Count == ShrineCityLayout.BodyCount, $"All {ShrineCityLayout.BodyCount} authored bodies spawned");
             int joints = map.GetComponentsInChildren<FixedJoint>().Length;
             Check(joints > 1000, $"Timber joints built ({joints})");
+            if (part == "rest-lifecycle")
+            {
+                Check(parkedBeforeLoad && !parkedBeforeLoad.activeSelf, "The survivor stays parked before the first load");
+                try
+                {
+                    yield return ObserveRestLifecycle(map, "first load");
+                    map.Rebuild();
+                    yield return Wait(1);
+                    yield return ObserveRestLifecycle(map, "unmodified rebuild");
+                }
+                finally
+                {
+                    if (parkedBeforeLoad) parkedBeforeLoad.SetActive(true);
+                }
+                yield break;
+            }
+
+            if (part == "replica-fixed-supports")
+            {
+                CheckReplicaFixedSupports(map);
+                yield break;
+            }
+
+            if (part == "hall-native-wake")
+            {
+                yield return CompareHallNativeWakePairs(map);
+                yield break;
+            }
+
+            if (part == "hall-clearance" || part == "hall-measured")
+            {
+                yield return CompareHallClearance(map, part == "hall-measured");
+                yield break;
+            }
 
             if (spawning)
             {
@@ -556,13 +1050,28 @@ namespace DeadlyJenga.DevTools.Editor
             int standJoints = map.GetComponentsInChildren<FixedJoint>().Length;
             Capture(map, "ShrineCity-Stand-Start.png");
             // The wake diagnosis measures the town alone: a survivor standing on a body keeps its island awake.
-            var parked = part == "wake" ? Services.Session?.Player?.transform.gameObject : null;
+            var parked = wake ? Services.Session?.Player?.transform.gameObject : null;
+            if (parkBeforeMap)
+                Check(parked && parked == parkedBeforeLoad && !parked.activeSelf, "The same parked survivor stayed inactive through map creation and seam calibration");
             if (parked) { parked.SetActive(false); Line("WAKE survivor parked (inactive) for the stand and the wake probe"); }
             yield return Timed("stand", 20);
             Line($"SLEEP after the 20 s stand: awake={Awake(map)} of {map.Bodies.Count(b => b && !b.isKinematic)} dynamic");
             var restTracker = map.GetComponentInChildren<ShrineCityJoints>();
             if (restTracker) { Line($"REST joints broken during the stand: {restTracker.BreakLog.Count}; calibrated at t={restTracker.CalibratedAt:F1}s; town slept at t={restTracker.SleptAt:F1}s (-1 = never; still moving at the last check: {restTracker.StillMoving})"); foreach (var b in restTracker.BreakLog) Line("  rest broke " + b); }
-            yield return WakeProbe(map);
+            if (parkBeforeMap)
+            {
+                yield return LogNaturalRestMotion(map);
+                parked.SetActive(true);
+                yield break;
+            }
+            if (part == "wake-ground")
+            {
+                yield return CompareHallGroundContact(map);
+                if (parked) parked.SetActive(true);
+                yield break;
+            }
+            if (part == "wake") yield return LogNaturalRestMotion(map);
+            yield return WakeProbe(map, part == "wake");
             PhysicsStepProbe(25);
             if (parked) parked.SetActive(true);
             if (part == "wake") yield break;
@@ -747,7 +1256,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return Timed("art hidden", 3);
             foreach (var r in artLooks) r.enabled = true;
             PhysicsStepProbe(25);
-            yield return ProfileTop(20);
+            yield return DenseWavePerformance.ProfileTop(20, Line);
             CheckLit(CaptureStreet(map, "ShrineCity-Match-Street-Intact.png"), "street, intact");
             CheckLit(Capture(map, "ShrineCity-Match-Overview-Intact.png"), "overview, intact");
             CheckLit(CaptureShore(map, "ShrineCity-Match-Shoreline-Intact.png"), "shoreline, intact");

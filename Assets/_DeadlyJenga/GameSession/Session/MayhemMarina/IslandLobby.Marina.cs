@@ -8,7 +8,9 @@ namespace DeadlyJenga.CastlePrototype
         public const string LegacyLobbyPreference="DeadlyJenga.Lobby.UseLegacyBackup";
         partial void ConfigureMayhemMarinaLobby()
         {
-            if(PlayerPrefs.GetInt(LegacyLobbyPreference,0)==1)return;
+            #if UNITY_EDITOR
+            if (UnityEditor.SessionState.GetBool(LegacyLobbyPreference,false)) return;
+#endif
             lobbyLayoutCenter=new Vector3(0,0,1);lobbyLayoutTop=1.33f;lobbyLayoutRadius=37;
             lobbyLayoutBounds=new Bounds(new Vector3(0,6,1),new Vector3(66,24,66));
             lobbyLayoutSpawn=new Vector3(0,1.92f,6.2f);lobbyLayoutReturnDistance=65;

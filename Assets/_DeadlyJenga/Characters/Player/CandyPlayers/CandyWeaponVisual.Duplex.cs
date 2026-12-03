@@ -15,7 +15,7 @@ namespace DeadlyJenga.CandyPlayers
         };
 
         static (Mesh mesh, byte part, bool glass)[] duplexVisual;
-        static Material duplexCoating, duplexGlass;
+        static Material duplexCoating, duplexGlass, alienRingGlass;
         static bool duplexVisualChecked;
         static readonly Dictionary<EquipmentKind, (Mesh mesh, byte part, bool glass)[]> reviewedWeaponMeshes = new();
         static readonly string[] SugarCorpsLauncherParts =
@@ -193,6 +193,7 @@ namespace DeadlyJenga.CandyPlayers
             }
 
             EnsureReviewedWeaponMaterials();
+            var glass = weapon == EquipmentKind.Blaster ? GetAlienRingGlass() : duplexGlass;
             foreach (var mesh in meshes)
             {
                 if (weapon == EquipmentKind.ChainGun && mesh.part >= FirstAlternateBeltPart)
@@ -200,7 +201,7 @@ namespace DeadlyJenga.CandyPlayers
                     chainBeltFrames[mesh.part - FirstAlternateBeltPart + 1] = mesh.mesh;
                     continue;
                 }
-                var coating = mesh.glass ? duplexGlass : duplexCoating;
+                var coating = mesh.glass ? glass : duplexCoating;
                 if (weapon == EquipmentKind.Blaster && mesh.part == 1)
                 {
                     var closed = System.Array.Find(meshes, part => part.part == 0 && part.glass == mesh.glass);
@@ -284,6 +285,15 @@ namespace DeadlyJenga.CandyPlayers
             duplexGlass.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
             duplexGlass.SetInt("_ZWrite", 0);
             duplexGlass.EnableKeyword("_DUPLEX_GLASS");
+        }
+
+        static Material GetAlienRingGlass()
+        {
+            if (alienRingGlass) return alienRingGlass;
+            alienRingGlass = new Material(duplexGlass) { name = "Alien Blaster ring glass", renderQueue = duplexGlass.renderQueue };
+            alienRingGlass.DisableKeyword("_DUPLEX_GLASS");
+            alienRingGlass.EnableKeyword("_ALIEN_RING_GLASS");
+            return alienRingGlass;
         }
 
         static (Mesh, byte, bool)[] ReadWeaponMeshes(byte[] data, uint magic, string[] names, int requiredSections = 0, bool readable = false, bool tagBlasterLights = false)

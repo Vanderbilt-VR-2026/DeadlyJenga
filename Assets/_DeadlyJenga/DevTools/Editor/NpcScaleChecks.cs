@@ -45,7 +45,7 @@ namespace DeadlyJenga.DevTools.Editor
         static readonly string[] AiMarkers =
         {
             "DJ.BotGeometry", "DJ.Bot.Nearby", "DJ.Bot.Neighbors", "DJ.Avatar.Pose",
-            "DJ.BotThreat", "DeadlyJenga.Bots.Combat", "DJ.Survivor.Update", "DJ.Survivor.SyncTransforms", "DJ.Bot.Command",
+            "DJ.BotThreat", "DeadlyJenga.Bots.Combat", "DJ.Survivor.Update", "DJ.SurvivorMotorSync", "DJ.Bot.Command",
             "DJ.Avatar.Feet", "DJ.Avatar.Fingers", "DJ.Avatar.Palette",
             "DJ.Bot.MovementCommand", "DJ.Bot.Steering", "DJ.Bot.WalkQueries", "DJ.Bot.LinkQueries", "DJ.Bot.GroundRecovery",
             "DJ.Survivor.ProbeGround", "DJ.Survivor.MoveCapsule", "DJ.Bot.WalkingCorridor", "DJ.Tsunami.BearingForecast"
@@ -422,7 +422,7 @@ namespace DeadlyJenga.DevTools.Editor
                 DescribeMarker("DJ.BotThreat", steady.Select(sample => sample.BotThreat));
                 DescribeMarker("DeadlyJenga.Bots.Combat", steady.Select(sample => sample.Combat));
                 DescribeMarker("DJ.Survivor.Update (includes command and motor sync)", steady.Select(sample => sample.MotorUpdate));
-                DescribeMarker("DJ.Survivor.SyncTransforms", steady.Select(sample => sample.MotorSync));
+                DescribeMarker("DJ.SurvivorMotorSync", steady.Select(sample => sample.MotorSync));
                 DescribeMarker("DJ.Bot.Command", steady.Select(sample => sample.BotCommand));
                 if (WaveRun)
                     DescribeMarker("DJ.Tsunami.BearingForecast during active wave",
@@ -569,7 +569,7 @@ namespace DeadlyJenga.DevTools.Editor
                 QualitySettings.vSyncCount = previousVsync;
             }
             File.AppendAllText(Report, "\nSingle desktop trial. Steady statistics exclude intervals that began during warmup. The raw file retains preparation duration and all warmup and steady intervals. Marker values cover the whole frame and -1 means unavailable. GPU, device refresh deadlines, sustained load, navigation service age and multiplayer need their own measurements.\n");
-            File.AppendAllText(Report, "Fairness samples the game’s planner eligibility and service timestamp every 0.5 simulated seconds. An unchanged service timestamp across disjoint observations measures sampled pending age; the sampler cannot attribute it to a particular budget denial or observe transitions between samples. -1 means the state was unavailable.\n");
+            File.AppendAllText(Report, "Fairness samples the gameâ€™s planner eligibility and service timestamp every 0.5 simulated seconds. An unchanged service timestamp across disjoint observations measures sampled pending age; the sampler cannot attribute it to a particular budget denial or observe transitions between samples. -1 means the state was unavailable.\n");
             NpcFixtureEvidence.Announce(Evidence, $"end code={(valid ? 0 : 1)}");
             SessionState.SetInt(FinishKey, valid ? 0 : 1);
             EditorApplication.ExitPlaymode();

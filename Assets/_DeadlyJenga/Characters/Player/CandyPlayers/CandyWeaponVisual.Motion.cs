@@ -6,6 +6,7 @@ namespace DeadlyJenga.CandyPlayers
 {
     public sealed partial class CandyWeaponVisual
     {
+        static readonly Vector3 DrillBatteryGrip = new Vector3(0, -.29f, .052f);
         const string FeedAssembly = "Animated ammunition assembly";
         Transform feed, pairedFeed, embeddedTarget;
         Transform grenadeMeterOwner;
@@ -297,7 +298,7 @@ namespace DeadlyJenga.CandyPlayers
                 EquipmentKind.StockPistol => StockPistolMagazineGrip,
                 EquipmentKind.Chainsaw => new Vector3(0, .23f, .20f),
                 EquipmentKind.DualUzi => new Vector3(0, -.16f, 0),
-                EquipmentKind.NeedleDrill => new Vector3(0, -.232f, -.095f),
+                EquipmentKind.NeedleDrill => DrillBatteryGrip,
                 EquipmentKind.WristLaser or EquipmentKind.LaserAxe => Vector3.zero,
                 _ => new Vector3(0, -.055f, -.13f)
             };
@@ -574,6 +575,7 @@ namespace DeadlyJenga.CandyPlayers
                 var grip = kind switch
                 {
                     EquipmentKind.CompactSidearm => new Vector3(0, -.215f, -.067f),
+                    EquipmentKind.NeedleDrill => DrillBatteryGrip,
                     EquipmentKind.StockPistol => StockPistolMagazineGrip,
                     _ => Vector3.zero
                 };
@@ -623,8 +625,14 @@ namespace DeadlyJenga.CandyPlayers
             {
                 var crystal = assembly.parent.Find(names[i + 2]);
                 // The cell energizes each socket as it seats. Grow from the crystal's base.
-                float growth = reloading ? Ease(.62f + i * .047f, .77f + i * .047f, phase) : 1;
-                bool visible = reloading ? growth > .001f : i < lit;
+                float growth = i < lit ? 1f : 0f;
+                if (reloading)
+                {
+                    float outgoing = growth * (1 - Ease(.06f, .38f, phase));
+                    float incoming = Ease(.62f + i * .047f, .77f + i * .047f, phase);
+                    growth = Mathf.Max(outgoing, incoming);
+                }
+                bool visible = growth > .001f;
                 crystal.gameObject.SetActive(visible);
                 crystal.localScale = Vector3.one;
                 crystal.localPosition = Vector3.zero;

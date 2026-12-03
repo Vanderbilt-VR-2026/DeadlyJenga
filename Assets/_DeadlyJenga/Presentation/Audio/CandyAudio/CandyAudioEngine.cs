@@ -99,6 +99,8 @@ namespace DeadlyJenga.CandyAudio
         }
         static readonly Unity.Profiling.ProfilerMarker FeedbackMarker = new("DJ.Feedback.PlayCue");
         public bool PlayCue(CandyAudioCue cue,Vector3 position,float intensity=1,int owner=0,float pitch=1,bool local=false)
+            =>PlayCueFrom(cue,position,intensity,owner,pitch,local,0);
+        public bool PlayCueFrom(CandyAudioCue cue,Vector3 position,float intensity,int owner,float pitch,bool local,float startSeconds)
         {
             using var measurement = FeedbackMarker.Auto();
             if(cue!=null&&cues.TryGetValue(cue.sound,out var authored))cue=authored;
@@ -130,7 +132,9 @@ namespace DeadlyJenga.CandyAudio
                 free=steal;
             }
             if(!Prepare(free,cue,position,local,pitch))return false;
-            free.gain=gain;free.follow=null;free.source.loop=false;free.source.volume=Volume(free);free.source.Play();
+            free.gain=gain;free.follow=null;free.source.loop=false;
+            if(startSeconds>0)free.source.time=Mathf.Min(startSeconds,Mathf.Max(0,free.source.clip.length-.02f));
+            free.source.volume=Volume(free);free.source.Play();
             cooldowns[key]=now+cue.cooldown;
             if(useReserve)feedbackTokens--;else tokens--;
             if(feedback&&local&&free.source.volume>0)MakeRoomForFeedback();
@@ -191,7 +195,7 @@ namespace DeadlyJenga.CandyAudio
                 }
                 if(!Prepare(selected,cue,owner.position,local,pitch))return;
                 selected.owner=id;selected.follow=owner;selected.gain=0;selected.source.volume=0;selected.source.loop=true;
-                bool mapScore = startAtBeginning || sound == CandySound.GingerbreadMusic || sound == CandySound.LastLightOverTheBasin || sound == CandySound.WaterparkMusic;
+                bool mapScore = startAtBeginning || sound == CandySound.GingerbreadMusic || sound == CandySound.LastLightOverTheBasin || (IsMatchMusic(sound) && sound != CandySound.Music);
                 selected.source.time = mapScore ? 0 : Random.Range(0, Mathf.Max(0, selected.source.clip.length - .05f));
                 selected.source.Play();
 #if UNITY_EDITOR
@@ -201,7 +205,7 @@ namespace DeadlyJenga.CandyAudio
             selected.target=Mathf.Clamp01(intensity);selected.requestedAt=Time.unscaledTime;selected.requestedFrame=Time.frameCount;
             selected.source.pitch=Mathf.Clamp(pitch,.65f,1.5f);selected.muffling=Mathf.Clamp01(muffling);
         }
-        static bool IsMatchMusic(CandySound sound) => sound == CandySound.Music || sound == CandySound.WaterparkMusic;
+        static bool IsMatchMusic(CandySound sound) => sound is CandySound.Music or CandySound.WaterparkMusic or CandySound.WalledCastleMusic or CandySound.CargoMusic or CandySound.ObstacleCircuitMusic or CandySound.PileupMusic;
         internal void MakeRoomForFeedback()=>duckUntil=Time.unscaledTime+.22f;
 
         float Importance(float gain,CandyAudioCue cue,int priority)

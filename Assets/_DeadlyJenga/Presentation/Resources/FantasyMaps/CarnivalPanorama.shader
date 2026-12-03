@@ -1,6 +1,6 @@
 Shader "DeadlyJenga/Carnival Panorama"
 {
- Properties { _MainTex("360 degree panorama",2D)="white" {} _Exposure("Exposure",Range(.25,2))=1 _Rotation("Rotation",Range(0,360))=0 _HighlightRolloff("Highlight rolloff",Range(0,1))=0 _MarineHaze("Marine horizon blend",Range(0,1))=0 _HorizonBias("Horizon latitude offset",Range(-.05,.05))=0 }
+ Properties { _MainTex("360 degree panorama",2D)="white" {} _Exposure("Exposure",Range(.25,2))=1 _Rotation("Rotation",Range(0,360))=0 _HighlightRolloff("Highlight rolloff",Range(0,1))=0 _MarineHaze("Marine horizon blend",Range(0,1))=0 _MarineHazeBand("Haze full and clear elevations (sine)",Vector)=(.006,.055,0,0) _HorizonBias("Horizon latitude offset",Range(-.05,.05))=0 }
  SubShader {
   Tags {"Queue"="Background" "RenderType"="Background" "PreviewType"="Skybox" "RenderPipeline"="UniversalPipeline"}
   Cull Off ZWrite Off
@@ -14,6 +14,7 @@ Shader "DeadlyJenga/Carnival Panorama"
    TEXTURE2D(_MainTex);SAMPLER(sampler_MainTex);
    CBUFFER_START(UnityPerMaterial)
    float _Exposure,_Rotation,_HighlightRolloff,_HorizonBias,_MarineHaze;
+   float4 _MarineHazeBand;
    CBUFFER_END
    struct A {float4 positionOS:POSITION;UNITY_VERTEX_INPUT_INSTANCE_ID};
    struct V {float4 positionCS:SV_POSITION;float3 direction:TEXCOORD0;UNITY_VERTEX_OUTPUT_STEREO};
@@ -37,7 +38,7 @@ Shader "DeadlyJenga/Carnival Panorama"
      float sunward=.5+.5*dot(d.xz,float2(-.866,.5));
      float3 haze=lerp(float3(.135,.052,.105),float3(.38,.135,.115),sunward*sunward);
      float3 sea=lerp(haze,float3(.065,.023,.052),smoothstep(0,.20,-d.y));
-     color=lerp(color,sea,_MarineHaze*(1-smoothstep(.006,.055,d.y)));
+     color=lerp(color,sea,_MarineHaze*(1-smoothstep(_MarineHazeBand.x,_MarineHazeBand.y,d.y)));
     }
     float peak=max(color.r,max(color.g,color.b));
     color/=1+_HighlightRolloff*max(0,peak-.52);

@@ -18,44 +18,104 @@ namespace DeadlyJenga.DevTools.Editor
     {
         const string RunKey = nameof(BlockWaterContactChecks);
         const string FixtureKey = RunKey + "Fixture";
+        const string WarmSceneKey = RunKey + "WarmScene";
+        const string WarmResultKey = RunKey + "WarmResult";
         static string Fixture => SessionState.GetString(FixtureKey, "Water");
         static string Report => ProjectPath.Report("Block" + Fixture + "Contact.txt");
         static int failures;
+        [Serializable] sealed class PreviousScenes { public SceneSetup[] scenes; }
 
         static BlockWaterContactChecks() => EditorApplication.playModeStateChanged += OnPlayMode;
 
         public static void Run() => Begin("Water");
+        public static void RunCheckedWater() => Begin("Water", true);
         public static void RunSand() => Begin("Sand");
         public static void RunGameViews() => Begin("GameView");
+        public static void RunCargoAppearance() => Begin("CargoAppearance");
 
-        static void Begin(string fixture)
+        static void Begin(string fixture, bool allowWarm = false)
         {
-            if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
-                throw new InvalidOperationException("Run in a reserved batch editor.");
+            bool warm = allowWarm && SessionState.GetString("DJWarm.id", "") != "";
+            if ((!Application.isBatchMode && !warm) || EditorApplication.isPlayingOrWillChangePlaymode)
+                throw new InvalidOperationException("Use a checked Unity runner.");
+            if (warm)
+            {
+                var prior = new PreviousScenes { scenes = EditorSceneManager.GetSceneManagerSetup() };
+                string priorJson = JsonUtility.ToJson(prior);
+                if (!ValidationRunGate.TryAcquire(RunKey))
+                    throw new InvalidOperationException("The Play Mode validation editor is busy.");
+                SessionState.SetString(WarmSceneKey, priorJson);
+                SessionState.SetInt(WarmResultKey, 1);
+            }
 
-            SessionState.SetString(FixtureKey, fixture);
-            if (fixture == "GameView")
+            try
             {
-                MatchSetup.FromLobby = false;
-                MatchSetup.StartLocalSession = false;
-                MatchSetup.ModeId = "demo";
-                MatchSetup.MapId = "castle";
-                MatchSetup.BotTarget = 0;
-                MatchSetup.HandCount = 0;
-                File.WriteAllText(Report, "Game.unity in desktop Unity Play Mode; controlled role-camera poses and bot drops onto island support.\n");
-                EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
+                SessionState.SetString(FixtureKey, fixture);
+                if (fixture == "GameView" || fixture == "CargoAppearance")
+                {
+                    MatchSetup.FromLobby = false;
+                    MatchSetup.StartLocalSession = false;
+                    MatchSetup.ModeId = "demo";
+                    MatchSetup.MapId = "castle";
+                    MatchSetup.BotTarget = 0;
+                    MatchSetup.HandCount = 0;
+                    File.WriteAllText(Report, fixture == "CargoAppearance"
+                        ? "Game.unity in desktop Unity Play Mode; Cargo block art and separate collision.\n"
+                        : "Game.unity in desktop Unity Play Mode; controlled role-camera poses and bot drops onto island support.\n");
+                    EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
+                }
+                else
+                {
+                    File.WriteAllText(Report, "Unity Play Mode, production Castle block and contact components, isolated contact geometry.\n");
+                    EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                }
+                SessionState.SetBool(RunKey, true);
+                EditorApplication.EnterPlaymode();
             }
-            else
+            catch
             {
-                File.WriteAllText(Report, "Unity Play Mode, production Castle block and contact components, isolated contact geometry.\n");
-                EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                if (warm)
+                {
+                    SessionState.EraseString(WarmSceneKey);
+                    SessionState.EraseInt(WarmResultKey);
+                    SessionState.EraseString(FixtureKey);
+                    SessionState.EraseBool(RunKey);
+                    ValidationRunGate.Release(RunKey);
+                }
+                throw;
             }
-            SessionState.SetBool(RunKey, true);
-            EditorApplication.EnterPlaymode();
         }
 
         static void OnPlayMode(PlayModeStateChange state)
         {
+            string previous = SessionState.GetString(WarmSceneKey, "");
+            if (state == PlayModeStateChange.EnteredEditMode && previous.Length > 0)
+            {
+                Application.logMessageReceived -= RecordError;
+                int exitCode = SessionState.GetInt(WarmResultKey, 1);
+                SessionState.EraseString(WarmSceneKey);
+                SessionState.EraseInt(WarmResultKey);
+                SessionState.EraseBool(RunKey);
+                SessionState.EraseString(FixtureKey);
+                try
+                {
+                    var scenes = JsonUtility.FromJson<PreviousScenes>(previous)?.scenes;
+                    if (scenes != null && Array.Exists(scenes, scene => scene.isLoaded && !string.IsNullOrEmpty(scene.path)))
+                        EditorSceneManager.RestoreSceneManagerSetup(scenes);
+                }
+                catch (Exception error)
+                {
+                    Debug.LogException(error);
+                    exitCode = 1;
+                }
+                finally
+                {
+                    ValidationRunGate.Release(RunKey);
+                    Directory.CreateDirectory("Logs/Warm");
+                    File.WriteAllText("Logs/Warm/exit.txt", exitCode.ToString());
+                }
+                return;
+            }
             if (state != PlayModeStateChange.EnteredPlayMode || !SessionState.GetBool(RunKey, false)) return;
 
             SessionState.EraseBool(RunKey);
@@ -71,6 +131,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 "Sand" => SandChecks(),
                 "GameView" => GameViewChecks(),
+                "CargoAppearance" => CargoAppearanceChecks(),
                 _ => Checks()
             };
             while (true)
@@ -92,7 +153,13 @@ namespace DeadlyJenga.DevTools.Editor
             Application.logMessageReceived -= RecordError;
             Log($"COMPLETE failures={failures}");
             SessionState.EraseString(FixtureKey);
-            EditorApplication.Exit(failures == 0 ? 0 : 1);
+            int exitCode = failures == 0 ? 0 : 1;
+            if (SessionState.GetString(WarmSceneKey, "").Length == 0) EditorApplication.Exit(exitCode);
+            else
+            {
+                SessionState.SetInt(WarmResultKey, exitCode);
+                EditorApplication.ExitPlaymode();
+            }
         }
 
         static void RecordError(string message, string stack, LogType type)
@@ -391,6 +458,51 @@ namespace DeadlyJenga.DevTools.Editor
                 RenderTexture.active = previous;
                 Object.Destroy(pixel);
             }
+        }
+
+        static IEnumerator CargoAppearanceChecks()
+        {
+            float deadline = Time.realtimeSinceStartup + 60;
+            while ((Services.World?.Blocks.Count ?? 0) == 0 || !Camera.main)
+            {
+                if (Time.realtimeSinceStartup > deadline) throw new TimeoutException("Cargo world and camera");
+                yield return null;
+            }
+            var model = Resources.Load<GameObject>("MarinaCargoBlock");
+            var mesh = model.GetComponentInChildren<MeshFilter>().sharedMesh;
+            Check(mesh.subMeshCount == 1 && mesh.GetIndexCount(0) == 336 * 3 &&
+                (mesh.bounds.size - Vector3.one).sqrMagnitude < .0001f &&
+                mesh.bounds.center.sqrMagnitude < .0001f, "Imported Cargo mesh has unit bounds and one 336-triangle submesh");
+
+            var camera = Camera.main.transform;
+            var start = camera.position;
+            var blocks = Services.World.Blocks;
+            int matched = 0;
+            try
+            {
+                foreach (var body in blocks)
+                {
+                    var visual = body.GetComponentInChildren<CandyCrateVisual>();
+                    if (!visual) continue;
+                    camera.position = body.position + Vector3.up * 5;
+                    visual.Refresh();
+                    var renderer = visual.GetComponent<MeshRenderer>();
+                    var block = body.GetComponent<CastleBlock>();
+                    if (visual.GetComponent<MeshFilter>().sharedMesh == mesh && renderer.sharedMaterials.Length == 1 &&
+                        renderer.sharedMaterial == block.sectionMaterial && body.GetComponent<BoxCollider>() &&
+                        !visual.GetComponentInChildren<Collider>() && !visual.GetComponentInChildren<Rigidbody>()) matched++;
+                }
+                Check(matched == blocks.Count, $"Cargo artwork, section color and separate box physics on {matched}/{blocks.Count} blocks");
+                var sample = blocks[0].GetComponentInChildren<CandyCrateVisual>();
+                camera.position = sample.transform.position + Vector3.up * 1000;
+                sample.Refresh();
+                var distant = sample.GetComponent<MeshFilter>().sharedMesh;
+                Check(distant && distant.GetIndexCount(0) < mesh.GetIndexCount(0), "Distant block uses cheaper geometry");
+                camera.position = sample.transform.position;
+                sample.Refresh();
+                Check(sample.GetComponent<MeshFilter>().sharedMesh == mesh, "Approaching restores the shared braced mesh");
+            }
+            finally { camera.position = start; }
         }
 
         static IEnumerator GameViewChecks()

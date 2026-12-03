@@ -22,6 +22,7 @@ namespace DeadlyJenga.DevTools.Editor
     public static partial class GingerbreadMatchFlowChecks
     {
         const string Key = "GingerbreadMatchFlowChecks", MapId = "mode-gingerbread-kingdom";
+        const string NutmegWorkshop = "Nutmeg Workshop";
         static bool Imported => SessionState.GetBool(Key + "Import", true);
         static bool VisualOnly => SessionState.GetBool(Key + "VisualOnly", false);
         static bool RenderAudit => SessionState.GetBool(Key + "RenderAudit", false);
@@ -29,7 +30,9 @@ namespace DeadlyJenga.DevTools.Editor
         static bool FacadeCoverage => SessionState.GetBool(Key + "FacadeCoverage", false);
         static bool FacadeOnly => SessionState.GetBool(Key + "FacadeOnly", false);
         static bool WholeCoverage => SessionState.GetBool(Key + "WholeCoverage", false);
-        static string Folder => SessionState.GetBool(Key + "Soundscape", false) ? "Logs/Captures/GingerbreadSoundscape"
+        static bool NutmegOnly => SessionState.GetBool(Key + "NutmegOnly", false);
+        static string Folder => NutmegOnly ? "Logs/Captures/GingerbreadNutmeg"
+            : SessionState.GetBool(Key + "Soundscape", false) ? "Logs/Captures/GingerbreadSoundscape"
             : SessionState.GetBool(Key + "Bakery", false) ? "Logs/Captures/GingerbreadBakery"
             : FacadeCoverage ? "Logs/Captures/GingerbreadFacadeChecks"
             : WholeCoverage ? "Logs/Captures/GingerbreadWholeTownCoverage"
@@ -49,6 +52,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunSoundscape() => RunLayout(true, useProductionDefault: true, soundscape: true);
 
         public static void RunBakeryReview() => RunLayout(true, useProductionDefault: true, bakery: true);
+        public static void RunNutmegStreet() => RunLayout(true, useProductionDefault: true, nutmegOnly: true);
 
         public static void RunWinterReview() => RunLayout(true, renderAudit: true, useProductionDefault: true, bakery: true);
 
@@ -67,7 +71,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunRenderAudit() => RunLayout(false, renderAudit: true);
 
         static void RunLayout(bool imported, bool visualOnly = false, bool renderAudit = false, bool useProductionDefault = false, bool wholeCoverage = false,
-            bool facadeCoverage = false, bool facadeOnly = false, bool bakery = false, bool soundscape = false)
+            bool facadeCoverage = false, bool facadeOnly = false, bool bakery = false, bool soundscape = false, bool nutmegOnly = false)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Start in Edit Mode");
             SessionState.SetBool(Key + "Import", imported);
@@ -79,6 +83,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key + "FacadeOnly", facadeOnly);
             SessionState.SetBool(Key + "Bakery", bakery);
             SessionState.SetBool(Key + "Soundscape", soundscape);
+            SessionState.SetBool(Key + "NutmegOnly", nutmegOnly);
             Directory.CreateDirectory(Folder);
             var layout = imported ? "Blender physics import" : "default playable layout";
             File.WriteAllText(Report, $"Gingerbread Kingdom ({layout}): Lobby.unity -> match settings -> Game.unity round\n");
@@ -226,6 +231,11 @@ namespace DeadlyJenga.DevTools.Editor
             // Stand: 10 s of game time untouched (glue calibrates after 2.5 s).
             var standStart = map.Blocks.Select(b => b.position).ToArray();
             Begin(); yield return Wait(10); Timed("untouched stand");
+            if (NutmegOnly)
+            {
+                yield return ReviewEaves(session, map, NutmegWorkshop);
+                yield break;
+            }
             var standTravel = map.Blocks.Select((b, i) => (d: Vector3.Distance(b.position, standStart[i]), drop: standStart[i].y - b.position.y)).ToList();
             int standJoints = map.GetComponentsInChildren<FixedJoint>().Length;
             Line($"STAND dropped>0.5m={standTravel.Count(t => t.drop > .5f)} maxTravel={standTravel.Max(t => t.d):F3}m joints={standJoints} of {jointsStart}");
@@ -507,9 +517,10 @@ namespace DeadlyJenga.DevTools.Editor
             Check(heard.Count == 5, "All four authored ambience cues and score play in the village; observed " + string.Join(", ", heard));
         }
 
-        static IEnumerator ReviewEaves(CastlePlaySession session, GingerbreadKingdom map)
+        static IEnumerator ReviewEaves(CastlePlaySession session, GingerbreadKingdom map, string address = null)
         {
             var routes = JsonUtility.FromJson<EaveLayout>(Resources.Load<TextAsset>("GingerbreadPhysicsTown").text).sideClimbs;
+            if (address != null) routes = routes.Where(route => route.house == address).ToArray();
             var survivor = session.Survivor();
             var saved = (position: survivor.transform.position, rotation: survivor.transform.rotation);
             var previous = survivor.InputDriver;
@@ -534,9 +545,10 @@ namespace DeadlyJenga.DevTools.Editor
                         $"Original pitched roof meets the gutter at {route.house} on {tile.rigidbody?.name} in its own footprint");
                 }
                 int streetPass = 0, eavePass = 0;
+                var streetOptions = address == null ? new[] { false, true } : new[] { true };
                 foreach (var house in houses)
                 {
-                    foreach (bool street in new[] { false, true })
+                    foreach (bool street in streetOptions)
                     {
                         bool arrived = false;
                         foreach (var route in house)
@@ -580,6 +592,15 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 yield return null;
                 Line($"CLIMB TOTAL eave={eavePass}, street={streetPass}, addresses={houses.Length}");
+                if (address != null)
+                {
+                    bool found = successfulStreet.TryGetValue(address, out var path);
+                    Check(found,
+                        $"Real survivor reaches the supported roof from the street at {address}");
+                    if (found)
+                        yield return LiveBakeryClimb(survivor, map, path.cap, address, path.crest, path.face);
+                    yield break;
+                }
                 foreach (var house in new[] { "Holly & Hearth", "Peppermint Stack" })
                 {
                     if (!successfulStreet.TryGetValue(house, out var path)) continue;
@@ -624,6 +645,15 @@ namespace DeadlyJenga.DevTools.Editor
                 arrived = true;
                 break;
             }
+            if (house == NutmegWorkshop && street)
+            {
+                var feet = survivor.transform.position;
+                var host = cap.attachedRigidbody;
+                var hasFloor = Physics.Raycast(feet + Vector3.up * .18f, Vector3.down, out var hit,
+                    1.2f, (1 << Layers.Block) | (1 << Layers.Surface), QueryTriggerInteraction.Ignore);
+                var floorName = hasFloor ? hit.collider.name : "none";
+                Line($"NUTMEG marker={cap.name} host={host.name} hostPos={host.position:F3} hostRot={host.rotation.eulerAngles:F2} start={start:F3} crest={crest:F3} face={face:F3} grounded={survivor.Grounded} inward={Vector3.Dot(feet - crest, -face):F3} floor={floorName} floorBody={hit.rigidbody?.name} floorDistance={hit.distance:F3}");
+            }
             Line($"{(street ? "STREETCLIMB" : "EAVE")} {house} | {cap.name} | landed={arrived}, grip={held}, vault={vaulted}, feet peak={peak:F2}, lip={crest.y:F2}, end={survivor.transform.position}, status={survivor.ActionStatus}, support={support}");
             return arrived;
         }
@@ -659,7 +689,9 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 var eye = survivor.ViewCamera.transform.position;
                 var clock = map.transform.TransformPoint(new Vector3(-7, 17, -13));
-                Shot(house == "Peppermint Stack" ? "19-tower-roof-player-eye" : "18-tavern-roof-player-eye", eye, clock, 72);
+                var shot = house == NutmegWorkshop ? "nutmeg-roof-player-eye"
+                    : house == "Peppermint Stack" ? "19-tower-roof-player-eye" : "18-tavern-roof-player-eye";
+                Shot(shot, eye, clock, 72);
             }
             survivor.InputDriver = null;
             Check(arrived && drive.reads > 0, $"Live round street-to-roof climb at {house} with ordinary frame input and dynamic supports");

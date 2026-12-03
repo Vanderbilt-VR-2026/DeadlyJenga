@@ -35,44 +35,76 @@ namespace DeadlyJenga.CandyArt.Marina
             mesh.Box(new Vector3(-8.27f,1.225f,3.15f),new Vector3(1.12f,.12f,2.65f),F.Stone,0,true);
             mesh.Box(new Vector3(0,1.294f,3.1f),new Vector3(15.4f,.007f,1.1f),F.Ivory,.002f);
             TileLines(new Vector3(0,1.292f,7.2f),new Vector2(15,9));
-            TileLines(new Vector3(-14,1.292f,7),new Vector2(10,10));
+            if (!UseBlenderArt) TileLines(new Vector3(-14,1.292f,7),new Vector2(10,10));
             for(int i=0;i<5;i++)
             {
                 float a=i*2.21f;Rock(new Vector3(-10+Mathf.Cos(a)*5.35f,-.05f,-8+Mathf.Sin(a)*5.35f),new Vector3(1.7f,.9f,1.3f),i);
             }
         }
+        // Paired survey points run from the outer training deck around the rear of the
+        // pavilion, then return along the boutique. Each row is (inland x,z; reef x,z).
+        static readonly Vector4[] Coast = {
+            new(-20,-2, -20.8f,-2.6f), new(-18.8f,1, -25.4f,-1),
+            new(-19,5, -25.9f,4.4f), new(-19,9, -29.3f,8.9f),
+            new(-18,13, -27.7f,13.8f), new(-15,13, -26.2f,21.3f),
+            new(-12,13, -21.6f,24.5f), new(-9.5f,12, -16.8f,20.9f),
+            new(-6,10.5f, -12,19.8f), new(-3,10.5f, -8.5f,24.8f),
+            new(0,10.5f, -4.4f,26), new(4,10.5f, 1,21.4f),
+            new(7.8f,10, 7.2f,18.9f), new(11,11, 12.3f,20.4f),
+            new(15.5f,9, 20.8f,19.8f), new(15.7f,6.7f, 21.8f,12.9f),
+            new(15.7f,4, 21.2f,6.4f), new(15.7f,1, 19.8f,1.6f),
+            new(15,-1.6f, 18.3f,-3.8f), new(12,-1.6f, 15,-6.3f),
+            new(8,-1.9f, 10,-7), new(6.4f,-3.6f, 6.6f,-4.2f)
+        };
+
+        static Vector3 BeachPoint(float station, float across)
+        {
+            int last = Coast.Length - 1;
+            int i = Mathf.Min(Mathf.FloorToInt(station), last - 1);
+            float t = station - i;
+            var a = Coast[Mathf.Max(i-1,0)]; var b = Coast[i];
+            var c = Coast[i+1]; var d = Coast[Mathf.Min(i+2,last)];
+            var row = .5f * (2*b + (-a+c)*t + (2*a-5*b+4*c-d)*t*t + (-a+3*b-3*c+d)*t*t*t);
+            float x = Mathf.Lerp(row.x,row.z,across);
+            float z = Mathf.Lerp(row.y,row.w,across);
+            float dune = Mathf.SmoothStep(0,1,Mathf.InverseLerp(3.6f,5.2f,station)) *
+                (1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(10.5f,12,station)));
+            float ramp = Mathf.Clamp01(Mathf.Abs(x+12)/3);
+            float crest = Mathf.Sin(across*Mathf.PI) * dune * ramp * (.8f+.32f*Mathf.Sin(station*1.9f));
+            float shopBank = Mathf.SmoothStep(0,1,Mathf.InverseLerp(11.5f,14,station)) *
+                (1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(18,20,station)));
+            float height = .38f + crest + shopBank * 1.04f * (1-Mathf.SmoothStep(0,1,across/.7f));
+            height -= 1.32f * Mathf.SmoothStep(0,1,Mathf.InverseLerp(.62f,1,across));
+            if (station >= 11 && station <= 18.9f)
+            {
+                float back = ShopDoorZ + ShopWidth*.5f + 5.8f;
+                float side = EastGlassX + ShopDepth + .4f;
+                float dx = Mathf.Max(EastGlassX-x,0,x-side);
+                float dz = Mathf.Max(ShopDoorZ-ShopWidth*.5f-z,0,z-back);
+                float distance = Mathf.Sqrt(dx*dx+dz*dz);
+                float bank = 1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.15f,2.15f,distance));
+                float endFade = Mathf.Clamp01(station-11)*Mathf.Clamp01(18.9f-station);
+                height = Mathf.Lerp(height,CinemaFloor-.16f,bank*endFade);
+            }
+            return new Vector3(x,height,z);
+        }
+
         void MarshAndBeach()
         {
-            var center = new Vector3(0, .02f, 4);
-            // The whole east side and the back are open beach, low by the water. The plaza, main deck and
-            // the west deck step down onto it.
-            mesh.ArcSlab(center, new Vector2(6, 6), new Vector2(27.6f, 24.6f), .36f, EastCut, 140, F.Sand, true, 56);
+            const int steps = 6, bands = 10;
+            int intervals = (Coast.Length-1)*steps;
+            var points = new Vector3[intervals+1,bands+1];
+            for (int step = 0; step <= intervals; step++)
+                for (int band = 0; band <= bands; band++)
+                    points[step,band] = BeachPoint(step/(float)steps,band/(float)bands);
+            mesh.BeachSurface(points);
             Ramp(new Vector3(7.0f, PlazaTop, -4.4f), new Vector3(10.6f, .40f, -4.4f), 3f, false);
-            mesh.ArcSlab(center, new Vector2(20, 17), new Vector2(27.2f, 24.0f), .34f, -105, -62, F.Sand, true, 28);
             Ramp(new Vector3(-23.0f,1.25f,8.78f),new Vector3(-24.1f,1.25f,8.93f),2.7f,false);
             Ramp(new Vector3(-24.1f,1.25f,8.93f),new Vector3(-25.8f,.36f,9.25f),2.7f,false);
             Ramp(new Vector3(-12f,1.285f,14f),new Vector3(-12f,.40f,17.3f),2.7f,false);
-            for (int i = 0; i < 22; i++)
-            {
-                float angle = Mathf.Lerp(-32, 30, i / 21f) * Mathf.Deg2Rad;
-                var p = new Vector3(Mathf.Sin(angle) * 26, .39f, 4 + Mathf.Cos(angle) * 24.35f);
-                if (Mathf.Abs(p.x - 1.1f) < 1.6f) continue;
-                for (int stalk = 0; stalk < 5; stalk++)
-                {
-                    float turn = i * 2.4f + stalk * 1.26f;
-                    var lean = new Vector3(Mathf.Cos(turn), 0, Mathf.Sin(turn));
-                    var foot = p + lean * .17f;
-                    mesh.Beam(foot, foot + Vector3.up * (.38f + stalk * .10f) + lean * .21f, .024f, stalk % 2 == 0 ? F.Leaf : F.LeafLight);
-                }
-            }
-            for (int i = 0; i < 8; i++)
-            {
-                float x = 25.5f * (i < 4 ? -1 : 1);
-                float z = -1.4f + i % 4 * 2.8f;
-                Rock(new Vector3(x, .31f, z), new Vector3(.72f, .33f, .57f), i);
-            }
         }
-        void JetSkiDock()
+
+        void BoatDock()
         {
             mesh.Box(new Vector3(-20.8f, 1.12f, -25.0f), new Vector3(6.8f, .24f, 2.8f), F.Wood, .045f, true);
             // Mark the open water edge with a flush contrasting trim.
@@ -85,7 +117,6 @@ namespace DeadlyJenga.CandyArt.Marina
                 mesh.Beam(point - Vector3.up * 1.65f, point + Vector3.up * .32f, .12f, F.DarkWood);
                 mesh.Disk(point + Vector3.up * .28f, .15f, .065f, F.Brass, false, 14);
             }
-            DirectionBoard(new Vector3(-22.7f, 1.24f, -24.2f), Quaternion.Euler(0, 180, 0), 2.8f);
         }
 
         // Kept only as named spots (the review camera and the lobby checks use them).
@@ -116,6 +147,8 @@ namespace DeadlyJenga.CandyArt.Marina
         }
         void TileLines(Vector3 center,Vector2 area)
         {
+            // The stone finish carries its own recessed 1.55 m joints.
+            if (UseBlenderArt) return;
             for(float x=-area.x*.5f+.8f;x<area.x*.5f;x+=1.55f)mesh.Box(center+Vector3.right*x,new Vector3(.013f,.006f,area.y),F.Ivory,.001f);
             for(float z=-area.y*.5f+.7f;z<area.y*.5f;z+=1.55f)mesh.Box(center+Vector3.forward*z+Vector3.up*.002f,new Vector3(area.x,.006f,.013f),F.Ivory,.001f);
         }
@@ -210,18 +243,81 @@ namespace DeadlyJenga.CandyArt.Marina
                 mesh.Beam(FameBoard+new Vector3(side*1.8f,1.15f,0),FameBoard+new Vector3(side*1.8f,1.7f,0),.055f,F.Brass);
             for(int side=-1;side<=1;side+=2)
             {
+                if (studio != null && side > 0) continue;
                 float x=side*7.4f;
                 float z=CinemaFront+.45f;
                 mesh.Box(new Vector3(x,CinemaFloor+.17f,z),new Vector3(.78f,.34f,.78f),F.Stone,.08f,true);
-                mesh.Beam(new Vector3(x,CinemaFloor+.22f,z),new Vector3(x,6.72f,z),.18f,F.Wood,true);
-                mesh.Beam(new Vector3(x,5.08f,z),new Vector3(side*6.55f,7.0f,z),.13f,F.Wood);
-                Lantern(new Vector3(x,4.4f,z-.35f),.16f);
+                var cap = new Vector3(x,6.72f,z);
+                var brace = new Vector3(side*6.55f,7.0f,z);
+                mesh.Beam(new Vector3(x,CinemaFloor+.22f,z),cap,.18f,F.Wood,true);
+                mesh.Beam(new Vector3(x,5.08f,z),brace,.13f,F.Wood);
+                if (!UseBlenderArt) Lantern(new Vector3(x,4.4f,z-.35f),.16f);
+            }
+            GiftShopSignStand();
+            if (!UseBlenderArt)
+            {
+                WindowMarquee("CANDY", ShopDoorZ + 3.55f);
+                WindowMarquee("CLOTHES", ShopDoorZ - 3.55f);
             }
             BuildBeachCinema();
-            Lantern(new Vector3(-3.4f,5.46f,2.6f),.21f);
-            Lantern(new Vector3(3.4f,5.46f,2.6f),.21f);
-            Lantern(new Vector3(-3.8f,5.35f,8.3f),.22f);
-            Lantern(new Vector3(3.8f,5.35f,8.3f),.22f);
+            if (!UseBlenderArt)
+            {
+                Lantern(new Vector3(-3.4f,5.46f,2.6f),.21f);
+                Lantern(new Vector3(3.4f,5.46f,2.6f),.21f);
+                Lantern(new Vector3(-3.8f,5.35f,8.3f),.22f);
+                Lantern(new Vector3(3.8f,5.35f,8.3f),.22f);
+            }
+        }
+        void WindowMarquee(string word, float z)
+        {
+            // Five columns of seven diodes per glyph. The letters share a single emissive batch.
+            const string alphabet = "ACDEHLNOSTY";
+            string[] columns = { "7E1111117E","3E41414122","7F4141221C","7F49494941",
+                "7F0808087F","7F40404040","7F0204087F","3E4141413E","2649494932",
+                "01017F0101","0304780403" };
+            const float pitch = .054f;
+            float width = (word.Length * 6 - 1) * pitch;
+            foreach (float offset in new[] {-width*.35f,width*.35f})
+                mesh.Box(new Vector3(7.51f,5.50f,z+offset),new Vector3(.42f,.12f,.10f),F.Metal);
+            mesh.Box(new Vector3(7.29f,5.50f,z),new Vector3(.09f,.54f,width+.24f),F.Metal,.035f);
+            for (int letter=0; letter<word.Length; letter++)
+            {
+                string glyph = columns[alphabet.IndexOf(word[letter])];
+                for (int col=0; col<5; col++)
+                {
+                    int bits = System.Convert.ToInt32(glyph.Substring(col*2,2),16);
+                    for (int row=0; row<7; row++)
+                        if ((bits & (1<<row)) != 0)
+                            mesh.Box(new Vector3(7.235f,5.50f+(3-row)*pitch,
+                                z+width*.5f-(letter*6+col+.5f)*pitch),new Vector3(.018f,.043f,.043f),F.BlueLed);
+                }
+            }
+        }
+
+        void GiftShopSignStand()
+        {
+            var foot = new Vector3(6.85f,CinemaFloor,ShopDoorZ+2.15f);
+            var turn = Quaternion.Euler(0,62,0);
+            Vector3 At(float x,float y,float z) => foot + turn*new Vector3(x,y,z);
+            foreach (int side in new[] {-1,1})
+            {
+                // Both leaves meet at the hinge, with their reading faces tilted skyward.
+                var facing = turn * Quaternion.Euler(0,side<0 ? 180 : 0,0) * Quaternion.Euler(13,0,0);
+                var center = At(0,.67f,-side*.15f);
+                Vector3 Face(float x,float y,float z) => center + facing*new Vector3(x,y,z);
+                mesh.Box(center,new Vector3(.94f,.91f,.055f),F.Wood,.035f,true,facing);
+                mesh.Box(Face(0,0,-.036f),new Vector3(.84f,.80f,.025f),F.Teal,.018f,false,facing);
+                foreach (float h in new[]{-.23f,.23f})
+                    mesh.Box(Face(0,h,-.053f),new Vector3(.54f,.013f,.008f),F.Brass,0,false,facing);
+                var label=Sign("COMING SOON",Face(0,0,-.056f),.1f,Color.white,facing.eulerAngles);
+                var bounds=label.GetComponent<MeshRenderer>().localBounds;
+                label.transform.localScale=Vector3.one*(.75f/Mathf.Max(.001f,bounds.size.x));
+                foreach (float x in new[]{-.44f,.44f})
+                    mesh.Beam(At(x,.025f,-side*.30f),At(x,1.20f,0),.032f,F.Wood,true);
+            }
+            mesh.Beam(At(-.50f,1.20f,0),At(.50f,1.20f,0),.035f,F.Brass);
+            foreach (float x in new[]{-.44f,.44f})
+                mesh.Beam(At(x,.32f,-.22f),At(x,.32f,.22f),.014f,F.Brass);
         }
         // The gift shop sits on the south end of the cinema's east side, inside the roofed part:
         // its porch starts at the cinema front. The wardrobe stage is north of its door.
@@ -233,7 +329,13 @@ namespace DeadlyJenga.CandyArt.Marina
         {
             float Top(Vector3 p)=>MarinaMesh.CurvedRoofHeight(roof,17.1f,roofDepth,2.08f,p.x,p.z)-.2f;
             float floor=CinemaFloor+.25f;
-            GlassRun(new Vector3(-7.9f,0,BackGlassZ),new Vector3(EastGlassX,0,BackGlassZ),floor,Top,true);
+            GlassRun(new Vector3(-7.9f,0,BackGlassZ),new Vector3(EastGlassX,0,BackGlassZ),floor,Top,true,F.TerminalGlass);
+            if (studio != null)
+            {
+                GlassRun(new Vector3(EastGlassX,0,CinemaFront+.05f),new Vector3(EastGlassX,0,ShopDoorZ-ShopWidth*.5f),floor,Top,true);
+                GlassRun(new Vector3(EastGlassX,0,ShopDoorZ+ShopWidth*.5f),new Vector3(EastGlassX,0,BackGlassZ),floor,Top,true);
+                return;
+            }
             GlassRun(new Vector3(EastGlassX,0,CinemaFront+.05f),new Vector3(EastGlassX,0,ShopDoorZ-ShopDoorHalf),floor,Top,true);
             GlassRun(new Vector3(EastGlassX,0,ShopDoorZ+ShopDoorHalf),new Vector3(EastGlassX,0,BackGlassZ),floor,Top,true);
             GlassRun(new Vector3(EastGlassX,0,ShopDoorZ-ShopDoorHalf),new Vector3(EastGlassX,0,ShopDoorZ+ShopDoorHalf),CinemaFloor+3.1f,Top,false);
@@ -249,7 +351,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 GlassRun(new Vector3(EastGlassX,0,z),new Vector3(shopFront,0,z),floor,_=>CinemaFloor+ShopWall,true);
             }
         }
-        void GlassRun(Vector3 from,Vector3 to,float bottom,System.Func<Vector3,float> top,bool sill)
+        void GlassRun(Vector3 from,Vector3 to,float bottom,System.Func<Vector3,float> top,bool sill,F glazing=F.Glass)
         {
             from.y=to.y=0;float length=Vector3.Distance(from,to);
             if(length<.2f)return;
@@ -262,7 +364,7 @@ namespace DeadlyJenga.CandyArt.Marina
             for(int i=0;i<panes*steps;i++)
             {
                 float a=i/(float)(panes*steps),b=(i+1)/(float)(panes*steps);
-                mesh.Pane(At(a,bottom),At(b,bottom),At(a,Top(a)),At(b,Top(b)),F.Glass,true);
+                mesh.Pane(At(a,bottom),At(b,bottom),At(a,Top(a)),At(b,Top(b)),glazing,true);
             }
             for(int i=0;i<=panes;i++){float t=i/(float)panes;mesh.Beam(At(t,bottom),At(t,Top(t)+.1f),.055f,F.Wood);}
             var cap=new List<Vector3>();
@@ -275,9 +377,13 @@ namespace DeadlyJenga.CandyArt.Marina
         void GiftShopWing()
         {
             var floor=new Vector3(EastGlassX+.05f+ShopPorch+ShopDepth*.5f,CinemaFloor,ShopDoorZ);
+            if (studio != null) floor.x = EastGlassX + ShopDepth * .5f;
             float x0=EastGlassX-.25f,x1=floor.x+ShopDepth*.5f+.4f,z0=ShopDoorZ-ShopWidth*.5f-.5f,z1=ShopDoorZ+ShopWidth*.5f+5.8f;
             mesh.Box(new Vector3((x0+x1)*.5f,(CinemaFloor-.01f+.3f)*.5f,(z0+z1)*.5f),new Vector3(x1-x0,CinemaFloor-.01f-.3f,z1-z0),F.Stone,.06f,true);
-            GiftShop(floor,90);
+            if (studio != null)
+                StudioShop(floor);
+            else
+                GiftShop(floor,90);
         }
         static readonly Vector3 ProjectorLens = new(-1.35f,5.49f,5.75f);
         static readonly Vector3 ProjectionSurface = new(0,3.85f,10.91f);
@@ -378,80 +484,11 @@ namespace DeadlyJenga.CandyArt.Marina
         void GardenLounge()
         {
             const float floor = 1.285f;
-            // Steps up: one, two, then three crates high.
-            CrateStack(new Vector3(-12.7f, floor, 3.5f), 0, 1, 0);
-            CrateStack(new Vector3(-13.95f, floor, 3.5f), 0, 2, 1);
-            CrateStack(new Vector3(-15.2f, floor, 3.5f), 0, 3, 2);
-            // Jump across and down from the tallest stack, then step back down to the deck.
-            CrateStack(new Vector3(-16.9f, floor, 4.4f), 90, 2, 0);
-            CrateStack(new Vector3(-16.9f, floor, 5.75f), 90, 1, 1);
-            // A couple of loose-looking crates to hop between.
-            CrateStack(new Vector3(-13.6f, floor, 5.4f), 18, 1, 2);
-            CrateStack(new Vector3(-12.2f, floor, 5.3f), 90, 2, 1);
-            foreach (var p in new[] { new Vector3(-18.6f, floor, 3.0f), new Vector3(-11.6f, floor, 3.0f), new Vector3(-18.6f, floor, 12.2f) })
+            BuildTrainingCourse();
+            foreach (var p in new[] { new Vector3(-18.6f, floor, 3.0f), new Vector3(-11.6f, floor, 3.0f) })
                 Pot(p, .5f, .85f, (int)(p.x * 7 + p.z));
         }
 
-        const float CrateLength = 1.15f, CrateSide = .9f;
-        static readonly F[] CrateColors = { F.Red, F.Green, F.Purple };
-
-        // Stacks crates on a point of the floor. Upper crates get a small twist so stacks look hand-placed.
-        void CrateStack(Vector3 floorPoint, float yaw, int height, int firstColor)
-        {
-            for (int i = 0; i < height; i++)
-            {
-                float twist = i == 0 ? 0 : (i % 2 == 0 ? -4 : 5);
-                Crate(floorPoint + Vector3.up * (i * CrateSide), yaw + twist, CrateColors[(firstColor + i) % 3]);
-            }
-        }
-
-        // A classic wooden crate in candy colors: a solid core, a raised frame on every edge,
-        // an X brace on each side and slats on top. Only the core has collision.
-        void Crate(Vector3 bottom, float yaw, F color)
-        {
-            var q = Quaternion.Euler(0, yaw, 0);
-            const float strip = .1f, relief = .035f;
-            float hx = CrateLength * .5f, hz = CrateSide * .5f, h = CrateSide;
-            Vector3 P(float x, float y, float z) => bottom + q * new Vector3(x, y, z);
-            void Part(Vector3 local, Vector3 size, Quaternion turn) => mesh.Box(bottom + q * local, size, color, .015f, false, q * turn);
-
-            mesh.Box(P(0, h * .5f, 0), new Vector3(CrateLength, h, CrateSide), color, .03f, true, q);
-
-            // Frame: the twelve edges stand out from the core by the relief depth.
-            float fx = hx - strip * .5f + relief * .5f, fz = hz - strip * .5f + relief * .5f;
-            float lowY = strip * .5f - relief * .5f, highY = h - strip * .5f + relief * .5f;
-            float thick = strip + relief;
-            foreach (float y in new[] { lowY, highY })
-            {
-                foreach (float z in new[] { -fz, fz }) Part(new Vector3(0, y, z), new Vector3(CrateLength + relief * 2, thick, thick), Quaternion.identity);
-                foreach (float x in new[] { -fx, fx }) Part(new Vector3(x, y, 0), new Vector3(thick, thick, CrateSide + relief * 2), Quaternion.identity);
-            }
-            foreach (float x in new[] { -fx, fx })
-                foreach (float z in new[] { -fz, fz })
-                    Part(new Vector3(x, h * .5f, z), new Vector3(thick, h + relief * 2, thick), Quaternion.identity);
-
-            // X braces across the inside of each side panel.
-            float innerH = h - strip * 2;
-            float longW = CrateLength - strip * 2, longLen = Mathf.Sqrt(longW * longW + innerH * innerH) - strip * .4f;
-            float longAngle = Mathf.Atan2(innerH, longW) * Mathf.Rad2Deg;
-            foreach (float z in new[] { -(hz + relief * .4f), hz + relief * .4f })
-                foreach (float sign in new[] { -1f, 1f })
-                    Part(new Vector3(0, h * .5f, z), new Vector3(longLen, strip * .85f, relief), Quaternion.Euler(0, 0, sign * longAngle));
-            float shortW = CrateSide - strip * 2, shortLen = Mathf.Sqrt(shortW * shortW + innerH * innerH) - strip * .4f;
-            float shortAngle = Mathf.Atan2(innerH, shortW) * Mathf.Rad2Deg;
-            foreach (float x in new[] { -(hx + relief * .4f), hx + relief * .4f })
-                foreach (float sign in new[] { -1f, 1f })
-                    Part(new Vector3(x, h * .5f, 0), new Vector3(relief, strip * .85f, shortLen), Quaternion.Euler(sign * shortAngle, 0, 0));
-
-            // Top slats inside the frame, with small gaps between them.
-            const int slats = 4;
-            float slatSpan = (CrateSide - strip * 2) / slats;
-            for (int i = 0; i < slats; i++)
-            {
-                float z = -hz + strip + slatSpan * (i + .5f);
-                Part(new Vector3(0, h + relief * .25f, z), new Vector3(CrateLength - strip * 2, relief * .5f, slatSpan - .03f), Quaternion.identity);
-            }
-        }
         void Portal(Vector3 center,float width,float height,float depth,bool wardrobePassage=false)
         {
             float half=width*.5f;

@@ -100,21 +100,22 @@ namespace DeadlyJenga.CandyArt
             waterRenderer.SetPropertyBlock(properties);
         }
 
+        internal static bool ApprovedTropicalCoast => MatchChoices.MapId is "castle" or "mode-walled-castle" or "mode-tycoon" or "tidal-circuit" or "block-spires";
         bool TwinSpiresCoast => MatchChoices.MapId == "block-spires";
         bool UsesCastleCoast => Application.isPlaying && WorldOverride==null &&
-            MatchChoices.MapId is "castle" or "mode-castle-gaps" or "mode-castle-catwalks" or "mode-walled-castle" or "mode-tycoon" or "mode-castle-four-keeps" or "block-spires" or "block-spires-classic" or "mode-prismatic-citadel";
+            MatchChoices.MapId is "tidal-circuit" or "castle" or "mode-castle-gaps" or "mode-castle-catwalks" or "mode-walled-castle" or "mode-tycoon" or "mode-castle-four-keeps" or "block-spires" or "block-spires-classic" or "mode-prismatic-citadel";
 
         void RefreshCoast(IWorldQuery world,CandySandbar terrain,Vector3 origin,float waterLevel)
         {
-            bool enabled=UsesCastleCoast && coastReady && isActiveAndEnabled && !openWater &&
-                terrain && terrain.HeightMap && world!=null;
+            bool enabled=UsesCastleCoast && coastReady && isActiveAndEnabled && world!=null &&
+                (openWater ? MatchChoices.MapId=="tidal-circuit" : terrain && terrain.HeightMap);
             if(!enabled || !ReferenceEquals(coastWorld,world))
             {
                 if(catwalksCoast!=null) ReleaseCoast();
                 if(!enabled) return;
                 coastWorld=world;
                 if(!coastShader) coastShader=Resources.Load<Shader>("CandyScenery/CandyCatwalksCoast");
-                if(coastShader) catwalksCoast=new CandyCatwalksCoast(transform,terrain,origin,waterLevel,coastShader,world,waterRenderer,sandRenderer);
+                if(coastShader) catwalksCoast=new CandyCatwalksCoast(transform,openWater?null:terrain,origin,waterLevel,coastShader,world,waterRenderer,sandRenderer);
             }
             catwalksCoast?.Animate();
         }
@@ -266,7 +267,7 @@ namespace DeadlyJenga.CandyArt
             if(catwalksCoast!=null) catwalksCoast.SetWaterProperties(properties);
             else properties.SetFloat(CoastEnabled,0);
             bool coastDay = catwalksCoast != null && CandySceneSkins.Selected == CandySceneSkin.TropicalDay;
-            bool tycoonDay = coastDay && MatchChoices.MapId == "mode-tycoon";
+            bool tycoonDay = coastDay && ApprovedTropicalCoast;
             if (tycoonDay)
             {
                 properties.SetColor("_BaseColor", new Color(.75f,.66f,.53f));

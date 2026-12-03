@@ -26,7 +26,7 @@ namespace DeadlyJenga.CastlePrototype
             "CPU Render Thread Frame Time", "Gfx.WaitForPresentOnGfxThread", "GC.Collect",
             "Physics.Simulate", "DJ.Network.WorldDecode", "DJ.Network.WorldApply",
             "DJ.Survivor.ProbeGround", "DJ.Survivor.MoveCapsule",
-            "DJ.Survivor.Update", "DJ.Survivor.SyncTransforms", "DJ.UnifiedRecovery", "DJ.Bot.Command",
+            "DJ.Survivor.Update", "DJ.SurvivorMotorSync", "DJ.UnifiedRecovery", "DJ.Bot.Command",
             "DJ.Bot.Nearby", "DJ.Bot.Neighbors", "DJ.BotGeometry", "DJ.BotThreat", "DJ.Avatar.Pose",
             "DeadlyJenga.Bots.Combat", "GC Allocated In Frame",
             "DJ.Network.ActorState", "DJ.Network.ActorRender", "DJ.Network.ReplicaBlocks",
