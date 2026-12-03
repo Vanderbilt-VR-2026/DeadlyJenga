@@ -118,6 +118,8 @@ namespace DeadlyJenga.DevTools.Editor
             File.WriteAllText(Report,"Actual Game scene, ordinary bot motors and authoritative outcomes. Per-mode maps; Mystery uses the KOTH map because no dedicated Mystery map is shipped. Controlled initial setups are described per fixture below. Subsequent movement, interactions, damage, claims, infection conversions and scoring use ordinary gameplay. Disasters disabled to isolate objectives.\n");
             File.WriteAllText(Csv,"mode,time,id,objective,action,state,x,y,z,health,role,travel,idle,tripX,tripY,tripZ,goalX,goalY,goalZ,debug,routeChange,combat,combatReason,punchAttempts,punchAccepted,punchWithheld,grounded,standingBlock,supportVx,supportVy,supportVz,motorVx,motorVy,motorVz,submersion,pushObserved\n");
             if(input.waveSupportTrace)File.WriteAllText(WaveSupportTrace,"time,actor,action,support,centerDepth,shapeDepth,forecast8s,supportSpeed,underlyingBody,underlyingShapeDepth,underlyingSpeed,survivorSubmersion,bearingContact,bearingForecast8s\n");
+            if(input.waveTransferTrace)File.WriteAllText(WaveRefugeSurvey,
+                "time,body,bodyName,topX,topY,topZ,directUntilEnd,bearingUntilEnd,speed,nearestGroundedDistance,linkedActor,linkedFrom,nativeRoute,fromX,fromY,fromZ,landingX,landingY,landingZ\n");
             if(input.waveTransferTrace)File.WriteAllText(WaveTransferTrace,
                 "time,destination,authoredBody,anchorX,anchorY,anchorZ,directDepth,bearingDepth,directNext2s,bearingNext2s,pointSpeed,bodySpeed,angularSpeed,actor,fromSupport,fromX,fromY,fromZ,nativeLink,nativeRoute\n");
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));EditorApplication.EnterPlaymode();
@@ -330,6 +332,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 waveLaunched=waveObserved=waveEnded=false;rainWaveActors.Clear();overlapRain=null;nextRainObservation=0;rainActive=false;
                 nextWaveSupportSample=0;
+                waveRefugeSurveyStage=0;
                 waveTrials.Clear();waveCohort.Clear();escapedWave.Clear();
                 waveExposed.Clear();wavePushed.Clear();peakWaveSurface=float.NegativeInfinity;
                 if(!session.Modes.Rules.deathEnabled)throw new InvalidOperationException("Survival wave requires normal death rules.");
@@ -524,6 +527,9 @@ namespace DeadlyJenga.DevTools.Editor
                 F(motion.x),F(motion.y),F(motion.z),F(Submersion(motor.Capsule.bounds)),wavePushed.Contains(bot));
         }
         static string WaveSupportTrace => NpcFixtureEvidence.Output(Key+"Evidence","NpcWaveSupportContacts.csv");
+        static string WaveRefugeSurvey => NpcFixtureEvidence.Output(Key+"Evidence","NpcWaveRefugeSurvey.csv");
+        static readonly float[] waveSurveyTimes = { 12, 20, 24, 27 };
+        static int waveRefugeSurveyStage;
         static string WaveTransferTrace => NpcFixtureEvidence.Output(Key+"Evidence","NpcWaveTransfers.csv");
         static readonly (int ordinal, Vector3 point)[] waveTransferTargets =
         {
@@ -538,6 +544,11 @@ namespace DeadlyJenga.DevTools.Editor
             float elapsed = Time.time - began;
             if (elapsed < 12 || elapsed > 36 || forecast is not IWaveBearingSupportForecast bearing) return;
             var blocks = Services.World.Blocks;
+            if (waveRefugeSurveyStage < waveSurveyTimes.Length && elapsed >= waveSurveyTimes[waveRefugeSurveyStage])
+            {
+                waveRefugeSurveyStage++;
+                SurveyWaveRefuges(elapsed, wave, bearing);
+            }
             using var writer = File.AppendText(WaveTransferTrace);
             foreach (var (ordinal, anchor) in waveTransferTargets)
             {
@@ -567,6 +578,59 @@ namespace DeadlyJenga.DevTools.Editor
                         BlockOrdinal(motor.StandingBody), F(feet.x), F(feet.y), F(feet.z), legal, legal ? route.ToString() : ""));
                 }
             }
+        }
+
+        static void SurveyWaveRefuges(float elapsed, WaveFrame wave, IWaveBearingSupportForecast forecast)
+        {
+            var bots = session.Bots().Bots;
+            var blocks = Services.World.Blocks;
+            const int blockLimit = 768;
+            int checkedBodies = 0, dryBodies = 0, nearbyDryBodies = 0;
+            var samples = new List<Vector3>(32);
+            using var writer = File.AppendText(WaveRefugeSurvey);
+            for (int i = 0; i < Mathf.Min(blockLimit, blocks.Count); i++)
+            {
+                var block = blocks[i];
+                if (!block || !block.gameObject.activeInHierarchy || !block.TryGetComponent<BoxCollider>(out var box) || !box.enabled) continue;
+                checkedBodies++;
+                float direct = forecast.SupportContactDepth(box, wave, wave.remaining);
+                if (direct > .02f) continue;
+                float bearing = forecast.BearingContactDepth(box, wave, wave.remaining);
+                if (bearing > .02f) continue;
+                dryBodies++;
+                var top = box.bounds.center;
+                top.y = box.bounds.max.y;
+                float nearest = float.PositiveInfinity;
+                string linkActor = "", linkSupport = "", linkRoute = "";
+                Vector3 linkFrom = default, linkTo = default;
+                foreach (var bot in bots)
+                {
+                    var motor = bot.Motor;
+                    if (!motor.Grounded || !motor.Alive || motor.StandingBody == block) continue;
+                    var feet = motor.transform.position;
+                    float distance = Vector3.ProjectOnPlane(top - feet, Vector3.up).magnitude;
+                    nearest = Mathf.Min(nearest, distance);
+                    if (distance > 9 || block.linearVelocity.sqrMagnitude > 4 || linkActor.Length > 0) continue;
+                    CastleBotNavigation.SurfaceSamples(block, box, samples);
+                    foreach (var point in samples)
+                    {
+                        if (!CastleBotNavigation.Landing(motor, point, out var hit) ||
+                            !Climbables.TryGet(hit.collider, out var owner) || owner.Body != block ||
+                            !CastleBotNavigation.TryLink(motor, feet, hit.point, out var route, out _)) continue;
+                        linkActor = bot.GetComponent<IModeActor>().ActorId;
+                        linkSupport = BlockOrdinal(motor.StandingBody).ToString(CultureInfo.InvariantCulture);
+                        linkRoute = route.ToString();
+                        linkFrom = feet;
+                        linkTo = hit.point;
+                        break;
+                    }
+                }
+                if (nearest <= 9) nearbyDryBodies++;
+                writer.WriteLine(string.Join(",", F(elapsed), i, block.name, F(top.x), F(top.y), F(top.z), F(direct),
+                    F(bearing), F(block.linearVelocity.magnitude), F(nearest), linkActor, linkSupport, linkRoute,
+                    F(linkFrom.x), F(linkFrom.y), F(linkFrom.z), F(linkTo.x), F(linkTo.y), F(linkTo.z)));
+            }
+            File.AppendAllText(Report, FormattableString.Invariant($"WAVE REFUGE SURVEY t={elapsed:F3} inspected={checkedBodies}/{blocks.Count} forecastDry={dryBodies} within9mOfGroundedActor={nearbyDryBodies}\n"));
         }
 
         static float nextWaveSupportSample;
