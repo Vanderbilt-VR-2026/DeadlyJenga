@@ -98,6 +98,11 @@ namespace DeadlyJenga.DevTools.Editor
                 EditorSceneManager.OpenScene(ProjectPath.Find("Home.unity"));
             Start();
         }
+        public static void RunControlledLootWeaponSwapBatch()
+        {
+            SessionState.SetBool(Key+"ControlledSwapLoot",true);
+            RunNaturalWeaponSwapBatch();
+        }
         public static void RunWardrobeExitBatch()
         {
             SessionState.SetBool(Key+"WardrobeExitOnly",true);
@@ -157,6 +162,7 @@ namespace DeadlyJenga.DevTools.Editor
                     SessionState.SetBool(Key+"VipQuickPlayOnly",false);
                     SessionState.SetBool(Key+"VipPressure",false);
                     SessionState.SetBool(Key+"NaturalWeaponSwapOnly",false);
+                    SessionState.SetBool(Key+"ControlledSwapLoot",false);
                     int result=errors==0?0:2;
                     if (observedQuickPlay && !string.IsNullOrEmpty(SessionState.GetString("DJWarm.id","")))
                     {
@@ -341,13 +347,43 @@ namespace DeadlyJenga.DevTools.Editor
                 runtime?.Authority==true && frame?.rules?.mode==GameModeKind.TeamTickets && frame.phase==RoundPhase.Playing,
                 $"Ordinary Home Quick Play started authoritative Last Team Standing. room={RoomGameExperience.Current?.GamePhase} profile={RoomGameExperience.Current?.ProfileId} mode={frame?.rules?.mode}/{frame?.phase}");
             Require(frame.players.Count(row=>row.bot && row.alive)>=8,"Ordinary Last Team Standing starts with real live bots");
+            yield return ObserveWeaponSwap(match,runtime,false);
+        }
 
+        static IEnumerator VerifyControlledWeaponSwap(HomeSession home)
+        {
+            home.Demo();
+            yield return Until(()=>IslandLobby.Current&&IslandLobby.Current.CanStart,"Developer lobby opened for the controlled loot scenario",60);
+            Require(IslandLobby.Current.SelectMap("castle"),"Developer lobby selects the supported Castle map");
+            IslandLobby.Current.StartOrCancel();
+            yield return Until(()=>Services.Session?.Demo!=null,"Developer lobby starts the real match",60);
+            var match=Object.FindFirstObjectByType<CastlePlaySession>();
+            Require(match && match.Modes?.Authority==true && SessionDevelopmentPolicy.CanExecuteLocal(match),
+                "Controlled loot runs under actual development authority");
+            var runtime=match.Modes;
+            MatchSetup.BotTarget=20;
+            var rules=MatchSetup.DefaultModeRules(GameModeKind.TeamTickets,MatchSetup.SelectedMap);
+            rules.automaticDisasters=false;
+            runtime.Configure(rules);
+            runtime.StartRound();
+            yield return Until(()=>runtime.Frame.phase==RoundPhase.Playing &&
+                runtime.Frame.players.Count(row=>row.bot && row.alive)>=8,
+                "Controlled Castle round starts Last Team Standing with real live bots",45);
+            Require(runtime.Frame.rules.mode==GameModeKind.TeamTickets,"Controlled Castle keeps real Team Tickets rules");
+            yield return ObserveWeaponSwap(match,runtime,true);
+        }
+
+        static IEnumerator ObserveWeaponSwap(CastlePlaySession match,MatchModeRuntime runtime,bool controlledLoot)
+        {
+            bool upgradeLootStarted=false;
+            if(controlledLoot) ConfigureSwapLoot(runtime,EquipmentKind.Blaster);
             var users=new Dictionary<string,NativeWeaponUse>();
+            var frame=runtime.Frame;
             string epoch=frame.equipmentEpoch;
             int lastAction=0, shots=0, swaps=0, armedSwaps=0, distinctGuns=0;
             var guns=new HashSet<EquipmentKind>();
             float started=frame.elapsed;
-            deadline=Time.realtimeSinceStartup+200;
+            float deadline=Time.realtimeSinceStartup+200;
             using var trace=new StreamWriter(ProjectPath.Report("NaturalWeaponSwap.csv"),false);
             trace.WriteLine("sim,event,actor,team,action,weapon,authoritativeKills,x,y,z");
             using var opportunities=new StreamWriter(ProjectPath.Report("NaturalWeaponOpportunities.csv"),false);
@@ -405,9 +441,29 @@ namespace DeadlyJenga.DevTools.Editor
                     }
                 }
                 observation.Sample(runtime,frame,users,opportunities);
+                if(controlledLoot && !upgradeLootStarted &&
+                    frame.equipment.Count(state=>state.kind==EquipmentKind.Blaster &&
+                        users.TryGetValue(state.actor,out var use) && use.lastShot?.kind==state.kind)>=2)
+                {
+                    upgradeLootStarted=true;
+                    ConfigureSwapLoot(runtime,EquipmentKind.DualRifle);
+                }
                 yield return null;
             }
-            Require(false,FormattableString.Invariant($"No same-bot ranged shot/swap/shot chain. elapsed={frame.elapsed:F3} phase={frame.phase} guns={distinctGuns} shots={shots} swaps={swaps} armedSwaps={armedSwaps} bots={users.Count} nearPairs={observation.NearCount} actionablePairs={observation.ActionableCount}."));
+            Require(false,FormattableString.Invariant($"No same-bot ranged shot/swap/shot chain. elapsed={frame.elapsed:F3} phase={frame.phase} guns={distinctGuns} shots={shots} swaps={swaps} armedSwaps={armedSwaps} bots={users.Count} nearPairs={observation.NearCount} actionablePairs={observation.ActionableCount} controlledLoot={controlledLoot} upgradeLoot={upgradeLootStarted}."));
+        }
+
+        static void ConfigureSwapLoot(MatchModeRuntime runtime,EquipmentKind kind)
+        {
+            var loot=runtime.SpawnSettings;
+            loot.enabled=true;
+            loot.interval=1;
+            loot.maximum=32;
+            loot.lifetime=25;
+            loot.jitter=0;
+            loot.types=new[]{new PowerupSpawnWeight{kind=kind,weight=1}};
+            Require(runtime.ConfigurePowerupSpawns(loot),
+                $"Controlled loot policy applied at sim={runtime.Frame.elapsed:F3}. The real spawner places {kind}.");
         }
 
         sealed class VipPressure
@@ -570,7 +626,8 @@ namespace DeadlyJenga.DevTools.Editor
             Require(Resources.LoadAll<Texture2D>("HomeSlides").Length==4,"All four supplied slides load");
             if (SessionState.GetBool(Key+"NaturalWeaponSwapOnly",false))
             {
-                yield return VerifyNaturalWeaponSwap(home);
+                if(SessionState.GetBool(Key+"ControlledSwapLoot",false))yield return VerifyControlledWeaponSwap(home);
+                else yield return VerifyNaturalWeaponSwap(home);
                 yield break;
             }
             if (SessionState.GetBool(Key+"VipQuickPlayOnly",false))
