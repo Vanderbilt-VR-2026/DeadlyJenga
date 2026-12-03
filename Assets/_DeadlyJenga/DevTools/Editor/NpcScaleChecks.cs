@@ -491,17 +491,36 @@ namespace DeadlyJenga.DevTools.Editor
                 File.AppendAllText(Report, $"Allocation diagnostic Unity frames {allocationMarked} through {frame}. Verified 100 live bots with active wave={valid}. Capture includes adjacent frames and profiler overhead.\n");
                 var runtime = MatchRuntime.Current;
                 var sinkState = (IActorSinkState)runtime;
+                var observer = (IModeActorRuleReader)runtime;
+                const System.Reflection.BindingFlags fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public;
+                var observedFields = typeof(ModeActorRuleView).GetFields(fields);
+                if (observedFields.Length != 24) throw new InvalidOperationException($"Expected 24 observer fields, saw {observedFields.Length}.");
+                var effectiveFields = observedFields.Select(field => typeof(ModeRules).GetField(field.Name, fields)
+                    ?? throw new InvalidOperationException($"No effective rule field for {field.Name}.")).ToArray();
                 int checkedActors = 0;
                 foreach (var bot in session.Bots().Bots)
                 {
+                    if (!bot || !bot.Motor || !bot.Motor.Alive || !observer.TryReadActorRules(bot.gameObject, out var view))
+                        throw new InvalidOperationException($"Missing live bot rule observation at index {checkedActors}.");
                     sinkState.GetSinkState(bot.gameObject, out bool sinking, out float progress);
                     var rules = runtime.RulesFor(bot.gameObject);
+                    for (int i = 0; i < observedFields.Length; i++)
+                    {
+                        var observed = observedFields[i].GetValue(view);
+                        var effective = effectiveFields[i].GetValue(rules);
+                        bool equal = observed is float left && effective is float right
+                            ? BitConverter.SingleToInt32Bits(left) == BitConverter.SingleToInt32Bits(right)
+                            : Equals(observed, effective);
+                        if (!equal)
+                            throw new InvalidOperationException($"Rule observer differs for {bot.name}, {observedFields[i].Name}: {observed} versus {effective}.");
+                    }
                     if (sinking != rules.sinking || !progress.Equals(rules.sinkProgress))
                         throw new InvalidOperationException($"Sink display differs from movement rules for {bot.name}.");
                     checkedActors++;
                 }
                 if (checkedActors != 100) throw new InvalidOperationException($"Expected 100 sink checks, saw {checkedActors}.");
                 File.AppendAllText(Report, $"PASS Sink display matched effective rules for {checkedActors} live bots after the allocation capture.\n");
+                File.AppendAllText(Report, $"PASS Read-only observer matched all {observedFields.Length} effective-rule fields for {checkedActors} live bots after the allocation capture.\n");
                 DenseWaveChecks.CheckReducedSkinWeights();
                 File.AppendAllText(Report, "PASS Both reduced levels of the candy body and head preserve every bone influence and bind pose.\n");
                 DenseWaveChecks.CheckSpiritDiscovery();
