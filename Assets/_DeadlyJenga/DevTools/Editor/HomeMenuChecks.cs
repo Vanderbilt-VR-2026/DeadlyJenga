@@ -92,6 +92,12 @@ namespace DeadlyJenga.DevTools.Editor
             RunLanternQuickPlayBatch();
         }
 
+        public static void RunLanternElevatedApproachBatch()
+        {
+            SessionState.SetBool(Key+"LanternElevatedApproach",true);
+            RunLanternQuickPlayBatch();
+        }
+
         static void StartQuickPlayCheck(bool lantern)
         {
             SessionState.SetBool(Key+"LanternQuickPlay", lantern);
@@ -183,6 +189,7 @@ namespace DeadlyJenga.DevTools.Editor
                     SessionState.SetBool(Key+"LanternQuickPlay",false);
                     SessionState.SetBool(Key+"LanternRimApproach",false);
                     SessionState.SetBool(Key+"LanternPerchRules",false);
+                    SessionState.SetBool(Key+"LanternElevatedApproach",false);
                     SessionState.SetBool(Key+"VipQuickPlayOnly",false);
                     SessionState.SetBool(Key+"VipPressure",false);
                     SessionState.SetBool(Key+"NaturalWeaponSwapOnly",false);
@@ -267,6 +274,8 @@ namespace DeadlyJenga.DevTools.Editor
                 Require(MatchSetup.MapId == "mode-ninja-temple", "Shadow Lantern started on the selected map");
                 if (SessionState.GetBool(Key+"LanternRimApproach",false))
                     yield return ObserveLanternRimApproach(lanternMatch);
+                else if (SessionState.GetBool(Key+"LanternElevatedApproach",false))
+                    yield return ObserveElevatedLantern(lanternMatch);
                 else
                     yield return ObserveLanternScore(lanternMatch);
                 yield break;
@@ -471,6 +480,114 @@ namespace DeadlyJenga.DevTools.Editor
                     $"{elapsed:F3},{motor.ActorId},{i},{at.x:F3},{at.y:F3},{at.z:F3},{hit},{world.WaterHeight(at):F3},{Csv(hit ? ground.collider.name : "")},{ground.normal.y:F3},{rules?.island},{room},{landing},{link},{route}"));
                 if (landing) previous = at;
             }
+        }
+
+        sealed class RaisedApproach
+        {
+            public Vector3 lastPosition;
+            public float lastTime, initialDistance, closestDistance, initialY, highestGroundedY, score;
+            public int deaths;
+        }
+
+        static IEnumerator ObserveElevatedLantern(CastlePlaySession match)
+        {
+            using var log = new StreamWriter(ProjectPath.Report("LanternElevatedApproach.csv"));
+            using var links = new StreamWriter(ProjectPath.Report("LanternElevatedLinks.csv"));
+            log.WriteLine("sim,actor,deaths,phase,assigned,feetX,feetY,feetZ,grounded,perchX,perchY,perchZ,distance,continuousAdvance,groundedRise,movement,stationary,score");
+            links.WriteLine("sim,actor,index,x,y,z,floor,water,support,normalY,island,hasRoom,safeLanding,link,route");
+            var approaches = new Dictionary<string, RaisedApproach>(StringComparer.Ordinal);
+            var observation = new RoundObservation(match.Modes.Frame, 45);
+            Vector3 perch = default;
+            float nextSample = 0, nextLinks = 0, deepestAdvance = 0, largestRise = 0;
+            int perched = 0, reached = 0;
+            while (match && match.Modes.Frame is { phase: RoundPhase.Playing } frame &&
+                frame.elapsed < 125 && observation.Advancing(frame.elapsed))
+            {
+                if (frame.elapsed < nextSample || frame.lantern is not { } light || Services.World is not { } world)
+                {
+                    yield return null;
+                    continue;
+                }
+                nextSample = frame.elapsed + .40f;
+                bool raised = string.IsNullOrEmpty(light.carrier) && light.position.y > world.PlayableBounds.min.y + 3;
+                if (raised && (perched == 0 || (light.position - perch).sqrMagnitude > 1))
+                {
+                    perch = light.position;
+                    perched++;
+                    approaches.Clear();
+                }
+                if (!raised && string.IsNullOrEmpty(light.carrier)) approaches.Clear();
+                CastleBotBrain closestBot = null;
+                float nearest = 18;
+                foreach (var member in match.SurvivorBots.Members)
+                {
+                    if (!member || !member.TryGetComponent<CastleBotBrain>(out var bot)) continue;
+                    var actor = frame.players.FirstOrDefault(row => row.id == bot.Motor.ActorId);
+                    if (actor is not { alive: true }) continue;
+                    var feet = bot.Motor.FootPosition;
+                    float distance = Vector3.Distance(feet + Vector3.up * .75f, perch);
+                    bool assigned = raised && bot.ObjectiveId == "grab/lantern";
+                    if (!assigned && light.carrier != actor.id)
+                    {
+                        approaches.Remove(actor.id);
+                        continue;
+                    }
+                    if (!approaches.TryGetValue(actor.id, out var leg))
+                    {
+                        if (!assigned) continue;
+                        approaches[actor.id] = leg = new RaisedApproach
+                        {
+                            initialDistance = distance, closestDistance = distance,
+                            initialY = feet.y, highestGroundedY = feet.y, score = actor.lanternPoints,
+                            deaths = actor.deaths, lastPosition = feet, lastTime = frame.elapsed
+                        };
+                    }
+                    float seconds = frame.elapsed - leg.lastTime;
+                    float plausible = Mathf.Max(3, bot.Motor.EffectiveWalkSpeed * seconds * 2 + 1);
+                    if (actor.deaths != leg.deaths || seconds > 1.5f ||
+                        (feet - leg.lastPosition).sqrMagnitude > plausible * plausible)
+                    {
+                        approaches.Remove(actor.id);
+                        continue;
+                    }
+                    leg.lastPosition = feet;
+                    leg.lastTime = frame.elapsed;
+                    leg.closestDistance = Mathf.Min(distance, leg.closestDistance);
+                    if (bot.Motor.Grounded) leg.highestGroundedY = Mathf.Max(feet.y, leg.highestGroundedY);
+                    float advance = leg.initialDistance - leg.closestDistance;
+                    float rise = leg.highestGroundedY - leg.initialY;
+                    deepestAdvance = Mathf.Max(deepestAdvance, advance);
+                    largestRise = Mathf.Max(largestRise, rise);
+                    log.WriteLine(FormattableString.Invariant(
+                        $"{frame.elapsed:F3},{actor.id},{actor.deaths},{frame.phase},{assigned},{feet.x:F3},{feet.y:F3},{feet.z:F3},{bot.Motor.Grounded},{perch.x:F3},{perch.y:F3},{perch.z:F3},{distance:F3},{advance:F3},{rise:F3},{bot.MovementState},{Csv(bot.StationaryReason)},{actor.lanternPoints:F3}"));
+                    if (distance < nearest)
+                    {
+                        nearest = distance;
+                        closestBot = bot;
+                    }
+                    bool atHeight = Mathf.Abs(feet.y + .75f - perch.y) < .9f;
+                    if (bot.Motor.Grounded && advance > 1 && atHeight && distance <= ModeSimulation.LanternReach)
+                    {
+                        reached++;
+                        if (light.carrier == actor.id && actor.lanternPoints > leg.score)
+                        {
+                            Require(true, FormattableString.Invariant(
+                                $"Bot {actor.id} climbed to the actual raised lantern and added {actor.lanternPoints-leg.score:F3} authoritative points at {frame.elapsed:F3}s."));
+                            yield break;
+                        }
+                    }
+                }
+                if (raised && closestBot && frame.elapsed >= nextLinks)
+                {
+                    nextLinks = frame.elapsed + 2;
+                    WriteLanternLinks(links, frame.elapsed, closestBot.Motor, closestBot.Motor.FootPosition,
+                        perch - Vector3.up * .75f, world);
+                }
+                yield return null;
+            }
+            Require(perched > 0, "The ordinary round selected an elevated perch");
+            Require(reached > 0, FormattableString.Invariant(
+                $"Ordinary NPC reached the raised lantern under its own motor. Best continuous advance {deepestAdvance:F3}m, maximum grounded rise {largestRise:F3}m."));
         }
 
         static IEnumerator ObserveLanternScore(CastlePlaySession match)
