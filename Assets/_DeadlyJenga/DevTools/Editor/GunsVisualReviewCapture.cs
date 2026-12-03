@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using DeadlyJenga.Core;
+using DeadlyJenga.CandyPlayers;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Modes;
 using UnityEditor;
@@ -215,6 +216,7 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return AlienBlaster();
                 if (Label == "blaster-panel-images") yield break;
                 yield return Daggers();
+                if (Label != "baseline") yield return PvpPistol();
                 yield return Pickups();
                 yield return Stamina();
                 yield return Auras();
@@ -521,6 +523,77 @@ namespace DeadlyJenga.DevTools.Editor
             SetSwitch("DeadlyJenga.CandyPlayers.CandyWeaponVisual", "DaggerV2Preview", true);
         }
 
+
+        static IEnumerator PvpPistol()
+        {
+            const EquipmentKind kind = EquipmentKind.CompactSidearm;
+            bool equipped = runtime.GiveEquipment(kind);
+            Check(equipped, "Ordinary developer equipment grant equips the production PvP pistol");
+            if (!equipped) yield break;
+            yield return new WaitForSeconds(.8f);
+            var model = player.transform.Find("Visual - " + kind);
+            var reservoir = model ? model.GetComponentInChildren<CandyJuiceReloadView>() : null;
+            Check(reservoir, "The held PvP pistol uses its production water reservoir");
+            if (!reservoir) yield break;
+
+            var bounds = BoundsOf(model.gameObject);
+            close.transform.position = bounds.center + (player.transform.right + Vector3.up * .26f).normalized *
+                Mathf.Max(.45f, bounds.extents.magnitude / Mathf.Sin(close.fieldOfView * Mathf.Deg2Rad * .5f) * 1.16f);
+            close.transform.LookAt(bounds.center);
+            Shoot(close, "PvpPistol-1-held-side.png");
+            ShootFirstPerson("PvpPistol-2-player-eye.png");
+
+            var specification = EquipmentSpecifications.Get(kind);
+            var shot = new Pose(player.ViewPose.position + Vector3.up * .4f,
+                Quaternion.LookRotation((view.transform.forward + Vector3.up * .32f).normalized));
+            for (int round = 0; round < specification.magazine; round++)
+            {
+                float shotDeadline = Time.time + specification.cooldown + .5f;
+                bool fired = runtime.RequestEquipmentAttack(shot);
+                while (!fired && Time.time < shotDeadline)
+                {
+                    yield return null;
+                    fired = runtime.RequestEquipmentAttack(shot);
+                }
+                Check(fired, $"The live PvP pistol fires dose {round + 1}");
+                if (!fired) yield break;
+                if (round == 0)
+                {
+                    yield return null;
+                    ShootFirstPerson("PvpPistol-3-after-first-shot.png");
+                }
+            }
+
+            bool sawPour = false;
+            float refillDeadline = Time.time + specification.reloadSeconds + .5f;
+            while (Time.time < refillDeadline && runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining > 0)
+            {
+                yield return null;
+                if (sawPour || reservoir.SupportHandWeight <= .5f ||
+                    reservoir.VisibleFill <= .1f || reservoir.VisibleFill >= .95f) continue;
+                ShootFirstPerson("PvpPistol-4-refill-pour.png");
+                sawPour = true;
+            }
+            Check(sawPour, "The production reload shows the support hand and partial juice fill");
+            yield return null;
+            Check(reservoir.VisibleFill > .99f &&
+                runtime.EquipmentFor(runtime.LocalActorId).rounds == specification.magazine,
+                "The reservoir returns with its full visible and live ammunition count");
+            ShootFirstPerson("PvpPistol-5-refilled.png");
+
+            var pickup = player.transform.position - player.transform.right * 4.5f +
+                player.transform.forward * 2.6f + Vector3.up * .7f;
+            runtime.RegisterPickup(new PickupSource { Kind = kind, Position = pickup });
+            yield return new WaitForSeconds(.65f);
+            var pickupView = Object.FindObjectsByType<Transform>(FindObjectsSortMode.None)
+                .FirstOrDefault(item => item.name == "Visual - " + specification.name + " pickup" &&
+                    (item.position - pickup).sqrMagnitude < 2);
+            Check(pickupView, "The registered PvP pistol pickup renders near the marked position");
+            if (!pickupView) yield break;
+            close.transform.position = pickup + (player.transform.right + Vector3.up * .48f).normalized * 1.7f;
+            close.transform.LookAt(pickupView.position);
+            Shoot(close, "PvpPistol-6-pickup.png");
+        }
 
         // ---------------------------------------------------------------- pickup looks (approved 29 Nov)
         static IEnumerator Pickups()
