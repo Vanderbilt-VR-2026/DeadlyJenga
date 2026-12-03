@@ -91,7 +91,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             public string name, subject, second;
             public float start, duration = 2, fov = 52, roll;
-            public bool avoidWalls, autoFocus, firstPerson;
+            public bool avoidWalls, autoFocus, firstPerson, frameKraken;
             public Vector3 from, to, look;
         }
 
@@ -613,6 +613,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunDirectedExample() => RunDirectedExampleRecipe("castle-contact");
         public static void RunQuietExample() => RunDirectedExampleRecipe("quiet-castle");
+        public static void RunCinematicCargoKraken() => RunDirectedExampleRecipe("cinematic-cargo-kraken");
         public static void RunTsunamiCrossfire() => RunDirectedExampleRecipe("tsunami-crossfire");
 
         static void RunDirectedExampleRecipe(string example)
@@ -1810,8 +1811,21 @@ namespace DeadlyJenga.DevTools.Editor
                 if (!string.IsNullOrEmpty(shot.second) && actors.TryGetValue(shot.second, out var second))
                     anchor = (anchor + second.position) * .5f;
             }
-            var position = anchor + Vector3.Lerp(shot.from, shot.to, Mathf.SmoothStep(0, 1, u));
-            var look = anchor + shot.look;
+            var orientation = Quaternion.identity;
+            if (shot.frameKraken)
+            {
+                var kraken = DisasterStates.Active.Select(source => source?.Capture())
+                    .FirstOrDefault(frame => frame?.kind == KrakenHazard.KindName && frame.values?.Length >= 7);
+                if (kraken != null)
+                {
+                    anchor = kraken.center;
+                    // The Kraken faces the map. Stage camera rails in that coordinate frame.
+                    var towardMap = new Vector3(kraken.values[5] - anchor.x, 0, kraken.values[6] - anchor.z);
+                    if (towardMap.sqrMagnitude > .01f) orientation = Quaternion.LookRotation(towardMap);
+                }
+            }
+            var position = anchor + orientation * Vector3.Lerp(shot.from, shot.to, Mathf.SmoothStep(0, 1, u));
+            var look = anchor + orientation * shot.look;
             if (shot.avoidWalls && Physics.SphereCast(look, .12f, (position - look).normalized, out var obstruction,
                 Vector3.Distance(look, position), (1 << Layers.Block) | (1 << Layers.Surface), QueryTriggerInteraction.Ignore))
                 position = look + (position - look).normalized * Mathf.Max(.25f, obstruction.distance - .12f);

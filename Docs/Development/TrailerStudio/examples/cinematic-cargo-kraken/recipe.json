@@ -1,0 +1,109 @@
+{
+  "title": "Cargo and Kraken cinematic pilot",
+  "map": "castle",
+  "fps": 30,
+  "width": 1280,
+  "height": 720,
+  "seed": 148,
+  "warmup": 1.5,
+  "environmentOnly": true,
+  "ffmpeg": "ffmpeg",
+  "cast": [],
+  "shots": [
+    {
+      "name": "Cargo - descending harbor reveal",
+      "start": 0,
+      "duration": 5,
+      "fov": 49,
+      "from": {
+        "x": -94,
+        "y": 62,
+        "z": -85
+      },
+      "to": {
+        "x": -56,
+        "y": 37,
+        "z": -91
+      },
+      "look": {
+        "x": 0,
+        "y": -8,
+        "z": 0
+      },
+      "frameKraken": false
+    },
+    {
+      "name": "Kraken - waterline push",
+      "start": 5,
+      "duration": 5,
+      "fov": 50,
+      "from": {
+        "x": -30,
+        "y": 6,
+        "z": 36
+      },
+      "to": {
+        "x": -17,
+        "y": 10,
+        "z": 31
+      },
+      "look": {
+        "x": 0,
+        "y": 3,
+        "z": 0
+      },
+      "frameKraken": true
+    },
+    {
+      "name": "Kraken - lateral face reveal",
+      "start": 5,
+      "duration": 5,
+      "fov": 45,
+      "from": {
+        "x": 30,
+        "y": 16,
+        "z": 50
+      },
+      "to": {
+        "x": -32,
+        "y": 12,
+        "z": 45
+      },
+      "look": {
+        "x": 0,
+        "y": 5,
+        "z": 0
+      },
+      "frameKraken": true
+    },
+    {
+      "name": "Kraken - aerial coast orbit",
+      "start": 5,
+      "duration": 5,
+      "fov": 51,
+      "from": {
+        "x": 84,
+        "y": 65,
+        "z": 63
+      },
+      "to": {
+        "x": 101,
+        "y": 43,
+        "z": 5
+      },
+      "look": {
+        "x": -9,
+        "y": 3,
+        "z": 0
+      },
+      "frameKraken": true
+    }
+  ],
+  "cues": [
+    {
+      "at": 4.97,
+      "action": "hazard",
+      "hazard": "Kraken"
+    }
+  ]
+}
