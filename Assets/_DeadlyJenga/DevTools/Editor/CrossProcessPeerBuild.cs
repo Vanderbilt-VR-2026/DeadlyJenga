@@ -54,6 +54,41 @@ namespace DeadlyJenga.CastlePrototype.Editor
         public static void RunBatch() => BuildAndExit(false);
         public static void RunScriptsOnlyBatch() => BuildAndExit(true);
 
+        // The retained player supplies its own engine and data. This emits only a managed diagnostic payload.
+        public static void RunDeathGlyphScriptPayloadBatch()
+        {
+            string id = SessionState.GetString("DJWarm.id", "");
+            if (!Guid.TryParseExact(id, "N", out _)) id = Guid.NewGuid().ToString("N");
+            string root = Path.GetFullPath(Path.Combine("Logs", "Validation", "DeathGlyphPayload", id));
+            string output = Path.Combine(root, "Compiled");
+            if (Directory.Exists(root))
+                throw new IOException("Death glyph payload destination already exists.");
+            var disk = new DriveInfo(Path.GetPathRoot(root));
+            if (disk.AvailableFreeSpace < (1L << 30))
+                throw new IOException("Death glyph payload compilation needs at least 1 GiB free.");
+            Directory.CreateDirectory(output);
+            var settings = new UnityEditor.Build.Player.ScriptCompilationSettings
+            {
+                target = BuildTarget.StandaloneWindows64,
+                group = BuildTargetGroup.Standalone,
+                options = UnityEditor.Build.Player.ScriptCompilationOptions.DevelopmentBuild
+            };
+            var result = UnityEditor.Build.Player.PlayerBuildInterface.CompilePlayerScripts(settings, output);
+            const string name = "DeadlyJenga.Presentation.dll";
+            var files = Directory.GetFiles(output, name, SearchOption.AllDirectories);
+            if (result.assemblies == null || !result.assemblies.Any(item => Path.GetFileName(item) == name) || files.Length != 1)
+                throw new InvalidOperationException("Unity did not return an unambiguous Presentation player assembly.");
+            using var stream = File.OpenRead(files[0]);
+            using var hash = SHA256.Create();
+            var artifact = new PlayerArtifact
+            {
+                path = files[0],
+                sha256 = BitConverter.ToString(hash.ComputeHash(stream)).Replace("-", "").ToLowerInvariant()
+            };
+            File.WriteAllText(Path.Combine(root, "payload-receipt.json"), JsonUtility.ToJson(artifact, true));
+            Debug.Log("Death glyph player payload receipt " + Path.Combine(root, "payload-receipt.json"));
+        }
+
         public static void RunCandyComparisonPlayerBatch()
         {
             const long retainedPlayerBytes = 2122544319L;

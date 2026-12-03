@@ -295,7 +295,12 @@ namespace DeadlyJenga.CastlePrototype
         internal static void ObserveDeathGlyphs(string label, Text text, string value = null)
         {
 #if DEVELOPMENT_BUILD || UNITY_EDITOR
-            observeDeathGlyphs ??= Array.IndexOf(Environment.GetCommandLineArgs(), "--dj-glyph-witness") >= 0;
+            if (!observeDeathGlyphs.HasValue)
+            {
+                observeDeathGlyphs = Array.IndexOf(Environment.GetCommandLineArgs(), "--dj-glyph-witness") >= 0;
+                if (observeDeathGlyphs.Value)
+                    Font.textureRebuilt += font => Debug.Log($"[DeathGlyphWitness] frame={Time.frameCount} rebuilt={font.name}");
+            }
             if (!observeDeathGlyphs.Value || !text.font || !text.font.dynamic)
                 return;
 
