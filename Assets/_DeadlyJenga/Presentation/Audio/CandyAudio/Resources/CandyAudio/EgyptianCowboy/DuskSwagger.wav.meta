@@ -1,0 +1,23 @@
+fileFormatVersion: 2
+guid: 39ec50d88ea8447cb17dbcd9054f6cc2
+AudioImporter:
+  externalObjects: {}
+  serializedVersion: 7
+  defaultSettings:
+    serializedVersion: 2
+    loadType: 2
+    sampleRateSetting: 0
+    sampleRateOverride: 44100
+    compressionFormat: 1
+    quality: 0.72
+    conversionMode: 0
+  platformSettingOverrides: {}
+  forceToMono: 0
+  normalize: 0
+  preloadAudioData: 0
+  loadInBackground: 1
+  ambisonic: 0
+  3D: 1
+  userData: Dusk Swagger, original Egyptian Cowboy score composed by Claude.
+  assetBundleName:
+  assetBundleVariant:

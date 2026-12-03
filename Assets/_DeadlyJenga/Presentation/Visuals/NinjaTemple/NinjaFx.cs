@@ -55,12 +55,13 @@ namespace DeadlyJenga.NinjaArt
         }
         public static ParticleSystem Rain(Transform parent)
         {
-            var ps = System("Visual - rain", parent, Particle(Streak, true, .6f), 1400);
+            bool mobile = Application.isMobilePlatform;
+            var ps = System("Visual - rain", parent, Particle(Streak, true, .6f), mobile ? 1950 : 2600);
             var main = ps.main; main.startLifetime = 1.3f; main.startSpeed = 0; main.startSize = .035f; main.startColor = new Color(.55f, .65f, .9f, .32f);
             var shape = ps.shape; shape.shapeType = ParticleSystemShapeType.Box; shape.scale = new Vector3(34, 1, 34); shape.position = Vector3.up * 14;
             var v = ps.velocityOverLifetime; v.enabled = true; v.space = ParticleSystemSimulationSpace.World; v.x = new ParticleSystem.MinMaxCurve(2.2f, 2.8f); v.y = new ParticleSystem.MinMaxCurve(-24, -20); v.z = new ParticleSystem.MinMaxCurve(1.4f, 1.8f);
             var r = ps.GetComponent<ParticleSystemRenderer>(); r.renderMode = ParticleSystemRenderMode.Stretch; r.velocityScale = .055f; r.lengthScale = 1;
-            var e = ps.emission; e.rateOverTime = 720; ps.Play(); return ps;
+            var e = ps.emission; e.rateOverTime = mobile ? 1450 : 1900; ps.Play(); return ps;
         }
         public static ParticleSystem Leaves(Transform parent)
         {

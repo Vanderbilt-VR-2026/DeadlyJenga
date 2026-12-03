@@ -64,7 +64,7 @@ namespace DeadlyJenga.CastlePrototype
 
         void Initialize(IReadOnlyList<Rigidbody> bodies, IReadOnlyList<CastlePlacement> layout)
         {
-            waterMaterial = Resources.Load<Material>("Tycoon Aqua");
+            waterMaterial = Resources.Load<Material>("Tycoon Pool Water");
             foamMaterial = Resources.Load<Material>("Tycoon Cream");
             int Add(int body, Kind kind, bool source)
             {

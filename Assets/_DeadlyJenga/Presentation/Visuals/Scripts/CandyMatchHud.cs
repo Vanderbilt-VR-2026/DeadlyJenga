@@ -321,7 +321,7 @@ namespace DeadlyJenga.Presentation
                 disasterLabels.Clear();
                 bool survival=f.rules.mode==GameModeKind.Survival;
                 var next=IncomingDisaster(f,out float seconds,survival?disasterLabels:null);
-                warning.Show(next,seconds);
+                warning.Show(next == null ? null : CandyDisasterWarningCard.DisplayName(next), seconds);
                 bool anyActive=disasterLabels.Count>0;
                 CandyHudCards.Visible(activeDisasters,anyActive);
                 if(anyActive)

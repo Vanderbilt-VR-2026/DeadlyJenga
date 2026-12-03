@@ -19,6 +19,10 @@ Material:
         m_Texture: {fileID: 2800000, guid: 34b1b21a47434dfabd09f8b455334285, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _RidgeAtlas:
+        m_Texture: {fileID: 2800000, guid: 97a20657c064488191abf97a8745bb20, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats: []
     m_Colors: []

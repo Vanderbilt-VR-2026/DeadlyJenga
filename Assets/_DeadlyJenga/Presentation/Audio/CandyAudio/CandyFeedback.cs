@@ -128,7 +128,14 @@ namespace DeadlyJenga.CandyAudio
             var session=Services.Session;
             bool sameSession=BeginDisasterScan(e,session);
             seen.Clear();hazardCounts.Clear();
-            bool rewinding=Services.Rewind?.Rewinding==true,sunExposed=false;
+            lowGravityBounds.Clear();
+            bool gravityAnnounced=false;
+            float gravityGain=0;
+            Transform gravityAnchor=null;
+            DisasterFrame outage=null;
+            Transform outageAnchor=null;
+            bool outageAnnounced=false;
+            bool rewinding=Services.Rewind?.Rewinding==true,sunExposed=false,sunShaded=false;
             foreach(var source in DisasterStates.Active)
             {
                 if(source==null)continue;
@@ -189,29 +196,50 @@ namespace DeadlyJenga.CandyAudio
                     target.started=true;
                     if(target.warned||f.age<1)PlayDisasterArrival(e,kind,anchor.position);
                 }
+                if(kind=="PowerOutage")
+                {
+                    outage=f;
+                    outageAnchor=anchor;
+                    outageAnnounced|=target.warned||f.age<1;
+                    continue;
+                }
+                if(kind=="AntiGravity")
+                {
+                    float reduction=f.values!=null&&f.values.Length>=2?1-Mathf.Clamp(f.values[0],.05f,1):0;
+                    if(reduction>0)
+                    {
+                        lowGravityBounds.Add(new Bounds(f.center,f.size+Vector3.one*10));
+                        gravityAnnounced|=target.warned||f.age<1;
+                        float gain=(.22f+.65f*proximity)*reduction;
+                        if(gain>gravityGain){gravityGain=gain;gravityAnchor=anchor;}
+                    }
+                    continue;
+                }
                 if(kind=="AcidRain"){AcidRain(e,target,f,proximity);continue;}
-                if(kind=="Vampire")sunExposed|=VampireExposed(f);
-                CandySound? sound=f.kind=="Tornado"?CandySound.CycloneWind:f.kind=="Earthquake"?CandySound.EarthRumble:f.kind=="Fire"?CandySound.FireCrackle:f.kind=="Icey"?CandySound.FrostCreak:f.kind=="AntiGravity"?CandySound.LowGravityHum:f.kind=="PowerOutage"?CandySound.OutageHum:null;
+                if(kind=="Vampire")
+                {
+                    sunExposed|=VampireExposed(f,out bool shaded);
+                    sunShaded|=shaded;
+                }
+                CandySound? sound=f.kind=="Tornado"?CandySound.CycloneWind:f.kind=="Earthquake"?CandySound.EarthRumble:f.kind=="Fire"?CandySound.FireCrackle:f.kind=="Icey"?CandySound.FrostCreak:null;
                 float intensity=f.kind=="Tornado"?.5f+.5f*ferocity:1;
                 if(f.values!=null&&f.values.Length>0)
                 {
-                    if(f.kind=="AntiGravity")intensity=Mathf.Clamp01(1-f.values[0])*.45f;
                     if(f.kind=="Earthquake")intensity=Mathf.Clamp01(f.values[0]/25);
                     if(f.kind=="Icey")intensity=Mathf.Clamp01(f.values[0])*.55f;
                 }
-                if(f.kind=="PowerOutage")intensity=.35f;
                 if(sound.HasValue)e.Loop(sound.Value,anchor,(.22f+.65f*proximity)*intensity,false,Mathf.Lerp(.85f,1.15f,proximity));
                 if(kind=="Tornado")Tornado(e,target,f,proximity,ferocity);
                 if(proximity>.1f&&(f.kind=="Tornado"||f.kind=="Earthquake"))Pulse(proximity*.17f,.12f);
                 if(kind=="MeteorShower"||kind=="PlanetKillerMeteor")MeteorFlybys(e,key,f);
             }
-            EndDisasterScan(e,rewinding,sunExposed,sameSession);
+            UpdateLowGravityAudio(e,gravityAnchor,gravityGain,gravityAnnounced,sameSession);
+            UpdatePowerOutageAudio(e,outage,outageAnchor,outageAnnounced,sameSession);
+            EndDisasterScan(e,rewinding,sunExposed,sunShaded,sameSession);
             expired.Clear();foreach(var pair in anchors)if(!seen.Contains(pair.Key))expired.Add(pair.Key);
             foreach(var key in expired)
             {
                 var state=anchors[key];
-                if(sameSession&&state.started&&key.StartsWith("PowerOutage:"))
-                    e.Play(CandySound.PowerUp,e.Listener.position,.75f,GetInstanceID(),local:true);
                 if(sameSession&&state.started&&state.anchor&&key.StartsWith("Icey:"))
                     e.Play(CandySound.FrostThaw,state.anchor.position,1,state.anchor.GetInstanceID());
                 if(state.anchor)Destroy(state.anchor.gameObject);

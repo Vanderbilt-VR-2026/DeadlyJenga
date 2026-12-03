@@ -7,7 +7,7 @@ namespace DeadlyJenga.CastlePrototype
     public sealed class IslandLobbyCatalog : ScriptableObject
     {
         [Serializable] public sealed class Map
-        { public string id="castle", title="Candy Castle", scenePath; public GameObject mapPrefab; public int recommendedPlayers=10; public string recommendedMode="demo"; public bool walkableIsland; public string[] supportedModes=Array.Empty<string>();
+        { public string id="castle", title="Cargo", scenePath; public GameObject mapPrefab; public int recommendedPlayers=10; public string recommendedMode="demo"; public bool walkableIsland; public string[] supportedModes=Array.Empty<string>();
             public bool SupportsMode(string modeId)=>supportedModes==null||supportedModes.Length==0||Array.IndexOf(supportedModes,modeId)>=0; }
         [Serializable] public sealed class Mode
         { public string id="demo", title="Demo", description="Full sandbox controls, AI survivors and giant hands."; public bool available=true; }
@@ -34,10 +34,10 @@ namespace DeadlyJenga.CastlePrototype
             string scene=Array.Find(maps??Array.Empty<Map>(),m=>m!=null&&!string.IsNullOrEmpty(m.scenePath))?.scenePath;
             AddMap(list,"castle-gaps","Candy Castle · Long Blocks and Gaps","demo",10,scene);
             AddMap(list,"castle-catwalks","Candy Castle · Catwalks","demo",10,scene);
-            AddMap(list,"needlefrost-keep","Needlefrost Keep","demo",10,scene);
-            AddMap(list,"sphinx-junction","Sphinx Junction","demo",8,scene);
-            AddMap(list,"walled-castle","Walled Castle","demo",10,scene,true);
-            AddMap(list,"tycoon","Tycoon","demo",10,scene);
+            AddMap(list,"needlefrost-keep","Ice Castle","demo",10,scene);
+            AddMap(list,"sphinx-junction","Egyptian Cowboy","demo",8,scene);
+            AddMap(list,"walled-castle","Castle","demo",10,scene,true);
+            AddMap(list,"tycoon","Waterpark","demo",10,scene);
             AddMap(list,"prismatic-citadel","Prismatic Citadel","demo",10,scene);
             AddMap(list,"castle-four-keeps","Candy Castle · Four Keeps","demo",10,scene);
             AddMap(list,"ctf","Lollipop Fortresses","ctf",12,scene);
@@ -62,13 +62,13 @@ namespace DeadlyJenga.CastlePrototype
             if(original!=null) original.supportedModes=new[]{"ninja","hill","survival","infection","demo"};
             var ninja=list.Find(m=>m.id=="mode-ninja-temple");
             if(ninja!=null){ninja.recommendedMode="ninja";ninja.supportedModes=new[]{"ninja","hill","survival","infection","demo"};}
-            AddMap(list,"shrine-city","Shrine City","survival",8,scene,true);
+            AddMap(list,"shrine-city","Bushido","survival",8,scene,true);
             var shrineCity=list.Find(m=>m.id=="mode-shrine-city");
             if(shrineCity!=null) shrineCity.supportedModes=new[]{"survival","demo","hill"};
             AddMap(list,"vanderbilt","Campus (LoD2)","demo",1,scene,true);
             var campus=list.Find(m=>m.id=="mode-vanderbilt");
             if(campus!=null){campus.title="Campus (LoD2)";campus.supportedModes=new[]{"demo","hill","ctf"};campus.walkableIsland=true;}
-            AddMap(list,"twin-caldera","Twin Caldera","survival",10,scene);
+            AddMap(list,"twin-caldera","Ragnarok","survival",10,scene);
             var caldera=list.Find(map=>map.id=="mode-twin-caldera");
             if(caldera!=null) caldera.supportedModes=new[]{"survival","demo"};
             maps=list.ToArray();

@@ -1,0 +1,23 @@
+fileFormatVersion: 2
+guid: f46a5b33a81f420cbf2e663b6854c4c3
+AudioImporter:
+  externalObjects: {}
+  serializedVersion: 7
+  defaultSettings:
+    serializedVersion: 2
+    loadType: 2
+    sampleRateSetting: 0
+    sampleRateOverride: 48000
+    compressionFormat: 1
+    quality: 0.8
+    conversionMode: 0
+  platformSettingOverrides: {}
+  forceToMono: 0
+  normalize: 0
+  preloadAudioData: 1
+  loadInBackground: 1
+  ambisonic: 0
+  3D: 0
+  userData: Frost Race full score for Ice Castle
+  assetBundleName:
+  assetBundleVariant:

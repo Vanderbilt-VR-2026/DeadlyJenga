@@ -9,7 +9,7 @@ namespace DeadlyJenga.CandyArt
     sealed class KingdomWindowBounce
     {
         const int Width = 100, Height = 56;
-        const float Spacing = 1.45f, Range = 5.6f;
+        const float Spacing = 1.45f, Range = 6.2f;
         static readonly int Field = Shader.PropertyToID("_KingdomWindowField");
         static readonly int Origin = Shader.PropertyToID("_KingdomWindowOrigin");
         static readonly int InverseSize = Shader.PropertyToID("_KingdomWindowInverseSize");
@@ -89,7 +89,7 @@ namespace DeadlyJenga.CandyArt
                 float distance = ray.magnitude;
                 if (distance >= reach) continue;
                 float fade = 1 - distance / reach;
-                float weight = fade * fade * .86f;
+                float weight = fade * fade * (1.05f + .22f * Mathf.Max(0, ray.y / reach));
                 var direction = ray / Mathf.Max(distance, .25f);
                 sums[x + Width * (y + Height * z)] +=
                     new Vector4(direction.x * weight, direction.y * weight, direction.z * weight, weight);

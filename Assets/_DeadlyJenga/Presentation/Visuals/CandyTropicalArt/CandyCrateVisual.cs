@@ -9,8 +9,11 @@ namespace DeadlyJenga.CandyArt
     {
         public CandyArtProfile profile;
         [SerializeField] Mesh authoredNearMesh;
+        [SerializeField] bool tintAuthoredFasteners;
         const float AuthoredMeshDistance = 8f;
         static readonly Dictionary<string, Mesh> Cache = new Dictionary<string, Mesh>();
+        static readonly Dictionary<Material, Material[]> FastenerPalettes = new();
+        List<Material> currentSlots;
         MeshFilter filter;
         MeshRenderer meshRenderer;
         string lastKey;
@@ -58,6 +61,7 @@ namespace DeadlyJenga.CandyArt
                 view && (transform.position - view.transform.position).sqrMagnitude < AuthoredMeshDistance * AuthoredMeshDistance))
             {
                 filter.sharedMesh = authoredNearMesh;
+                ApplyFastenerPalette(true);
                 lastKey = null;
                 lastDetail = 0;
                 return;
@@ -69,8 +73,54 @@ namespace DeadlyJenga.CandyArt
             {
                 mesh = Build(size,profile,detail); mesh.hideFlags = HideFlags.HideAndDontSave; Cache[key] = mesh;
             }
-            filter.sharedMesh = mesh; lastKey = key;lastSize=size;lastBevel=profile.bevel;lastDepth=profile.panelDepth;lastButtons=profile.cornerButtons;lastDetail=detail;
+            filter.sharedMesh = mesh;
+            ApplyFastenerPalette(false);
+            lastKey = key;lastSize=size;lastBevel=profile.bevel;lastDepth=profile.panelDepth;lastButtons=profile.cornerButtons;lastDetail=detail;
         }
+        void ApplyFastenerPalette(bool authored)
+        {
+            if (!tintAuthoredFasteners || !authoredNearMesh || authoredNearMesh.subMeshCount != 3) return;
+            var renderer = Renderer;
+            var body = renderer.sharedMaterial;
+            if (!body) return;
+            currentSlots ??= new List<Material>(3);
+            renderer.GetSharedMaterials(currentSlots);
+            if (!authored)
+            {
+                if (currentSlots.Count > 1)
+                {
+                    currentSlots.RemoveRange(1, currentSlots.Count - 1);
+                    renderer.SetSharedMaterials(currentSlots);
+                }
+                return;
+            }
+            // Fire and outage own the materials on the authored submeshes while active.
+            if (!body.HasColor("_Color"))
+            {
+                if (currentSlots.Count < 3)
+                {
+                    while (currentSlots.Count < 3) currentSlots.Add(body);
+                    renderer.SetSharedMaterials(currentSlots);
+                }
+                return;
+            }
+            if (!FastenerPalettes.TryGetValue(body, out var palette) || !palette[1] || !palette[2])
+            {
+                Material Tint(string suffix, float fraction, float smoothness)
+                {
+                    var material = new Material(body) { name = body.name + suffix, hideFlags = HideFlags.HideAndDontSave };
+                    var color = body.color;
+                    material.color = new Color(color.r * fraction, color.g * fraction, color.b * fraction, color.a);
+                    if (material.HasFloat("_Smoothness")) material.SetFloat("_Smoothness", smoothness);
+                    return material;
+                }
+                palette = new[] { body, Tint(" candy stud", .72f, .94f), Tint(" recessed seat", .43f, .74f) };
+                FastenerPalettes[body] = palette;
+            }
+            if (currentSlots.Count != 3 || currentSlots[1] != palette[1] || currentSlots[2] != palette[2])
+                renderer.sharedMaterials = palette;
+        }
+
         static Mesh Build(Vector3 size,CandyArtProfile p,int detail)
         {
             var vertices = new List<Vector3>(); var normals = new List<Vector3>();

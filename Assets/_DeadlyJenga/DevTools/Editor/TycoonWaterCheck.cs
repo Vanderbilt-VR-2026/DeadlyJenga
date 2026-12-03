@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
+using DeadlyJenga.CandyAudio;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -140,6 +141,43 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
+        // Keep the solo fixture listener in place while observing dispatch from all four landmarks.
+        // Only the instantiated test bank's hearing radius changes; audio still goes through the pool.
+        sealed class CueProbe : IDisposable
+        {
+            readonly Dictionary<CandyAudioCue, float> ranges = new Dictionary<CandyAudioCue, float>();
+            readonly HashSet<CandySound> heard = new HashSet<CandySound>();
+
+            public CueProbe(CandyAudioEngine engine)
+            {
+                foreach (var id in new[] { CandySound.WaterparkTipBell, CandySound.WaterparkLatch,
+                    CandySound.WaterparkBreach, CandySound.WaterparkCut, CandySound.WaterparkWheelStop })
+                {
+                    if (!engine.TryGetCue(id, out var cue)) throw new InvalidOperationException("Missing cue " + id);
+                    ranges[cue] = cue.maxDistance;
+                }
+                foreach (var cue in ranges.Keys) cue.maxDistance = 1000;
+                CandyAudioEngine.SoundPlayed += Observe;
+            }
+
+            void Observe(CandySound id, AudioClip clip)
+            {
+                if (clip && ranges.Keys.Any(cue => cue.sound == id) && heard.Add(id))
+                    Report("Audio dispatched: " + id + " / " + clip.name);
+            }
+
+            public void Require(CandySound id)
+            {
+                if (!heard.Contains(id)) Fail("Mechanism never dispatched " + id);
+            }
+
+            public void Dispose()
+            {
+                CandyAudioEngine.SoundPlayed -= Observe;
+                foreach (var pair in ranges) pair.Key.maxDistance = pair.Value;
+            }
+        }
+
         static IEnumerator Steps()
         {
             CastleGenerator world = null;
@@ -177,10 +215,55 @@ namespace DeadlyJenga.DevTools.Editor
             Capture(world, "01-River-front", new Vector3(14, 16, -78), new Vector3(0, 4, -48));
             Capture(world, "02-Raft-slide", new Vector3(-82, 26, -36), new Vector3(-46, 12, -10));
             Capture(world, "03-River-rear-pump", new Vector3(18, 22, 70), new Vector3(0, 4, 36));
+            // Structure 05 and Waterpark 04 camera coordinates, converted from Blender Z-up.
+            yield return null;
+            Capture(world, "10-Blender-island", new Vector3(126,120,-169), new Vector3(0,30,-6), 41);
+            yield return null;
+            Capture(world, "11-Blender-front-beach", new Vector3(14,22,-96), new Vector3(0,18,-34), 30);
+            yield return null;
+            Capture(world, "12-Blender-west-slides", new Vector3(-110,48,-40), new Vector3(-38,18,0), 30);
+            yield return null;
+            Capture(world, "13-Blender-rear", new Vector3(6,58,112), new Vector3(2,18,18), 30);
+            yield return null;
+            Capture(world, "14-Blender-river-eye", new Vector3(-45.5f,6.4f,-45), new Vector3(-55,9,-5), 22);
+            yield return null;
+            Capture(world, "15-Blender-boardwalk-eye", new Vector3(-18.5f,8.65f,-31), new Vector3(-33,10.8f,-43), 22);
+
+            yield return null;
+            Capture(world, "16-Summit-arrival", new Vector3(-8.9f,61.65f,-4.2f), new Vector3(0,66.3f,7.25f), 22);
+
+            yield return null;
+            Capture(world, "17-Summit-twin-spires", new Vector3(-8.9f,61.65f,-4.2f), new Vector3(-470,37,-140), 27);
+            yield return null;
+            Capture(world, "18-Boardwalk-sea-arch", new Vector3(-18.5f,8.65f,-31), new Vector3(18,18,-470), 25);
+            yield return null;
+            Capture(world, "19-Palm-keys", new Vector3(30,9,2), new Vector3(390,12,42), 26);
 
             // Idle: nothing releases, nothing spills.
             var rest = bodies.Select(b => b.position).ToArray();
             yield return Wait(8);
+            var audio = CandyAudioEngine.Instance;
+            if (!world.GetComponent<WaterparkSoundscape>() || !audio)
+                throw new InvalidOperationException("Waterpark soundscape did not attach in Game.unity");
+            foreach (var id in new[] { CandySound.WaterparkRiver, CandySound.WaterparkWheel, CandySound.WaterparkBucket,
+                CandySound.WaterparkBreach, CandySound.WaterparkTipBell, CandySound.WaterparkLatch, CandySound.WaterparkWheelStop })
+            {
+                bool loop = id is CandySound.WaterparkRiver or CandySound.WaterparkWheel or CandySound.WaterparkBucket or CandySound.WaterparkBreach;
+                if (!audio.TryGetCue(id, out var cue) || cue.bus != CandyBus.Ambience || cue.loop != loop ||
+                    cue.variants.Length != 1 || !cue.variants[0] || cue.variants[0].channels != 1)
+                    throw new InvalidOperationException("Missing spatial Waterpark ambience cue: " + id);
+                Report($"Audio loaded: {id} ({cue.variants[0].length:F1} s)");
+            }
+            if (!audio.TryGetCue(CandySound.WaterparkMusic, out var music) || music.bus != CandyBus.Music ||
+                music.variants.Length != 1 || !music.variants[0] || music.variants[0].channels != 2 ||
+                music.variants[0].name != "TyphoonRide" || Mathf.Abs(music.variants[0].length - 155.4833f) > .1f ||
+                music.variants[0].loadType != AudioClipLoadType.Streaming)
+                throw new InvalidOperationException("Waterpark full stereo score is missing or incorrectly imported");
+            var sources = audio.GetComponentsInChildren<AudioSource>();
+            if (sources.Count(s => s.clip == music.variants[0] && s.isPlaying && s.loop && s.spatialBlend == 0) != 1 ||
+                audio.TryGetCue(CandySound.Music, out var generic) && sources.Any(s => s.isPlaying && generic.variants.Contains(s.clip)))
+                throw new InvalidOperationException("Waterpark must play one Typhoon Ride loop as its match music");
+            Report("Waterpark match is playing the full 155-second stereo Typhoon Ride score.");
             float drift = 0;
             for (int i = 0; i < bodies.Length; i++)
             {
@@ -189,6 +272,11 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if (water.ActiveSpills != 0) throw new InvalidOperationException("Spill appeared while idle");
             Report($"Idle 8 s: all {bodies.Length} pieces pinned, peak drift {drift:F4} m, no spills.");
+
+            using var probe = new CueProbe(audio);
+            yield return Wait(17);
+            probe.Require(CandySound.WaterparkTipBell);
+            probe.Require(CandySound.WaterparkLatch);
 
             // 1. Knock a front river panel out. Both cut ends keep flowing from the pump and spill.
             Knock(world, bodies[front], -world.transform.forward * 9 + Vector3.up * 3);
@@ -200,6 +288,8 @@ namespace DeadlyJenga.DevTools.Editor
             if (!water.IsFed(left) || !water.IsFed(right) || water.ActiveSpills < 2)
                 Fail("River cut did not spill from both ends");
             yield return Wait(1.5f);
+            probe.Require(CandySound.WaterparkBreach);
+            probe.Require(CandySound.WaterparkCut);
             Capture(world, "04-River-cut-spilling", new Vector3(16, 12, -72), new Vector3(0, 3, -49));
 
             // 2. Break the green slide mid-run: everything after the cut dries, the panel before spills.
@@ -237,6 +327,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return WaitFor(bodies[stand_], () => !water.IsIntact(stand_), 6, "wheel never left its stand");
             yield return Wait(4);
             Report($"Wheel cut: speed={wheel.Speed:F2}; inlet running={wheel.InletRunning}");
+            probe.Require(CandySound.WaterparkWheelStop);
             if (wheel.Speed > .5f || wheel.InletRunning) Fail("Wheel kept running without supply");
 
             // 5. Knock the summit bucket deck: it finishes any dump in progress, then hangs empty.
@@ -306,7 +397,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (touching.Count == 0) Report("    no overlapping colliders");
         }
 
-        static void Capture(CastleGenerator world, string name, Vector3 from, Vector3 at)
+        static void Capture(CastleGenerator world, string name, Vector3 from, Vector3 at, float blenderLens = 0)
         {
             var source = Services.Session?.ActiveCamera ?? Camera.main;
             var rig = new GameObject("Tycoon water camera");
@@ -317,10 +408,12 @@ namespace DeadlyJenga.DevTools.Editor
             camera.clearFlags = CameraClearFlags.Skybox;
             camera.nearClipPlane = .07f;
             camera.farClipPlane = 1600f;
-            camera.fieldOfView = 49;
+            int width = blenderLens > 0 ? 1200 : 1600;
+            int height = blenderLens > 0 ? 800 : 900;
+            camera.fieldOfView = blenderLens > 0 ? 2 * Mathf.Atan(12 / blenderLens) * Mathf.Rad2Deg : 49;
             camera.cullingMask &= ~(1 << LayerMask.NameToLayer("UI"));
-            var target = RenderTexture.GetTemporary(1600, 900, 24, RenderTextureFormat.Default, RenderTextureReadWrite.Default, 4);
-            var pixels = new Texture2D(1600, 900, TextureFormat.RGB24, false);
+            var target = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.Default, RenderTextureReadWrite.Default, 4);
+            var pixels = new Texture2D(width, height, TextureFormat.RGB24, false);
             var previous = RenderTexture.active;
             try
             {
@@ -329,7 +422,7 @@ namespace DeadlyJenga.DevTools.Editor
                 camera.transform.LookAt(world.transform.TransformPoint(at));
                 camera.Render();
                 RenderTexture.active = target;
-                pixels.ReadPixels(new Rect(0, 0, 1600, 900), 0, 0);
+                pixels.ReadPixels(new Rect(0, 0, width, height), 0, 0);
                 pixels.Apply();
                 File.WriteAllBytes(Path.Combine(Output, name + ".png"), pixels.EncodeToPNG());
                 Report("Captured " + name);

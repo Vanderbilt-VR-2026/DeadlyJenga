@@ -9,7 +9,7 @@ namespace DeadlyJenga.Core
     {
         static readonly string[] ids =
         {
-            "mode-castle-catwalks", "castle-catwalks", "castle",
+            "castle",
             "block-spires", "tidal-circuit", "fossil-basin",
             "mode-tycoon", "mode-walled-castle", "mode-twin-caldera",
             "mode-gingerbread-kingdom", "mode-shrine-city",
