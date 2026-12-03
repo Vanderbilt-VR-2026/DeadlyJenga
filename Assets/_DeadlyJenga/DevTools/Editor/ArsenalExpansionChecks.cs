@@ -747,6 +747,19 @@ namespace DeadlyJenga.DevTools.Editor
                 var model=player.transform.Find("Visual - "+kind);
                 Check(model,"Live avatar displays "+kind);
                 var gathering=model.localPosition;
+                if (kind == EquipmentKind.CompactSidearm)
+                {
+                    var rig = player.GetComponent<CandyPlayerAvatar>().Rig;
+                    var previous = rig.BaseAppearanceColor;
+                    try
+                    {
+                        rig.SetTint(new Color(.16f,.63f,.92f));
+                        yield return null;
+                        yield return null;
+                        CheckPalette(player, kind, "SidearmGlossLight");
+                    }
+                    finally { rig.SetTint(previous); }
+                }
                 yield return new WaitForSeconds(.42f);
                 var drawn=model.localPosition;
                 Check(Vector3.Distance(drawn,gathering)>.025f,"Pickup settles into the hand: "+kind);

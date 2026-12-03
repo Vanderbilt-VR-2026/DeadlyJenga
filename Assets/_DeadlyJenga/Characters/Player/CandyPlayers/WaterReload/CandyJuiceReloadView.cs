@@ -50,7 +50,7 @@ namespace DeadlyJenga.CandyPlayers
         public float VisibleFill => shownFill;
         static Material[] materials;
         Renderer[] surfaces;
-        readonly MaterialPropertyBlock paint = new MaterialPropertyBlock();
+        MaterialPropertyBlock paint;
         int forwardWave, backWave;
         Vector3 lastPosition;
         float previousSpeed, wave, waveSpeed;
@@ -121,6 +121,7 @@ namespace DeadlyJenga.CandyPlayers
             var output = AnimationPlayableOutput.Create(graph, "Bottle and stopper", animator);
             output.SetSourcePlayable(motion);
             graph.Play();
+            paint = new MaterialPropertyBlock();
             SetupSurfaces();
             SetColors(shellColor, juiceColor);
             ShowIdle(initialFill);
