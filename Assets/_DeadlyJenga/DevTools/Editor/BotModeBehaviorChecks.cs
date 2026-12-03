@@ -313,6 +313,7 @@ namespace DeadlyJenga.DevTools.Editor
             if(request.mysteryInteractions)rules.mystery.attackGraceSeconds=0;
             MatchSetup.FromLobby=true;MatchSetup.BotTarget=request.bots+1;MatchSetup.StartLocalSession=false;
             session.Modes.Configure(rules);session.SurvivorBots.AutoFill=false;session.SurvivorBots.Clear();
+            if(request.fireReplayBlock!=0)UnityEngine.Random.InitState(20261203);
             for(int i=0;i<request.bots;i++)if(!session.SurvivorBots.SpawnOne())throw new Exception("Bot spawn failed");
             foreach(var bot in session.Bots().Bots){SocialBots.Attach(bot.gameObject);bot.diagnostics=true;}
             if(mode==GameModeKind.MurderMystery)
@@ -351,6 +352,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 fireActor=null;fireSource=null;fireIndex=-1;fireCommand=fireEscaped=fireRecovered=firePushed=false;
                 fireClearSince=-1;lastFireDamageAt=-1;nextFireSample=0;fireExitProbe=0;
+                fireExposureBand=-1;lastFireRouteDiagnostic=null;
                 fireStillSince=-1;worstFireLoss=0;
                 if(!session.Modes.Rules.deathEnabled)throw new InvalidOperationException("Fire trial requires ordinary death rules.");
                 fireWitness=null;fireWitnessSupport=null;fireWitnessBody=null;fireWitnessUnconfirmedSince=-1;
@@ -427,7 +429,9 @@ namespace DeadlyJenga.DevTools.Editor
         }
         static FireHazard fireSource;
         static int fireIndex;
-        static Vector3 fireStart;
+        static Vector3 fireStart,firePinnedFeet;
+        static int fireExposureBand;
+        static string lastFireRouteDiagnostic;
         static bool fireCommand,fireEscaped,fireRecovered,firePushed;
         static float fireClearSince,lastFireDamageAt,nextFireSample;
         static int fireExitProbe;
@@ -475,6 +479,22 @@ namespace DeadlyJenga.DevTools.Editor
             if(fireActor && who==fireActor.gameObject && force.sqrMagnitude>0 && !fireEscaped)firePushed=true;
         }
 
+        static void SampleFireRoute()
+        {
+            var point=fireActor.transform.position;
+            float exposure=BotHazardRisk.Cost(point);
+            int band=exposure>=1 ? 1 : 0;
+            string route=fireActor.LastRouteChange;
+            bool newRefuge=route!=lastFireRouteDiagnostic && route!=null && route.StartsWith("Fire refuge",StringComparison.Ordinal);
+            if(newRefuge || (fireActor.Motor.Grounded && band!=fireExposureBand))
+            {
+                fireExposureBand=band;
+                if(newRefuge)lastFireRouteDiagnostic=route;
+                File.AppendAllText(Report,$"FIRE exposure t={Time.time-began:F3} feet={point:F3} risk={exposure:F3} hp={fireActor.Motor.Health:F2} grounded={fireActor.Motor.Grounded} \n"+
+                    (newRefuge ? route+"\n" : ""));
+            }
+        }
+
         static void ObserveFire()
         {
             if(Time.time-began<3 || Time.time<nextFireSample)return;
@@ -492,8 +512,10 @@ namespace DeadlyJenga.DevTools.Editor
                     if(pinned>=blocks.Count || !blocks[pinned] || !CastleBotNavigation.Ground(expected+Vector3.up*.35f,.7f,out var floor) ||
                         (Climbables.TryGet(floor.collider,out var support)?support.Body:floor.rigidbody)!=blocks[pinned] || !CastleBotNavigation.Room(fireActor.Motor,floor.point+Vector3.up*.04f))
                         throw new InvalidOperationException("The historical fire support or capsule clearance changed at "+expected);
-                    fireActor.Motor.Place(floor.point+Vector3.up*.04f,Quaternion.identity);
-                    File.AppendAllText(Report,$"PINNED FIRE actor={fireActor.GetComponent<IModeActor>().ActorId} block={pinned} placed={floor.point:F3}. Ordinary ignition and movement follow.\n");
+                    firePinnedFeet=floor.point;
+                    fireActor.Motor.Place(firePinnedFeet+Vector3.up*.04f,Quaternion.identity);
+                    fireActor.Motor.InputSuspended=true;
+                    File.AppendAllText(Report,$"PINNED FIRE actor={fireActor.GetComponent<IModeActor>().ActorId} seed=20261203 block={pinned} placed={firePinnedFeet:F3}. Input waits for the motor to confirm the original support.\n");
                     return;
                 }
                 foreach(var bot in session.Bots().Bots)
@@ -505,6 +527,12 @@ namespace DeadlyJenga.DevTools.Editor
                         if(blocks[i]==body){fireIndex=i;break;}
                     if(fireIndex<0)continue;
                     fireActor=bot;fireStart=bot.transform.position;
+                    if(pinned!=0)
+                    {
+                        float drift=Vector3.ProjectOnPlane(fireStart-firePinnedFeet,Vector3.up).magnitude;
+                        if(drift>.12f)throw new InvalidOperationException($"Pinned ignition drifted {drift:F3}m before the support resolved.");
+                        bot.Motor.InputSuspended=false;
+                    }
                     var prefab=DemoDisasters.Prefabs.First(p=>p && p.GetComponent<FireHazard>());
                     fireSource=UnityEngine.Object.Instantiate(prefab).GetComponent<FireHazard>();
                     // This is the normal ignition entry point used by the flying dragon on impact.
@@ -518,6 +546,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if(!fireActor || !fireActor.Motor.Alive || fireActor.Respawns!=0)
                 throw new InvalidOperationException("Original actor died during the spreading fire.");
+            if(request.fireReplayBlock!=0)SampleFireRoute();
             if(fireEscaped)
             {
                 var position=fireActor.transform.position;
