@@ -276,12 +276,15 @@ namespace DeadlyJenga.CastlePrototype
             if (replica) ResetBlockWaterContact();
             if (magneticMap && magneticMap.Structure) { magneticMap.Structure.SetReplica(replica); return; }
             if (PhysicsGroups) PhysicsGroups.SetReplica(replica);
-            foreach (var body in Bodies)
+            bool shrineCity = settings.layoutPreset == ShrineCityLayout.Preset;
+            for (int index = 0; index < Bodies.Count; index++)
             {
+                var body = Bodies[index];
                 if (!body) continue;
-                if (replica) body.collisionDetectionMode = CollisionDetectionMode.Discrete;
-                body.isKinematic = replica;
-                if (!replica && blockPrefab) body.collisionDetectionMode = blockPrefab.GetComponent<Rigidbody>().collisionDetectionMode;
+                bool kinematic = replica || (shrineCity && ShrineCityLayout.IsFixed(index));
+                if (kinematic) body.collisionDetectionMode = CollisionDetectionMode.Discrete;
+                body.isKinematic = kinematic;
+                if (!kinematic && blockPrefab) body.collisionDetectionMode = blockPrefab.GetComponent<Rigidbody>().collisionDetectionMode;
                 body.interpolation = replica ? RigidbodyInterpolation.None : RigidbodyInterpolation.Interpolate;
             }
             if (Debris) Debris.SetReplica(replica);

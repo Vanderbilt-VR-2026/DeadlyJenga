@@ -46,6 +46,7 @@ namespace DeadlyJenga.CastlePrototype
         }
 
         public static int BodyCount => Load().bodies.Length;
+        internal static bool IsFixed(int index) => Load().bodies[index].@fixed;
         // Multiplies every joint's load-based break limit (see ShrineCityJoints). A single scaled copy of the Blender
         // limits could not both stand and break under the match earthquake, so limits now come from Unity's own loads.
         public const float DefaultJointScale = 1;
