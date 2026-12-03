@@ -491,7 +491,8 @@ namespace DeadlyJenga.CastleBots
                     var exit=exitIndex<possibleRefuges.Length
                         ? exitIndex<refugeCount ? possibleRefuges[exitIndex] : default
                         : RaisedFireSupport(localFireRise.Point,exitIndex-possibleRefuges.Length,1.5f,allowLevel:true);
-                    if (FireAscentConnects(feet,exposure,localFireRise,exit,localFireRiseSpeed))
+                    if (exit.surface && !BotHazardRisk.InBlockFire(exit.Point,Motor.StandingHeight) &&
+                        FireAscentConnects(feet,exposure,localFireRise,exit,localFireRiseSpeed))
                     {
                         TakeFireEscapeStep(feet,localFireRise,exposure+.4f,localFireRiseSpeed);
                         refuge=exit;
@@ -521,7 +522,9 @@ namespace DeadlyJenga.CastleBots
                 localFireRise=CastleBotLanding.FromHit(top,route);
                 localFireRiseSpeed=speed;
                 localFireExitProbe=0;
-                if (risk<exposure-.15f)
+                // A smaller contact cost can still leave this tread burning. In that case,
+                // keep it as an intermediate only and require a physically checked clear exit.
+                if (risk<exposure-.15f && !BotHazardRisk.InBlockFire(top.point,Motor.StandingHeight))
                 {
                     AdoptDisasterLanding(localFireRise,speed);
                     Intent="Taking a checked nearby raised refuge";
