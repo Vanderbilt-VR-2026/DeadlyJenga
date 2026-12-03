@@ -35,6 +35,21 @@ namespace DeadlyJenga.DevTools.Editor
                 var panel=(RectTransform)card.transform.GetChild(0);
                 Log($"Panel {name} viewport {view.WorldToViewportPoint(panel.position):F4} local {panel.localPosition:F3} scale {panel.lossyScale:F6} alpha {card.GetComponent<CanvasGroup>().alpha} active {card.gameObject.activeInHierarchy} mask {view.cullingMask}");
             }
+            if(card)
+            {
+                // A second view magnifies the actual live widgets for reading in the review clip.
+                // The player camera capture below retains the original XR size and transform.
+                var go=new GameObject("Tour detail copy",typeof(RectTransform),typeof(Canvas));
+                var detail=go.GetComponent<Canvas>();
+                var rect=(RectTransform)UnityEngine.Object.Instantiate(card.transform.GetChild(0),go.transform,false);
+                rect.anchorMin=rect.anchorMax=new Vector2(.5f,.5f);
+                rect.anchoredPosition=Vector2.zero;
+                rect.localScale=Vector3.one*1.75f;
+                Capture(view.transform.position,view.transform.position+view.transform.forward,view.fieldOfView,
+                    "xr-detail-"+name+".png",1920,1080,detail);
+                go.SetActive(false);
+                UnityEngine.Object.Destroy(go);
+            }
             var rt=RenderTexture.GetTemporary(1920,1080,24);
             var oldTarget=view.targetTexture;
             var oldActive=RenderTexture.active;
@@ -42,6 +57,7 @@ namespace DeadlyJenga.DevTools.Editor
             try
             {
                 view.targetTexture=rt;
+                Canvas.ForceUpdateCanvases();
                 view.Render();
                 RenderTexture.active=rt;
                 tex.ReadPixels(new Rect(0,0,rt.width,rt.height),0,0);
@@ -85,7 +101,8 @@ namespace DeadlyJenga.DevTools.Editor
                     for(int phase=0;phase<3;phase++)
                     {
                         yield return Wait(.35f);
-                        Frame($"{page+1:D2}-{phase}");
+                                                Frame($"{page+1:D2}-{phase}");
+                        if(phase==1) ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(Output,$"xr-game-{page+1:D2}.png"));
                     }
                     yield return null;
                     SimRig.rightTrigger=true;
