@@ -60,6 +60,11 @@ namespace DeadlyJenga.CandyAudio
             if(!bank)return;
             foreach(var cue in bank.cues??System.Array.Empty<CandyAudioCue>())if(cue!=null)cues[cue.sound]=cue;
             CandyAudioDefaults.AddMissing(cues);
+            WarmDeathCue(CandySound.NearbyDeath);
+            WarmDeathCue(CandySound.IslandDeath);
+            WarmDeathCue(CandySound.DrowningDeath);
+            WarmDeathCue(CandySound.PlayerKilled);
+            WarmDeathCue(CandySound.KillConfirm);
             for(int i=0;i<bank.oneShotVoices+bank.loopVoices;i++)
             {
                 var go=new GameObject("Pooled candy voice "+i);go.transform.SetParent(transform,false);
@@ -72,6 +77,13 @@ namespace DeadlyJenga.CandyAudio
             duckUntil=0;backgroundGain=1;
         }
         public bool TryGetCue(CandySound sound,out CandyAudioCue cue)=>cues.TryGetValue(sound,out cue);
+        void WarmDeathCue(CandySound sound)
+        {
+            if (!FindCue(sound, out var cue)) return;
+            foreach (var clip in cue.variants)
+                if (clip && clip.loadInBackground && clip.loadState == AudioDataLoadState.Unloaded)
+                    clip.LoadAudioData();
+        }
         bool FindCue(CandySound sound,out CandyAudioCue cue)=>cues.TryGetValue(sound,out cue)&&cue.enabled&&cue.variants!=null&&cue.variants.Length>0;
         AudioClip Pick(CandyAudioCue cue)
         {
