@@ -259,6 +259,56 @@ namespace DeadlyJenga.DevTools.Editor
             return spec.range>0 && spec.damage>0 && !spec.power && !spec.melee;
         }
 
+        sealed class ReplacementObservation
+        {
+            readonly Func<MatchModeRuntime,GameObject,int,bool> canTake;
+            readonly Func<Vector3,Vector3,bool> clearPath;
+            readonly HashSet<(string actor,int pickup)> near=new(), actionable=new();
+            float nextSample;
+            public int NearCount=>near.Count;
+            public int ActionableCount=>actionable.Count;
+
+            public ReplacementObservation()
+            {
+                // Query the same read-only predicates used by the authority, without requesting a pickup.
+                const BindingFlags instance=BindingFlags.Instance|BindingFlags.NonPublic;
+                const BindingFlags statics=BindingFlags.Static|BindingFlags.NonPublic;
+                canTake=(Func<MatchModeRuntime,GameObject,int,bool>)typeof(MatchModeRuntime)
+                    .GetMethod("CanBotTake",instance).CreateDelegate(typeof(Func<MatchModeRuntime,GameObject,int,bool>));
+                clearPath=(Func<Vector3,Vector3,bool>)typeof(MatchModeRuntime)
+                    .GetMethod("PickupPathClear",statics).CreateDelegate(typeof(Func<Vector3,Vector3,bool>));
+            }
+
+            public void Sample(MatchModeRuntime runtime,MatchFrame frame,Dictionary<string,NativeWeaponUse> users,StreamWriter trace)
+            {
+                if(frame.elapsed<nextSample)return;
+                nextSample=frame.elapsed+.15f;
+                foreach(var state in frame.equipment)
+                {
+                    if(state.builtIn || !users.TryGetValue(state.actor,out var use) || use.lastShot?.kind!=state.kind)continue;
+                    var actor=runtime.FindActor(state.actor);
+                    if(actor==null || !actor.Alive)continue;
+                    var brain=actor.gameObject.GetComponent<CastleBotBrain>();
+                    var feet=actor.transform.position;
+                    foreach(var pickup in frame.pickups)
+                    {
+                        if(pickup.kind==state.kind || !IsRangedWeapon(pickup.kind))continue;
+                        float distance=Vector3.Distance(feet,pickup.position);
+                        if(distance>4)continue;
+                        var pair=(state.actor,pickup.id);
+                        near.Add(pair);
+                        bool eligible=canTake(runtime,actor.gameObject,pickup.id);
+                        bool lane=distance<1.65f && clearPath(actor.ViewPose.position,pickup.position);
+                        bool roomToDrop=frame.pickups.Length<128;
+                        if(eligible && lane && roomToDrop)actionable.Add(pair);
+                        var point=pickup.position;
+                        trace.WriteLine(FormattableString.Invariant(
+                            $"{frame.elapsed:F3},{state.actor},{use.lastShot.id},{state.kind},{state.rounds},{pickup.id},{pickup.kind},{pickup.station},{pickup.availableIn:F3},{distance:F3},{feet.x:F3},{feet.y:F3},{feet.z:F3},{point.x:F3},{point.y:F3},{point.z:F3},{eligible},{lane},{roomToDrop},{brain?.CurrentAction},{brain?.ObjectiveId.Replace(',', '|')}"));
+                    }
+                }
+            }
+        }
+
         static IEnumerator VerifyNaturalWeaponSwap(HomeSession home)
         {
             int mode=Array.IndexOf(home.QuickPlayModes,"Last Team Standing");
@@ -299,7 +349,10 @@ namespace DeadlyJenga.DevTools.Editor
             float started=frame.elapsed;
             deadline=Time.realtimeSinceStartup+200;
             using var trace=new StreamWriter(ProjectPath.Report("NaturalWeaponSwap.csv"),false);
-            trace.WriteLine("sim,event,actor,team,action,weapon,authoritativeKills");
+            trace.WriteLine("sim,event,actor,team,action,weapon,authoritativeKills,x,y,z");
+            using var opportunities=new StreamWriter(ProjectPath.Report("NaturalWeaponOpportunities.csv"),false);
+            opportunities.WriteLine("sim,actor,priorShot,held,rounds,pickupId,replacement,station,availableIn,distance,feetX,feetY,feetZ,pickupX,pickupY,pickupZ,authorityCanTake,clearLaneInReach,roomToDrop,action,objective");
+            var observation=new ReplacementObservation();
             while(Time.realtimeSinceStartup<deadline && match)
             {
                 frame=runtime.Frame;
@@ -317,7 +370,7 @@ namespace DeadlyJenga.DevTools.Editor
                     if(item.action is not (EquipmentAction.Shot or EquipmentAction.Pickup or EquipmentAction.Swap or EquipmentAction.Drop))continue;
                     var actor=Array.Find(frame.players,row=>row.id==item.actor && row.bot);
                     if(actor==null)continue;
-                    trace.WriteLine(FormattableString.Invariant($"{frame.elapsed:F3},{item.id},{item.actor},{actor.team},{item.action},{item.kind},{actor.kills}"));
+                    trace.WriteLine(FormattableString.Invariant($"{frame.elapsed:F3},{item.id},{item.actor},{actor.team},{item.action},{item.kind},{actor.kills},{item.position.x:F3},{item.position.y:F3},{item.position.z:F3}"));
                     if(!users.TryGetValue(item.actor,out var use))users[item.actor]=use=new NativeWeaponUse();
                     switch(item.action)
                     {
@@ -344,15 +397,17 @@ namespace DeadlyJenga.DevTools.Editor
                             if(use.swap?.kind==item.kind)
                             {
                                 Require(true,FormattableString.Invariant($"Bot {item.actor} team={actor.team} fired {use.oldShot.kind} event={use.oldShot.id}, physically swapped to {item.kind} event={use.swap.id}, and fired it event={item.id} at sim={frame.elapsed:F3}; authoritative kills={actor.kills}."));
+                                File.AppendAllText(Report,$"Stock replacement actor/pickup pairs: near={observation.NearCount} actionable={observation.ActionableCount}.\n");
                                 yield break;
                             }
                             use.lastShot=item;
                             break;
                     }
                 }
+                observation.Sample(runtime,frame,users,opportunities);
                 yield return null;
             }
-            Require(false,FormattableString.Invariant($"No same-bot ranged shot/swap/shot chain. elapsed={frame.elapsed:F3} phase={frame.phase} guns={distinctGuns} shots={shots} swaps={swaps} armedSwaps={armedSwaps} bots={users.Count}."));
+            Require(false,FormattableString.Invariant($"No same-bot ranged shot/swap/shot chain. elapsed={frame.elapsed:F3} phase={frame.phase} guns={distinctGuns} shots={shots} swaps={swaps} armedSwaps={armedSwaps} bots={users.Count} nearPairs={observation.NearCount} actionablePairs={observation.ActionableCount}."));
         }
 
         sealed class VipPressure
