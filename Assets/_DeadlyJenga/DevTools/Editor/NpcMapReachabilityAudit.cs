@@ -156,6 +156,8 @@ namespace DeadlyJenga.DevTools.Editor
             extendedOrigin: "registered-safe-spawn");
         public static void RunBushidoNearRouteBatch() => Begin(new[] { "mode-shrine-city" }, true,
             extendedOrigin: "registered-safe-spawn", extendedStratum: "near");
+        public static void RunBushidoNearPlayingBatch() => Begin(new[] { "mode-shrine-city" }, true,
+            extendedOrigin: "registered-safe-spawn", extendedStratum: "near", modePolicy: ModeReplay.PlayingRoute);
         public static void RunCrownStudyFailedRoutesBatch() => Begin(new[] { "sparse-crown-study" }, true,
             extendedOrigin: "registered-safe-spawn");
 
@@ -410,6 +412,12 @@ namespace DeadlyJenga.DevTools.Editor
             session.SurvivorBots.AutoFill = false;
             session.SurvivorBots.Clear();
             session.HandBots.Clear();
+            if (modeReplay == ModeReplay.PlayingRoute)
+            {
+                var before = session.Modes.Frame.phase;
+                if (before != RoundPhase.Playing) session.Modes.StartRound();
+                Append($"PLAYING ROUTE {selected.id} phase before round request={before}; after={session.Modes.Frame.phase}.");
+            }
             bounds = world.PlayableBounds;
             if (!float.IsFinite(bounds.size.sqrMagnitude) || bounds.size.x <= 0 || bounds.size.y <= 0 || bounds.size.z <= 0)
                 throw new InvalidOperationException("World reported invalid playable bounds.");

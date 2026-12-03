@@ -13,7 +13,7 @@ namespace DeadlyJenga.DevTools.Editor
 {
     public static partial class NpcMapReachabilityAudit
     {
-        enum ModeReplay { None, RouteOnly, Observe, IslandSink }
+        enum ModeReplay { None, RouteOnly, Observe, IslandSink, PlayingRoute }
         static ModeReplay modeReplay;
         static RouteObjectiveFilter modeFilter;
         static bool observedModePreemption;
@@ -99,7 +99,8 @@ namespace DeadlyJenga.DevTools.Editor
                 FinishSinkReplayActor(trial,routeStatus);
                 return;
             }
-            string verdict=modeReplay==ModeReplay.RouteOnly?"route-only-result":
+            string verdict=modeReplay==ModeReplay.PlayingRoute?"ordinary-playing-route-result":
+                modeReplay==ModeReplay.RouteOnly?"route-only-result":
                 observedModePreemption?"mode-preemption-confirmed":"mode-preemption-unresolved";
             WriteModeDecision(trial,verdict,runner?runner.ObjectiveId:"",0,routeStatus);
             if(modeReplay==ModeReplay.Observe && !observedModePreemption)
@@ -568,6 +569,8 @@ namespace DeadlyJenga.DevTools.Editor
                     runner.Motor.InputSuspended = false;
                     if (movingActorCases) BeginMovingObjective(goal.pose, trial.seconds + 1);
                     else runner.SetJourneyDestination(goalFeet, trial.seconds + 1);
+                    if (modeReplay == ModeReplay.PlayingRoute)
+                        WriteModeDecision(trial, "released", runner.ObjectiveId, 0, "");
                     routeStartedMoving = true;
                     actorStarted = EditorApplication.timeSinceStartup;
                     routeStarted = nextActorTrace = Time.time;
@@ -581,6 +584,11 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 else if (wallElapsed >= 4 || Time.time - routeStarted >= 2)
                     RecordActorTrial("unresolved", "Bot did not settle on the independently sampled starting support.");
+                return;
+            }
+            if (modeReplay == ModeReplay.PlayingRoute && actorSession.Modes.Frame.phase != RoundPhase.Playing)
+            {
+                RecordActorTrial("unresolved", "The live round left Playing during the requested route.");
                 return;
             }
             float distance = Vector3.Distance(runner.transform.position, goalFeet);
