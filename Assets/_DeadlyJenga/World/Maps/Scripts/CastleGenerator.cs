@@ -72,13 +72,13 @@ namespace DeadlyJenga.CastlePrototype
             foreach (var body in Bodies)
             {
                 if (!body) continue;
-                bool wet = dryDamping.ContainsKey(body);
+                bool wet = dryDamping.Count != 0 && dryDamping.ContainsKey(body);
+                if (!wet && body.IsSleeping()) continue;
                 if (!body.gameObject.activeInHierarchy || body.isKinematic)
                 {
                     if (wet) RestoreDryDamping(body);
                     continue;
                 }
-                if (!wet && body.IsSleeping()) continue;
 
                 if (!TryBlockWaterBounds(body, wet, out var bounds))
                 {
