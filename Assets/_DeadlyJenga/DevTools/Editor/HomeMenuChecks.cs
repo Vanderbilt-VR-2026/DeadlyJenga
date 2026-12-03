@@ -333,8 +333,22 @@ namespace DeadlyJenga.DevTools.Editor
             using var trace = new StreamWriter(ProjectPath.Report("LanternRimApproach.csv"));
             using var links = new StreamWriter(ProjectPath.Report("LanternRimLinks.csv"));
             trace.WriteLine("sim,actor,x,y,z,grounded,support,sinking,climbing,goal,traverse");
-            links.WriteLine("sim,actor,index,x,y,z,floor,water,support,safeLanding,link,route");
+            links.WriteLine("sim,actor,index,x,y,z,floor,water,support,normalY,island,hasRoom,safeLanding,link,route");
+            const string modeKey = "DeadlyJenga.PreferredControlMode";
+            bool hadControlMode = PlayerPrefs.HasKey(modeKey);
+            int savedControlMode = PlayerPrefs.GetInt(modeKey);
+            var savedSettings = InputSystem.settings;
+            var savedFlags = savedSettings.hideFlags;
+            var testSettings = Object.Instantiate(savedSettings);
+            testSettings.hideFlags = HideFlags.HideAndDontSave;
+            testSettings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            testSettings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+            savedSettings.hideFlags |= HideFlags.DontUnloadUnusedAsset;
+            InputSystem.settings = testSettings;
+            PlayerPrefs.SetInt(modeKey, 4);
             var pad = InputSystem.AddDevice<Gamepad>();
+            match.SendMessage("OnApplicationFocus", true);
+            match.SetMenu(false);
             float nextPlayerSample = 0, nextNpcProbe = 0, closest = float.PositiveInfinity, walk = 0;
             float nextJump = 1.8f, holdJumpUntil = 0;
             bool triedRoof = false, sawFloorAttempt = false, witnessedRoof = false, sentInput = false;
@@ -377,7 +391,9 @@ namespace DeadlyJenga.DevTools.Editor
                         if (frame.elapsed >= nextPlayerSample)
                         {
                             nextPlayerSample = frame.elapsed + .25f;
-                            WriteLanternApproach(trace, frame.elapsed, motor, "opening-roof", motor.ActionStatus);
+                            string activity = FormattableString.Invariant(
+                                $"{motor.ActionStatus} menu={match.MenuOpen} paused={motor.InputSuspended} focus={motor.HasInputFocus} pad={pad.leftStick.ReadValue():F2}");
+                            WriteLanternApproach(trace, frame.elapsed, motor, "opening-roof", activity);
                             if ((frame.elapsed < .8f || !motor.Grounded) && Services.World is { } world)
                                 WriteLanternLinks(links, frame.elapsed, motor, feet, feet + objective.normalized * 6, world);
                         }
@@ -406,7 +422,15 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return null;
                 }
             }
-            finally { InputSystem.RemoveDevice(pad); }
+            finally
+            {
+                InputSystem.RemoveDevice(pad);
+                InputSystem.settings = savedSettings;
+                savedSettings.hideFlags = savedFlags;
+                Object.Destroy(testSettings);
+                if (hadControlMode) PlayerPrefs.SetInt(modeKey, savedControlMode);
+                else PlayerPrefs.DeleteKey(modeKey);
+            }
             Require(triedRoof && walk > 1, FormattableString.Invariant(
                 $"Actual pad input moved the normal player {walk:F2}m from spawn. Minimum rooftop horizontal gap {closest:F2}m; reached roof={witnessedRoof}"));
             Require(sawFloorAttempt, "The ordinary cycle presented a low perch and a real NPC attempted to approach it");
@@ -423,7 +447,8 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void WriteLanternLinks(StreamWriter report, float elapsed, CastleSurvivor motor, Vector3 from, Vector3 target, IWorldQuery world)
         {
-            const int solids = (1 << Layers.Block) | (1 << Layers.Surface) | 1;
+            int solids = CastleBotNavigation.QueryMask;
+            var rules = ModeActorRuleView.Read(MatchRuntime.Current, motor.gameObject);
             Vector3 previous = from;
             int slices = Mathf.Clamp(Mathf.CeilToInt(Vector3.Distance(from, target) / .65f), 1, 24);
             for (int i = 0; i <= slices; i++)
@@ -432,10 +457,11 @@ namespace DeadlyJenga.DevTools.Editor
                 bool hit = Physics.Raycast(at + Vector3.up * 1.2f, Vector3.down, out var ground, 3, solids, QueryTriggerInteraction.Ignore);
                 if (hit) at = ground.point;
                 var route = CastleBotRoute.Walk;
+                bool room = hit && CastleBotNavigation.Room(motor, at + Vector3.up * .035f);
                 bool landing = hit && CastleBotNavigation.Landing(motor, at, out _);
                 bool link = i > 0 && landing && CastleBotNavigation.TryLink(motor, previous, at, out route, out _);
                 report.WriteLine(FormattableString.Invariant(
-                    $"{elapsed:F3},{motor.ActorId},{i},{at.x:F3},{at.y:F3},{at.z:F3},{hit},{world.WaterHeight(at):F3},{Csv(hit ? ground.collider.name : "")},{landing},{link},{route}"));
+                    $"{elapsed:F3},{motor.ActorId},{i},{at.x:F3},{at.y:F3},{at.z:F3},{hit},{world.WaterHeight(at):F3},{Csv(hit ? ground.collider.name : "")},{ground.normal.y:F3},{rules?.island},{room},{landing},{link},{route}"));
                 if (landing) previous = at;
             }
         }
