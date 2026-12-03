@@ -158,6 +158,10 @@ namespace DeadlyJenga.DevTools.Editor
             extendedOrigin: "registered-safe-spawn", extendedStratum: "near");
         public static void RunBushidoNearPlayingBatch() => Begin(new[] { "mode-shrine-city" }, true,
             extendedOrigin: "registered-safe-spawn", extendedStratum: "near", modePolicy: ModeReplay.PlayingRoute);
+        public static void RunStormCathedralMiddlePlayingBatch() => Begin(new[] { "mode-survival" }, true,
+            extendedOrigin: "registered-safe-spawn", extendedStratum: "middle", modePolicy: ModeReplay.PlayingRoute);
+        public static void RunTwinCalderaMiddlePlayingBatch() => Begin(new[] { "mode-twin-caldera" }, true,
+            extendedOrigin: "registered-safe-spawn", extendedStratum: "middle", modePolicy: ModeReplay.PlayingRoute);
         public static void RunCrownStudyFailedRoutesBatch() => Begin(new[] { "sparse-crown-study" }, true,
             extendedOrigin: "registered-safe-spawn");
 

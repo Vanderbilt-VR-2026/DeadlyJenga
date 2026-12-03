@@ -216,6 +216,13 @@ namespace DeadlyJenga.DevTools.Editor
                 SharedCastleBlock + "/Compound survivor surface/Walkable box",
                 new Vector3(-19.7293f, 10.8198f, 7.1052f),
                 ("near", new Vector3(-19.7293f, 10.8200f, 7.7552f), 20261202, 1, 9)) },
+            { "mode-survival", new PinnedRoutes("ec1ed58b52164699f835eb0cecf704fbbcc55488",
+                SharedCastleBlock, new Vector3(6.992f, 39.969f, -15.045f),
+                ("middle", new Vector3(7.5000f, 39.9665f, -14.1667f), 20261203, 2, 13.868f)) },
+            { "mode-twin-caldera", new PinnedRoutes("4c675b73c9a7865b8021cbfcda5e3b27bd5183e3",
+                "Mode_twin-caldera(Clone)/Generated Castle Blocks/Spire west landing 5/Survivor contact",
+                new Vector3(18.800f, 17.600f, 14.000f),
+                ("middle", new Vector3(20.1002f, 17.5996f, 14.0004f), 20261203, 2, 9.426f)) },
             { "mode-powerup-test", new PinnedRoutes(ModeCatalogSource,
                 "Mode_powerup-test(Clone)/Collision/Fixed island ground", new Vector3(0,0,-12),
                 ("near",new Vector3(12.75f,0,-18.4167f),20261202,1,11.875f),
@@ -599,7 +606,19 @@ namespace DeadlyJenga.DevTools.Editor
                     if (movingActorCases) BeginMovingObjective(goal.pose, trial.seconds + 1);
                     else runner.SetJourneyDestination(goalFeet, trial.seconds + 1);
                     if (modeReplay == ModeReplay.PlayingRoute)
+                    {
+                        var mode = actorSession.Modes;
+                        string id = runner.Motor.ActorId;
+                        var participant = Array.Find(mode.Frame.players, player => player.id == id);
+                        float moveScale = mode.RulesFor(runner.gameObject).moveScale;
+                        Append(FormattableString.Invariant($"PLAYING PARTICIPANT {selected.id} phase={mode.Frame.phase} role={participant?.role ?? "missing"} alive={participant?.alive} moveScale={moveScale:F3}."));
+                        if (participant == null || !participant.alive || participant.role != "survivor" || moveScale <= 0)
+                        {
+                            RecordActorTrial("unresolved", "The prepared bot was not an eligible active Survivor at release.");
+                            return;
+                        }
                         WriteModeDecision(trial, "released", runner.ObjectiveId, 0, "");
+                    }
                     routeStartedMoving = true;
                     actorStarted = EditorApplication.timeSinceStartup;
                     routeStarted = nextActorTrace = Time.time;
