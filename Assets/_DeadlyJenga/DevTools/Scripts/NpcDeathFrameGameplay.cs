@@ -52,7 +52,24 @@ namespace DeadlyJenga.DevTools
                 yield return null;
             }
             Vector3 solid=motor.StandingBody?bot.transform.position:FindSolidBlock(Services.World,bot.transform.position);
-            var bodyRenderer=actor.Visual.GetComponentInChildren<SkinnedMeshRenderer>();
+            var renderers=new List<Renderer>();
+            Transform sampledRoot=null;
+            void RefreshRenderers()
+            {
+                sampledRoot=actor.Visual;
+                renderers.Clear();
+                if(sampledRoot)sampledRoot.GetComponentsInChildren(true,renderers);
+            }
+            bool AvatarDrawable()
+            {
+                if(actor.Visual!=sampledRoot)RefreshRenderers();
+                if(!sampledRoot || !sampledRoot.gameObject.activeInHierarchy)return false;
+                foreach(var part in renderers)
+                    if(part && (part is MeshRenderer || part is SkinnedMeshRenderer) && part.enabled &&
+                        !part.forceRenderingOff && part.gameObject.activeInHierarchy &&
+                        part.shadowCastingMode!=UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly)return true;
+                return false;
+            }
             float viewAboveFeet=actor.ViewPose.position.y-actor.transform.position.y;
             var island=FindIslandFloor(Services.World,viewAboveFeet);
             Vector3 sand=island.point;
@@ -110,6 +127,7 @@ namespace DeadlyJenga.DevTools
                         if(Time.time>wait)throw new InvalidOperationException("Failed to establish "+label+" at "+motor.transform.position);
                         yield return null;
                     }
+                    RefreshRenderers();
                     var solidBody=condition==2?motor.StandingBody:null;
                     Vector3 impactFeet=default;
                     var initial=FindPlayer(session,actor.ActorId);
@@ -138,8 +156,7 @@ namespace DeadlyJenga.DevTools
                             if(eventFrame<0 && approachingDeath)trace.Start();
                             if(condition==1 && !sandDeathCpu && eventFrame>=0 && Time.frameCount>=eventFrame+6)trace.Stop();
                         }
-                        bool visible=actor.Visual && actor.Visual.gameObject.activeInHierarchy &&
-                            (!bodyRenderer || bodyRenderer.enabled && !bodyRenderer.forceRenderingOff && bodyRenderer.gameObject.activeInHierarchy);
+                        bool visible=AvatarDrawable();
                         rows[index]=new Row{frame=Time.frameCount,wall=(now-previous)*1000,deaths=frame.deaths,
                             respawns=bot.Respawns,tickets=session.Modes.Frame.teams[frame.team].tickets,population=session.SurvivorBots.Count,
                             alive=motor.Alive,dying=frame.dying,sinking=motor.Sinking,visible=visible,
@@ -214,7 +231,12 @@ namespace DeadlyJenga.DevTools
                     File.AppendAllText(report,$"  first-alive-3s {Describe(captured.Where(row=>row.simElapsed<=MatchedStartSeconds && row.alive && !row.dying))}\n"+
                         $"  matched-reference kind={referenceKind} center={referenceText}s {Describe(captured.Where(row=>row.simBefore>=reference-ReferenceHalfWindowSeconds && row.simElapsed<=reference+ReferenceHalfWindowSeconds))}\n"+
                         $"  full-lifecycle {Describe(captured)}\n");
-                    if(!pass)failedCases++;
+                    bool drawnBefore=captured.Any(row=>row.visible && (eventFrame<0 || row.frame<eventFrame));
+                    bool hiddenWhileDead=captured.Any(row=>!row.visible && (row.dying || !row.alive));
+                    bool drawnAfter=captured.Any(row=>row.frame>eventFrame && row.visible && row.alive && !row.dying);
+                    bool visualPass=drawnBefore && (condition==0 || hiddenWhileDead && drawnAfter);
+                    File.AppendAllText(report,$"{(visualPass?"PASS":"FAIL")} {label} drawable avatar before={drawnBefore} hiddenDuringDeath={hiddenWhileDead} returnedDrawable={condition!=0 && drawnAfter}\n");
+                    if(!pass || !visualPass)failedCases++;
                     if(condition==2 && motor.Alive)motor.InputSuspended=oldInputSuspended;
                     motor.Place(solid+Vector3.up*.06f,Quaternion.identity);
                     yield return null;
