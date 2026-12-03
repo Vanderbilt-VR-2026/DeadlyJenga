@@ -234,6 +234,8 @@ namespace DeadlyJenga.DevTools.Editor
         string previewPath;
         Texture2D preview;
         Camera liveCamera;
+        GameplayTheatre.CaptureOceanHorizon liveHorizon;
+        IWorldQuery livePreviewWorld;
         RenderTexture liveImage;
         bool livePreview;
         float liveTime;
@@ -375,6 +377,9 @@ namespace DeadlyJenga.DevTools.Editor
 
         void ReleaseLivePreview()
         {
+            liveHorizon?.Dispose();
+            liveHorizon = null;
+            livePreviewWorld = null;
             if (liveCamera) DestroyImmediate(liveCamera.gameObject);
             if (liveImage) DestroyImmediate(liveImage);
             liveCamera = null;
@@ -401,13 +406,14 @@ namespace DeadlyJenga.DevTools.Editor
             if (EditorApplication.timeSinceStartup >= nextPreview && Services.World != null)
             {
                 nextPreview = EditorApplication.timeSinceStartup + .12;
+                if (liveCamera && !ReferenceEquals(livePreviewWorld, Services.World)) ReleaseLivePreview();
                 if (!liveCamera)
                 {
                     var rig = new GameObject("Theatre live preview") { hideFlags = HideFlags.HideAndDontSave };
                     liveCamera = rig.AddComponent<Camera>();
-                    liveCamera.enabled = false;
-                    liveCamera.farClipPlane = 1600;
-                    liveCamera.GetUniversalAdditionalCameraData().allowXRRendering = false;
+                    GameplayTheatre.ConfigureCaptureCamera(liveCamera, Services.Session?.ActiveCamera);
+                    liveHorizon = new GameplayTheatre.CaptureOceanHorizon(liveCamera);
+                    livePreviewWorld = Services.World;
                 }
                 int w = Mathf.Max(1, Mathf.RoundToInt(640 * Mathf.Min(1, aspect)));
                 int h = Mathf.Max(1, Mathf.RoundToInt(w / aspect));
@@ -416,7 +422,15 @@ namespace DeadlyJenga.DevTools.Editor
                     if (liveImage) DestroyImmediate(liveImage);
                     liveImage = new RenderTexture(w, h, 24) { hideFlags = HideFlags.HideAndDontSave };
                 }
-                Try(() => GameplayTheatre.PreviewCurrentShot(liveCamera, liveImage, shot, liveTime, edit.stageOffset));
+                Try(() =>
+                {
+                    try
+                    {
+                        liveHorizon.Refresh();
+                        GameplayTheatre.PreviewCurrentShot(liveCamera, liveImage, shot, liveTime, edit.stageOffset);
+                    }
+                    finally { liveHorizon.Restore(); }
+                });
             }
             if (liveImage) GUI.DrawTexture(previewRect, liveImage, ScaleMode.ScaleToFit);
         }
@@ -1182,28 +1196,9 @@ namespace DeadlyJenga.DevTools.Editor
             }
             var cameraObject = new GameObject("Gameplay Theatre camera");
             var camera = cameraObject.AddComponent<Camera>();
-            var gameplayCamera = session.ActiveCamera;
-            if (gameplayCamera)
-            {
-                UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(cameraObject, gameplayCamera.gameObject.scene);
-                camera.CopyFrom(gameplayCamera);
-                if (gameplayCamera.TryGetComponent<Skybox>(out var sky) && sky.enabled)
-                    cameraObject.AddComponent<Skybox>().material = sky.material;
-            }
-            camera.enabled = false;
-            camera.targetTexture = null;
-            camera.stereoTargetEye = StereoTargetEyeMask.None;
-            camera.nearClipPlane = .08f;
-            camera.farClipPlane = Mathf.Max(12000, gameplayCamera ? gameplayCamera.farClipPlane : 0);
-            if (!gameplayCamera) camera.clearFlags = CameraClearFlags.Skybox;
-            camera.allowHDR = true;
-            var cameraData = camera.GetUniversalAdditionalCameraData();
-            cameraData.allowXRRendering = false;
-            if (gameplayCamera && gameplayCamera.TryGetComponent<UniversalAdditionalCameraData>(out var gameplayData))
-                cameraData.volumeLayerMask = gameplayData.volumeLayerMask;
-            cameraData.volumeTrigger = camera.transform;
-            cameraData.renderPostProcessing = true;
+            var cameraData = ConfigureCaptureCamera(camera, session.ActiveCamera);
             using var horizon = new CaptureOceanHorizon(camera);
+            horizon.Refresh();
             if (plan.shots.Any(shot => shot.autoFocus)) cameraData.requiresDepthTexture = true;
             var volumeObject = new GameObject("Theatre focus volume");
             var volume = volumeObject.AddComponent<UnityEngine.Rendering.Volume>();
@@ -2089,7 +2084,32 @@ namespace DeadlyJenga.DevTools.Editor
             camera.fieldOfView = shot.fov;
             return direction.magnitude;
         }
-        sealed class CaptureOceanHorizon : IDisposable
+        internal static UniversalAdditionalCameraData ConfigureCaptureCamera(Camera camera, Camera gameplayCamera)
+        {
+            if (gameplayCamera)
+            {
+                UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(camera.gameObject, gameplayCamera.gameObject.scene);
+                camera.CopyFrom(gameplayCamera);
+                if (gameplayCamera.TryGetComponent<Skybox>(out var sky) && sky.enabled)
+                    camera.gameObject.AddComponent<Skybox>().material = sky.material;
+            }
+            camera.enabled = false;
+            camera.targetTexture = null;
+            camera.stereoTargetEye = StereoTargetEyeMask.None;
+            camera.nearClipPlane = .08f;
+            camera.farClipPlane = Mathf.Max(12000, gameplayCamera ? gameplayCamera.farClipPlane : 0);
+            if (!gameplayCamera) camera.clearFlags = CameraClearFlags.Skybox;
+            camera.allowHDR = true;
+            var cameraData = camera.GetUniversalAdditionalCameraData();
+            cameraData.allowXRRendering = false;
+            if (gameplayCamera && gameplayCamera.TryGetComponent<UniversalAdditionalCameraData>(out var gameplayData))
+                cameraData.volumeLayerMask = gameplayData.volumeLayerMask;
+            cameraData.volumeTrigger = camera.transform;
+            cameraData.renderPostProcessing = true;
+            return cameraData;
+        }
+
+        internal sealed class CaptureOceanHorizon : IDisposable
         {
             readonly Camera camera;
             readonly (MeshFilter filter, float worldSize)[] surfaces;
@@ -2102,7 +2122,6 @@ namespace DeadlyJenga.DevTools.Editor
                     .Where(ocean => ocean.profile && ocean.gameObject.scene == camera.gameObject.scene)
                     .Select(ocean => (ocean.GetComponent<MeshFilter>(), Mathf.Max(100, ocean.profile.oceanSize)))
                     .ToArray();
-                Refresh();
             }
 
             public void Refresh()
@@ -2113,6 +2132,11 @@ namespace DeadlyJenga.DevTools.Editor
                     if (expandedMeshes.TryGetValue(filter, out var existing))
                     {
                         if (filter.sharedMesh == existing.expanded) continue;
+                        if (filter.sharedMesh == existing.source)
+                        {
+                            filter.sharedMesh = existing.expanded;
+                            continue;
+                        }
                         Object.Destroy(existing.expanded);
                     }
                     var source = filter.sharedMesh;
@@ -2135,13 +2159,22 @@ namespace DeadlyJenga.DevTools.Editor
                 }
             }
 
-            public void Dispose()
+            public void Restore()
             {
                 foreach (var (filter, meshes) in expandedMeshes)
-                {
                     if (filter && filter.sharedMesh == meshes.expanded) filter.sharedMesh = meshes.source;
-                    Object.Destroy(meshes.expanded);
+            }
+
+            public void Dispose()
+            {
+                Restore();
+                foreach (var meshes in expandedMeshes.Values)
+                {
+                    if (!meshes.expanded) continue;
+                    if (Application.isPlaying) Object.Destroy(meshes.expanded);
+                    else Object.DestroyImmediate(meshes.expanded);
                 }
+                expandedMeshes.Clear();
             }
         }
 
