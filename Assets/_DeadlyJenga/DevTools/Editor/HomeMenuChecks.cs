@@ -313,7 +313,7 @@ namespace DeadlyJenga.DevTools.Editor
         static IEnumerator ObserveLanternScore(CastlePlaySession match)
         {
             using var log = new StreamWriter(ProjectPath.Report("LanternQuickPlay.csv"));
-            log.WriteLine("sim,actor,alive,feetX,feetY,feetZ,lanternX,lanternY,lanternZ,distance,goal,assignment,routeFailures,carrier,points");
+            log.WriteLine("sim,actor,alive,feetX,feetY,feetZ,lanternX,lanternY,lanternZ,distance,goal,assignment,routeFailures,carrier,points,tripX,tripY,tripZ,waypoints,action,movement,stationary,lastRouteChange");
             var frame = match.Modes.Frame;
             float nextSample = frame.elapsed;
             var observation = new RoundObservation(frame, 90);
@@ -332,7 +332,8 @@ namespace DeadlyJenga.DevTools.Editor
                     var feet = actor.position;
                     var target = light.position;
                     float distance = Vector3.Distance(feet, target);
-                    log.WriteLine(FormattableString.Invariant($"{frame.elapsed:F3},{actor.id},{actor.alive},{feet.x:F3},{feet.y:F3},{feet.z:F3},{target.x:F3},{target.y:F3},{target.z:F3},{distance:F3},{Csv(bot.ObjectiveId)},{bot.ObjectiveAssignment},{bot.RouteFailures},{light.carrier},{actor.lanternPoints:F3}"));
+                    var trip = bot.TripDestination;
+                    log.WriteLine(FormattableString.Invariant($"{frame.elapsed:F3},{actor.id},{actor.alive},{feet.x:F3},{feet.y:F3},{feet.z:F3},{target.x:F3},{target.y:F3},{target.z:F3},{distance:F3},{Csv(bot.ObjectiveId)},{bot.ObjectiveAssignment},{bot.RouteFailures},{light.carrier},{actor.lanternPoints:F3},{trip.x:F3},{trip.y:F3},{trip.z:F3},{bot.RemainingWaypoints},{bot.CurrentAction},{bot.MovementState},{Csv(bot.StationaryReason)},{Csv(bot.LastRouteChange)}"));
                     if (actor.alive && actor.id == light.carrier && actor.lanternPoints > 0)
                     {
                         Require(true, FormattableString.Invariant($"Ordinary bot {actor.id} holds the lantern with {actor.lanternPoints:F3} authoritative points at {frame.elapsed:F3}s"));

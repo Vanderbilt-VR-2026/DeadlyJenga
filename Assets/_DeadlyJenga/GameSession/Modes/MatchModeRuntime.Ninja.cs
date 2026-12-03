@@ -7,6 +7,7 @@ namespace DeadlyJenga.Modes
     public sealed partial class MatchModeRuntime
     {
         readonly List<Vector3> lanternPerches = new List<Vector3>();
+        readonly List<Vector3> lanternOpeningOrigins = new List<Vector3>(8);
         readonly RaycastHit[] lanternHits = new RaycastHit[8];
         System.Random lanternRandom = new System.Random(4271);
         bool lanternOpening = true;
@@ -23,7 +24,13 @@ namespace DeadlyJenga.Modes
             if (simulation.Phase != RoundPhase.Playing && simulation.Phase != RoundPhase.Countdown) { lanternOpening = true; return; }
             var world = Services.World; if (world == null) return;
             simulation.LanternPathClear ??= LanternPathClear;
-            if (simulation.LanternNeedsPerch) { simulation.PerchLantern(LanternPerch(simulation.Lantern.position, lanternOpening)); lanternOpening = false; return; }
+            if (simulation.LanternNeedsPerch)
+            {
+                if (lanternOpening && simulation.Phase == RoundPhase.Countdown) return;
+                simulation.PerchLantern(LanternPerch(simulation.Lantern.position, lanternOpening));
+                lanternOpening = false;
+                return;
+            }
             var l = simulation.Lantern; if (!string.IsNullOrEmpty(l.carrier)) return;
             var p = l.position; var bounds = world.PlayableBounds;
             p.x = Mathf.Clamp(p.x, bounds.min.x + .5f, bounds.max.x - .5f); p.z = Mathf.Clamp(p.z, bounds.min.z + .5f, bounds.max.z - .5f);
@@ -62,7 +69,10 @@ namespace DeadlyJenga.Modes
                 if (!Physics.CheckCapsule(edge + Vector3.up * .52f, edge + Vector3.up * 1.38f, .46f,
                     LanternSolidMask, QueryTriggerInteraction.Ignore)) lanternPerches.Add(edge);
             }
-            if (lanternPerches.Count == 0) return world.SafeSpawnPoint() + Vector3.up * .75f;
+            if (lanternPerches.Count == 0)
+                return opening && TryOpeningLanternWalk(world,out var accessible)
+                    ? accessible
+                    : world.SafeSpawnPoint() + Vector3.up * .75f;
             bool high = !opening && lanternPerches.Count > ground && lanternRandom.NextDouble() < .4;
             Vector3 best = lanternPerches[0]; float bestScore = float.MinValue;
             for (int i = 0; i < lanternPerches.Count; i++)
@@ -73,6 +83,50 @@ namespace DeadlyJenga.Modes
                 if (score > bestScore) { bestScore = score; best = perch; }
             }
             return best;
+        }
+
+        bool TryOpeningLanternWalk(IWorldQuery world,out Vector3 perch)
+        {
+            perch=default;
+            lanternOpeningOrigins.Clear();
+            foreach(var participant in simulation.CombatParticipants)
+            {
+                var actor=participant.frame;
+                if(!participant.present || !participant.grounded || !actor.alive || actor.dying ||
+                    actor.role!="survivor" || !Finite(actor.position))continue;
+                lanternOpeningOrigins.Add(actor.position);
+                if(lanternOpeningOrigins.Count==8)break;
+            }
+            float step=Mathf.Clamp(world.StepHeight*.5f,.28f,.65f);
+            float best=float.PositiveInfinity;
+            var bounds=world.PlayableBounds;
+            foreach(var start in lanternOpeningOrigins)
+                for(int sample=0;sample<16;sample++)
+                {
+                    float angle=sample*Mathf.PI*.25f;
+                    float radius=sample<8?3.8f:5.5f;
+                    var point=start+new Vector3(Mathf.Cos(angle)*radius,0,Mathf.Sin(angle)*radius);
+                    if(point.x<bounds.min.x+.65f || point.x>bounds.max.x-.65f ||
+                        point.z<bounds.min.z+.65f || point.z>bounds.max.z-.65f ||
+                        !LootFloor(world,point,step+.15f,step*2+.3f,out var hit) ||
+                        hit.point.y>bounds.min.y+1.5f || Mathf.Abs(hit.point.y-start.y)>step+.1f || !ClearLootHeadroom(hit.point))continue;
+                    var body=LootBody(hit.collider);
+                    if(body && !StableLootSupport(body))continue;
+                    var candidate=hit.point+Vector3.up*.75f;
+                    bool occupied=false;
+                    foreach(var other in simulation.CombatParticipants)
+                    {
+                        if(!other.present || !other.frame.alive || other.frame.dying)continue;
+                        if((other.frame.position+Vector3.up*.9f-candidate).sqrMagnitude<2.7f*2.7f)
+                        {occupied=true;break;}
+                    }
+                    if(occupied)continue;
+                    float score=Vector3.ProjectOnPlane(hit.point-world.Center,Vector3.up).sqrMagnitude;
+                    if(score>=best || !OpenLootRoute(world,start,hit.point,step))continue;
+                    best=score;
+                    perch=candidate;
+                }
+            return best<float.PositiveInfinity;
         }
 
         sealed partial class MatchBotFacts
