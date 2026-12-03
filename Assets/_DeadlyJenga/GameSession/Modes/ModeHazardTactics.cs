@@ -67,7 +67,7 @@ namespace DeadlyJenga.Modes
         {
             if(profile is IWaveTrajectoryForecast forecast)
             {
-                float wet = forecast.PointContactDepth(feet,wave,WaveLead(wave));
+                float wet = forecast.PointContactDepth(feet,wave,TrajectoryLead(wave));
                 return wet > 0 ? 3 + wet * .5f : 0;
             }
             if (wave.active && profile != null && wave.depth > 0 && wave.width > 0)
@@ -91,7 +91,9 @@ namespace DeadlyJenga.Modes
             return across<wave.width*.5f+1&&along> -wave.depth*.5f-2&&along<wave.depth*.5f+wave.speed*3 ? 3 : 0;
         }
 
-        static float WaveLead(WaveFrame wave) => Mathf.Clamp(8f + wave.width / 7f, 8f, 24f) + Mathf.Min(5, wave.warningRemaining);
+        static float WaveLead(WaveFrame wave) => Mathf.Clamp(8f + wave.width / 7f, 8f, 24f);
+        // The director's journey can span several climbs; the motor retains its short reaction horizon.
+        static float TrajectoryLead(WaveFrame wave) => Mathf.Clamp(12f + wave.width * .25f, 18f, 36f);
 
         static float SupportRisk(Collider collider, IList<WaveFrame> waves, IList<IWavePeakProfile> profiles,
             IList<IWaveSupportForecast> forecasts, Dictionary<Collider,float> cache)
@@ -109,9 +111,10 @@ namespace DeadlyJenga.Modes
                     risk+=WaveRisk(new Vector3(bounds.center.x,bounds.min.y,bounds.center.z),wave,profiles?[i]);
                     continue;
                 }
-                float depth=forecast.SupportContactDepth(collider,wave,WaveLead(wave));
+                float lead=forecast is IWaveTrajectoryForecast ? TrajectoryLead(wave) : WaveLead(wave);
+                float depth=forecast.SupportContactDepth(collider,wave,lead);
                 if(forecast is IWaveBearingSupportForecast bearing)
-                    depth=Mathf.Max(depth,bearing.BearingContactDepth(collider,wave,WaveLead(wave))*.5f);
+                    depth=Mathf.Max(depth,bearing.BearingContactDepth(collider,wave,lead)*.5f);
                 if(depth>.02f)risk+=3+depth*.5f;
             }
             if(cache!=null)cache[collider]=risk;
