@@ -2394,7 +2394,13 @@ namespace DeadlyJenga.DevTools.Editor
             }
             var position = anchor + orientation * Vector3.Lerp(shot.from, shot.to, Mathf.SmoothStep(0, 1, u)) * railScale;
             var look = anchor + orientation * shot.look * railScale;
-            if (shot.avoidWalls && Physics.SphereCast(look, .12f, (position - look).normalized, out var obstruction,
+            if (trackedCenter.HasValue)
+            {
+                var first = actors[shot.subject].position + Vector3.up * 1.15f;
+                var second = actors[shot.second].position + Vector3.up * 1.15f;
+                (position, look) = ClearCrowdPose(position, look, first, second);
+            }
+            else if (shot.avoidWalls && Physics.SphereCast(look, .12f, (position - look).normalized, out var obstruction,
                 Vector3.Distance(look, position), (1 << Layers.Block) | (1 << Layers.Surface), QueryTriggerInteraction.Ignore))
                 position = look + (position - look).normalized * Mathf.Max(.25f, obstruction.distance - .12f);
             var direction = look - position;
@@ -2403,6 +2409,41 @@ namespace DeadlyJenga.DevTools.Editor
             camera.fieldOfView = shot.fov;
             return direction.magnitude;
         }
+        static (Vector3 position, Vector3 look) ClearCrowdPose(Vector3 preferred, Vector3 look, Vector3 first, Vector3 second)
+        {
+            int geometry = (1 << Layers.Block) | (1 << Layers.Surface);
+            bool Clear(Vector3 position, Vector3 target) =>
+                !Physics.SphereCast(position, .13f, (target - position).normalized, out _,
+                    Vector3.Distance(position, target), geometry, QueryTriggerInteraction.Ignore);
+            Vector3 offset = Vector3.ProjectOnPlane(preferred - look, Vector3.up);
+            Vector3 side = Vector3.Cross(Vector3.up, offset.normalized);
+            Vector3 bestPosition = preferred, bestTarget = look;
+            int bestScore = -1;
+            for (int i = 0; i < 13; i++)
+            {
+                float lift = i < 4 ? i * .75f : (i < 10 ? 1.5f : 3.2f);
+                float slide = i < 4 ? 0 : (i % 2 == 0 ? 1 : -1) * (1f + (i - 4) / 2);
+                var candidate = preferred + Vector3.up * lift + side * slide;
+                if (i >= 10) candidate += offset.normalized * (1 + (i - 10) * 1.5f);
+                if (Physics.CheckSphere(candidate, .32f, geometry, QueryTriggerInteraction.Ignore)) continue;
+                bool firstVisible = Clear(candidate, first);
+                bool secondVisible = Clear(candidate, second);
+                int score = (firstVisible ? 1 : 0) + (secondVisible ? 1 : 0);
+                if (score <= bestScore) continue;
+                bestScore = score;
+                bestPosition = candidate;
+                bestTarget = score == 2 || score == 0 ? look : firstVisible ? first : second;
+                if (score == 2 || i == 0 && score == 1) break;
+            }
+            if (bestScore <= 0)
+            {
+                var upper = look + Vector3.up * 9 + offset * .45f;
+                if (!Physics.CheckSphere(upper, .32f, geometry, QueryTriggerInteraction.Ignore))
+                    return (upper, look);
+            }
+            return (bestPosition, bestTarget);
+        }
+
         static void WriteEnvironmentComparison(Camera gameplayCamera, Camera captureCamera,
             CaptureOceanHorizon horizon, RenderTexture target, Texture2D image, TheatrePlan.TheatreShot shot,
             Dictionary<string, Actor> actors, Vector3 stage, string folder)
