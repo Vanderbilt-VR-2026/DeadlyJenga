@@ -72,7 +72,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
         static int legIndex, lastFrame, initialRespawns;
-        static float started, stableSince, nextTrace;
+        static float started, stableSince, nextTrace, nextWalkWitnessSample;
         static double wallStarted;
         static bool placed;
         static bool observedDrop;
@@ -90,6 +90,7 @@ namespace DeadlyJenga.DevTools.Editor
                     directInput = null;
                     previousObjectives = null;
                     placed = false;
+                    nextWalkWitnessSample = 0;
                     legIndex = -1;
                     lastFrame = -1;
                     wallStarted = EditorApplication.timeSinceStartup;
@@ -532,6 +533,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if (!placed)
                 {
                     if (EditorApplication.timeSinceStartup - wallStarted < 4) return;
+                    if (current.walkWitness is { Length: > 0 } && !WaitForWalkWitnessSupports()) return;
                     PlaceBot();
                     return;
                 }
@@ -571,6 +573,41 @@ namespace DeadlyJenga.DevTools.Editor
                 Log($"FAIL {current.id} leg={legIndex}: {error}");
                 FinishCase(false);
             }
+        }
+
+        static bool WaitForWalkWitnessSupports()
+        {
+            const float settleLimit = 12;
+            const double wallLimit = 30;
+            bool timedOut = Time.time >= settleLimit || EditorApplication.timeSinceStartup - wallStarted >= wallLimit;
+            if (!timedOut && Time.time < nextWalkWitnessSample) return false;
+            nextWalkWitnessSample = Time.time + 2;
+            int mask = TraversalCollision.Mask;
+            bool exact = true;
+            foreach (var waypoint in new[] { current.start }.Concat(current.legs))
+            {
+                var point = waypoint.feet;
+                bool hasExpectedSupport = Physics.Raycast(point + Vector3.up * waypoint.verticalTolerance,
+                    Vector3.down, out var hit, waypoint.verticalTolerance * 2, mask, QueryTriggerInteraction.Ignore)
+                    && hit.collider.name.EndsWith(waypoint.supportNameEnding, StringComparison.Ordinal);
+                exact &= hasExpectedSupport;
+                if (hasExpectedSupport) continue;
+                var nearest = Vector3.positiveInfinity;
+                Collider support = null;
+                for (int x = -2; x <= 2; x++)
+                for (int z = -2; z <= 2; z++)
+                {
+                    var offset = new Vector3(x * .15f, 0, z * .15f);
+                    if (!Physics.Raycast(point + offset + Vector3.up * 1.5f, Vector3.down,
+                            out var candidate, 4.5f, mask, QueryTriggerInteraction.Ignore) ||
+                        (candidate.point - point).sqrMagnitude >= (nearest - point).sqrMagnitude) continue;
+                    nearest = candidate.point;
+                    support = candidate.collider;
+                }
+                string observed = support ? FormattableString.Invariant($"{nearest:F3} collider={HierarchyPath(support.transform)}") : "none";
+                Log(FormattableString.Invariant($"ROOF ENVELOPE {current.id} seconds={Time.time:F3} region={waypoint.region} original={point:F3} nearest={observed}"));
+            }
+            return exact || timedOut;
         }
 
         static void PlaceBot()
