@@ -264,8 +264,15 @@ namespace DeadlyJenga.DevTools.Editor
             int mode=Array.IndexOf(home.QuickPlayModes,"Last Team Standing");
             Require(mode>=0,"Quick Play exposes Last Team Standing");
             home.SelectQuickPlayMode(mode);
-            int map=Array.IndexOf(home.QuickPlayMaps,"Last Stand Citadel");
-            Require(map>=0,"Last Team Standing exposes Last Stand Citadel");
+            var maps=home.QuickPlayMaps;
+            int map=Array.IndexOf(maps,"Candy Castle · Catwalks");
+            string mapId="mode-castle-catwalks";
+            if(map<0)
+            {
+                map=Array.IndexOf(maps,"Underneath the Tree");
+                mapId="workshop-under-the-tree";
+            }
+            Require(map>=0,"Last Team Standing exposes a supported public map. Available: "+string.Join(", ",maps));
             home.StartQuickPlay(map);
 
             CastlePlaySession match=null;
@@ -280,7 +287,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             var runtime=match?.Modes;
             var frame=runtime?.Frame;
-            Require(RoomGameExperience.Current?.ProfileId=="play:teamtickets/mode-tickets" &&
+            Require(RoomGameExperience.Current?.ProfileId=="play:teamtickets/"+mapId &&
                 runtime?.Authority==true && frame?.rules?.mode==GameModeKind.TeamTickets && frame.phase==RoundPhase.Playing,
                 $"Ordinary Home Quick Play started authoritative Last Team Standing. room={RoomGameExperience.Current?.GamePhase} profile={RoomGameExperience.Current?.ProfileId} mode={frame?.rules?.mode}/{frame?.phase}");
             Require(frame.players.Count(row=>row.bot && row.alive)>=8,"Ordinary Last Team Standing starts with real live bots");
