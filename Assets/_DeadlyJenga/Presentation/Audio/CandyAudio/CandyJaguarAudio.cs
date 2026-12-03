@@ -30,8 +30,8 @@ namespace DeadlyJenga.CandyAudio
         public static bool IsJaguar(Component component)
         {
             if(!component)return false;
-            if(component.GetComponent<IEnemyActor>() is IEnemyActor enemy&&enemy.IsEnemy&&(enemy.ArchetypeId=="panther"||enemy.ArchetypeId=="jaguar"))return true;
-            return component.GetComponent<IAvatarAppearance>() is IAvatarAppearance avatar&&(avatar.Appearance.accessories&AvatarAccessory.PantherHead)!=0;
+            if(component.TryGetComponent<IEnemyActor>(out var enemy)&&enemy.IsEnemy&&(enemy.ArchetypeId=="panther"||enemy.ArchetypeId=="jaguar"))return true;
+            return component.TryGetComponent<IAvatarAppearance>(out var avatar)&&(avatar.Appearance.accessories&AvatarAccessory.PantherHead)!=0;
         }
         void OnEnable(){GameEvents.Damaged+=Damage;GameEvents.Eliminated+=Death;}
         void OnDisable(){GameEvents.Damaged-=Damage;GameEvents.Eliminated-=Death;}
@@ -93,8 +93,7 @@ namespace DeadlyJenga.CandyAudio
                 foreach(var root in sceneRoots)
                 {
                     if(!root||!root.activeInHierarchy)continue;
-                    var enemy=root.GetComponent<IEnemyActor>();
-                    if(enemy==null||!enemy.IsEnemy||(enemy.ArchetypeId!="panther"&&enemy.ArchetypeId!="jaguar"))continue;
+                    if(!root.TryGetComponent<IEnemyActor>(out var enemy)||!enemy.IsEnemy||(enemy.ArchetypeId!="panther"&&enemy.ArchetypeId!="jaguar"))continue;
                     var actor=root.GetComponent<IModeActor>();if(actor!=null)Track(root.transform,root.GetComponent<IMovementState>(),actor);
                 }
             }

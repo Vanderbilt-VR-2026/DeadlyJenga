@@ -107,8 +107,46 @@ namespace DeadlyJenga.DevTools.Editor
                     if(thread!=0 && tree.GetItemColumnDataAsDouble(tree.GetRootItemID(),HierarchyFrameDataView.columnGcMemory)<65536)continue;
                     writer.WriteLine($"Profiler frame={f} relative={f-anchor} thread={raw.threadName} wall={tree.frameTimeMs:F3}ms");
                     WriteAllocationNodes(tree,writer,children,stack);
+                    if (thread == 0 && f == anchor) WriteAllocationSites(raw, writer, stack);
                 }
             }
+        }
+
+        static void WriteAllocationSites(RawFrameDataView raw, StreamWriter writer, List<ulong> stack)
+        {
+            int marker = raw.GetMarkerId("GC.Alloc");
+            var sites = new Dictionary<string, (long bytes, int allocations)>();
+            var locations = new Dictionary<ulong, string>();
+            long total = 0;
+            for (int i = 0; i < raw.sampleCount; i++)
+            {
+                if (raw.GetSampleMarkerId(i) != marker || raw.GetSampleMetadataCount(i) == 0) continue;
+                long bytes = raw.GetSampleMetadataAsLong(i, 0);
+                total += bytes;
+                stack.Clear();
+                raw.GetSampleCallstack(i, stack);
+                string location = "No resolved project method";
+                foreach (var address in stack)
+                {
+                    if (!locations.TryGetValue(address, out var site))
+                    {
+                        var info = raw.ResolveMethodInfo(address);
+                        site = info.methodName?.Contains("DeadlyJenga.") == true
+                            ? $"{info.methodName} {info.sourceFileName}:{info.sourceFileLine}" : null;
+                        locations[address] = site;
+                    }
+                    if (site == null) continue;
+                    location = site;
+                    break;
+                }
+                sites.TryGetValue(location, out var previous);
+                sites[location] = (previous.bytes + bytes, previous.allocations + 1);
+            }
+            var ordered = new List<string>(sites.Keys);
+            ordered.Sort((left, right) => sites[right].bytes.CompareTo(sites[left].bytes));
+            writer.WriteLine($"Raw GC allocation samples grouped by first resolved project method, total={total} bytes:");
+            foreach (var site in ordered)
+                writer.WriteLine($"  allocated={sites[site].bytes} count={sites[site].allocations} {site}");
         }
 
         static void WriteAllocationNodes(HierarchyFrameDataView tree,StreamWriter writer,List<int> children,List<ulong> stack)
