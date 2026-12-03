@@ -27,7 +27,7 @@ Shader "DeadlyJenga/DuplexSurface"
             #pragma multi_compile_instancing
             #pragma multi_compile_fog
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
-            #pragma multi_compile_local_fragment _ _DUPLEX_GLASS
+            #pragma multi_compile_local_fragment _ _DUPLEX_GLASS _ALIEN_RING_GLASS
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
@@ -141,6 +141,10 @@ Shader "DeadlyJenga/DuplexSurface"
             {
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+                #if defined(_ALIEN_RING_GLASS)
+                    // The authored tint stays even across the faces of each transparent disc.
+                    return half4(MixFog(input.color.rgb, input.fogFactor), input.color.a);
+                #else
                 half3 normal = normalize(input.normalWS);
                 half3 view = GetWorldSpaceNormalizeViewDir(input.positionWS);
                 half3 albedo = lerp(half3(.025,.045,.034), input.color.rgb, _IndicatorLevel);
@@ -219,6 +223,7 @@ Shader "DeadlyJenga/DuplexSurface"
                 color.rgb = MixFog(color.rgb, input.fogFactor);
                 color.a = opacity;
                 return color;
+                #endif
             }
             ENDHLSL
         }
