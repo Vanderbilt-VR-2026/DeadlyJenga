@@ -411,7 +411,7 @@ namespace DeadlyJenga.CastleBots
                 if (deferredFireDrop.surface)
                 {
                     if (!hasGoal && (Time.time<deferredFireDropUntil || !BotPlanningBudget.TryEdge(owner,population))) return;
-                    ResolveDeferredFireDrop(feet,exposure);
+                    ResolveDeferredFireDrop(feet,exposure,owner,population);
                 }
                 if (!hasGoal && !checkingFootholds && disasterLandingCursor >= candidates.Count && refugeCount>0)
                 {
@@ -743,22 +743,24 @@ namespace DeadlyJenga.CastleBots
             return true;
         }
 
-        void ResolveDeferredFireDrop(Vector3 feet,float exposure)
+        void ResolveDeferredFireDrop(Vector3 feet,float exposure,int owner,int population)
         {
             var drop=deferredFireDrop;
             deferredFireDrop=default;
             if (hasGoal)
             {
                 if (diagnostics)
-                    LastRouteChange=$"Fire refuge chose {goal.route} on {goal.surface.name} at {goal.Point:F2} risk {LandingExposure(goal):F2}; deferred {drop.surface.name} at {drop.Point:F2}";
+                {
+                    float deferredRisk=LandingExposure(drop);
+                    string check=BotPlanningBudget.TryEdge(owner,population)
+                        ? ValidateDeferredFireDrop(feet,exposure,drop,out _,out _).ToString()
+                        : "budget";
+                    LastRouteChange=$"Fire refuge chose {goal.route} on {goal.surface.name} at {goal.Point:F2} risk {LandingExposure(goal):F2}; deferred {drop.surface.name} at {drop.Point:F2} risk {deferredRisk:F2} stillUsable={check} from {feet:F2} risk {exposure:F2}";
+                }
                 return;
             }
 
-            if (!StableLanding(drop) || LandingExposure(drop)>=exposure-.15f ||
-                !CastleBotNavigation.Landing(Motor,drop.Point,out var top) || !drop.Matches(top) ||
-                !RouteHazardAcceptable(feet,top.point) ||
-                !CastleBotNavigation.TryLink(Motor,feet,top.point,out var route,out float speed) ||
-                route!=CastleBotRoute.Drop)
+            if (!ValidateDeferredFireDrop(feet,exposure,drop,out var top,out float speed))
             {
                 if (diagnostics) LastRouteChange=$"Fire refuge rejected stale drop on {drop.surface.name} at {drop.Point:F2}";
                 return;
@@ -766,6 +768,17 @@ namespace DeadlyJenga.CastleBots
             drop.local=drop.surface.InverseTransformPoint(top.point);
             AdoptDisasterLanding(drop,speed);
             if (diagnostics) LastRouteChange=$"Fire refuge used fallback drop on {drop.surface.name} at {drop.Point:F2} risk {LandingExposure(drop):F2}";
+        }
+
+        bool ValidateDeferredFireDrop(Vector3 feet,float exposure,CastleBotLanding drop,
+            out RaycastHit top,out float speed)
+        {
+            top=default;
+            speed=0;
+            return StableLanding(drop) && LandingExposure(drop)<exposure-.15f &&
+                CastleBotNavigation.Landing(Motor,drop.Point,out top) && drop.Matches(top) &&
+                RouteHazardAcceptable(feet,top.point) &&
+                CastleBotNavigation.TryLink(Motor,feet,top.point,out var route,out speed) && route==CastleBotRoute.Drop;
         }
 
         void AdoptDisasterLanding(CastleBotLanding landing,float speed)
