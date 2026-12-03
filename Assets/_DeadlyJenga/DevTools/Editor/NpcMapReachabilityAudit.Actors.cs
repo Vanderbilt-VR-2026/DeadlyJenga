@@ -271,6 +271,7 @@ namespace DeadlyJenga.DevTools.Editor
             public string sampledPath;
             public string exhaustiveKey;
             public bool checkDirectedEdge;
+            public float witnessJumpRise;
         }
 
         static void StartActorOutput()
@@ -648,7 +649,7 @@ namespace DeadlyJenga.DevTools.Editor
             ObserveModeReplay(trial, goalFeet);
             if(modeReplay==ModeReplay.IslandSink)SampleSinkReplay(trial);
             if (LongActorReplay) ObserveLongRoute(distance);
-            if (trial.checkDirectedEdge && !InDirectedCorridor(trial.origin, goal.feet, runner.transform.position))
+            if (trial.checkDirectedEdge && !InDirectedCorridor(trial.origin, goal.feet, runner.transform.position, trial.witnessJumpRise))
                 leftDirectedCorridor = true;
             if (distance < closestDistance)
             {

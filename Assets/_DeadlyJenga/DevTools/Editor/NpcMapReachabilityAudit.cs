@@ -145,6 +145,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunCanopyBoroughFarRouteBatch() => RunFarActorRoute("epic-canopy-borough");
         public static void RunPivotingCausewayBatch() => Begin(new[] { "sparse-prototype-pivoting-causeway" }, true);
         public static void RunMapDrafterEvan1Batch() => Begin(new[] { "MapDrafterEvan1" }, true, geometrySeconds: 250);
+        public static void RunFossilCampGapCrossingsBatch() => Begin(new[] { "fossil-basin" }, true, campGapCrossings: true);
         public static void RunSphinxRailCrossingsBatch() => Begin(new[] { "mode-sphinx-junction" }, true, railCrossings: true);
         public static void RunFossilBasinCatalogBatch() => Begin(new[] { "fossil-basin" }, true);
         public static void RunBlockSpiresCatalogBatch() => Begin(new[] { "block-spires" }, true);
@@ -247,7 +248,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void Begin(string[] ids, bool runActors = false, ExhaustiveSelection exhaustive = null,
             string extendedOrigin = "", string extendedStratum = "", bool movingActors = false,
             int geometrySeconds = StandardGeometrySeconds, ModeReplay modePolicy = ModeReplay.None,
-            bool ordinarySpawnRecovery = false, string[] strataByMap = null, bool railCrossings = false)
+            bool ordinarySpawnRecovery = false, string[] strataByMap = null, bool railCrossings = false, bool campGapCrossings = false)
         {
             RequireBatchEditor();
             if (strataByMap != null && strataByMap.Length != ids.Length)
@@ -267,6 +268,7 @@ namespace DeadlyJenga.DevTools.Editor
             StartExhaustiveOutput(exhaustive);
             SessionState.SetBool(Actors, runActors);
             SessionState.SetBool(Actors + ".RailCrossings", railCrossings);
+            SessionState.SetBool(Actors + ".CampGapCrossings", campGapCrossings);
             SessionState.SetBool(MovingActors, movingActors);
             SessionState.SetInt(GeometrySeconds, geometrySeconds);
             if (geometrySeconds != StandardGeometrySeconds)
@@ -675,32 +677,53 @@ namespace DeadlyJenga.DevTools.Editor
             if (!Floor(first, out var start) || !Floor(second, out var end))
                 throw new InvalidOperationException($"Could not verify standing clearance on railway spans {from} and {to}.");
 
+            if (!DrivePlayerCrossing(start.point, end.point, facing,
+                () => avatar.StandingBody == first, () => avatar.StandingBody == second,
+                false, out var lastFeet, out float dwell, out _))
+                throw new InvalidOperationException($"Independent player traversal unresolved from span {from} to {to}, last feet {lastFeet:F3}.");
+            Append($"RAIL PLAYER {from}->{to} start={start.point:F3} end={end.point:F3} groundedDwell={dwell:F3}");
+            int target = AddSupport(end, -1, -1, true);
+            Trials.Add(new ActorTrial { originKind = $"railway-span-{from}", stratum = $"span-{to}",
+                origin = start.point, originSupport = start.collider, destination = target, seconds = 15,
+                hops = 1, sampledPath = $"player-walk-{from}-to-{to}", seed = Seed + Trials.Count });
+        }
+
+        static bool DrivePlayerCrossing(Vector3 start, Vector3 end, Quaternion facing,
+            Func<bool> onStart, Func<bool> onEnd, bool jump, out Vector3 lastFeet, out float stableSeconds, out float peakRise)
+        {
             var original = avatar.FootPosition;
             var rotation = avatar.transform.rotation;
             var cameraRotation = avatar.viewCamera.transform.localRotation;
             bool driven = avatar.externallyDriven, suspended = avatar.InputSuspended;
+            lastFeet = original;
+            stableSeconds = peakRise = 0;
             try
             {
                 avatar.externallyDriven = true;
                 avatar.InputSuspended = false;
-                avatar.Teleport(start.point + Vector3.up * skin, facing);
+                avatar.Teleport(start + Vector3.up * skin, facing);
                 avatar.viewCamera.transform.rotation = facing;
                 for (int i = 0; i < 20; i++) avatar.Simulate(Vector2.zero, false, .02f);
-                if (!avatar.Grounded || avatar.StandingBody != first)
-                    throw new InvalidOperationException($"Player could not settle on railway span {from}.");
+                lastFeet = avatar.FootPosition;
+                if (!avatar.Grounded || !onStart()) return false;
+                bool jumped = false;
                 int dwell = 0;
                 for (int i = 0; i < 300 && dwell < 11; i++)
                 {
-                    var delta = Vector3.ProjectOnPlane(end.point - avatar.FootPosition, Vector3.up);
+                    var delta = Vector3.ProjectOnPlane(end - avatar.FootPosition, Vector3.up);
                     var local = Quaternion.Inverse(facing) * delta;
-                    var input = delta.magnitude <= ArrivalRadius ? Vector2.zero : Vector2.ClampMagnitude(new Vector2(local.x, local.z) * 4, 1);
-                    avatar.Simulate(input, false, .02f);
-                    dwell = avatar.Grounded && avatar.StandingBody == second &&
-                        Vector3.Distance(avatar.FootPosition, end.point) <= ArrivalRadius ? dwell + 1 : 0;
+                    bool hold = delta.magnitude <= ArrivalRadius && onEnd();
+                    var input = hold ? Vector2.zero : Vector2.ClampMagnitude(new Vector2(local.x, local.z) * 4, 1);
+                    bool pressJump = jump && !jumped && avatar.Grounded &&
+                        Vector3.ProjectOnPlane(avatar.FootPosition - start, Vector3.up).sqrMagnitude >= .8f * .8f;
+                    jumped |= pressJump;
+                    avatar.Simulate(input, pressJump, .02f);
+                    peakRise = Mathf.Max(peakRise, avatar.FootPosition.y - start.y);
+                    dwell = avatar.Grounded && onEnd() && Vector3.Distance(avatar.FootPosition, end) <= ArrivalRadius ? dwell + 1 : 0;
                 }
-                if (dwell < 11)
-                    throw new InvalidOperationException($"Independent player traversal unresolved from span {from} to {to}, last feet {avatar.FootPosition:F3}.");
-                Append($"RAIL PLAYER {from}->{to} start={start.point:F3} end={end.point:F3} groundedDwell={dwell * .02f:F3}");
+                stableSeconds = dwell * .02f;
+                lastFeet = avatar.FootPosition;
+                return dwell >= 11;
             }
             finally
             {
@@ -709,14 +732,61 @@ namespace DeadlyJenga.DevTools.Editor
                 avatar.externallyDriven = driven;
                 avatar.InputSuspended = suspended;
             }
-            int target = AddSupport(end, -1, -1, true);
-            Trials.Add(new ActorTrial { originKind = $"railway-span-{from}", stratum = $"span-{to}",
-                origin = start.point, originSupport = start.collider, destination = target, seconds = 15,
-                hops = 1, sampledPath = $"player-walk-{from}-to-{to}", seed = Seed + Trials.Count });
+        }
+
+        static void PlanCampGapCrossings()
+        {
+            int verified = 0;
+            for (int from = 0; from < Supports.Count; from++)
+            {
+                var a = Supports[from];
+                if (!a.collider.name.EndsWith("Open excavation camp deck 0", StringComparison.Ordinal)) continue;
+                for (int to = 0; to < Supports.Count; to++)
+                {
+                    var b = Supports[to];
+                    if (b.z != a.z || Mathf.Abs(b.x - a.x) != 1 ||
+                        !b.collider.name.EndsWith("Open excavation camp deck 1", StringComparison.Ordinal)) continue;
+                    Test(from, to);
+                    Test(to, from);
+                }
+            }
+            if (verified < 6)
+            {
+                Append($"CAMP GAP UNRESOLVED confirmed {verified} of at least six historical directed crossings.");
+                SessionState.SetBool(Failed, true);
+            }
+
+            void Test(int from, int to)
+            {
+                var a = Supports[from];
+                var b = Supports[to];
+                var facing = Quaternion.LookRotation(Vector3.ProjectOnPlane(b.feet - a.feet, Vector3.up));
+                foreach (bool jump in new[] { false, true })
+                {
+                    bool crossed = DrivePlayerCrossing(a.feet, b.feet, facing,
+                        () => avatar.StandingSurface == a.collider, () => avatar.StandingSurface == b.collider,
+                        jump, out var feet, out float dwell, out float peakRise);
+                    string action = jump ? "jump" : "walk";
+                    Append($"CAMP GAP PLAYER {from}->{to} action={action} crossed={crossed} final={feet:F3} exactDwell={dwell:F3} peakRise={peakRise:F3}");
+                    if (!crossed) continue;
+                    verified++;
+                    Trials.Add(new ActorTrial { originKind = $"camp-node-{from}", stratum = $"node-{to}",
+                        origin = a.feet, originSupport = a.collider, destination = to, seconds = 9,
+                        hops = 1, sampledPath = $"player-{action}-{from}-to-{to}", seed = Seed + Trials.Count,
+                        checkDirectedEdge = true, witnessJumpRise = jump ? peakRise : 0, exhaustiveKey = $"camp-player-edge-{from}-to-{to}" });
+                    return;
+                }
+                SessionState.SetBool(Failed, true);
+            }
         }
 
         static void ProbeSpawns()
         {
+            if (SessionState.GetBool(Actors + ".CampGapCrossings", false))
+            {
+                PlanCampGapCrossings();
+                return;
+            }
             if (SessionState.GetBool(Actors + ".RailCrossings", false))
             {
                 foreach (var (from, to) in new[] { (16, 17), (17, 16) })
