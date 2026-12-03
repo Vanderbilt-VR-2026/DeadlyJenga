@@ -344,13 +344,14 @@ namespace DeadlyJenga.Modes
             }
         }
         static readonly ProfilerMarker captureStatsMarker=new ProfilerMarker("DJ.Match.CaptureStats");
+        readonly List<SurvivorStatSample> statSamples = new List<SurvivorStatSample>();
         void CaptureStats()
         {
             using var measurement=captureStatsMarker.Auto();
             if(!Authority||stats==null||analyzer==null)return;
-            var samples=new List<SurvivorStatSample>();
-            foreach(var p in simulation.Participants)if(p.present)samples.Add(new SurvivorStatSample(p.frame.id,p.frame.alive&&!p.frame.dying&&p.frame.role!="infected"&&p.frame.role!="hand"&&p.frame.role!="spectator",p.frame.bot,p.frame.height));
-            LatestStats=stats.Sample(samples,Time.timeAsDouble);analyzer.Observe(LatestStats);
+            statSamples.Clear();
+            foreach(var p in simulation.Participants)if(p.present)statSamples.Add(new SurvivorStatSample(p.frame.id,p.frame.alive&&!p.frame.dying&&p.frame.role!="infected"&&p.frame.role!="hand"&&p.frame.role!="spectator",p.frame.bot,p.frame.height));
+            LatestStats=stats.Sample(statSamples,Time.timeAsDouble);analyzer.Observe(LatestStats);
         }
         void OnOwnership(int block,int team)
         {
