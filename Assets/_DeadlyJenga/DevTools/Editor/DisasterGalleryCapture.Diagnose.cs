@@ -124,7 +124,11 @@ namespace DeadlyJenga.DevTools.Editor
                         !Mathf.Approximately(Time.time, frozenTime) || material.GetTexture("_TailAtlas") != atlas)
                         throw new InvalidOperationException("The matched meteor sample or atlas changed between arms.");
                     string label = "PlanetTailGain-" + arm.label;
-                    View(session, label, eye, target, fov);
+                    var tablet = Object.FindFirstObjectByType<CastleWorldMenu>(FindObjectsInactive.Include);
+                    bool restoreTablet = tablet && tablet.gameObject.activeSelf;
+                    if (restoreTablet) tablet.gameObject.SetActive(false);
+                    try { View(session, label, eye, target, fov); }
+                    finally { if (restoreTablet && tablet) tablet.gameObject.SetActive(true); }
                     if ((int)tailCountField.GetValue(art) != 1)
                         throw new InvalidOperationException("The capture did not render exactly one live meteor tail.");
                     File.AppendAllText(Report, $"  {label}: gain={arm.gain}, frame={Time.frameCount}, " +
@@ -132,7 +136,12 @@ namespace DeadlyJenga.DevTools.Editor
                     LogSky(label);
                     LogArt(label, false);
                 }
-                if (auditFailures > 0) failed = true;
+                var stockFrame = File.ReadAllBytes(output.PathFor("PlanetTailGain-stock.png"));
+                var neutralFrame = File.ReadAllBytes(output.PathFor("PlanetTailGain-neutral.png"));
+                var restoredFrame = File.ReadAllBytes(output.PathFor("PlanetTailGain-restored.png"));
+                bool matched = stockFrame.SequenceEqual(restoredFrame) && !stockFrame.SequenceEqual(neutralFrame);
+                File.AppendAllText(Report, $"  {(matched ? "PASS" : "FAIL")} camera repeat: stock and restored match, neutral differs\n");
+                if (!matched || auditFailures > 0) failed = true;
             }
             finally
             {
