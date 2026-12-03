@@ -277,6 +277,17 @@ namespace DeadlyJenga.CandyPlayers
             var spec = EquipmentSpecifications.Get(kind);
             if (spec.reloadSeconds <= 0 || spec.melee && !state.shotgun) return;
             float phase = 1 - Mathf.Clamp01(state.reloadRemaining / spec.reloadSeconds);
+            if (waterPistol && kind == EquipmentKind.CompactSidearm)
+            {
+                bool left = !state.leftHanded;
+                var support = left ? frame.left : frame.right;
+                var target = waterPistol.SupportHandGrip;
+                float weight = waterPistol.SupportHandWeight;
+                support.position = Vector3.Lerp(support.position, target.position, weight);
+                support.rotation = Quaternion.Slerp(support.rotation, target.rotation * Quaternion.Euler(15, left ? -30 : 30, left ? -80 : 80), weight);
+                if (left) frame.left = support; else frame.right = support;
+                return;
+            }
             bool secondary = kind == EquipmentKind.DualUzi && phase >= .49f;
             var assembly = secondary ? pairedFeed : feed;
             bool energy = kind == EquipmentKind.WristLaser || kind == EquipmentKind.LaserAxe;
