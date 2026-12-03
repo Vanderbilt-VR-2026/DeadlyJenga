@@ -728,6 +728,7 @@ namespace DeadlyJenga.CastleBots
         public int InitialPlanStarts { get; private set; }
         public int InitialUsablePlanStarts { get; private set; }
         public float FirstUsableInitialPlanAt { get; private set; } = -1;
+        public int InitialFallbackWorkDeferrals { get; private set; }
 
         void RecordInitialDenial(BotPlanningBudget.SenseDenial denial)
         {
@@ -824,6 +825,16 @@ namespace DeadlyJenga.CastleBots
             // Get moving on a safe local step while the longer search is spread over frames.
             if (!planner.PreserveSearchStart)
             {
+                // A planner already owns the request. Leave optional local work to the
+                // ordinary motor retry if this large population used its frame budget.
+                if (Population.Bots.Count >= 32 && BotPlanningBudget.FrameTimeExhausted)
+                {
+#if UNITY_EDITOR
+                    InitialFallbackWorkDeferrals++;
+#endif
+                    return;
+                }
+
                 // A departure can redirect the route. An in-flight bake can change the query.
                 bool retryCorridor = !stableCorridor || !walkingRoutes.CanReuseQueryMiss ||
                     corridorRevision != walkingRoutes.Revision ||

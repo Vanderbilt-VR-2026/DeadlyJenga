@@ -12,6 +12,7 @@ namespace DeadlyJenga.CastleBots
         public static double MaximumMillisecondsPerFrame = Application.isMobilePlatform?2:4;
         public static int EdgesUsed { get; private set; }
         public static int SensingUsed { get; private set; }
+        internal static bool FrameTimeExhausted => watch.Elapsed.TotalMilliseconds >= MaximumMillisecondsPerFrame;
         [System.Flags]
         internal enum SenseDenial { None = 0, SharedCredits = 1, OwnerCredits = 2, FrameTime = 4 }
         sealed class Account { public float edgeTime, senseTime, edges = 4, senses = 1; }
@@ -64,7 +65,7 @@ namespace DeadlyJenga.CastleBots
             account.edges = Mathf.Min(64, account.edges + Mathf.Clamp01(now - account.edgeTime)
                 * EdgesPerSecond / Mathf.Max(1, population));
             account.edgeTime = now;
-            if (remainingEdges < 1 || account.edges < 1 || watch.Elapsed.TotalMilliseconds >= MaximumMillisecondsPerFrame)
+            if (remainingEdges < 1 || account.edges < 1 || FrameTimeExhausted)
                 return false;
             remainingEdges--; account.edges--; EdgesUsed++;
             return true;
@@ -83,7 +84,7 @@ namespace DeadlyJenga.CastleBots
             denial = SenseDenial.None;
             if (remainingSenses < 1) denial |= SenseDenial.SharedCredits;
             if (account.senses < 1) denial |= SenseDenial.OwnerCredits;
-            if (watch.Elapsed.TotalMilliseconds >= MaximumMillisecondsPerFrame) denial |= SenseDenial.FrameTime;
+            if (FrameTimeExhausted) denial |= SenseDenial.FrameTime;
             if (denial != SenseDenial.None) return false;
             remainingSenses--; account.senses--; SensingUsed++;
             return true;

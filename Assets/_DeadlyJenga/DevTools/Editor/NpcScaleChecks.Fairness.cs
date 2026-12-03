@@ -42,7 +42,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         struct InitialPlanObservation
         {
-            public int SharedCredits, OwnerCredits, FrameTime, Started, Usable;
+            public int SharedCredits, OwnerCredits, FrameTime, Started, Usable, InitialFallbackDeferrals;
             public float LastSampleAt, GreatestObservedWait, LongestResolvedWait, FirstUsableAt;
         }
 
@@ -61,7 +61,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void StartFairnessOutput()
         {
             if (PursuitRun)
-                File.WriteAllText(InitialPlanCsv, "population,case,seed,scene,map,mode,runActorId,lastSampleSimSeconds,sharedCreditDenials,personalCreditDenials,frameTimeDenials,planStarts,startsWithGoalOrPlanner,maxObservedOpenWaitSimSeconds,maxResolvedWaitSimSeconds,firstUsableStartSimSeconds\n");
+                File.WriteAllText(InitialPlanCsv, "population,case,seed,scene,map,mode,runActorId,lastSampleSimSeconds,sharedCreditDenials,personalCreditDenials,frameTimeDenials,planStarts,startsWithGoalOrPlanner,maxObservedOpenWaitSimSeconds,maxResolvedWaitSimSeconds,firstUsableStartSimSeconds,initialFallbackWorkDeferrals\n");
             File.WriteAllText(FairnessCsv, "population,case,seed,scene,map,mode,simulationSeconds,eligiblePlannerBots,observedPendingWithoutServiceAtLeast1s,blockedWithoutEligiblePlanner,currentUnexplainedIdleAtLeast2s,lifetimeLongestIdleAtLeast2s,maxObservedPendingGapSeconds,maxPlannerAgeSeconds,longestWaitingBotRunInstanceId,botsDeniedInitialSenseInInterval,botsDeniedFallbackSenseInInterval,botsGrantedInitialSenseInInterval,blockedAfterInitialSenseDenial\n");
         }
 
@@ -152,6 +152,7 @@ namespace DeadlyJenga.DevTools.Editor
             row.Started = bot.InitialPlanStarts;
             row.Usable = bot.InitialUsablePlanStarts;
             row.FirstUsableAt = bot.FirstUsableInitialPlanAt;
+            row.InitialFallbackDeferrals = bot.InitialFallbackWorkDeferrals;
             row.LongestResolvedWait = bot.LongestResolvedInitialWait;
             if (bot.FirstDeniedInitialPlan >= 0 && bot.Motor.Grounded && !bot.Motor.InputSuspended &&
                 bot.MovementState == BotMovementState.Blocked && bot.StationaryReason == "No usable local route")
@@ -176,7 +177,7 @@ namespace DeadlyJenga.DevTools.Editor
                 foreach (var actor in InitialPlanOwners)
                 {
                     var row = actor.Value;
-                    admission.WriteLine(FormattableString.Invariant($"{population},{scenario},{actor.Key},{row.LastSampleAt:F3},{row.SharedCredits},{row.OwnerCredits},{row.FrameTime},{row.Started},{row.Usable},{row.GreatestObservedWait:F3},{row.LongestResolvedWait:F3},{row.FirstUsableAt:F3}"));
+                    admission.WriteLine(FormattableString.Invariant($"{population},{scenario},{actor.Key},{row.LastSampleAt:F3},{row.SharedCredits},{row.OwnerCredits},{row.FrameTime},{row.Started},{row.Usable},{row.GreatestObservedWait:F3},{row.LongestResolvedWait:F3},{row.FirstUsableAt:F3},{row.InitialFallbackDeferrals}"));
                 }
             }
             using var writer = File.AppendText(FairnessCsv);
