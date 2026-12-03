@@ -39,11 +39,13 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunResortCourt() => StartCapture(true,resort:true);
 
+        public static void RunLessonReview() => StartCapture(false,lessonReview:true);
         public static void RunPaintedIslands() => StartCapture(false,paintedIslands:true);
         public static void RunShore() => StartCapture(false,shore:true);
 
-        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false,bool exhibit=false,bool beachLife=false,bool residents=false,bool performers=false,bool exportPhysical=false,bool resort=false,bool xrTour=false,bool paintedIslands=false,bool physicalReview=false,bool practice=false)
+        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false,bool exhibit=false,bool beachLife=false,bool residents=false,bool performers=false,bool exportPhysical=false,bool resort=false,bool xrTour=false,bool paintedIslands=false,bool physicalReview=false,bool practice=false,bool lessonReview=false)
         {
+            SessionState.SetBool(Key+"LessonReview",lessonReview);
             SessionState.SetBool(Key+"Practice",practice);
             SessionState.SetBool(Key+"PhysicalReview",physicalReview);
             SessionState.SetBool(Key+"Islands",paintedIslands);
@@ -94,6 +96,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(SessionState.GetBool(Key+"Resort",false)) expected=SessionState.GetBool(Key+"Performers",false) ? 22 : 6;
                 if(SessionState.GetBool(Key+"ExportPhysical",false)) expected=0;
                 if(SessionState.GetBool(Key+"Islands",false)) expected=7;
+                if(SessionState.GetBool(Key+"LessonReview",false)) expected=2;
                 if(SessionState.GetBool(Key+"PhysicalReview",false)) expected=14;
                 if(SessionState.GetBool(Key+"XrTour",false)) { expected=14; TourPreferences(false); }
                 if(SessionState.GetBool(Key+"Practice",false)) expected=0;
@@ -140,6 +143,12 @@ namespace DeadlyJenga.DevTools.Editor
             Check(marina&&marina.BlenderArt,"Blender art root present");
             if(!marina||!marina.BlenderArt)yield break;
             lobby.SetMenu(false);
+            if(SessionState.GetBool(Key+"LessonReview",false))
+            {
+                var check=ReviewLessons(marina);
+                while(check.MoveNext()) yield return check.Current;
+                yield break;
+            }
             if(SessionState.GetBool(Key+"Islands",false))
             {
                 var bake = BakeWeaponLessons();
@@ -488,7 +497,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (SessionState.GetBool(Key+"BeachLife",false))
             {
                 var animals=lobby.GetComponentsInChildren<IWildlifeActor>();
-                Check(animals.All(a=>Mathf.Abs(((Component)a).transform.Find("Visual").localScale.x-.65f)<.001f),
+                Check(animals.All(a=>Mathf.Abs(((Component)a).transform.Find("Visual").localScale.x-.91f)<.001f),
                     "Marina wildlife uses the enlarged bodies");
                 foreach(var animal in animals)
                     Check(DeadlyJenga.CandyAudio.CandyWildlifeAudio.Cue(animal.Species).variants.All(c=>c && c.samples>0),

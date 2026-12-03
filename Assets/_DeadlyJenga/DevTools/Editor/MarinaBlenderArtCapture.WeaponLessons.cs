@@ -1,6 +1,8 @@
 using System;
 using System.Collections;
 using System.IO;
+using System.Linq;
+using DeadlyJenga.CandyArt.Marina;
 using DeadlyJenga.CandyPlayers;
 using DeadlyJenga.Core;
 using UnityEngine;
@@ -10,6 +12,33 @@ namespace DeadlyJenga.DevTools.Editor
 {
     public static partial class MarinaBlenderArtCapture
     {
+        static IEnumerator ReviewLessons(MayhemMarina marina)
+        {
+            foreach(var name in new[] {"Dismount","WeaponCarousel","BatSwing"})
+                Check(Resources.Load<Texture2D>("MarinaControlArt/"+name),name+" imported for the tutorial");
+            var animals=marina.GetComponentsInChildren<IWildlifeActor>().Select(a=>((Component)a).transform).ToArray();
+            var starts=animals.Select(a=>a.position).ToArray();
+            var reach=new float[animals.Length];
+            Check(animals.Length==12 && animals.All(a=>Mathf.Abs(a.Find("Visual").localScale.x-.91f)<.001f),"Twelve original beach animals at 140% of their previous dimensions");
+            Check(marina.transform.Find("Marina panda clearing/Dumpling"),"Panda clearing occupied");
+            bool deckClear=true;
+            float end=Time.time+30;
+            while(Time.time<end)
+            {
+                for(int i=0;i<animals.Length;i++)
+                {
+                    var local=marina.transform.InverseTransformPoint(animals[i].position);
+                    reach[i]=Mathf.Max(reach[i],Vector3.Distance(animals[i].position,starts[i]));
+                    if(Mathf.Abs(local.x)<7.9f && local.z<11.9f) deckClear=false;
+                }
+                yield return new WaitForSeconds(.25f);
+            }
+            for(int i=0;i<animals.Length;i++) Log(animals[i].name+" roaming displacement "+reach[i].ToString("F2")+" m");
+            Check(deckClear && reach.All(r=>r>.8f),"Each species moved on the beach and stayed outside the lobby");
+            var m=marina.transform;
+            Capture(m.TransformPoint(new Vector3(0,3.5f,3.6f)),m.TransformPoint(MayhemMarina.PlayScreen),64,"terminal-clearance.png",1280,800);
+            Capture(m.TransformPoint(new Vector3(-7.8f,4.4f,5.6f)),m.TransformPoint(new Vector3(-15.8f,4.5f,8)),65,"course-clearance.png",1280,800);
+        }
         static IEnumerator BakeWeaponLessons()
         {
             var kinds = new[] { EquipmentKind.BarbedBat, EquipmentKind.CompactSidearm, EquipmentKind.GrenadeLauncher,

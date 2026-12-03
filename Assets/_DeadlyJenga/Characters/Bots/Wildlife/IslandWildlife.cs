@@ -140,8 +140,11 @@ namespace DeadlyJenga.Wildlife
         internal bool BeachFloor(Vector3 sample,out Vector3 floor)
         {
             var local=transform.InverseTransformPoint(sample);
+            bool onCourt = local.x >= -19.6f && local.x <= -8.4f && local.z >= 1.9f && local.z <= 14.1f;
+            bool onDeck = Mathf.Abs(local.x) <= 8.15f && local.z < 12.05f;
+            if(onCourt || onDeck) { floor=default; return false; }
             return TryGround(sample,transform.position.y+2.7f,3.4f,out floor) && IsDry(floor) &&
-                floor.y<transform.position.y+1.26f && (new Vector2(local.x,local.z)-SandRoute[NearestBeachPoint(sample)]).sqrMagnitude<19;
+                floor.y<transform.position.y+1.64f && (new Vector2(local.x,local.z)-SandRoute[NearestBeachPoint(sample)]).sqrMagnitude<19;
         }
         internal Vector3 BeachGoal(Vector3 current,ref int direction,float variation)
         {
@@ -159,7 +162,7 @@ namespace DeadlyJenga.Wildlife
                 if(i>=16) home=SandRoute[(i+System.Array.IndexOf(species,id))%SandRoute.Length];
                 float angle=i*2.39996f;
                 var at=transform.TransformPoint(new Vector3(home.x+Mathf.Cos(angle)*(i%16)*.13f,3,home.y+Mathf.Sin(angle)*(i%16)*.13f));
-                if (TryGround(at,at.y,3.1f,out point) && IsDry(point) && point.y<transform.position.y+1.25f &&
+                if (BeachFloor(at,out point) &&
                     HasClearance(point,clearance)) return true;
             }
             point=default;

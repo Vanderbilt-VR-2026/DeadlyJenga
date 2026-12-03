@@ -242,6 +242,8 @@ namespace DeadlyJenga.CastlePrototype
             bodyText.text = inviting ? "Try the crate course?" : confirmed!=0 && index==(int)Motion.Settings ? "Adjust your movement settings here" : Hints[index];
             bodyText.rectTransform.anchoredPosition = new Vector2(0,-45);
             invitationLoop.gameObject.SetActive(inviting);
+            weaponPreview.gameObject.SetActive(false);
+            if (!combat) invitationTitle.text="Movement tutorial";
             if(combat) { ConfigureCombat(); UpdateNavigationLabel(); return; }
             if (index==(int)Motion.Settings)
             {
@@ -293,6 +295,8 @@ namespace DeadlyJenga.CastlePrototype
             invitationLoop.rectTransform.anchoredPosition=new Vector2(0,9);
             invitationLoop.texture=Resources.Load<Texture2D>("MarinaControlArt/CourseLoop");
             invitationLoop.uvRect=new Rect(0,15/16f,1/16f,1/16f);
+            weaponPreview=Picture(panel,"Weapon lesson preview",new Vector2(155,103));
+            weaponPreview.gameObject.SetActive(false);
             invitationTitle=Label(panel,"Movement tutorial",new Vector2(260,36),new Vector2(0,71),21,TextAnchor.MiddleCenter);
             invitationTitle.fontStyle=FontStyle.Bold;
             Box(panel,new Vector2(258,1),new Vector2(0,-61),new Color(.34f,.8f,.84f,.45f),false);

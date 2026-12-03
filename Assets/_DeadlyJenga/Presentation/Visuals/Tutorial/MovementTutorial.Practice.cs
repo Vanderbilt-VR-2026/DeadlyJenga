@@ -17,15 +17,14 @@ namespace DeadlyJenga.CastlePrototype
         int lastHits;
         int edges;
         float previousAngle, arc, outsideSince, stageSince;
-        Texture2D orbitArt, dismountArt;
+        Texture2D orbitArt, dismountArt, carouselArt, batArt;
+        RawImage weaponPreview;
+        float previewStart;
         bool showDismount;
         void ResetLap() { gripping=fullLap=false; arc=0; edges=0; }
         void AnimateOrbit()
         {
-            bool onTop = crates[2] && Session?.Player != null &&
-                crates[2].InverseTransformPoint(Session.Player.transform.position).y >= .49f && !gripping;
-            if (onTop != showDismount) { showDismount = onTop; shownAt = Time.unscaledTime; }
-            clip.texture = onTop ? (dismountArt ??= Resources.Load<Texture2D>("MarinaControlArt/Dismount")) :
+            clip.texture = showDismount ? (dismountArt ??= Resources.Load<Texture2D>("MarinaControlArt/Dismount")) :
                 (orbitArt ??= Resources.Load<Texture2D>("MarinaControlArt/CornerOrbit"));
             int frame=(int)((Time.unscaledTime-shownAt)*16)%64;
             clip.uvRect=new Rect(frame%8/8f,(7-frame/8)/8f,.125f,.125f);
@@ -35,6 +34,8 @@ namespace DeadlyJenga.CastlePrototype
             var crate=crates[2];
             var local=crate.InverseTransformPoint(feet);
             float x=Mathf.Abs(local.x), z=Mathf.Abs(local.z);
+            bool dismount = !motor.Climbing && local.y>=.49f && x<=.61f && z<=.61f;
+            if(dismount!=showDismount) { showDismount=dismount; shownAt=Time.unscaledTime; }
             bool alongside=local.y<.51f && local.y>-.72f && x<.5f+.95f/crate.lossyScale.x &&
                 z<.5f+.95f/crate.lossyScale.z && Mathf.Max(x,z)>.43f;
             if(!motor.Climbing || !alongside)
@@ -96,6 +97,17 @@ namespace DeadlyJenga.CastlePrototype
             stage.gameObject.SetActive(false);controls.gameObject.SetActive(false);
             invitationLoop.gameObject.SetActive(false); pin.gameObject.SetActive(false);
             invitationTitle.text="Combat practice";
+            bool showPreview = inviting || index==0;
+            if(showPreview)
+            {
+                weaponPreview.texture = inviting ? (carouselArt ??= Resources.Load<Texture2D>("MarinaControlArt/WeaponCarousel"))
+                    : (batArt ??= Resources.Load<Texture2D>("MarinaControlArt/BatSwing"));
+                weaponPreview.rectTransform.sizeDelta = inviting ? new Vector2(155,103) : new Vector2(108,72);
+                weaponPreview.rectTransform.anchoredPosition = inviting ? new Vector2(0,9) : new Vector2(-66,32);
+                weaponPreview.gameObject.SetActive(weaponPreview.texture);
+                previewStart=Time.unscaledTime;
+                AnimateWeaponPreview();
+            }
             titleText.rectTransform.sizeDelta=new Vector2(258,26);
             titleText.rectTransform.anchoredPosition=new Vector2(0,18);
             bodyText.text=inviting?"Try the weapons course?":"";
@@ -104,6 +116,7 @@ namespace DeadlyJenga.CastlePrototype
                 controls.gameObject.SetActive(true);controls.anchoredPosition=new Vector2(65,30);
                 titleText.rectTransform.sizeDelta=new Vector2(115,50);
                 titleText.rectTransform.anchoredPosition=new Vector2(-64,20);
+                if(index==0) titleText.rectTransform.anchoredPosition=new Vector2(-64,-12);
                 bool handInput=vr && !(left || right);
                 hand.SetParent(controls,false); hand.gameObject.SetActive(handInput);
                 picture.gameObject.SetActive(!handInput);
@@ -132,8 +145,15 @@ namespace DeadlyJenga.CastlePrototype
             MoveCap(pictureImage,cap,highlight,pt,Vector2.one*24,press?Vector2.down*2:Vector2.zero,press?.79f:1,press);
             picture.localRotation=Quaternion.Euler(0,0,index==0 && vr?18*Mathf.Sin(phase*Mathf.PI*2):0);
         }
+        void AnimateWeaponPreview()
+        {
+            int rows=inviting?10:1;
+            int frame=(int)((Time.unscaledTime-previewStart)*(inviting?9:12))%(rows*12);
+            weaponPreview.uvRect=new Rect(frame%12/12f,(rows-1-frame/12)/(float)rows,1/12f,1f/rows);
+        }
         void TickCombat()
         {
+            if(weaponPreview.gameObject.activeSelf) AnimateWeaponPreview();
             if(inviting) return;
             if(!practiceTarget || practice==null) { Stop(true); return; }
             AnimateCombatControl();

@@ -133,7 +133,10 @@ namespace DeadlyJenga.Wildlife
                 direction.Normalize();
                 var probe=transform.position+direction*(controller.radius+.30f);
                 // Stop at unsupported edges instead of walking off platforms or teleporting.
-                if(!Tame && population.MarinaBeach && !population.BeachFloor(probe,out _) || !population.TryGround(probe,transform.position.y+.8f,1.6f,out _)){go=false;goal=transform.position;nextThink=now+.4f;}
+                bool supported = !Tame && population.MarinaBeach
+                    ? population.BeachFloor(probe,out _)
+                    : population.TryGround(probe,transform.position.y+.8f,1.6f,out _);
+                if(!supported){go=false;goal=transform.position;nextThink=now+.4f;}
                 else transform.rotation=Quaternion.RotateTowards(transform.rotation,Quaternion.LookRotation(direction),dt*170);
             }
             float speed=Speed*(Tame?1.25f:1);
