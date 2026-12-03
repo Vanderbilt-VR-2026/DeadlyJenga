@@ -662,7 +662,9 @@ namespace DeadlyJenga.DevTools.Editor
                 },
                 cues = new[]
                 {
-                    new TheatrePlan.TheatreCue { at = 5.05f, action = "hazard", hazard = firstHazard },
+                    firstHazard == "Tsunami"
+                        ? new TheatrePlan.TheatreCue { at = 5.05f, action = "tsunami", heading = -yaw, strength = 30 }
+                        : new TheatrePlan.TheatreCue { at = 5.05f, action = "hazard", hazard = firstHazard },
                     new TheatrePlan.TheatreCue { at = 5.55f, action = "hazard", hazard = secondHazard },
                     new TheatrePlan.TheatreCue { at = 7.75f, action = "collapse", strength = 12 }
                 }
@@ -1267,6 +1269,8 @@ namespace DeadlyJenga.DevTools.Editor
                 Dictionary<string, Vector3> chaosActors = null;
                 var movingActors = new HashSet<string>();
                 var displacedBlocks = new HashSet<Rigidbody>();
+                float chaosWindowStart = plan.shots.Where(shot => shot.start > 0)
+                    .Select(shot => shot.start).DefaultIfEmpty(0).Min();
                 int peakHazards = 0;
                 TsunamiHazard observedWave = null;
                 int peakWaveTargets = 0;
@@ -1342,7 +1346,11 @@ namespace DeadlyJenga.DevTools.Editor
                         chaosBlocks ??= world.Blocks.Where(body => body && body.gameObject.activeInHierarchy).Distinct()
                             .ToDictionary(body => body, body => body.position);
                         chaosActors ??= actors.ToDictionary(pair => pair.Key, pair => pair.Value.position);
-                        peakHazards = Mathf.Max(peakHazards, DisasterStates.Active.Count(source => source?.Capture() != null));
+                        int activeDisasters = DisasterStates.Active.Count(source =>
+                            source?.Capture() is { residualOnly: false, warning: <= 0 });
+                        activeDisasters += Tracked.Waves.Count(source => source.Wave.active && source.Wave.warningRemaining <= 0);
+                        if (time >= chaosWindowStart)
+                            peakHazards = Mathf.Max(peakHazards, activeDisasters);
                         foreach (var body in chaosBlocks)
                             if (!body.Key || !body.Key.gameObject.activeInHierarchy || (body.Key.position - body.Value).sqrMagnitude >= 1)
                                 displacedBlocks.Add(body.Key);
@@ -1371,7 +1379,7 @@ namespace DeadlyJenga.DevTools.Editor
                 audio?.Complete(end, plan.fps);
                 if (plan.captureChaosStats)
                     File.AppendAllText(Path.Combine(job.folder, "take.txt"),
-                        $"Peak simultaneous disaster states={peakHazards}\nBots moving at least 2m={movingActors.Count}/{actors.Count}\n" +
+                        $"Peak simultaneous active disasters during the filmed window={peakHazards}\nBots moving at least 2m={movingActors.Count}/{actors.Count}\n" +
                         $"Blocks displaced at least 1m or removed={displacedBlocks.Count}/{chaosBlocks?.Count ?? 0}\n");
                 if (waveStarts != null)
                     File.AppendAllText(Path.Combine(job.folder, "take.txt"),
