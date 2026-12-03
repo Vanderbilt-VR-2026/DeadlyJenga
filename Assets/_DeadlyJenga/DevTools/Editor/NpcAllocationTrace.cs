@@ -14,7 +14,9 @@ namespace DeadlyJenga.DevTools.Editor
 {
     internal sealed class NpcAllocationTrace : IDeathFrameTrace
     {
-        public static void AnalyzePlayerDeathCapturesBatch()
+        public static void AnalyzePlayerDeathCapturesBatch() => AnalyzePlayerDeaths(false);
+        public static void ComparePlayerDeathCapturesBatch() => AnalyzePlayerDeaths(true);
+        static void AnalyzePlayerDeaths(bool compare)
         {
             const string evidenceKey="NpcPlayerDeathCpu.Analysis";
             int code=1;
@@ -26,7 +28,11 @@ namespace DeadlyJenga.DevTools.Editor
                 if(string.IsNullOrEmpty(source))source=Path.Combine(Path.GetTempPath(),"DeadlyJenga-NpcDeathProfile");
                 ProfilerDriver.enabled=false;
                 foreach(string label in new[]{"sand-control","sand-death","solid-death"})
+                {
                     AnalyzeCapture(Path.Combine(source,label+".raw"),label,NpcFixtureEvidence.Output(evidenceKey,label));
+                    if(compare) AnalyzeCapture(Path.Combine(source,"candidate",label+".raw"),label,
+                        NpcFixtureEvidence.Output(evidenceKey,"candidate-"+label));
+                }
                 code=0;
             }
             catch(Exception error){Debug.LogException(error);}
@@ -46,24 +52,35 @@ namespace DeadlyJenga.DevTools.Editor
         static void AnalyzeCapture(string path,string label,string output)
         {
             if(!File.Exists(path) || !ProfilerDriver.LoadProfile(path,false))throw new IOException("Could not load "+path);
-            var frames=new List<(int frame,double ms)>();
+            var frames=new List<(int frame,double ms,double sound,double load,int loads,double open,double read)>();
             int reference=-1;
             for(int frame=Math.Max(0,ProfilerDriver.firstFrameIndex);frame<=ProfilerDriver.lastFrameIndex;frame++)
             {
                 using var raw=ProfilerDriver.GetRawFrameDataView(frame,0);
                 if(raw==null || !raw.valid)continue;
-                frames.Add((frame,raw.frameTimeMs));
                 int marker=raw.GetMarkerId("DJ.Death.AllocationReference."+label);
-                if(marker<0)continue;
+                int sound=raw.GetMarkerId("DJ.Feedback.MatchSound"),load=raw.GetMarkerId("SoundManager.LoadFMODSound");
+                int open=raw.GetMarkerId("File.Open"),read=raw.GetMarkerId("File.Read");
+                double soundMs=0,loadMs=0,openMs=0,readMs=0;
+                int loads=0;
                 for(int sample=0;sample<raw.sampleCount;sample++)
-                    if(raw.GetSampleMarkerId(sample)==marker){reference=frame;break;}
+                {
+                    int id=raw.GetSampleMarkerId(sample);
+                    if(id<0)continue;
+                    if(id==marker)reference=frame;
+                    else if(id==sound)soundMs+=raw.GetSampleTimeMs(sample);
+                    else if(id==load){loadMs+=raw.GetSampleTimeMs(sample);loads++;}
+                    else if(id==open)openMs+=raw.GetSampleTimeMs(sample);
+                    else if(id==read)readMs+=raw.GetSampleTimeMs(sample);
+                }
+                frames.Add((frame,raw.frameTimeMs,soundMs,loadMs,loads,openMs,readMs));
             }
             if(reference<0)throw new InvalidDataException("Reference missing from "+path);
             using(var csv=new StreamWriter(output+"-frames.csv"))
             {
-                csv.WriteLine("profile_frame,relative_to_reference,main_frame_ms");
+                csv.WriteLine("profile_frame,relative_to_reference,main_frame_ms,match_sound_ms,fmod_load_ms,fmod_load_calls,file_open_ms,file_read_ms");
                 foreach(var frame in frames)
-                    csv.WriteLine(FormattableString.Invariant($"{frame.frame},{frame.frame-reference},{frame.ms:F3}"));
+                    csv.WriteLine(FormattableString.Invariant($"{frame.frame},{frame.frame-reference},{frame.ms:F3},{frame.sound:F3},{frame.load:F3},{frame.loads},{frame.open:F3},{frame.read:F3}"));
             }
             using var writer=new StreamWriter(output+"-threads.txt");
             var selected=new SortedSet<int>(frames.OrderByDescending(f=>f.ms).Take(3).Select(f=>f.frame));
