@@ -580,6 +580,7 @@ namespace DeadlyJenga.CastlePrototype
 
         // Match run: host starts Demo on Castle with a fixed bot count, then both processes hold the round.
         static bool MatchTest => Environment.GetCommandLineArgs().Contains("--dj-match");
+        static bool SteadyCpuPeerGate => Environment.GetCommandLineArgs().Contains("--dj-match-steady-cpu");
         static bool BotsAfterWorldReady => Environment.GetCommandLineArgs().Contains("--dj-match-bots-after-ready");
         static bool ProductionBotFill => Environment.GetCommandLineArgs().Contains("--dj-match-production-bot-fill");
         static bool EarlyMatchLaunch => Environment.GetCommandLineArgs().Contains("--dj-match-early-launch");
@@ -753,6 +754,22 @@ namespace DeadlyJenga.CastlePrototype
             else
             {
                 yield return Until(() => GuestSeesBots(bots), $"Guest sees {bots} replicated survivor bots", 60);
+            }
+            if (SteadyCpuPeerGate)
+            {
+                Require(players == 2, "Steady CPU profiling requires two humans");
+                string ready = Mark("guest1-steady-world-ready");
+                if (host)
+                {
+                    yield return Until(() => room.Connected && room.HumanCount == players && File.Exists(ready),
+                        "Guest confirms the applied Castle world and live bot roster before CPU profiling", 100, () => room.Status);
+                }
+                else
+                {
+                    Require(room.Connected && room.HumanCount == players && !session.Network.WaitingForWorld && GuestSeesBots(bots),
+                        "Guest confirms both humans and the live bot roster in the applied Castle world");
+                    File.WriteAllText(ready, $"Guest admitted with {players} humans and {bots} bots");
+                }
             }
             File.AppendAllText(Report, $"MATCH started role={role} bots={(host ? session.SurvivorBots.Count : fusion.Demo.survivors)} humans={room.HumanCount}\n");
 
