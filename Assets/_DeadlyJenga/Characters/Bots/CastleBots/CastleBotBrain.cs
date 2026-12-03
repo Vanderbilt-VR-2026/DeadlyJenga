@@ -343,7 +343,9 @@ namespace DeadlyJenga.CastleBots
             {
                 if ((blockFire || followingIntermediate && activeFireRetreat) && Time.time-goalSince<3 && GoalSafe() &&
                     LandingExposure(goal)<=fireWalkRiskLimit && RouteHazardAcceptable(feet,goal.Point) &&
-                    (!followingIntermediate || StableLanding(refuge) && RouteHazardAcceptable(goal.Point,refuge.Point)))
+                    (!followingIntermediate || StableLanding(refuge) &&
+                        (goal.route!=CastleBotRoute.Walk || !BotHazardRisk.InBlockFire(refuge.Point,Motor.StandingHeight)) &&
+                        RouteHazardAcceptable(goal.Point,refuge.Point)))
                 {
                     nextDisasterPlan = Time.time + .25f;
                     return;
@@ -492,7 +494,7 @@ namespace DeadlyJenga.CastleBots
                         ? exitIndex<refugeCount ? possibleRefuges[exitIndex] : default
                         : RaisedFireSupport(localFireRise.Point,exitIndex-possibleRefuges.Length,1.5f,allowLevel:true);
                     if (exit.surface && !BotHazardRisk.InBlockFire(exit.Point,Motor.StandingHeight) &&
-                        FireAscentConnects(feet,exposure,localFireRise,exit,localFireRiseSpeed))
+                        FireEscapeConnects(feet,exposure,localFireRise,exit,localFireRiseSpeed))
                     {
                         TakeFireEscapeStep(feet,localFireRise,exposure+.4f,localFireRiseSpeed);
                         refuge=exit;
@@ -556,7 +558,7 @@ namespace DeadlyJenga.CastleBots
                     var exit=fireAscentExitCursor<refugeCount
                         ? possibleRefuges[fireAscentExitCursor] : candidates[fireAscentExitCursor-refugeCount];
                     bool final=++fireAscentExitCursor>=exitCount;
-                    if (FireAscentConnects(feet,exposure,fireAscentFirst,exit,fireAscentSpeed))
+                    if (FireEscapeConnects(feet,exposure,fireAscentFirst,exit,fireAscentSpeed))
                     {
                         TakeFireEscapeStep(feet,fireAscentFirst,ceiling,fireAscentSpeed);
                         refuge=exit;
@@ -587,7 +589,7 @@ namespace DeadlyJenga.CastleBots
             return false;
         }
 
-        bool FireAscentConnects(Vector3 feet,float exposure,CastleBotLanding first,CastleBotLanding exit,float firstSpeed)
+        bool FireEscapeConnects(Vector3 feet,float exposure,CastleBotLanding first,CastleBotLanding exit,float firstSpeed)
         {
             if (!StableLanding(first) || !StableLanding(exit) || LandingExposure(exit)>=exposure-.15f) return false;
             Vector3 middle=first.Point, end=exit.Point;
@@ -656,16 +658,31 @@ namespace DeadlyJenga.CastleBots
                 if(!BotPlanningBudget.TryEdge(owner,population))return;
                 refuge=possibleRefuges[nextRefuge++];
                 checkingSecondLeg=nextRefuge<refugeCount;
-                if(StableLanding(intermediate) && StableLanding(refuge) && LandingExposure(refuge)<exposure-.15f &&
-                    LandingExposure(intermediate)<=exposure+.01f &&
-                    RouteHazardAcceptable(intermediate.Point,refuge.Point) &&
-                    CastleBotNavigation.TryLink(Motor,intermediate.Point,refuge.Point,out _,out _))
+                if(StableLanding(intermediate) && StableLanding(refuge))
                 {
-                    goal=intermediate;dropSpeed=intermediateSpeed;goalSince=Time.time;nextSense=0;
-                    hasGoal=followingIntermediate=true;
-                    checkingSecondLeg=false;
-                    Intent="Crossing exposed footing toward reachable shelter";
-                    return;
+                    float midRisk=LandingExposure(intermediate);
+                    if(intermediate.route==CastleBotRoute.Walk && midRisk>exposure+.01f &&
+                        CanCrossSameFireContact(feet,intermediate.Point,exposure,midRisk) &&
+                        !BotHazardRisk.InBlockFire(refuge.Point,Motor.StandingHeight) &&
+                        FireEscapeConnects(feet,exposure,intermediate,refuge,intermediateSpeed))
+                    {
+                        TakeFireEscapeStep(feet,intermediate,exposure+.4f,intermediateSpeed);
+                        followingIntermediate=true;
+                        checkingSecondLeg=false;
+                        Intent="Taking a checked walking link to clear refuge";
+                        if(diagnostics)LastRouteChange=$"Fire refuge chose same-contact walk from {feet:F2} through {goal.Point:F2} to clear {refuge.Point:F2}";
+                        return;
+                    }
+                    if(LandingExposure(refuge)<exposure-.15f && midRisk<=exposure+.01f &&
+                        RouteHazardAcceptable(intermediate.Point,refuge.Point) &&
+                        CastleBotNavigation.TryLink(Motor,intermediate.Point,refuge.Point,out _,out _))
+                    {
+                        goal=intermediate;dropSpeed=intermediateSpeed;goalSince=Time.time;nextSense=0;
+                        hasGoal=followingIntermediate=true;
+                        checkingSecondLeg=false;
+                        Intent="Crossing exposed footing toward reachable shelter";
+                        return;
+                    }
                 }
                 if(checkingSecondLeg)return;
             }
@@ -678,7 +695,9 @@ namespace DeadlyJenga.CastleBots
                 Vector3 point = candidate.Point;
                 float risk = LandingExposure(candidate);
                 bool lower=risk<exposure-.15f;
-                if (!lower && (!checkingFootholds || hasGoal || risk>exposure+.01f || (point-feet).sqrMagnitude<.64f)) continue;
+                bool needsContactMargin=!lower && risk>exposure+.01f;
+                if (!lower && (!checkingFootholds || hasGoal || (point-feet).sqrMagnitude<.64f ||
+                    needsContactMargin && !CanCrossSameFireContact(feet,point,exposure,risk))) continue;
                 if (!StableLanding(candidate) || !CastleBotNavigation.Landing(Motor, point, out var top) || !candidate.Matches(top)) continue;
                 if (!RouteHazardAcceptable(feet,top.point) ||
                     !CastleBotNavigation.TryLink(Motor, feet, top.point, out var route, out float speed))
@@ -691,6 +710,7 @@ namespace DeadlyJenga.CastleBots
                     (rejectedFireDropStart-feet).sqrMagnitude<.64f && (rejectedFireDropEnd-top.point).sqrMagnitude<.49f) continue;
                 if(!lower)
                 {
+                    if(needsContactMargin && route!=CastleBotRoute.Walk)continue;
                     intermediate=candidate;intermediate.local=intermediate.surface.InverseTransformPoint(top.point);
                     intermediate.route=route;intermediateSpeed=speed;
                     nextRefuge=0;
@@ -712,6 +732,11 @@ namespace DeadlyJenga.CastleBots
                 " shelters="+refugeCount+" footholds="+checkingFootholds;
 
         }
+
+        bool CanCrossSameFireContact(Vector3 feet,Vector3 step,float exposure,float risk)
+            => fireRetreat && !BotHazardRisk.HasWaveRisk && risk<=exposure+.4f &&
+                BotHazardRisk.InBlockFire(feet,Motor.StandingHeight) &&
+                BotHazardRisk.InBlockFire(step,Motor.StandingHeight);
 
         void RememberRefuge(CastleBotLanding candidate, Vector3 feet)
         {
