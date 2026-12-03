@@ -1205,7 +1205,6 @@ namespace DeadlyJenga.DevTools.Editor
             TheatreAudioCapture audio = null;
             TheatreMotionTape tape = null;
             var hiddenPlayerRenderers = Array.Empty<Renderer>();
-            var hiddenMenus = Array.Empty<Canvas>();
             int[] counts = new int[plan.shots.Length];
             var frames = new string[plan.shots.Length];
             string frameExtension = plan.discardEncodedFrames ? "jpg" : "png";
@@ -1217,17 +1216,17 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 if (plan.discardEncodedFrames && !existingMatch)
                 {
-                    hiddenMenus = Object.FindObjectsByType<CastleWorldMenu>(FindObjectsInactive.Include, FindObjectsSortMode.None)
-                        .Select(menu => menu.GetComponent<Canvas>()).Where(canvas => canvas && canvas.enabled).ToArray();
-                    foreach (var canvas in hiddenMenus) canvas.enabled = false;
+                    foreach (var menu in Object.FindObjectsByType<CastleWorldMenu>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                    {
+                        menu.gameObject.SetActive(false);
+                        Object.Destroy(menu.gameObject);
+                    }
                 }
                 if (plan.environmentOnly && session.Player is { } player && player.gameObject)
                 {
                     hiddenPlayerRenderers = player.gameObject.GetComponentsInChildren<Renderer>(true)
                         .Where(renderer => !renderer.forceRenderingOff).ToArray();
-                    foreach (var canvas in hiddenMenus)
-                    if (canvas) canvas.enabled = true;
-                foreach (var renderer in hiddenPlayerRenderers) renderer.forceRenderingOff = true;
+                    foreach (var renderer in hiddenPlayerRenderers) renderer.forceRenderingOff = true;
                 }
                 int end = plan.shots.Max(s => Mathf.RoundToInt(s.start * plan.fps) + Mathf.CeilToInt(s.duration * plan.fps));
                 string recording = replay ? plan.replaySource : job.folder;
@@ -1423,8 +1422,6 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 tape?.Dispose();
                 audio?.Dispose();
-                foreach (var canvas in hiddenMenus)
-                    if (canvas) canvas.enabled = true;
                 foreach (var renderer in hiddenPlayerRenderers)
                     if (renderer) renderer.forceRenderingOff = false;
                 audioRig.SetActive(false);
@@ -1865,8 +1862,9 @@ namespace DeadlyJenga.DevTools.Editor
                 case "collapse":
                     if (job.plan.captureChaosStats)
                     {
-                        bool cutSupports = job.plan.map is "castle" or "block-spires";
-                        var (pushes, brokenSupports) = StageStructuralFailure(world, session.gameObject, cue, cutSupports);
+                        var (pushes, brokenSupports) = job.plan.map == "block-spires"
+                            ? StageMagneticFailure(world, session.gameObject, cue)
+                            : StageStructuralFailure(world, session.gameObject, cue, job.plan.map == "castle");
                         detail += $" structural pushes={pushes}, broken supports={brokenSupports}";
                         break;
                     }
@@ -1882,6 +1880,28 @@ namespace DeadlyJenga.DevTools.Editor
                     detail += $" blocks={count}"; break;
             }
             File.AppendAllText(Path.Combine(job.folder, "cues.txt"), $"{time:F3} {detail}\n");
+        }
+
+        static (int pushes, int brokenSupports) StageMagneticFailure(IWorldQuery world, GameObject source,
+            TheatrePlan.TheatreCue cue)
+        {
+            var area = world.PlayableBounds;
+            var heading = Quaternion.Euler(0, cue.heading, 0) * Vector3.forward;
+            var focus = area.center + Vector3.Scale(area.extents, heading) * .55f;
+            var supports = world.Blocks.Where(body => body && body.gameObject.activeInHierarchy)
+                .Select(body => body.GetComponent<MagneticBlock>())
+                .Where(block => block && block.foundationAnchor && block.Supported && !block.Broken)
+                .Distinct().OrderBy(block => Vector3.ProjectOnPlane(block.Body.position - focus, Vector3.up).sqrMagnitude)
+                .Take(8).ToArray();
+            int released = 0;
+            foreach (var block in supports)
+            {
+                block.Eliminate(source);
+                if (!block.Broken) continue;
+                block.TryPush((heading * .75f + Vector3.up * .06f) * cue.strength);
+                released++;
+            }
+            return (released, released);
         }
 
         static (int pushes, int brokenSupports) StageStructuralFailure(IWorldQuery world, GameObject source,
