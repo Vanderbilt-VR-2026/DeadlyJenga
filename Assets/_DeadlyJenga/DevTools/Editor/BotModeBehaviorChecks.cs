@@ -22,7 +22,7 @@ namespace DeadlyJenga.DevTools.Editor
         [Serializable] public sealed class Request
         {
             public int bots=10,maxSeconds=300,waveSeed,fireReplayBlock;
-            public bool ascentFixture, mysteryInteractions, liveWave, waveAtSpawnHeight, liveFire, concurrentRain, deathFrameProbe, deathAllocationTrace, waveSupportTrace;
+            public bool ascentFixture, mysteryInteractions, liveWave, waveAtSpawnHeight, liveFire, concurrentRain, deathFrameProbe, deathAllocationTrace, waveSupportTrace, waveTransferTrace;
             public GameModeKind[] modes={GameModeKind.Demo,GameModeKind.Survival,GameModeKind.KingOfHill,GameModeKind.BlockControl,GameModeKind.TeamTickets,GameModeKind.Infection,GameModeKind.MurderMystery,GameModeKind.CaptureFlag};
         }
         [Serializable] sealed class SavedScene { public string path; public bool loaded,active; }
@@ -56,6 +56,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunSurvivalHighWaveBatch() => RunModeBatch(GameModeKind.Survival,true,true);
 
         public static void RunSeededSurvivalWaveBatch() => RunModeBatch(GameModeKind.Survival,true,true,waveSeed:20261202);
+        public static void RunSurvivalWaveTransferTraceBatch() =>
+            RunModeBatch(GameModeKind.Survival, true, true, waveSeed: 20261202, waveSupportTrace: true, waveTransferTrace: true);
         public static void RunSurvivalWaveSupportTraceBatch() => RunModeBatch(GameModeKind.Survival,true,true,waveSeed:20261202,waveSupportTrace:true);
         public static void RunSurvivalRainWaveBatch() => RunModeBatch(GameModeKind.Survival,true,true,waveSeed:20261202,concurrentRain:true);
         public static void RunSandDeathFramesBatch() => Begin(new Request{bots=1,deathFrameProbe=true,modes=new[]{GameModeKind.TeamTickets}},true);
@@ -66,11 +68,11 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunFireSupport92Batch() => RunModeBatch(GameModeKind.Survival,liveFire:true,fireReplayBlock:92);
         public static void RunFireSupport93Batch() => RunModeBatch(GameModeKind.Survival,liveFire:true,fireReplayBlock:93);
 
-        static void RunModeBatch(GameModeKind mode,bool liveWave=false,bool waveAtSpawnHeight=false,bool liveFire=false,int waveSeed=0,bool concurrentRain=false,bool waveSupportTrace=false,int fireReplayBlock=0)
+        static void RunModeBatch(GameModeKind mode,bool liveWave=false,bool waveAtSpawnHeight=false,bool liveFire=false,int waveSeed=0,bool concurrentRain=false,bool waveSupportTrace=false,int fireReplayBlock=0,bool waveTransferTrace=false)
         {
             if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Use an idle batch editor for a single-mode acceptance run.");
-            Begin(new Request { bots = 6, maxSeconds = 100, modes = new[] { mode }, liveWave=liveWave, waveAtSpawnHeight=waveAtSpawnHeight, liveFire=liveFire, waveSeed=waveSeed, concurrentRain=concurrentRain, waveSupportTrace=waveSupportTrace,fireReplayBlock=fireReplayBlock },true);
+            Begin(new Request { bots = 6, maxSeconds = 100, modes = new[] { mode }, liveWave=liveWave, waveAtSpawnHeight=waveAtSpawnHeight, liveFire=liveFire, waveSeed=waveSeed, concurrentRain=concurrentRain, waveSupportTrace=waveSupportTrace,waveTransferTrace=waveTransferTrace,fireReplayBlock=fireReplayBlock },true);
         }
 
         static void Begin(Request input,bool singleModeBatch=false)
@@ -90,6 +92,8 @@ namespace DeadlyJenga.DevTools.Editor
                 throw new ArgumentException("Select a recorded fire support in a live fire trial.");
             if(input.waveSupportTrace && (!singleModeBatch || !input.liveWave))
                 throw new ArgumentException("Wave support tracing requires a single-mode live wave batch.");
+            if(input.waveTransferTrace && (!input.waveSupportTrace || input.modes.Length != 1 || input.modes[0] != GameModeKind.Survival))
+                throw new ArgumentException("The wave transfer trace requires the seeded Survival support trace.");
             if(input.deathFrameProbe)
             {
                 if(input.bots!=1||input.modes.Length!=1||input.modes[0]!=GameModeKind.TeamTickets)
@@ -114,6 +118,8 @@ namespace DeadlyJenga.DevTools.Editor
             File.WriteAllText(Report,"Actual Game scene, ordinary bot motors and authoritative outcomes. Per-mode maps; Mystery uses the KOTH map because no dedicated Mystery map is shipped. Controlled initial setups are described per fixture below. Subsequent movement, interactions, damage, claims, infection conversions and scoring use ordinary gameplay. Disasters disabled to isolate objectives.\n");
             File.WriteAllText(Csv,"mode,time,id,objective,action,state,x,y,z,health,role,travel,idle,tripX,tripY,tripZ,goalX,goalY,goalZ,debug,routeChange,combat,combatReason,punchAttempts,punchAccepted,punchWithheld,grounded,standingBlock,supportVx,supportVy,supportVz,motorVx,motorVy,motorVz,submersion,pushObserved\n");
             if(input.waveSupportTrace)File.WriteAllText(WaveSupportTrace,"time,actor,action,support,centerDepth,shapeDepth,forecast8s,supportSpeed,underlyingBody,underlyingShapeDepth,underlyingSpeed,survivorSubmersion,bearingContact,bearingForecast8s\n");
+            if(input.waveTransferTrace)File.WriteAllText(WaveTransferTrace,
+                "time,destination,authoredBody,anchorX,anchorY,anchorZ,directDepth,bearingDepth,directNext2s,bearingNext2s,pointSpeed,bodySpeed,angularSpeed,actor,fromSupport,fromX,fromY,fromZ,nativeLink,nativeRoute\n");
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));EditorApplication.EnterPlaymode();
         }
         static void Tick()
@@ -518,6 +524,51 @@ namespace DeadlyJenga.DevTools.Editor
                 F(motion.x),F(motion.y),F(motion.z),F(Submersion(motor.Capsule.bounds)),wavePushed.Contains(bot));
         }
         static string WaveSupportTrace => NpcFixtureEvidence.Output(Key+"Evidence","NpcWaveSupportContacts.csv");
+        static string WaveTransferTrace => NpcFixtureEvidence.Output(Key+"Evidence","NpcWaveTransfers.csv");
+        static readonly (int ordinal, Vector3 point)[] waveTransferTargets =
+        {
+            (191, new Vector3(-3.740f, 40, -7.220f)),
+            (189, new Vector3(-5.746f, 37.969f, -2.227f)),
+            (151, new Vector3(-2.246f, 31.980f, -13.727f)),
+            (310, new Vector3(3.740f, 23.987f, -7.220f)),
+            (287, new Vector3(6.992f, 40, -13.061f))
+        };
+        static void ObserveWaveTransfers(WaveFrame wave, IWaveSupportForecast forecast)
+        {
+            float elapsed = Time.time - began;
+            if (elapsed < 12 || elapsed > 36 || forecast is not IWaveBearingSupportForecast bearing) return;
+            var blocks = Services.World.Blocks;
+            using var writer = File.AppendText(WaveTransferTrace);
+            foreach (var (ordinal, anchor) in waveTransferTargets)
+            {
+                if (ordinal >= blocks.Count || !blocks[ordinal]) continue;
+                var body = blocks[ordinal];
+                if (!body.name.EndsWith($"Block{ordinal:D3}", StringComparison.Ordinal) ||
+                    !body.TryGetComponent<Collider>(out var collider))
+                    throw new InvalidOperationException($"Wave transfer ordinal {ordinal} has unexpected body {body.name}.");
+
+                const float transferSeconds = 2.1f;
+                string data = string.Join(",", F(elapsed), ordinal, body.name, F(anchor.x), F(anchor.y), F(anchor.z),
+                    F(forecast.SupportContactDepth(collider, wave, 0)), F(bearing.BearingContactDepth(collider, wave, 0)),
+                    F(forecast.SupportContactDepth(collider, wave, transferSeconds)), F(bearing.BearingContactDepth(collider, wave, transferSeconds)),
+                    F(body.GetPointVelocity(anchor).magnitude), F(body.linearVelocity.magnitude), F(body.angularVelocity.magnitude));
+                writer.WriteLine(data + ",,,,,,,");
+                foreach (var bot in session.Bots().Bots)
+                {
+                    var motor = bot.Motor;
+                    var feet = motor.transform.position;
+                    if (!motor.Grounded || motor.StandingBody == body ||
+                        Vector3.ProjectOnPlane(anchor - feet, Vector3.up).sqrMagnitude > 49) continue;
+                    var route = default(CastleBotRoute);
+                    bool legal = CastleBotNavigation.Landing(motor, anchor, out var landing) &&
+                        Climbables.TryGet(landing.collider, out var owner) && owner.Body == body &&
+                        CastleBotNavigation.TryLink(motor, feet, landing.point, out route, out _);
+                    writer.WriteLine(data + "," + string.Join(",", bot.GetComponent<IModeActor>().ActorId,
+                        BlockOrdinal(motor.StandingBody), F(feet.x), F(feet.y), F(feet.z), legal, legal ? route.ToString() : ""));
+                }
+            }
+        }
+
         static float nextWaveSupportSample;
         static readonly RaycastHit[] waveContactHits=new RaycastHit[12];
         static void ObserveWaveSupports()
@@ -527,6 +578,7 @@ namespace DeadlyJenga.DevTools.Editor
             var source=Tracked.Waves.FirstOrDefault(candidate=>candidate.Wave.active && candidate is IWaveSupportForecast);
             if(!(source is IWaveSupportForecast forecast))return;
             var wave=source.Wave;
+            if (request.waveTransferTrace) ObserveWaveTransfers(wave, forecast);
             using var writer=File.AppendText(WaveSupportTrace);
             foreach(var bot in session.Bots().Bots)
             {
