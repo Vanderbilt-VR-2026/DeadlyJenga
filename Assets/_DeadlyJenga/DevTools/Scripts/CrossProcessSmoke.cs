@@ -1319,8 +1319,10 @@ namespace DeadlyJenga.CastlePrototype
                 Require(session.SurvivorBots.SpawnOne(),"Spawn one ordinary survivor");
                 session.Modes.StartRound();
                 ((CastleSurvivor)session.Player).InputSuspended=true;
-                yield return DeadlyJenga.DevTools.NpcDeathFrameGameplay.Run(session,Report,folder);
-                Finish(!File.ReadAllText(Report).Contains("ERROR "),"Nine standalone death and control cases");
+                bool captureCpu=Environment.GetCommandLineArgs().Contains("--dj-death-native-cpu");
+                yield return captureCpu ? DeadlyJenga.DevTools.NpcDeathFrameGameplay.RunPlayerCpu(session,Report,folder)
+                    : DeadlyJenga.DevTools.NpcDeathFrameGameplay.Run(session,Report,folder);
+                Finish(!File.ReadAllText(Report).Contains("ERROR "),captureCpu?"Three native CPU death and control captures":"Nine standalone death and control cases");
                 yield break;
             }
             if(FullRound){yield return CheckFullRound();yield break;}
