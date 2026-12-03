@@ -358,11 +358,7 @@ namespace DeadlyJenga.Modes
                     AddBlasterHeat(state);
                     equipment[id] = state;
                 }
-            }
-            SetShotCooldown(id,state,command,cooldown);
-            if(specification.magazine>0){state.rounds--;equipment[id]=state;if(state.rounds==0)BeginMagazineReload(id,state);}
-            if(state.kind==EquipmentKind.Blaster||state.kind==EquipmentKind.PoweredArmor)
-            {
+                CommitLegacyShot(id, state, command, cooldown, specification.magazine > 0);
                 plasma.Add(new Shot{id=++nextPlasmaId,owner=id,kind=state.kind,position=command.position,direction=command.forward.normalized,life=5});
                 AnnounceEquipment(id,state,EquipmentAction.Shot,command.position);return true;
             }
@@ -370,11 +366,14 @@ namespace DeadlyJenga.Modes
             bool melee=state.kind!=EquipmentKind.DualRifle&&!revolver;float range=melee?1.4f:state.shotgun?(revolver?18:14):(revolver?90:65);
             var direction=command.forward.normalized;
             int pellets=!melee&&state.shotgun?7:1;
+            bool checkBotSpread = pellets > 1 && source.IsBot;
+            bool teamMode = checkBotSpread && ModeSimulation.TeamMode(Rules);
+            var spreadRotation = pellets > 1 ? Quaternion.LookRotation(direction) : Quaternion.identity;
             var hits=new Dictionary<IModeActor,(float damage,Vector3 point)>();var endpoints=new Vector3[pellets];
             for(int pellet=0;pellet<pellets;pellet++)
             {
                 var aim=direction;
-                if(pellets>1){var q=Quaternion.LookRotation(direction);float angle=pellet*Mathf.PI*2/6;aim=(direction+q*(new Vector3(Mathf.Cos(angle),Mathf.Sin(angle),0)*(pellet==6?0:state.kind==EquipmentKind.DualRifle?.15f:.09f))).normalized;}
+                if(pellets>1){float angle=pellet*Mathf.PI*2/6;aim=(direction+spreadRotation*(new Vector3(Mathf.Cos(angle),Mathf.Sin(angle),0)*(pellet==6?0:state.kind==EquipmentKind.DualRifle?.15f:.09f))).normalized;}
                 float shotRadius=melee?.16f:state.kind==EquipmentKind.DualRifle?(state.shotgun?.10f:.075f):.025f;
                 int count=Physics.SphereCastNonAlloc(command.position,shotRadius,aim,plasmaHits,range,(1<<Layers.Surface)|(1<<Layers.Block)|(1<<Layers.Survivor)|1,QueryTriggerInteraction.Collide);
                 if(count==plasmaHits.Length){endpoints[pellet]=command.position;continue;}
@@ -388,9 +387,14 @@ namespace DeadlyJenga.Modes
                 }
                 endpoints[pellet]=endpoint;
                 if(target==null)continue;
+                bool alreadyHit = hits.TryGetValue(target, out var prior);
+                // Only the nearest contact on a pellet will receive its impact.
+                if (checkBotSpread && !alreadyHit && ProtectedPelletContact(participant.frame,target.ActorId,teamMode))
+                    return false;
                 float damage=state.kind==EquipmentKind.BoxingGlove?80:state.kind==EquipmentKind.MurderSword?60:revolver?(state.shotgun?10:85):state.shotgun?13:55;
-                hits[target]=hits.TryGetValue(target,out var prior)?(prior.damage+damage,prior.point):(damage,endpoint);
+                hits[target]=alreadyHit?(prior.damage+damage,prior.point):(damage,endpoint);
             }
+            CommitLegacyShot(id, state, command, cooldown, specification.magazine > 0);
             AnnounceEquipment(id,state,EquipmentAction.Shot,command.position,endpoints);
             foreach(var hit in hits)
             {
@@ -403,6 +407,22 @@ namespace DeadlyJenga.Modes
                 ApplyCombatImpact(source,target,damage,push,hit.Value.point,!melee);
             }
             return true;
+        }
+
+        bool ProtectedPelletContact(MatchPlayerFrame source, string targetId, bool teamMode)
+        {
+            var target = simulation.Find(targetId);
+            return target != null && target.present && target.frame.alive && !target.frame.dying &&
+                PublicRelationship(Rules,teamMode,source,target.frame) is BotRelationship.Friendly or BotRelationship.Neutral;
+        }
+
+        void CommitLegacyShot(string id, EquipmentState state, EquipmentCommand command, float cooldown, bool magazine)
+        {
+            SetShotCooldown(id,state,command,cooldown);
+            if (!magazine) return;
+            state.rounds--;
+            equipment[id] = state;
+            if (state.rounds == 0) BeginMagazineReload(id,state);
         }
     }
 }
