@@ -471,6 +471,7 @@ namespace DeadlyJenga.DevTools.Editor
             int lastAction=0, shots=0, swaps=0, armedSwaps=0, distinctGuns=0;
             var guns=new HashSet<EquipmentKind>();
             float started=frame.elapsed;
+            float nextStationCheck=started;
             float deadline=Time.realtimeSinceStartup+200;
             using var trace=new StreamWriter(ProjectPath.Report("NaturalWeaponSwap.csv"),false);
             trace.WriteLine("sim,event,actor,team,action,weapon,authoritativeKills,x,y,z");
@@ -533,8 +534,11 @@ namespace DeadlyJenga.DevTools.Editor
                     }
                 }
                 observation.Sample(runtime,frame,users,opportunities);
-                if(controlledStation && stationActors.Count<2)
+                if(controlledStation && stationActors.Count<2 && frame.elapsed>=nextStationCheck)
+                {
+                    nextStationCheck=frame.elapsed+.15f;
                     OfferStationUpgrade(runtime,frame,users,stationActors,observation);
+                }
                 if(controlledLoot && !controlledStation && !upgradeLootStarted &&
                     frame.equipment.Count(state=>state.kind==EquipmentKind.Blaster &&
                         users.TryGetValue(state.actor,out var use) && use.lastShot?.kind==state.kind)>=2)
@@ -565,13 +569,14 @@ namespace DeadlyJenga.DevTools.Editor
                 var actor=runtime.FindActor(held.actor);
                 if(actor==null || !actor.Alive || !actor.Grounded ||
                     !actor.gameObject.TryGetComponent<CastleBotBrain>(out var brain) ||
-                    !brain.ObjectiveId.StartsWith("search/",StringComparison.Ordinal))continue;
+                    brain.CurrentAction==BotActionKind.Evade)continue;
                 var feet=actor.transform.position;
                 var ahead=Vector3.ProjectOnPlane(actor.ViewPose.rotation*Vector3.forward,Vector3.up).normalized;
-                for(int turn=0;turn<3;turn++)
+                for(int turn=0;turn<8;turn++)
                 {
-                    var direction=Quaternion.Euler(0,(turn-1)*35,0)*ahead;
-                    if(!CastleBotNavigation.Landing(brain.Motor,feet+direction*2.15f,out var floor) ||
+                    int bearing=turn==0?0:(turn+1)/2*(turn%2==0?-45:45);
+                    var direction=Quaternion.Euler(0,bearing,0)*ahead;
+                    if(!CastleBotNavigation.Landing(brain.Motor,feet+direction*1.95f,out var floor) ||
                         Mathf.Abs(floor.point.y-feet.y)>.4f ||
                         !CastleBotNavigation.Walkable(brain.Motor,feet,floor.point))continue;
                     var point=floor.point+Vector3.up*.30f;
