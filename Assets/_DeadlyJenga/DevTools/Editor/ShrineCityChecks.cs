@@ -53,6 +53,11 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunGroundRestComparison() { SessionState.SetString(Key + "Part", "wake-ground"); Start("Shrine City terrain contact comparison in Game.unity"); }
         public static void RunMeasuredHallSeatComparison() { SessionState.SetString(Key + "Part", "hall-measured"); Start("Shrine City measured Hall bearing comparison in Game.unity"); }
         public static void RunHallClearanceComparison() { SessionState.SetString(Key + "Part", "hall-clearance"); Start("Shrine City Hall collider clearance comparison in Game.unity"); }
+        public static void RunHallNativeWakePairs()
+        {
+            SessionState.SetString(Key + "Part", "hall-native-wake");
+            Start("Shrine City fixed-step native Hall wake diagnostic in Game.unity");
+        }
 
         public static void Run() { SessionState.SetString(Key + "Part", ""); Start("Shrine City physics preview in Game.unity"); }
 
@@ -577,6 +582,119 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
+        static IEnumerator CompareHallNativeWakePairs(CastleGenerator map)
+        {
+            var player = Services.Session?.Player?.transform.gameObject;
+            bool playerWasActive = player && player.activeSelf;
+            if (playerWasActive) player.SetActive(false);
+
+            var originalLoop = PlayerLoop.GetCurrentPlayerLoop();
+            var observed = new HashSet<(Collider shape, Collider ground)>();
+            bool installed = false;
+            try
+            {
+                map.Rebuild();
+                yield return null;
+                var joints = map.GetComponentInChildren<ShrineCityJoints>();
+                for (float waited = 0; waited < 14 && joints && !joints.Calibrated; waited += .5f)
+                    yield return Wait(.5f);
+                bool calibrated = joints && joints.Calibrated;
+                Check(calibrated, "Unchanged rebuild completes native seam calibration");
+                if (!calibrated) yield break;
+
+                var hall = map.Bodies[718];
+                var bodies = map.Bodies.Where(body => body && !body.isKinematic).ToArray();
+                var before = new int[5];
+                var after = new int[5];
+                int tick = 0;
+                int sample = -1;
+                bool hallWokeFirst = false;
+
+                void Checkpoint(string stage)
+                {
+                    if (sample < 0) return;
+                    if (stage == "before fixed scripts") tick++;
+                    if (tick < 1 || tick > 5) return;
+                    if (stage == "before native physics")
+                        before[tick - 1] = bodies.Count(body => body && !body.IsSleeping());
+                    if (stage == "after native physics")
+                    {
+                        after[tick - 1] = bodies.Count(body => body && !body.IsSleeping());
+                        if (tick == 1) hallWokeFirst = !hall.IsSleeping();
+                    }
+                }
+
+                void Observe(PhysicsScene scene, NativeArray<ContactPairHeader>.ReadOnly contacts)
+                {
+                    if (sample != 0 || tick != 1) return;
+                    foreach (var header in contacts)
+                    {
+                        bool own = header.body == hall;
+                        if (!own && header.otherBody != hall) continue;
+                        for (int index = 0; index < header.pairCount; index++)
+                        {
+                            var pair = header.GetContactPair(index);
+                            if (pair.isCollisionExit || pair.contactCount == 0 || pair.impulseSum.sqrMagnitude <= 0) continue;
+                            var shape = own ? pair.collider : pair.otherCollider;
+                            var ground = own ? pair.otherCollider : pair.collider;
+                            if (!shape || !ground || ground.name != "Hall mud island") continue;
+                            int shapeIndex = shape.transform.GetSiblingIndex();
+                            if ((shapeIndex != 265 && shapeIndex != 282) || Physics.GetIgnoreCollision(shape, ground)) continue;
+                            if (observed.Add((shape, ground)))
+                                Line($"NATIVE Hall pair box={shapeIndex} center={shape.bounds.center:F4} impulse={pair.impulseSum.magnitude:F2}Ns");
+                        }
+                    }
+                }
+
+                installed = InstallWakeCheckpoints(originalLoop, Checkpoint);
+                Check(installed, "Fixed-loop checkpoints bracket the native solver");
+                if (!installed) yield break;
+                Physics.ContactEvent += Observe;
+                try
+                {
+                    for (int arm = 0; arm < 3; arm++)
+                    {
+                        foreach (var (shape, ground) in observed)
+                            Physics.IgnoreCollision(shape, ground, arm == 1);
+                        if (arm > 0)
+                            Check(observed.All(pair => Physics.GetIgnoreCollision(pair.shape, pair.ground) == (arm == 1)),
+                                $"Native wake arm {arm} applies the intended Hall pair collision state");
+                        foreach (var body in bodies) body.Sleep();
+
+                        var origin = hall.position;
+                        int beforeBreaks = joints.BreakLog.Count;
+                        hallWokeFirst = false;
+                        tick = 0;
+                        sample = arm;
+                        float stop = Time.realtimeSinceStartup + 20;
+                        while (tick < 5 && Time.realtimeSinceStartup < stop) yield return null;
+                        sample = -1;
+                        Check(tick >= 5, $"Native wake arm {arm} sampled five fixed ticks");
+                        if (tick < 5) yield break;
+                        Line($"NATIVE Hall arm={arm} pre=[{string.Join(",", before)}] post=[{string.Join(",", after)}] " +
+                            $"hallWokeFirst={hallWokeFirst} hallDrift={Vector3.Distance(origin, hall.position):F4}m " +
+                            $"newSeams={joints.BreakLog.Count - beforeBreaks}");
+                        if (arm == 0 && (before[0] != 0 || !hallWokeFirst || after[4] < bodies.Length / 2 || observed.Count != 2))
+                        {
+                            Line("INCONCLUSIVE: unchanged control did not reproduce both Hall contacts and the native wake cascade.");
+                            yield break;
+                        }
+                    }
+                }
+                finally
+                {
+                    Physics.ContactEvent -= Observe;
+                }
+            }
+            finally
+            {
+                if (installed) PlayerLoop.SetPlayerLoop(originalLoop);
+                foreach (var (shape, ground) in observed)
+                    if (shape && ground && Physics.GetIgnoreCollision(shape, ground)) Physics.IgnoreCollision(shape, ground, false);
+                if (playerWasActive && player) player.SetActive(true);
+            }
+        }
+
         static IEnumerator CompareHallGroundContact(CastleGenerator map)
         {
             var body = map.Bodies[718];
@@ -733,6 +851,12 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     if (parkedBeforeLoad) parkedBeforeLoad.SetActive(true);
                 }
+                yield break;
+            }
+
+            if (part == "hall-native-wake")
+            {
+                yield return CompareHallNativeWakePairs(map);
                 yield break;
             }
 
