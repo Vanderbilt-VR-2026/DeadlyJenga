@@ -1,0 +1,66 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d9ed8ea72fde5e6478fc9e0574d88975, type: 3}
+  m_Name: Riptide
+  m_EditorClassIdentifier:
+  cues:
+  - sound: 38064
+    displayName: Riptide / call
+    category: Wildlife / Riptide
+    triggerNotes: "Emit from the head. Works above water."
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 977877b8db105a8fa28e27655a11fb0e, type: 3}
+    bus: 2
+    volume: 0.7
+    pitch: {x: 0.96, y: 1.04}
+    cooldown: 2
+    maxVoices: 2
+    priority: 162
+    minDistance: 2
+    maxDistance: 60
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38065
+    displayName: Riptide / breach
+    category: Wildlife / Riptide
+    triggerNotes: "Emit at the water surface. Body clears the water at the sync point."
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 7050bbbbceb55a1d99d32db868d5893b, type: 3}
+    bus: 2
+    volume: 0.834
+    pitch: {x: 0.95, y: 1.05}
+    cooldown: 0
+    maxVoices: 2
+    priority: 162
+    minDistance: 3
+    maxDistance: 90
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38066
+    displayName: Riptide / reentry splash
+    category: Wildlife / Riptide
+    triggerNotes: "Emit at the landing point."
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: e860539f5d1652e9bcf5c92791eec9f2, type: 3}
+    bus: 2
+    volume: 0.884
+    pitch: {x: 0.95, y: 1.05}
+    cooldown: 0
+    maxVoices: 2
+    priority: 162
+    minDistance: 3
+    maxDistance: 100
+    loop: 0
+    output: {fileID: 0}

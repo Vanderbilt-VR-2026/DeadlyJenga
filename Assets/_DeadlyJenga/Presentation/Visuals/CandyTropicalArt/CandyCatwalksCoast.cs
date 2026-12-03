@@ -22,6 +22,7 @@ namespace DeadlyJenga.CandyArt
         static readonly Color[] Coral = { new(1f,.12f,.27f), new(1f,.54f,.055f), new(.60f,.25f,.88f) };
         static readonly Color Grass = new(.28f,.61f,.29f);
         readonly bool waterpark;
+        readonly bool offshoreOnly;
         readonly GameObject root;
         readonly Material material;
         readonly Texture2D waterSpectrum;
@@ -46,7 +47,8 @@ namespace DeadlyJenga.CandyArt
 
         public CandyCatwalksCoast(Transform owner, CandySandbar terrain, Vector3 origin, float waterLevel, Shader shader, IWorldQuery world, Renderer waterRenderer, Renderer sandRenderer)
         {
-            waterpark = MatchChoices.MapId == "mode-tycoon";
+            waterpark = CandyEnvironment.ApprovedTropicalCoast;
+            offshoreOnly = !terrain;
             water = waterLevel;
             root = new GameObject("Catwalks coast · visual only");
             root.transform.SetParent(owner,false);
@@ -60,6 +62,11 @@ namespace DeadlyJenga.CandyArt
             if(caustics) material.SetTexture("_CoastCaustics",caustics);
             var granite=Resources.Load<Texture2D>("CandyScenery/CastleIslandGranite");
             var canopy=Resources.Load<Texture2D>("CandyScenery/CastleIslandCanopy");
+            if (waterpark)
+            {
+                granite=Resources.Load<Texture2D>("CandyScenery/WaterparkPaintedStone");
+                canopy=Resources.Load<Texture2D>("CandyScenery/WaterparkPaintedGrove");
+            }
             if(granite) material.SetTexture("_CoastGranite",granite);
             if(canopy) material.SetTexture("_CoastCanopy",canopy);
             reflection=new CandyCoastReflection(world,waterRenderer,sandRenderer,material,waterLevel);
@@ -67,6 +74,7 @@ namespace DeadlyJenga.CandyArt
             var random = new System.Random(61011);
             for (int i=0;i<reefs.Length;i++)
             {
+                if(offshoreOnly) { reefs[i]=new Vector4(-100000,-100000,1,1); continue; }
                 Vector2 direction=ReefDirections[i].normalized;
                 float low=0,high=terrain.HalfSize.magnitude;
                 for (int step=0;step<14;step++)
@@ -79,13 +87,13 @@ namespace DeadlyJenga.CandyArt
                 reefs[i]=new Vector4(origin.x+center.x,origin.z+center.y,13f,9f);
                 BuildReef(i,center,terrain,random,i<schools.Length);
             }
-            for(int i=0;i<Islets.Length;i++) BuildIslet(i,random);
+            for(int i=0;!offshoreOnly && i<Islets.Length;i++) BuildIslet(i,random);
             bool blockSpires = MatchChoices.MapId is "block-spires" or "block-spires-classic";
-            if (!blockSpires) BuildPaintedHorizon();
+            if (!blockSpires || waterpark) BuildPaintedHorizon();
             if (waterpark) BuildWaterparkCoast();
             BuildHorizon(random);
             Draw("Candy island settlements", SettlementChain(), 0);
-            BuildRay();
+            if(!offshoreOnly) BuildRay();
             if (!blockSpires) boats=new CandyBenchyFleet(root.transform);
         }
 
@@ -113,6 +121,7 @@ namespace DeadlyJenga.CandyArt
 
         Vector4 WorldIslet(int index)
         {
+            if(offshoreOnly) return new Vector4(-100000,-100000,1,1);
             Vector4 island=Islets[index];
             return new Vector4(root.transform.position.x+island.x,root.transform.position.z+island.y,island.z,island.w);
         }
@@ -156,6 +165,7 @@ namespace DeadlyJenga.CandyArt
         internal void Animate()
         {
             boats?.Animate();
+            if(offshoreOnly) return;
             float time=Time.time;
             for (int i=0;i<schools.Length;i++)
             {
@@ -321,6 +331,7 @@ namespace DeadlyJenga.CandyArt
                 float angle=i*2.39996f,spread=Range(random,.18f,.76f);
                 var foot=Ground(Mathf.Cos(angle)*island.z*spread,Mathf.Sin(angle)*island.w*spread);
                 float size=Range(random,.24f,.68f);
+                if (waterpark) size *= 2.1f;
                 var green=Color.Lerp(new Color(.041f,.16f,.048f),new Color(.18f,.35f,.074f),Range(random,0,1));
                 mesh.Ellipsoid(foot+Vector3.up*.09f,new Vector3(size,size*.56f,size*.82f),green,8,4);
                 if(i%3==0)
@@ -560,6 +571,24 @@ namespace DeadlyJenga.CandyArt
                 var tint=Color.Lerp(new Color(.37f,.19f,.10f),new Color(.76f,.47f,.25f),Range(random,0,1));
                 mesh.Stone(point-Vector3.up*(scale*.43f),new Vector3(scale*.68f,scale*1.40f,scale*.69f),tint,azimuth);
             }
+            if (waterpark)
+            {
+                // Stagger granite ribs along the seaward slope, with crowns overlapping the ledges.
+                for (int i=0;i<16;i++)
+                {
+                    float x=(i+.5f)/16f*1.58f-.79f;
+                    float z=-.23f-.21f*Mathf.Sin(i*.86f+seed);
+                    Vector3 foot=Ground(x,z);
+                    float spine=height*Mathf.Lerp(.18f,.45f,Mathf.PerlinNoise(i*.41f,seed));
+                    float width=size.x*.075f;
+                    Vector3 summit=foot+Vector3.up*spine*.74f;
+                    mesh.Stone(foot,new Vector3(width,spine,width*.80f),new Color(.88f,.62f,.45f),seed+i);
+                    mesh.Stone(foot-side*width*.63f-inland*width*.48f,
+                        new Vector3(width*.72f,spine*.67f,width*.65f),new Color(.72f,.47f,.37f),seed+i+.8f);
+                    mesh.Ellipsoid(summit,new Vector3(width*.93f,spine*.28f,width*.79f),
+                        new Color(.18f,.43f,.10f),9,5);
+                }
+            }
             const int canopySamples=445;
             for(int i=0;i<canopySamples;i++)
             {
@@ -569,8 +598,13 @@ namespace DeadlyJenga.CandyArt
                 float vegetation=Mathf.PerlinNoise(x*5.4f+seed,z*4.5f+9);
                 if(point.y<.7f||vegetation<.33f) continue;
                 float canopy=Range(random,1.12f,3.35f);
+                if (waterpark)
+                {
+                    // Cover broad ridges with connected crowns at the scale of this island.
+                    canopy *= Mathf.Sqrt(size.x*size.y)/32f;
+                }
                 var leaves=Color.Lerp(new Color(.021f,.14f,.037f),new Color(.24f,.44f,.051f),Range(random,0,1));
-                if(i%31==0) leaves=new Color(.57f,.23f,.033f);
+                if(!waterpark && i%31==0) leaves=new Color(.57f,.23f,.033f);
                 mesh.Ellipsoid(point-Vector3.up*(canopy*.15f),
                     new Vector3(canopy,canopy*.68f,canopy*.92f),leaves,7,4);
                 if(i%3==0)

@@ -34,13 +34,13 @@ namespace DeadlyJenga.DevTools.Editor
         static void SelectLayout(bool legacy)
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Stop Play Mode before changing lobby layout.");
-            if(legacy)PlayerPrefs.SetInt(IslandLobby.LegacyLobbyPreference,1);else PlayerPrefs.DeleteKey(IslandLobby.LegacyLobbyPreference);
+            SessionState.SetBool(IslandLobby.LegacyLobbyPreference,legacy);
             PlayerPrefs.Save();Debug.Log((legacy?"Previous lobby backup":"Mayhem Marina default")+" selected. Enter Play Mode to load it.");
         }
         public static void RunRecovery()
         {
             File.WriteAllText(Report,"Marina ocean recovery and solo match return in actual Unity Play Mode.\n");
-            SessionState.SetInt(Key+"Preference",PlayerPrefs.GetInt(IslandLobby.LegacyLobbyPreference,-1));
+            SessionState.SetInt(Key+"Preference",SessionState.GetBool(IslandLobby.LegacyLobbyPreference,false)?1:0);
             SessionState.SetBool(Key+"Layout",true);
             SessionState.SetBool(Key+"Recovery",true);
             SelectLayout(false);
@@ -74,7 +74,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
         static void RunLayout(bool legacy)
         {
-            SessionState.SetInt(Key+"Preference",PlayerPrefs.GetInt(IslandLobby.LegacyLobbyPreference,-1));
+            SessionState.SetInt(Key+"Preference",SessionState.GetBool(IslandLobby.LegacyLobbyPreference,false)?1:0);
             SessionState.SetBool(Key+"Layout",true);SessionState.SetBool(Key+"Legacy",legacy);SelectLayout(legacy);
             File.WriteAllText(Report,"Actual Unity lobby default/backup validation.\n");
             SessionState.SetBool(Key,true);EditorSceneManager.OpenScene(ProjectPath.Find("Home.unity"));EditorApplication.EnterPlaymode();
@@ -95,7 +95,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunArcade()
         {
             File.WriteAllText(Report,"Mayhem Marina candy arcade · actual Unity Play Mode.\n");
-            SessionState.SetInt(Key+"Preference",PlayerPrefs.GetInt(IslandLobby.LegacyLobbyPreference,-1));
+            SessionState.SetInt(Key+"Preference",SessionState.GetBool(IslandLobby.LegacyLobbyPreference,false)?1:0);
             SessionState.SetBool(Key+"Layout",true);
             SessionState.SetBool(Key+"Arcade",true);
             SelectLayout(false);
@@ -172,7 +172,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(SessionState.GetBool(Key+"Layout",false))
                 {
                     int preference=SessionState.GetInt(Key+"Preference",-1);
-                    if(preference<0)PlayerPrefs.DeleteKey(IslandLobby.LegacyLobbyPreference);else PlayerPrefs.SetInt(IslandLobby.LegacyLobbyPreference,preference);
+                    SessionState.SetBool(IslandLobby.LegacyLobbyPreference,preference==1);
                     PlayerPrefs.Save();SessionState.SetBool(Key+"Layout",false);
                 }
                 SessionState.SetBool(KeepKey,false);SessionState.SetBool(Key,false);SessionState.SetBool(Key+"Arcade",false);SessionState.SetBool(Key+"Recovery",false);SessionState.SetBool(Key+"PlayRotation",false);SessionState.SetBool(Key+"NinjaOverview",false);SessionState.SetBool(Key+"ShrinePandas",false);SessionState.SetBool(Key+"ShrineSwimming",false);Application.logMessageReceived-=Log;AssetDatabase.AllowAutoRefresh();EditorApplication.UnlockReloadAssemblies();

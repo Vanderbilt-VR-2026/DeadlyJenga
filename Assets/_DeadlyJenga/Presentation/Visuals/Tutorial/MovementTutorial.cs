@@ -50,7 +50,7 @@ namespace DeadlyJenga.CastlePrototype
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void Reset() => instance = null;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
-        static void Listen() => GameEvents.LobbyStarted += Attach;
+        static void Listen() { GameEvents.LobbyStarted -= Attach; GameEvents.LobbyStarted += Attach; }
         static void Attach(GameObject lobby)
         {
             if (lobby && !lobby.GetComponent<MovementTutorial>()) lobby.AddComponent<MovementTutorial>();
@@ -88,6 +88,7 @@ namespace DeadlyJenga.CastlePrototype
         void Update()
         {
             var session = Session;
+            if (!(session is ILobbyControls) || session.Player?.gameObject == null || !session.Player.gameObject.activeInHierarchy) { Stop(false); return; }
             if (!(session?.Player is IMovementState motor) || !motor.IsLocal || !session.ActiveCamera) { Stop(false); return; }
             if (session.IsVR != vr) { vr = session.IsVR; ResetNavigation(); previousInputs = -1; }
             if (index >= 0 && (!(session is ILobbyControls) || session.PlayingHand || lessonPlayer != null && lessonPlayer != session.Player)) { Stop(false); return; }
@@ -124,7 +125,7 @@ namespace DeadlyJenga.CastlePrototype
                 canvas.overrideSorting = vr; canvas.sortingOrder = vr ? 350 : 30;
             }
             canvas.enabled = true;
-            if (ReadInputs()) { ResetNavigation(); RefreshPanel(); }
+            if (ReadInputs()) { ResetNavigation(); haveSample=false; ResetLap(); RefreshPanel(); }
             if (!Navigate(Keyboard.current)) return;
             if (combat) { TickCombat(); return; }
             if(inviting)
@@ -198,7 +199,7 @@ namespace DeadlyJenga.CastlePrototype
                 lastFeet=feet;
                 looked |= Vector3.Angle(firstLook,facing)>=12f;
                 sprinted |= player is ISprintState sprint && sprint.Sprinting;
-                bool lookReady=looked || vr && Single;
+                bool lookReady=looked || vr && (Single || physical || !left && !right);
                 bool readyToSprint=walkingSeconds>=2 && lookReady;
                 bool showSprint=readyToSprint && !sprinted;
                 if (showSprint!=sprintCue) { sprintCue=showSprint; ConfigureInput(Motion.Walk); }

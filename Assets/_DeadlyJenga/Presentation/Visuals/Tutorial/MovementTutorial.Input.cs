@@ -36,9 +36,10 @@ namespace DeadlyJenga.CastlePrototype
             var pad=MenuGamepad.Current;
             if (vr || pad==null) gamepad=false;
             else if (PlayerPrefs.GetInt("DeadlyJenga.PreferredControlMode")==4) gamepad=true;
-            else if (Keyboard.current?.anyKey.wasPressedThisFrame==true || Mouse.current?.delta.ReadValue().sqrMagnitude>4) gamepad=false;
+            else if (Keyboard.current?.anyKey.wasPressedThisFrame==true || Mouse.current?.delta.ReadValue().sqrMagnitude>4 || Mouse.current?.leftButton.wasPressedThisFrame==true || Mouse.current?.rightButton.wasPressedThisFrame==true) gamepad=false;
             else if (pad.leftStick.ReadValue().sqrMagnitude>.04f || pad.rightStick.ReadValue().sqrMagnitude>.04f ||
-                pad.buttonSouth.wasPressedThisFrame || pad.selectButton.isPressed || previousInputs<0) gamepad=true;
+                pad.buttonSouth.wasPressedThisFrame || pad.buttonWest.wasPressedThisFrame || pad.rightTrigger.wasPressedThisFrame ||
+                pad.leftTrigger.wasPressedThisFrame || pad.leftStickButton.wasPressedThisFrame || pad.selectButton.wasPressedThisFrame) gamepad=true;
             left = right = false;
             if (vr && Session.Player is IXrControllerLayout layout)
             {
@@ -72,8 +73,8 @@ namespace DeadlyJenga.CastlePrototype
             footerText.text=vr ? (inviting ? "Tap "+select+" to start" : index>0 ? "Tap "+select+" to go back" : "Movement tutorial") :
                 inviting ? "Enter to start" : index>0 ? "Left arrow to go back" : "Movement tutorial";
             if(gamepad) footerText.text=inviting?"Tap View to start":index>0?"Tap View to go back":"Movement tutorial";
-            if(combat && !inviting) footerText.text="Combat practice";
-            if(confirmationUntil>0) footerText.text=inviting?"Begin Tutorial?":"Go Back?";
+            if(combat && !inviting) footerText.text=index==0?"Combat practice":vr?"Tap stick to go back":gamepad?"Tap View to go back":"Left arrow to go back";
+            if(confirmationUntil>0) footerText.text=inviting?"Begin Tutorial?":combat?"Restart practice?":"Go Back?";
             skipLabel.text=gamepad?"Hold View to skip":vr ? "Hold "+select+" to skip" : inviting ? "Backspace to skip" : "Hold Backspace to skip";
             if(vr && combat && !inviting) skipLabel.text=left || right?"Hold stick to exit":"Hold high pinch to exit";
         }
@@ -100,6 +101,7 @@ namespace DeadlyJenga.CastlePrototype
                     MoveLeft?"LeftHand":"RightHand");
                 held=(pad?.TryGetChildControl<UnityEngine.InputSystem.Controls.ButtonControl>("thumbstickClicked") ?? pad?.TryGetChildControl<UnityEngine.InputSystem.Controls.ButtonControl>("primary2DAxisClick"))?.isPressed==true ||
                     hands && !left && !right && Session.Player.SelectHeld && RaisedForExit(!dominantLeft);
+                back=!held && navArmed && skipHeld>0;
             }
             else if (vr)
             {
@@ -159,6 +161,7 @@ namespace DeadlyJenga.CastlePrototype
                 if(confirmationUntil==0) { confirmationUntil=Time.unscaledTime+4; UpdateNavigationLabel(); }
                 else if(accept) { inviting=false; if(combat) StartCombat(); else Show(0); }
                 else if (!combat) Show(index-1);
+                else { ReleasePractice(); OfferCombat(); }
             }
             return true;
         }
