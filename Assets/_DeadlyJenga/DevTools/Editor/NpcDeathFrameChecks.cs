@@ -255,8 +255,9 @@ namespace DeadlyJenga.DevTools.Editor
                 var camera=session.ActiveCamera;
                 bool canCapture=camera && SystemInfo.graphicsDeviceType!=UnityEngine.Rendering.GraphicsDeviceType.Null;
                 Vector3 impactCenter=body.bounds.center;
-                Vector3 cameraOffset=origin-impactCenter;
+                Vector3 cameraOffset=(origin-impactCenter).normalized*1.35f;
                 if(canCapture)CaptureCombatBody(camera,impactCenter,cameraOffset,evidenceDirectory,"before-punch");
+                var beforePieces=ObserveCandyPieces();
                 using var writer=new StreamWriter(Path.Combine(evidenceDirectory,"solid-combat-lifecycle.csv")){AutoFlush=true};
                 writer.WriteLine("frame,time_s,alive,dying,render_ready,renderer_is_visible,renderer_instance,deaths,tickets,victim_grounded,same_impact_body");
                 void Record()
@@ -273,27 +274,41 @@ namespace DeadlyJenga.DevTools.Editor
                 if(!accepted || hits!=1)
                     throw new InvalidOperationException("The ordinary punch did not cause exactly one damage event on the supported victim.");
                 wait=Time.time+10;
+                float hiddenAt=-1;
+                var burstPieces=beforePieces;
                 while(Time.time<wait)
                 {
                     var frame=FindPlayer(session,actor.ActorId);
                     if(eliminationFrame>=0 && !BodyRenderReady(avatar) && hiddenFrame<0)
                     {
                         hiddenFrame=Time.frameCount;
+                        hiddenAt=Time.time;
                         if(canCapture)CaptureCombatBody(camera,impactCenter,cameraOffset,evidenceDirectory,"after-elimination");
                     }
-                    if(hiddenFrame>=0 && frame.alive && victim.Alive && !frame.dying && BodyRenderReady(avatar))
+                    if(hiddenFrame>=0 && Time.frameCount==hiddenFrame+1)burstPieces=ObserveCandyPieces();
+                    if(hiddenFrame>=0 && returnFrame<0 && frame.alive && victim.Alive && !frame.dying && BodyRenderReady(avatar))
                     {
                         returnFrame=Time.frameCount;
                         if(canCapture)CaptureCombatBody(camera,avatar.Rig.bodyRenderer.bounds.center,cameraOffset,evidenceDirectory,"after-respawn");
                     }
                     if(Time.frameCount!=impactFrame)Record();
-                    if(returnFrame>=0)break;
+                    if(returnFrame>=0 && Time.time-hiddenAt>=4.3f)break;
                     yield return null;
                 }
                 var end=FindPlayer(session,actor.ActorId);
+                var retiredPieces=ObserveCandyPieces();
+                bool piecesPass=beforePieces.live==0 &&
+                    burstPieces.live==26 && burstPieces.renderable==26 && burstPieces.physical==26 &&
+                    retiredPieces.live==0 && retiredPieces.inactive>=26 &&
+                    beforePieces.ids.SetEquals(burstPieces.ids) && burstPieces.ids.SetEquals(retiredPieces.ids);
+                File.AppendAllText(report,$"{(piecesPass?"PASS":"FAIL")} candy piece lifecycle live/renderable/physical/inactive "+
+                    $"before=({beforePieces.live},{beforePieces.renderable},{beforePieces.physical},{beforePieces.inactive}) "+
+                    $"afterImpact=({burstPieces.live},{burstPieces.renderable},{burstPieces.physical},{burstPieces.inactive}) "+
+                    $"afterRetirement=({retiredPieces.live},{retiredPieces.renderable},{retiredPieces.physical},{retiredPieces.inactive}) "+
+                    $"originalInstancesRetained={beforePieces.ids.SetEquals(burstPieces.ids) && burstPieces.ids.SetEquals(retiredPieces.ids)}\n");
                 bool pass=lethalSource==striker.gameObject && eliminationFrame>=impactFrame &&
                     hiddenFrame>=eliminationFrame && returnFrame>hiddenFrame && end.deaths==deathsBefore+1 &&
-                    session.Modes.Frame.teams[end.team].tickets==ticketsBefore-1;
+                    session.Modes.Frame.teams[end.team].tickets==ticketsBefore-1 && piecesPass;
                 File.AppendAllText(report,$"{(pass?"PASS":"FAIL")} solid combat renderer state: impact={impactFrame} elimination={eliminationFrame} hidden={hiddenFrame} visibleAgain={returnFrame} authoritativeSource={lethalSource==striker.gameObject} cameraCapture={canCapture}. Renderer state sampled each frame.\n");
                 if(!pass)throw new InvalidOperationException("The accepted punch did not complete the elimination and body renderer lifecycle.");
             }
@@ -310,6 +325,31 @@ namespace DeadlyJenga.DevTools.Editor
             var body=avatar && avatar.Rig?avatar.Rig.bodyRenderer:null;
             return body && body.enabled && body.gameObject.activeInHierarchy && !body.forceRenderingOff &&
                 body.shadowCastingMode!=UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly;
+        }
+
+        static (int live,int renderable,int physical,int inactive,HashSet<int> ids) ObserveCandyPieces()
+        {
+            var effects=UnityEngine.Object.FindFirstObjectByType<EliminationEffects>();
+            int live=0,renderable=0,physical=0,inactive=0;
+            var ids=new HashSet<int>();
+            if(effects)
+                foreach(Transform child in effects.transform)
+                {
+                    if(child.name!="Candy piece")continue;
+                    ids.Add(child.gameObject.GetInstanceID());
+                    if(!child.gameObject.activeInHierarchy)
+                    {
+                        inactive++;
+                        continue;
+                    }
+                    live++;
+                    if(child.TryGetComponent<MeshRenderer>(out var renderer) && renderer.enabled && !renderer.forceRenderingOff &&
+                        child.TryGetComponent<MeshFilter>(out var mesh) && mesh.sharedMesh)
+                        renderable++;
+                    if(child.TryGetComponent<Rigidbody>(out var body) && !body.isKinematic &&
+                        child.TryGetComponent<BoxCollider>(out var shape) && shape.enabled)physical++;
+                }
+            return (live,renderable,physical,inactive,ids);
         }
 
         static void CaptureCombatBody(Camera camera,Vector3 center,Vector3 offset,string evidenceDirectory,string label)
