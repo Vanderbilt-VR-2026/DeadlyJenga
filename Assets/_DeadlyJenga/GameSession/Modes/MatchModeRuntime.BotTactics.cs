@@ -78,7 +78,7 @@ namespace DeadlyJenga.Modes
             readonly Dictionary<string,List<BotDirectorTarget>> escortThreats=new();
             readonly Dictionary<string,BotDirectorTarget> observedVips=new();
             readonly Dictionary<string,(BotDirectorTarget target,float until)> escapes=new Dictionary<string,(BotDirectorTarget,float)>();
-            static readonly string[] tacticQueries={"hill-threats","block-threats","home-threats","escort-threats","close-threats","owned-blocks","escape-routes","unarmed-escape-routes","regroup","patrol","mystery-refuge","friendly-vip","opposing-vip","vip-search"};
+            static readonly string[] tacticQueries={"hill-threats","block-threats","home-threats","escort-threats","close-threats","owned-blocks","escape-routes","unarmed-escape-routes","regroup","patrol","mystery-refuge","friendly-vip","opposing-vip","remembered-vip","vip-search"};
             static readonly string[] tacticConditions={"threat-near","needs-retreat","visited","target-infected","target-revived","body-reported","sheriff-promoted","block-refreshed","is-vip"};
 
             void PruneTacticalMemory()
@@ -182,6 +182,15 @@ namespace DeadlyJenga.Modes
                         {
                             // Attack leases require a visible contact.
                             if (opponent.subject) results.Add(opponent);
+                        }
+                        return;
+                    case "remembered-vip":
+                        if (owner.Rules.mode != GameModeKind.Vip || !owner.RulesFor(actor.body).punchEnabled) return;
+                        Known(actor);
+                        if (observedVips.TryGetValue(actor.id, out var memory) && !memory.subject)
+                        {
+                            var location = new BotDirectorTarget { id = PointId(memory.position), position = memory.position };
+                            if (!TestTactic("visited", actor, location)) results.Add(location);
                         }
                         return;
                     case "vip-search":

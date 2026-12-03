@@ -262,7 +262,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         sealed class VipScoutFacts : IBotModeFacts
         {
-            public bool observed;
+            public bool observed, remembered;
             public bool SupportsQuery(string name)=>true;
             public bool SupportsCondition(string name)=>true;
             public bool SupportsInteraction(string name)=>false;
@@ -272,6 +272,8 @@ namespace DeadlyJenga.DevTools.Editor
                 if (name=="friendly-vip") results.Add(new BotDirectorTarget{id="bot-0",position=Vector3.zero});
                 if (name=="patrol") results.Add(new BotDirectorTarget{id="nearby",position=Vector3.left});
                 if (name=="opposing-vip"&&observed) results.Add(new BotDirectorTarget{id="contact",position=Vector3.right*4});
+                if (name=="remembered-vip" && remembered && !observed)
+                    results.Add(new BotDirectorTarget{id="last-sighting",position=Vector3.right*4});
                 if (name!="vip-search"||observed) return;
                 results.Add(new BotDirectorTarget{id="left-approach",position=new Vector3(12,0,-3)});
                 results.Add(new BotDirectorTarget{id="right-approach",position=new Vector3(12,0,3)});
@@ -296,6 +298,17 @@ namespace DeadlyJenga.DevTools.Editor
             director.Tick(1,actors);
             Check(actors.Any(actor=>director.TryGet(actor.id,out var goal,out _)&&goal.id=="attack-vip/contact"&&goal.kind==BotObjectiveKind.Attack),
                 "Observed VIP attack did not replace scouting");
+            facts.observed=false;
+            facts.remembered=true;
+            director.Tick(2,actors);
+            Check(actors.Any(actor=>director.TryGet(actor.id,out var goal,out _)&&goal.id=="investigate-vip/last-sighting"&&
+                goal.kind==BotObjectiveKind.Travel&&!goal.subject&&goal.position==Vector3.right*4),
+                "Lost sight of the VIP without investigating its last observed location");
+            facts.remembered=false;
+            director.Tick(9,actors);
+            Check(actors.All(actor=>!director.TryGet(actor.id,out var goal,out _)||
+                !goal.id.StartsWith("investigate-vip/",StringComparison.Ordinal)),
+                "Scouts kept pursuing an expired sighting");
             Check(ModeSearchGeometry.VipScoutUtility(Vector3.zero,Vector3.right*22,new Vector3(12,1,2),out _)&&
                 !ModeSearchGeometry.VipScoutUtility(Vector3.zero,Vector3.right*22,Vector3.left*10,out _)&&
                 !ModeSearchGeometry.VipScoutUtility(Vector3.zero,Vector3.right*22,new Vector3(12,-13,0),out _),

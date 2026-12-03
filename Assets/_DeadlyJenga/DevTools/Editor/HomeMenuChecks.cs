@@ -242,7 +242,7 @@ namespace DeadlyJenga.DevTools.Editor
         sealed class VipPressure
         {
             public int samples, executingSamples, enemyVipInRangeSamples, enemyVipInSightSamples, recognizedVipSamples, escortSamples, interceptSamples, attackSamples, blockedSamples, nearbyThreatSamples;
-            public int punchAttempts, shotAttempts, acceptedAttacks, scoutArrivals, scoutCompletions;
+            public int punchAttempts, shotAttempts, acceptedAttacks, investigationSamples, scoutArrivals, scoutCompletions;
             public float lowestVipHealth=1, closestEscort=float.PositiveInfinity, closestAttack=float.PositiveInfinity;
             public float largestApproach;
         }
@@ -317,6 +317,11 @@ namespace DeadlyJenga.DevTools.Editor
                     previous.TryGetValue(id,out var prior);
                     if (guarding) {row.escortSamples++;row.closestEscort=Mathf.Min(row.closestEscort,distance);}
                     if (intercept) row.interceptSamples++;
+                    if (executing && lease.StartsWith("investigate-vip/",StringComparison.Ordinal))
+                    {
+                        if (goal.kind!=BotObjectiveKind.Travel || goal.subject) throw new InvalidOperationException("Remembered VIP contact exposed a live subject or an attack command");
+                        row.investigationSamples++;
+                    }
                     if (attackingVip)
                     {
                         row.attackSamples++;
@@ -373,12 +378,13 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 var row=rows[team];
                 File.AppendAllText(Report,FormattableString.Invariant(
-                    $"VIP PRESSURE team={team} samples={row.samples} executingSamples={row.executingSamples} enemyVipInRangeSamples={row.enemyVipInRangeSamples} enemyVipInSightSamples={row.enemyVipInSightSamples} recognizedVipSamples={row.recognizedVipSamples} escortSamples={row.escortSamples} nearestEscort={row.closestEscort:F2} interceptSamples={row.interceptSamples} attackingVipSamples={row.attackSamples} nearestAttack={row.closestAttack:F2} closeAttackSamples={row.nearbyThreatSamples} largestClosingStep={row.largestApproach:F2} routeFailureSamples={row.blockedSamples} punchAttempts={row.punchAttempts} shotAttempts={row.shotAttempts} accepted={row.acceptedAttacks} scoutArrivals={row.scoutArrivals} scoutCompletions={row.scoutCompletions} lowestVipHealth={row.lowestVipHealth:F3} finalPoints={frame.teams.FirstOrDefault(t=>t.id==team)?.points??-1:F3}\n"));
+                    $"VIP PRESSURE team={team} samples={row.samples} executingSamples={row.executingSamples} enemyVipInRangeSamples={row.enemyVipInRangeSamples} enemyVipInSightSamples={row.enemyVipInSightSamples} recognizedVipSamples={row.recognizedVipSamples} escortSamples={row.escortSamples} nearestEscort={row.closestEscort:F2} interceptSamples={row.interceptSamples} attackingVipSamples={row.attackSamples} nearestAttack={row.closestAttack:F2} closeAttackSamples={row.nearbyThreatSamples} largestClosingStep={row.largestApproach:F2} routeFailureSamples={row.blockedSamples} punchAttempts={row.punchAttempts} shotAttempts={row.shotAttempts} accepted={row.acceptedAttacks} investigationSamples={row.investigationSamples} scoutArrivals={row.scoutArrivals} scoutCompletions={row.scoutCompletions} lowestVipHealth={row.lowestVipHealth:F3} finalPoints={frame.teams.FirstOrDefault(t=>t.id==team)?.points??-1:F3}\n"));
             }
             Require(rows.All(row=>row.executingSamples>0),"Observed live, executing bot choices on both teams from ordinary VIP entry");
             Require(rows.Any(row=>row.scoutCompletions>0),"Ordinary scouting finished a leased approach instead of dropping it near the destination");
             Require(rows.Any(row=>row.enemyVipInSightSamples>0),"At least one side gained ordinary visual contact with the opposing VIP during the round");
             Require(rows.Any(row=>row.recognizedVipSamples>0),"The ordinary perception system registered a recent opposing VIP sighting after its reaction delay");
+            Require(rows.Any(row=>row.acceptedAttacks>0),"A bot executed a motor-accepted attack while intercepting a threat or targeting the opposing VIP");
             Require(winner.Length>0,FormattableString.Invariant($"Natural VIP round resolved at sim={frame.elapsed:F2} phase={frame.phase} {winner}"));
         }
         static string Csv(string value) => "\"" + (value ?? "").Replace("\"","\"\"") + "\"";
