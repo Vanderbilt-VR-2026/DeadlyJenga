@@ -64,15 +64,29 @@ namespace DeadlyJenga.Modes
         {
             if(held.builtIn || held.roleIssued || held.kind==offered || distance>3 || Mathf.Abs(height)>.9f ||
                 desire<=SwapMargin || !Ranged(held.kind) || !Ranged(offered) || offeredRounds==0)return false;
-            var current=EquipmentSpecifications.Get(held.kind);
-            bool emptyMagazine=current.magazine>0 && held.magazineInitialized && held.rounds<=0;
-            return emptyMagazine || desire>=.8f;
+            return WaitingForRangedReload(held) || desire>=.8f;
         }
 
         static bool Ranged(EquipmentKind kind)
         {
             var spec=EquipmentSpecifications.Get(kind);
             return spec.damage>0 && spec.range>0 && !spec.melee && !spec.power;
+        }
+
+        public static bool WaitingForRangedReload(EquipmentState held)
+            => !held.builtIn && !held.roleIssued && Ranged(held.kind) && held.magazineInitialized && held.rounds<=0 &&
+                EquipmentSpecifications.Get(held.kind).magazine>0;
+
+        public static bool ReadyReplacementBeatsReload(EquipmentState held,EquipmentKind offered,
+            int offeredRounds,float engagementRange,float meleeReach)
+        {
+            if(!WaitingForRangedReload(held) || offered==held.kind || offeredRounds==0 || !Ranged(offered))return false;
+            var next=EquipmentSpecifications.Get(offered);
+            if(engagementRange<=Mathf.Max(4,meleeReach+1.25f) || engagementRange>next.range ||
+                next.blastRadius>0 && engagementRange<next.blastRadius+1 ||
+                offered==EquipmentKind.GrenadeLauncher && engagementRange>28)return false;
+            float reload=held.reloadRemaining>0 ? held.reloadRemaining : EquipmentSpecifications.Get(held.kind).reloadSeconds;
+            return reload>1.1f+next.charge;
         }
     }
     public sealed partial class MatchModeRuntime
@@ -136,7 +150,7 @@ namespace DeadlyJenga.Modes
                 return (range,tight,Time.time);
             }
 
-            void PickupQuery(BotDirectorActor actor,List<BotDirectorTarget> results)
+            void PickupQuery(BotDirectorActor actor,List<BotDirectorTarget> results,bool waitingForReload=false)
             {
                 if(owner.pickups.Count==0)return;
                 var person=Sim.Find(actor.id);
@@ -144,20 +158,26 @@ namespace DeadlyJenga.Modes
                     actor.body.TryGetComponent<IEnemyActor>(out var enemy) && enemy.IsEnemy)return;
                 owner.ReadEquipment(actor.id, pickupEquipment);
                 if (pickupEquipment.roleIssued) return;
+                if (waitingForReload && (!BotEquipmentValue.WaitingForRangedReload(pickupEquipment) || owner.pickups.Count>=128)) return;
                 var inventory = pickupEquipment.builtIn ? pickupEquipment.activePower : pickupEquipment.kind;
                 if(owner.MysteryActive&&owner.mystery.Role(actor.id)==MysteryRole.Murderer)return;
-                var context=PickupContext(actor,person.frame);
-                owner.botPickupContext[actor.id]=context;
+                if(!owner.botPickupContext.TryGetValue(actor.id,out var context) || context.seen!=Time.time)
+                    owner.botPickupContext[actor.id]=context=PickupContext(actor,person.frame);
+                float meleeReach = waitingForReload && owner.TryReadActorRules(actor.body, out var rules) && rules.punchEnabled
+                    ? rules.punchDistance : 0;
                 candidates.Clear();
                 foreach(var pickup in owner.pickups)
                 {
                     if(pickup.kind==EquipmentKind.FlyingHand||pickup.availableIn>0||pickup.kind==inventory)continue;
                     var delta=pickup.position-actor.position;float distance=delta.magnitude;if(distance>22)continue;
+                    if(waitingForReload && (distance>=1.65f ||
+                        !BotEquipmentValue.ReadyReplacementBeatsReload(pickupEquipment,pickup.kind,pickup.rounds,context.range,meleeReach) ||
+                        !PickupPathClear(person.frame.viewPosition,pickup.position)))continue;
                     if(distance>3&&Vector3.Dot(person.frame.viewRotation*Vector3.forward,delta.normalized)<-.15f)continue;
                     if(owner.MysteryActive&&pickup.kind==EquipmentKind.SheriffHammer&&!owner.mystery.CanRecoverDroppedSheriff(actor.id))continue;
                     float desire=BotEquipmentValue.ContextualDesire(pickupEquipment,pickup.kind,distance,delta.y,context.range,context.tight);
                     if(desire<=BotEquipmentValue.SwapMargin)continue;
-                    bool nearbyReplacement=BotEquipmentValue.NearbyRangedReplacement(pickupEquipment,pickup.kind,
+                    bool nearbyReplacement=waitingForReload || BotEquipmentValue.NearbyRangedReplacement(pickupEquipment,pickup.kind,
                         pickup.rounds,desire,distance,delta.y) && PickupPathClear(person.frame.viewPosition,pickup.position);
                     if(!nearbyReplacement &&
                         (!BotEquipmentValue.Interested(actor.id,pickup.id,desire,distance) ||
@@ -167,7 +187,7 @@ namespace DeadlyJenga.Modes
                     if(at<4){candidates.Insert(at,(pickup,utility));if(candidates.Count>4)candidates.RemoveAt(4);}
                 }
                 foreach(var candidate in candidates)
-                {var target=owner.PickupTarget(candidate.pickup);Add(results,candidate.pickup.id.ToString(),target.transform.position,target.gameObject,(int)candidate.pickup.kind,1);var value=results[results.Count-1];value.utility=candidate.value;results[results.Count-1]=value;}
+                {var target=owner.PickupTarget(candidate.pickup);Add(results,candidate.pickup.id.ToString(),target.transform.position,target.gameObject,(int)candidate.pickup.kind,waitingForReload?1.4f:1);var value=results[results.Count-1];value.utility=candidate.value;results[results.Count-1]=value;}
             }
         }
     }

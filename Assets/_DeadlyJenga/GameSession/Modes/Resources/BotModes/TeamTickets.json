@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "team-tickets",
-  "description": "Search midfield and pursue observed opponents. Regroup at critical health or an outnumbered final life; actual eliminations consume tickets.",
+  "description": "Search midfield and pursue observed opponents. Use an immediately reachable ranged replacement when reloading is slower and melee danger is clear. Regroup at critical health or an outnumbered final life. Actual eliminations consume tickets.",
   "objectives": [
     {
       "id": "survive",
@@ -57,6 +57,21 @@
       "utility": 1,
       "radius": 1,
       "timeout": 45
+    },
+    {
+      "id": "replace-dry-weapon",
+      "query": "ready-ranged-pickups",
+      "skill": "Travel",
+      "interaction": "collect-pickup",
+      "completeWhen": "pickup-collected",
+      "tier": 1,
+      "maximum": 1,
+      "utility": 3,
+      "radius": 1.4,
+      "timeout": 4,
+      "retry": 2,
+      "commitment": 0.5,
+      "exclude": [ "carrying", "needs-retreat" ]
     },
     {
       "id": "search",

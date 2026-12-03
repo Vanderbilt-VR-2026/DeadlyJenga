@@ -478,6 +478,9 @@ namespace DeadlyJenga.DevTools.Editor
         static float ArrivalRadius => Mathf.Clamp(radius * 1.8f, .16f, .30f);
         static float VerticalTolerance => Mathf.Clamp(step + skin * 2, .075f, .13f);
 
+        static bool RequiresAllActorResults => exhaustiveSelection != null || LongActorReplay || movingActorCases ||
+            SessionState.GetBool(Actors + ".RailCrossings", false) || SessionState.GetBool(Actors + ".CampGapCrossings", false);
+
         static bool BeginActorTrials()
         {
             if (exhaustiveSelection != null) PrepareExhaustiveWindow();
@@ -495,6 +498,7 @@ namespace DeadlyJenga.DevTools.Editor
                 }
             }
             if (Trials.Count > 0) return true;
+            if (RequiresAllActorResults) SessionState.SetBool(Failed, true);
             Append($"ACTOR SUMMARY {selected.id} planned=0 pass=0 fail=0 unresolved=0 supportsWithArrival=0/{Supports.Count}; no qualified spawn-to-destination sample.");
             return false;
         }
@@ -741,7 +745,11 @@ namespace DeadlyJenga.DevTools.Editor
                 if (modeReplay != ModeReplay.Observe || !observedModePreemption)
                     SessionState.SetBool(Failed, true);
             }
-            else unresolvedTrials++;
+            else
+            {
+                unresolvedTrials++;
+                if (RequiresAllActorResults) SessionState.SetBool(Failed, true);
+            }
             string support = goal.collider ? Quote(PathOf(goal.collider.transform)) : Quote("despawned");
             bool observedArrival = float.IsFinite(closestDistance) && routeStartedMoving;
             string closest = observedArrival ?

@@ -353,6 +353,7 @@ namespace DeadlyJenga.DevTools.Editor
             public int NearCount=>near.Count;
             public int ActionableCount=>actionable.Count;
             public bool ClearPath(Vector3 from,Vector3 to)=>clearPath(from,to);
+            public bool CanTake(MatchModeRuntime runtime,GameObject actor,int pickup)=>canTake(runtime,actor,pickup);
 
             public ReplacementObservation()
             {
@@ -389,7 +390,7 @@ namespace DeadlyJenga.DevTools.Editor
                         if(eligible && lane && roomToDrop)actionable.Add(pair);
                         var point=pickup.position;
                         trace.WriteLine(FormattableString.Invariant(
-                            $"{frame.elapsed:F3},{state.actor},{use.lastShot.id},{state.kind},{state.rounds},{state.magazineInitialized},{EquipmentSpecifications.Get(state.kind).magazine},{pickup.id},{pickup.kind},{pickup.station},{pickup.availableIn:F3},{distance:F3},{feet.x:F3},{feet.y:F3},{feet.z:F3},{point.x:F3},{point.y:F3},{point.z:F3},{eligible},{lane},{roomToDrop},{BotEquipmentValue.NoticeRoll(state.actor,pickup.id):F3},{brain?.CurrentAction},{brain?.ObjectiveId.Replace(',', '|')}"));
+                            $"{frame.elapsed:F3},{state.actor},{use.lastShot.id},{state.kind},{state.rounds},{state.magazineInitialized},{EquipmentSpecifications.Get(state.kind).magazine},{state.reloadRemaining:F3},{pickup.id},{pickup.kind},{pickup.station},{pickup.availableIn:F3},{distance:F3},{feet.x:F3},{feet.y:F3},{feet.z:F3},{point.x:F3},{point.y:F3},{point.z:F3},{eligible},{lane},{roomToDrop},{BotEquipmentValue.NoticeRoll(state.actor,pickup.id):F3},{brain?.CurrentAction},{brain?.ObjectiveId.Replace(',', '|')}"));
                     }
                 }
             }
@@ -438,6 +439,18 @@ namespace DeadlyJenga.DevTools.Editor
                 !BotEquipmentValue.NearbyRangedReplacement(dry,EquipmentKind.DualRifle,-1,.6f,3.1f,.3f) &&
                 !BotEquipmentValue.NearbyRangedReplacement(dry,EquipmentKind.DualRifle,-1,.6f,2.1f,1.2f),
                 "Nearby replacement policy recognizes an empty magazine and respects useful stock, distance and height");
+            dry.reloadRemaining=2.6f;
+            Require(BotEquipmentValue.ReadyReplacementBeatsReload(dry,EquipmentKind.DualRifle,-1,10,3) &&
+                !BotEquipmentValue.ReadyReplacementBeatsReload(dry,EquipmentKind.DualRifle,-1,3.5f,3) &&
+                !BotEquipmentValue.ReadyReplacementBeatsReload(dry,EquipmentKind.Blaster,-1,35,3),
+                "Combat replacement respects the current threat range and the mode's melee fallback");
+            dry.reloadRemaining=.5f;
+            bool winsNearReloadEnd=BotEquipmentValue.ReadyReplacementBeatsReload(dry,EquipmentKind.DualRifle,-1,10,3);
+            dry.reloadRemaining=2.6f;
+            dry.rounds=1;
+            Require(!winsNearReloadEnd &&
+                !BotEquipmentValue.ReadyReplacementBeatsReload(dry,EquipmentKind.DualRifle,-1,10,3),
+                "Combat replacement preserves a nearly completed reload or a usable round");
             home.Demo();
             yield return Until(()=>IslandLobby.Current&&IslandLobby.Current.CanStart,"Developer lobby opened for the controlled loot scenario",60);
             Require(IslandLobby.Current.SelectMap("castle"),"Developer lobby selects the supported Castle map");
@@ -471,11 +484,12 @@ namespace DeadlyJenga.DevTools.Editor
             int lastAction=0, shots=0, swaps=0, armedSwaps=0, distinctGuns=0;
             var guns=new HashSet<EquipmentKind>();
             float started=frame.elapsed;
+            float nextStationCheck=started;
             float deadline=Time.realtimeSinceStartup+200;
             using var trace=new StreamWriter(ProjectPath.Report("NaturalWeaponSwap.csv"),false);
             trace.WriteLine("sim,event,actor,team,action,weapon,authoritativeKills,x,y,z");
             using var opportunities=new StreamWriter(ProjectPath.Report("NaturalWeaponOpportunities.csv"),false);
-            opportunities.WriteLine("sim,actor,priorShot,held,rounds,magazineInitialized,magazine,pickupId,replacement,station,availableIn,distance,feetX,feetY,feetZ,pickupX,pickupY,pickupZ,authorityCanTake,clearLaneInReach,roomToDrop,noticeRoll,action,objective");
+            opportunities.WriteLine("sim,actor,priorShot,held,rounds,magazineInitialized,magazine,reloadRemaining,pickupId,replacement,station,availableIn,distance,feetX,feetY,feetZ,pickupX,pickupY,pickupZ,authorityCanTake,clearLaneInReach,roomToDrop,noticeRoll,action,objective");
             var observation=new ReplacementObservation();
             while(Time.realtimeSinceStartup<deadline && match)
             {
@@ -533,8 +547,11 @@ namespace DeadlyJenga.DevTools.Editor
                     }
                 }
                 observation.Sample(runtime,frame,users,opportunities);
-                if(controlledStation && stationActors.Count<2)
+                if(controlledStation && stationActors.Count<2 && frame.elapsed>=nextStationCheck)
+                {
+                    nextStationCheck=frame.elapsed+.15f;
                     OfferStationUpgrade(runtime,frame,users,stationActors,observation);
+                }
                 if(controlledLoot && !controlledStation && !upgradeLootStarted &&
                     frame.equipment.Count(state=>state.kind==EquipmentKind.Blaster &&
                         users.TryGetValue(state.actor,out var use) && use.lastShot?.kind==state.kind)>=2)
@@ -560,28 +577,32 @@ namespace DeadlyJenga.DevTools.Editor
             foreach(var held in frame.equipment)
             {
                 if(held.kind!=EquipmentKind.RocketLauncher || held.rounds!=0 || !held.magazineInitialized ||
+                    held.reloadRemaining<1.7f ||
                     stationActors.ContainsKey(held.actor) || !users.TryGetValue(held.actor,out var use) ||
                     use.lastShot?.kind!=held.kind)continue;
                 var actor=runtime.FindActor(held.actor);
                 if(actor==null || !actor.Alive || !actor.Grounded ||
                     !actor.gameObject.TryGetComponent<CastleBotBrain>(out var brain) ||
-                    !brain.ObjectiveId.StartsWith("search/",StringComparison.Ordinal))continue;
+                    brain.CurrentAction==BotActionKind.Evade)continue;
                 var feet=actor.transform.position;
+                if(frame.players.Any(other=>other.alive && other.team>=0 && other.team!=actor.Team &&
+                    (other.position-feet).sqrMagnitude<4.5f*4.5f))continue;
                 var ahead=Vector3.ProjectOnPlane(actor.ViewPose.rotation*Vector3.forward,Vector3.up).normalized;
-                for(int turn=0;turn<3;turn++)
+                for(int turn=0;turn<8;turn++)
                 {
-                    var direction=Quaternion.Euler(0,(turn-1)*35,0)*ahead;
-                    if(!CastleBotNavigation.Landing(brain.Motor,feet+direction*2.15f,out var floor) ||
+                    int bearing=turn==0?0:(turn+1)/2*(turn%2==0?-45:45);
+                    var direction=Quaternion.Euler(0,bearing,0)*ahead;
+                    if(!CastleBotNavigation.Landing(brain.Motor,feet+direction*1.08f,out var floor) ||
                         Mathf.Abs(floor.point.y-feet.y)>.4f ||
                         !CastleBotNavigation.Walkable(brain.Motor,feet,floor.point))continue;
                     var point=floor.point+Vector3.up*.30f;
                     float distance=Vector3.Distance(feet,point);
-                    if(distance<=1.65f || distance>2.5f || !observation.ClearPath(actor.ViewPose.position,point))continue;
+                    if(distance<.9f || distance>1.4f || !observation.ClearPath(actor.ViewPose.position,point))continue;
                     int id=runtime.RegisterPickup(new SwapStation{Position=point});
                     Require(id>0,"Authority registered the authored test pickup");
                     stationActors.Add(held.actor,(id,point));
                     File.AppendAllText(Report,FormattableString.Invariant(
-                        $"STATION sim={frame.elapsed:F3} actor={held.actor} previousShot={use.lastShot.id} pickup={id} distance={distance:F3} feet={feet:F3} pickupPoint={point:F3} goal={brain.ObjectiveId}.\n"));
+                        $"STATION sim={frame.elapsed:F3} actor={held.actor} previousShot={use.lastShot.id} pickup={id} distance={distance:F3} reload={held.reloadRemaining:F3} eligible={observation.CanTake(runtime,actor.gameObject,id)} feet={feet:F3} pickupPoint={point:F3} goal={brain.ObjectiveId}.\n"));
                     return;
                 }
             }
