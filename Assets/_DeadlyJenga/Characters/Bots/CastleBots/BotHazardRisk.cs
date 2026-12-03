@@ -308,6 +308,12 @@ namespace DeadlyJenga.CastleBots
         }
         internal static bool HasSampledRisk => cells.Count != 0 || largeRegions.Count != 0 || tornadoes.Count != 0 || waves.Count != 0 || breaths.Count != 0;
         internal static bool HasWaveRisk => waves.Count != 0;
+        internal static bool InBlockFire(Vector3 point)
+        {
+            if (fires.Count==0) return false;
+            SampledCost(point,default,0,false,out bool burning);
+            return burning;
+        }
         static float FireCost(int index,Vector3 point,in Ray ray,float distance,bool includeFireDepth)
         {
             var region=fires[index-1];
