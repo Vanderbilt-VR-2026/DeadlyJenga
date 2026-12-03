@@ -22,7 +22,7 @@ namespace DeadlyJenga.DevTools.Editor
         [Serializable] public sealed class Request
         {
             public int bots=10,maxSeconds=300,waveSeed;
-            public bool ascentFixture, mysteryInteractions, liveWave, waveAtSpawnHeight, liveFire;
+            public bool ascentFixture, mysteryInteractions, liveWave, waveAtSpawnHeight, liveFire, concurrentRain;
             public GameModeKind[] modes={GameModeKind.Demo,GameModeKind.Survival,GameModeKind.KingOfHill,GameModeKind.BlockControl,GameModeKind.TeamTickets,GameModeKind.Infection,GameModeKind.MurderMystery,GameModeKind.CaptureFlag};
         }
         [Serializable] sealed class SavedScene { public string path; public bool loaded,active; }
@@ -56,13 +56,14 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunSurvivalHighWaveBatch() => RunModeBatch(GameModeKind.Survival,true,true);
 
         public static void RunSeededSurvivalWaveBatch() => RunModeBatch(GameModeKind.Survival,true,true,waveSeed:20261202);
+        public static void RunSurvivalRainWaveBatch() => RunModeBatch(GameModeKind.Survival,true,true,waveSeed:20261202,concurrentRain:true);
         public static void RunSurvivalFireBatch() => RunModeBatch(GameModeKind.Survival,liveFire:true);
 
-        static void RunModeBatch(GameModeKind mode,bool liveWave=false,bool waveAtSpawnHeight=false,bool liveFire=false,int waveSeed=0)
+        static void RunModeBatch(GameModeKind mode,bool liveWave=false,bool waveAtSpawnHeight=false,bool liveFire=false,int waveSeed=0,bool concurrentRain=false)
         {
             if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Use an idle batch editor for a single-mode acceptance run.");
-            Begin(new Request { bots = 6, maxSeconds = 100, modes = new[] { mode }, liveWave=liveWave, waveAtSpawnHeight=waveAtSpawnHeight, liveFire=liveFire, waveSeed=waveSeed },true);
+            Begin(new Request { bots = 6, maxSeconds = 100, modes = new[] { mode }, liveWave=liveWave, waveAtSpawnHeight=waveAtSpawnHeight, liveFire=liveFire, waveSeed=waveSeed, concurrentRain=concurrentRain },true);
         }
 
         static void Begin(Request input,bool singleModeBatch=false)
@@ -182,6 +183,7 @@ namespace DeadlyJenga.DevTools.Editor
                 case GameModeKind.Demo:return session.Bots().Bots.Any(b=>b.TravelDistance>4);
                 case GameModeKind.Survival:return (!request.liveFire || fireRecovered && (!fireSource || !fireSource.Active) && worstFireLoss<.25f && fireActor && fireActor.Motor.Alive && fireActor.Respawns==0 &&
                     frame.players.Any(p=>p.id==fireActor.GetComponent<IModeActor>().ActorId && p.alive && p.survivalSeconds>=20)) && (!request.liveWave || waveEnded && escapedWave.Any(bot=>bot && bot.Motor.Alive && bot.Respawns==0 &&
+                    (!request.concurrentRain || rainWaveActors.Contains(bot)) &&
                     (!request.waveAtSpawnHeight || waveTrials[bot].ReducedPeak && !waveCohort.Values.Any(member=>member.LeftDryGround)))) &&
                     frame.players.Any(p=>p.bot&&p.alive&&p.survivalSeconds>=20);
                 case GameModeKind.KingOfHill:return maxHill>=1;
@@ -260,7 +262,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if(request.liveWave)
             {
-                waveLaunched=waveObserved=waveEnded=false;
+                waveLaunched=waveObserved=waveEnded=false;rainWaveActors.Clear();overlapRain=null;nextRainObservation=0;rainActive=false;
                 waveTrials.Clear();waveCohort.Clear();escapedWave.Clear();
                 waveExposed.Clear();wavePushed.Clear();peakWaveSurface=float.NegativeInfinity;
                 if(!session.Modes.Rules.deathEnabled)throw new InvalidOperationException("Survival wave requires normal death rules.");
@@ -349,6 +351,10 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         static bool waveLaunched,waveObserved,waveEnded;
+        static AcidRainHazard overlapRain;
+        static float nextRainObservation;
+        static bool rainActive;
+        static readonly HashSet<CastleBotBrain> rainWaveActors=new();
         sealed class WaveTrial
         {
             public string actorId;
@@ -422,6 +428,22 @@ namespace DeadlyJenga.DevTools.Editor
                 demo.SetDisasterValue(index,height,original);
             }
         }
+        static void LaunchConcurrentRain(IDemoControls demo)
+        {
+            int index=Array.FindIndex(DemoDisasters.Prefabs,p=>p && p.GetComponent<AcidRainHazard>());
+            if(index<0 || index>=demo.DisasterCount)throw new InvalidOperationException("Missing acid rain prefab.");
+            var parameters=demo.DisasterParameters(index);
+            int duration=0;
+            while(duration<parameters.Count && parameters[duration].id!="duration")duration++;
+            if(duration==parameters.Count)throw new InvalidOperationException("Missing acid rain duration.");
+            float original=demo.DisasterValues(index)[duration];
+            try
+            {
+                demo.SetDisasterValue(index,duration,parameters[duration].Clamp(60));
+                File.AppendAllText(Report,"CONCURRENT ACID RAIN "+demo.LaunchDisaster(index)+"\n");
+            }
+            finally {demo.SetDisasterValue(index,duration,original);}
+        }
         static void ObserveWave()
         {
             if(!waveLaunched)
@@ -436,6 +458,13 @@ namespace DeadlyJenga.DevTools.Editor
                     if(bot && bot.Motor.Alive && bot.Respawns==0)
                         waveCohort.Add(bot,new WaveMember{launchBody=bot.Motor.Capsule.bounds});
                 File.AppendAllText(Report,"LIVE WAVE "+LaunchWave(demo,index)+"; death enabled; ordinary spawns and motor input.\n");
+                if(request.concurrentRain)LaunchConcurrentRain(demo);
+            }
+            if(request.concurrentRain && Time.time>=nextRainObservation)
+            {
+                nextRainObservation=Time.time+.25f;
+                if(!overlapRain)overlapRain=UnityEngine.Object.FindFirstObjectByType<AcidRainHazard>();
+                rainActive=overlapRain && overlapRain.Active && overlapRain.Capture()?.warning<=0;
             }
             bool active=false;
             foreach(var source in Tracked.Waves)
@@ -482,6 +511,9 @@ namespace DeadlyJenga.DevTools.Editor
                 float risk=BotHazardRisk.Cost(feet);
                 if(risk>=1 && waveExposed.Add(bot))
                     File.AppendAllText(Report,$"EXPOSED actor={bot.GetComponent<IModeActor>().ActorId} elapsed={Time.time-began:F2} feet={feet:F2} risk={risk:F2} grounded={bot.Motor.Grounded} action={bot.CurrentAction}\n");
+                if(request.concurrentRain && rainActive && risk>=1 && !wavePushed.Contains(bot) &&
+                    bot.CurrentAction==BotActionKind.Evade && bot.DesiredSpeed>.1f && rainWaveActors.Add(bot))
+                    File.AppendAllText(Report,$"RAIN AND WAVE actor={bot.GetComponent<IModeActor>().ActorId} elapsed={Time.time-began:F2} sheltered={Services.World.IsSheltered(bot.Motor.ViewPose.position)} waveRisk={risk:F2}\n");
                 if(!waveTrials.TryGetValue(bot,out var trial))
                 {
                     if(risk<1 || !bot.Motor.Grounded || wavePushed.Contains(bot) || bot.CurrentAction!=BotActionKind.Evade || bot.DesiredSpeed<.1f)continue;
