@@ -6,20 +6,29 @@ namespace DeadlyJenga.Presentation
 {
     public sealed class CandyEnemyHealth:MonoBehaviour
     {
-        static Material material;readonly List<GameObject> roots=new List<GameObject>();float nextScan,nextHealth,nextRenderers;Renderer[] renderers=System.Array.Empty<Renderer>();
+        static Material material;List<GameObject> roots;float nextScan,nextHealth,nextRenderers;Renderer[] renderers=System.Array.Empty<Renderer>();
         readonly Dictionary<Renderer,Material[]> original=new Dictionary<Renderer,Material[]>();MaterialPropertyBlock properties;
         void Awake(){properties=new MaterialPropertyBlock();}IModeActor actor;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
-        static void Listen()=>GameEvents.SessionStarted+=go=>go.AddComponent<CandyEnemyHealth>();
+        static void Listen()=>GameEvents.SessionStarted+=go=>go.AddComponent<CandyEnemyHealth>().roots=new List<GameObject>();
         void Start(){actor=GetComponent<IModeActor>();}
         void Update()
         {
-            if(actor==null)
+            if(roots!=null && Time.time>=nextScan)
             {
-                if(Time.time<nextScan)return;nextScan=Time.time+1;
-                for(int i=0;i<SceneManager.sceneCount;i++){SceneManager.GetSceneAt(i).GetRootGameObjects(roots);foreach(var root in roots)if(root&&root.GetComponent<IEnemyActor>()?.IsEnemy==true&&!root.GetComponent<CandyEnemyHealth>())root.AddComponent<CandyEnemyHealth>();}return;
+                nextScan=Time.time+1;
+                for(int i=0;i<SceneManager.sceneCount;i++)
+                {
+                    SceneManager.GetSceneAt(i).GetRootGameObjects(roots);
+                    foreach(var root in roots)
+                    {
+                        if(!root || !root.TryGetComponent<IEnemyActor>(out var enemy) || !enemy.IsEnemy)continue;
+                        if(!root.TryGetComponent<CandyEnemyHealth>(out _))root.AddComponent<CandyEnemyHealth>();
+                        if(enemy.ArchetypeId is "longhand" or "gum-brute")CandyMayhemEnemyFinish.Attach(root);
+                    }
+                }
             }
-            if(!actor.Alive||!actor.Visual||Time.time<nextHealth)return;nextHealth=Time.time+.1f;
+            if(actor==null||!actor.Alive||!actor.Visual||Time.time<nextHealth)return;nextHealth=Time.time+.1f;
             if(!material){var shader=Resources.Load<Shader>("CandyScenery/CandyAvatarHealth");if(!shader)return;material=new Material(shader){enableInstancing=true};}
             if(Time.time>=nextRenderers){nextRenderers=Time.time+2;renderers=actor.Visual.GetComponentsInChildren<Renderer>();}
             foreach(var r in renderers)
