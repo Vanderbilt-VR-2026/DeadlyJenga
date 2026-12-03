@@ -82,7 +82,113 @@ namespace DeadlyJenga.CastlePrototype
         RectTransform wardrobePanel,wardrobeDesktop;
         Image wardrobePadCursor;
 
-        Camera wardrobeCamera;
+        Camera wardrobeCamera, fittingCamera, fittingEye;
+        Quaternion originalFacing, fittingRotation;
+        Vector3 fittingOrigin, trackingOrigin;
+        Vector3 panelLocalPosition, panelLocalScale;
+        Quaternion panelLocalRotation;
+        bool originalEyeEnabled, fittingVr;
+        GameObject fittingSign;
+        float nextFittingScan;
+        readonly System.Collections.Generic.List<Renderer> fittingPeers = new();
+        readonly System.Collections.Generic.List<Renderer> hiddenForFitting = new();
+
+        void StartFittingView()
+        {
+            fittingEye = wardrobePlayer.ViewCamera;
+            if (!fittingEye) return;
+            fittingVr = wardrobePlayer.IsVR;
+            var actor = wardrobePlayer.transform;
+            originalFacing = actor.rotation;
+            var outward = -transform.right;
+            actor.rotation = Quaternion.LookRotation(outward, Vector3.up);
+            trackingOrigin = fittingEye.transform.position;
+            var gaze = Vector3.ProjectOnPlane(fittingEye.transform.forward, Vector3.up);
+            var towardShop = Quaternion.LookRotation(-outward, Vector3.up);
+            fittingRotation = towardShop * Quaternion.Inverse(Quaternion.LookRotation(gaze.sqrMagnitude > .001f ? gaze : outward));
+            fittingOrigin = actor.position + outward * 2.8f + Vector3.up * 1.27f;
+            if (!fittingVr) fittingOrigin += towardShop * Vector3.right * .68f;
+            var go = new GameObject("Wardrobe third-person scene camera");
+            go.transform.SetParent(transform, false);
+            fittingCamera = go.AddComponent<Camera>();
+            fittingCamera.CopyFrom(fittingEye);
+            fittingCamera.targetTexture = null;
+            fittingCamera.clearFlags = CameraClearFlags.Skybox;
+            fittingCamera.GetUniversalAdditionalCameraData().allowXRRendering = fittingVr;
+            originalEyeEnabled = fittingEye.enabled;
+            fittingEye.enabled = false;
+            UpdateFittingCamera();
+            if (fittingVr)
+            {
+                panelLocalPosition = wardrobePanel.localPosition;
+                panelLocalRotation = wardrobePanel.localRotation;
+                panelLocalScale = wardrobePanel.localScale;
+                var at = fittingOrigin + towardShop * new Vector3(.70f,-.06f,1.35f);
+                wardrobePanel.SetPositionAndRotation(at,Quaternion.LookRotation(at-fittingOrigin));
+                wardrobePanel.localScale = Vector3.one * .00085f;
+            }
+            nextFittingScan = 0;
+            if (fittingSign) fittingSign.SetActive(false);
+            Application.onBeforeRender += UpdateFittingCamera;
+            RenderPipelineManager.beginCameraRendering += HideOtherFittings;
+            RenderPipelineManager.endCameraRendering += RestoreFittingRenderers;
+        }
+
+        void UpdateFittingCamera()
+        {
+            if (!fittingCamera || !fittingEye) return;
+            if (fittingVr)
+                fittingCamera.transform.SetPositionAndRotation(fittingOrigin + fittingRotation * (fittingEye.transform.position - trackingOrigin),
+                    fittingRotation * fittingEye.transform.rotation);
+            else fittingCamera.transform.SetPositionAndRotation(fittingOrigin,Quaternion.LookRotation(transform.right));
+        }
+
+        void HideOtherFittings(ScriptableRenderContext context, Camera cam)
+        {
+            if (cam != fittingCamera) return;
+            if (Time.unscaledTime >= nextFittingScan)
+            {
+                nextFittingScan = Time.unscaledTime + .5f;
+                fittingPeers.Clear();
+                foreach (var hit in Physics.OverlapSphere(WardrobePosition, 1.7f, ~0, QueryTriggerInteraction.Collide))
+                {
+                    var remote = hit.GetComponentInParent<INetworkActorView>() as Component;
+                    if (!remote || remote.transform.IsChildOf(wardrobePlayer.transform)) continue;
+                    foreach (var renderer in remote.GetComponentsInChildren<Renderer>())
+                        if (!fittingPeers.Contains(renderer)) fittingPeers.Add(renderer);
+                }
+            }
+            foreach (var renderer in fittingPeers)
+                if (renderer && !renderer.forceRenderingOff)
+                { renderer.forceRenderingOff = true; hiddenForFitting.Add(renderer); }
+        }
+
+        void RestoreFittingRenderers(ScriptableRenderContext context, Camera cam)
+        {
+            if (cam != fittingCamera) return;
+            foreach (var renderer in hiddenForFitting) if (renderer) renderer.forceRenderingOff=false;
+            hiddenForFitting.Clear();
+        }
+
+        void EndFittingView()
+        {
+            if (!fittingCamera) return;
+            Application.onBeforeRender -= UpdateFittingCamera;
+            RenderPipelineManager.beginCameraRendering -= HideOtherFittings;
+            RenderPipelineManager.endCameraRendering -= RestoreFittingRenderers;
+            RestoreFittingRenderers(default, fittingCamera);
+            if (fittingEye) fittingEye.enabled = originalEyeEnabled;
+            if (NetworkActors.Alive(wardrobePlayer)) wardrobePlayer.transform.rotation = originalFacing;
+            if (fittingVr && wardrobePanel)
+            {
+                wardrobePanel.SetLocalPositionAndRotation(panelLocalPosition, panelLocalRotation);
+                wardrobePanel.localScale = panelLocalScale;
+            }
+            if (fittingSign) fittingSign.SetActive(true);
+            fittingCamera.enabled=false;
+            Destroy(fittingCamera.gameObject);
+            fittingCamera=null;
+        }
         readonly System.Collections.Generic.List<Renderer> wardrobeRenderers=new System.Collections.Generic.List<Renderer>();
         readonly System.Collections.Generic.List<int> wardrobeLayers=new System.Collections.Generic.List<int>();
 
@@ -356,6 +462,7 @@ namespace DeadlyJenga.CastlePrototype
                 wardrobePose=Player.gameObject.GetComponent<IAvatarInspectionPose>();
                 if(wardrobePose!=null){wardrobeWasNeutral=wardrobePose.NeutralInspection;wardrobePose.NeutralInspection=true;}
 
+                if(UsesMayhemMarina)StartFittingView();
                 if(!Player.IsVR){Cursor.lockState=CursorLockMode.None;Cursor.visible=true;BuildDesktopWardrobe();}
 
                 wardrobePanel.gameObject.SetActive(Player.IsVR);
@@ -371,6 +478,7 @@ namespace DeadlyJenga.CastlePrototype
 
             {
 
+                EndFittingView();
                 wardrobeOpen=false;portraitReady=false;wardrobeDragDevice=0;desktopWardrobeDrag=false;
                 if(fallbackWardrobeMirror)fallbackWardrobeMirror.gameObject.SetActive(false);
                 if(wardrobePanel)wardrobePanel.gameObject.SetActive(false);
@@ -400,16 +508,18 @@ namespace DeadlyJenga.CastlePrototype
             var canvas=go.GetComponent<Canvas>();canvas.renderMode=RenderMode.ScreenSpaceOverlay;canvas.sortingOrder=1000;
             var scaler=go.GetComponent<CanvasScaler>();scaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution=new Vector2(1280,800);scaler.screenMatchMode=CanvasScaler.ScreenMatchMode.Expand;
-            go.GetComponent<Image>().color=CandyHudVisuals.Ink;
+            go.GetComponent<Image>().color=fittingCamera?Color.clear:CandyHudVisuals.Ink;
 
             var preview=new GameObject("Wardrobe mirror",typeof(RectTransform),typeof(RawImage));
             preview.transform.SetParent(wardrobeDesktop,false);
             var raw=preview.GetComponent<RawImage>();raw.texture=wardrobeTexture;raw.raycastTarget=false;
             wardrobePreview=raw.rectTransform;wardrobePreview.sizeDelta=new Vector2(530,530);wardrobePreview.anchoredPosition=new Vector2(-315,15);
             BuildMirrorRotateIcon(wardrobePreview,-221,70);
+            if(fittingCamera)preview.SetActive(false);
 
             var panel=new GameObject("Options",typeof(RectTransform)).GetComponent<RectTransform>();
             panel.SetParent(wardrobeDesktop,false);panel.anchoredPosition=new Vector2(305,0);panel.sizeDelta=new Vector2(590,760);
+            if(fittingCamera)panel.gameObject.AddComponent<Image>().color=CandyHudVisuals.Ink;
             Label(panel,"Wardrobe",312,44,570,64).fontStyle=FontStyle.Bold;
             for(int i=0;i<wardrobeCategories.Length;i++)
             {
@@ -572,13 +682,13 @@ namespace DeadlyJenga.CastlePrototype
 
             float distance=DistanceToWardrobe();
             if(distance>WardrobeExitRadius)wardrobeVisited=false;
-            if(!wardrobeOpen&&!wardrobeVisited&&distance<=WardrobeEnterRadius&&!lobby.CodeFocused)
+            if(!wardrobeOpen&&!wardrobeVisited&&distance<=(UsesMayhemMarina ? .79f : WardrobeEnterRadius)&&!lobby.CodeFocused)
                 SetWardrobeOpen(true);
             if(!wardrobeOpen)return false;
             if(Player.IsVR&&(Player.MenuPressed||wardrobeCancel?.WasPressedThisFrame()==true)){SetWardrobeOpen(false);return true;}
             if(Keyboard.current?.escapeKey.wasPressedThisFrame==true||!Player.IsVR&&MenuGamepad.Cancel){SetWardrobeOpen(false);return true;}
 
-            if(!ReferenceEquals(Player,wardrobePlayer)||distance>WardrobeExitRadius){SetWardrobeOpen(false);return false;}
+            if(!ReferenceEquals(Player,wardrobePlayer)||distance>WardrobeExitRadius||(fittingCamera&&Player.IsVR!=fittingVr)){SetWardrobeOpen(false);return false;}
 
             RefreshWardrobeLabels();
             if(Player.IsVR){PresentWardrobe();return false;}
@@ -597,7 +707,7 @@ namespace DeadlyJenga.CastlePrototype
                 PaintWardrobePointer(point,pressed);
                 if(pressed)
                 {
-                    desktopWardrobeDrag=wardrobePreview&&RectTransformUtility.RectangleContainsScreenPoint(wardrobePreview,point,null);
+                    desktopWardrobeDrag=!fittingCamera&&wardrobePreview&&RectTransformUtility.RectangleContainsScreenPoint(wardrobePreview,point,null);
                     if(!desktopWardrobeDrag)
                         foreach(var button in wardrobeButtons)
                             if(button.Item1.gameObject.activeInHierarchy&&RectTransformUtility.RectangleContainsScreenPoint(button.Item1,point,null))
@@ -701,6 +811,7 @@ namespace DeadlyJenga.CastlePrototype
 
         {
             if(portrait){PresentLobbyPortrait();return;}
+            if(fittingCamera){UpdateFittingCamera();return;}
 
             if(!wardrobeCamera||!NetworkActors.Alive(wardrobePlayer))return;
 

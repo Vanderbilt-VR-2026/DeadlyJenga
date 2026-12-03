@@ -61,6 +61,15 @@ namespace DeadlyJenga.CastlePrototype
             Add(marinaStylePrompt, "marina-open-style", () => "OPEN WARDROBE", 0, () => OpenMarinaDetail("style"), () => true, 0, 780, 140);
             GameEvents.Emoted += MarinaActivityArt;
             BuildMarinaMirror();CloseMarinaDetail();
+            fittingSign = new GameObject("Wardrobe hologram", typeof(RectTransform), typeof(Canvas));
+            var sign = (RectTransform)fittingSign.transform;
+            sign.SetParent(marina.transform, false);
+            sign.SetLocalPositionAndRotation(MayhemMarina.Wardrobe + Vector3.up * 2.35f, Quaternion.Euler(0,90,0));
+            sign.localScale = Vector3.one * .0026f;
+            fittingSign.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+            var title = Label(sign, "Customize Character", 0, 32, 420, 64);
+            title.color = new Color(.47f,1f,.92f);
+            title.gameObject.AddComponent<Outline>().effectColor = new Color(.02f,.16f,.2f,.95f);
             TerminalUiStyle.Apply(joinStation);
             TerminalUiStyle.Apply(hostStation);
             TerminalUiStyle.Apply(setupStation);

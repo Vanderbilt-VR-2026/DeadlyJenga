@@ -224,6 +224,8 @@ namespace DeadlyJenga.CastlePrototype
                 MenuAim.Consume();
                 return;
             }
+            if (fittingCamera && fittingVr)
+                ray = new Ray(fittingOrigin + fittingRotation * (ray.origin - trackingOrigin), fittingRotation * ray.direction);
             Point(ray,pressed,pointerHeld,pointerDevice);
             UpdateStations();
         }
