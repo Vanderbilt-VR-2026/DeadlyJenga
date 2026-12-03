@@ -34,6 +34,7 @@ namespace DeadlyJenga.CandyAudio
         }
         void Sound(CandySound sound,Vector3 position,float gain=1,float pitch=1)
         {CandyAudioEngine.Instance.Play(sound,position,gain,GetInstanceID(),pitch*voicePitch);}
+        readonly EquipmentState audioEquipment = new EquipmentState();
         void LateUpdate()
         {
             var engine=CandyAudioEngine.Instance;if(!engine||!motorBehaviour||CandyJaguarAudio.IsJaguar(this))return;
@@ -42,7 +43,14 @@ namespace DeadlyJenga.CandyAudio
             bool nearby=CandyAudioWorld.Near(p,70);
             // VR controller buzz for the local player only (desktop has no haptic device, so this is a no-op there).
             bool feel=motor.IsLocal&&playerView!=null&&playerView.ControlledHere&&playerView.IsVR;
-            var actor=GetComponent<IModeActor>();var weapon=actor!=null?(MatchRuntime.Current as IEquipmentRuntime)?.EquipmentFor(actor.ActorId):null;
+            var actor=GetComponent<IModeActor>();
+            EquipmentState weapon=null;
+            if(actor!=null && MatchRuntime.Current is IEquipmentStateReader reader)
+            {
+                reader.ReadEquipment(actor.ActorId,audioEquipment);
+                weapon=audioEquipment;
+            }
+            else if(actor!=null)weapon=(MatchRuntime.Current as IEquipmentRuntime)?.EquipmentFor(actor.ActorId);
             bool held=nearby&&actor?.Alive==true&&weapon?.triggerHeld==true&&weapon.drawn;
             var heldKind=weapon?.kind??EquipmentKind.None;
             bool suite=CandyWeaponSuite.Held(transform,heldKind,held,triggerWasHeld&&heldKind==triggerKind,motor.IsLocal);

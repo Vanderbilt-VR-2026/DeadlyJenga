@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace DeadlyJenga.Modes
 {
-    public sealed partial class MatchModeRuntime : IEquipmentRuntime, IPairedEquipmentRuntime, IPoweredEquipmentRuntime, IDemoEquipmentControls
+    public sealed partial class MatchModeRuntime : IEquipmentRuntime, IEquipmentStateReader, IPairedEquipmentRuntime, IPoweredEquipmentRuntime, IDemoEquipmentControls
     {
         readonly HashSet<string> holsteredDaggers = new HashSet<string>();
         readonly Dictionary<string,bool> equipmentHands=new Dictionary<string,bool>();
@@ -25,20 +25,41 @@ namespace DeadlyJenga.Modes
         bool AllowsSurvivalPickup(EquipmentKind kind)=>Rules.mode!=GameModeKind.Survival||
             kind is EquipmentKind.Speed or EquipmentKind.Jump or EquipmentKind.FlyingHand;
 
+        static readonly EquipmentState emptyEquipment = new EquipmentState();
+
         public EquipmentState EquipmentFor(string id)
         {
-            if(string.IsNullOrEmpty(id))return new EquipmentState();
+            var snapshot = new EquipmentState();
+            ReadEquipment(id, snapshot);
+            return snapshot;
+        }
+
+        public void ReadEquipment(string id, EquipmentState destination)
+        {
+            if(string.IsNullOrEmpty(id)){emptyEquipment.CopyTo(destination);return;}
             EquipmentState state=null;
             if(Authority)equipment.TryGetValue(id,out state);
             else foreach(var value in frame.equipment)if(value.actor==id){state=value;break;}
             if((state==null||state.kind is EquipmentKind.None or EquipmentKind.Speed or EquipmentKind.Jump)&&AllowsSurvivalPickup(EquipmentKind.Dagger)&&Rules.defaultDagger&&Rules.punchEnabled&&simulation?.Phase==RoundPhase.Playing)
             {
                 var p=simulation.Find(id);if(p!=null&&p.frame.alive&&!p.frame.dying&&p.frame.role!="hand"&&p.frame.role!="spectator"&&FindActor(id)?.gameObject.GetComponent<IEnemyActor>()?.IsEnemy!=true)
-                    return new EquipmentState{actor=id,kind=EquipmentKind.Dagger,activePower=state?.kind??EquipmentKind.None,remaining=state?.remaining??20,drawn=!holsteredDaggers.Contains(id),builtIn=true,
-                        embeddedVictim=state?.embeddedVictim,embeddedPoint=state?.embeddedPoint??Vector3.zero,embedRemaining=state?.embedRemaining??0,
-                        leftHanded=equipmentHands.TryGetValue(id,out bool left)?left:FindActor(id)?.gameObject.GetComponent<IBlasterControls>()?.LeftHanded??state?.leftHanded??false};
+                {
+                    emptyEquipment.CopyTo(destination);
+                    destination.actor=id;
+                    destination.kind=EquipmentKind.Dagger;
+                    destination.activePower=state?.kind??EquipmentKind.None;
+                    destination.remaining=state?.remaining??20;
+                    destination.drawn=!holsteredDaggers.Contains(id);
+                    destination.builtIn=true;
+                    destination.embeddedVictim=state?.embeddedVictim;
+                    destination.embeddedPoint=state?.embeddedPoint??Vector3.zero;
+                    destination.embedRemaining=state?.embedRemaining??0;
+                    destination.leftHanded=equipmentHands.TryGetValue(id,out bool left)?left:FindActor(id)?.gameObject.GetComponent<IBlasterControls>()?.LeftHanded??state?.leftHanded??false;
+                    return;
+                }
             }
-            return state?.Copy()??new EquipmentState{actor=id};
+            (state??emptyEquipment).CopyTo(destination);
+            if(state==null)destination.actor=id;
         }
         bool SendEquipment(EquipmentCommand command)
         {

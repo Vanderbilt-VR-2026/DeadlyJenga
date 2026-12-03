@@ -29,20 +29,27 @@ namespace DeadlyJenga.CandyPlayers
             return primaryJumpReserved;
         }
         IEquipmentRuntime Runtime=>MatchRuntime.Current as IEquipmentRuntime;
-        public EquipmentState Equipment
+        public EquipmentState Equipment => ReadEquipment(null);
+        readonly EquipmentState handsEquipment = new EquipmentState();
+        readonly EquipmentState presentationEquipment = new EquipmentState();
+        readonly EquipmentState updateEquipment = new EquipmentState();
+        readonly EquipmentState lateEquipment = new EquipmentState();
+
+        internal EquipmentState ReadEquipment(EquipmentState storage)
         {
-            get
+            var runtime=Runtime;
+            var id=motor?motor.ActorId:null;
+            var state=storage;
+            if(storage!=null && runtime is IEquipmentStateReader reader)reader.ReadEquipment(id,storage);
+            else state=runtime?.EquipmentFor(id)??new EquipmentState();
+            if(state.kind==EquipmentKind.None&&motor&&!motor.externallyDriven&&MatchRuntime.Current is IMysteryControls mystery&&mystery.Active)
             {
-                var state=Runtime?.EquipmentFor(motor?motor.ActorId:null)??new EquipmentState();
-                if(state.kind==EquipmentKind.None&&motor&&!motor.externallyDriven&&MatchRuntime.Current is IMysteryControls mystery&&mystery.Active)
-                {
-                    var own=mystery.Personal;
-                    state=new EquipmentState{actor=motor.ActorId,kind=own.role==MysteryRole.Murderer?EquipmentKind.MurderSword:own.role==MysteryRole.Sheriff?EquipmentKind.SheriffHammer:EquipmentKind.None,roleIssued=true,drawn=own.specialAttack,leftHanded=left,shotgun=own.role==MysteryRole.Sheriff&&sheriffShotgun};
-                }
-                if(Local)state.leftHanded=left;
-                if(state.kind==EquipmentKind.SheriffHammer)sheriffShotgun=state.shotgun;
-                return state;
+                var own=mystery.Personal;
+                state=new EquipmentState{actor=motor.ActorId,kind=own.role==MysteryRole.Murderer?EquipmentKind.MurderSword:own.role==MysteryRole.Sheriff?EquipmentKind.SheriffHammer:EquipmentKind.None,roleIssued=true,drawn=own.specialAttack,leftHanded=left,shotgun=own.role==MysteryRole.Sheriff&&sheriffShotgun};
             }
+            if(Local)state.leftHanded=left;
+            if(state.kind==EquipmentKind.SheriffHammer)sheriffShotgun=state.shotgun;
+            return state;
         }
         public bool BlocksTraversal=>false;
         bool UsesSupportGrip=>EquipmentSpecifications.Get(Equipment.kind).twoHanded&&Equipment.drawn;
@@ -499,7 +506,7 @@ namespace DeadlyJenga.CandyPlayers
 
         public void PoseHands(ref CandyAvatarFrame frame)
         {
-            var state=Equipment;if(!state.drawn||state.kind<EquipmentKind.Blaster||motor&&!motor.WeaponAvailableDuringTraversal(state,state.leftHanded))return;
+            var state=ReadEquipment(handsEquipment);if(!state.drawn||state.kind<EquipmentKind.Blaster||motor&&!motor.WeaponAvailableDuringTraversal(state,state.leftHanded))return;
             ReadAcceptedWeaponMotion(state);
             if(state.kind==EquipmentKind.PoweredArmor)
             {
@@ -647,7 +654,7 @@ namespace DeadlyJenga.CandyPlayers
             bool preferred=PlayerPrefs.GetInt("CandyBlaster.LeftHanded",0)!=0;
             bool effective=motor.IsVR&&HybridXRInput.SingleController?HybridXRInput.SingleControllerLeft:preferred;
             ApplyWeaponHand(effective);
-            var state=Equipment;if(state.kind!=EquipmentKind.LaserClaws||!state.drawn)offhandReady=false;UpdatePower(state);if(state.kind!=EquipmentKind.PoweredArmor)SetSuitThrust(false);if(state.kind!=EquipmentKind.PoweredArmor||!state.drawn){motor.ClearHoverFlight();suitWasFlying=false;}
+            var state=ReadEquipment(updateEquipment);if(state.kind!=EquipmentKind.LaserClaws||!state.drawn)offhandReady=false;UpdatePower(state);if(state.kind!=EquipmentKind.PoweredArmor)SetSuitThrust(false);if(state.kind!=EquipmentKind.PoweredArmor||!state.drawn){motor.ClearHoverFlight();suitWasFlying=false;}
             if(motor.InputSuspended||!motor.HasInputFocus||!motor.Alive||Services.Session?.MenuOpen==true){ResetBashTracking();CancelBashPresentation();ClearPickupFocus();SetSuitThrust(MaintainPausedSuit(state));ReleaseHeldArsenal();handFireArmed[0]=handFireArmed[1]=false;armed=false;handReady=false;return;}
             if (SlingForEmote(state))
             {
@@ -720,7 +727,7 @@ namespace DeadlyJenga.CandyPlayers
         internal void PoseWeaponPresentationHands(ref CandyAvatarFrame frame,float deltaTime)
         {
             if(!motor||!motor.Alive||motor.Climbing||motor.Vaulting)return;
-            var state=Equipment;
+            var state=ReadEquipment(presentationEquipment);
             if (motor.IsVR)
             {
                 if (!Local || !avatar.tracking || !state.drawn || motor.EmoteActive ||
@@ -752,7 +759,7 @@ namespace DeadlyJenga.CandyPlayers
         {
             if(!avatar||!avatar.Rig)return;visual??=new CandyWeaponVisual(transform,avatar.Rig.style.material,avatar.Rig);
             avatar.Rig.SetAppearance(avatar.EquippedAppearance);
-            var state = Equipment;
+            var state = ReadEquipment(lateEquipment);
             visual.SetCosmeticColor(avatar.Rig.BaseAppearanceColor);
             visual.Present(state, avatar.RenderedFrame, motor && motor.Alive && motor.WeaponAvailableDuringTraversal(state,state.leftHanded),
                 SlingForEmote(state));

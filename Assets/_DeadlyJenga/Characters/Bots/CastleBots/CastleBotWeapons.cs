@@ -56,6 +56,9 @@ namespace DeadlyJenga.CastleBots
     public sealed partial class CastleBotBrain
     {
         CandyEquipment botEquipment;
+        readonly EquipmentState prepareEquipment = new EquipmentState();
+        readonly EquipmentState flightEquipment = new EquipmentState();
+        readonly EquipmentState combatEquipment = new EquipmentState();
         GameObject gunTarget;long gunToken;float gunReady,nextGunSample,nextGunRequest,gunSeenAt,burstPause;int burstShots;
         Vector3 gunSeen,gunVelocity;
         Quaternion gunAim;
@@ -72,7 +75,7 @@ namespace DeadlyJenga.CastleBots
         void PrepareBotWeapon()
         {
             botEquipment??=GetComponent<CandyEquipment>();if(!botEquipment)return;
-            var state=botEquipment.Equipment;
+            var state=botEquipment.ReadEquipment(prepareEquipment);
             if (Motor.Grounded) lastWeaponGrounded = Time.time;
             if(state.kind==EquipmentKind.PoweredArmor)return;
             bool airborne = Time.time - lastWeaponGrounded > .25f;
@@ -95,7 +98,7 @@ namespace DeadlyJenga.CastleBots
 
         bool TryBotSuitFlight(ref CastleBotCommand command)
         {
-            var state=botEquipment?botEquipment.Equipment:null;
+            var state=botEquipment?botEquipment.ReadEquipment(flightEquipment):null;
             var runtime=MatchRuntime.Current as IBotEquipmentRuntime;
             if(state?.kind!=EquipmentKind.PoweredArmor||runtime==null)
             {suitFlying=suitLanding=suitAvoidingDisaster=false;return false;}
@@ -223,7 +226,7 @@ namespace DeadlyJenga.CastleBots
         bool HandleWeaponCombat(ref CastleBotCommand command,out bool fighting)
         {
             fighting=false;botEquipment??=GetComponent<CandyEquipment>();var runtime=MatchRuntime.Current as IBotEquipmentRuntime;
-            var state=botEquipment?botEquipment.Equipment:null;
+            var state=botEquipment?botEquipment.ReadEquipment(combatEquipment):null;
             if(runtime==null||state==null||state.kind<EquipmentKind.Blaster)return false;
             if(!hasObjective||selectedObjective.kind!=BotObjectiveKind.Attack||!selectedObjective.subject)
             {gunTarget=null;gunVisible=false;ReleaseBotTrigger(state);return false;}
