@@ -80,6 +80,12 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunVipQuickPlayBatch() => StartQuickPlayCheck(false);
         public static void RunLanternQuickPlayBatch() => StartQuickPlayCheck(true);
 
+        public static void RunLanternRimApproachBatch()
+        {
+            SessionState.SetBool(Key+"LanternRimApproach",true);
+            RunLanternQuickPlayBatch();
+        }
+
         static void StartQuickPlayCheck(bool lantern)
         {
             SessionState.SetBool(Key+"LanternQuickPlay", lantern);
@@ -169,6 +175,7 @@ namespace DeadlyJenga.DevTools.Editor
                     SessionState.SetBool(Key+"QuestOffline",false);
                     SessionState.SetBool(Key+"WardrobeExitOnly",false);
                     SessionState.SetBool(Key+"LanternQuickPlay",false);
+                    SessionState.SetBool(Key+"LanternRimApproach",false);
                     SessionState.SetBool(Key+"VipQuickPlayOnly",false);
                     SessionState.SetBool(Key+"VipPressure",false);
                     SessionState.SetBool(Key+"NaturalWeaponSwapOnly",false);
@@ -251,7 +258,10 @@ namespace DeadlyJenga.DevTools.Editor
                     return current?.rules?.mode == GameModeKind.Ninja && current.phase == RoundPhase.Playing;
                 }, "Lobby starts a live Shadow Lantern round", 75);
                 Require(MatchSetup.MapId == "mode-ninja-temple", "Shadow Lantern started on the selected map");
-                yield return ObserveLanternScore(lanternMatch);
+                if (SessionState.GetBool(Key+"LanternRimApproach",false))
+                    yield return ObserveLanternRimApproach(lanternMatch);
+                else
+                    yield return ObserveLanternScore(lanternMatch);
                 yield break;
             }
             const string modeName = "VIP";
@@ -307,6 +317,112 @@ namespace DeadlyJenga.DevTools.Editor
                     progressDeadline = Time.realtimeSinceStartup + 75;
                 }
                 return elapsed <= lastSimulatedSecond && Time.realtimeSinceStartup <= progressDeadline;
+            }
+        }
+
+        static IEnumerator ObserveLanternRimApproach(CastlePlaySession match)
+        {
+            Require(match.Player is CastleSurvivor player && !player.externallyDriven && !player.IsVR,
+                "A real desktop player starts at the ordinary Ninja Temple rim");
+            var motor = (CastleSurvivor)match.Player;
+            yield return Until(() => motor && motor.Grounded, "Ordinary player lands on their actual spawn support", 12);
+            var spawn = motor.FootPosition;
+            var opening = match.Modes.Frame.lantern.position;
+            Require(opening.y - spawn.y > 18, FormattableString.Invariant(
+                $"Unmodified round starts with its high perch. Spawn={spawn:F3} lantern={opening:F3}"));
+            using var trace = new StreamWriter(ProjectPath.Report("LanternRimApproach.csv"));
+            using var links = new StreamWriter(ProjectPath.Report("LanternRimLinks.csv"));
+            trace.WriteLine("sim,actor,x,y,z,grounded,support,sinking,climbing,goal,traverse");
+            links.WriteLine("sim,actor,index,x,y,z,floor,water,support,safeLanding,link,route");
+            var pad = InputSystem.AddDevice<Gamepad>();
+            float nextPlayerSample = 0, nextNpcProbe = 0, closest = float.PositiveInfinity, walk = 0;
+            bool triedRoof = false, sawFloorAttempt = false, witnessedRoof = false;
+            var observation = new RoundObservation(match.Modes.Frame, 60);
+            try
+            {
+                while (match && match.Modes.Frame is { phase: RoundPhase.Playing } frame && observation.Advancing(frame.elapsed))
+                {
+                    var feet = motor.FootPosition;
+                    bool towardRoof = frame.elapsed < 25 && motor.Alive;
+                    var objective = Vector3.ProjectOnPlane(opening - feet, Vector3.up);
+                    if (towardRoof)
+                    {
+                        var forward = Vector3.ProjectOnPlane(motor.transform.forward, Vector3.up);
+                        var local = motor.transform.InverseTransformDirection(objective.normalized);
+                        float yaw = Vector3.SignedAngle(forward, objective, Vector3.up);
+                        bool jump = frame.elapsed > 1.8f && !witnessedRoof;
+                        InputState.Change(pad.leftStick, Vector2.ClampMagnitude(new Vector2(local.x, local.z), 1));
+                        InputState.Change(pad.rightStick, new Vector2(Mathf.Clamp(yaw / 40, -1, 1), 0));
+                        InputState.Change(pad.buttonSouth, jump ? 1f : 0f);
+                        pad.MakeCurrent();
+                        triedRoof |= jump;
+                        walk = Mathf.Max(walk, Vector3.ProjectOnPlane(feet - spawn, Vector3.up).magnitude);
+                        closest = Mathf.Min(closest, objective.magnitude);
+                        witnessedRoof |= motor.Grounded && Vector3.Distance(feet + Vector3.up * .75f, opening) < 1.8f;
+                        if (frame.elapsed >= nextPlayerSample)
+                        {
+                            nextPlayerSample = frame.elapsed + .25f;
+                            WriteLanternApproach(trace, frame.elapsed, motor, "opening-roof", motor.ActionStatus);
+                            if ((frame.elapsed < .8f || !motor.Grounded) && Services.World is { } world)
+                                WriteLanternLinks(links, frame.elapsed, motor, feet, feet + objective.normalized * 6, world);
+                        }
+                    }
+                    else
+                    {
+                        InputState.Change(pad.leftStick, Vector2.zero);
+                        InputState.Change(pad.rightStick, Vector2.zero);
+                        InputState.Change(pad.buttonSouth, 0f);
+                    }
+                    if (frame.elapsed >= nextNpcProbe && frame.lantern is { } light &&
+                        Services.World is { } map && light.position.y < 3 && light.position.z > 24)
+                    {
+                        nextNpcProbe = frame.elapsed + 1f;
+                        foreach (var member in match.SurvivorBots.Members)
+                        {
+                            if (!member || !member.TryGetComponent<CastleBotBrain>(out var bot) ||
+                                bot.ObjectiveId != "grab/lantern" ||
+                                Vector3.Distance(bot.Motor.FootPosition, light.position) > 14) continue;
+                            sawFloorAttempt = true;
+                            WriteLanternApproach(trace, frame.elapsed, bot.Motor, bot.ObjectiveId,
+                                bot.MovementState + " " + bot.StationaryReason);
+                            WriteLanternLinks(links, frame.elapsed, bot.Motor,
+                                bot.Motor.FootPosition, light.position - Vector3.up * .75f, map);
+                        }
+                    }
+                    yield return null;
+                }
+            }
+            finally { InputSystem.RemoveDevice(pad); }
+            Require(triedRoof && walk > 1, FormattableString.Invariant(
+                $"Actual pad input moved the normal player {walk:F2}m from spawn. Minimum rooftop horizontal gap {closest:F2}m; reached roof={witnessedRoof}"));
+            Require(sawFloorAttempt, "The ordinary cycle presented a low perch and a real NPC attempted to approach it");
+            Require(witnessedRoof, "Normal player motor reaches the original elevated perch from ordinary spawn");
+        }
+
+        static void WriteLanternApproach(StreamWriter trace, float elapsed, CastleSurvivor motor, string goal, string activity)
+        {
+            var p = motor.FootPosition;
+            var contact = motor.StandingSurface;
+            trace.WriteLine(FormattableString.Invariant(
+                $"{elapsed:F3},{motor.ActorId},{p.x:F3},{p.y:F3},{p.z:F3},{motor.Grounded},{Csv(contact ? contact.name : "")},{motor.Sinking},{motor.Climbing},{Csv(goal)},{Csv(activity)}"));
+        }
+
+        static void WriteLanternLinks(StreamWriter report, float elapsed, CastleSurvivor motor, Vector3 from, Vector3 target, IWorldQuery world)
+        {
+            const int solids = (1 << Layers.Block) | (1 << Layers.Surface) | 1;
+            Vector3 previous = from;
+            int slices = Mathf.Clamp(Mathf.CeilToInt(Vector3.Distance(from, target) / .65f), 1, 24);
+            for (int i = 0; i <= slices; i++)
+            {
+                var at = Vector3.Lerp(from, target, i / (float)slices);
+                bool hit = Physics.Raycast(at + Vector3.up * 1.2f, Vector3.down, out var ground, 3, solids, QueryTriggerInteraction.Ignore);
+                if (hit) at = ground.point;
+                var route = CastleBotRoute.Walk;
+                bool landing = hit && CastleBotNavigation.Landing(motor, at, out _);
+                bool link = i > 0 && landing && CastleBotNavigation.TryLink(motor, previous, at, out route, out _);
+                report.WriteLine(FormattableString.Invariant(
+                    $"{elapsed:F3},{motor.ActorId},{i},{at.x:F3},{at.y:F3},{at.z:F3},{hit},{world.WaterHeight(at):F3},{Csv(hit ? ground.collider.name : "")},{landing},{link},{route}"));
+                if (landing) previous = at;
             }
         }
 
