@@ -33,6 +33,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunCastleCargoScores() => Start("mode-walled-castle::score", "castle::score");
         public static void RunWalledCastle() => Start("mode-walled-castle");
         public static void RunCastleArrivalAndRespawn() => Start("mode-walled-castle::arrival");
+        public static void RunCastleCrateRendering() => Start("mode-walled-castle::crate-rendering");
         public static void RunCastleSettlingProfile() => Start("mode-walled-castle::settling-profile");
         public static void RunCastleCcdContrast() => Start("mode-walled-castle::arrival", "mode-walled-castle::discrete");
         public static void RunNewMaps() => Start("mode-twin-caldera", "mode-gingerbread-kingdom", "mode-shrine-city");
@@ -293,6 +294,8 @@ namespace DeadlyJenga.DevTools.Editor
                     !string.IsNullOrWhiteSpace(report.Title) && report.Rows.Count > 0,
                     "live results have a winner or draw and a populated match report");
             }
+            else if (scope == "crate-rendering")
+                yield return CheckCrateRendering(session, world);
             else if (scope == "settling-profile")
             {
                 float groundedAt = Time.time;
@@ -364,6 +367,57 @@ namespace DeadlyJenga.DevTools.Editor
             while (!(IslandLobby.Current && Services.Session is IslandLobby) && Time.realtimeSinceStartup < deadline)
                 yield return null;
             Check(IslandLobby.Current && Services.Session is IslandLobby, "match returns through the real lobby flow");
+        }
+
+        static IEnumerator CheckCrateRendering(CastlePlaySession session, IWorldQuery world)
+        {
+            var camera = session.ActiveCamera;
+            if (!Check(camera && camera == Camera.main && SystemInfo.supportsInstancing,
+                    "The live local game camera and instancing are available")) yield break;
+
+            var art = world.Blocks.Where(body => body && body.gameObject.activeInHierarchy)
+                .Select(body => body.GetComponentInChildren<DeadlyJenga.CandyArt.CandyCrateVisual>())
+                .FirstOrDefault(visual => visual && visual.isActiveAndEnabled &&
+                    visual.TryGetComponent<MeshRenderer>(out var meshRenderer) &&
+                    meshRenderer.sharedMaterial && meshRenderer.sharedMaterial.enableInstancing &&
+                    !meshRenderer.HasPropertyBlock());
+            if (!Check(art, "An actual map block has batch-eligible crate artwork")) yield break;
+            var renderer = art.GetComponent<MeshRenderer>();
+            var filter = art.GetComponent<MeshFilter>();
+            var pose = new Pose(camera.transform.position, camera.transform.rotation);
+
+            try
+            {
+                camera.transform.position = art.transform.position + Vector3.up * 4;
+                art.Refresh();
+                yield return new WaitForSecondsRealtime(.65f);
+                var nearby = filter.sharedMesh;
+                Check(nearby && !renderer.forceRenderingOff, "Nearby artwork uses its original individual renderer");
+
+                camera.transform.position = art.transform.position + Vector3.up * 250;
+                art.Refresh();
+                yield return new WaitForSecondsRealtime(.65f);
+                var distant = filter.sharedMesh;
+                Check(distant && distant != nearby && renderer.forceRenderingOff,
+                    "Distant artwork switches to reduced geometry and hides its individual renderer for batching");
+
+                var tint = new MaterialPropertyBlock();
+                tint.SetColor("_BaseColor", new Color(.36f, .72f, .9f));
+                renderer.SetPropertyBlock(tint);
+                yield return new WaitForSecondsRealtime(.65f);
+                Check(renderer.HasPropertyBlock() && !renderer.forceRenderingOff && filter.sharedMesh == distant,
+                    "A live material override uses the individual renderer without changing distant geometry");
+
+                renderer.SetPropertyBlock(null);
+                yield return new WaitForSecondsRealtime(.65f);
+                Check(!renderer.HasPropertyBlock() && renderer.forceRenderingOff,
+                    "Clearing the override restores distant batching");
+            }
+            finally
+            {
+                if (renderer) renderer.SetPropertyBlock(null);
+                if (camera) camera.transform.SetPositionAndRotation(pose.position, pose.rotation);
+            }
         }
 
         static IEnumerator CheckHillFooting(MatchModeRuntime modes, CastleSurvivor player, Bounds bounds)
