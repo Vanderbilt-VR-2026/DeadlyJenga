@@ -588,10 +588,29 @@ namespace DeadlyJenga.CastlePrototype
         {
             if(room.IsHost)IslandLobby.Current.StartOrCancel();
             CastlePlaySession session=null;
-            yield return Until(()=> (session=FindFirstObjectByType<CastlePlaySession>()) && session.Network &&
-                !session.Network.WaitingForWorld && session.Modes && session.Modes.Frame?.rules?.mode==GameModeKind.Vip &&
-                session.Modes.Frame.phase==RoundPhase.Playing &&
-                session.Modes.Frame.players.Count(p=>p.bot)==bots,"VIP round starts with requested bot population",150);
+            float nextSample=0;
+            string lastAdmission=null;
+            bool VipRoundReady()
+            {
+                float now=Time.realtimeSinceStartup;
+                if(now<nextSample)return false;
+                nextSample=now+.25f;
+                if(!session)session=FindFirstObjectByType<CastlePlaySession>();
+                var frame=session && session.Modes ? session.Modes.Frame : null;
+                bool worldReady=session && session.Network && !session.Network.WaitingForWorld;
+                int botCount=0;
+                if(frame?.players!=null)
+                    foreach(var player in frame.players)if(player.bot)botCount++;
+                string observation=$"connected={room.Connected} roomHumans={room.HumanCount} session={(bool)session} worldReady={worldReady} "+
+                    $"mode={frame?.rules?.mode} phase={frame?.phase} actors={frame?.players?.Length} bots={botCount}/{bots} lobbyPopulation={MatchSetup.BotTarget}";
+                if(observation!=lastAdmission)
+                {
+                    File.AppendAllText(Report,"VIP admission "+observation+"\n");
+                    lastAdmission=observation;
+                }
+                return worldReady && frame?.rules?.mode==GameModeKind.Vip && frame.phase==RoundPhase.Playing && botCount==bots;
+            }
+            yield return Until(VipRoundReady,"VIP round starts with requested bot population",150,()=>lastAdmission);
             vipSamples.Clear();
             int lastSecond=-1;
             double end=Time.realtimeSinceStartupAsDouble+seconds;
