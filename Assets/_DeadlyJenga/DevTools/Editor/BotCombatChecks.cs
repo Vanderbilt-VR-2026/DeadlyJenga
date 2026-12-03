@@ -18,7 +18,7 @@ namespace DeadlyJenga.DevTools.Editor
     {
         const string Key="BotCombatChecks";
         static readonly string[] AllCases={"approach-face-hit","too-close","sustained-combat","hill-hit","territory-push","infection-conversion","mystery-murder","airborne-opponent","gap-reach","ground-lip","wall","remembered-only","unleased-target","friendly-target","ally-interception","disabled","carrier-attacker","carrier-flank","cancel-windup","dodge-windup","cancel-climb","hill-contact","territory-contact","ctf-contact","survivor-repel","retreat-repel","mystery-unknown-contact","mystery-repel","survival-option",
-            "weapon-close-dagger","weapon-close-bat","weapon-close-staff","weapon-ffa-lane","weapon-rocket-range","weapon-same-target-swap","weapon-shotgun-hostile","weapon-shotgun-ally","weapon-shotgun-neutral","weapon-pellet-ally-edge","weapon-pellet-neutral-beyond","weapon-plasma-ally","weapon-plasma-survivor","weapon-plasma-neutral","weapon-friendly","weapon-infected-ally","weapon-demo-neutral","weapon-mystery-downed","mixed-role-priority","unarmed-survival-threat",
+            "weapon-close-dagger","weapon-close-bat","weapon-close-staff","weapon-ffa-lane","weapon-rocket-range","weapon-rocket-blast-ally","weapon-grenade-blast-ally","weapon-same-target-swap","weapon-shotgun-hostile","weapon-shotgun-ally","weapon-shotgun-neutral","weapon-pellet-ally-edge","weapon-pellet-neutral-beyond","weapon-plasma-ally","weapon-plasma-survivor","weapon-plasma-neutral","weapon-friendly","weapon-infected-ally","weapon-demo-neutral","weapon-mystery-downed","mixed-role-priority","unarmed-survival-threat",
             "ctf-escort-unobserved","ctf-escort-intercept","ctf-escort-distractor","ctf-escort-crowded","vip-escort-intercept"};
         static string[] Cases=AllCases;
         [Serializable] sealed class Request { public string[] cases; }
@@ -106,6 +106,9 @@ namespace DeadlyJenga.DevTools.Editor
             "weapon-close-staff" => EquipmentKind.SawStaff,
             _ => EquipmentKind.None
         };
+        static bool ArsenalBlastAlly(string name) => name is "weapon-rocket-blast-ally" or "weapon-grenade-blast-ally";
+        public static void RunArsenalBlastBystanders() => Begin(AllCases.Where(ArsenalBlastAlly).ToArray());
+        static float shooterHealth;
         static bool PelletSafety(string name)=>name.StartsWith("weapon-pellet-",StringComparison.Ordinal);
         static bool ShotgunSpread(string name)=>name.StartsWith("weapon-shotgun-",StringComparison.Ordinal);
         public static void RunNeutralBystander()=>Begin(new[]{"weapon-plasma-neutral"});
@@ -262,6 +265,7 @@ namespace DeadlyJenga.DevTools.Editor
             var rules=ModeSimulation.Defaults(mode);
             fixtureMode=mode;
             rules.defaultDagger=false;rules.countdownSeconds=0;rules.roundSeconds=0;rules.automaticDisasters=false;
+            if (ArsenalBlastAlly(name)) rules.friendlyFire = true;
             rules.starterInfected=false;rules.mystery.attackGraceSeconds=0;
             if (name is "weapon-plasma-ally" or "weapon-friendly" or "weapon-infected-ally" or "weapon-shotgun-ally" or "weapon-pellet-ally-edge") rules.friendlyFire = true;
             if(Cases[stage]=="disabled")rules.punchEnabled=false;
@@ -392,9 +396,11 @@ namespace DeadlyJenga.DevTools.Editor
             target.victim = victim.gameObject;
             attacker.Motor.Place(new Vector3(100,10.05f,100),Quaternion.LookRotation(Vector3.right));
             float distance = name is "weapon-rocket-range" or "weapon-same-target-swap" ? 38 : 6;
+            if (ArsenalBlastAlly(name)) distance = 12;
             victim.Place(new Vector3(100+distance,10.05f,100),Quaternion.LookRotation(Vector3.left));
             if (name == "weapon-ffa-lane") ally.Place(new Vector3(103,10.05f,100),Quaternion.identity);
             bool plasma = name is "weapon-plasma-ally" or "weapon-plasma-survivor" or "weapon-plasma-neutral";
+            if (ArsenalBlastAlly(name)) ally.Place(new Vector3(100+distance,10.05f,101.2f),Quaternion.identity);
             if (plasma) ally.Place(new Vector3(106,10.05f,101.2f),Quaternion.identity);
             if (ShotgunSpread(name)) ally.Place(new Vector3(104.65f,10.05f,99.48f),Quaternion.identity);
 
@@ -409,6 +415,7 @@ namespace DeadlyJenga.DevTools.Editor
             EquipmentKind kind = name == "weapon-rocket-range" ? EquipmentKind.RocketLauncher :
                 (name == "weapon-same-target-swap" || PelletSafety(name)) ? EquipmentKind.DualRifle : ShotgunSpread(name) ? EquipmentKind.SheriffHammer :
                 plasma ? EquipmentKind.Blaster : EquipmentKind.CompactSidearm;
+            if (ArsenalBlastAlly(name)) kind = name=="weapon-rocket-blast-ally" ? EquipmentKind.RocketLauncher : EquipmentKind.GrenadeLauncher;
             var melee=MeleeApproach(name);
             if(melee!=EquipmentKind.None)kind=melee;
             GrantWeapon(kind);
@@ -431,6 +438,7 @@ namespace DeadlyJenga.DevTools.Editor
             else if(melee==EquipmentKind.None) attacker.Motor.InputDriver = new StationaryCombatDriver(attacker);
             healthBefore = victim.Health;
             allyHealth = ally.Health;
+            shooterHealth = attacker.Motor.Health;
             weaponAttempts = attacker.WeaponShotsAttempted;
             weaponAccepted = attacker.WeaponShotsAccepted;
             sawWithheld = false;
@@ -679,7 +687,7 @@ namespace DeadlyJenga.DevTools.Editor
             if(name=="weapon-same-target-swap"){SampleWeaponSwap(name,elapsed);return;}
             if(ShotgunSpread(name)){SampleShotgunSpread(name,elapsed);return;}
             if(PelletSafety(name)){SamplePelletSafety(name,elapsed);return;}
-            bool expectsShot = name is "weapon-ffa-lane" or "weapon-rocket-range" or "weapon-plasma-ally" or "weapon-plasma-survivor" or "weapon-plasma-neutral";
+            bool expectsShot = ArsenalBlastAlly(name) || name is "weapon-ffa-lane" or "weapon-rocket-range" or "weapon-plasma-ally" or "weapon-plasma-survivor" or "weapon-plasma-neutral";
             string reason = attacker.WeaponReason;
             sawWithheld |= name == "weapon-rocket-range" ? reason.StartsWith("Outside effective range",StringComparison.Ordinal) :
                 expectsShot ? reason.StartsWith("Withhold fire",StringComparison.Ordinal) : reason == "Target unavailable";
@@ -705,7 +713,7 @@ namespace DeadlyJenga.DevTools.Editor
             bool correctFaction = name switch
             {
                 "weapon-ffa-lane" or "weapon-rocket-range" => attacker.Motor.Team == -1 && victim.Team == -1,
-                "weapon-plasma-ally" => attacker.Motor.Team >= 0 && ally.Team == attacker.Motor.Team && victim.Team != attacker.Motor.Team,
+                "weapon-rocket-blast-ally" or "weapon-grenade-blast-ally" or "weapon-plasma-ally" => attacker.Motor.Team >= 0 && ally.Team == attacker.Motor.Team && victim.Team != attacker.Motor.Team,
                 "weapon-plasma-survivor" => attacker.Motor.Team == -1 && ally.Team == -1 && victim.Team == -2,
                 "weapon-plasma-neutral" => victim.GetComponent<IEnemyActor>()?.IsEnemy==true &&
                     ((IBotRelationshipRuntime)session.Modes).RelationshipFor(attacker.gameObject,victim.gameObject)==BotRelationship.Hostile &&
@@ -716,6 +724,8 @@ namespace DeadlyJenga.DevTools.Editor
                     ((IBotRelationshipRuntime)session.Modes).RelationshipFor(attacker.gameObject,victim.gameObject)==BotRelationship.Neutral,
                 _ => fixtureMystery != null && fixtureMystery.IsDowned(victim.ActorId) && session.Modes.RulesFor(victim.gameObject).downed
             };
+            if (ArsenalBlastAlly(name))
+                correctFaction &= session.Modes.Rules.friendlyFire && attacker.Motor.Health == shooterHealth;
             FinishWeapon(correctFaction && sawWithheld && (expectsShot ? changed && hit && pushes == 0 && ally.Health == allyHealth : clean),name,elapsed);
         }
 
