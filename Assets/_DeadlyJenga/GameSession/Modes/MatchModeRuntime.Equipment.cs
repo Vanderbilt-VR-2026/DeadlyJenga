@@ -212,6 +212,10 @@ namespace DeadlyJenga.Modes
                 if(!MysteryActive||mystery.Role(id)!=MysteryRole.Sheriff)return;
                 state=new EquipmentState{actor=id,kind=EquipmentKind.SheriffHammer,remaining=20,roleIssued=true};
             }
+            PublishFallenEquipment(id, point, state);
+        }
+        void PublishFallenEquipment(string id, Vector3 point, EquipmentState state)
+        {
             if(state.kind==EquipmentKind.SheriffHammer)sheriffDrops.Add(id);
             if(pickups.Count>=128){var oldest=pickups.Find(x=>!x.station);if(oldest!=null)pickups.Remove(oldest);}
             if(state.kind!=EquipmentKind.None)
