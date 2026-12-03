@@ -524,17 +524,28 @@ namespace DeadlyJenga.DevTools.Editor
                 return;
             }
 
-            // Straight ahead, with one radial rifle pellet following the left line at .15m per metre.
-            var muzzle = new Pose(new Vector3(100,11.15f,100),Quaternion.LookRotation(Vector3.right));
+            // Keep the test aligned to the live body scale, not the height of a standing human.
+            var muzzle = new Pose(attacker.Motor.Capsule.bounds.center,Quaternion.LookRotation(Vector3.right));
             var actorId = attacker.Motor.ActorId;
-            int rounds = session.Modes.EquipmentFor(actorId).rounds;
+            var equipment = session.Modes.EquipmentFor(actorId);
+            int rounds = equipment.rounds;
+            bool aimedContact = FirstRiflePelletContact(muzzle,false)?.GetComponentInParent<IModeActor>()==victim;
+            bool sideContact = FirstRiflePelletContact(muzzle,true)?.GetComponentInParent<IModeActor>()==ally;
+            ReportLine("Native pellet geometry muzzleY="+F(muzzle.position.y)+" aimedCapsuleY="+F(victim.Capsule.bounds.center.y)+
+                " protectedCapsuleY="+F(ally.Capsule.bounds.center.y)+" aimedContact="+aimedContact+" protectedContact="+sideContact+
+                " kind="+equipment.kind+" shotgun="+equipment.shotgun+".");
+            if (!aimedContact || !sideContact || equipment.kind!=EquipmentKind.DualRifle || !equipment.shotgun)
+            {
+                FinishWeapon(false,name,elapsed);
+                return;
+            }
             bool exposedAccepted = runtime.FireBotWeapon(attacker.gameObject,muzzle);
             sawWithheld = !exposedAccepted;
             if (exposedAccepted || pushes != 0 || damageEvents != 0 || ally.Health != allyHealth ||
                 session.Modes.EquipmentFor(actorId).rounds != rounds)
             {
-                ReportLine("Exposed request accepted="+exposedAccepted+" bystanderDamage="+F(allyHealth-ally.Health)+
-                    " bystanderPushes="+pushes+".");
+                ReportLine("Exposed request accepted="+exposedAccepted+" aimedDamageEvents="+damageEvents+
+                    " bystanderDamage="+F(allyHealth-ally.Health)+" bystanderPushes="+pushes+".");
                 FinishWeapon(false,name,elapsed);
                 return;
             }
@@ -542,6 +553,14 @@ namespace DeadlyJenga.DevTools.Editor
             // The only difference is a solid obstacle crossing the off-axis pellet's path.
             wall.SetActive(true);
             Physics.SyncTransforms();
+            bool sideOccluded=FirstRiflePelletContact(muzzle,true)==wall.GetComponent<Collider>();
+            bool aimRemainsOpen=FirstRiflePelletContact(muzzle,false)?.GetComponentInParent<IModeActor>()==victim;
+            ReportLine("Covered geometry sideOccluded="+sideOccluded+" aimRemainsOpen="+aimRemainsOpen+".");
+            if (!sideOccluded || !aimRemainsOpen)
+            {
+                FinishWeapon(false,name,elapsed);
+                return;
+            }
             changed = true;
             bool occludedAccepted = runtime.FireBotWeapon(attacker.gameObject,muzzle);
             ReportLine("Occluded request accepted="+occludedAccepted+" aimedDamageEvents="+damageEvents+
@@ -550,6 +569,21 @@ namespace DeadlyJenga.DevTools.Editor
                 pushes == 0 && ally.Health == allyHealth,name,elapsed);
         }
 
+        static Collider FirstRiflePelletContact(Pose muzzle,bool side)
+        {
+            const int mask=(1<<Layers.Surface)|(1<<Layers.Block)|(1<<Layers.Survivor)|1;
+            Vector3 direction=(muzzle.rotation*(Vector3.forward+(side?Vector3.right*.15f:Vector3.zero))).normalized;
+            Collider nearest=null;
+            float distance=14;
+            foreach (var hit in Physics.SphereCastAll(muzzle.position,.10f,direction,distance,mask,QueryTriggerInteraction.Collide))
+            {
+                var actor=hit.collider.GetComponentInParent<IModeActor>();
+                if (actor==attacker.Motor || hit.collider.isTrigger&&actor==null || hit.distance>=distance) continue;
+                nearest=hit.collider;
+                distance=hit.distance;
+            }
+            return nearest;
+        }
         static void SampleWeapon(string name,float elapsed)
         {
             if(name=="weapon-same-target-swap"){SampleWeaponSwap(name,elapsed);return;}
