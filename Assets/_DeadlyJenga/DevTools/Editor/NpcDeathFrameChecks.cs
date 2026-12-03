@@ -1,7 +1,9 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using DeadlyJenga.CastleBots;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
@@ -14,13 +16,17 @@ namespace DeadlyJenga.DevTools.Editor
     internal static class NpcDeathFrameChecks
     {
         const int Capacity=2048;
+        const float MatchedStartSeconds=3;
+        const float ControlReferenceSeconds=1.5f;
+        const float ReferenceHalfWindowSeconds=.5f;
         static readonly string[] Counters={"Main Thread","Physics.Simulate","GC Allocated In Frame","DJ.Bot.Command",
             "DJ.Death.IslandElimination","DJ.Death.Eliminated","DJ.Death.ApplyOutcome","DJ.Death.Respawn",
             "DJ.Match.CaptureStats","DJ.Death.Visuals","DJ.Death.MeltSpawn"};
         struct Row
         {
             public int frame,deaths,respawns,tickets,population;
-            public double wall;
+            public double wall,wallElapsed;
+            public float simBefore,simElapsed,sinkProgress;
             public bool alive,dying,sinking,visible;
         }
 
@@ -37,13 +43,19 @@ namespace DeadlyJenga.DevTools.Editor
             }
             Vector3 solid=motor.StandingBody?bot.transform.position:FindSolidBlock(Services.World,bot.transform.position);
             var bodyRenderer=actor.Visual.GetComponentInChildren<SkinnedMeshRenderer>();
-            Vector3 sand=FindIslandFloor(Services.World);
-            File.AppendAllText(report,$"Death frame probe: one bot, tickets, physical island floor {sand:F2}, solid {solid:F2}. Only CandyMelt creation is suppressed. Desktop editor. Wall interval ends at the sampled frame. Recorder values are completed samples available at that frame (nanoseconds, except GC bytes); -1 denotes no new sample.\n");
+            var island=FindIslandFloor(Services.World);
+            Vector3 sand=island.point;
+            var rules=session.Modes.Rules;
+            File.AppendAllText(report,
+                FormattableString.Invariant($"Death frame probe: one bot, physical island floor {sand:F2} on {island.collider.name}, solid {solid:F2}. Only CandyMelt creation is suppressed. Desktop editor. Wall interval ends at the sampled frame. Recorder values are completed samples available at that frame (nanoseconds, except GC bytes); -1 denotes no new sample.\n")+
+                FormattableString.Invariant($"Effective rules mode={rules.mode} island={rules.island} sinkGrace={rules.sinkGraceSeconds:F3}s sinkSpeed={rules.sinkSpeed:F3} sinkMoveScale={rules.sinkMoveScale:F3} deaths={rules.deathEnabled} health={rules.healthEnabled} tickets={rules.tickets} disasters={rules.automaticDisasters} timeScale={Time.timeScale:F3} captureRate={Time.captureFramerate} targetFrameRate={Application.targetFrameRate}.\n")+
+                FormattableString.Invariant($"Matched windows include only full sampled intervals: first {MatchedStartSeconds:F1} simulated seconds while alive, then a separate ±{ReferenceHalfWindowSeconds:F1}s reference window around real elimination or a pseudo-event at {ControlReferenceSeconds:F1}s in sand control. Full lifecycle rows are retained.\n"));
             bool oldSuppress=CandyMelt.SuppressForProfiling;
             int meltCount=CandyMelt.ProfileSpawnCount;
             CandyMelt.SuppressForProfiling=true;
             int eventFrame=-1,events=0,failedCases=0;
-            void OnDeath(GameObject who,GameObject source){if(who==bot.gameObject){eventFrame=Time.frameCount;events++;}}
+            float eventAt=-1;
+            void OnDeath(GameObject who,GameObject source){if(who==bot.gameObject){eventFrame=Time.frameCount;eventAt=Time.time;events++;}}
             GameEvents.Eliminated+=OnDeath;
             var recorders=new ProfilerRecorder[Counters.Length];
             var counts=new int[Counters.Length];
@@ -68,29 +80,31 @@ namespace DeadlyJenga.DevTools.Editor
                     }
                     var initial=FindPlayer(session,actor.ActorId);
                     int deathsBefore=initial.deaths, ticketsBefore=session.Modes.Frame.teams[initial.team].tickets;
-                    int beforeEvents=events,index=0;eventFrame=-1;
+                    int beforeEvents=events,index=0;eventFrame=-1;eventAt=-1;
                     bool delivered=false,sawDying=false,sawHidden=false,sawReturn=false;
                     float start=Time.time,returnAt=-1;
-                    double previous;
+                    float previousSim=0;
                     for(int i=0;i<Counters.Length;i++)
                     {
                         var category=i==0?ProfilerCategory.Internal:i==1?ProfilerCategory.Physics:i==2?ProfilerCategory.Memory:ProfilerCategory.Scripts;
                         recorders[i]=ProfilerRecorder.StartNew(category,Counters[i],Capacity);
                         counts[i]=0;
                     }
-                    previous=Time.realtimeSinceStartupAsDouble;
+                    double wallStart=Time.realtimeSinceStartupAsDouble,previous=wallStart;
                     while(Time.time-start<14)
                     {
                         yield return null;
                         double now=Time.realtimeSinceStartupAsDouble;
                         if(index>=Capacity)throw new InvalidOperationException("Death capture buffer exhausted.");
                         var frame=FindPlayer(session,actor.ActorId);
+                        float simElapsed=Time.time-start;
                         bool visible=actor.Visual && actor.Visual.gameObject.activeInHierarchy &&
                             (!bodyRenderer || bodyRenderer.enabled && !bodyRenderer.forceRenderingOff && bodyRenderer.gameObject.activeInHierarchy);
                         rows[index]=new Row{frame=Time.frameCount,wall=(now-previous)*1000,deaths=frame.deaths,
                             respawns=bot.Respawns,tickets=session.Modes.Frame.teams[frame.team].tickets,population=session.SurvivorBots.Count,
-                            alive=motor.Alive,dying=frame.dying,sinking=motor.Sinking,visible=visible};
-                        previous=now;
+                            alive=motor.Alive,dying=frame.dying,sinking=motor.Sinking,visible=visible,
+                            simBefore=previousSim,simElapsed=simElapsed,wallElapsed=(now-wallStart)*1000,sinkProgress=frame.sinkProgress};
+                        previous=now;previousSim=simElapsed;
                         for(int i=0;i<Counters.Length;i++)
                         {
                             var rec=recorders[i];
@@ -99,7 +113,7 @@ namespace DeadlyJenga.DevTools.Editor
                             counts[i]=count;
                         }
                         index++;
-                        if(condition==0 && Time.time-start>=3)break;
+                        if(condition==0 && simElapsed>=MatchedStartSeconds)break;
                         if(condition==2 && !delivered && Time.time-start>=4)
                         {
                             if(!motor.Grounded || !motor.StandingBody)throw new InvalidOperationException("Victim left solid ground.");
@@ -115,16 +129,20 @@ namespace DeadlyJenga.DevTools.Editor
                         }
                     }
                     for(int i=0;i<recorders.Length;i++){recorders[i].Dispose();recorders[i]=default;}
+                    float reference=condition==0?ControlReferenceSeconds:eventAt>=0?eventAt-start:float.NaN;
+                    string referenceKind=condition==0?"pseudo-control":eventAt>=0?"elimination":"missing-elimination";
+                    string referenceText=float.IsFinite(reference)?reference.ToString("F6",CultureInfo.InvariantCulture):"";
                     string file=Path.Combine(evidenceDirectory,$"death-{repeat+1}-{label}.csv");
                     using(var writer=new StreamWriter(file))
                     {
-                        writer.WriteLine("frame,interval_ms,eliminated_frame,motor_alive,dying,sinking,visual_active,deaths,bot_revives,tickets,population,"+string.Join(",",Counters));
+                        writer.WriteLine("frame,interval_ms,eliminated_frame,motor_alive,dying,sinking,visual_active,deaths,bot_revives,tickets,population,"+string.Join(",",Counters)+
+                            ",sim_interval_start_s,sim_elapsed_s,wall_elapsed_ms,sink_progress,reference_kind,reference_sim_s");
                         for(int j=0;j<index;j++)
                         {
                             var r=rows[j];
                             writer.Write(FormattableString.Invariant($"{r.frame},{r.wall:F3},{eventFrame},{r.alive},{r.dying},{r.sinking},{r.visible},{r.deaths},{r.respawns},{r.tickets},{r.population}"));
                             for(int i=0;i<Counters.Length;i++)writer.Write(","+samples[j,i].ToString(CultureInfo.InvariantCulture));
-                            writer.WriteLine();
+                            writer.WriteLine(FormattableString.Invariant($",{r.simBefore:F6},{r.simElapsed:F6},{r.wallElapsed:F3},{r.sinkProgress:F6},{referenceKind},{referenceText}"));
                         }
                     }
                     var end=FindPlayer(session,actor.ActorId);
@@ -134,6 +152,10 @@ namespace DeadlyJenga.DevTools.Editor
                     pass &= session.Modes.Frame.teams[end.team].tickets==expectedTickets && session.SurvivorBots.Count==1 && CandyMelt.ProfileSpawnCount==meltCount;
                     int worst=0;for(int i=1;i<index;i++)if(rows[i].wall>rows[worst].wall)worst=i;
                     File.AppendAllText(report,$"{(pass?"PASS":"FAIL")} {label} repetition={repeat+1} n={index} worst={rows[worst].wall:F3}ms frame={rows[worst].frame} eliminatedFrame={eventFrame} events={events-beforeEvents} dying={sawDying} hiddenOrDead={sawHidden} returned={sawReturn}\n");
+                    var captured=rows.Take(index);
+                    File.AppendAllText(report,$"  first-alive-3s {Describe(captured.Where(row=>row.simElapsed<=MatchedStartSeconds && row.alive && !row.dying))}\n"+
+                        $"  matched-reference kind={referenceKind} center={referenceText}s {Describe(captured.Where(row=>row.simBefore>=reference-ReferenceHalfWindowSeconds && row.simElapsed<=reference+ReferenceHalfWindowSeconds))}\n"+
+                        $"  full-lifecycle {Describe(captured)}\n");
                     if(!pass)failedCases++;
                     motor.Place(solid+Vector3.up*.06f,Quaternion.identity);
                     yield return null;
@@ -147,6 +169,17 @@ namespace DeadlyJenga.DevTools.Editor
                 CandyMelt.SuppressForProfiling=oldSuppress;
                 foreach(var rec in recorders)if(rec.Valid)rec.Dispose();
             }
+        }
+
+        static string Describe(IEnumerable<Row> frames)
+        {
+            var sequence=frames.ToArray();
+            if(sequence.Length==0)return "samples=0";
+            var intervals=sequence.Select(row=>row.wall).OrderBy(value=>value).ToArray();
+            int n=intervals.Length,p95=Mathf.Clamp(Mathf.CeilToInt(n*.95f)-1,0,n-1);
+            double median=(intervals[(n-1)/2]+intervals[n/2])*.5;
+            int skipped=sequence[sequence.Length-1].frame-sequence[0].frame+1-n;
+            return FormattableString.Invariant($"samples={n} omittedFrames={skipped} sim={sequence[0].simBefore:F3}..{sequence[n-1].simElapsed:F3}s wall={intervals.Sum():F3}ms p50={median:F3}ms p95={intervals[p95]:F3}ms max={intervals[n-1]:F3}ms");
         }
 
         static MatchPlayerFrame FindPlayer(CastlePlaySession session,string id)
@@ -175,7 +208,7 @@ namespace DeadlyJenga.DevTools.Editor
             return landing;
         }
 
-        static Vector3 FindIslandFloor(IWorldQuery world)
+        static RaycastHit FindIslandFloor(IWorldQuery world)
         {
             var bounds=world.PlayableBounds;
             int mask=(1<<Layers.Surface)|(1<<Layers.Block)|1;
@@ -188,7 +221,7 @@ namespace DeadlyJenga.DevTools.Editor
                     if(!Physics.Raycast(start,Vector3.down,out var hit,bounds.size.y+80,mask,QueryTriggerInteraction.Ignore) ||
                         hit.rigidbody || hit.normal.y<.85f || hit.collider.TryGetComponent<ILethalGround>(out _) ||
                         hit.point.y<=world.WaterHeight(hit.point)+.35f)continue;
-                    return hit.point;
+                    return hit;
                 }
             throw new InvalidOperationException("No ordinary sinking island surface found.");
         }
