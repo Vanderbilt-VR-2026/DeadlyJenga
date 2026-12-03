@@ -26,7 +26,8 @@ namespace DeadlyJenga.DevTools.Editor
         {
             public string sourceCommit, requiredGraph;
             public int offset, count;
-            public bool tikiPier, entirePier;
+            public bool tikiPier, entirePier, tikiSkybridge;
+            public bool FullWindow => entirePier || tikiSkybridge;
         }
 
         sealed class PinnedHitOrder : IComparer<RaycastHit>
@@ -58,6 +59,13 @@ namespace DeadlyJenga.DevTools.Editor
         {
             RequireBatchEditor();
             var selection = new ExhaustiveSelection { sourceCommit = ReadCheckoutSha(), tikiPier = true, entirePier = true };
+            Begin(new[] { "mode-tiki-resort" }, true, selection);
+        }
+
+        public static void RunTikiLookoutCrossingsBatch()
+        {
+            RequireBatchEditor();
+            var selection = new ExhaustiveSelection { sourceCommit = ReadCheckoutSha(), tikiSkybridge = true };
             Begin(new[] { "mode-tiki-resort" }, true, selection);
         }
 
@@ -131,10 +139,13 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
-        static bool InExhaustiveScope(Vector3 feet)
+        static bool InExhaustiveScope(Support node)
         {
+            if (exhaustiveSelection?.tikiSkybridge == true)
+                return node.collider.name.EndsWith("lookout floor", StringComparison.Ordinal) ||
+                    node.collider.name.EndsWith("Skybridge", StringComparison.Ordinal);
             if (exhaustiveSelection?.tikiPier != true) return true;
-            Vector3 local = exhaustiveLayout.InverseTransformPoint(feet);
+            Vector3 local = exhaustiveLayout.InverseTransformPoint(node.feet);
             return Mathf.Abs(local.x) <= 1.8f && local.z <= -12 && local.z >= -34.8f && Mathf.Abs(local.y) <= .1f;
         }
 
@@ -173,7 +184,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void PrepareExhaustiveWindow()
         {
-            string scope = exhaustiveSelection.tikiPier ? "tiki-pier" : "map-bounds";
+            string scope = exhaustiveSelection.tikiPier ? "tiki-pier" : exhaustiveSelection.tikiSkybridge ? "tiki-lookouts-and-skybridge" : "map-bounds";
             if (exhaustiveSelection.tikiPier)
                 Append("EXHAUSTIVE EVIDENCE TikiRuntimeChecks independently capsule-casts the continuous pier; authored deck and landing colliders supply the explicit slice and initial supported anchor.");
             exhaustiveProfile = Digest(FormattableString.Invariant($"scope={scope}|seed={Seed}|grid={countX}x{countZ}|cell={cellX:F6}/{cellZ:F6}|radius={radius:F6}|height={height:F6}|skin={skin:F6}|step={step:F6}|slope={slope:F6}|mask={mask}|linkSampling=resumable|anchorProbeLimit={MaximumImmediateProbeSamples}|arrival={ArrivalRadius:F6}|vertical={VerticalTolerance:F6}"));
@@ -182,14 +193,14 @@ namespace DeadlyJenga.DevTools.Editor
             for (int i = 0; i < Supports.Count; i++)
             {
                 var node = Supports[i];
-                if (!InExhaustiveScope(node.feet)) continue;
-                graph.Append(FormattableString.Invariant($"{i}|{node.feet.x:F4}|{node.feet.y:F4}|{node.feet.z:F4}|{PathOf(node.collider.transform)}|{string.Join(",", node.walkTo.Where(next => InExhaustiveScope(Supports[next].feet)).OrderBy(next => next))}")).Append('\n');
+                if (!InExhaustiveScope(node)) continue;
+                graph.Append(FormattableString.Invariant($"{i}|{node.feet.x:F4}|{node.feet.y:F4}|{node.feet.z:F4}|{PathOf(node.collider.transform)}|{string.Join(",", node.walkTo.Where(next => InExhaustiveScope(Supports[next])).OrderBy(next => next))}")).Append('\n');
             }
             foreach (var trial in Trials)
                 graph.Append(FormattableString.Invariant($"{trial.exhaustiveKey}|{trial.sampledPath}|{trial.origin.x:F4}|{trial.origin.y:F4}|{trial.origin.z:F4}|{PathOf(trial.originSupport.transform)}")).Append('\n');
             exhaustiveGraph = Digest(graph.ToString());
             int stands = Trials.Count(trial => !trial.checkDirectedEdge);
-            int scopedSupports = Supports.Count(node => InExhaustiveScope(node.feet));
+            int scopedSupports = Supports.Count(node => InExhaustiveScope(node));
             Append($"EXHAUSTIVE PIN source={exhaustiveSelection.sourceCommit} graph={exhaustiveGraph} geometryProfile={exhaustiveProfile} scope={scope} scopedSampledSupports={scopedSupports} spawnToStandCases={stands} directedEdgeCases={Trials.Count - stands} total={Trials.Count} offset={exhaustiveSelection.offset} count={exhaustiveSelection.count}. Inspect the geometry columns and links for unresolved or unsampled surfaces.");
             if (!string.IsNullOrEmpty(exhaustiveSelection.requiredGraph) &&
                 !string.Equals(exhaustiveSelection.requiredGraph, exhaustiveGraph, StringComparison.OrdinalIgnoreCase))
@@ -200,11 +211,11 @@ namespace DeadlyJenga.DevTools.Editor
                 Append("EXHAUSTIVE UNRESOLVED no independently anchored cases available for this scope.");
                 return;
             }
-            if (exhaustiveSelection.entirePier)
+            if (exhaustiveSelection.FullWindow)
             {
-                // The archived pier has 20 standing samples and 56 directed crossings.
-                if (stands < 20 || Trials.Count - stands < 56)
-                    throw new InvalidOperationException("The live pier plan lost previously sampled coverage.");
+                // Counts come from the archived Tiki geometry survey.
+                if (stands < 20 || Trials.Count - stands < (exhaustiveSelection.tikiSkybridge ? 42 : 56))
+                    throw new InvalidOperationException("The live Tiki plan lost previously sampled coverage.");
                 exhaustiveSelection.count = Trials.Count;
             }
             if (exhaustiveSelection.offset >= Trials.Count)

@@ -639,7 +639,14 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void ProbeSpawns()
         {
-            if (exhaustiveSelection?.tikiPier == true)
+            if (exhaustiveSelection?.tikiSkybridge == true)
+            {
+                var start = Supports.FirstOrDefault(node => InExhaustiveScope(node) &&
+                    node.collider.transform.parent?.name == "Signal lookout");
+                if (start == null) throw new InvalidOperationException("The survey did not locate a standing sample on the Signal lookout floor.");
+                ReportSpawnReach("sampled-signal-lookout-floor", start.feet, start.collider);
+            }
+            else if (exhaustiveSelection?.tikiPier == true)
             {
                 var layout = (world as Component)?.transform.Find("Collision");
                 if (!layout) throw new InvalidOperationException("The Tiki pier fixture cannot resolve the authored collision layout.");
@@ -670,7 +677,7 @@ namespace DeadlyJenga.DevTools.Editor
             for (int i = 0; i < Supports.Count; i++)
             {
                 var node = Supports[i];
-                if (!InExhaustiveScope(node.feet)) continue;
+                if (!InExhaustiveScope(node)) continue;
                 float distance = Vector3.Distance(floor.point, node.feet);
                 if (distance >= best || Probe(floor.point, node.feet) != "walk-sampled") continue;
                 best = distance;
@@ -688,7 +695,7 @@ namespace DeadlyJenga.DevTools.Editor
             pending.Enqueue(anchor);
             while (pending.Count > 0)
                 foreach (int node in Supports[pending.Dequeue()].walkTo)
-                    if (InExhaustiveScope(Supports[node].feet) && visited.Add(node)) pending.Enqueue(node);
+                    if (InExhaustiveScope(Supports[node]) && visited.Add(node)) pending.Enqueue(node);
             Append(FormattableString.Invariant($"SPAWN-SAMPLED {selected.id} {kind} feet={floor.point:F3} node={anchor} groups={visited.Select(Root).Distinct().Count()} directedSupports={visited.Count}/{Supports.Count}"));
             if (actorCases) PlanActorTrials(kind, floor, anchor);
         }

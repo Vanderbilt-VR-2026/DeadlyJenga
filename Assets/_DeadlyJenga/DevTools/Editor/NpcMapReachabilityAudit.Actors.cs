@@ -130,7 +130,7 @@ namespace DeadlyJenga.DevTools.Editor
         const float StableArrivalSeconds = .2f;
         static bool LongActorReplay => !string.IsNullOrEmpty(extendedActorOrigin);
         static bool SingleLongActorReplay => !string.IsNullOrEmpty(extendedActorStratum);
-        static double SelectedActorMapLimitSeconds => exhaustiveSelection?.entirePier == true ? BatchLimitSeconds
+        static double SelectedActorMapLimitSeconds => exhaustiveSelection?.FullWindow == true ? BatchLimitSeconds
             : LongActorReplay ? LongActorMapLimitSeconds
             : geometryLimitSeconds == StandardGeometrySeconds ? ActorMapLimitSeconds : geometryLimitSeconds + ActorMapLimitSeconds;
         static float SelectedActorSimLimitSeconds => SingleLongActorReplay ? SingleLongActorSimLimitSeconds
@@ -371,7 +371,7 @@ namespace DeadlyJenga.DevTools.Editor
                 int previous = queue.Dequeue();
                 foreach (int next in Supports[previous].walkTo)
                 {
-                    if (parent.ContainsKey(next) || !InExhaustiveScope(Supports[next].feet)) continue;
+                    if (parent.ContainsKey(next) || !InExhaustiveScope(Supports[next])) continue;
                     parent.Add(next, previous);
                     hops.Add(next, hops[previous] + 1);
                     queue.Enqueue(next);
