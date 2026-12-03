@@ -331,7 +331,13 @@ namespace DeadlyJenga.DevTools.Editor
                 if (!game.IsVR) yield return CheckDesktopControls(game);
                 var matchArt=Object.FindObjectsByType<CandyEnvironment>(FindObjectsSortMode.None)
                     .Single(art=>art.gameObject.scene==game.gameObject.scene);
-                float waterY=matchArt.waterRenderer.transform.position.y;
+                var matchOcean = matchArt.waterRenderer;
+                float waterY = matchOcean.transform.position.y;
+                bool oceanEnabled = matchOcean.enabled;
+                bool oceanForcedOff = matchOcean.forceRenderingOff;
+                bool oceanActive = matchOcean.gameObject.activeInHierarchy;
+                if (MatchChoices.MapId == "workshop-under-the-tree")
+                    Check(!oceanEnabled, "The indoor Workshop keeps its default ocean disabled");
                 var health=game.Player.gameObject.GetComponent<IDamageable>();
                 float before=health.Health;
                 health.Damage(5,null);
@@ -342,8 +348,11 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(game.VisitingLobby&&lobby.ActiveCamera.enabled&&!lobby.CanStart,"An eliminated player watches from the retained lobby");
                 Check(lobby.GetComponentsInChildren<Renderer>().Any(r=>r.enabled&&r.name=="Marina ocean"),
                     "Retained Marina ocean is visible during the elimination visit");
-                Check(matchArt.waterRenderer.enabled&&Mathf.Abs(matchArt.waterRenderer.transform.position.y-waterY)<.01f,
-                    "Visiting the lobby leaves the match ocean at its own waterline");
+                Check(Mathf.Abs(matchOcean.transform.position.y - waterY) < .01f,
+                    "The match keeps its waterline during the spectator visit");
+                Check(matchOcean.enabled == oceanEnabled && matchOcean.forceRenderingOff == oceanForcedOff &&
+                    matchOcean.gameObject.activeInHierarchy == oceanActive,
+                    "The spectator visit preserves the map's authored ocean visibility");
                 var wall=lobby.GetComponentInChildren<LobbySpectatorTVWall>();
                 deadline=Time.realtimeSinceStartup+6;
                 while(wall.AssignedChannels==0&&Time.realtimeSinceStartup<deadline)yield return null;
