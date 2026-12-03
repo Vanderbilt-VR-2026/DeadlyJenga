@@ -188,6 +188,11 @@ namespace DeadlyJenga.DevTools.Editor
         // Origins, destinations, support paths and seeds come from the original catalog reports.
         static readonly Dictionary<(string map, string origin), PinnedRoutes> PinnedReplays = new()
         {
+            { ("mode-prismatic-citadel", FoundationOrigin), new PinnedRoutes("ea7bdd5fd888b02b3b2e785fa5c5bc8d96d31f50",
+                "Mode_prismatic-citadel(Clone)/Fixed Foundation", new Vector3(-13.5417f, 0, -21.875f),
+                ("west", new Vector3(-35.2083f, 0, 15.625f), 20261241, 0, 9),
+                ("southeast", new Vector3(40.625f, 0, -40.625f), 20261242, 0, 9),
+                ("east", new Vector3(29.7917f, 0, -9.375f), 20261243, 0, 9)) },
             { ("mode-ninja-temple", "actual-local-foot-position"), new PinnedRoutes("4c675b73c9a7865b8021cbfcda5e3b27bd5183e3", SharedCastleBlock,
                 new Vector3(-11.5f,1.9f,-33.95f),
                 ("near",new Vector3(-7.25f,1.9f,-34),20261205,4,23.424f)) },
