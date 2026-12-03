@@ -39,6 +39,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunNewMaps() => Start("mode-twin-caldera", "mode-gingerbread-kingdom", "mode-shrine-city");
         public static void RunModeExamples() => Start("mode-twin-caldera:survival", "mode-shrine-city:survival", "mode-shrine-city:hill");
         public static void RunDenseMapProfiles() => Start("mode-shrine-city:survival:profile", "mode-walled-castle::arrival");
+        public static void RunBushidoProxyGroupingContrast() => Start("mode-shrine-city::proxy-grouping");
         public static void RunBushidoManagedProfile() => Start("mode-shrine-city::managed-profile");
         public static void RunBushidoTraversalProfile() =>
             Start("mode-shrine-city:survival:profile", "mode-shrine-city:hill", "mode-shrine-city::move");
@@ -297,6 +298,8 @@ namespace DeadlyJenga.DevTools.Editor
             }
             else if (scope == "crate-rendering")
                 yield return CheckCrateRendering(session, world);
+            else if (scope == "proxy-grouping")
+                yield return CompareBushidoProxyGrouping(world, player);
             else if (scope == "managed-profile")
             {
                 yield return DenseWavePerformance.SampleTimings(Report, "bushido-grounded-match", 12, world.Blocks);
@@ -373,6 +376,63 @@ namespace DeadlyJenga.DevTools.Editor
             while (!(IslandLobby.Current && Services.Session is IslandLobby) && Time.realtimeSinceStartup < deadline)
                 yield return null;
             Check(IslandLobby.Current && Services.Session is IslandLobby, "match returns through the real lobby flow");
+        }
+
+        static IEnumerator CompareBushidoProxyGrouping(IWorldQuery world, CastleSurvivor player)
+        {
+            var selected = new List<(Transform proxy, Transform original, Collider[] shapes, IClimbable owner)>();
+            foreach (var group in Object.FindObjectsByType<CastleSurfaceGroup>(FindObjectsSortMode.None))
+            {
+                var original = group.transform;
+                for (int index = 0; index < original.childCount; index++)
+                {
+                    var proxy = original.GetChild(index);
+                    var shapes = proxy.GetComponentsInChildren<Collider>();
+                    if (shapes.Length >= 64 && Climbables.TryGet(shapes[0], out var owner) &&
+                        owner.Body && world.Blocks.Contains(owner.Body))
+                        selected.Add((proxy, original, shapes, owner));
+                }
+            }
+            if (!Check(selected.Count > 0, $"Found {selected.Count} large compound traversal copies")) yield break;
+            Note($"Isolated copies would retain {selected.Sum(entry => entry.shapes.Length)} authored collision shapes");
+
+            yield return DenseWavePerformance.SampleTimings(Report, "bushido-grouped-before", 8, world.Blocks);
+            var isolated = new List<GameObject>();
+            try
+            {
+                foreach (var (proxy, original, shapes, owner) in selected)
+                {
+                    var separate = new GameObject("Diagnostic Bushido traversal body") { layer = Layers.Surface };
+                    isolated.Add(separate);
+                    UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(separate, original.gameObject.scene);
+                    separate.transform.SetPositionAndRotation(original.position, original.rotation);
+                    separate.transform.localScale = original.lossyScale;
+                    var body = separate.AddComponent<Rigidbody>();
+                    body.isKinematic = true;
+                    body.useGravity = false;
+                    var enabled = shapes.Select(shape => shape.enabled).ToArray();
+                    proxy.SetParent(separate.transform, true);
+                    Check(shapes.Where((shape, index) => shape && shape.enabled == enabled[index] &&
+                        shape.attachedRigidbody == body && Climbables.TryGet(shape, out var currentOwner) &&
+                        currentOwner == owner).Count() == shapes.Length,
+                        $"{owner.Body.name} preserves all {shapes.Length} original traversal shapes and their gameplay owner");
+                }
+                Physics.SyncTransforms();
+                yield return null;
+                yield return DenseWavePerformance.SampleTimings(Report, "bushido-dedicated-large-proxies", 8, world.Blocks);
+                Check(player.Alive && player.Grounded, "Live survivor keeps footing during the grouping contrast");
+            }
+            finally
+            {
+                foreach (var (proxy, original, _, _) in selected)
+                    if (proxy && original) proxy.SetParent(original, true);
+                foreach (var body in isolated)
+                    if (body) Object.Destroy(body);
+                Physics.SyncTransforms();
+            }
+
+            yield return null;
+            yield return DenseWavePerformance.SampleTimings(Report, "bushido-grouped-restored", 8, world.Blocks);
         }
 
         static IEnumerator CheckCrateRendering(CastlePlaySession session, IWorldQuery world)
