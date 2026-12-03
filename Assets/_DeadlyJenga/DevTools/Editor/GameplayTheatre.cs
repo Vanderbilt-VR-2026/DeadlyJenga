@@ -1243,6 +1243,8 @@ namespace DeadlyJenga.DevTools.Editor
         {
             var plan = job.plan;
             bool existingMatch = job.existingMatch;
+            bool replay = !string.IsNullOrEmpty(plan.replaySource);
+            bool liveCrowdFight = plan.crowdFight && !existingMatch && !replay;
             var watch = Stopwatch.StartNew();
             CastlePlaySession session;
             while (!(session = Object.FindFirstObjectByType<CastlePlaySession>()) || session.SurvivorBots == null)
@@ -1283,8 +1285,8 @@ namespace DeadlyJenga.DevTools.Editor
                 foreach (var hud in session.GetComponentsInChildren<CandyMatchHud>(true)) Object.Destroy(hud);
                 var rules = ModeSimulation.Defaults(GameModeKind.Demo);
                 rules.punchEnabled = rules.healthEnabled = true;
-                rules.deathEnabled = plan.crowdFight;
-                if (plan.crowdFight)
+                rules.deathEnabled = liveCrowdFight;
+                if (liveCrowdFight)
                 {
                     rules.teamCount = 2;
                     rules.island = IslandRule.Walkable;
@@ -1312,7 +1314,6 @@ namespace DeadlyJenga.DevTools.Editor
             if (!existingMatch && plan.map == "workshop-under-the-tree" &&
                 !session.TryGetComponent<DeadlyJenga.CandyArt.TreeDisasterVisuals>(out _))
                 session.gameObject.AddComponent<DeadlyJenga.CandyArt.TreeDisasterVisuals>();
-            bool replay = !string.IsNullOrEmpty(plan.replaySource);
             Vector3 stage = (plan.useMapAnchor ? world.Center + plan.mapAnchor : Stage(world)) + plan.stageOffset;
             string stageSupport = "";
             if (plan.requireGroundedStage && !plan.useMapAnchor && !existingMatch && !replay &&
@@ -1346,9 +1347,9 @@ namespace DeadlyJenga.DevTools.Editor
                 if (!plan.crowdFight) avatar.SetColor(track.color);
                 if (track.customLook) avatar.ApplyAppearance(track.appearance);
                 actors.Add(track.id, new Actor { track = track, motor = motor, avatar = avatar });
-                if (plan.crowdFight && actors.Count % 8 == 0) yield return 0;
+                if (liveCrowdFight && actors.Count % 8 == 0) yield return 0;
             }
-            if (plan.crowdFight)
+            if (liveCrowdFight)
             {
                 float deadline = Time.realtimeSinceStartup + 25;
                 while (session.Modes.Frame.phase != RoundPhase.Playing ||
@@ -1591,12 +1592,12 @@ namespace DeadlyJenga.DevTools.Editor
                             if ((actor.Value.position - chaosActors[actor.Key]).sqrMagnitude >= 4)
                                 movingActors.Add(actor.Key);
                     }
-                    if (crowd != null && frame == crowdStart)
+                    if (liveCrowdFight && frame == crowdStart)
                     {
                         FocusCrowdShots(plan, actors, session.Modes.Frame, stage);
                         File.WriteAllText(Path.Combine(job.folder, "recipe.json"), JsonUtility.ToJson(plan, true));
                     }
-                    if (crowd != null && frame >= crowdStart) crowd.Sample(session.Modes.Frame);
+                    if (liveCrowdFight && frame >= crowdStart) crowd.Sample(session.Modes.Frame);
                     horizon.Refresh();
                     for (int i = 0; i < plan.shots.Length; i++)
                     {
@@ -1604,12 +1605,13 @@ namespace DeadlyJenga.DevTools.Editor
                         int first = Mathf.RoundToInt(shot.start * plan.fps), length = Mathf.CeilToInt(shot.duration * plan.fps);
                         if (frame < first || frame >= first + length) continue;
                         float distance = PlaceCamera(camera, shot, actors, stage,
-                            (frame - first) / (float)Mathf.Max(1, length - 1), crowd?.Track(i, shot, actors));
+                            (frame - first) / (float)Mathf.Max(1, length - 1),
+                            crowd != null && !string.IsNullOrEmpty(shot.second) ? crowd.Track(i, shot, actors) : (Vector3?)null);
                         if (shot.firstPerson)
                             audioRig.transform.SetPositionAndRotation(camera.transform.position, camera.transform.rotation);
                         focus.active = shot.autoFocus;
                         if (focus.active) focus.focusDistance.Override(Mathf.Max(.2f, distance));
-                        if (crowd != null && frame % 6 == 0) crowd.SampleView(i, camera, actors);
+                        if (liveCrowdFight && frame % 6 == 0) crowd.SampleView(i, camera, actors);
                         int frameIndex = counts[i]++;
                         Render(camera, target, image, Path.Combine(frames[i], $"{frameIndex:D05}.{frameExtension}"),
                             plan.discardEncodedFrames);
@@ -1627,7 +1629,7 @@ namespace DeadlyJenga.DevTools.Editor
                     File.AppendAllText(Path.Combine(job.folder, "take.txt"),
                         $"Peak simultaneous active disasters during the filmed window={peakHazards}\nBots moving at least 2m={movingActors.Count}/{actors.Count}\n" +
                         $"Blocks displaced at least 1m or removed={displacedBlocks.Count}/{chaosBlocks?.Count ?? 0}\n");
-                crowd?.Write(Path.Combine(job.folder, "take.txt"), plan.shots);
+                if (liveCrowdFight) crowd.Write(Path.Combine(job.folder, "take.txt"), plan.shots);
                 if (waveStarts != null)
                     File.AppendAllText(Path.Combine(job.folder, "take.txt"),
                         $"Peak tsunami targets={peakWaveTargets}; blocks at least 0.5m lower after wave onset={waveStarts.Count(p => p.Key && p.Value - p.Key.position.y >= .5f)}\n");
