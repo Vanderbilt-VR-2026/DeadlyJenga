@@ -136,6 +136,15 @@ namespace DeadlyJenga.CastleBots
         }
         public static void Fill(Rigidbody body,List<Vector3> points)
         {
+            var entry = Refresh(body);
+            points.Clear();
+            points.AddRange(entry.points);
+        }
+
+        internal static int RefreshVersion(Rigidbody body) => Refresh(body).version;
+
+        static BodySamples Refresh(Rigidbody body)
+        {
             var entry=Entry(body);bool changed=entry.dirty||entry.states.Count!=entry.shapes.Length;
             for(int i=0;i<entry.shapes.Length;i++)
             {
@@ -149,7 +158,7 @@ namespace DeadlyJenga.CastleBots
                 }
             }
             if(changed){Sample(body,entry.points,entry.shapes);entry.version=++version;entry.dirty=false;Rebuilds++;}else Reuses++;
-            points.Clear();points.AddRange(entry.points);
+            return entry;
         }
         // Static meshes may be very large or non-readable. Probe the collider itself at
         // several heights so a bridge or ceiling never merges the floors under it.

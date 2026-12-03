@@ -109,8 +109,14 @@ namespace DeadlyJenga.CastleBots
                 var body = bodies[geometryCursor];
                 bool included = body && body.gameObject.activeInHierarchy &&
                     (body.isKinematic || body.linearVelocity.sqrMagnitude <= 1.44f);
-                if (included) BotGeometrySamples.Fill(body, geometryScratch);
-                int version = body ? BotGeometrySamples.Version(body) : 0;
+                int version;
+                if (included && checkingGeometry)
+                    version = BotGeometrySamples.RefreshVersion(body);
+                else
+                {
+                    if (included) BotGeometrySamples.Fill(body, geometryScratch);
+                    version = body ? BotGeometrySamples.Version(body) : 0;
+                }
                 if (checkingGeometry)
                 {
                     if (geometryCursor >= shared.bodies.Count ||

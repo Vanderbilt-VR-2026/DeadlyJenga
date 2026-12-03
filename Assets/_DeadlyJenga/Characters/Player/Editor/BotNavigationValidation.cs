@@ -293,6 +293,39 @@ namespace DeadlyJenga.CastlePrototype.Editor
             go.transform.SetPositionAndRotation(position,rotation);go.transform.localScale=scale;go.layer=Layers.Surface;
             var body=go.AddComponent<Rigidbody>();body.isKinematic=true;go.AddComponent<NavigationClimbStandIn>();world.blocks.Add(body);return body;
         }
+        static void CheckGeometryVersionRefresh()
+        {
+            var body = Box("Geometry version check", new Vector3(42, 3, 8), new Vector3(9, 2, 3), Quaternion.identity);
+            var refresh = (Func<Rigidbody, int>)typeof(BotGeometrySamples)
+                .GetMethod("RefreshVersion", BindingFlags.Static | BindingFlags.NonPublic)
+                .CreateDelegate(typeof(Func<Rigidbody, int>));
+            var points = new List<Vector3>();
+            int before = refresh(body);
+            BotGeometrySamples.Fill(body, points);
+            var saved = points.ToArray();
+            points.Clear();
+            var collider = body.GetComponent<BoxCollider>();
+            collider.center += Vector3.right * .5f;
+            int moved = refresh(body);
+            BotGeometrySamples.Fill(body, points);
+            bool movedPoints = points.Count == saved.Length && points.Count > 0;
+            for (int i = 0; movedPoints && i < points.Count; i++)
+                movedPoints &= (points[i] - saved[i] - Vector3.right * 4.5f).sqrMagnitude < .00001f;
+            var callerOwned = points.ToArray();
+            collider.enabled = false;
+            int disabled = refresh(body);
+            bool ownsCopy = points.Count == callerOwned.Length;
+            for (int i = 0; ownsCopy && i < points.Count; i++)
+                ownsCopy &= points[i].Equals(callerOwned[i]);
+            BotGeometrySamples.Fill(body, points);
+            bool passed = before > 0 && moved > before && disabled > moved && refresh(body) == disabled
+                && BotGeometrySamples.Version(body) == disabled && movedPoints && ownsCopy && points.Count == 0;
+            report.AppendLine($"{(passed ? "PASS" : "FAIL")} Version-only refresh preserves sample revision and destination ownership after collider edits: samples={saved.Length}");
+            if (!passed) failures++;
+            world.blocks.Remove(body);
+            body.gameObject.SetActive(false);
+        }
+
         static void CheckMirroredBox()
         {
             var root = new GameObject("Mirrored landing sample check");
@@ -337,6 +370,7 @@ namespace DeadlyJenga.CastlePrototype.Editor
             bool sampled=points.Count>0&&points.TrueForAll(p=>Mathf.Abs(p.y-.5f)<.01f);
             report.AppendLine((sampled?"PASS ":"FAIL ")+"World-up sampling finds inverted block top");if(!sampled)failures++;
             CheckMirroredBox();
+            CheckGeometryVersionRefresh();
             var survivor=AssetDatabase.LoadAssetAtPath<GameObject>(ProjectPath.Find("CastleSurvivor.prefab")).GetComponent<CastleSurvivor>();
             var hand=AssetDatabase.LoadAssetAtPath<GameObject>(ProjectPath.Find("CastleFlyingHand.prefab")).GetComponent<CastleHandActor>();
             population=fixture.AddComponent<CastleBotPopulation>();
