@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using DeadlyJenga.CastleBots;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using UnityEditor;
@@ -23,6 +24,67 @@ namespace DeadlyJenga.DevTools.Editor
     [InitializeOnLoad]
     public static class DeckShipTools
     {
+        public static void RunNpcCargoCacheBatch()
+        {
+            if(!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
+                throw new InvalidOperationException("Use an idle batch editor for the cargo cache check.");
+            const string evidence="NpcCargoGeometry.Evidence";
+            NpcFixtureEvidence.Begin(evidence,"NpcCargoGeometry");
+            var scene=EditorSceneManager.NewPreviewScene();
+            var previous=Services.World;
+            int result=1;
+            var report=new StringBuilder();
+            try
+            {
+                var prefab=Resources.Load<GameObject>("ModeMaps/Mode_deck-ship");
+                var ship=(GameObject)PrefabUtility.InstantiatePrefab(prefab,scene);
+                var map=ship.GetComponent<DeckShipMap>();
+                map.autoEvents=false;
+                Services.World=map;
+                map.Rebuild();
+                var hull=map.Blocks[0];
+                var points=new List<Vector3>();
+                foreach(var body in map.Blocks)BotGeometrySamples.Fill(body,points);
+                int hullVersion=BotGeometrySamples.Version(hull);
+                var oldCargo=map.Blocks.Skip(1).ToArray();
+                if(hullVersion==0 || oldCargo.Length==0 || oldCargo.Any(b=>BotGeometrySamples.Version(b)==0))
+                    throw new InvalidOperationException("Initial hull and cargo were not sampled.");
+                map.NextCargo(false);
+                if(map.Blocks[0]!=hull || oldCargo.Any(b=>b))throw new InvalidOperationException("Expected a retained hull and replaced cargo.");
+                var method=typeof(BotGeometrySamples).GetMethod("RetireReplacedBodies",
+                    System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic);
+                var advance=(Action<IWorldQuery,int,int>)method.CreateDelegate(typeof(Action<IWorldQuery,int,int>));
+                int remaining=oldCargo.Length,steps=0;
+                for(;remaining>0 && steps<oldCargo.Length+2;steps++)
+                {
+                    int frame=Time.frameCount+steps+1;
+                    advance(map,map.Blocks.Count,frame);
+                    int next=oldCargo.Count(b=>BotGeometrySamples.Version(b)!=0);
+                    if(remaining-next>32)throw new InvalidOperationException("Exceeded the per-frame retirement limit.");
+                    advance(map,map.Blocks.Count,frame);
+                    if(next!=oldCargo.Count(b=>BotGeometrySamples.Version(b)!=0))
+                        throw new InvalidOperationException("A repeated lookup advanced retirement in the same frame.");
+                    remaining=next;
+                }
+                if(remaining!=0 || BotGeometrySamples.Version(hull)!=hullVersion)
+                    throw new InvalidOperationException("Old cargo remained cached or the surviving hull lost its samples.");
+                foreach(var body in map.Blocks.Skip(1))BotGeometrySamples.Fill(body,points);
+                if(!map.Blocks.Skip(1).Any() || map.Blocks.Skip(1).Any(b=>BotGeometrySamples.Version(b)==0))
+                    throw new InvalidOperationException("Replacement cargo was not sampled.");
+                report.AppendLine($"PASS Retired {oldCargo.Length} real cargo bodies over {steps} simulated frame IDs, retained hull version {hullVersion}, sampled {map.Blocks.Count-1} replacement bodies.");
+                result=0;
+            }
+            catch(Exception error){report.AppendLine("FAIL "+error);}
+            finally
+            {
+                EditorSceneManager.ClosePreviewScene(scene);
+                Services.World=previous;
+                File.WriteAllText(NpcFixtureEvidence.Output(evidence,"NpcCargoGeometry.txt"),report.ToString());
+                NpcFixtureEvidence.Announce(evidence,"end code="+result);
+                if(string.IsNullOrEmpty(SessionState.GetString("DJWarm.id","")))EditorApplication.Exit(result);
+                else {Directory.CreateDirectory("Logs/Warm");File.WriteAllText("Logs/Warm/exit.txt",result.ToString());}
+            }
+        }
         const string Menu = "Tools/Deadly Jenga/Maps/Deck Ship/";
         static DeckShipMap Live => EditorApplication.isPlaying ? Services.World as DeckShipMap : null;
 

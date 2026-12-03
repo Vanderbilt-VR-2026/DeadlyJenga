@@ -35,6 +35,7 @@ namespace DeadlyJenga.CandyAudio
         }
         void Sound(CandySound sound,Vector3 position,float gain=1,float pitch=1)
         {CandyAudioEngine.Instance.Play(sound,position,gain,GetInstanceID(),pitch*voicePitch);}
+        readonly EquipmentState audioEquipment = new EquipmentState();
         void LateUpdate()
         {
             var engine=CandyAudioEngine.Instance;if(!engine||!motorBehaviour||CandyJaguarAudio.IsJaguar(this))return;
@@ -43,7 +44,14 @@ namespace DeadlyJenga.CandyAudio
             bool nearby=CandyAudioWorld.Near(p,70);
             // VR controller buzz for the local player only (desktop has no haptic device, so this is a no-op there).
             bool feel=motor.IsLocal&&playerView!=null&&playerView.ControlledHere&&playerView.IsVR;
-            var actor=GetComponent<IModeActor>();var weapon=actor!=null?(MatchRuntime.Current as IEquipmentRuntime)?.EquipmentFor(actor.ActorId):null;
+            var actor=GetComponent<IModeActor>();
+            EquipmentState weapon=null;
+            if(actor!=null && MatchRuntime.Current is IEquipmentStateReader reader)
+            {
+                reader.ReadEquipment(actor.ActorId,audioEquipment);
+                weapon=audioEquipment;
+            }
+            else if(actor!=null)weapon=(MatchRuntime.Current as IEquipmentRuntime)?.EquipmentFor(actor.ActorId);
             bool held=nearby&&actor?.Alive==true&&weapon?.triggerHeld==true&&weapon.drawn;
             var heldKind=weapon?.kind??EquipmentKind.None;
             bool suite=CandyWeaponSuite.Held(transform,heldKind,held,triggerWasHeld&&heldKind==triggerKind,motor.IsLocal);
@@ -260,11 +268,13 @@ namespace DeadlyJenga.CandyAudio
         void OnEnable(){GameEvents.Emoted+=OnEmoted;GameEvents.EffectStarted+=OnEffectStarted;GameEvents.EffectEnded+=OnEffectEnded;GameEvents.Damaged+=OnDamaged;}
         void OnDisable(){GameEvents.Emoted-=OnEmoted;GameEvents.EffectStarted-=OnEffectStarted;GameEvents.EffectEnded-=OnEffectEnded;GameEvents.Damaged-=OnDamaged;}
         // Approved candy-mayhem hits (25 Nov 2026): crack, splinter, squelch and sprinkles; heavy adds a syrup splat.
+        static readonly Unity.Profiling.ProfilerMarker HurtMarker = new("DJ.Feedback.PlayerHurt");
         void OnDamaged(GameObject who,float amount)
         {
             if(who!=gameObject||amount<=0||float.IsNaN(amount)||!CandyAudioWorld.Near(transform.position,70)||Time.time<nextHurt)return;
+            using var measurement = HurtMarker.Auto();
             nextHurt=Time.time+.15f;
-            CandyWeaponSuite.PlayExtra("body",amount>=25?"hurt-heavy":"hurt-light",transform.position+Vector3.up*motor.Height*.6f,GetInstanceID());
+            CandyWeaponSuite.PlayHurt(amount>=25,transform.position+Vector3.up*motor.Height*.6f,GetInstanceID());
         }
         void OnEffectStarted(GameObject who,EffectType type)
         {

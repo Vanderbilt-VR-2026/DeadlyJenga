@@ -1,4 +1,5 @@
 using DeadlyJenga.Core;
+using DeadlyJenga.CastleBots;
 using UnityEngine;
 
 namespace DeadlyJenga.Wildlife
@@ -16,6 +17,8 @@ namespace DeadlyJenga.Wildlife
         uint random;
         float sizeScale=1,visualBaseY;
         float stridePhase,visualMotion,lastPoseAt;
+        bool followBlocked, takingDetour;
+        int detourSide;
         public string Species {get;private set;}
         public bool Tame => FollowTarget;
         public Transform FollowTarget {get;private set;}
@@ -51,7 +54,7 @@ namespace DeadlyJenga.Wildlife
             lastPoseAt=Time.unscaledTime;
             stridePhase=phase;
         }
-        public void SetCompanion(Transform target){FollowTarget=target;home=transform.position;nextThink=0;}
+        public void SetCompanion(Transform target){FollowTarget=target;home=transform.position;nextThink=0;followBlocked=takingDetour=false;detourSide=0;}
         float Next(){random^=random<<13;random^=random>>17;random^=random<<5;return (random&0xffffff)/16777216f;}
         float Speed => Species=="tortoise"?.32f:Species=="seal"?.65f:Species=="boar"?1.05f:Species=="jaguar"?1.75f:1.25f;
         void Update()
@@ -82,15 +85,28 @@ namespace DeadlyJenga.Wildlife
         void Think()
         {
             Decisions++;
+            var feet = transform.position;
+            float exposure = BotHazardRisk.Cost(feet);
+            if (exposure >= 1)
+            {
+                takingDetour=false;
+                ChooseEscape(feet, exposure);
+                return;
+            }
             if(FollowTarget)
             {
                 var delta=FollowTarget.position-transform.position;delta.y=0;
                 if(delta.sqrMagnitude>9*sizeScale*sizeScale)
                 {
+                    if(takingDetour && Vector3.ProjectOnPlane(goal-feet,Vector3.up).sqrMagnitude>.16f*sizeScale*sizeScale &&
+                        BotHazardRisk.CorridorCost(feet,goal)<1)return;
+                    takingDetour=false;
                     Vector3 desired=FollowTarget.position-delta.normalized*(1.8f*sizeScale);
-                    if(population.TryGround(desired,FollowTarget.position.y+1,5,out var floor))goal=floor;
+                    if (!followBlocked && population.TryGround(desired, FollowTarget.position.y + 1, 5, out var floor) &&
+                        BotHazardRisk.CorridorCost(feet, floor) < 1) goal = floor;
+                    else ChooseFollowDetour(feet,delta.normalized);
                 }
-                else goal=transform.position;
+                else {goal=feet;followBlocked=takingDetour=false;detourSide=0;}
                 return;
             }
             if((goal-transform.position).sqrMagnitude>.7f*sizeScale*sizeScale&&Time.unscaledTime-stuckAt<3)return;
@@ -100,13 +116,54 @@ namespace DeadlyJenga.Wildlife
                 float angle=Next()*Mathf.PI*2;float radius=i<3?1.0f+Next()*3.5f:.45f+Next()*.45f;
                 var origin=i<3?home:transform.position;
                 var candidate=origin+new Vector3(Mathf.Cos(angle)*radius,0,Mathf.Sin(angle)*radius);
-                if(population.TryGround(candidate,transform.position.y+1,3,out var p))
+                if(population.TryGround(candidate,transform.position.y+1,3,out var p) && BotHazardRisk.CorridorCost(feet, p) < 1)
                 {
                     var delta=p-transform.position;delta.y=0;
                     if(delta.sqrMagnitude>.1f*sizeScale*sizeScale&&!Physics.SphereCast(transform.position+Vector3.up*(.4f*sizeScale),.20f*sizeScale,delta.normalized,out _,delta.magnitude,IslandWildlife.GroundMask,QueryTriggerInteraction.Ignore)){goal=p;break;}
                 }
             }
             stuckAt=Time.unscaledTime;
+        }
+        void ChooseFollowDetour(Vector3 feet, Vector3 forward)
+        {
+            if(detourSide==0)detourSide=(random&1)==0?1:-1;
+            float distance=Mathf.Max(controller.radius*4,Speed*1.1f);
+            var origin=feet+Vector3.up*(controller.height*.5f+.06f);
+            goal=feet;
+            for(int i=0;i<6;i++)
+            {
+                int side=i<3?detourSide:-detourSide;
+                var direction=Quaternion.AngleAxis(side*(45+45*(i%3)),Vector3.up)*forward;
+                if(Physics.SphereCast(origin,controller.radius*.9f,direction,out _,distance,IslandWildlife.GroundMask,QueryTriggerInteraction.Ignore))continue;
+                if(!population.TryGround(feet+direction*distance,feet.y+.8f,1.6f,out var floor) ||
+                    BotHazardRisk.CorridorCost(feet,floor)>=1)continue;
+                goal=floor;
+                takingDetour=true;
+                followBlocked=false;
+                detourSide=side;
+                break;
+            }
+        }
+        void ChooseEscape(Vector3 feet, float exposure)
+        {
+            // Think runs on the animal's staggered decision timer. The motor still checks
+            // support on each step, including when the proposed floor collapses later.
+            float best = exposure;
+            float angle = Next() * Mathf.PI * 2;
+            goal = feet;
+            for (int i = 0; i < 6; i++)
+            {
+                var direction = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
+                angle += Mathf.PI / 3;
+                float distance = Mathf.Clamp(Speed * 3.5f, 2, 6);
+                if (!population.TryGround(feet + direction * distance, feet.y + 1, 2, out var floor)) continue;
+                float risk = BotHazardRisk.Cost(floor);
+                if (risk >= best || !BotHazardRisk.EscapeCorridorSafe(feet,floor)) continue;
+                if (Physics.SphereCast(feet + Vector3.up * controller.height * .5f, controller.radius,
+                    direction, out _, distance, IslandWildlife.GroundMask, QueryTriggerInteraction.Ignore)) continue;
+                best = risk;
+                goal = floor;
+            }
         }
         void Move(float dt,float now)
         {
@@ -117,7 +174,7 @@ namespace DeadlyJenga.Wildlife
                 direction.Normalize();
                 var probe=transform.position+direction*(controller.radius+.30f);
                 // Stop at unsupported edges instead of walking off platforms or teleporting.
-                if(!population.TryGround(probe,transform.position.y+.8f,1.6f,out _)){go=false;goal=transform.position;nextThink=now+.4f;}
+                if(!population.TryGround(probe,transform.position.y+.8f,1.6f,out _)){go=false;goal=transform.position;nextThink=now+.4f;followBlocked=Tame;takingDetour=false;}
                 else transform.rotation=Quaternion.RotateTowards(transform.rotation,Quaternion.LookRotation(direction),dt*170);
             }
             float speed=Speed*(Tame?1.25f:1);
@@ -125,7 +182,7 @@ namespace DeadlyJenga.Wildlife
             if(Species=="frog"&&go&&controller.isGrounded&&Mathf.Sin(now*3+phase)>.92f)vertical=3.5f;
             var motion=(go?direction*speed:Vector3.zero)+Vector3.up*vertical;
             var flags=controller.Move(motion*dt);
-            if((flags&CollisionFlags.Sides)!=0){goal=transform.position;nextThink=now+.15f;}
+            if(go&&(flags&CollisionFlags.Sides)!=0){goal=transform.position;nextThink=now+.15f;followBlocked=Tame;takingDetour=false;}
             var delta=transform.position-lastPosition;delta.y=0;DistanceTravelled+=delta.magnitude;lastPosition=transform.position;
             travel=Mathf.Clamp01(delta.magnitude/Mathf.Max(.001f,speed*dt));
         }

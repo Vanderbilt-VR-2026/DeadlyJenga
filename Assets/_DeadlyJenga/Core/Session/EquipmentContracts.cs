@@ -37,6 +37,31 @@ namespace DeadlyJenga.Core
         public float embedRemaining;
         public float remaining;
         public EquipmentState Copy()=>(EquipmentState)MemberwiseClone();
+
+        public void CopyTo(EquipmentState destination)
+        {
+            destination.actor = actor;
+            destination.kind = kind;
+            destination.drawn = drawn;
+            destination.leftHanded = leftHanded;
+            destination.shotgun = shotgun;
+            destination.roleIssued = roleIssued;
+            destination.thrust = thrust;
+            destination.builtIn = builtIn;
+            destination.triggerHeld = triggerHeld;
+            destination.activePower = activePower;
+            destination.charge = charge;
+            destination.rounds = rounds;
+            destination.spikerLeftSpent = spikerLeftSpent;
+            destination.spikerRightSpent = spikerRightSpent;
+            destination.magazineInitialized = magazineInitialized;
+            destination.rocketCandyVariant = rocketCandyVariant;
+            destination.reloadRemaining = reloadRemaining;
+            destination.embeddedVictim = embeddedVictim;
+            destination.embeddedPoint = embeddedPoint;
+            destination.embedRemaining = embedRemaining;
+            destination.remaining = remaining;
+        }
     }
     [Serializable] public sealed class EquipmentPickup
     {
@@ -60,6 +85,10 @@ namespace DeadlyJenga.Core
         bool RequestEquipmentAttack(Pose muzzle);
         bool SpawnEquipment(EquipmentKind kind);
         int RegisterPickup(IEquipmentPickupSource source);
+    }
+    public interface IEquipmentStateReader
+    {
+        void ReadEquipment(string actor, EquipmentState destination);
     }
     public interface IPairedEquipmentRuntime
     {

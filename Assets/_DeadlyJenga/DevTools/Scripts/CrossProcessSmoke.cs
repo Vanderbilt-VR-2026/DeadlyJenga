@@ -39,7 +39,14 @@ namespace DeadlyJenga.CastlePrototype
         }
         void Update(){if(!done&&Time.realtimeSinceStartup>deadline)Finish(false,"Timed out");}
         void Finish(bool ok,string message)
-        {if(done)return;done=true;File.AppendAllText(Report,(ok?"COMPLETE ":"FAILED ")+message+"\n");Application.logMessageReceived-=Log;Application.Quit(ok?0:1);}
+        {
+            if(done)return;
+            done=true;
+            File.AppendAllText(Report,(ok?"COMPLETE ":"FAILED ")+message+"\n");
+            Application.logMessageReceived-=Log;
+            try { CrossProcessFrameEvidence.FinishMatchHold(); }
+            finally { Application.Quit(ok?0:1); }
+        }
         void Require(bool ok,string message){File.AppendAllText(Report,(ok?"PASS ":"FAIL ")+message+"\n");if(!ok)throw new Exception(message);}
         IEnumerator Until(Func<bool> condition,string message,float seconds=45,Func<string> failureDetail=null)
         {
@@ -432,15 +439,25 @@ namespace DeadlyJenga.CastlePrototype
             var room = IslandRoomConnection.Instance;
             if (host)
             {
-                if (MatchTest)
+                if (MatchTest && VipPlaylist)
+                {
+                    home.Host();
+                    yield return Until(()=>IslandLobby.Current && room.IsHost && room.CanConfigure && RoomGameExperience.Current,
+                        "Home Host enters the player lobby",90);
+                    room.SelectMode(Array.FindIndex(room.Catalog.modes,mode=>mode.id=="vip"));
+                    yield return Until(()=>IslandLobby.Current.SelectedModeId=="vip","Player lobby selects VIP",30);
+                    room.SelectMap(Array.FindIndex(room.Catalog.maps,map=>map.id=="mode-tickets"));
+                    yield return Until(()=>IslandLobby.Current.SelectedMapId=="mode-tickets","Player lobby selects mode-tickets",30);
+                }
+                else if (MatchTest)
                 {
                     // Same entry as the Tycoon run: a local lobby first, then Host from its terminal.
                     home.Demo();
                     yield return Until(() => IslandLobby.Current && NetworkActors.Alive(IslandLobby.Current.Player), "Host enters usable lobby", 90);
                     var opened = room.Host();
                     yield return Until(() => opened.IsCompleted && room.IsHost && !room.Busy, "Host opens a Fusion room", 90, () => room.Status);
-                    int population = BotsAfterWorldReady ? 1 : players + ScaleArg("--dj-match-bots", 8);
-                    yield return ChooseDemoCastle(IslandLobby.Current, population);
+                    int population = BotsAfterWorldReady ? 1 : players + ScaleArg("--dj-match-bots", VipMatch ? 10 : 8);
+                    yield return ChooseScaleMatch(IslandLobby.Current, population);
                 }
                 else
                 {
@@ -510,7 +527,8 @@ namespace DeadlyJenga.CastlePrototype
                             () => $"ready={readyPlayers}/{players}; {MarinaState()}");
                     }
                 }
-                yield return CheckMatch(room, players, ScaleArg("--dj-match-bots", 8), holdSeconds);
+                if (VipMatch) yield return CheckVipMatch(room,players,ScaleArg("--dj-match-bots",10),holdSeconds);
+                else yield return CheckMatch(room, players, ScaleArg("--dj-match-bots", 8), holdSeconds);
             }
             else
             {
@@ -528,7 +546,9 @@ namespace DeadlyJenga.CastlePrototype
             }
             // Each player starts its hold after local readiness, so loading skews the end times.
             var complete = Mark(role + "-scale-hold-complete");
-            File.WriteAllText(complete + ".pending", "ready");
+            string holdRecord=VipMatch ? string.Join("\n",vipSamples) : "ready";
+            if(VipRoundResult)holdRecord+="\n"+vipResultRecord;
+            File.WriteAllText(complete + ".pending",holdRecord);
             File.Move(complete + ".pending", complete);
             int completed = 0;
             double nextCheck = 0;
@@ -543,6 +563,17 @@ namespace DeadlyJenga.CastlePrototype
                 return completed == players;
             },
                 $"All {players} players finish their local holds before any deliberate leave", 90);
+            if (VipMatch)
+            {
+                var agreed=new HashSet<string>(vipSamples,StringComparer.Ordinal);
+                foreach(var path in Directory.EnumerateFiles(folder,"*-scale-hold-complete"))
+                {
+                    var peerRecords=File.ReadAllLines(path);
+                    agreed.IntersectWith(peerRecords);
+                    if(VipRoundResult)Require(peerRecords.Contains(vipResultRecord),"Peer reports the same VIP round and winning team");
+                }
+                Require(agreed.Count>=3,$"VIP teams and designated actor IDs agree across peers in {agreed.Count} distinct simulation seconds");
+            }
             var leave = room.Leave();
             yield return Until(() => leave.IsCompleted, "Process leaves the room", 30);
         }
@@ -554,19 +585,109 @@ namespace DeadlyJenga.CastlePrototype
         static bool EarlyMatchLaunch => Environment.GetCommandLineArgs().Contains("--dj-match-early-launch");
 
         // Chosen while the host is alone: a joined guest standing in a lobby slot blocks terminal changes.
-        IEnumerator ChooseDemoCastle(IslandLobby lobby, int population)
+        static bool VipPlaylist => Environment.GetCommandLineArgs().Contains("--dj-vip-playlist");
+        static bool VipMatch => VipPlaylist || Environment.GetCommandLineArgs().Contains("--dj-vip-match");
+        static bool VipRoundResult => VipMatch && Environment.GetCommandLineArgs().Contains("--dj-vip-round-result");
+        string vipResultRecord;
+        readonly List<string> vipSamples=new List<string>();
+
+        IEnumerator ChooseScaleMatch(IslandLobby lobby, int population)
         {
             MatchSetup.BotTarget = population;
             yield return Until(() => lobby.CanConfigure, "Host terminal is configurable", 60,
                 () => $"canStart={lobby.CanStart} status={IslandRoomConnection.Instance.Status}");
-            lobby.SelectMode("demo");
-            yield return Until(() => lobby.SelectedModeId == "demo", "Terminal selects Demo mode", 30);
-            lobby.SelectMap("castle");
-            yield return Until(() => lobby.SelectedMapId == "castle", "Terminal selects Castle map", 30);
+            string mode=VipMatch?"vip":"demo", map=VipMatch?"mode-tickets":"castle";
+            lobby.SelectMode(mode);
+            yield return Until(() => lobby.SelectedModeId == mode, "Terminal selects "+mode, 30);
+            lobby.SelectMap(map);
+            yield return Until(() => lobby.SelectedMapId == map, "Terminal selects "+map, 30);
+        }
+
+        IEnumerator CheckVipMatch(IslandRoomConnection room,int humans,int bots,float seconds)
+        {
+            if(room.IsHost)
+            {
+                if(VipPlaylist)RoomGameExperience.Current.RequestStart();
+                else IslandLobby.Current.StartOrCancel();
+            }
+            CastlePlaySession session=null;
+            float nextSample=0;
+            string lastAdmission=null;
+            bool VipRoundReady()
+            {
+                float now=Time.realtimeSinceStartup;
+                if(now<nextSample)return false;
+                nextSample=now+.25f;
+                if(!session)session=FindFirstObjectByType<CastlePlaySession>();
+                var frame=session && session.Modes ? session.Modes.Frame : null;
+                bool worldReady=session && session.Network && !session.Network.WaitingForWorld;
+                int botCount=0;
+                if(frame?.players!=null)
+                    foreach(var player in frame.players)if(player.bot)botCount++;
+                string observation=$"connected={room.Connected} roomHumans={room.HumanCount} session={(bool)session} worldReady={worldReady} "+
+                    $"mode={frame?.rules?.mode} phase={frame?.phase} actors={frame?.players?.Length} bots={botCount}/{bots} lobbyPopulation={MatchSetup.BotTarget}";
+                if(observation!=lastAdmission)
+                {
+                    File.AppendAllText(Report,"VIP admission "+observation+"\n");
+                    lastAdmission=observation;
+                }
+                return worldReady && frame?.rules?.mode==GameModeKind.Vip && frame.phase==RoundPhase.Playing && botCount==bots;
+            }
+            string AdmissionDetails()
+            {
+                var flow=RoomGameExperience.Current;
+                var population=session ? session.SurvivorBots : null;
+                int replicas=FindObjectsByType<SurvivorNetworkView>(FindObjectsSortMode.None).Count(view=>view.IsBot && !view.IsEnemy);
+                return $"{lastAdmission} profile={flow?.ProfileId} gameStatus={flow?.GameStatus} botStatus={population?.Status} "+
+                    $"targetPopulation={population?.TargetPopulation} localBots={population?.Count} remoteBotViews={replicas}";
+            }
+            yield return Until(VipRoundReady,"VIP round starts with requested bot population",150,AdmissionDetails);
+            if(VipPlaylist)Require(RoomGameExperience.Current && RoomGameExperience.Current.ProfileId=="play:vip/mode-tickets",
+                "Both players enter the curated VIP profile");
+            vipSamples.Clear();
+            vipResultRecord=null;
+            string roundEpoch=session.Modes.Frame.eliminationEpoch;
+            int lastSecond=-1;
+            double end=Time.realtimeSinceStartupAsDouble+seconds;
+            // Full-round coverage leaves the playlist timer and all damage sources under gameplay control.
+            bool observeResult=VipRoundResult;
+            if(observeResult)end+=Math.Max(120,session.Modes.Frame.rules.roundSeconds*3);
+            while(Time.realtimeSinceStartupAsDouble<end)
+            {
+                if(!room.Connected || room.HumanCount!=humans) Require(false,"VIP peers remain connected");
+                var frame=session.Modes.Frame;
+                if(observeResult && (frame.phase==RoundPhase.Victory || frame.phase==RoundPhase.Results))
+                {
+                    Require(frame.eliminationEpoch==roundEpoch && !string.IsNullOrEmpty(roundEpoch),"VIP result belongs to the observed round");
+                    var blue=frame.players.Single(p=>p.team==0 && p.isVip);
+                    var red=frame.players.Single(p=>p.team==1 && p.isVip);
+                    float blueHealth=blue.alive && !blue.dying ? blue.health : 0;
+                    float redHealth=red.alive && !red.dying ? red.health : 0;
+                    int expected=blueHealth==redHealth ? -1 : blueHealth>redHealth ? 0 : 1;
+                    Require(frame.winnerTeam==expected && (expected>=0 || frame.winner=="Draw"),
+                        $"VIP result team={frame.winnerTeam} agrees with VIP health blue={blueHealth} red={redHealth}");
+                    vipResultRecord=$"result|{roundEpoch}|{frame.winnerTeam}";
+                    break;
+                }
+                int tick=Mathf.FloorToInt(frame.elapsed);
+                if(frame.phase==RoundPhase.Playing && tick!=lastSecond)
+                {
+                    lastSecond=tick;
+                    var vips=frame.players.Where(p=>p.isVip).OrderBy(p=>p.team).ToArray();
+                    Require(vips.Length==2 && vips[0].team==0 && vips[1].team==1 &&
+                        !string.IsNullOrEmpty(vips[0].id) && !string.IsNullOrEmpty(vips[1].id) && vips[0].id!=vips[1].id,
+                        $"One designated VIP per team at simulation second {tick}");
+                    vipSamples.Add($"{frame.eliminationEpoch}|{tick}|{vips[0].id}|{vips[1].id}");
+                }
+                yield return null;
+            }
+            if(observeResult)Require(vipResultRecord!=null,"Observed the ordinary VIP round result before timeout");
+            Require(vipSamples.Count>=3,"Observed live VIP designations across the match");
         }
 
         IEnumerator CheckMatch(IslandRoomConnection room, int players, int bots, float seconds)
         {
+            CrossProcessFrameEvidence.BeginAdmission();
             bool host = role == "host";
             var lobby = IslandLobby.Current;
             if (host) lobby.StartOrCancel();
@@ -635,39 +756,55 @@ namespace DeadlyJenga.CastlePrototype
             }
             File.AppendAllText(Report, $"MATCH started role={role} bots={(host ? session.SurvivorBots.Count : fusion.Demo.survivors)} humans={room.HumanCount}\n");
 
-            var start = new Dictionary<string, Vector3>(StringComparer.Ordinal);
+            var start = new Dictionary<string, (int instance, Vector3 position)>(StringComparer.Ordinal);
             var moved = new HashSet<string>(StringComparer.Ordinal);
-            void SampleBot(string id, Vector3 position)
+            var visibleOriginals = new HashSet<string>(StringComparer.Ordinal);
+            bool recordingStart = true;
+            bool sameCohort = true;
+            void SampleBot(string id, int instance, Vector3 position)
             {
-                if (string.IsNullOrEmpty(id)) return;
-                if (!start.TryGetValue(id, out var origin)) start[id] = position;
-                else if ((position - origin).sqrMagnitude > 1f) moved.Add(id);
+                if (!string.IsNullOrEmpty(id))
+                {
+                    if (recordingStart && !start.ContainsKey(id)) start.Add(id, (instance, position));
+                    if (start.TryGetValue(id, out var origin) && origin.instance == instance && visibleOriginals.Add(id))
+                    {
+                        if ((position - origin.position).sqrMagnitude > 1f) moved.Add(id);
+                        return;
+                    }
+                }
+                sameCohort = false;
             }
             void SampleBots()
             {
-                if (!session) return;
+                visibleOriginals.Clear();
+                if (!session) { sameCohort = false; return; }
                 if (host)
                 {
                     foreach (var bot in session.SurvivorBots.Members)
                         if (bot) SampleBot(bot.GetComponent<ISocialBot>()?.NetworkId ??
-                            bot.GetComponent<IModeActor>()?.ActorId, bot.transform.position);
+                            bot.GetComponent<IModeActor>()?.ActorId, bot.GetInstanceID(), bot.transform.position);
                 }
                 else
                 {
                     foreach (var view in FindObjectsByType<SurvivorNetworkView>(FindObjectsSortMode.None))
-                        if (view.IsBot && !view.IsEnemy) SampleBot(view.ActorId, view.transform.position);
+                        if (view.IsBot && !view.IsEnemy) SampleBot(view.ActorId, view.GetInstanceID(), view.transform.position);
                 }
+                if (visibleOriginals.Count != bots) sameCohort = false;
             }
             SampleBots();
+            recordingStart = false;
             var times = new List<double>(4000);
             int disconnected = 0, hitchSeconds = 0, minHumans = room.HumanCount;
-            double previous = Time.realtimeSinceStartupAsDouble, end = previous + seconds, nextSecond = previous + 1;
+            double previous = CrossProcessFrameEvidence.BeginMatchHold(out double setupMs, out double admissionCloseMs), end = previous + seconds, nextSecond = previous + 1;
             double worstInSecond = 0;
             while (previous < end)
             {
                 yield return null;
                 double now = Time.realtimeSinceStartupAsDouble, ms = (now - previous) * 1000;
-                times.Add(ms); worstInSecond = System.Math.Max(worstInSecond, ms); previous = now;
+                times.Add(ms);
+                CrossProcessFrameEvidence.ObserveMatchFrame(now, ms);
+                worstInSecond = System.Math.Max(worstInSecond, ms);
+                previous = now;
                 if (now >= nextSecond)
                 {
                     nextSecond += 1;
@@ -678,6 +815,9 @@ namespace DeadlyJenga.CastlePrototype
                     worstInSecond = 0;
                 }
             }
+            CrossProcessFrameEvidence.FinishMatchHold();
+            if (setupMs >= 0 && times.Count > 0)
+                File.AppendAllText(Report, FormattableString.Invariant($"MATCH profile boundary setupBeforeHoldMs={setupMs:F3} admissionCloseInsideFirstFrameMs={admissionCloseMs:F3} firstFrameWallMs={times[0]:F3}\n"));
             SampleBots();
             var sorted = times.OrderBy(ms => ms).ToArray();
             double Percentile(float fraction) => sorted[Mathf.Clamp(Mathf.CeilToInt(sorted.Length * fraction) - 1, 0, sorted.Length - 1)];
@@ -685,7 +825,12 @@ namespace DeadlyJenga.CastlePrototype
             File.WriteAllLines(Path.Combine(folder, role + "-match-frames-ms.txt"), times.Select(ms => ms.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)));
             File.AppendAllText(Report, $"MATCH held seconds={seconds:F0} bots={(host ? session.SurvivorBots.Count : fusion.Demo.survivors)} botsMoved={moved.Count}/{start.Count} minHumans={minHumans} disconnectedSeconds={disconnected} hitchSeconds={hitchSeconds}\n");
             Require(disconnected == 0 && minHumans == players, $"Match held {players} humans for {seconds:F0}s without drops");
-            if (bots > 0) Require(moved.Count > 0, $"Visible bots move on {role} during the match");
+            if (Environment.GetCommandLineArgs().Contains("--dj-frame-profile-match-hold"))
+            {
+                Require(sameCohort, $"Same {bots} original bots observed throughout the sampled match on {role}");
+                Require(moved.Count == bots, $"All {bots} original bots move on {role} during the match");
+            }
+            else if (bots > 0) Require(moved.Count > 0, $"Visible bots move on {role} during the match");
         }
 
         static bool TycoonTest => Environment.GetCommandLineArgs().Contains("--dj-tycoon");
@@ -1138,6 +1283,50 @@ namespace DeadlyJenga.CastlePrototype
         IEnumerator Check()
         {
             File.WriteAllText(Report,"Independent player "+role+"\n");
+            if(role=="sand-death")
+            {
+                MatchSetup.FromLobby=true;
+                MatchSetup.StartLocalSession=false;
+                MatchSetup.ModeId="teamtickets";
+                MatchSetup.MapId="mode-tickets";
+                MatchSetup.BotTarget=2;
+                MatchSetup.HandCount=0;
+                Time.captureFramerate=0;
+                Time.timeScale=1;
+                Application.targetFrameRate=60;
+                UnityEngine.SceneManagement.SceneManager.LoadScene("Game");
+                yield return Until(()=>Services.Session is CastlePlaySession s && s.Modes!=null,"Standalone tickets session starts");
+                var session=(CastlePlaySession)Services.Session;
+                session.SetMenu(false);
+                session.HandBots.Clear();
+                if(session.Social!=null)session.Social.VoiceEnabled=false;
+                var rules=DeadlyJenga.Modes.ModeSimulation.Defaults(GameModeKind.TeamTickets);
+                rules.countdownSeconds=rules.roundSeconds=0;
+                rules.automaticDisasters=false;
+                rules.island=IslandRule.Sink;
+                rules.sinkGraceSeconds=5;
+                rules.tickets=30;
+                rules.healthEnabled=rules.deathEnabled=true;
+                var roomControls=RoomGameExperience.Ensure(IslandRoomConnection.Ensure());
+                roomControls.SetExperience(GameExperience.Demo);
+                yield return Until(()=>SessionDevelopmentPolicy.CanRequestLocal(session),"Solo session accepts local match configuration");
+                session.Modes.Configure(rules);
+                var activeRules=session.Modes.Rules;
+                Require(activeRules.mode==GameModeKind.TeamTickets && activeRules.island==IslandRule.Sink &&
+                    Mathf.Approximately(activeRules.sinkGraceSeconds,5) && activeRules.tickets==30 &&
+                    activeRules.deathEnabled && activeRules.healthEnabled && !activeRules.automaticDisasters,
+                    "Tickets, sinking and death rules match the nine-case editor workload");
+                session.SurvivorBots.AutoFill=false;
+                session.SurvivorBots.Clear();
+                Require(session.SurvivorBots.SpawnOne(),"Spawn one ordinary survivor");
+                session.Modes.StartRound();
+                ((CastleSurvivor)session.Player).InputSuspended=true;
+                bool captureCpu=Environment.GetCommandLineArgs().Contains("--dj-death-native-cpu");
+                yield return captureCpu ? DeadlyJenga.DevTools.NpcDeathFrameGameplay.RunPlayerCpu(session,Report,folder)
+                    : DeadlyJenga.DevTools.NpcDeathFrameGameplay.Run(session,Report,folder);
+                Finish(!File.ReadAllText(Report).Contains("ERROR "),captureCpu?"Three native CPU death and control captures":"Nine standalone death and control cases");
+                yield break;
+            }
             if(FullRound){yield return CheckFullRound();yield break;}
             if(ScaleTest){yield return CheckScale();yield break;}
             if(TycoonTest||TidalTest||JunctionTest||WalledCastleTest){yield return CheckMapTravel();yield break;}

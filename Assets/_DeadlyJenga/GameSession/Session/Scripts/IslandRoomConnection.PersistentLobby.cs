@@ -36,16 +36,24 @@ namespace DeadlyJenga.CastlePrototype
             {
                 transitioning=true;
                 if(destination=="lobby")TraceRoomAdmission($"requesting Lobby scene index={index}");
+                if (TraceLaunchEnabled) TraceLaunch($"Fusion LoadScene enter destination={destination} index={index}");
                 var op=runner.LoadScene(SceneRef.FromIndex(index),LoadSceneMode.Single);
+                if (TraceLaunchEnabled) TraceLaunch($"Fusion LoadScene returned valid={op.IsValid} done={op.IsDone}");
                 if(!op.IsValid){Fail("scene request was rejected");return false;}
                 op.AddOnCompleted(completed=>
                 {
+                    if (TraceLaunchEnabled) TraceLaunch($"Fusion scene operation completed errorType={completed.Error?.GetType().Name ?? "none"}");
                     if(destination=="lobby")TraceRoomAdmission($"Lobby scene operation completed error={completed.Error?.Message??"none"}");
                     if(completed.Error!=null)Fail(completed.Error.Message);
                 });
                 return !op.IsDone||op.Error==null;
             }
-            catch(System.Exception error){Fail(error.Message);return false;}
+            catch(System.Exception error)
+            {
+                if (TraceLaunchEnabled) TraceLaunch($"Fusion LoadScene threw errorType={error.GetType().Name}");
+                Fail(error.Message);
+                return false;
+            }
         }
 
         public bool ReturnMatchToLobby()

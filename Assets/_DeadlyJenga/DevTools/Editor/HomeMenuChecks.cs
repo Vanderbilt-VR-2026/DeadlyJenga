@@ -5,6 +5,8 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using DeadlyJenga.Core;
+using DeadlyJenga.Modes;
+using DeadlyJenga.CastleBots;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Presentation;
 using Fusion;
@@ -75,6 +77,24 @@ namespace DeadlyJenga.DevTools.Editor
                 EditorSceneManager.OpenScene(ProjectPath.Find("Home.unity"));
             Start();
         }
+        public static void RunVipQuickPlayBatch() => StartQuickPlayCheck(false);
+        public static void RunLanternQuickPlayBatch() => StartQuickPlayCheck(true);
+
+        static void StartQuickPlayCheck(bool lantern)
+        {
+            SessionState.SetBool(Key+"LanternQuickPlay", lantern);
+            SessionState.SetBool(Key+"VipQuickPlayOnly",true);
+            if(string.IsNullOrEmpty(SceneManager.GetActiveScene().path))
+                EditorSceneManager.OpenScene(ProjectPath.Find("Home.unity"));
+            Start();
+        }
+        public static void RunVipQuickPlayPressureBatch()
+        {
+            BotObjectiveContractChecks.Run();
+            if (!BotObjectiveContractChecks.LastPassed) throw new InvalidOperationException("VIP scouting objective contracts failed.");
+            SessionState.SetBool(Key+"VipPressure",true);
+            RunVipQuickPlayBatch();
+        }
         public static void RunWardrobeExitBatch()
         {
             SessionState.SetBool(Key+"WardrobeExitOnly",true);
@@ -111,15 +131,40 @@ namespace DeadlyJenga.DevTools.Editor
                 AssetDatabase.AllowAutoRefresh();EditorApplication.UnlockReloadAssemblies();
                 var saved=JsonUtility.FromJson<Saved>(SessionState.GetString(Key+"Saved",""));
                 MatchSetup.MapId=saved.map;MatchSetup.ModeId=saved.mode;MatchSetup.BotTarget=saved.population;
-                EditorSceneManager.RestoreSceneManagerSetup(saved.scenes);ValidationRunGate.Release(Key);
+                bool vipQuickPlay=SessionState.GetBool(Key+"VipQuickPlayOnly",false);
+                try
+                {
+                    EditorSceneManager.RestoreSceneManagerSetup(saved.scenes);
+                }
+                catch (Exception error) when (vipQuickPlay)
+                {
+                    errors++;
+                    File.AppendAllText(Report,"FAIL restoring VIP Quick Play fixture setup: "+error+"\n");
+                }
+                finally { ValidationRunGate.Release(Key); }
                 if(SessionState.GetBool(Key+"QuestOffline",false)||SessionState.GetBool(Key+"PlayEntryOnly",false)||
-                    SessionState.GetBool(Key+"HostedPlayOnly",false)||SessionState.GetBool(Key+"WardrobeExitOnly",false))
+                    SessionState.GetBool(Key+"HostedPlayOnly",false)||SessionState.GetBool(Key+"WardrobeExitOnly",false)||
+                    vipQuickPlay)
                 {
                     SessionState.SetBool(Key+"PlayEntryOnly",false);
                     SessionState.SetBool(Key+"HostedPlayOnly",false);
                     SessionState.SetBool(Key+"QuestOffline",false);
                     SessionState.SetBool(Key+"WardrobeExitOnly",false);
-                    EditorApplication.Exit(errors==0?0:2);
+                    SessionState.SetBool(Key+"LanternQuickPlay",false);
+                    SessionState.SetBool(Key+"VipQuickPlayOnly",false);
+                    SessionState.SetBool(Key+"VipPressure",false);
+                    int result=errors==0?0:2;
+                    if (vipQuickPlay && !string.IsNullOrEmpty(SessionState.GetString("DJWarm.id","")))
+                    {
+                        foreach (string line in File.ReadLines(Report))
+                            if (line.StartsWith("PASS ",StringComparison.Ordinal) ||
+                                line.StartsWith("FAIL ",StringComparison.Ordinal) ||
+                                line.StartsWith("COMPLETE",StringComparison.Ordinal))
+                                Debug.Log(line);
+                        Directory.CreateDirectory("Logs/Warm");
+                        File.WriteAllText("Logs/Warm/exit.txt",result.ToString());
+                    }
+                    else EditorApplication.Exit(result);
                 }
             }
         }
@@ -167,6 +212,266 @@ namespace DeadlyJenga.DevTools.Editor
                 settings.backgroundBehavior = background;
             }
         }
+        static IEnumerator VerifyQuickPlay(HomeSession home)
+        {
+            bool lantern = SessionState.GetBool(Key+"LanternQuickPlay", false);
+            string modeName = lantern ? "Shadow Lantern" : "VIP";
+            string mapId = lantern ? "mode-ninja-temple" : "mode-tickets";
+            int mode = Array.IndexOf(home.QuickPlayModes, modeName);
+            Require(mode >= 0, "Quick Play exposes " + modeName + " in its normal mode list");
+            home.SelectQuickPlayMode(mode);
+            string mapTitle = IslandRoomConnection.Instance.Catalog.maps.First(m => m.id == mapId).title;
+            int map = Array.IndexOf(home.QuickPlayMaps, mapTitle);
+            Require(map >= 0, modeName + " exposes " + mapTitle);
+            home.StartQuickPlay(map);
+            CastlePlaySession match = null;
+            float deadline = Time.realtimeSinceStartup + 75;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                match = Object.FindFirstObjectByType<CastlePlaySession>();
+                var phase = RoomGameExperience.Current?.GamePhase;
+                if (phase == RoomGamePhase.Failed || phase == RoomGamePhase.Playing &&
+                    match?.Modes?.Frame?.phase == RoundPhase.Playing) break;
+                yield return null;
+            }
+            var room = RoomGameExperience.Current;
+            var frame = match?.Modes?.Frame;
+            string details = $"room={room?.GamePhase}/{room?.GameStatus} profile={room?.ProfileId} " +
+                $"map={MatchSetup.MapId} mode={frame?.rules?.mode}/{frame?.phase} " +
+                $"bots={match?.SurvivorBots?.Count}/{match?.SurvivorBots?.TargetPopulation} status={match?.SurvivorBots?.Status}";
+            if (lantern)
+            {
+                Require(room?.GamePhase == RoomGamePhase.Playing && MatchSetup.MapId == mapId &&
+                    frame?.rules?.mode == GameModeKind.Ninja && frame.phase == RoundPhase.Playing, "Ordinary Play starts Shadow Lantern. " + details);
+                yield return ObserveLanternScore(match);
+                yield break;
+            }
+            Require(room?.GamePhase == RoomGamePhase.Playing && room.ProfileId == "play:vip/mode-tickets" &&
+                frame?.rules?.mode == GameModeKind.Vip && frame.phase == RoundPhase.Playing, "Ordinary Play starts the actual VIP round. " + details);
+            int[] teams = frame.players.Where(p => p.isVip && p.alive).Select(p => p.team).OrderBy(team => team).ToArray();
+            Require(frame.players.Count(p => p.alive && p.bot) == 11 && frame.players.Count(p => p.alive && !p.bot) == 1,
+                "Solo VIP Quick Play fills eleven real bots. " + details);
+            Require(teams.SequenceEqual(new[] { 0, 1 }), "Ordinary startup designates a living VIP for each team");
+            if (SessionState.GetBool(Key+"VipPressure",false))
+                yield return ObserveVipPressure(match);
+        }
+        static IEnumerator ObserveLanternScore(CastlePlaySession match)
+        {
+            using var log = new StreamWriter(ProjectPath.Report("LanternQuickPlay.csv"));
+            log.WriteLine("sim,actor,alive,feetX,feetY,feetZ,lanternX,lanternY,lanternZ,distance,goal,assignment,routeFailures,carrier,points");
+            var frame = match.Modes.Frame;
+            float nextSample = frame.elapsed;
+            float deadline = Time.realtimeSinceStartup + frame.rules.roundSeconds + 90;
+            while (match && Time.realtimeSinceStartup < deadline)
+            {
+                frame = match.Modes.Frame;
+                if (frame.phase != RoundPhase.Playing) break;
+                if (frame.elapsed < nextSample || frame.lantern == null) { yield return null; continue; }
+                nextSample = frame.elapsed + .5f;
+                var light = frame.lantern;
+                foreach (var member in match.SurvivorBots.Members)
+                {
+                    if (!member || !member.TryGetComponent<CastleBotBrain>(out var bot)) continue;
+                    var actor = frame.players.FirstOrDefault(row => row.id == bot.Motor.ActorId);
+                    if (actor == null) continue;
+                    var feet = actor.position;
+                    var target = light.position;
+                    float distance = Vector3.Distance(feet, target);
+                    log.WriteLine(FormattableString.Invariant($"{frame.elapsed:F3},{actor.id},{actor.alive},{feet.x:F3},{feet.y:F3},{feet.z:F3},{target.x:F3},{target.y:F3},{target.z:F3},{distance:F3},{Csv(bot.ObjectiveId)},{bot.ObjectiveAssignment},{bot.RouteFailures},{light.carrier},{actor.lanternPoints:F3}"));
+                    if (actor.alive && actor.id == light.carrier && actor.lanternPoints > 0)
+                    {
+                        Require(true, FormattableString.Invariant($"Ordinary bot {actor.id} holds the lantern with {actor.lanternPoints:F3} authoritative points at {frame.elapsed:F3}s"));
+                        yield break;
+                    }
+                }
+                yield return null;
+            }
+            Require(false, $"No live bot observed carrying and scoring the lantern before the observation ended. Phase={frame.phase}, sim={frame.elapsed:F2}");
+        }
+
+        sealed class VipPressure
+        {
+            public int samples, executingSamples, enemyVipInRangeSamples, enemyVipInSightSamples, recognizedVipSamples, escortSamples, interceptSamples, attackSamples, blockedSamples, nearbyThreatSamples;
+            public int punchAttempts, shotAttempts, acceptedAttacks, investigationSamples, scoutArrivals, scoutCompletions;
+            public float lowestVipHealth=1, closestEscort=float.PositiveInfinity, closestAttack=float.PositiveInfinity;
+            public float largestApproach;
+        }
+        sealed class VipDamageWitness : IDisposable
+        {
+            readonly MatchModeRuntime runtime;
+            readonly List<string> hits = new();
+            public int Count => hits.Count;
+
+            public VipDamageWitness(MatchModeRuntime runtime)
+            {
+                this.runtime = runtime;
+                runtime.ConfirmedCombatDamage += OnDamage;
+            }
+
+            void OnDamage(IModeActor source, IModeActor target)
+            {
+                if (!source.IsBot || source.Team < 0 || target.Team < 0 || source.Team == target.Team) return;
+                var frame = runtime.Frame;
+                if (!frame.players.Any(player => player.isVip && player.id == target.ActorId)) return;
+                var director = runtime.ObjectiveDirector;
+                string lease = director != null && director.TryGet(source.ActorId, out var goal, out _)
+                    ? goal.id : "none";
+                hits.Add(FormattableString.Invariant($"VIP HIT frame={Time.frameCount} sim={frame.elapsed:F2} attacker={source.ActorId} victim={target.ActorId} objective={lease}"));
+            }
+
+            public void Dispose()
+            {
+                runtime.ConfirmedCombatDamage -= OnDamage;
+                File.AppendAllLines(Report, hits);
+            }
+        }
+
+        static IEnumerator ObserveVipPressure(CastlePlaySession match)
+        {
+            var runtime=match.Modes;
+            using var damageWitness = new VipDamageWitness(runtime);
+            var rows=new[] { new VipPressure(), new VipPressure() };
+            var previous=new Dictionary<string,(string objective, Vector3 feet, float distance, int failures)>();
+            var last=new Dictionary<string,(int punches, int shots, int accepted)>();
+            var scoutEvents=new HashSet<(long assignment,BotAssignmentOutcome outcome)>();
+            const string header="seconds,team,bot,lease,executing,x,y,z,subject,subjectTeam,subjectVip,goalDistance,botTravel,routeFailures,lastRouteSearch,combatState,combatReason,weaponReason,enemyVipDistance,enemyVipGeometryOpen,enemyVipInView,punchAttempts,shotAttempts,accepted,vipHealth,teamPoints,recentlyRecognizedVip,executedObjective,directorAssignment,executedAssignment,grounded,climbing,vaulting,punchEnabled,enemyVipHeightDelta,activity";
+            string detail=ProjectPath.Report("VipQuickPlayPressure.csv");
+            using var trace=new StreamWriter(detail,false);
+            trace.WriteLine(header);
+            var initial=runtime.Frame;
+            float deadline=Time.realtimeSinceStartup+initial.rules.roundSeconds+75;
+            float nextSample=initial.elapsed;
+            MatchFrame frame=initial;
+            string winner="";
+            while (Time.realtimeSinceStartup<deadline && match)
+            {
+                frame=runtime.Frame;
+                if (frame.phase is RoundPhase.Victory or RoundPhase.Results)
+                {
+                    winner=$"winnerTeam={frame.winnerTeam} winner={frame.winner}";
+                    break;
+                }
+                if (frame.phase!=RoundPhase.Playing || frame.elapsed<nextSample)
+                {
+                    yield return null;
+                    continue;
+                }
+                nextSample=frame.elapsed+.5f;
+                var players=frame.players.ToDictionary(player=>player.id);
+                var director=runtime.ObjectiveDirector;
+                if (director!=null)
+                    foreach (var entry in director.History)
+                    {
+                        if (entry.outcome is not (BotAssignmentOutcome.Arrived or BotAssignmentOutcome.Succeeded) ||
+                            !entry.objective.StartsWith("scout-vip/",StringComparison.Ordinal) ||
+                            !players.TryGetValue(entry.actor,out var scout) || scout.team is <0 or >1 ||
+                            !scoutEvents.Add((entry.assignment,entry.outcome))) continue;
+                        if (entry.outcome==BotAssignmentOutcome.Arrived) rows[scout.team].scoutArrivals++;
+                        else rows[scout.team].scoutCompletions++;
+                    }
+                var teamVips=new MatchPlayerFrame[2];
+                foreach (var vip in frame.players.Where(player=>player.isVip&&player.team is 0 or 1))
+                {
+                    teamVips[vip.team]=vip;
+                    rows[vip.team].lowestVipHealth=Mathf.Min(rows[vip.team].lowestVipHealth,vip.health);
+                }
+                foreach (var member in match.SurvivorBots.Members)
+                {
+                    if (!member || !member.TryGetComponent<CastleBotBrain>(out var bot)) continue;
+                    string id=bot.Motor.ActorId;
+                    if (!players.TryGetValue(id,out var self) || !self.alive || self.team is <0 or >1) continue;
+                    VipPressure row=rows[self.team];
+                    row.samples++;
+                    BotObjective goal=default;
+                    BotExecutionPolicy policy=default;
+                    bool assigned=director!=null && director.TryGet(id,out goal,out policy);
+                    string lease=assigned ? goal.id ?? "" : "";
+                    bool executing=assigned && bot.ObjectiveId==lease;
+                    if (executing) row.executingSamples++;
+                    MatchPlayerFrame target=null;
+                    if (goal.subject && goal.subject.GetComponent<IModeActor>() is { } actor)
+                        players.TryGetValue(actor.ActorId,out target);
+                    Vector3 point=target==null ? goal.position : target.position;
+                    float distance=assigned ? Vector3.Distance(self.position,point) : -1f;
+                    bool guarding=executing && lease.StartsWith("escort-vip/",StringComparison.Ordinal) && target?.team==self.team;
+                    bool intercept=executing && lease.StartsWith("protect-vip/",StringComparison.Ordinal) && target?.team==1-self.team;
+                    bool attackingVip=executing && goal.kind==BotObjectiveKind.Attack && target?.team==1-self.team && target.isVip;
+                    previous.TryGetValue(id,out var prior);
+                    if (guarding) {row.escortSamples++;row.closestEscort=Mathf.Min(row.closestEscort,distance);}
+                    if (intercept) row.interceptSamples++;
+                    if (executing && lease.StartsWith("investigate-vip/",StringComparison.Ordinal))
+                    {
+                        if (goal.kind!=BotObjectiveKind.Travel || goal.subject) throw new InvalidOperationException("Remembered VIP contact exposed a live subject or an attack command");
+                        row.investigationSamples++;
+                    }
+                    if (attackingVip)
+                    {
+                        row.attackSamples++;
+                        row.closestAttack=Mathf.Min(row.closestAttack,distance);
+                        if (distance<2.5f) row.nearbyThreatSamples++;
+                    }
+                    if ((guarding || intercept || attackingVip) && prior.objective==lease)
+                    {
+                        if (bot.RouteFailures>prior.failures) row.blockedSamples++;
+                        if (attackingVip && (point-self.position).sqrMagnitude<(point-prior.feet).sqrMagnitude)
+                            row.largestApproach=Mathf.Max(row.largestApproach,prior.distance-distance);
+                    }
+                    previous[id]=(lease,self.position,distance,bot.RouteFailures);
+                    var counters=(punches:bot.PunchAttempts,shots:bot.WeaponShotsAttempted,
+                        accepted:bot.PunchesAccepted+bot.WeaponShotsAccepted);
+                    if (last.TryGetValue(id,out var old))
+                    {
+                        if ((intercept || attackingVip) && prior.objective==lease)
+                        {
+                            row.punchAttempts+=Mathf.Max(0,counters.punches-old.punches);
+                            row.shotAttempts+=Mathf.Max(0,counters.shots-old.shots);
+                            row.acceptedAttacks+=Mathf.Max(0,counters.accepted-old.accepted);
+                        }
+                    }
+                    last[id]=counters;
+                    float health=teamVips[self.team]?.health??-1;
+                    float enemyDistance=-1;
+                    bool openSight=false, inView=false;
+                    var opposingVip=teamVips[1-self.team];
+                    if (opposingVip!=null && opposingVip.alive)
+                    {
+                        Vector3 offset=opposingVip.position-self.position;
+                        enemyDistance=offset.magnitude;
+                        if (enemyDistance<30)
+                        {
+                            row.enemyVipInRangeSamples++;
+                            // Same ground-level sight probe as the production director. This observes only; it never reports a sighting to the bot.
+                            openSight=!Physics.Raycast(self.position+Vector3.up*.6f,offset.normalized,enemyDistance,
+                                1|(1<<Layers.Block)|(1<<Layers.Surface),QueryTriggerInteraction.Ignore);
+                            inView=openSight && (enemyDistance<4 || Vector3.Dot(self.viewRotation*Vector3.forward,offset.normalized)>-.15f);
+                            if (inView) row.enemyVipInSightSamples++;
+                        }
+                    }
+                    bool recognizedVip = opposingVip != null && opposingVip.alive && runtime.RecentlyRecognized(id, opposingVip.id);
+                    if (recognizedVip) row.recognizedVipSamples++;
+                    float points=frame.teams.FirstOrDefault(team=>team.id==self.team)?.points??-1;
+                    trace.WriteLine(FormattableString.Invariant(
+                        $"{frame.elapsed:F2},{self.team},{id},{lease},{executing},{self.position.x:F2},{self.position.y:F2},{self.position.z:F2},{target?.id},{target?.team??-1},{target?.isVip??false},{distance:F2},{bot.TravelDistance:F2},{bot.RouteFailures},{Csv(bot.LastRouteSearch)},{bot.CombatState},{Csv(bot.CombatReason)},{Csv(bot.WeaponReason)},{enemyDistance:F2},{openSight},{inView},{counters.punches},{counters.shots},{counters.accepted},{health:F3},{points:F3},{recognizedVip},{Csv(bot.ObjectiveId)},{policy.assignment},{bot.ObjectiveAssignment},{bot.Motor.Grounded},{bot.Motor.Climbing},{bot.Motor.Vaulting},{bot.Motor.PunchEnabled},{(opposingVip==null ? float.NaN : opposingVip.position.y-self.position.y):F2},{Csv(bot.Activity)}"));
+                }
+                yield return null;
+            }
+            trace.Flush();
+            for (int team=0;team<rows.Length;team++)
+            {
+                var row=rows[team];
+                File.AppendAllText(Report,FormattableString.Invariant(
+                    $"VIP PRESSURE team={team} samples={row.samples} executingSamples={row.executingSamples} enemyVipInRangeSamples={row.enemyVipInRangeSamples} enemyVipInSightSamples={row.enemyVipInSightSamples} recognizedVipSamples={row.recognizedVipSamples} escortSamples={row.escortSamples} nearestEscort={row.closestEscort:F2} interceptSamples={row.interceptSamples} attackingVipSamples={row.attackSamples} nearestAttack={row.closestAttack:F2} closeAttackSamples={row.nearbyThreatSamples} largestClosingStep={row.largestApproach:F2} routeFailureSamples={row.blockedSamples} punchAttempts={row.punchAttempts} shotAttempts={row.shotAttempts} accepted={row.acceptedAttacks} investigationSamples={row.investigationSamples} scoutArrivals={row.scoutArrivals} scoutCompletions={row.scoutCompletions} lowestVipHealth={row.lowestVipHealth:F3} finalPoints={frame.teams.FirstOrDefault(t=>t.id==team)?.points??-1:F3}\n"));
+            }
+            Require(rows.All(row=>row.executingSamples>0),"Observed live, executing bot choices on both teams from ordinary VIP entry");
+            Require(rows.Any(row=>row.scoutCompletions>0),"Ordinary scouting finished a leased approach instead of dropping it near the destination");
+            Require(rows.Any(row=>row.enemyVipInSightSamples>0),"At least one side gained ordinary visual contact with the opposing VIP during the round");
+            Require(rows.Any(row=>row.recognizedVipSamples>0),"The ordinary perception system registered a recent opposing VIP sighting after its reaction delay");
+            Require(rows.Any(row=>row.acceptedAttacks>0),"A bot executed a motor-accepted attack while intercepting a threat or targeting the opposing VIP");
+            Require(rows.Any(row=>row.lowestVipHealth<1), "At least one designated VIP took damage during the ordinary match");
+            Require(damageWitness.Count > 0, "An opposing bot dealt confirmed combat damage to a designated VIP");
+            Require(winner.Length>0,FormattableString.Invariant($"Natural VIP round resolved at sim={frame.elapsed:F2} phase={frame.phase} {winner}"));
+        }
+        static string Csv(string value) => "\"" + (value ?? "").Replace("\"","\"\"") + "\"";
         static IEnumerator Validate()
         {
             Application.runInBackground=true;
@@ -175,6 +480,11 @@ namespace DeadlyJenga.DevTools.Editor
             Require(EditorBuildSettings.scenes.First(s=>s.enabled).path.EndsWith("/Home.unity"),"Home is first enabled build scene");
             Require(Services.Session==null&&Tracked.Movers.Count==0,"Home creates no game simulation or bots");
             Require(Resources.LoadAll<Texture2D>("HomeSlides").Length==4,"All four supplied slides load");
+            if (SessionState.GetBool(Key+"VipQuickPlayOnly",false))
+            {
+                yield return VerifyQuickPlay(home);
+                yield break;
+            }
             if (SessionState.GetBool(Key+"WardrobeExitOnly",false))
             {
                 home.Demo();

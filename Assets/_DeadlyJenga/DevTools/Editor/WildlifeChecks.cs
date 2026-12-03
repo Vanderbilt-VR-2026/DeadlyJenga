@@ -8,6 +8,7 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.Rendering.Universal;
 using DeadlyJenga.Wildlife;
+using DeadlyJenga.CastleBots;
 using DeadlyJenga.Presentation;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -18,16 +19,25 @@ namespace DeadlyJenga.DevTools.Editor
     {
         const string Key="WildlifeChecks";
         static IEnumerator run;static int errors,checks;static bool failed;
-        static string Report=>ProjectPath.Report("WildlifeChecks.txt");
+        static bool HazardTrial => SessionState.GetBool(Key+"Hazard",false);
+        static string Report=>HazardTrial ? NpcFixtureEvidence.Output(Key+"Evidence","WildlifeHazard.txt") : ProjectPath.Report("WildlifeChecks.txt");
         [Serializable] sealed class Saved{public SceneSetup[] scenes;public string choices;public bool background,fromLobby,local;public float volume;}
         static WildlifeChecks(){EditorApplication.update+=Tick;EditorApplication.playModeStateChanged+=State;}
-        public static void Run()
+        public static void Run() => Begin(false);
+        public static void RunHazardBatch()
+        {
+            if(!Application.isBatchMode) throw new InvalidOperationException("Use a checked batch editor.");
+            Begin(true);
+        }
+        static void Begin(bool hazard)
         {
             string root=Path.GetFullPath(Path.GetDirectoryName(Application.dataPath));
-            if(Path.GetFullPath(File.ReadAllText(ProjectPath.Report("CandyTerminalDesign.owner")).Trim()).ToLowerInvariant()!=root.ToLowerInvariant())throw new InvalidOperationException("Wrong owned editor.");
+            if(!hazard && Path.GetFullPath(File.ReadAllText(ProjectPath.Report("CandyTerminalDesign.owner")).Trim()).ToLowerInvariant()!=root.ToLowerInvariant())throw new InvalidOperationException("Wrong owned editor.");
             if(EditorApplication.isCompiling||EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Editor busy.");
             if(Enumerable.Range(0,SceneManager.sceneCount).Any(i=>SceneManager.GetSceneAt(i).isDirty))throw new InvalidOperationException("Unsaved scenes untouched.");
             SessionState.SetString(Key+"Saved",JsonUtility.ToJson(new Saved{scenes=EditorSceneManager.GetSceneManagerSetup(),choices=JsonUtility.ToJson(SpectatorRecordingPlan.Current()),background=Application.runInBackground,volume=AudioListener.volume,fromLobby=MatchSetup.FromLobby,local=MatchSetup.StartLocalSession}));
+            SessionState.SetBool(Key+"Hazard",hazard);
+            if(hazard) NpcFixtureEvidence.Begin(Key+"Evidence","NpcWildlifeHazard");
             SessionState.SetBool(Key,true);File.WriteAllText(Report,"Actual Unity wildlife validation\n"+root+"\n");
             MatchSetup.FromLobby=false;MatchSetup.StartLocalSession=false;MatchSetup.MapId="mode-christmas-town";MatchSetup.ModeId="demo";MatchSetup.BotTarget=10;MatchSetup.HandCount=0;
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));EditorApplication.EnterPlaymode();
@@ -35,7 +45,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void State(PlayModeStateChange state)
         {
             if(!SessionState.GetBool(Key,false))return;
-            if(state==PlayModeStateChange.EnteredPlayMode){errors=checks=0;failed=false;Application.logMessageReceived+=Log;AssetDatabase.DisallowAutoRefresh();EditorApplication.LockReloadAssemblies();run=Flatten(Validate());}
+            if(state==PlayModeStateChange.EnteredPlayMode){errors=checks=0;failed=false;Application.logMessageReceived+=Log;AssetDatabase.DisallowAutoRefresh();EditorApplication.LockReloadAssemblies();run=Flatten(HazardTrial?ValidateHazard():Validate());}
             if(state==PlayModeStateChange.EnteredEditMode)
             {
                 Application.logMessageReceived-=Log;run=null;SessionState.SetBool(Key,false);
@@ -43,7 +53,16 @@ namespace DeadlyJenga.DevTools.Editor
                 SpectatorVideoCapture.ApplyChoices(JsonUtility.FromJson<SpectatorRecordingPlan>(saved.choices));
                 if(saved.scenes.Any(s=>!string.IsNullOrEmpty(s.path)))EditorSceneManager.RestoreSceneManagerSetup(saved.scenes);
                 AssetDatabase.AllowAutoRefresh();EditorApplication.UnlockReloadAssemblies();
-                File.AppendAllText(Report,"COMPLETE checks="+checks+" errors="+errors+" failed="+failed+"\nNo Quest claim. Wildlife is local preview only; no network actor changes.\n");
+                if(HazardTrial)
+                {
+                    int code=SessionState.GetInt(Key+"Code",1);
+                    File.AppendAllText(Report,"Original editor scenes restored. Result="+code+"\n");
+                    NpcFixtureEvidence.Announce(Key+"Evidence","end code="+code);
+                    SessionState.EraseBool(Key+"Hazard");
+                    if(string.IsNullOrEmpty(SessionState.GetString("DJWarm.id",""))) EditorApplication.Exit(code);
+                    else {Directory.CreateDirectory("Logs/Warm");File.WriteAllText("Logs/Warm/exit.txt",code.ToString());}
+                }
+                else File.AppendAllText(Report,"COMPLETE checks="+checks+" errors="+errors+" failed="+failed+"\nNo Quest claim. Wildlife is local preview only; no network actor changes.\n");
             }
         }
         static void Log(string m,string trace,LogType type)
@@ -62,6 +81,7 @@ namespace DeadlyJenga.DevTools.Editor
                 return;
             }
             try{if(run.MoveNext())return;}catch(Exception e){failed=true;File.AppendAllText(Report,"FAIL "+e+"\n");}
+            if(HazardTrial) SessionState.SetInt(Key+"Code",failed||errors!=0?1:0);
             (run as IDisposable)?.Dispose();run=null;EditorApplication.ExitPlaymode();
         }
         static void Check(bool ok,string text){checks++;File.AppendAllText(Report,(ok?"PASS ":"FAIL ")+text+"\n");if(!ok)throw new Exception(text);}
@@ -76,6 +96,67 @@ namespace DeadlyJenga.DevTools.Editor
                 else if(source.Current is WaitForSeconds){var wait=Wait(.6f);while(wait.MoveNext())yield return null;}
                 else yield return source.Current;
             }
+        }
+        sealed class TestWave : IWaveState { public WaveFrame frame; public WaveFrame Wave => frame; }
+        static IEnumerator ValidateHazard()
+        {
+            yield return Until(()=>Object.FindFirstObjectByType<IslandWildlife>() && Services.World!=null,"Game attaches the wildlife population");
+            var population=Object.FindFirstObjectByType<IslandWildlife>();
+            Vector3 center=Services.World.Center+Vector3.up*(Services.World.TopHeight+30);
+            var floor=GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.name="Temporary wildlife hazard court";
+            floor.layer=Layers.Surface;floor.transform.position=center-Vector3.up*.5f;floor.transform.localScale=new Vector3(28,1,28);
+            var target=new GameObject("Companion destination");
+            target.transform.position=center;
+            IslandAnimal Animal(float offset,int seed)
+            {
+                var body=new GameObject("Hazard trial fox");
+                body.transform.position=center+Vector3.right*offset+Vector3.up*.04f;
+                var animal=body.AddComponent<IslandAnimal>();
+                animal.Initialize(population,"fox",seed);
+                return animal;
+            }
+            var wild=Animal(-.4f,31);var tame=Animal(.4f,79);tame.SetCompanion(target.transform);
+            var wave=new TestWave{frame=new WaveFrame{active=true,center=center,direction=Vector3.forward,width=4,depth=4,height=4,waterHeight=center.y}};
+            Physics.SyncTransforms();
+            Tracked.Waves.Add(wave);BotHazardRisk.Reset();
+            try
+            {
+                Check(!wild.Tame && tame.FollowTarget==target.transform,"Neutral and companion roles established");
+                Check(BotHazardRisk.Cost(wild.transform.position)>1 && BotHazardRisk.Cost(tame.transform.position)>1,"Both actual animal controllers start inside the wave footprint");
+                yield return Until(()=>BotHazardRisk.Cost(wild.transform.position)<1 && BotHazardRisk.Cost(tame.transform.position)<1 &&
+                    wild.DistanceTravelled>2 && tame.DistanceTravelled>2,"Both animals leave the active wave on foot",30);
+                Check(!wild.Tame && tame.FollowTarget==target.transform,"Escaping preserves allegiance and companion ownership");
+                Tracked.Waves.Remove(wave);BotHazardRisk.Reset();
+                Vector3 away=Vector3.ProjectOnPlane(center-tame.transform.position,Vector3.up).normalized;
+                target.transform.position=center+away*6;
+                yield return Until(()=>Vector3.Distance(tame.transform.position,target.transform.position)<3.3f,"Companion resumes following after the danger clears",30);
+                Check(wild.GetComponent<CharacterController>().isGrounded && tame.GetComponent<CharacterController>().isGrounded,"Both animals finish on supported ground");
+                Vector3 start=tame.transform.position;
+                Vector3 forward=Vector3.ProjectOnPlane(center-start,Vector3.up).normalized;
+                if(forward.sqrMagnitude<.5f)forward=Vector3.forward;
+                Vector3 side=Vector3.Cross(Vector3.up,forward);
+                var wall=GameObject.CreatePrimitive(PrimitiveType.Cube);
+                try
+                {
+                    wall.name="Temporary obstruction between companion and owner";
+                    wall.layer=Layers.Surface;
+                    wall.transform.SetPositionAndRotation(start+forward*3+Vector3.up,Quaternion.LookRotation(forward));
+                    wall.transform.localScale=new Vector3(3.2f,2,.5f);
+                    target.transform.position=start+forward*8;
+                    Physics.SyncTransforms();
+                    bool roundedWall=false;
+                    yield return Until(()=>
+                    {
+                        Vector3 delta=tame.transform.position-start;
+                        if(Mathf.Abs(Vector3.Dot(delta,forward)-3)<.55f && Mathf.Abs(Vector3.Dot(delta,side))>1.6f)roundedWall=true;
+                        return roundedWall && Vector3.Distance(tame.transform.position,target.transform.position)<3.3f &&
+                            tame.GetComponent<CharacterController>().isGrounded;
+                    },"Companion walks around a new solid obstruction and rejoins its owner",45);
+                }
+                finally {Object.Destroy(wall);}
+            }
+            finally {Tracked.Waves.Remove(wave);BotHazardRisk.Reset();}
         }
         static IEnumerator Validate()
         {

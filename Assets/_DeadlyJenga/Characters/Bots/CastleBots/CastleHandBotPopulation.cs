@@ -69,6 +69,11 @@ namespace DeadlyJenga.CastleBots
         public void CastleRebuilt(){for(int i=0;i<hands.Count;i++)if(hands[i])Place(hands[i],i+1);}
         public float ThreatCost(Vector3 point)
         {float cost=0;foreach(var hand in hands)if(hand&&!hand.Paused)cost+=Mathf.Max(0,7-Vector3.Distance(point,hand.ContactPosition))*.5f;return cost;}
+        internal void CaptureThreatPositions(List<Vector3> positions)
+        {
+            foreach (var hand in hands)
+                if (hand && !hand.Paused) positions.Add(hand.ContactPosition);
+        }
         void Update()
         {
             hands.RemoveAll(h=>!h);

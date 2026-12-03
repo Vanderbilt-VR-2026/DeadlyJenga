@@ -17,11 +17,14 @@ namespace DeadlyJenga.CastleBots
         public static bool ShieldFront(Vector3 attacker,Vector3 target,Vector3 forward)
             => Vector3.Dot(Vector3.ProjectOnPlane(attacker-target,Vector3.up).normalized,Vector3.ProjectOnPlane(forward,Vector3.up).normalized)>=.45f;
         public static Vector3 Lead(Vector3 velocity) => Vector3.ClampMagnitude(Vector3.ProjectOnPlane(velocity,Vector3.up)*.16f,.6f);
+
+        // -1 is unaffiliated. Infected survivors and spawned predators use -2.
+        public static bool SameFaction(int team, int otherTeam) => team != -1 && team == otherTeam;
     }
 
     public sealed partial class CastleBotBrain
     {
-        const int CombatMask=(1<<Layers.Block)|(1<<Layers.Surface);
+        const int CombatMask = 1 | (1 << Layers.Block) | (1 << Layers.Surface);
         static readonly Unity.Profiling.ProfilerMarker CombatMarker=new Unity.Profiling.ProfilerMarker("DeadlyJenga.Bots.Combat");
         public BotCombatState CombatState { get; private set; }
         public int PunchAttempts { get; private set; }
@@ -34,6 +37,25 @@ namespace DeadlyJenga.CastleBots
         Vector3 combatSeen,combatVelocity,combatStep;
         bool hasCombatStep;
         readonly Collider[] combatBodies=new Collider[64];
+
+        bool CanAttack(IModeActor target, out ModeActorRuleView? rules)
+        {
+            rules = null;
+            if (target == null || !target.gameObject || !target.gameObject.activeInHierarchy ||
+                !target.Alive || target.gameObject == gameObject ||
+                RelationshipWith(target) is BotRelationship.Friendly or BotRelationship.Neutral)
+                return false;
+            rules = ModeActorRuleView.Read(MatchRuntime.Current,target.gameObject);
+            return rules == null || !rules.Value.downed && rules.Value.moveScale > 0;
+        }
+
+        BotRelationship RelationshipWith(IModeActor actor)
+        {
+            var relationship = (MatchRuntime.Current as IBotRelationshipRuntime)?.RelationshipFor(gameObject,actor.gameObject)
+                ?? BotRelationship.Unspecified;
+            return relationship == BotRelationship.Unspecified && BotCombatPolicy.SameFaction(Motor.Team, actor.Team)
+                ? BotRelationship.Friendly : relationship;
+        }
 
         void ResetCombat()
         {
@@ -50,13 +72,12 @@ namespace DeadlyJenga.CastleBots
         }
         bool BuildCombatCommand(ref CastleBotCommand command)
         {
-            var rules=MatchRuntime.Current?.RulesFor(gameObject);
+            var rules=ModeActorRuleView.Read(MatchRuntime.Current,gameObject);
             if(!hasObjective||selectedObjective.kind!=BotObjectiveKind.Attack||!selectedObjective.subject||!Motor.PunchEnabled||rules?.punchEnabled==false||Motor.CarryingFlag||Motor.Climbing||Motor.Vaulting||!Motor.Grounded)
             {ResetCombat();return false;}
             var subject=selectedObjective.subject;
             var target=subject.GetComponent<IModeActor>();
-            var targetRules=MatchRuntime.Current?.RulesFor(subject);
-            if(target==null||!subject.activeInHierarchy||!target.Alive||targetRules?.downed==true||targetRules!=null&&targetRules.moveScale<=0||Motor.Team>=0&&target.Team==Motor.Team)
+            if(!CanAttack(target, out var targetRules))
             {ResetCombat();return false;}
             Vector3 feet=target.transform.position,contact=feet+Vector3.up*.6f,origin=Motor.ViewPose.position;
             Vector3 aim=contact-origin;
@@ -75,21 +96,23 @@ namespace DeadlyJenga.CastleBots
                 combatSeen=feet;combatSeenAt=Time.time;nextCombatSample=Time.time+.12f;
             }
             bool shield=targetRules?.carryingFlag==true&&BotCombatPolicy.ShieldFront(transform.position,feet,target.ViewPose.rotation*Vector3.forward);
-            if(Time.time>=nextCombatStep)
+            var enemyProfile=GetComponent<CastleEnemyActor>();
+            bool range=enemyProfile?(contact-origin).sqrMagnitude<enemyProfile.StrikeReach*enemyProfile.StrikeReach:BotCombatPolicy.InReach(origin,contact);
+            float flat=Vector3.ProjectOnPlane(feet-transform.position,Vector3.up).magnitude;
+            bool needsStep = shield || !range || flat < .75f || Time.time < combatRepositionUntil;
+            bool sameHeight = Mathf.Abs(feet.y - transform.position.y) <= .65f;
+            if (needsStep && sameHeight && Time.time>=nextCombatStep)
             {
                 nextCombatStep=Time.time+.24f;
                 hasCombatStep=FindCombatStep(feet,target.ViewPose.rotation*Vector3.forward,targetRules?.carryingFlag==true,out combatStep);
             }
-            var enemyProfile=GetComponent<CastleEnemyActor>();
-            bool range=enemyProfile?(contact-origin).sqrMagnitude<enemyProfile.StrikeReach*enemyProfile.StrikeReach:BotCombatPolicy.InReach(origin,contact);
             // Reaching an opponent does not require walking to their floor or jumping after them.
-            if((!range||shield)&&(!hasCombatStep||Mathf.Abs(feet.y-transform.position.y)>.65f))
+            if((!range||shield)&&(!hasCombatStep||!sameHeight))
             {combatWindup=-1;CombatState=BotCombatState.Approach;CombatReason="Need a physical route";return false;}
             command.jump=false;command.climbHeld=false;command.look=aim;
-            float flat=Vector3.ProjectOnPlane(feet-transform.position,Vector3.up).magnitude;
             bool aligned=BotCombatPolicy.Facing(Motor.ViewPose.rotation*Vector3.forward,aim);
             Vector3 step=Vector3.ProjectOnPlane(combatStep-transform.position,Vector3.up);
-            bool reposition=hasCombatStep&&(shield||!range||flat<.75f||Time.time<combatRepositionUntil);
+            bool reposition=hasCombatStep&&needsStep&&sameHeight;
             command.move=reposition?Vector3.ClampMagnitude(step*2,1):Vector3.zero;
             if(reposition)
             {combatWindup=-1;CombatState=shield?BotCombatState.Flank:BotCombatState.Approach;CombatReason=shield?"Move around carrier shield":"Establish striking distance";return true;}
@@ -117,7 +140,7 @@ namespace DeadlyJenga.CastleBots
             for(int i=0;i<count;i++)
             {
                 var actor=combatBodies[i].GetComponentInParent<IModeActor>();
-                if(actor==null||actor.gameObject==gameObject||actor.gameObject==desired.gameObject||!actor.Alive||MatchRuntime.Current?.RulesFor(actor.gameObject)?.downed==true)continue;
+                if(actor==null||actor.gameObject==gameObject||actor.gameObject==desired.gameObject||!actor.Alive||ModeActorRuleView.Read(MatchRuntime.Current,actor.gameObject)?.downed==true)continue;
                 var delta=actor.transform.position+Vector3.up*.6f-origin;float distance=delta.magnitude;
                 if(distance>=nearest||distance<.01f||Vector3.Dot(delta/distance,aim.normalized)<.45f)continue;
                 if(!Physics.Raycast(origin,delta/distance,distance,CombatMask,QueryTriggerInteraction.Ignore))return false;

@@ -49,10 +49,49 @@ namespace DeadlyJenga.Modes
                 var offset=point-feet;float rise=offset.y;offset.y=0;float distance=offset.magnitude;
                 if(rise<1.5f||rise>10.5f||distance>24)continue;
                 int sector=Mathf.Clamp(Mathf.FloorToInt((Mathf.Atan2(offset.z,offset.x)+Mathf.PI)/(Mathf.PI*.25f)),0,7);
-                float score=rise*.12f-distance*.04f;
+                float score=AscentUtility(rise,distance);
                 if(!found[sector]||score>scores[sector]){found[sector]=true;scores[sector]=score;best[sector]=point;}
             }
             for(int i=0;i<8;i++)if(found[i])result.Add(best[i]);
+            if(result.Count>=8)return;
+            System.Array.Clear(found,0,found.Length);
+
+            // A floor can wrap around a wall before the next climb becomes discoverable.
+            foreach(var point in supports)
+            {
+                var offset=point-feet;float rise=offset.y;offset.y=0;float distance=offset.magnitude;
+                if(rise< -1||rise>=1.5f||distance<2.5f||distance>12)continue;
+                int sector=Mathf.Clamp(Mathf.FloorToInt((Mathf.Atan2(offset.z,offset.x)+Mathf.PI)/(Mathf.PI*.25f)),0,7);
+                float score=-Mathf.Abs(distance-5)-Mathf.Abs(rise);
+                if(!found[sector]||score>scores[sector]){found[sector]=true;scores[sector]=score;best[sector]=point;}
+            }
+            int lateralLimit = result.Count == 0 ? 8 : Mathf.Min(8, result.Count+2);
+            for(int i=0;i<8&&result.Count<lateralLimit;i++)if(found[i])result.Add(best[i]);
         }
+
+        public static bool VipScoutUtility(Vector3 feet,Vector3 anchor,Vector3 point,out float utility)
+        {
+            Vector3 step=point-feet;
+            float rise=step.y;
+            step.y=0;
+            float distance=step.magnitude;
+            float remaining=Vector3.ProjectOnPlane(anchor-point,Vector3.up).magnitude;
+            float distanceToAnchor=Vector3.ProjectOnPlane(anchor-feet,Vector3.up).magnitude;
+            float progress=distanceToAnchor-remaining;
+            utility=0;
+            if (distance<4 || distance>28 || rise>8 || rise<-12) return false;
+            // Within the public start area, circle cover and try nearby higher ground.
+            if (distanceToAnchor<=9 && remaining<=10 && distance<=14 && rise>=-3)
+            {
+                utility=1-Mathf.Abs(distance-7)*.12f-remaining*.06f+Mathf.Clamp(rise,-3,4)*.18f;
+                return true;
+            }
+            if (progress<2) return false;
+            utility=Mathf.Clamp(progress*.17f-Mathf.Abs(distance-15)*.09f-Mathf.Abs(rise)*.12f,-3,4);
+            return true;
+        }
+
+        public static float AscentUtility(float rise,float horizontalDistance)
+            => .7f - Mathf.Abs(rise-4)*.095f-horizontalDistance*.035f;
     }
 }

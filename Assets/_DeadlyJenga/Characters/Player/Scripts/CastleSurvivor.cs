@@ -116,7 +116,7 @@ namespace DeadlyJenga.CastlePrototype
 
         public void RefreshMode()
         {
-            int pref = PlayerPrefs.GetInt("DeadlyJenga.PreferredControlMode", 0);
+            int pref = externallyDriven ? 0 : PlayerPrefs.GetInt("DeadlyJenga.PreferredControlMode", 0);
             var effectiveMode = (pref == 1 || pref == 4) ? ControlMode.Desktop : (pref == 2 || pref == 3) ? ControlMode.VR : controlMode;
             bool running = false;
             if(!externallyDriven&&effectiveMode==ControlMode.Auto)
@@ -155,9 +155,24 @@ namespace DeadlyJenga.CastlePrototype
                 viewCamera.transform.localRotation=Quaternion.identity;
             }
         }
+        static readonly Unity.Profiling.ProfilerMarker MotorUpdateMarker = new("DJ.Survivor.Update");
+        static readonly Unity.Profiling.ProfilerMarker MotorSyncMarker = new("DJ.Survivor.SyncTransforms");
+        static readonly Unity.Profiling.ProfilerMarker ProbeGroundMarker = new("DJ.Survivor.ProbeGround");
+        static readonly Unity.Profiling.ProfilerMarker MoveCapsuleMarker = new("DJ.Survivor.MoveCapsule");
+        CollisionFlags MoveCapsule(Vector3 motion)
+        {
+            using var measure = MoveCapsuleMarker.Auto();
+            return Capsule.Move(motion);
+        }
+        void RefreshCapsuleLayers()
+        {
+            int required = TraversalCollision.CapsuleExclusions;
+            if (Capsule.excludeLayers.value != required) Capsule.excludeLayers = required;
+        }
         void Update()
         {
-            Capsule.excludeLayers=TraversalCollision.CapsuleExclusions;
+            using var measure = MotorUpdateMarker.Auto();
+            RefreshCapsuleLayers();
             RefreshMode();
             if(developerGodMode&&!CanSetGodMode)SetGodMode(false);
             if(UpdateSpectatorParticipation())return;
@@ -176,12 +191,17 @@ namespace DeadlyJenga.CastlePrototype
             EmoteLook = Vector2.zero;
             Vector2 walking = Vector2.zero;
             bool pressed = false,held=false,sprintClick=false,sprintHeld=false,sprintInput=false;
-            var equipmentControls=GetComponent<CandyEquipment>();
+            var equipmentControls=externallyDriven ? null : GetComponent<CandyEquipment>();
             if(externallyDriven)
             {
                 var command=!InputSuspended&&InputDriver!=null?InputDriver.ReadCommand(this,Time.deltaTime):default;
                 Vector3 facing=Vector3.ProjectOnPlane(command.look.sqrMagnitude>.001f?command.look:command.move,Vector3.up);
-                if(facing.sqrMagnitude>.001f)transform.rotation=Quaternion.RotateTowards(transform.rotation,Quaternion.LookRotation(facing),360*Time.deltaTime);
+                if(facing.sqrMagnitude>.001f)
+                {
+                    var current=transform.rotation;
+                    var next=Quaternion.RotateTowards(current,Quaternion.LookRotation(facing),360*Time.deltaTime);
+                    if(!next.Equals(current))transform.rotation=next;
+                }
                 Vector3 f=Vector3.ProjectOnPlane(viewCamera.transform.forward,Vector3.up).normalized;
                 walking=new Vector2(Vector3.Dot(command.move,Vector3.Cross(Vector3.up,f)),Vector3.Dot(command.move,f));pressed=command.jump;held=command.climbHeld;
                 if(command.suitFlight){ApplyBotHoverFlight(command.suitVelocity,Time.deltaTime);walking=Vector2.zero;pressed=held=false;}
@@ -272,18 +292,21 @@ namespace DeadlyJenga.CastlePrototype
             SetSinking(false); punchHandReady = false;peakFallSpeed=0;
             LandedAt = float.NegativeInfinity;
         }
+        internal bool WalkingBlockedByContact { get; private set; }
+
         public void Simulate(Vector2 input, bool jumpPressed, float dt,bool climbHeld=false)
         {
+            WalkingBlockedByContact = false;
             if (UpdateSpectatorParticipation() || dt <= 0 || !Capsule.enabled) return;
-            Capsule.excludeLayers=TraversalCollision.CapsuleExclusions;
+            RefreshCapsuleLayers();
             RecoverUnifiedOverlap();
             peakFallSpeed=Mathf.Max(peakFallSpeed,-verticalSpeed);
-            Physics.SyncTransforms();
+            using (MotorSyncMarker.Auto()) Physics.SyncTransforms();
             if(Vaulting&&(InputSuspended||!externallyDriven&&!vrInputFocused))
             {
                 Vaulting=false;vaultSurface=null;vaultTime=0;ClearSprint();ActionStatus="Vault cancelled";
             }
-            bool climbToggle = PlayerPrefs.GetInt("SurvivorVR.ClimbToggle", 0) != 0;
+            bool climbToggle = !externallyDriven && PlayerPrefs.GetInt("SurvivorVR.ClimbToggle", 0) != 0;
             bool canClimbNow = (climbHeld || (climbToggle && (jumpPressed || toggleClimbActive))) && !InputSuspended && !CarryingFlag && (modeRules?.canClimb ?? true);
             if (ManualVRClimb || !Sinking || Vaulting || InputSuspended || !Alive || !externallyDriven && !vrInputFocused)
                 sinkVaultPending = false;
@@ -298,7 +321,7 @@ namespace DeadlyJenga.CastlePrototype
                 sinkVaultPending = false;
                 jumpPressed = true;
             }
-            if (ManualVRClimb ? UpdateGripClimb(dt) : UpdateClimb(Vector2.ClampMagnitude(input,1),canClimbNow,dt,jumpPressed))
+            if (ManualVRClimb ? UpdateGripClimb(dt) : UpdateClimb(Vector2.ClampMagnitude(input,1),canClimbNow,dt,jumpPressed,climbToggle))
             {
                 sinkVaultPending = false;
                 return;
@@ -308,7 +331,7 @@ namespace DeadlyJenga.CastlePrototype
             {
                 Vector3 next = support.TransformPoint(supportLocal);
                 Vector3 carry = next - supportWorld;
-                if (carry.magnitude < 2) Capsule.Move(carry);
+                if (carry.magnitude < 2) MoveCapsule(carry);
             }
             ProbeGround();
             ApplyFallImpact();
@@ -370,8 +393,14 @@ namespace DeadlyJenga.CastlePrototype
             if(!float.IsPositiveInfinity(fallLimit))peakFallSpeed=Mathf.Min(peakFallSpeed,fallLimit);
             float fall = verticalSpeed * dt - .5f * effectiveGravity * dt * dt;
             Vector3 preMovePos = transform.position;
-            var flags = Capsule.Move((movement+slopeVelocity)*dt + Vector3.up * fall);
+            var flags = MoveCapsule((movement+slopeVelocity)*dt + Vector3.up * fall);
             Vector3 actualMoved = transform.position - preMovePos; actualMoved.y = 0;
+            if (Grounded && (flags & CollisionFlags.Sides) != 0)
+            {
+                var intended = Vector3.ProjectOnPlane(movement + slopeVelocity, Vector3.up) * dt;
+                if (intended.sqrMagnitude > .000001f)
+                    WalkingBlockedByContact = Vector3.Dot(actualMoved, intended) < intended.sqrMagnitude * .2f;
+            }
             float actualSpeed = actualMoved.magnitude / Mathf.Max(dt, .0001f);
             if (Grounded && Sprinting && input.y > .3f && actualSpeed < .4f && movement.sqrMagnitude > 1f && Time.time >= hoverUntil)
             {
@@ -388,33 +417,44 @@ namespace DeadlyJenga.CastlePrototype
         readonly RaycastHit[] groundContacts=new RaycastHit[24];
         static readonly Vector3[] supportProbes={Vector3.zero,Vector3.right,Vector3.left,Vector3.forward,Vector3.back,
             new Vector3(1,0,1).normalized,new Vector3(-1,0,1).normalized,new Vector3(1,0,-1).normalized,new Vector3(-1,0,-1).normalized};
-        bool SupportFace(ref RaycastHit hit,Vector3 feet,int mask)
+        bool SupportFace(ref RaycastHit hit,Vector3 feet,int mask,float minGap,float maxGap,float minimumNormalY)
         {
             if(Physics.Raycast(hit.point+Vector3.up*(.06f*playerScale),Vector3.down,out var face,.12f*playerScale,mask,QueryTriggerInteraction.Ignore)&&face.collider==hit.collider)hit=face;
             float gap=feet.y-hit.point.y;
-            return gap>=-(Capsule.radius+Capsule.skinWidth*2)&&gap<=.12f*playerScale+Capsule.skinWidth*2&&hit.normal.y>=Mathf.Cos(slopeSupportAngle*Mathf.Deg2Rad);
+            return gap>=minGap && gap<=maxGap && hit.normal.y>=minimumNormalY;
         }
         void ProbeGround()
         {
-            Vector3 feet=Feet;bool wasGrounded=Grounded;
+            using var measure = ProbeGroundMarker.Auto();
+            bool wasGrounded=Grounded;
+            if(verticalSpeed>0)
+            {
+                // An ascending motor cannot claim support, including while directly above a ledge.
+                Grounded=false;support=null;StandingSurface=null;
+                if(wasGrounded)airborneSince=Time.time;
+                return;
+            }
+            Vector3 feet=Feet;
+            float radius=Capsule.radius,skin=Capsule.skinWidth;
+            float minGap=-(radius+skin*2),gapLimit=.12f*playerScale+skin*2;
+            float minimumNormalY=Mathf.Cos(slopeSupportAngle*Mathf.Deg2Rad);
             int mask=TraversalCollision.Mask;
-            int count=Physics.SphereCastNonAlloc(feet+Vector3.up*(Capsule.radius+.14f*playerScale),Capsule.radius*.9f,Vector3.down,groundContacts,.24f*playerScale,mask,QueryTriggerInteraction.Ignore);
+            int count=Physics.SphereCastNonAlloc(feet+Vector3.up*(radius+.14f*playerScale),radius*.9f,Vector3.down,groundContacts,.24f*playerScale,mask,QueryTriggerInteraction.Ignore);
             bool contact=false;RaycastHit hit=default;float best=float.NegativeInfinity;
             for(int i=0;i<count;i++)
             {
-                var candidate=groundContacts[i];if(!SupportFace(ref candidate,feet,mask))continue;
+                var candidate=groundContacts[i];if(!SupportFace(ref candidate,feet,mask,minGap,gapLimit,minimumNormalY))continue;
                 float score=candidate.normal.y-Mathf.Abs(feet.y-candidate.point.y);
                 if(score>best){best=score;hit=candidate;contact=true;}
             }
             // The rounded base can touch a lip outside the smaller sphere probe.
-            float gapLimit=.12f*playerScale+Capsule.skinWidth*2;
-            if(!contact&&verticalSpeed<=0&&(count>0||Capsule.isGrounded||Physics.CheckSphere(feet+Vector3.up*Capsule.radius,Capsule.radius+gapLimit,mask,QueryTriggerInteraction.Ignore)))
+            if(!contact&&verticalSpeed<=0&&(count>0||Capsule.isGrounded||Physics.CheckSphere(feet+Vector3.up*radius,radius+gapLimit,mask,QueryTriggerInteraction.Ignore)))
             {
-                float lift=Capsule.radius+Capsule.skinWidth*2+.05f*playerScale;
+                float lift=radius+skin*2+.05f*playerScale;
                 for(int i=0;i<supportProbes.Length;i++)
                 {
-                    Vector3 offset=supportProbes[i]*(Capsule.radius*.95f+Capsule.skinWidth);
-                    if(!Physics.Raycast(feet+offset+Vector3.up*lift,Vector3.down,out var candidate,lift+gapLimit,mask,QueryTriggerInteraction.Ignore)||!SupportFace(ref candidate,feet,mask))continue;
+                    Vector3 offset=supportProbes[i]*(radius*.95f+skin);
+                    if(!Physics.Raycast(feet+offset+Vector3.up*lift,Vector3.down,out var candidate,lift+gapLimit,mask,QueryTriggerInteraction.Ignore)||!SupportFace(ref candidate,feet,mask,minGap,gapLimit,minimumNormalY))continue;
                     if(!contact||candidate.normal.y>hit.normal.y){hit=candidate;contact=true;}
                     if(hit.normal.y>.999f)break;
                 }
@@ -568,7 +608,7 @@ namespace DeadlyJenga.CastlePrototype
             float preparation=localVR?.06f:.18f,liftEnd=localVR?.62f:.65f;
             Vector3 desired=t<preparation?vaultStart:t<liftEnd?Vector3.Lerp(vaultStart,lifted,Mathf.SmoothStep(0,1,(t-preparation)/(liftEnd-preparation))):
                 Vector3.Lerp(lifted,end,Mathf.SmoothStep(0,1,(t-liftEnd)/(1-liftEnd)));
-            Capsule.Move(desired - transform.position);
+            MoveCapsule(desired - transform.position);
             if (t >= 1) { Vaulting = false; verticalSpeed = -1; ActionStatus = Vector3.Distance(transform.position,end)<.12f?"Vault complete":"Vault blocked — movement stopped";ProbeGround(); }
         }
     }

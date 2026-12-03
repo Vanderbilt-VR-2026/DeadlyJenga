@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.UI;
 using DeadlyJenga.Core;
@@ -14,10 +15,22 @@ namespace DeadlyJenga.CastlePrototype
     public sealed class EliminationEffects : MonoBehaviour
     {
         static EliminationEffects instance;
+        static readonly ProfilerMarker BurstMarker=new ProfilerMarker("DJ.Death.BodyBurst");
+        static readonly ProfilerMarker PiecesMarker=new ProfilerMarker("DJ.Death.CandyPieces");
 
         sealed class Fx { public GameObject go; public float born, life; public Action<Fx, float> tick; public Vector3 a, b; }
         readonly List<Fx> effects = new List<Fx>();
         readonly Dictionary<Color, Material> pieceMaterials = new Dictionary<Color, Material>();
+        const int BurstPieces = 26;
+        sealed class CandyPiece
+        {
+            public Rigidbody body;
+            public MeshFilter mesh;
+            public MeshRenderer renderer;
+            public float size, born, life;
+        }
+        readonly Stack<CandyPiece> sparePieces = new Stack<CandyPiece>(BurstPieces * 2);
+        readonly List<CandyPiece> flyingPieces = new List<CandyPiece>(BurstPieces * 2);
         Mesh cube, sphere, disc;
         Material ring, flash, wisp;
 
@@ -45,9 +58,11 @@ namespace DeadlyJenga.CastlePrototype
 
         void OnBurst(GameObject who, Vector3 feet, Color color, string name, bool local)
         {
+            using var measurement=BurstMarker.Auto();
             var center = feet + Vector3.up * .9f;
             Color[] palette = { color, Color.Lerp(color, Color.white, .5f), Color.white, new Color(1, .5f, .75f), new Color(.35f, 1, .8f) };
-            for (int i = 0; i < 26; i++) Piece(center + UnityEngine.Random.insideUnitSphere * .35f, palette[i % palette.Length]);
+            using (PiecesMarker.Auto())
+                for (int i = 0; i < BurstPieces; i++) Piece(center + UnityEngine.Random.insideUnitSphere * .35f, palette[i % palette.Length]);
             Shockwave(feet + Vector3.up * .1f);
             Flash(center);
             Wisp(center, color);
@@ -78,20 +93,64 @@ namespace DeadlyJenga.CastlePrototype
             return go;
         }
 
+        CandyPiece CreatePiece()
+        {
+            var go = new GameObject("Candy piece");
+            go.SetActive(false);
+            go.transform.SetParent(transform, false);
+            var piece = new CandyPiece();
+            piece.mesh = go.AddComponent<MeshFilter>();
+            piece.renderer = go.AddComponent<MeshRenderer>();
+            piece.renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            var col = go.AddComponent<BoxCollider>();
+            col.excludeLayers = (1 << Layers.Block) | (1 << Layers.Survivor) | (1 << Layers.Surface);
+            piece.body = go.AddComponent<Rigidbody>();
+            piece.body.mass = .05f;
+            return piece;
+        }
+
         void Piece(Vector3 at, Color color)
         {
             if (!pieceMaterials.TryGetValue(color, out var m)) pieceMaterials[color] = m = DestructionPresentation.MakeMaterial(color, false, true);
-            var go = Shape("Candy piece", UnityEngine.Random.value < .5f ? cube : sphere, m);
-            go.transform.position = at; go.transform.rotation = UnityEngine.Random.rotation;
-            float size = UnityEngine.Random.Range(.08f, .2f);
-            go.transform.localScale = Vector3.one * size;
-            var col = go.AddComponent<BoxCollider>();
-            col.excludeLayers = (1 << Layers.Block) | (1 << Layers.Survivor) | (1 << Layers.Surface);
-            var body = go.AddComponent<Rigidbody>(); body.mass = .05f;
+            var piece = sparePieces.Count > 0 ? sparePieces.Pop() : CreatePiece();
+            var body = piece.body;
+            piece.mesh.sharedMesh = UnityEngine.Random.value < .5f ? cube : sphere;
+            piece.renderer.sharedMaterial = m;
+            body.transform.SetPositionAndRotation(at, UnityEngine.Random.rotation);
+            piece.size = UnityEngine.Random.Range(.08f, .2f);
+            body.transform.localScale = Vector3.one * piece.size;
+            body.gameObject.SetActive(true);
             var dir = (UnityEngine.Random.insideUnitSphere + Vector3.up * .8f).normalized;
             body.linearVelocity = dir * UnityEngine.Random.Range(3f, 7f);
             body.angularVelocity = UnityEngine.Random.insideUnitSphere * 10;
-            Add(go, UnityEngine.Random.Range(2.5f, 4f), (fx, t) => { if (t > .8f) fx.go.transform.localScale = Vector3.one * size * (1 - (t - .8f) / .2f); });
+            piece.born = Time.time;
+            piece.life = UnityEngine.Random.Range(2.5f, 4f);
+            flyingPieces.Add(piece);
+        }
+
+        void UpdatePieces()
+        {
+            // Prepare the first ordinary burst over separate frames, including time spent in the lobby.
+            if (sparePieces.Count + flyingPieces.Count < BurstPieces) sparePieces.Push(CreatePiece());
+            for (int i = flyingPieces.Count - 1; i >= 0; i--)
+            {
+                var piece = flyingPieces[i];
+                float t = (Time.time - piece.born) / piece.life;
+                if (piece.body && t < 1)
+                {
+                    if (t > .8f) piece.body.transform.localScale = Vector3.one * piece.size * ((1 - t) / .2f);
+                    continue;
+                }
+                flyingPieces.RemoveAt(i);
+                if (!piece.body) continue;
+                var go = piece.body.gameObject;
+                if (sparePieces.Count >= BurstPieces * 2) Destroy(go);
+                else
+                {
+                    go.SetActive(false);
+                    sparePieces.Push(piece);
+                }
+            }
         }
 
         void Shockwave(Vector3 at)
@@ -192,6 +251,7 @@ namespace DeadlyJenga.CastlePrototype
 
         void Update()
         {
+            UpdatePieces();
             for (int i = effects.Count - 1; i >= 0; i--)
             {
                 var fx = effects[i];

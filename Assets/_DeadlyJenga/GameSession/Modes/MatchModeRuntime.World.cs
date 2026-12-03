@@ -1,3 +1,4 @@
+using Unity.Profiling;
 using System.Collections.Generic;
 using DeadlyJenga.Core;
 using UnityEngine;
@@ -132,6 +133,7 @@ namespace DeadlyJenga.Modes
             int count=Rules.spawn==SpawnRule.TeamPoles?Rules.teamCount:Mathf.Max(8,participants);
             return RimPoint(Rules.spawn==SpawnRule.TeamPoles?Mathf.Max(0,team):ordinal,count,Rules.spawn==SpawnRule.TeamPoles?ordinal:0);
         }
+        const float SpawnRimFraction = .88f;
         Vector3 RimPoint(int index,int count,int spread=0)
         {
             var world=Services.World;
@@ -139,7 +141,7 @@ namespace DeadlyJenga.Modes
             float offset=spread==0?0:((spread+1)/2)*step*(spread%2==0?-1:1);
             float angle=Mathf.PI*2*index/Mathf.Max(1,count)+(world.PlayableBounds.size.x>world.PlayableBounds.size.z?Mathf.PI*.5f:0)+offset;
             Vector3 direction=new Vector3(Mathf.Sin(angle)*world.PlayableBounds.extents.x,0,Mathf.Cos(angle)*world.PlayableBounds.extents.z);
-            float radius=Mathf.Max(.55f,.88f-.04f*(spread/8));
+            float radius=Mathf.Max(.55f,SpawnRimFraction-.04f*(spread/8));
             for(int attempt=0;attempt<8;attempt++)
             {
                 Vector3 point=world.Center+direction*radius;
@@ -205,21 +207,24 @@ namespace DeadlyJenga.Modes
                 var actor=pair.Value;var p=simulation.Find(pair.Key);
                 if(p==null||!p.frame.alive||p.frame.role=="hand"||p.frame.role=="spectator"||transitionUntil.ContainsKey(pair.Key)||!NetworkActors.Alive(actor))continue;
                 p.frame.sinking=false;p.frame.sinkProgress=0;
-                var rules=RulesFor(actor.gameObject);
                 var view=actor.ViewPose.position;
                 if(view.y<=world.WaterHeight(view)+.25f){EliminateActor(actor,MatchSoundCue.DrowningDeath);continue;}
                 Vector3 feet=actor.transform.position;
                 RaycastHit hit=default;
                 bool onIsland=actor.Grounded&&!actor.StandingBody&&Physics.Raycast(feet+Vector3.up*.2f,Vector3.down,out hit,.65f,(1<<Layers.Surface)|1,QueryTriggerInteraction.Ignore)&&hit.normal.y>.4f;
-                if(!onIsland||rules.island==IslandRule.Walkable){sinkStarted.Remove(pair.Key);continue;}
+                if(!onIsland){sinkStarted.Remove(pair.Key);continue;}
+                var rules=RulesFor(actor.gameObject);
+                if(rules.island==IslandRule.Walkable){sinkStarted.Remove(pair.Key);continue;}
                 if(rules.island==IslandRule.Lethal||hit.collider.TryGetComponent<ILethalGround>(out _)){EliminateActor(actor,MatchSoundCue.IslandDeath);continue;}
                 if(!sinkStarted.ContainsKey(pair.Key))sinkStarted[pair.Key]=Time.time;
                 p.frame.sinking=true;p.frame.sinkProgress=Mathf.Clamp01((Time.time-sinkStarted[pair.Key])/Mathf.Max(.2f,rules.sinkGraceSeconds));
                 if(Time.time-sinkStarted[pair.Key]>=rules.sinkGraceSeconds)EliminateActor(actor,MatchSoundCue.IslandDeath);
             }
         }
+        static readonly ProfilerMarker islandEliminateMarker=new ProfilerMarker("DJ.Death.IslandElimination");
         void EliminateActor(IModeActor actor,MatchSoundCue cause)
         {
+            using var measurement=islandEliminateMarker.Auto();
             if(actor.gameObject.GetComponent<IDeveloperGodMode>()?.GodModeEnabled==true)return;
             if(actorIds.TryGetValue(actor.gameObject,out string id)){var p=simulation.Find(id);if(p!=null){p.frame.health=0;simulation.Kill(id,null,cause);}}
             if(actor.gameObject.TryGetComponent<IDamageable>(out var damageable))damageable.Eliminate(gameObject);

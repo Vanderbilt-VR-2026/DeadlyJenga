@@ -1,0 +1,158 @@
+{
+  "schemaVersion": 1,
+  "id": "vip",
+  "description": "Protect the designated teammate, intercept observed threats, investigate the last seen VIP position, search from public map areas, and engage the opposing VIP only when seen. The VIP prioritizes survival.",
+  "objectives": [
+    {
+      "id": "survive",
+      "query": "hazard-refuge",
+      "skill": "Guard",
+      "tier": 3,
+      "maximum": 1,
+      "utility": 3,
+      "radius": 0.7,
+      "timeout": 30,
+      "personal": true
+    },
+    {
+      "id": "vip-disengage",
+      "query": "escape-routes",
+      "skill": "Travel",
+      "tier": 2,
+      "maximum": 1,
+      "utility": 4,
+      "radius": 0.7,
+      "timeout": 20,
+      "personal": true,
+      "require": [
+        "is-vip",
+        "threat-near"
+      ]
+    },
+    {
+      "id": "repel",
+      "query": "close-threats",
+      "skill": "Attack",
+      "tier": 2,
+      "maximum": 1,
+      "utility": 3.5,
+      "radius": 1.1,
+      "timeout": 10,
+      "personal": true,
+      "exclude": [
+        "is-vip"
+      ]
+    },
+    {
+      "id": "protect-vip",
+      "query": "escort-threats",
+      "skill": "Attack",
+      "tier": 2,
+      "maximum": 2,
+      "utility": 4,
+      "radius": 1.1,
+      "timeout": 16,
+      "exclude": [
+        "is-vip"
+      ]
+    },
+    {
+      "id": "escort-vip",
+      "query": "friendly-vip",
+      "skill": "Escort",
+      "tier": 1,
+      "maximum": 2,
+      "utility": 3,
+      "radius": 2.5,
+      "timeout": 90,
+      "minimum": 1,
+      "exclude": [
+        "is-vip"
+      ]
+    },
+    {
+      "id": "attack-vip",
+      "query": "opposing-vip",
+      "skill": "Attack",
+      "tier": 1,
+      "maximum": 4,
+      "utility": 2,
+      "radius": 1.1,
+      "timeout": 45,
+      "exclude": [
+        "is-vip"
+      ]
+    },
+    {
+      "id": "investigate-vip",
+      "query": "remembered-vip",
+      "skill": "Travel",
+      "tier": 1,
+      "maximum": 2,
+      "utility": 1.5,
+      "radius": 1.2,
+      "timeout": 6,
+      "retry": 3,
+      "completeWhen": "visited",
+      "exclude": [
+        "is-vip"
+      ]
+    },
+    {
+      "id": "guard-vip-ground",
+      "query": "patrol",
+      "skill": "Guard",
+      "tier": 0,
+      "maximum": 1,
+      "utility": 2,
+      "radius": 1.5,
+      "timeout": 35,
+      "personal": true,
+      "require": [
+        "is-vip"
+      ]
+    },
+    {
+      "id": "seek-rivals",
+      "query": "hostiles",
+      "skill": "Attack",
+      "tier": 0,
+      "maximum": 2,
+      "utility": 1,
+      "radius": 1.2,
+      "timeout": 30,
+      "exclude": [
+        "is-vip"
+      ]
+    },
+    {
+      "id": "scout-vip",
+      "query": "vip-search",
+      "skill": "Travel",
+      "tier": 0,
+      "maximum": 1,
+      "utility": 2.6,
+      "radius": 1.2,
+      "timeout": 32,
+      "retry": 8,
+      "completeWhen": "visited",
+      "exclude": [
+        "is-vip"
+      ]
+    },
+    {
+      "id": "patrol",
+      "query": "patrol",
+      "skill": "Travel",
+      "tier": 0,
+      "maximum": 16,
+      "utility": 0.35,
+      "radius": 0.8,
+      "timeout": 45,
+      "completeWhen": "visited",
+      "exclude": [
+        "is-vip"
+      ]
+    }
+  ]
+}

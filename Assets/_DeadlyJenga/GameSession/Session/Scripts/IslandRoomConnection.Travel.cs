@@ -30,9 +30,11 @@ namespace DeadlyJenga.CastlePrototype
             if(Departing||networked&&!IsHost)return false;
             try
             {
+                if (TraceLaunchEnabled) TraceLaunch($"departure begin destination={destination} index={scene} networked={networked} immediate={immediate}");
                 ReceiveDeparture(DepartureSeconds,animate:!immediate);
                 if(networked)foreach(var player in Runner.ActivePlayers)
                     if(player!=Runner.LocalPlayer)Runner.SendReliableDataToPlayer(player,ReliableKey.FromInts(DepartureChannel,1,departureSequence,generation),BitConverter.GetBytes(DepartureSeconds));
+                TraceLaunch("departure animation and reliable notices requested");
                 StartCoroutine(LoadAfterDeparture(scene,networked,destination,generation,departureSequence,failed,stillCurrent,immediate));
                 return true;
             }
@@ -93,13 +95,16 @@ namespace DeadlyJenga.CastlePrototype
         IEnumerator LoadAfterDeparture(int scene,bool networked,string destination,int connectionGeneration,int sequence,Action failed,Func<bool> stillCurrent,bool immediate)
         {
             if(!immediate)yield return new WaitForSecondsRealtime(DepartureSeconds);
+            if (TraceLaunchEnabled) TraceLaunch($"departure coroutine resumed destination={destination} index={scene}");
             if(sequence!=departureSequence)
             {
+                TraceLaunch("departure superseded before scene request");
                 if(destination=="lobby")TraceRoomAdmission("Lobby departure superseded before scene request");
                 yield break;
             }
             if(connectionGeneration!=generation||!Departing||networked&&!IsHost||stillCurrent!=null&&!stillCurrent())
             {
+                TraceLaunch("departure canceled before scene request");
                 if(destination=="lobby")TraceRoomAdmission("Lobby departure canceled before scene request");
                 CancelDeparture();yield break;
             }
@@ -122,7 +127,9 @@ namespace DeadlyJenga.CastlePrototype
                 {
                     transitioning=true;
                     if(destination=="map")IslandLobby.Persistent?.ParkForMatch();
+                    if (TraceLaunchEnabled) TraceLaunch($"local LoadScene enter index={scene}");
                     SceneManager.LoadScene(scene);
+                    TraceLaunch("local LoadScene returned");
                 }
             }
             catch(Exception error){Status="Could not load "+destination+": "+error.Message;Fail();}

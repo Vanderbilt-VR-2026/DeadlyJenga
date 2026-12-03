@@ -38,6 +38,9 @@ namespace DeadlyJenga.CastleBots
             public bool Same(ShapeState other)=>shape==other.shape&&active==other.active&&Close(matrix,other.matrix)&&center.Equals(other.center)&&size.Equals(other.size)&&mesh==other.mesh&&meshBounds.Equals(other.meshBounds)&&vertices==other.vertices;
         }
         static readonly Dictionary<Rigidbody,BodySamples> cache=new();
+        static readonly List<Rigidbody> cachedBodies=new();
+        static int mapRevision,blockCount,retireCursor,lastTopologyFrame=-1;
+        static bool repeatRetirement;
         readonly struct FaceSample
         {
             public readonly Vector3 normal,point;
@@ -53,12 +56,49 @@ namespace DeadlyJenga.CastleBots
         public static int Rebuilds {get;private set;}
         public static int Reuses {get;private set;}
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void Reset(){cache.Clear();meshSamples.Clear();boxSamples.Clear();world=null;first=null;version=0;MeshRevision=0;Rebuilds=Reuses=0;}
+        static void Reset(){cache.Clear();cachedBodies.Clear();meshSamples.Clear();boxSamples.Clear();world=null;first=null;version=0;MeshRevision=0;Rebuilds=Reuses=0;mapRevision=blockCount=retireCursor=0;lastTopologyFrame=-1;repeatRetirement=false;}
+        static void RetireReplacedBodies(IWorldQuery current,int count,int frame)
+        {
+            if(lastTopologyFrame==frame)return;
+            lastTopologyFrame=frame;
+            int revision=(current as ISyncedWorld)?.Revision??0;
+            if(revision!=mapRevision||count<blockCount)
+            {
+                // Cargo swaps can keep the same world and hull while replacing every other body.
+                if(retireCursor>0)repeatRetirement=true;
+                else retireCursor=cachedBodies.Count;
+            }
+            mapRevision=revision;
+            blockCount=count;
+            for(int work=0;work<32 && retireCursor>0;work++)
+            {
+                int index=--retireCursor;
+                var body=cachedBodies[index];
+                if(body && body.gameObject.activeInHierarchy)continue;
+                cache.Remove(body);
+                int last=cachedBodies.Count-1;
+                cachedBodies[index]=cachedBodies[last];
+                cachedBodies.RemoveAt(last);
+            }
+            if(retireCursor==0 && repeatRetirement)
+            {
+                retireCursor=cachedBodies.Count;
+                repeatRetirement=false;
+            }
+        }
         static BodySamples Entry(Rigidbody body)
         {
-            var current=Services.World;var head=current!=null&&current.Blocks.Count>0?current.Blocks[0]:null;
+            var current=Services.World;
+            var blocks=current?.Blocks;
+            int count=blocks?.Count??0;
+            var head=count>0?blocks[0]:null;
             if(!ReferenceEquals(world,current)||first!=head){Reset();world=current;first=head;}
-            if(!cache.TryGetValue(body,out var entry))cache[body]=entry=new BodySamples();
+            RetireReplacedBodies(current,count,Time.frameCount);
+            if(!cache.TryGetValue(body,out var entry))
+            {
+                cache[body]=entry=new BodySamples();
+                cachedBodies.Add(body);
+            }
             if(entry.shapes==null||Time.time>=entry.discoverAt)
             {
                 entry.discoverAt=Time.time+1+(uint)body.GetInstanceID()%31/31f;
@@ -96,6 +136,15 @@ namespace DeadlyJenga.CastleBots
         }
         public static void Fill(Rigidbody body,List<Vector3> points)
         {
+            var entry = Refresh(body);
+            points.Clear();
+            points.AddRange(entry.points);
+        }
+
+        internal static int RefreshVersion(Rigidbody body) => Refresh(body).version;
+
+        static BodySamples Refresh(Rigidbody body)
+        {
             var entry=Entry(body);bool changed=entry.dirty||entry.states.Count!=entry.shapes.Length;
             for(int i=0;i<entry.shapes.Length;i++)
             {
@@ -109,18 +158,78 @@ namespace DeadlyJenga.CastleBots
                 }
             }
             if(changed){Sample(body,entry.points,entry.shapes);entry.version=++version;entry.dirty=false;Rebuilds++;}else Reuses++;
-            points.Clear();points.AddRange(entry.points);
+            return entry;
         }
+        // Static meshes may be very large or non-readable. Probe the collider itself at
+        // several heights so a bridge or ceiling never merges the floors under it.
+        internal static void SampleStatic(Collider shape, List<Vector3> points)
+        {
+            var anchor = shape.transform;
+            if (shape is BoxCollider box)
+            {
+                var size = box.size;
+                var scale = anchor.lossyScale;
+                var normals = anchor.worldToLocalMatrix.transpose;
+                for (int axis = 0; axis < 3; axis++)
+                for (int sign = -1; sign <= 1; sign += 2)
+                {
+                    Vector3 normal = Vector3.zero;
+                    normal[axis] = sign;
+                    if (normals.MultiplyVector(normal).normalized.y < .4f) continue;
+                    int a = (axis + 1) % 3, b = (axis + 2) % 3;
+                    int width = Mathf.Clamp(Mathf.CeilToInt(Mathf.Abs(size[a] * scale[a]) / 3), 2, 10);
+                    int depth = Mathf.Clamp(Mathf.CeilToInt(Mathf.Abs(size[b] * scale[b]) / 3), 2, 10);
+                    for (int x = 0; x <= width; x++)
+                    for (int z = 0; z <= depth; z++)
+                    {
+                        Vector3 point = box.center;
+                        point[axis] += size[axis] * .5f * sign;
+                        point[a] += size[a] * Mathf.Lerp(-.4f, .4f, x / (float)width);
+                        point[b] += size[b] * Mathf.Lerp(-.4f, .4f, z / (float)depth);
+                        points.Add(point);
+                    }
+                }
+                return;
+            }
+            SampleColliderHits(shape, points, true);
+        }
+
+        static void SampleColliderHits(Collider shape, List<Vector3> points, bool local)
+        {
+            var bounds = shape.bounds;
+            var anchor = shape.transform;
+            int layers = shape is MeshCollider mesh && mesh.convex ? 1 : Mathf.Clamp(Mathf.CeilToInt(bounds.size.y / 2), 1, 4);
+            for (int x = 0; x < 3; x++)
+            for (int z = 0; z < 3; z++)
+            {
+                float px = Mathf.Lerp(bounds.min.x, bounds.max.x, .15f + x * .35f);
+                float pz = Mathf.Lerp(bounds.min.z, bounds.max.z, .15f + z * .35f);
+                float above = bounds.max.y + .1f;
+                for (int level = 0; level < layers; level++)
+                {
+                    if (!shape.Raycast(new Ray(new Vector3(px, above, pz), Vector3.down), out var hit, above - bounds.min.y + .2f))
+                    {
+                        above = Mathf.Lerp(bounds.max.y, bounds.min.y, (level + 1f) / layers);
+                        continue;
+                    }
+                    if (hit.normal.y >= .4f) points.Add(local ? anchor.InverseTransformPoint(hit.point) : hit.point);
+                    above = hit.point.y - .15f;
+                    if (above < bounds.min.y) break;
+                }
+            }
+        }
+
         static void Sample(Rigidbody body,List<Vector3> points,Collider[] shapes)
         {
             points.Clear();
             foreach(var shape in shapes)
             {
                 if(!shape||!shape.enabled||shape.isTrigger||!shape.gameObject.activeInHierarchy||shape.attachedRigidbody!=body)continue;
-                var anchor=shape.transform;var matrix=anchor.localToWorldMatrix;var rotation=anchor.rotation;
+                var anchor=shape.transform;var matrix=anchor.localToWorldMatrix;
                 if(shape is BoxCollider box)
                 {
                     var size=box.size;var center=box.center;var scale=anchor.lossyScale;var pattern=Vector3Int.zero;
+                    scale=new Vector3(Mathf.Abs(scale.x),Mathf.Abs(scale.y),Mathf.Abs(scale.z));
                     for(int axis=0;axis<3;axis++)
                     {
                         int a=(axis+1)%3,b=(axis+2)%3;int longAxis=size[a]*scale[a]>=size[b]*scale[b]?a:b;int shortAxis=longAxis==a?b:a;
@@ -139,17 +248,37 @@ namespace DeadlyJenga.CastleBots
                             if(pattern[axis]!=0)
                             {
                                 int longAxis=pattern[axis]/32-1,steps=pattern[axis]%32;
+                                int shortAxis=a==longAxis?b:a;
                                 for(int step=0;step<=steps;step++)
-                                {var p=center;p[axis]+=size[axis]*.5f*sign;p[longAxis]+=size[longAxis]*Mathf.Lerp(-.4f,.4f,step/(float)steps);face.points.Add(p);}
+                                {
+                                    if(step*2==steps)continue;
+                                    var p=center;p[axis]+=size[axis]*.5f*sign;p[longAxis]+=size[longAxis]*Mathf.Lerp(-.4f,.4f,step/(float)steps);face.points.Add(p);
+                                }
+                                // Crossing beams can leave usable approaches near their middle corners.
+                                for(int edge=-1;edge<=1;edge+=2)
+                                for(int side=-1;side<=1;side+=2)
+                                {
+                                    var p=center;
+                                    p[axis]+=size[axis]*.5f*sign;
+                                    p[longAxis]+=size[longAxis]*side*.11f;
+                                    p[shortAxis]+=size[shortAxis]*edge*.37f;
+                                    face.points.Add(p);
+                                }
                             }
                         }
                         boxSamples[key]=faces;
                     }
-                    foreach(var face in faces)if((rotation*face.normal).y>=.4f)
+                    var normals=anchor.worldToLocalMatrix.transpose;
+                    foreach(var face in faces)if(normals.MultiplyVector(face.normal).normalized.y>=.4f)
                         foreach(var point in face.points)points.Add(matrix.MultiplyPoint3x4(point));
                 }
                 else if(shape is MeshCollider mesh&&mesh.sharedMesh)
                 {
+                    if (!mesh.sharedMesh.isReadable)
+                    {
+                        SampleColliderHits(mesh, points, false);
+                        continue;
+                    }
                     if(!meshSamples.TryGetValue(mesh.sharedMesh,out var faces))
                     {
                         var vertices=mesh.sharedMesh.vertices;var triangles=mesh.sharedMesh.triangles;faces=new List<FaceSample>();

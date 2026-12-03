@@ -1,13 +1,12 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using DeadlyJenga.Core;
 using DeadlyJenga.CastlePrototype;
 using UnityEngine;
 
 namespace DeadlyJenga.Modes
 {
-    public sealed partial class MatchModeRuntime : IEquipmentRuntime, IPairedEquipmentRuntime, IPoweredEquipmentRuntime, IDemoEquipmentControls
+    public sealed partial class MatchModeRuntime : IEquipmentRuntime, IEquipmentStateReader, IPairedEquipmentRuntime, IPoweredEquipmentRuntime, IDemoEquipmentControls
     {
         readonly HashSet<string> holsteredDaggers = new HashSet<string>();
         readonly Dictionary<string,bool> equipmentHands=new Dictionary<string,bool>();
@@ -18,6 +17,8 @@ namespace DeadlyJenga.Modes
         readonly Dictionary<string,float> thrustSeen=new Dictionary<string,float>();
         readonly HashSet<string> sheriffDrops=new HashSet<string>();
         readonly List<KeyValuePair<string,EquipmentState>> equipmentTick=new List<KeyValuePair<string,EquipmentState>>();
+        readonly List<EquipmentState> publishedEquipment = new();
+        readonly EquipmentState equipmentToPublish = new();
         int nextPickup;bool stationsSeeded;
         [Serializable] public sealed class EquipmentCommand
         {public string action;public int pickup;public bool swap,drawn,left,shotgun,thrust,held,handSpecific;public Vector3 position,forward;public int dropRequest;}
@@ -25,20 +26,41 @@ namespace DeadlyJenga.Modes
         bool AllowsSurvivalPickup(EquipmentKind kind)=>Rules.mode!=GameModeKind.Survival||
             kind is EquipmentKind.Speed or EquipmentKind.Jump or EquipmentKind.FlyingHand;
 
+        static readonly EquipmentState emptyEquipment = new EquipmentState();
+
         public EquipmentState EquipmentFor(string id)
         {
-            if(string.IsNullOrEmpty(id))return new EquipmentState();
+            var snapshot = new EquipmentState();
+            ReadEquipment(id, snapshot);
+            return snapshot;
+        }
+
+        public void ReadEquipment(string id, EquipmentState destination)
+        {
+            if(string.IsNullOrEmpty(id)){emptyEquipment.CopyTo(destination);return;}
             EquipmentState state=null;
             if(Authority)equipment.TryGetValue(id,out state);
             else foreach(var value in frame.equipment)if(value.actor==id){state=value;break;}
             if((state==null||state.kind is EquipmentKind.None or EquipmentKind.Speed or EquipmentKind.Jump)&&AllowsSurvivalPickup(EquipmentKind.Dagger)&&Rules.defaultDagger&&Rules.punchEnabled&&simulation?.Phase==RoundPhase.Playing)
             {
                 var p=simulation.Find(id);if(p!=null&&p.frame.alive&&!p.frame.dying&&p.frame.role!="hand"&&p.frame.role!="spectator"&&FindActor(id)?.gameObject.GetComponent<IEnemyActor>()?.IsEnemy!=true)
-                    return new EquipmentState{actor=id,kind=EquipmentKind.Dagger,activePower=state?.kind??EquipmentKind.None,remaining=state?.remaining??20,drawn=!holsteredDaggers.Contains(id),builtIn=true,
-                        embeddedVictim=state?.embeddedVictim,embeddedPoint=state?.embeddedPoint??Vector3.zero,embedRemaining=state?.embedRemaining??0,
-                        leftHanded=equipmentHands.TryGetValue(id,out bool left)?left:FindActor(id)?.gameObject.GetComponent<IBlasterControls>()?.LeftHanded??state?.leftHanded??false};
+                {
+                    emptyEquipment.CopyTo(destination);
+                    destination.actor=id;
+                    destination.kind=EquipmentKind.Dagger;
+                    destination.activePower=state?.kind??EquipmentKind.None;
+                    destination.remaining=state?.remaining??20;
+                    destination.drawn=!holsteredDaggers.Contains(id);
+                    destination.builtIn=true;
+                    destination.embeddedVictim=state?.embeddedVictim;
+                    destination.embeddedPoint=state?.embeddedPoint??Vector3.zero;
+                    destination.embedRemaining=state?.embedRemaining??0;
+                    destination.leftHanded=equipmentHands.TryGetValue(id,out bool left)?left:FindActor(id)?.gameObject.GetComponent<IBlasterControls>()?.LeftHanded??state?.leftHanded??false;
+                    return;
+                }
             }
-            return state?.Copy()??new EquipmentState{actor=id};
+            (state??emptyEquipment).CopyTo(destination);
+            if(state==null)destination.actor=id;
         }
         bool SendEquipment(EquipmentCommand command)
         {
@@ -291,16 +313,35 @@ namespace DeadlyJenga.Modes
         void PublishEquipment()
         {
             PublishArsenalState();frame.demoRespawnEquipment=respawnEquipment;
-            var published=new List<EquipmentState>();
-            foreach(var item in equipment.Values)
+            publishedEquipment.Clear();
+            foreach (var item in equipment.Values)
             {
-                if(item.roleIssued&&!item.drawn)continue;
-                var visible=EquipmentFor(item.actor);
-                if(visible.kind!=EquipmentKind.None)published.Add(visible);
+                if (item.roleIssued && !item.drawn) continue;
+                ReadEquipment(item.actor, equipmentToPublish);
+                if (equipmentToPublish.kind != EquipmentKind.None) publishedEquipment.Add(equipmentToPublish.Copy());
             }
-            if(Authority&&Rules.defaultDagger)foreach(var p in simulation.Participants)if(!equipment.ContainsKey(p.frame.id)){var fallback=EquipmentFor(p.frame.id);if(fallback.builtIn)published.Add(fallback);}
-            frame.equipment=published.ToArray();
-            frame.pickups=pickups.Select(x=>new EquipmentPickup{id=x.id,rounds=x.rounds,rocketCandyVariant=x.rocketCandyVariant,kind=x.kind,position=x.position,remaining=x.remaining,availableIn=x.availableIn,station=x.station,randomSpawn=x.randomSpawn,supportBlock=x.supportBlock,supportLocal=x.supportLocal,expiresIn=x.expiresIn}).ToArray();
+            if (Authority && Rules.defaultDagger)
+                foreach (var player in simulation.Participants)
+                {
+                    if (equipment.ContainsKey(player.frame.id)) continue;
+                    ReadEquipment(player.frame.id, equipmentToPublish);
+                    if (equipmentToPublish.builtIn) publishedEquipment.Add(equipmentToPublish.Copy());
+                }
+            frame.equipment = publishedEquipment.ToArray();
+            publishedEquipment.Clear();
+            var visiblePickups = pickups.Count == 0 ? Array.Empty<EquipmentPickup>() : new EquipmentPickup[pickups.Count];
+            for (int i = 0; i < pickups.Count; i++)
+            {
+                var item = pickups[i];
+                visiblePickups[i] = new EquipmentPickup
+                {
+                    id = item.id, rounds = item.rounds, rocketCandyVariant = item.rocketCandyVariant,
+                    kind = item.kind, position = item.position, remaining = item.remaining,
+                    availableIn = item.availableIn, station = item.station, randomSpawn = item.randomSpawn,
+                    supportBlock = item.supportBlock, supportLocal = item.supportLocal, expiresIn = item.expiresIn
+                };
+            }
+            frame.pickups = visiblePickups;
             PublishEquipmentAnnouncements();WritePowerupFrame();ruleCache.Clear();
         }
         void ResetEquipment(){holsteredDaggers.Clear();ResetArsenal();loadoutAlive.Clear();ResetRandomPickups();ResetEquipmentAnnouncements();equipment.Clear();pickups.Clear();authoredPickups.Clear();weaponCooldown.Clear();handCooldowns.Clear();thrustSeen.Clear();sheriffDrops.Clear();stationsSeeded=false;PublishEquipment();}
@@ -358,11 +399,7 @@ namespace DeadlyJenga.Modes
                     AddBlasterHeat(state);
                     equipment[id] = state;
                 }
-            }
-            SetShotCooldown(id,state,command,cooldown);
-            if(specification.magazine>0){state.rounds--;equipment[id]=state;if(state.rounds==0)BeginMagazineReload(id,state);}
-            if(state.kind==EquipmentKind.Blaster||state.kind==EquipmentKind.PoweredArmor)
-            {
+                CommitLegacyShot(id, state, command, cooldown, specification.magazine > 0);
                 plasma.Add(new Shot{id=++nextPlasmaId,owner=id,kind=state.kind,position=command.position,direction=command.forward.normalized,life=5});
                 AnnounceEquipment(id,state,EquipmentAction.Shot,command.position);return true;
             }
@@ -370,11 +407,14 @@ namespace DeadlyJenga.Modes
             bool melee=state.kind!=EquipmentKind.DualRifle&&!revolver;float range=melee?1.4f:state.shotgun?(revolver?18:14):(revolver?90:65);
             var direction=command.forward.normalized;
             int pellets=!melee&&state.shotgun?7:1;
+            bool checkBotSpread = pellets > 1 && source.IsBot;
+            bool teamMode = checkBotSpread && ModeSimulation.TeamMode(Rules);
+            var spreadRotation = pellets > 1 ? Quaternion.LookRotation(direction) : Quaternion.identity;
             var hits=new Dictionary<IModeActor,(float damage,Vector3 point)>();var endpoints=new Vector3[pellets];
             for(int pellet=0;pellet<pellets;pellet++)
             {
                 var aim=direction;
-                if(pellets>1){var q=Quaternion.LookRotation(direction);float angle=pellet*Mathf.PI*2/6;aim=(direction+q*(new Vector3(Mathf.Cos(angle),Mathf.Sin(angle),0)*(pellet==6?0:state.kind==EquipmentKind.DualRifle?.15f:.09f))).normalized;}
+                if(pellets>1){float angle=pellet*Mathf.PI*2/6;aim=(direction+spreadRotation*(new Vector3(Mathf.Cos(angle),Mathf.Sin(angle),0)*(pellet==6?0:state.kind==EquipmentKind.DualRifle?.15f:.09f))).normalized;}
                 float shotRadius=melee?.16f:state.kind==EquipmentKind.DualRifle?(state.shotgun?.10f:.075f):.025f;
                 int count=Physics.SphereCastNonAlloc(command.position,shotRadius,aim,plasmaHits,range,(1<<Layers.Surface)|(1<<Layers.Block)|(1<<Layers.Survivor)|1,QueryTriggerInteraction.Collide);
                 if(count==plasmaHits.Length){endpoints[pellet]=command.position;continue;}
@@ -388,9 +428,14 @@ namespace DeadlyJenga.Modes
                 }
                 endpoints[pellet]=endpoint;
                 if(target==null)continue;
+                bool alreadyHit = hits.TryGetValue(target, out var prior);
+                // Only the nearest contact on a pellet will receive its impact.
+                if (checkBotSpread && !alreadyHit && ProtectedPelletContact(participant.frame,target.ActorId,teamMode))
+                    return false;
                 float damage=state.kind==EquipmentKind.BoxingGlove?80:state.kind==EquipmentKind.MurderSword?60:revolver?(state.shotgun?10:85):state.shotgun?13:55;
-                hits[target]=hits.TryGetValue(target,out var prior)?(prior.damage+damage,prior.point):(damage,endpoint);
+                hits[target]=alreadyHit?(prior.damage+damage,prior.point):(damage,endpoint);
             }
+            CommitLegacyShot(id, state, command, cooldown, specification.magazine > 0);
             AnnounceEquipment(id,state,EquipmentAction.Shot,command.position,endpoints);
             foreach(var hit in hits)
             {
@@ -403,6 +448,22 @@ namespace DeadlyJenga.Modes
                 ApplyCombatImpact(source,target,damage,push,hit.Value.point,!melee);
             }
             return true;
+        }
+
+        bool ProtectedPelletContact(MatchPlayerFrame source, string targetId, bool teamMode)
+        {
+            var target = simulation.Find(targetId);
+            return target != null && target.present && target.frame.alive && !target.frame.dying &&
+                PublicRelationship(Rules,teamMode,source,target.frame) is BotRelationship.Friendly or BotRelationship.Neutral;
+        }
+
+        void CommitLegacyShot(string id, EquipmentState state, EquipmentCommand command, float cooldown, bool magazine)
+        {
+            SetShotCooldown(id,state,command,cooldown);
+            if (!magazine) return;
+            state.rounds--;
+            equipment[id] = state;
+            if (state.rounds == 0) BeginMagazineReload(id,state);
         }
     }
 }

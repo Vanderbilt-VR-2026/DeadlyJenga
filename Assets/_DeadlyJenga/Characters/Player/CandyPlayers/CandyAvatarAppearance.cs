@@ -8,15 +8,16 @@ namespace DeadlyJenga.CandyPlayers
         const string AppearanceKey="CandyAvatar.Accessories.v1";
         public const AvatarAccessory SupportedAccessories=(AvatarAccessory)uint.MaxValue;
         [SerializeField] AvatarAppearance appearance;
+        readonly EquipmentState appearanceEquipment = new EquipmentState();
         public AvatarAppearance Appearance=>appearance;
         public AvatarWardrobeResolution EvaluateAppearance(AvatarAppearance requested)
         {
             requested=SanitizeAppearance(requested);
-            if(GetComponent<CandyEquipment>()?.Equipment.kind==EquipmentKind.PoweredArmor)requested.poweredArmor=true;
+            if(GetComponent<CandyEquipment>()?.ReadEquipment(appearanceEquipment).kind==EquipmentKind.PoweredArmor)requested.poweredArmor=true;
             return CandyWardrobeCompatibility.Resolve(requested);
         }
         public AvatarAppearance EquippedAppearance
-        {get{var value=appearance;if(GetComponent<CandyEquipment>()?.Equipment.kind==EquipmentKind.PoweredArmor)value.poweredArmor=true;return value;}}
+        {get{var value=appearance;if(GetComponent<CandyEquipment>()?.ReadEquipment(appearanceEquipment).kind==EquipmentKind.PoweredArmor)value.poweredArmor=true;return value;}}
         bool OwnAppearance=>!remoteDriven&&(!survivor||!survivor.externallyDriven);
 
         public static AvatarAppearance SanitizeAppearance(AvatarAppearance value)

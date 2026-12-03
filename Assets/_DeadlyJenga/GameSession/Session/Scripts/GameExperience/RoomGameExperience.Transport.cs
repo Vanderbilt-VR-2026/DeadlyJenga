@@ -208,6 +208,22 @@ namespace DeadlyJenga.CastlePrototype
                 Debug.Log($"[MarinaReturn] utc={DateTime.UtcNow:O} phase={state.phase} round={state.round} revision={state.revision} attempt={state.attempts} {detail}", this);
         }
 
+        string launchCheckpointOperation;
+        int launchCheckpointAttempt, launchCheckpointStartRound;
+
+        [System.Diagnostics.Conditional("UNITY_EDITOR"), System.Diagnostics.Conditional("DEVELOPMENT_BUILD")]
+        void TraceLaunchCheckpoint(GameFlowState state, string stage)
+        {
+            if (!IslandRoomConnection.TraceLaunchEnabled || state.pending != GameFlowEffect.LoadGame) return;
+            if (launchCheckpointOperation == state.operationId && launchCheckpointAttempt == state.attempts &&
+                launchCheckpointStartRound == state.modeStartRound) return;
+            launchCheckpointOperation = state.operationId;
+            launchCheckpointAttempt = state.attempts;
+            launchCheckpointStartRound = state.modeStartRound;
+            room.TraceLaunch($"signed checkpoint {stage} round={state.round} attempt={state.attempts} " +
+                $"revision={state.revision} modeStartRound={state.modeStartRound}");
+        }
+
         void RepairReturnReceipts()
         {
             if (TransportRecovering || !ReturningToMarina(State) || transportCache == null ||
@@ -264,6 +280,7 @@ namespace DeadlyJenga.CastlePrototype
                 TransportFailureStage=TransportFailureType="";
                 transportCache=cached;transportPinnedKey=CheckpointKey(checkpoint);transportSemantic=semantic;transportLastPublish=TransportNow;
                 if(transportSent.Count>=32)transportSent.Remove(transportSent.Keys.First());transportSent[cached.digest]=cached;
+                TraceLaunchCheckpoint(state,"published");
                 if(ReturningToMarina(state))TraceMarinaReturn(state,"published signed return checkpoint");
                 foreach(var peer in RemotePlayers())SendSnapshot(peer);
             }
@@ -385,6 +402,7 @@ namespace DeadlyJenga.CastlePrototype
             if(!ValidateAndApplySnapshot(accepted.state))return;
             transportEpoch=packet.epoch;transportPinnedKey=CheckpointKey(accepted.wire);transportCache=accepted;
             transportRecovering=false;transportMigration=false;TransportStatus="";
+            TraceLaunchCheckpoint(accepted.state,"applied");
             if(ReturningToMarina(accepted.state))TraceMarinaReturn(accepted.state,"applied signed return checkpoint");
             Send(default,new ExperiencePacket{kind="cached",epoch=transportEpoch,digest=accepted.digest});
         }

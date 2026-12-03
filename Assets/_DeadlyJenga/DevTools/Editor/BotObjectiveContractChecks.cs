@@ -46,7 +46,7 @@ namespace DeadlyJenga.DevTools.Editor
             assertions = 0; lines.Clear(); LastPassed = false;
             try
             {
-                Validation(); Allocation(); Lifecycle(); Blockage(); Holding(); Delivery(); Tactics(); Combat(); Contact(); TargetUtility(); CtfStaffing(); Assets();
+                Validation(); Allocation(); Lifecycle(); Blockage(); Holding(); Delivery(); Tactics(); Combat(); Contact(); TargetUtility(); CtfStaffing(); EscortAndPredator(); VipScouting(); InfectionSearch(); Assets();
                 lines.Add("PASS " + assertions + " assertions. These are director/contract tests, not motor, Quest or multiplayer tests.");
                 LastPassed = true;
             }
@@ -200,6 +200,139 @@ namespace DeadlyJenga.DevTools.Editor
             Check(rejected,"Unbounded target utility accepted");
             lines.Add("PASS query-specific utility ranking, reassignment and finite bounded facts.");
         }
+        sealed class EscortAndPredatorFacts : IBotModeFacts
+        {
+            public bool escort, predatorObserved, unarmed, disaster, terrain;
+            public bool SupportsQuery(string name)=>true;
+            public bool SupportsCondition(string name)=>true;
+            public bool SupportsInteraction(string name)=>name=="collect-pickup";
+            public bool Test(string name,BotDirectorActor actor,BotDirectorTarget target)=>name=="threat-near"&&predatorObserved;
+            public void Query(string name,BotDirectorActor actor,List<BotDirectorTarget> results)
+            {
+                if (name=="hazard-refuge"&&disaster) results.Add(new BotDirectorTarget{id="refuge",position=Vector3.left*3});
+                if (name=="high-ground"&&terrain) results.Add(new BotDirectorTarget{id="ridge",position=Vector3.forward*8});
+                if (name=="unarmed-escape-routes"&&unarmed&&predatorObserved) results.Add(new BotDirectorTarget{id="retreat",position=Vector3.left*5});
+                if (name=="hostiles"&&!unarmed) results.Add(new BotDirectorTarget{id="spar-partner",position=Vector3.right*5});
+                if (name!="escort-threats"||!escort) return;
+                var carrier = Vector3.right*7.9f;
+                foreach (var (id, distance, priority) in new[]{("rival",12f,.35f),("distractor",2.5f,.52f),("far-decoy",-6f,.9f)})
+                {
+                    var threat = Vector3.right*distance;
+                    float urgency = ModeBotTactics.EscortThreatUrgency(actor.position,carrier,.2f,threat);
+                    if (urgency>=0) results.Add(new BotDirectorTarget{id=id,position=threat,utility=priority+urgency*2});
+                }
+            }
+        }
+
+        static void EscortAndPredator()
+        {
+            var facts = new EscortAndPredatorFacts{escort=true};
+            var actors = Actors(1);
+            var ctf = new BotObjectiveDirector(BotModeDefinition.FromJson(Resources.Load<TextAsset>("BotModes/CaptureFlag").text),facts);
+            ctf.Tick(0,actors);
+            Check(ctf.TryGet("bot-0",out var goal,out _)&&goal.id=="protect-carrier/rival","Escort chose the easier distractor over the visible carrier threat");
+            Check(ModeBotTactics.EscortThreatUrgency(Vector3.zero,Vector3.right*9,.1f,Vector3.right*9)<0,"Escort overcommitted to a carrier outside protection range");
+            Check(ModeBotTactics.EscortThreatUrgency(Vector3.zero,Vector3.right*7,.1f,Vector3.right*12)>
+                ModeBotTactics.EscortThreatUrgency(Vector3.zero,Vector3.right*7,1,Vector3.right*12),"Carrier injury did not raise threat urgency");
+
+            facts.escort=false;facts.unarmed=true;
+            var demo = new BotObjectiveDirector(BotModeDefinition.FromJson(Resources.Load<TextAsset>("BotModes/Demo").text),facts);
+            demo.Tick(0,actors);Check(!demo.TryGet("bot-0",out _,out _),"Unarmed Demo fled without a perceived predator");
+            facts.predatorObserved=true;demo.Tick(1,actors);
+            Check(demo.TryGet("bot-0",out goal,out _)&&goal.id=="evade-predator/retreat","Unarmed Demo ignored the observed predator escape opportunity");
+            facts.disaster=true;demo.Tick(2,actors);
+            Check(demo.TryGet("bot-0",out goal,out var refugePolicy)&&goal.id=="survive/refuge"&&refugePolicy.hazardRefuge,
+                "A predator distracted the bot from immediate disaster refuge or the movement policy omitted the refuge role");
+            facts.unarmed=facts.disaster=false;demo.Tick(3,actors);
+            Check(demo.TryGet("bot-0",out goal,out _)&&goal.id=="spar/spar-partner","Armed Demo lost its permitted spar assignment");
+            facts.terrain=facts.unarmed=true;
+            facts.predatorObserved=false;
+            var survival=new BotObjectiveDirector(BotModeDefinition.FromJson(Resources.Load<TextAsset>("BotModes/Survival").text),facts);
+            survival.Tick(0,actors);
+            Check(survival.TryGet("bot-0",out goal,out _)&&goal.id=="high-ground/ridge","The unseen predator interrupted ordinary Survival travel");
+            facts.predatorObserved=true;
+            survival.Tick(1,actors);
+            Check(survival.TryGet("bot-0",out goal,out _)&&goal.id=="evade-predator/retreat"&&goal.kind==BotObjectiveKind.Travel,
+                "Unarmed Survival did not leave its normal goal to avoid an observed predator");
+            facts.disaster=true;
+            survival.Tick(2,actors);
+            Check(survival.TryGet("bot-0",out goal,out _)&&goal.id=="survive/refuge","Predator escape displaced immediate disaster refuge");
+            lines.Add("PASS protected flag carrier and bounded predator avoidance during ordinary terrain and disaster objectives.");
+        }
+
+        sealed class VipScoutFacts : IBotModeFacts
+        {
+            public bool observed, remembered;
+            public bool SupportsQuery(string name)=>true;
+            public bool SupportsCondition(string name)=>true;
+            public bool SupportsInteraction(string name)=>false;
+            public bool Test(string name,BotDirectorActor actor,BotDirectorTarget target)=>name=="is-vip"&&actor.id=="bot-0";
+            public void Query(string name,BotDirectorActor actor,List<BotDirectorTarget> results)
+            {
+                if (name=="friendly-vip") results.Add(new BotDirectorTarget{id="bot-0",position=Vector3.zero});
+                if (name=="patrol") results.Add(new BotDirectorTarget{id="nearby",position=Vector3.left});
+                if (name=="opposing-vip"&&observed) results.Add(new BotDirectorTarget{id="contact",position=Vector3.right*4});
+                if (name=="remembered-vip" && remembered && !observed)
+                    results.Add(new BotDirectorTarget{id="last-sighting",position=Vector3.right*4});
+                if (name!="vip-search"||observed) return;
+                results.Add(new BotDirectorTarget{id="left-approach",position=new Vector3(12,0,-3)});
+                results.Add(new BotDirectorTarget{id="right-approach",position=new Vector3(12,0,3)});
+            }
+        }
+
+        static void VipScouting()
+        {
+            var facts=new VipScoutFacts();
+            var actors=Actors(5);
+            var definition=BotModeDefinition.FromJson(Resources.Load<TextAsset>("BotModes/Vip").text);
+            var director=new BotObjectiveDirector(definition,facts);
+            director.Tick(0,actors);
+            var goals=actors.Select(actor=>director.TryGet(actor.id,out var goal,out _) ? goal : default).ToArray();
+            Check(goals[0].id=="guard-vip-ground/nearby"&&goals.Count(goal=>goal.id=="escort-vip/bot-0")==2,
+                "VIP scouting displaced the VIP's guard or reserved escorts");
+            var scouts=goals.Where(goal=>goal.id!=null&&goal.id.StartsWith("scout-vip/",StringComparison.Ordinal)).ToArray();
+            Check(scouts.Length==2&&scouts.Select(goal=>goal.id).Distinct().Count()==2&&
+                scouts.All(goal=>goal.kind==BotObjectiveKind.Travel&&!goal.subject),
+                "Unobserved VIP scouts converged or received a hidden attack subject");
+            facts.observed=true;
+            director.Tick(1,actors);
+            Check(actors.Any(actor=>director.TryGet(actor.id,out var goal,out _)&&goal.id=="attack-vip/contact"&&goal.kind==BotObjectiveKind.Attack),
+                "Observed VIP attack did not replace scouting");
+            facts.observed=false;
+            facts.remembered=true;
+            director.Tick(2,actors);
+            Check(actors.Any(actor=>director.TryGet(actor.id,out var goal,out _)&&goal.id=="investigate-vip/last-sighting"&&
+                goal.kind==BotObjectiveKind.Travel&&!goal.subject&&goal.position==Vector3.right*4),
+                "Lost sight of the VIP without investigating its last observed location");
+            facts.remembered=false;
+            director.Tick(9,actors);
+            Check(actors.All(actor=>!director.TryGet(actor.id,out var goal,out _)||
+                !goal.id.StartsWith("investigate-vip/",StringComparison.Ordinal)),
+                "Scouts kept pursuing an expired sighting");
+            Check(ModeSearchGeometry.VipScoutUtility(Vector3.zero,Vector3.right*22,new Vector3(12,1,2),out _)&&
+                !ModeSearchGeometry.VipScoutUtility(Vector3.zero,Vector3.right*22,Vector3.left*10,out _)&&
+                !ModeSearchGeometry.VipScoutUtility(Vector3.zero,Vector3.right*22,new Vector3(12,-13,0),out _),
+                "VIP scouting accepted a backwards or excessive-drop route or rejected forward travel");
+            Check(ModeSearchGeometry.VipScoutUtility(new Vector3(19,0,0),Vector3.right*22,new Vector3(20,3,6),out var upper) &&
+                ModeSearchGeometry.VipScoutUtility(new Vector3(19,0,0),Vector3.right*22,new Vector3(20,0,6),out var level) && upper>level &&
+                !ModeSearchGeometry.VipScoutUtility(new Vector3(19,0,0),Vector3.right*22,new Vector3(6,0,0),out _),
+                "Scouts near the public approach can circle cover and prefer a raised lookout within the search area");
+            lines.Add("PASS VIP scouts split forward public paths without displacing escorts or revealing the hidden VIP.");
+        }
+
+        static void InfectionSearch()
+        {
+            var intermediate = new Vector3(4,4,0);
+            var overshoot = new Vector3(8,9,0);
+            var flank = new Vector3(-5,.25f,0);
+            var result = new List<Vector3>();
+            ModeSearchGeometry.Select(Vector3.zero,new[]{overshoot,intermediate,flank},false,result);
+            Check(result.Count==2&&result.Contains(intermediate)&&!result.Contains(overshoot)&&result.Contains(flank),
+                "Infected search omitted intermediate ascent or lateral escape from a blocked approach");
+            ModeSearchGeometry.Select(Vector3.zero,new[]{flank},false,result);
+            Check(result.Count==1&&result[0]==flank,"Infected search abandoned a same-level connector when no higher stage was visible");
+            lines.Add("PASS infected search favors intermediate ascent and offers a same-level alternative.");
+        }
         static void Contact()
         {
             var f=new Facts();var repel=Template("repel","close-threats",0,1,3.5f);repel.skill="Attack";repel.tier=2;repel.personal=true;
@@ -228,6 +361,22 @@ namespace DeadlyJenga.DevTools.Editor
             Check(ModeBotTactics.CombatUtility(5,true,.2f,false)>ModeBotTactics.CombatUtility(5,true,1,false),"Visible weakened opponent ignored");
             Check(ModeBotTactics.CombatUtility(5,true,1,true)>ModeBotTactics.CombatUtility(5,true,1,false),"Visible flag carrier ignored");
             Check(ModeBotTactics.CombatUtility(2,true,1,false)>ModeBotTactics.CombatUtility(18,true,1,false),"Nearby visible threat ranked below distant equivalent");
+            Check(ModeBotTactics.OpponentRoleBonus(true,false,true)>ModeBotTactics.OpponentRoleBonus(true,true,true),"Equivalent enemy NPC outranked a competing participant in PvP");
+            Check(ModeBotTactics.OpponentRoleBonus(false,true,true)>ModeBotTactics.OpponentRoleBonus(false,false,true),"Equivalent participant outranked a spawned threat outside PvP");
+            Check(ModeBotTactics.OpponentRoleBonus(true,false,false)==0,"Hidden participant acquired a visible-target preference");
+            Check(ModeBotTactics.CombatUtility(2,true,1,false)>ModeBotTactics.CombatUtility(18,true,1,false)+ModeBotTactics.OpponentRoleBonus(true,false,true),"Distant match participant eclipsed a much closer immediate threat");
+            Check(ModeBotTactics.PublicRelationship(GameModeKind.Infection,false,true,-1,-1,false,false)==BotRelationship.Friendly,
+                "Teamless co-survivors became opponents in Infection");
+            Check(ModeBotTactics.PublicRelationship(GameModeKind.KingOfHill,false,true,-1,-1,false,false)==BotRelationship.Hostile,
+                "Teamless King of the Hill contestants became allies");
+            Check(ModeBotTactics.PublicRelationship(GameModeKind.Demo,false,false,-1,-1,false,false)==BotRelationship.Neutral &&
+                ModeBotTactics.PublicRelationship(GameModeKind.Demo,false,false,-1,-2,false,true)==BotRelationship.Hostile,
+                "Unarmed Demo failed to distinguish a neutral survivor from a spawned enemy");
+            Check(ModeBotTactics.PublicRelationship(GameModeKind.MurderMystery,false,true,-1,-1,false,false)==BotRelationship.Unspecified,
+                "Public relationship query exposed a private Murder Mystery relation");
+            Check(ModeBotTactics.PublicRelationship(GameModeKind.TeamTickets,true,true,1,1,false,false)==BotRelationship.Friendly &&
+                ModeBotTactics.PublicRelationship(GameModeKind.TeamTickets,true,true,1,2,false,false)==BotRelationship.Hostile,
+                "Formal teams failed to distinguish allies from match opponents");
             lines.Add("PASS fixed punch reach, horizontal facing, shield approach and bounded observed-motion prediction.");
         }
         static void Tactics()

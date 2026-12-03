@@ -27,17 +27,17 @@ namespace DeadlyJenga.CastlePrototype
             try{list=JsonUtility.FromJson<ProfileList>(asset.text);}catch(ArgumentException){return;}
             var catalog = room.Catalog;
             var playable = from mode in catalog.modes
-                           where mode!=null&&mode.available&&(mode.id=="survival"||mode.id=="teamtickets")
+                           where mode!=null&&mode.available&&(mode.id=="survival"||mode.id=="teamtickets"||mode.id=="vip")
                            from map in catalog.maps
                            where map!=null&&map.SupportsMode(mode.id)&&
-                               (map.id=="mode-castle-catwalks"||map.id=="workshop-under-the-tree")&&
+                               (mode.id=="vip"?map.id=="mode-tickets":map.id=="mode-castle-catwalks"||map.id=="workshop-under-the-tree")&&
                                SceneUtility.GetBuildIndexByScenePath(map.scenePath)>=0
                            select new CuratedGameProfile
                            {
                                id="play:"+mode.id+"/"+map.id, modeId=mode.id, mapId=map.id,
                                enabled=true, evidence="Catalog-compatible Play pair",
-                               minimumPopulation=1, maximumPopulation=mode.id=="survival"?25:32,
-                               targetPopulation=mode.id=="survival"?25:32
+                               minimumPopulation=1, maximumPopulation=mode.id=="survival"?25:mode.id=="vip"?12:32,
+                               targetPopulation=mode.id=="survival"?25:mode.id=="vip"?12:32
                            };
             profiles=(list?.profiles??Array.Empty<CuratedGameProfile>()).Concat(playable).ToArray();
             // These trial profiles pin the first observed authored prefab structure in this room.

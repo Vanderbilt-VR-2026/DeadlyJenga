@@ -9,6 +9,7 @@ namespace DeadlyJenga.CandyAudio
         public static CandyAudioEngine Instance {get;private set;}
 #if UNITY_EDITOR
         public static event System.Action<CandySound,AudioClip> SoundPlayed;
+        public static event System.Action<int,CandySound,AudioClip> OneShotPlayed;
 #endif
         public static float WaveImmersion {get;set;}
         public CandyAudioBank bank;
@@ -33,11 +34,21 @@ namespace DeadlyJenga.CandyAudio
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics(){Instance=null;WaveImmersion=0;
 #if UNITY_EDITOR
-            SoundPlayed=null;
+            SoundPlayed=null; OneShotPlayed=null;
 #endif
         }
         public void Configure(CandyAudioBank value){bank=value;Rebuild();}
-        void Awake(){if(Instance&&Instance!=this){Destroy(gameObject);return;}Instance=this;}
+        void Awake()
+        {
+            if (Instance && Instance != this) { Destroy(gameObject); return; }
+            Instance = this;
+        }
+        void OnEnable()
+        {
+            if (Instance != this) return;
+            StartCoroutine(CandyWeaponSuite.WarmHurt("hurt-heavy"));
+            StartCoroutine(CandyWeaponSuite.WarmHurt("hurt-light"));
+        }
         void Rebuild()
         {
             foreach(var voice in voices)if(voice.source)Destroy(voice.source.gameObject);voices.Clear();cues.Clear();cooldowns.Clear();previousClip.Clear();
@@ -49,6 +60,11 @@ namespace DeadlyJenga.CandyAudio
             if(!bank)return;
             foreach(var cue in bank.cues??System.Array.Empty<CandyAudioCue>())if(cue!=null)cues[cue.sound]=cue;
             CandyAudioDefaults.AddMissing(cues);
+            WarmDeathCue(CandySound.NearbyDeath);
+            WarmDeathCue(CandySound.IslandDeath);
+            WarmDeathCue(CandySound.DrowningDeath);
+            WarmDeathCue(CandySound.PlayerKilled);
+            WarmDeathCue(CandySound.KillConfirm);
             for(int i=0;i<bank.oneShotVoices+bank.loopVoices;i++)
             {
                 var go=new GameObject("Pooled candy voice "+i);go.transform.SetParent(transform,false);
@@ -61,6 +77,13 @@ namespace DeadlyJenga.CandyAudio
             duckUntil=0;backgroundGain=1;
         }
         public bool TryGetCue(CandySound sound,out CandyAudioCue cue)=>cues.TryGetValue(sound,out cue);
+        void WarmDeathCue(CandySound sound)
+        {
+            if (!FindCue(sound, out var cue)) return;
+            foreach (var clip in cue.variants)
+                if (clip && clip.loadInBackground && clip.loadState == AudioDataLoadState.Unloaded)
+                    clip.LoadAudioData();
+        }
         bool FindCue(CandySound sound,out CandyAudioCue cue)=>cues.TryGetValue(sound,out cue)&&cue.enabled&&cue.variants!=null&&cue.variants.Length>0;
         AudioClip Pick(CandyAudioCue cue)
         {
@@ -74,8 +97,10 @@ namespace DeadlyJenga.CandyAudio
             if(!bank||!FindCue(sound,out var cue)){Culled++;return false;}
             return PlayCue(cue,position,intensity,owner,pitch,local);
         }
+        static readonly Unity.Profiling.ProfilerMarker FeedbackMarker = new("DJ.Feedback.PlayCue");
         public bool PlayCue(CandyAudioCue cue,Vector3 position,float intensity=1,int owner=0,float pitch=1,bool local=false)
         {
+            using var measurement = FeedbackMarker.Auto();
             if(cue!=null&&cues.TryGetValue(cue.sound,out var authored))cue=authored;
             if(!bank||cue==null||!cue.enabled||cue.variants==null||cue.variants.Length==0||!Audible(cue,position,local)){Culled++;return false;}
             long key=((long)owner<<32)^(uint)cue.sound;float now=Time.unscaledTime;
@@ -111,6 +136,7 @@ namespace DeadlyJenga.CandyAudio
             if(feedback&&local&&free.source.volume>0)MakeRoomForFeedback();
 #if UNITY_EDITOR
             SoundPlayed?.Invoke(cue.sound,free.source.clip);
+            OneShotPlayed?.Invoke(owner,cue.sound,free.source.clip);
 #endif
             Played++;
             return true;

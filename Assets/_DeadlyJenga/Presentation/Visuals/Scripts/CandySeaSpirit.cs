@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using DeadlyJenga.Core;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.SceneManagement;
 
 namespace DeadlyJenga.Presentation
 {
@@ -130,12 +131,63 @@ namespace DeadlyJenga.Presentation
             while (observerDepth > 0) RestoreObserverLevel();
         }
 
+        readonly List<GameObject> scanRoots = new List<GameObject>();
+        readonly List<GameObject> sceneRoots = new List<GameObject>();
+        readonly List<ISeaSpiritView> foundSpirits = new List<ISeaSpiritView>();
+        Scene persistentScene;
+        int nextRoot;
+
+        void CollectRoots(Scene scene)
+        {
+            if (!scene.IsValid() || !scene.isLoaded) return;
+            scene.GetRootGameObjects(sceneRoots);
+            scanRoots.AddRange(sceneRoots);
+        }
+
         void Discover()
         {
-            if(Time.unscaledTime<scanAt)return;scanAt=Time.unscaledTime+1;
-            foreach(var c in FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None))
-                if(c is ISeaSpiritView candidate&&candidate.Active&&!views.ContainsKey(c))
-                {var go=new GameObject("Visual - shared ocean spirit");go.transform.SetParent(transform,false);var child=go.AddComponent<CandySeaSpirit>();child.bound=true;child.view=candidate;views[c]=child;}
+            if (nextRoot == 0)
+            {
+                if (Time.unscaledTime < scanAt) return;
+                scanAt = Time.unscaledTime + 1;
+                if (!persistentScene.IsValid())
+                {
+                    // SceneManager omits persistent roots from its public list of loaded scenes.
+                    var probe = new GameObject("Locate persistent sea spirit views");
+                    DontDestroyOnLoad(probe);
+                    persistentScene = probe.scene;
+                    Destroy(probe);
+                }
+                for (int i = 0; i < SceneManager.sceneCount; i++) CollectRoots(SceneManager.GetSceneAt(i));
+                CollectRoots(persistentScene);
+            }
+
+            double deadline = Time.realtimeSinceStartupAsDouble + .0005;
+            while (nextRoot < scanRoots.Count)
+            {
+                var root = scanRoots[nextRoot++];
+                if (root && root.activeInHierarchy)
+                {
+                    root.GetComponentsInChildren(false, foundSpirits);
+                    foreach (var candidate in foundSpirits)
+                    {
+                        if (candidate is not MonoBehaviour source || !source || !source.gameObject.activeInHierarchy ||
+                            (source.hideFlags & HideFlags.DontSave) != 0 || (source.gameObject.hideFlags & HideFlags.DontSave) != 0 ||
+                            !candidate.Active || views.ContainsKey(source)) continue;
+                        var go = new GameObject("Visual - shared ocean spirit");
+                        go.transform.SetParent(transform, false);
+                        var child = go.AddComponent<CandySeaSpirit>();
+                        child.bound = true;
+                        child.view = candidate;
+                        views.Add(source, child);
+                    }
+                }
+                if (nextRoot < scanRoots.Count && Time.realtimeSinceStartupAsDouble >= deadline) return;
+            }
+            nextRoot = 0;
+            scanRoots.Clear();
+            sceneRoots.Clear();
+            foundSpirits.Clear();
             expired.Clear();foreach(var pair in views)if(!pair.Key||pair.Value.view==null||!pair.Value.view.Active)expired.Add(pair.Key);
             foreach(var key in expired){if(views[key])Destroy(views[key].gameObject);views.Remove(key);}
         }

@@ -54,9 +54,17 @@ namespace DeadlyJenga.CastlePrototype.Editor
         public static void RunBatch() => BuildAndExit(false);
         public static void RunScriptsOnlyBatch() => BuildAndExit(true);
 
-        static void BuildAndExit(bool scriptsOnly)
+        // Keep the NPC candidate separate from previously retained player builds.
+        public static void RunNpcPlayersBatch()
         {
-            var output = Path.GetFullPath("Builds/IntegrationSweep");
+            string id = SessionState.GetString("DJWarm.id", "");
+            if (!Guid.TryParseExact(id, "N", out _)) id = Guid.NewGuid().ToString("N");
+            BuildAndExit(false, Path.Combine("Builds", "NpcPeerChecks", id));
+        }
+
+        static void BuildAndExit(bool scriptsOnly, string npcOutput = null)
+        {
+            var output = Path.GetFullPath(npcOutput ?? "Builds/IntegrationSweep");
             var player = Path.Combine(output, "DeadlyJenga.exe");
             var receipt = new Receipt
             {
@@ -95,8 +103,24 @@ namespace DeadlyJenga.CastlePrototype.Editor
             finally
             {
                 Directory.CreateDirectory("Logs/Validation");
-                File.WriteAllText("Logs/Validation/CrossProcessPeerBuild.json", JsonUtility.ToJson(receipt, true));
-                EditorApplication.Exit(exitCode);
+                var json = JsonUtility.ToJson(receipt, true);
+                if (npcOutput == null)
+                {
+                    File.WriteAllText("Logs/Validation/CrossProcessPeerBuild.json", json);
+                    EditorApplication.Exit(exitCode);
+                }
+                else
+                {
+                    Directory.CreateDirectory(output);
+                    File.WriteAllText(Path.Combine(output, "build-receipt.json"), json);
+                    Debug.Log("NPC peer player build receipt " + Path.Combine(output, "build-receipt.json"));
+                    if (string.IsNullOrEmpty(SessionState.GetString("DJWarm.id", ""))) EditorApplication.Exit(exitCode);
+                    else
+                    {
+                        Directory.CreateDirectory("Logs/Warm");
+                        File.WriteAllText("Logs/Warm/exit.txt", exitCode.ToString());
+                    }
+                }
             }
         }
     }

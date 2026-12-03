@@ -90,6 +90,7 @@ namespace DeadlyJenga.CastlePrototype
             AddMode(list,"blockcontrol","Color Control","Claim blocks for your team and hold territory to earn points.");
             AddMode(list,"ctf","Capture the Flag","Steal an enemy flag and bring it home while defending yours.");
             AddMode(list,"infection","Infection","Survive the infected; eliminated survivors join the hunt.");
+            AddMode(list,"vip","VIP","Protect your VIP and eliminate the opposing VIP.");
             AddMode(list,"teamtickets","Last Team Standing","Spend team respawns wisely. Be the last team left.");
             AddMode(list,"mystery","Murder Mystery","Find the hidden murderer, protect survivors and trust the sheriff.");
             AddMode(list,"ninja","Shadow Lantern","Grab the spirit lantern and keep moving. Hits knock it loose. The gong doubles carrier points.");

@@ -24,7 +24,8 @@ namespace DeadlyJenga.Modes
             public BotDirectorTarget target;
             public BotObjectiveTemplate template;
             public BotObjectiveKind kind;
-            public string key, group;
+            public string key;
+            public (int team, string key, string personalActor) group;
             public float score;
             public int desired;
             public Candidate Snapshot() => (Candidate)MemberwiseClone();
@@ -43,17 +44,19 @@ namespace DeadlyJenga.Modes
         readonly BotModeDefinition definition;
         readonly IBotModeFacts facts;
         readonly Dictionary<string, Assignment> assignments = new Dictionary<string, Assignment>(StringComparer.Ordinal);
-        readonly Dictionary<string, Failure> failures = new Dictionary<string, Failure>(StringComparer.Ordinal);
+        readonly Dictionary<(string actor, string objective), Failure> failures = new Dictionary<(string, string), Failure>();
         readonly Dictionary<string, Candidate> chosen = new Dictionary<string, Candidate>(StringComparer.Ordinal);
-        readonly Dictionary<string, int> counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        readonly Dictionary<(int team, string objective, string personalActor), int> counts = new Dictionary<(int, string, string), int>();
         readonly Dictionary<int, int> populations = new Dictionary<int, int>();
-        readonly HashSet<string> actors = new HashSet<string>(StringComparer.Ordinal);
+        readonly Dictionary<string, BotDirectorActor> actors = new Dictionary<string, BotDirectorActor>(StringComparer.Ordinal);
+        readonly Dictionary<(string template, string target), string> objectiveKeys = new Dictionary<(string, string), string>();
         readonly List<Candidate> candidates = new List<Candidate>();
         readonly List<Candidate> candidatePool = new List<Candidate>();
         readonly Dictionary<BotObjectiveTemplate, BotObjectiveKind> skills = new Dictionary<BotObjectiveTemplate, BotObjectiveKind>();
         readonly HashSet<string> targetIds = new HashSet<string>(StringComparer.Ordinal);
         readonly List<BotDirectorTarget> targets = new List<BotDirectorTarget>(32);
         readonly List<string> remove = new List<string>();
+        readonly List<(string actor, string objective)> removeFailures = new List<(string, string)>();
         readonly Queue<BotAssignmentEvent> history = new Queue<BotAssignmentEvent>();
         static long sequence;
         float now;
@@ -78,7 +81,7 @@ namespace DeadlyJenga.Modes
         {
             now = time;
             foreach (var a in assignments.Values) Record(a, BotAssignmentOutcome.Cancelled, reason);
-            assignments.Clear(); failures.Clear(); candidates.Clear(); chosen.Clear(); counts.Clear();
+            assignments.Clear(); failures.Clear(); candidates.Clear(); chosen.Clear(); counts.Clear(); objectiveKeys.Clear();
             // Tokens deliberately do not reset; stale feedback cannot match a new round.
         }
 
@@ -91,16 +94,14 @@ namespace DeadlyJenga.Modes
             now = time; actors.Clear(); populations.Clear();
             foreach (var actor in members)
             {
-                if (string.IsNullOrEmpty(actor.id) || !BotModeValidation.Finite(actor.position) || !actors.Add(actor.id)) throw new ArgumentException("Invalid or duplicate bot actor.");
+                if (string.IsNullOrEmpty(actor.id) || !BotModeValidation.Finite(actor.position) || !actors.TryAdd(actor.id, actor)) throw new ArgumentException("Invalid or duplicate bot actor.");
                 populations.TryGetValue(actor.team, out int n); populations[actor.team] = n + 1;
             }
             remove.Clear();
             foreach (var pair in assignments)
             {
                 var a = pair.Value;
-                if (!actors.Contains(pair.Key)) { Record(a, BotAssignmentOutcome.Cancelled, "Actor unavailable"); remove.Add(pair.Key); continue; }
-                BotDirectorActor current = default;
-                foreach (var actor in members) if (actor.id == pair.Key) { current = actor; break; }
+                if (!actors.TryGetValue(pair.Key, out var current)) { Record(a, BotAssignmentOutcome.Cancelled, "Actor unavailable"); remove.Add(pair.Key); continue; }
                 if (current.team != a.candidate.actor.team) { Record(a, BotAssignmentOutcome.Cancelled, "Team changed"); remove.Add(pair.Key); continue; }
                 if (!string.IsNullOrEmpty(a.candidate.template.completeWhen) && facts.Test(a.candidate.template.completeWhen, current, a.initialTarget))
                 { Record(a, BotAssignmentOutcome.Succeeded, "Mode completion condition"); remove.Add(pair.Key); continue; }
@@ -109,29 +110,32 @@ namespace DeadlyJenga.Modes
             }
             foreach (var id in remove) assignments.Remove(id);
             PruneFailures(); candidates.Clear();
+            if (objectiveKeys.Count > 4096) objectiveKeys.Clear();
             foreach (var actor in members)
             {
                 int emitted = 0;
+                assignments.TryGetValue(actor.id, out var previous);
                 foreach (var template in definition.objectives)
                 {
                     targets.Clear(); facts.Query(template.query, actor, targets);
                     if (targets.Count > 32) throw new InvalidOperationException(template.query + " exceeded 32 targets; bound and rank the query.");
+                    int desired = Mathf.Clamp(Mathf.CeilToInt(populations[actor.team]*template.fraction),template.minimum,template.maximum);
                     targetIds.Clear();
                     foreach (var target in targets)
                     {
                         if (string.IsNullOrEmpty(target.id) || !BotModeValidation.Finite(target.position) || !BotModeValidation.Finite(target.value) || !BotModeValidation.Finite(target.utility) || Mathf.Abs(target.utility)>10 || !BotModeValidation.Finite(target.radius) || target.radius < 0 || !targetIds.Add(target.id)) throw new InvalidOperationException(template.query + " returned invalid or duplicate targets.");
                         if (!Eligible(template, actor, target)) continue;
-                        string key = template.id + "/" + target.id;
-                        string failureKey = actor.id + "/" + key;
-                        if (failures.TryGetValue(failureKey, out var failure) && now < failure.until) continue;
+                        var identity = (template.id, target.id);
+                        if (!objectiveKeys.TryGetValue(identity, out string key)) objectiveKeys.Add(identity, key = template.id + "/" + target.id);
+                        if (failures.TryGetValue((actor.id, key), out var failure) && now < failure.until) continue;
                         float score = template.utility + target.utility - Mathf.Min(3, Vector3.Distance(actor.position, target.position) * .015f);
-                        if (assignments.TryGetValue(actor.id, out var previous) && previous.candidate.key == key)
+                        if (previous != null && previous.candidate.key == key)
                             score += now - previous.started < template.commitment ? .6f : .15f;
-                        string group = actor.team + "/" + key + (template.personal ? "/" + actor.id : "");
+                        var group = (actor.team, key, template.personal ? actor.id : null);
                         if(candidates.Count==candidatePool.Count)candidatePool.Add(new Candidate());
                         var candidate=candidatePool[candidates.Count];
                         candidate.actor=actor;candidate.target=target;candidate.template=template;candidate.kind=skills[template];candidate.key=key;candidate.group=group;candidate.score=score;
-                        candidate.desired=Mathf.Clamp(Mathf.CeilToInt(populations[actor.team]*template.fraction),template.minimum,template.maximum);
+                        candidate.desired=desired;
                         candidates.Add(candidate);
                         if (++emitted >= 128) throw new InvalidOperationException("More than 127 eligible candidates for " + actor.id + "; narrow the definition.");
                     }
@@ -145,16 +149,23 @@ namespace DeadlyJenga.Modes
             });
             chosen.Clear(); counts.Clear();
             // Mandatory personal tasks and emergencies outrank lower-tier staffing needs.
-            for (int tier = 3; tier >= 0; tier--)
+            int start = 0;
+            while (start < candidates.Count && chosen.Count < members.Count)
+            {
+                int end = start + 1;
+                while (end < candidates.Count && candidates[end].template.tier == candidates[start].template.tier) end++;
                 for (int pass = 0; pass < 3; pass++)
-                    foreach (var c in candidates)
+                    for (int index = start; index < end && chosen.Count < members.Count; index++)
                     {
-                        if (c.template.tier != tier || chosen.ContainsKey(c.actor.id)) continue;
+                        var c = candidates[index];
+                        if (chosen.ContainsKey(c.actor.id)) continue;
                         counts.TryGetValue(c.group, out int used);
                         int limit = pass == 0 ? c.template.minimum : pass == 1 ? c.desired : c.template.maximum;
                         if (used >= limit) continue;
                         chosen.Add(c.actor.id, c); counts[c.group] = used + 1;
                     }
+                start = end;
+            }
             remove.Clear();
             foreach (var pair in assignments)
                 if (!chosen.TryGetValue(pair.Key, out var selected) || selected.key != pair.Value.candidate.key)
@@ -196,7 +207,8 @@ namespace DeadlyJenga.Modes
             var c = a.candidate;
             objective = new BotObjective { id = c.key, kind = c.kind, position = c.target.position,
                 subject = c.target.subject, radius = c.target.radius > 0 ? c.target.radius : c.template.radius, priority = c.template.utility + c.template.tier * 10, expiresAt = now + 2 };
-            policy = new BotExecutionPolicy { assignment = a.token, interaction = c.template.interaction };
+            policy = new BotExecutionPolicy { assignment = a.token, interaction = c.template.interaction,
+                hazardRefuge = c.template.query == "hazard-refuge" };
             return true;
         }
 
@@ -225,15 +237,15 @@ namespace DeadlyJenga.Modes
         }
         void Fail(Assignment a, string reason)
         {
-            string key = a.candidate.actor.id + "/" + a.candidate.key;
+            var key = (a.candidate.actor.id, a.candidate.key);
             failures.TryGetValue(key, out var f); f.count = Mathf.Min(4, f.count + 1); f.touched = now;
             f.until = now + Mathf.Min(120, a.candidate.template.retry * f.count); failures[key] = f;
             Record(a, BotAssignmentOutcome.Failed, reason);
         }
         void PruneFailures()
         {
-            remove.Clear(); foreach (var pair in failures) if (now - pair.Value.touched > 180) remove.Add(pair.Key);
-            foreach (var key in remove) failures.Remove(key);
+            removeFailures.Clear(); foreach (var pair in failures) if (now - pair.Value.touched > 180) removeFailures.Add(pair.Key);
+            foreach (var key in removeFailures) failures.Remove(key);
             if (failures.Count > 4096) failures.Clear();
         }
         void Record(Assignment a, BotAssignmentOutcome outcome, string reason)

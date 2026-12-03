@@ -1,3 +1,4 @@
+using Unity.Profiling;
 using System.Collections.Generic;
 using DeadlyJenga.Core;
 using UnityEngine;
@@ -74,12 +75,34 @@ namespace DeadlyJenga.Presentation
             }
         }
         void RestoreHandTints(){foreach(var pair in handOriginals)if(pair.Key)pair.Key.SetPropertyBlock(pair.Value);handOriginals.Clear();}
+        static void ReadSink(IMatchRuntime runtime, GameObject actor, out bool sinking, out float progress)
+        {
+            if (runtime is IActorSinkState state)
+            {
+                state.GetSinkState(actor, out sinking, out progress);
+                return;
+            }
+            var rules = runtime.RulesFor(actor);
+            sinking = rules.sinking;
+            progress = rules.sinkProgress;
+        }
+
         void Health(IMatchRuntime runtime,MatchFrame f)
         {
             using var measurement=HealthMarker.Auto();
             staleLooks.Clear();foreach(var pair in looks)if(runtime.FindActor(pair.Key)?.Visual==null)staleLooks.Add(pair.Key);foreach(var id in staleLooks){ReleaseLooks(looks[id]);looks.Remove(id);displayedHealth.Remove(id);}
-            bool sinking=false;foreach(var p in f.players){var a=runtime.FindActor(p.id);if(a!=null&&runtime.RulesFor(a.gameObject).sinking){sinking=true;break;}}
-            if(!f.rules.healthEnabled&&!sinking){RestoreLooks();return;}
+            if (!f.rules.healthEnabled)
+            {
+                bool sinking = false;
+                foreach (var player in f.players)
+                {
+                    var actor = runtime.FindActor(player.id);
+                    if (actor == null) continue;
+                    ReadSink(runtime, actor.gameObject, out sinking, out _);
+                    if (sinking) break;
+                }
+                if (!sinking) { RestoreLooks(); return; }
+            }
             if(!healthShader)return;
             foreach(var p in f.players)
             {
@@ -103,7 +126,8 @@ namespace DeadlyJenga.Presentation
                 float shown=displayedHealth.TryGetValue(p.id,out var previous)?Mathf.Lerp(previous,target,1-Mathf.Exp(-24*Time.unscaledDeltaTime)):target;
                 if(Mathf.Abs(shown-target)<.001f)shown=target;displayedHealth[p.id]=shown;
                 float bottom=actor.transform.position.y,top=Mathf.Max(bottom+.1f,actor.ViewPose.position.y);
-                float recovering=target>previous+.0001f?1:0,sink=runtime.RulesFor(actor.gameObject).sinkProgress;
+                float recovering=target>previous+.0001f?1:0;
+                ReadSink(runtime, actor.gameObject, out _, out float sink);
                 foreach(var look in list)if(look.renderer)
                 {
                     UpdateHealthProperties(look.renderer, -1, shown, recovering, sink, bottom, top);
@@ -249,8 +273,10 @@ namespace DeadlyJenga.Presentation
             var local=Services.Session?.Player;
             if(actor.IsLocal&&NetworkActors.Alive(local)&&who==local.gameObject&&local.gameObject.GetComponent<IDamageable>()?.Health<=0&&MatchRuntime.Current?.Frame?.phase==RoundPhase.Playing)CandyDeathOverlay.ShowLocalDeath(actor.Color);
         }
+        static readonly ProfilerMarker deathVisualsMarker=new ProfilerMarker("DJ.Death.Visuals");
         void Deaths(IMatchRuntime runtime,MatchFrame frame)
         {
+            using var measurement=deathVisualsMarker.Auto();
             if(!ReferenceEquals(Services.Session,GetComponent<ISessionInfo>())||!ReferenceEquals(runtime,MatchRuntime.Current))return;
             foreach(var p in frame.players)
             {
@@ -373,10 +399,22 @@ namespace DeadlyJenga.Presentation
         void Awake(){counted=countedRagdoll=true;alive++;ragdolling++;lastSpawnFrame=Time.frameCount;}
         void EndRagdollCount(){if(countedRagdoll){countedRagdoll=false;ragdolling--;}}
         public static void Spawn(Transform visual,Color color)=>Spawn(visual,color,float.NaN);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        public static bool SuppressForProfiling {get;set;}
+        public static int ProfileSpawnCount {get;private set;}
+#endif
+        static readonly ProfilerMarker meltSpawnMarker=new ProfilerMarker("DJ.Death.MeltSpawn");
         public static void Spawn(Transform visual,Color color,float floor)
         {
+            using var measurement=meltSpawnMarker.Auto();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if(SuppressForProfiling)return;
+#endif
             if(!visual)return;
             var shader=Resources.Load<Shader>("CandyScenery/CandyDeathMelt");if(!shader)return;
+            #if UNITY_EDITOR || DEVELOPMENT_BUILD
+            ProfileSpawnCount++;
+#endif
             var root=new GameObject("Visual - melting candy ghost");var driver=root.AddComponent<CandyMelt>();driver.born=Time.unscaledTime;
             var snapshots=new List<(Renderer renderer,Mesh mesh)>();Bounds bounds=default;bool found=false;
             foreach(var renderer in visual.GetComponentsInChildren<Renderer>(true))

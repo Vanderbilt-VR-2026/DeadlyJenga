@@ -25,11 +25,18 @@ namespace DeadlyJenga.CastleBots
             if(Time.time<nextObjective)return;
             nextObjective=Time.time+.4f+Mathf.Repeat(Seed,.3f);
             objectives.Clear();BotObjectives.Current.Collect(gameObject,objectives);
+            bool preserveRequestedTravel = HasRequestedTravel && MatchRuntime.Current?.Rules.mode == GameModeKind.Demo;
+            var assignmentProvider = BotObjectives.Current as IBotObjectiveExecution;
             float best=float.NegativeInfinity;BotObjective choice=default;bool found=false;
             foreach(var candidate in objectives)
             {
                 var item=candidate;
                 if(item.expiresAt>0&&item.expiresAt<Time.time)continue;
+                // Demo interactions are optional during an explicit journey.
+                // Evade, guard and attack still interrupt when the mode calls for them.
+                if (preserveRequestedTravel && item.kind == BotObjectiveKind.Travel && assignmentProvider != null &&
+                    assignmentProvider.TryGetPolicy(gameObject, item.id, out var interaction) &&
+                    !string.IsNullOrEmpty(interaction.interaction)) continue;
                 if(item.kind==BotObjectiveKind.Evade)
                 {
                     var away=Vector3.ProjectOnPlane(transform.position-item.position,Vector3.up).normalized;
@@ -52,8 +59,9 @@ namespace DeadlyJenga.CastleBots
                 if(score>best){best=score;choice=item;found=true;}
             }
             if(!found){ClearObjective();return;}
-            choice=CastleBotPopulation.ApplyAssignedPosition(choice,Population.AssignedPosition(choice,this));
             if(!BindExecution(choice,out bool newExecution)){ClearObjective();return;}
+            if(!executionPolicy.hazardRefuge)
+                choice=CastleBotPopulation.ApplyAssignedPosition(choice,Population.AssignedPosition(choice,this));
             bool newAction=!hasObjective||choice.id!=selectedObjective.id||newExecution;
             bool changed=newAction||!recovering&&Vector3.Distance(choice.position,tripDestination)>.75f;
             selectedObjective=choice;hasObjective=found;
@@ -62,7 +70,11 @@ namespace DeadlyJenga.CastleBots
                 objectiveReached=false;
                 if(newAction){recovering=false;recoveryStops.Clear();progressHeight=transform.position.y;objectiveProgressAt=Time.time;}
                 objectiveCommit=Time.time+Mathf.Lerp(1.5f,4,Personality.journeyDrive);
-                if(newAction)SetJourneyDestination(choice.position,Mathf.Max(5,Personality.travelSeconds));
+                if (newAction)
+                {
+                    resumeRequestedTravel = HasRequestedTravel;
+                    SetDirectedRoute(choice.position, Mathf.Max(5, Personality.travelSeconds));
+                }
                 else {tripDestination=choice.position;tripUntil=Time.time+Mathf.Max(5,Personality.travelSeconds);if(!hasGoal)nextPlan=0;}
                 Activity=choice.kind+" · "+choice.id;
             }
@@ -90,7 +102,7 @@ namespace DeadlyJenga.CastleBots
             ReleaseExecution("Objective cleared");
             if(!hasObjective)return;
             bool finishStep=Motor&&Motor.Alive&&hasGoal&&goal.surface&&goal.surface.gameObject.activeInHierarchy&&(Motor.Climbing||Motor.Vaulting||!Motor.Grounded);
-            hasObjective=false;recovering=false;transitReturns.Clear();planner=null;journey.Clear();
+            hasObjective=false;recovering=false;transitReturns.Clear();StopJourneySearch();journey.Clear();
             // Revoke strategic work now; keep a valid physical step until safe footing.
             if(!finishStep)hasGoal=false;
             tripUntil=0;waitUntil=0;nextPlan=0;

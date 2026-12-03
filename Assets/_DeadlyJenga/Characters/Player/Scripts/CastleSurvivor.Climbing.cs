@@ -202,7 +202,7 @@ namespace DeadlyJenga.CastlePrototype
             climbElapsed += dt;
             ClearSprint();
             Vector3 beforeMove = transform.position;
-            Capsule.Move(correction);
+            MoveCapsule(correction);
             if (!Climbing) return false;
             Vector3 stepVelocity = (transform.position - beforeMove) / dt;
             float sampleWeight = vrReleaseSmoothing > 0f ? 1f - Mathf.Exp(-dt / vrReleaseSmoothing) : 1f;
@@ -326,7 +326,7 @@ namespace DeadlyJenga.CastlePrototype
             slopeVelocity+=Vector3.ProjectOnPlane(velocityChange,Vector3.up);verticalSpeed+=velocityChange.y;
             climbStun=.4f;climbCooldown=Mathf.Max(climbCooldown,.85f);climbMustRelease=true;Grounded=false;support=null;jumped=true;lastGrounded=-100;
         }
-        bool UpdateClimb(Vector2 input,bool held,float dt,bool jumpPressed=false)
+        bool UpdateClimb(Vector2 input,bool held,float dt,bool jumpPressed,bool climbToggle)
         {
             if(PowerupUnlimitedStamina)GripRemaining=1;
             climbCooldown=Mathf.Max(0,climbCooldown-dt);climbStun=Mathf.Max(0,climbStun-dt);
@@ -335,7 +335,6 @@ namespace DeadlyJenga.CastlePrototype
             {
                 // Rest on secure ground only. Dropping/regrabbing or changing blocks never refills grip.
                 RecoverGrip(dt);
-                bool climbToggle=PlayerPrefs.GetInt("SurvivorVR.ClimbToggle",0)!=0;
                 bool climbIntent=climbToggle?(jumpPressed||held||climbHold>=.15f):(held&&climbHold>=.18f);
                 if(!climbingEnabled||(modeRules!=null&&!modeRules.canClimb)||!climbIntent||climbMustRelease||climbCooldown>0||climbStun>0||Vaulting||GripRemaining<.12f)return false;
                 var facing=Vector3.ProjectOnPlane(viewCamera.transform.forward,Vector3.up).normalized;
@@ -345,7 +344,7 @@ namespace DeadlyJenga.CastlePrototype
                 Climbing=true;if(climbToggle)toggleClimbActive=true;Grounded=false;support=null;verticalSpeed=0;slopeVelocity=Vector3.zero;vrClimbVelocity=Vector3.zero;climbElapsed=climbGait=climbFaceMissing=0;climbMovingHand=-1;
                 PlantClimbHand(0);PlantClimbHand(1);climbHandFrom[0]=climbHandLocal[0];climbHandFrom[1]=climbHandLocal[1];climbHandReach[0]=climbHandReach[1]=1;ActionStatus="Scramble";
             }
-            bool isToggle=PlayerPrefs.GetInt("SurvivorVR.ClimbToggle",0)!=0&&toggleClimbActive;
+            bool isToggle=climbToggle&&toggleClimbActive;
             if(isToggle)
             {
                 if(jumpPressed&&climbElapsed>.15f){ReleaseClimb("Jumped to drop",false);return false;}
@@ -357,7 +356,7 @@ namespace DeadlyJenga.CastlePrototype
             Vector3 carried=climbBlock.Anchor.TransformPoint(climbLocalFeet);
             Vector3 carry=carried-climbWorldFeet;
             if(carry.magnitude>climbBreakSpeed*dt+.06f){ReleaseClimb("Block moved abruptly — grip broken",true);return false;}
-            Capsule.Move(carry);
+            MoveCapsule(carry);
             if(!Climbing)return false;
             var up=Vector3.ProjectOnPlane(Vector3.up,climbNormal).normalized;
             var right=Vector3.Cross(climbNormal,up).normalized;
@@ -403,7 +402,7 @@ namespace DeadlyJenga.CastlePrototype
             climbNormal=face.normal;
             float gap=Vector3.Dot(Feet+Vector3.up*(StandingHeight*.65f)-face.point,climbNormal);
             Vector3 adhesion=-climbNormal*Mathf.Clamp((gap-(Capsule.radius+.035f*playerScale))*12,-.6f,1.2f);
-            var before=Feet;Capsule.Move((along+adhesion)*dt);
+            var before=Feet;MoveCapsule((along+adhesion)*dt);
             if(!Climbing)return false; // Another moving block can break grip during the sweep.
             climbGait+=(Feet-before).magnitude/Mathf.Max(.1f,StandingHeight*.45f);
             int moving=(Mathf.FloorToInt(climbGait)%2);

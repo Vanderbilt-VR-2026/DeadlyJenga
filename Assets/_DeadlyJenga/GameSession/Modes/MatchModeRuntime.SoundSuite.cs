@@ -7,6 +7,9 @@ namespace DeadlyJenga.Modes
     public sealed partial class MatchModeRuntime
     {
         public event Action<string, MatchSoundCue, Vector3> RemoteMatchSound;
+#if UNITY_EDITOR
+        public event Action<IModeActor, IModeActor> ConfirmedCombatDamage;
+#endif
         string impactVictim;
         Vector3 impactPoint;
 
@@ -44,6 +47,9 @@ namespace DeadlyJenga.Modes
                 impactVictim=previousVictim;
                 impactPoint=previousPoint;
             }
+#if UNITY_EDITOR
+            if (damaged) ConfirmedCombatDamage?.Invoke(source, target);
+#endif
             if(!damaged||participant==null||participant.frame.deaths!=deaths||
                 target.gameObject.GetComponent<IEnemyActor>()?.IsEnemy==true) return;
             RouteMatchSound(victim,source.ActorId,point,MatchSoundCue.HitConfirm,

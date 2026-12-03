@@ -278,6 +278,7 @@ namespace DeadlyJenga.CastlePrototype
             if(!attached||!room)return;
             TransportTick();
             TickDeferredParticipants();
+            TraceLoadingHeartbeat();
             if(!IsAuthority||TransportRecovering||room.Busy||WaitingForRoster){lastTick=Time.realtimeSinceStartupAsDouble;return;}
             EnsureProfiles();UpdateRoster();
             if(CanChooseFirstRound&&LobbyVisible)EnsureFirstRoundSelection();
@@ -299,6 +300,34 @@ namespace DeadlyJenga.CastlePrototype
             }
             ReconcileLobbyCompletion();DispatchOutbox();
         }
+        string launchPulseOperation;
+        int launchPulseAttempt, launchPulses;
+        double nextLaunchPulse;
+
+        [System.Diagnostics.Conditional("UNITY_EDITOR"), System.Diagnostics.Conditional("DEVELOPMENT_BUILD")]
+        void TraceLoadingHeartbeat()
+        {
+            if (!IslandRoomConnection.TraceLaunchEnabled) return;
+            var state = State;
+            if (state?.phase != GameFlowPhase.LoadingGame) return;
+            if (launchPulseOperation != state.operationId || launchPulseAttempt != state.attempts)
+            {
+                launchPulseOperation = state.operationId;
+                launchPulseAttempt = state.attempts;
+                launchPulses = 0;
+                nextLaunchPulse = 0;
+            }
+            double now = Time.realtimeSinceStartupAsDouble;
+            if (now < nextLaunchPulse || launchPulses >= 180) return;
+            launchPulses++;
+            nextLaunchPulse = now + 1;
+            bool dispatchedLaunch = dispatched == OperationKey(state);
+            room.TraceLaunch($"loading round={state.round} attempt={state.attempts} remaining={state.remaining:F2} " +
+                $"dispatched={dispatchedLaunch} authority={IsAuthority} busy={room.Busy} " +
+                $"recovering={TransportRecovering} waitingForRoster={WaitingForRoster} " +
+                $"humans={state.humanIds.Length} match={(bool)match}");
+        }
+
         bool ActiveMatchVisible=>Services.Session is CastlePlaySession active&&!active.VisitingLobby&&
             NetworkActors.Alive(active.Player)&&NetworkActors.Alive(active.Hand)&&active.ActiveCamera&&
             !room.RoomSceneBusy&&!room.Departing&&!room.SwitchingMap&&!room.Migrating;
@@ -342,6 +371,8 @@ namespace DeadlyJenga.CastlePrototype
             void Failed(){if(flow.SceneFailed(State.authorityTerm,s.operationId,s.attempts))CommitFlow();}
             if(s.pending==GameFlowEffect.LoadGame)
             {
+                if (IslandRoomConnection.TraceLaunchEnabled)
+                    room.TraceLaunch($"checkpoint barrier passed; dispatching Game round={s.round} attempt={s.attempts}");
                 var profile=CurrentProfile;
                 if(profile==null||!ProfileAvailable(profile.id,s.humanIds.Length)){Failed();return;}
                 if(TryPrepareRematch(profile)){return;}

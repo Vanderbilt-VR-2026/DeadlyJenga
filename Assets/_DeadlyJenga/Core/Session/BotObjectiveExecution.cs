@@ -4,10 +4,19 @@ namespace DeadlyJenga.Core
 {
     public enum BotExecutionStatus { Running, Arrived, Blocked, Failed, Interrupted, Unavailable }
 
+    public enum BotRelationship { Unspecified, Friendly, Neutral, Hostile }
+
+    // Public relationship for a known actor. Private roles and unavailable facts remain unspecified.
+    public interface IBotRelationshipRuntime
+    {
+        BotRelationship RelationshipFor(GameObject observer, GameObject observed);
+    }
+
     public struct BotExecutionPolicy
     {
         public long assignment;
         public string interaction;
+        public bool hazardRefuge;
     }
 
     public struct BotExecutionFeedback

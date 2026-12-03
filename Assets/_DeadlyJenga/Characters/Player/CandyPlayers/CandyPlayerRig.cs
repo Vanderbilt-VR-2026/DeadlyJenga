@@ -75,14 +75,14 @@ namespace DeadlyJenga.CandyPlayers
             if (deltaTime <= 0f) return gait;
             Quaternion facing = Quaternion.Euler(0f, frame.headRotation.eulerAngles.y, 0f);   // the body faces where the head looks
             if (gait.strideDirection.sqrMagnitude < .0001f) gait.strideDirection = Vector3.forward;
-            AdvanceGait(ref gait, frame, Vector3.zero, facing, null, frame.sprinting && !frame.airborne, deltaTime);
+            AdvanceGait(ref gait, frame, Vector3.zero, facing, frame.sprinting && !frame.airborne, deltaTime);
             return gait;
         }
 
         // The walk-cycle sum. carry = how far a moving floor moved the feet (it is not a step).
-        // The stride direction is measured in facingSpace when given, otherwise in the facing rotation.
+        // The stride direction is measured in the facing rotation.
         static void AdvanceGait(ref GaitState gait, in CandyAvatarFrame frame, Vector3 carry, Quaternion facing,
-            Transform facingSpace, bool mayRun, float deltaTime)
+            bool mayRun, float deltaTime)
         {
             float scale = Mathf.Max(.1f, frame.scale);
             Vector3 displacement = frame.feet - gait.previousFeet;
@@ -96,7 +96,7 @@ namespace DeadlyJenga.CandyPlayers
             gait.sprintBlend = Mathf.MoveTowards(gait.sprintBlend, runTarget, deltaTime * 6f);
             if (travel.sqrMagnitude > .00001f)
             {
-                Vector3 targetDirection = facingSpace ? facingSpace.InverseTransformDirection(travel.normalized) : Quaternion.Inverse(facing) * travel.normalized;
+                Vector3 targetDirection = Quaternion.Inverse(facing) * travel.normalized;
                 // Interpolate the heading so opposite directions cannot cancel or stall.
                 float oldHeading = Mathf.Atan2(gait.strideDirection.x, gait.strideDirection.z) * Mathf.Rad2Deg;
                 float targetHeading = Mathf.Atan2(targetDirection.x, targetDirection.z) * Mathf.Rad2Deg;
@@ -218,29 +218,42 @@ namespace DeadlyJenga.CandyPlayers
             if(!bodyRenderer)BuildModel();
             if(colorIndex!=int.MinValue)SetColor(colorIndex);
             float scale=Mathf.Max(.1f,frame.scale);
-            var actor=GetComponentInParent<IModeActor>();bool downed=actor!=null&&MatchRuntime.Current?.RulesFor(actor.gameObject).downed==true;
+            var actor=GetComponentInParent<IModeActor>();
+            var rules=actor!=null?ModeActorRuleView.Read(MatchRuntime.Current,actor.gameObject):null;
+            bool downed=rules?.downed==true;
+            var rig=transform;
             if(downed)
             {
                 frame.head=frame.feet+Vector3.up*.62f*scale+frame.headRotation*Vector3.forward*.3f*scale;
-                frame.left.position=frame.feet+transform.forward*.5f*scale-transform.right*.23f*scale+Vector3.up*.12f*scale;
-                frame.right.position=frame.feet+transform.forward*.5f*scale+transform.right*.23f*scale+Vector3.up*.12f*scale;
+                var reach=rig.forward*.5f*scale+Vector3.up*.12f*scale;
+                var side=rig.right*.23f*scale;
+                frame.left.position=frame.feet+reach-side;
+                frame.right.position=frame.feet+reach+side;
             }
             var fit=calibration;
             // Tracking and equipment already provide the shared hand anchors used by weapons and remote views.
             Vector3 forward=Vector3.ProjectOnPlane(frame.headRotation*Vector3.forward,Vector3.up).normalized;
             float bodyYaw=UpdateBodyYaw(frame,forward);
-            transform.SetPositionAndRotation(frame.feet,Quaternion.Euler(0f,bodyYaw,0f));var parentScale=transform.parent?transform.parent.lossyScale:Vector3.one;
-            transform.localScale=new Vector3(scale/Mathf.Max(.001f,Mathf.Abs(parentScale.x)),scale/Mathf.Max(.001f,Mathf.Abs(parentScale.y)),scale/Mathf.Max(.001f,Mathf.Abs(parentScale.z)));
+            rig.SetPositionAndRotation(frame.feet,Quaternion.Euler(0f,bodyYaw,0f));
+            var parent=rig.parent;
+            var parentScale=parent?parent.lossyScale:Vector3.one;
+            rig.localScale=new Vector3(scale/Mathf.Max(.001f,Mathf.Abs(parentScale.x)),scale/Mathf.Max(.001f,Mathf.Abs(parentScale.y)),scale/Mathf.Max(.001f,Mathf.Abs(parentScale.z)));
+            var worldToRig=rig.worldToLocalMatrix;
+            var rigToWorld=rig.localToWorldMatrix;
+            var rigRotation=rig.rotation;
+            var rigForward=rigRotation*Vector3.forward;
+            float segmentScale=Mathf.Max(.001f,rig.lossyScale.y);
             var motor = actor as CastleSurvivor;
             float dance = downed ? 0 : frame.danceWeight;
-            float headY=transform.InverseTransformPoint(frame.head).y;
+            float headY=worldToRig.MultiplyPoint3x4(frame.head).y;
             float crouch=Mathf.Clamp(headY/1.6f,.4f,1.25f)*(fit?.bodyHeight??1f);
             float width=fit?.shoulderWidth??1f;
             Vector3 torsoOffset=fit?.bodyOffset??Vector3.zero;
             if(deltaTime>0f)
             {
                 float teleportDistance = BodyTeleportDistance * scale;
-                Transform support = grounded && motor && motor.StandingSurface ? motor.StandingSurface.transform : null;
+                var standingSurface = grounded && motor ? motor.StandingSurface : null;
+                Transform support = standingSurface ? standingSurface.transform : null;
                 Vector3 carry = Vector3.zero;
                 if (gaitReady && support && support == previousGaitSupport)
                 {
@@ -252,7 +265,7 @@ namespace DeadlyJenga.CandyPlayers
                 if (support) previousSupportFeet = support.InverseTransformPoint(frame.feet);
                 // The body turns with the rig itself, so the stride is measured in the rig's own space.
                 var gait = Gait;
-                AdvanceGait(ref gait, frame, carry, Quaternion.identity, transform, frame.sprinting && grounded && !downed && dance <= .01f, deltaTime);
+                AdvanceGait(ref gait, frame, carry, rigRotation, frame.sprinting && grounded && !downed && dance <= .01f, deltaTime);
                 previousFeet = gait.previousFeet; gaitReady = gait.ready; strideDirection = gait.strideDirection;
                 walkPhase = gait.walkPhase; sprintBlend = gait.sprintBlend; locomotionSpeed = gait.locomotionSpeed;
             }
@@ -261,7 +274,7 @@ namespace DeadlyJenga.CandyPlayers
             float counterSwing = Mathf.Cos(walkPhase);
             torsoOffset.y -= run * (.038f - .017f * Mathf.Abs(counterSwing));
             float stride=grounded?Mathf.Clamp01(locomotionSpeed/2)*.13f:0;
-            float dropTarget=PlanFeet(grounded&&!downed&&dance<=.01f,scale,stride,run);
+            float dropTarget=PlanFeet(grounded&&!downed&&dance<=.01f,scale,stride,run,rigToWorld);
             groundDrop=Application.isPlaying?Mathf.Lerp(groundDrop,dropTarget,1f-Mathf.Exp(-14f*Time.deltaTime)):dropTarget;
             torsoOffset.y+=groundDrop/scale;
             torsoOffset.y -= landing * .16f;
@@ -270,41 +283,45 @@ namespace DeadlyJenga.CandyPlayers
             var headOffset=frame.headRotation*((style?style.headCenterOffset:new Vector3(0,0,-.08f))+(fit?.headOffset??Vector3.zero))+Vector3.down*.14f;
             bones[1].SetPositionAndRotation(frame.head+headOffset*scale,frame.headRotation);
             bones[1].localScale=wardrobeHeadScale*(fit?.headSize??1f);
-            if(attachments)attachments.RefreshPalette(this);
+            if(attachments)attachments.RefreshPalette(this,actor,rules);
+            var torsoRotation=chestRotation;
+            var inverseTorsoRotation=Quaternion.Inverse(torsoRotation);
+            var worldTorsoRotation=rigRotation*torsoRotation;
+            var elbowOut=worldTorsoRotation*Vector3.right;
+            var elbowDown=worldTorsoRotation*Vector3.down;
             for(int side=0;side<2;side++)
             {
                 float sign=side==0?-1:1;
-                Vector3 hip=transform.TransformPoint(pelvisPosition+pelvisRotation*new Vector3(sign*.105f*width,.67f*crouch,0));
+                Vector3 hip=rigToWorld.MultiplyPoint3x4(pelvisPosition+pelvisRotation*new Vector3(sign*.105f*width,.67f*crouch,0));
                 Vector3 footLocal = feetLocal[side];
                 float footPitch = feetPitch[side];
-                Vector3 foot=transform.TransformPoint(footLocal);
-                if(!grounded)foot=transform.TransformPoint(new Vector3(sign*.13f,.13f,.015f));
+                Vector3 foot=rigToWorld.MultiplyPoint3x4(grounded?footLocal:new Vector3(sign*.13f,.13f,.015f));
                 if (dance > 0)
-                    foot = Vector3.Lerp(foot, transform.TransformPoint(side == 0 ? frame.danceLeftFoot : frame.danceRightFoot), dance);
+                    foot = Vector3.Lerp(foot, rigToWorld.MultiplyPoint3x4(side == 0 ? frame.danceLeftFoot : frame.danceRightFoot), dance);
                 if (feetWeight[side] > 0f)
                     foot = Vector3.Lerp(foot, feetTarget[side], feetWeight[side]);
                 int thigh=side==0?8:11;
-                Vector3 knee=SolveJoint(hip,foot,.31f*scale,.31f*scale,transform.forward+Vector3.down*.1f);
-                Segment(thigh,hip,knee);Segment(thigh+1,knee,foot);
-                bones[thigh+2].SetPositionAndRotation(foot,feetTilt[side]*transform.rotation*Quaternion.Euler(footPitch,0f,0f));bones[thigh+2].localScale=Vector3.one;
+                Vector3 knee=SolveJoint(hip,foot,.31f*scale,.31f*scale,rigForward+Vector3.down*.1f);
+                Segment(thigh,hip,knee,rigForward,rigRotation,segmentScale);
+                Segment(thigh+1,knee,foot,rigForward,rigRotation,segmentScale);
+                bones[thigh+2].SetPositionAndRotation(foot,feetTilt[side]*rigRotation*Quaternion.Euler(footPitch,0f,0f));bones[thigh+2].localScale=Vector3.one;
                 var hand=side==0?frame.left:frame.right;
-                Quaternion torsoRotation=chestRotation;
-                Vector3 handLocal=Quaternion.Inverse(torsoRotation)*(transform.InverseTransformPoint(hand.position)-chestPosition);
+                Vector3 handLocal=inverseTorsoRotation*(worldToRig.MultiplyPoint3x4(hand.position)-chestPosition);
                 float across=Mathf.SmoothStep(0,1,Mathf.InverseLerp(-.12f*width,.18f*width,-sign*handLocal.x));
                 float ahead=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.03f,.25f,handLocal.z));
                 // The shoulder rolls forward on a reach across the chest. The tracked wrist stays fixed.
-                Vector3 shoulder=transform.TransformPoint(chestPosition+torsoRotation*new Vector3(sign*.21f*width,1.255f*crouch,.12f*across*ahead));
+                Vector3 shoulder=rigToWorld.MultiplyPoint3x4(chestPosition+torsoRotation*new Vector3(sign*.21f*width,1.255f*crouch,.12f*across*ahead));
                 // Seat the forearm inside the back of the palm, without moving the tracked grip.
                 Vector3 wrist=hand.position-hand.rotation*Vector3.forward*(.022f*scale);
-                Vector3 elbowPole=ElbowPole(wrist-shoulder,transform.TransformDirection(torsoRotation*(Vector3.right*sign)),transform.TransformDirection(torsoRotation*Vector3.down));
+                Vector3 elbowPole=ElbowPole(wrist-shoulder,elbowOut*sign,elbowDown);
                 Vector3 elbow=SolveJoint(shoulder,wrist,.29f*scale,.27f*scale,elbowPole);
                 int upper=side==0?2:5;
-                Segment(upper,shoulder,elbow);
+                var upperRotation=Segment(upper,shoulder,elbow,rigForward,rigRotation,segmentScale);
                 // Carry the arm frame through the bend. Hand roll must not wring the elbow shut.
                 var bendRotation=Quaternion.FromToRotation(elbow-shoulder,wrist-elbow);
-                Segment(upper+1,elbow,wrist,bendRotation*bones[upper].forward);
+                Segment(upper+1,elbow,wrist,bendRotation*(upperRotation*Vector3.forward),rigRotation,segmentScale);
                 bones[upper+2].SetPositionAndRotation(hand.position,hand.rotation);bones[upper+2].localScale=Vector3.one;
-                PoseFingers(side, hand, scale);
+                PoseFingers(side, hand, scale, rigRotation, segmentScale);
             }
             bodyRenderer.localBounds=new Bounds(new Vector3(0,1,0),new Vector3(6,5,6));
             if(downed){bones[0].localRotation=Quaternion.Euler(65,0,0);bones[0].localPosition=new Vector3(0,.05f,.28f);PoseSpineRigid();}
@@ -347,11 +364,15 @@ namespace DeadlyJenga.CandyPlayers
             return Quaternion.LookRotation(forward,up);
         }
         void Segment(int index,Vector3 a,Vector3 b,Vector3? normal=null)
+            => Segment(index,a,b,normal??transform.forward,transform.rotation,Mathf.Max(.001f,transform.lossyScale.y));
+
+        Quaternion Segment(int index,Vector3 a,Vector3 b,Vector3 normal,Quaternion rigRotation,float scale)
         {
             Vector3 delta=b-a;
-            bones[index].SetPositionAndRotation(a,delta.sqrMagnitude>.0000001f?Orientation(delta,normal??transform.forward):transform.rotation);
-            float scale=Mathf.Max(.001f,transform.lossyScale.y);
+            var segmentRotation=delta.sqrMagnitude>.0000001f?Orientation(delta,normal):rigRotation;
+            bones[index].SetPositionAndRotation(a,segmentRotation);
             bones[index].localScale=new Vector3(1,Mathf.Max(.001f,delta.magnitude)/(Mathf.Max(.001f,lengths[index])*scale),1);
+            return segmentRotation;
         }
         // The elbow points down and out from the torso. It stays that way when the hand is high or low.
         // If the reach lines up with the pole, fall back to other body directions so the elbow never flips.

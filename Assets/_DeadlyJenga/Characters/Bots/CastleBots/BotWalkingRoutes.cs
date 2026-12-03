@@ -10,10 +10,12 @@ namespace DeadlyJenga.CastleBots
     public sealed class BotWalkingRoutes : System.IDisposable
     {
         static readonly ProfilerMarker DJWalkingSourcesMarker = new ProfilerMarker("DJ.WalkingSources");
+        static readonly ProfilerMarker CorridorQueryMarker = new("DJ.Bot.WalkingCorridor");
         readonly List<NavMeshBuildSource> sources = new List<NavMeshBuildSource>();
         readonly List<NavMeshBuildMarkup> markup = new List<NavMeshBuildMarkup>();
         readonly bool localRoutesOnly;
         NavMeshPath path;
+        Vector3[] corners = new Vector3[32];
 
         public BotWalkingRoutes() : this(Application.isMobilePlatform) { }
 
@@ -29,8 +31,9 @@ namespace DeadlyJenga.CastleBots
         NavMeshBuildSettings settings;
         const int DenseBlockLimit = 700;
         float nextScan;
-        int signature;
+        int signature, mapRevision;
         public int Revision { get; private set; }
+        internal bool CanReuseQueryMiss => building == null;
         public string Status { get; private set; } = "Waiting for geometry";
 
         public void Refresh(CastleBotBrain bot)
@@ -39,9 +42,18 @@ namespace DeadlyJenga.CastleBots
             if(localRoutesOnly)return;
             using var measurement = DJWalkingSourcesMarker.Auto();
             var activeWorld=bot?.Population.Session.world;
-            if(activeWorld==null||Time.time<nextScan)return;
-            nextScan=Time.time+1;
-            if(!ReferenceEquals(world,activeWorld)){Dispose();world=activeWorld;signature=0;}
+            if (activeWorld == null) return;
+            int revision = (activeWorld as ISyncedWorld)?.Revision ?? 0;
+            if (!ReferenceEquals(world, activeWorld) || mapRevision != revision)
+            {
+                Dispose();
+                world = activeWorld;
+                mapRevision = revision;
+                signature = 0;
+                nextScan = 0;
+            }
+            if (Time.time < nextScan) return;
+            nextScan = Time.time + 1;
             if (activeWorld.Blocks.Count >= DenseBlockLimit)
             {
                 if (data) { Dispose(); world = activeWorld; }
@@ -61,15 +73,18 @@ namespace DeadlyJenga.CastleBots
             sources.Clear();
             NavMeshBuilder.CollectSources(bounds, CastleBotNavigation.QueryMask, NavMeshCollectGeometry.PhysicsColliders, 0, markup, sources);
             int hash = Mathf.RoundToInt(settings.agentRadius*1000)*31+Mathf.RoundToInt(settings.agentHeight*1000)^BotGeometrySamples.MeshRevision;
-            for (int i = sources.Count - 1; i >= 0; i--)
+            int kept = 0;
+            for (int i = 0; i < sources.Count; i++)
             {
                 var source = sources[i]; var collider = source.component as Collider;
-                if (!collider || collider.isTrigger) { sources.RemoveAt(i); continue; }
+                if (!collider || collider.isTrigger) continue;
                 bool surface = Climbables.TryGet(collider, out var climbable);
                 // Characters obstruct one another locally; they are not walking geometry to bake.
-                if (!surface && (collider is CharacterController || collider.GetComponentInParent<IPlayableCharacter>()!=null || collider.GetComponentInParent<IMovementState>()!=null || collider.GetComponentInParent<IFlyingState>()!=null || collider.GetComponentInParent<IModeActor>()!=null || collider.GetComponentInParent<DeadlyJenga.CandyPhysicsHands.CandyPhysicalHand>())) { sources.RemoveAt(i); continue; }
+                if (!surface && (collider is CharacterController || collider.GetComponentInParent<IPlayableCharacter>()!=null || collider.GetComponentInParent<IMovementState>()!=null || collider.GetComponentInParent<IFlyingState>()!=null || collider.GetComponentInParent<IModeActor>()!=null || collider.GetComponentInParent<DeadlyJenga.CandyPhysicsHands.CandyPhysicalHand>())) continue;
                 var body = surface ? climbable.Body : collider.attachedRigidbody;
-                if (body && !body.isKinematic && (body.linearVelocity.sqrMagnitude > .16f || body.angularVelocity.sqrMagnitude > .16f)) { sources.RemoveAt(i); continue; }
+                if (body && !body.isKinematic && (body.linearVelocity.sqrMagnitude > .16f || body.angularVelocity.sqrMagnitude > .16f)) continue;
+                if (kept != i) sources[kept] = source;
+                kept++;
                 unchecked
                 {
                     int item=collider.GetInstanceID();
@@ -86,9 +101,23 @@ namespace DeadlyJenga.CastleBots
                     hash ^= item;
                 }
             }
+            if (kept < sources.Count) sources.RemoveRange(kept, sources.Count - kept);
+            if (sources.Count == 0)
+            {
+                if (data)
+                {
+                    Dispose();
+                    world = activeWorld;
+                }
+                Status = "No stable walking geometry";
+                return;
+            }
+            if (data && hash == signature)
+            {
+                nextScan = Time.time + 2;
+                return;
+            }
             sources.Sort((a,b)=>a.component.GetInstanceID().CompareTo(b.component.GetInstanceID()));
-            if (sources.Count == 0) { Status = "No stable walking geometry"; return; }
-            if (data && hash == signature) return;
             signature = hash;
             if (!data) { data = new NavMeshData(settings.agentTypeID); instance = NavMesh.AddNavMeshData(data); }
             building = NavMeshBuilder.UpdateNavMeshDataAsync(data, settings, sources, bounds);
@@ -98,29 +127,36 @@ namespace DeadlyJenga.CastleBots
         public bool TryWaypoint(CastleBotBrain bot, Vector3 destination, out CastleBotLanding landing)
         {
             landing = default;
-            if(path==null)path=new NavMeshPath();
             if (!data || Revision == 0 || !bot.Motor.Grounded) return false;
+            using var measurement = CorridorQueryMarker.Auto();
+            path ??= new NavMeshPath();
             var filter = new NavMeshQueryFilter { agentTypeID = settings.agentTypeID, areaMask = NavMesh.AllAreas };
             var start = bot.transform.position;
             if (!NavMesh.SamplePosition(start, out var from, .5f, filter) || Mathf.Abs(from.position.y - start.y) > .3f) return false;
             if (!NavMesh.SamplePosition(destination, out var to, 2, filter)) return false;
             if (!NavMesh.CalculatePath(from.position, to.position, filter, path) || path.status == NavMeshPathStatus.PathInvalid) return false;
-            var corners = path.corners;
+            int cornerCount = path.GetCornersNonAlloc(corners);
+            while (cornerCount == corners.Length)
+            {
+                if (corners.Length >= 1024) return false;
+                System.Array.Resize(ref corners, corners.Length * 2);
+                cornerCount = path.GetCornersNonAlloc(corners);
+            }
             if(path.status==NavMeshPathStatus.PathPartial)
             {
-                if(!bot.Motor.HasWalkableIsland||!bot.Motor.StandingSurface||bot.Motor.StandingSurface.gameObject.layer!=0||corners.Length<2)return false;
+                if(!bot.Motor.HasWalkableIsland||!bot.Motor.StandingSurface||bot.Motor.StandingSurface.gameObject.layer!=0||cornerCount<2)return false;
                 float before=Vector3.ProjectOnPlane(destination-start,Vector3.up).magnitude;
-                float after=Vector3.ProjectOnPlane(destination-corners[corners.Length-1],Vector3.up).magnitude;
+                float after=Vector3.ProjectOnPlane(destination-corners[cornerCount-1],Vector3.up).magnitude;
                 if(after>=before-.5f)return false;
             }
-            for (int i = corners.Length - 1; i >= 1; i--)
+            for (int i = cornerCount - 1; i >= 1; i--)
             {
                 var point = corners[i];
                 var delta = point - start;
                 if (delta.magnitude > 4) point = start + delta.normalized * 4;
                 if (Vector3.Distance(point, start) < .18f) continue;
-                if (!CastleBotNavigation.Landing(bot.Motor, point, out var top) || !CastleBotNavigation.Walkable(bot.Motor, start, top.point)) continue;
-                landing = new CastleBotLanding { surface = top.transform, body = top.rigidbody, local = top.transform.InverseTransformPoint(top.point), route = CastleBotRoute.Walk };
+                if (!bot.RouteHazardAcceptable(start, point) || !CastleBotNavigation.Landing(bot.Motor, point, out var top) || !CastleBotNavigation.Walkable(bot.Motor, start, top.point)) continue;
+                landing = CastleBotLanding.FromHit(top);
                 return true;
             }
             return false;

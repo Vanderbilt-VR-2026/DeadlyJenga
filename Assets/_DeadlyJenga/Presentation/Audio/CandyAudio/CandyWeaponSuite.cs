@@ -169,16 +169,64 @@ namespace DeadlyJenga.CandyAudio
             return sound != null && engine.PlayCue(sound, position, 1, owner, 1, local);
         }
 
+        internal static System.Collections.IEnumerator WarmHurt(string cue)
+        {
+            string key = "body_" + cue;
+            if (cues.ContainsKey(key)) yield break;
+            var takes = new List<AudioClip>(Takes);
+            for (int i = 1; i <= Takes; i++)
+            {
+                var request = Resources.LoadAsync<AudioClip>(ClipPath(key, i));
+                yield return request;
+                if (request.asset is AudioClip clip)
+                {
+                    if (clip.loadState == AudioDataLoadState.Unloaded) clip.LoadAudioData();
+                    while (clip.loadState == AudioDataLoadState.Loading) yield return null;
+                    takes.Add(clip);
+                }
+            }
+            CacheCue("body", cue, key, takes);
+        }
+
+        internal static void PlayHurt(bool heavy, Vector3 position, int owner)
+        {
+            var engine = CandyAudioEngine.Instance;
+            if (!engine) return;
+            string key = heavy ? "body_hurt-heavy" : "body_hurt-light";
+            if (cues.TryGetValue(key, out var sound))
+            {
+                if (sound != null) engine.PlayCue(sound, position, 1, owner);
+                return;
+            }
+            engine.StartCoroutine(PlayWhenLoaded(engine, key, position, owner));
+        }
+
+        static System.Collections.IEnumerator PlayWhenLoaded(CandyAudioEngine engine, string key, Vector3 position, int owner)
+        {
+            CandyAudioCue sound;
+            while (!cues.TryGetValue(key, out sound)) yield return null;
+            if (sound != null) engine.PlayCue(sound, position, 1, owner);
+        }
+
+        static string ClipPath(string key, int take) =>
+            "CandyAudio/WeaponSuite/" + key + "_" + take.ToString("00");
+        static readonly Unity.Profiling.ProfilerMarker LoadCueMarker = new("DJ.Feedback.LoadWeaponCue");
         static CandyAudioCue Cue(string weapon, string cue)
         {
             string key = weapon + "_" + cue;
             if (cues.TryGetValue(key, out var found)) return found;
+            using var measurement = LoadCueMarker.Auto();
             var takes = new List<AudioClip>(Takes);
             for (int i = 1; i <= Takes; i++)
             {
-                var clip = Resources.Load<AudioClip>("CandyAudio/WeaponSuite/" + key + "_" + i.ToString("00"));
+                var clip = Resources.Load<AudioClip>(ClipPath(key, i));
                 if (clip) takes.Add(clip);
             }
+            return CacheCue(weapon, cue, key, takes);
+        }
+
+        static CandyAudioCue CacheCue(string weapon, string cue, string key, List<AudioClip> takes)
+        {
             if (takes.Count == 0) { cues[key] = null; return null; }
 
             bool fire = cue == "fire";

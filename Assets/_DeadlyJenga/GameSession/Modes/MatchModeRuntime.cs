@@ -7,7 +7,7 @@ using UnityEngine;
 namespace DeadlyJenga.Modes
 {
     [DefaultExecutionOrder(250)]
-    public sealed partial class MatchModeRuntime : MonoBehaviour, IMatchRuntime, IBotObjectives, IBotObjectiveExecution, IMysteryControls, IMatchReviewControls
+    public sealed partial class MatchModeRuntime : MonoBehaviour, IMatchRuntime, IActorSinkState, IModeActorRuleReader, IBotObjectives, IBotObjectiveExecution, IMysteryControls, IMatchReviewControls
     {
         CastlePlaySession session;
         ModeSimulation simulation;
@@ -17,7 +17,135 @@ namespace DeadlyJenga.Modes
         readonly Dictionary<string,float> sinkStarted=new Dictionary<string,float>();
         readonly Dictionary<string,float> transitionUntil=new Dictionary<string,float>();
         readonly Dictionary<string,EliminationOutcome> delayedOutcomes=new Dictionary<string,EliminationOutcome>();
-        readonly Dictionary<string,ModeRules> ruleCache=new Dictionary<string,ModeRules>();
+        readonly Dictionary<string, ActorRuleCache> ruleCache = new Dictionary<string, ActorRuleCache>();
+        readonly ModeRules observedRulesScratch = new ModeRules();
+        static readonly ModeActorRuleView lobbyObservedRules = new ModeActorRuleView(new ModeRules
+        { island = IslandRule.Walkable, deathEnabled = false });
+
+        struct ActorRuleCache
+        {
+            public ModeRules mutableRules;
+            public ModeActorRuleView observed;
+            public UnobservedRuleValues observedBase;
+            public GameObject actor;
+            public bool authority, hasObserved;
+        }
+        // These fields are not overridden per actor. Freeze their shallow values at the first observer read
+        // so a later public caller receives the same complete snapshot even if the source is edited in place.
+        readonly struct UnobservedRuleValues
+        {
+            readonly SpawnRule spawn;
+            readonly ScoreMetric metric;
+            readonly int tickets;
+            readonly int flagTarget;
+            readonly bool defaultDagger;
+            readonly bool blockDestruction;
+            readonly bool sameHumanTeam;
+            readonly bool friendlyFire;
+            readonly bool flagWinByTwo;
+            readonly bool starterInfected;
+            readonly float hillInterval;
+            readonly float hillRadius;
+            readonly float claimSeconds;
+            readonly float reclaimSeconds;
+            readonly float claimDecaySeconds;
+            readonly float pointsPerBlockSecond;
+            readonly float handPowerSeconds;
+            readonly float roundSeconds;
+            readonly float countdownSeconds;
+            readonly float victorySeconds;
+            readonly float sinkSpeed;
+            readonly string environmentSkin;
+            readonly bool automaticDisasters;
+            readonly float disasterMinInterval;
+            readonly float disasterMaxInterval;
+            readonly float disasterLateInterval;
+            readonly float disasterWarningSeconds;
+            readonly int maxConcurrentDisasters;
+            readonly float lanternTarget;
+            readonly float lanternHoldSeconds;
+            readonly float lanternIdleSeconds;
+            readonly float gongInterval;
+            readonly float gongSeconds;
+            readonly MysterySettings mystery;
+
+            public UnobservedRuleValues(ModeRules source)
+            {
+                spawn = source.spawn;
+                metric = source.metric;
+                tickets = source.tickets;
+                flagTarget = source.flagTarget;
+                defaultDagger = source.defaultDagger;
+                blockDestruction = source.blockDestruction;
+                sameHumanTeam = source.sameHumanTeam;
+                friendlyFire = source.friendlyFire;
+                flagWinByTwo = source.flagWinByTwo;
+                starterInfected = source.starterInfected;
+                hillInterval = source.hillInterval;
+                hillRadius = source.hillRadius;
+                claimSeconds = source.claimSeconds;
+                reclaimSeconds = source.reclaimSeconds;
+                claimDecaySeconds = source.claimDecaySeconds;
+                pointsPerBlockSecond = source.pointsPerBlockSecond;
+                handPowerSeconds = source.handPowerSeconds;
+                roundSeconds = source.roundSeconds;
+                countdownSeconds = source.countdownSeconds;
+                victorySeconds = source.victorySeconds;
+                sinkSpeed = source.sinkSpeed;
+                environmentSkin = source.environmentSkin;
+                automaticDisasters = source.automaticDisasters;
+                disasterMinInterval = source.disasterMinInterval;
+                disasterMaxInterval = source.disasterMaxInterval;
+                disasterLateInterval = source.disasterLateInterval;
+                disasterWarningSeconds = source.disasterWarningSeconds;
+                maxConcurrentDisasters = source.maxConcurrentDisasters;
+                lanternTarget = source.lanternTarget;
+                lanternHoldSeconds = source.lanternHoldSeconds;
+                lanternIdleSeconds = source.lanternIdleSeconds;
+                gongInterval = source.gongInterval;
+                gongSeconds = source.gongSeconds;
+                mystery = source.mystery;
+            }
+
+            public void CopyValuesTo(ModeRules target)
+            {
+                target.spawn = spawn;
+                target.metric = metric;
+                target.tickets = tickets;
+                target.flagTarget = flagTarget;
+                target.defaultDagger = defaultDagger;
+                target.blockDestruction = blockDestruction;
+                target.sameHumanTeam = sameHumanTeam;
+                target.friendlyFire = friendlyFire;
+                target.flagWinByTwo = flagWinByTwo;
+                target.starterInfected = starterInfected;
+                target.hillInterval = hillInterval;
+                target.hillRadius = hillRadius;
+                target.claimSeconds = claimSeconds;
+                target.reclaimSeconds = reclaimSeconds;
+                target.claimDecaySeconds = claimDecaySeconds;
+                target.pointsPerBlockSecond = pointsPerBlockSecond;
+                target.handPowerSeconds = handPowerSeconds;
+                target.roundSeconds = roundSeconds;
+                target.countdownSeconds = countdownSeconds;
+                target.victorySeconds = victorySeconds;
+                target.sinkSpeed = sinkSpeed;
+                target.environmentSkin = environmentSkin;
+                target.automaticDisasters = automaticDisasters;
+                target.disasterMinInterval = disasterMinInterval;
+                target.disasterMaxInterval = disasterMaxInterval;
+                target.disasterLateInterval = disasterLateInterval;
+                target.disasterWarningSeconds = disasterWarningSeconds;
+                target.maxConcurrentDisasters = maxConcurrentDisasters;
+                target.lanternTarget = lanternTarget;
+                target.lanternHoldSeconds = lanternHoldSeconds;
+                target.lanternIdleSeconds = lanternIdleSeconds;
+                target.gongInterval = gongInterval;
+                target.gongSeconds = gongSeconds;
+                target.mystery = mystery;
+            }
+        }
+
         SessionStats stats;
         RoundStatAnalyzer analyzer;
         MatchFrame frame=new MatchFrame();
@@ -73,6 +201,7 @@ namespace DeadlyJenga.Modes
                 case "blockcontrol":case "red-blue":case "teams":return GameModeKind.BlockControl;
                 case "captureflag":case "capture-the-flag":case "ctf":return GameModeKind.CaptureFlag;
                 case "infection":return GameModeKind.Infection;
+                case "vip":return GameModeKind.Vip;
                 case "teamtickets":case "last-team-standing":return GameModeKind.TeamTickets;
                 case "mystery":case "murder-mystery":return GameModeKind.MurderMystery;
                 case "ninja":case "shadow-lantern":return GameModeKind.Ninja;
@@ -116,7 +245,7 @@ namespace DeadlyJenga.Modes
             if(!Authority)return;
             bool fresh=simulation.Find(id)==null;
             var identity=!actor.IsBot&&MatchSetup.FromLobby&&IslandRoomConnection.Instance?IslandRoomConnection.Instance.IdentityFor(id):null;
-            bool enemy=actor.gameObject.GetComponent<IEnemyActor>()?.IsEnemy==true;
+            bool enemy = actor.gameObject.TryGetComponent<IEnemyActor>(out var enemyActor) && enemyActor.IsEnemy;
             var experience=RoomGameExperience.ForManagedMatch(session);
             bool deferred=experience&&!enemy&&!actor.IsBot&&!experience.IsLaunchedActor(id);
             var p=enemy?simulation.RegisterEnemy(id,new Color(.035f,.045f,.065f)):simulation.Register(id,identity?.color??(actor.IsBot&&fresh?NextBotColor():actor.Color),actor.IsBot,local,deferred);
@@ -134,6 +263,7 @@ namespace DeadlyJenga.Modes
             if(Authority&&!wasAuthority)RestoreAuthorityState(frame);
             wasAuthority=Authority;
             if(Authority)ConstrainManagedParticipation();
+            if(supportCursor>=0)RefreshSupportGoals();
             if(Authority)simulation.Tick(Time.deltaTime);
             if(Authority)TickMystery(Time.deltaTime);
             TickRemoteRecovery(Time.deltaTime);
@@ -175,8 +305,8 @@ namespace DeadlyJenga.Modes
         }
         void SampleActors()
         {
-            var experience=RoomGameExperience.ForManagedMatch(session);
-            if(Authority&&experience&&!experience.ParticipationMappingReady)return;
+            var pendingExperience=RoomGameExperience.ForManagedMatch(session);
+            if(Authority&&pendingExperience&&!pendingExperience.ParticipationMappingReady)return;
             connectedHumans.Clear();connectedHumans.Add(LocalActorId);localBotRoots.Clear();
             if(NetworkActors.Alive(session.Player))Register(LocalActorId,session.Player.gameObject.GetComponent<IModeActor>(),true);
             if(session.SurvivorBots!=null)foreach(var member in session.SurvivorBots.Members)
@@ -350,24 +480,128 @@ namespace DeadlyJenga.Modes
                 blocks[c.block].GetComponent<IBlockOwnership>()?.SetOwner(c.owner,color);
             }
         }
+        public void GetSinkState(GameObject actor, out bool sinking, out float progress)
+        {
+            if (Authority && !session.VisitingLobby && actor && actorIds.TryGetValue(actor, out var id))
+            {
+                if (ruleCache.TryGetValue(id, out var cached))
+                {
+                    if (cached.mutableRules != null)
+                    {
+                        sinking = cached.mutableRules.sinking;
+                        progress = cached.mutableRules.sinkProgress;
+                        return;
+                    }
+                    if (HasObservedRules(cached, actor, true))
+                    {
+                        sinking = cached.observed.sinking;
+                        progress = cached.observed.sinkProgress;
+                        return;
+                    }
+                }
+                // A dry participant with dry base rules cannot acquire sinking from a role or equipment.
+                var defaults = Rules;
+                if (!defaults.sinking && defaults.sinkProgress == 0 && simulation?.Find(id)?.frame.sinking != true)
+                {
+                    sinking = false;
+                    progress = 0;
+                    return;
+                }
+            }
+            TryReadActorRules(actor, out var effective);
+            sinking = effective.sinking;
+            progress = effective.sinkProgress;
+        }
+
+        bool UsesLobbyRules(GameObject actor) => session && session.VisitingLobby && actor &&
+            actor.TryGetComponent<IModeActor>(out var lobbyActor) && lobbyActor.ActorId is string lobbyId &&
+            (lobbyId == "lobby-visitor" || lobbyId.StartsWith("lobby-bot-", StringComparison.Ordinal));
+
         public ModeRules RulesFor(GameObject actor)
         {
-            if (session && session.VisitingLobby && actor &&
-                actor.GetComponent<IModeActor>()?.ActorId is string lobbyId&&
-                (lobbyId=="lobby-visitor"||lobbyId.StartsWith("lobby-bot-",StringComparison.Ordinal)))
-                return new ModeRules { island=IslandRule.Walkable, deathEnabled=false };
-            string id=actor&&actorIds.TryGetValue(actor,out var found)?found:null;
-            if(id!=null&&ruleCache.TryGetValue(id,out var cached))return cached;
-            var rules=Rules.Copy();
+            if (UsesLobbyRules(actor))
+                return new ModeRules { island = IslandRule.Walkable, deathEnabled = false };
+
+            string id = actor && actorIds.TryGetValue(actor, out var found) ? found : null;
+            ActorRuleCache entry = default;
+            if (id != null && ruleCache.TryGetValue(id, out entry) && entry.mutableRules != null)
+                return entry.mutableRules;
+
+            var rules = Rules.Copy();
+            if (id != null && HasObservedRules(entry, actor, Authority))
+            {
+                // The observer may have been the first reader of this epoch, before the public object was needed.
+                entry.observed.CopyValuesTo(rules);
+                entry.observedBase.CopyValuesTo(rules);
+                entry.mutableRules = rules;
+                ruleCache[id] = entry;
+            }
+            else if (ApplyActorRuleOverrides(actor, id, rules) && id != null)
+            {
+                entry.mutableRules = rules;
+                ruleCache[id] = entry;
+            }
+            return rules;
+        }
+
+        static bool HasObservedRules(ActorRuleCache entry, GameObject actor, bool authority)
+            => entry.hasObserved && entry.authority == authority && ReferenceEquals(entry.actor, actor);
+
+        public bool TryReadActorRules(GameObject actor, out ModeActorRuleView rules)
+        {
+            if (UsesLobbyRules(actor))
+            {
+                rules = lobbyObservedRules;
+                return true;
+            }
+
+            string id = actor && actorIds.TryGetValue(actor, out var found) ? found : null;
+            bool authority = Authority;
+            ActorRuleCache entry = default;
+            if (id != null && ruleCache.TryGetValue(id, out entry))
+            {
+                // A caller of the legacy API can edit its object. Observe the current legacy value when present.
+                if (entry.mutableRules != null)
+                {
+                    rules = new ModeActorRuleView(entry.mutableRules);
+                    return true;
+                }
+                if (HasObservedRules(entry, actor, authority))
+                {
+                    rules = entry.observed;
+                    return true;
+                }
+            }
+
+            var defaults = Rules;
+            new ModeActorRuleView(defaults).CopyValuesTo(observedRulesScratch);
+            var unobserved = id == null ? default : new UnobservedRuleValues(defaults);
+            bool registered = ApplyActorRuleOverrides(actor, id, observedRulesScratch);
+            rules = new ModeActorRuleView(observedRulesScratch);
+            if (registered && id != null)
+            {
+                entry.actor = actor;
+                entry.authority = authority;
+                entry.hasObserved = true;
+                entry.observed = rules;
+                entry.observedBase = unobserved;
+                ruleCache[id] = entry;
+            }
+            return true;
+        }
+
+        bool ApplyActorRuleOverrides(GameObject actor, string id, ModeRules rules)
+        {
             if(AuthoredLayout() is { sinkingGround:true })rules.island=IslandRule.Sink;
-            var enemy=actor?actor.GetComponent<IEnemyActor>():null;
+            IEnemyActor enemy = null;
+            if (actor) actor.TryGetComponent(out enemy);
             if(enemy?.IsEnemy==true){rules.island=IslandRule.Walkable;rules.healthEnabled=true;rules.deathEnabled=true;rules.punchEnabled=true;rules.punchDamage=enemy.HitDamage;rules.punchDistance=2;
                 if(enemy.ArchetypeId=="longhand"){rules.moveScale*=.85f;rules.punchCooldown=1.6f;}
                 if(enemy.ArchetypeId=="gum-brute"){rules.moveScale*=.6f;rules.punchCooldown=2;rules.punchDistance=12;}
             }
-            if(actor&&actor.GetComponent<IEnemyMovement>() is IEnemyMovement enemyMovement&&!enemyMovement.CanClimb)rules.canClimb=rules.canVault=false;
+            if(actor&&actor.TryGetComponent<IEnemyMovement>(out var enemyMovement)&&!enemyMovement.CanClimb)rules.canClimb=rules.canVault=false;
             MatchPlayerFrame f=null;if(Authority)f=simulation.Find(id)?.frame;else foreach(var row in frame.players)if(row.id==id){f=row;break;}
-            if(f==null)return rules;
+            if(f==null)return false;
             if(!Authority)rules.fallDamage=false;
             bool carrying=Authority&&simulation.CarriesFlag(id);
             if(!Authority)foreach(var flag in frame.flags)if(flag.carrier==id){carrying=true;break;}
@@ -382,12 +616,12 @@ namespace DeadlyJenga.Modes
             if(f.sinking&&rules.island==IslandRule.Sink){rules.sinking=true;rules.sinkProgress=f.sinkProgress;rules.canJump=false;rules.moveScale=rules.sinkMoveScale;}
             var phase=Authority?simulation.Phase:frame.phase;
             if(phase!=RoundPhase.Playing){rules.punchEnabled=false;rules.canJump=rules.canClimb=rules.canVault=false;rules.moveScale=0;rules.deathEnabled=false;rules.fallDamage=false;rules.sinking=false;}
-            if(id!=null)ruleCache[id]=rules;return rules;
+            return true;
         }
         public bool CanClimb(GameObject actor,IClimbable climbable)
         {
             if(!actor||climbable==null)return false;
-            var rules=RulesFor(actor);if(!rules.canClimb)return false;
+            if (!TryReadActorRules(actor, out var rules) || !rules.canClimb) return false;
             if(!rules.enemyClimbBlocked||!climbable.Body||!blockIds.TryGetValue(climbable.Body,out int block))return true;
             string id=actorIds.TryGetValue(actor,out var found)?found:null;
             if(Authority)return simulation.MayClimb(id,block);
@@ -395,7 +629,7 @@ namespace DeadlyJenga.Modes
             return true;
         }
         static string ModeId(GameModeKind mode)
-        {switch(mode){case GameModeKind.Survival:return "survival";case GameModeKind.KingOfHill:return "hill";case GameModeKind.BlockControl:return "blockcontrol";case GameModeKind.CaptureFlag:return "ctf";case GameModeKind.Infection:return "infection";case GameModeKind.TeamTickets:return "teamtickets";case GameModeKind.MurderMystery:return "mystery";case GameModeKind.Ninja:return "ninja";default:return "demo";}}
+        {switch(mode){case GameModeKind.Survival:return "survival";case GameModeKind.KingOfHill:return "hill";case GameModeKind.BlockControl:return "blockcontrol";case GameModeKind.CaptureFlag:return "ctf";case GameModeKind.Infection:return "infection";case GameModeKind.TeamTickets:return "teamtickets";case GameModeKind.Vip:return "vip";case GameModeKind.MurderMystery:return "mystery";case GameModeKind.Ninja:return "ninja";default:return "demo";}}
         // Bots start on their avatar's first color (red). Give each new bot the least-used survivor color instead.
         Color NextBotColor()
         {

@@ -112,6 +112,107 @@ namespace DeadlyJenga.DevTools.Editor
             foreach(var p in threats){if(p.y<point.y-.5f||p.y>point.y+8)continue;float x=p.x-point.x,z=p.z-point.z,d=x*x+z*z;if(d<9)cost+=(3-Mathf.Sqrt(d))*.8f;}
             return cost;
         }
+        internal static void CheckReducedSkinWeights()
+        {
+            foreach (string asset in new[] {"Candy Body.asset", "Candy Head.asset"})
+            {
+                var mesh = AssetDatabase.LoadAssetAtPath<Mesh>(ProjectPath.Find(asset));
+                var positions = mesh.vertices;
+                var original = mesh.boneWeights;
+                for (int level = 1; level <= 2; level++)
+                {
+                    float size = level == 1 ? .009f : .022f;
+                    var representatives = Enumerable.Range(0, positions.Length).GroupBy(i =>
+                    {
+                        var w = original[i];
+                        return (Vector3Int.RoundToInt(positions[i] / size), w.boneIndex0, w.boneIndex1,
+                            w.boneIndex2, w.boneIndex3, Mathf.RoundToInt(w.weight0 * 8), Mathf.RoundToInt(w.weight1 * 8));
+                    }).Select(g => original[g.First()]).ToArray();
+                    var reduced = CandyAvatarDetail.Reduced(mesh, level);
+                    var reference = new Mesh();
+                    try
+                    {
+                        reference.vertices = reduced.vertices;
+                        reference.bindposes = mesh.bindposes;
+                        reference.boneWeights = representatives;
+                        if (!reference.GetAllBoneWeights().ToArray().SequenceEqual(reduced.GetAllBoneWeights().ToArray()) ||
+                            !reference.GetBonesPerVertex().ToArray().SequenceEqual(reduced.GetBonesPerVertex().ToArray()) ||
+                            !reference.bindposes.SequenceEqual(reduced.bindposes))
+                            throw new InvalidOperationException($"Changed skin weights or bindings on {asset} level {level}.");
+                    }
+                    finally { UnityEngine.Object.DestroyImmediate(reference); }
+                }
+            }
+        }
+        internal static void CheckSpiritDiscovery()
+        {
+            var type = typeof(DeadlyJenga.Presentation.CandySeaSpirit);
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var viewsField = type.GetField("views", flags);
+            var cursor = type.GetField("nextRoot", flags);
+            var timer = type.GetField("scanAt", flags);
+            var manager = UnityEngine.Object.FindObjectsByType<DeadlyJenga.Presentation.CandySeaSpirit>(FindObjectsSortMode.None)
+                .First(item => !(bool)type.GetField("bound", flags).GetValue(item));
+            var discover = (Action)type.GetMethod("Discover", flags).CreateDelegate(typeof(Action), manager);
+            var views = (System.Collections.IDictionary)viewsField.GetValue(manager);
+            void Scan()
+            {
+                // Finish any in-flight pass, then collect newly created roots on a fresh pass.
+                while ((int)cursor.GetValue(manager) != 0) discover();
+                timer.SetValue(manager, -1f);
+                do { discover(); } while ((int)cursor.GetValue(manager) != 0);
+            }
+
+            var root = new GameObject("Sea spirit discovery fixture");
+            var nested = new GameObject("Nested spirit");
+            nested.transform.SetParent(root.transform, false);
+            var source = nested.AddComponent<TidalSpiritFixture>();
+            try
+            {
+                Scan();
+                if (!views.Contains(source)) throw new InvalidOperationException("Nested scene view was missed.");
+                source.active = false;
+                Scan();
+                if (views.Contains(source)) throw new InvalidOperationException("Inactive spirit was retained.");
+                UnityEngine.Object.DontDestroyOnLoad(root);
+                source.active = true;
+                Scan();
+                if (!views.Contains(source)) throw new InvalidOperationException("Nested persistent view was missed.");
+            }
+            finally
+            {
+                source.active = false;
+                UnityEngine.Object.Destroy(root);
+                Scan();
+            }
+        }
+
+        internal static void CheckLandingCache(DeadlyJenga.CastlePrototype.CastleSurvivor motor)
+        {
+            var floor = new GameObject("Landing cache check");
+            var origin = new Vector3(1024, 1024, 1024);
+            try
+            {
+                floor.layer = DeadlyJenga.Core.Layers.Surface;
+                floor.AddComponent<BoxCollider>().size = new Vector3(4, 1, 8);
+                for (int layout = 0; layout < 2; layout++)
+                {
+                    floor.transform.position = origin + new Vector3(1.5f + 4 * layout, -.5f, 3.5f);
+                    Physics.SyncTransforms();
+                    BotTraversalCache.Reset();
+                    for (int visit = 0; visit < 2; visit++)
+                        for (int x = 0; x < 8; x++)
+                            for (int z = 0; z < 8; z++)
+                            {
+                                var point = origin + new Vector3(x, 0, z);
+                                bool direct = CastleBotNavigation.Landing(motor, point, out _);
+                                if (direct != (x / 4 == layout) || BotTraversalCache.Landing(motor, point) != direct)
+                                    throw new InvalidOperationException($"Incorrect landing at {point} in layout {layout}, visit {visit}.");
+                            }
+                }
+            }
+            finally { UnityEngine.Object.DestroyImmediate(floor); BotTraversalCache.Reset(); }
+        }
         static void Check(bool pass,string text)
         {if(!pass)throw new Exception(text);checks++;File.AppendAllText(Report,"PASS "+text+"\n");}
     }

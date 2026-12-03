@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "survival",
-  "description": "Seek supported elevated ground and immediate hazard refuge. Hold useful ground while it remains safe.",
+  "description": "Seek supported elevated ground and immediate hazard refuge. Evade observed predators when unarmed.",
   "objectives": [
     {
       "id": "survive",
@@ -28,6 +28,17 @@
       "exclude": [
         "carrying"
       ]
+    },
+    {
+      "id": "evade-predator",
+      "query": "unarmed-escape-routes",
+      "skill": "Travel",
+      "tier": 2,
+      "personal": true,
+      "maximum": 1,
+      "utility": 2,
+      "radius": 0.4,
+      "timeout": 20
     },
     {
       "id": "high-ground",

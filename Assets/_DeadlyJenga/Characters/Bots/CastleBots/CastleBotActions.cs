@@ -51,7 +51,7 @@ namespace DeadlyJenga.CastleBots
             else {recovering=false;transitAscending=false;SetRouteDestination(objective,60);}
             nextDeparture=0;progressHeight=transform.position.y;objectiveProgressAt=Time.time;
         }
-        public bool AcceptsSocialMovement => !hasObjective&&(MatchRuntime.Current==null||MatchRuntime.Current.Rules.mode==GameModeKind.Demo);
+        public bool AcceptsSocialMovement => !evadingDisaster && !suitAvoidingDisaster && !hasObjective && !HasRequestedTravel && (!directedJourney || Time.time >= tripUntil) && (MatchRuntime.Current==null||MatchRuntime.Current.Rules.mode==GameModeKind.Demo);
         public BotActionKind CurrentAction { get; private set; }
         public BotMovementState MovementState { get; private set; }
         public string StationaryReason { get; private set; } = "Starting";
@@ -75,7 +75,7 @@ namespace DeadlyJenga.CastleBots
             planner.Advance(12);
             if(BotPlanningBudget.EdgesUsed!=before||planner.Complete)lastPlanningService=Time.time;
         }
-        float nextFallback, idleFor, nextRecoveryAttempt, progressSampleAt, progressDistance;
+        float nextFallback, idleFor, nextRecoveryAttempt, progressSampleAt, progressDistance, nextRouteSmoothing;
         Vector3 lastFeet, steeringVelocity;
         bool observedFeet;
 
@@ -86,19 +86,32 @@ namespace DeadlyJenga.CastleBots
             LastTransition = CurrentAction + " -> " + action + ": " + reason;
             CurrentAction = action; ActionStartedAt = Time.time;
         }
-        bool TacticalHold => hasObjective && !recovering &&
-            (selectedObjective.kind == BotObjectiveKind.Travel || selectedObjective.kind == BotObjectiveKind.Guard || selectedObjective.kind == BotObjectiveKind.Contest || selectedObjective.kind == BotObjectiveKind.Escort) &&
-            Vector3.Distance(transform.position, selectedObjective.position) <= Mathf.Max(.35f, selectedObjective.radius * .75f);
+        bool TacticalHold
+        {
+            get
+            {
+                if (!hasObjective || recovering || evadingDisaster ||
+                    selectedObjective.kind is not (BotObjectiveKind.Travel or BotObjectiveKind.Guard or BotObjectiveKind.Contest or BotObjectiveKind.Escort))
+                    return false;
+                float radius = Mathf.Max(.35f, selectedObjective.radius * .75f);
+                if (selectedObjective.kind == BotObjectiveKind.Travel && selectedObjective.radius > 0)
+                    radius = Mathf.Min(radius, selectedObjective.radius);
+                return (transform.position - selectedObjective.position).sqrMagnitude <= radius * radius;
+            }
+        }
 
+        static readonly Unity.Profiling.ProfilerMarker CommandMarker = new("DJ.Bot.Command");
+        static readonly Unity.Profiling.ProfilerMarker SteeringMarker = new("DJ.Bot.Steering");
         public CastleBotCommand ReadCommand(CastleSurvivor motor, float dt)
         {
+            using var measure = CommandMarker.Auto();
             ValidateExecutionLease();
             if(observedFeet)ActualSpeed=Vector3.Distance(transform.position,lastFeet)/Mathf.Max(.001f,dt);
             if(observedFeet&&Vector3.Distance(transform.position,lastFeet)>Mathf.Max(3,motor.EffectiveWalkSpeed*dt*4))
-            {planner=null;journey.Clear();hasGoal=false;waitUntil=0;nextPlan=0;steeringVelocity=Vector3.zero;idleFor=0;}
+            {StopJourneySearch();journey.Clear();hasGoal=false;waitUntil=0;nextPlan=0;steeringVelocity=Vector3.zero;idleFor=0;}
             lastFeet=transform.position;observedFeet=true;
-            var rules=MatchRuntime.Current?.RulesFor(gameObject);
-            if(!motor.Alive || rules!=null&&rules.moveScale<=0 || !isActiveAndEnabled || Respawning)
+            var rules=ModeActorRuleView.Read(MatchRuntime.Current,gameObject);
+            if(!motor.Alive || rules?.moveScale<=0 || !isActiveAndEnabled || Respawning)
             {
                 ResetCombat();
                 ReleaseExecution("Round or life state prevents execution");
@@ -108,23 +121,35 @@ namespace DeadlyJenga.CastleBots
             traversalProgress.Observe(transform.position,motor.Grounded,Time.time,Mathf.Clamp(motor.EffectiveWalkSpeed*.04f,.03f,.12f));
             PrepareBotWeapon();
             var command=ReadMovementCommand(motor,dt);
-            bool flying=TryBotSuitFlight(ref command);
-            bool fighting=ReadCombatCommand(ref command);
+            if (holdingDirectedDestination)
+            {
+                Transition(BotActionKind.Travel, "Directed arrival");
+                MovementState = BotMovementState.Holding;
+                StationaryReason = Intent;
+                idleFor = DesiredSpeed = 0;
+                return command;
+            }
+            bool flying = (!evadingDisaster || suitFlying) && TryBotSuitFlight(ref command);
+            bool avoidingDisaster = evadingDisaster || suitAvoidingDisaster;
+            bool fighting = !avoidingDisaster && ReadCombatCommand(ref command);
+            if (avoidingDisaster) ResetCombat();
             if(flying)
             {
                 MovementState=BotMovementState.Traversing;StationaryReason="Powered flight";
                 idleFor=0;DesiredSpeed=command.suitVelocity.magnitude;
-                Transition(BotActionKind.Travel,"Powered flight");
+                if (suitAvoidingDisaster) Transition(BotActionKind.Evade, "Powered flight away from disaster exposure");
+                else Transition(BotActionKind.Travel, "Powered flight");
                 PublishExecution();return command;
             }
-            var action=BotActionKind.Explore;
+            var action=directedJourney && Time.time < tripUntil ? BotActionKind.Travel : BotActionKind.Explore;
             // The Core enum order is not a behavior contract.
             if(hasObjective)action=selectedObjective.kind switch
             { BotObjectiveKind.Guard=>BotActionKind.Guard, BotObjectiveKind.Escort=>BotActionKind.Escort,
               BotObjectiveKind.Attack=>BotActionKind.Attack, BotObjectiveKind.Evade=>BotActionKind.Evade,
               BotObjectiveKind.Contest=>BotActionKind.Contest, _=>BotActionKind.Travel };
             if(recovering)action=BotActionKind.Recover;
-            Transition(action,ObjectiveId);
+            if (evadingDisaster) action = BotActionKind.Evade;
+            Transition(action, evadingDisaster ? "Local disaster exposure" : ObjectiveId);
             if(TacticalHold && motor.Grounded && Population.ThreatCost(transform.position)<1)
             {command.move=Vector3.zero;command.jump=false;command.look=(Services.World?.Center??selectedObjective.position)-transform.position;StationaryReason="Holding assigned objective area";MovementState=BotMovementState.Holding;idleFor=0;DesiredSpeed=0;PublishExecution();return command;}
             if(motor.Grounded&&!motor.Vaulting&&!motor.Climbing&&!command.jump&&(!PrecisionTraversal||fighting))
@@ -143,6 +168,12 @@ namespace DeadlyJenga.CastleBots
                 }
                 else {MovementState=BotMovementState.Traversing;StationaryReason="Traversal in progress";idleFor=0;}
             }
+            else if (evadingDisaster && !hasGoal)
+            {
+                MovementState = BotMovementState.Planning;
+                StationaryReason = "Searching for reachable ground with lower exposure";
+                idleFor = 0;
+            }
             else if(ActualSpeed>.15f)
             {MovementState=BotMovementState.Moving;StationaryReason="";MovingSeconds+=dt;idleFor=0;}
             else if(Time.time<waitUntil&&!hasObjective)
@@ -153,13 +184,16 @@ namespace DeadlyJenga.CastleBots
                 MovementState=planner!=null?BotMovementState.Planning:BotMovementState.Blocked;
                 StationaryReason=planner!=null?"Route request pending":"No usable local route";
                 if(idleFor>2)UnexplainedIdleSeconds+=dt;
-                if(idleFor>1.5f&&(planner==null||planner.Age>2.2f)&&Time.time>=nextRecoveryAttempt)RecoverMovement();
+                // A new waypoint needs time to turn and begin before the blocked watchdog runs.
+                if(idleFor>1.5f&&(!hasGoal||Time.time-goalSince>1.5f)&&
+                    (planner==null||planner.Age>2.2f)&&Time.time>=nextRecoveryAttempt)RecoverMovement();
             }
             // Detect pacing as well as immobility. Traversals get their own completion deadline.
             if(Time.time>=progressSampleAt && motor.Grounded && !TacticalHold)
             {
                 float distance=Vector3.Distance(transform.position,tripDestination);
-                if(progressSampleAt>0&&hasObjective&&distance>3&&distance>=progressDistance-.25f&&Time.time>=nextRecoveryAttempt)RecoverMovement();
+                if(progressSampleAt>0&&hasObjective&&!evadingDisaster&&distance>3&&distance>=progressDistance-.25f&&
+                    (!hasGoal||Time.time-goalSince>1.5f)&&Time.time>=nextRecoveryAttempt)RecoverMovement();
                 progressDistance=distance;progressSampleAt=Time.time+8;
             }
             PublishExecution();
@@ -171,10 +205,11 @@ namespace DeadlyJenga.CastleBots
             Recoveries++;RouteFailures++;nextRecoveryAttempt=Time.time+2.5f;
             LastTransition="Movement recovery: "+StationaryReason;
             MovementState=BotMovementState.Recovering;
-            planner=null;journey.Clear();hasGoal=false;waitUntil=0;nextPlan=0;nextFallback=0;
+            StopJourneySearch();journey.Clear();hasGoal=false;waitUntil=0;nextPlan=0;nextFallback=0;
             WanderDirection=Quaternion.Euler(0,73+Recoveries*17%90,0)*WanderDirection;
             if(recentStops.Count>=16){recentStops.RemoveAt(0);stopTimes.RemoveAt(0);}
             recentStops.Add(transform.position);stopTimes.Add(Time.time);
+            if (evadingDisaster) return;
             if(CastleBotNavigation.GroundStep(this,out goal))
             {hasGoal=true;goalSince=Time.time;Intent="Recovering a safe approach";}
             else LocalFallback();
@@ -183,6 +218,7 @@ namespace DeadlyJenga.CastleBots
         static readonly List<CastleBotBrain> nearbyBots=new List<CastleBotBrain>(16);
         Vector3 Steer(Vector3 desired,float dt)
         {
+            using var measurement = SteeringMarker.Auto();
             if(desired.sqrMagnitude<.001f){steeringVelocity=Vector3.zero;return desired;}
             Vector3 separation=Vector3.zero;int considered=0;
             var origin=transform.position;var direction=desired.normalized;
@@ -201,22 +237,28 @@ namespace DeadlyJenga.CastleBots
                         separation+=Vector3.Cross(Vector3.up,direction)*.4f;
                 }
             }
+            if (separation.sqrMagnitude < .0001f)
+            {
+                steeringVelocity = desired;
+                return desired;
+            }
             var candidate=Vector3.ClampMagnitude(desired+Vector3.ClampMagnitude(separation,.5f),desired.magnitude);
             float step=Mathf.Max(.2f,Motor.EffectiveWalkSpeed*dt*1.5f);
             var end=transform.position+candidate.normalized*step;
-            var testedEnd=end;bool walkable=CastleBotNavigation.Walkable(Motor,transform.position,end);
+            var testedEnd=end;bool walkable=CastleBotNavigation.WalkingStep(Motor,transform.position,end);
             if(walkable)desired=candidate;
             steeringVelocity=Vector3.MoveTowards(steeringVelocity,desired,dt*8);
             end=transform.position+steeringVelocity.normalized*step;
-            if(!(end.Equals(testedEnd)?walkable:CastleBotNavigation.Walkable(Motor,transform.position,end)))steeringVelocity=desired;
+            if(!(end.Equals(testedEnd)?walkable:CastleBotNavigation.WalkingStep(Motor,transform.position,end)))steeringVelocity=desired;
             return steeringVelocity;
         }
         void SmoothWalkingRoute()
         {
-            if(journey.Count==0)return;
-            var next=journey.Peek();
+            if (journey.Count == 0 || Time.time < nextRouteSmoothing) return;
+            nextRouteSmoothing = Time.time + .15f;
+            var next = journey.Peek();
             if(next.route!=CastleBotRoute.Walk||!next.surface||Vector3.Distance(transform.position,next.Point)>4)return;
-            if(CastleBotNavigation.Landing(Motor,next.Point,out _) && CastleBotNavigation.Walkable(Motor,transform.position,next.Point))
+            if(RouteHazardAcceptable(transform.position, next.Point) && CastleBotNavigation.Landing(Motor,next.Point,out _) && CastleBotNavigation.Walkable(Motor,transform.position,next.Point))
             {goal=journey.Dequeue();goalSince=Time.time;}
         }
     }

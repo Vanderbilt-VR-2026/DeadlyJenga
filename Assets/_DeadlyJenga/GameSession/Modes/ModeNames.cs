@@ -24,11 +24,21 @@ namespace DeadlyJenga.Modes
         readonly System.Random random;
         public ModeNames(int seed) { random = new System.Random(seed); }
         public void Reserve(string name){if(!string.IsNullOrEmpty(name))used.Add(name);}
-        public static string NameFor(Color color,string noun)
+        static string ColorPrefix(Color color)
         {
             int closest=0;float distance=float.MaxValue;
             for(int i=0;i<Colors.Length;i++){float d=((Vector4)color-(Vector4)Colors[i]).sqrMagnitude;if(d<distance){closest=i;distance=d;}}
-            return ColorNames[closest]+noun;
+            return ColorNames[closest];
+        }
+        public static string NameFor(Color color,string noun) => ColorPrefix(color)+noun;
+
+        internal static bool MatchesName(string name, Color color, string noun)
+        {
+            var prefix = ColorPrefix(color);
+            noun ??= string.Empty;
+            return name != null && name.StartsWith(prefix, StringComparison.Ordinal) &&
+                name.Length - prefix.Length >= noun.Length &&
+                string.CompareOrdinal(name, prefix.Length, noun, 0, noun.Length) == 0;
         }
         public static string NounOf(string name)
         {

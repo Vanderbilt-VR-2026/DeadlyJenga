@@ -19,11 +19,14 @@ namespace DeadlyJenga.Modes
         public BotObjectiveDirector ObjectiveDirector => botDirector;
         public static List<string> ValidateBotDefinition(BotModeDefinition definition) => BotModeValidation.Validate(definition, new MatchBotFacts(null));
 
+        BotObjectiveDirector DirectorFor(GameObject actor) =>
+            actor && actor.TryGetComponent<IEnemyActor>(out var enemy) && enemy.IsEnemy ? enemyDirector : botDirector;
+
         public void Collect(GameObject bot, List<BotObjective> goals)
         {
             if (!Authority || !bot || goals == null || simulation == null || simulation.Phase != RoundPhase.Playing) return;
             RefreshBotDirector();
-            var director=bot.GetComponent<IEnemyActor>()?.IsEnemy==true?enemyDirector:botDirector;
+            var director = DirectorFor(bot);
             if (actorIds.TryGetValue(bot, out var id) && director != null && director.TryGet(id, out var objective, out _)) goals.Add(objective);
         }
 
@@ -82,13 +85,13 @@ namespace DeadlyJenga.Modes
         public bool TryGetPolicy(GameObject actor, string objectiveId, out BotExecutionPolicy policy)
         {
             policy = default;
-            var director=actor&&actor.GetComponent<IEnemyActor>()?.IsEnemy==true?enemyDirector:botDirector;
+            var director = DirectorFor(actor);
             return Authority && actor && actorIds.TryGetValue(actor, out var id) && director != null &&
                 director.TryGet(id, out var objective, out policy) && objective.id == objectiveId;
         }
         public void Report(GameObject actor, BotExecutionFeedback feedback)
         {
-            var director=actor&&actor.GetComponent<IEnemyActor>()?.IsEnemy==true?enemyDirector:botDirector;
+            var director = DirectorFor(actor);
             if (Authority && actor && actorIds.TryGetValue(actor, out var id)) director?.Report(id, feedback);
         }
 
@@ -100,15 +103,52 @@ namespace DeadlyJenga.Modes
             MysteryPublicFrame publicMystery;
             readonly List<BotObjective> legacy = new List<BotObjective>();
             readonly Dictionary<string, List<BotObjective>> hazards = new Dictionary<string, List<BotObjective>>();
+            readonly List<List<BotObjective>> refugeLists = new();
             readonly Dictionary<string, List<BotObjective>> mysteries = new Dictionary<string, List<BotObjective>>();
             readonly Dictionary<string, List<BotObjective>> hostileCache = new Dictionary<string, List<BotObjective>>();
+            readonly List<List<BotObjective>> hostileLists = new List<List<BotObjective>>();
+            readonly List<ModeSimulation.Participant> combatants = new List<ModeSimulation.Participant>();
+            readonly List<ModeSimulation.Participant> infectedCombatants = new List<ModeSimulation.Participant>();
+            readonly List<ModeSimulation.Participant> survivorCombatants = new List<ModeSimulation.Participant>();
+            readonly HashSet<(string observer, string target)> visibleHostiles = new HashSet<(string, string)>();
+            int livingSurvivors;
             readonly Dictionary<string, bool> enemyCache = new Dictionary<string, bool>();
             static readonly HashSet<string> queries = new HashSet<string>(StringComparer.Ordinal)
             { "pickups", "hazard-refuge", "hill", "unowned-blocks", "high-ground", "midfield", "outer-crossings", "infection-search", "hostiles", "home", "enemy-bases", "enemy-flags", "own-dropped-flag", "return-enemy-flag", "return-own-flag", "friendly-carriers", "hostile-carriers", "stolen-flag-search", "mystery-travel", "mystery-guard", "mystery-attack", "mystery-evade", "mystery-revive", "mystery-bodies", "mystery-badge", "lantern", "lantern-carrier", "lantern-escape" };
             static readonly HashSet<string> conditions = new HashSet<string>(StringComparer.Ordinal)
             { "pickup-collected", "carrying", "infected", "own-flag-missing", "has-hostile", "carrying-enemy", "carrying-own", "scored", "own-flag-home", "block-owned", "target-dead", "carrying-lantern" };
             public MatchBotFacts(MatchModeRuntime owner) { this.owner = owner; }
-            public void BeginSample() { hazards.Clear(); mysteries.Clear(); hostileCache.Clear(); enemyCache.Clear(); PruneTacticalMemory(); publicMystery=owner!=null&&owner.MysteryActive?owner.mystery.Public():null; }
+            public void BeginSample()
+            {
+                hazards.Clear(); mysteries.Clear(); hostileCache.Clear(); enemyCache.Clear(); visibleHostiles.Clear();
+                escortThreats.Clear();
+                observedVips.Clear();
+                activeCarriers.Clear();
+                if (owner.Rules.mode == GameModeKind.CaptureFlag)
+                    foreach (var flag in Sim.Flags)
+                    {
+                        var carrier = Sim.Find(flag.carrier);
+                        if (carrier != null && carrier.present && carrier.frame.alive && !carrier.frame.dying)
+                            activeCarriers.Add(carrier.frame);
+                    }
+                if (owner.Rules.mode == GameModeKind.Vip)
+                    for (int team = 0; team < 2; team++)
+                    {
+                        var vip = Sim.VipForTeam(team);
+                        if (vip != null && vip.alive && !vip.dying) activeCarriers.Add(vip);
+                    }
+                combatants.Clear(); infectedCombatants.Clear(); survivorCombatants.Clear(); livingSurvivors = 0;
+                foreach (var p in Sim.CombatParticipants)
+                {
+                    var frame = p.frame;
+                    if (!p.present || !frame.alive || frame.dying || frame.role is "hand" or "spectator" or "downed") continue;
+                    combatants.Add(p);
+                    if (frame.role == "infected") infectedCombatants.Add(p);
+                    else survivorCombatants.Add(p);
+                    if (frame.role == "survivor") livingSurvivors++;
+                }
+                PruneTacticalMemory(); publicMystery=owner!=null&&owner.MysteryActive?owner.mystery.Public():null;
+            }
             public bool SupportsQuery(string name) => name != null && (queries.Contains(name)||Array.IndexOf(tacticQueries,name)>=0);
             public bool SupportsCondition(string name) => name != null && (conditions.Contains(name)||Array.IndexOf(tacticConditions,name)>=0);
             public bool SupportsInteraction(string name) => name=="collect-pickup";
@@ -137,22 +177,34 @@ namespace DeadlyJenga.Modes
             public void Query(string name, BotDirectorActor actor, List<BotDirectorTarget> results)
             {
                 var self = Sim.Find(actor.id); if (self == null) return;
-                var home = Own(actor.team);
                 if (LanternQuery(name, actor, results)) return;
                 switch (name)
                 {
                     case "pickups": PickupQuery(actor,results);return;
                     case "hazard-refuge":
-                        if (!hazards.TryGetValue(actor.id, out var refuge)) { refuge = new List<BotObjective>(); owner.CollectHazardTactics(owner.FindActor(actor.id), refuge); hazards[actor.id] = refuge; }
+                        if (!owner.HasTacticalHazards()) return;
+                        if (!hazards.TryGetValue(actor.id, out var refuge))
+                        {
+                            int slot=hazards.Count;
+                            if(slot==refugeLists.Count)refugeLists.Add(new List<BotObjective>(3));
+                            refuge=refugeLists[slot];
+                            refuge.Clear();
+                            owner.CollectHazardTactics(owner.FindActor(actor.id),refuge);
+                            hazards.Add(actor.id,refuge);
+                        }
                         AddLegacy(refuge, results); return;
                     case "hill": Add(results, "hill", Sim.Hill, null, 0, owner.Rules.hillRadius); return;
-                    case "home": if (home != null) Add(results, home.team.ToString(), home.home); return;
+                    case "home":
+                        var baseFlag = Own(actor.team);
+                        if (baseFlag != null) Add(results, baseFlag.team.ToString(), baseFlag.home);
+                        return;
                     case "return-enemy-flag": case "return-own-flag":
-                        if (home == null) return;
+                        var returnFlag = Own(actor.team);
+                        if (returnFlag == null) return;
                         foreach (var f in Sim.Flags)
                             if (f.carrier == actor.id && (name == "return-own-flag") == (f.team == actor.team))
                             {
-                                Add(results, f.team.ToString(), home.home, null, Sim.CapturesBy(actor.id));
+                                Add(results, f.team.ToString(), returnFlag.home, null, Sim.CapturesBy(actor.id));
                             }
                         return;
                     case "enemy-bases": foreach (var f in Sim.Flags) if (f.team != actor.team) Add(results, f.team.ToString(), f.home); return;
@@ -168,17 +220,19 @@ namespace DeadlyJenga.Modes
                             bool friendly = p.frame.team == actor.team;
                             if ((name == "friendly-carriers") != friendly) continue;
                             Vector3 point = p.frame.position;
-                            if (!friendly && !owner.ObserveOpponent(self.frame, p.frame, out point)) continue;
+                            bool visible = friendly;
+                            if (!friendly && !owner.ObserveOpponent(self.frame, p.frame, out point, out visible)) continue;
                             // Memory supplies a position, never a live enemy transform.
-                            var body = friendly || owner.VisibleToActor(self.frame, p.frame) ? owner.FindActor(p.frame.id)?.gameObject : null;
+                            var body = visible ? owner.FindActor(p.frame.id)?.gameObject : null;
                             Add(results, p.frame.id, point, body);
                         }
                         return;
                     case "stolen-flag-search":
+                        var home = Own(actor.team);
                         if (home == null || home.atHome || home.carrier == null) return;
                         var thief = Sim.Find(home.carrier);
                         if (thief == null || thief.frame.team == actor.team || owner.ObserveOpponent(self.frame, thief.frame, out _)) return;
-                        if(owner.botSightings.TryGetValue(actor.id+"/"+thief.frame.id,out var last)&&Time.time-last.seen<30)
+                        if(owner.botSightings.TryGetValue((actor.id,thief.frame.id),out var last)&&Time.time-last.seen<30)
                         {Add(results,"last-seen:"+thief.frame.id,last.position);var item=results[results.Count-1];item.utility=.5f;results[results.Count-1]=item;}
                         foreach (var f in Sim.Flags) if (f.team != actor.team) Add(results, f.team.ToString(), f.home);
                         owner.RefreshSupportGoals();
@@ -197,7 +251,21 @@ namespace DeadlyJenga.Modes
                                 rules.fallDamage?Mathf.Max(1,rules.fallDamageStart*.9f):36,owner.searchStages);
                         }
                         else ModeSearchGeometry.Select(actor.position, owner.supportCandidates, false, owner.searchStages);
-                        for (int i = 0; i < owner.searchStages.Count; i++) Add(results, PointId(owner.searchStages[i]), owner.searchStages[i]);
+                        for (int i = 0; i < owner.searchStages.Count; i++)
+                        {
+                            Vector3 point = owner.searchStages[i];
+                            if (name != "infection-search") { Add(results, PointId(point), point); continue; }
+
+                            // Minor motion/settling within the same search area should preserve the lease and cooldown.
+                            var cell = new Vector3(Mathf.Round(point.x*.8f), Mathf.Round(point.y*.8f), Mathf.Round(point.z*.8f));
+                            string id = PointId(cell*1.25f);
+                            bool duplicate = false;
+                            foreach (var prior in results) if (prior.id==id) { duplicate = true; break; }
+                            if (duplicate) continue;
+                            var delta = point-actor.position;
+                            results.Add(new BotDirectorTarget { id=id, position=point,
+                                utility=ModeSearchGeometry.AscentUtility(delta.y,Vector3.ProjectOnPlane(delta,Vector3.up).magnitude) });
+                        }
                         if(results.Count==0)SafeSupports(actor,results,true); return;
                     case "unowned-blocks":
                         foreach (var pair in owner.blockIds)
@@ -235,29 +303,76 @@ namespace DeadlyJenga.Modes
             {
                 if(hostileCache.TryGetValue(actor.id,out var cached)){results.AddRange(cached);return;}
                 var self = Sim.Find(actor.id); if (self == null) return;
-                int survivors = 0; foreach (var p in Sim.Participants) if (p.frame.alive && p.frame.role != "infected") survivors++;
-                bool infection = owner.Rules.mode == GameModeKind.Infection || IsEnemy(actor.id);
-                foreach (var p in Sim.CombatParticipants)
+                bool infection = owner.Rules.mode == GameModeKind.Infection;
+                bool demo = owner.Rules.mode == GameModeKind.Demo;
+                bool predator = IsEnemy(actor.id);
+                bool infected = self.frame.role == "infected";
+                bool publicBlip = infection && (!infected || livingSurvivors <= 2);
+                bool evadePredators = demo && !predator && !owner.RulesFor(actor.body).punchEnabled;
+                bool teamMode = ModeSimulation.TeamMode(owner.Rules);
+                bool playerCompetition = teamMode || infection || owner.Rules.mode is GameModeKind.KingOfHill or GameModeKind.Ninja;
+                var opponents = infection || predator ? (infected ? survivorCombatants : infectedCombatants) :
+                    evadePredators ? infectedCombatants : combatants;
+                protectedCarriers.Clear();
+                foreach (var carrier in activeCarriers)
+                    if (carrier.id != actor.id && carrier.team == actor.team &&
+                        (carrier.position - actor.position).sqrMagnitude < 64)
+                        protectedCarriers.Add(carrier);
+                List<BotDirectorTarget> defendersTargets = null;
+                if (protectedCarriers.Count > 0)
                 {
-                    if (p == self || !p.present || !p.frame.alive || p.frame.dying || p.frame.role == "hand" || p.frame.role == "spectator" || p.frame.role == "downed") continue;
-                    if (owner.Rules.mode == GameModeKind.Demo)
+                    int slot = escortThreats.Count;
+                    if (slot == escortLists.Count) escortLists.Add(new List<BotDirectorTarget>(9));
+                    defendersTargets = escortLists[slot];
+                    defendersTargets.Clear();
+                    escortThreats.Add(actor.id, defendersTargets);
+                }
+                foreach (var p in opponents)
+                {
+                    if (p == self) continue;
+                    if (demo && !predator)
                     {
                         bool close = (p.frame.position - actor.position).sqrMagnitude <= 18 * 18;
-                        if ((!owner.Rules.punchEnabled || !close) &&
+                        if ((evadePredators || !close) &&
                             !IsEnemy(p.frame.id)) continue;
                     }
-                    if (infection ? (p.frame.role == "infected") == (self.frame.role == "infected") : ModeSimulation.TeamMode(owner.Rules)&&p.frame.team == actor.team) continue;
-                    bool publicBlip = infection && (self.frame.role != "infected" || survivors <= 2);
+                    var relationship = PublicRelationship(owner.Rules, teamMode, self.frame, p.frame);
+                    if (relationship is BotRelationship.Friendly or BotRelationship.Neutral) continue;
+
+                    // Spawned enemies in other modes receive only normal perception and memory.
                     Vector3 point = p.frame.position;
-                    if (!publicBlip && !owner.ObserveOpponent(self.frame, p.frame, out point)) continue;
-                    bool visible=owner.VisibleToActor(self.frame,p.frame);
+                    bool visible;
+                    if (publicBlip) visible = owner.VisibleToActor(self.frame, p.frame);
+                    else if (!owner.ObserveOpponent(self.frame, p.frame, out point, out visible)) continue;
+                    if (visible && (point - actor.position).sqrMagnitude <= 2.2f * 2.2f)
+                        visibleHostiles.Add((actor.id, p.frame.id));
                     var body = publicBlip || visible ? owner.FindActor(p.frame.id)?.gameObject : null;
                     float utility=ModeBotTactics.CombatUtility(Vector3.Distance(actor.position,point),visible,p.frame.health,visible&&Sim.CarriesFlag(p.frame.id));
+                    if (!predator && visible)
+                        utility += ModeBotTactics.OpponentRoleBonus(playerCompetition, IsEnemy(p.frame.id), visible);
                     var candidate=new BotObjective { id = p.frame.id, position = point, subject = body, priority=utility };
+                    if (owner.Rules.mode == GameModeKind.Vip && p.frame.isVip)
+                        observedVips[actor.id] = new BotDirectorTarget { id = candidate.id, position = point,
+                            subject = body, utility = utility };
+                    if (defendersTargets != null && visible && body)
+                    {
+                        float urgency = -1;
+                        foreach (var carrier in protectedCarriers)
+                            urgency = Mathf.Max(urgency, ModeBotTactics.EscortThreatUrgency(actor.position,
+                                carrier.position, carrier.health, point));
+                        if (urgency >= 0)
+                            Rank(defendersTargets, new BotDirectorTarget { id = candidate.id, position = point,
+                                subject = body, utility = utility + urgency * 2 }, 8);
+                    }
                     int at=0;while(at<results.Count&&(results[at].priority>utility||results[at].priority==utility&&string.CompareOrdinal(results[at].id,candidate.id)<0))at++;
                     if(at<24){results.Insert(at,candidate);if(results.Count>24)results.RemoveAt(24);}
                 }
-                hostileCache[actor.id]=new List<BotObjective>(results);
+                int index = hostileCache.Count;
+                if (index == hostileLists.Count) hostileLists.Add(new List<BotObjective>(24));
+                var cachedResults = hostileLists[index];
+                cachedResults.Clear();
+                cachedResults.AddRange(results);
+                hostileCache.Add(actor.id, cachedResults);
             }
             readonly Dictionary<Vector3Int,string> pointIds=new Dictionary<Vector3Int,string>();
             string PointId(Vector3 p)

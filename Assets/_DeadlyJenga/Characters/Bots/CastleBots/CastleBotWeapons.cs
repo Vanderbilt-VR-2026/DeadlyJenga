@@ -14,6 +14,7 @@ namespace DeadlyJenga.CastleBots
             return kind==EquipmentKind.Blaster||kind==EquipmentKind.DualRifle||kind==EquipmentKind.SheriffHammer||kind==EquipmentKind.PoweredArmor;
         }
         public static float Range(EquipmentKind kind,bool shotgun)=>kind==EquipmentKind.ChainGun?11:
+            kind==EquipmentKind.RocketLauncher?35:
             kind==EquipmentKind.Chainsaw?(shotgun?28:1.6f):kind==EquipmentKind.LaserAxe?(shotgun?32:2.2f):kind==EquipmentKind.GrenadeLauncher?28:kind>EquipmentKind.PoweredArmor?EquipmentSpecifications.Get(kind).range:kind==EquipmentKind.DualRifle?(shotgun?12:60):kind==EquipmentKind.SheriffHammer?(shotgun?15:80):kind==EquipmentKind.Blaster||kind==EquipmentKind.PoweredArmor?28:1.8f;
         public static bool Shotgun(EquipmentKind kind,bool current,float distance)
         {
@@ -28,11 +29,13 @@ namespace DeadlyJenga.CastleBots
         }
         public static bool CanUseAt(EquipmentKind kind,bool alternate,float distance)
         {
-            var spec=EquipmentSpecifications.Get(kind);
+            float blastRadius = BlastRadius(kind);
             return distance<=Range(kind,alternate)&&
-                (spec.blastRadius<=0||distance>=spec.blastRadius+1)&&
-                (kind!=EquipmentKind.Blaster&&kind!=EquipmentKind.PoweredArmor||distance>=3.8f);
+                (blastRadius<=0||distance>=blastRadius+1.3f);
         }
+        // Legacy plasma shares a 2.5 m blast in the match runtime and has no arsenal spec radius.
+        public static float BlastRadius(EquipmentKind kind) => kind is EquipmentKind.Blaster or EquipmentKind.PoweredArmor
+            ? 2.5f : EquipmentSpecifications.Get(kind).blastRadius;
         public static Vector2 AimOffset(float seed,int cycle,float settled,float skill,float lateralSpeed,int shots)
         {
             float phase=seed*.73f+cycle*2.73f;
@@ -53,6 +56,9 @@ namespace DeadlyJenga.CastleBots
     public sealed partial class CastleBotBrain
     {
         CandyEquipment botEquipment;
+        readonly EquipmentState prepareEquipment = new EquipmentState();
+        readonly EquipmentState flightEquipment = new EquipmentState();
+        readonly EquipmentState combatEquipment = new EquipmentState();
         GameObject gunTarget;long gunToken;float gunReady,nextGunSample,nextGunRequest,gunSeenAt,burstPause;int burstShots;
         Vector3 gunSeen,gunVelocity;
         Quaternion gunAim;
@@ -69,7 +75,7 @@ namespace DeadlyJenga.CastleBots
         void PrepareBotWeapon()
         {
             botEquipment??=GetComponent<CandyEquipment>();if(!botEquipment)return;
-            var state=botEquipment.Equipment;
+            var state=botEquipment.ReadEquipment(prepareEquipment);
             if (Motor.Grounded) lastWeaponGrounded = Time.time;
             if(state.kind==EquipmentKind.PoweredArmor)return;
             bool airborne = Time.time - lastWeaponGrounded > .25f;
@@ -87,23 +93,21 @@ namespace DeadlyJenga.CastleBots
             }
         }
         float suitStarted,suitRetry,suitProbeAt;
-        bool suitFlying,suitLanding;
+        bool suitFlying,suitLanding,suitAvoidingDisaster;
         Vector3 suitVelocity;
 
         bool TryBotSuitFlight(ref CastleBotCommand command)
         {
-            var state=botEquipment?botEquipment.Equipment:null;
+            var state=botEquipment?botEquipment.ReadEquipment(flightEquipment):null;
             var runtime=MatchRuntime.Current as IBotEquipmentRuntime;
             if(state?.kind!=EquipmentKind.PoweredArmor||runtime==null)
-            {suitFlying=suitLanding=false;return false;}
+            {suitFlying=suitLanding=suitAvoidingDisaster=false;return false;}
             if(Motor.CarryingFlag||Motor.Climbing||Motor.Vaulting)
-            {suitFlying=suitLanding=false;HolsterBotWeapon(state,"Keep hands available for traversal");return false;}
+            {suitFlying=suitLanding=suitAvoidingDisaster=false;HolsterBotWeapon(state,"Keep hands available for traversal");return false;}
 
             float now=Time.time;
             Vector3 feet=Motor.transform.position;
             Vector3 target=hasObjective?selectedObjective.position:tripDestination;
-            if(hasObjective&&selectedObjective.subject&&selectedObjective.kind==BotObjectiveKind.Attack)
-                target=selectedObjective.subject.transform.position;
             Vector3 flat=Vector3.ProjectOnPlane(target-feet,Vector3.up);
             bool attacking=hasObjective&&selectedObjective.kind==BotObjectiveKind.Attack&&selectedObjective.subject;
             bool trip=hasObjective||tripUntil>now&&hasGoal;
@@ -111,10 +115,10 @@ namespace DeadlyJenga.CastleBots
             {
                 if(now<suitRetry||!trip||(flat.sqrMagnitude<25&&target.y-feet.y<2))return false;
                 if(!state.drawn&&!runtime.SetBotWeapon(gameObject,true,false)){suitRetry=now+.5f;return false;}
-                suitStarted=now;suitProbeAt=0;suitFlying=true;suitLanding=false;
+                suitStarted=now;suitProbeAt=0;suitFlying=true;suitLanding=false;suitVelocity=Vector3.zero;
             }
             if(!state.drawn&&!runtime.SetBotWeapon(gameObject,true,false))
-            {suitFlying=suitLanding=false;suitRetry=now+2;return false;}
+            {suitFlying=suitLanding=suitAvoidingDisaster=false;suitRetry=now+2;return false;}
 
             if(now>=suitProbeAt)
             {
@@ -124,6 +128,29 @@ namespace DeadlyJenga.CastleBots
                 bool aboveClear=!Physics.SphereCast(center,Motor.Capsule.radius*.82f,Vector3.up,out _,1.35f,solids,QueryTriggerInteraction.Ignore);
                 bool floor=Physics.Raycast(feet+Vector3.up*.2f,Vector3.down,out var landing,9,solids,QueryTriggerInteraction.Ignore)&&
                     landing.normal.y>.65f&&landing.point.y>(Services.World?.WaterHeight(landing.point)??float.NegativeInfinity)+.05f;
+                float exposure = Population.DisasterCost(feet);
+                float routeExposure = Population.DisasterCorridorCost(feet, feet + suitVelocity * .65f);
+                if (evadingDisaster || exposure >= 1 || routeExposure >= 1 || suitAvoidingDisaster)
+                {
+                    suitAvoidingDisaster = true;
+                    if (floor && Population.DisasterCorridorCost(feet, landing.point) < 1)
+                    {
+                        if (feet.y - landing.point.y < .8f)
+                        {
+                            suitFlying = suitLanding = suitAvoidingDisaster = false;
+                            suitRetry = now + 2;
+                            HolsterBotWeapon(state, "Land outside disaster exposure");
+                            return false;
+                        }
+                        suitVelocity = Vector3.down * 2.2f;
+                    }
+                    else suitVelocity = SuitDisasterEscape(feet, center, exposure, aboveClear, solids);
+
+                    command.suitFlight = true;
+                    command.suitVelocity = suitVelocity;
+                    command.jump = command.climbHeld = false;
+                    return true;
+                }
                 if(!trip||now-suitStarted>12||!attacking&&flat.sqrMagnitude<2.25f&&Mathf.Abs(target.y-feet.y)<4)
                     suitLanding=true;
                 if(suitLanding&&floor&&feet.y-landing.point.y<.8f)
@@ -159,6 +186,31 @@ namespace DeadlyJenga.CastleBots
             return true;
         }
 
+        Vector3 SuitDisasterEscape(Vector3 feet, Vector3 center, float exposure, bool aboveClear, int solids)
+        {
+            // Use a reachable ground escape as a heading hint. Sample local directions if it is blocked.
+            Vector3 heading = Vector3.ProjectOnPlane(evadingDisaster && hasGoal ? goal.Point - feet : suitVelocity, Vector3.up).normalized;
+            if (heading.sqrMagnitude < .1f) heading = WanderDirection;
+            Vector3 bestVelocity = Vector3.zero;
+            float best = float.PositiveInfinity;
+            for (int i = 0; i <= 8; i++)
+            {
+                if (i == 8 && !aboveClear) break;
+                Vector3 direction = i == 8 ? Vector3.up : Quaternion.Euler(0, i * 45, 0) * heading;
+                float length = i == 8 ? 1.35f : 2.4f;
+                if (Physics.SphereCast(center, Motor.Capsule.radius * .82f, direction,
+                    out _, length, solids, QueryTriggerInteraction.Ignore)) continue;
+                Vector3 destination = feet + direction * length;
+                float risk = Population.DisasterCorridorCost(feet, destination);
+                if (risk > Mathf.Max(1, exposure + .15f)) continue;
+                float score = risk * 2 + Population.DisasterCost(destination) * 3 + (i == 8 ? .25f : 0);
+                if (score >= best) continue;
+                best = score;
+                bestVelocity = direction * (i == 8 ? 2 : 3.6f);
+            }
+            return bestVelocity;
+        }
+
         void HolsterBotWeapon(EquipmentState state,string reason)
         {
             WeaponReason=reason;if(state.kind==EquipmentKind.Dagger)return;
@@ -174,16 +226,16 @@ namespace DeadlyJenga.CastleBots
         bool HandleWeaponCombat(ref CastleBotCommand command,out bool fighting)
         {
             fighting=false;botEquipment??=GetComponent<CandyEquipment>();var runtime=MatchRuntime.Current as IBotEquipmentRuntime;
-            var state=botEquipment?botEquipment.Equipment:null;
+            var state=botEquipment?botEquipment.ReadEquipment(combatEquipment):null;
             if(runtime==null||state==null||state.kind<EquipmentKind.Blaster)return false;
             if(!hasObjective||selectedObjective.kind!=BotObjectiveKind.Attack||!selectedObjective.subject)
             {gunTarget=null;gunVisible=false;ReleaseBotTrigger(state);return false;}
             var target=selectedObjective.subject.GetComponent<IModeActor>();
-            if(target==null||!target.Alive||MatchRuntime.Current.RulesFor(target.gameObject).downed||Motor.Team>=0&&target.Team==Motor.Team){gunVisible=false;ReleaseBotTrigger(state);HolsterBotWeapon(state,"Target unavailable");return true;}
+            if(!CanAttack(target, out _)){gunVisible=false;ReleaseBotTrigger(state);HolsterBotWeapon(state,"Target unavailable");return true;}
             if(state.roleIssued&&state.kind==EquipmentKind.MurderSword)
             {
                 var delta=target.transform.position+Vector3.up*.6f-Motor.ViewPose.position;
-                bool striking=!Motor.CarryingFlag&&!Motor.Climbing&&!Motor.Vaulting&&Motor.Grounded&&BotCombatPolicy.InReach(Motor.ViewPose.position,target.transform.position+Vector3.up*.6f)&&!Physics.Raycast(Motor.ViewPose.position,delta.normalized,delta.magnitude,CombatMask|1,QueryTriggerInteraction.Ignore);
+                bool striking=!Motor.CarryingFlag&&!Motor.Climbing&&!Motor.Vaulting&&Motor.Grounded&&BotCombatPolicy.InReach(Motor.ViewPose.position,target.transform.position+Vector3.up*.6f)&&!Physics.Raycast(Motor.ViewPose.position,delta.normalized,delta.magnitude,CombatMask,QueryTriggerInteraction.Ignore);
                 if(striking&&!state.drawn)runtime.SetBotWeapon(gameObject,true,false);
                 else if(!striking)HolsterBotWeapon(state,"Conceal sword until striking distance");
                 return false;
@@ -215,7 +267,7 @@ namespace DeadlyJenga.CastleBots
                 }
                 var delta=sample-eye.position;
                 bool inView=delta.sqrMagnitude<16||Vector3.Dot(eye.rotation*Vector3.forward,delta.normalized)>-.15f;
-                bool visible=inView&&!Physics.Raycast(eye.position,delta.normalized,delta.magnitude,CombatMask|1,QueryTriggerInteraction.Ignore);
+                bool visible=inView&&!Physics.Raycast(eye.position,delta.normalized,delta.magnitude,CombatMask,QueryTriggerInteraction.Ignore);
                 if(visible)
                 {
                     float dt=now-gunSeenAt;
@@ -255,6 +307,7 @@ namespace DeadlyJenga.CastleBots
             if(state.reloadRemaining>0)
             {WeaponReason="Reloading; keep moving";ReleaseBotTrigger(state);return true;}
 
+            var approach = command;
             command.move=Vector3.zero;command.jump=false;command.climbHeld=false;fighting=true;
             if(!state.drawn||state.shotgun!=alternate)
             {
@@ -304,7 +357,17 @@ namespace DeadlyJenga.CastleBots
                 checkedMuzzle=new Pose(secondary.position+secondary.rotation*local,secondary.rotation);
             }
             if(!ClearGunShot(target,checkedMuzzle,gunSeen,predicted,state,alternate,distance))
-            {WeaponReason="Withhold fire: cover or another actor";ReleaseBotTrigger(state);gunReady=now+.2f;return true;}
+            {
+                WeaponReason="Withhold fire: cover or unsafe shot lane";
+                ReleaseBotTrigger(state);
+                gunReady=now+.2f;
+                if (!command.suitFlight)
+                {
+                    command = approach;
+                    fighting = false;
+                }
+                return true;
+            }
 
             WeaponShotsAttempted++;
             botTriggerActive=state.kind>EquipmentKind.PoweredArmor&&(spec.automatic||spec.charge>0);
@@ -330,51 +393,102 @@ namespace DeadlyJenga.CastleBots
         {
             if(!ShotLaneClear(Motor.ViewPose.position,observed,target,out _))return false;
             var spec=EquipmentSpecifications.Get(state.kind);
+            float blastRadius = BotGunPolicy.BlastRadius(state.kind);
+            float castRadius = blastRadius > 0 ? Mathf.Max(.08f, spec.radius) : spec.radius;
+            bool plasma = state.kind is EquipmentKind.Blaster or EquipmentKind.PoweredArmor;
+            if (plasma) castRadius = .12f;
             var forward=muzzle.rotation*Vector3.forward;
             var end=muzzle.position+forward*Vector3.Distance(muzzle.position,predicted);
+            float flight = 0;
+            bool directHit = false;
             if(spec.gravity>0)
             {
                 float flatSpeed=Vector3.ProjectOnPlane(forward,Vector3.up).magnitude*spec.projectileSpeed;
-                float flight=Mathf.Clamp(Vector3.ProjectOnPlane(predicted-muzzle.position,Vector3.up).magnitude/
+                flight=Mathf.Clamp(Vector3.ProjectOnPlane(predicted-muzzle.position,Vector3.up).magnitude/
                     Mathf.Max(1,flatSpeed),.05f,2.4f);
                 var start=muzzle.position;
                 for(int i=1;i<=4;i++)
                 {
                     float t=flight*i/4;
                     end=muzzle.position+forward*(spec.projectileSpeed*t)+Vector3.down*(.5f*spec.gravity*t*t);
-                    if(!ShotLaneClear(start,end,target,out bool hit))return false;
-                    if(hit){end=observed;break;}
+                    if(!ShotLaneClear(start,end,target,out directHit,castRadius,out var impact))return false;
+                    if(directHit){end=impact;flight=t;break;}
                     start=end;
                 }
             }
             else
             {
-                if(!ShotLaneClear(muzzle.position,end,target,out bool hit))return false;
-                if(hit)end=observed;
+                if(!ShotLaneClear(muzzle.position,end,target,out directHit,castRadius,out var impact))return false;
+                if(directHit)end=impact;
+                if (blastRadius > 0) flight = Vector3.Distance(muzzle.position, end) /
+                    Mathf.Max(1, spec.projectileSpeed > 0 ? spec.projectileSpeed : 14);
             }
 
             bool shotgun=alternate&&(state.kind==EquipmentKind.DualRifle||state.kind==EquipmentKind.SheriffHammer);
-            if(!shotgun&&spec.blastRadius<=0)return true;
-            if(spec.blastRadius>0&&(end-transform.position).sqrMagnitude<spec.blastRadius*spec.blastRadius)return false;
+            if(!shotgun&&blastRadius<=0)return true;
+            if (blastRadius > 0)
+            {
+                // A projectile continues beyond the aiming point if the predicted target is missed.
+                float bodyRadius = target is CastleSurvivor survivor && survivor.Capsule
+                    ? survivor.Capsule.bounds.extents.x : .22f;
+                if (!directHit && (end - predicted).sqrMagnitude > Mathf.Pow(bodyRadius + castRadius, 2)) return false;
+                if ((end - Motor.Capsule.ClosestPoint(end)).sqrMagnitude <= blastRadius * blastRadius) return false;
+            }
+            bool friendlyFire = MatchRuntime.Current?.Rules?.friendlyFire == true;
+            float reactionTime = Mathf.Min(flight, .65f);
             int overlaps=shotgun?
                 Physics.OverlapCapsuleNonAlloc(muzzle.position,end,Mathf.Clamp(distance*.09f,.2f,1.3f),shotgunBodies,1<<Layers.Survivor,QueryTriggerInteraction.Collide):
-                Physics.OverlapSphereNonAlloc(end,spec.blastRadius,shotgunBodies,1<<Layers.Survivor,QueryTriggerInteraction.Collide);
+                Physics.OverlapSphereNonAlloc(end,blastRadius+4*reactionTime,shotgunBodies,1<<Layers.Survivor,QueryTriggerInteraction.Collide);
             if(overlaps==shotgunBodies.Length)return false;
             for(int i=0;i<overlaps;i++)
             {
-                var actor=shotgunBodies[i].GetComponentInParent<IModeActor>();
-                if(actor!=null&&actor.gameObject!=gameObject&&actor.gameObject!=target.gameObject&&actor.Alive&&
-                    (shotgun||Motor.Team>=0&&actor.Team==Motor.Team))return false;
+                var body = shotgunBodies[i];
+                var actor = body.GetComponentInParent<IModeActor>();
+                if (actor == null || actor.gameObject == gameObject || actor.gameObject == target.gameObject || !actor.Alive) continue;
+                var relationship = RelationshipWith(actor);
+                if (shotgun)
+                {
+                    if (relationship != BotRelationship.Hostile) return false;
+                    continue;
+                }
+                // Current area damage can reach neutral actors and friendly actors without a formal team.
+                bool protect = relationship == BotRelationship.Neutral || relationship == BotRelationship.Friendly &&
+                    (friendlyFire || Motor.Team < 0 || Motor.Team != actor.Team);
+                if (!protect) continue;
+
+                // Plasma damage tests the torso, while arsenal explosions test the nearest collider point.
+                var point = plasma ? actor.transform.position + Vector3.up * EquipmentSpecifications.PlasmaDamageHeight
+                    : body.ClosestPoint(end);
+                if ((point - end).sqrMagnitude <= blastRadius * blastRadius && !BlastCovered(end, point)) return false;
+                var controller = actor.gameObject.GetComponent<CharacterController>();
+                if (!controller) continue;
+                var shift = Vector3.ClampMagnitude(controller.velocity, 4) * reactionTime;
+                point = plasma ? point + shift : body.ClosestPoint(end - shift) + shift;
+                if ((point - end).sqrMagnitude <= blastRadius * blastRadius && !BlastCovered(end, point)) return false;
             }
             return true;
         }
 
+        static bool BlastCovered(Vector3 impact, Vector3 target)
+        {
+            var delta = target - impact;
+            float distance = delta.magnitude;
+            return distance > .05f && Physics.Raycast(impact, delta / distance, distance - .03f,
+                CombatMask, QueryTriggerInteraction.Ignore);
+        }
+
         bool ShotLaneClear(Vector3 start,Vector3 end,IModeActor target,out bool hitTarget)
+            => ShotLaneClear(start,end,target,out hitTarget,0,out _);
+
+        bool ShotLaneClear(Vector3 start,Vector3 end,IModeActor target,out bool hitTarget,float radius,out Vector3 impact)
         {
             hitTarget=false;
+            impact=end;
             var delta=end-start;
-            int count=Physics.RaycastNonAlloc(start,delta.normalized,gunHits,delta.magnitude,
-                CombatMask|(1<<Layers.Survivor)|1,QueryTriggerInteraction.Collide);
+            const int shotMask = CombatMask | (1 << Layers.Survivor);
+            int count=radius>0
+                ? Physics.SphereCastNonAlloc(start,radius,delta.normalized,gunHits,delta.magnitude,shotMask,QueryTriggerInteraction.Collide)
+                : Physics.RaycastNonAlloc(start,delta.normalized,gunHits,delta.magnitude,shotMask,QueryTriggerInteraction.Collide);
             if(count==gunHits.Length)return false;
             float nearest=float.PositiveInfinity;IModeActor first=null;
             for(int i=0;i<count;i++)
@@ -382,7 +496,7 @@ namespace DeadlyJenga.CastleBots
                 var hit=gunHits[i];
                 var actor=hit.collider.GetComponentInParent<IModeActor>();
                 if(actor?.gameObject==gameObject||hit.collider.isTrigger&&actor==null||hit.distance>=nearest)continue;
-                nearest=hit.distance;first=actor;
+                nearest=hit.distance;first=actor;impact=start+delta.normalized*nearest;
             }
             hitTarget=first?.gameObject==target.gameObject;
             // An empty lane is a legal shot, including a genuine miss.

@@ -96,6 +96,7 @@ namespace DeadlyJenga.CastlePrototype
 
         void Start()
         {
+            if (IslandRoomConnection.TraceLaunchEnabled) IslandRoomConnection.Instance?.TraceLaunch("CastlePlaySession.Start entered");
             IslandLobby.Persistent?.ParkForMatch();
             Services.Session = this;
             // A slow frame may catch up with at most four physics steps. Without this cap one heavy
@@ -103,7 +104,9 @@ namespace DeadlyJenga.CastlePrototype
             Time.maximumDeltaTime = Mathf.Min(Time.maximumDeltaTime, Time.fixedDeltaTime * 4);
             arrivalPending=true;travelInputHeld=MatchSetup.FromLobby;
             GameEvents.Eliminated += OnEliminated;
+            if (IslandRoomConnection.TraceLaunchEnabled) IslandRoomConnection.Instance?.TraceLaunch("CastlePlaySession.ApplyMap enter");
             MatchSetup.ApplyMap();
+            if (IslandRoomConnection.TraceLaunchEnabled) IslandRoomConnection.Instance?.TraceLaunch("CastlePlaySession.ApplyMap complete");
             if (overviewCamera) overviewCamera.gameObject.SetActive(false);
             Player = Instantiate(survivorPrefab).GetComponent<IPlayableCharacter>(); Player.gameObject.name = "Survivor (local)";
             TuneJump();
@@ -116,6 +119,7 @@ namespace DeadlyJenga.CastlePrototype
                 out var survivorBots, out var handBots);
             SurvivorBots = survivorBots; HandBots = handBots;
             var room = IslandRoomConnection.Instance;
+            room?.TraceLaunch("CastlePlaySession actor setup complete");
             room?.CompleteDeparture();
             var runner = room && room.Connected ? room.Runner : NetworkRunner.Instances.FirstOrDefault(r => r != null && r.IsRunning);
             if (runner != null)
@@ -141,9 +145,16 @@ namespace DeadlyJenga.CastlePrototype
             }
             Modes=gameObject.AddComponent<DeadlyJenga.Modes.MatchModeRuntime>();
             Modes.Initialize(this,RoomGameExperience.Manages(this));
+            room?.TraceLaunch("CastlePlaySession mode setup complete");
             gameObject.AddComponent<CastleSessionMenuInput>().session=this;
             // Menus, HUDs and the stamina bar attach themselves (Presentation listens for this).
+            double listenersStarted = IslandRoomConnection.TraceLaunchEnabled ? Time.realtimeSinceStartupAsDouble : 0;
             GameEvents.RaiseSessionStarted(gameObject);
+            if (IslandRoomConnection.TraceLaunchEnabled)
+            {
+                double elapsedMs = (Time.realtimeSinceStartupAsDouble - listenersStarted) * 1000;
+                room?.TraceLaunch(System.FormattableString.Invariant($"CastlePlaySession session-start listeners complete elapsedMs={elapsedMs:F3}"));
+            }
         }
         void OnDestroy()
         {

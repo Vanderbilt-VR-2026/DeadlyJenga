@@ -301,7 +301,7 @@ namespace DeadlyJenga.Presentation
             var f=match.Frame;MatchPlayerFrame own=null;foreach(var p in f.players)if(p.id==match.LocalActorId){own=p;break;}
             if(Expanded)UpdateBoard(f,own);else if(board.text.Length>0)board.text="";
             text.Clear();
-            foreach(var t in f.teams.OrderBy(t=>t.id==own?.team?0:1).Take(2)){if(text.Length>0)text.Append("   |   ");text.Append(CandyHudContent.Safe(t.name,f.teams.Length>2?6:14)).Append(t.id==own?.team?" (YOU) ":" ").Append(f.rules.mode==GameModeKind.CaptureFlag?t.captures+(f.teams.Length>2?"":" captures"):f.rules.mode==GameModeKind.TeamTickets?t.tickets+(f.teams.Length>2?"":" respawns"):t.points.ToString("0")+" pts");}
+            foreach(var t in f.teams.OrderBy(t=>t.id==own?.team?0:1).Take(2)){if(text.Length>0)text.Append("   |   ");text.Append(CandyHudContent.Safe(t.name,f.teams.Length>2?6:14)).Append(t.id==own?.team?" (YOU) ":" ").Append(f.rules.mode==GameModeKind.CaptureFlag?t.captures+(f.teams.Length>2?"":" captures"):f.rules.mode==GameModeKind.TeamTickets?t.tickets+(f.teams.Length>2?"":" respawns"):t.points.ToString("0")+(f.rules.mode==GameModeKind.Vip?"% VIP":" pts"));}
             if(f.teams.Length>2)text.Append(" · +").Append(f.teams.Length-2).Append(" teams");
             teams.text=text.ToString();
             status.text=f.phase==RoundPhase.Playing&&f.rules.mode is (GameModeKind.Survival or GameModeKind.Infection)
@@ -329,7 +329,7 @@ namespace DeadlyJenga.Presentation
                 f.remaining < 0 && string.IsNullOrEmpty(own?.spectating);
             CandyHudCards.Visible(status, !Expanded && !idleSandbox);
             bool showObjective=!Expanded&&own!=null&&f.rules.mode!=GameModeKind.MurderMystery&&
-                (f.rules.mode==GameModeKind.CaptureFlag||f.rules.mode==GameModeKind.Ninja&&f.lantern?.active==true)&&!introCard.enabled;
+                (f.rules.mode==GameModeKind.CaptureFlag||f.rules.mode==GameModeKind.Vip||f.rules.mode==GameModeKind.Ninja&&f.lantern?.active==true)&&!introCard.enabled;
             if(showObjective)UpdateObjective(f,own);
             CandyHudCards.Visible(objective,showObjective);
             if(own!=null)
@@ -509,7 +509,20 @@ namespace DeadlyJenga.Presentation
             objective.fontSize=17;
             CandyHudCards.Place(objective,new Vector2(-462,245),new Vector2(width,110));
             text.Clear();text.Append(f.rules.mode==GameModeKind.CaptureFlag&&f.flags.Length>2?(vr?"FLAG FOCUS · Modes menu\n":"FLAG FOCUS · G: NEXT ENEMY\n"):"<color=#61369B>Objective</color>\n");
-            if(f.rules.mode==GameModeKind.Ninja)
+            if (f.rules.mode == GameModeKind.Vip)
+            {
+                MatchPlayerFrame friendly = null, opposing = null;
+                foreach (var player in f.players)
+                {
+                    if (!player.isVip) continue;
+                    if (player.team == own.team) friendly = player;
+                    else opposing = player;
+                }
+                if (own.isVip) text.AppendLine("YOU ARE THE VIP - STAY ALIVE");
+                else if (friendly != null) text.Append("PROTECT ").AppendLine(CandyHudContent.Safe(friendly.name, 20));
+                if (opposing != null) text.Append("ELIMINATE ").AppendLine(CandyHudContent.Safe(opposing.name, 20));
+            }
+            else if(f.rules.mode==GameModeKind.Ninja)
             {
                 var lantern=f.lantern;
                 var carrier=System.Array.Find(f.players,p=>p.id==lantern.carrier);
@@ -536,6 +549,7 @@ namespace DeadlyJenga.Presentation
             }
             else if(f.rules.mode==GameModeKind.KingOfHill)text.Append("Stand inside the hill to score.\nThe highest safe region can move.");
             else if(f.rules.mode==GameModeKind.BlockControl)text.Append("Stand on blocks to claim them.\nYour team earns points while it owns them.");
+            else if(f.rules.mode==GameModeKind.Vip)text.Append("Protect your VIP. Eliminate the opposing VIP.\nAt time, higher VIP health wins.");
             else if(f.rules.mode==GameModeKind.TeamTickets)text.Append("Each team shares its respawns.\nEliminate rivals; protect your remaining lives.");
             else if(f.rules.mode==GameModeKind.Infection)text.Append(own.role=="infected"?"Tag survivors with a punch.\nInfect everyone before time runs out.":"Avoid infected players.\nEliminated survivors join the infected.");
             else if(f.rules.mode==GameModeKind.Survival)text.Append("Stay above the ocean.\nOutlast the other survivors.");
@@ -551,13 +565,14 @@ namespace DeadlyJenga.Presentation
         void Nameplates(MatchFrame f,string local)
         {
             active.Clear();if(!camera)return;int shown=0;
-            bool teamMode=f.rules.mode==GameModeKind.BlockControl||f.rules.mode==GameModeKind.CaptureFlag||f.rules.mode==GameModeKind.TeamTickets||f.rules.mode==GameModeKind.Demo&&f.rules.teamCount>=2;
+            bool teamMode=f.rules.mode==GameModeKind.BlockControl||f.rules.mode==GameModeKind.CaptureFlag||f.rules.mode==GameModeKind.TeamTickets||f.rules.mode==GameModeKind.Vip||f.rules.mode==GameModeKind.Demo&&f.rules.teamCount>=2;
             bool competitive=!teamMode&&f.rules.mode!=GameModeKind.Demo&&f.rules.punchEnabled;
             foreach(var p in f.players)
             {
                 if(p.id==local||!p.alive||shown>=40)continue;
                 var root=MatchRuntime.Current.FindParticipantRoot(p.id);
-                var flyer=root?root.GetComponent<IFlyingState>():null;
+                IFlyingState flyer = null;
+                if (root) root.TryGetComponent(out flyer);
                 var focus=flyer?.ContactBodies!=null&&flyer.ContactBodies.Count>0&&flyer.ContactBodies[0]?flyer.ContactBodies[0].position:flyer?.Anchor?flyer.Anchor.position:p.viewPosition;
                 var point=focus+Vector3.up*(flyer!=null?.6f:.28f);
                 var screen=camera.WorldToViewportPoint(point);
@@ -565,11 +580,13 @@ namespace DeadlyJenga.Presentation
                 float distance=Vector3.Distance(camera.transform.position,focus);
                 if(competitive&&distance>15||teamMode&&distance>65)continue;
                 bool visible=NameVisible(focus,root);
+                if (f.rules.mode == GameModeKind.Vip && !visible) continue;
                 if(visible)plateSeen[p.id]=Time.unscaledTime;
                 if(!teamMode&&!visible&&(competitive||!plateSeen.TryGetValue(p.id,out float seen)||Time.unscaledTime-seen>2))continue;
                 shown++;active.Add(p.id);
                 if(!plates.TryGetValue(p.id,out var label)||!label){label=CandyNameplate.CreateTag(transform,"Visual - nameplate");plates[p.id]=label;}
-                label.text=p.bot?CandyNameplate.BotName(p.name):p.name;label.color=teamMode?p.color:Color.white;label.transform.position=point;label.transform.rotation=Quaternion.LookRotation(label.transform.position-camera.transform.position);label.gameObject.SetActive(Services.Session?.MenuOpen!=true);
+                string displayName = p.bot ? CandyNameplate.BotName(p.name) : p.name;
+                label.text = p.isVip ? "[VIP] " + displayName : displayName;label.color=teamMode?p.color:Color.white;label.transform.position=point;label.transform.rotation=Quaternion.LookRotation(label.transform.position-camera.transform.position);label.gameObject.SetActive(Services.Session?.MenuOpen!=true);
                 var anchor=flyer?.ContactBodies!=null && flyer.ContactBodies.Count>0 && flyer.ContactBodies[0]?flyer.ContactBodies[0].transform:flyer?.Anchor?flyer.Anchor:root;
                 label.GetComponent<CandyNameplateFollow>().Bind(label,camera,anchor,focus,flyer!=null?.6f:.28f,flyer==null);
                 CandyNameplate.RefreshShadow(label);

@@ -57,8 +57,8 @@ namespace DeadlyJenga.Presentation
         public static bool Showing(ISessionInfo session)
         {
             var host=session as Component;if(!host)return false;
-            var view=host.GetComponent<GameExperiencePanel>();
-            return view&&view.isActiveAndEnabled&&(view.open||view.closedFrame==Time.frameCount);
+            return host.TryGetComponent<GameExperiencePanel>(out var view) && view.isActiveAndEnabled &&
+                (view.open || view.closedFrame == Time.frameCount);
         }
         public static void Open(ISessionInfo session)
         {

@@ -54,7 +54,7 @@ namespace DeadlyJenga.Modes
         public ModeSimulation(ModeRules rules, int seed = 7281) { names = new ModeNames(seed); random=new System.Random(seed^471); Configure(rules); }
         // Demo is teamless unless the developer sets Teams to 2 or more.
         public static bool TeamMode(ModeRules rules) => rules!=null&&(TeamMode(rules.mode)||rules.mode==GameModeKind.Demo&&rules.teamCount>=2);
-        public static bool TeamMode(GameModeKind mode) => mode == GameModeKind.BlockControl || mode == GameModeKind.CaptureFlag || mode == GameModeKind.TeamTickets;
+        public static bool TeamMode(GameModeKind mode) => mode == GameModeKind.BlockControl || mode == GameModeKind.CaptureFlag || mode == GameModeKind.TeamTickets || mode == GameModeKind.Vip;
         public static ModeRules Defaults(GameModeKind mode)
         {
             var r = new ModeRules { mode = mode, automaticDisasters = mode == GameModeKind.Survival };
@@ -67,6 +67,7 @@ namespace DeadlyJenga.Modes
             if (mode == GameModeKind.Infection) { r.healthEnabled=true; r.punchEnabled=true; r.starterInfected=true; r.roundSeconds=300; r.metric=ScoreMetric.SurvivalTime; }
             if (mode == GameModeKind.MurderMystery) { r.healthEnabled=true; r.punchEnabled=true; r.punchDamage=8; r.punchDistance=.7f; r.roundSeconds=480; r.island=IslandRule.Walkable; r.spawn=SpawnRule.Rim; r.metric=ScoreMetric.AliveStatus; }
             if (mode == GameModeKind.Ninja) { r.island=IslandRule.Walkable; r.spawn=SpawnRule.Rim; r.punchEnabled=true; r.healthEnabled=true; r.punchDamage=22; r.punchDistance=2.2f; r.punchCooldown=.6f; r.metric=ScoreMetric.LanternPoints; r.roundSeconds=180; r.environmentSkin="ninja"; }
+            if (mode == GameModeKind.Vip) { r.spawn=SpawnRule.TeamPoles; r.island=IslandRule.Walkable; r.punchEnabled=true; r.healthEnabled=true; r.deathEnabled=true; r.metric=ScoreMetric.TeamPoints; r.roundSeconds=240; }
             r.defaultDagger=mode==GameModeKind.Ninja||mode==GameModeKind.KingOfHill||mode==GameModeKind.BlockControl||mode==GameModeKind.CaptureFlag||mode==GameModeKind.TeamTickets;
             return r;
         }
@@ -91,6 +92,13 @@ namespace DeadlyJenga.Modes
             Rules.punchDistance = Mathf.Clamp(Rules.punchDistance,0,20);
             Rules.punchDamage = Mathf.Clamp(Rules.punchDamage,0,100);
             Rules.roundSeconds = Rules.roundSeconds<=0?0:Mathf.Max(10,Rules.roundSeconds);
+            if (Rules.mode == GameModeKind.Vip)
+            {
+                Rules.teamCount = 2;
+                Rules.healthEnabled = Rules.deathEnabled = true;
+                Rules.metric = ScoreMetric.TeamPoints;
+            }
+            ClearVipDesignations();
             teams.Clear();
             if (TeamMode(Rules)) for (int t = 0; t < Rules.teamCount; t++)
                 teams.Add(new MatchTeamFrame { id=t,name=ModeNames.ColorNames[t],color=ModeNames.Colors[t],tickets=Rules.tickets });
@@ -130,6 +138,7 @@ namespace DeadlyJenga.Modes
             if(Phase==RoundPhase.Playing&&Elapsed>1&&Rules.mode==GameModeKind.Survival){p.frame.alive=false;p.frame.role="spectator";Eliminated?.Invoke(id,EliminationOutcome.Spectator);}
             if(Phase==RoundPhase.Playing&&Elapsed>1&&Rules.mode==GameModeKind.MurderMystery){p.frame.alive=false;p.frame.role="spectator";Eliminated?.Invoke(id,EliminationOutcome.Spectator);}
             if(Phase==RoundPhase.Playing&&Elapsed>1&&Rules.mode==GameModeKind.Infection)MakeInfected(p);
+            SelectVipForNewParticipant(p);
             return p;
         }
         public void PreserveIdentity(string id,string noun)
@@ -152,6 +161,7 @@ namespace DeadlyJenga.Modes
             {
                 if (changed) DropFlags(id);
                 var frame = p.frame;
+                int previousTeam = frame.team;
                 frame.alive = false;
                 frame.role = "spectator";
                 frame.team = -1;
@@ -164,6 +174,7 @@ namespace DeadlyJenga.Modes
                 frame.handReturnRole = null;
                 p.powerUntil = 0;
                 p.previousRole = null;
+                if (changed) RelinquishVip(p, previousTeam);
             }
             else if (changed)
             {
@@ -209,6 +220,7 @@ namespace DeadlyJenga.Modes
             if(id!=null&&enemies.Remove(id))return;
             var p=Find(id); if(p==null)return;
             DropFlags(id); p.present=false; p.frame.alive=false; p.frame.role="disconnected";
+            RelinquishVip(p, p.frame.team);
         }
         public void StartRound()
         {
@@ -219,10 +231,12 @@ namespace DeadlyJenga.Modes
             {
                 var f=p.frame; f.alive=p.present&&!p.deferredParticipation; f.role=p.deferredParticipation?"spectator":"survivor"; f.survivalSeconds=f.averageHeight=f.metric=0;f.kills=f.deaths=f.captures=f.flagReturns=f.blocksClaimed=f.infections=f.bodyReports=f.revives=f.steals=0;f.hillSeconds=f.lanternPoints=0;f.dying=false;f.deathProgress=0;f.sinking=false;f.sinkProgress=0;f.spectating=null;f.pendingOutcome=null;f.deathRemaining=0;f.handPowerRemaining=0;f.handReturnRole=null;
                 if(!TeamMode(Rules)){f.team=-1;f.color=SurvivorColor(p);}
+                if (Rules.mode == GameModeKind.Vip) f.health = 1;
                 p.heightIntegral=p.observedSeconds=0;p.powerUntil=0;p.nextPunch=0;
             }
             foreach(var flag in flags){flag.carrier=null;flag.position=flag.home;flag.atHome=true;}
             ResetLantern();
+            if (Rules.mode == GameModeKind.Vip) BeginVipRound();
             ChangePhase(Rules.mode==GameModeKind.Demo?RoundPhase.Playing:RoundPhase.Countdown);
         }
         void ChangePhase(RoundPhase value) { Phase=value;phaseTime=0;if(!restoring)PhaseChanged?.Invoke(value); }
@@ -274,13 +288,20 @@ namespace DeadlyJenga.Modes
                 });
             }
             DeathRecorded?.Invoke(id, killer != null && killer != p ? killerId : null, cause);
+            bool vipEliminated = Rules.mode == GameModeKind.Vip && p.frame.isVip;
             EliminationOutcome outcome;
-            if(Rules.mode==GameModeKind.Demo || Rules.mode==GameModeKind.Ninja || Rules.mode==GameModeKind.KingOfHill || Rules.mode==GameModeKind.BlockControl || Rules.mode==GameModeKind.CaptureFlag)outcome=EliminationOutcome.Respawn;
+            if(Rules.mode==GameModeKind.Demo || Rules.mode==GameModeKind.Ninja || Rules.mode==GameModeKind.KingOfHill || Rules.mode==GameModeKind.BlockControl || Rules.mode==GameModeKind.CaptureFlag || (Rules.mode == GameModeKind.Vip && !vipEliminated))outcome=EliminationOutcome.Respawn;
             else if(Rules.mode==GameModeKind.Infection){MakeInfected(p);return EliminationOutcome.Infected;}
             else if(Rules.mode==GameModeKind.TeamTickets && p.frame.team>=0 && teams[p.frame.team].tickets>0){teams[p.frame.team].tickets--;outcome=EliminationOutcome.Respawn;}
             else outcome=EliminationOutcome.Spectator;
             if(outcome!=EliminationOutcome.Respawn){p.frame.alive=false;p.frame.role="spectator";}
-            Eliminated?.Invoke(id,outcome);return outcome;
+            Eliminated?.Invoke(id,outcome);
+            if (vipEliminated)
+            {
+                p.frame.health = 0;
+                FinishVipElimination(p);
+            }
+            return outcome;
         }
         void ClearEliminations()
         {
@@ -297,6 +318,7 @@ namespace DeadlyJenga.Modes
         public void HandPower(string id,float duration)
         {
             var p=Find(id);if(p==null||!p.frame.alive||p.frame.dying||Phase!=RoundPhase.Playing)return;
+            if (p.frame.isVip) return;
             DropFlags(id);
             if(p.frame.role!="hand"||string.IsNullOrEmpty(p.previousRole))p.previousRole=p.frame.role;p.frame.role="hand";p.powerUntil=Elapsed+Mathf.Clamp(duration,1,120);
             Eliminated?.Invoke(id,EliminationOutcome.FlyingHand);
@@ -306,6 +328,7 @@ namespace DeadlyJenga.Modes
             var p=Find(id);if(p==null||!p.frame.alive||p.frame.dying)return false;
             if(active)
             {
+                if (p.frame.isVip) return false;
                 if(p.frame.role=="hand")return true;
                 DropFlags(id);p.previousRole=p.frame.role;p.frame.role="hand";p.powerUntil=0;
             }
@@ -352,6 +375,7 @@ namespace DeadlyJenga.Modes
         float TeamScore(MatchTeamFrame t)
         {
             if(Rules.mode==GameModeKind.CaptureFlag)return t.captures;
+            if (Rules.mode == GameModeKind.Vip) return VipTeamScore(t.id);
             if(Rules.mode!=GameModeKind.TeamTickets)return t.points;
             int remaining=t.tickets;
             foreach(var p in players.Values)if(p.present&&p.frame.alive&&p.frame.team==t.id)remaining++;

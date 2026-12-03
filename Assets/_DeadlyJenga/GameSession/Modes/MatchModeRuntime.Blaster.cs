@@ -121,7 +121,7 @@ namespace DeadlyJenga.Modes
             foreach(var pair in actors)
             {
                 var target=pair.Value;var p=simulation.Find(pair.Key);if(!NetworkActors.Alive(target)||p==null||!p.frame.alive||p.frame.dying||p.frame.role=="hand"||p.frame.role=="spectator")continue;
-                var contact=target.transform.position+Vector3.up*.7f;var delta=contact-point;float distance=delta.magnitude;if(distance>BlastRadius)continue;
+                var contact=target.transform.position+Vector3.up*EquipmentSpecifications.PlasmaDamageHeight;var delta=contact-point;float distance=delta.magnitude;if(distance>BlastRadius)continue;
                 if(Physics.Raycast(point,delta.normalized,distance,(1<<Layers.Block)|(1<<Layers.Surface)|1,QueryTriggerInteraction.Ignore))continue;
                 if(!Rules.friendlyFire&&source.Team>=0&&source.Team==target.Team&&pair.Key!=shot.owner)continue;
                 float falloff=Mathf.Lerp(1,.25f,Mathf.Clamp01(distance/BlastRadius));float damage=35*falloff;

@@ -25,9 +25,74 @@ namespace DeadlyJenga.CastlePrototype.Editor
         public static void RunBatch()
         {
             results.Clear();
-            try{Names();Survival();Capture();Flags();FlagRecovery();Infection();InfectionColors();SearchGeometry();HazardTactics();Tickets();Hill();Migration();Schedules();TuningAndHealth();ObjectiveEligibility();Performance();results.Add("NOT VERIFIED: headset frame time, real Fusion peers, XR punch gestures, headset passthrough.");}
+            try{Names();Survival();Capture();Flags();FlagRecovery();Infection();InfectionColors();SearchGeometry();HazardTactics();Tickets();Vip();Hill();Migration();Schedules();TuningAndHealth();ObjectiveEligibility();Performance();results.Add("NOT VERIFIED: headset frame time, real Fusion peers, XR punch gestures, headset passthrough.");}
             catch(Exception e){results.Add("FAIL "+e);throw;}
             finally{Directory.CreateDirectory("Logs/Validation");File.WriteAllLines("Logs/Validation/ModeRounds.txt",results);}
+        }
+        public static void RunVip()
+        {
+            results.Clear();
+            try { Vip(); }
+            catch (Exception error) { results.Add("FAIL " + error); throw; }
+            finally
+            {
+                Directory.CreateDirectory("Logs/Validation");
+                File.WriteAllLines("Logs/Validation/VipRound.txt", results);
+            }
+        }
+        static void Vip()
+        {
+            var sim = Populate(GameModeKind.Vip, 8);
+            sim.StartRound();
+            Step(sim, 2.2f);
+            var frame = sim.Snapshot();
+            var first = Array.Find(frame.players, p => p.isVip && p.team == 0);
+            var second = Array.Find(frame.players, p => p.isVip && p.team == 1);
+            Check(first != null && second != null && Array.FindAll(frame.players, p => p.isVip).Length == 2,
+                "VIP countdown designates one living survivor per team");
+            var ordinary = Array.Find(frame.players, p => p.team == 0 && !p.isVip);
+            Check(sim.Kill(ordinary.id, second.id) == EliminationOutcome.Respawn && sim.Phase == RoundPhase.Playing,
+                "A regular survivor respawns without ending VIP");
+            sim.HandPower(first.id, 10);
+            Check(sim.Find(first.id).frame.role == "survivor", "A VIP cannot leave the round as a giant hand");
+            var wire = JsonUtility.FromJson<MatchFrame>(JsonUtility.ToJson(sim.Snapshot()));
+            Check(ModeFrameValidation.Frame(wire, 0), "The authority validator accepts the VIP match snapshot");
+            var invalidVip = Array.Find(wire.players, p => p.team == 0 && !p.isVip);
+            invalidVip.isVip = true;
+            Check(!ModeFrameValidation.Frame(wire, 0), "The wire rejects two VIPs on the same team");
+            invalidVip.isVip = false;
+            var restored = new ModeSimulation(wire.rules);
+            restored.Restore(wire);
+            Check(restored.Find(first.id).frame.isVip && restored.Find(second.id).frame.isVip,
+                "Both designated identities survive match JSON and authority restore");
+            Check(restored.Kill(first.id, second.id) == EliminationOutcome.Spectator &&
+                restored.Phase == RoundPhase.Victory && restored.WinnerTeam == 1 &&
+                restored.ScoreForTeam(0) == 0 && restored.Find(first.id).frame.isVip,
+                "Defeating a VIP immediately wins and retains the defeated identity in results");
+            restored.Observe(first.id, Vector3.zero, Quaternion.identity, 1, 1, true, -1);
+            Check(Array.Find(restored.Snapshot().players, p => p.id == first.id).health == 0,
+                "An eliminated VIP stays at zero displayed health if its body is reset during results");
+            restored.StartRound();
+            Check(!restored.Find(first.id).frame.isVip && !restored.Find(second.id).frame.isVip,
+                "The rematch rotates VIP selection");
+            var active = Array.Find(sim.Snapshot().players, p => p.isVip && p.team == 0);
+            sim.Remove(active.id);
+            var replacement = Array.Find(sim.Snapshot().players, p => p.isVip && p.team == 0);
+            Check(replacement != null && replacement.id != active.id && sim.Phase == RoundPhase.Playing,
+                "A disconnected VIP is replaced by an eligible teammate");
+            var duel = Populate(GameModeKind.Vip, 2);
+            duel.StartRound(); Step(duel, 2.2f);
+            duel.Remove(Array.Find(duel.Snapshot().players, p => p.isVip && p.team == 0).id);
+            Check(duel.Phase == RoundPhase.Victory && duel.WinnerTeam == 1,
+                "Leaving as the last VIP-eligible teammate forfeits the active round");
+            var timed = Populate(GameModeKind.Vip, 4);
+            var rules = timed.Rules.Copy(); rules.roundSeconds = 10; timed.Tune(rules);
+            timed.StartRound(); Step(timed, 2.2f);
+            var injured = Array.Find(timed.Snapshot().players, p => p.isVip && p.team == 1);
+            timed.Observe(injured.id, Vector3.zero, Quaternion.identity, 1, .25f, true, -1);
+            Step(timed, 10);
+            Check(timed.Phase == RoundPhase.Victory && timed.WinnerTeam == 0 && timed.ScoreForTeam(1) == 25,
+                "The timeout chooses the team with greater remaining VIP health");
         }
         static void Names()
         {
@@ -158,12 +223,18 @@ namespace DeadlyJenga.CastlePrototype.Editor
             Check(safe.Count==1&&safe[0]==points[0],"Warned acid rain selects nearby standing shelter over exposed or unreachable platforms");
             Check(ModeHazardTactics.Risk(Vector3.zero,1.7f,false,rain,waves)>ModeHazardTactics.Risk(Vector3.zero,1.7f,true,rain,waves),"Actual shelter removes acid-rain exposure risk");
             var storms=new List<DisasterFrame>{new DisasterFrame{kind="Tornado",center=Vector3.zero,values=new[]{0f,0,0,10}}};
-            ModeHazardTactics.Select(Vector3.zero,1.7f,points,storms,waves,p=>false,safe);Check(safe.Count==1&&safe[0]==points[0],"Tornado escape prefers a local support farther from the funnel");
+            ModeHazardTactics.Select(Vector3.zero,1.7f,points,storms,waves,p=>false,safe);Check(safe.Count==2&&safe[0]==points[0]&&safe[1]==points[1],"Tornado escape ranks both reachable refuges by distance from the funnel");
+            var combined=new List<DisasterFrame>(rain){storms[0]};
+            var refuges=new List<Vector3>{Vector3.right,Vector3.right*14};
+            ModeHazardTactics.Select(Vector3.zero,1.7f,refuges,combined,waves,p=>p.x<2,safe);
+            Check(safe.Count>0 && safe[0]==refuges[1],"A bot leaves a rain shelter in the tornado core for a safer exposed landing");
+            ModeHazardTactics.Select(refuges[1],1.7f,new List<Vector3>{Vector3.zero},combined,waves,p=>p.x<2,safe);
+            Check(safe.Count==0,"Rain shelter inside the stronger tornado does not lure an exposed bot back");
             storms.Clear();storms.Add(new DisasterFrame{kind="MeteorShower",points=new[]{new DisasterPoint{position=new Vector3(0,10,0),velocity=Vector3.down*18,size=2}}});
             Check(ModeHazardTactics.Risk(Vector3.zero,1.7f,false,storms,waves)>1,"Meteor risk anticipates approaching trajectory rather than current visual position only");
             storms.Clear();waves.Add(new WaveFrame{active=true,center=Vector3.zero,direction=Vector3.right,width=8,depth=2,height=4,speed=2});
             points=new List<Vector3>{Vector3.up*6,Vector3.forward*8,Vector3.right*2};ModeHazardTactics.Select(Vector3.zero,1.7f,points,storms,waves,p=>false,safe);
-            Check(safe.Count==1&&safe[0]!=points[2],"Approaching wave permits higher or lateral refuge instead of walking farther into its corridor");
+            Check(safe.Count==2&&safe.Contains(points[0])&&safe.Contains(points[1])&&!safe.Contains(points[2]),"Approaching wave retains higher and lateral refuge and rejects the wet corridor");
         }
         static void Tickets()
         {
