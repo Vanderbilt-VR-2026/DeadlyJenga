@@ -58,6 +58,22 @@ namespace DeadlyJenga.Modes
         }
         public static bool Interested(string actor,int pickup,float desire,float distance)
             =>desire>.2f&&NoticeRoll(actor,pickup)<Mathf.Clamp(.38f+desire*.12f-distance*.004f,.18f,.88f);
+
+        public static bool NearbyRangedReplacement(EquipmentState held,EquipmentKind offered,int offeredRounds,
+            float desire,float distance,float height)
+        {
+            if(held.builtIn || held.roleIssued || held.kind==offered || distance>3 || Mathf.Abs(height)>.9f ||
+                desire<=SwapMargin || !Ranged(held.kind) || !Ranged(offered) || offeredRounds==0)return false;
+            var current=EquipmentSpecifications.Get(held.kind);
+            bool emptyMagazine=current.magazine>0 && held.magazineInitialized && held.rounds<=0;
+            return emptyMagazine || desire>=.8f;
+        }
+
+        static bool Ranged(EquipmentKind kind)
+        {
+            var spec=EquipmentSpecifications.Get(kind);
+            return spec.damage>0 && spec.range>0 && !spec.melee && !spec.power;
+        }
     }
     public sealed partial class MatchModeRuntime
     {
@@ -140,9 +156,13 @@ namespace DeadlyJenga.Modes
                     if(distance>3&&Vector3.Dot(person.frame.viewRotation*Vector3.forward,delta.normalized)<-.15f)continue;
                     if(owner.MysteryActive&&pickup.kind==EquipmentKind.SheriffHammer&&!owner.mystery.CanRecoverDroppedSheriff(actor.id))continue;
                     float desire=BotEquipmentValue.ContextualDesire(pickupEquipment,pickup.kind,distance,delta.y,context.range,context.tight);
-                    if(desire<=BotEquipmentValue.SwapMargin||!BotEquipmentValue.Interested(actor.id,pickup.id,desire,distance))continue;
-                    if(!VisibleTo(actor.position,pickup.position-Vector3.up*.6f))continue;
-                    float utility=desire*.3f+.15f;
+                    if(desire<=BotEquipmentValue.SwapMargin)continue;
+                    bool nearbyReplacement=BotEquipmentValue.NearbyRangedReplacement(pickupEquipment,pickup.kind,
+                        pickup.rounds,desire,distance,delta.y) && PickupPathClear(person.frame.viewPosition,pickup.position);
+                    if(!nearbyReplacement &&
+                        (!BotEquipmentValue.Interested(actor.id,pickup.id,desire,distance) ||
+                         !VisibleTo(actor.position,pickup.position-Vector3.up*.6f)))continue;
+                    float utility=desire*.3f+.15f+(nearbyReplacement?.45f:0);
                     int at=0;while(at<candidates.Count&&candidates[at].value>utility)at++;
                     if(at<4){candidates.Insert(at,(pickup,utility));if(candidates.Count>4)candidates.RemoveAt(4);}
                 }
