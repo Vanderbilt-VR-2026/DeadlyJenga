@@ -37,8 +37,14 @@ namespace DeadlyJenga.Modes
         void EnemyDied(GameObject who,GameObject source)=>AnnounceEnemyAction(who,EnemyActionKind.Death,1);
         void AnnounceEnemyAction(GameObject who,EnemyActionKind action,float strength)
         {
-            if(!Authority||!ReferenceEquals(MatchRuntime.Current,this)||!who||!Enum.IsDefined(typeof(EnemyActionKind),action)||float.IsNaN(strength)||float.IsInfinity(strength))return;
-            var enemy=who.GetComponent<IEnemyActor>();if(enemy?.IsEnemy!=true)return;
+            if (!Authority || !ReferenceEquals(MatchRuntime.Current, this) || !who) return;
+            var enemy = who.GetComponent<IEnemyActor>();
+            if (enemy?.IsEnemy != true) return;
+            PublishEnemyAction(who, enemy, action, strength);
+        }
+        void PublishEnemyAction(GameObject who, IEnemyActor enemy, EnemyActionKind action, float strength)
+        {
+            if (!Enum.IsDefined(typeof(EnemyActionKind), action) || float.IsNaN(strength) || float.IsInfinity(strength)) return;
             var actor=who.GetComponent<IModeActor>();if(actor==null)return;
             string id=actorIds.TryGetValue(who,out var registered)?registered:who.GetComponent<ISocialBot>()?.NetworkId??actor.ActorId;
             if(string.IsNullOrEmpty(id))id="npc:"+who.GetInstanceID();
