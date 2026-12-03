@@ -69,7 +69,7 @@ namespace DeadlyJenga.DevTools.Editor
                 int expected=SessionState.GetBool(Key+"ShopOnly",false)?3:10;
                 if(SessionState.GetBool(Key+"CourseOnly",false)) expected=2;
                 if(SessionState.GetBool(Key+"BeachLife",false)) expected=6;
-                if(SessionState.GetBool(Key+"Exhibit",false)) expected=6;
+                if(SessionState.GetBool(Key+"Exhibit",false)) expected=7;
                 if(SessionState.GetBool(Key+"Shore",false)) expected=5;
                 Check(SessionState.GetInt(Key+"Shots",0)==expected, $"Completed all {expected} requested views");
                 int exitCode=failed?2:0;
@@ -215,6 +215,11 @@ namespace DeadlyJenga.DevTools.Editor
             bool Hit(Vector3 at, Vector3 dir, float distance) => collision.Raycast(
                 new Ray(m.TransformPoint(at),m.TransformDirection(dir)),out _,distance);
             Check(!Hit(new Vector3(6.8f,3f,4.1f),Vector3.right,2.8f), "Shop doorway open through the former glass line");
+            foreach (float end in new[] {-1.65f,9.85f})
+                Check(!Hit(new Vector3(7.02f,4.5f,end),Vector3.right,.66f),"Shop-side pillar clearance at z="+end);
+            var boards=visual.GetComponentsInChildren<TextMesh>().Where(label=>label.text=="GIFT SHOP").ToArray();
+            Check(boards.Length==2 && Vector3.Dot(boards[0].transform.forward,boards[1].transform.forward)<-.85f,
+                "Folding stand reads GIFT SHOP on both sides");
             Check(Hit(new Vector3(8.7f,2.5f,4.1f),Vector3.down,1), "Shop entrance has walkable floor");
             Check(Hit(new Vector3(14f,2.45f,4.1f),Vector3.right,2), "Checkout counter aligns with collision");
             // Same 36 mm horizontal sensor and 16:10 frame as the Blender realism pass.
@@ -272,6 +277,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if (SessionState.GetBool(Key+"Exhibit",false))
             {
+                ShopView(new Vector3(3.25f,3.37f,2.15f),new Vector3(7.2f,2.9f,5.15f),19,"gift-shop-sign.png");
                 ShopView(new Vector3(-4,10,-9),new Vector3(7.9f,6.9f,4.2f),23,"exhibit-roof.png");
                 ShopView(new Vector3(2.55f,3.45f,3.75f),new Vector3(7.25f,3.05f,2.6f),19,"exhibit-mirror.png");
                 ShopView(new Vector3(12.3f,3.46f,5.1f),new Vector3(12.8f,3.0f,10.1f),19,"exhibit-vault.png");

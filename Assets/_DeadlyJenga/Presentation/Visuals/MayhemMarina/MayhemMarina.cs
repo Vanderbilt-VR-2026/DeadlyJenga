@@ -481,7 +481,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 new Color(.23f, .16f, .10f), new Vector3(90, 66, 0));
             Sign("MAYHEM MARINA", new Vector3(-10, 1.352f, -10.1f), .06f, new Color(.23f, .16f, .10f), new Vector3(90, 0, 0));
         }
-        void Sign(string text,Vector3 position,float size,Color color,Vector3? rotation=null)
+        TextMesh Sign(string text,Vector3 position,float size,Color color,Vector3? rotation=null)
         {
             var go=new GameObject("Marina lettering · "+text);go.transform.SetParent(visual,false);go.transform.localPosition=position;go.transform.localEulerAngles=rotation??Vector3.zero;
             var t=go.AddComponent<TextMesh>();t.text=text;t.font=Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");t.fontSize=100;t.characterSize=size;t.anchor=TextAnchor.MiddleCenter;t.alignment=TextAlignment.Center;t.color=color;t.fontStyle=FontStyle.Bold;var renderer = go.GetComponent<MeshRenderer>();
@@ -496,6 +496,7 @@ namespace DeadlyJenga.CandyArt.Marina
             }
             renderer.sharedMaterial = signMaterial ? signMaterial : t.font.material;
             if (signMaterial) go.AddComponent<ChristmasTownText>();
+            return t;
         }
         void OnDestroy()
         {mesh?.Dispose();foreach(var m in extraMeshes)if(m)Destroy(m);foreach(var m in extraMaterials)if(m)Destroy(m);if(volumeProfile)Destroy(volumeProfile);RestoreLighting();if(visual)Destroy(visual.gameObject);}

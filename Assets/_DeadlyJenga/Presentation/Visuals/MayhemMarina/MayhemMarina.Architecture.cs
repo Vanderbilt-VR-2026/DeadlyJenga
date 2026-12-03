@@ -242,25 +242,47 @@ namespace DeadlyJenga.CandyArt.Marina
                 mesh.Beam(FameBoard+new Vector3(side*1.8f,1.15f,0),FameBoard+new Vector3(side*1.8f,1.7f,0),.055f,F.Brass);
             for(int side=-1;side<=1;side+=2)
             {
+                if (studio != null && side > 0) continue;
                 float x=side*7.4f;
                 float z=CinemaFront+.45f;
                 mesh.Box(new Vector3(x,CinemaFloor+.17f,z),new Vector3(.78f,.34f,.78f),F.Stone,.08f,true);
                 var cap = new Vector3(x,6.72f,z);
                 var brace = new Vector3(side*6.55f,7.0f,z);
-                if (studio != null && side > 0)
-                {
-                    cap = FitCanopyToShop(cap);
-                    brace = FitCanopyToShop(brace);
-                }
                 mesh.Beam(new Vector3(x,CinemaFloor+.22f,z),cap,.18f,F.Wood,true);
                 mesh.Beam(new Vector3(x,5.08f,z),brace,.13f,F.Wood);
                 Lantern(new Vector3(x,4.4f,z-.35f),.16f);
             }
+            GiftShopSignStand();
             BuildBeachCinema();
             Lantern(new Vector3(-3.4f,5.46f,2.6f),.21f);
             Lantern(new Vector3(3.4f,5.46f,2.6f),.21f);
             Lantern(new Vector3(-3.8f,5.35f,8.3f),.22f);
             Lantern(new Vector3(3.8f,5.35f,8.3f),.22f);
+        }
+        void GiftShopSignStand()
+        {
+            var foot = new Vector3(6.85f,CinemaFloor,ShopDoorZ+2.15f);
+            var turn = Quaternion.Euler(0,62,0);
+            Vector3 At(float x,float y,float z) => foot + turn*new Vector3(x,y,z);
+            foreach (int side in new[] {-1,1})
+            {
+                // Both leaves meet at the hinge, with their reading faces tilted skyward.
+                var facing = turn * Quaternion.Euler(0,side<0 ? 180 : 0,0) * Quaternion.Euler(13,0,0);
+                var center = At(0,.67f,-side*.15f);
+                Vector3 Face(float x,float y,float z) => center + facing*new Vector3(x,y,z);
+                mesh.Box(center,new Vector3(.94f,.91f,.055f),F.Wood,.035f,true,facing);
+                mesh.Box(Face(0,0,-.036f),new Vector3(.84f,.80f,.025f),F.Teal,.018f,false,facing);
+                foreach (float h in new[]{-.23f,.23f})
+                    mesh.Box(Face(0,h,-.053f),new Vector3(.54f,.013f,.008f),F.Brass,0,false,facing);
+                var label=Sign("GIFT SHOP",Face(0,0,-.056f),.1f,Color.white,facing.eulerAngles);
+                var bounds=label.GetComponent<MeshRenderer>().localBounds;
+                label.transform.localScale=Vector3.one*(.75f/Mathf.Max(.001f,bounds.size.x));
+                foreach (float x in new[]{-.44f,.44f})
+                    mesh.Beam(At(x,.025f,-side*.30f),At(x,1.20f,0),.032f,F.Wood,true);
+            }
+            mesh.Beam(At(-.50f,1.20f,0),At(.50f,1.20f,0),.035f,F.Brass);
+            foreach (float x in new[]{-.44f,.44f})
+                mesh.Beam(At(x,.32f,-.22f),At(x,.32f,.22f),.014f,F.Brass);
         }
         // The gift shop sits on the south end of the cinema's east side, inside the roofed part:
         // its porch starts at the cinema front. The wardrobe stage is north of its door.
