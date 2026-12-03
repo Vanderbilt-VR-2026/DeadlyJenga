@@ -118,17 +118,38 @@ namespace DeadlyJenga.DevTools.Editor
                 AssetDatabase.AllowAutoRefresh();EditorApplication.UnlockReloadAssemblies();
                 var saved=JsonUtility.FromJson<Saved>(SessionState.GetString(Key+"Saved",""));
                 MatchSetup.MapId=saved.map;MatchSetup.ModeId=saved.mode;MatchSetup.BotTarget=saved.population;
-                EditorSceneManager.RestoreSceneManagerSetup(saved.scenes);ValidationRunGate.Release(Key);
+                bool vipQuickPlay=SessionState.GetBool(Key+"VipQuickPlayOnly",false);
+                try
+                {
+                    EditorSceneManager.RestoreSceneManagerSetup(saved.scenes);
+                }
+                catch (Exception error) when (vipQuickPlay)
+                {
+                    errors++;
+                    File.AppendAllText(Report,"FAIL restoring VIP Quick Play fixture setup: "+error+"\n");
+                }
+                finally { ValidationRunGate.Release(Key); }
                 if(SessionState.GetBool(Key+"QuestOffline",false)||SessionState.GetBool(Key+"PlayEntryOnly",false)||
                     SessionState.GetBool(Key+"HostedPlayOnly",false)||SessionState.GetBool(Key+"WardrobeExitOnly",false)||
-                    SessionState.GetBool(Key+"VipQuickPlayOnly",false))
+                    vipQuickPlay)
                 {
                     SessionState.SetBool(Key+"PlayEntryOnly",false);
                     SessionState.SetBool(Key+"HostedPlayOnly",false);
                     SessionState.SetBool(Key+"QuestOffline",false);
                     SessionState.SetBool(Key+"WardrobeExitOnly",false);
                     SessionState.SetBool(Key+"VipQuickPlayOnly",false);
-                    EditorApplication.Exit(errors==0?0:2);
+                    int result=errors==0?0:2;
+                    if (vipQuickPlay && !string.IsNullOrEmpty(SessionState.GetString("DJWarm.id","")))
+                    {
+                        foreach (string line in File.ReadLines(Report))
+                            if (line.StartsWith("PASS ",StringComparison.Ordinal) ||
+                                line.StartsWith("FAIL ",StringComparison.Ordinal) ||
+                                line.StartsWith("COMPLETE",StringComparison.Ordinal))
+                                Debug.Log(line);
+                        Directory.CreateDirectory("Logs/Warm");
+                        File.WriteAllText("Logs/Warm/exit.txt",result.ToString());
+                    }
+                    else EditorApplication.Exit(result);
                 }
             }
         }
