@@ -25,16 +25,27 @@ namespace DeadlyJenga.CastlePrototype
         IMatchRuntime glyphMatch;
         int nextGlyphActor;
         static readonly ProfilerMarker PiecesMarker=new ProfilerMarker("DJ.Death.CandyPieces");
+        static readonly ProfilerMarker PaletteWarmupMarker = new ProfilerMarker("DJ.Death.CandyPalette.Warmup");
 
         sealed class Fx { public GameObject go; public float born, life; public Action<Fx, float> tick; public Vector3 a, b; }
         readonly List<Fx> effects = new List<Fx>();
-        readonly Dictionary<Color, Material> pieceMaterials = new Dictionary<Color, Material>();
+        readonly Material[] sharedPieceSwatches = new Material[3];
+        readonly List<PiecePalette> piecePalettes = new List<PiecePalette>(2);
+        int readySwatches;
+        bool palettePoolReady;
+
+        sealed class PiecePalette
+        {
+            public Material main, highlight;
+            public int flying;
+        }
         const int BurstPieces = 26;
         sealed class CandyPiece
         {
             public Rigidbody body;
             public MeshFilter mesh;
             public MeshRenderer renderer;
+            public PiecePalette palette;
             public float size, born, life;
         }
         readonly Stack<CandyPiece> sparePieces = new Stack<CandyPiece>(BurstPieces * 2);
@@ -68,9 +79,21 @@ namespace DeadlyJenga.CastlePrototype
         {
             using var measurement=BurstMarker.Auto();
             var center = feet + Vector3.up * .9f;
-            Color[] palette = { color, Color.Lerp(color, Color.white, .5f), Color.white, new Color(1, .5f, .75f), new Color(.35f, 1, .8f) };
             using (PiecesMarker.Auto())
-                for (int i = 0; i < BurstPieces; i++) Piece(center + UnityEngine.Random.insideUnitSphere * .35f, palette[i % palette.Length]);
+            {
+                var palette = AcquirePiecePalette(color);
+                for (int i = 0; i < BurstPieces; i++)
+                {
+                    int swatch = i % 5;
+                    var material = swatch switch
+                    {
+                        0 => palette.main,
+                        1 => palette.highlight,
+                        _ => sharedPieceSwatches[swatch - 2]
+                    };
+                    Piece(center + UnityEngine.Random.insideUnitSphere * .35f, material, palette);
+                }
+            }
             Shockwave(feet + Vector3.up * .1f);
             Flash(center);
             Wisp(center, color);
@@ -117,13 +140,50 @@ namespace DeadlyJenga.CastlePrototype
             return piece;
         }
 
-        void Piece(Vector3 at, Color color)
+        void PreparePieceSwatch()
         {
-            if (!pieceMaterials.TryGetValue(color, out var m)) pieceMaterials[color] = m = DestructionPresentation.MakeMaterial(color, false, true);
+            var color = readySwatches switch
+            {
+                0 => Color.white,
+                1 => new Color(1, .5f, .75f),
+                _ => new Color(.35f, 1, .8f)
+            };
+            sharedPieceSwatches[readySwatches] = DestructionPresentation.MakeMaterial(color, false, true);
+            readySwatches++;
+        }
+
+        PiecePalette AcquirePiecePalette(Color color)
+        {
+            while (readySwatches < sharedPieceSwatches.Length) PreparePieceSwatch();
+            PiecePalette palette = null;
+            foreach (var available in piecePalettes)
+            {
+                if (available.flying != 0) continue;
+                palette = available;
+                break;
+            }
+            if (palette == null)
+            {
+                palette = new PiecePalette();
+                piecePalettes.Add(palette);
+            }
+            TintPieceMaterial(ref palette.main, color);
+            TintPieceMaterial(ref palette.highlight, Color.Lerp(color, Color.white, .5f));
+            return palette;
+        }
+
+        static void TintPieceMaterial(ref Material material, Color color)
+        {
+            if (material) DestructionPresentation.SetColor(material, color);
+            else material = DestructionPresentation.MakeMaterial(color, false, true);
+        }
+
+        void Piece(Vector3 at, Material material, PiecePalette palette)
+        {
             var piece = sparePieces.Count > 0 ? sparePieces.Pop() : CreatePiece();
             var body = piece.body;
             piece.mesh.sharedMesh = UnityEngine.Random.value < .5f ? cube : sphere;
-            piece.renderer.sharedMaterial = m;
+            piece.renderer.sharedMaterial = material;
             body.transform.SetPositionAndRotation(at, UnityEngine.Random.rotation);
             piece.size = UnityEngine.Random.Range(.08f, .2f);
             body.transform.localScale = Vector3.one * piece.size;
@@ -134,12 +194,40 @@ namespace DeadlyJenga.CastlePrototype
             piece.born = Time.time;
             piece.life = UnityEngine.Random.Range(2.5f, 4f);
             flyingPieces.Add(piece);
+            piece.palette = palette;
+            palette.flying++;
+        }
+
+        bool PreparePieceResources()
+        {
+            // Build only one resource per frame alongside the ordinary spare-piece pool.
+            if (sparePieces.Count + flyingPieces.Count < BurstPieces)
+            {
+                sparePieces.Push(CreatePiece());
+                return true;
+            }
+            if (palettePoolReady) return false;
+            using var measurement = PaletteWarmupMarker.Auto();
+            if (readySwatches < sharedPieceSwatches.Length)
+            {
+                PreparePieceSwatch();
+                return true;
+            }
+            if (piecePalettes.Count == 0) piecePalettes.Add(new PiecePalette());
+            var reserve = piecePalettes[0];
+            if (!reserve.main)
+            {
+                TintPieceMaterial(ref reserve.main, Color.white);
+                return true;
+            }
+            bool prepared = !reserve.highlight;
+            if (prepared) TintPieceMaterial(ref reserve.highlight, Color.white);
+            palettePoolReady = true;
+            return prepared;
         }
 
         void UpdatePieces()
         {
-            // Prepare the first ordinary burst over separate frames, including time spent in the lobby.
-            if (sparePieces.Count + flyingPieces.Count < BurstPieces) sparePieces.Push(CreatePiece());
             for (int i = flyingPieces.Count - 1; i >= 0; i--)
             {
                 var piece = flyingPieces[i];
@@ -150,6 +238,8 @@ namespace DeadlyJenga.CastlePrototype
                     continue;
                 }
                 flyingPieces.RemoveAt(i);
+                piece.palette.flying--;
+                piece.palette = null;
                 if (!piece.body) continue;
                 var go = piece.body.gameObject;
                 if (sparePieces.Count >= BurstPieces * 2) Destroy(go);
@@ -304,8 +394,9 @@ namespace DeadlyJenga.CastlePrototype
 
         void Update()
         {
+            bool preparedResource = PreparePieceResources();
             UpdatePieces();
-            if (sparePieces.Count + flyingPieces.Count >= BurstPieces) WarmOutGlyphs();
+            if (!preparedResource) WarmOutGlyphs();
             for (int i = effects.Count - 1; i >= 0; i--)
             {
                 var fx = effects[i];
