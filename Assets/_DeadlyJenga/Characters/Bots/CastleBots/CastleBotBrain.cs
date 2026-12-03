@@ -1188,8 +1188,17 @@ namespace DeadlyJenga.CastleBots
             }
             else if (sandRefuge.surface)
             {
-                float alongWall = Vector3.Dot(sandRefuge.Point - feet, tangent);
-                command.move += tangent * Mathf.Clamp(alongWall, -.85f, .85f);
+                Vector3 offset = sandRefuge.Point - feet;
+                Vector3 horizontal = Vector3.ProjectOnPlane(offset, Vector3.up);
+                bool withinMantle = offset.y >= -.1f && offset.y <= rise && horizontal.sqrMagnitude <= 1.6f * 1.6f;
+                if (withinMantle) motor.ClimbLandingGoal = sandRefuge.Point;
+                else
+                {
+                    // A shelf behind a deep wall needs a corner approach. Holding forward only climbs past it.
+                    bool behindWall = Mathf.Abs(Vector3.Dot(horizontal, command.look)) > 1.6f;
+                    float side = behindWall ? sandTraverseSide : Mathf.Clamp(Vector3.Dot(horizontal, tangent), -1, 1);
+                    command.move = command.look * Mathf.Clamp(offset.y - rise * .5f, -1, 1) + tangent * (.85f * side);
+                }
             }
             else command.move += tangent * (.85f * sandTraverseSide);
         }
