@@ -39,7 +39,7 @@ namespace DeadlyJenga.DevTools.Editor
         static Vector3 westBefore;
         static Rigidbody foot;
         static (Rigidbody body, Vector3 start, float peak)[] westSamples;
-        static (Rigidbody body, Vector3 start, float peak, int joints)[] fullQuakeSamples;
+        static (Rigidbody body, Vector3 start, float peak, float lowestY, int joints)[] fullQuakeSamples;
         static QuakeBearingTrace[] quakeBearingTraces;
         static EarthquakeHazard fullQuake;
         static float fullQuakeLastSample;
@@ -672,6 +672,7 @@ namespace DeadlyJenga.DevTools.Editor
                 for (int i = 0; i < westSamples.Length; i++)
                 {
                     ref var sample = ref westSamples[i];
+                    if (!sample.body.gameObject.activeInHierarchy) continue;
                     sample.peak = Mathf.Max(sample.peak, Vector3.Distance(sample.start, sample.body.position));
                 }
                 if (FullLobby && Time.fixedTime > fullQuakeLastSample)
@@ -680,7 +681,10 @@ namespace DeadlyJenga.DevTools.Editor
                     for (int i = 0; i < fullQuakeSamples.Length; i++)
                     {
                         ref var sample = ref fullQuakeSamples[i];
-                        sample.peak = Mathf.Max(sample.peak, Vector3.Distance(sample.start, sample.body.position));
+                        if (!sample.body.gameObject.activeInHierarchy) continue;
+                        Vector3 position = sample.body.position;
+                        sample.peak = Mathf.Max(sample.peak, Vector3.Distance(sample.start, position));
+                        sample.lowestY = Mathf.Min(sample.lowestY, position.y);
                     }
                     foreach (var trace in quakeBearingTraces) trace.Sample(dt);
                 }
@@ -912,7 +916,7 @@ namespace DeadlyJenga.DevTools.Editor
                 sample.body.name.StartsWith("Link causeway wharf to tower pier ", StringComparison.Ordinal)).ToArray();
             Check(bearings.Length == 9, $"five named east targets and four causeway piers sampled, found {bearings.Length}");
             foreach (var bearing in bearings)
-                report += $"{bearing.body.name}: {bearing.peak:F3} m peak, {bearing.start.y - bearing.body.position.y:F3} m drop, " +
+                report += $"{bearing.body.name}: {bearing.peak:F3} m peak while active, {bearing.start.y - bearing.lowestY:F3} m maximum drop, " +
                     $"joints {bearing.joints} -> {bearing.body.GetComponents<FixedJoint>().Length}\n";
         }
 
@@ -998,7 +1002,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (FullLobby)
             {
                 fullQuakeSamples = map.Blocks.Select(body =>
-                    (body, body.position, 0f, body.GetComponents<FixedJoint>().Length)).ToArray();
+                    (body, body.position, 0f, body.position.y, body.GetComponents<FixedJoint>().Length)).ToArray();
                 var targets = new[] { SkullBridge, TideCauseway, "Link stair Triceratops landing to tower",
                     "Link causeway wharf to tower", "L1 column +0/-8 unit 0", "L1 column +0/+8 unit 0", "Egg nest" };
                 quakeBearingTraces = map.Blocks.Where(body => targets.Contains(body.name))
