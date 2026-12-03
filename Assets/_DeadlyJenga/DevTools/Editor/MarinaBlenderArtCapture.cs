@@ -64,8 +64,8 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key+"Failed",false);
             File.WriteAllText(Path.Combine(Output,"report.txt"),"Marina studio shop, local plants, canopy and wardrobe, real Lobby.unity Play Mode, desktop only. No headset or network claim.\n");
             if(xrTour) File.WriteAllText(Path.Combine(Output,"report.txt"),"Real Lobby, simulated headset and two controllers.\n");
-            SessionState.SetInt(Key+"Legacy",PlayerPrefs.GetInt(IslandLobby.LegacyLobbyPreference,-1));
-            PlayerPrefs.DeleteKey(IslandLobby.LegacyLobbyPreference);
+            SessionState.SetBool(Key+"Legacy",SessionState.GetBool(IslandLobby.LegacyLobbyPreference,false));
+            SessionState.EraseBool(IslandLobby.LegacyLobbyPreference);
             SessionState.SetBool(Key,true);
             EditorSceneManager.OpenScene(ProjectPath.Find("Lobby.unity"));
             EditorApplication.EnterPlaymode();
@@ -84,8 +84,8 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 Application.logMessageReceived-=OnLog;SessionState.SetBool(Key,false);
                 failed |= SessionState.GetBool(Key+"Failed",false);
-                int prior=SessionState.GetInt(Key+"Legacy",-1);
-                if(prior<0)PlayerPrefs.DeleteKey(IslandLobby.LegacyLobbyPreference);else PlayerPrefs.SetInt(IslandLobby.LegacyLobbyPreference,prior);
+                if(SessionState.GetBool(Key+"Legacy",false))SessionState.SetBool(IslandLobby.LegacyLobbyPreference,true);
+                else SessionState.EraseBool(IslandLobby.LegacyLobbyPreference);
                 int expected=SessionState.GetBool(Key+"ShopOnly",false)?3:10;
                 if(SessionState.GetBool(Key+"CourseOnly",false)) expected=2;
                 if(SessionState.GetBool(Key+"Residents",false)) expected=6;
