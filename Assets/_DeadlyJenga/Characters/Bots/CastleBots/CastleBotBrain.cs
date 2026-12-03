@@ -67,7 +67,11 @@ namespace DeadlyJenga.CastleBots
         float intermediateSpeed;
         bool checkingSecondLeg, followingIntermediate, resumeRefuge;
         bool fireEscapeStep, fireRetreat;
+        const int FireWalkProbeCount = 16;
+        const float FireWalkSearchDelay = .65f;
         int fireWalkBearing, fireAscentCursor, fireAscentExitCursor;
+        float disasterScanStarted, deferredFireDropUntil;
+        CastleBotLanding deferredFireDrop;
         CastleBotLanding fireAscentFirst;
         float fireAscentSpeed;
         Vector3 rejectedFireWalk, rejectedFireDropStart, rejectedFireDropEnd;
@@ -257,7 +261,11 @@ namespace DeadlyJenga.CastleBots
 
         void UpdateDisasterResponse()
         {
-            if (!Motor.Grounded || Motor.Climbing || Motor.Vaulting) return;
+            if (!Motor.Grounded || Motor.Climbing || Motor.Vaulting)
+            {
+                if (fireRetreat) clearDisasterSince=-1;
+                return;
+            }
             Vector3 feet = transform.position;
             float exposure = Population.DisasterCost(feet,Motor.StandingHeight);
             bool blockFire = !BotHazardRisk.HasWaveRisk && BotHazardRisk.InBlockFire(feet,Motor.StandingHeight);
@@ -267,8 +275,8 @@ namespace DeadlyJenga.CastleBots
             if (exposure < 1)
             {
                 if (!evadingDisaster) return;
-                if (fireRetreat && !BotHazardRisk.HasWaveRisk && BotHazardRisk.HasBlockFire &&
-                    Motor.Health<Motor.MaxHealth*.35f)
+                bool activeFireRetreat=fireRetreat && !BotHazardRisk.HasWaveRisk && BotHazardRisk.HasBlockFire;
+                if (activeFireRetreat && Motor.Health<Motor.MaxHealth*.35f)
                 {
                     // Recover on verified clear footing before pursuing ordinary goals again.
                     // Any renewed exposure takes the escape branch on the next motor update.
@@ -278,7 +286,10 @@ namespace DeadlyJenga.CastleBots
                     return;
                 }
                 if (clearDisasterSince < 0) clearDisasterSince = Time.time;
-                if (Time.time - clearDisasterSince < .65f) return;
+                // Give the fire time to reach newly exposed faces before retrying ordinary travel.
+                // Renewed local exposure clears this timer and immediately resumes evacuation.
+                float clearTime=activeFireRetreat ? 5f : .65f;
+                if (Time.time-clearDisasterSince<clearTime) return;
                 evadingDisaster = scanningDisasterLandings = fireEscapeStep = fireRetreat = false;
                 fireWalkTrail?.Clear();
                 hasGoal = false;
@@ -364,6 +375,9 @@ namespace DeadlyJenga.CastleBots
                     checkingFootholds = false;
                     refugeCount = 0;
                     disasterScanOrigin = feet;
+                    disasterScanStarted = Time.time;
+                    deferredFireDrop = default;
+                    deferredFireDropUntil = 0;
                     disasterLandingCursor = 0;
                     fireWalkBearing = fireAscentCursor = fireAscentExitCursor = 0;
                     fireAscentFirst = default;
@@ -371,7 +385,19 @@ namespace DeadlyJenga.CastleBots
                     fireWalkChoice = default;
                     scanningDisasterLandings = true;
                 }
-                FindDisasterLanding(feet, exposure, owner, population);
+                // A broad scan can keep a stationary bot in the fire for several seconds.
+                if (blockFire && !checkingSecondLeg && fireWalkBearing<FireWalkProbeCount &&
+                    disasterLandingCursor<candidates.Count && Time.time-disasterScanStarted>=FireWalkSearchDelay)
+                {
+                    if (!TryFireWalkingStep(feet,exposure,owner,population)) return;
+                    if (hasGoal && diagnostics) LastRouteChange=$"Early fire walk from {feet:F2} to {goal.Point:F2}";
+                }
+                if (!hasGoal) FindDisasterLanding(feet, exposure, owner, population);
+                if (deferredFireDrop.surface)
+                {
+                    if (!hasGoal && (Time.time<deferredFireDropUntil || !BotPlanningBudget.TryEdge(owner,population))) return;
+                    ResolveDeferredFireDrop(feet,exposure);
+                }
                 if (!hasGoal && !checkingFootholds && disasterLandingCursor >= candidates.Count && refugeCount>0)
                 {
                     checkingFootholds = true;
@@ -399,7 +425,7 @@ namespace DeadlyJenga.CastleBots
             // A burning floor can have flat or deeper footing on the way out. Only walk it if the
             // physical corridor is sound and the same fire contact severity remains acceptable.
             const float overDepth = .4f;
-            for (int work=0;work<4 && fireWalkBearing<16;work++)
+            for (int work=0;work<4 && fireWalkBearing<FireWalkProbeCount;work++)
             {
                 if (!BotPlanningBudget.TryEdge(owner,population)) return false;
                 int probe=fireWalkBearing++;
@@ -418,8 +444,12 @@ namespace DeadlyJenga.CastleBots
                 fireWalkChoice=landing;
                 fireWalkScore=score;
             }
-            if (fireWalkBearing<16) return false;
-            if (!StableLanding(fireWalkChoice) || !RouteHazardAcceptable(feet,fireWalkChoice.Point)) return true;
+            if (fireWalkBearing<FireWalkProbeCount) return false;
+            if (!StableLanding(fireWalkChoice)) return true;
+            Vector3 destination=fireWalkChoice.Point;
+            if (Population.DisasterCost(destination,Motor.StandingHeight)>exposure+overDepth ||
+                !RouteHazardAcceptable(feet,destination) || !CastleBotNavigation.Landing(Motor,destination,out var currentTop) ||
+                !fireWalkChoice.Matches(currentTop) || !CastleBotNavigation.Walkable(Motor,feet,currentTop.point)) return true;
             TakeFireEscapeStep(feet,fireWalkChoice,exposure+overDepth,Motor.EffectiveWalkSpeed);
             Intent="Exploring a checked walking route out of the fire";
             return true;
@@ -579,17 +609,15 @@ namespace DeadlyJenga.CastleBots
                     checkingSecondLeg=true;
                     return;
                 }
+                candidate.local = candidate.surface.InverseTransformPoint(top.point);
+                candidate.route = route;
+                if (DeferFireDrop(feet,candidate)) continue;
+
                 float score = risk * 4 + Vector3.Distance(feet, point) * .12f +
                     Population.Crowding(point, this) + (route == CastleBotRoute.Walk ? 0 : .35f);
                 if (score >= best) continue;
                 best = score;
-                goal = candidate;
-                goal.local = goal.surface.InverseTransformPoint(top.point);
-                goal.route = route;
-                dropSpeed = speed;
-                goalSince = Time.time;
-                nextSense = 0;
-                hasGoal = true;
+                AdoptDisasterLanding(candidate,speed);
             }
             Intent = hasGoal ? "Taking a lower-exposure route" : "Looking for reachable shelter";
             if(diagnostics)DebugState += " escape candidates="+disasterLandingCursor+"/"+candidates.Count+" exposure="+exposure+
@@ -609,6 +637,56 @@ namespace DeadlyJenga.CastleBots
                 possibleRefuges[refugeCount++]=candidate;
             else if((point-feet).sqrMagnitude<(possibleRefuges[nearestSlot].Point-feet).sqrMagnitude)
                 possibleRefuges[nearestSlot]=candidate;
+        }
+
+        bool DeferFireDrop(Vector3 feet,CastleBotLanding landing)
+        {
+            if (!fireRetreat || BotHazardRisk.HasWaveRisk || landing.route!=CastleBotRoute.Drop) return false;
+            var point=landing.Point;
+            if (feet.y-point.y<3) return false;
+
+            // Another deep drop cannot replace the pending fallback as a closer-height escape.
+            if (deferredFireDrop.surface) return true;
+            if (deferredFireDropUntil!=0 || !(BotHazardRisk.InBlockFire(point+Vector3.up*2.25f,Motor.StandingHeight) ||
+                BotHazardRisk.InBlockFire(point+Vector3.up*4.5f,Motor.StandingHeight))) return false;
+            deferredFireDrop=landing;
+            deferredFireDropUntil=Time.time+.35f;
+            if (diagnostics) LastRouteChange=$"Fire refuge deferred {landing.surface.name} at {point:F2} below active fire";
+            return true;
+        }
+
+        void ResolveDeferredFireDrop(Vector3 feet,float exposure)
+        {
+            var drop=deferredFireDrop;
+            deferredFireDrop=default;
+            if (hasGoal)
+            {
+                if (diagnostics)
+                    LastRouteChange=$"Fire refuge chose {goal.route} on {goal.surface.name} at {goal.Point:F2} risk {LandingExposure(goal):F2}; deferred {drop.surface.name} at {drop.Point:F2}";
+                return;
+            }
+
+            if (!StableLanding(drop) || LandingExposure(drop)>=exposure-.15f ||
+                !CastleBotNavigation.Landing(Motor,drop.Point,out var top) || !drop.Matches(top) ||
+                !RouteHazardAcceptable(feet,top.point) ||
+                !CastleBotNavigation.TryLink(Motor,feet,top.point,out var route,out float speed) ||
+                route!=CastleBotRoute.Drop)
+            {
+                if (diagnostics) LastRouteChange=$"Fire refuge rejected stale drop on {drop.surface.name} at {drop.Point:F2}";
+                return;
+            }
+            drop.local=drop.surface.InverseTransformPoint(top.point);
+            AdoptDisasterLanding(drop,speed);
+            if (diagnostics) LastRouteChange=$"Fire refuge used fallback drop on {drop.surface.name} at {drop.Point:F2} risk {LandingExposure(drop):F2}";
+        }
+
+        void AdoptDisasterLanding(CastleBotLanding landing,float speed)
+        {
+            goal=landing;
+            dropSpeed=speed;
+            goalSince=Time.time;
+            nextSense=0;
+            hasGoal=true;
         }
 
         float LandingExposure(CastleBotLanding landing)
