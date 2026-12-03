@@ -467,6 +467,9 @@ namespace DeadlyJenga.DevTools.Editor
             var bodies = map.Bodies.Where(body => body && !body.isKinematic).ToArray();
             var initial = bodies.Select(body => body.position).ToArray();
             var phases = new List<string>();
+            var contacts = new List<string>();
+            var trainingFloor = map.Bodies[296];
+            var worshipHall = map.Bodies[718];
             var loop = PlayerLoop.GetCurrentPlayerLoop();
             int tick = 0;
             int sleepTick = -1;
@@ -481,16 +484,51 @@ namespace DeadlyJenga.DevTools.Editor
                     $"first={string.Join(", ", awake.Take(3).Select(body => body.name))}");
             }
 
+            void WatchContacts(PhysicsScene scene, NativeArray<ContactPairHeader>.ReadOnly headers)
+            {
+                int step = tick - sleepTick;
+                if (sleepTick < 0 || step > 1) return;
+                foreach (var header in headers)
+                {
+                    bool first = header.body == trainingFloor || header.body == worshipHall;
+                    if (!first && header.otherBody != trainingFloor && header.otherBody != worshipHall) continue;
+                    for (int index = 0; index < header.pairCount && contacts.Count < 120; index++)
+                    {
+                        var pair = header.GetContactPair(index);
+                        if (pair.isCollisionExit || pair.contactCount == 0) continue;
+                        var own = first ? pair.collider : pair.otherCollider;
+                        var other = first ? pair.otherCollider : pair.collider;
+                        var owner = first ? header.body : header.otherBody;
+                        if (!own || !other || !owner) continue;
+                        var deepest = pair.GetContactPoint(0);
+                        for (int point = 1; point < pair.contactCount; point++)
+                        {
+                            var contact = pair.GetContactPoint(point);
+                            if (contact.separation < deepest.separation) deepest = contact;
+                        }
+                        string shape = own.transform == owner.transform ? "root" : own.transform.GetSiblingIndex().ToString();
+                        var otherBody = other.attachedRigidbody;
+                        contacts.Add($"CONTACT {arm} sleep tick +{step}: {owner.name} box={shape} " +
+                            $"against {other.name} body={(otherBody ? otherBody.name : "static")} " +
+                            $"separation={deepest.separation:F5}m impulse={pair.impulseSum.magnitude:F2}Ns " +
+                            $"position={deepest.position:F4} normal={deepest.normal:F3}");
+                    }
+                }
+            }
             bool watching = InstallWakeCheckpoints(loop, Checkpoint);
             Check(watching, $"{arm} observes fixed scripts and native physics");
+            Physics.ContactEvent += WatchContacts;
             try
             {
                 yield return Timed(arm, 25);
             }
             finally
             {
+                Physics.ContactEvent -= WatchContacts;
                 if (watching) PlayerLoop.SetPlayerLoop(loop);
                 foreach (string phase in phases) Line(phase);
+                Line($"CONTACT {arm}: {contacts.Count} pairs captured from the two known early wakes");
+                foreach (string contact in contacts) Line(contact);
                 float maxDrift = bodies.Select((body, index) => body ? Vector3.Distance(initial[index], body.position) : 0f).Max();
                 Line($"REST {arm}: awake={Awake(map)}/{bodies.Length}, jointsBroken={joints.BreakLog.Count}, " +
                     $"calibrated={joints.CalibratedAt:F2}s, sleepIssued={joints.SleptAt:F2}s, maxDrift={maxDrift:F3}m");
