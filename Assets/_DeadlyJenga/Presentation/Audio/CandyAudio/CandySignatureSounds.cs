@@ -40,9 +40,10 @@ namespace DeadlyJenga.CandyAudio
             cue=new CandyAudioCue{sound=(CandySound)(1000+StableHash(key)%1000000),bus=CandyBus.Character,volume=emote?.45f:.7f,priority=emote?150:65,cooldown=emote?.5f:.035f,maxVoices=emote?3:5,maxDistance=emote?22:75,variants=new AudioClip[5]};
             if(kind==EquipmentKind.ChainGun&&shot){var recorded=Resources.LoadAll<AudioClip>("CandyArsenal/ChainGun");if(recorded.Length>0){cue.variants=recorded;cue.pitch=Vector2.one;cue.volume=.70f;cue.maxVoices=2;cue.cooldown=.075f;cue.priority=38;cues[key]=cue;return cue;}}
             const int rate=16000;
+            var samples=new float[Mathf.CeilToInt(rate*duration)];
             for(int v=0;v<5;v++)
             {
-                var random=new System.Random(unchecked(seed*397+v*7919));var samples=new float[Mathf.CeilToInt(rate*duration)];float low=0,phase=0;
+                var random=new System.Random(unchecked(seed*397+v*7919));float low=0,phase=0;
                 float pitch=1+(v-2)*.035f;
                 for(int i=0;i<samples.Length;i++)
                 {
