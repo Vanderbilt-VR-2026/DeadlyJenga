@@ -33,6 +33,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunCastleCargoScores() => Start("mode-walled-castle::score", "castle::score");
         public static void RunWalledCastle() => Start("mode-walled-castle");
         public static void RunCastleArrivalAndRespawn() => Start("mode-walled-castle::arrival");
+        public static void RunCastleSettlingProfile() => Start("mode-walled-castle::settling-profile");
         public static void RunCastleCcdContrast() => Start("mode-walled-castle::arrival", "mode-walled-castle::discrete");
         public static void RunNewMaps() => Start("mode-twin-caldera", "mode-gingerbread-kingdom", "mode-shrine-city");
         public static void RunModeExamples() => Start("mode-twin-caldera:survival", "mode-shrine-city:survival", "mode-shrine-city:hill");
@@ -291,6 +292,20 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(!string.IsNullOrWhiteSpace(result.winner) && report != null &&
                     !string.IsNullOrWhiteSpace(report.Title) && report.Rows.Count > 0,
                     "live results have a winner or draw and a populated match report");
+            }
+            else if (scope == "settling-profile")
+            {
+                float groundedAt = Time.time;
+                yield return DenseWavePerformance.SampleTimings(Report, "castle-after-arrival", 8, world.Blocks);
+                float deadlineAfterArrival = Time.realtimeSinceStartup + 180;
+                while (Time.time - groundedAt < 22 && Time.realtimeSinceStartup < deadlineAfterArrival) yield return null;
+                float settledSeconds = Time.time - groundedAt;
+                if (Check(settledSeconds >= 22, $"Castle simulated {settledSeconds:F1}s after grounded arrival before the late sample"))
+                {
+                    yield return DenseWavePerformance.SampleTimings(Report, "castle-after-settling", 8, world.Blocks);
+                    yield return DenseWavePerformance.ProfileTop(20, Note);
+                }
+                yield return CheckWaterRespawn(world, player);
             }
             else if (scope == "arrival" || scope == "discrete")
             {
