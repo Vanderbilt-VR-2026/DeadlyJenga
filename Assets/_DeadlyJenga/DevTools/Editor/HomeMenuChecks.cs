@@ -351,9 +351,12 @@ namespace DeadlyJenga.DevTools.Editor
                         var local = motor.transform.InverseTransformDirection(objective.normalized);
                         float yaw = Vector3.SignedAngle(forward, objective, Vector3.up);
                         bool jump = frame.elapsed > 1.8f && !witnessedRoof;
-                        InputState.Change(pad.leftStick, Vector2.ClampMagnitude(new Vector2(local.x, local.z), 1));
-                        InputState.Change(pad.rightStick, new Vector2(Mathf.Clamp(yaw / 40, -1, 1), 0));
-                        InputState.Change(pad.buttonSouth, jump ? 1f : 0f);
+                        var state = new GamepadState
+                        {
+                            leftStick = Vector2.ClampMagnitude(new Vector2(local.x, local.z), 1),
+                            rightStick = new Vector2(Mathf.Clamp(yaw / 40, -1, 1), 0)
+                        };
+                        InputSystem.QueueStateEvent(pad, state.WithButton(GamepadButton.South, jump));
                         pad.MakeCurrent();
                         triedRoof |= jump;
                         walk = Mathf.Max(walk, Vector3.ProjectOnPlane(feet - spawn, Vector3.up).magnitude);
@@ -369,9 +372,7 @@ namespace DeadlyJenga.DevTools.Editor
                     }
                     else
                     {
-                        InputState.Change(pad.leftStick, Vector2.zero);
-                        InputState.Change(pad.rightStick, Vector2.zero);
-                        InputState.Change(pad.buttonSouth, 0f);
+                        InputSystem.QueueStateEvent(pad, new GamepadState());
                     }
                     if (frame.elapsed >= nextNpcProbe && frame.lantern is { } light &&
                         Services.World is { } map && light.position.y < 3 && light.position.z > 24)
