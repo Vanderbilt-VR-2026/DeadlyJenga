@@ -283,13 +283,14 @@ namespace DeadlyJenga.DevTools.Editor
                 Append($"EXHAUSTIVE RESUME nextOffset={exhaustiveSelection.offset + trialIndex} total={exhaustiveTotal} graph={exhaustiveGraph} unresolvedInWindow={unresolvedTrials}. Merge windows by the source, graph, geometry profile and case key.");
         }
 
-        static bool InDirectedCorridor(Vector3 from, Vector3 to, Vector3 position)
+        static bool InDirectedCorridor(Vector3 from, Vector3 to, Vector3 position, float witnessJumpRise)
         {
             Vector3 horizontal = Vector3.ProjectOnPlane(to - from, Vector3.up);
             float along = Mathf.Clamp01(Vector3.Dot(position - from, horizontal) / Mathf.Max(horizontal.sqrMagnitude, .001f));
             Vector3 offset = position - Vector3.Lerp(from, to, along);
+            float tolerance = Mathf.Max(step * 3, .3f);
             return Vector3.ProjectOnPlane(offset, Vector3.up).magnitude <= Mathf.Max(radius * 2.5f, .35f) &&
-                Mathf.Abs(offset.y) <= Mathf.Max(step * 3, .3f);
+                offset.y >= -tolerance && offset.y <= tolerance + witnessJumpRise;
         }
     }
 }
