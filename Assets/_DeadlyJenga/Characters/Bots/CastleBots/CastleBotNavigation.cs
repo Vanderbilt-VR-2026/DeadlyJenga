@@ -172,7 +172,7 @@ namespace DeadlyJenga.CastleBots
         {
             landing = default;
             var motor = bot.Motor;
-            if (motor.jumpHeight <= .25f || MatchRuntime.Current?.RulesFor(motor.gameObject)?.canJump == false)
+            if (motor.jumpHeight <= .25f || ModeActorRuleView.Read(MatchRuntime.Current,motor.gameObject)?.canJump == false)
                 return false;
             float stride = Mathf.Max(.42f, motor.Capsule.radius * 3);
             float range = Mathf.Min(distance, Mathf.Max(.72f, stride * 1.5f));
@@ -239,9 +239,9 @@ namespace DeadlyJenga.CastleBots
         }
         public static float MaximumDrop(CastleSurvivor motor,bool extended=false)
         {
-            var rules=MatchRuntime.Current?.RulesFor(motor.gameObject);
-            if(rules!=null&&!rules.fallDamage)return extended?36:12;
-            return rules!=null?Mathf.Max(.5f,rules.fallDamageStart*.9f):motor.jumpHeight+motor.StandingHeight*2;
+            var rules=ModeActorRuleView.Read(MatchRuntime.Current,motor.gameObject);
+            if(rules?.fallDamage==false)return extended?36:12;
+            return rules!=null?Mathf.Max(.5f,rules.Value.fallDamageStart*.9f):motor.jumpHeight+motor.StandingHeight*2;
         }
         // Evaluates hypothetical graph edges as well as the bot's current position.
         // The speed output is useful for a controlled walk-off to a lower landing.
@@ -261,7 +261,7 @@ namespace DeadlyJenga.CastleBots
             if(rise>motor.jumpHeight+motor.vaultMaxRise-.15f)
                 return TryClimb(out route,out speed);
             if(rise< -MaximumDrop(motor,true))return false;
-            var rules=MatchRuntime.Current?.RulesFor(motor.gameObject);
+            var rules=ModeActorRuleView.Read(MatchRuntime.Current,motor.gameObject);
             var sweep = new RouteCapsuleSweep(motor);
             if (rise < -.3f)
             {
@@ -270,14 +270,14 @@ namespace DeadlyJenga.CastleBots
                 {
                     float exit = edge + motor.Capsule.radius + .04f;
                     if (DropArc(motor,start,end,direction,distance,exit,in sweep,out speed) ||
-                        (rules == null || rules.canVault) && DropCatch(motor,start,end,flat,exit,in sweep,out speed))
+                        (rules?.canVault != false) && DropCatch(motor,start,end,flat,exit,in sweep,out speed))
                     {
                         route = CastleBotRoute.Drop;
                         return true;
                     }
                 }
             }
-            if(rules!=null&&!rules.canJump)return TryClimb(out route,out speed);
+            if(rules?.canJump==false)return TryClimb(out route,out speed);
             speed=motor.EffectiveWalkSpeed;
             float v=Mathf.Sqrt(2*motor.gravity*motor.jumpHeight),disc=v*v-2*motor.gravity*rise;
             if(disc>=0)
@@ -288,14 +288,14 @@ namespace DeadlyJenga.CastleBots
             }
             // A real face may be out of reach at takeoff but reachable near the apex.
             // Search the actual airborne intercept instead of requiring a ground-level face.
-            if((rules==null||rules.canVault)&&VaultIntercept(motor,start,end,v,in sweep,out float interceptSpeed)){route=CastleBotRoute.Vault;speed=interceptSpeed;return true;}
+            if((rules?.canVault!=false)&&VaultIntercept(motor,start,end,v,in sweep,out float interceptSpeed)){route=CastleBotRoute.Vault;speed=interceptSpeed;return true;}
             return TryClimb(out route,out speed);
         }
         public static bool ClimbLink(CastleSurvivor motor,Vector3 start,Vector3 end,out RaycastHit face)
         {
             face=default;
-            var rules=MatchRuntime.Current?.RulesFor(motor.gameObject);
-            if(!motor.climbingEnabled||motor.CarryingFlag||rules!=null&&(!rules.canClimb||!rules.canVault))return false;
+            var rules=ModeActorRuleView.Read(MatchRuntime.Current,motor.gameObject);
+            if(!motor.climbingEnabled||motor.CarryingFlag||rules?.canClimb==false||rules?.canVault==false)return false;
             float rise=end.y-start.y;
             if(!Ground(end+Vector3.up*.18f,.4f,out var top)||top.normal.y<.85f)return false;
             float reach=motor.Capsule.radius+.48f*motor.playerScale;
@@ -350,8 +350,8 @@ namespace DeadlyJenga.CastleBots
             if (rise <= jump || rise > jump + motor.vaultMaxRise - .02f || separation.sqrMagnitude > 1 ||
                 Mathf.Abs(Vector3.Dot(box.transform.up, Vector3.up)) < .995f)
                 return false;
-            var rules = MatchRuntime.Current?.RulesFor(motor.gameObject);
-            if (rules != null && (!rules.canJump || !rules.canClimb || !rules.canVault)) return false;
+            var rules = ModeActorRuleView.Read(MatchRuntime.Current,motor.gameObject);
+            if (rules?.canJump == false || rules?.canClimb == false || rules?.canVault == false) return false;
 
             float apexTime = Mathf.Sqrt(2 * jump / motor.gravity);
             var sweep = new RouteCapsuleSweep(motor);

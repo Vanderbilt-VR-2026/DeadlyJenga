@@ -877,10 +877,10 @@ namespace DeadlyJenga.CastleBots
         CastleBotCommand ReadOutwardVault(CastleSurvivor motor, float dt)
         {
             Vector3 target = goal.Point;
-            var rules = MatchRuntime.Current?.RulesFor(gameObject);
+            var rules = ModeActorRuleView.Read(MatchRuntime.Current,gameObject);
             if (!outwardVaultCollider || !outwardVaultCollider.enabled ||
                 (target - outwardVaultTarget).sqrMagnitude > .08f * .08f ||
-                rules != null && (!rules.canJump || !rules.canClimb || !rules.canVault) ||
+                rules?.canJump == false || rules?.canClimb == false || rules?.canVault == false ||
                 outwardVaultLaunchedAt >= 0 && Time.time - outwardVaultLaunchedAt > 2 ||
                 motor.Grounded && outwardVaultLaunchedAt >= 0 && motor.StandingSurface != outwardVaultCollider)
             {

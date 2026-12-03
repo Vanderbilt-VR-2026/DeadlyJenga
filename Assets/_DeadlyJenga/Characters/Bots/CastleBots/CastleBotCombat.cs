@@ -38,15 +38,15 @@ namespace DeadlyJenga.CastleBots
         bool hasCombatStep;
         readonly Collider[] combatBodies=new Collider[64];
 
-        bool CanAttack(IModeActor target, out ModeRules rules)
+        bool CanAttack(IModeActor target, out ModeActorRuleView? rules)
         {
             rules = null;
             if (target == null || !target.gameObject || !target.gameObject.activeInHierarchy ||
                 !target.Alive || target.gameObject == gameObject ||
                 RelationshipWith(target) is BotRelationship.Friendly or BotRelationship.Neutral)
                 return false;
-            rules = MatchRuntime.Current?.RulesFor(target.gameObject);
-            return rules == null || !rules.downed && rules.moveScale > 0;
+            rules = ModeActorRuleView.Read(MatchRuntime.Current,target.gameObject);
+            return rules == null || !rules.Value.downed && rules.Value.moveScale > 0;
         }
 
         BotRelationship RelationshipWith(IModeActor actor)
@@ -72,7 +72,7 @@ namespace DeadlyJenga.CastleBots
         }
         bool BuildCombatCommand(ref CastleBotCommand command)
         {
-            var rules=MatchRuntime.Current?.RulesFor(gameObject);
+            var rules=ModeActorRuleView.Read(MatchRuntime.Current,gameObject);
             if(!hasObjective||selectedObjective.kind!=BotObjectiveKind.Attack||!selectedObjective.subject||!Motor.PunchEnabled||rules?.punchEnabled==false||Motor.CarryingFlag||Motor.Climbing||Motor.Vaulting||!Motor.Grounded)
             {ResetCombat();return false;}
             var subject=selectedObjective.subject;
@@ -140,7 +140,7 @@ namespace DeadlyJenga.CastleBots
             for(int i=0;i<count;i++)
             {
                 var actor=combatBodies[i].GetComponentInParent<IModeActor>();
-                if(actor==null||actor.gameObject==gameObject||actor.gameObject==desired.gameObject||!actor.Alive||MatchRuntime.Current?.RulesFor(actor.gameObject)?.downed==true)continue;
+                if(actor==null||actor.gameObject==gameObject||actor.gameObject==desired.gameObject||!actor.Alive||ModeActorRuleView.Read(MatchRuntime.Current,actor.gameObject)?.downed==true)continue;
                 var delta=actor.transform.position+Vector3.up*.6f-origin;float distance=delta.magnitude;
                 if(distance>=nearest||distance<.01f||Vector3.Dot(delta/distance,aim.normalized)<.45f)continue;
                 if(!Physics.Raycast(origin,delta/distance,distance,CombatMask,QueryTriggerInteraction.Ignore))return false;

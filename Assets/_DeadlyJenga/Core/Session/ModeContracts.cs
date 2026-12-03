@@ -43,6 +43,104 @@ namespace DeadlyJenga.Core
         public ModeRules Copy() => (ModeRules)MemberwiseClone();
     }
 
+    // Value-only rules used by movement, posing and other high-frequency readers.
+    public readonly struct ModeActorRuleView
+    {
+        public readonly GameModeKind mode;
+        public readonly IslandRule island;
+        public readonly int teamCount;
+        public readonly bool carryingFlag;
+        public readonly bool sinking;
+        public readonly bool canJump;
+        public readonly bool canVault;
+        public readonly bool canClimb;
+        public readonly bool downed;
+        public readonly bool punchEnabled;
+        public readonly bool healthEnabled;
+        public readonly bool deathEnabled;
+        public readonly bool fallDamage;
+        public readonly bool enemyClimbBlocked;
+        public readonly float sinkProgress;
+        public readonly float sinkMoveScale;
+        public readonly float sinkGraceSeconds;
+        public readonly float moveScale;
+        public readonly float vaultScale;
+        public readonly float punchCooldown;
+        public readonly float punchDistance;
+        public readonly float punchDamage;
+        public readonly float fallDamageStart;
+        public readonly float fallDamagePerMeter;
+
+        public ModeActorRuleView(ModeRules rules)
+        {
+            mode = rules.mode;
+            island = rules.island;
+            teamCount = rules.teamCount;
+            carryingFlag = rules.carryingFlag;
+            sinking = rules.sinking;
+            canJump = rules.canJump;
+            canVault = rules.canVault;
+            canClimb = rules.canClimb;
+            downed = rules.downed;
+            punchEnabled = rules.punchEnabled;
+            healthEnabled = rules.healthEnabled;
+            deathEnabled = rules.deathEnabled;
+            fallDamage = rules.fallDamage;
+            enemyClimbBlocked = rules.enemyClimbBlocked;
+            sinkProgress = rules.sinkProgress;
+            sinkMoveScale = rules.sinkMoveScale;
+            sinkGraceSeconds = rules.sinkGraceSeconds;
+            moveScale = rules.moveScale;
+            vaultScale = rules.vaultScale;
+            punchCooldown = rules.punchCooldown;
+            punchDistance = rules.punchDistance;
+            punchDamage = rules.punchDamage;
+            fallDamageStart = rules.fallDamageStart;
+            fallDamagePerMeter = rules.fallDamagePerMeter;
+        }
+
+        public void CopyValuesTo(ModeRules rules)
+        {
+            rules.mode = mode;
+            rules.island = island;
+            rules.teamCount = teamCount;
+            rules.carryingFlag = carryingFlag;
+            rules.sinking = sinking;
+            rules.canJump = canJump;
+            rules.canVault = canVault;
+            rules.canClimb = canClimb;
+            rules.downed = downed;
+            rules.punchEnabled = punchEnabled;
+            rules.healthEnabled = healthEnabled;
+            rules.deathEnabled = deathEnabled;
+            rules.fallDamage = fallDamage;
+            rules.enemyClimbBlocked = enemyClimbBlocked;
+            rules.sinkProgress = sinkProgress;
+            rules.sinkMoveScale = sinkMoveScale;
+            rules.sinkGraceSeconds = sinkGraceSeconds;
+            rules.moveScale = moveScale;
+            rules.vaultScale = vaultScale;
+            rules.punchCooldown = punchCooldown;
+            rules.punchDistance = punchDistance;
+            rules.punchDamage = punchDamage;
+            rules.fallDamageStart = fallDamageStart;
+            rules.fallDamagePerMeter = fallDamagePerMeter;
+        }
+
+        public static ModeActorRuleView? Read(IMatchRuntime runtime, GameObject actor)
+        {
+            if (runtime is IModeActorRuleReader reader && reader.TryReadActorRules(actor, out var observed))
+                return observed;
+            var rules = runtime?.RulesFor(actor);
+            return rules == null ? (ModeActorRuleView?)null : new ModeActorRuleView(rules);
+        }
+    }
+
+    public interface IModeActorRuleReader
+    {
+        bool TryReadActorRules(GameObject actor, out ModeActorRuleView rules);
+    }
+
     public interface IModeActor
     {
         GameObject gameObject { get; }
