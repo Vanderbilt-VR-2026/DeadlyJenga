@@ -37,6 +37,7 @@ namespace DeadlyJenga.Modes
             botDirector = null; botFacts = null; nextBotDirector = 0; botDefinitionFailed = false;
         }
 
+        static readonly Unity.Profiling.ProfilerMarker BotDirectorTickMarker = new("DJ.Mode.BotDirectorTick");
         void RefreshBotDirector()
         {
             if(!Authority||simulation==null||simulation.Phase!=RoundPhase.Playing)return;
@@ -52,6 +53,7 @@ namespace DeadlyJenga.Modes
                     botDirector = new BotObjectiveDirector(BotModeDefinition.FromJson(asset.text), botFacts);
                 }
                 if (Time.time < nextBotDirector) return;
+                using var measurement = BotDirectorTickMarker.Auto();
                 nextBotDirector = Time.time + .5f; directorActors.Clear();
                 foreach (var p in simulation.Participants)
                 {

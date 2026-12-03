@@ -233,8 +233,10 @@ namespace DeadlyJenga.CastleBots
         void RemoveLast(){var bot=bots[bots.Count-1];bots.RemoveAt(bots.Count-1);if(bot){bot.gameObject.SetActive(false);Destroy(bot.gameObject);}}
         public void ClearBots(){autoFill=false;while(bots.Count>0)RemoveLast();initialPlans.Clear();Status="NPCs cleared";}
         public void CastleRebuilt(){foreach(var bot in bots)if(bot){bot.Motor.jumpHeight=Session.Player.jumpHeight;if(Place(bot))bot.Spawned(false);}}
+        static readonly Unity.Profiling.ProfilerMarker PopulationUpdateMarker = new("DJ.Bot.Population.Update");
         void Update()
         {
+            using var measurement = PopulationUpdateMarker.Auto();
             if(Session?.world==null)return;
             bots.RemoveAll(b=>!b);
             // Alternate the first budget opportunity between waiting starts and established searches.
