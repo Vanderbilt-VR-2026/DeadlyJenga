@@ -24,7 +24,7 @@ namespace DeadlyJenga.DevTools.Editor
             public bool alive,dying,sinking,visible;
         }
 
-        internal static IEnumerator Run(CastlePlaySession session,string report)
+        internal static IEnumerator Run(CastlePlaySession session,string report,string evidenceDirectory)
         {
             var bot=session.Bots().Bots[0];
             var actor=bot.GetComponent<IModeActor>();
@@ -38,7 +38,6 @@ namespace DeadlyJenga.DevTools.Editor
             Vector3 solid=motor.StandingBody?bot.transform.position:FindSolidBlock(Services.World,bot.transform.position);
             var bodyRenderer=actor.Visual.GetComponentInChildren<SkinnedMeshRenderer>();
             Vector3 sand=FindIslandFloor(Services.World);
-            string directory=Path.GetDirectoryName(report);
             File.AppendAllText(report,$"Death frame probe: one bot, tickets, physical island floor {sand:F2}, solid {solid:F2}. Only CandyMelt creation is suppressed. Desktop editor. Wall interval ends at the sampled frame. Recorder values are completed samples available at that frame (nanoseconds, except GC bytes); -1 denotes no new sample.\n");
             bool oldSuppress=CandyMelt.SuppressForProfiling;
             int meltCount=CandyMelt.ProfileSpawnCount;
@@ -116,7 +115,7 @@ namespace DeadlyJenga.DevTools.Editor
                         }
                     }
                     for(int i=0;i<recorders.Length;i++){recorders[i].Dispose();recorders[i]=default;}
-                    string file=Path.Combine(directory,$"death-{repeat+1}-{label}.csv");
+                    string file=Path.Combine(evidenceDirectory,$"death-{repeat+1}-{label}.csv");
                     using(var writer=new StreamWriter(file))
                     {
                         writer.WriteLine("frame,interval_ms,eliminated_frame,motor_alive,dying,sinking,visual_active,deaths,bot_revives,tickets,population,"+string.Join(",",Counters));
@@ -140,6 +139,7 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return null;
                     float settle=Time.time+1;while(Time.time<settle)yield return null;
                 }
+                if(failedCases>0)throw new InvalidOperationException($"{failedCases} of 9 death profiling cases failed. See the per-case report.");
             }
             finally
             {

@@ -139,7 +139,7 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     if(deathFrameNumber==Time.frameCount)return;
                     deathFrameNumber=Time.frameCount;
-                    deathFrames??=NpcDeathFrameChecks.Run(session,Report);
+                    deathFrames??=NpcDeathFrameChecks.Run(session,Report,NpcFixtureEvidence.Output(Key+"Evidence",""));
                     if(!deathFrames.MoveNext())Finish();
                     return;
                 }
