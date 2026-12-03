@@ -13,7 +13,7 @@ namespace DeadlyJenga.DevTools.Editor
 {
     public static partial class NpcMapReachabilityAudit
     {
-        enum ModeReplay { None, RouteOnly, Observe }
+        enum ModeReplay { None, RouteOnly, Observe, IslandSink }
         static ModeReplay modeReplay;
         static RouteObjectiveFilter modeFilter;
         static bool observedModePreemption;
@@ -51,6 +51,11 @@ namespace DeadlyJenga.DevTools.Editor
         static void StartModeReplayOutput(ModeReplay policy)
         {
             Append($"MODE ROUTE REPLAY policy={policy}. Mode setup, physics and production bot motor remain active.");
+            if(policy==ModeReplay.IslandSink)
+            {
+                StartSinkReplayOutput();
+                return;
+            }
             File.WriteAllText(ModeReplayOutput,
                 "map,mode,seed,stratum,policy,verdict,phase,objective,assignment,simSeconds,tripX,tripY,tripZ,routeStatus\n");
         }
@@ -58,6 +63,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void BeginModeReplayActor()
         {
             observedModePreemption=false;
+            if(modeReplay==ModeReplay.IslandSink)BeginSinkReplayActor();
             if(modeReplay!=ModeReplay.RouteOnly)return;
             modeFilter=new RouteObjectiveFilter {previous=BotObjectives.Current,actor=runner.gameObject};
             BotObjectives.Current=modeFilter;
@@ -65,6 +71,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void RestoreRouteObjectiveFilter()
         {
+            RestoreSinkReplay();
             if(modeFilter!=null && ReferenceEquals(BotObjectives.Current,modeFilter))
                 BotObjectives.Current=modeFilter.previous;
             modeFilter=null;
@@ -87,6 +94,11 @@ namespace DeadlyJenga.DevTools.Editor
         static void FinishModeReplayActor(ActorTrial trial,string routeStatus)
         {
             if(modeReplay==ModeReplay.None)return;
+            if(modeReplay==ModeReplay.IslandSink)
+            {
+                FinishSinkReplayActor(trial,routeStatus);
+                return;
+            }
             string verdict=modeReplay==ModeReplay.RouteOnly?"route-only-result":
                 observedModePreemption?"mode-preemption-confirmed":"mode-preemption-unresolved";
             WriteModeDecision(trial,verdict,runner?runner.ObjectiveId:"",0,routeStatus);
@@ -175,6 +187,10 @@ namespace DeadlyJenga.DevTools.Editor
                 new Vector3(1.986f,63.926f,-.056f), ("near",new Vector3(1.986f,63.9269f,.5944f),20261202,1,9)) },
             { "mode-tickets", new PinnedRoutes(ModeCatalogSource, SharedCastleBlock,
                 new Vector3(38.005f,23.989f,9.999f), ("far",new Vector3(38.0047f,23.989f,8.6992f),20261204,3,9.420f)) },
+            { "mode-powerup-test", new PinnedRoutes(ModeCatalogSource,
+                "Mode_powerup-test(Clone)/Collision/Fixed island ground", new Vector3(0,0,-12),
+                ("near",new Vector3(12.75f,0,-18.4167f),20261202,1,11.875f),
+                ("middle",new Vector3(-21.25f,0,-4.25f),20261203,2,17.111f)) },
             { "mode-walled-castle", new PinnedRoutes("ec1ed58b52164699f835eb0cecf704fbbcc55488",
                 "Mode_walled-castle(Clone)/Fixed Foundation", new Vector3(-11, 0, -21),
                 ("near", new Vector3(-19.375f, 0, -11.375f), 20261202, 0, 9)) },
@@ -308,6 +324,7 @@ namespace DeadlyJenga.DevTools.Editor
                 PlanExhaustiveTrials(originKind, origin, anchor, parent, hops);
                 return;
             }
+            if(modeReplay==ModeReplay.IslandSink)ReportSinkSupportCandidates(origin,hops.Keys);
             int[] candidates = hops.Keys.Where(node => node != anchor &&
                 Vector3.Distance(origin.point, Supports[node].feet) > ArrivalRadius * 2)
                 .OrderBy(node => hops[node]).ThenBy(node => node).ToArray();
@@ -529,6 +546,7 @@ namespace DeadlyJenga.DevTools.Editor
                 return;
             }
             ObserveModeReplay(trial, goalFeet);
+            if(modeReplay==ModeReplay.IslandSink)SampleSinkReplay(trial);
             if (LongActorReplay) ObserveLongRoute(distance);
             if (trial.checkDirectedEdge && !InDirectedCorridor(trial.origin, goal.feet, runner.transform.position))
                 leftDirectedCorridor = true;
