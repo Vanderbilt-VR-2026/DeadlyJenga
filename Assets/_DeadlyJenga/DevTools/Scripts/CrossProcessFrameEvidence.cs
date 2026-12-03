@@ -19,6 +19,9 @@ namespace DeadlyJenga.CastlePrototype
         static CrossProcessFrameEvidence holdProbe;
         static CrossProcessFrameEvidence admissionProbe;
         bool matchHold, admission, admissionEnded;
+        DeadlyJenga.DevTools.NpcDeathFrameGameplay.PlayerCpuTrace steadyCpu;
+        int steadyCpuStart = -1;
+        bool steadyCpuFinished;
         int Capacity => matchHold || admission ? HoldCapacity : DefaultCapacity;
         static readonly HashSet<string> Names = new HashSet<string>(StringComparer.Ordinal)
         {
@@ -60,6 +63,9 @@ namespace DeadlyJenga.CastlePrototype
             var probe = root.AddComponent<CrossProcessFrameEvidence>();
             probe.matchHold=args.Contains("--dj-frame-profile-match-hold");
             if(probe.matchHold)holdProbe=probe;
+            if (probe.matchHold && role == "--dj-smoke=host" && args.Contains("--dj-match-steady-cpu"))
+                probe.steadyCpu = new DeadlyJenga.DevTools.NpcDeathFrameGameplay.PlayerCpuTrace(
+                    folder.Substring("--dj-smoke-dir=".Length), "host-steady-cpu", "DJ.Match.SteadyCpu");
             if (delayArg != null && int.TryParse(delayArg.Substring(delayPrefix.Length), out int seconds))
                 probe.delay = Mathf.Clamp(seconds, 0, 600);
             probe.path = Path.Combine(Path.GetFullPath(folder.Substring("--dj-smoke-dir=".Length)),
@@ -99,8 +105,32 @@ namespace DeadlyJenga.CastlePrototype
         internal static void ObserveMatchFrame(double now,double elapsedMilliseconds)
         {
             if(holdProbe && !holdProbe.finished && holdProbe.frames!=null && holdProbe.count<holdProbe.Capacity)
+            {
                 holdProbe.Sample(now,elapsedMilliseconds);
+                holdProbe.ObserveSteadyCpu(now);
+            }
         }
+        void ObserveSteadyCpu(double now)
+        {
+            if (steadyCpu == null || steadyCpuFinished || now - began < 5) return;
+            if (steadyCpuStart < 0)
+            {
+                steadyCpu.Start();
+                steadyCpuStart = Time.frameCount;
+                steadyCpu.MarkReference();
+            }
+            else if (Time.frameCount - steadyCpuStart >= 24)
+                FinishSteadyCpu();
+        }
+
+        void FinishSteadyCpu()
+        {
+            if (steadyCpuStart < 0 || steadyCpuFinished) return;
+            steadyCpu.Stop();
+            steadyCpuFinished = true;
+            steadyCpu.Write(Path.ChangeExtension(path, ".cpu.txt"), steadyCpuStart);
+        }
+
         internal static void FinishMatchHold()
         {
             if(holdProbe && !holdProbe.finished)holdProbe.Finish();
@@ -181,6 +211,7 @@ namespace DeadlyJenga.CastlePrototype
             finished = true;
             try
             {
+                FinishSteadyCpu();
                 if (count == 0) return;
                 using var output = new StreamWriter(path);
                 output.Write(matchHold ? "observer_frame,utc_ms,match_wall_ms" : admission ?

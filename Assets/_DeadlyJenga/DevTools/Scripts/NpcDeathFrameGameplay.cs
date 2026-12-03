@@ -25,7 +25,7 @@ namespace DeadlyJenga.DevTools
 
     public static class NpcDeathFrameGameplay
     {
-        sealed class PlayerCpuTrace : IDeathFrameTrace
+        internal sealed class PlayerCpuTrace : IDeathFrameTrace
         {
             readonly string rawPath;
             readonly ProfilerMarker reference;
