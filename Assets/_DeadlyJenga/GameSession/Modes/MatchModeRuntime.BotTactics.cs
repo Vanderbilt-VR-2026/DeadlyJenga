@@ -130,7 +130,7 @@ namespace DeadlyJenga.Modes
                 switch(name)
                 {
                     case "close-threats":
-                        if(!owner.RulesFor(actor.body).punchEnabled)return;
+                        if (ModeActorRuleView.Read(owner, actor.body)?.punchEnabled != true) return;
                         var self=Sim.Find(actor.id);if(self==null)return;
                         List<BotObjective> contacts;
                         bool useMysteryRoles = owner.MysteryActive && !IsEnemy(actor.id);
