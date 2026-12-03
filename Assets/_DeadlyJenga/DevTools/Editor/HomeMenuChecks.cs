@@ -75,6 +75,13 @@ namespace DeadlyJenga.DevTools.Editor
                 EditorSceneManager.OpenScene(ProjectPath.Find("Home.unity"));
             Start();
         }
+        public static void RunVipQuickPlayBatch()
+        {
+            SessionState.SetBool(Key+"VipQuickPlayOnly",true);
+            if(string.IsNullOrEmpty(SceneManager.GetActiveScene().path))
+                EditorSceneManager.OpenScene(ProjectPath.Find("Home.unity"));
+            Start();
+        }
         public static void RunWardrobeExitBatch()
         {
             SessionState.SetBool(Key+"WardrobeExitOnly",true);
@@ -113,12 +120,14 @@ namespace DeadlyJenga.DevTools.Editor
                 MatchSetup.MapId=saved.map;MatchSetup.ModeId=saved.mode;MatchSetup.BotTarget=saved.population;
                 EditorSceneManager.RestoreSceneManagerSetup(saved.scenes);ValidationRunGate.Release(Key);
                 if(SessionState.GetBool(Key+"QuestOffline",false)||SessionState.GetBool(Key+"PlayEntryOnly",false)||
-                    SessionState.GetBool(Key+"HostedPlayOnly",false)||SessionState.GetBool(Key+"WardrobeExitOnly",false))
+                    SessionState.GetBool(Key+"HostedPlayOnly",false)||SessionState.GetBool(Key+"WardrobeExitOnly",false)||
+                    SessionState.GetBool(Key+"VipQuickPlayOnly",false))
                 {
                     SessionState.SetBool(Key+"PlayEntryOnly",false);
                     SessionState.SetBool(Key+"HostedPlayOnly",false);
                     SessionState.SetBool(Key+"QuestOffline",false);
                     SessionState.SetBool(Key+"WardrobeExitOnly",false);
+                    SessionState.SetBool(Key+"VipQuickPlayOnly",false);
                     EditorApplication.Exit(errors==0?0:2);
                 }
             }
@@ -167,6 +176,36 @@ namespace DeadlyJenga.DevTools.Editor
                 settings.backgroundBehavior = background;
             }
         }
+        static IEnumerator VerifyVipQuickPlay(HomeSession home)
+        {
+            int mode = Array.IndexOf(home.QuickPlayModes, "VIP");
+            Require(mode >= 0, "Quick Play exposes VIP in its normal mode list");
+            home.SelectQuickPlayMode(mode);
+            int map = Array.IndexOf(home.QuickPlayMaps, "Last Stand Citadel");
+            Require(map >= 0, "VIP exposes Last Stand Citadel");
+            home.StartQuickPlay(map);
+            CastlePlaySession match = null;
+            float deadline = Time.realtimeSinceStartup + 75;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                match = Object.FindFirstObjectByType<CastlePlaySession>();
+                var phase = RoomGameExperience.Current?.GamePhase;
+                if (phase == RoomGamePhase.Failed || phase == RoomGamePhase.Playing &&
+                    match?.Modes?.Frame?.phase == RoundPhase.Playing) break;
+                yield return null;
+            }
+            var room = RoomGameExperience.Current;
+            var frame = match?.Modes?.Frame;
+            string details = $"room={room?.GamePhase}/{room?.GameStatus} profile={room?.ProfileId} " +
+                $"map={MatchSetup.MapId} mode={frame?.rules?.mode}/{frame?.phase} " +
+                $"bots={match?.SurvivorBots?.Count}/{match?.SurvivorBots?.TargetPopulation} status={match?.SurvivorBots?.Status}";
+            Require(room?.GamePhase == RoomGamePhase.Playing && room.ProfileId == "play:vip/mode-tickets" &&
+                frame?.rules?.mode == GameModeKind.Vip && frame.phase == RoundPhase.Playing, "Ordinary Play starts the actual VIP round. " + details);
+            int[] teams = frame.players.Where(p => p.isVip && p.alive).Select(p => p.team).OrderBy(team => team).ToArray();
+            Require(frame.players.Count(p => p.alive && p.bot) == 11 && frame.players.Count(p => p.alive && !p.bot) == 1,
+                "Solo VIP Quick Play fills eleven real bots. " + details);
+            Require(teams.SequenceEqual(new[] { 0, 1 }), "Ordinary startup designates a living VIP for each team");
+        }
         static IEnumerator Validate()
         {
             Application.runInBackground=true;
@@ -175,6 +214,11 @@ namespace DeadlyJenga.DevTools.Editor
             Require(EditorBuildSettings.scenes.First(s=>s.enabled).path.EndsWith("/Home.unity"),"Home is first enabled build scene");
             Require(Services.Session==null&&Tracked.Movers.Count==0,"Home creates no game simulation or bots");
             Require(Resources.LoadAll<Texture2D>("HomeSlides").Length==4,"All four supplied slides load");
+            if (SessionState.GetBool(Key+"VipQuickPlayOnly",false))
+            {
+                yield return VerifyVipQuickPlay(home);
+                yield break;
+            }
             if (SessionState.GetBool(Key+"WardrobeExitOnly",false))
             {
                 home.Demo();
