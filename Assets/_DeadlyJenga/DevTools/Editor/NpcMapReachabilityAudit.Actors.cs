@@ -548,10 +548,12 @@ namespace DeadlyJenga.DevTools.Editor
                     RecordActorTrial("unresolved", "Route needs more simulated walking time than the requested case budget permits.");
                     return;
                 }
-                if (!SupportStillAt(trial.originSupport, originFeet) || !SupportStillAt(goal.collider, goalFeet))
+                bool originReady = SupportStillAt(trial.originSupport, originFeet, out var originIssue);
+                bool goalReady = SupportStillAt(goal.collider, goalFeet, out var goalIssue);
+                if (!originReady || !goalReady)
                 {
                     RecordActorTrial("unresolved", movingActorCases
-                        ? "Live origin or destination support was obstructed at actor release."
+                        ? $"Live support at actor release: origin={originIssue}; destination={goalIssue}."
                         : "Observed spawn or destination support moved or was obstructed after sampling.");
                     return;
                 }
@@ -729,10 +731,23 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
-        static bool SupportStillAt(Collider expected, Vector3 point) =>
-            expected && Physics.Raycast(point + Vector3.up * VerticalTolerance, Vector3.down,
-                out var hit, VerticalTolerance * 2, mask, QueryTriggerInteraction.Ignore) &&
-            hit.collider == expected && hit.normal.y >= slope && Clearance(hit);
+        static bool SupportStillAt(Collider expected, Vector3 point) => SupportStillAt(expected, point, out _);
+
+        static bool SupportStillAt(Collider expected, Vector3 point, out string detail)
+        {
+            if (!expected) detail = "missing collider";
+            else if (!Physics.Raycast(point + Vector3.up * VerticalTolerance, Vector3.down, out var hit,
+                VerticalTolerance * 2, mask, QueryTriggerInteraction.Ignore)) detail = "no floor at sampled height";
+            else if (hit.collider != expected) detail = $"hit {hit.collider.name} above or instead of {expected.name}";
+            else if (hit.normal.y < slope) detail = $"surface normal y={hit.normal.y:F3} below {slope:F3}";
+            else if (!Clearance(hit)) detail = $"insufficient capsule clearance on {expected.name}";
+            else
+            {
+                detail = "ready";
+                return true;
+            }
+            return false;
+        }
 
         static bool StandingAt(Collider expected, Vector3 point)
         {

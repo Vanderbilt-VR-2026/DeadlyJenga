@@ -407,6 +407,12 @@ namespace DeadlyJenga.DevTools.Editor
             var threats=new List<Vector3>{Vector3.left*2};
             Check(ModeBotTactics.EscapeUtility(Vector3.zero,Vector3.right*4,threats)>0,"Escape did not increase threat distance");
             Check(ModeBotTactics.EscapeUtility(Vector3.zero,Vector3.left,threats)<0,"Moving toward threat counted as escape");
+            var nearbyLedge = new Vector3(4, 3.5f, 0);
+            var distantSummit = new Vector3(26, 11.5f, 0);
+            Check(ModeBotTactics.SupportUtility(Vector3.zero, nearbyLedge, -10) >
+                ModeBotTactics.SupportUtility(Vector3.zero, distantSummit, -10), "Dry nearby ascent lost to a distant summit");
+            Check(ModeBotTactics.SupportUtility(Vector3.zero, nearbyLedge, 9) <
+                ModeBotTactics.SupportUtility(Vector3.zero, distantSummit, 9), "Submerged ledge ranked above dry high ground");
             Check(ModeBotTactics.SupportUtility(Vector3.zero,Vector3.up*4,0)>ModeBotTactics.SupportUtility(Vector3.zero,Vector3.right*20,0),"Safe elevation not ranked above long flat detour");
             Check(!ModeBotTactics.MysteryHostile(MysteryRole.Sheriff,false)&&!ModeBotTactics.MysteryHostile(MysteryRole.Innocent,false),"Hidden role used as attack authority");
             Check(ModeBotTactics.MysteryHostile(MysteryRole.Murderer,false)&&ModeBotTactics.MysteryHostile(MysteryRole.Sheriff,true),"Own role or witnessed strike ignored");
