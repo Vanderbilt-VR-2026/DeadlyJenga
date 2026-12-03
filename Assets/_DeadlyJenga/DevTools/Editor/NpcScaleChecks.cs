@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
+using DeadlyJenga.Modes;
 using Unity.Profiling;
 using Unity.Profiling.LowLevel.Unsafe;
 using UnityEditor;
@@ -306,6 +308,8 @@ namespace DeadlyJenga.DevTools.Editor
                     File.AppendAllText(Report, "INCOMPLETE: wave ended or reached the deadline before an allocation capture.\n");
                 }
                 SaveStage(enoughSteady && enoughWave && !stageLimit && !runLimit);
+                if (PursuitRun && enoughSteady && enoughPursuit && !stageLimit && !runLimit)
+                    CheckMidfieldSelection();
                 if (!runLimit && stage + 1 < Workloads.Length) NextPopulation();
                 else
                 {
@@ -422,6 +426,36 @@ namespace DeadlyJenga.DevTools.Editor
                     AvatarRun && index < BearingMarkerIndex || PursuitRun && index > BearingMarkerIndex) && !AiRecorders[index].Valid)
                     AiRecorders[index] = ProfilerRecorder.StartNew(description.Category, description.Name, 1);
             }
+        }
+
+        static void CheckMidfieldSelection()
+        {
+            var runtime = MatchRuntime.Current;
+            const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+            var runtimeType = runtime.GetType();
+            var supports = (List<Vector3>)runtimeType.GetField("supportCandidates", fields).GetValue(runtime);
+            var prepared = runtimeType.GetField("midfieldSupports", fields).GetValue(runtime);
+            if (supports.Count == 0)
+                throw new InvalidOperationException("Missing real support snapshot for midfield parity.");
+            var select = prepared.GetType().GetMethod("Select");
+            var original = new List<Vector3>(8);
+            var actual = new List<Vector3>(8);
+            var center = Services.World.Center;
+            int checkedActors = 0, checkedGoals = 0;
+            foreach (var bot in session.Bots().Bots)
+            {
+                if (!bot || !bot.Motor || !bot.Motor.Alive) continue;
+                var feet = bot.transform.position;
+                ModeSearchGeometry.Midfield(feet, center, supports, false, original);
+                select.Invoke(prepared, new object[] { feet, center, supports, actual });
+                if (!original.SequenceEqual(actual))
+                    throw new InvalidOperationException($"Midfield target order differed at {feet}.");
+                checkedActors++;
+                checkedGoals += original.Count;
+            }
+            if (checkedActors != Workloads[stage] || checkedGoals == 0)
+                throw new InvalidOperationException("Midfield parity did not cover all live actors and nonempty goals.");
+            File.AppendAllText(Report, $"PASS after-capture midfield parity actors={checkedActors} supports={supports.Count} orderedGoals={checkedGoals}.\n");
         }
 
         static void SaveStage(bool enoughData)
