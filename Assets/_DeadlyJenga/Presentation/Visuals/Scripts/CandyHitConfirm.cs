@@ -20,7 +20,8 @@ namespace DeadlyJenga.Presentation
         Canvas canvas;
         Camera eye;
         bool vr;
-        int nextMarker;
+        int usedMarkers, nextMarker;
+        float visibleUntil;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Listen() => GameEvents.SessionStarted += go =>
@@ -28,7 +29,16 @@ namespace DeadlyJenga.Presentation
             if (!go.GetComponent<CandyHitConfirm>()) go.AddComponent<CandyHitConfirm>();
         };
 
-        void OnEnable() => GameEvents.MatchSound += Confirm;
+        void OnEnable()
+        {
+            if (!canvas)
+            {
+                BuildCanvas();
+                AddMarker();
+                AddMarker();
+            }
+            GameEvents.MatchSound += Confirm;
+        }
 
         void OnDisable()
         {
@@ -48,30 +58,41 @@ namespace DeadlyJenga.Presentation
         {
             using var measurement = FeedbackMarker.Auto();
             if(cue!=MatchSoundCue.HitConfirm&&cue!=MatchSoundCue.KillConfirm)return;
-            if (!canvas) BuildMarkers();
-            var marker = markers[nextMarker];
-            nextMarker = (nextMarker + 1) % markers.Length;
+            float now = Time.unscaledTime;
+            int index = nextMarker;
+            int visited = 0;
+            while (visited < usedMarkers && markers[index].expires > now)
+            {
+                index = (index + 1) % usedMarkers;
+                visited++;
+            }
+            if (visited == usedMarkers && usedMarkers < markers.Length) index = AddMarker();
+            var marker = markers[index];
+            nextMarker = (index + 1) % usedMarkers;
             marker.point = point;
-            marker.expires = Time.unscaledTime + Duration;
+            marker.expires = visibleUntil = now + Duration;
         }
 
-        void BuildMarkers()
+        void BuildCanvas()
         {
             var root = new GameObject("Hit confirmations", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
             root.transform.SetParent(transform, false);
             canvas = root.GetComponent<Canvas>();
             canvas.sortingOrder = 68;
-            for (int i = 0; i < markers.Length; i++)
-            {
-                var go = new GameObject("Hit X", typeof(RectTransform), typeof(CanvasGroup));
-                go.transform.SetParent(root.transform, false);
-                go.SetActive(false);
-                markers[i] = new Marker { view = go.GetComponent<CanvasGroup>() };
-                Stroke(go.transform, 45);
-                Stroke(go.transform, -45);
-            }
+            canvas.enabled = false;
         }
 
+        int AddMarker()
+        {
+            var go = new GameObject("Hit X", typeof(RectTransform), typeof(CanvasGroup));
+            go.SetActive(false);
+            go.transform.SetParent(canvas.transform, false);
+            int index = usedMarkers++;
+            markers[index] = new Marker { view = go.GetComponent<CanvasGroup>() };
+            Stroke(go.transform, 45);
+            Stroke(go.transform, -45);
+            return index;
+        }
         static void Stroke(Transform parent, float angle)
         {
             var go = new GameObject("Stroke", typeof(RectTransform), typeof(Image));
@@ -85,6 +106,11 @@ namespace DeadlyJenga.Presentation
         void LateUpdate()
         {
             if (!canvas) return;
+            if (Time.unscaledTime >= visibleUntil)
+            {
+                if (canvas.enabled) canvas.enabled = false;
+                return;
+            }
             var session = Services.Session;
             var camera = session?.ActiveCamera;
             canvas.enabled = camera && camera.isActiveAndEnabled && !session.MenuOpen;
@@ -97,8 +123,9 @@ namespace DeadlyJenga.Presentation
             }
 
             var root = (RectTransform)canvas.transform;
-            foreach (var marker in markers)
+            for (int i = 0; i < usedMarkers; i++)
             {
+                var marker = markers[i];
                 float remaining = marker.expires - Time.unscaledTime;
                 Vector2 position = default;
                 bool visible = remaining > 0 && Project(marker.point, root, out position);
