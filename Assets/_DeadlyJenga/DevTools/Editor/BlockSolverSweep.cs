@@ -46,7 +46,10 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     SessionState.SetBool(Key, false);
                     profile = -1;
-                    EditorSceneManager.RestoreSceneManagerSetup(JsonUtility.FromJson<Scenes>(SessionState.GetString(Key + "Scenes", "")).scenes);
+                    var saved = JsonUtility.FromJson<Scenes>(SessionState.GetString(Key + "Scenes", ""))?.scenes;
+                    if (saved != null && saved.Any(item => item.isLoaded && item.isActive))
+                        EditorSceneManager.RestoreSceneManagerSetup(saved);
+                    else EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
                     SpectatorVideoCapture.ApplyChoices(JsonUtility.FromJson<SpectatorRecordingPlan>(SessionState.GetString(Key + "Choices", "")));
                     MatchSetup.FromLobby = SessionState.GetBool(Key + "Lobby", false);
                     MatchSetup.StartLocalSession = SessionState.GetBool(Key + "Local", false);
