@@ -223,12 +223,18 @@ namespace DeadlyJenga.CastlePrototype.Editor
             Check(safe.Count==1&&safe[0]==points[0],"Warned acid rain selects nearby standing shelter over exposed or unreachable platforms");
             Check(ModeHazardTactics.Risk(Vector3.zero,1.7f,false,rain,waves)>ModeHazardTactics.Risk(Vector3.zero,1.7f,true,rain,waves),"Actual shelter removes acid-rain exposure risk");
             var storms=new List<DisasterFrame>{new DisasterFrame{kind="Tornado",center=Vector3.zero,values=new[]{0f,0,0,10}}};
-            ModeHazardTactics.Select(Vector3.zero,1.7f,points,storms,waves,p=>false,safe);Check(safe.Count==1&&safe[0]==points[0],"Tornado escape prefers a local support farther from the funnel");
+            ModeHazardTactics.Select(Vector3.zero,1.7f,points,storms,waves,p=>false,safe);Check(safe.Count==2&&safe[0]==points[0]&&safe[1]==points[1],"Tornado escape ranks both reachable refuges by distance from the funnel");
+            var combined=new List<DisasterFrame>(rain){storms[0]};
+            var refuges=new List<Vector3>{Vector3.right,Vector3.right*14};
+            ModeHazardTactics.Select(Vector3.zero,1.7f,refuges,combined,waves,p=>p.x<2,safe);
+            Check(safe.Count>0 && safe[0]==refuges[1],"A bot leaves a rain shelter in the tornado core for a safer exposed landing");
+            ModeHazardTactics.Select(refuges[1],1.7f,new List<Vector3>{Vector3.zero},combined,waves,p=>p.x<2,safe);
+            Check(safe.Count==0,"Rain shelter inside the stronger tornado does not lure an exposed bot back");
             storms.Clear();storms.Add(new DisasterFrame{kind="MeteorShower",points=new[]{new DisasterPoint{position=new Vector3(0,10,0),velocity=Vector3.down*18,size=2}}});
             Check(ModeHazardTactics.Risk(Vector3.zero,1.7f,false,storms,waves)>1,"Meteor risk anticipates approaching trajectory rather than current visual position only");
             storms.Clear();waves.Add(new WaveFrame{active=true,center=Vector3.zero,direction=Vector3.right,width=8,depth=2,height=4,speed=2});
             points=new List<Vector3>{Vector3.up*6,Vector3.forward*8,Vector3.right*2};ModeHazardTactics.Select(Vector3.zero,1.7f,points,storms,waves,p=>false,safe);
-            Check(safe.Count==1&&safe[0]!=points[2],"Approaching wave permits higher or lateral refuge instead of walking farther into its corridor");
+            Check(safe.Count==2&&safe.Contains(points[0])&&safe.Contains(points[1])&&!safe.Contains(points[2]),"Approaching wave retains higher and lateral refuge and rejects the wet corridor");
         }
         static void Tickets()
         {

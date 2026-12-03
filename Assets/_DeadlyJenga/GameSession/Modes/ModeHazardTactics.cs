@@ -89,7 +89,8 @@ namespace DeadlyJenga.Modes
                 if(rain&&cover)result.Add(feet);
                 if(!rain||cover)return;
             }
-            bool seekWaveExit=!rain && waves.Count>0;
+            bool seekWaveExit=waves.Count>0;
+            bool rainOnly=rain && !seekWaveExit && hazards.Count==1;
             var across=seekWaveExit ? Vector3.Cross(Vector3.up,waves[0].direction).normalized : Vector3.zero;
             Vector3 left=feet,right=feet,high=feet;
             float leftExtent=0,rightExtent=0;
@@ -126,13 +127,21 @@ namespace DeadlyJenga.Modes
                 if(rightExtent>0 && !nearest.Contains(right))nearest.Add(right);
                 if(high.y>feet.y && !nearest.Contains(high))nearest.Add(high);
             }
+            float CandidateRisk(Vector3 point,bool covered)
+            {
+                Vector3? contact=null;
+                if(seekWaveExit && supportContacts!=null && supportContacts.TryGetValue(point,out var bottom))contact=bottom;
+                return Risk(point,height,covered,hazards,waves,profiles,contact);
+            }
             float first=float.PositiveInfinity,second=float.PositiveInfinity,third=float.PositiveInfinity;
             foreach(var point in nearest)
             {
-                bool covered=rain && sheltered(point+Vector3.up*coverHeight);if(rain&&!covered)continue;
-                Vector3? contact=null;
-                if(waves.Count>0 && supportContacts!=null && supportContacts.TryGetValue(point,out var bottom))contact=bottom;
-                float danger=Risk(point,height,covered,hazards,waves,profiles,contact);if(!rain&&danger>=current-.15f)continue;
+                bool covered=rain && sheltered(point+Vector3.up*coverHeight);
+                if(rainOnly && !covered)continue;
+                float danger=CandidateRisk(point,covered);
+                // A roof can be inside another hazard. Compare the total risk at each landing.
+                bool shelterBeforeRain=rain && !cover && covered && danger<.2f;
+                if(!shelterBeforeRain && danger>=current-.15f)continue;
                 float score=danger*10+Vector3.Distance(feet,point)*.04f;
                 if(score<first){third=second;second=first;first=score;result.Insert(0,point);}
                 else if(score<second){third=second;second=score;result.Insert(1,point);}
@@ -146,6 +155,7 @@ namespace DeadlyJenga.Modes
                 {
                     var delta=point-feet;
                     if(-delta.y>11||delta.sqrMagnitude>18*18||delta.x*delta.x+delta.z*delta.z<1)continue;
+                    if(!rainOnly && CandidateRisk(point,false)>current+.15f)continue;
                     bool overlaps = false;
                     foreach (var prior in result)
                         if ((prior - point).sqrMagnitude < 9) { overlaps = true; break; }
