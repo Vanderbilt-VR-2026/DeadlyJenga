@@ -22,6 +22,14 @@ namespace DeadlyJenga.DevTools.Editor
         static bool sinkDeathRecorded;
         static float nextSinkTrace,maximumSinkProgress;
         static float firstSinkTime, firstDryTime, drySince, longestDryHold;
+        static string EscapeOutput => NpcFixtureEvidence.Output(Evidence, "NpcIslandEscapeResults.csv");
+
+        public static void RunPrismaticDryEscapeBatch()
+        {
+            Begin(new[] {"mode-prismatic-citadel"}, true, extendedOrigin: FoundationOrigin, modePolicy: ModeReplay.DryEscape);
+            File.WriteAllText(EscapeOutput, "map,case,seed,status,elapsedSeconds,reason\n");
+        }
+
         static string SinkOutput => NpcFixtureEvidence.Output(Evidence,"NpcMapIslandSink.csv");
 
         public static void RunPowerupIslandSinkBatch() => Begin(new[] {"mode-powerup-test"},true,
