@@ -64,6 +64,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunCompetitiveCircuit1() => StartCompetitive("tidal-circuit", 0);
         public static void RunCompetitiveCircuit2() => StartCompetitive("tidal-circuit", 4);
         public static void RunCircuitFlagCapture() => Start("tidal-circuit:ctf:flag-capture");
+        public static void RunCircuitShadowLantern() => Start("tidal-circuit:ninja:lantern-score");
         public static void RunCompetitiveWaterpark1() => StartCompetitive("mode-tycoon", 0);
         public static void RunCompetitiveWaterpark2() => StartCompetitive("mode-tycoon", 4);
         public static void RunCompetitiveCastle1() => StartCompetitive("mode-walled-castle", 0);
@@ -201,7 +202,7 @@ namespace DeadlyJenga.DevTools.Editor
                 "selected map and mode can launch from lobby")) yield break;
 
             var setup = room.Setup;
-            setup.population = selected.id == "demo" ? 1 : 3;
+            setup.population = selected.id == "demo" || scope == "lantern-score" ? 1 : 3;
             setup.hands = 0;
             setup.rules.healthEnabled = true;
             setup.rules.countdownSeconds = 0;
@@ -216,6 +217,11 @@ namespace DeadlyJenga.DevTools.Editor
                     setup.rules.roundSeconds = 45;
                     setup.rules.flagTarget = 1;
                     setup.rules.flagWinByTwo = false;
+                }
+                if (scope == "lantern-score")
+                {
+                    setup.rules.roundSeconds = 35;
+                    setup.rules.lanternTarget = 3;
                 }
             }
             room.ConfigureSetup(setup);
@@ -291,6 +297,8 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return CheckHillFooting(session.Modes, player, bounds);
                 else if (scope == "flag-capture")
                     yield return CheckFlagCapture(session.Modes, player, world);
+                else if (scope == "lantern-score")
+                    yield return CheckShadowLanternScore(session.Modes, player, world);
                 else if (mode == "hill")
                     CheckHillSupport(session.Modes.Frame.hill, session.Modes.Rules.hillRadius, bounds, out _);
                 bool warned = false, triggered = false;
@@ -682,6 +690,56 @@ namespace DeadlyJenga.DevTools.Editor
             Check(player.Grounded && player.Alive && Vector3.Distance(player.FootPosition, hill) <= modes.Rules.hillRadius,
                 $"Real survivor grounds inside the Hill at {player.FootPosition:F3}");
             Check(HillSeconds() - before >= .5f, $"Live Hill score increments after grounded arrival ({before:F2}s to {HillSeconds():F2}s)");
+        }
+
+        static IEnumerator CheckShadowLanternScore(MatchModeRuntime modes, CastleSurvivor player, IWorldQuery world)
+        {
+            const int supports = (1 << Layers.Block) | (1 << Layers.Surface) | 1;
+            var actorId = modes.LocalActorId;
+            MatchPlayerFrame Actor() => modes.Frame.players.FirstOrDefault(actor => actor.id == actorId);
+            float Score() => Actor()?.lanternPoints ?? 0;
+
+            var opening = modes.Frame.lantern;
+            if (!Check(modes.Rules.lanternTarget == 3 && opening != null && opening.active &&
+                       string.IsNullOrEmpty(opening.carrier) && Actor() != null, "Real Shadow Lantern round has an unclaimed lantern"))
+                yield break;
+            if (!Check(Physics.Raycast(opening.position + Vector3.up * .2f, Vector3.down, out var floor, 2,
+                           supports, QueryTriggerInteraction.Ignore) && floor.normal.y >= .65f &&
+                       floor.point.y >= world.WaterHeight(floor.point), "Opening lantern is over dry walkable support"))
+                yield break;
+
+            var scoreBefore = Score();
+            player.Teleport(floor.point + Vector3.up * .15f, Quaternion.identity);
+            float stop = Time.realtimeSinceStartup + 15;
+            while (modes.Frame.phase == RoundPhase.Playing && Time.realtimeSinceStartup < stop &&
+                   (!player.Grounded || modes.Frame.lantern.carrier != actorId || Score() - scoreBefore < .4f))
+                yield return null;
+            if (!Check(player.Grounded && modes.Frame.lantern.carrier == actorId && Score() - scoreBefore >= .4f,
+                       "Grounded survivor collects the actual lantern and starts scoring"))
+                yield break;
+
+            float health = player.Health;
+            int beforeHit = modes.Frame.lantern.eventSequence;
+            player.Damage(4, null);
+            stop = Time.realtimeSinceStartup + 10;
+            while (modes.Frame.phase == RoundPhase.Playing && Time.realtimeSinceStartup < stop &&
+                   modes.Frame.lantern.eventSequence == beforeHit)
+                yield return null;
+            var dropped = modes.Frame.lantern;
+            if (!Check(player.Alive && player.Health < health && dropped.eventKind == "knock" &&
+                       dropped.eventVictim == actorId && string.IsNullOrEmpty(dropped.carrier),
+                       "Nonlethal damage knocks the lantern free from the real survivor"))
+                yield break;
+
+            float kept = Score();
+            stop = Time.realtimeSinceStartup + 20;
+            while (modes.Frame.phase == RoundPhase.Playing && Time.realtimeSinceStartup < stop)
+                yield return null;
+            var winner = Actor();
+            Check(winner != null && kept < 3 && winner.lanternPoints >= 3 && modes.Frame.winner == winner.name &&
+                  modes.Frame.elapsed < modes.Rules.roundSeconds &&
+                  (modes.Frame.phase == RoundPhase.Victory || modes.Frame.phase == RoundPhase.Results),
+                  "Survivor recollects the lantern and wins by reaching the score target before timeout");
         }
 
         static IEnumerator CheckFlagCapture(MatchModeRuntime modes, CastleSurvivor player, IWorldQuery world)
