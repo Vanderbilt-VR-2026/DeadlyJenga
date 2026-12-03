@@ -66,8 +66,10 @@ namespace DeadlyJenga.CastleBots
         bool checkingFootholds;
         float intermediateSpeed;
         bool checkingSecondLeg, followingIntermediate, resumeRefuge;
-        bool fireWalkingStep, fireRetreat;
-        int fireWalkBearing;
+        bool fireEscapeStep, fireRetreat;
+        int fireWalkBearing, fireAscentCursor, fireAscentExitCursor;
+        CastleBotLanding fireAscentFirst;
+        float fireAscentSpeed;
         Vector3 rejectedFireWalk, rejectedFireDropStart, rejectedFireDropEnd;
         float retryFireDropAt;
         float fireWalkRetryAt, fireWalkRiskLimit, fireWalkScore;
@@ -277,7 +279,7 @@ namespace DeadlyJenga.CastleBots
                 }
                 if (clearDisasterSince < 0) clearDisasterSince = Time.time;
                 if (Time.time - clearDisasterSince < .65f) return;
-                evadingDisaster = scanningDisasterLandings = fireWalkingStep = fireRetreat = false;
+                evadingDisaster = scanningDisasterLandings = fireEscapeStep = fireRetreat = false;
                 fireWalkTrail?.Clear();
                 hasGoal = false;
                 nextPlan = 0;
@@ -291,7 +293,7 @@ namespace DeadlyJenga.CastleBots
                 if (ContinueWaveRefugeLeg(feet, exposure)) return;
                 evadingDisaster = true;
                 refuge = default;
-                checkingSecondLeg = followingIntermediate = resumeRefuge = fireWalkingStep = false;
+                checkingSecondLeg = followingIntermediate = resumeRefuge = fireEscapeStep = false;
                 fireWalkRetryAt = retryFireDropAt = 0;
                 fireWalkTrail?.Clear();
                 disasterProbeRing = 0;
@@ -319,17 +321,18 @@ namespace DeadlyJenga.CastleBots
                 }
             }
             if (Time.time < nextDisasterPlan) return;
-            if (hasGoal && fireWalkingStep)
+            if (hasGoal && fireEscapeStep)
             {
                 if (blockFire && Time.time-goalSince<3 && GoalSafe() &&
-                    LandingExposure(goal)<=fireWalkRiskLimit && RouteHazardAcceptable(feet,goal.Point))
+                    LandingExposure(goal)<=fireWalkRiskLimit && RouteHazardAcceptable(feet,goal.Point) &&
+                    (!followingIntermediate || StableLanding(refuge) && RouteHazardAcceptable(goal.Point,refuge.Point)))
                 {
                     nextDisasterPlan = Time.time + .25f;
                     return;
                 }
                 RejectFireWalkingStep();
             }
-            fireWalkingStep = false;
+            fireEscapeStep = false;
             if (hasGoal && GoalSafe() && (LandingExposure(goal) < exposure - .15f ||
                 followingIntermediate && StableLanding(refuge) && LandingExposure(refuge)<exposure-.15f &&
                 LandingExposure(goal)<=exposure+.01f) &&
@@ -362,7 +365,8 @@ namespace DeadlyJenga.CastleBots
                     refugeCount = 0;
                     disasterScanOrigin = feet;
                     disasterLandingCursor = 0;
-                    fireWalkBearing = 0;
+                    fireWalkBearing = fireAscentCursor = fireAscentExitCursor = 0;
+                    fireAscentFirst = default;
                     fireWalkScore = float.PositiveInfinity;
                     fireWalkChoice = default;
                     scanningDisasterLandings = true;
@@ -376,6 +380,8 @@ namespace DeadlyJenga.CastleBots
                 if (!hasGoal && blockFire && !checkingSecondLeg && disasterLandingCursor>=candidates.Count)
                 {
                     if (!TryFireWalkingStep(feet,exposure,owner,population)) return;
+                    if (!hasGoal && fireWalkTrail is { Count: >=2 } && !TryFireAscent(feet,exposure,owner,population))
+                        return;
                 }
                 if (hasGoal || !checkingSecondLeg && disasterLandingCursor >= candidates.Count)
                 {
@@ -414,16 +420,84 @@ namespace DeadlyJenga.CastleBots
             }
             if (fireWalkBearing<16) return false;
             if (!StableLanding(fireWalkChoice) || !RouteHazardAcceptable(feet,fireWalkChoice.Point)) return true;
+            TakeFireEscapeStep(feet,fireWalkChoice,exposure+overDepth,Motor.EffectiveWalkSpeed);
+            Intent="Exploring a checked walking route out of the fire";
+            return true;
+        }
+
+        bool TryFireAscent(Vector3 feet,float exposure,int owner,int population)
+        {
+            const float sameContactDepth=.4f;
+            float ceiling=exposure+sameContactDepth;
+            int exitCount=refugeCount+Mathf.Min(12,candidates.Count);
+            for (int work=0;work<4;work++)
+            {
+                if (!BotPlanningBudget.TryEdge(owner,population)) return false;
+                if (fireAscentFirst.surface)
+                {
+                    var exit=fireAscentExitCursor<refugeCount
+                        ? possibleRefuges[fireAscentExitCursor] : candidates[fireAscentExitCursor-refugeCount];
+                    bool final=++fireAscentExitCursor>=exitCount;
+                    if (FireAscentConnects(feet,exposure,fireAscentFirst,exit,fireAscentSpeed))
+                    {
+                        TakeFireEscapeStep(feet,fireAscentFirst,ceiling,fireAscentSpeed);
+                        refuge=exit;
+                        followingIntermediate=true;
+                        Intent="Taking a checked raised route away from the fire";
+                        return true;
+                    }
+                    if (final) fireAscentFirst=default;
+                    continue;
+                }
+
+                if (fireAscentCursor>=candidates.Count || exitCount==0) return true;
+                var candidate=candidates[fireAscentCursor++];
+                if (!StableLanding(candidate) || candidate.body==Motor.StandingBody) continue;
+                Vector3 point=candidate.Point;
+                Vector3 offset=point-feet;
+                if (offset.y<.85f || offset.y>3 || offset.x*offset.x+offset.z*offset.z>16 ||
+                    LandingExposure(candidate)>ceiling || WasRecentFireStep(point) ||
+                    !CastleBotNavigation.Landing(Motor,point,out var top) || !candidate.Matches(top) ||
+                    !RouteHazardAcceptable(feet,top.point) ||
+                    !CastleBotNavigation.TryLink(Motor,feet,top.point,out var route,out float speed) ||
+                    route is not (CastleBotRoute.Vault or CastleBotRoute.Climb or CastleBotRoute.Jump) ||
+                    route==CastleBotRoute.Climb && IsCoolingClimb(feet,candidate)) continue;
+                fireAscentFirst=CastleBotLanding.FromHit(top,route);
+                fireAscentSpeed=speed;
+                fireAscentExitCursor=0;
+            }
+            return false;
+        }
+
+        bool FireAscentConnects(Vector3 feet,float exposure,CastleBotLanding first,CastleBotLanding exit,float firstSpeed)
+        {
+            if (!StableLanding(first) || !StableLanding(exit) || LandingExposure(exit)>=exposure-.15f) return false;
+            Vector3 middle=first.Point, end=exit.Point;
+            if ((middle-end).sqrMagnitude<.64f || !RouteHazardAcceptable(feet,middle) || !RouteHazardAcceptable(middle,end) ||
+                !CastleBotNavigation.Landing(Motor,end,out var top) || !exit.Matches(top) ||
+                !CastleBotNavigation.TryLink(Motor,middle,end,out _,out float nextSpeed)) return false;
+
+            float firstTime=Vector3.Distance(feet,middle)/Mathf.Max(.2f,firstSpeed);
+            float secondTime=Vector3.Distance(middle,end)/Mathf.Max(.2f,nextSpeed);
+            float midRisk=Population.DisasterCost(middle,Motor.StandingHeight);
+            float endRisk=Population.DisasterCost(end,Motor.StandingHeight);
+            float one=Population.DisasterCost(Vector3.Lerp(feet,middle,.5f),Motor.StandingHeight);
+            float two=Population.DisasterCost(Vector3.Lerp(middle,end,.5f),Motor.StandingHeight);
+            float travelExposure=(exposure+2*one+midRisk)*.25f*firstTime+(midRisk+2*two+endRisk)*.25f*secondTime;
+            return travelExposure<exposure*(firstTime+secondTime);
+        }
+
+        void TakeFireEscapeStep(Vector3 feet,CastleBotLanding landing,float riskLimit,float speed)
+        {
             fireWalkTrail??=new List<Vector3>(12);
             if (fireWalkTrail.Count==12) fireWalkTrail.RemoveAt(0);
             fireWalkTrail.Add(feet);
-            goal=fireWalkChoice;
-            fireWalkRiskLimit=exposure+overDepth;
+            goal=landing;
+            fireWalkRiskLimit=riskLimit;
+            dropSpeed=speed;
             goalSince=Time.time;
             nextSense=0;
-            hasGoal=fireWalkingStep=true;
-            Intent="Exploring a checked walking route out of the fire";
-            return true;
+            hasGoal=fireEscapeStep=true;
         }
 
         bool WasRecentFireStep(Vector3 point)
@@ -438,7 +512,7 @@ namespace DeadlyJenga.CastleBots
         {
             rejectedFireWalk=goal.Point;
             fireWalkRetryAt=Time.time+2;
-            fireWalkingStep=hasGoal=false;
+            fireEscapeStep=hasGoal=false;
             nextDisasterPlan=0;
         }
 
@@ -742,7 +816,7 @@ namespace DeadlyJenga.CastleBots
             if (evadingDisaster)
             {
                 resumeRefuge=followingIntermediate;
-                fireWalkingStep=false;
+                fireEscapeStep=false;
                 nextDisasterPlan = 0;
                 return;
             }
@@ -983,7 +1057,7 @@ namespace DeadlyJenga.CastleBots
                 }
                 else if (!safeAhead || walkingStalledAgainstEdge)
                 {
-                    if (fireWalkingStep) { RejectFireWalkingStep(); return command; }
+                    if (fireEscapeStep) { RejectFireWalkingStep(); return command; }
                     if ((walkingStalledAgainstEdge || walkingBlock == CastleBotNavigation.WalkBlock.Capsule) &&
                         Time.time >= nextLowStepJump &&
                         CastleBotNavigation.TryLowStepJump(this, transform.position, direction, distance, out var step))
