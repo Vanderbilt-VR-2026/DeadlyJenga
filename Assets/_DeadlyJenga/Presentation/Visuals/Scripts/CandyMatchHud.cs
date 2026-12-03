@@ -571,7 +571,8 @@ namespace DeadlyJenga.Presentation
             {
                 if(p.id==local||!p.alive||shown>=40)continue;
                 var root=MatchRuntime.Current.FindParticipantRoot(p.id);
-                var flyer=root?root.GetComponent<IFlyingState>():null;
+                IFlyingState flyer = null;
+                if (root) root.TryGetComponent(out flyer);
                 var focus=flyer?.ContactBodies!=null&&flyer.ContactBodies.Count>0&&flyer.ContactBodies[0]?flyer.ContactBodies[0].position:flyer?.Anchor?flyer.Anchor.position:p.viewPosition;
                 var point=focus+Vector3.up*(flyer!=null?.6f:.28f);
                 var screen=camera.WorldToViewportPoint(point);
