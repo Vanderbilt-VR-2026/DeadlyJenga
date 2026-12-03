@@ -465,7 +465,7 @@ namespace DeadlyJenga.DevTools.Editor
             var pushDirection = (direction * wave.pushAcceleration + Vector3.up * wave.liftAcceleration).normalized;
             var pushed = new HashSet<GameObject>();
             int playerContacts = 0, ended = 0;
-            float carry = 0;
+            float carry = 0, peakDownstreamSpeed = 0, firstPushTime = 0;
             Vector3 contact = default;
             void OnPush(GameObject actor, Vector3 force)
             {
@@ -473,7 +473,11 @@ namespace DeadlyJenga.DevTools.Editor
                 if (actor == player.gameObject && player.Alive &&
                     TsunamiHazard.SurfaceHeight(wave.Wave, player.FootPosition) > player.FootPosition.y)
                 {
-                    if (playerContacts == 0) contact = player.FootPosition;
+                    if (playerContacts == 0)
+                    {
+                        contact = player.FootPosition;
+                        firstPushTime = Time.time;
+                    }
                     playerContacts++;
                 }
                 else if (structure.ContainsKey(actor)) pushed.Add(actor);
@@ -489,13 +493,17 @@ namespace DeadlyJenga.DevTools.Editor
                 while ((carry < .25f || shifted < 12) && Time.realtimeSinceStartup < deadline && wave && wave.Active)
                 {
                     if (player.Alive && playerContacts > 0)
+                    {
                         carry = Mathf.Max(carry, Vector3.Dot(player.FootPosition - contact, direction));
+                        peakDownstreamSpeed = Mathf.Max(peakDownstreamSpeed, Vector3.Dot(player.HazardVelocity, direction));
+                    }
                     shifted = world.Blocks.Count(body => body && pushed.Contains(body.gameObject) &&
                         (body.position - structure[body.gameObject]).sqrMagnitude > 1);
                     yield return null;
                 }
                 Check(playerContacts > 0 && carry >= .25f,
-                    $"live survivor received {playerContacts} wet wave pushes and moved {carry:F2}m downstream");
+                    $"live survivor received {playerContacts} wet wave pushes and moved {carry:F2}m downstream, " +
+                    $"peak downstream hazard velocity {peakDownstreamSpeed:F2}m/s, first push at t={firstPushTime:F2}s");
                 Check(shifted >= 12, $"wave pushed {pushed.Count} original Waterpark bodies and moved {shifted} over 1m");
             }
             finally

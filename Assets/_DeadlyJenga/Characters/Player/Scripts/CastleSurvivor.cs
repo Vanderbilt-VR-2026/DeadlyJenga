@@ -266,6 +266,7 @@ namespace DeadlyJenga.CastlePrototype
             Capsule.enabled = false; transform.SetPositionAndRotation(feet, rotation);
             Physics.SyncTransforms(); Capsule.enabled = !spectatorPhysicsSuspended; Physics.SyncTransforms();
             iceVelocity = Vector3.zero; verticalSpeed = 0; Grounded = false; Vaulting = false; jumped = false; support = null; slopeVelocity = Vector3.zero; GroundNormal = Vector3.up;
+            waveCarryUntil = 0;
             ClearSprint();lastGrounded = -100; ActionStatus = "Spawned on top";
             ResetClimb(true);
             ResetVRJump();
@@ -364,8 +365,10 @@ namespace DeadlyJenga.CastlePrototype
                 // Preserve control across the slope, gradually reduce uphill traction.
                 float uphill=Vector3.Dot(movement,-downhill);
                 if(uphill>0)movement+=downhill*(uphill*steepness*.85f);
-                slopeVelocity=Vector3.MoveTowards(Vector3.ProjectOnPlane(slopeVelocity,GroundNormal),downhill*(slopeSlideSpeed*steepness),
-                    (steepness>.001f?slopeSlideAcceleration:24)*dt);
+                float traction = steepness > .001f ? slopeSlideAcceleration : 24;
+                // Repeated wave pushes need to survive ground traction between physics ticks.
+                if (Time.time < waveCarryUntil) traction = Mathf.Min(traction, 1.5f);
+                slopeVelocity=Vector3.MoveTowards(Vector3.ProjectOnPlane(slopeVelocity,GroundNormal),downhill*(slopeSlideSpeed*steepness),traction*dt);
                 if(steepness>.05f)ActionStatus="Sliding — jump to escape";
             }
             else
