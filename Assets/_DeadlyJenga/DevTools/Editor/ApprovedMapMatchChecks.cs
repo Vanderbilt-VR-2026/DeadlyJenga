@@ -289,8 +289,7 @@ namespace DeadlyJenga.DevTools.Editor
                 else if (scope == "flag-capture")
                     yield return CheckFlagCapture(session.Modes, player, world);
                 else if (mode == "hill")
-                    Check(bounds.Contains(session.Modes.Frame.hill),
-                        $"King of the Hill objective is within the live arena ({session.Modes.Frame.hill:F3}, arena {bounds.min:F3} to {bounds.max:F3})");
+                    CheckHillSupport(session.Modes.Frame.hill, session.Modes.Rules.hillRadius, bounds, out _);
                 bool warned = false, triggered = false;
                 deadline = Time.realtimeSinceStartup + 90;
                 while (session.Modes.Frame.phase != RoundPhase.Results && Time.realtimeSinceStartup < deadline)
@@ -640,18 +639,24 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
-        static IEnumerator CheckHillFooting(MatchModeRuntime modes, CastleSurvivor player, Bounds bounds)
+        static bool CheckHillSupport(Vector3 hill, float radius, Bounds bounds, out RaycastHit footing)
         {
-            var hill = modes.Frame.hill;
-            Note($"Hill center={hill:F3}, arena={bounds.min:F3} to {bounds.max:F3}, radius={modes.Rules.hillRadius:F2}");
+            Note($"Hill center={hill:F3}, arena={bounds.min:F3} to {bounds.max:F3}, radius={radius:F2}");
             var nearest = bounds.ClosestPoint(hill);
             Check(Mathf.Abs(hill.x - nearest.x) < .01f && Mathf.Abs(hill.z - nearest.z) < .01f,
                 "Hill is within the arena footprint");
             int supports = (1 << Layers.Block) | (1 << Layers.Surface) | 1;
-            if (!Check(Physics.Raycast(hill + Vector3.up * .20f, Vector3.down, out var footing, .70f,
-                       supports, QueryTriggerInteraction.Ignore) && footing.normal.y >= .65f,
-                    "Hill has a walkable physical support under its marker")) yield break;
-            Note($"Hill support={footing.collider.name}, supportY={footing.point.y:F3}, marker clearance={hill.y - footing.point.y:F3}m");
+            bool supported = Physics.Raycast(hill + Vector3.up * .20f, Vector3.down, out footing, .70f,
+                supports, QueryTriggerInteraction.Ignore) && footing.normal.y >= .65f;
+            if (Check(supported, "Hill has a walkable physical support under its marker"))
+                Note($"Hill support={footing.collider.name}, supportY={footing.point.y:F3}, marker clearance={hill.y - footing.point.y:F3}m");
+            return supported;
+        }
+
+        static IEnumerator CheckHillFooting(MatchModeRuntime modes, CastleSurvivor player, Bounds bounds)
+        {
+            var hill = modes.Frame.hill;
+            if (!CheckHillSupport(hill, modes.Rules.hillRadius, bounds, out var footing)) yield break;
             string actor = modes.LocalActorId;
             float HillSeconds() => modes.Frame.players.FirstOrDefault(frame => frame.id == actor)?.hillSeconds ?? 0f;
             float before = HillSeconds();
