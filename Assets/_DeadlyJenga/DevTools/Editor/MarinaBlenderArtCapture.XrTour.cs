@@ -106,7 +106,9 @@ namespace DeadlyJenga.DevTools.Editor
                 while(!Showing("Try the crate course?") && Time.realtimeSinceStartup<deadline) yield return null;
                 yield return null;
                 SimRig.rightTrigger=true; yield return Wait(.12f); SimRig.rightTrigger=false; yield return Wait(.12f);
-                Check(Showing("Move"),"Trigger accepts optional course");
+                Check(Showing("Begin Tutorial?") && !Showing("Move"),"First trigger requests start confirmation");
+                SimRig.rightTrigger=true; yield return Wait(.12f); SimRig.rightTrigger=false; yield return Wait(.12f);
+                Check(Showing("Move"),"Second trigger accepts optional course");
                 var handed=Services.Session.Player.gameObject.GetComponent<IBlasterControls>();
                 var originalLeft=handed.LeftHanded;
                 try
@@ -156,11 +158,24 @@ namespace DeadlyJenga.DevTools.Editor
                     }
                     for(int step=0;step<3;step++)
                     {
+                        if(step==0)
+                        {
+                            SimRig.rightTrigger=true; yield return Wait(.12f); SimRig.rightTrigger=false; yield return Wait(.12f);
+                            Check(Showing("Go Back") && Showing("Jump"),"First back tap preserves the current step");
+                            SimRig.rightTrigger=true; yield return Wait(.12f); SimRig.rightTrigger=false; yield return Wait(.12f);
+                            Check(!Showing("Jump"),"Second back tap returns to the course entrance step");
+                            yield return Wait(.85f);
+                        }
                         if(!Showing(titles[step])) throw new InvalidOperationException("Did not reach "+titles[step]+" prompt. Feet "+motor.FootPosition);
                         var clip=Card().GetComponentsInChildren<RawImage>().Single(r=>r.name=="Player and training crate");
                         Check(clip.uvRect.width==.125f && clip.uvRect.height==.125f,titles[step]+" first visible frame uses one atlas cell");
                         Frame("0"+(step+2)+"-"+titles[step]);
                         var goal=targets[step];
+                        var pin=GameObject.Find("Course waypoint");
+                        var top=goal.TransformPoint(Vector3.up*.5f);
+                        Check(pin && pin.GetComponent<MeshFilter>() && Mathf.Abs(pin.transform.position.y-top.y)<.25f &&
+                            Vector3.ProjectOnPlane(pin.transform.position-top,Vector3.up).sqrMagnitude<.001f,
+                            "Local 3D pin marks the "+titles[step]+" crate");
                         Vector3 toward=Vector3.ProjectOnPlane(goal.position-motor.FootPosition,Vector3.up).normalized;
                         motor.transform.rotation=Quaternion.LookRotation(toward);
                         float airborne=0;
@@ -178,7 +193,9 @@ namespace DeadlyJenga.DevTools.Editor
                             Drive(atTop?Vector2.zero:Vector2.up,launch || vault || step==2 && !atTop);
                             yield return null;
                         }
+                        Drive(Vector2.zero,false);
                         Check(!Showing(titles[step]),titles[step]+" completed through the production motor at "+motor.FootPosition);
+                        yield return Wait(.82f);
                     }
                     deadline=Time.realtimeSinceStartup+3;
                     while(Card() && Time.realtimeSinceStartup<deadline) yield return null;

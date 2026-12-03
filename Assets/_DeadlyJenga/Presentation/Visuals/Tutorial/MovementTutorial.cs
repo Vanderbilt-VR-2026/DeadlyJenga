@@ -27,6 +27,8 @@ namespace DeadlyJenga.CastlePrototype
         readonly RectTransform[] confetti = new RectTransform[12];
         RectTransform check;
         Transform pin;
+        Mesh pinMesh;
+        RectTransform checkShort, checkLong;
         Material pinMaterial;
         Texture2D badgeTexture;
         Sprite badgeSprite;
@@ -61,6 +63,7 @@ namespace DeadlyJenga.CastlePrototype
             if (canvas) Destroy(canvas.gameObject);
             if (pin) Destroy(pin.gameObject);
             if (pinMaterial) Destroy(pinMaterial);
+            if (pinMesh) Destroy(pinMesh);
             if (badgeSprite) Destroy(badgeSprite);
             if (badgeTexture) Destroy(badgeTexture);
             if (instance == this) instance = null;
@@ -109,23 +112,33 @@ namespace DeadlyJenga.CastlePrototype
             canvas.enabled = true;
             if (ReadInputs()) { ResetNavigation(); RefreshPanel(); }
             if (!Navigate(Keyboard.current) || inviting) return;
-            pin.gameObject.SetActive(index == 0 && confirmed == 0);
+            pin.gameObject.SetActive(confirmed == 0);
             if (pin.gameObject.activeSelf)
             {
-                pin.position = course.position + Vector3.up * (1.35f + .07f * Mathf.Sin(Time.time * 3));
-                pin.rotation = layoutCamera.transform.rotation;
-                var bearing = layoutCamera.transform.InverseTransformPoint(course.position);
-                bodyText.text = bearing.z < 0 ? "Turn toward the course pin" : Hints[0];
+                var target=index==0 ? course.position : crates[index-1].TransformPoint(Vector3.up*.5f);
+                pin.position=target+Vector3.up*((index==0?.95f:.12f)+.04f*Mathf.Sin(Time.time*3));
+                if (index==0)
+                {
+                    var bearing=layoutCamera.transform.InverseTransformPoint(course.position);
+                    bodyText.text=bearing.z<0?"Turn toward the course pin":Hints[0];
+                }
             }
             AnimateInput((Motion)index, Time.unscaledTime - shownAt);
             if (confirmed == 0 && Reached(motor))
             {
                 confirmed = Time.unscaledTime;
                 check.gameObject.SetActive(true);
+                pin.gameObject.SetActive(false);
+                stage.gameObject.SetActive(false);
+                controls.gameObject.SetActive(false);
+                titleText.gameObject.SetActive(false);
                 if (index == 3) bodyText.text = "Course complete!";
             }
             if (confirmed == 0) return;
             float age = Time.unscaledTime - confirmed;
+            checkShort.localScale=new Vector3(1,Mathf.SmoothStep(0,1,age/.13f),1);
+            checkLong.localScale=new Vector3(1,Mathf.SmoothStep(0,1,(age-.09f)/.18f),1);
+            check.localScale=Vector3.one*(2.15f+.25f*Mathf.Sin(Mathf.Clamp01(age/.38f)*Mathf.PI));
             if (index == 3)
             {
                 for (int i=0;i<confetti.Length;i++)
@@ -138,7 +151,7 @@ namespace DeadlyJenga.CastlePrototype
                 }
                 if (age >= 1) Stop(true);
             }
-            else if (age >= .45f) Show(index+1);
+            else if (age >= .72f) Show(index+1);
         }
         bool Reached(IMovementState motor)
         {
@@ -163,7 +176,7 @@ namespace DeadlyJenga.CastlePrototype
         }
         void Show(int step)
         {
-            index = step; shownAt = Time.unscaledTime; confirmed = 0; performed = false;
+            confirmationUntil=0; index = step; shownAt = Time.unscaledTime; confirmed = 0; performed = false;
             vaultBaseline = ((IMovementState)Session.Player).VaultCount;
             foreach (var bit in confetti) bit.gameObject.SetActive(false);
             check.gameObject.SetActive(false);
@@ -171,9 +184,9 @@ namespace DeadlyJenga.CastlePrototype
         }
         void RefreshPanel()
         {
-            stage.gameObject.SetActive(!inviting);
-            controls.gameObject.SetActive(!inviting);
-            titleText.gameObject.SetActive(!inviting);
+            stage.gameObject.SetActive(!inviting && confirmed==0);
+            controls.gameObject.SetActive(!inviting && confirmed==0);
+            titleText.gameObject.SetActive(!inviting && confirmed==0);
             invitationTitle.gameObject.SetActive(inviting);
             bodyText.text = inviting ? "Try the crate course?" : confirmed!=0 && index==3 ? "Course complete!" : Hints[index];
             bodyText.rectTransform.anchoredPosition = new Vector2(0, inviting ? 16 : -45);
@@ -195,10 +208,11 @@ namespace DeadlyJenga.CastlePrototype
             {
                 // A rounded glass face, a fine luminous rim and a restrained top-edge highlight.
                 var q=new Vector2(Mathf.Abs(x+.5f-width*.5f)-width*.5f+10,Mathf.Abs(y+.5f-height*.5f)-height*.5f+10);
-                float edge=10-Vector2.Max(q,Vector2.zero).magnitude-Mathf.Min(Mathf.Max(q.x,q.y),0);
-                var glass=Color.Lerp(new Color(.025f,.08f,.13f,.88f),new Color(.045f,.19f,.24f,.85f),y/(float)height);
+                float edge=7.8f-Vector2.Max(q,Vector2.zero).magnitude-Mathf.Min(Mathf.Max(q.x,q.y),0);
+                var glass=Color.Lerp(new Color(.025f,.08f,.13f,.77f),new Color(.045f,.19f,.24f,.73f),y/(float)height);
                 var pixel=Color.Lerp(new Color(.32f,.9f,.96f,.95f),glass,Mathf.Clamp01(edge-.3f));
-                pixel.a*=Mathf.Clamp01(edge+.5f);
+                if (edge<.5f)
+                    pixel=new Color(.17f,.86f,1f,.85f*Mathf.Exp(-Mathf.Max(0,.5f-edge)*1.35f));
                 pixels[y*width+x]=pixel;
             }
             badgeTexture.SetPixels32(pixels); badgeTexture.Apply(false,true);
@@ -212,6 +226,7 @@ namespace DeadlyJenga.CastlePrototype
             look=Picture(stage,"Look control",new Vector2(146,146));
             titleText=Label(panel,"",new Vector2(103,24),new Vector2(-63,-15),17,TextAnchor.MiddleCenter);
             bodyText=Label(panel,"",new Vector2(274,25),new Vector2(0,-58),15,TextAnchor.MiddleCenter);
+            lookCap=Picture(look.transform,"Moving look stick",Vector2.one);
             lookDot=Box(look.transform,new Vector2(18,18),Vector2.zero,CandyHudVisuals.Mint,true);
             invitationTitle=Label(panel,"Movement tutorial",new Vector2(260,36),new Vector2(0,48),24,TextAnchor.MiddleCenter);
             invitationTitle.fontStyle=FontStyle.Bold;
@@ -224,26 +239,39 @@ namespace DeadlyJenga.CastlePrototype
             skipTrack=Box(skipChip,new Vector2(111,2),new Vector2(0,-10),new Color(.28f,.52f,.60f,.65f),true);
             skipFill=Box(skipTrack,new Vector2(0,3),new Vector2(-55.5f,0),CandyHudVisuals.Mint,false);
             skipFill.pivot=new Vector2(0,.5f);
-            check=Box(panel,new Vector2(21,21),new Vector2(121,69),Color.clear,false);
-            var a=Box(check,new Vector2(4,10),new Vector2(-4,-2),CandyHudVisuals.Mint,false);
-            a.localRotation=Quaternion.Euler(0,0,44);
-            var b=Box(check,new Vector2(4,18),new Vector2(3,1),CandyHudVisuals.Mint,false);
-            b.localRotation=Quaternion.Euler(0,0,-40);
+            check=Box(panel,new Vector2(21,21),new Vector2(0,24),Color.clear,false);
+            checkShort=Box(check,new Vector2(4,10),new Vector2(-4,-2),new Color(.20f,1f,.24f),false);
+            checkShort.localRotation=Quaternion.Euler(0,0,44);
+            checkLong=Box(check,new Vector2(4,18),new Vector2(3,1),new Color(.20f,1f,.24f),false);
+            checkLong.localRotation=Quaternion.Euler(0,0,-40);
             for(int i=0;i<confetti.Length;i++)
                 confetti[i]=Box(panel,new Vector2(3,6),Vector2.zero,Color.HSVToRGB(i/(float)confetti.Length,.55f,1),false);
-            pin=new GameObject("Course waypoint",typeof(LineRenderer)).transform;
+            // Local presentation only. One marker moves between the active course targets.
+            pin=new GameObject("Course waypoint",typeof(MeshFilter),typeof(MeshRenderer)).transform;
             pin.SetParent(transform,false);
-            var line=pin.GetComponent<LineRenderer>();
-            line.useWorldSpace=false; line.loop=true; line.widthMultiplier=.044f; line.numCornerVertices=3;
-            pinMaterial=new Material(Shader.Find("Sprites/Default")); line.sharedMaterial=pinMaterial;
-            line.startColor=line.endColor=CandyHudVisuals.Mint;
-            line.positionCount=23;
-            line.SetPosition(0,Vector3.down*.29f);
-            for(int i=1;i<23;i++)
+            const int sides=32;
+            float[] heights={0,.22f,.36f,.49f,.55f}, radii={.012f,.12f,.18f,.13f,.012f};
+            var verts=new Vector3[sides*heights.Length];
+            var indices=new int[sides*(heights.Length-1)*6];
+            var colors=new Color[verts.Length];
+            for(int row=0;row<heights.Length;row++) for(int i=0;i<sides;i++)
             {
-                float angle=Mathf.Lerp(-.7f,Mathf.PI+.7f,(i-1)/21f);
-                line.SetPosition(i,new Vector3(Mathf.Cos(angle)*.17f,.10f+Mathf.Sin(angle)*.17f));
+                int k=row*sides+i, next=row*sides+(i+1)%sides;
+                float angle=i*2*Mathf.PI/sides;
+                verts[k]=new Vector3(Mathf.Cos(angle)*radii[row],heights[row],Mathf.Sin(angle)*radii[row]);
+                colors[k]=Color.Lerp(new Color(.02f,.49f,.59f),new Color(.63f,1,1),
+                    .2f+.5f*(row/(float)(heights.Length-1))+.2f*Mathf.Cos(angle));
+                if(row==heights.Length-1)continue;
+                int j=k*6;
+                indices[j]=k; indices[j+1]=k+sides; indices[j+2]=next;
+                indices[j+3]=next; indices[j+4]=k+sides; indices[j+5]=next+sides;
             }
+            pinMesh=new Mesh{name="Local course pin",vertices=verts,triangles=indices,colors=colors};
+            pinMesh.RecalculateBounds();
+            pin.GetComponent<MeshFilter>().sharedMesh=pinMesh;
+            pinMaterial=new Material(Shader.Find("Sprites/Default"));
+            pin.GetComponent<MeshRenderer>().sharedMaterial=pinMaterial;
+            pin.gameObject.SetActive(false);
         }
         static RectTransform Box(Transform parent, Vector2 size, Vector2 position, Color color, bool rounded)
         {

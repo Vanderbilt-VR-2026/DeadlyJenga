@@ -12,18 +12,19 @@ namespace DeadlyJenga.CastlePrototype
         Cue cue;
         bool left, right, hands, standing, dominantLeft, ar, assist, fist, physical, toggle;
         bool illustratedLeft, navArmed, pinchNavigation, pointedAtSkip;
+        float confirmationUntil;
+        bool gamepad;
+        RawImage cap, lookCap;
+        Texture2D keyboardArt, padArt;
         int previousInputs = -1;
         Transform course;
         RectTransform picture, highlight, hand;
         RawImage pictureImage, clip;
         Text caption;
-        readonly RectTransform[] keys = new RectTransform[4];
-        readonly Text[] letters = new Text[4];
         readonly RectTransform[,] bones = new RectTransform[5,2];
         readonly Texture2D[] clips = new Texture2D[3];
         Texture2D mouse, questLeft, questRight;
         static readonly int[] Frames = {28,33,54};
-        static readonly Vector2[] KeyPositions = {new(0,46),new(-48,-2),new(0,-2),new(48,-2)};
         bool Single => left != right;
         bool MoveLeft => Single ? left : !dominantLeft;
         bool JumpLeft => Single ? left : dominantLeft;
@@ -31,6 +32,12 @@ namespace DeadlyJenga.CastlePrototype
 
         bool ReadInputs()
         {
+            var pad=MenuGamepad.Current;
+            if (vr || pad==null) gamepad=false;
+            else if (PlayerPrefs.GetInt("DeadlyJenga.PreferredControlMode")==4) gamepad=true;
+            else if (Keyboard.current?.anyKey.wasPressedThisFrame==true || Mouse.current?.delta.ReadValue().sqrMagnitude>4) gamepad=false;
+            else if (pad.leftStick.ReadValue().sqrMagnitude>.04f || pad.rightStick.ReadValue().sqrMagnitude>.04f ||
+                pad.buttonSouth.wasPressedThisFrame || pad.selectButton.isPressed || previousInputs<0) gamepad=true;
             left = right = false;
             if (vr && Session.Player is IXrControllerLayout layout)
             {
@@ -47,7 +54,7 @@ namespace DeadlyJenga.CastlePrototype
             physical = Settings?.TurnLabel == "PhysicalOnly";
             toggle = PlayerPrefs.GetInt("SurvivorVR.ClimbToggle",0) != 0;
             int flags = (left?1:0)|(right?2:0)|(hands?4:0)|(standing?8:0)|(dominantLeft?16:0)|
-                (ar?32:0)|(assist?64:0)|(fist?128:0)|(physical?256:0)|(toggle?512:0);
+                (ar?32:0)|(assist?64:0)|(fist?128:0)|(physical?256:0)|(toggle?512:0)|(gamepad?1024:0);
             bool changed = flags != previousInputs;
             previousInputs = flags;
             return changed;
@@ -55,7 +62,7 @@ namespace DeadlyJenga.CastlePrototype
 
         void ResetNavigation()
         {
-            skipHeld=0; navArmed=false; pinchNavigation=false; pointedAtSkip=false;
+            confirmationUntil=0; skipHeld=0; navArmed=false; pinchNavigation=false; pointedAtSkip=false;
             if (skipFill) skipFill.sizeDelta=new Vector2(0,3);
         }
         void UpdateNavigationLabel()
@@ -63,10 +70,14 @@ namespace DeadlyJenga.CastlePrototype
             string select=left || right ? "trigger" : "high pinch";
             footerText.text=vr ? (inviting ? "Tap "+select+" to start" : index>0 ? "Tap "+select+" to go back" : "Movement tutorial") :
                 inviting ? "Enter to start" : index>0 ? "Left arrow to go back" : "Movement tutorial";
-            skipLabel.text=vr ? "Hold "+select+" to skip" : inviting ? "Backspace to skip" : "Hold Backspace to skip";
+            if(gamepad) footerText.text=inviting?"Tap View to start":index>0?"Tap View to go back":"Movement tutorial";
+            if(confirmationUntil>0) footerText.text=inviting?"Begin Tutorial?":"Go Back";
+            skipLabel.text=gamepad?"Hold View to skip":vr ? "Hold "+select+" to skip" : inviting ? "Backspace to skip" : "Hold Backspace to skip";
         }
         bool Navigate(Keyboard keyboard)
         {
+            if(confirmationUntil>0 && Time.unscaledTime>=confirmationUntil)
+            { confirmationUntil=0; UpdateNavigationLabel(); }
             bool back=false, accept=false;
             bool held;
             if (vr)
@@ -96,6 +107,12 @@ namespace DeadlyJenga.CastlePrototype
                     back=!inviting;
                 }
             }
+            else if(gamepad)
+            {
+                held=MenuGamepad.Current?.selectButton.isPressed==true;
+                accept=inviting && !held && navArmed && skipHeld>0;
+                back=!inviting && !held && navArmed && skipHeld>0;
+            }
             else
             {
                 held=keyboard?.backspaceKey.isPressed==true;
@@ -108,8 +125,12 @@ namespace DeadlyJenga.CastlePrototype
             else if (navArmed) skipHeld+=Time.unscaledDeltaTime;
             skipFill.sizeDelta=new Vector2(111*Mathf.Clamp01(skipHeld/duration),3);
             if (skipHeld>=duration) { Stop(true); return false; }
-            if (accept) { inviting=false; Show(0); }
-            else if (back && index>0) Show(index-1);
+            if ((accept || back && index>0) && confirmed==0)
+            {
+                if(confirmationUntil==0) { confirmationUntil=Time.unscaledTime+4; UpdateNavigationLabel(); }
+                else if(accept) { inviting=false; Show(0); }
+                else Show(index-1);
+            }
             return true;
         }
 
@@ -130,12 +151,9 @@ namespace DeadlyJenga.CastlePrototype
             clip=Picture(stage,"Player and training crate",new Vector2(208,208));
             pictureImage=Picture(controls,"Input device",new Vector2(154,154)); picture=pictureImage.rectTransform;
             highlight=Box(picture,new Vector2(17,17),Vector2.zero,CandyHudVisuals.Mint,true);
-            for(int i=0;i<keys.Length;i++)
-            {
-                keys[i]=Box(controls,new Vector2(44,42),KeyPositions[i],CandyHudVisuals.Panel,true);
-                letters[i]=Label(keys[i],"",new Vector2(150,40),Vector2.zero,20,TextAnchor.MiddleCenter);
-                letters[i].color=Color.white;
-            }
+            keyboardArt=Art("Keyboard"); padArt=Art("XboxPad");
+            cap=Picture(picture,"Moving control surface",Vector2.one);
+            cap.transform.SetAsFirstSibling();
             hand=Box(controls,new Vector2(63,60),new Vector2(0,-8),CandyHudVisuals.Peach,true);
             for(int i=0;i<5;i++) for(int j=0;j<2;j++)
                 bones[i,j]=Box(hand,new Vector2(12,27),Vector2.zero,CandyHudVisuals.Peach,true);
@@ -150,16 +168,11 @@ namespace DeadlyJenga.CastlePrototype
             else cue=left || right?Cue.Stick:Cue.None;
             illustratedLeft=obstacle?JumpLeft:MoveLeft;
             bool controller=cue==Cue.Grip || cue==Cue.Stick || cue==Cue.Face;
-            picture.gameObject.SetActive(controller);
-            pictureImage.texture=illustratedLeft?questLeft:questRight;
-            highlight.gameObject.SetActive(controller);
+            bool keyArt=!vr && !gamepad;
+            picture.gameObject.SetActive(controller || !vr);
+            pictureImage.texture=gamepad?padArt:keyArt?keyboardArt:illustratedLeft?questLeft:questRight;
+            highlight.gameObject.SetActive(controller || !vr);
             hand.gameObject.SetActive(cue==Cue.Gesture);
-            for(int i=0;i<4;i++)
-            {
-                keys[i].gameObject.SetActive(cue==Cue.Keys || cue==Cue.Key && i==0);
-                keys[i].sizeDelta=new Vector2(cue==Cue.Key?158:44,42);
-                letters[i].text=cue==Cue.Keys?"WASD"[i].ToString():"SPACE";
-            }
             bool dualLook=!obstacle && vr && left && right && !physical;
             bool hybridHand=!obstacle && vr && hands && Single;
             bool pair=obstacle || !vr || dualLook || hybridHand;
@@ -169,13 +182,14 @@ namespace DeadlyJenga.CastlePrototype
             stage.anchoredPosition=new Vector2(-controlX,31);
             titleText.rectTransform.anchoredPosition=new Vector2(-controlX,-15);
             look.gameObject.SetActive(!obstacle && (!vr || dualLook));
-            look.texture=vr ? (dominantLeft?questLeft:questRight) : mouse;
-            lookDot.gameObject.SetActive(dualLook);
+            look.texture=gamepad?padArt:vr ? (dominantLeft?questLeft:questRight) : mouse;
+            lookDot.gameObject.SetActive(dualLook || gamepad && !obstacle);
+            lookCap.gameObject.SetActive(dualLook || gamepad && !obstacle);
             hand.SetParent(hybridHand?stage:controls,false);
             hand.localScale=new Vector3((hybridHand?MoveLeft:!JumpLeft)?1:-1,1,1);
             hand.gameObject.SetActive(cue==Cue.Gesture || hybridHand);
             titleText.text=obstacle?Titles[(int)m]:dualLook || !vr?"Look":"";
-            string button=cue==Cue.Face?(JumpLeft?"X":"A"):cue==Cue.Gesture?(fist?"fist":"pinch"):"Space";
+            string button=gamepad?"A":cue==Cue.Face?(JumpLeft?"X":"A"):cue==Cue.Gesture?(fist?"fist":"pinch"):"Space";
             caption.text=cue==Cue.None?"Connect controller":!obstacle?"Move":cue==Cue.Grip?"Grip + pull":
                 m==Motion.Vault?button+" twice":m==Motion.Climb && !toggle?"Hold "+button:button;
             // Select a single atlas cell before enabling the graphic, including the transition frame.
@@ -207,26 +221,54 @@ namespace DeadlyJenga.CastlePrototype
             }
             bool pressed=m==Motion.Vault && cue!=Cue.Grip ? (phase>.2f && phase<.31f || phase>.43f && phase<.58f):
                 m==Motion.Climb && !toggle || cue==Cue.Grip ? phase>.17f && phase<.81f : phase>.22f && phase<.46f;
-            if(cue==Cue.Keys || cue==Cue.Key)
-                for(int i=0;i<(cue==Cue.Keys?4:1);i++)
-                {
-                    bool down=cue==Cue.Keys ? (int)(age*3)%4==i && Mathf.Repeat(age*3,1)<.68f : pressed;
-                    keys[i].anchoredPosition=(cue==Cue.Key?new Vector2(0,18):KeyPositions[i])+Vector2.down*(down?5:0);
-                    keys[i].GetComponent<Image>().color=down?CandyHudVisuals.Mint:CandyHudVisuals.Panel;
-                    letters[i].color=down?CandyHudVisuals.Ink:Color.white;
-                }
-            float wave=Mathf.Sin(age*3);
+            float wave=Mathf.Sin(age*4.5f);
             picture.anchoredPosition=new Vector2(0,14+(cue==Cue.Grip?Mathf.Cos(phase*2*Mathf.PI)*24:0));
-            // Pixel centers in the authored 256px Touch Plus front views.
-            float mirror=illustratedLeft?-1:1;
-            Vector2 point=cue==Cue.Grip?new(-.075f,-.035f):cue==Cue.Face?(new(-.016f,.19f)):new(.063f,.302f);
-            highlight.anchoredPosition=new Vector2(point.x*mirror,point.y)*154;
-            if(cue==Cue.Stick)
-                highlight.anchoredPosition+=Vector2.up*wave*5;
-            highlight.GetComponent<Image>().color=new Color(.15f,.95f,1,pressed?.95f:.32f);
-            if(hand.gameObject.activeSelf) AnimateFingers(pressed);
+            if (picture.gameObject.activeSelf)
+            {
+                bool stick=!obstacle && (vr || gamepad);
+                Vector2 point, extent;
+                if (gamepad)
+                { point=obstacle?new Vector2(193,111):new Vector2(68,95); extent=Vector2.one*(obstacle?16:32); }
+                else if (!vr)
+                {
+                    int key=(int)(age*3)%4;
+                    point=obstacle?new Vector2(117,158):KeyboardCenters[key];
+                    extent=obstacle?new Vector2(96,13):new Vector2(13,13);
+                    if(!obstacle) pressed=Mathf.Repeat(age*3,1)<.65f;
+                }
+                else
+                {
+                    point=cue==Cue.Grip?new Vector2(109,137):cue==Cue.Face?new Vector2(125,79):new Vector2(145,51);
+                    if(illustratedLeft)point.x=256-point.x;
+                    extent=Vector2.one*(stick?25:15);
+                }
+                var drift=stick?new Vector2(Mathf.Sin(age*3.1f)*2,wave*4):Vector2.down*(pressed?2:0);
+                MoveCap(pictureImage,cap,highlight,point,extent,drift,stick || !pressed?1:.86f,stick || pressed);
+            }
+            if(lookCap.gameObject.activeInHierarchy)
+            {
+                var point=gamepad?new Vector2(153,137):new Vector2(dominantLeft?111:145,51);
+                MoveCap(look,lookCap,lookDot,point,Vector2.one*(gamepad?32:25),new Vector2(wave*4,Mathf.Cos(age*3)*1.5f),1,true);
+            }
+            if(hand.gameObject.activeSelf) AnimateFingers(obstacle && pressed);
         }
 
+        static readonly Vector2[] KeyboardCenters={new(56,105),new(45,123),new(60,123),new(76,123)};
+        // Move the illustrated key, stick or button itself. Its light rides on that same surface.
+        static void MoveCap(RawImage device,RawImage surface,RectTransform light,Vector2 pixel,Vector2 size,Vector2 offset,float scale,bool lit)
+        {
+            Vector2 uv=new Vector2(pixel.x/256,1-pixel.y/256);
+            Vector2 span=size/256;
+            surface.texture=device.texture;
+            surface.uvRect=new Rect(uv-span*.5f,span);
+            var frame=device.rectTransform.sizeDelta;
+            var pos=Vector2.Scale(uv-Vector2.one*.5f,frame)+offset;
+            surface.rectTransform.sizeDelta=Vector2.Scale(span,frame)*scale;
+            surface.rectTransform.anchoredPosition=pos;
+            light.anchoredPosition=pos;
+            light.sizeDelta=surface.rectTransform.sizeDelta*.68f;
+            light.GetComponent<Image>().color=new Color(.15f,1,.86f,lit?.52f:.13f);
+        }
         void AnimateFingers(bool close)
         {
             float blend=Mathf.MoveTowards(fingerBlend,close?1:0,Time.unscaledDeltaTime*7);
