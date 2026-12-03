@@ -125,12 +125,15 @@ namespace DeadlyJenga.Modes
                 foreach(var prefix in personPrefixes)if(id.StartsWith(prefix,StringComparison.Ordinal))return id.Substring(prefix.Length);
                 return id;
             }
+            bool PunchEnabled(BotDirectorActor actor) =>
+                owner.TryReadActorRules(actor.body, out var rules) && rules.punchEnabled;
+
             void QueryTactic(string name,BotDirectorActor actor,List<BotDirectorTarget> results)
             {
                 switch(name)
                 {
                     case "close-threats":
-                        if (ModeActorRuleView.Read(owner, actor.body)?.punchEnabled != true) return;
+                        if (!PunchEnabled(actor)) return;
                         var self=Sim.Find(actor.id);if(self==null)return;
                         List<BotObjective> contacts;
                         bool useMysteryRoles = owner.MysteryActive && !IsEnemy(actor.id);
@@ -153,7 +156,7 @@ namespace DeadlyJenga.Modes
                             if(useMysteryRoles&&h.kind!=BotObjectiveKind.Attack&&h.kind!=BotObjectiveKind.Evade)continue;
                             if(!h.subject||(h.position-actor.position).sqrMagnitude>2.2f*2.2f||!owner.actorIds.TryGetValue(h.subject,out var id))continue;
                             var other=Sim.Find(id);
-                            if(other==null||!other.present||!other.frame.alive||other.frame.dying||owner.RulesFor(h.subject).downed)continue;
+                            if(other==null||!other.present||!other.frame.alive||other.frame.dying||ModeActorRuleView.Read(owner, h.subject)?.downed == true)continue;
                             bool visible = useMysteryRoles ? owner.VisibleToActor(self.frame,other.frame) : visibleHostiles.Contains((actor.id,id));
                             if (!visible) continue;
                             Add(results,h.id,h.position,h.subject,0,1.1f);
@@ -163,7 +166,7 @@ namespace DeadlyJenga.Modes
                         return;
                     case "escape-routes": case "regroup": Escape(actor,results,false);return;
                     case "unarmed-escape-routes":
-                        if (!owner.RulesFor(actor.body).punchEnabled) Escape(actor,results,false);
+                        if (!PunchEnabled(actor)) Escape(actor,results,false);
                         return;
                     case "mystery-refuge": Escape(actor,results,true);return;
                     case "patrol": SafeSupports(actor,results,true);return;
@@ -184,7 +187,7 @@ namespace DeadlyJenga.Modes
                             Add(results, friendlyVip.id, friendlyVip.position, owner.FindActor(friendlyVip.id)?.gameObject);
                         return;
                     case "opposing-vip":
-                        if (owner.Rules.mode != GameModeKind.Vip || !owner.RulesFor(actor.body).punchEnabled) return;
+                        if (owner.Rules.mode != GameModeKind.Vip || !PunchEnabled(actor)) return;
                         Known(actor);
                         if (observedVips.TryGetValue(actor.id, out var opponent))
                         {
@@ -193,7 +196,7 @@ namespace DeadlyJenga.Modes
                         }
                         return;
                     case "remembered-vip":
-                        if (owner.Rules.mode != GameModeKind.Vip || !owner.RulesFor(actor.body).punchEnabled) return;
+                        if (owner.Rules.mode != GameModeKind.Vip || !PunchEnabled(actor)) return;
                         Known(actor);
                         if (observedVips.TryGetValue(actor.id, out var memory) && !memory.subject)
                         {
@@ -205,7 +208,7 @@ namespace DeadlyJenga.Modes
                         ScoutForVip(actor,results);
                         return;
                     case "escort-threats":
-                        if (!owner.RulesFor(actor.body).punchEnabled) return;
+                        if (!PunchEnabled(actor)) return;
                         if (!hostileCache.ContainsKey(actor.id))
                         {
                             knownHostiles.Clear();
@@ -214,7 +217,7 @@ namespace DeadlyJenga.Modes
                         if (escortThreats.TryGetValue(actor.id,out var threats)) results.AddRange(threats);
                         return;
                     case "hill-threats": case "block-threats": case "home-threats":
-                        if(!owner.RulesFor(actor.body).punchEnabled)return;
+                        if(!PunchEnabled(actor))return;
                         var home = name == "home-threats" ? Own(actor.team) : null;
                         if (name == "home-threats" && (home == null || Vector3.Distance(actor.position, home.home) >= 10)) return;
                         if (name == "hill-threats" && Vector3.Distance(actor.position, Sim.Hill) >= owner.Rules.hillRadius + 4) return;
@@ -267,7 +270,7 @@ namespace DeadlyJenga.Modes
                 point=default;int mask=1|(1<<Layers.Block)|(1<<Layers.Surface);
                 if(!Physics.Raycast(probe+Vector3.up*.4f,Vector3.down,out var hit,depth+.4f,mask,QueryTriggerInteraction.Ignore)||hit.normal.y<.7f)return false;
                 point=hit.point+Vector3.up*.04f;
-                if(point.y<=(Services.World?.WaterHeight(point)??-100)+.25f&&!(owner.RulesFor(actor.body).island==IslandRule.Walkable&&hit.collider.gameObject.layer==0))return false;
+                if(point.y<=(Services.World?.WaterHeight(point)??-100)+.25f&&!(ModeActorRuleView.Read(owner, actor.body)?.island==IslandRule.Walkable&&hit.collider.gameObject.layer==0))return false;
                 var body=owner.FindActor(actor.id);float height=body==null?1.8f:Mathf.Clamp(body.ViewPose.position.y-actor.position.y+.15f,.8f,5);
                 float radius=Mathf.Min(.28f,height*.2f);
                 return !Physics.CheckCapsule(point+Vector3.up*(radius+.04f),point+Vector3.up*(height-radius),radius,mask,QueryTriggerInteraction.Ignore);
@@ -276,7 +279,7 @@ namespace DeadlyJenga.Modes
             {
                 var world=Services.World;
                 if (owner.Rules.mode!=GameModeKind.Vip || world==null || actor.team is <0 or >1 ||
-                    !owner.RulesFor(actor.body).punchEnabled) return;
+                    !PunchEnabled(actor)) return;
                 Known(actor);
                 foreach (var hostile in knownHostiles)
                     if (hostile.subject) return;
