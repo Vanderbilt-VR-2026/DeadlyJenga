@@ -231,23 +231,38 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(Showing("Grip burnout") && PlayerPrefs.GetInt(Seen)!=1,"Climb leads to grip burnout");
                     Frame("05-burnout");
                     var purple=targets[2];
-                    Vector3 outward=Vector3.ProjectOnPlane(targets[1].position-purple.position,Vector3.up).normalized;
-                    motor.transform.rotation=Quaternion.LookRotation(outward);
-                    bool launched=false;
-                    float until=Time.realtimeSinceStartup+45;
+                    // Recover on top, then step off the center of a known face. Forward input during the
+                    // catch drives a mantle; use neutral until the motor actually reports a grip.
+                    deadline=Time.realtimeSinceStartup+20;
+                    while(motor.Stamina<.99f && Time.realtimeSinceStartup<deadline) yield return null;
+                    Vector3 lip=purple.TransformPoint(new Vector3(0,.5f,-.5f));
+                    Vector3 entry=lip-purple.forward*(motor.Capsule.radius+.12f);
+                    bool caught=false,completedLap=false;
+                    float lowestGrip=1,until=Time.realtimeSinceStartup+65;
                     while(Showing("Grip burnout") && Time.realtimeSinceStartup<until)
                     {
-                        if(!launched) { Drive(Vector2.up,true); launched=true; }
-                        else if(motor.Climbing)
+                        if(motor.Climbing)
                         {
-                            bool hold=Showing("Hold until grip runs out");
-                            Drive(hold?Vector2.zero:Vector2.right,true);
+                            if(!caught) Log($"XR caught purple at {motor.FootPosition}, grip {motor.Stamina:F3}");
+                            caught=true;
+                            completedLap|=Showing("Hold until grip runs out");
+                            lowestGrip=Mathf.Min(lowestGrip,motor.Stamina);
+                            Drive(completedLap?Vector2.zero:Vector2.right,true);
                         }
-                        else if(Vector3.Dot(motor.FootPosition-purple.position,outward)>1.55f)
-                        { motor.transform.rotation=Quaternion.LookRotation(-outward); Drive(Vector2.up,true); }
-                        else Drive(Vector2.up,true);
+                        else if(caught) break;
+                        else
+                        {
+                            var delta=Vector3.ProjectOnPlane(entry-motor.FootPosition,Vector3.up);
+                            motor.transform.rotation=Quaternion.LookRotation(purple.forward);
+                            var heading=Vector3.ClampMagnitude(delta*4,1);
+                            var forward=motor.MovementForward;
+                            var right=Vector3.Cross(Vector3.up,forward);
+                            Drive(new Vector2(Vector3.Dot(heading,right),Vector3.Dot(heading,forward)),
+                                !motor.Grounded && motor.FootPosition.y<lip.y-.35f);
+                        }
                         yield return null;
                     }
+                    Log($"XR burnout caught={caught} lap={completedLap} minimum grip={lowestGrip:F3} final grip={motor.Stamina:F3} feet={motor.FootPosition} status={motor.ActionStatus}");
                     Drive(Vector2.zero,false); yield return Wait(.85f);
                     Check(Showing("Open your tablet") && PlayerPrefs.GetInt(Seen)!=1,"Continuous lap and exhaustion lead to tablet lesson");
                     lobby.SetMenu(true);
