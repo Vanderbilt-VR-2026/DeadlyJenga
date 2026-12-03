@@ -318,6 +318,33 @@ namespace DeadlyJenga.DevTools.Editor
             legs = new[] { new Waypoint { region = "Surveyed lateral support", radius = .35f, verticalTolerance = .12f, seconds = 15 } }
         };
 
+        static void ResolveRoofStart()
+        {
+            var waypoint = current.start;
+            var recorded = waypoint.feet;
+            var surfaces = new List<Vector3>(32);
+            const float maximumDrift = 2.5f;
+            float best = maximumDrift * maximumDrift;
+            foreach (var body in Services.World.Blocks)
+            {
+                if (!body || !HasAncestor(body.transform, waypoint.supportAncestorPrefix) ||
+                    !body.TryGetComponent<BoxCollider>(out var box)) continue;
+                CastleBotNavigation.SurfaceSamples(body, box, surfaces);
+                foreach (var point in surfaces)
+                {
+                    if (!CastleBotNavigation.Landing(bot.Motor, point, out var hit) || hit.normal.y < .9f ||
+                        !Climbables.TryGet(hit.collider, out var owner) || owner.Body != body) continue;
+                    float distance = (hit.point - recorded).sqrMagnitude;
+                    if (distance >= best) continue;
+                    best = distance;
+                    waypoint.feet = hit.point;
+                }
+            }
+            if (best >= maximumDrift * maximumDrift)
+                throw new InvalidOperationException($"No dry stance on {waypoint.supportAncestorPrefix} within {maximumDrift} m of {recorded:F3}.");
+            Log(FormattableString.Invariant($"ROOF-ANCHOR {current.id} recorded={recorded:F3} dry={waypoint.feet:F3} drift={Mathf.Sqrt(best):F3}"));
+        }
+
         static bool ResolveRoofEgress(Waypoint destination)
         {
             var motor = bot.Motor;
@@ -611,7 +638,11 @@ namespace DeadlyJenga.DevTools.Editor
             if (current.seedAtSpawn) UnityEngine.Random.InitState(current.seed);
             bot = session.Bots().SpawnBot();
             if (!bot) throw new InvalidOperationException("Survivor bot could not spawn.");
-            try { ResolveLandmarks(); }
+            try
+            {
+                if (current.roofTraverseSide != 0) ResolveRoofStart();
+                ResolveLandmarks();
+            }
             catch (InvalidOperationException error) when (current.directedDrop)
             {
                 UnresolvedDrop(error.Message);
