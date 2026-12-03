@@ -154,6 +154,8 @@ namespace DeadlyJenga.DevTools.Editor
             extendedOrigin: "actual-local-foot-position", extendedStratum: "near");
         public static void RunDrafter2FailedRoutesBatch() => Begin(new[] { "MapDrafterEvan2" }, true,
             extendedOrigin: "registered-safe-spawn");
+        public static void RunBushidoNearRouteBatch() => Begin(new[] { "mode-shrine-city" }, true,
+            extendedOrigin: "registered-safe-spawn", extendedStratum: "near");
         public static void RunCrownStudyFailedRoutesBatch() => Begin(new[] { "sparse-crown-study" }, true,
             extendedOrigin: "registered-safe-spawn");
 
