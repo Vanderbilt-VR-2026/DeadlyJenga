@@ -219,7 +219,7 @@ namespace DeadlyJenga.CandyPlayers
             if(colorIndex!=int.MinValue)SetColor(colorIndex);
             float scale=Mathf.Max(.1f,frame.scale);
             var actor=GetComponentInParent<IModeActor>();
-            var rules=actor!=null?MatchRuntime.Current?.RulesFor(actor.gameObject):null;
+            var rules=actor!=null?ModeActorRuleView.Read(MatchRuntime.Current,actor.gameObject):null;
             bool downed=rules?.downed==true;
             var rig=transform;
             if(downed)

@@ -417,7 +417,7 @@ namespace DeadlyJenga.CastleBots
         }
         public Vector3 AssignedPosition(BotObjective objective,CastleBotBrain self)
         {
-            if(objective.kind==BotObjectiveKind.Attack&&objective.subject&&MatchRuntime.Current?.RulesFor(objective.subject)?.carryingFlag==true&&Vector3.Distance(self.transform.position,objective.position)<7)
+            if(objective.kind==BotObjectiveKind.Attack&&objective.subject&&ModeActorRuleView.Read(MatchRuntime.Current,objective.subject)?.carryingFlag==true&&Vector3.Distance(self.transform.position,objective.position)<7)
             {
                 var target=objective.subject.GetComponent<IModeActor>();
                 var forward=target==null?objective.subject.transform.forward:target.ViewPose.rotation*Vector3.forward;

@@ -110,8 +110,8 @@ namespace DeadlyJenga.CastleBots
             if(observedFeet&&Vector3.Distance(transform.position,lastFeet)>Mathf.Max(3,motor.EffectiveWalkSpeed*dt*4))
             {StopJourneySearch();journey.Clear();hasGoal=false;waitUntil=0;nextPlan=0;steeringVelocity=Vector3.zero;idleFor=0;}
             lastFeet=transform.position;observedFeet=true;
-            var rules=MatchRuntime.Current?.RulesFor(gameObject);
-            if(!motor.Alive || rules!=null&&rules.moveScale<=0 || !isActiveAndEnabled || Respawning)
+            var rules=ModeActorRuleView.Read(MatchRuntime.Current,gameObject);
+            if(!motor.Alive || rules?.moveScale<=0 || !isActiveAndEnabled || Respawning)
             {
                 ResetCombat();
                 ReleaseExecution("Round or life state prevents execution");
