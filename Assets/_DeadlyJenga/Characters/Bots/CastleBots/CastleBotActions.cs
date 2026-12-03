@@ -130,7 +130,8 @@ namespace DeadlyJenga.CastleBots
                 return command;
             }
             bool flying = (!evadingDisaster || suitFlying) && TryBotSuitFlight(ref command);
-            bool avoidingDisaster = evadingDisaster || suitAvoidingDisaster;
+            bool escapingSand = command.climbHeld && sandEscapeFace;
+            bool avoidingDisaster = evadingDisaster || suitAvoidingDisaster || escapingSand;
             bool fighting = !avoidingDisaster && ReadCombatCommand(ref command);
             if (avoidingDisaster) ResetCombat();
             if(flying)
@@ -148,11 +149,11 @@ namespace DeadlyJenga.CastleBots
               BotObjectiveKind.Attack=>BotActionKind.Attack, BotObjectiveKind.Evade=>BotActionKind.Evade,
               BotObjectiveKind.Contest=>BotActionKind.Contest, _=>BotActionKind.Travel };
             if(recovering)action=BotActionKind.Recover;
-            if (evadingDisaster) action = BotActionKind.Evade;
-            Transition(action, evadingDisaster ? "Local disaster exposure" : ObjectiveId);
-            if(TacticalHold && motor.Grounded && Population.ThreatCost(transform.position)<1)
+            if (evadingDisaster || escapingSand) action = BotActionKind.Evade;
+            Transition(action, escapingSand ? "Escaping sinking ground" : evadingDisaster ? "Local disaster exposure" : ObjectiveId);
+            if(!escapingSand && TacticalHold && motor.Grounded && Population.ThreatCost(transform.position)<1)
             {command.move=Vector3.zero;command.jump=false;command.look=(Services.World?.Center??selectedObjective.position)-transform.position;StationaryReason="Holding assigned objective area";MovementState=BotMovementState.Holding;idleFor=0;DesiredSpeed=0;PublishExecution();return command;}
-            if(motor.Grounded&&!motor.Vaulting&&!motor.Climbing&&!command.jump&&(!PrecisionTraversal||fighting))
+            if(!escapingSand&&motor.Grounded&&!motor.Vaulting&&!motor.Climbing&&!command.jump&&(!PrecisionTraversal||fighting))
                 command.move=Steer(command.move,dt);
             DesiredSpeed=command.move.magnitude*motor.EffectiveWalkSpeed;
             if(fighting&&command.move.sqrMagnitude<.001f)
