@@ -32,7 +32,7 @@ namespace DeadlyJenga.DevTools.Editor
             public bool alive,dying,sinking,visible;
         }
 
-        internal static IEnumerator Run(CastlePlaySession session,string report,string evidenceDirectory,bool traceAllocation=false)
+        internal static IEnumerator Run(CastlePlaySession session,string report,string evidenceDirectory,bool traceAllocation=false,bool sandDeathCpu=false)
         {
             var bot=session.Bots().Bots[0];
             var actor=bot.GetComponent<IModeActor>();
@@ -82,15 +82,15 @@ namespace DeadlyJenga.DevTools.Editor
             var rows=new Row[Capacity];
             try
             {
-                int trials=traceAllocation?3:9;
+                int trials=traceAllocation || sandDeathCpu ? 3 : 9;
                 for(int trial=0;trial<trials;trial++)
                 {
                     int repeat=trial/3;
                     // Rotate the order so each condition runs first in one repetition.
                     int condition=(trial+repeat)%3;
                     string label=condition==0?"sand-control":condition==1?"sand-death":"solid-death";
-                    if(traceAllocation && condition!=0)
-                        trace=new NpcAllocationTrace("DJ.Death.AllocationReference."+label,label,profileCpu:condition==2);
+                    if(traceAllocation && condition!=0 || sandDeathCpu && condition==1)
+                        trace=new NpcAllocationTrace("DJ.Death.AllocationReference."+label,label,profileCpu:sandDeathCpu || condition==2);
                     var anchor=condition==2?solid:sand;
                     // Hold only the solid control still while allowing its actual grounding physics.
                     if(condition==2)motor.InputSuspended=true;
@@ -128,7 +128,7 @@ namespace DeadlyJenga.DevTools.Editor
                         {
                             bool approachingDeath=condition==1 ? motor.SinkProgress>=.65f : simElapsed>=SolidImpactSeconds-.5f;
                             if(eventFrame<0 && approachingDeath)trace.Start();
-                            if(condition==1 && eventFrame>=0 && Time.frameCount>=eventFrame+6)trace.Stop();
+                            if(condition==1 && !sandDeathCpu && eventFrame>=0 && Time.frameCount>=eventFrame+6)trace.Stop();
                         }
                         bool visible=actor.Visual && actor.Visual.gameObject.activeInHierarchy &&
                             (!bodyRenderer || bodyRenderer.enabled && !bodyRenderer.forceRenderingOff && bodyRenderer.gameObject.activeInHierarchy);
@@ -198,7 +198,7 @@ namespace DeadlyJenga.DevTools.Editor
                     File.AppendAllText(report,$"{(pass?"PASS":"FAIL")} {label} repetition={repeat+1} n={index} worst={rows[worst].wall:F3}ms frame={rows[worst].frame} eliminatedFrame={eventFrame} events={events-beforeEvents} dying={sawDying} hiddenOrDead={sawHidden} returned={sawReturn}\n");
                     if(trace!=null)
                     {
-                        string filename=condition==1?"sand-death-allocation-tree.txt":"solid-death-cpu-tree.txt";
+                        string filename=sandDeathCpu?"sand-death-cpu-tree.txt":condition==1?"sand-death-allocation-tree.txt":"solid-death-cpu-tree.txt";
                         trace.Write(Path.Combine(evidenceDirectory,filename),eventFrame);
                         trace=null;
                     }
