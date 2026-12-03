@@ -130,7 +130,8 @@ namespace DeadlyJenga.DevTools.Editor
         const float StableArrivalSeconds = .2f;
         static bool LongActorReplay => !string.IsNullOrEmpty(extendedActorOrigin);
         static bool SingleLongActorReplay => !string.IsNullOrEmpty(extendedActorStratum);
-        static double SelectedActorMapLimitSeconds => LongActorReplay ? LongActorMapLimitSeconds
+        static double SelectedActorMapLimitSeconds => exhaustiveSelection?.entirePier == true ? BatchLimitSeconds
+            : LongActorReplay ? LongActorMapLimitSeconds
             : geometryLimitSeconds == StandardGeometrySeconds ? ActorMapLimitSeconds : geometryLimitSeconds + ActorMapLimitSeconds;
         static float SelectedActorSimLimitSeconds => SingleLongActorReplay ? SingleLongActorSimLimitSeconds
             : LongActorReplay ? LongActorSimLimitSeconds : ActorSimLimitSeconds;

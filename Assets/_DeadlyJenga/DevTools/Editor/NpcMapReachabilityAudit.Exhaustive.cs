@@ -26,7 +26,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             public string sourceCommit, requiredGraph;
             public int offset, count;
-            public bool tikiPier;
+            public bool tikiPier, entirePier;
         }
 
         sealed class PinnedHitOrder : IComparer<RaycastHit>
@@ -52,6 +52,13 @@ namespace DeadlyJenga.DevTools.Editor
         {
             RequireBatchEditor();
             Begin(new[] { "mode-tiki-resort" }, true, ReadExhaustiveSelection(true));
+        }
+
+        public static void RunEntireTikiPierBatch()
+        {
+            RequireBatchEditor();
+            var selection = new ExhaustiveSelection { sourceCommit = ReadCheckoutSha(), tikiPier = true, entirePier = true };
+            Begin(new[] { "mode-tiki-resort" }, true, selection);
         }
 
         static ExhaustiveSelection ReadExhaustiveSelection(bool tikiPier)
@@ -192,6 +199,13 @@ namespace DeadlyJenga.DevTools.Editor
                 SessionState.SetBool(Failed, true);
                 Append("EXHAUSTIVE UNRESOLVED no independently anchored cases available for this scope.");
                 return;
+            }
+            if (exhaustiveSelection.entirePier)
+            {
+                // The archived pier has 20 standing samples and 56 directed crossings.
+                if (stands < 20 || Trials.Count - stands < 56)
+                    throw new InvalidOperationException("The live pier plan lost previously sampled coverage.");
+                exhaustiveSelection.count = Trials.Count;
             }
             if (exhaustiveSelection.offset >= Trials.Count)
                 throw new ArgumentException("Requested exhaustive case offset is outside the pinned plan.");
