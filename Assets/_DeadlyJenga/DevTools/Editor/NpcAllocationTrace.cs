@@ -14,15 +14,17 @@ namespace DeadlyJenga.DevTools.Editor
         readonly string referenceName;
         readonly ProfilerMarker reference;
         readonly string label;
+        readonly bool profileCpu;
 
-        public NpcAllocationTrace(string referenceName, string label)
+        public NpcAllocationTrace(string referenceName, string label, bool profileCpu = false)
         {
             this.referenceName=referenceName;
             this.label=label;
+            this.profileCpu=profileCpu;
             reference=new ProfilerMarker(referenceName);
         }
         bool recording,wasEnabled,wasDriver,wasStacks;
-        int firstFrame,lastFrame;
+        int firstFrame,lastFrame,firstUnityFrame,referenceUnityFrame;
 
         public void Start()
         {
@@ -30,31 +32,68 @@ namespace DeadlyJenga.DevTools.Editor
             wasEnabled=Profiler.enabled;
             wasDriver=ProfilerDriver.enabled;
             wasStacks=Profiler.enableAllocationCallstacks;
+            firstUnityFrame=Time.frameCount;
             firstFrame=ProfilerDriver.lastFrameIndex;
             ProfilerDriver.enabled=true;
             Profiler.enabled=true;
-            Profiler.enableAllocationCallstacks=true;
+            Profiler.enableAllocationCallstacks=!profileCpu;
             recording=true;
         }
 
         public void MarkReference()
         {
             if(!recording)return;
+            referenceUnityFrame=Time.frameCount;
             reference.Begin();
             reference.End();
         }
 
-        public void BeginPeakWindow() => firstFrame=ProfilerDriver.lastFrameIndex+1;
+        int lastPeakScan = -1, peakReference = -1;
 
-        public void WritePeak(string path)
+        public System.Collections.IEnumerator MarkPeakWindow()
+        {
+            // The fixture ticks in the editor. Put the reference inside the actual player loop.
+            yield return null;
+            MarkReference();
+        }
+
+        public bool HasPeakWindow(int frameCount)
+        {
+            int newest = ProfilerDriver.lastFrameIndex;
+            if (peakReference < 0 && newest != lastPeakScan)
+            {
+                int oldest = Mathf.Max(ProfilerDriver.firstFrameIndex, 0, newest - 64);
+                if (newest > lastPeakScan) oldest = Mathf.Max(oldest, lastPeakScan + 1);
+                for (int f = newest; f >= oldest; f--)
+                {
+                    using var raw = ProfilerDriver.GetRawFrameDataView(f, 0);
+                    if (raw == null || !raw.valid) continue;
+                    int marker = raw.GetMarkerId(referenceName);
+                    if (marker < 0) continue;
+                    for (int i = 0; i < raw.sampleCount; i++)
+                    {
+                        if (raw.GetSampleMarkerId(i) != marker) continue;
+                        peakReference = f;
+                        break;
+                    }
+                    if (peakReference >= 0) break;
+                }
+                lastPeakScan = newest;
+            }
+            return peakReference >= 0 && newest >= peakReference + frameCount - 1;
+        }
+
+        public void WritePeak(string path, int frameCount)
         {
             Stop();
+            firstFrame = peakReference;
+            lastFrame = peakReference + frameCount - 1;
             int anchor=-1;
             double peak=-1;
             for(int f=Mathf.Max(firstFrame,ProfilerDriver.firstFrameIndex,0);f<=lastFrame;f++)
             {
                 using var tree=ProfilerDriver.GetHierarchyFrameDataView(f,0,HierarchyFrameDataView.ViewModes.MergeSamplesWithTheSameName,HierarchyFrameDataView.columnGcMemory,false);
-                if(tree==null || !tree.valid)continue;
+                if(tree==null || !tree.valid)throw new InvalidOperationException($"Missing native main-thread frame {f} in {label}.");
                 double bytes=tree.GetItemColumnDataAsDouble(tree.GetRootItemID(),HierarchyFrameDataView.columnGcMemory);
                 if(bytes<=peak)continue;
                 peak=bytes;
@@ -77,7 +116,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             Stop();
             int anchor=-1;
-            for(int f=lastFrame;f>=Mathf.Max(firstFrame,ProfilerDriver.firstFrameIndex,0) && anchor<0;f--)
+            for(int f=lastFrame;f>=Mathf.Max(ProfilerDriver.firstFrameIndex,0) && anchor<0;f--)
             {
                 using var raw=ProfilerDriver.GetRawFrameDataView(f,0);
                 if(raw==null || !raw.valid)continue;
@@ -92,11 +131,13 @@ namespace DeadlyJenga.DevTools.Editor
         void WriteFrames(string path,int anchor,string description)
         {
             using var writer=new StreamWriter(path);
-            writer.WriteLine($"{description} profiler reference={anchor}. Thread paths show inclusive allocated bytes. Nested rows overlap.");
+            writer.WriteLine($"{description} profiler reference={anchor}, start={firstFrame}, savedEnd={lastFrame}, available={ProfilerDriver.firstFrameIndex}..{ProfilerDriver.lastFrameIndex}. Thread paths show inclusive allocated bytes. Nested rows overlap.");
             if(anchor<0)throw new InvalidOperationException($"Profiler did not capture {label} reference.");
             var children=new List<int>();
             var stack=new List<ulong>();
-            for(int f=Mathf.Max(firstFrame,anchor-2,0);f<=Mathf.Min(lastFrame,anchor+3);f++)
+            int begin = profileCpu ? anchor - (referenceUnityFrame - firstUnityFrame) - 1 : anchor - 2;
+            int end = profileCpu ? lastFrame : Mathf.Min(lastFrame,anchor+3);
+            for(int f=Mathf.Max(ProfilerDriver.firstFrameIndex,begin,0);f<=end;f++)
             {
                 for(int thread=0;;thread++)
                 {
@@ -104,14 +145,73 @@ namespace DeadlyJenga.DevTools.Editor
                     if(raw==null || !raw.valid)break;
                     using var tree=ProfilerDriver.GetHierarchyFrameDataView(f,thread,HierarchyFrameDataView.ViewModes.MergeSamplesWithTheSameName,HierarchyFrameDataView.columnGcMemory,false);
                     if(tree==null || !tree.valid)continue;
-                    if(thread!=0 && tree.GetItemColumnDataAsDouble(tree.GetRootItemID(),HierarchyFrameDataView.columnGcMemory)<65536)continue;
+                    bool cpuThread=profileCpu && (thread==0 || raw.threadName=="Render Thread");
+                    if(!cpuThread && thread!=0 && tree.GetItemColumnDataAsDouble(tree.GetRootItemID(),HierarchyFrameDataView.columnGcMemory)<65536)continue;
                     writer.WriteLine($"Profiler frame={f} relative={f-anchor} thread={raw.threadName} wall={tree.frameTimeMs:F3}ms");
                     WriteAllocationNodes(tree,writer,children,stack);
+                    if (!profileCpu && thread == 0 && f == anchor)
+                        WriteAllocationSites(raw, writer, stack);
+                    if(cpuThread)WriteCpuNodes(tree,writer,children);
                 }
             }
         }
 
-        static void WriteAllocationNodes(HierarchyFrameDataView tree,StreamWriter writer,List<int> children,List<ulong> stack)
+        static void WriteAllocationSites(RawFrameDataView raw, StreamWriter writer, List<ulong> stack)
+        {
+            int marker = raw.GetMarkerId("GC.Alloc");
+            var sites = new Dictionary<string, (long bytes, int allocations)>();
+            var locations = new Dictionary<ulong, string>();
+            long total = 0;
+            for (int i = 0; i < raw.sampleCount; i++)
+            {
+                if (raw.GetSampleMarkerId(i) != marker || raw.GetSampleMetadataCount(i) == 0) continue;
+                long bytes = raw.GetSampleMetadataAsLong(i, 0);
+                total += bytes;
+                stack.Clear();
+                raw.GetSampleCallstack(i, stack);
+                string location = "No resolved project method";
+                foreach (var address in stack)
+                {
+                    if (!locations.TryGetValue(address, out var site))
+                    {
+                        var info = raw.ResolveMethodInfo(address);
+                        site = info.methodName?.Contains("DeadlyJenga.") == true
+                            ? $"{info.methodName} {info.sourceFileName}:{info.sourceFileLine}" : null;
+                        locations[address] = site;
+                    }
+                    if (site == null) continue;
+                    location = site;
+                    break;
+                }
+                sites.TryGetValue(location, out var previous);
+                sites[location] = (previous.bytes + bytes, previous.allocations + 1);
+            }
+            var ordered = new List<string>(sites.Keys);
+            ordered.Sort((left, right) => sites[right].bytes.CompareTo(sites[left].bytes));
+            writer.WriteLine($"Raw GC allocation samples grouped by first resolved project method, total={total} bytes:");
+            foreach (var site in ordered)
+                writer.WriteLine($"  allocated={sites[site].bytes} count={sites[site].allocations} {site}");
+        }
+
+        static void WriteCpuNodes(HierarchyFrameDataView tree,StreamWriter writer,List<int> children)
+        {
+            var pending=new Stack<(int id,string parent)>();
+            pending.Push((tree.GetRootItemID(),""));
+            while(pending.Count>0)
+            {
+                var (id,parent)=pending.Pop();
+                double ms=tree.GetItemColumnDataAsDouble(id,HierarchyFrameDataView.columnTotalTime);
+                if(ms<2)continue;
+                double self=tree.GetItemColumnDataAsDouble(id,HierarchyFrameDataView.columnSelfTime);
+                string name=tree.GetItemName(id);
+                string path=parent.Length==0?name:parent+" / "+name;
+                writer.WriteLine($"  CPU inclusive={ms:F3}ms self={self:F3}ms {path}");
+                children.Clear();tree.GetItemChildren(id,children);
+                for(int i=children.Count-1;i>=0;i--)pending.Push((children[i],path));
+            }
+        }
+
+        void WriteAllocationNodes(HierarchyFrameDataView tree,StreamWriter writer,List<int> children,List<ulong> stack)
         {
             var pending=new Stack<(int id,string parent)>();
             pending.Push((tree.GetRootItemID(),""));
@@ -123,7 +223,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(bytes<65536 && parent.Length!=0)continue;
                 string node=parent.Length==0?name:parent+" / "+name;
                 writer.WriteLine($"  {bytes:F0} bytes {node}");
-                if(name=="GC.Alloc")
+                if(name=="GC.Alloc" && !profileCpu)
                 {
                     stack.Clear();tree.GetItemCallstack(id,stack);
                     foreach(ulong address in stack)

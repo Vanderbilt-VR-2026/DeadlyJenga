@@ -113,7 +113,7 @@ namespace DeadlyJenga.DevTools.Editor
                 WaveRun = SessionState.GetBool(WaveKey, false);
                 BearingRun = SessionState.GetBool(BearingKey, false);
                 allocationTrace = SessionState.GetBool(AllocationKey, false)
-                    ? new NpcAllocationTrace("DJ.Scale.AllocationReference", "100-bot active wave") : null;
+                    ? new NpcAllocationTrace("DJ.Scale.AllocationReference." + Guid.NewGuid().ToString("N"), "100-bot active wave") : null;
                 allocationStarted = allocationMarked = -1;
                 AvatarRun = SessionState.GetBool(AvatarKey, false);
                 PursuitRun = SessionState.GetBool(PursuitKey, false);
@@ -458,13 +458,13 @@ namespace DeadlyJenga.DevTools.Editor
             }
             else if (allocationMarked < 0 && frame - allocationStarted >= 4)
             {
-                allocationTrace.BeginPeakWindow();
+                session.StartCoroutine(allocationTrace.MarkPeakWindow());
                 allocationMarked = frame;
             }
             if (allocationMarked >= 0) valid &= activeWave && alive == 100 && population == 100;
-            if (allocationMarked >= 0 && frame - allocationMarked >= 12)
+            if (allocationMarked >= 0 && frame - allocationMarked >= 12 && allocationTrace.HasPeakWindow(12))
             {
-                allocationTrace.WritePeak(NpcFixtureEvidence.Output(Evidence, "NpcWaveAllocationTree.txt"));
+                allocationTrace.WritePeak(NpcFixtureEvidence.Output(Evidence, "NpcWaveAllocationTree.txt"), 12);
                 File.AppendAllText(Report, $"Allocation diagnostic Unity frames {allocationMarked} through {frame}. Verified 100 live bots with active wave={valid}. Capture includes adjacent frames and profiler overhead.\n");
                 Finish();
                 return true;
