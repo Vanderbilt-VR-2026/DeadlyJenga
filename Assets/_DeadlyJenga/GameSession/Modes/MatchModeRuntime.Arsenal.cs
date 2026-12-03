@@ -46,7 +46,7 @@ namespace DeadlyJenga.Modes
         }
         // The ordinary attack validator still checks actor, life, mode, muzzle and cover.
         bool AttackEquipment(string id,EquipmentCommand command)=>AttackEquipment(id,EquipmentFor(id),command);
-        bool AttackArsenal(string id,EquipmentState state,EquipmentCommand command)
+        bool AttackArsenal(string id,IModeActor source,MatchPlayerFrame sourceFrame,EquipmentState state,EquipmentCommand command)
         {
             var spec=EquipmentSpecifications.Get(state.kind);float required=state.kind==EquipmentKind.Chainsaw&&state.shotgun?WheelSpinUp:spec.charge;
             if(required>0)
@@ -108,8 +108,11 @@ namespace DeadlyJenga.Modes
                 else state.spikerRightSpent++;
             }
             int firedCandyVariant=state.rocketCandyVariant;
-            SetShotCooldown(id,state,command,cooldown);
-            if(spec.magazine>0&&(!spec.melee||state.shotgun)){state.rounds--;equipment[id]=state;if(state.rounds==0)BeginMagazineReload(id,state);}
+            bool spendsRound = spec.magazine > 0 && (!spec.melee || state.shotgun);
+            bool rangedHitscan = !projectile && (!spec.melee || state.kind == EquipmentKind.LaserAxe && state.shotgun);
+            bool checkBotContact = rangedHitscan && source.IsBot;
+            int roundsAfterShot = state.rounds - (spendsRound ? 1 : 0);
+            if (!checkBotContact) CommitEquipmentShot(id,state,command,cooldown,spendsRound);
             if(projectile)
             {
                 arsenalProjectiles.Add(new ArsenalProjectile{id=++nextArsenalProjectile,owner=id,kind=state.kind,rocketCandyVariant=firedCandyVariant,spikerCrystal=spikerCrystal,bornAt=Time.time,position=command.position,velocity=direction*(state.kind==EquipmentKind.Chainsaw?22:spec.projectileSpeed),life=state.kind==EquipmentKind.DualUzi?.85f:state.kind==EquipmentKind.GrenadeLauncher?3.5f:5});
@@ -118,19 +121,29 @@ namespace DeadlyJenga.Modes
             float range=state.kind==EquipmentKind.LaserAxe&&state.shotgun?35:spec.range;
             float radius=state.kind==EquipmentKind.LaserAxe&&state.shotgun?.5f:spec.radius;
             float spread=state.kind==EquipmentKind.StockPistol?(state.shotgun?.002f:spec.spread*(1+Mathf.Min(3,heldWeapons.TryGetValue(id,out var recoil)?recoil.burst*.15f:0))):spec.spread;
-            int spreadStep=spec.magazine>0?spec.magazine-state.rounds:0;
+            int spreadStep=spec.magazine>0?spec.magazine-roundsAfterShot:0;
             if(spread>0)direction=(direction+Quaternion.LookRotation(direction)*new Vector3(Mathf.Sin(spreadStep*2.4f),Mathf.Cos(spreadStep*1.7f),0)*spread).normalized;
-            var source=FindActor(id);
             int count=Physics.SphereCastNonAlloc(command.position,radius,direction,plasmaHits,range,(1<<Layers.Block)|(1<<Layers.Surface)|(1<<Layers.Survivor)|1,QueryTriggerInteraction.Collide);
-            if(count==plasmaHits.Length)return true;
+            if(count==plasmaHits.Length)
+            {
+                // The first contact is uncertain. An NPC can try again after a fresh check.
+                return !checkBotContact;
+            }
             IModeActor target=null;float nearest=range;Vector3 endpoint=command.position+direction*range;bool contact=false;Vector3 contactPoint=endpoint;
             if(spec.melee)
             {
                 int touching=Physics.OverlapSphereNonAlloc(command.position,radius,plasmaOverlaps,(1<<Layers.Survivor)|(1<<Layers.Block)|(1<<Layers.Surface)|1,QueryTriggerInteraction.Collide);
-                if(touching==plasmaOverlaps.Length)return true;
+                if(touching==plasmaOverlaps.Length)return !checkBotContact;
                 for(int i=0;i<touching;i++){var collider=plasmaOverlaps[i];var candidate=collider.GetComponentInParent<IModeActor>();if(candidate==source||collider.isTrigger&&candidate==null)continue;target=candidate;nearest=0;endpoint=command.position;contact=true;contactPoint=collider.ClosestPoint(command.position);break;}
             }
             for(int i=0;i<count;i++){var hit=plasmaHits[i];var candidate=hit.collider.GetComponentInParent<IModeActor>();if(candidate==source||hit.collider.isTrigger&&candidate==null||hit.distance>=nearest)continue;nearest=hit.distance;endpoint=command.position+direction*nearest;target=candidate;contact=true;contactPoint=hit.distance>0?hit.point:hit.collider.ClosestPoint(command.position);}
+            if (checkBotContact)
+            {
+                if (target != null &&
+                    ProtectedBotGunContact(sourceFrame,target.ActorId,ModeSimulation.TeamMode(Rules)))
+                    return false;
+                CommitEquipmentShot(id,state,command,cooldown,spendsRound);
+            }
             AnnounceEquipment(id,state,EquipmentAction.Shot,command.position,new[]{endpoint});
             if(target!=null)
             {
