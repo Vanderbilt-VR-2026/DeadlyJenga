@@ -26,6 +26,10 @@ namespace DeadlyJenga.CastleBots
         public string DebugState {get;private set;}
         readonly List<CastleBotLanding> candidates=new List<CastleBotLanding>(96);
         CastleBotLanding goal;
+        Collider outwardVaultCollider;
+        Vector3 outwardVaultOutside, outwardVaultInward, outwardVaultTarget;
+        float outwardVaultLaunchedAt;
+        bool outwardVaultTapped;
         CandyPlayerAvatar avatar;
         CastleBotEmotes poseEmotes;
         bool hasGoal;
@@ -727,7 +731,8 @@ namespace DeadlyJenga.CastleBots
             CastleBotRoute route = CastleBotRoute.Walk;
             if (distance < 7)
             {
-                if (!CastleBotNavigation.TryLink(Motor, feet, top.point, out route, out dropSpeed)) return false;
+                if (!CastleBotNavigation.TryLink(Motor, feet, top.point, out route, out dropSpeed))
+                    return TryDirectOutwardVault(feet, top);
             }
             else if (!CastleBotNavigation.Walkable(Motor, feet, top.point))
             {
@@ -748,6 +753,87 @@ namespace DeadlyJenga.CastleBots
             Intent = "Taking a direct " + route + " route";
             return true;
         }
+        bool TryDirectOutwardVault(Vector3 feet, RaycastHit top)
+        {
+            float rise = top.point.y - feet.y;
+            float jump = Motor.EffectiveJumpHeight;
+            if (!HasDirectedJourney || evadingDisaster || rise <= jump || rise > jump + Motor.vaultMaxRise ||
+                !BotPlanningBudget.TryEdge(PlanningOwner, Population.Bots.Count))
+                return false;
+
+            var landing = CastleBotLanding.FromHit(top, CastleBotRoute.OutwardVault);
+            if (IsCoolingClimb(feet, landing) ||
+                !CastleBotNavigation.OutwardVault(Motor, feet, top, out var outside, out var inward) ||
+                !RouteHazardAcceptable(feet, outside) || !RouteHazardAcceptable(outside, top.point))
+                return false;
+
+            goal = landing;
+            hasGoal = true;
+            goalSince = Time.time;
+            nextSense = 0;
+            outwardVaultCollider = top.collider;
+            outwardVaultOutside = outside;
+            outwardVaultInward = inward;
+            outwardVaultTarget = top.point;
+            outwardVaultLaunchedAt = -1;
+            outwardVaultTapped = false;
+            climbStart = feet;
+            if (diagnostics) LastRouteChange = $"Adopted an outward vault to {top.point:F3}";
+            return true;
+        }
+
+        CastleBotCommand ReadOutwardVault(CastleSurvivor motor, float dt)
+        {
+            Vector3 target = goal.Point;
+            var rules = MatchRuntime.Current?.RulesFor(gameObject);
+            if (!outwardVaultCollider || !outwardVaultCollider.enabled ||
+                (target - outwardVaultTarget).sqrMagnitude > .08f * .08f ||
+                rules != null && (!rules.canJump || !rules.canClimb || !rules.canVault) ||
+                outwardVaultLaunchedAt >= 0 && Time.time - outwardVaultLaunchedAt > 2 ||
+                motor.Grounded && outwardVaultLaunchedAt >= 0 && motor.StandingSurface != outwardVaultCollider)
+            {
+                RejectClimb(target);
+                return default;
+            }
+
+            if (motor.Grounded && motor.StandingSurface == outwardVaultCollider)
+            {
+                Arrived();
+                return default;
+            }
+
+            var command = new CastleBotCommand { look = outwardVaultInward };
+            var outward = Vector3.ProjectOnPlane(outwardVaultOutside - transform.position, Vector3.up);
+            if (outwardVaultLaunchedAt < 0)
+            {
+                if (!motor.Grounded || !GoalSafe()) { RejectClimb(target); return default; }
+                outwardVaultLaunchedAt = Time.time;
+                ++Jumps;
+                command.jump = true;
+                Intent = "Jumping outside an overhanging lip";
+            }
+            if (motor.Climbing)
+            {
+                command.look = -motor.ClimbNormal;
+                command.move = command.look;
+                command.climbHeld = true;
+                Intent = "Climbing the upper lip";
+            }
+            else if (Vector3.Dot(outward, -outwardVaultInward) > .012f)
+                command.move = Vector3.ClampMagnitude(outward / Mathf.Max(.005f, dt * motor.EffectiveWalkSpeed), 1);
+            else
+            {
+                command.climbHeld = true;
+                if (!outwardVaultTapped && target.y - transform.position.y <= motor.vaultMaxRise)
+                {
+                    outwardVaultTapped = true;
+                    command.jump = true;
+                }
+                Intent = "Catching the upper lip";
+            }
+            return command;
+        }
+
         bool TakeWaypoint()
         {
             while(journey.Count>0)
@@ -986,6 +1072,7 @@ namespace DeadlyJenga.CastleBots
                 command.look=Population.Session.Player.transform.position-transform.position;
                 return command;
             }
+            if (goal.route == CastleBotRoute.OutwardVault) return ReadOutwardVault(motor, dt);
             if(goal.route==CastleBotRoute.Climb)
             {
                 command.look=Vector3.ProjectOnPlane(goal.Point-transform.position,Vector3.up).normalized;
