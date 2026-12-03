@@ -500,14 +500,26 @@ namespace DeadlyJenga.DevTools.Editor
         {
             // The integrated replay climbed these two treads after spending nine seconds below them.
             var trapped=new Vector3(-14.513f,2.006f,3.897f);
-            if(request.fireReplayBlock!=93 || (feet-trapped).sqrMagnitude>.36f ||
+            if(request.fireReplayBlock!=93 || feet.y>Services.World.WaterHeight(feet)+3.1f ||
                 fireRaisedProbeCount>=14 || Time.time<nextFireRaisedProbe)return;
-            nextFireRaisedProbe=Time.time+.75f;
-            fireRaisedProbeCount++;
+            nextFireRaisedProbe=Time.time+.35f;
+            int probe=fireRaisedProbeCount++;
 
             var motor=fireActor.Motor;
             var middle=new Vector3(-13.823f,4.001f,4.293f);
             var exit=new Vector3(-14.339f,5.997f,3.740f);
+            bool fixedRoute=(feet-trapped).sqrMagnitude<=.36f;
+            if (!fixedRoute)
+            {
+                // Physics can settle into a neighboring pocket even with identical ignition.
+                var bearing=Quaternion.Euler(0,probe*45,0)*Vector3.forward;
+                float distance=probe<8 ? 1.1f : 2.2f;
+                if (!CastleBotNavigation.Ground(feet+bearing*distance+Vector3.up*3.1f,2.3f,out var rise) ||
+                    (!fireActor.TryGetDiagnosticRefuge(probe%4,out var refuge) &&
+                     !fireActor.TryGetDiagnosticRefuge(0,out refuge)) || !refuge.surface) return;
+                middle=rise.point;
+                exit=refuge.Point;
+            }
             bool middleRoom=CastleBotNavigation.Landing(motor,middle,out var middleHit);
             bool exitRoom=CastleBotNavigation.Landing(motor,exit,out var exitHit);
             CastleBotRoute first=default,second=default;
@@ -518,7 +530,7 @@ namespace DeadlyJenga.DevTools.Editor
             string middleContact=$"{middleHit.collider?.name}/{middleRoom}/{firstLink}/{first}/{firstSafe}";
             string exitContact=$"{exitHit.collider?.name}/{exitRoom}/{secondLink}/{second}/{secondSafe}";
             File.AppendAllText(Report,FormattableString.Invariant(
-                $"FIRE RAISED WITNESS t={Time.time-began:F3} feet={feet:F3} hp={motor.Health:F2} middle={middleContact} exit={exitContact} risk={BotHazardRisk.Cost(feet):F3}->{BotHazardRisk.Cost(middle):F3}->{BotHazardRisk.Cost(exit):F3}\n"));
+                $"FIRE RAISED WITNESS t={Time.time-began:F3} feet={feet:F3} hp={motor.Health:F2} anchor={(fixedRoute?"recorded":"live")} middle={middleContact} exit={exitContact} risk={BotHazardRisk.Cost(feet):F3}->{BotHazardRisk.Cost(middle):F3}->{BotHazardRisk.Cost(exit):F3}\n"));
         }
 
         static void ObserveFire()
