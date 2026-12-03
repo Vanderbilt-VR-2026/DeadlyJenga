@@ -9,8 +9,8 @@ namespace DeadlyJenga.Modes
         readonly List<Vector3> supportGoals=new List<Vector3>();
         List<Vector3> supportCandidates=new List<Vector3>();
         List<Vector3> pendingSupportCandidates=new List<Vector3>();
-        Dictionary<Vector3,Vector3> supportWaveContacts=new();
-        Dictionary<Vector3,Vector3> pendingWaveContacts=new();
+        Dictionary<Vector3,ModeHazardTactics.MovingLanding> supportWaveContacts=new();
+        Dictionary<Vector3,ModeHazardTactics.MovingLanding> pendingWaveContacts=new();
         readonly List<Vector3> searchStages=new List<Vector3>(8);
         float nextSupportGoals;
         int supportCursor=-1,supportSampleFrame=-1,supportRevision,supportBlockCount;
@@ -76,7 +76,7 @@ namespace DeadlyJenga.Modes
                     (1<<Layers.Block)|(1<<Layers.Surface)|1,QueryTriggerInteraction.Ignore))continue;
                 var landing=hit.point+Vector3.up*.05f;
                 pendingSupportCandidates.Add(landing);
-                if(!body.isKinematic)pendingWaveContacts[landing]=BottomCenter(bounds);
+                if(!body.isKinematic)pendingWaveContacts[landing]=new ModeHazardTactics.MovingLanding(body,landing,BottomCenter(bounds));
             }
         }
         static Vector3 BottomCenter(Bounds bounds) => new Vector3(bounds.center.x,bounds.min.y,bounds.center.z);

@@ -7,6 +7,27 @@ namespace DeadlyJenga.Modes
 {
     public static class ModeHazardTactics
     {
+        internal readonly struct MovingLanding
+        {
+            readonly Rigidbody body;
+            readonly Vector3 localLanding;
+            internal readonly Vector3 bottom;
+
+            internal MovingLanding(Rigidbody body,Vector3 landing,Vector3 bottom)
+            {
+                this.body=body;
+                this.bottom=bottom;
+                localLanding=Quaternion.Inverse(body.rotation)*(landing-body.position);
+            }
+
+            internal bool StillUsable(Vector3 landing)
+            {
+                if(!body || !body.gameObject.activeInHierarchy)return false;
+                var current=body.position+body.rotation*localLanding;
+                return (current-landing).sqrMagnitude<=.25f && body.GetPointVelocity(current).sqrMagnitude<=9f;
+            }
+        }
+
         public static float Risk(Vector3 feet,float height,bool sheltered,IList<DisasterFrame> hazards,IList<WaveFrame> waves)
             => Risk(feet,height,sheltered,hazards,waves,null);
         static float Risk(Vector3 feet,float height,bool sheltered,IList<DisasterFrame> hazards,IList<WaveFrame> waves,
@@ -73,7 +94,7 @@ namespace DeadlyJenga.Modes
 
         internal static void Select(Vector3 feet, float height, IList<Vector3> candidates, IList<DisasterFrame> hazards,
             IList<WaveFrame> waves, Func<Vector3, bool> sheltered, List<Vector3> result, List<Vector3> nearest, List<Vector3> descent,
-            IList<IWavePeakProfile> profiles = null, Dictionary<Vector3,Vector3> supportContacts = null, Vector3? currentSupport = null)
+            IList<IWavePeakProfile> profiles = null, Dictionary<Vector3,MovingLanding> supportContacts = null, Vector3? currentSupport = null, bool supportUnstable = false)
         {
             result.Clear();
             nearest.Clear();
@@ -84,6 +105,7 @@ namespace DeadlyJenga.Modes
             float coverHeight=height*.55f;
             bool cover=rain && sheltered(feet+Vector3.up*coverHeight);
             float current=Risk(feet,height,cover,hazards,waves,profiles,currentSupport);
+            if(supportUnstable)current+=3f;
             if(current<.2f)
             {
                 if(rain&&cover)result.Add(feet);
@@ -130,7 +152,11 @@ namespace DeadlyJenga.Modes
             float CandidateRisk(Vector3 point,bool covered)
             {
                 Vector3? contact=null;
-                if(seekWaveExit && supportContacts!=null && supportContacts.TryGetValue(point,out var bottom))contact=bottom;
+                if(seekWaveExit && supportContacts!=null && supportContacts.TryGetValue(point,out var landing))
+                {
+                    if(!landing.StillUsable(point))return float.PositiveInfinity;
+                    contact=landing.bottom;
+                }
                 return Risk(point,height,covered,hazards,waves,profiles,contact);
             }
             float first=float.PositiveInfinity,second=float.PositiveInfinity,third=float.PositiveInfinity;
