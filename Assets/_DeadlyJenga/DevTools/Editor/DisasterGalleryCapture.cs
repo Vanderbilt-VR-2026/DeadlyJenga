@@ -80,6 +80,7 @@ namespace DeadlyJenga.DevTools.Editor
         // the meteor pre-impact -> aftermath sequences, from the same cameras as the diagnosis.
         [MenuItem("Tools/Deadly Jenga/Captures/Fire + Meteor Correction (Play Mode)")]
         public static void RunCorrectionBatch() => Start("Correction");
+        public static void RunPlanetTailGainBatch() => Start("PlanetTailGain");
 
         static void Start(string only)
         {
@@ -198,6 +199,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (only == "Phases") { yield return PhaseShots(session); DemoDisasters.StopAll(session); yield break; }
             if (only == "Correction") { yield return CorrectionShots(session); DemoDisasters.StopAll(session); yield break; }
             if (only == "Diagnose") { yield return DiagnoseShots(session); DemoDisasters.StopAll(session); yield break; }
+            if (only == "PlanetTailGain") { yield return PlanetTailGainShots(session); yield break; }
             if (only == "MeteorImpacts")
             {
                 foreach (var meteorName in new[] { "MeteorShower", "PlanetKillerMeteor" })
