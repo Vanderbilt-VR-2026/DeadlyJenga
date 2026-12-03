@@ -98,7 +98,17 @@ namespace DeadlyJenga.DevTools.Editor
                 if(SessionState.GetBool(Key+"Islands",false)) expected=7;
                 if(SessionState.GetBool(Key+"LessonReview",false)) expected=2;
                 if(SessionState.GetBool(Key+"PhysicalReview",false)) expected=14;
-                if(SessionState.GetBool(Key+"XrTour",false)) { expected=14; TourPreferences(false); }
+                if(SessionState.GetBool(Key+"XrTour",false))
+                {
+                    var stages=new[]{"00-invitation","01-waypoint","02-Jump","03-Vault","04-Climb","05-burnout","05-finished"};
+                    var names=stages.SelectMany(stage=>new[]{"xr-tour-"+stage+".png","xr-detail-"+stage+".png"})
+                        .Prepend("xr-tour-00-arrival.png").ToArray();
+                    expected=names.Length;
+                    var captured=File.ReadLines(Path.Combine(Output,"report.txt")).Where(line=>line.StartsWith("CAPTURE "))
+                        .Select(line=>line.Substring(8).Split(';')[0]).ToArray();
+                    Check(names.All(name=>captured.Contains(name) && File.Exists(Path.Combine(Output,name))),"Every named XR tour view was captured this run");
+                    TourPreferences(false);
+                }
                 if(SessionState.GetBool(Key+"Practice",false)) expected=0;
                 Check(SessionState.GetInt(Key+"Shots",0)==expected, $"Completed all {expected} requested views");
                 int exitCode=failed?2:0;
@@ -344,7 +354,7 @@ namespace DeadlyJenga.DevTools.Editor
             var motor=lobby.Survivor();
             if(motor){motor.InputSuspended=true;foreach(var r in motor.GetComponentsInChildren<Renderer>(true))r.enabled=false;}
             Transform net=null;
-            foreach(Transform child in marina.transform.Find("Visual · Mayhem Marina"))if(child.name.EndsWith("NetCloth"))net=child;
+            foreach(Transform child in marina.transform.Find("Visual ï¿½ Mayhem Marina"))if(child.name.EndsWith("NetCloth"))net=child;
             Check(net&&!net.gameObject.activeSelf,"Old net canopy hidden");
             yield return Wait(2);
             var m=marina.transform;
