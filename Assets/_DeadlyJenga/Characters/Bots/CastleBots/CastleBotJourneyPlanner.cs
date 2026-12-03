@@ -540,8 +540,8 @@ namespace DeadlyJenga.CastleBots
         HashSet<Vector2Int> floorReached;
         Vector3 floorRight, floorForward;
         int floorExpanding, floorStep, floorProbes;
-        bool searchingFloor;
-        float nextFloorSearch;
+        bool searchingFloor, steppingAcrossFloor;
+        float nextFloorSearch, floorStartDistance;
 
         void BeginFloorSearch(bool requested)
         {
@@ -549,8 +549,21 @@ namespace DeadlyJenga.CastleBots
             var surface = bot.Motor.StandingSurface;
             var offset = destination - start;
             searchingFloor = requested && surface && bot.Motor.Grounded && Time.time >= nextFloorSearch &&
-                Mathf.Abs(offset.y) <= .15f && offset.sqrMagnitude >= 4 && offset.sqrMagnitude <= 225;
+                Mathf.Abs(offset.y) <= .15f && offset.sqrMagnitude >= 4;
             if (!searchingFloor) return;
+            steppingAcrossFloor = offset.sqrMagnitude > 225;
+            if (steppingAcrossFloor)
+            {
+                // A distant goal on the same broad support can be approached in local walking segments.
+                // Bounds only admit the search. Each executed step still requires a walkable floor link.
+                var bounds = surface.bounds;
+                if (!bounds.Contains(new Vector3(destination.x, bounds.center.y, destination.z)))
+                {
+                    searchingFloor = false;
+                    return;
+                }
+            }
+            floorStartDistance = offset.magnitude;
             floorRight = Vector3.ProjectOnPlane(surface.transform.right, Vector3.up).normalized;
             if (floorRight.sqrMagnitude < .9f) floorRight = Vector3.right;
             floorForward = Vector3.Cross(floorRight, Vector3.up);
@@ -601,10 +614,16 @@ namespace DeadlyJenga.CastleBots
                 if (floorStep < 0)
                 {
                     floorStep = 0;
-                    if (parent == 0 || (from - destination).sqrMagnitude > 36) continue;
-                    floorProbes++;
-                    if (!FloorLink(from, destination, out var end)) continue;
-                    Result.Add(end);
+                    if (parent == 0) continue;
+                    float remaining = Vector3.Distance(from, destination);
+                    if (remaining <= 6)
+                    {
+                        floorProbes++;
+                        if (!FloorLink(from, destination, out var end)) continue;
+                        Result.Add(end);
+                    }
+                    else if (!steppingAcrossFloor || remaining + 8 > floorStartDistance)
+                        continue;
                     while (parent > 0)
                     {
                         node = floorNodes[parent];
