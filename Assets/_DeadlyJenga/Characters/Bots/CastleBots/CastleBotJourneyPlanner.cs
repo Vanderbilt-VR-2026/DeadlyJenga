@@ -392,6 +392,20 @@ namespace DeadlyJenga.CastleBots
             }
             return false;
         }
+        struct DepartureLaunch
+        {
+            public Vector3 point;
+            public float feetPenalty, landingDistanceSquared, score;
+
+            public DepartureLaunch(Vector3 point, float feetDistanceSquared)
+            {
+                this.point = point;
+                feetPenalty = feetDistanceSquared * .28f;
+                landingDistanceSquared = 0;
+                score = 0;
+            }
+        }
+        static readonly System.Comparison<DepartureLaunch> byLaunchScore = (a,b) => a.score.CompareTo(b.score);
         public static bool DepartureStage(CastleBotBrain bot,Vector3 destination,out Vector3 stage)
             => DepartureStage(bot,destination,out stage,out _,out _);
         public static bool DepartureStage(CastleBotBrain bot,Vector3 destination,out Vector3 stage,out Vector3 approach,out CastleBotRoute traversal)
@@ -431,8 +445,8 @@ namespace DeadlyJenga.CastleBots
                 lower.Add(candidate);
             }
             lower.Sort((a,b)=>a.score.CompareTo(b.score));
-            using var launchLease = ListPool<Vector3>.Get(out var launchPoints);
-            launchPoints.Add(feet);
+            using var launchLease = ListPool<DepartureLaunch>.Get(out var launchPoints);
+            launchPoints.Add(new DepartureLaunch(feet, 0));
             var feetCell=Cell(feet);
             for(int x=-3;x<=3;x++)for(int y=-1;y<=1;y++)for(int z=-3;z<=3;z++)
             {
@@ -440,8 +454,9 @@ namespace DeadlyJenga.CastleBots
                 foreach(int index in nodes)
                 {
                     var p=graph.nodes[index].Point;
-                    if(Mathf.Abs(p.y-feet.y)>.25f||(p-feet).sqrMagnitude>64||(p-feet).sqrMagnitude<.06f)continue;
-                    launchPoints.Add(p);
+                    float feetDistanceSquared=(p-feet).sqrMagnitude;
+                    if(Mathf.Abs(p.y-feet.y)>.25f||feetDistanceSquared>64||feetDistanceSquared<.06f)continue;
+                    launchPoints.Add(new DepartureLaunch(p, feetDistanceSquared));
                 }
             }
             int links=0;
@@ -456,12 +471,20 @@ namespace DeadlyJenga.CastleBots
                 inspected.Add(end);
                 float fall=feet.y-end.y;
                 float range=Mathf.Min(14,bot.Motor.EffectiveWalkSpeed*(Mathf.Sqrt(2*fall/bot.Motor.gravity)+.48f));
-                launchPoints.Sort((a,b)=>LaunchScore(a).CompareTo(LaunchScore(b)));
-                float LaunchScore(Vector3 point)=>Vector3.ProjectOnPlane(point-end,Vector3.up).sqrMagnitude+(point-feet).sqrMagnitude*.28f;
-                int forLanding=0;
-                foreach(var start in launchPoints)
+                for(int i=0;i<launchPoints.Count;i++)
                 {
-                    if(Vector3.ProjectOnPlane(start-end,Vector3.up).sqrMagnitude>range*range)continue;
+                    var launch=launchPoints[i];
+                    launch.landingDistanceSquared=Vector3.ProjectOnPlane(launch.point-end,Vector3.up).sqrMagnitude;
+                    launch.score=launch.landingDistanceSquared+launch.feetPenalty;
+                    launchPoints[i]=launch;
+                }
+                launchPoints.Sort(byLaunchScore);
+                int forLanding=0;
+                float rangeSquared=range*range;
+                foreach(var launch in launchPoints)
+                {
+                    if(launch.landingDistanceSquared>rangeSquared)continue;
+                    var start=launch.point;
                     if(start!=feet&&(!BotTraversalCache.Landing(bot.Motor,start)||
                         !CastleBotNavigation.Walkable(bot.Motor,feet,start)))continue;
                     links++;
