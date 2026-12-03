@@ -85,6 +85,8 @@ namespace DeadlyJenga.DevTools.Editor
         [MenuItem("Tools/Deadly Jenga/Validation/Check Arsenal Expansion")]
         public static void Run()=>Start(false);
 
+        public static void RunFallbackDaggerBatch() => Start(false, fallbackDaggerOnly: true);
+
         public static void RunArsenalGame() => Start(false, arsenalGameOnly:true);
 
         public static void RunFinalPolish() => Start(false, finalPolishOnly:true);
@@ -110,8 +112,9 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunNeedleDrill()=>Start(false, needleOnly:true);
 
-        static void Start(bool barbedBatOnly, bool cosmeticWeaponsOnly=false, bool candyOnly=false, bool sawStaffOnly=false, bool marshmallowOnly=false, bool ironSuitOnly=false, bool stockPistolOnly=false, bool pistolMotionOnly=false, bool boxingGloveOnly=false, bool needleOnly=false, bool motionOnly=false, bool ordnanceOnly=false, bool arsenalGameOnly=false, bool weaponRefinementOnly=false, bool finalPolishOnly=false)
+        static void Start(bool barbedBatOnly, bool cosmeticWeaponsOnly=false, bool candyOnly=false, bool sawStaffOnly=false, bool marshmallowOnly=false, bool ironSuitOnly=false, bool stockPistolOnly=false, bool pistolMotionOnly=false, bool boxingGloveOnly=false, bool needleOnly=false, bool motionOnly=false, bool ordnanceOnly=false, bool arsenalGameOnly=false, bool weaponRefinementOnly=false, bool finalPolishOnly=false, bool fallbackDaggerOnly=false)
         {
+            SessionState.SetBool(Key+"FallbackDaggerOnly", fallbackDaggerOnly);
             SessionState.SetBool(Key+"WeaponRefinementOnly", weaponRefinementOnly);
             SessionState.SetBool(Key+"FinalPolishOnly", finalPolishOnly);
             SessionState.SetBool(Key+"MotionOnly",motionOnly);
@@ -1201,6 +1204,32 @@ namespace DeadlyJenga.DevTools.Editor
             yield return NeedleDrillArt(session, runtime, player, target);
         }
 
+        static IEnumerator CheckFallbackDagger(MatchModeRuntime runtime, CastleSurvivor player, CastleSurvivor target, ModeRules rules)
+        {
+            rules.defaultDagger=true;runtime.Configure(rules);runtime.StartRound();yield return new WaitForSeconds(.3f);
+            player.Place(new Vector3(150,10.02f,150),Quaternion.identity);player.InputSuspended=true;target.Place(new Vector3(150,10.02f,151),Quaternion.identity);target.InputSuspended=true;yield return new WaitForSeconds(.25f);
+            Check(runtime.EquipmentFor(runtime.LocalActorId).kind==EquipmentKind.Dagger&&runtime.EquipmentFor(runtime.LocalActorId).builtIn,"Configured mode supplies an always-ready fallback dagger");
+            var botId = target.GetComponent<IModeActor>().ActorId;
+            var botState = runtime.EquipmentFor(botId);
+            bool usesLeftHand = target.TryGetComponent<IBlasterControls>(out var controls) && controls.LeftHanded;
+            Check(botState.builtIn && botState.kind == EquipmentKind.Dagger && botState.leftHanded == usesLeftHand,
+                "Ordinary survivor bot reads its built-in dagger and default hand");
+            var knifeOrigin=player.ViewPose.position+Vector3.forward*.4f;var knifePose=new Pose(knifeOrigin,Quaternion.LookRotation(target.transform.position+Vector3.up*.55f-knifeOrigin));float knifeHealth=target.Health;
+            Check(runtime.RequestEquipmentAttack(knifePose)&&Mathf.Abs(knifeHealth-target.Health-EquipmentSpecifications.Get(EquipmentKind.Dagger).damage)<.01f,"Fallback dagger inflicts its stronger PvP melee damage");
+            Check(runtime.RequestEquipment(true,true,false)&&runtime.EquipmentFor(runtime.LocalActorId).leftHanded,"Fallback dagger respects dominant-hand selection");runtime.RequestEquipment(true,false,false);
+            Check(runtime.GiveEquipment(EquipmentKind.Speed),"Speed power equips beside fallback dagger");yield return new WaitForSeconds(.15f);
+            Check(runtime.EquipmentFor(runtime.LocalActorId).kind==EquipmentKind.Dagger&&runtime.EquipmentFor(runtime.LocalActorId).activePower==EquipmentKind.Speed&&player.PowerupSpeedMultiplier==2,"Movement power keeps the fallback blade visible and applies its real effect");
+            var power=runtime.RegisterPickup(new PickupSource{Kind=EquipmentKind.Jump,Position=player.transform.position+Vector3.forward*.5f+Vector3.up*.3f});
+            Check(!runtime.RequestPickup(power,false)&&runtime.RequestPickup(power,true),"A carried timed power still requires normal swap confirmation");yield return new WaitForSeconds(.15f);
+            Check(runtime.EquipmentFor(runtime.LocalActorId).activePower==EquipmentKind.Jump&&Mathf.Approximately(player.EffectiveJumpHeight,player.jumpHeight*3),"Jump power coexists with the blade");
+            var timed=JsonUtility.FromJson<MatchFrame>(runtime.CaptureFrameJson());Check(ModeFrameValidation.Frame(timed,Services.World.Blocks.Count),"Combined fallback and timed-power snapshot validates");
+            typeof(MatchModeRuntime).GetMethod("RestoreEquipment",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(runtime,new object[]{timed});
+            Check(runtime.EquipmentFor(runtime.LocalActorId).activePower==EquipmentKind.Jump,"Authority restore keeps the timed power beneath the fallback weapon");yield return new WaitForSeconds(1.2f);
+            Check(runtime.EquipmentFor(runtime.LocalActorId).kind==EquipmentKind.Dagger&&runtime.EquipmentFor(runtime.LocalActorId).activePower==EquipmentKind.None,"Timed-power expiry returns to the ordinary fallback blade");
+            int pickups=runtime.Frame.pickups.Length;Check(runtime.GiveEquipment(EquipmentKind.RocketLauncher),"Pickup weapon replaces fallback dagger");Check(runtime.Frame.pickups.Length==pickups,"Fallback dagger does not generate a ground drop");
+            Check(new[]{GameModeKind.CaptureFlag,GameModeKind.KingOfHill,GameModeKind.BlockControl,GameModeKind.TeamTickets}.All(m=>ModeSimulation.Defaults(m).defaultDagger)&&!ModeSimulation.Defaults(GameModeKind.MurderMystery).defaultDagger,"PvP defaults use daggers while Mystery keeps role weapons");
+        }
+
         static IEnumerator Test()
         {
             var session=Object.FindFirstObjectByType<CastlePlaySession>();float until=Time.realtimeSinceStartup+30;
@@ -1211,6 +1240,11 @@ namespace DeadlyJenga.DevTools.Editor
             player.Place(new Vector3(150,10.02f,150),Quaternion.identity);player.InputSuspended=true;
             var created=session.SurvivorBots.SpawnOne();Check(created,"Target bot spawns");var target=created.GetComponent<CastleSurvivor>();target.GetComponent<CastleBotBrain>().enabled=false;target.InputSuspended=true;
             yield return new WaitForSeconds(.4f);
+            if (SessionState.GetBool(Key+"FallbackDaggerOnly", false))
+            {
+                yield return CheckFallbackDagger(runtime, player, target, rules);
+                yield break;
+            }
             if (SessionState.GetBool(Key+"FinalPolishOnly", false))
             {
                 yield return CheckFinalPolish(session, runtime, player, target);
@@ -1368,23 +1402,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return new WaitForSeconds(.19f);
             Check(stopped<health&&target.Health==stopped,"Continuous beam deals repeated damage and stops on release");
             Check(beam&&!beam.enabled,"Oxblood beam fades promptly on release");
-            rules.defaultDagger=true;runtime.Configure(rules);runtime.StartRound();yield return new WaitForSeconds(.3f);
-            player.Place(new Vector3(150,10.02f,150),Quaternion.identity);player.InputSuspended=true;target.Place(new Vector3(150,10.02f,151),Quaternion.identity);target.InputSuspended=true;yield return new WaitForSeconds(.25f);
-            Check(runtime.EquipmentFor(runtime.LocalActorId).kind==EquipmentKind.Dagger&&runtime.EquipmentFor(runtime.LocalActorId).builtIn,"Configured mode supplies an always-ready fallback dagger");
-            var knifeOrigin=player.ViewPose.position+Vector3.forward*.4f;var knifePose=new Pose(knifeOrigin,Quaternion.LookRotation(target.transform.position+Vector3.up*.55f-knifeOrigin));float knifeHealth=target.Health;
-            Check(runtime.RequestEquipmentAttack(knifePose)&&Mathf.Abs(knifeHealth-target.Health-EquipmentSpecifications.Get(EquipmentKind.Dagger).damage)<.01f,"Fallback dagger inflicts its stronger PvP melee damage");
-            Check(runtime.RequestEquipment(true,true,false)&&runtime.EquipmentFor(runtime.LocalActorId).leftHanded,"Fallback dagger respects dominant-hand selection");runtime.RequestEquipment(true,false,false);
-            Check(runtime.GiveEquipment(EquipmentKind.Speed),"Speed power equips beside fallback dagger");yield return new WaitForSeconds(.15f);
-            Check(runtime.EquipmentFor(runtime.LocalActorId).kind==EquipmentKind.Dagger&&runtime.EquipmentFor(runtime.LocalActorId).activePower==EquipmentKind.Speed&&player.PowerupSpeedMultiplier==2,"Movement power keeps the fallback blade visible and applies its real effect");
-            var power=runtime.RegisterPickup(new PickupSource{Kind=EquipmentKind.Jump,Position=player.transform.position+Vector3.forward*.5f+Vector3.up*.3f});
-            Check(!runtime.RequestPickup(power,false)&&runtime.RequestPickup(power,true),"A carried timed power still requires normal swap confirmation");yield return new WaitForSeconds(.15f);
-            Check(runtime.EquipmentFor(runtime.LocalActorId).activePower==EquipmentKind.Jump&&Mathf.Approximately(player.EffectiveJumpHeight,player.jumpHeight*3),"Jump power coexists with the blade");
-            var timed=JsonUtility.FromJson<MatchFrame>(runtime.CaptureFrameJson());Check(ModeFrameValidation.Frame(timed,Services.World.Blocks.Count),"Combined fallback and timed-power snapshot validates");
-            typeof(MatchModeRuntime).GetMethod("RestoreEquipment",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(runtime,new object[]{timed});
-            Check(runtime.EquipmentFor(runtime.LocalActorId).activePower==EquipmentKind.Jump,"Authority restore keeps the timed power beneath the fallback weapon");yield return new WaitForSeconds(1.2f);
-            Check(runtime.EquipmentFor(runtime.LocalActorId).kind==EquipmentKind.Dagger&&runtime.EquipmentFor(runtime.LocalActorId).activePower==EquipmentKind.None,"Timed-power expiry returns to the ordinary fallback blade");
-            int pickups=runtime.Frame.pickups.Length;Check(runtime.GiveEquipment(EquipmentKind.RocketLauncher),"Pickup weapon replaces fallback dagger");Check(runtime.Frame.pickups.Length==pickups,"Fallback dagger does not generate a ground drop");
-            Check(new[]{GameModeKind.CaptureFlag,GameModeKind.KingOfHill,GameModeKind.BlockControl,GameModeKind.TeamTickets}.All(m=>ModeSimulation.Defaults(m).defaultDagger)&&!ModeSimulation.Defaults(GameModeKind.MurderMystery).defaultDagger,"PvP defaults use daggers while Mystery keeps role weapons");
+            yield return CheckFallbackDagger(runtime, player, target, rules);
             rules.defaultDagger=false;runtime.Configure(rules);runtime.StartRound();yield return new WaitForSeconds(.3f);player.Place(new Vector3(150,10.02f,150),Quaternion.identity);player.InputSuspended=true;
             Check(runtime.GiveEquipment(EquipmentKind.NeedleDrill),"Snapshot fixture equips charged weapon");trigger.RequestEquipmentTrigger(true,muzzle);yield return new WaitForSeconds(.12f);
             var saved=JsonUtility.FromJson<MatchFrame>(runtime.CaptureFrameJson());Check(saved.equipment.Any(e=>e.kind==EquipmentKind.NeedleDrill&&e.triggerHeld&&e.charge>0&&e.charge<1),"Charge progress is replicated as finite bounded data");trigger.RequestEquipmentTrigger(false,muzzle);
