@@ -762,6 +762,8 @@ namespace DeadlyJenga.CastlePrototype
 
         bool InLobbyVisit => session is ILobbyControls && (session as ILobbyMatchVisitControls)?.VisitingLobby == true;
 
+        internal void OpenControls() => OpenPlayerTabletPage(TabletPage.Controls);
+
         internal void ResetLobbyContext()
         {
             OpenPlayerTabletPage(DeveloperTabAvailable && tabletPage == TabletPage.Developer

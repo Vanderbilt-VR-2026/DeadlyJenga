@@ -774,18 +774,14 @@ namespace DeadlyJenga.DevTools.Editor
         static IEnumerator CheckLobbyTablet(IslandLobby lobby)
         {
             bool wasOpen = lobby.MenuOpen;
-            var experience = lobby.Experience;
             try
             {
-                lobby.SetExperience(GameExperience.Demo);
-                lobby.SetMenu(true);
+                var driver = lobby.GetComponent<SessionPresentation>();
+                const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                typeof(SessionPresentation).GetMethod("OpenLobbyControls", flags).Invoke(driver, null);
                 yield return Wait(.5f);
                 var tablet = Object.FindFirstObjectByType<CastleWorldMenu>();
-                Check(tablet && tablet.isActiveAndEnabled, "Desktop demo opens the actual lobby tablet");
-                const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-                var open = typeof(CastleWorldMenu).GetMethod("OpenPlayerTabletPage", flags);
-                open.Invoke(tablet, new[] { Enum.Parse(open.GetParameters()[0].ParameterType, "Controls") });
-                yield return Wait(.2f);
+                Check(tablet && tablet.isActiveAndEnabled, "How to Play opens the actual lobby tablet");
                 var pictures = tablet.GetComponentsInChildren<RawImage>();
                 foreach (var name in new[] { "Keyboard", "Mouse" })
                     Check(pictures.Any(pic => pic.texture && pic.texture.name == name), name + " shown on desktop Controls page");
@@ -805,7 +801,6 @@ namespace DeadlyJenga.DevTools.Editor
             finally
             {
                 lobby.SetMenu(wasOpen);
-                lobby.SetExperience(experience);
             }
         }
 
