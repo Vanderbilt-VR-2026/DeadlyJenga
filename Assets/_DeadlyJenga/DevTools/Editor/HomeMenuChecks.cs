@@ -370,12 +370,12 @@ namespace DeadlyJenga.DevTools.Editor
         static void WriteLanternPerchProfile(string map)
         {
             using var report = new StreamWriter(ProjectPath.Report("LanternPerchCost.csv"));
-            report.WriteLine("map,opening,sim,bodies,ringRays,lowRays,raisedRays,rayCount,clearanceQueries,selectedY,milliseconds");
+            report.WriteLine("map,opening,sim,bodies,ringRays,lowRays,raisedRays,validationRays,rayCount,clearanceQueries,selectedY,milliseconds,maxSliceMilliseconds,slices,maxSliceQueries");
             foreach (var entry in LanternPerchSamples)
             {
-                int rays = entry.ringRays + entry.lowRays + entry.raisedRays;
+                int rays = entry.ringRays + entry.lowRays + entry.raisedRays + entry.validationRays;
                 report.WriteLine(FormattableString.Invariant(
-                    $"{map},{entry.opening},{entry.elapsed:F3},{entry.bodies},{entry.ringRays},{entry.lowRays},{entry.raisedRays},{rays},{entry.clearanceQueries},{entry.height:F3},{entry.milliseconds:F5}"));
+                    $"{map},{entry.opening},{entry.elapsed:F3},{entry.bodies},{entry.ringRays},{entry.lowRays},{entry.raisedRays},{entry.validationRays},{rays},{entry.clearanceQueries},{entry.height:F3},{entry.milliseconds:F5},{entry.maxSliceMilliseconds:F5},{entry.slices},{entry.maxSliceQueries}"));
             }
         }
 
@@ -548,13 +548,15 @@ namespace DeadlyJenga.DevTools.Editor
         {
             using var log = new StreamWriter(ProjectPath.Report("LanternElevatedApproach.csv"));
             using var links = new StreamWriter(ProjectPath.Report("LanternElevatedLinks.csv"));
+            using var relays = new StreamWriter(ProjectPath.Report("LanternElevatedRelays.csv"));
+            relays.WriteLine("sim,actor,launchX,launchY,launchZ,landingX,landingY,landingZ,approach,link,route,hit");
             log.WriteLine("sim,actor,deaths,phase,assigned,feetX,feetY,feetZ,grounded,perchX,perchY,perchZ,distance,continuousAdvance,groundedRise,movement,stationary,score");
             links.WriteLine("sim,actor,index,x,y,z,floor,water,support,normalY,island,hasRoom,safeLanding,link,route");
             var approaches = new Dictionary<string, RaisedApproach>(StringComparer.Ordinal);
             var observation = new RoundObservation(match.Modes.Frame, 45);
             Vector3 perch = default;
             float nextSample = 0, nextLinks = 0, deepestAdvance = 0, largestRise = 0;
-            int perched = 0, reached = 0;
+            int perched = 0, reached = 0, lastRelayProbe = 0;
             while (match && match.Modes.Frame is { phase: RoundPhase.Playing } frame &&
                 frame.elapsed < 125 && observation.Advancing(frame.elapsed))
             {
@@ -637,12 +639,48 @@ namespace DeadlyJenga.DevTools.Editor
                     nextLinks = frame.elapsed + 2;
                     WriteLanternLinks(links, frame.elapsed, closestBot.Motor, closestBot.Motor.FootPosition,
                         perch - Vector3.up * .75f, world);
+                    if (perched != lastRelayProbe && closestBot.Motor.Grounded && nearest < 16)
+                    {
+                        lastRelayProbe = perched;
+                        ProbeLanternClimbRelays(relays, frame.elapsed, closestBot.Motor, perch);
+                    }
                 }
                 yield return null;
             }
             Require(perched > 0, "The ordinary round selected an elevated perch");
             Require(reached > 0, FormattableString.Invariant(
                 $"Ordinary NPC reached the raised lantern under its own motor. Best continuous advance {deepestAdvance:F3}m, maximum grounded rise {largestRise:F3}m."));
+        }
+
+        static void ProbeLanternClimbRelays(StreamWriter report, float elapsed, CastleSurvivor motor, Vector3 perch)
+        {
+            var feet = motor.FootPosition;
+            var forward = Vector3.ProjectOnPlane(perch - feet, Vector3.up).normalized;
+            var side = Vector3.Cross(Vector3.up, forward);
+            var hits = new RaycastHit[8];
+            for (int launch = 0; launch < 12; launch++)
+            {
+                var probe = feet + forward * (launch % 3) * .55f + side * (launch / 3 - 1.5f) * 1.1f;
+                if (!CastleBotNavigation.Ground(probe + Vector3.up * .6f, 1.1f, out var start) ||
+                    !CastleBotNavigation.Landing(motor, start.point, out _) ||
+                    !CastleBotNavigation.Walkable(motor, feet, start.point)) continue;
+                for (int leg = 0; leg < 10; leg++)
+                {
+                    float angle = ((leg % 5) - 2) * 45;
+                    var heading = Quaternion.Euler(0, angle, 0) * forward;
+                    var above = start.point + heading * (leg < 5 ? .9f : 1.8f) + Vector3.up * 6.2f;
+                    int count = Physics.RaycastNonAlloc(above, Vector3.down, hits, 4.1f,
+                        CastleBotNavigation.QueryMask, QueryTriggerInteraction.Ignore);
+                    for (int i = 0; i < count; i++)
+                    {
+                        var hit = hits[i];
+                        if (!CastleBotNavigation.Landing(motor, hit.point, out _)) continue;
+                        bool linked = CastleBotNavigation.TryLink(motor, start.point, hit.point, out var route, out _);
+                        report.WriteLine(FormattableString.Invariant(
+                            $"{elapsed:F3},{motor.ActorId},{start.point.x:F3},{start.point.y:F3},{start.point.z:F3},{hit.point.x:F3},{hit.point.y:F3},{hit.point.z:F3},Walk,{linked},{route},{Csv(hit.collider.name)}"));
+                    }
+                }
+            }
         }
 
         static IEnumerator ObserveLanternScore(CastlePlaySession match)
