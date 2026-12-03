@@ -41,37 +41,58 @@ namespace DeadlyJenga.CandyArt.Marina
                 float a=i*2.21f;Rock(new Vector3(-10+Mathf.Cos(a)*5.35f,-.05f,-8+Mathf.Sin(a)*5.35f),new Vector3(1.7f,.9f,1.3f),i);
             }
         }
+        // Paired survey points run from the outer training deck around the rear of the
+        // pavilion, then return along the boutique. Each row is (inland x,z; reef x,z).
+        static readonly Vector4[] Coast = {
+            new(-20,-2, -20.8f,-2.6f), new(-18.8f,1, -25.4f,-1),
+            new(-19,5, -25.9f,4.4f), new(-19,9, -29.3f,8.9f),
+            new(-18,13, -27.7f,13.8f), new(-15,13, -26.2f,21.3f),
+            new(-12,13, -21.6f,24.5f), new(-9.5f,12, -16.8f,20.9f),
+            new(-6,10.5f, -12,19.8f), new(-3,10.5f, -8.5f,24.8f),
+            new(0,10.5f, -4.4f,26), new(4,10.5f, 1,21.4f),
+            new(7.8f,10, 7.2f,18.9f), new(11,11, 11.9f,18.4f),
+            new(15.5f,9, 18.8f,17.9f), new(15.7f,6.7f, 20.2f,12.6f),
+            new(15.7f,4, 19.3f,6.4f), new(15.7f,1, 19.8f,1.6f),
+            new(15,-1.6f, 18.3f,-3.8f), new(12,-1.6f, 15,-6.3f),
+            new(8,-1.9f, 10,-7), new(6.4f,-3.6f, 6.6f,-4.2f)
+        };
+
+        static Vector3 BeachPoint(float station, float across)
+        {
+            int last = Coast.Length - 1;
+            int i = Mathf.Min(Mathf.FloorToInt(station), last - 1);
+            float t = station - i;
+            var a = Coast[Mathf.Max(i-1,0)]; var b = Coast[i];
+            var c = Coast[i+1]; var d = Coast[Mathf.Min(i+2,last)];
+            var row = .5f * (2*b + (-a+c)*t + (2*a-5*b+4*c-d)*t*t + (-a+3*b-3*c+d)*t*t*t);
+            float x = Mathf.Lerp(row.x,row.z,across);
+            float z = Mathf.Lerp(row.y,row.w,across);
+            float dune = Mathf.SmoothStep(0,1,Mathf.InverseLerp(3.6f,5.2f,station)) *
+                (1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(10.5f,12,station)));
+            float ramp = Mathf.Clamp01(Mathf.Abs(x+12)/3);
+            float crest = Mathf.Sin(across*Mathf.PI) * dune * ramp * (.8f+.32f*Mathf.Sin(station*1.9f));
+            float shopBank = Mathf.SmoothStep(0,1,Mathf.InverseLerp(11.5f,14,station)) *
+                (1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(18,20,station)));
+            float height = .38f + crest + shopBank * 1.04f * (1-Mathf.SmoothStep(0,1,across/.7f));
+            height -= 1.32f * Mathf.SmoothStep(0,1,Mathf.InverseLerp(.62f,1,across));
+            return new Vector3(x,height,z);
+        }
+
         void MarshAndBeach()
         {
-            var center = new Vector3(0, .02f, 4);
-            // The whole east side and the back are open beach, low by the water. The plaza, main deck and
-            // the west deck step down onto it.
-            mesh.ArcSlab(center, new Vector2(6, 6), new Vector2(27.6f, 24.6f), .36f, EastCut, 140, F.Sand, true, 56);
+            const int steps = 6, bands = 10;
+            int intervals = (Coast.Length-1)*steps;
+            var points = new Vector3[intervals+1,bands+1];
+            for (int step = 0; step <= intervals; step++)
+                for (int band = 0; band <= bands; band++)
+                    points[step,band] = BeachPoint(step/(float)steps,band/(float)bands);
+            mesh.BeachSurface(points);
             Ramp(new Vector3(7.0f, PlazaTop, -4.4f), new Vector3(10.6f, .40f, -4.4f), 3f, false);
-            mesh.ArcSlab(center, new Vector2(20, 17), new Vector2(27.2f, 24.0f), .34f, -105, -62, F.Sand, true, 28);
             Ramp(new Vector3(-23.0f,1.25f,8.78f),new Vector3(-24.1f,1.25f,8.93f),2.7f,false);
             Ramp(new Vector3(-24.1f,1.25f,8.93f),new Vector3(-25.8f,.36f,9.25f),2.7f,false);
             Ramp(new Vector3(-12f,1.285f,14f),new Vector3(-12f,.40f,17.3f),2.7f,false);
-            for (int i = 0; i < 22; i++)
-            {
-                float angle = Mathf.Lerp(-32, 30, i / 21f) * Mathf.Deg2Rad;
-                var p = new Vector3(Mathf.Sin(angle) * 26, .39f, 4 + Mathf.Cos(angle) * 24.35f);
-                if (Mathf.Abs(p.x - 1.1f) < 1.6f) continue;
-                for (int stalk = 0; stalk < 5; stalk++)
-                {
-                    float turn = i * 2.4f + stalk * 1.26f;
-                    var lean = new Vector3(Mathf.Cos(turn), 0, Mathf.Sin(turn));
-                    var foot = p + lean * .17f;
-                    mesh.Beam(foot, foot + Vector3.up * (.38f + stalk * .10f) + lean * .21f, .024f, stalk % 2 == 0 ? F.Leaf : F.LeafLight);
-                }
-            }
-            for (int i = 0; i < 8; i++)
-            {
-                float x = 25.5f * (i < 4 ? -1 : 1);
-                float z = -1.4f + i % 4 * 2.8f;
-                Rock(new Vector3(x, .31f, z), new Vector3(.72f, .33f, .57f), i);
-            }
         }
+
         void JetSkiDock()
         {
             mesh.Box(new Vector3(-20.8f, 1.12f, -25.0f), new Vector3(6.8f, .24f, 2.8f), F.Wood, .045f, true);

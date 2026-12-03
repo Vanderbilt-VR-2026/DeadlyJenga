@@ -8,20 +8,24 @@ namespace DeadlyJenga.CandyArt.Marina
     {
         void Planting()
         {
-            for(int i=0;i<28;i++)
+            // Rock shelves and sea grape break up the two ends of the north cove.
+            foreach (float head in new[] { 1.5f, 5.4f, 9.8f, 14.4f, 18.7f })
+                for (int i=0; i<4; i++)
+                {
+                    var p = BeachPoint(head+i*.22f,.72f+.06f*(i%3));
+                    Rock(p-Vector3.up*.22f,new Vector3(.72f+i*.15f,.52f+i*.13f,.95f),i+(int)(head*11),true);
+                }
+            Palm(new Vector3(-18.8f,1.285f,11.6f),6.8f,.65f,0);
+            Palm(new Vector3(-22,1.3f,-1.5f),4.6f,-.4f,7);
+            float[] groves = { 2, 4.8f, 5.5f, 6.1f, 8.8f, 9.5f, 10.3f, 12.3f, 15.1f, 18.9f };
+            for (int i=0; i<groves.Length; i++)
             {
-                float a=Mathf.Lerp(-106,117,i/27f)*Mathf.Deg2Rad;
-                var shore=new Vector3(Mathf.Sin(a)*24.0f,-.15f,4+Mathf.Cos(a)*21);
-                if(Mathf.Abs(shore.z-9.0f)<2.7f && Mathf.Abs(shore.x)>21)continue;
-                if(Mathf.Abs(shore.x-1.1f)<3.2f && shore.z>23)continue;
-                Rock(shore,new Vector3(1.4f+i%3*.38f,1.1f+i%2*.32f,1.6f),i+50,true);
+                float station=groves[i];
+                var p=BeachPoint(station,.41f+.09f*(i%3));
+                Palm(p,4.3f+(i*7%5)*.52f,i%2==0?.85f:-.65f,i+10);
+                for (int j=0;j<4;j++)
+                    Shrub(BeachPoint(station+(j-1.5f)*.18f,.31f+.09f*(j%3)),.72f+j*.14f,i*7+j);
             }
-            Palm(new Vector3(-18.8f,1.285f,11.6f),6.8f,.65f,0);Palm(new Vector3(-13.5f,.38f,19.5f),5.2f,-.4f,1);
-            Palm(new Vector3(-17.5f,.38f,20.5f),6.1f,.45f,2);Palm(new Vector3(-9.5f,.38f,22.5f),4.7f,.5f,3);
-            Palm(new Vector3(-2.5f,.38f,21.5f),5.8f,-.5f,4);Palm(new Vector3(23.8f,.38f,12.6f),5.9f,-.5f,5);
-            Palm(new Vector3(21.0f,.38f,-3.4f),5.3f,.6f,6);Palm(new Vector3(-22,1.3f,-1.5f),4.6f,-.4f,7);
-            Palm(new Vector3(23.4f,.38f,14.8f),5.7f,.45f,8);
-            Palm(new Vector3(12.6f,.38f,-4.8f),5.1f,.55f,9);Palm(new Vector3(21.2f,.38f,19.8f),6.2f,-.35f,10);
             Vector3[] pots={new(-16.5f,1.285f,2.72f),new(-16.9f,1.285f,12.1f),new(6.9f,CinemaFloor,11.05f)};
             for(int i=0;i<pots.Length;i++)Pot(pots[i],.45f+(i%3)*.07f,.72f+(i%2)*.12f,i+20);
             for(int i=0;i<18;i++)

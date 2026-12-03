@@ -28,8 +28,11 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunShop() => StartCapture(true);
         public static void RunTrainingCourse() => StartCapture(false,true);
 
-        static void StartCapture(bool shopOnly,bool courseOnly=false)
+        public static void RunShore() => StartCapture(false,shore:true);
+
+        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false)
         {
+            SessionState.SetBool(Key+"Shore",shore);
             Directory.CreateDirectory(Output);
             SessionState.SetBool(Key+"ShopOnly",shopOnly);
             SessionState.SetBool(Key+"CourseOnly",courseOnly);
@@ -60,6 +63,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(prior<0)PlayerPrefs.DeleteKey(IslandLobby.LegacyLobbyPreference);else PlayerPrefs.SetInt(IslandLobby.LegacyLobbyPreference,prior);
                 int expected=SessionState.GetBool(Key+"ShopOnly",false)?3:10;
                 if(SessionState.GetBool(Key+"CourseOnly",false)) expected=2;
+                if(SessionState.GetBool(Key+"Shore",false)) expected=5;
                 Check(SessionState.GetInt(Key+"Shots",0)==expected, $"Completed all {expected} requested views");
                 int exitCode=failed?2:0;
                 Log("COMPLETE "+(failed?"FAIL":"PASS"));
@@ -103,6 +107,27 @@ namespace DeadlyJenga.DevTools.Editor
             Check(marina&&marina.BlenderArt,"Blender art root present");
             if(!marina||!marina.BlenderArt)yield break;
             lobby.SetMenu(false);
+            if (SessionState.GetBool(Key+"Shore",false))
+            {
+                var pose = marina.transform;
+                Physics.SyncTransforms();
+                var floor = lobby.transform.Find("Island floor (sand shape)").GetComponent<MeshCollider>();
+                bool Ground(float x,float z,float min,float max) =>
+                    floor.Raycast(new Ray(pose.TransformPoint(new Vector3(x,max+.1f,z)),-pose.up),out var hit,max-min+.11f) &&
+                    pose.InverseTransformPoint(hit.point).y >= min;
+                Check(Ground(-25.8f,9.25f,.2f,.6f) && Ground(-12,17.3f,.2f,.6f) && Ground(10.6f,-4.4f,.2f,.6f),
+                    "Three beach ramp landings meet walkable ground");
+                Check(Ground(17.5f,5,.05f,1.6f) && Ground(13,16.1f,.05f,1.6f),"Beach meets the outside and rear of the shop");
+                Check(!Ground(2,-8,-.1f,1.5f),"Water inlet remains open");
+                void View(string name,Vector3 eye,Vector3 aim,float fov) =>
+                    Capture(pose.TransformPoint(eye),pose.TransformPoint(aim),fov,name+".png",1680,1050);
+                View("Island-reverse",new Vector3(51,51,60),new Vector3(0,2,0),48);
+                View("Island-front",new Vector3(-52,45,-59),new Vector3(0,2,0),48);
+                View("Canopy-approach",new Vector3(-2,3.4f,-15),new Vector3(1,5,5),55);
+                View("Rear-cove",new Vector3(-31,8,32),new Vector3(-9,2,16),57);
+                View("Shop-beach",new Vector3(27,5,21),new Vector3(13,2,8),58);
+                yield break;
+            }
             if (SessionState.GetBool(Key+"CourseOnly",false))
             {
                 var pose = marina.transform;

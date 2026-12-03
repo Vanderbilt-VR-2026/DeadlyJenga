@@ -134,6 +134,35 @@ namespace DeadlyJenga.CandyArt.Marina
                 for(int i=firstIndex;i<b.indices.Count;i++)collision.indices.Add(offset+b.indices[i]-start);
             }
         }
+        public void BeachSurface(Vector3[,] points)
+        {
+            int rows = points.GetLength(0), bands = points.GetLength(1);
+            var sand = Get(MarinaFinish.Sand);
+            int firstSand = sand.vertices.Count, firstFloor = collision.vertices.Count;
+            for (int r = 0; r < rows; r++)
+                for (int b = 0; b < bands; b++)
+                {
+                    var p = points[r,b];
+                    var tangent = points[Mathf.Min(r+1,rows-1),b] - points[Mathf.Max(r-1,0),b];
+                    var slope = points[r,Mathf.Min(b+1,bands-1)] - points[r,Mathf.Max(b-1,0)];
+                    var normal = Vector3.Cross(tangent,slope).normalized;
+                    if (normal.y < 0) normal = -normal;
+                    sand.Vertex(p,normal,new Vector2(p.x,p.z)*.25f);
+                    collision.Vertex(p,normal,Vector2.zero);
+                }
+            void Stitch(Batch batch,int first)
+            {
+                for (int r = 0; r < rows-1; r++)
+                    for (int b = 0; b < bands-1; b++)
+                    {
+                        int i = first + r*bands + b;
+                        batch.Triangle(i,i+bands,i+1,Vector3.up);
+                        batch.Triangle(i+bands,i+bands+1,i+1,Vector3.up);
+                    }
+            }
+            Stitch(sand,firstSand);
+            Stitch(collision,firstFloor);
+        }
         public void ArcSlab(Vector3 center,Vector2 inner,Vector2 outer,float height,float from,float to,MarinaFinish finish,bool solid=true,int segments=48)
         {
             var b=Get(finish);
