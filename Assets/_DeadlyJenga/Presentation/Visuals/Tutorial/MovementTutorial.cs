@@ -9,9 +9,9 @@ namespace DeadlyJenga.CastlePrototype
     public sealed partial class MovementTutorial : MonoBehaviour
     {
         const string SeenKey = "DeadlyJenga.MovementTutorialSeen.";
-        enum Motion { Walk, Jump, Vault, Climb }
-        static readonly string[] Titles = { "Move & look", "Jump", "Vault", "Climb" };
-        static readonly string[] Hints = { "Walk to the course pin", "Land on the red crate", "Vault onto the green crate", "Climb onto the purple crate" };
+        enum Motion { Walk, Jump, Vault, Climb, Settings }
+        static readonly string[] Titles = { "Move & look", "Jump", "Vault", "Climb", "Movement Settings" };
+        static readonly string[] Hints = { "Walk to the course pin", "Land on the red crate", "Vault onto the green crate", "Climb onto the purple crate", "Open your tablet" };
         static MovementTutorial instance;
         readonly Transform[] crates = new Transform[3];
         readonly InputAction vrNext = new InputAction("Tour navigation", InputActionType.Button, "<XRController>/triggerPressed");
@@ -20,6 +20,13 @@ namespace DeadlyJenga.CastlePrototype
         RectTransform controls, skipTrack, skipFill, lookDot;
         Text invitationTitle, skipLabel;
         float readyAt, shownAt, confirmed, skipHeld;
+        float walkingSeconds;
+        bool looked, sprinted, atEntrance, sprintCue, haveSample;
+        Vector3 lastFeet, firstLook;
+        SessionPresentation tablet;
+        RawImage invitationLoop;
+        Image actionChipImage, skipChipImage;
+        float actionPulse;
         Canvas canvas;
         RectTransform panel, stage;
         Text titleText, bodyText, footerText;
@@ -34,6 +41,7 @@ namespace DeadlyJenga.CastlePrototype
         Sprite badgeSprite;
         Camera layoutCamera;
         bool layoutVR;
+        internal static bool GuidingTablet(ISessionInfo session) => instance && instance.Session==session && instance.index==(int)Motion.Settings;
         ISessionInfo Session => Services.Session;
         ISurvivorSettings Settings => Session?.Player as ISurvivorSettings;
         bool Standing => Settings != null && Settings.StandingPlay;
@@ -80,12 +88,13 @@ namespace DeadlyJenga.CastlePrototype
             var session = Session;
             if (!(session?.Player is IMovementState motor) || !motor.IsLocal || !session.ActiveCamera) { Stop(false); return; }
             if (session.IsVR != vr) { vr = session.IsVR; ResetNavigation(); previousInputs = -1; }
-            bool hidden = session.MenuOpen || session.PlayingHand || motor.InputPaused;
+            bool settingsStep=index==(int)Motion.Settings;
+            bool hidden = session.PlayingHand || (!settingsStep && (session.MenuOpen || motor.InputPaused));
             if (hidden)
             {
                 if (canvas) canvas.enabled = false;
                 if (pin) pin.gameObject.SetActive(false);
-                ResetNavigation(); return;
+                ResetNavigation(); haveSample=false; return;
             }
             if (index < 0)
             {
@@ -111,19 +120,26 @@ namespace DeadlyJenga.CastlePrototype
             }
             canvas.enabled = true;
             if (ReadInputs()) { ResetNavigation(); RefreshPanel(); }
-            if (!Navigate(Keyboard.current) || inviting) return;
-            pin.gameObject.SetActive(confirmed == 0);
+            if (!Navigate(Keyboard.current)) return;
+            if(inviting)
+            {
+                int frame=(int)((Time.unscaledTime-shownAt)*24)%256;
+                invitationLoop.uvRect=new Rect((frame%16)/16f,(15-frame/16)/16f,1/16f,1/16f);
+                return;
+            }
+            pin.gameObject.SetActive(confirmed == 0 && !settingsStep);
             if (pin.gameObject.activeSelf)
             {
                 var target=index==0 ? course.position : crates[index-1].TransformPoint(Vector3.up*.5f);
                 pin.position=target+Vector3.up*((index==0?.95f:.12f)+.04f*Mathf.Sin(Time.time*3));
-                if (index==0)
-                {
-                    var bearing=layoutCamera.transform.InverseTransformPoint(course.position);
-                    bodyText.text=bearing.z<0?"Turn toward the course pin":Hints[0];
-                }
             }
-            AnimateInput((Motion)index, Time.unscaledTime - shownAt);
+            if(settingsStep)
+            {
+                if (!tablet) tablet=GetComponent<SessionPresentation>();
+                if(confirmed==0) bodyText.text=session.MenuOpen?"Select Movement Settings":"Open your tablet";
+                if(confirmed==0) titleText.text=session.MenuOpen?"Movement Settings":vr?(left?"Press Y":right?"Grip + B":"Thumb + middle"):gamepad?"Press Menu":"Press Esc";
+            }
+            else AnimateInput((Motion)index, Time.unscaledTime - shownAt);
             if (confirmed == 0 && Reached(motor))
             {
                 confirmed = Time.unscaledTime;
@@ -132,14 +148,14 @@ namespace DeadlyJenga.CastlePrototype
                 stage.gameObject.SetActive(false);
                 controls.gameObject.SetActive(false);
                 titleText.gameObject.SetActive(false);
-                if (index == 3) bodyText.text = "Course complete!";
+                if (settingsStep) bodyText.text = "Adjust your movement settings here";
             }
             if (confirmed == 0) return;
             float age = Time.unscaledTime - confirmed;
             checkShort.localScale=new Vector3(1,Mathf.SmoothStep(0,1,age/.13f),1);
             checkLong.localScale=new Vector3(1,Mathf.SmoothStep(0,1,(age-.09f)/.18f),1);
             check.localScale=Vector3.one*(2.15f+.25f*Mathf.Sin(Mathf.Clamp01(age/.38f)*Mathf.PI));
-            if (index == 3)
+            if (settingsStep)
             {
                 for (int i=0;i<confetti.Length;i++)
                 {
@@ -149,19 +165,37 @@ namespace DeadlyJenga.CastlePrototype
                     bit.anchoredPosition=new Vector2(Mathf.Cos(angle)*86*age, 22+Mathf.Sin(angle)*54*age+95*age-125*age*age);
                     bit.localRotation=Quaternion.Euler(0,0,i*29+age*150);
                 }
-                if (age >= 1) Stop(true);
+                if (age >= 2) Stop(true);
             }
             else if (age >= .72f) Show(index+1);
         }
         bool Reached(IMovementState motor)
         {
+            if (index==(int)Motion.Settings) return Session.MenuOpen && tablet && tablet.MovementSettingsVisible;
             var player = Session.Player;
             var capsule = player.gameObject.GetComponent<CharacterController>();
             var feet = capsule ? capsule.bounds.center - Vector3.up * capsule.bounds.extents.y : player.transform.position;
             if (index == 0)
             {
-                var offset = feet - course.position;
-                return motor.Grounded && Mathf.Abs(offset.y)<.65f && new Vector2(offset.x,offset.z).sqrMagnitude<1.35f*1.35f;
+                var offset=feet-course.position;
+                atEntrance |= motor.Grounded && Mathf.Abs(offset.y)<.65f && new Vector2(offset.x,offset.z).sqrMagnitude<1.35f*1.35f;
+                var facing=Session.ActiveCamera.transform.forward;
+                if (!haveSample) { firstLook=facing; lastFeet=feet; haveSample=true; }
+                float dt=Time.deltaTime;
+                float distance=Vector3.ProjectOnPlane(feet-lastFeet,Vector3.up).magnitude;
+                if (dt>0 && motor.Grounded && distance>.08f*dt && distance<12f*dt+.015f)
+                    walkingSeconds+=Mathf.Min(dt,.12f);
+                lastFeet=feet;
+                looked |= Vector3.Angle(firstLook,facing)>=12f;
+                sprinted |= player is ISprintState sprint && sprint.Sprinting;
+                bool lookReady=looked || vr && Single;
+                bool readyToSprint=walkingSeconds>=2 && lookReady;
+                bool showSprint=readyToSprint && !sprinted;
+                if (showSprint!=sprintCue) { sprintCue=showSprint; ConfigureInput(Motion.Walk); }
+                bodyText.text=walkingSeconds<2?"Walk for two seconds":!lookReady?"Look around":!sprinted?
+                    vr && Single && MoveLeft==dominantLeft?"Use your non-dominant controller":"Sprint while moving":
+                    !atEntrance?"Reach the course pin":Hints[0];
+                return readyToSprint && sprinted && atEntrance;
             }
             var goal = crates[index-1];
             var local = goal.InverseTransformPoint(feet);
@@ -177,6 +211,8 @@ namespace DeadlyJenga.CastlePrototype
         void Show(int step)
         {
             confirmationUntil=0; index = step; shownAt = Time.unscaledTime; confirmed = 0; performed = false;
+            if(step==0) { atEntrance=sprintCue=false; if(inviting) { walkingSeconds=0; looked=sprinted=false; } }
+            haveSample=false;
             vaultBaseline = ((IMovementState)Session.Player).VaultCount;
             foreach (var bit in confetti) bit.gameObject.SetActive(false);
             check.gameObject.SetActive(false);
@@ -188,9 +224,16 @@ namespace DeadlyJenga.CastlePrototype
             controls.gameObject.SetActive(!inviting && confirmed==0);
             titleText.gameObject.SetActive(!inviting && confirmed==0);
             invitationTitle.gameObject.SetActive(inviting);
-            bodyText.text = inviting ? "Try the crate course?" : confirmed!=0 && index==3 ? "Course complete!" : Hints[index];
-            bodyText.rectTransform.anchoredPosition = new Vector2(0, inviting ? 16 : -45);
-            if (!inviting) ConfigureInput((Motion)index);
+            bodyText.text = inviting ? "Try the crate course?" : confirmed!=0 && index==(int)Motion.Settings ? "Adjust your movement settings here" : Hints[index];
+            bodyText.rectTransform.anchoredPosition = new Vector2(0,-45);
+            invitationLoop.gameObject.SetActive(inviting);
+            if (index==(int)Motion.Settings)
+            {
+                controls.gameObject.SetActive(false); stage.gameObject.SetActive(false);
+                titleText.rectTransform.anchoredPosition=new Vector2(0,18);
+                titleText.rectTransform.sizeDelta=new Vector2(258,26);
+            }
+            else if (!inviting) { titleText.rectTransform.sizeDelta=new Vector2(103,24); ConfigureInput((Motion)index); }
             UpdateNavigationLabel();
         }
         void Build()
@@ -209,7 +252,9 @@ namespace DeadlyJenga.CastlePrototype
                 // A rounded glass face, a fine luminous rim and a restrained top-edge highlight.
                 var q=new Vector2(Mathf.Abs(x+.5f-width*.5f)-width*.5f+10,Mathf.Abs(y+.5f-height*.5f)-height*.5f+10);
                 float edge=7.8f-Vector2.Max(q,Vector2.zero).magnitude-Mathf.Min(Mathf.Max(q.x,q.y),0);
-                var glass=Color.Lerp(new Color(.025f,.08f,.13f,.77f),new Color(.045f,.19f,.24f,.73f),y/(float)height);
+                float diagonal=(x/(float)width+y/(float)height)*.5f;
+                var glass=Color.Lerp(new Color(.055f,.085f,.21f,.96f),new Color(.035f,.22f,.28f,.94f),diagonal);
+                glass=Color.Lerp(glass,new Color(.21f,.08f,.29f,.96f),Mathf.Pow(x/(float)width,3)*.8f);
                 var pixel=Color.Lerp(new Color(.32f,.9f,.96f,.95f),glass,Mathf.Clamp01(edge-.3f));
                 if (edge<.5f)
                     pixel=new Color(.17f,.86f,1f,.85f*Mathf.Exp(-Mathf.Max(0,.5f-edge)*1.35f));
@@ -228,11 +273,16 @@ namespace DeadlyJenga.CastlePrototype
             bodyText=Label(panel,"",new Vector2(274,25),new Vector2(0,-58),15,TextAnchor.MiddleCenter);
             lookCap=Picture(look.transform,"Moving look stick",Vector2.one);
             lookDot=Box(look.transform,new Vector2(18,18),Vector2.zero,CandyHudVisuals.Mint,true);
-            invitationTitle=Label(panel,"Movement tutorial",new Vector2(260,36),new Vector2(0,48),24,TextAnchor.MiddleCenter);
+            invitationLoop=Picture(panel,"Scrolling course preview",new Vector2(207,103));
+            invitationLoop.rectTransform.anchoredPosition=new Vector2(0,9);
+            invitationLoop.texture=Resources.Load<Texture2D>("MarinaControlArt/CourseLoop");
+            invitationLoop.uvRect=new Rect(0,15/16f,1/16f,1/16f);
+            invitationTitle=Label(panel,"Movement tutorial",new Vector2(260,36),new Vector2(0,71),21,TextAnchor.MiddleCenter);
             invitationTitle.fontStyle=FontStyle.Bold;
             Box(panel,new Vector2(258,1),new Vector2(0,-61),new Color(.34f,.8f,.84f,.45f),false);
             var actionChip=Box(panel,new Vector2(133,25),new Vector2(-69,-75),new Color(.09f,.30f,.34f,.97f),true);
             var skipChip=Box(panel,new Vector2(133,25),new Vector2(69,-75),new Color(.07f,.18f,.23f,.97f),true);
+            actionChipImage=actionChip.GetComponent<Image>(); skipChipImage=skipChip.GetComponent<Image>();
             footerText=Label(actionChip,"",new Vector2(131,24),Vector2.zero,14,TextAnchor.MiddleCenter);
             skipLabel=Label(skipChip,"",new Vector2(131,24),Vector2.zero,13,TextAnchor.MiddleCenter);
             skipLabel.color=new Color(.76f,.96f,1);

@@ -13,6 +13,7 @@ namespace DeadlyJenga.CastlePrototype
         bool left, right, hands, standing, dominantLeft, ar, assist, fist, physical, toggle;
         bool illustratedLeft, navArmed, pinchNavigation, pointedAtSkip;
         float confirmationUntil;
+        int pressingDevice;
         bool gamepad;
         RawImage cap, lookCap;
         Texture2D keyboardArt, padArt;
@@ -71,13 +72,18 @@ namespace DeadlyJenga.CastlePrototype
             footerText.text=vr ? (inviting ? "Tap "+select+" to start" : index>0 ? "Tap "+select+" to go back" : "Movement tutorial") :
                 inviting ? "Enter to start" : index>0 ? "Left arrow to go back" : "Movement tutorial";
             if(gamepad) footerText.text=inviting?"Tap View to start":index>0?"Tap View to go back":"Movement tutorial";
-            if(confirmationUntil>0) footerText.text=inviting?"Begin Tutorial?":"Go Back";
+            if(confirmationUntil>0) footerText.text=inviting?"Begin Tutorial?":"Go Back?";
             skipLabel.text=gamepad?"Hold View to skip":vr ? "Hold "+select+" to skip" : inviting ? "Backspace to skip" : "Hold Backspace to skip";
         }
         bool Navigate(Keyboard keyboard)
         {
+            float pulse=Mathf.Clamp01(1-(Time.unscaledTime-actionPulse)/.38f);
+            bool armed=confirmationUntil>Time.unscaledTime;
+            actionChipImage.color=Color.Lerp(new Color(.09f,.3f,.34f,.97f),new Color(.10f,.64f,.57f,1),armed?.65f:pulse);
+            actionChipImage.rectTransform.localScale=Vector3.one*(1+.08f*pulse);
             if(confirmationUntil>0 && Time.unscaledTime>=confirmationUntil)
             { confirmationUntil=0; UpdateNavigationLabel(); }
+            bool wasHolding=skipHeld>0;
             bool back=false, accept=false;
             bool held;
             if (vr)
@@ -92,6 +98,7 @@ namespace DeadlyJenga.CastlePrototype
                 }
                 if (!player.SelectHeld) pinchNavigation=false;
                 held=((left || right) && vrNext.IsPressed()) || pinchNavigation;
+                if(held && navArmed && skipHeld==0) pressingDevice=vrNext.activeControl?.device.deviceId ?? 0;
                 if (inviting && held && navArmed && skipHeld==0)
                 {
                     Ray ray;
@@ -123,10 +130,17 @@ namespace DeadlyJenga.CastlePrototype
             float duration=inviting?.65f:1.1f;
             if (!held) { navArmed=true; skipHeld=0; }
             else if (navArmed) skipHeld+=Time.unscaledDeltaTime;
-            skipFill.sizeDelta=new Vector2(111*Mathf.Clamp01(skipHeld/duration),3);
-            if (skipHeld>=duration) { Stop(true); return false; }
+            float fill=Mathf.Clamp01(skipHeld/duration);
+            skipFill.sizeDelta=new Vector2(111*fill,3);
+            skipChipImage.color=Color.Lerp(new Color(.07f,.18f,.23f,.97f),new Color(.52f,.21f,.09f,1),fill);
+            skipChipImage.rectTransform.localScale=Vector3.one*(1-.06f*fill);
+            if(fill>0) skipLabel.text="Skipping "+Mathf.RoundToInt(fill*100)+"%";
+            else if(wasHolding) UpdateNavigationLabel();
+            if (skipHeld>=duration) { if(vr) MenuAim.PulsePress(pressingDevice); Stop(true); return false; }
             if ((accept || back && index>0) && confirmed==0)
             {
+                actionPulse=Time.unscaledTime;
+                if(vr) MenuAim.PulsePress(pressingDevice);
                 if(confirmationUntil==0) { confirmationUntil=Time.unscaledTime+4; UpdateNavigationLabel(); }
                 else if(accept) { inviting=false; Show(0); }
                 else Show(index-1);
@@ -192,6 +206,15 @@ namespace DeadlyJenga.CastlePrototype
             string button=gamepad?"A":cue==Cue.Face?(JumpLeft?"X":"A"):cue==Cue.Gesture?(fist?"fist":"pinch"):"Space";
             caption.text=cue==Cue.None?"Connect controller":!obstacle?"Move":cue==Cue.Grip?"Grip + pull":
                 m==Motion.Vault?button+" twice":m==Motion.Climb && !toggle?"Hold "+button:button;
+            if(m==Motion.Walk && sprintCue)
+            {
+                caption.text=vr || gamepad?"Click stick":"Left Shift";
+                titleText.text="Sprint";
+                look.gameObject.SetActive(false);
+                hand.gameObject.SetActive(false);
+                controls.anchoredPosition=new Vector2(65,31);
+                titleText.rectTransform.anchoredPosition=new Vector2(-65,12);
+            }
             // Select a single atlas cell before enabling the graphic, including the transition frame.
             if(obstacle)
             {
@@ -242,8 +265,12 @@ namespace DeadlyJenga.CastlePrototype
                     if(illustratedLeft)point.x=256-point.x;
                     extent=Vector2.one*(stick?25:15);
                 }
-                var drift=stick?new Vector2(Mathf.Sin(age*3.1f)*2,wave*4):Vector2.down*(pressed?2:0);
-                MoveCap(pictureImage,cap,highlight,point,extent,drift,stick || !pressed?1:.86f,stick || pressed);
+                bool clickStick=sprintCue && !obstacle && stick;
+                bool sprintKey=sprintCue && !obstacle && !vr && !gamepad;
+                if(sprintKey) { point=new Vector2(22,140); extent=new Vector2(27,13); }
+                if(clickStick || sprintKey) pressed=phase>.27f && phase<.63f;
+                var drift=clickStick ? (pressed?Vector2.down*3:Vector2.zero) : stick?new Vector2(Mathf.Sin(age*3.1f)*2,wave*4):Vector2.down*(pressed?2:0);
+                MoveCap(pictureImage,cap,highlight,point,extent,drift,clickStick && pressed?.70f:stick || !pressed?1:.86f,stick && !clickStick || pressed);
             }
             if(lookCap.gameObject.activeInHierarchy)
             {

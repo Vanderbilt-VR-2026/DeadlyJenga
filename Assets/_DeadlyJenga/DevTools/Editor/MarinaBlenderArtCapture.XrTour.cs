@@ -140,7 +140,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var targets=new[]{"Tutorial Red - Jump","Tutorial Green - Vault","Tutorial Purple - Climb"}
                     .Select(n=>entrance.parent.Find(n)).ToArray();
                 var direction=(entrance.position-targets[0].position); direction.y=0; direction.Normalize();
-                motor.Teleport(entrance.position+direction*2+Vector3.up*.06f,Quaternion.LookRotation(-direction));
+                motor.Teleport(entrance.position+direction*8+Vector3.up*.06f,Quaternion.LookRotation(-direction));
                 // Supply deterministic movement to the local motor between actual tutorial Update frames.
                 void Drive(Vector2 move,bool primary)
                 {
@@ -150,10 +150,17 @@ namespace DeadlyJenga.DevTools.Editor
                 try
                 {
                     motor.InputSuspended=false;
-                    for(int i=0;i<160 && !Showing("Jump");i++)
+                    float started=Time.realtimeSinceStartup;
+                    bool clicked=false;
+                    for(int i=0;Time.realtimeSinceStartup-started<25 && !Showing("Jump");i++)
                     {
                         bool near=Vector3.ProjectOnPlane(motor.FootPosition-entrance.position,Vector3.up).magnitude<.65f;
-                        Drive(near?Vector2.zero:Vector2.up,false);
+                        if(i==8) SimRig.head.rotation=Quaternion.Euler(0,19,0);
+                        if(i==14) SimRig.head.rotation=Quaternion.identity;
+                        bool click=!clicked && motor.Grounded && Time.realtimeSinceStartup-started>.65f;
+                        SimRig.leftStickClick=!originalLeft && click; SimRig.rightStickClick=originalLeft && click;
+                        clicked|=click;
+                        Drive(near?Vector2.right*.35f:Vector2.up,false);
                         yield return null;
                     }
                     for(int step=0;step<3;step++)
@@ -161,7 +168,7 @@ namespace DeadlyJenga.DevTools.Editor
                         if(step==0)
                         {
                             SimRig.rightTrigger=true; yield return Wait(.12f); SimRig.rightTrigger=false; yield return Wait(.12f);
-                            Check(Showing("Go Back") && Showing("Jump"),"First back tap preserves the current step");
+                            Check(Showing("Go Back?") && Showing("Jump"),"First back tap preserves the current step");
                             SimRig.rightTrigger=true; yield return Wait(.12f); SimRig.rightTrigger=false; yield return Wait(.12f);
                             Check(!Showing("Jump"),"Second back tap returns to the course entrance step");
                             yield return Wait(.85f);
@@ -197,9 +204,11 @@ namespace DeadlyJenga.DevTools.Editor
                         Check(!Showing(titles[step]),titles[step]+" completed through the production motor at "+motor.FootPosition);
                         yield return Wait(.82f);
                     }
-                    deadline=Time.realtimeSinceStartup+3;
+                    Check(Showing("Open your tablet") && PlayerPrefs.GetInt(Seen)!=1,"Climb leads to tablet lesson");
+                    lobby.SetMenu(true);
+                    deadline=Time.realtimeSinceStartup+5;
                     while(Card() && Time.realtimeSinceStartup<deadline) yield return null;
-                    Check(!Card() && PlayerPrefs.GetInt(Seen)==1,"Purple landing finishes the tour and records completion");
+                    Check(!Card() && PlayerPrefs.GetInt(Seen)==1,"Visiting Movement Settings finishes the tour and records completion");
                     Frame("05-finished");
                 }
                 finally { Drive(Vector2.zero,false); }

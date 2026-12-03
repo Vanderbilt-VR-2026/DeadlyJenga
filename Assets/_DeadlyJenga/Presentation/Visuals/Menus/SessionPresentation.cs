@@ -58,6 +58,7 @@ namespace DeadlyJenga.CastlePrototype
             worldMenu.OpenControls();
         }
 
+        internal bool MovementSettingsVisible => TabletVisible && worldMenu.ShowingMovementSettings;
         internal bool TabletVisible => shown && worldMenu && worldMenu.isActiveAndEnabled;
 
         internal static bool LobbyDeveloperAvailable(ISessionInfo info) =>
@@ -76,7 +77,7 @@ namespace DeadlyJenga.CastlePrototype
                 (session as ILobbyMatchVisitControls)?.VisitingLobby!=true && MatchRuntime.Current?.Frame?.phase!=RoundPhase.Results;
             if (!session.MenuOpen) controlsRequested = false;
             bool vr = session.IsVR;
-            bool show = lobbyAllows && session.MenuOpen && (vr || !lobbyView || controlsRequested || LobbyDeveloperAvailable(session) || worldMenu.NearbyPanelRequested) &&
+            bool show = lobbyAllows && session.MenuOpen && (vr || !lobbyView || controlsRequested || MovementTutorial.GuidingTablet(session) || LobbyDeveloperAvailable(session) || worldMenu.NearbyPanelRequested) &&
                 (vr || !demoHud || !demoHud.StudioOpen) &&
                 !DeadlyJenga.Presentation.CandyWildlifePanel.Showing(session) &&
                 !DeadlyJenga.Presentation.GameExperiencePanel.Showing(session) && !CharacterPicker.Showing(session) &&

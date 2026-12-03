@@ -98,6 +98,8 @@ namespace DeadlyJenga.CastlePrototype
         Text leftInputTitle, rightInputTitle;
         RawImage leftController, rightController;
         TabletPage tabletPage;
+        internal bool ShowingMovementSettings => tabletPage==TabletPage.Comfort &&
+            tabletPages[(int)TabletPage.Comfort] && tabletPages[(int)TabletPage.Comfort].gameObject.activeInHierarchy;
         bool tabletDeveloperDetails;
         float tabletRefreshAt;
         RectTransform tabletDeveloperGrid, tabletDeveloperWeapons;

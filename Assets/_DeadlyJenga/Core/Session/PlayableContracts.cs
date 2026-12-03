@@ -21,6 +21,11 @@ namespace DeadlyJenga.Core
         IThirdPersonInspection ThirdPerson { get; }          // look at your own character from outside; null if not offered
     }
 
+    public interface ISprintState
+    {
+        bool Sprinting { get; }
+    }
+
     // Which hand owns each controller after the local motor resolves hybrid tracking.
     public interface IXrControllerLayout
     {
