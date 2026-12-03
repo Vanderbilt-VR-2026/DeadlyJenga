@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -21,6 +22,69 @@ namespace DeadlyJenga.Modes
             }
             for(int i=0;i<8;i++)if(found[i])result.Add(best[i]);
         }
+        internal sealed class MidfieldSupports
+        {
+            readonly List<Support> points = new();
+            Vector3 center;
+            bool prepared;
+
+            readonly struct Support
+            {
+                public readonly Vector3 point;
+                public readonly float central;
+                public readonly int sector;
+
+                public Support(Vector3 point, Vector3 center)
+                {
+                    this.point = point;
+                    central = Vector3.ProjectOnPlane(point - center, Vector3.up).magnitude;
+                    sector = Mathf.Clamp(Mathf.FloorToInt((Mathf.Atan2(point.z - center.z,
+                        point.x - center.x) + Mathf.PI) / (Mathf.PI * .25f)), 0, 7);
+                }
+            }
+
+            public void Invalidate() => prepared = false;
+
+            public void Select(Vector3 feet, Vector3 worldCenter, List<Vector3> supports, List<Vector3> result)
+            {
+                if (!prepared || !center.Equals(worldCenter))
+                {
+                    center = worldCenter;
+                    points.Clear();
+                    foreach (var point in supports) points.Add(new Support(point, center));
+                    prepared = true;
+                }
+
+                result.Clear();
+                Span<Vector3> best = stackalloc Vector3[8];
+                Span<float> scores = stackalloc float[8];
+                int found = 0;
+                float current = Vector3.ProjectOnPlane(feet - center, Vector3.up).magnitude;
+                foreach (var support in points)
+                {
+                    var offset = support.point - feet;
+                    if (offset.y > 10.5f || offset.y < -20 ||
+                        (current > 12 && support.central >= current - 1) ||
+                        (current <= 12 && support.central > 12)) continue;
+
+                    offset.y = 0;
+                    float distance = offset.magnitude;
+                    if (distance > 40) continue;
+                    int sector = support.sector;
+                    int bit = 1 << sector;
+                    float score = -support.central * .04f - distance * .01f;
+                    if ((found & bit) == 0 || score > scores[sector])
+                    {
+                        found |= bit;
+                        scores[sector] = score;
+                        best[sector] = support.point;
+                    }
+                }
+                for (int i = 0; i < best.Length; i++)
+                    if ((found & (1 << i)) != 0) result.Add(best[i]);
+            }
+        }
+
         public static void OuterCrossings(Vector3 feet,Vector3 center,IList<Vector3> supports,float safeDrop,List<Vector3> result)
         {
             result.Clear();
