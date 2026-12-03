@@ -389,7 +389,7 @@ namespace DeadlyJenga.DevTools.Editor
                         if(eligible && lane && roomToDrop)actionable.Add(pair);
                         var point=pickup.position;
                         trace.WriteLine(FormattableString.Invariant(
-                            $"{frame.elapsed:F3},{state.actor},{use.lastShot.id},{state.kind},{state.rounds},{state.magazineInitialized},{EquipmentSpecifications.Get(state.kind).magazine},{pickup.id},{pickup.kind},{pickup.station},{pickup.availableIn:F3},{distance:F3},{feet.x:F3},{feet.y:F3},{feet.z:F3},{point.x:F3},{point.y:F3},{point.z:F3},{eligible},{lane},{roomToDrop},{BotEquipmentValue.NoticeRoll(state.actor,pickup.id):F3},{brain?.CurrentAction},{brain?.ObjectiveId.Replace(',', '|')}"));
+                            $"{frame.elapsed:F3},{state.actor},{use.lastShot.id},{state.kind},{state.rounds},{state.magazineInitialized},{EquipmentSpecifications.Get(state.kind).magazine},{state.reloadRemaining:F3},{pickup.id},{pickup.kind},{pickup.station},{pickup.availableIn:F3},{distance:F3},{feet.x:F3},{feet.y:F3},{feet.z:F3},{point.x:F3},{point.y:F3},{point.z:F3},{eligible},{lane},{roomToDrop},{BotEquipmentValue.NoticeRoll(state.actor,pickup.id):F3},{brain?.CurrentAction},{brain?.ObjectiveId.Replace(',', '|')}"));
                     }
                 }
             }
@@ -438,6 +438,18 @@ namespace DeadlyJenga.DevTools.Editor
                 !BotEquipmentValue.NearbyRangedReplacement(dry,EquipmentKind.DualRifle,-1,.6f,3.1f,.3f) &&
                 !BotEquipmentValue.NearbyRangedReplacement(dry,EquipmentKind.DualRifle,-1,.6f,2.1f,1.2f),
                 "Nearby replacement policy recognizes an empty magazine and respects useful stock, distance and height");
+            dry.reloadRemaining=2.6f;
+            Require(BotEquipmentValue.ReadyReplacementBeatsReload(dry,EquipmentKind.DualRifle,-1,10,3) &&
+                !BotEquipmentValue.ReadyReplacementBeatsReload(dry,EquipmentKind.DualRifle,-1,3.5f,3) &&
+                !BotEquipmentValue.ReadyReplacementBeatsReload(dry,EquipmentKind.Blaster,-1,35,3),
+                "Combat replacement respects the current threat range and the mode's melee fallback");
+            dry.reloadRemaining=.5f;
+            bool winsNearReloadEnd=BotEquipmentValue.ReadyReplacementBeatsReload(dry,EquipmentKind.DualRifle,-1,10,3);
+            dry.reloadRemaining=2.6f;
+            dry.rounds=1;
+            Require(!winsNearReloadEnd &&
+                !BotEquipmentValue.ReadyReplacementBeatsReload(dry,EquipmentKind.DualRifle,-1,10,3),
+                "Combat replacement preserves a nearly completed reload or a usable round");
             home.Demo();
             yield return Until(()=>IslandLobby.Current&&IslandLobby.Current.CanStart,"Developer lobby opened for the controlled loot scenario",60);
             Require(IslandLobby.Current.SelectMap("castle"),"Developer lobby selects the supported Castle map");
@@ -476,7 +488,7 @@ namespace DeadlyJenga.DevTools.Editor
             using var trace=new StreamWriter(ProjectPath.Report("NaturalWeaponSwap.csv"),false);
             trace.WriteLine("sim,event,actor,team,action,weapon,authoritativeKills,x,y,z");
             using var opportunities=new StreamWriter(ProjectPath.Report("NaturalWeaponOpportunities.csv"),false);
-            opportunities.WriteLine("sim,actor,priorShot,held,rounds,magazineInitialized,magazine,pickupId,replacement,station,availableIn,distance,feetX,feetY,feetZ,pickupX,pickupY,pickupZ,authorityCanTake,clearLaneInReach,roomToDrop,noticeRoll,action,objective");
+            opportunities.WriteLine("sim,actor,priorShot,held,rounds,magazineInitialized,magazine,reloadRemaining,pickupId,replacement,station,availableIn,distance,feetX,feetY,feetZ,pickupX,pickupY,pickupZ,authorityCanTake,clearLaneInReach,roomToDrop,noticeRoll,action,objective");
             var observation=new ReplacementObservation();
             while(Time.realtimeSinceStartup<deadline && match)
             {
