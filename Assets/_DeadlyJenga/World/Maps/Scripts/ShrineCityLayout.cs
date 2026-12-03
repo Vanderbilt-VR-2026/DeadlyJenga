@@ -123,7 +123,12 @@ namespace DeadlyJenga.CastlePrototype
                     if (walk) ShrineTownLayout.ColliderBox(walk, "Walkable box", at, V(box.s), spin);
                 }
             }
-            if (block && walk) block.RegisterTraversalShapes(walk);
+            if (block && walk)
+            {
+                block.RegisterTraversalShapes(walk);
+                // Large moving compounds sync as one actor while each authored climbing box stays intact.
+                if (!data.@fixed && data.boxes.Length >= 64) block.UseDedicatedTraversalBody();
+            }
             body.mass = Mathf.Max(1, data.mass);
             // Jointed pieces may overlap slightly (joined bodies do not collide). When a joint breaks, push them apart gently
             // instead of launching them.
