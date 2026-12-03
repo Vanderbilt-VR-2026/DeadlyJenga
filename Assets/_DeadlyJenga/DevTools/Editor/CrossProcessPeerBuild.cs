@@ -54,6 +54,19 @@ namespace DeadlyJenga.CastlePrototype.Editor
         public static void RunBatch() => BuildAndExit(false);
         public static void RunScriptsOnlyBatch() => BuildAndExit(true);
 
+        public static void RunCandyComparisonPlayerBatch()
+        {
+            const long retainedPlayerBytes = 2122544319L;
+            const long reserveBytes = 1L << 30;
+            long minimum = retainedPlayerBytes * 2 + reserveBytes;
+            var volume = new DriveInfo(Path.GetPathRoot(Path.GetFullPath("Builds")));
+            long free = volume.AvailableFreeSpace;
+            Debug.Log($"Candy player storage free={free} bytes minimum={minimum} bytes");
+            if (free < minimum)
+                throw new IOException("Candy comparison needs room for a fresh player, one staging copy, and a 1 GiB reserve.");
+            RunNpcPlayersBatch();
+        }
+
         // Keep the NPC candidate separate from previously retained player builds.
         public static void RunNpcPlayersBatch()
         {
