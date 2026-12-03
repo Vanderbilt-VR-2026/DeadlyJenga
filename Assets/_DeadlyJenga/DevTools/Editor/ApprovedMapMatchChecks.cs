@@ -29,6 +29,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunStructures() => Start("castle", "block-spires", "tidal-circuit");
         public static void RunTraversalFollowups() => Start("tidal-circuit::move", "mode-twin-caldera::move", "mode-gingerbread-kingdom::move");
         public static void RunIslands() => Start("fossil-basin", "mode-tycoon", "mode-walled-castle");
+        public static void RunApprovedMapScores() => Start("block-spires::score", "tidal-circuit::score", "castle::score", "mode-walled-castle::score");
+        public static void RunCastleCargoScores() => Start("mode-walled-castle::score", "castle::score");
         public static void RunWalledCastle() => Start("mode-walled-castle");
         public static void RunCastleArrivalAndRespawn() => Start("mode-walled-castle::arrival");
         public static void RunCastleCcdContrast() => Start("mode-walled-castle::arrival", "mode-walled-castle::discrete");
@@ -298,6 +300,33 @@ namespace DeadlyJenga.DevTools.Editor
             }
             else if (scope == "wave-1" || scope == "wave-2")
                 yield return CheckWaterparkWave(session, world, player);
+            else if (scope == "score")
+            {
+                string clipName = mapId switch
+                {
+                    "block-spires" => "PressureLock",
+                    "tidal-circuit" => "Breakwater",
+                    "castle" => "DocksideMachinery",
+                    "mode-walled-castle" => "MinstrelOnTheWall",
+                    _ => throw new ArgumentException($"No expected score for {mapId}")
+                };
+                var engine = DeadlyJenga.CandyAudio.CandyAudioEngine.Instance;
+                AudioSource source = null;
+                deadline = Time.realtimeSinceStartup + 12;
+                while (engine && Time.realtimeSinceStartup < deadline)
+                {
+                    source = engine.GetComponentsInChildren<AudioSource>().FirstOrDefault(s =>
+                        s.clip && s.clip.name == clipName && s.isPlaying && s.volume > 0);
+                    if (source) break;
+                    yield return null;
+                }
+                if (Check(source && source.loop && source.spatialBlend == 0, $"playing local score {clipName} on a looping source"))
+                {
+                    int firstSample = source.timeSamples;
+                    yield return new WaitForSecondsRealtime(.35f);
+                    Check(source.isPlaying && source.timeSamples > firstSample, "score playback cursor advances");
+                }
+            }
             else if (scope == "hazards" || scope == "material-hazards")
             {
                 var pending = scope == "material-hazards"
