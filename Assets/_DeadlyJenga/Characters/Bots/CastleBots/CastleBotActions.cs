@@ -121,6 +121,7 @@ namespace DeadlyJenga.CastleBots
             traversalProgress.Observe(transform.position,motor.Grounded,Time.time,Mathf.Clamp(motor.EffectiveWalkSpeed*.04f,.03f,.12f));
             PrepareBotWeapon();
             var command=ReadMovementCommand(motor,dt);
+            if (motor.RequiresClimbRelease) command.climbHeld = false;
             if (holdingDirectedDestination)
             {
                 Transition(BotActionKind.Travel, "Directed arrival");

@@ -21,6 +21,7 @@ namespace DeadlyJenga.CastlePrototype
         public float GripRemaining { get; private set; }=1;
         public float ClimbProgress=>Mathf.Clamp01(climbElapsed/.14f);
         public Vector3 ClimbNormal=>climbNormal;
+        internal bool RequiresClimbRelease => climbMustRelease;
         IClimbable climbBlock;
         Rigidbody climbBody;
         Collider climbCollider;
