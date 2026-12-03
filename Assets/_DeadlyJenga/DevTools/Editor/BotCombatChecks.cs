@@ -109,6 +109,7 @@ namespace DeadlyJenga.DevTools.Editor
         static bool PelletSafety(string name)=>name.StartsWith("weapon-pellet-",StringComparison.Ordinal);
         static bool ShotgunSpread(string name)=>name.StartsWith("weapon-shotgun-",StringComparison.Ordinal);
         public static void RunNeutralBystander()=>Begin(new[]{"weapon-plasma-neutral"});
+        public static void RunPlasmaBystanders()=>Begin(new[]{"weapon-plasma-ally","weapon-plasma-neutral","weapon-plasma-survivor"});
         public static void RunMixedRoles()=>Begin(new[]{"mixed-role-priority"});
         public static void RunMixedSurvivorThreats()=>Begin(new[]{"mixed-role-priority","unarmed-survival-threat"});
         public static void RunCarrierEscort()=>Begin(AllCases.Where(name=>CarrierEscortFixture(name)&&!VipEscortFixture(name)).ToArray());
@@ -411,6 +412,7 @@ namespace DeadlyJenga.DevTools.Editor
             var melee=MeleeApproach(name);
             if(melee!=EquipmentKind.None)kind=melee;
             GrantWeapon(kind);
+            if (name == "weapon-plasma-ally") CheckPartialPlasmaCover();
             swapAt=-1;
             if (PelletSafety(name))
             {
@@ -441,6 +443,48 @@ namespace DeadlyJenga.DevTools.Editor
             var grant = typeof(MatchModeRuntime).GetMethod("GiveEquipmentTo",BindingFlags.Instance|BindingFlags.NonPublic);
             if (!(bool)grant.Invoke(session.Modes,new object[]{attacker.Motor.ActorId,kind,false,true}))
                 throw new Exception("Unable to equip the test bot through the authority grant");
+        }
+
+        static void CheckPartialPlasmaCover()
+        {
+            Physics.SyncTransforms();
+            Vector3 observed = victim.transform.position + Vector3.up * 1.2f;
+            var muzzle = new Pose(new Vector3(attacker.transform.position.x, observed.y, observed.z),
+                Quaternion.LookRotation(Vector3.right));
+            float distance = Vector3.Distance(muzzle.position, observed);
+            var hit = Physics.SphereCastAll(muzzle.position, .12f, Vector3.right, distance,
+                1 << Layers.Survivor, QueryTriggerInteraction.Collide)
+                .Where(h => h.collider.GetComponentInParent<IModeActor>()?.gameObject == victim.gameObject)
+                .OrderBy(h => h.distance).First();
+            Vector3 impact = muzzle.position + Vector3.right * hit.distance;
+            Vector3 closest = ally.Capsule.ClosestPoint(impact);
+            Vector3 torso = ally.transform.position + Vector3.up * EquipmentSpecifications.PlasmaDamageHeight;
+            var rail = Support((impact + closest) * .5f, Vector3.one * .12f);
+            var origin = ally.transform.position;
+            var rotation = ally.transform.rotation;
+            try
+            {
+                Physics.SyncTransforms();
+                const int mask = 1 | (1 << Layers.Block) | (1 << Layers.Surface);
+                if (!Physics.Linecast(impact, closest, mask, QueryTriggerInteraction.Ignore) ||
+                    Physics.Linecast(impact, torso, mask, QueryTriggerInteraction.Ignore))
+                    throw new InvalidOperationException("Fixture requires a covered capsule edge and exposed plasma damage point.");
+                var check = typeof(CastleBotBrain).GetMethod("ClearGunShot", BindingFlags.NonPublic | BindingFlags.Instance);
+                bool Clear() => (bool)check.Invoke(attacker, new object[] {victim, muzzle, observed, observed,
+                    new EquipmentState {kind=EquipmentKind.Blaster}, false, distance});
+                if (Clear()) throw new InvalidOperationException("Plasma permitted a shot with an exposed teammate behind the rail.");
+                ally.Place(origin + Vector3.forward * 6, rotation);
+                Physics.SyncTransforms();
+                if (!Clear()) throw new InvalidOperationException("Plasma still withheld after the teammate cleared the same lane.");
+                ReportLine("PASS partial cover hides the capsule edge but leaves the plasma damage point exposed; clearing the ally releases the shot.");
+            }
+            finally
+            {
+                rail.SetActive(false);
+                UnityEngine.Object.Destroy(rail);
+                ally.Place(origin, rotation);
+                Physics.SyncTransforms();
+            }
         }
 
         static void SampleWeaponSwap(string name,float elapsed)

@@ -395,7 +395,8 @@ namespace DeadlyJenga.CastleBots
             var spec=EquipmentSpecifications.Get(state.kind);
             float blastRadius = BotGunPolicy.BlastRadius(state.kind);
             float castRadius = blastRadius > 0 ? Mathf.Max(.08f, spec.radius) : spec.radius;
-            if (state.kind is EquipmentKind.Blaster or EquipmentKind.PoweredArmor) castRadius = .12f;
+            bool plasma = state.kind is EquipmentKind.Blaster or EquipmentKind.PoweredArmor;
+            if (plasma) castRadius = .12f;
             var forward=muzzle.rotation*Vector3.forward;
             var end=muzzle.position+forward*Vector3.Distance(muzzle.position,predicted);
             float flight = 0;
@@ -455,12 +456,14 @@ namespace DeadlyJenga.CastleBots
                     (friendlyFire || Motor.Team < 0 || Motor.Team != actor.Team);
                 if (!protect) continue;
 
-                var point = body.ClosestPoint(end);
+                // Plasma damage tests the torso, while arsenal explosions test the nearest collider point.
+                var point = plasma ? actor.transform.position + Vector3.up * EquipmentSpecifications.PlasmaDamageHeight
+                    : body.ClosestPoint(end);
                 if ((point - end).sqrMagnitude <= blastRadius * blastRadius && !BlastCovered(end, point)) return false;
                 var controller = actor.gameObject.GetComponent<CharacterController>();
                 if (!controller) continue;
                 var shift = Vector3.ClampMagnitude(controller.velocity, 4) * reactionTime;
-                point = body.ClosestPoint(end - shift) + shift;
+                point = plasma ? point + shift : body.ClosestPoint(end - shift) + shift;
                 if ((point - end).sqrMagnitude <= blastRadius * blastRadius && !BlastCovered(end, point)) return false;
             }
             return true;

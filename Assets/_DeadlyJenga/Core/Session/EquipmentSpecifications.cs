@@ -27,6 +27,7 @@ namespace DeadlyJenga.Core
     // Shared authored data, never damage, input or physics execution.
     public static class EquipmentSpecifications
     {
+        public const float PlasmaDamageHeight = .7f;
         public static readonly EquipmentSpecification[] All={
             new EquipmentSpecification{name="EMPTY"},new EquipmentSpecification{name="2x SPEED",power=true},new EquipmentSpecification{name="3x JUMP",power=true},
             new EquipmentSpecification{name="ALIEN BLASTER",damage=35,cooldown=.45f,range=28},
