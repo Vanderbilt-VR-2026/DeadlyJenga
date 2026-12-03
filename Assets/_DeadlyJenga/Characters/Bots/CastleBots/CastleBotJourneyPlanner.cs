@@ -557,8 +557,11 @@ namespace DeadlyJenga.CastleBots
             nextFloorSearch = Time.time + 2;
         }
 
+        static readonly ProfilerMarker FloorSearchMarker = new("DJ.Bot.FloorSearch");
+
         bool AdvanceFloorSearch(int budget)
         {
+            using var measurement = FloorSearchMarker.Auto();
             const float spacing = 1.25f;
             for (int i = 0; i < budget; i++)
             {

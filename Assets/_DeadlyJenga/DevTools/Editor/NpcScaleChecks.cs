@@ -22,6 +22,7 @@ namespace DeadlyJenga.DevTools.Editor
         const string WaveKey = "NpcScaleChecks.Tsunami";
         const string BearingKey = "NpcScaleChecks.TsunamiBearing";
         const string AllocationKey = "NpcScaleChecks.Allocation";
+        const string FloorCheckKey = "NpcScaleChecks.WalledFloorCrowd";
         const string DetailCheckKey = "NpcScaleChecks.DetailCheck";
         static System.Collections.IEnumerator detailCheck;
         static NpcAllocationTrace allocationTrace;
@@ -137,7 +138,9 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunAvatarDetailChangesBatch() => Begin(false, avatar: true, checkDetail: true);
         public static void RunPursuitBatch() => Begin(false, true, true);
 
-        static void Begin(bool tsunami, bool avatar = false, bool pursuit = false, bool bearing = false, bool traceAllocations = false, bool checkDetail = false)
+        public static void RunWalledFloorCrowdBatch() => Begin(false, floorCrowd: true);
+
+        static void Begin(bool tsunami, bool avatar = false, bool pursuit = false, bool bearing = false, bool traceAllocations = false, bool checkDetail = false, bool floorCrowd = false)
         {
             if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Use an idle batch editor.");
@@ -151,9 +154,10 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(BearingKey, bearing);
             SessionState.SetBool(AllocationKey, traceAllocations);
             SessionState.SetBool(DetailCheckKey, checkDetail);
+            SessionState.SetBool(FloorCheckKey, floorCrowd);
             SessionState.EraseInt(FinishKey);
-            NpcFixtureEvidence.Begin(Evidence, tsunami ? "NpcTsunamiScale" : pursuit ? "NpcPursuitScale" : avatar ? "NpcAvatarScale" : "NpcScale");
-            File.WriteAllText(Report, $"Desktop Game.unity, Territory, normal survivor controllers, voice and hand bots off. Death disabled to hold the requested workload. Tsunami stress={tsunami}, require bearing work={bearing}, team pursuit={pursuit}. Started UTC {DateTime.UtcNow:O}.\n");
+            NpcFixtureEvidence.Begin(Evidence, floorCrowd ? "NpcWalledFloorCrowd" : tsunami ? "NpcTsunamiScale" : pursuit ? "NpcPursuitScale" : avatar ? "NpcAvatarScale" : "NpcScale");
+            File.WriteAllText(Report, $"Desktop Game.unity, {(floorCrowd ? "Walled Castle" : "Territory")}, normal survivor controllers, voice and hand bots off. Death disabled to hold the requested workload. Tsunami stress={tsunami}, require bearing work={bearing}, team pursuit={pursuit}. Started UTC {DateTime.UtcNow:O}.\n");
             File.WriteAllText(Csv, "population,frame,elapsedSeconds,skippedObservationFrames,alive,intervalMs,mainThreadNs,physicsNs,fixedScriptsNs,allocatedBytes,activeWave,phase,preparationSeconds,case,seed,scene,map,mode,botGeometryNs,botNearbyNs,botNeighborsNs,avatarPoseNs,botThreatNs,combatNs,motorUpdateNs,motorSyncNs,botCommandNs" +
                 (AvatarRun ? ",avatarFeetNs,avatarFingersNs,avatarPaletteNs,movementCommandNs,steeringNs,walkQueriesNs,linkQueriesNs,groundRecoveryNs,probeGroundNs,moveCapsuleNs,walkingCorridorNs" : "") +
                 (WaveRun ? ",waveBearingForecastNs" : "") + "\n");
@@ -172,12 +176,13 @@ namespace DeadlyJenga.DevTools.Editor
                 if (stage < 0)
                 {
                     if (now - started < 8) return;
-                    if (SessionState.GetBool(DetailCheckKey, false))
+                    bool floorCrowd = SessionState.GetBool(FloorCheckKey, false);
+                    if (floorCrowd || SessionState.GetBool(DetailCheckKey, false))
                     {
                         if (detailCheck == null)
                         {
                             Configure();
-                            detailCheck = CheckDetailChanges();
+                            detailCheck = floorCrowd ? CheckFloorCrowd() : CheckDetailChanges();
                             lastFrame = -1;
                         }
                         if (lastFrame == Time.frameCount) return;
@@ -307,8 +312,9 @@ namespace DeadlyJenga.DevTools.Editor
             session.HandBots.Clear();
             if (session.Social != null) session.Social.VoiceEnabled = false;
 
-            var prefab = Resources.Load<GameObject>("ModeMaps/Mode_territory");
-            if (!prefab) throw new InvalidOperationException("Territory map prefab missing.");
+            var mapName = SessionState.GetBool(FloorCheckKey, false) ? "Mode_walled-castle" : "Mode_territory";
+            var prefab = Resources.Load<GameObject>("ModeMaps/" + mapName);
+            if (!prefab) throw new InvalidOperationException(mapName + " map prefab missing.");
             if (Services.World is Component previous && previous)
             {
                 previous.gameObject.SetActive(false);
