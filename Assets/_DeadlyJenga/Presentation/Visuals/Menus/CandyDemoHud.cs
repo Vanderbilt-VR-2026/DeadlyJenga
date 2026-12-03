@@ -636,8 +636,14 @@ namespace DeadlyJenga.CastlePrototype
             var jump=!vr?new Hint(CandyHudIcon.Key,"SPACE","Jump / vault"):
                 standing&&TrackedHands&&!right?new Hint(CandyHudIcon.Pinch,Settings.JumpGestureLabel=="Fist"?"RIGHT FIST":"RIGHT PINCH","Jump / vault"):
                 Controller(dominantLeft,ControllerPart.Primary,"Jump / vault");
+            bool arClimb = vr && session.Player is IVrClimbModeSettings { UseArClimb: true };
+            if (arClimb) jump.text = "Jump";
             if(Climbing)
             {
+                if (arClimb) return new[]{
+                    new Hint(CandyHudIcon.Hand, "HOLD GRIP", "Anchor your hand"),
+                    new Hint(CandyHudIcon.Move, "PULL DOWN", "Lift yourself"),
+                    new Hint(CandyHudIcon.Hand, "RELEASE GRIP", "Let go")};
                 move.text="Climb";
                 var release=jump;
                 jump.key="Hold "+jump.key;jump.text="Keep your grip";
@@ -691,6 +697,11 @@ namespace DeadlyJenga.CastlePrototype
                 return new[]{drawn&&!swing&&!spec.power?aim:controls?.BlocksTraversal==true?move:jump,attack,extra};
             }
 
+            if (arClimb)
+            {
+                var grip = new Hint(CandyHudIcon.Hand, left || right ? "HOLD GRIP" : "CONNECT CONTROLLER", "Catch a wall");
+                return new[]{move, jump, grip};
+            }
             var climb=jump;climb.key="Hold "+jump.key;climb.text="Catch a wall";
             return new[]{move,jump,climb};
         }

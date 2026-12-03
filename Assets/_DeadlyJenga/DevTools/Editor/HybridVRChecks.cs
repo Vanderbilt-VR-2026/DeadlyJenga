@@ -142,6 +142,38 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
+        static void CheckClimbMode(CastleSurvivor player)
+        {
+            const string key = "SurvivorVR.Climb.UseArClimb";
+            bool hadPreference = PlayerPrefs.HasKey(key);
+            int previous = PlayerPrefs.GetInt(key);
+            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var restore = typeof(CastleSurvivor).GetMethod("RestoreClimbTuning", flags);
+            var manual = typeof(CastleSurvivor).GetProperty("ManualVRClimb", flags);
+            var mode = (IVrClimbModeSettings)player;
+            try
+            {
+                PlayerPrefs.DeleteKey(key);
+                restore.Invoke(player, null);
+                Check(!mode.UseArClimb && !(bool)manual.GetValue(player), "VR defaults to the jump climb and airborne vault route");
+                mode.UseArClimb = true;
+                Check(PlayerPrefs.GetInt(key) == 1 && (bool)manual.GetValue(player), "AR Climb selects and saves the tracked grip route");
+                player.externallyDriven = true;
+                Check(!(bool)manual.GetValue(player), "Externally driven survivors keep their normal traversal");
+                player.externallyDriven = false;
+                mode.UseArClimb = false;
+                Check(PlayerPrefs.GetInt(key) == 0 && !(bool)manual.GetValue(player), "Simple Jump restores the existing traversal route");
+            }
+            finally
+            {
+                player.externallyDriven = false;
+                if (hadPreference) PlayerPrefs.SetInt(key, previous);
+                else PlayerPrefs.DeleteKey(key);
+                restore.Invoke(player, null);
+                PlayerPrefs.Save();
+            }
+        }
+
         static IEnumerator Run()
         {
             yield return null;yield return null;
@@ -177,6 +209,7 @@ namespace DeadlyJenga.DevTools.Editor
                 player.controlMode=ControlMode.VR;player.RefreshMode();player.InputSuspended=false;
                 typeof(CastleSurvivor).GetField("vrInputFocused",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(player,true);
                 typeof(CastleSurvivor).GetMethod("DetectHybridControls",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(player,null);
+                CheckClimbMode(player);
                 Check(player.StandingPlay,"Hybrid detection automatically selects standing gesture controls");
                 var h=bare.pose;h.skeleton.SetJoint(3,Vector3.zero);h.skeleton.SetJoint(7,Vector3.right*.1f);
                 player.ResetVRJump();player.ReadVRJump(h,false,out _,out _);h.skeleton.SetJoint(7,Vector3.right*.01f);
