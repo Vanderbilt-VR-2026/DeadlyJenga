@@ -157,6 +157,7 @@ namespace DeadlyJenga.DevTools.Editor
             foreach (string capture in new[] { "startup", "sand-control" })
             {
                 var path = Path.Combine(source, capture + ".raw");
+                if (capture == "startup" && !File.Exists(path)) continue;
                 if (!File.Exists(path) || !ProfilerDriver.LoadProfile(path, false))
                     throw new IOException("Could not load warmup capture " + path);
                 for (int frame = Math.Max(0, ProfilerDriver.firstFrameIndex); frame <= ProfilerDriver.lastFrameIndex; frame++)
