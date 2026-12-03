@@ -686,9 +686,14 @@ namespace DeadlyJenga.DevTools.Editor
 
         static TheatrePlan CreatureLibraryPlan(string map, string prefab, string kind, float distance)
         {
+            // The Tree encounters have real five-second warnings before any creature motion.
+            float firstFrame = kind is "CatAttack" or "EvilSanta" ? 5.0334f : .0334f;
+            float focusHeight = kind == "EvilSanta" ? 38 : kind == "CatAttack" ? 13 : 0;
+            var eyeLift = Vector3.up * (.7f * focusHeight);
             TheatrePlan.TheatreShot Angle(string name, float fov, Vector3 from, Vector3 to, Vector3 look) =>
-                new TheatrePlan.TheatreShot { name = name, start = .0334f, duration = 5, fov = fov, creatureFocus = kind,
-                    from = from * distance, to = to * distance, look = look * distance };
+                new TheatrePlan.TheatreShot { name = name, start = firstFrame, duration = 5, fov = fov, creatureFocus = kind,
+                    from = from * distance + eyeLift, to = to * distance + eyeLift,
+                    look = look * distance + Vector3.up * focusHeight };
             return new TheatrePlan
             {
                 title = prefab + " entrance", map = map, fps = 30, width = 1280, height = 720, warmup = 1.5f,
