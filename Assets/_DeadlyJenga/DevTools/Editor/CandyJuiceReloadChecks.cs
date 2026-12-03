@@ -70,6 +70,14 @@ namespace DeadlyJenga.DevTools.Editor
                 view.ShowReload(.8f, .8f, 0);
                 ExpectFill(mesh, .8f);
                 var shots = instance.GetComponent<CandyWaterPistolShots>();
+                VerifyBinding(view, "sampled", shots, "SampleReservoir");
+                VerifyBinding(shots, "bindActor", view, "BindActor");
+                foreach (var cue in new[] { "fire", "slosh", "open", "pour-loop", "seat" })
+                {
+                    var sound = DeadlyJenga.CandyAudio.CandyWeaponSuite.DescribeHandling("water-pistol", cue);
+                    if (sound?.variants?.Length != 4 || sound.loop != (cue == "pour-loop"))
+                        throw new Exception("Invalid water pistol audio cue: " + cue);
+                }
                 var trails = instance.AddComponent<CandyBulletTrails>();
                 shots.PresentShot(trails, Vector3.zero, new[]{Vector3.forward * 5}, 1);
                 if (trails.ActiveCount != 1) throw new Exception("Water pistol did not emit a tracer.");
@@ -84,6 +92,15 @@ namespace DeadlyJenga.DevTools.Editor
                 if (instance) UnityEngine.Object.Destroy(instance);
                 EditorApplication.ExitPlaymode();
             }
+        }
+
+        static void VerifyBinding(UnityEngine.Object source, string field, UnityEngine.Object target, string method)
+        {
+            var data = new SerializedObject(source);
+            var call = data.FindProperty(field + ".m_PersistentCalls.m_Calls").GetArrayElementAtIndex(0);
+            if (call.FindPropertyRelative("m_Target").objectReferenceValue != target ||
+                call.FindPropertyRelative("m_MethodName").stringValue != method)
+                throw new Exception("Missing refill binding for " + method);
         }
 
         static void ExpectFill(SkinnedMeshRenderer mesh, float amount)

@@ -44,7 +44,8 @@ namespace DeadlyJenga.CandyAudio
             var waterPistol = CandyWaterPistolShots.Mounted(runtime, item);
             if (waterPistol)
             {
-                waterPistol.PresentShot(trails, item.position, item.endpoints, item.actor.GetHashCode());
+                waterPistol.BindActor(item.actor);
+                if (item.action == EquipmentAction.Shot) waterPistol.PresentShot(trails, item.position, item.endpoints, item.actor.GetHashCode());
                 return;
             }
             if(item.action==EquipmentAction.Bash)

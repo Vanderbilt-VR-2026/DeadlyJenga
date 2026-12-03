@@ -33,6 +33,21 @@ MonoBehaviour:
   shellColor: {r: 0.92, g: 0.18, b: 0.22, a: 1}
   juiceColor: {r: 0.94, g: 0.025, b: 0.07, a: 1}
   initialFill: 0.25
+  sampled:
+    m_PersistentCalls:
+      m_Calls:
+      - m_Target: {fileID: 1141}
+        m_TargetAssemblyTypeName: DeadlyJenga.Presentation.CandyWaterPistolShots, DeadlyJenga.Presentation
+        m_MethodName: SampleReservoir
+        m_Mode: 0
+        m_Arguments:
+          m_ObjectArgument: {fileID: 0}
+          m_ObjectArgumentAssemblyTypeName: UnityEngine.Object, UnityEngine
+          m_IntArgument: 0
+          m_FloatArgument: 0
+          m_StringArgument:
+          m_BoolArgument: 0
+        m_CallState: 2
 --- !u!114 &1141
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -41,3 +56,18 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 3a2e1005f2704323a4395ec2109ecc21, type: 3}
   m_Name:
   m_EditorClassIdentifier:
+  bindActor:
+    m_PersistentCalls:
+      m_Calls:
+      - m_Target: {fileID: 1140}
+        m_TargetAssemblyTypeName: DeadlyJenga.CandyPlayers.CandyJuiceReloadView, DeadlyJenga.Characters
+        m_MethodName: BindActor
+        m_Mode: 0
+        m_Arguments:
+          m_ObjectArgument: {fileID: 0}
+          m_ObjectArgumentAssemblyTypeName: UnityEngine.Object, UnityEngine
+          m_IntArgument: 0
+          m_FloatArgument: 0
+          m_StringArgument:
+          m_BoolArgument: 0
+        m_CallState: 2

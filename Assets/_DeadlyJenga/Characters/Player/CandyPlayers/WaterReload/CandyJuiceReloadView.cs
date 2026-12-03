@@ -1,5 +1,7 @@
 using System;
 using System.Linq;
+using DeadlyJenga.Core;
+using UnityEngine.Events;
 using UnityEngine;
 using UnityEngine.Animations;
 using UnityEngine.Playables;
@@ -14,6 +16,39 @@ namespace DeadlyJenga.CandyPlayers
         [SerializeField] Color shellColor = new Color(.92f, .18f, .22f);
         [SerializeField] Color juiceColor = new Color(.94f, .025f, .07f);
         [SerializeField, Range(0, 1)] float initialFill = .25f;
+        [SerializeField] UnityEvent<float, float> sampled = new UnityEvent<float, float>();
+        string actor;
+        float startFill;
+        bool followingReload;
+        public void BindActor(string id) => actor = id;
+
+        void Update()
+        {
+            if (string.IsNullOrEmpty(actor)) return;
+            var state = (MatchRuntime.Current as IEquipmentRuntime)?.EquipmentFor(actor);
+            if (state == null || state.kind != EquipmentKind.StockPistol || !state.drawn)
+            {
+                if (followingReload) ShowIdle(shownFill);
+                followingReload = false;
+                actor = null;
+                return;
+            }
+            var spec = EquipmentSpecifications.Get(state.kind);
+            float fill = state.magazineInitialized ? Mathf.Clamp01((float)state.rounds / spec.magazine) : 1;
+            if (state.reloadRemaining > 0 && spec.reloadSeconds > 0)
+            {
+                if (!followingReload) startFill = fill;
+                followingReload = true;
+                float progress = Mathf.Clamp01(1 - state.reloadRemaining / spec.reloadSeconds);
+                ShowReload(startFill, 1, progress * Duration(startFill, 1));
+            }
+            else
+            {
+                if (followingReload || Mathf.Abs(fill - shownFill) > .0001f) ShowIdle(fill);
+                followingReload = false;
+            }
+        }
+
         GameObject model;
         AnimationClip clip;
         AnimationClipPlayable motion;
@@ -95,11 +130,12 @@ namespace DeadlyJenga.CandyPlayers
             graph.Evaluate(0);
             level.SetBlendShapeWeight(fillIndex, fill * 100);
             shownFill = fill;
+            sampled.Invoke(phase, fill);
             SupportHandWeight = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(24f, 32f, phase * 90f)) *
                 (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(62f, 71f, phase * 90f)));
         }
 
-        void OnDisable() { if (graph.IsValid()) ShowIdle(shownFill); }
+        void OnDisable() { followingReload = false; actor = null; if (graph.IsValid()) ShowIdle(shownFill); }
 
         void SetupSurfaces()
         {
