@@ -105,6 +105,10 @@ namespace DeadlyJenga.Presentation
             introCard.raycastTarget = false;
             introCard.enabled = false;
             introOpacity = introCard.GetComponent<CanvasGroup>();
+            arrivalTitle = CandyHudCards.Create(root, "Arrival title", new Vector2(-386, 12), new Vector2(408, 70), 30, TextAnchor.MiddleCenter);
+            CandyHudCards.Tint(arrivalTitle, CandyHudVisuals.Peach, .3f);
+            arrivalFade = arrivalTitle.transform.parent.gameObject.AddComponent<CanvasGroup>();
+            CandyHudCards.Visible(arrivalTitle, false);
             waypoints=new CandyWaypointLayer(root);
             menuHint=CandyHudCards.Create(root,"Open player tablet",new Vector2(425,-258),new Vector2(258,37),18,TextAnchor.MiddleCenter);
             CandyHudCards.Badge(menuHint);
@@ -372,6 +376,19 @@ namespace DeadlyJenga.Presentation
             if(Expanded){claim.enabled=false;claimFill.enabled=false;}
             Nameplates(f,match.LocalActorId);
         }
+        Text arrivalTitle;
+        CanvasGroup arrivalFade;
+
+        // "WATERPARK" over "Disaster Survival": names the map you just arrived on.
+        static string ArrivalText()
+        {
+            ILobbyControls lobby = null;
+            foreach (var behaviour in Object.FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None))
+                if (behaviour is ILobbyControls found) { lobby = found; break; }
+            if (lobby == null || string.IsNullOrEmpty(lobby.MapTitle)) return "";
+            return CandyHudContent.Safe(lobby.MapTitle, 24).ToUpperInvariant() + "\n<size=17><color=#C9A2FF>" + CandyHudContent.Safe(lobby.ModeTitle, 32) + "</color></size>";
+        }
+
         void UpdateRoundIntro(IMatchRuntime match,bool visible)
         {
             var frame = match.Frame;
@@ -384,13 +401,19 @@ namespace DeadlyJenga.Presentation
                 if (lastPhase is RoundPhase.Countdown or RoundPhase.Playing)
                     introCard.texture = Resources.Load<Texture2D>("RoundIntroCards/" + lastMode);
                 if (lastPhase == RoundPhase.Playing)
+                {
                     objectiveUntil = Time.unscaledTime + 4.5f;
+                    arrivalTitle.text = ArrivalText();
+                }
             }
 
             float remaining = objectiveUntil - Time.unscaledTime;
             introCard.enabled = visible && remaining > 0 && introCard.texture;
             if (introCard.enabled)
                 introOpacity.alpha = Mathf.Clamp01(Mathf.Min((4.5f-remaining)*5,remaining*3));
+            bool arriving = visible && remaining > 0 && !string.IsNullOrEmpty(arrivalTitle.text);
+            CandyHudCards.Visible(arrivalTitle, arriving);
+            if (arriving) arrivalFade.alpha = Mathf.Clamp01(Mathf.Min((4.5f-remaining)*5,remaining*3));
         }
 
 
