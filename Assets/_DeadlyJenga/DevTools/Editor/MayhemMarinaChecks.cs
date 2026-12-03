@@ -210,8 +210,15 @@ namespace DeadlyJenga.DevTools.Editor
             _ => "marina-close"
         };
 
-        static IEnumerator CheckDesktopComfort(CastlePlaySession game)
+        static IEnumerator CheckDesktopControls(CastlePlaySession game)
         {
+            bool Record(bool passed, string message)
+            {
+                if (!passed) failed = true;
+                File.AppendAllText(Report, (passed ? "PASS " : "FAIL ") + message + "\n");
+                return passed;
+            }
+
             game.SetMenu(true);
             var settings = InputSystem.settings;
             var previousBackground = settings.backgroundBehavior;
@@ -220,22 +227,28 @@ namespace DeadlyJenga.DevTools.Editor
             try
             {
                 Button controls = null;
+                Transform controlsPage = null;
                 var deadline = Time.realtimeSinceStartup + 3;
                 while (!controls && Time.realtimeSinceStartup < deadline)
                 {
                     yield return null;
                     var tablet = Object.FindObjectsByType<CastleWorldMenu>(FindObjectsSortMode.None)
-                        .FirstOrDefault(menu => menu.isActiveAndEnabled && menu.gameObject.scene == game.gameObject.scene);
-                    var label = tablet ? tablet.GetComponentsInChildren<Text>()
-                        .FirstOrDefault(text => text.text == "CONTROLS / LEFT OR RIGHT HAND") : null;
-                    if (label) controls = label.GetComponentInParent<Button>();
+                        .FirstOrDefault(menu => menu.isActiveAndEnabled);
+                    var tabs = tablet ? tablet.transform.Find("Player tablet tabs") : null;
+                    var label = tabs ? tabs.GetComponentsInChildren<Text>()
+                        .FirstOrDefault(text => text.text == "CONTROLS") : null;
+                    if (!label) continue;
+                    controls = label.GetComponentInParent<Button>();
+                    controlsPage = tablet.transform.Find("Controls page");
                 }
-                Check(controls, "The live desktop tablet exposes the controls and dominant hand card");
-                if (!controls) yield break;
+                if (!Record(controls && controlsPage, "The live player tablet exposes its Controls tab and page"))
+                    yield break;
+                if (!Record(!controlsPage.gameObject.activeInHierarchy, "The Controls page starts closed"))
+                    yield break;
 
                 var point = game.ActiveCamera.WorldToScreenPoint(controls.transform.position);
-                Check(point.z > 0 && game.ActiveCamera.pixelRect.Contains((Vector2)point),
-                    "The controls card projects into the player camera");
+                if (!Record(point.z > 0 && game.ActiveCamera.pixelRect.Contains((Vector2)point),
+                    "The Controls tab projects into the player camera")) yield break;
                 settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
                 settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
                 mouse = InputSystem.AddDevice<Mouse>();
@@ -244,10 +257,10 @@ namespace DeadlyJenga.DevTools.Editor
                 InputSystem.QueueStateEvent(mouse, new MouseState { position = point, buttons = 1 });
                 yield return null;
                 yield return null;
-                Check(mouse.leftButton.isPressed, "The desktop input fixture received the mouse press");
+                Record(mouse.leftButton.isPressed, "The desktop input fixture received the mouse press");
                 InputSystem.QueueStateEvent(mouse, new MouseState { position = point });
                 yield return null;
-                Check(CandyComfortPanel.Showing(game), "The desktop mouse press opens the actual controls and comfort panel");
+                Record(controlsPage.gameObject.activeInHierarchy, "The desktop mouse press opens the player tablet Controls page");
             }
             finally
             {
@@ -315,7 +328,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(game.Modes.Frame.rules.healthEnabled,"Disaster Survival always enables health");
                 Check(!game.Modes.Frame.pickups.Any(p=>p.kind>=EquipmentKind.Blaster&&p.kind<=EquipmentKind.Dagger),
                     "Disaster Survival has no opening weapon pickups");
-                if (!game.IsVR) yield return CheckDesktopComfort(game);
+                if (!game.IsVR) yield return CheckDesktopControls(game);
                 var matchArt=Object.FindObjectsByType<CandyEnvironment>(FindObjectsSortMode.None)
                     .Single(art=>art.gameObject.scene==game.gameObject.scene);
                 float waterY=matchArt.waterRenderer.transform.position.y;
