@@ -7,8 +7,18 @@ namespace DeadlyJenga.CastleBots
 {
     public static class BotTraversalCache
     {
-        struct Entry { public bool valid; public CastleBotRoute route; public float speed, until; }
-        static readonly Dictionary<(Vector3Int, Vector3Int, int), Entry> links = new Dictionary<(Vector3Int, Vector3Int, int), Entry>();
+        // Four slots per bucket keep misses bounded even when moving blocks produce many new keys.
+        const int LinkBuckets = 4096, LinksPerBucket = 4;
+        struct LinkEntry
+        {
+            public (Vector3Int from, Vector3Int to, int capability) key;
+            public uint generation;
+            public bool valid;
+            public CastleBotRoute route;
+            public float speed, until;
+        }
+        static readonly LinkEntry[] links = new LinkEntry[LinkBuckets * LinksPerBucket];
+        static uint linkGeneration;
         struct LandingEntry { public bool valid; public float until; }
         static readonly Dictionary<(Vector3Int,int,int,int),LandingEntry> landings=new Dictionary<(Vector3Int,int,int,int),LandingEntry>();
         static IWorldQuery world;
@@ -17,13 +27,20 @@ namespace DeadlyJenga.CastleBots
         public static int Misses { get; private set; }
         static Vector3Int Cell(Vector3 p) => Vector3Int.RoundToInt(p * 50);
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        public static void Reset() { links.Clear(); landings.Clear(); world = null; worldRevision = 0; Hits = Misses = 0; }
+        public static void Reset() { InvalidateLinks(); landings.Clear(); world = null; worldRevision = 0; Hits = Misses = 0; }
+        static void InvalidateLinks()
+        {
+            // A revision invalidates all old links without clearing the buffer on a gameplay frame.
+            if (++linkGeneration != 0) return;
+            System.Array.Clear(links, 0, links.Length);
+            linkGeneration = 1;
+        }
         static void CheckWorld()
         {
             var active = Services.World;
             int revision = (active as ISyncedWorld)?.Revision ?? 0;
             if (ReferenceEquals(world, active) && worldRevision == revision) return;
-            links.Clear();
+            InvalidateLinks();
             landings.Clear();
             world = active;
             worldRevision = revision;
@@ -73,12 +90,29 @@ namespace DeadlyJenga.CastleBots
                 capability = capability * 31 + Mathf.RoundToInt(CastleBotNavigation.MaximumDrop(motor)*100);
             }
             var key = (Cell(from), Cell(to), capability);
-            if (links.TryGetValue(key, out var entry) && Time.time < entry.until)
-            { Hits++; route = entry.route; speed = entry.speed; return entry.valid; }
+            int first = (key.GetHashCode() & (LinkBuckets - 1)) * LinksPerBucket;
+            int replace = first;
+            float oldest = float.PositiveInfinity;
+            float now = Time.time;
+            for (int i = first; i < first + LinksPerBucket; i++)
+            {
+                ref var cached = ref links[i];
+                if (cached.generation == linkGeneration && cached.until > now && cached.key.Equals(key))
+                {
+                    Hits++;
+                    route = cached.route;
+                    speed = cached.speed;
+                    return cached.valid;
+                }
+                float expires = cached.generation == linkGeneration ? cached.until : float.NegativeInfinity;
+                if (expires < oldest) { oldest = expires; replace = i; }
+            }
             Misses++;
             bool valid = CastleBotNavigation.TryLink(motor, from, to, out route, out speed);
-            if (links.Count > 16000) links.Clear();
-            links[key] = new Entry { valid = valid, route = route, speed = speed, until = Time.time + .5f };
+            links[replace] = new LinkEntry
+            {
+                key = key, generation = linkGeneration, valid = valid, route = route, speed = speed, until = now + .5f
+            };
             return valid;
         }
     }
