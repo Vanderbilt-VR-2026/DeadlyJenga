@@ -11,6 +11,7 @@ using DeadlyJenga.Core;
 using DeadlyJenga.Presentation;
 using Unity.Profiling;
 using UnityEngine;
+using UnityEngine.Profiling;
 
 namespace DeadlyJenga.DevTools
 {
@@ -24,6 +25,63 @@ namespace DeadlyJenga.DevTools
 
     public static class NpcDeathFrameGameplay
     {
+        sealed class PlayerCpuTrace : IDeathFrameTrace
+        {
+            readonly string rawPath;
+            readonly ProfilerMarker reference;
+            bool recording, previousEnabled;
+            string previousPath;
+            int firstFrame, lastFrame;
+
+            public PlayerCpuTrace(string directory,string label,string marker)
+            {
+                rawPath=Path.Combine(directory,label+".raw");
+                reference=new ProfilerMarker(marker);
+            }
+
+            public void Start()
+            {
+                if(recording)return;
+                if(Profiler.enableBinaryLog || File.Exists(rawPath))
+                    throw new InvalidOperationException("A CPU capture is already active or exists at "+rawPath);
+                previousEnabled=Profiler.enabled;
+                previousPath=Profiler.logFile;
+                firstFrame=Time.frameCount;
+                Profiler.logFile=rawPath;
+                Profiler.enableBinaryLog=true;
+                Profiler.enabled=true;
+                recording=true;
+            }
+
+            public void MarkReference()
+            {
+                if(!recording)return;
+                reference.Begin();
+                reference.End();
+            }
+
+            public void Stop()
+            {
+                if(!recording)return;
+                lastFrame=Time.frameCount;
+                Profiler.enabled=false;
+                Profiler.enableBinaryLog=false;
+                Profiler.logFile=previousPath;
+                Profiler.enabled=previousEnabled;
+                recording=false;
+            }
+
+            public void Write(string path,int eventFrame)
+            {
+                var raw=new FileInfo(rawPath);
+                if(!raw.Exists || raw.Length==0)throw new IOException("Missing native CPU capture "+rawPath);
+                File.WriteAllText(path,$"Native CPU capture {raw.Name}, bytes={raw.Length}, firstUnityFrame={firstFrame}, referenceUnityFrame={eventFrame}, lastUnityFrame={lastFrame}.");
+            }
+        }
+
+        public static IEnumerator RunPlayerCpu(CastlePlaySession session,string report,string directory) =>
+            Run(session,report,directory,sandDeathCpu:true,createTrace:(marker,label,_)=>new PlayerCpuTrace(directory,label,marker),traceAllConditions:true);
+
         const int Capacity=2048;
         const float MatchedStartSeconds=3;
         const float SolidImpactSeconds=4;
@@ -40,7 +98,7 @@ namespace DeadlyJenga.DevTools
             public bool alive,dying,sinking,visible;
         }
 
-        public static IEnumerator Run(CastlePlaySession session,string report,string evidenceDirectory,bool traceAllocation=false,bool sandDeathCpu=false,Func<string,string,bool,IDeathFrameTrace> createTrace=null)
+        public static IEnumerator Run(CastlePlaySession session,string report,string evidenceDirectory,bool traceAllocation=false,bool sandDeathCpu=false,Func<string,string,bool,IDeathFrameTrace> createTrace=null,bool traceAllConditions=false)
         {
             var bot=((CastleBotPopulation)session.SurvivorBots).Bots[0];
             var actor=bot.GetComponent<IModeActor>();
@@ -52,7 +110,24 @@ namespace DeadlyJenga.DevTools
                 yield return null;
             }
             Vector3 solid=motor.StandingBody?bot.transform.position:FindSolidBlock(Services.World,bot.transform.position);
-            var bodyRenderer=actor.Visual.GetComponentInChildren<SkinnedMeshRenderer>();
+            var renderers=new List<Renderer>();
+            Transform sampledRoot=null;
+            void RefreshRenderers()
+            {
+                sampledRoot=actor.Visual;
+                renderers.Clear();
+                if(sampledRoot)sampledRoot.GetComponentsInChildren(true,renderers);
+            }
+            bool AvatarDrawable()
+            {
+                if(actor.Visual!=sampledRoot)RefreshRenderers();
+                if(!sampledRoot || !sampledRoot.gameObject.activeInHierarchy)return false;
+                foreach(var part in renderers)
+                    if(part && (part is MeshRenderer || part is SkinnedMeshRenderer) && part.enabled &&
+                        !part.forceRenderingOff && part.gameObject.activeInHierarchy &&
+                        part.shadowCastingMode!=UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly)return true;
+                return false;
+            }
             float viewAboveFeet=actor.ViewPose.position.y-actor.transform.position.y;
             var island=FindIslandFloor(Services.World,viewAboveFeet);
             Vector3 sand=island.point;
@@ -97,7 +172,7 @@ namespace DeadlyJenga.DevTools
                     // Rotate the order so each condition runs first in one repetition.
                     int condition=(trial+repeat)%3;
                     string label=condition==0?"sand-control":condition==1?"sand-death":"solid-death";
-                    if(traceAllocation && condition!=0 || sandDeathCpu && condition==1)
+                    if(traceAllConditions || traceAllocation && condition!=0 || sandDeathCpu && condition==1)
                         trace=createTrace("DJ.Death.AllocationReference."+label,label,sandDeathCpu || condition==2);
                     var anchor=condition==2?solid:sand;
                     // Hold only the solid control still while allowing its actual grounding physics.
@@ -110,12 +185,14 @@ namespace DeadlyJenga.DevTools
                         if(Time.time>wait)throw new InvalidOperationException("Failed to establish "+label+" at "+motor.transform.position);
                         yield return null;
                     }
+                    RefreshRenderers();
                     var solidBody=condition==2?motor.StandingBody:null;
                     Vector3 impactFeet=default;
                     var initial=FindPlayer(session,actor.ActorId);
                     int deathsBefore=initial.deaths, ticketsBefore=session.Modes.Frame.teams[initial.team].tickets;
                     int beforeEvents=events,index=0;eventFrame=-1;eventAt=-1;
                     bool delivered=false,sawDying=false,sawHidden=false,sawReturn=false;
+                    int controlTraceFrame=-1;
                     float start=Time.time,returnAt=-1;
                     float previousSim=0;
                     for(int i=0;i<Counters.Length;i++)
@@ -134,12 +211,16 @@ namespace DeadlyJenga.DevTools
                         float simElapsed=Time.time-start;
                         if(trace!=null)
                         {
-                            bool approachingDeath=condition==1 ? motor.SinkProgress>=.65f : simElapsed>=SolidImpactSeconds-.5f;
+                            bool approachingDeath=condition==0 || (condition==1 ? motor.SinkProgress>=.65f : simElapsed>=SolidImpactSeconds-.5f);
                             if(eventFrame<0 && approachingDeath)trace.Start();
+                            if(condition==0 && controlTraceFrame<0 && simElapsed>=ControlReferenceSeconds)
+                            {
+                                controlTraceFrame=Time.frameCount;
+                                trace.MarkReference();
+                            }
                             if(condition==1 && !sandDeathCpu && eventFrame>=0 && Time.frameCount>=eventFrame+6)trace.Stop();
                         }
-                        bool visible=actor.Visual && actor.Visual.gameObject.activeInHierarchy &&
-                            (!bodyRenderer || bodyRenderer.enabled && !bodyRenderer.forceRenderingOff && bodyRenderer.gameObject.activeInHierarchy);
+                        bool visible=AvatarDrawable();
                         rows[index]=new Row{frame=Time.frameCount,wall=(now-previous)*1000,deaths=frame.deaths,
                             respawns=bot.Respawns,tickets=session.Modes.Frame.teams[frame.team].tickets,population=session.SurvivorBots.Count,
                             alive=motor.Alive,dying=frame.dying,sinking=motor.Sinking,visible=visible,
@@ -206,15 +287,20 @@ namespace DeadlyJenga.DevTools
                     File.AppendAllText(report,$"{(pass?"PASS":"FAIL")} {label} repetition={repeat+1} n={index} worst={rows[worst].wall:F3}ms frame={rows[worst].frame} eliminatedFrame={eventFrame} events={events-beforeEvents} dying={sawDying} hiddenOrDead={sawHidden} returned={sawReturn}\n");
                     if(trace!=null)
                     {
-                        string filename=sandDeathCpu?"sand-death-cpu-tree.txt":condition==1?"sand-death-allocation-tree.txt":"solid-death-cpu-tree.txt";
-                        trace.Write(Path.Combine(evidenceDirectory,filename),eventFrame);
+                        string filename=traceAllConditions?label+"-native-cpu.txt":sandDeathCpu?"sand-death-cpu-tree.txt":condition==1?"sand-death-allocation-tree.txt":"solid-death-cpu-tree.txt";
+                        trace.Write(Path.Combine(evidenceDirectory,filename),condition==0?controlTraceFrame:eventFrame);
                         trace=null;
                     }
                     var captured=rows.Take(index);
                     File.AppendAllText(report,$"  first-alive-3s {Describe(captured.Where(row=>row.simElapsed<=MatchedStartSeconds && row.alive && !row.dying))}\n"+
                         $"  matched-reference kind={referenceKind} center={referenceText}s {Describe(captured.Where(row=>row.simBefore>=reference-ReferenceHalfWindowSeconds && row.simElapsed<=reference+ReferenceHalfWindowSeconds))}\n"+
                         $"  full-lifecycle {Describe(captured)}\n");
-                    if(!pass)failedCases++;
+                    bool drawnBefore=captured.Any(row=>row.visible && (eventFrame<0 || row.frame<eventFrame));
+                    bool hiddenWhileDead=captured.Any(row=>!row.visible && (row.dying || !row.alive));
+                    bool drawnAfter=captured.Any(row=>row.frame>eventFrame && row.visible && row.alive && !row.dying);
+                    bool visualPass=drawnBefore && (condition==0 || hiddenWhileDead && drawnAfter);
+                    File.AppendAllText(report,$"{(visualPass?"PASS":"FAIL")} {label} drawable avatar before={drawnBefore} hiddenDuringDeath={hiddenWhileDead} returnedDrawable={condition!=0 && drawnAfter}\n");
+                    if(!pass || !visualPass)failedCases++;
                     if(condition==2 && motor.Alive)motor.InputSuspended=oldInputSuspended;
                     motor.Place(solid+Vector3.up*.06f,Quaternion.identity);
                     yield return null;
