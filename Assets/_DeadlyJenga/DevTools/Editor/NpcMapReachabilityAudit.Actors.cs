@@ -101,7 +101,10 @@ namespace DeadlyJenga.DevTools.Editor
             }
             string verdict=modeReplay==ModeReplay.ActiveRound?"active-round-result":modeReplay==ModeReplay.RouteOnly?"route-only-result":
                 observedModePreemption?"mode-preemption-confirmed":"mode-preemption-unresolved";
-            WriteModeDecision(trial,verdict,runner?runner.ObjectiveId:"",0,routeStatus);
+            string objective = runner ? runner.ObjectiveId : "";
+            long assignment = runner && !string.IsNullOrEmpty(objective) &&
+                actorSession.Modes.TryGetPolicy(runner.gameObject, objective, out var policy) ? policy.assignment : 0;
+            WriteModeDecision(trial,verdict,objective,assignment,routeStatus);
             if(modeReplay==ModeReplay.Observe && !observedModePreemption)
                 SessionState.SetBool(Failed,true);
             RestoreRouteObjectiveFilter();
@@ -182,47 +185,54 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         // Origins, destinations, support paths and seeds come from the original catalog reports.
-        static readonly Dictionary<string, PinnedRoutes> PinnedReplays = new()
+        static readonly Dictionary<(string map, string origin), PinnedRoutes> PinnedReplays = new()
         {
-            { "mode-infection", new PinnedRoutes("ec1ed58b52164699f835eb0cecf704fbbcc55488", SharedCastleBlock,
+            { ("mode-infection", "actual-local-foot-position"), new PinnedRoutes("ec1ed58b52164699f835eb0cecf704fbbcc55488", SharedCastleBlock,
                 new Vector3(-2.016f,95.810f,-.028f),
                 ("near",new Vector3(-1.5560f,95.8119f,.4320f),20261205,4,9),
                 ("far",new Vector3(-2.9349f,95.8053f,-.9469f),20261207,6,9)) },
-            { "mode-territory", new PinnedRoutes(ModeCatalogSource, SharedCastleBlock,
+            { ("mode-infection", "registered-safe-spawn"), new PinnedRoutes("ec1ed58b52164699f835eb0cecf704fbbcc55488", SharedCastleBlock,
+                new Vector3(1.893f,95.822f,-.073f), ("far",new Vector3(1.8934f,95.8194f,-1.3729f),20261204,3,9)) },
+            { ("mode-survival", "registered-safe-spawn"), new PinnedRoutes("ec1ed58b52164699f835eb0cecf704fbbcc55488", SharedCastleBlock,
+                new Vector3(6.992f,39.969f,-15.045f),
+                ("near",new Vector3(7.5000f,39.9657f,-17.5000f),20261202,1,13.856f),
+                ("middle",new Vector3(7.5000f,39.9665f,-14.1667f),20261203,2,13.856f),
+                ("far",new Vector3(7.5000f,39.9605f,-12.5000f),20261204,3,19.523f)) },
+            { ("mode-territory", "registered-safe-spawn"), new PinnedRoutes(ModeCatalogSource, SharedCastleBlock,
                 new Vector3(-1.995f,31.980f,-.004f), ("near",new Vector3(-1.0417f,31.9798f,1.0417f),20261202,1,16.874f)) },
-            { "mode-koth", new PinnedRoutes(ModeCatalogSource, SharedCastleBlock,
+            { ("mode-koth", "registered-safe-spawn"), new PinnedRoutes(ModeCatalogSource, SharedCastleBlock,
                 new Vector3(1.986f,63.926f,-.056f), ("near",new Vector3(1.986f,63.9269f,.5944f),20261202,1,9)) },
-            { "mode-tickets", new PinnedRoutes(ModeCatalogSource, SharedCastleBlock,
+            { ("mode-tickets", "registered-safe-spawn"), new PinnedRoutes(ModeCatalogSource, SharedCastleBlock,
                 new Vector3(38.005f,23.989f,9.999f), ("far",new Vector3(38.0047f,23.989f,8.6992f),20261204,3,9.420f)) },
-            { "mode-powerup-test", new PinnedRoutes(ModeCatalogSource,
+            { ("mode-powerup-test", "registered-safe-spawn"), new PinnedRoutes(ModeCatalogSource,
                 "Mode_powerup-test(Clone)/Collision/Fixed island ground", new Vector3(0,0,-12),
                 ("near",new Vector3(12.75f,0,-18.4167f),20261202,1,11.875f),
                 ("middle",new Vector3(-21.25f,0,-4.25f),20261203,2,17.111f)) },
-            { "mode-walled-castle", new PinnedRoutes("ec1ed58b52164699f835eb0cecf704fbbcc55488",
+            { ("mode-walled-castle", "actual-local-foot-position"), new PinnedRoutes("ec1ed58b52164699f835eb0cecf704fbbcc55488",
                 "Mode_walled-castle(Clone)/Fixed Foundation", new Vector3(-11, 0, -21),
                 ("near", new Vector3(-19.375f, 0, -11.375f), 20261202, 0, 9)) },
-            { "epic-tideway", PinCity("epic-tideway", new Vector3(-56.5f, .33f, -56.5f),
+            { ("epic-tideway", "registered-safe-spawn"), PinCity("epic-tideway", new Vector3(-56.5f, .33f, -56.5f),
                 new Vector3(23.0541f, .33f, -23.1440f), new Vector3(69.0830f, .33f, -145.6256f),
                 new Vector3(176.4838f, .33f, 38.0969f)) },
-            { "epic-lantern-ravine", PinCity("epic-lantern-ravine", new Vector3(-102, .33f, -133),
+            { ("epic-lantern-ravine", "registered-safe-spawn"), PinCity("epic-lantern-ravine", new Vector3(-102, .33f, -133),
                 new Vector3(-38.3179f, .33f, -130.3154f), new Vector3(38.3970f, .33f, -145.6256f),
                 new Vector3(23.0541f, .33f, 7.4764f)) },
-            { "epic-canopy-borough", PinCity("epic-canopy-borough", new Vector3(22.320f, .33f, 67.678f),
+            { ("epic-canopy-borough", "registered-safe-spawn"), PinCity("epic-canopy-borough", new Vector3(22.320f, .33f, 67.678f),
                 new Vector3(39.0219f, .33f, 163.2028f), new Vector3(-148.0932f, .33f, 85.4020f),
                 new Vector3(-54.5356f, .33f, -132.4404f)) },
-            { "castle", new PinnedRoutes(OriginalCatalogSource,
+            { ("castle", "actual-local-foot-position"), new PinnedRoutes(OriginalCatalogSource,
                 "Shared survivor collision body/Candy Physics Block(Clone) [survivor surface]", new Vector3(4.449f, 59.899f, 4.468f),
                 ("far", new Vector3(6.4350f, 59.9030f, 2.1450f), 20261207, 5, 25)) },
-            { "MapDrafterEvan2", new PinnedRoutes(OriginalCatalogSource,
+            { ("MapDrafterEvan2", "registered-safe-spawn"), new PinnedRoutes(OriginalCatalogSource,
                 "Shared survivor collision body/MagneticCubePlaceholder(Clone) [survivor surface]", new Vector3(-13, 28, -13),
                 ("middle", new Vector3(-12.7500f, 28, -6.7500f), 20261203, 2, 30),
                 ("far", new Vector3(-8.2500f, 28, -6.7500f), 20261204, 3, 30)) },
-            { "sparse-crown-study", new PinnedRoutes(OriginalCatalogSource,
+            { ("sparse-crown-study", "registered-safe-spawn"), new PinnedRoutes(OriginalCatalogSource,
                 "Shared survivor collision body/CastleBlock(Clone) [survivor surface]", new Vector3(.006f, 18.995f, -13.997f),
                 ("near", new Vector3(3.7750f, 18.9957f, -14.3375f), 20261202, 1, 30),
                 ("middle", new Vector3(6.2917f, 18.9963f, -14.3375f), 20261203, 2, 30),
                 ("far", new Vector3(8.8083f, 18.9969f, -14.3375f), 20261204, 3, 30)) },
-            { CollapseReplayMap, new PinnedRoutes("e29bdeb4c0cb0041ef6d8c9b06b8899b30432768",
+            { (CollapseReplayMap, "actual-local-foot-position"), new PinnedRoutes("e29bdeb4c0cb0041ef6d8c9b06b8899b30432768",
                 "Concept_collapse-created-route(Clone)/Concept island geometry/Continuous island and outer bypass", new Vector3(-12, .4f, 7),
                 ("far", new Vector3(9.375f, .4f, -6.875f), 20261207, 6, 40)) }
         };
@@ -234,7 +244,7 @@ namespace DeadlyJenga.DevTools.Editor
         static bool TryPinnedOrigin(string kind, out Vector3 origin)
         {
             origin = default;
-            if (!LongActorReplay || kind != extendedActorOrigin || !PinnedReplays.TryGetValue(selected.id, out var pinned))
+            if (!LongActorReplay || kind != extendedActorOrigin || !TryCurrentPin(selected.id, out var pinned))
                 return false;
             origin = pinned.origin;
             return true;
@@ -267,7 +277,7 @@ namespace DeadlyJenga.DevTools.Editor
         static bool TryCurrentPin(string map, out PinnedRoutes routes)
         {
             routes = null;
-            return LongActorReplay && PinnedReplays.TryGetValue(map, out routes);
+            return LongActorReplay && PinnedReplays.TryGetValue((map, extendedActorOrigin), out routes);
         }
 
         static void RecordPinnedOutcome(string map, string name, string status, string reason)
@@ -372,7 +382,7 @@ namespace DeadlyJenga.DevTools.Editor
                 return;
             }
             int firstTrial = Trials.Count;
-            if (LongActorReplay && originKind == extendedActorOrigin && PinnedReplays.TryGetValue(selected.id, out var pinned))
+            if (LongActorReplay && originKind == extendedActorOrigin && TryCurrentPin(selected.id, out var pinned))
             {
                 foreach (var target in pinned.targets)
                 {
@@ -434,7 +444,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (exhaustiveSelection != null) PrepareExhaustiveWindow();
             if (LongActorReplay)
             {
-                bool pinned = PinnedReplays.TryGetValue(selected.id, out var replays);
+                bool pinned = TryCurrentPin(selected.id, out var replays);
                 Trials.RemoveAll(trial => trial.originKind != extendedActorOrigin || (!pinned && trial.seconds <= ActorSimLimitSeconds) ||
                     (SingleLongActorReplay && trial.stratum != extendedActorStratum));
                 Append($"LONG ACTOR PLAN {selected.id} origin={extendedActorOrigin} replayCases={Trials.Count}");

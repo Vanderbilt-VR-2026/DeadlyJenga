@@ -148,6 +148,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunNeedlefrostKeepCatalogBatch() => Begin(new[] { "mode-needlefrost-keep" }, true);
         public static void RunCollapseOuterBypassBatch() => Begin(new[] { CollapseReplayMap }, true,
             extendedOrigin: "actual-local-foot-position", extendedStratum: "far");
+        public static void RunInfectionSurvivalSpawnRoutesBatch() => Begin(new[] { "mode-infection", "mode-survival" }, true,
+            extendedOrigin: "registered-safe-spawn", modePolicy: ModeReplay.ActiveRound);
         public static void RunInfectionLocalRoutesBatch() => Begin(new[] { "mode-infection" }, true,
             extendedOrigin: "actual-local-foot-position", modePolicy: ModeReplay.ActiveRound);
         public static void RunCargoFailedRouteBatch() => Begin(new[] { "castle" }, true,
@@ -243,7 +245,7 @@ namespace DeadlyJenga.DevTools.Editor
             File.WriteAllText(Links, "map,sourceNode,destinationNode,status,case,seed,scene,mode\n");
             if (runActors) StartActorOutput();
             if (movingActors) StartMovingActorOutput();
-            if (extendedOrigin.Length > 0 && ids.Any(PinnedReplays.ContainsKey)) StartPinnedOutput();
+            if (extendedOrigin.Length > 0 && ids.Any(id => PinnedReplays.ContainsKey((id, extendedOrigin)))) StartPinnedOutput();
             if (modePolicy != ModeReplay.None) StartModeReplayOutput(modePolicy);
             StartExhaustiveOutput(exhaustive);
             SessionState.SetBool(Actors, runActors);
