@@ -59,8 +59,12 @@ namespace DeadlyJenga.CastleBots
         internal bool HasQueuedInitialPlans => initialPlans.Count > 0;
         internal void QueueInitialPlan(CastleBotBrain bot) => initialPlans.Enqueue(bot);
 
+        static readonly Unity.Profiling.ProfilerMarker DeferredInitialPlansMarker = new("DJ.Bot.DeferredInitialPlans");
+
         void ServiceQueuedInitialPlans(int maxStarts)
         {
+            if (initialPlans.Count == 0) return;
+            using var measurement = DeferredInitialPlansMarker.Auto();
             // A shared denial keeps the oldest demand at the head. A personal credit deficit lets another owner use the slot.
             int attempts = Mathf.Min(initialPlans.Count, 12);
             for (int i = 0; i < attempts && maxStarts > 0; i++)

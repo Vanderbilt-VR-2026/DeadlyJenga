@@ -739,6 +739,12 @@ namespace DeadlyJenga.CastleBots
         }
 #endif
         bool initialPlanQueued;
+        static readonly Unity.Profiling.ProfilerMarker InitialPlanMarker = new("DJ.Bot.InitialPlan");
+#if UNITY_EDITOR
+        float initialQueueEnteredAt;
+        public float LongestInitialQueueServiceWait { get; private set; }
+        public float PendingInitialQueueAge => initialPlanQueued ? Time.time - initialQueueEnteredAt : -1;
+#endif
 
         void Plan()
         {
@@ -762,6 +768,9 @@ namespace DeadlyJenga.CastleBots
         void QueueInitialPlan()
         {
             initialPlanQueued = true;
+#if UNITY_EDITOR
+            initialQueueEnteredAt = Time.time;
+#endif
             Population.QueueInitialPlan(this);
             nextPlan = Time.time + .12f;
         }
@@ -792,6 +801,9 @@ namespace DeadlyJenga.CastleBots
             initialPlanQueued = false;
             ValidateExecutionLease();
             nextPlan = Time.time + Personality.decisionInterval * variation;
+#if UNITY_EDITOR
+            LongestInitialQueueServiceWait = Mathf.Max(LongestInitialQueueServiceWait, Time.time - initialQueueEnteredAt);
+#endif
             StartInitialPlan();
             started = true;
             return true;
@@ -799,6 +811,7 @@ namespace DeadlyJenga.CastleBots
 
         void StartInitialPlan()
         {
+            using var measurement = InitialPlanMarker.Auto();
 #if UNITY_EDITOR
             LastPlanSenseGranted = Time.time;
             if (FirstDeniedInitialPlan >= 0)

@@ -30,7 +30,7 @@ namespace DeadlyJenga.DevTools.Editor
         struct InitialPlanObservation
         {
             public int SharedCredits, OwnerCredits, FrameTime, Started, Usable;
-            public float LastSampleAt, GreatestObservedWait, LongestResolvedWait;
+            public float LastSampleAt, GreatestObservedWait, LongestResolvedWait, GreatestQueueAge, LongestQueueServiceWait;
         }
 
         struct PendingObservation
@@ -48,7 +48,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void StartFairnessOutput()
         {
             if (PursuitRun)
-                File.WriteAllText(InitialPlanCsv, "population,case,seed,scene,map,mode,runActorId,lastSampleSimSeconds,sharedCreditDenials,personalCreditDenials,frameTimeDenials,planStarts,startsWithGoalOrPlanner,maxObservedOpenWaitSimSeconds,maxResolvedWaitSimSeconds\n");
+                File.WriteAllText(InitialPlanCsv, "population,case,seed,scene,map,mode,runActorId,lastSampleSimSeconds,sharedCreditDenials,personalCreditDenials,frameTimeDenials,planStarts,startsWithGoalOrPlanner,maxObservedOpenWaitSimSeconds,maxResolvedWaitSimSeconds,maxSampledQueueAgeSimSeconds,maxQueueToServiceSimSeconds\n");
             File.WriteAllText(FairnessCsv, "population,case,seed,scene,map,mode,simulationSeconds,eligiblePlannerBots,observedPendingWithoutServiceAtLeast1s,blockedWithoutEligiblePlanner,currentUnexplainedIdleAtLeast2s,lifetimeLongestIdleAtLeast2s,maxObservedPendingGapSeconds,maxPlannerAgeSeconds,longestWaitingBotRunInstanceId,botsDeniedInitialSenseInInterval,botsDeniedFallbackSenseInInterval,botsGrantedInitialSenseInInterval,blockedAfterInitialSenseDenial\n");
         }
 
@@ -124,6 +124,8 @@ namespace DeadlyJenga.DevTools.Editor
             row.Started = bot.InitialPlanStarts;
             row.Usable = bot.InitialUsablePlanStarts;
             row.LongestResolvedWait = bot.LongestResolvedInitialWait;
+            row.GreatestQueueAge = Mathf.Max(row.GreatestQueueAge, bot.PendingInitialQueueAge);
+            row.LongestQueueServiceWait = bot.LongestInitialQueueServiceWait;
             if (bot.FirstDeniedInitialPlan >= 0 && bot.Motor.Grounded && !bot.Motor.InputSuspended &&
                 bot.MovementState == BotMovementState.Blocked && bot.StationaryReason == "No usable local route")
                 row.GreatestObservedWait = Mathf.Max(row.GreatestObservedWait, now - bot.FirstDeniedInitialPlan);
@@ -139,7 +141,7 @@ namespace DeadlyJenga.DevTools.Editor
                 foreach (var actor in InitialPlanOwners)
                 {
                     var row = actor.Value;
-                    admission.WriteLine(FormattableString.Invariant($"{population},{scenario},{actor.Key},{row.LastSampleAt:F3},{row.SharedCredits},{row.OwnerCredits},{row.FrameTime},{row.Started},{row.Usable},{row.GreatestObservedWait:F3},{row.LongestResolvedWait:F3}"));
+                    admission.WriteLine(FormattableString.Invariant($"{population},{scenario},{actor.Key},{row.LastSampleAt:F3},{row.SharedCredits},{row.OwnerCredits},{row.FrameTime},{row.Started},{row.Usable},{row.GreatestObservedWait:F3},{row.LongestResolvedWait:F3},{row.GreatestQueueAge:F3},{row.LongestQueueServiceWait:F3}"));
                 }
             }
             using var writer = File.AppendText(FairnessCsv);
