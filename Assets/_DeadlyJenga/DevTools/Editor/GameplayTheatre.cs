@@ -670,7 +670,7 @@ namespace DeadlyJenga.DevTools.Editor
                     id = "bot-" + (i + 1), color = i, live = true, keepSpawn = true }).ToArray(),
                 shots = new[]
                 {
-                    Wide("Map - descending reveal", 0, 48, new Vector3(-2.5f, 1.65f, -1.95f), new Vector3(-1.85f, 1.1f, -1.85f), Vector3.zero),
+                    Wide("Map - descending reveal", 0, 51, new Vector3(-2.7f, 1.55f, -2.15f), new Vector3(-2.1f, 1.05f, -2.05f), new Vector3(0, .42f, 0)),
                     Wide("Map - low approach", 0, 54, new Vector3(-.95f, .45f, -2.35f), new Vector3(.1f, .24f, -1.6f), new Vector3(0, -.12f, .05f)),
                     Wide("Map - lateral parallax", 0, 52, new Vector3(2.05f, .58f, -.75f), new Vector3(1.72f, .74f, .88f), new Vector3(.15f, -.13f, 0)),
                     Wide("Map - rising reverse", 0, 56, new Vector3(.17f, .45f, 1.85f), new Vector3(-.7f, 1.3f, 2.35f), new Vector3(-.17f, -.12f, 0)),
