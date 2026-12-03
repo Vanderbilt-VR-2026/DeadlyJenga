@@ -48,6 +48,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         // Diagnostic: the 20 s stand, then why bodies stay awake (wake probe) and the physics step cost; no quake or collapse.
         public static void RunWake() { SessionState.SetString(Key + "Part", "wake"); Start("Shrine City wake diagnosis (stand, wake probe) in Game.unity"); }
+        public static void RunWakeParkedBeforeMap() { SessionState.SetString(Key + "Part", "wake-parked"); Start("Shrine City stand with survivor parked before map load in Game.unity"); }
         public static void RunGroundRestComparison() { SessionState.SetString(Key + "Part", "wake-ground"); Start("Shrine City terrain contact comparison in Game.unity"); }
         public static void RunHallClearanceComparison() { SessionState.SetString(Key + "Part", "hall-clearance"); Start("Shrine City Hall collider clearance comparison in Game.unity"); }
 
@@ -651,7 +652,8 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator Checks(string part)
         {
-            bool wake = part == "wake" || part == "wake-ground" || part == "hall-clearance";
+            bool parkBeforeMap = part == "wake-parked";
+            bool wake = parkBeforeMap || part == "wake" || part == "wake-ground" || part == "hall-clearance";
             bool physics = part != "spawn" && part != "transfer" && part != "transferB", spawning = part != "physics" && !wake;
             bool lakeAndSpawn = part != "transfer" && part != "transferB";
             Application.runInBackground = true; AudioListener.volume = 0;
@@ -660,6 +662,12 @@ namespace DeadlyJenga.DevTools.Editor
             Check(session, "Game.unity solo session exists");
             yield return Wait(4);
             if (Services.Session?.SurvivorBots != null) { Services.Session.SurvivorBots.AutoFill = false; Services.Session.SurvivorBots.Clear(); }
+            var parkedBeforeLoad = parkBeforeMap ? session.Player?.transform.gameObject : null;
+            if (parkBeforeMap)
+            {
+                Check(parkedBeforeLoad && parkedBeforeLoad.activeSelf, "The real survivor is active before parking");
+                parkedBeforeLoad.SetActive(false);
+            }
 
             // 1. Build
             yield return LoadMap();
@@ -809,11 +817,19 @@ namespace DeadlyJenga.DevTools.Editor
             Capture(map, "ShrineCity-Stand-Start.png");
             // The wake diagnosis measures the town alone: a survivor standing on a body keeps its island awake.
             var parked = wake ? Services.Session?.Player?.transform.gameObject : null;
+            if (parkBeforeMap)
+                Check(parked && parked == parkedBeforeLoad && !parked.activeSelf, "The same parked survivor stayed inactive through map creation and seam calibration");
             if (parked) { parked.SetActive(false); Line("WAKE survivor parked (inactive) for the stand and the wake probe"); }
             yield return Timed("stand", 20);
             Line($"SLEEP after the 20 s stand: awake={Awake(map)} of {map.Bodies.Count(b => b && !b.isKinematic)} dynamic");
             var restTracker = map.GetComponentInChildren<ShrineCityJoints>();
             if (restTracker) { Line($"REST joints broken during the stand: {restTracker.BreakLog.Count}; calibrated at t={restTracker.CalibratedAt:F1}s; town slept at t={restTracker.SleptAt:F1}s (-1 = never; still moving at the last check: {restTracker.StillMoving})"); foreach (var b in restTracker.BreakLog) Line("  rest broke " + b); }
+            if (parkBeforeMap)
+            {
+                yield return LogNaturalRestMotion(map);
+                parked.SetActive(true);
+                yield break;
+            }
             if (part == "wake-ground")
             {
                 yield return CompareHallGroundContact(map);
