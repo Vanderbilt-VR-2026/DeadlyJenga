@@ -60,6 +60,15 @@ namespace DeadlyJenga.DevTools.Editor
             int eventFrame=-1,events=0,failedCases=0;
             float eventAt=-1;
             NpcAllocationTrace trace=null;
+            Coroutine pendingImpact=null;
+            IEnumerator ImpactOnPlayerFrame()
+            {
+                // The Editor update can fall outside a recorded PlayerLoop frame.
+                yield return null;
+                ((IDamageable)motor).Damage(motor.MaxHealth+1,session.Player.gameObject);
+                if(motor.Alive)motor.InputSuspended=oldInputSuspended;
+                pendingImpact=null;
+            }
             void OnDeath(GameObject who,GameObject source)
             {
                 if(who!=bot.gameObject)return;
@@ -81,7 +90,7 @@ namespace DeadlyJenga.DevTools.Editor
                     int condition=(trial+repeat)%3;
                     string label=condition==0?"sand-control":condition==1?"sand-death":"solid-death";
                     if(traceAllocation && condition!=0)
-                        trace=new NpcAllocationTrace("DJ.Death.AllocationReference",label,profileCpu:condition==2);
+                        trace=new NpcAllocationTrace("DJ.Death.AllocationReference."+label,label,profileCpu:condition==2);
                     var anchor=condition==2?solid:sand;
                     // Hold only the solid control still while allowing its actual grounding physics.
                     if(condition==2)motor.InputSuspended=true;
@@ -144,8 +153,12 @@ namespace DeadlyJenga.DevTools.Editor
                         {
                             delivered=true;
                             impactFeet=motor.transform.position;
-                            ((IDamageable)motor).Damage(motor.MaxHealth+1,session.Player.gameObject);
-                            if(motor.Alive)motor.InputSuspended=oldInputSuspended;
+                            if(trace!=null) pendingImpact=motor.StartCoroutine(ImpactOnPlayerFrame());
+                            else
+                            {
+                                ((IDamageable)motor).Damage(motor.MaxHealth+1,session.Player.gameObject);
+                                if(motor.Alive)motor.InputSuspended=oldInputSuspended;
+                            }
                         }
                         if(frame.dying)sawDying=true;
                         if(!visible || !motor.Alive)sawHidden=true;
@@ -202,6 +215,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             finally
             {
+                if(motor && pendingImpact!=null)motor.StopCoroutine(pendingImpact);
                 trace?.Stop();
                 GameEvents.Eliminated-=OnDeath;
                 CandyMelt.SuppressForProfiling=oldSuppress;

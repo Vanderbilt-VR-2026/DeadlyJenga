@@ -79,7 +79,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             Stop();
             int anchor=-1;
-            for(int f=lastFrame;f>=Mathf.Max(firstFrame,ProfilerDriver.firstFrameIndex,0) && anchor<0;f--)
+            for(int f=lastFrame;f>=Mathf.Max(ProfilerDriver.firstFrameIndex,0) && anchor<0;f--)
             {
                 using var raw=ProfilerDriver.GetRawFrameDataView(f,0);
                 if(raw==null || !raw.valid)continue;
@@ -94,11 +94,11 @@ namespace DeadlyJenga.DevTools.Editor
         void WriteFrames(string path,int anchor,string description)
         {
             using var writer=new StreamWriter(path);
-            writer.WriteLine($"{description} profiler reference={anchor}. Thread paths show inclusive allocated bytes. Nested rows overlap.");
+            writer.WriteLine($"{description} profiler reference={anchor}, start={firstFrame}, savedEnd={lastFrame}, available={ProfilerDriver.firstFrameIndex}..{ProfilerDriver.lastFrameIndex}. Thread paths show inclusive allocated bytes. Nested rows overlap.");
             if(anchor<0)throw new InvalidOperationException($"Profiler did not capture {label} reference.");
             var children=new List<int>();
             var stack=new List<ulong>();
-            for(int f=Mathf.Max(firstFrame,anchor-2,0);f<=Mathf.Min(lastFrame,anchor+3);f++)
+            for(int f=Mathf.Max(ProfilerDriver.firstFrameIndex,anchor-2,0);f<=Mathf.Min(lastFrame,anchor+3);f++)
             {
                 for(int thread=0;;thread++)
                 {
