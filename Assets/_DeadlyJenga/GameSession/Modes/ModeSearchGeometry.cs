@@ -76,9 +76,17 @@ namespace DeadlyJenga.Modes
             step.y=0;
             float distance=step.magnitude;
             float remaining=Vector3.ProjectOnPlane(anchor-point,Vector3.up).magnitude;
-            float progress=Vector3.ProjectOnPlane(anchor-feet,Vector3.up).magnitude-remaining;
+            float distanceToAnchor=Vector3.ProjectOnPlane(anchor-feet,Vector3.up).magnitude;
+            float progress=distanceToAnchor-remaining;
             utility=0;
-            if (distance<4 || distance>28 || rise>8 || rise<-12 || progress<2) return false;
+            if (distance<4 || distance>28 || rise>8 || rise<-12) return false;
+            // Within the public start area, circle cover and try nearby higher ground.
+            if (distanceToAnchor<=9 && remaining<=10 && distance<=14 && rise>=-3)
+            {
+                utility=1-Mathf.Abs(distance-7)*.12f-remaining*.06f+Mathf.Clamp(rise,-3,4)*.18f;
+                return true;
+            }
+            if (progress<2) return false;
             utility=Mathf.Clamp(progress*.17f-Mathf.Abs(distance-15)*.09f-Mathf.Abs(rise)*.12f,-3,4);
             return true;
         }

@@ -300,6 +300,10 @@ namespace DeadlyJenga.DevTools.Editor
                 !ModeSearchGeometry.VipScoutUtility(Vector3.zero,Vector3.right*22,Vector3.left*10,out _)&&
                 !ModeSearchGeometry.VipScoutUtility(Vector3.zero,Vector3.right*22,new Vector3(12,-13,0),out _),
                 "VIP scouting accepted a backwards or excessive-drop route or rejected forward travel");
+            Check(ModeSearchGeometry.VipScoutUtility(new Vector3(19,0,0),Vector3.right*22,new Vector3(20,3,6),out var upper) &&
+                ModeSearchGeometry.VipScoutUtility(new Vector3(19,0,0),Vector3.right*22,new Vector3(20,0,6),out var level) && upper>level &&
+                !ModeSearchGeometry.VipScoutUtility(new Vector3(19,0,0),Vector3.right*22,new Vector3(6,0,0),out _),
+                "Scouts near the public approach can circle cover and prefer a raised lookout within the search area");
             lines.Add("PASS VIP scouts split forward public paths without displacing escorts or revealing the hidden VIP.");
         }
 

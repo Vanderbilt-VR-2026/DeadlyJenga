@@ -375,6 +375,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             Require(rows.All(row=>row.executingSamples>0),"Observed live, executing bot choices on both teams from ordinary VIP entry");
             Require(rows.Any(row=>row.scoutCompletions>0),"Ordinary scouting finished a leased approach instead of dropping it near the destination");
+            Require(rows.Any(row=>row.enemyVipInSightSamples>0),"At least one side gained ordinary visual contact with the opposing VIP during the round");
             Require(winner.Length>0,FormattableString.Invariant($"Natural VIP round resolved at sim={frame.elapsed:F2} phase={frame.phase} {winner}"));
         }
         static string Csv(string value) => "\"" + (value ?? "").Replace("\"","\"\"") + "\"";

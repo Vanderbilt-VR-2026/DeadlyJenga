@@ -133,6 +133,7 @@ namespace DeadlyJenga.Modes
             int count=Rules.spawn==SpawnRule.TeamPoles?Rules.teamCount:Mathf.Max(8,participants);
             return RimPoint(Rules.spawn==SpawnRule.TeamPoles?Mathf.Max(0,team):ordinal,count,Rules.spawn==SpawnRule.TeamPoles?ordinal:0);
         }
+        const float SpawnRimFraction = .88f;
         Vector3 RimPoint(int index,int count,int spread=0)
         {
             var world=Services.World;
@@ -140,7 +141,7 @@ namespace DeadlyJenga.Modes
             float offset=spread==0?0:((spread+1)/2)*step*(spread%2==0?-1:1);
             float angle=Mathf.PI*2*index/Mathf.Max(1,count)+(world.PlayableBounds.size.x>world.PlayableBounds.size.z?Mathf.PI*.5f:0)+offset;
             Vector3 direction=new Vector3(Mathf.Sin(angle)*world.PlayableBounds.extents.x,0,Mathf.Cos(angle)*world.PlayableBounds.extents.z);
-            float radius=Mathf.Max(.55f,.88f-.04f*(spread/8));
+            float radius=Mathf.Max(.55f,SpawnRimFraction-.04f*(spread/8));
             for(int attempt=0;attempt<8;attempt++)
             {
                 Vector3 point=world.Center+direction*radius;

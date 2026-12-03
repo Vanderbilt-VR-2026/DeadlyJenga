@@ -312,15 +312,15 @@ namespace DeadlyJenga.Modes
                     {
                         center=(from+to)*.5f;
                         front=delta.normalized;
-                        reach=delta.magnitude*.28f;
+                        reach=delta.magnitude*.5f;
                     }
                 }
-                else if (!layout && owner.Rules.spawn==SpawnRule.TeamPoles)
+                if (front==Vector3.zero && owner.Rules.spawn==SpawnRule.TeamPoles)
                 {
                     var size=world.PlayableBounds.extents;
                     bool eastWest=size.x>size.z;
                     front=(eastWest?Vector3.right:Vector3.forward)*(actor.team==0?-1:1);
-                    reach=(eastWest?size.x:size.z)*.55f;
+                    reach=(eastWest?size.x:size.z)*SpawnRimFraction;
                 }
                 if (front==Vector3.zero)
                 {
