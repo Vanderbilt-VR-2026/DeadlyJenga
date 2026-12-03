@@ -381,6 +381,20 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 if (StandingAt(trial.originSupport, originFeet))
                 {
+                    if (SingleLongActorReplay && !string.IsNullOrEmpty(trial.sampledPath))
+                    {
+                        // Compare independent survey links with this motor's own clearance and support checks.
+                        var from = runner.transform.position;
+                        foreach (var text in trial.sampledPath.Split('>'))
+                        {
+                            if (!int.TryParse(text, out int id) || id < 0 || id >= Supports.Count) break;
+                            var to = Supports[id].feet;
+                            bool fits = CastleBotNavigation.Landing(runner.Motor, to, out _);
+                            bool walks = CastleBotNavigation.Walkable(runner.Motor, from, to);
+                            File.AppendAllText(ActorTrace, $"SURVEY EDGE {from:F3} -> {to:F3} node={id} motorLanding={fits} motorWalk={walks}\n");
+                            from = to;
+                        }
+                    }
                     runner.Motor.InputSuspended = false;
                     if (movingActorCases) BeginMovingObjective(goal.pose, trial.seconds + 1);
                     else runner.SetJourneyDestination(goalFeet, trial.seconds + 1);

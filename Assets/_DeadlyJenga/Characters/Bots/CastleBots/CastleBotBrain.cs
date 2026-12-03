@@ -559,7 +559,6 @@ namespace DeadlyJenga.CastleBots
             bool stableCorridor = walkingRoutes.CanReuseQueryMiss;
             if(walkingRoutes.TryWaypoint(this,tripDestination,out goal))
             {hasGoal=true;goalSince=Time.time;Intent="Following a walking corridor";return;}
-            if (TryLevelDetour()) return;
             var remaining=tripDestination-transform.position;
             bool needsDeparture=remaining.y< -3||
                 Motor.HasWalkableIsland&&Vector3.ProjectOnPlane(remaining,Vector3.up).sqrMagnitude>400;
@@ -582,7 +581,7 @@ namespace DeadlyJenga.CastleBots
                 }
             }
             reusablePlanner??=new CastleBotJourneyPlanner(this);
-            reusablePlanner.Begin(tripDestination);
+            reusablePlanner.Begin(tripDestination, HasDirectedJourney && !evadingDisaster);
             planner=reusablePlanner;Intent="Planning stepping stones";
             // Get moving on a safe local step while the longer search is spread over frames.
             if (!planner.PreserveSearchStart)

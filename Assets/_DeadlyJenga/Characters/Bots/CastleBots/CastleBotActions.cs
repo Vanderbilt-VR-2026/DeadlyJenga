@@ -242,56 +242,6 @@ namespace DeadlyJenga.CastleBots
             if(!(end.Equals(testedEnd)?walkable:CastleBotNavigation.WalkingStep(Motor,transform.position,end)))steeringVelocity=desired;
             return steeringVelocity;
         }
-        int levelDetourAttempt;
-        float nextLevelDetour;
-
-        bool TryLevelDetour()
-        {
-            var floor = Motor.StandingSurface;
-            Vector3 start = transform.position;
-            Vector3 delta = tripDestination - start;
-            if (!HasDirectedJourney || evadingDisaster || !floor || !Motor.Grounded ||
-                Mathf.Abs(delta.y) > .15f || delta.sqrMagnitude > 225 || delta.sqrMagnitude < 4 ||
-                Time.time < nextLevelDetour) return false;
-
-            // Look for a clear aisle across the standing surface when the diagonal is blocked.
-            Vector3 right = Vector3.ProjectOnPlane(floor.transform.right, Vector3.up).normalized;
-            if (right.sqrMagnitude < .9f) return false;
-            Vector3 along = right * Vector3.Dot(delta, right);
-            Vector3 across = Vector3.ProjectOnPlane(delta, Vector3.up) - along;
-            if (Mathf.Min(along.sqrMagnitude, across.sqrMagnitude) < .36f) return false;
-            if (across.sqrMagnitude > along.sqrMagnitude) (along, across) = (across, along);
-            nextLevelDetour = Time.time + .4f;
-            int attempt = levelDetourAttempt++ % 6;
-            if ((attempt & 1) != 0) (along, across) = (across, along);
-            float fraction = attempt < 2 ? 2f / 3 : attempt < 4 ? 1f / 3 : .5f;
-            Vector3 first = start + along * fraction;
-            Vector3 second = first + across;
-            if (!TryFloorLeg(start, first, out var entry) ||
-                !TryFloorLeg(entry.Point, second, out var turn) ||
-                !TryFloorLeg(turn.Point, tripDestination, out var finish)) return false;
-
-            goal = entry;
-            journey.Enqueue(turn);
-            journey.Enqueue(finish);
-            hasGoal = true;
-            goalSince = Time.time;
-            nextSense = 0;
-            Intent = "Walking around an obstacle";
-            return true;
-        }
-
-        bool TryFloorLeg(Vector3 from, Vector3 to, out CastleBotLanding landing)
-        {
-            landing = default;
-            if (!BotPlanningBudget.TryEdge(PlanningOwner, Population.Bots.Count) ||
-                !CastleBotNavigation.Landing(Motor, to, out var hit) ||
-                !RouteHazardAcceptable(from, hit.point) ||
-                !CastleBotNavigation.Walkable(Motor, from, hit.point)) return false;
-            landing = CastleBotLanding.FromHit(hit);
-            return true;
-        }
-
         void SmoothWalkingRoute()
         {
             if (journey.Count == 0 || Time.time < nextRouteSmoothing) return;

@@ -491,9 +491,9 @@ namespace DeadlyJenga.CastleBots
         public float Age => Time.time - StartedAt;
         bool haveExpansion;
         public bool Complete {get;private set;}
-        internal bool PreserveSearchStart => graph.staticCursor > 0 &&
+        internal bool PreserveSearchStart => searchingFloor || graph.staticCursor > 0 &&
             (graph.bodies.Count == 0 || bot.HasDirectedJourney);
-        public string Diagnostics=>"expanded="+expanded+" checked="+checkedEdges+" best="+(best>=0?Point(best).ToString():"none")+" escape="+(escapeBest>=0?Point(escapeBest).ToString():"none")+" result="+Result.Count;
+        public string Diagnostics=>"floorProbes="+floorProbes+" expanded="+expanded+" checked="+checkedEdges+" best="+(best>=0?Point(best).ToString():"none")+" escape="+(escapeBest>=0?Point(escapeBest).ToString():"none")+" result="+Result.Count;
         public readonly List<CastleBotLanding> Result=new List<CastleBotLanding>();
         public CastleBotJourneyPlanner(CastleBotBrain bot,Vector3 destination) : this(bot) => Begin(destination);
         internal CastleBotJourneyPlanner(CastleBotBrain bot) => this.bot=bot;
@@ -501,9 +501,11 @@ namespace DeadlyJenga.CastleBots
         {
             // Drop the old world and its landing transforms as soon as a search ends.
             graph=null;
+            floorNodes?.Clear();
+            searchingFloor = false;
             Result.Clear();
         }
-        internal void Begin(Vector3 destination)
+        internal void Begin(Vector3 destination, bool searchLevelFloor = false)
         {
             discovered.Clear();validity.Clear();open.Clear();closed.Clear();
             neighbors.Clear();localNeighbors.Clear();
@@ -513,8 +515,118 @@ namespace DeadlyJenga.CastleBots
             escapeScore=float.PositiveInfinity;
             StartedAt=Time.time;
             this.destination=destination;start=bot.transform.position;graph=Geometry(bot.Population.Session.world);
+            BeginFloorSearch(searchLevelFloor);
             bestDistance=Heuristic(start);discovered[-1]=new SearchNode{parent=-1};open.Add(-1);
         }
+        struct FloorNode
+        {
+            public Vector2Int cell;
+            public CastleBotLanding landing;
+            public int parent;
+            public float distance;
+        }
+
+        static readonly Vector2Int[] floorSteps = { Vector2Int.up, Vector2Int.right, Vector2Int.down, Vector2Int.left };
+        List<FloorNode> floorNodes;
+        List<int> floorOpen;
+        HashSet<Vector2Int> floorReached;
+        Vector3 floorRight, floorForward;
+        int floorExpanding, floorStep, floorProbes;
+        bool searchingFloor;
+        float nextFloorSearch;
+
+        void BeginFloorSearch(bool requested)
+        {
+            floorProbes = 0;
+            var surface = bot.Motor.StandingSurface;
+            var offset = destination - start;
+            searchingFloor = requested && surface && bot.Motor.Grounded && Time.time >= nextFloorSearch &&
+                Mathf.Abs(offset.y) <= .15f && offset.sqrMagnitude >= 4 && offset.sqrMagnitude <= 225;
+            if (!searchingFloor) return;
+            floorRight = Vector3.ProjectOnPlane(surface.transform.right, Vector3.up).normalized;
+            if (floorRight.sqrMagnitude < .9f) floorRight = Vector3.right;
+            floorForward = Vector3.Cross(floorRight, Vector3.up);
+            floorNodes ??= new List<FloorNode>();
+            floorOpen ??= new List<int>();
+            floorReached ??= new HashSet<Vector2Int>();
+            floorNodes.Clear(); floorOpen.Clear(); floorReached.Clear();
+            floorNodes.Add(new FloorNode { parent = -1 });
+            floorOpen.Add(0);
+            floorReached.Add(Vector2Int.zero);
+            floorExpanding = -1;
+            nextFloorSearch = Time.time + 2;
+        }
+
+        bool AdvanceFloorSearch(int budget)
+        {
+            const float spacing = 1.25f;
+            for (int i = 0; i < budget; i++)
+            {
+                if (Age > 1.4f || floorProbes >= 220 ||
+                    (floorExpanding < 0 && floorOpen.Count == 0))
+                {
+                    searchingFloor = false;
+                    return false;
+                }
+                if (!BotPlanningBudget.TryEdge(bot.PlanningOwner, bot.Population.PlanningCount)) return true;
+                if (floorExpanding < 0)
+                {
+                    int bestIndex = 0;
+                    float bestCost = float.PositiveInfinity;
+                    for (int j = 0; j < floorOpen.Count; j++)
+                    {
+                        var n = floorNodes[floorOpen[j]];
+                        var feet = n.parent < 0 ? start : n.landing.Point;
+                        float cost = n.distance + 1.5f * Vector3.Distance(feet, destination);
+                        if (cost < bestCost) { bestCost = cost; bestIndex = j; }
+                    }
+                    floorExpanding = floorOpen[bestIndex];
+                    floorOpen.RemoveAt(bestIndex);
+                    floorStep = -1;
+                }
+                int parent = floorExpanding;
+                var node = floorNodes[parent];
+                var from = node.parent < 0 ? start : node.landing.Point;
+                if (floorStep < 0)
+                {
+                    floorStep = 0;
+                    if (parent == 0 || (from - destination).sqrMagnitude > 36) continue;
+                    floorProbes++;
+                    if (!FloorLink(from, destination, out var end)) continue;
+                    Result.Add(end);
+                    while (parent > 0)
+                    {
+                        node = floorNodes[parent];
+                        Result.Add(node.landing);
+                        parent = node.parent;
+                    }
+                    Result.Reverse();
+                    Complete = true;
+                    return true;
+                }
+                var cell = node.cell + floorSteps[floorStep++];
+                if (floorStep == floorSteps.Length) floorExpanding = -1;
+                if (floorReached.Contains(cell)) continue;
+                floorProbes++;
+                var point = start + spacing * (floorRight * cell.x + floorForward * cell.y);
+                if (!FloorLink(from, point, out var next)) continue;
+                floorReached.Add(cell);
+                floorOpen.Add(floorNodes.Count);
+                floorNodes.Add(new FloorNode { cell = cell, landing = next, parent = parent, distance = node.distance + spacing });
+            }
+            return true;
+        }
+
+        bool FloorLink(Vector3 from, Vector3 to, out CastleBotLanding landing)
+        {
+            landing = default;
+            if (!CastleBotNavigation.Landing(bot.Motor, to, out var hit) ||
+                !bot.RouteHazardAcceptable(from, hit.point) ||
+                !CastleBotNavigation.Walkable(bot.Motor, from, hit.point)) return false;
+            landing = CastleBotLanding.FromHit(hit);
+            return true;
+        }
+
         float Heuristic(Vector3 p)
         {var delta=p-destination;return Vector3.ProjectOnPlane(delta,Vector3.up).magnitude*.3f+Mathf.Abs(delta.y)*.5f;}
         Vector3 Point(int id)=>id<0?start:graph.nodes[id].Point;
@@ -581,6 +693,7 @@ namespace DeadlyJenga.CastleBots
                 Complete = true;
                 return;
             }
+            if (searchingFloor && AdvanceFloorSearch(edgeBudget)) return;
             if(Age>2){Finish();return;}
             int validations=0,operations=0;
             int owner = bot.PlanningOwner;
