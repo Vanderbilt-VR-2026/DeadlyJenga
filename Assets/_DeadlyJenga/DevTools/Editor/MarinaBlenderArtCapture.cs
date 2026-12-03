@@ -93,7 +93,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(SessionState.GetBool(Key+"ExportPhysical",false)) expected=0;
                 if(SessionState.GetBool(Key+"Islands",false)) expected=3;
                 if(SessionState.GetBool(Key+"PhysicalReview",false)) expected=14;
-                if(SessionState.GetBool(Key+"XrTour",false)) { expected=62; TourPreferences(false); }
+                if(SessionState.GetBool(Key+"XrTour",false)) { expected=10; TourPreferences(false); }
                 Check(SessionState.GetInt(Key+"Shots",0)==expected, $"Completed all {expected} requested views");
                 int exitCode=failed?2:0;
                 Log("COMPLETE "+(failed?"FAIL":"PASS"));

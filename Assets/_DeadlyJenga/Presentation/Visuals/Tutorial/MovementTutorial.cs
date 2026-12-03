@@ -1,4 +1,3 @@
-using System;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
@@ -7,52 +6,43 @@ using DeadlyJenga.Presentation;
 
 namespace DeadlyJenga.CastlePrototype
 {
-    // A short, skippable movement tour that floats on the HUD the first time a player reaches the lobby.
-    // Each card shows a small animation of the move and the controller button (or key) that does it.
-    // Covers seated (two sticks) and standing (one stick) play, walk, turn, sprint, jump, vault, climb
-    // and opening the tablet. Shown once per device type (VR / desktop). Reads Core only.
     public sealed partial class MovementTutorial : MonoBehaviour
     {
         const string SeenKey = "DeadlyJenga.MovementTutorialSeen.";
-
+        enum Motion { Walk, Jump, Vault, Climb }
+        static readonly string[] Titles = { "Move & look", "Jump", "Vault", "Climb" };
+        static readonly string[] Hints = { "Walk to the course pin", "Land on the red crate", "Vault onto the green crate", "Climb onto the purple crate" };
         static MovementTutorial instance;
-
-        enum Motion { Idle, Style, Walk, Turn, Sprint, Jump, Vault, Climb, Tablet }
-
-        sealed class Card
-        {
-            public string title, vrBody, desktopBody, desktopKey;
-            public Motion motion;
-            public bool vrOnly;
-        }
-
-        Card[] cards;
-        int[] order = Array.Empty<int>();
-        int index = -1;
-        float shownAt, readyAt, skipHeld;
-        bool vr;
-
-        Canvas canvas; CanvasGroup group; Camera layoutCamera; bool layoutVR;
-        RectTransform panel, stage, mover, wall, ledge, speedA, speedB;
-        RawImage moverImage;
-        Text titleText, bodyText, counterText, footerText;
-        Image[] dots = Array.Empty<Image>();
-
-        readonly InputAction vrNext = new InputAction("Tour next", InputActionType.Button, "<XRController>/triggerPressed");
-
+        readonly Transform[] crates = new Transform[3];
+        readonly InputAction vrNext = new InputAction("Tour navigation", InputActionType.Button, "<XRController>/triggerPressed");
+        int index = -1, vaultBaseline;
+        bool vr, performed;
+        float readyAt, shownAt, confirmed, skipHeld;
+        Canvas canvas;
+        RectTransform panel, stage;
+        Text titleText, bodyText, footerText;
+        RawImage look;
+        readonly RectTransform[] confetti = new RectTransform[12];
+        RectTransform check;
+        Transform pin;
+        Material pinMaterial;
+        Texture2D badgeTexture;
+        Sprite badgeSprite;
+        Camera layoutCamera;
+        bool layoutVR;
+        ISessionInfo Session => Services.Session;
+        ISurvivorSettings Settings => Session?.Player as ISurvivorSettings;
+        bool Standing => Settings != null && Settings.StandingPlay;
+        bool DominantLeft => Session?.Player?.gameObject.GetComponent<IBlasterControls>()?.LeftHanded == true;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void Reset() => instance = null;
-
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Listen() => GameEvents.LobbyStarted += Attach;
-
         static void Attach(GameObject lobby)
         {
             if (lobby && !lobby.GetComponent<MovementTutorial>()) lobby.AddComponent<MovementTutorial>();
         }
-
-        // Clears the "seen" flag so the tour plays again (the dev replay key calls this).
         public static void Replay()
         {
             PlayerPrefs.DeleteKey(SeenKey + "VR");
@@ -60,258 +50,173 @@ namespace DeadlyJenga.CastlePrototype
             PlayerPrefs.Save();
             if (instance) instance.Stop(false);
         }
-
-        void Awake() { instance = this; BuildCards(); }
-        void OnEnable() { vrNext.Enable(); }
-        void OnDisable() { vrNext.Disable(); if (canvas) canvas.enabled = false; }
+        void Awake() => instance = this;
+        void OnEnable() => vrNext.Enable();
+        void OnDisable() { vrNext.Disable(); Stop(false); }
         void OnDestroy()
         {
             vrNext.Dispose();
             if (canvas) Destroy(canvas.gameObject);
+            if (pin) Destroy(pin.gameObject);
+            if (pinMaterial) Destroy(pinMaterial);
+            if (badgeSprite) Destroy(badgeSprite);
+            if (badgeTexture) Destroy(badgeTexture);
             if (instance == this) instance = null;
         }
-
-        ISessionInfo Session => Services.Session;
-        ISurvivorSettings Settings => Session?.Player as ISurvivorSettings;
-        bool Standing => Settings != null && Settings.StandingPlay;
-        bool DominantLeft => Session?.Player?.gameObject.GetComponent<IBlasterControls>()?.LeftHanded == true;
-
-        void BuildCards()
+        void Stop(bool remember)
         {
-            cards = new[]
-            {
-                new Card { title = "WELCOME TO DEADLY JENGA", motion = Motion.Idle,
-                    vrBody = "Take the optional movement tour, or skip it and explore the marina.",
-                    desktopBody = "Take the optional movement tour, or skip it and explore the marina." },
-                new Card { title = "SEATED OR STANDING?", motion = Motion.Style, vrOnly = true },
-                new Card { title = "WALK", motion = Motion.Walk, desktopKey = "W A S D",
-                    desktopBody = "Use W A S D to walk around." },
-                new Card { title = "TURN", motion = Motion.Turn, desktopKey = "MOUSE",
-                    desktopBody = "Move the mouse to look around and turn." },
-                new Card { title = "SPRINT", motion = Motion.Sprint, desktopKey = "LEFT SHIFT",
-                    desktopBody = "Tap Left Shift while walking to sprint. Tap it again to stop. Jumping or climbing ends a sprint." },
-                new Card { title = "JUMP", motion = Motion.Jump, desktopKey = "SPACE",
-                    desktopBody = "Press Space to jump." },
-                new Card { title = "VAULT", motion = Motion.Vault, desktopKey = "SPACE, THEN SPACE",
-                    desktopBody = "Jump at a ledge, then press Space again to pull yourself up onto it." },
-                new Card { title = "CLIMB", motion = Motion.Climb, desktopKey = "HOLD SPACE",
-                    desktopBody = "Walk into a wall and hold Space to grab it. Move to climb, and let go to drop." },
-                new Card { title = "OPEN YOUR TABLET", motion = Motion.Tablet, desktopKey = "ESC",
-                    desktopBody = "Press Esc to open your tablet: settings, maps and modes. Press F1 any time to see control hints." },
-                new Card { title = "TRY THE CRATE COURSE", motion = Motion.Idle,
-                    vrBody = "Start at the red JUMP crate, vault onto green, then climb the tall purple stack.",
-                    desktopBody = "Start at the red JUMP crate, vault onto green, then climb the tall purple stack." },
-            };
+            if (remember) { PlayerPrefs.SetInt(SeenKey + (vr ? "VR" : "Desktop"), 1); PlayerPrefs.Save(); }
+            index = -1; readyAt = 0; skipHeld = 0; navArmed = false;
+            if (canvas) canvas.enabled = false;
+            if (pin) pin.gameObject.SetActive(false);
         }
-
         void Update()
         {
             var session = Session;
+            if (!(session?.Player is IMovementState motor) || !motor.IsLocal || !session.ActiveCamera) { Stop(false); return; }
+            if (session.IsVR != vr) { Stop(false); vr = session.IsVR; }
+            bool hidden = session.MenuOpen || session.PlayingHand || motor.InputPaused;
+            if (hidden)
+            {
+                if (canvas) canvas.enabled = false;
+                if (pin) pin.gameObject.SetActive(false);
+                skipHeld = 0; navArmed = false; return;
+            }
             if (index < 0)
             {
-                if (!ReadyToStart(session)) return;
-                vr = session.IsVR;
-                if (PlayerPrefs.GetInt(SeenKey + (vr ? "VR" : "Desktop"), 0) == 1) return;
-                if (readyAt <= 0) { readyAt = Time.unscaledTime + 2.5f; return; }   // let the arrival settle first
+                if (PlayerPrefs.GetInt(SeenKey + (vr ? "VR" : "Desktop")) == 1) return;
+                if (readyAt == 0) readyAt = Time.unscaledTime + 2.5f;
                 if (Time.unscaledTime < readyAt) return;
-                Begin();
-                return;
+                course = GameObject.Find("Marina course entrance")?.transform;
+                if (!course) { readyAt = Time.unscaledTime + 1; return; }
+                crates[0] = course.parent.Find("Tutorial Red - Jump");
+                crates[1] = course.parent.Find("Tutorial Green - Vault");
+                crates[2] = course.parent.Find("Tutorial Purple - Climb");
+                if (!crates[0] || !crates[1] || !crates[2]) return;
+                if (!canvas) Build();
+                ReadInputs();
+                Show(0);
             }
-
-            if (session == null || session.Player == null || !session.ActiveCamera) { Stop(false); return; }
-            if (session.IsVR != vr) { vr = session.IsVR; Begin(); }
-            if (ReadInputs()) Show(index);
-            Layout(session);
-
-            bool hidden = session.MenuOpen || session.PlayingHand;
-            canvas.enabled = !hidden;
-            if (hidden) { navArmed = false; skipHeld = 0; return; }
-
-            var keyboard = Keyboard.current;
-            if (!Navigate(keyboard)) return;
-            UpdateFooter();
-            Animate();
-        }
-
-        bool ReadyToStart(ISessionInfo session)
-        {
-            if (session == null || session.Player == null || session.PlayingHand || session.MenuOpen || !session.ActiveCamera) { readyAt = 0; return false; }
-            var movement = session.Player as IMovementState;
-            if (movement != null && (!movement.IsLocal || movement.InputPaused)) { readyAt = 0; return false; }
-            return true;
-        }
-
-        void Begin()
-        {
-            if (!canvas) Build();
-            course = GameObject.Find("Marina course entrance")?.transform;
-            ReadInputs();
-            var list = new System.Collections.Generic.List<int>();
-            for (int i = 0; i < cards.Length; i++) if (vr || !cards[i].vrOnly) list.Add(i);
-            order = list.ToArray();
-            BuildDots();
-            navArmed = false; skipHeld = 0; layoutCamera = null;
-            Show(0);
-        }
-
-        void Stop(bool finished)
-        {
-            if (finished) { PlayerPrefs.SetInt(SeenKey + (vr ? "VR" : "Desktop"), 1); PlayerPrefs.Save(); }
-            index = -1; readyAt = 0; skipHeld = 0;
-            if (canvas) canvas.enabled = false;
-        }
-
-        void Show(int i)
-        {
-            index = i; shownAt = Time.unscaledTime;
-            var card = cards[order[i]];
-            titleText.text = card.title;
-            bodyText.text = Describe(card);
-            counterText.text = (i + 1) + " / " + order.Length;
-
-            ConfigureInput(card);
-            wall.gameObject.SetActive(card.motion == Motion.Climb);
-            ledge.gameObject.SetActive(card.motion == Motion.Vault);
-            speedA.gameObject.SetActive(card.motion == Motion.Sprint);
-            speedB.gameObject.SetActive(card.motion == Motion.Sprint);
-            moverImage.texture = CandyHudVisuals.Icon(card.motion == Motion.Turn ? CandyHudIcon.Turn :
-                card.motion == Motion.Tablet ? CandyHudIcon.Menu : CandyHudIcon.Survivor);
-
-            for (int d = 0; d < dots.Length; d++)
-                dots[d].color = d < i ? CandyHudVisuals.Mint : d == i ? CandyHudCards.Accent : new Color(.80f, .72f, .90f);
-            UpdateFooter();
-            canvas.enabled = true;
-        }
-
-        void UpdateFooter()
-        {
-            footerText.text = vr
-                ? "Trigger or eye-level pinch: tap Next  /  hold 0.6s Back  /  hold 1.5s Skip"
-                : "Enter or →  Next       ←  Back       Backspace  Skip";
-            if (vr && skipHeld >= .58f)
-                footerText.text = "Release for BACK     •     Keep holding to SKIP";
-        }
-
-        // ---------- Animation ----------
-
-        void Animate()
-        {
-            float age = Time.unscaledTime - shownAt;
-            float pop = age < .2f ? Mathf.SmoothStep(.92f, 1, age / .2f) : 1;
-            panel.localScale = Vector3.one * pop;
-            group.alpha = Mathf.Clamp01(age / .15f);
-
-            const float ground = -46;
-            float t = Time.unscaledTime;
-            var motion = cards[order[index]].motion;
-            Vector2 at = new Vector2(0, ground + 26);
-            float spin = 0, size = 1;
-            switch (motion)
+            if (layoutCamera != session.ActiveCamera || layoutVR != vr)
             {
-                case Motion.Idle: case Motion.Style:
-                    at.y += Mathf.Abs(Mathf.Sin(t * 2)) * 6; break;
-                case Motion.Walk:
-                    at.x = Mathf.Lerp(-80, 80, Mathf.PingPong(t * .45f, 1)); at.y += Mathf.Abs(Mathf.Sin(t * 7)) * 4; break;
-                case Motion.Sprint:
-                {
-                    float x = Mathf.Repeat(t * .9f, 1);
-                    at.x = Mathf.Lerp(-90, 90, x); at.y += Mathf.Abs(Mathf.Sin(t * 13)) * 5;
-                    speedA.anchoredPosition = new Vector2(at.x - 40, at.y + 8);
-                    speedB.anchoredPosition = new Vector2(at.x - 52, at.y - 8);
-                    break;
-                }
-                case Motion.Turn:
-                    spin = Mathf.Sin(t * 1.6f) * 70; break;
-                case Motion.Jump:
-                    at.y += Mathf.Abs(Mathf.Sin(t * 2.6f)) * 64; break;
-                case Motion.Vault:
-                {
-                    float c = Mathf.Repeat(t / 2.6f, 1);
-                    if (c < .4f) at.x = Mathf.Lerp(-90, -10, c / .4f);
-                    else if (c < .7f) { float k = (c - .4f) / .3f; at.x = Mathf.Lerp(-10, 50, k); at.y += Mathf.Lerp(0, 46, k) + Mathf.Sin(k * Mathf.PI) * 30; }
-                    else { at.x = 50; at.y += 46; }
-                    break;
-                }
-                case Motion.Climb:
-                {
-                    float c = Mathf.Repeat(t / 2.8f, 1);
-                    at.x = 16;
-                    at.y += c < .8f ? Mathf.Lerp(0, 92, c / .8f) + Mathf.Abs(Mathf.Sin(t * 6)) * 3 : 92;
-                    break;
-                }
-                case Motion.Tablet:
-                    at.y = ground + 46; size = 1 + Mathf.Abs(Mathf.Sin(t * 2.4f)) * .18f; break;
+                layoutCamera = session.ActiveCamera; layoutVR = vr;
+                CandyHudLayout.Configure(canvas, transform, layoutCamera, vr);
+                canvas.overrideSorting = vr; canvas.sortingOrder = vr ? 350 : 30;
             }
-            mover.anchoredPosition = at;
-            mover.localRotation = Quaternion.Euler(0, 0, spin);
-            mover.localScale = Vector3.one * size;
-
-            AnimateInput(motion, age);
+            canvas.enabled = true;
+            if (ReadInputs()) ConfigureInput((Motion)index);
+            if (!Navigate(Keyboard.current)) return;
+            pin.gameObject.SetActive(index == 0 && confirmed == 0);
+            if (pin.gameObject.activeSelf)
+            {
+                pin.position = course.position + Vector3.up * (1.35f + .07f * Mathf.Sin(Time.time * 3));
+                pin.rotation = layoutCamera.transform.rotation;
+                var bearing = layoutCamera.transform.InverseTransformPoint(course.position);
+                bodyText.text = bearing.z < 0 ? "Turn toward the course pin" : Hints[0];
+            }
+            AnimateInput((Motion)index, Time.unscaledTime - shownAt);
+            if (confirmed == 0 && Reached(motor))
+            {
+                confirmed = Time.unscaledTime;
+                check.gameObject.SetActive(true);
+                if (index == 3) bodyText.text = "Course complete!";
+            }
+            if (confirmed == 0) return;
+            float age = Time.unscaledTime - confirmed;
+            if (index == 3)
+            {
+                for (int i=0;i<confetti.Length;i++)
+                {
+                    var bit=confetti[i];
+                    bit.gameObject.SetActive(true);
+                    float angle=i*2.4f;
+                    bit.anchoredPosition=new Vector2(Mathf.Cos(angle)*86*age, 22+Mathf.Sin(angle)*54*age+95*age-125*age*age);
+                    bit.localRotation=Quaternion.Euler(0,0,i*29+age*150);
+                }
+                if (age >= 1) Stop(true);
+            }
+            else if (age >= .45f) Show(index+1);
         }
-
-        // ---------- Building the card ----------
-
-        void Layout(ISessionInfo session)
+        bool Reached(IMovementState motor)
         {
-            var view = session.ActiveCamera;
-            if (layoutCamera == view && layoutVR == session.IsVR) return;
-            layoutCamera = view; layoutVR = session.IsVR;
-            CandyHudLayout.Configure(canvas, transform, view, layoutVR);
-            // The close-up tour must draw in front of the world-space terminal and spectator screens.
-            canvas.overrideSorting = layoutVR;
-            canvas.sortingOrder = layoutVR ? 350 : 30;
+            var player = Session.Player;
+            var capsule = player.gameObject.GetComponent<CharacterController>();
+            var feet = capsule ? capsule.bounds.center - Vector3.up * capsule.bounds.extents.y : player.transform.position;
+            if (index == 0)
+            {
+                var offset = feet - course.position;
+                return motor.Grounded && Mathf.Abs(offset.y)<.65f && new Vector2(offset.x,offset.z).sqrMagnitude<1.35f*1.35f;
+            }
+            var goal = crates[index-1];
+            var local = goal.InverseTransformPoint(feet);
+            bool onTop = Mathf.Abs(local.x) <= .5f && Mathf.Abs(local.z) <= .5f &&
+                Mathf.Abs((local.y-.5f)*goal.lossyScale.y) <= .22f;
+            if (index == 1 && !motor.Grounded && motor.VerticalSpeed > .3f ||
+                index == 2 && (motor.VaultCount > vaultBaseline || motor.Vaulting || (ar && motor.Climbing)) ||
+                index == 3 && motor.Climbing) performed = true;
+            if (motor.Grounded && !motor.Climbing && !motor.Vaulting && !onTop)
+            { performed = false; vaultBaseline = motor.VaultCount; }
+            return performed && motor.Grounded && onTop && !motor.Climbing && !motor.Vaulting;
         }
-
+        void Show(int step)
+        {
+            index = step; shownAt = Time.unscaledTime; confirmed = 0; performed = false;
+            vaultBaseline = ((IMovementState)Session.Player).VaultCount;
+            titleText.text = Titles[step]; bodyText.text = Hints[step];
+            footerText.text = vr ? "Hold trigger/pinch: Back · Skip" : "← Back     Backspace Skip";
+            foreach (var bit in confetti) bit.gameObject.SetActive(false);
+            check.gameObject.SetActive(false);
+            ConfigureInput((Motion)step);
+        }
         void Build()
         {
             var go = new GameObject("Movement tutorial", typeof(RectTransform), typeof(Canvas), typeof(CanvasGroup), typeof(CanvasScaler));
-            go.transform.SetParent(transform, false);
-            canvas = go.GetComponent<Canvas>(); canvas.sortingOrder = 30;
-            group = go.GetComponent<CanvasGroup>(); group.blocksRaycasts = false; group.interactable = false;
-
-            panel = Box(go.transform, new Vector2(720, 420), new Vector2(0, 60), CandyHudCards.Background, true);
-
-            titleText = Label(panel, "", new Vector2(640, 46), new Vector2(0, 168), 32, TextAnchor.MiddleCenter);
-            titleText.fontStyle = FontStyle.Bold;
-            counterText = Label(panel, "", new Vector2(90, 26), new Vector2(300, 182), 16, TextAnchor.MiddleRight);
-            counterText.color = CandyHudCards.Accent;
-
-            // Left: the animated move.
-            stage = Box(panel, new Vector2(300, 220), new Vector2(-180, 10), new Color(.25f, .17f, .38f, .95f), false);
-            var groundBar = Box(stage, new Vector2(270, 8), new Vector2(0, -50), new Color(.78f, .64f, 1f), false);
-            groundBar.name = "Ground";
-            wall = Box(stage, new Vector2(26, 150), new Vector2(54, 25), new Color(.62f, .48f, .80f), false);
-            ledge = Box(stage, new Vector2(110, 46), new Vector2(80, -23), new Color(.62f, .48f, .80f), false);
-            speedA = Box(stage, new Vector2(34, 5), Vector2.zero, new Color(.35f, 1, .77f, .8f), false);
-            speedB = Box(stage, new Vector2(24, 5), Vector2.zero, new Color(.35f, 1, .77f, .6f), false);
-            var moverGo = new GameObject("Mover", typeof(RectTransform), typeof(RawImage));
-            moverGo.transform.SetParent(stage, false);
-            moverImage = moverGo.GetComponent<RawImage>(); moverImage.color = CandyHudVisuals.Mint; moverImage.raycastTarget = false;
-            mover = moverImage.rectTransform; mover.sizeDelta = new Vector2(52, 52);
-
-            // Right: what you press.
-            var controls = new GameObject("Controls", typeof(RectTransform)).GetComponent<RectTransform>();
-            controls.SetParent(panel, false); controls.sizeDelta = new Vector2(340, 220); controls.anchoredPosition = new Vector2(170, 10);
-            BuildInput(controls);
-
-            bodyText = Label(panel, "", new Vector2(660, 78), new Vector2(0, -136), 19, TextAnchor.MiddleCenter);
-            footerText = Label(panel, "", new Vector2(660, 24), new Vector2(0, -192), 15, TextAnchor.MiddleCenter);
-            footerText.color = CandyHudCards.Accent;
-            canvas.enabled = false;
-        }
-
-        void BuildDots()
-        {
-            foreach (var dot in dots) if (dot) Destroy(dot.gameObject);
-            dots = new Image[order.Length];
-            float gap = 18, start = -(order.Length - 1) * gap * .5f;
-            for (int d = 0; d < dots.Length; d++)
+            go.transform.SetParent(transform,false);
+            canvas = go.GetComponent<Canvas>();
+            var group=go.GetComponent<CanvasGroup>(); group.blocksRaycasts=false; group.interactable=false;
+            panel=Box(go.transform,new Vector2(248,204),new Vector2(-252,-135),new Color(.045f,.10f,.15f,.70f),true);
+            badgeTexture=new Texture2D(64,64,TextureFormat.RGBA32,false) { wrapMode=TextureWrapMode.Clamp };
+            var pixels=new Color32[64*64];
+            for(int y=0;y<64;y++) for(int x=0;x<64;x++)
             {
-                var r = Box(panel, new Vector2(10, 10), new Vector2(start + d * gap, 140), Color.white, true);
-                dots[d] = r.GetComponent<Image>();
+                float edge=32f-Vector2.Distance(new Vector2(x,y),new Vector2(31.5f,31.5f));
+                pixels[y*64+x]=new Color(1,1,1,Mathf.Clamp01(edge));
+            }
+            badgeTexture.SetPixels32(pixels); badgeTexture.Apply(false,true);
+            badgeSprite=Sprite.Create(badgeTexture,new Rect(0,0,64,64),new Vector2(.5f,.5f));
+            var background=panel.GetComponent<Image>();
+            background.sprite=badgeSprite; background.type=Image.Type.Simple;
+            stage=Box(panel,new Vector2(120,100),new Vector2(-49,12),Color.clear,false);
+            stage.localScale=Vector3.one*.42f;
+            var controls=new GameObject("Controls",typeof(RectTransform)).GetComponent<RectTransform>();
+            controls.SetParent(panel,false); controls.anchoredPosition=new Vector2(49,12); controls.localScale=Vector3.one*.49f;
+            BuildInput(controls);
+            look=Picture(stage,"Look control",new Vector2(146,146));
+            titleText=Label(panel,"",new Vector2(103,24),new Vector2(-49,-35),17,TextAnchor.MiddleCenter);
+            bodyText=Label(panel,"",new Vector2(220,24),new Vector2(0,-58),15,TextAnchor.MiddleCenter);
+            footerText=Label(panel,"",new Vector2(216,20),new Vector2(0,70),12,TextAnchor.MiddleCenter);
+            footerText.color=CandyHudVisuals.Muted;
+            check=Box(panel,new Vector2(21,21),new Vector2(0,39),Color.clear,false);
+            var a=Box(check,new Vector2(4,10),new Vector2(-4,-2),CandyHudVisuals.Mint,false);
+            a.localRotation=Quaternion.Euler(0,0,44);
+            var b=Box(check,new Vector2(4,18),new Vector2(3,1),CandyHudVisuals.Mint,false);
+            b.localRotation=Quaternion.Euler(0,0,-40);
+            for(int i=0;i<confetti.Length;i++)
+                confetti[i]=Box(panel,new Vector2(3,6),Vector2.zero,Color.HSVToRGB(i/(float)confetti.Length,.55f,1),false);
+            pin=new GameObject("Course waypoint",typeof(LineRenderer)).transform;
+            pin.SetParent(transform,false);
+            var line=pin.GetComponent<LineRenderer>();
+            line.useWorldSpace=false; line.loop=true; line.widthMultiplier=.044f; line.numCornerVertices=3;
+            pinMaterial=new Material(Shader.Find("Sprites/Default")); line.sharedMaterial=pinMaterial;
+            line.startColor=line.endColor=CandyHudVisuals.Mint;
+            line.positionCount=23;
+            line.SetPosition(0,Vector3.down*.29f);
+            for(int i=1;i<23;i++)
+            {
+                float angle=Mathf.Lerp(-.7f,Mathf.PI+.7f,(i-1)/21f);
+                line.SetPosition(i,new Vector3(Mathf.Cos(angle)*.17f,.10f+Mathf.Sin(angle)*.17f));
             }
         }
-
         static RectTransform Box(Transform parent, Vector2 size, Vector2 position, Color color, bool rounded)
         {
             var go = new GameObject("Tutorial box", typeof(RectTransform), typeof(Image));
@@ -329,7 +234,7 @@ namespace DeadlyJenga.CastlePrototype
             go.transform.SetParent(parent, false);
             var text = go.GetComponent<Text>();
             text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            text.text = value; text.fontSize = fontSize; text.alignment = anchor; text.color = CandyHudCards.Ink;
+            text.text = value; text.fontSize = fontSize; text.alignment = anchor; text.color = Color.white;
             text.horizontalOverflow = HorizontalWrapMode.Wrap; text.verticalOverflow = VerticalWrapMode.Overflow;
             text.raycastTarget = false;
             var r = text.rectTransform; r.sizeDelta = size; r.anchoredPosition = position;

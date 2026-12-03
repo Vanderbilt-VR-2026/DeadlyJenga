@@ -92,29 +92,61 @@ namespace DeadlyJenga.DevTools.Editor
                 void Frame(string name) => CaptureEye(view, Card(), name);
                 Canvas Card() => view.GetComponentsInChildren<Canvas>(true).FirstOrDefault(c=>c.name=="Movement tutorial" && c.enabled);
                 Frame("00-arrival");
-                string[] titles={"WELCOME TO DEADLY JENGA","SEATED OR STANDING?","WALK","TURN","SPRINT","JUMP","VAULT","CLIMB","OPEN YOUR TABLET","TRY THE CRATE COURSE"};
-                for(int page=0;page<titles.Length;page++)
+                bool Showing(string title) => Card() && Card().GetComponentsInChildren<Text>().Any(t=>t.text==title);
+                while(!Showing("Move & look") && Time.realtimeSinceStartup<deadline) yield return null;
+                if(!Showing("Move & look")) throw new InvalidOperationException("Missing course prompt");
+                Frame("01-waypoint");
+                SimRig.rightTrigger=true; yield return null; SimRig.rightTrigger=false; yield return null;
+                Check(Showing("Move & look"),"Trigger taps cannot advance the course");
+                var motor=(CastleSurvivor)Services.Session.Player;
+                var entrance=GameObject.Find("Marina course entrance").transform;
+                string[] titles={"Jump","Vault","Climb"};
+                var targets=new[]{"Tutorial Red - Jump","Tutorial Green - Vault","Tutorial Purple - Climb"}
+                    .Select(n=>entrance.parent.Find(n)).ToArray();
+                var direction=(entrance.position-targets[0].position); direction.y=0; direction.Normalize();
+                motor.Teleport(entrance.position+direction*2+Vector3.up*.06f,Quaternion.LookRotation(-direction));
+                // Supply deterministic movement to the local motor between actual tutorial Update frames.
+                bool wasEnabled=motor.enabled;
+                motor.enabled=false;
+                try
                 {
-                    deadline=Time.realtimeSinceStartup+25;
-                    bool Showing() => Card() && Card().GetComponentsInChildren<Text>().Any(t=>t.text==titles[page]);
-                    while(!Showing() && Time.realtimeSinceStartup<deadline) yield return null;
-                    if(!Showing()) throw new InvalidOperationException("Missing XR page: "+titles[page]);
-                    Check(Card().renderMode==RenderMode.WorldSpace,titles[page]+" at player eye");
-                    for(int phase=0;phase<3;phase++)
+                    motor.InputSuspended=false;
+                    for(int i=0;i<160 && !Showing("Jump");i++)
                     {
-                        yield return Wait(.35f);
-                                Frame($"{page+1:D2}-{phase}");
-                        if(phase==1) ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(Output,$"xr-game-{page+1:D2}.png"));
+                        bool near=Vector3.ProjectOnPlane(motor.FootPosition-entrance.position,Vector3.up).magnitude<.65f;
+                        motor.Simulate(near?Vector2.zero:Vector2.up,false,.02f);
+                        yield return null;
                     }
-                    yield return null;
-                    SimRig.rightTrigger=true;
-                    yield return null;
-                    SimRig.rightTrigger=false;
-                    yield return null;
+                    for(int step=0;step<3;step++)
+                    {
+                        if(!Showing(titles[step])) throw new InvalidOperationException("Did not reach "+titles[step]+" prompt. Feet "+motor.FootPosition);
+                        Frame("0"+(step+2)+"-"+titles[step]);
+                        var goal=targets[step];
+                        Vector3 toward=Vector3.ProjectOnPlane(goal.position-motor.FootPosition,Vector3.up).normalized;
+                        motor.transform.rotation=Quaternion.LookRotation(toward);
+                        float airborne=0;
+                        bool jumped=false, secondPress=false;
+                        for(int i=0;i<550 && Showing(titles[step]);i++)
+                        {
+                            var local=goal.InverseTransformPoint(motor.FootPosition);
+                            float distance=Vector3.ProjectOnPlane(goal.position-motor.FootPosition,Vector3.up).magnitude;
+                            bool launch=step<2 && !jumped && motor.Grounded && distance<2.1f;
+                            if(launch) jumped=true;
+                            if(jumped && !motor.Grounded) airborne+=.02f;
+                            bool vault=step==1 && !secondPress && airborne>.22f;
+                            if(vault) secondPress=true;
+                            bool atTop=local.y>=.48f && Mathf.Abs(local.x)<.46f && Mathf.Abs(local.z)<.46f;
+                            motor.Simulate(atTop?Vector2.zero:Vector2.up,launch||vault,.02f,step==2 && !atTop);
+                            yield return null;
+                        }
+                        Check(!Showing(titles[step]),titles[step]+" completed through the production motor at "+motor.FootPosition);
+                    }
+                    deadline=Time.realtimeSinceStartup+3;
+                    while(Card() && Time.realtimeSinceStartup<deadline) yield return null;
+                    Check(!Card() && PlayerPrefs.GetInt(Seen)==1,"Purple landing finishes the tour and records completion");
+                    Frame("05-finished");
                 }
-                yield return Wait(.4f);
-                Check(!Card() && PlayerPrefs.GetInt(Seen)==1,"Last trigger dismisses tour and records completion");
-                Frame("11-finished");
+                finally { motor.enabled=wasEnabled; }
             }
             finally { SimRig.Stop(); }
         }

@@ -38,11 +38,17 @@ namespace DeadlyJenga.CandyArt.Marina
             foreach (var box in layout.boxes)
             {
                 mesh.SolidBox(Position(box.center), Position(box.size), Quaternion.Euler(0, box.yaw, 0));
+                if (!box.name.StartsWith("Tutorial ", StringComparison.Ordinal)) continue;
+                var target = new GameObject(box.name).transform;
+                target.SetParent(root, false);
+                target.localPosition = Position(box.center);
+                target.localRotation = Quaternion.Euler(0, box.yaw, 0);
+                target.localScale = Position(box.size);
                 if (box.name == "Tutorial Red - Jump")
                 {
                     var start = new GameObject("Marina course entrance").transform;
                     start.SetParent(root, false);
-                    start.localPosition = Position(box.center);
+                    start.localPosition = target.localPosition + Vector3.right * 2.4f - Vector3.up * (target.localScale.y * .5f);
                 }
             }
         }
