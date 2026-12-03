@@ -299,7 +299,7 @@ namespace DeadlyJenga.CastlePrototype
             {
                 observeDeathGlyphs = Array.IndexOf(Environment.GetCommandLineArgs(), "--dj-glyph-witness") >= 0;
                 if (observeDeathGlyphs.Value)
-                    Font.textureRebuilt += font => Debug.Log($"[DeathGlyphWitness] frame={Time.frameCount} rebuilt={font.name}");
+                    Font.textureRebuilt += font => Debug.Log($"[DeathGlyphWitness] frame={Time.frameCount} rebuilt={font.name}/{font.GetInstanceID()}");
             }
             if (!observeDeathGlyphs.Value || !text.font || !text.font.dynamic)
                 return;
@@ -307,21 +307,33 @@ namespace DeadlyJenga.CastlePrototype
             value ??= text.text;
             if (string.IsNullOrEmpty(value)) return;
 
+            int layoutSize = text.fontSize;
+            int pixelSize = Mathf.Max(1, Mathf.RoundToInt(layoutSize * text.pixelsPerUnit));
+            string layoutMisses = MissingGlyphs(text.font, value, layoutSize, text.fontStyle);
+            string pixelMisses = pixelSize == layoutSize ? layoutMisses :
+                MissingGlyphs(text.font, value, pixelSize, text.fontStyle);
+            Debug.Log($"[DeathGlyphWitness] frame={Time.frameCount} label={label} font={text.font.name}/{text.font.GetInstanceID()} " +
+                $"layoutSize={layoutSize} pixelSize={pixelSize} style={text.fontStyle} " +
+                $"layoutMisses={layoutMisses} pixelMisses={pixelMisses} text={value.Replace("\n", "\\n")}");
+#endif
+        }
+
+#if DEVELOPMENT_BUILD || UNITY_EDITOR
+        static string MissingGlyphs(Font font, string value, int size, FontStyle style)
+        {
             var missing = new System.Text.StringBuilder();
             for (int i = 0; i < value.Length; i++)
             {
                 char glyph = value[i];
                 if (char.IsWhiteSpace(glyph) || value.IndexOf(glyph) != i ||
-                    text.font.GetCharacterInfo(glyph, out _, text.fontSize, text.fontStyle))
+                    font.GetCharacterInfo(glyph, out _, size, style))
                     continue;
                 if (missing.Length > 0) missing.Append(' ');
                 missing.Append(((int)glyph).ToString("X4"));
             }
-
-            Debug.Log($"[DeathGlyphWitness] frame={Time.frameCount} label={label} font={text.font.name} " +
-                $"size={text.fontSize} style={text.fontStyle} cachedMisses={missing} text={value.Replace("\n", "\\n")}");
-#endif
+            return missing.ToString();
         }
+#endif
 
         void Update()
         {
