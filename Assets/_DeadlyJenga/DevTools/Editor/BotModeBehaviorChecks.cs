@@ -311,7 +311,7 @@ namespace DeadlyJenga.DevTools.Editor
             if(request.liveFire)
             {
                 fireActor=null;fireSource=null;fireIndex=-1;fireCommand=fireEscaped=fireRecovered=firePushed=false;
-                fireClearSince=-1;lastFireDamageAt=-1;nextFireSample=0;
+                fireClearSince=-1;lastFireDamageAt=-1;nextFireSample=0;fireExitProbe=0;
                 fireStillSince=-1;worstFireLoss=0;
                 if(!session.Modes.Rules.deathEnabled)throw new InvalidOperationException("Fire trial requires ordinary death rules.");
             }
@@ -332,8 +332,45 @@ namespace DeadlyJenga.DevTools.Editor
         static Vector3 fireStart;
         static bool fireCommand,fireEscaped,fireRecovered,firePushed;
         static float fireClearSince,lastFireDamageAt,nextFireSample;
+        static int fireExitProbe;
         static Vector3 fireStillPosition;
         static float fireStillSince,fireStillPeak,worstFireLoss;
+
+        // One geometric observation per 0.1s sample, only while a stalled original actor is taking damage.
+        static void InspectFireExit(int probe,Vector3 feet)
+        {
+            var motor=fireActor.Motor;
+            float radius=probe<8 ? .85f : 1.7f;
+            var bearing=Quaternion.Euler(0,(probe%8)*45,0)*Vector3.forward;
+            var scan=feet+bearing*radius;
+            var verdict="no standing surface";
+            if(CastleBotNavigation.Ground(scan+Vector3.up*.7f,1.4f,out var ground) &&
+                ground.point.y>Services.World.WaterHeight(ground.point) &&
+                CastleBotNavigation.Landing(motor,ground.point,out _))
+            {
+                float departure=BotHazardRisk.Cost(feet), arrival=BotHazardRisk.Cost(ground.point);
+                bool corridor=BotHazardRisk.EscapeCorridorSafe(feet,ground.point);
+                bool linked=CastleBotNavigation.TryLink(motor,feet,ground.point,out var route,out _);
+                verdict=$"point={ground.point:F2} departure={departure:F3} arrival={arrival:F3} corridor={corridor} linked={linked} route={route}";
+                if(linked && corridor)
+                {
+                    // Inspect exactly the refuges that the running planner retained this tick.
+                    int inspected=0;
+                    for(int i=0;fireActor.TryGetDiagnosticRefuge(i,out var refuge);i++)
+                    {
+                        inspected++;
+                        if(!refuge.surface || !CastleBotNavigation.Landing(motor,refuge.Point,out _) ||
+                            BotHazardRisk.Cost(refuge.Point)>=departure-.15f ||
+                            !BotHazardRisk.EscapeCorridorSafe(ground.point,refuge.Point) ||
+                            !CastleBotNavigation.TryLink(motor,ground.point,refuge.Point,out var next,out _))continue;
+                        verdict+=$" secondLeg={next} to={refuge.Point:F2} finalRisk={BotHazardRisk.Cost(refuge.Point):F3}";
+                        break;
+                    }
+                    verdict+=" refugesChecked="+inspected;
+                }
+            }
+            File.AppendAllText(Report,$"FIRE EXIT PROBE elapsed={Time.time-began:F2} actor={fireActor.GetComponent<IModeActor>().ActorId} feet={feet:F2} bearing={probe%8*45} radius={radius:F2} {verdict}\n");
+        }
 
         static void OnFirePush(GameObject who,Vector3 force)
         {
@@ -381,7 +418,12 @@ namespace DeadlyJenga.DevTools.Editor
                 else
                 {
                     fireStillPeak=Mathf.Max(fireStillPeak,health);
-                    if(Time.time-fireStillSince>=5)worstFireLoss=Mathf.Max(worstFireLoss,fireStillPeak-health);
+                    if(Time.time-fireStillSince>=5)
+                    {
+                        worstFireLoss=Mathf.Max(worstFireLoss,fireStillPeak-health);
+                        if(fireStillPeak-health>=.15f && fireExitProbe<16 && fireActor.Motor.Grounded)
+                            InspectFireExit(fireExitProbe++,position);
+                    }
                 }
                 // A safe landing can ignite after the first escape. Observe continuing damage and footing.
                 bool safe=BotHazardRisk.Cost(fireActor.transform.position)<1;

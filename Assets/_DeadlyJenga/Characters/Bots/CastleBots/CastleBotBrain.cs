@@ -402,6 +402,11 @@ namespace DeadlyJenga.CastleBots
         float LandingExposure(CastleBotLanding landing) =>
             Mathf.Max(Population.DisasterCost(landing.Point), BotHazardRisk.WaveSupportRisk(landing.body));
 #if UNITY_EDITOR
+        public bool TryGetDiagnosticRefuge(int index,out CastleBotLanding landing)
+        {
+            if(index>=0 && index<refugeCount){landing=possibleRefuges[index];return true;}
+            landing=default;return false;
+        }
         public float LastPlanSenseDenied { get; private set; } = -1;
         public float LastFallbackSenseDenied { get; private set; } = -1;
         public float LastPlanSenseGranted { get; private set; } = -1;
