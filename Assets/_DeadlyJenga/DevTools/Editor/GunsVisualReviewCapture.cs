@@ -538,11 +538,18 @@ namespace DeadlyJenga.DevTools.Editor
             Check(reservoir, "The held PvP pistol uses its production water reservoir");
             if (!reservoir) yield break;
 
-            var bounds = BoundsOf(model.gameObject);
-            close.transform.position = bounds.center + (player.transform.right + Vector3.up * .26f).normalized *
-                Mathf.Max(.45f, bounds.extents.magnitude / Mathf.Sin(close.fieldOfView * Mathf.Deg2Rad * .5f) * 1.16f);
-            close.transform.LookAt(bounds.center);
-            Shoot(close, "PvpPistol-1-held-side.png");
+            void ShootPistolSide(string file)
+            {
+                var bounds = BoundsOf(model.gameObject);
+                float distance = Mathf.Max(.45f, bounds.extents.magnitude /
+                    Mathf.Sin(close.fieldOfView * Mathf.Deg2Rad * .5f) * 1.16f);
+                close.transform.position = bounds.center +
+                    (player.transform.right + Vector3.up * .26f).normalized * distance;
+                close.transform.LookAt(bounds.center);
+                ShootWithoutNearbyPickups(close, file);
+            }
+
+            ShootPistolSide("PvpPistol-1-held-side.png");
             ShootFirstPerson("PvpPistol-2-player-eye.png");
 
             var specification = EquipmentSpecifications.Get(kind);
@@ -574,6 +581,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if (sawPour || reservoir.SupportHandWeight <= .5f ||
                     reservoir.VisibleFill <= .1f || reservoir.VisibleFill >= .95f) continue;
                 ShootFirstPerson("PvpPistol-4-refill-pour.png");
+                ShootPistolSide("PvpPistol-4b-refill-side.png");
                 sawPour = true;
             }
             Check(sawPour, "The production reload shows the support hand and partial juice fill");
@@ -917,19 +925,22 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         // ---------------------------------------------------------------- pictures
-        static void ShootFirstPerson(string file, params Material[] overlays)
+        static void ShootFirstPerson(string file, params Material[] overlays) =>
+            ShootWithoutNearbyPickups(view, file, overlays);
+
+        static void ShootWithoutNearbyPickups(Camera camera, string file, params Material[] overlays)
         {
             var hidden = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None)
                 .Where(c => c.isRootCanvas && c.renderMode == RenderMode.WorldSpace && c.gameObject.activeSelf &&
-                    !ScreenLayer(c) && (c.transform.position - view.transform.position).sqrMagnitude < 4)
+                    !ScreenLayer(c) && (c.transform.position - camera.transform.position).sqrMagnitude < 4)
                 .Select(c => c.gameObject).ToList();
             // Weapons handed over earlier drop as pickups right in front of the player; keep them out of these views.
             hidden.AddRange(Object.FindObjectsByType<Transform>(FindObjectsSortMode.None)
                 .Where(t => t.name == "Live equipment model" && t.parent && t.gameObject.activeInHierarchy &&
-                    (t.position - view.transform.position).sqrMagnitude < 16)
+                    (t.position - camera.transform.position).sqrMagnitude < 16)
                 .Select(t => t.parent.gameObject));
             foreach (var item in hidden) item.SetActive(false);
-            try { Shoot(view, file, overlays); }
+            try { Shoot(camera, file, overlays); }
             finally { foreach (var item in hidden) if (item) item.SetActive(true); }
         }
 
