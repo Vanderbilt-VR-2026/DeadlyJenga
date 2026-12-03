@@ -306,6 +306,15 @@ namespace DeadlyJenga.DevTools.Editor
                         $"{Time.frameCount},{Time.time:F4},{victim.Alive},{state.dying},{BodyRenderReady(avatar)},{(renderer&&renderer.isVisible)},{(renderer?renderer.GetInstanceID():0)},{state.deaths},{session.Modes.Frame.teams[state.team].tickets},{victim.Grounded},{victim.StandingBody==startingBody}"));
                 }
                 Record();
+                var markerOwner=UnityEngine.Object.FindFirstObjectByType<CandyHitConfirm>();
+                var markerRoot=markerOwner?markerOwner.transform.Find("Hit confirmations"):null;
+                var markerCanvas=markerRoot?markerRoot.GetComponent<Canvas>():null;
+                if(!markerCanvas)throw new InvalidOperationException("Hit marker canvas missing before the first punch.");
+                int readyMarkers=markerRoot.childCount;
+                var initialMarkers=new HashSet<int>();
+                foreach(Transform marker in markerRoot)initialMarkers.Add(marker.GetInstanceID());
+                int visibleMarkers=0,peakMarkers=readyMarkers;
+                bool reusedHit=false;
                 int impactFrame=Time.frameCount;
                 CandyAudioEngine.SoundPlayed+=OnSound;
                 bool accepted=session.Modes.RequestPunch(striker.gameObject,origin,direction,4);
@@ -319,6 +328,15 @@ namespace DeadlyJenga.DevTools.Editor
                 while(Time.time<wait)
                 {
                     var frame=FindPlayer(session,actor.ActorId);
+                    peakMarkers=Math.Max(peakMarkers,markerRoot.childCount);
+                    if(markerCanvas.enabled)
+                        foreach(Transform marker in markerRoot)
+                            if(marker.gameObject.activeInHierarchy && marker.childCount==2 &&
+                                marker.GetComponent<CanvasGroup>().alpha>0)
+                            {
+                                visibleMarkers++;
+                                reusedHit |= initialMarkers.Contains(marker.GetInstanceID());
+                            }
                     if(eliminationFrame>=0 && !BodyRenderReady(avatar) && hiddenFrame<0)
                     {
                         hiddenFrame=Time.frameCount;
@@ -362,6 +380,9 @@ namespace DeadlyJenga.DevTools.Editor
                 bool hurtPass=hurtPlays==1 && hurtFrame>=impactFrame && hurtFrame<returnFrame;
                 File.AppendAllText(report,$"{(hurtPass?"PASS":"FAIL")} heavy hurt audio issued to AudioSource: plays={hurtPlays} clip={hurtClip} impact={impactFrame} played={hurtFrame} respawn={returnFrame}\n");
                 if(!hurtPass)throw new InvalidOperationException("Expected one heavy hurt sound between the punch and respawn.");
+                bool markerPass=readyMarkers==2 && peakMarkers==readyMarkers && reusedHit && !markerCanvas.enabled;
+                File.AppendAllText(report,$"{(markerPass?"PASS":"FAIL")} ordinary punch UI prepared={readyMarkers} peak={peakMarkers} visibleObservations={visibleMarkers} prewarmedIdSeen={reusedHit} canvasAfterReturn={markerCanvas.enabled}\n");
+                if(!markerPass)throw new InvalidOperationException("The ordinary punch must reuse visible hit strokes and retire them after the flash.");
                 if(!piecesPass)throw new InvalidOperationException("The victim's prewarmed physical pieces did not complete their retirement.");
             }
             finally
