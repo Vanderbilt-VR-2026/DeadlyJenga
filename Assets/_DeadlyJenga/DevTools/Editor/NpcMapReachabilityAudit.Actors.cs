@@ -142,6 +142,9 @@ namespace DeadlyJenga.DevTools.Editor
         static readonly HashSet<string> PinnedOutcomes = new HashSet<string>();
         static CastlePlaySession actorSession;
         static CastleBotBrain runner;
+        const string OrdinaryBotOrigin = "ordinary-bot-spawn";
+        static CastleBotBrain ordinarySpawnWitness;
+        static double ordinarySpawnProbeAt;
         static int trialIndex, lastActorFrame, initialRespawns, passedTrials, failedTrials, unresolvedTrials;
         static double actorStarted;
         static float routeStarted, stableAt, closestDistance, nextActorTrace, maximumExactDwell;
@@ -290,9 +293,40 @@ namespace DeadlyJenga.DevTools.Editor
             ObservedTargets.Clear();
             observedMotionTrial = -1;
             runner = null;
+            ordinarySpawnWitness = null;
+            ordinarySpawnProbeAt = -1;
             routeStartedMoving = false;
             trialIndex = passedTrials = failedTrials = unresolvedTrials = 0;
             lastActorFrame = -1;
+        }
+
+        static bool ProbeOrdinarySpawn()
+        {
+            if (ordinarySpawnProbeAt < 0)
+            {
+                ordinarySpawnProbeAt = EditorApplication.timeSinceStartup;
+                UnityEngine.Random.InitState(Seed);
+                ordinarySpawnWitness = actorSession.Bots().SpawnBot();
+                if (!ordinarySpawnWitness)
+                {
+                    Append($"SPAWN-UNKNOWN {selected.id} {OrdinaryBotOrigin}: the ordinary population could not spawn a bot.");
+                    return true;
+                }
+                ordinarySpawnWitness.Motor.InputSuspended = true;
+                return false;
+            }
+            var motor = ordinarySpawnWitness ? ordinarySpawnWitness.Motor : null;
+            if (motor && motor.Alive && motor.Grounded && motor.StandingSurface)
+            {
+                ReportSpawnReach(OrdinaryBotOrigin, motor.transform.position, motor.StandingSurface);
+                if (Trials.Count > 0) return true;
+            }
+            else if (motor && motor.Alive && EditorApplication.timeSinceStartup - ordinarySpawnProbeAt < 8)
+                return false;
+            else Append($"SPAWN-UNKNOWN {selected.id} {OrdinaryBotOrigin}: genuine bot spawn did not settle on a standing support.");
+            actorSession.SurvivorBots.Clear();
+            ordinarySpawnWitness = null;
+            return true;
         }
 
         static void PlanActorTrials(string originKind, RaycastHit origin, int anchor)
@@ -463,7 +497,12 @@ namespace DeadlyJenga.DevTools.Editor
                     PopulationSerial.SetValue(population, trial.serial - 1);
                 }
                 UnityEngine.Random.InitState(trial.seed);
-                runner = population.SpawnBot();
+                if (ordinarySpawnWitness && trial.originKind == OrdinaryBotOrigin)
+                {
+                    runner = ordinarySpawnWitness;
+                    ordinarySpawnWitness = null;
+                }
+                else runner = population.SpawnBot();
                 if (!runner)
                 {
                     RecordActorTrial("unresolved", "Real survivor population could not spawn a bot.");
@@ -474,7 +513,9 @@ namespace DeadlyJenga.DevTools.Editor
                 if (LongActorReplay && selected.id == "mode-walled-castle") runner.diagnostics = true;
                 BeginModeReplayActor();
                 runner.Motor.InputSuspended = true;
-                runner.Motor.Teleport(originFeet + Vector3.up * Mathf.Max(.035f, skin), Quaternion.identity);
+                if (trial.originKind == OrdinaryBotOrigin)
+                    Append(FormattableString.Invariant($"ORDINARY ACTOR RELEASE {selected.id}/{trial.stratum} feet={runner.transform.position:F3} noTeleport=true"));
+                else runner.Motor.Teleport(originFeet + Vector3.up * Mathf.Max(.035f, skin), Quaternion.identity);
                 initialRespawns = runner.Respawns;
                 actorStarted = EditorApplication.timeSinceStartup;
                 routeStarted = Time.time;
@@ -496,7 +537,8 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if (!routeStartedMoving)
             {
-                bool playing = modeReplay == ModeReplay.None || actorSession.Modes.Frame.phase == RoundPhase.Playing;
+                bool playing = modeReplay == ModeReplay.None && !recoverOrdinarySpawn ||
+                    actorSession.Modes.Frame.phase == RoundPhase.Playing;
                 if (!playing)
                 {
                     if (wallElapsed >= 20)

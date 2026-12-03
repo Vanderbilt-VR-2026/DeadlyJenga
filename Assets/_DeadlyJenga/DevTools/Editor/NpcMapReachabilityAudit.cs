@@ -27,6 +27,7 @@ namespace DeadlyJenga.DevTools.Editor
         const string MovingActors = "NpcMapReachabilityAudit.MovingActors";
         const string GeometrySeconds = "NpcMapReachabilityAudit.GeometrySeconds";
         const string ModeReplayPolicy = "NpcMapReachabilityAudit.ModeReplayPolicy";
+        const string OrdinarySpawnRecovery = "NpcMapReachabilityAudit.OrdinarySpawnRecovery";
         const string BatchStarted = "NpcMapReachabilityAudit.BatchStarted";
         const int ColumnsPerAxis = 24;
         const int ColumnsPerFrame = 64;
@@ -56,7 +57,7 @@ namespace DeadlyJenga.DevTools.Editor
         static WalkProbe activeEdge;
         static int walkProbes, unresolvedLinks;
         static double began;
-        static bool configured, geometryOutputSaved;
+        static bool configured, geometryOutputSaved, initialSpawnsProbed, recoverOrdinarySpawn;
         static bool actorPhase, actorCases;
         static bool movingActorCases;
         static int geometryLimitSeconds;
@@ -93,6 +94,8 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     configured = false;
                     geometryOutputSaved = false;
+                    initialSpawnsProbed = false;
+                    recoverOrdinarySpawn = SessionState.GetBool(OrdinarySpawnRecovery, false);
                     actorPhase = false;
                     actorCases = SessionState.GetBool(Actors, false);
                     movingActorCases = SessionState.GetBool(MovingActors, false);
@@ -191,6 +194,8 @@ namespace DeadlyJenga.DevTools.Editor
             new[] {"sparse-festival-city","sparse-festival-city-packed","sparse-festival-city-surface-mesh","sparse-festival-city-optimized"}, true);
         public static void RunMissingActorFestivalAndTerraceBatch() => Begin(
             new[] {"sparse-festival-megastructure","workshop-terraces-grand"}, true);
+        public static void RunExtinctionOrdinarySpawnBatch() => Begin(
+            new[] {"fossil-basin"}, true, ordinarySpawnRecovery: true);
 
         static void RunPart(int part)
         {
@@ -222,7 +227,8 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void Begin(string[] ids, bool runActors = false, ExhaustiveSelection exhaustive = null,
             string extendedOrigin = "", string extendedStratum = "", bool movingActors = false,
-            int geometrySeconds = StandardGeometrySeconds, ModeReplay modePolicy = ModeReplay.None)
+            int geometrySeconds = StandardGeometrySeconds, ModeReplay modePolicy = ModeReplay.None,
+            bool ordinarySpawnRecovery = false)
         {
             RequireBatchEditor();
             var catalog = Catalog();
@@ -246,6 +252,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetString(ExtendedActorOrigin, extendedOrigin);
             SessionState.SetString(ExtendedActorStratum, extendedStratum);
             SessionState.SetInt(ModeReplayPolicy, (int)modePolicy);
+            SessionState.SetBool(OrdinarySpawnRecovery, ordinarySpawnRecovery);
             if (extendedOrigin.Length > 0)
             {
                 bool single = extendedStratum.Length > 0;
@@ -359,13 +366,19 @@ namespace DeadlyJenga.DevTools.Editor
                     if (seconds < 3) return;
                     Configure();
                 }
-                var elapsed = Stopwatch.StartNew();
-                int processed = 0;
-                while (column < supportedCells.Length && processed++ < ColumnsPerFrame && elapsed.Elapsed.TotalMilliseconds < FrameBudgetMs)
-                    Sample(column++);
-                while (column == supportedCells.Length && edgeNode < Supports.Count && elapsed.Elapsed.TotalMilliseconds < FrameBudgetMs)
-                    AdvanceEdgeProbe();
-                if (column < supportedCells.Length || edgeNode < Supports.Count) return;
+                if (!initialSpawnsProbed)
+                {
+                    var elapsed = Stopwatch.StartNew();
+                    int processed = 0;
+                    while (column < supportedCells.Length && processed++ < ColumnsPerFrame && elapsed.Elapsed.TotalMilliseconds < FrameBudgetMs)
+                        Sample(column++);
+                    while (column == supportedCells.Length && edgeNode < Supports.Count && elapsed.Elapsed.TotalMilliseconds < FrameBudgetMs)
+                        AdvanceEdgeProbe();
+                    if (column < supportedCells.Length || edgeNode < Supports.Count) return;
+                    ProbeSpawns();
+                    initialSpawnsProbed = true;
+                }
+                if (recoverOrdinarySpawn && Trials.Count == 0 && !ProbeOrdinarySpawn()) return;
                 SaveGeometry(true);
                 if (actorCases && BeginActorTrials()) actorPhase = true;
                 else FinishMap();
@@ -570,7 +583,6 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void SaveGeometry(bool complete)
         {
-            if (complete) ProbeSpawns();
             if (!complete && activeEdgeTo >= 0)
             {
                 Append($"PARTIAL LINK {selected.id} {edgeNode}>{activeEdgeTo} samples={activeEdge.completed}/{activeEdge.samples} unresolved=unknown-budget");
@@ -625,11 +637,12 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
-        static void ReportSpawnReach(string kind, Vector3 spawn)
+        static void ReportSpawnReach(string kind, Vector3 spawn, Collider expectedSupport = null)
         {
             if (!Physics.Raycast(spawn + Vector3.up * .5f, Vector3.down, out var floor,
                     1.5f, mask, QueryTriggerInteraction.Ignore) || floor.normal.y < slope ||
-                !AboveWaterForProfile(floor.point) || !Clearance(floor.point))
+                !AboveWaterForProfile(floor.point) || !Clearance(floor.point) ||
+                expectedSupport && floor.collider != expectedSupport)
             {
                 Append($"SPAWN-UNKNOWN {selected.id} {kind} at {spawn}: no nearby independently sampled standing support.");
                 return;
