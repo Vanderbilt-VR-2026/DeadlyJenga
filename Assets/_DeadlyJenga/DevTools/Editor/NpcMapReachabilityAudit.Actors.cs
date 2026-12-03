@@ -699,6 +699,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static bool StandingAt(Collider expected, Vector3 point)
         {
+            if (!expected || !expected.enabled || !expected.gameObject.activeInHierarchy) return false;
             if (!runner.Motor.Grounded || runner.Motor.StandingSurface != expected) return false;
             Vector3 offset = runner.transform.position - point;
             return Mathf.Abs(offset.y) <= VerticalTolerance && offset.x * offset.x + offset.z * offset.z <= ArrivalRadius * ArrivalRadius;

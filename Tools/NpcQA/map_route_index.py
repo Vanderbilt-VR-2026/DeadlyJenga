@@ -33,8 +33,9 @@ def write_index(inventory, root, output):
                     raise ValueError(f"{path}:{line}: unexpected status {status!r}")
                 # Dwell is measured while StandingAt succeeds. The closest sample can be on a different surface.
                 dwell = row.get("maximumExactDwellSeconds")
+                support = (row.get("destinationSupport") or "").strip()
                 grounded = (status == "pass" and bool(dwell) and float(dwell) >= .2
-                            and bool(row.get("destinationSupport")))
+                            and support.lower() not in {"", "none", "despawned"})
                 observations[row["map"]].append((status, grounded, row, path.relative_to(root), line))
     writer = csv.writer(output, lineterminator="\n")
     writer.writerow(["map", "title", "recorded_cases", "passes", "failures", "unresolved",
