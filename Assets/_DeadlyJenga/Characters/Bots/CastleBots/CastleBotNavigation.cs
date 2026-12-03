@@ -497,8 +497,23 @@ namespace DeadlyJenga.CastleBots
             var personality = bot.Personality;
             var destination = bot.TripDestination;
             var wander = bot.WanderDirection;
-            float remaining = NearbyTravelCost(bot.transform.position, destination);
-            float Progress(Vector3 point) => Mathf.Clamp(remaining - NearbyTravelCost(point, destination), -4, 4);
+            var travelDelta = destination-bot.transform.position;
+            float horizontalRemaining = Vector3.ProjectOnPlane(travelDelta,Vector3.up).magnitude;
+            float verticalRemaining = Mathf.Abs(travelDelta.y);
+            float remaining = horizontalRemaining*.3f+verticalRemaining*.5f;
+            bool lateralApproach = !escaping && bot.HasDirectedJourney &&
+                horizontalRemaining >= Mathf.Max(12,verticalRemaining*1.5f);
+            var standingBody = lateralApproach ? motor.StandingBody : null;
+            float TravelPriority(Vector3 point,Rigidbody body,float weight)
+            {
+                float horizontal = Vector3.ProjectOnPlane(destination-point,Vector3.up).magnitude;
+                float cost = horizontal*.3f+Mathf.Abs(destination.y-point.y)*.5f;
+                float priority = Mathf.Clamp(remaining-cost,-4,4)*weight;
+                if (!lateralApproach || !body || body == standingBody || Mathf.Abs(point.y-feet.y)>.4f) return priority;
+                float advance = horizontalRemaining-horizontal;
+                // Keep an exposed forward step in the existing local check budget even when steeper samples score nearer.
+                return advance>.75f ? priority+2.5f+Mathf.Min(4,advance) : priority;
+            }
             bool social = !escaping && session.Player.gameObject.activeInHierarchy;
             Vector3 player = social ? session.Player.transform.position : default;
             float dangerWeight = 1 + personality.survivalPriority * 3;
@@ -530,7 +545,7 @@ namespace DeadlyJenga.CastleBots
                     float danger=body ? body.linearVelocity.magnitude*.8f+body.angularVelocity.magnitude*2 : 0;
                     score=EscapeScore(terrain.point,probeDistance,danger,BotHazardRisk.WaveSupportRisk(body));
                 }
-                else score=Progress(terrain.point)-Mathf.Abs(angle)*.01f-population.NearbyThreatCost(terrain.point);
+                else score=TravelPriority(terrain.point,body,1)-Mathf.Abs(angle)*.01f-population.NearbyThreatCost(terrain.point);
                 landing.score = score;
                 candidates.Add(landing);
             }
@@ -561,7 +576,7 @@ namespace DeadlyJenga.CastleBots
                     else
                     {
                         score = -distance*.08f-danger*dangerWeight-population.NearbyThreatCost(p)*threatWeight-population.NearbyCrowding(p,bot);
-                        score += Progress(p)*1.1f-bot.RecentStopCost(p)*2-revisit*.3f;
+                        score += TravelPriority(p,rb,1.1f)-bot.RecentStopCost(p)*2-revisit*.3f;
                         score+=Mathf.PerlinNoise(p.x*.25f+seed,p.z*.25f+noiseTime)*personality.exploration*1.4f;
                         score+=Vector3.Dot(delta.normalized,wander)*.4f;
                         if(social)score-=Mathf.Min(10,Vector3.Distance(p,player))*.025f*personality.sociability;
@@ -572,10 +587,5 @@ namespace DeadlyJenga.CastleBots
             candidates.Sort((a,b)=>b.score.CompareTo(a.score));
         }
 
-        static float NearbyTravelCost(Vector3 position, Vector3 destination)
-        {
-            var delta = position - destination;
-            return Vector3.ProjectOnPlane(delta,Vector3.up).magnitude*.3f+Mathf.Abs(delta.y)*.5f;
-        }
     }
 }
