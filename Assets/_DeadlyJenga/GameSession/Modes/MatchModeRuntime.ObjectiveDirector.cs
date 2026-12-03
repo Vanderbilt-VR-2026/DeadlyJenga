@@ -19,11 +19,14 @@ namespace DeadlyJenga.Modes
         public BotObjectiveDirector ObjectiveDirector => botDirector;
         public static List<string> ValidateBotDefinition(BotModeDefinition definition) => BotModeValidation.Validate(definition, new MatchBotFacts(null));
 
+        BotObjectiveDirector DirectorFor(GameObject actor) =>
+            actor && actor.TryGetComponent<IEnemyActor>(out var enemy) && enemy.IsEnemy ? enemyDirector : botDirector;
+
         public void Collect(GameObject bot, List<BotObjective> goals)
         {
             if (!Authority || !bot || goals == null || simulation == null || simulation.Phase != RoundPhase.Playing) return;
             RefreshBotDirector();
-            var director=bot.GetComponent<IEnemyActor>()?.IsEnemy==true?enemyDirector:botDirector;
+            var director = DirectorFor(bot);
             if (actorIds.TryGetValue(bot, out var id) && director != null && director.TryGet(id, out var objective, out _)) goals.Add(objective);
         }
 
@@ -82,13 +85,13 @@ namespace DeadlyJenga.Modes
         public bool TryGetPolicy(GameObject actor, string objectiveId, out BotExecutionPolicy policy)
         {
             policy = default;
-            var director=actor&&actor.GetComponent<IEnemyActor>()?.IsEnemy==true?enemyDirector:botDirector;
+            var director = DirectorFor(actor);
             return Authority && actor && actorIds.TryGetValue(actor, out var id) && director != null &&
                 director.TryGet(id, out var objective, out policy) && objective.id == objectiveId;
         }
         public void Report(GameObject actor, BotExecutionFeedback feedback)
         {
-            var director=actor&&actor.GetComponent<IEnemyActor>()?.IsEnemy==true?enemyDirector:botDirector;
+            var director = DirectorFor(actor);
             if (Authority && actor && actorIds.TryGetValue(actor, out var id)) director?.Report(id, feedback);
         }
 
