@@ -73,6 +73,10 @@ namespace DeadlyJenga.DevTools.Editor
                 var originalRotation=player.transform.rotation;
                 try
                 {
+                    // A pooled background editor may lose desktop focus. The runtime deliberately cancels
+                    // an active vault in that state. Model a focused player for the motor comparison.
+                    Log($"Desktop motor focus on entry={player.HasInputFocus}");
+                    player.SendMessage("OnApplicationFocus",true,SendMessageOptions.RequireReceiver);
                     var red=GameObject.Find("Tutorial Red - Jump").transform;
                     var green=GameObject.Find("Tutorial Green - Vault").transform;
                     var towardRed=green.InverseTransformPoint(red.position);
@@ -92,9 +96,16 @@ namespace DeadlyJenga.DevTools.Editor
                         Check(player.Grounded && Mathf.Abs(player.FootPosition.y-redTop)<.14f,"Launch supported by red crate");
                         for(int i=0;i<150;i++)
                         {
-                            player.Simulate(Vector2.up,i==0,1f/60);
+                            player.Simulate(vaulted?Vector2.zero:Vector2.up,i==0,1f/60);
                             if(!vaulted)apex=Mathf.Max(apex,player.FootPosition.y);
-                            if(useVault && !vaulted && !player.Grounded && player.TryStartVault())vaulted=true;
+                            if(useVault && !vaulted && !player.Grounded && player.TryStartVault())
+                            {
+                                vaulted=true;
+                                var dest=(Vector3)typeof(CastleSurvivor).GetField("vaultLastDestination",priv).GetValue(player);
+                                Log($"Vault began tick={i} feet={player.FootPosition:F3} target={dest:F3}, green top={greenTop:F3}, focus={player.HasInputFocus}");
+                            }
+                            if(useVault && vaulted && (i%10==0 || player.ActionStatus.StartsWith("Vault blocked") || player.ActionStatus=="Landing blocked"))
+                                Log($"Vault tick={i} feet={player.FootPosition:F3} grounded={player.Grounded} active={player.Vaulting} status={player.ActionStatus}");
                             var local=green.InverseTransformPoint(player.FootPosition);
                             landedOnGreen|=player.Grounded && Mathf.Abs(local.x)<=.5f && Mathf.Abs(local.z)<=.5f && Mathf.Abs(player.FootPosition.y-greenTop)<.15f;
                             if(landedOnGreen)break;
