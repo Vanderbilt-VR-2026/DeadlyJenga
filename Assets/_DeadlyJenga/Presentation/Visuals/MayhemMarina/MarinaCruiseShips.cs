@@ -75,6 +75,10 @@ namespace DeadlyJenga.CandyArt.Marina
         {
             ocean = oceanSurface;
             waterY = oceanLevel;
+            var shader = Resources.Load<Shader>("MarinaPartyDeck");
+            var atlas = Resources.Load<Texture2D>("MarinaPartyDecks");
+            if (shader && atlas)
+                partyMaterial = new Material(shader) { name = "Marina party decks", mainTexture = atlas };
             AddShip("Cruise ship · Coral Dream", Design.Resort, 150, 3.8f, .3f);
             AddShip("Cruise ship · Splash Coaster", Design.Waterpark, 130, 4.4f, .65f);
             AddShip("Cruise ship · Royal Sovereign", Design.Regal, 185, 3.0f, .1f);

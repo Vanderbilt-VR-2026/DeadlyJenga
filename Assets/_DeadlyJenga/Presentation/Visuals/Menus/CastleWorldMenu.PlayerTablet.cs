@@ -190,6 +190,7 @@ namespace DeadlyJenga.CastlePrototype
             if(tabletNav)tabletNav.gameObject.SetActive(true);
             for (int i=0;i<tabletPages.Length;i++)
                 tabletPages[i].gameObject.SetActive(i==(int)page);
+            if (page == TabletPage.Controls) RefreshTabletControls(session.ActiveCamera);
             UpdateDevBackButtonState();
         }
 
@@ -661,6 +662,25 @@ namespace DeadlyJenga.CastlePrototype
             tabletRefreshAt=0;
         }
 
+        readonly RawImage[] lobbyMoves = new RawImage[3];
+        readonly int[] lobbyMoveFrames = { 28, 33, 54 };
+        Texture2D keyboardArt, mouseArt, leftTouchArt, rightTouchArt;
+
+        void LateUpdate()
+        {
+            if (lobbyMoves[0] && lobbyMoves[0].isActiveAndEnabled) AnimateLobbyMoves();
+        }
+
+        void AnimateLobbyMoves()
+        {
+            for (int i = 0; i < lobbyMoves.Length; i++)
+            {
+                int count = lobbyMoveFrames[i];
+                int frame = Mathf.Min(count - 1, (int)(Time.unscaledTime / .075f) % (count + 7));
+                lobbyMoves[i].uvRect = new Rect((frame % 8) / 8f, (7 - frame / 8) / 8f, .125f, .125f);
+            }
+        }
+
         void BuildTabletControls(RectTransform page)
         {
             TabletText(page,"CONTROLS",new(0,211),new(960,60),42);
@@ -674,7 +694,25 @@ namespace DeadlyJenga.CastlePrototype
             rightController=TabletPicture(page,CandyHudVisuals.ControllerDiagram(0,false),new(245,-10),new(125,126));
             leftControllerHelp=TabletText(page,"",new(-245,-125),new(426,106),24);
             rightControllerHelp=TabletText(page,"",new(245,-125),new(426,106),24);
-            if (session is not ILobbyControls)
+            keyboardArt = Resources.Load<Texture2D>("MarinaControlArt/Keyboard");
+            mouseArt = Resources.Load<Texture2D>("MarinaControlArt/Mouse");
+            leftTouchArt = Resources.Load<Texture2D>("MarinaControlArt/Quest-left");
+            rightTouchArt = Resources.Load<Texture2D>("MarinaControlArt/Quest-right");
+            if (session is ILobbyControls)
+            {
+                string[] names = { "Jump", "Vault", "Climb" };
+                for (int i = 0; i < names.Length; i++)
+                {
+                    float x = (i - 1) * 235;
+                    var picture = TabletPicture(page, Resources.Load<Texture2D>("MarinaControlArt/" + names[i]),
+                        new(x, -251), new(108, 108));
+                    picture.name = "Tutorial " + names[i];
+                    lobbyMoves[i] = picture;
+                    TabletText(page, names[i], new(x, -315), new(180, 32), 23);
+                }
+                AnimateLobbyMoves();
+            }
+            else
                 TabletControl(tabletActions,page,()=>"Replay quick tutorial",new(0,-251),new(480,58),()=>{
                     (session as Component)?.GetComponent<CandyDemoHud>()?.ReplayIntro();
                     session.SetMenu(false);
@@ -1299,8 +1337,8 @@ namespace DeadlyJenga.CastlePrototype
                 tabletInputLayout.text="Keyboard + mouse";
                 leftInputTitle.text="KEYBOARD"; rightInputTitle.text="MOUSE";
                 leftController.enabled=rightController.enabled=true;
-                leftController.texture=CandyHudVisuals.Icon(CandyHudIcon.Key);
-                rightController.texture=CandyHudVisuals.Icon(CandyHudIcon.Look);
+                leftController.texture=keyboardArt;
+                rightController.texture=mouseArt;
                 leftControllerHelp.text="WASD  ·  Move\nShift  ·  Sprint\nSpace  ·  Jump / hold to climb";
                 rightControllerHelp.text="Mouse  ·  Look\nLeft click  ·  Use weapon\nEsc  ·  Open menu";
                 return;
@@ -1316,8 +1354,8 @@ namespace DeadlyJenga.CastlePrototype
             leftController.enabled=left||reference;
             rightController.enabled=right||reference;
             if(reference)tabletInputLayout.text="Controller reference · waiting for tracking";
-            leftController.texture=CandyHudVisuals.ControllerDiagram(left==DominantLeft?3:1,true);
-            rightController.texture=CandyHudVisuals.ControllerDiagram(!DominantLeft?3:1,false);
+            leftController.texture=leftTouchArt;
+            rightController.texture=rightTouchArt;
             leftControllerHelp.text=TabletControllerHelp(true,left||reference,right||reference,tracked);
             rightControllerHelp.text=TabletControllerHelp(false,right||reference,left||reference,tracked);
         }

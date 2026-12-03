@@ -56,6 +56,12 @@ namespace DeadlyJenga.DevTools.Editor
             RunLayout(false);
         }
 
+        public static void RunLobbyCloseout()
+        {
+            SessionState.SetBool(Key + "LobbyCloseout", true);
+            RunPartyFleet();
+        }
+
         public static void RunWildlifeDistribution()
         {
             SessionState.SetBool(Key + "WildlifeDistribution", true);
@@ -672,6 +678,12 @@ namespace DeadlyJenga.DevTools.Editor
                 foreach (var deck in decks)
                     Check(deck.sharedMaterial == paint && deck.GetComponent<MeshFilter>().sharedMesh.vertexCount == 92
                         && !deck.GetComponent<Collider>(), "Shared paint and 23 scenery quads on " + deck.transform.parent.name);
+                if (SessionState.GetBool(Key + "LobbyCloseout", false))
+                {
+                    SessionState.SetBool(Key + "LobbyCloseout", false);
+                    yield return CheckLobbyTablet(lobby);
+                    yield return CheckTerminalLayout(lobby, view);
+                }
                 yield break;
             }
             if (SessionState.GetBool(Key + "WildlifeDistribution", false))
@@ -759,6 +771,44 @@ namespace DeadlyJenga.DevTools.Editor
                 lobby.enabled=true;
             }
         }
+        static IEnumerator CheckLobbyTablet(IslandLobby lobby)
+        {
+            bool wasOpen = lobby.MenuOpen;
+            var experience = lobby.Experience;
+            try
+            {
+                lobby.SetExperience(GameExperience.Demo);
+                lobby.SetMenu(true);
+                yield return Wait(.5f);
+                var tablet = Object.FindFirstObjectByType<CastleWorldMenu>();
+                Check(tablet && tablet.isActiveAndEnabled, "Desktop demo opens the actual lobby tablet");
+                const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                var open = typeof(CastleWorldMenu).GetMethod("OpenPlayerTabletPage", flags);
+                open.Invoke(tablet, new[] { Enum.Parse(open.GetParameters()[0].ParameterType, "Controls") });
+                yield return Wait(.2f);
+                var pictures = tablet.GetComponentsInChildren<RawImage>();
+                foreach (var name in new[] { "Keyboard", "Mouse" })
+                    Check(pictures.Any(pic => pic.texture && pic.texture.name == name), name + " shown on desktop Controls page");
+                foreach (var name in new[] { "Quest-left", "Quest-right" })
+                    Check(Resources.Load<Texture2D>("MarinaControlArt/" + name), name + " controller art imports");
+                foreach (var name in new[] { "Jump", "Vault", "Climb" })
+                {
+                    var picture = pictures.First(pic => pic.name == "Tutorial " + name);
+                    Check(picture.texture && picture.texture.width == 1024 && picture.uvRect.width == .125f,
+                        name + " displays one tutorial frame");
+                    var start = picture.uvRect;
+                    float until = Time.realtimeSinceStartup + 2f;
+                    while (picture.uvRect == start && Time.realtimeSinceStartup < until) yield return null;
+                    Check(picture.uvRect != start, name + " advances on the open Controls page");
+                }
+            }
+            finally
+            {
+                lobby.SetMenu(wasOpen);
+                lobby.SetExperience(experience);
+            }
+        }
+
         static IEnumerator CheckTerminalLayout(IslandLobby lobby, IslandLobbyView view)
         {
             // Call the page actions directly in a hidden editor. Pointer input is checked separately when focused.
