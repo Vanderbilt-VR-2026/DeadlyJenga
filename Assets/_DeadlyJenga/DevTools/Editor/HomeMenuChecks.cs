@@ -98,6 +98,24 @@ namespace DeadlyJenga.DevTools.Editor
             RunLanternQuickPlayBatch();
         }
 
+        static readonly List<MatchModeRuntime.LanternPerchWork> LanternPerchSamples =
+            new List<MatchModeRuntime.LanternPerchWork>(16);
+
+        public static void RunLanternShrinePerchProfileBatch()
+        {
+            SessionState.SetBool(Key+"LanternElevatedApproach",true);
+            StartLanternPerchProfile("mode-ninja-temple");
+        }
+        public static void RunLanternOriginalPerchProfileBatch() => StartLanternPerchProfile("mode-ninja-temple-original");
+
+        static void StartLanternPerchProfile(string map)
+        {
+            SessionState.SetString(Key+"LanternProfileMap",map);
+            RunLanternQuickPlayBatch();
+        }
+
+        static void RecordLanternPerch(MatchModeRuntime.LanternPerchWork sample) => LanternPerchSamples.Add(sample);
+
         static void StartQuickPlayCheck(bool lantern)
         {
             SessionState.SetBool(Key+"LanternQuickPlay", lantern);
@@ -190,6 +208,10 @@ namespace DeadlyJenga.DevTools.Editor
                     SessionState.SetBool(Key+"LanternRimApproach",false);
                     SessionState.SetBool(Key+"LanternPerchRules",false);
                     SessionState.SetBool(Key+"LanternElevatedApproach",false);
+                    string profileMap = SessionState.GetString(Key+"LanternProfileMap","");
+                    SessionState.EraseString(Key+"LanternProfileMap");
+                    MatchModeRuntime.LanternPerchMeasured -= RecordLanternPerch;
+                    if (profileMap.Length > 0) WriteLanternPerchProfile(profileMap);
                     SessionState.SetBool(Key+"VipQuickPlayOnly",false);
                     SessionState.SetBool(Key+"VipPressure",false);
                     SessionState.SetBool(Key+"NaturalWeaponSwapOnly",false);
@@ -262,7 +284,14 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return Until(() => IslandLobby.Current && IslandLobby.Current.CanStart, "Developer lobby opens for Shadow Lantern", 60);
                 var lobby = IslandLobby.Current;
                 Require(lobby.SelectMode("ninja"), "Lobby offers Shadow Lantern");
-                Require(lobby.SelectMap("mode-ninja-temple"), "Lobby offers Ninja Temple for Shadow Lantern");
+                var profileMap = SessionState.GetString(Key+"LanternProfileMap","");
+                string selectedMap = string.IsNullOrEmpty(profileMap) ? "mode-ninja-temple" : profileMap;
+                Require(lobby.SelectMap(selectedMap), "Lobby offers the selected Ninja Temple for Shadow Lantern");
+                if (profileMap.Length > 0)
+                {
+                    LanternPerchSamples.Clear();
+                    MatchModeRuntime.LanternPerchMeasured += RecordLanternPerch;
+                }
                 lobby.StartOrCancel();
                 CastlePlaySession lanternMatch = null;
                 yield return Until(() =>
@@ -271,11 +300,13 @@ namespace DeadlyJenga.DevTools.Editor
                     var current = lanternMatch?.Modes?.Frame;
                     return current?.rules?.mode == GameModeKind.Ninja && current.phase == RoundPhase.Playing;
                 }, "Lobby starts a live Shadow Lantern round", 75);
-                Require(MatchSetup.MapId == "mode-ninja-temple", "Shadow Lantern started on the selected map");
+                Require(MatchSetup.MapId == selectedMap, "Shadow Lantern started on the selected map");
                 if (SessionState.GetBool(Key+"LanternRimApproach",false))
                     yield return ObserveLanternRimApproach(lanternMatch);
                 else if (SessionState.GetBool(Key+"LanternElevatedApproach",false))
                     yield return ObserveElevatedLantern(lanternMatch);
+                else if (profileMap.Length > 0)
+                    yield return ObserveLanternPerchCost(lanternMatch);
                 else
                     yield return ObserveLanternScore(lanternMatch);
                 yield break;
@@ -334,6 +365,30 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 return elapsed <= lastSimulatedSecond && Time.realtimeSinceStartup <= progressDeadline;
             }
+        }
+
+        static void WriteLanternPerchProfile(string map)
+        {
+            using var report = new StreamWriter(ProjectPath.Report("LanternPerchCost.csv"));
+            report.WriteLine("map,opening,sim,bodies,ringRays,lowRays,raisedRays,rayCount,clearanceQueries,selectedY,milliseconds");
+            foreach (var entry in LanternPerchSamples)
+            {
+                int rays = entry.ringRays + entry.lowRays + entry.raisedRays;
+                report.WriteLine(FormattableString.Invariant(
+                    $"{map},{entry.opening},{entry.elapsed:F3},{entry.bodies},{entry.ringRays},{entry.lowRays},{entry.raisedRays},{rays},{entry.clearanceQueries},{entry.height:F3},{entry.milliseconds:F5}"));
+            }
+        }
+
+        static IEnumerator ObserveLanternPerchCost(CastlePlaySession match)
+        {
+            var observation = new RoundObservation(match.Modes.Frame, 40);
+            while (match && match.Modes.Frame is { phase: RoundPhase.Playing } frame &&
+                frame.elapsed < 150 && observation.Advancing(frame.elapsed) &&
+                LanternPerchSamples.Count(sample => !sample.opening) < 3)
+                yield return null;
+            int active = LanternPerchSamples.Count(sample => !sample.opening);
+            Require(LanternPerchSamples.Exists(sample => sample.opening), "Recorded the actual opening perch search");
+            Require(active >= 1, $"Recorded {active} actual later perch searches");
         }
 
         static IEnumerator ObserveLanternRimApproach(CastlePlaySession match)

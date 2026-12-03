@@ -11,6 +11,36 @@ namespace DeadlyJenga.Modes
         System.Random lanternRandom = new System.Random(4271);
         bool lanternOpening = true;
 
+        public readonly struct LanternPerchWork
+        {
+            public readonly bool opening;
+            public readonly int bodies, ringRays, lowRays, raisedRays, clearanceQueries;
+            public readonly float elapsed, height;
+            public readonly double milliseconds;
+
+            internal LanternPerchWork(bool opening, int bodies, int ringRays, int lowRays, int raisedRays,
+                int clearanceQueries, float elapsed, float height, double milliseconds)
+            {
+                this.opening = opening;
+                this.bodies = bodies;
+                this.ringRays = ringRays;
+                this.lowRays = lowRays;
+                this.raisedRays = raisedRays;
+                this.clearanceQueries = clearanceQueries;
+                this.elapsed = elapsed;
+                this.height = height;
+                this.milliseconds = milliseconds;
+            }
+        }
+
+        public static event System.Action<LanternPerchWork> LanternPerchMeasured;
+
+        struct LanternSearchCost
+        {
+            public int ring, low, raised, clearance;
+        }
+
+
         const int LanternSolidMask=(1<<Layers.Block)|(1<<Layers.Surface)|1;
         static bool LanternPathClear(Vector3 from,Vector3 to) =>
             !Physics.Linecast(from,to,LanternSolidMask,QueryTriggerInteraction.Ignore);
@@ -47,6 +77,9 @@ namespace DeadlyJenga.Modes
         Vector3 LanternPerch(Vector3 from, bool opening)
         {
             var world = Services.World; lanternPerches.Clear();
+            var measure = LanternPerchMeasured;
+            long started = measure == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
+            LanternSearchCost cost = default;
             float water = world.WaterHeight(world.Center); var bounds = world.PlayableBounds;
             int ground = 0;
             bool walkableGround = WalkableLanternGround;
@@ -54,18 +87,21 @@ namespace DeadlyJenga.Modes
             {
                 float a = (float)lanternRandom.NextDouble() * Mathf.PI * 2, r = opening ? .3f : .25f + (float)lanternRandom.NextDouble() * .6f;
                 var probe = new Vector3(world.Center.x + Mathf.Sin(a) * bounds.extents.x * r, bounds.max.y + 5, world.Center.z + Mathf.Cos(a) * bounds.extents.z * r);
+                cost.ring++;
                 if (!Physics.Raycast(probe, Vector3.down, out var hit, bounds.size.y + 40, (1 << Layers.Block) | (1 << Layers.Surface) | 1, QueryTriggerInteraction.Ignore)) continue;
                 var support = LootBody(hit.collider);
                 if (walkableGround ? support : !StableLootSupport(support)) continue;
-                if (hit.normal.y < .9f || hit.point.y < water + .2f || hit.point.y > bounds.min.y + 1.5f ||
-                    !LanternStandingRoom(hit.point)) continue;
+                if (hit.normal.y < .9f || hit.point.y < water + .2f || hit.point.y > bounds.min.y + 1.5f)
+                    continue;
+                cost.clearance++;
+                if (!LanternStandingRoom(hit.point)) continue;
                 var candidate = hit.point + Vector3.up * .95f;
                 if (opening && !walkableGround && !LanternOpeningClear(candidate)) continue;
                 lanternPerches.Add(candidate); ground++;
             }
             if (!walkableGround && ground == 0)
             {
-                CollectLowLanternSupports(world, bounds, water, opening);
+                CollectLowLanternSupports(world, bounds, water, opening, ref cost);
                 ground = lanternPerches.Count;
             }
             if (!opening) foreach (var body in world.Blocks)
@@ -74,15 +110,18 @@ namespace DeadlyJenga.Modes
                 var collider = body.GetComponent<Collider>(); if (!collider) continue;
                 var b = collider.bounds; if (b.extents.x < 1.4f || b.extents.z < 1.4f || b.max.y > bounds.min.y + 13 || b.max.y < water + 2) continue;
                 var origin = new Vector3(b.center.x, b.max.y + 4, b.center.z);
+                cost.raised++;
                 int n = Physics.RaycastNonAlloc(origin, Vector3.down, lanternHits, 6, (1 << Layers.Block) | 1, QueryTriggerInteraction.Ignore);
                 float nearest = float.MaxValue; Rigidbody first = null;
                 for (int i = 0; i < n; i++) if (lanternHits[i].distance < nearest) { nearest = lanternHits[i].distance; first = lanternHits[i].rigidbody; }
                 if (first != body) continue;
                 var edge = new Vector3(b.center.x + Mathf.Sign(b.center.x - world.Center.x + .01f) * (b.extents.x - .9f), b.max.y + .75f, b.center.z + Mathf.Sign(b.center.z - world.Center.z + .01f) * (b.extents.z - .9f));
+                cost.clearance++;
                 if (!Physics.CheckCapsule(edge + Vector3.up * .52f, edge + Vector3.up * 1.38f, .46f,
                     LanternSolidMask, QueryTriggerInteraction.Ignore)) lanternPerches.Add(edge);
             }
-            if (lanternPerches.Count == 0) return world.SafeSpawnPoint() + Vector3.up * .75f;
+            if (lanternPerches.Count == 0)
+                return RecordPerch(world.SafeSpawnPoint() + Vector3.up * .75f);
             bool high = !opening && lanternPerches.Count > ground && lanternRandom.NextDouble() < .4;
             Vector3 best = lanternPerches[0]; float bestScore = float.MinValue;
             for (int i = 0; i < lanternPerches.Count; i++)
@@ -92,10 +131,23 @@ namespace DeadlyJenga.Modes
                     : -Mathf.Abs(Vector3.Distance(perch, from) - 18) + (float)lanternRandom.NextDouble() * 10;
                 if (score > bestScore) { bestScore = score; best = perch; }
             }
-            return best;
+            return RecordPerch(best);
+
+            Vector3 RecordPerch(Vector3 point)
+            {
+                if (measure != null)
+                {
+                    double milliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - started) *
+                        1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                    measure(new LanternPerchWork(opening, world.Blocks.Count, cost.ring, cost.low,
+                        cost.raised, cost.clearance, simulation.Elapsed, point.y, milliseconds));
+                }
+                return point;
+            }
         }
 
-        void CollectLowLanternSupports(IWorldQuery world, Bounds bounds, float water, bool opening)
+        void CollectLowLanternSupports(IWorldQuery world, Bounds bounds, float water, bool opening,
+            ref LanternSearchCost cost)
         {
             foreach (var body in world.Blocks)
             {
@@ -113,9 +165,12 @@ namespace DeadlyJenga.Modes
                         above.x += (i <= 2 ? -1 : 1) * (deck.extents.x - .65f);
                         above.z += (i % 2 == 0 ? -1 : 1) * (deck.extents.z - .65f);
                     }
+                    cost.low++;
                     if (!Physics.Raycast(above, Vector3.down, out var hit, 2, LanternSolidMask, QueryTriggerInteraction.Ignore) ||
                         LootBody(hit.collider) != body || hit.normal.y < .9f ||
-                        hit.point.y < world.WaterHeight(hit.point) + .2f || !LanternStandingRoom(hit.point)) continue;
+                        hit.point.y < world.WaterHeight(hit.point) + .2f) continue;
+                    cost.clearance++;
+                    if (!LanternStandingRoom(hit.point)) continue;
                     var candidate = hit.point + Vector3.up * .75f;
                     if (opening && !LanternOpeningClear(candidate)) continue;
                     lanternPerches.Add(candidate);
