@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Unity.Profiling;
 using UnityEngine;
 using DeadlyJenga.Core;
 
@@ -47,6 +48,8 @@ namespace DeadlyJenga.CastlePrototype
         public float oceanKillHeight = -6;
         [Tooltip("Optional playable area. Use an enabled trigger BoxCollider. Otherwise the castle layout supplies the area.")]
         public BoxCollider playableArea;
+        static readonly ProfilerMarker WaterContactMarker = new("DJ.CastleWaterContact");
+        static readonly ProfilerMarker OceanEliminationMarker = new("DJ.CastleOceanElimination");
         readonly Collider[] fallen = new Collider[256];
         readonly Collider[] curatedSpawnClearance = new Collider[24];
         static readonly Vector3[] CuratedSpawns = {
@@ -413,8 +416,9 @@ namespace DeadlyJenga.CastlePrototype
         void FixedUpdate()
         {
             if (!Application.isPlaying) return;
-            UpdateBlockWaterContact();
+            using (WaterContactMarker.Auto()) UpdateBlockWaterContact();
             if (Time.time < nextKillCheck) return;
+            using var measureElimination = OceanEliminationMarker.Auto();
             nextKillCheck = Time.time + .1f;
             var center = new Vector3(transform.position.x, oceanKillHeight - 500, transform.position.z);
             int mask = ~((1 << Layers.Block) | (1 << Layers.Surface));

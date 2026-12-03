@@ -273,6 +273,7 @@ namespace DeadlyJenga.DevTools.Editor
             var watched = new HashSet<string> {
                 "DJ.BotDestination", "DJ.BotGeometry", "DJ.WalkingSources", "DJ.BotThreat",
                 "DJ.SurvivorMotorSync", "DJ.TraversalSurfaceSync", "DJ.UnifiedRecovery",
+                "DJ.CastleWaterContact", "DJ.CastleOceanElimination", "DJ.CrateBatches",
                 "Main Thread", "Render Thread", "Physics.Simulate", "Physics.SyncTransforms",
                 "BehaviourUpdate", "BehaviourFixedUpdate", "GC Allocated In Frame",
                 "Physics.Processing", "Physics.FetchResults", "Physics.ProcessReports"
