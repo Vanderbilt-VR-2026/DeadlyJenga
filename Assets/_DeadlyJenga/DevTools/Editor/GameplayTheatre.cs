@@ -1362,6 +1362,8 @@ namespace DeadlyJenga.DevTools.Editor
                 if (!session.Modes.GiveEveryoneEquipment(EquipmentKind.DualRifle, true))
                     throw new InvalidOperationException("The live PvP match rejected the bot loadout.");
             }
+            var eliminationEffects = plan.crowdFight && !existingMatch ? Object.FindFirstObjectByType<EliminationEffects>() : null;
+            var equipmentView = plan.crowdFight && !existingMatch ? session.GetComponent<CandyEquipmentView>() : null;
             var cameraObject = new GameObject("Gameplay Theatre camera");
             var camera = cameraObject.AddComponent<Camera>();
             var cameraData = ConfigureCaptureCamera(camera, session.ActiveCamera);
@@ -1597,7 +1599,11 @@ namespace DeadlyJenga.DevTools.Editor
                         FocusCrowdShots(plan, actors, session.Modes.Frame, stage);
                         File.WriteAllText(Path.Combine(job.folder, "recipe.json"), JsonUtility.ToJson(plan, true));
                     }
-                    if (liveCrowdFight && frame >= crowdStart) crowd.Sample(session.Modes.Frame);
+                    if (liveCrowdFight && frame >= crowdStart)
+                    {
+                        crowd.Sample(session.Modes.Frame);
+                        HideCrowdFilmOverlays(eliminationEffects, equipmentView);
+                    }
                     horizon.Refresh();
                     for (int i = 0; i < plan.shots.Length; i++)
                     {
@@ -2215,6 +2221,19 @@ namespace DeadlyJenga.DevTools.Editor
             Vector3 facing = Vector3.ProjectOnPlane(direction, Vector3.up);
             if (facing.sqrMagnitude > .0001f) actor.facing = Quaternion.LookRotation(facing);
         }
+        static void HideCrowdFilmOverlays(EliminationEffects effects, CandyEquipmentView equipmentView)
+        {
+            if (effects)
+                foreach (Transform child in effects.transform)
+                    if (child.name is "Out label" or "Eliminated banner")
+                        child.gameObject.SetActive(false);
+            if (equipmentView)
+                foreach (Transform child in equipmentView.transform)
+                    if (child.name.StartsWith("Visual - ", StringComparison.Ordinal) &&
+                        child.name.EndsWith(" pickup", StringComparison.Ordinal))
+                        child.gameObject.SetActive(false);
+        }
+
         static void FocusCrowdShots(TheatrePlan plan, Dictionary<string, Actor> actors, MatchFrame frame, Vector3 stage)
         {
             var teams = frame.players.Where(player => player.bot && player.alive && player.team >= 0)
