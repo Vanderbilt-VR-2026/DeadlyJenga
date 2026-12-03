@@ -3,9 +3,7 @@ using System.Globalization;
 using System.IO;
 using DeadlyJenga.Core;
 using UnityEditor;
-using UnityEditor.SceneManagement;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 
 namespace DeadlyJenga.DevTools.Editor
 {
@@ -16,7 +14,7 @@ namespace DeadlyJenga.DevTools.Editor
         static readonly string[] ProofExpected = { "walk-sampled", "blocked-or-nonwalk", "unknown-gap" };
         static readonly string[] ProofCases = { "clear", "thin-wall", "floor-gap" };
         static string LongProofReport => NpcFixtureEvidence.Output(LongEvidence, "NpcLongCorridorProbe.txt");
-        static Scene previousProofScene, scratchProofScene;
+        static GameObject proofRoot;
         static GameObject proofFloor, proofWall, proofWest, proofEast;
         static Vector3 proofOrigin;
         static WalkProbe proofProbe;
@@ -28,13 +26,11 @@ namespace DeadlyJenga.DevTools.Editor
             RequireBatchEditor();
             NpcFixtureEvidence.Begin(LongEvidence, "NpcLongCorridorProbe");
             File.WriteAllText(LongProofReport, "Unity batch Editor physics fixture. A 9 m corridor uses the live audit floor/clearance queries and resumes after at most seven sampled steps per Editor update.\n");
-            previousProofScene = SceneManager.GetActiveScene();
             try
             {
-                scratchProofScene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
-                SceneManager.SetActiveScene(scratchProofScene);
                 proofOrigin = new Vector3(5000, -500, 5000);
-                var fixture = new GameObject("Temporary long-corridor probe geometry").transform;
+                proofRoot = new GameObject("Temporary long-corridor probe geometry") { hideFlags = HideFlags.DontSave };
+                var fixture = proofRoot.transform;
                 fixture.position = proofOrigin;
                 proofFloor = ProofBox(fixture, "Continuous support", new Vector3(0, -.125f, 0), new Vector3(12, .25f, 2));
                 proofWall = ProofBox(fixture, "Thin barrier past the old sample cap", new Vector3(2.9f, .45f, 0), new Vector3(.025f, .9f, 2));
@@ -166,8 +162,8 @@ namespace DeadlyJenga.DevTools.Editor
         static void FinishLongProof(int code)
         {
             EditorApplication.update -= TickLongProof;
-            if (previousProofScene.IsValid() && previousProofScene.isLoaded) SceneManager.SetActiveScene(previousProofScene);
-            if (scratchProofScene.IsValid() && scratchProofScene.isLoaded) EditorSceneManager.CloseScene(scratchProofScene, true);
+            if (proofRoot) UnityEngine.Object.DestroyImmediate(proofRoot);
+            proofRoot = null;
             NpcFixtureEvidence.Announce(LongEvidence, $"end code={code}");
             if (string.IsNullOrEmpty(SessionState.GetString("DJWarm.id", ""))) EditorApplication.Exit(code);
             else File.WriteAllText("Logs/Warm/exit.txt", code.ToString(CultureInfo.InvariantCulture));
