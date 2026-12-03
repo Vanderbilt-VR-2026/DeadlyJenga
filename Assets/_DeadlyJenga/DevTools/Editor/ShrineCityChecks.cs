@@ -53,6 +53,12 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunGroundRestComparison() { SessionState.SetString(Key + "Part", "wake-ground"); Start("Shrine City terrain contact comparison in Game.unity"); }
         public static void RunMeasuredHallSeatComparison() { SessionState.SetString(Key + "Part", "hall-measured"); Start("Shrine City measured Hall bearing comparison in Game.unity"); }
         public static void RunHallClearanceComparison() { SessionState.SetString(Key + "Part", "hall-clearance"); Start("Shrine City Hall collider clearance comparison in Game.unity"); }
+        public static void RunReplicaFixedSupports()
+        {
+            SessionState.SetString(Key + "Part", "replica-fixed-supports");
+            Start("Shrine City authored fixed supports through replica authority restoration");
+        }
+
         public static void RunHallNativeWakePairs()
         {
             SessionState.SetString(Key + "Part", "hall-native-wake");
@@ -582,6 +588,44 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
+        static void CheckReplicaFixedSupports(CastleGenerator map)
+        {
+            var states = map.Bodies.Select(body => (body, body.isKinematic, body.collisionDetectionMode, body.interpolation)).ToArray();
+            int fixedCount = states.Count(state => state.isKinematic);
+            int joints = map.GetComponentsInChildren<FixedJoint>().Length;
+            Check(fixedCount == 212 && states.Length - fixedCount == 551,
+                $"Untouched Bushido contains {fixedCount} authored fixed and {states.Length - fixedCount} dynamic bodies");
+
+            try
+            {
+                for (int cycle = 1; cycle <= 2; cycle++)
+                {
+                    map.SetReplica(true);
+                    Check(states.All(state => state.body.isKinematic), $"Replica cycle {cycle} suspends local structural simulation");
+                    map.SetReplica(false);
+
+                    var unpinned = states.Where(state => state.isKinematic && !state.body.isKinematic).ToArray();
+                    var stuck = states.Count(state => !state.isKinematic && state.body.isKinematic);
+                    Line($"REPLICA cycle={cycle} releasedFixed={unpinned.Length} heldDynamic={stuck}; " +
+                        $"first released: {string.Join(", ", unpinned.Take(4).Select(state => state.body.name))}");
+                    Check(unpinned.Length == 0 && stuck == 0,
+                        $"Replica cycle {cycle} restores every body's original fixed or dynamic role");
+                    Check(map.GetComponentsInChildren<FixedJoint>().Length == joints,
+                        $"Replica cycle {cycle} preserves the map's existing seams");
+                }
+            }
+            finally
+            {
+                foreach (var state in states)
+                {
+                    if (state.isKinematic) state.body.collisionDetectionMode = CollisionDetectionMode.Discrete;
+                    state.body.isKinematic = state.isKinematic;
+                    state.body.collisionDetectionMode = state.collisionDetectionMode;
+                    state.body.interpolation = state.interpolation;
+                }
+            }
+        }
+
         static IEnumerator CompareHallNativeWakePairs(CastleGenerator map)
         {
             var player = Services.Session?.Player?.transform.gameObject;
@@ -851,6 +895,12 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     if (parkedBeforeLoad) parkedBeforeLoad.SetActive(true);
                 }
+                yield break;
+            }
+
+            if (part == "replica-fixed-supports")
+            {
+                CheckReplicaFixedSupports(map);
                 yield break;
             }
 
