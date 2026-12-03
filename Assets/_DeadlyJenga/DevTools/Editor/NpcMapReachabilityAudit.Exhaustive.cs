@@ -54,6 +54,16 @@ namespace DeadlyJenga.DevTools.Editor
             Begin(new[] { "mode-tiki-resort" }, true, ReadExhaustiveSelection(true));
         }
 
+        public static void RunExhaustiveTikiPierSecondWindowBatch()
+        {
+            RequireBatchEditor();
+            var selection = ReadExhaustiveSelection(true);
+            selection.offset = 4;
+            selection.count = 4;
+            selection.requiredGraph = "a52c447cbc5b2d2c1e5112bdcfc144806e7a7ac28f26c3fc4271b12ce3431ae1";
+            Begin(new[] { "mode-tiki-resort" }, true, selection);
+        }
+
         static ExhaustiveSelection ReadExhaustiveSelection(bool tikiPier)
         {
             string actual = ReadCheckoutSha();
