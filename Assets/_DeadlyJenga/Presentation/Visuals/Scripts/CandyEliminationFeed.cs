@@ -149,11 +149,15 @@ namespace DeadlyJenga.Presentation
                 {
                     row.shownVictim = notice.victim;
                     row.shownKiller = notice.killer;
-                    portraits.SetName(row.message, paired ? Name(notice.killer, match.LocalActorId) : Name(notice.victim, match.LocalActorId));
+                    string messageName = Name(paired ? notice.killer : notice.victim, match.LocalActorId);
+                    EliminationEffects.ObserveDeathGlyphs("feed message source", row.message, messageName);
+                    portraits.SetName(row.message, messageName);
                     string first = row.message.text;
                     if (paired)
                     {
-                        portraits.SetName(row.victimName, Name(notice.victim, match.LocalActorId));
+                        string victimName = Name(notice.victim, match.LocalActorId);
+                        EliminationEffects.ObserveDeathGlyphs("feed victim name source", row.victimName, victimName);
+                        portraits.SetName(row.victimName, victimName);
                     }
                     else row.message.text = first + "\nwas eliminated";
                     row.action.text=paired?"ELIMINATED":"";

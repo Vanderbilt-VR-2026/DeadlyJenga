@@ -292,18 +292,21 @@ namespace DeadlyJenga.CastlePrototype
 
         [System.Diagnostics.Conditional("DEVELOPMENT_BUILD")]
         [System.Diagnostics.Conditional("UNITY_EDITOR")]
-        internal static void ObserveDeathGlyphs(string label, Text text)
+        internal static void ObserveDeathGlyphs(string label, Text text, string value = null)
         {
 #if DEVELOPMENT_BUILD || UNITY_EDITOR
             observeDeathGlyphs ??= Array.IndexOf(Environment.GetCommandLineArgs(), "--dj-glyph-witness") >= 0;
-            if (!observeDeathGlyphs.Value || !text.font || !text.font.dynamic || string.IsNullOrEmpty(text.text))
+            if (!observeDeathGlyphs.Value || !text.font || !text.font.dynamic)
                 return;
 
+            value ??= text.text;
+            if (string.IsNullOrEmpty(value)) return;
+
             var missing = new System.Text.StringBuilder();
-            for (int i = 0; i < text.text.Length; i++)
+            for (int i = 0; i < value.Length; i++)
             {
-                char glyph = text.text[i];
-                if (char.IsWhiteSpace(glyph) || text.text.IndexOf(glyph) != i ||
+                char glyph = value[i];
+                if (char.IsWhiteSpace(glyph) || value.IndexOf(glyph) != i ||
                     text.font.GetCharacterInfo(glyph, out _, text.fontSize, text.fontStyle))
                     continue;
                 if (missing.Length > 0) missing.Append(' ');
@@ -311,7 +314,7 @@ namespace DeadlyJenga.CastlePrototype
             }
 
             Debug.Log($"[DeathGlyphWitness] frame={Time.frameCount} label={label} font={text.font.name} " +
-                $"size={text.fontSize} style={text.fontStyle} cachedMisses={missing} text={text.text.Replace("\n", "\\n")}");
+                $"size={text.fontSize} style={text.fontStyle} cachedMisses={missing} text={value.Replace("\n", "\\n")}");
 #endif
         }
 
