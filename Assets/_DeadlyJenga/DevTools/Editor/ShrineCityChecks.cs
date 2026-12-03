@@ -245,7 +245,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         // Why bodies stay awake: put every body to sleep, then count who wakes after 1, 5 and 20 steps and how fast
         // they really move. Bodies at the water line are counted separately (the map's water contact runs on them).
-        static IEnumerator WakeProbe(CastleGenerator map)
+        static IEnumerator WakeProbe(CastleGenerator map, bool isolateFixedWriters)
         {
             var dynamic = map.Bodies.Where(b => b && !b.isKinematic).ToList();
             float water = Services.World != null ? Services.World.WaterHeight(map.transform.position) : 0;
@@ -327,11 +327,27 @@ namespace DeadlyJenga.DevTools.Editor
             Line("WAKE physics only (no scripts), awake after steps: " + string.Join("; ", pure));
             // Which per-frame operation wakes the sleeping town: each test sleeps everything, does one thing, then steps
             // physics by hand (no scripts) and counts who is awake after 5 steps.
-            int Trial(string label, System.Action action)
+            (bool active, bool kinematic, bool sleeping, float linearDamping, float angularDamping,
+                Vector3 position, Vector3 velocity) BodyState(Rigidbody body) => body
+                ? (body.gameObject.activeSelf, body.isKinematic, body.IsSleeping(), body.linearDamping,
+                    body.angularDamping, body.position, body.linearVelocity)
+                : default;
+            int Trial(string label, System.Action action, bool reportBeforeSolve = false)
             {
                 foreach (var b in dynamic) b.Sleep();
                 var keep = Physics.simulationMode; Physics.simulationMode = SimulationMode.Script;
-                try { action?.Invoke(); for (int k = 0; k < 5; k++) Physics.Simulate(Time.fixedDeltaTime); }
+                try
+                {
+                    var before = reportBeforeSolve ? dynamic.Select(BodyState).ToArray() : null;
+                    action?.Invoke();
+                    if (before != null)
+                    {
+                        var changedBodies = dynamic.Where((body, index) => BodyState(body) != before[index]).ToArray();
+                        Line($"WAKE trial {label} before native solve: changed={changedBodies.Length} " +
+                            string.Join(", ", changedBodies.Take(5).Select(body => body ? body.name : "destroyed")));
+                    }
+                    for (int k = 0; k < 5; k++) Physics.Simulate(Time.fixedDeltaTime);
+                }
                 finally { Physics.simulationMode = keep; }
                 var up = dynamic.Where(b => !b.IsSleeping()).ToList();
                 var first2 = string.Join(", ", up.Take(3).Select(b => ShrineCityLayout.BodyId(map.Bodies.IndexOf(b))));
@@ -342,6 +358,26 @@ namespace DeadlyJenga.DevTools.Editor
             Trial("Physics.SyncTransforms", Physics.SyncTransforms);
             Trial("SyncSurface on every block + SyncTransforms", () => { foreach (var b in dynamic) b.GetComponent<CastleBlock>()?.SyncSurface(); Physics.SyncTransforms(); });
             Trial("touch every Transform (hasChanged) + SyncTransforms", () => { foreach (var b in dynamic) b.transform.hasChanged = true; Physics.SyncTransforms(); });
+            if (isolateFixedWriters)
+            {
+                const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance |
+                    System.Reflection.BindingFlags.NonPublic;
+                var water = typeof(CastleGenerator).GetMethod("UpdateBlockWaterContact", flags);
+                var debris = map.Debris;
+                var debrisStep = typeof(CastleDebris).GetMethod("FixedUpdate", flags);
+                if (water != null) Trial("Castle block water contact alone", () => water.Invoke(map, null), true);
+                if (debris && debrisStep != null)
+                {
+                    Trial("Castle debris update alone", () => debrisStep.Invoke(debris, null), true);
+                    if (water != null)
+                        Trial("Castle debris then water contact", () =>
+                        {
+                            debrisStep.Invoke(debris, null);
+                            water.Invoke(map, null);
+                        }, true);
+                }
+                else Line("WAKE no fixed-step Castle debris component on this map");
+            }
             // One real frame with all scripts after a sleep: which sleeping bodies get their Transform changed?
             foreach (var b in dynamic) { b.Sleep(); b.transform.hasChanged = false; }
             yield return null;
@@ -562,7 +598,7 @@ namespace DeadlyJenga.DevTools.Editor
             Line($"SLEEP after the 20 s stand: awake={Awake(map)} of {map.Bodies.Count(b => b && !b.isKinematic)} dynamic");
             var restTracker = map.GetComponentInChildren<ShrineCityJoints>();
             if (restTracker) { Line($"REST joints broken during the stand: {restTracker.BreakLog.Count}; calibrated at t={restTracker.CalibratedAt:F1}s; town slept at t={restTracker.SleptAt:F1}s (-1 = never; still moving at the last check: {restTracker.StillMoving})"); foreach (var b in restTracker.BreakLog) Line("  rest broke " + b); }
-            yield return WakeProbe(map);
+            yield return WakeProbe(map, part == "wake");
             PhysicsStepProbe(25);
             if (parked) parked.SetActive(true);
             if (part == "wake") yield break;
