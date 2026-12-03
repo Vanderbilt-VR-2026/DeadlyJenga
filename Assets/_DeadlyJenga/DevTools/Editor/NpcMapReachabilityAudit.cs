@@ -160,6 +160,10 @@ namespace DeadlyJenga.DevTools.Editor
             extendedOrigin: "registered-safe-spawn", extendedStratum: "near", modePolicy: ModeReplay.PlayingRoute);
         public static void RunStormCathedralMiddlePlayingBatch() => Begin(new[] { "mode-survival" }, true,
             extendedOrigin: "registered-safe-spawn", extendedStratum: "middle", modePolicy: ModeReplay.PlayingRoute);
+        public static void RunStormCathedralMiddleRouteOnlyBatch() => Begin(new[] { "mode-survival" }, true,
+            extendedOrigin: "registered-safe-spawn", extendedStratum: "middle", modePolicy: ModeReplay.PlayingRouteOnly);
+        public static void RunTwinCalderaMiddleRouteOnlyBatch() => Begin(new[] { "mode-twin-caldera" }, true,
+            extendedOrigin: "registered-safe-spawn", extendedStratum: "middle", modePolicy: ModeReplay.PlayingRouteOnly);
         public static void RunTwinCalderaMiddlePlayingBatch() => Begin(new[] { "mode-twin-caldera" }, true,
             extendedOrigin: "registered-safe-spawn", extendedStratum: "middle", modePolicy: ModeReplay.PlayingRoute);
         public static void RunCrownStudyFailedRoutesBatch() => Begin(new[] { "sparse-crown-study" }, true,
@@ -416,7 +420,7 @@ namespace DeadlyJenga.DevTools.Editor
             session.SurvivorBots.AutoFill = false;
             session.SurvivorBots.Clear();
             session.HandBots.Clear();
-            if (modeReplay == ModeReplay.PlayingRoute) PreparePlayingRoute(session);
+            if (PlayingRouteReplay) PreparePlayingRoute(session);
             bounds = world.PlayableBounds;
             if (!float.IsFinite(bounds.size.sqrMagnitude) || bounds.size.x <= 0 || bounds.size.y <= 0 || bounds.size.z <= 0)
                 throw new InvalidOperationException("World reported invalid playable bounds.");
