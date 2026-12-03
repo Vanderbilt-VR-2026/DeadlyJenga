@@ -862,6 +862,11 @@ namespace DeadlyJenga.DevTools.Editor
             var styleEntry = view.transform.Find("Marina wardrobe entry");
             var keyboard = view.GiantKeyboard;
             Check(join && host && setup && wardrobe && styleEntry && keyboard, "All Marina terminals have mounts");
+            var finish = view.GetComponentsInChildren<Transform>(true).Single(t => t.name == "Terminal cabinet finishes");
+            Check(finish.gameObject.activeInHierarchy && finish.GetComponentsInChildren<MeshRenderer>().Length == 7 &&
+                finish.GetComponentsInChildren<Collider>(true).Length == 0 &&
+                finish.GetComponentsInChildren<Canvas>(true).Length == 0,
+                "Cabinet metalwork is visible and adds no collision or UI hit surfaces");
             var mounts = new[] { join, host, setup, wardrobe, styleEntry };
             var positions = mounts.Select(mount => mount.localPosition).ToArray();
             var rotations = mounts.Select(mount => mount.localRotation).ToArray();

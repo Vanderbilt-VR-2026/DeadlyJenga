@@ -1,4 +1,5 @@
 using System.IO;
+using System.IO.Compression;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -15,6 +16,7 @@ namespace DeadlyJenga.CandyArt.Marina
         void BlenderArtPass()
         {
             if(!UseBlenderArt)return;
+            BuildTerminalFinishes();
             var data=Resources.Load<TextAsset>("MayhemMarina/MarinaCanopy");
             var shader=Resources.Load<Shader>("MayhemMarina/MarinaSailcloth");
             if(!data||!shader){Debug.LogWarning("[Marina] Blender canopy missing; keeping the old net canopy.");return;}
@@ -33,6 +35,29 @@ namespace DeadlyJenga.CandyArt.Marina
             renderer.shadowCastingMode=ShadowCastingMode.Off;
             extraMeshes.Add(canopy);extraMaterials.Add(material);
             Debug.Log($"[Marina] Blender canopy: {canopyTriangles} triangles, bounds {canopy.bounds}");
+        }
+
+        void BuildTerminalFinishes()
+        {
+            var layout = Resources.Load<TextAsset>("MayhemMarina/TerminalFinishes");
+            var data = Resources.Load<TextAsset>("MayhemMarina/TerminalCabinets");
+            if (!layout || !data) return;
+
+            var root = new GameObject("Terminal cabinet finishes").transform;
+            root.SetParent(visual, false);
+            using var stream = new GZipStream(new MemoryStream(data.bytes), CompressionMode.Decompress);
+            using var reader = new BinaryReader(stream);
+            foreach (var finish in JsonUtility.FromJson<StudioLayout>(layout.text).materials)
+            {
+                var part = ReadStudioBatch(reader, finish.name);
+                var material = StudioMaterial(finish, null);
+                extraMeshes.Add(part);
+                extraMaterials.Add(material);
+                var trim = new GameObject(finish.name, typeof(MeshFilter), typeof(MeshRenderer));
+                trim.transform.SetParent(root, false);
+                trim.GetComponent<MeshFilter>().sharedMesh = part;
+                trim.GetComponent<MeshRenderer>().sharedMaterial = material;
+            }
         }
 
         // Land the shop-side hem on the first barrel-roof panels. Only this half of
