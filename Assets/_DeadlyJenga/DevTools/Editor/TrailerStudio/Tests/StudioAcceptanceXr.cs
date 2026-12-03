@@ -24,7 +24,8 @@ namespace DeadlyJenga.DevTools.Editor.TrailerStudio
             public static Pose head = new Pose(Vector3.zero, Quaternion.identity);
             public static Pose left = new Pose(new Vector3(-.2f, -.35f, .4f), Quaternion.identity);
             public static Pose right = new Pose(new Vector3(.2f, -.35f, .4f), Quaternion.identity);
-            public static Vector2 rightStick;
+            public static Vector2 leftStick, rightStick;
+            public static bool leftPrimary, rightPrimary;
             public static bool rightTrigger;
             public static bool headTracked = true;   // false = the headset reports "not tracked" (taken off, lost tracking)
             public static string Layouts = "";
@@ -52,7 +53,7 @@ namespace DeadlyJenga.DevTools.Editor.TrailerStudio
                 copy.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
                 InputSystem.settings = copy;
                 string hmdLayout = Layout("XRSimulatedHMD", @"{""name"":""StudioTestHMD"",""extend"":""XRHMD""}");
-                string handLayout = Layout("XRSimulatedController", @"{""name"":""StudioTestController"",""extend"":""XRController"",""controls"":[{""name"":""primary2DAxis"",""layout"":""Vector2""},{""name"":""trigger"",""layout"":""Axis""},{""name"":""grip"",""layout"":""Axis""}]}");
+                string handLayout = Layout("XRSimulatedController", @"{""name"":""StudioTestController"",""extend"":""XRController"",""controls"":[{""name"":""primary2DAxis"",""layout"":""Vector2""},{""name"":""trigger"",""layout"":""Axis""},{""name"":""grip"",""layout"":""Axis""},{""name"":""triggerPressed"",""layout"":""Button""},{""name"":""primaryButton"",""layout"":""Button""}]}");
                 Layouts = hmdLayout + " + 2 x " + handLayout;
                 hmd = InputSystem.AddDevice(hmdLayout, "Studio test headset");
                 leftDevice = InputSystem.AddDevice(handLayout, "Studio test left controller");
@@ -78,6 +79,7 @@ namespace DeadlyJenga.DevTools.Editor.TrailerStudio
 
             public static void Stop()
             {
+                leftStick=Vector2.zero; leftPrimary=rightPrimary=false;
                 if (!on) return;
                 on = false;
                 rightTrigger = false;
@@ -95,7 +97,7 @@ namespace DeadlyJenga.DevTools.Editor.TrailerStudio
             {
                 if (hmd == null) return;
                 Send(hmd, head, Vector2.zero, true);
-                Send(leftDevice, left, Vector2.zero, false);
+                Send(leftDevice, left, leftStick, false);
                 Send(rightDevice, right, rightStick, false);
             }
 
@@ -110,7 +112,12 @@ namespace DeadlyJenga.DevTools.Editor.TrailerStudio
                     Set(device, e, "isTracked", tracked ? 1f : 0f);
                     Set(device, e, "trackingState", tracked ? 3 : 0);
                     if (!isHead) Set(device, e, "primary2DAxis", stick);
-                    if (device == rightDevice) Set(device, e, "triggerPressed", rightTrigger ? 1f : 0f);
+                    if (!isHead) Set(device, e, "primaryButton", (device == rightDevice ? rightPrimary : leftPrimary) ? 1f : 0f);
+                    if (device == rightDevice)
+                    {
+                        Set(device,e,"trigger",rightTrigger?1f:0f);
+                        Set(device,e,"triggerPressed",rightTrigger?1f:0f);
+                    }
                     InputSystem.QueueEvent(e);
                 }
             }

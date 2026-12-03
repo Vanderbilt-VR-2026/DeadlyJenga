@@ -11,7 +11,7 @@ namespace DeadlyJenga.CastlePrototype
         enum Cue { None, Keys, Key, Stick, Face, Grip, Gesture }
         Cue cue;
         bool left, right, hands, standing, dominantLeft, ar, assist, fist, physical, toggle;
-        bool illustratedLeft, navArmed, pinchNavigation;
+        bool illustratedLeft, navArmed, pinchNavigation, pointedAtSkip;
         int previousInputs = -1;
         Transform course;
         RectTransform picture, highlight, hand;
@@ -48,39 +48,63 @@ namespace DeadlyJenga.CastlePrototype
             return changed;
         }
 
+        void ResetNavigation()
+        {
+            skipHeld=0; navArmed=false; pinchNavigation=false; pointedAtSkip=false;
+            if (skipFill) skipFill.sizeDelta=new Vector2(0,3);
+        }
+        void UpdateNavigationLabel()
+        {
+            string select=left || right ? "trigger" : "high pinch";
+            footerText.text=vr ? (inviting ? "Tap "+select+" to start" : index>0 ? "Tap "+select+" to go back" : "Movement tutorial") :
+                inviting ? "Enter to start" : index>0 ? "Left arrow to go back" : "Movement tutorial";
+            skipLabel.text=vr ? "Hold "+select+" to skip" : inviting ? "Backspace to skip" : "Hold Backspace to skip";
+        }
         bool Navigate(Keyboard keyboard)
         {
-            bool back = false, skip = false;
-            if (!vr && keyboard != null)
-            {
-                back = keyboard.leftArrowKey.wasPressedThisFrame;
-                skip = keyboard.backspaceKey.wasPressedThisFrame;
-            }
+            bool back=false, accept=false;
+            bool held;
             if (vr)
             {
-                // Raising the pinching hand to eye level distinguishes navigation from practicing a jump.
-                var player = Session.Player;
+                var player=Session.Player;
                 if (player.SelectPressed)
                 {
-                    var tips = player.gameObject.GetComponent<IFingerTips>();
-                    var view = Session.ActiveCamera.transform;
-                    bool Raised(bool isLeft) => tips != null && tips.TryIndexTip(isLeft,out var tip) &&
-                        view.InverseTransformPoint(tip).y > -.04f;
-                    pinchNavigation = hands && ((!left && Raised(true)) || (!right && Raised(false)));
+                    var tips=player.gameObject.GetComponent<IFingerTips>();
+                    bool Raised(bool isLeft) => tips!=null && tips.TryIndexTip(isLeft,out var tip) &&
+                        Session.ActiveCamera.transform.InverseTransformPoint(tip).y>-.04f;
+                    pinchNavigation=hands && ((!left && Raised(true)) || (!right && Raised(false)));
                 }
-                if (!player.SelectHeld) pinchNavigation = false;
-                bool held = ((left || right) && vrNext.IsPressed()) || pinchNavigation;
-                if (held && navArmed) { skipHeld += Time.unscaledDeltaTime; skip = skipHeld >= 1.5f; }
-                if (!held)
+                if (!player.SelectHeld) pinchNavigation=false;
+                held=((left || right) && vrNext.IsPressed()) || pinchNavigation;
+                if (inviting && held && navArmed && skipHeld==0)
                 {
-                    back = skipHeld >= .6f;
-                    navArmed = true;
-                    skipHeld = 0;
+                    Ray ray;
+                    bool aimed=MenuAim.TryActionPointer(Session.ActiveCamera,vrNext,out ray,out _);
+                    if (!aimed && pinchNavigation)
+                        aimed=MenuAim.TryHandPointer(Session.ActiveCamera,player,!left && (right || dominantLeft),out ray);
+                    pointedAtSkip=aimed && MenuAim.TryPoint(ray,skipTrack.parent as RectTransform,2,out _,out _);
+                }
+                if (!held && navArmed && skipHeld>0 && inviting && pointedAtSkip) { Stop(true); return false; }
+                if (!held && navArmed && skipHeld>0)
+                {
+                    accept=inviting;
+                    back=!inviting;
                 }
             }
-            if (skip) { Stop(true); return false; }
-            if (back && index>0) Show(index-1);
-            if (vr) footerText.text = skipHeld >= .6f ? "Release: Back · Hold: Skip" : "Hold trigger/high pinch: Back · Skip";
+            else
+            {
+                held=keyboard?.backspaceKey.isPressed==true;
+                if (inviting && navArmed && keyboard?.backspaceKey.wasPressedThisFrame==true) { Stop(true); return false; }
+                accept=inviting && navArmed && keyboard?.enterKey.wasPressedThisFrame==true;
+                back=!inviting && keyboard?.leftArrowKey.wasPressedThisFrame==true;
+            }
+            float duration=inviting?.65f:1.1f;
+            if (!held) { navArmed=true; skipHeld=0; }
+            else if (navArmed) skipHeld+=Time.unscaledDeltaTime;
+            skipFill.sizeDelta=new Vector2(111*Mathf.Clamp01(skipHeld/duration),3);
+            if (skipHeld>=duration) { Stop(true); return false; }
+            if (accept) { inviting=false; Show(0); }
+            else if (back && index>0) Show(index-1);
             return true;
         }
 
@@ -110,7 +134,7 @@ namespace DeadlyJenga.CastlePrototype
             hand=Box(controls,new Vector2(63,60),new Vector2(0,-8),CandyHudVisuals.Peach,true);
             for(int i=0;i<5;i++) for(int j=0;j<2;j++)
                 bones[i,j]=Box(hand,new Vector2(12,27),Vector2.zero,CandyHudVisuals.Peach,true);
-            caption=Label(controls,"",new Vector2(215,54),new Vector2(0,-96),27,TextAnchor.MiddleCenter);
+            caption=Label(controls,"",new Vector2(265,45),new Vector2(0,-94),32,TextAnchor.MiddleCenter);
         }
         void ConfigureInput(Motion m)
         {
@@ -131,14 +155,32 @@ namespace DeadlyJenga.CastlePrototype
                 keys[i].sizeDelta=new Vector2(cue==Cue.Key?158:44,42);
                 letters[i].text=cue==Cue.Keys?"WASD"[i].ToString():"SPACE";
             }
-            string action=m==Motion.Vault?"Tap twice":m==Motion.Climb && !toggle?"Hold":"Tap";
+            bool dualLook=!obstacle && vr && left && right && !physical;
+            bool hybridHand=!obstacle && vr && hands && Single;
+            bool pair=obstacle || !vr || dualLook || hybridHand;
+            bool controlsOnLeft=!obstacle && (!vr || MoveLeft);
+            float controlX=pair ? (controlsOnLeft ? -65 : 65) : 0;
+            controls.anchoredPosition=new Vector2(controlX,31);
+            stage.anchoredPosition=new Vector2(-controlX,31);
+            titleText.rectTransform.anchoredPosition=new Vector2(-controlX,-15);
+            look.gameObject.SetActive(!obstacle && (!vr || dualLook));
+            look.texture=vr ? (dominantLeft?questLeft:questRight) : mouse;
+            lookDot.gameObject.SetActive(dualLook);
+            hand.SetParent(hybridHand?stage:controls,false);
+            hand.localScale=new Vector3((hybridHand?MoveLeft:!JumpLeft)?1:-1,1,1);
+            hand.gameObject.SetActive(cue==Cue.Gesture || hybridHand);
+            titleText.text=obstacle?Titles[(int)m]:dualLook || !vr?"Look":"";
             string button=cue==Cue.Face?(JumpLeft?"X":"A"):cue==Cue.Gesture?(fist?"fist":"pinch"):"Space";
-            caption.text=cue==Cue.None?"Connect controller":cue==Cue.Keys?"WASD + mouse":cue==Cue.Stick?(illustratedLeft?"Left stick":"Right stick"):
-                cue==Cue.Grip?"Grip + pull":action+" "+button;
+            caption.text=cue==Cue.None?"Connect controller":!obstacle?"Move":cue==Cue.Grip?"Grip + pull":
+                m==Motion.Vault?button+" twice":m==Motion.Climb && !toggle?"Hold "+button:button;
+            // Select a single atlas cell before enabling the graphic, including the transition frame.
+            if(obstacle)
+            {
+                clip.uvRect=new Rect(0,.875f,.125f,.125f);
+                clip.texture=clips[(int)m-(int)Motion.Jump];
+            }
             clip.gameObject.SetActive(obstacle);
-            if(obstacle) clip.texture=clips[(int)m-(int)Motion.Jump];
-            look.gameObject.SetActive(!obstacle);
-            look.texture=vr?CandyHudVisuals.Icon(CandyHudIcon.Look):mouse;
+            AnimateInput(m,Mathf.Max(0,Time.unscaledTime-shownAt));
         }
         void AnimateInput(Motion m,float age)
         {
@@ -152,7 +194,12 @@ namespace DeadlyJenga.CastlePrototype
                 phase=(float)tick/(count+7);
 
             }
-            else look.rectTransform.localRotation=Quaternion.Euler(0,0,Mathf.Sin(age*3)*9);
+            else
+            {
+                float sway=Mathf.Sin(age*3);
+                look.rectTransform.localRotation=Quaternion.Euler(0,0,vr?0:sway*9);
+                lookDot.anchoredPosition=new Vector2((dominantLeft?-1:1)*.063f*146+sway*5,.302f*146);
+            }
             bool pressed=m==Motion.Vault && cue!=Cue.Grip ? (phase>.2f && phase<.31f || phase>.43f && phase<.58f):
                 m==Motion.Climb && !toggle || cue==Cue.Grip ? phase>.17f && phase<.81f : phase>.22f && phase<.46f;
             if(cue==Cue.Keys || cue==Cue.Key)

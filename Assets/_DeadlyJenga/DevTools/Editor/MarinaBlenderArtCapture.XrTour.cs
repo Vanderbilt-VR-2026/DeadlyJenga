@@ -47,8 +47,10 @@ namespace DeadlyJenga.DevTools.Editor
                 rect.anchorMin=rect.anchorMax=new Vector2(.5f,.5f);
                 rect.anchoredPosition=Vector2.zero;
                 rect.localScale=Vector3.one*1.75f;
-                Capture(view.transform.position,view.transform.position+view.transform.forward,view.fieldOfView,
-                    "xr-detail-"+name+".png",1920,1080,detail);
+                card.enabled=false;
+                try { Capture(view.transform.position,view.transform.position+view.transform.forward,view.fieldOfView,
+                    "xr-detail-"+name+".png",1920,1080,detail); }
+                finally { card.enabled=true; }
                 go.SetActive(false);
                 UnityEngine.Object.Destroy(go);
             }
@@ -93,11 +95,25 @@ namespace DeadlyJenga.DevTools.Editor
                 Canvas Card() => view.GetComponentsInChildren<Canvas>(true).FirstOrDefault(c=>c.name=="Movement tutorial" && c.enabled);
                 Frame("00-arrival");
                 bool Showing(string title) => Card() && Card().GetComponentsInChildren<Text>().Any(t=>t.text==title);
-                while(!Showing("Move & look") && Time.realtimeSinceStartup<deadline) yield return null;
-                if(!Showing("Move & look")) throw new InvalidOperationException("Missing course prompt");
+                while(!Showing("Try the crate course?") && Time.realtimeSinceStartup<deadline) yield return null;
+                if(!Showing("Try the crate course?")) throw new InvalidOperationException("Missing opt-in");
+                Frame("00-invitation");
+                yield return null;
+                SimRig.rightTrigger=true; yield return Wait(.12f); SimRig.rightTrigger=false; yield return Wait(.12f);
+                Check(Showing("Move"),"Trigger accepts optional course");
+                var handed=Services.Session.Player.gameObject.GetComponent<IBlasterControls>();
+                var originalLeft=handed.LeftHanded;
+                try
+                {
+                    handed.SetLeftHanded(!originalLeft); yield return null; yield return null;
+                    var device=Card().GetComponentsInChildren<RawImage>().Single(r=>r.name=="Input device");
+                    Check(device.texture.name==(originalLeft?"Quest-left":"Quest-right") && Showing("Move"),"Movement controller flips live with handedness");
+                }
+                finally { handed.SetLeftHanded(originalLeft); }
+                yield return null;
                 Frame("01-waypoint");
                 SimRig.rightTrigger=true; yield return null; SimRig.rightTrigger=false; yield return null;
-                Check(Showing("Move & look"),"Trigger taps cannot advance the course");
+                Check(Showing("Move"),"Trigger taps cannot advance the course");
                 var motor=(CastleSurvivor)Services.Session.Player;
                 var entrance=GameObject.Find("Marina course entrance").transform;
                 string[] titles={"Jump","Vault","Climb"};
@@ -106,20 +122,25 @@ namespace DeadlyJenga.DevTools.Editor
                 var direction=(entrance.position-targets[0].position); direction.y=0; direction.Normalize();
                 motor.Teleport(entrance.position+direction*2+Vector3.up*.06f,Quaternion.LookRotation(-direction));
                 // Supply deterministic movement to the local motor between actual tutorial Update frames.
-                bool wasEnabled=motor.enabled;
-                motor.enabled=false;
+                void Drive(Vector2 move,bool primary)
+                {
+                    SimRig.leftStick=originalLeft?Vector2.zero:move; SimRig.rightStick=originalLeft?move:Vector2.zero;
+                    SimRig.leftPrimary=originalLeft && primary; SimRig.rightPrimary=!originalLeft && primary;
+                }
                 try
                 {
                     motor.InputSuspended=false;
                     for(int i=0;i<160 && !Showing("Jump");i++)
                     {
                         bool near=Vector3.ProjectOnPlane(motor.FootPosition-entrance.position,Vector3.up).magnitude<.65f;
-                        motor.Simulate(near?Vector2.zero:Vector2.up,false,.02f);
+                        Drive(near?Vector2.zero:Vector2.up,false);
                         yield return null;
                     }
                     for(int step=0;step<3;step++)
                     {
                         if(!Showing(titles[step])) throw new InvalidOperationException("Did not reach "+titles[step]+" prompt. Feet "+motor.FootPosition);
+                        var clip=Card().GetComponentsInChildren<RawImage>().Single(r=>r.name=="Player and training crate");
+                        Check(clip.uvRect.width==.125f && clip.uvRect.height==.125f,titles[step]+" first visible frame uses one atlas cell");
                         Frame("0"+(step+2)+"-"+titles[step]);
                         var goal=targets[step];
                         Vector3 toward=Vector3.ProjectOnPlane(goal.position-motor.FootPosition,Vector3.up).normalized;
@@ -133,10 +154,10 @@ namespace DeadlyJenga.DevTools.Editor
                             bool launch=step<2 && !jumped && motor.Grounded && distance<2.1f;
                             if(launch) jumped=true;
                             if(jumped && !motor.Grounded) airborne+=.02f;
-                            bool vault=step==1 && !secondPress && airborne>.22f;
+                            bool vault=step==1 && !secondPress && airborne>.06f && motor.TryFindLedge(out _,out _);
                             if(vault) secondPress=true;
                             bool atTop=local.y>=.48f && Mathf.Abs(local.x)<.46f && Mathf.Abs(local.z)<.46f;
-                            motor.Simulate(atTop?Vector2.zero:Vector2.up,launch||vault,.02f,step==2 && !atTop);
+                            Drive(atTop?Vector2.zero:Vector2.up,launch || vault || step==2 && !atTop);
                             yield return null;
                         }
                         Check(!Showing(titles[step]),titles[step]+" completed through the production motor at "+motor.FootPosition);
@@ -146,7 +167,7 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(!Card() && PlayerPrefs.GetInt(Seen)==1,"Purple landing finishes the tour and records completion");
                     Frame("05-finished");
                 }
-                finally { motor.enabled=wasEnabled; }
+                finally { Drive(Vector2.zero,false); }
             }
             finally { SimRig.Stop(); }
         }

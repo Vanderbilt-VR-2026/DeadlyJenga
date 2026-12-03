@@ -16,7 +16,9 @@ namespace DeadlyJenga.CastlePrototype
         readonly Transform[] crates = new Transform[3];
         readonly InputAction vrNext = new InputAction("Tour navigation", InputActionType.Button, "<XRController>/triggerPressed");
         int index = -1, vaultBaseline;
-        bool vr, performed;
+        bool vr, performed, inviting;
+        RectTransform controls, skipTrack, skipFill, lookDot;
+        Text invitationTitle, skipLabel;
         float readyAt, shownAt, confirmed, skipHeld;
         Canvas canvas;
         RectTransform panel, stage;
@@ -74,13 +76,13 @@ namespace DeadlyJenga.CastlePrototype
         {
             var session = Session;
             if (!(session?.Player is IMovementState motor) || !motor.IsLocal || !session.ActiveCamera) { Stop(false); return; }
-            if (session.IsVR != vr) { Stop(false); vr = session.IsVR; }
+            if (session.IsVR != vr) { vr = session.IsVR; ResetNavigation(); previousInputs = -1; }
             bool hidden = session.MenuOpen || session.PlayingHand || motor.InputPaused;
             if (hidden)
             {
                 if (canvas) canvas.enabled = false;
                 if (pin) pin.gameObject.SetActive(false);
-                skipHeld = 0; navArmed = false; return;
+                ResetNavigation(); return;
             }
             if (index < 0)
             {
@@ -95,6 +97,7 @@ namespace DeadlyJenga.CastlePrototype
                 if (!crates[0] || !crates[1] || !crates[2]) return;
                 if (!canvas) Build();
                 ReadInputs();
+                inviting = true;
                 Show(0);
             }
             if (layoutCamera != session.ActiveCamera || layoutVR != vr)
@@ -104,8 +107,8 @@ namespace DeadlyJenga.CastlePrototype
                 canvas.overrideSorting = vr; canvas.sortingOrder = vr ? 350 : 30;
             }
             canvas.enabled = true;
-            if (ReadInputs()) ConfigureInput((Motion)index);
-            if (!Navigate(Keyboard.current)) return;
+            if (ReadInputs()) { ResetNavigation(); RefreshPanel(); }
+            if (!Navigate(Keyboard.current) || inviting) return;
             pin.gameObject.SetActive(index == 0 && confirmed == 0);
             if (pin.gameObject.activeSelf)
             {
@@ -162,11 +165,20 @@ namespace DeadlyJenga.CastlePrototype
         {
             index = step; shownAt = Time.unscaledTime; confirmed = 0; performed = false;
             vaultBaseline = ((IMovementState)Session.Player).VaultCount;
-            titleText.text = Titles[step]; bodyText.text = Hints[step];
-            footerText.text = vr ? "Hold trigger/pinch: Back · Skip" : "← Back     Backspace Skip";
             foreach (var bit in confetti) bit.gameObject.SetActive(false);
             check.gameObject.SetActive(false);
-            ConfigureInput((Motion)step);
+            RefreshPanel();
+        }
+        void RefreshPanel()
+        {
+            stage.gameObject.SetActive(!inviting);
+            controls.gameObject.SetActive(!inviting);
+            titleText.gameObject.SetActive(!inviting);
+            invitationTitle.gameObject.SetActive(inviting);
+            bodyText.text = inviting ? "Try the crate course?" : confirmed!=0 && index==3 ? "Course complete!" : Hints[index];
+            bodyText.rectTransform.anchoredPosition = new Vector2(0, inviting ? 16 : -45);
+            if (!inviting) ConfigureInput((Motion)index);
+            UpdateNavigationLabel();
         }
         void Build()
         {
@@ -174,29 +186,45 @@ namespace DeadlyJenga.CastlePrototype
             go.transform.SetParent(transform,false);
             canvas = go.GetComponent<Canvas>();
             var group=go.GetComponent<CanvasGroup>(); group.blocksRaycasts=false; group.interactable=false;
-            panel=Box(go.transform,new Vector2(248,204),new Vector2(-252,-135),new Color(.045f,.10f,.15f,.70f),true);
-            badgeTexture=new Texture2D(64,64,TextureFormat.RGBA32,false) { wrapMode=TextureWrapMode.Clamp };
-            var pixels=new Color32[64*64];
-            for(int y=0;y<64;y++) for(int x=0;x<64;x++)
+            panel=Box(go.transform,new Vector2(288,192),new Vector2(-286,-143),Color.white,false);
+            panel.localScale=Vector3.one*1.18f;
+            const int width=144,height=96;
+            badgeTexture=new Texture2D(width,height,TextureFormat.RGBA32,false) { wrapMode=TextureWrapMode.Clamp };
+            var pixels=new Color32[width*height];
+            for(int y=0;y<height;y++) for(int x=0;x<width;x++)
             {
-                float edge=32f-Vector2.Distance(new Vector2(x,y),new Vector2(31.5f,31.5f));
-                pixels[y*64+x]=new Color(1,1,1,Mathf.Clamp01(edge));
+                // A rounded glass face, a fine luminous rim and a restrained top-edge highlight.
+                var q=new Vector2(Mathf.Abs(x+.5f-width*.5f)-width*.5f+10,Mathf.Abs(y+.5f-height*.5f)-height*.5f+10);
+                float edge=10-Vector2.Max(q,Vector2.zero).magnitude-Mathf.Min(Mathf.Max(q.x,q.y),0);
+                var glass=Color.Lerp(new Color(.025f,.08f,.13f,.88f),new Color(.045f,.19f,.24f,.85f),y/(float)height);
+                var pixel=Color.Lerp(new Color(.32f,.9f,.96f,.95f),glass,Mathf.Clamp01(edge-.3f));
+                pixel.a*=Mathf.Clamp01(edge+.5f);
+                pixels[y*width+x]=pixel;
             }
             badgeTexture.SetPixels32(pixels); badgeTexture.Apply(false,true);
-            badgeSprite=Sprite.Create(badgeTexture,new Rect(0,0,64,64),new Vector2(.5f,.5f));
-            var background=panel.GetComponent<Image>();
-            background.sprite=badgeSprite; background.type=Image.Type.Simple;
-            stage=Box(panel,new Vector2(120,100),new Vector2(-49,12),Color.clear,false);
+            badgeSprite=Sprite.Create(badgeTexture,new Rect(0,0,width,height),new Vector2(.5f,.5f));
+            panel.GetComponent<Image>().sprite=badgeSprite;
+            stage=Box(panel,new Vector2(120,100),new Vector2(-63,34),Color.clear,false);
             stage.localScale=Vector3.one*.42f;
-            var controls=new GameObject("Controls",typeof(RectTransform)).GetComponent<RectTransform>();
-            controls.SetParent(panel,false); controls.anchoredPosition=new Vector2(49,12); controls.localScale=Vector3.one*.49f;
+            controls=new GameObject("Controls",typeof(RectTransform)).GetComponent<RectTransform>();
+            controls.SetParent(panel,false); controls.anchoredPosition=new Vector2(63,34); controls.localScale=Vector3.one*.49f;
             BuildInput(controls);
             look=Picture(stage,"Look control",new Vector2(146,146));
-            titleText=Label(panel,"",new Vector2(103,24),new Vector2(-49,-35),17,TextAnchor.MiddleCenter);
-            bodyText=Label(panel,"",new Vector2(220,24),new Vector2(0,-58),15,TextAnchor.MiddleCenter);
-            footerText=Label(panel,"",new Vector2(216,20),new Vector2(0,70),12,TextAnchor.MiddleCenter);
-            footerText.color=CandyHudVisuals.Muted;
-            check=Box(panel,new Vector2(21,21),new Vector2(0,39),Color.clear,false);
+            titleText=Label(panel,"",new Vector2(103,24),new Vector2(-63,-15),17,TextAnchor.MiddleCenter);
+            bodyText=Label(panel,"",new Vector2(274,25),new Vector2(0,-58),15,TextAnchor.MiddleCenter);
+            lookDot=Box(look.transform,new Vector2(18,18),Vector2.zero,CandyHudVisuals.Mint,true);
+            invitationTitle=Label(panel,"Movement tutorial",new Vector2(260,36),new Vector2(0,48),24,TextAnchor.MiddleCenter);
+            invitationTitle.fontStyle=FontStyle.Bold;
+            Box(panel,new Vector2(258,1),new Vector2(0,-61),new Color(.34f,.8f,.84f,.45f),false);
+            var actionChip=Box(panel,new Vector2(133,25),new Vector2(-69,-75),new Color(.09f,.30f,.34f,.97f),true);
+            var skipChip=Box(panel,new Vector2(133,25),new Vector2(69,-75),new Color(.07f,.18f,.23f,.97f),true);
+            footerText=Label(actionChip,"",new Vector2(131,24),Vector2.zero,14,TextAnchor.MiddleCenter);
+            skipLabel=Label(skipChip,"",new Vector2(131,24),Vector2.zero,13,TextAnchor.MiddleCenter);
+            skipLabel.color=new Color(.76f,.96f,1);
+            skipTrack=Box(skipChip,new Vector2(111,2),new Vector2(0,-10),new Color(.28f,.52f,.60f,.65f),true);
+            skipFill=Box(skipTrack,new Vector2(0,3),new Vector2(-55.5f,0),CandyHudVisuals.Mint,false);
+            skipFill.pivot=new Vector2(0,.5f);
+            check=Box(panel,new Vector2(21,21),new Vector2(121,69),Color.clear,false);
             var a=Box(check,new Vector2(4,10),new Vector2(-4,-2),CandyHudVisuals.Mint,false);
             a.localRotation=Quaternion.Euler(0,0,44);
             var b=Box(check,new Vector2(4,18),new Vector2(3,1),CandyHudVisuals.Mint,false);
