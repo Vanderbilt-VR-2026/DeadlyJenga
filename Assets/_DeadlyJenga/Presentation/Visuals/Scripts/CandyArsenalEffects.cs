@@ -93,6 +93,7 @@ namespace DeadlyJenga.Presentation
         }
         void Action(EquipmentActionFrame action)
         {
+            if (CandyWaterPistolShots.Mounted(MatchRuntime.Current, action)) return;
             if (action.kind == EquipmentKind.LaserAxe)
             {
                 StormWielderAction(action);

@@ -457,13 +457,13 @@ namespace DeadlyJenga.DevTools.Editor
             Check(runtime.GiveEquipment(pistol),"Compact sidearm equips under its own weapon identity");
             yield return new WaitForSeconds(.26f);
             CheckPalette(player,pistol,"SidearmGlossLight");
-            var jawbreaker = player.transform.Find("Visual - " + pistol);
-            var feed = jawbreaker.Find("Animated ammunition assembly");
-            Check(feed && feed.Find("Jawbreaker magazine opaque"), "Jawbreaker magazine is mounted to the existing reload assembly");
+            var waterModel = player.transform.Find("Visual - " + pistol);
+            var reservoir = waterModel.GetComponentInChildren<CandyJuiceReloadView>();
+            Check(reservoir && reservoir.Muzzle, "Water pistol and its authored muzzle are mounted");
             Check(EquipmentModelData.Parts.TryGetValue(pistol, out var pickupParts) &&
-                pickupParts.Any(part => part.mesh.name == "Jawbreaker pistol opaque") &&
-                pickupParts.Any(part => part.mesh.name == "Jawbreaker magazine opaque"),
-                "World pickups include the approved Jawbreaker body and magazine");
+                pickupParts.Any(part => part.material && part.material.name == "Water pistol Barrel") &&
+                pickupParts.Any(part => part.material && part.material.name == "Water pistol Juice"),
+                "Pickup includes the clear shell and baked liquid");
             var rig=player.GetComponent<CandyPlayerAvatar>().Rig;
             var previous=rig.BaseAppearanceColor;
             try
@@ -524,7 +524,18 @@ namespace DeadlyJenga.DevTools.Editor
             var tintPart = parts.FirstOrDefault(item => item.sharedMaterial &&
                 item.sharedMaterial.shader.name == "DeadlyJenga/CandyTintSurface");
             if (kind == EquipmentKind.CompactSidearm)
-                Check(tintPart && tintPart.name == "Jawbreaker pistol opaque", "The approved Jawbreaker is the default PvP Pistol");
+            {
+                var liquid = model.GetComponentsInChildren<SkinnedMeshRenderer>().Single(r =>
+                    r.sharedMaterial && r.sharedMaterial.name == "Water pistol Juice");
+                liquid.GetPropertyBlock(block);
+                var tint = player.GetComponent<CandyPlayerAvatar>().Rig.BaseAppearanceColor;
+                Check(SameRgb(block.GetColor("_BaseColor"), tint), "Reservoir matches the wardrobe tint");
+                var barrel = parts.First(r => r.sharedMaterial.name == "Water pistol Barrel");
+                barrel.GetPropertyBlock(block);
+                var shell = block.GetColor("_BaseColor");
+                Check(shell.a < .1f && SameRgb(shell,Color.Lerp(tint,Color.white,.12f)), "Barrel is translucent and player tinted");
+                return;
+            }
             if (tintPart) tintPart.GetPropertyBlock(block);
             Color light = tintPart ? block.GetColor("_ShadeLight") : Read(lightFinish);
             Color dark = tintPart ? block.GetColor("_ShadeDark") : Read("CosmeticDark");
@@ -763,6 +774,19 @@ namespace DeadlyJenga.DevTools.Editor
                 var model=player.transform.Find("Visual - "+kind);
                 Check(model,"Live avatar displays "+kind);
                 var gathering=model.localPosition;
+                if (kind == EquipmentKind.CompactSidearm)
+                {
+                    var rig = player.GetComponent<CandyPlayerAvatar>().Rig;
+                    var previous = rig.BaseAppearanceColor;
+                    try
+                    {
+                        rig.SetTint(new Color(.16f,.63f,.92f));
+                        yield return null;
+                        yield return null;
+                        CheckPalette(player, kind, "SidearmGlossLight");
+                    }
+                    finally { rig.SetTint(previous); }
+                }
                 yield return new WaitForSeconds(.42f);
                 var drawn=model.localPosition;
                 Check(Vector3.Distance(drawn,gathering)>.025f,"Pickup settles into the hand: "+kind);
@@ -780,8 +804,9 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(Vector3.Distance(model.localPosition,stowed)>.06f,"Model returns to the hand: "+kind);
 
                 var feed=model.Find("Animated ammunition assembly");
-                Check(feed,"Model has a movable magazine: "+kind);
-                var seat=feed.localPosition;
+                var water = model.GetComponentInChildren<CandyJuiceReloadView>();
+                Check(feed || water,"Model has its reload assembly: "+kind);
+                var seat=feed ? feed.localPosition : Vector3.zero;
                 var spec=EquipmentSpecifications.Get(kind);
                 var shot=new Pose(player.ViewPose.position+Vector3.up*.4f,Quaternion.LookRotation(Vector3.up,Vector3.forward));
                 for(int i=0;i<spec.magazine;i++)
@@ -799,12 +824,25 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return null;
                     var state=runtime.EquipmentFor(runtime.LocalActorId);
                     float phase=1-state.reloadRemaining/spec.reloadSeconds;
+                    if (water)
+                    {
+                        extracted |= water.SupportHandWeight > .5f;
+                        replacement |= water.VisibleFill > .1f && water.VisibleFill < .95f;
+                        continue;
+                    }
                     bool displaced=Vector3.Distance(feed.localPosition,seat)>.035f;
                     extracted|=phase<.38f&&displaced&&feed.gameObject.activeSelf;
                     var round=feed.Find("Visible round 1");
                     replacement|=phase>.48f&&displaced&&feed.gameObject.activeSelf&&round&&round.gameObject.activeSelf;
                 }
                 yield return null;
+                if (water)
+                {
+                    Check(extracted && replacement,"Refill bottle pours visible juice after depletion");
+                    Check(water.VisibleFill > .99f && water.SupportHandWeight < .01f &&
+                        runtime.EquipmentFor(runtime.LocalActorId).rounds == spec.magazine,"Reservoir reseats full");
+                    continue;
+                }
                 Check(extracted,"Empty magazine extracts: "+kind);
                 Check(replacement,"Fresh magazine and top round move into the receiver: "+kind);
                 Check(Vector3.Distance(feed.localPosition,seat)<.002f&&
