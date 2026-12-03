@@ -214,6 +214,7 @@ namespace DeadlyJenga.CandyArt.Marina
         {
             if(Built)return;controls=lobby;mesh=new MarinaMesh();
             visual=new GameObject("Visual · Mayhem Marina").transform;visual.SetParent(transform,false);
+            PrepareDisplayLooks();
             LoadStudio();
             ShoreAndCourts();ShowtimePlaza();Pavilion();StyleStage();HallOfFame();GardenLounge();ArrivalSeating();
             mesh.UseLocalPlantFinishes = studio != null;
@@ -382,6 +383,13 @@ namespace DeadlyJenga.CandyArt.Marina
             var strip=new Mesh{name="Marina painted horizon",vertices=vertices,uv=uv,colors=colors,triangles=triangles};
             strip.RecalculateNormals();strip.RecalculateBounds();extraMeshes.Add(strip);
             paintedHorizon=WaterSurface("Marina distant island backdrop",Vector3.zero,strip,material);
+            var settlements=CandyCatwalksCoast.ResortBackdrop();
+            extraMeshes.Add(settlements);
+            var villages=WaterSurface("Candy island settlements",Vector3.up*OceanLevel,settlements,material);
+            var settings=new MaterialPropertyBlock();
+            settings.SetFloat("_CoastStyle",0);
+            villages.SetPropertyBlock(settings);
+            villages.receiveShadows=false;
             paintedHorizon.receiveShadows=false;
             paintedHorizon.lightProbeUsage=LightProbeUsage.Off;
             paintedHorizon.reflectionProbeUsage=ReflectionProbeUsage.Off;

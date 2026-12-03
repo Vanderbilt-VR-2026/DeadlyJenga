@@ -28,13 +28,15 @@ namespace DeadlyJenga.DevTools.Editor
         public static void Run() => StartCapture(false);
         public static void RunShop() => StartCapture(true);
         public static void RunBeachLife() => StartCapture(true,beachLife:true);
+        public static void RunCandyResidents() => StartCapture(true,residents:true);
         public static void RunExhibit() => StartCapture(true,exhibit:true);
         public static void RunTrainingCourse() => StartCapture(false,true);
 
         public static void RunShore() => StartCapture(false,shore:true);
 
-        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false,bool exhibit=false,bool beachLife=false)
+        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false,bool exhibit=false,bool beachLife=false,bool residents=false)
         {
+            SessionState.SetBool(Key+"Residents",residents);
             SessionState.SetBool(Key+"BeachLife",beachLife);
             SessionState.SetBool(Key+"Shore",shore);
             SessionState.SetBool(Key+"Exhibit",exhibit);
@@ -68,6 +70,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(prior<0)PlayerPrefs.DeleteKey(IslandLobby.LegacyLobbyPreference);else PlayerPrefs.SetInt(IslandLobby.LegacyLobbyPreference,prior);
                 int expected=SessionState.GetBool(Key+"ShopOnly",false)?3:10;
                 if(SessionState.GetBool(Key+"CourseOnly",false)) expected=2;
+                if(SessionState.GetBool(Key+"Residents",false)) expected=6;
                 if(SessionState.GetBool(Key+"BeachLife",false)) expected=6;
                 if(SessionState.GetBool(Key+"Exhibit",false)) expected=8;
                 if(SessionState.GetBool(Key+"Shore",false)) expected=5;
@@ -248,6 +251,25 @@ namespace DeadlyJenga.DevTools.Editor
             Check(visual.GetComponentsInChildren<Renderer>().Any(r => r.sharedMaterial &&
                 r.sharedMaterial.name == "Marina BlueLed" && r.sharedMaterial.IsKeywordEnabled("_EMISSION")),
                 "Window signs share the emissive blue LED batch");
+            var rail=visual.GetComponentsInChildren<DeadlyJenga.CandyPlayers.CandyPlayerRig>()
+                .Where(r=>r.name=="Hanging display avatar").ToArray();
+            var paint=new MaterialPropertyBlock();
+            Color BodyTint(DeadlyJenga.CandyPlayers.CandyPlayerRig rig)
+            {
+                rig.bodyRenderer.GetPropertyBlock(paint,0);
+                if (paint.isEmpty) rig.bodyRenderer.GetPropertyBlock(paint);
+                return paint.HasColor("_BaseColor") ? paint.GetColor("_BaseColor") :
+                    rig.bodyRenderer.sharedMaterial.GetColor("_BaseColor");
+            }
+            Check(rail.Length>=10 && rail.Select(BodyTint).Distinct().Count()>=6,
+                "Indoor and outdoor rails show live avatars in at least six distinct candy colors");
+            var demo=new DeadlyJenga.Modes.ModeSimulation(MatchSetup.DefaultModeRules(GameModeKind.Demo,null));
+            var one=demo.Register("guest",Color.cyan,false,true);
+            var two=demo.Register("bot",Color.magenta,true,false);
+            Check(one.frame.team==-1 && two.frame.team==-1 && one.frame.color!=two.frame.color,
+                "Fresh Demo rules preserve individual colors and assign neither participant a team");
+            Check(visual.Find("Candy island settlements")?.GetComponent<MeshFilter>()?.sharedMesh,
+                "Candy resort horizon loaded in Marina");
             var boards=visual.GetComponentsInChildren<TextMesh>().Where(label=>label.text=="COMING SOON").ToArray();
             Check(boards.Length==2 && Vector3.Dot(boards[0].transform.forward,boards[1].transform.forward)<-.85f,
                 "Folding stand reads COMING SOON on both sides");
@@ -262,6 +284,23 @@ namespace DeadlyJenga.DevTools.Editor
             ShopView(new Vector3(2.35f,3.51f,6.1f), new Vector3(7.95f,4.16f,3.8f),20,"studio-storefront.png");
             ShopView(new Vector3(8.35f,3.46f,4.1f), new Vector3(15.35f,3.11f,4.1f),16,"studio-interior.png");
             ShopView(new Vector3(12.75f,3.46f,3.7f), new Vector3(16.75f,3.06f,4.1f),18,"studio-checkout.png");
+            if (SessionState.GetBool(Key+"Residents",false))
+            {
+                ShopView(new Vector3(12.4f,3.3f,2.9f),new Vector3(12.1f,3.17f,-1.29f),19,"live-wardrobe-wall.png");
+                var direction=Quaternion.Euler(0,36,0)*Vector3.forward;
+                ShopView(direction*25+Vector3.up*4,direction*138+Vector3.up*5,70,"resort-shoreline.png");
+                direction=Quaternion.Euler(0,153,0)*Vector3.forward;
+                ShopView(direction*30+Vector3.up*5,direction*219+Vector3.up*8,85,"candy-palace.png");
+                foreach (var rig in rail)
+                {
+                    foreach(var renderer in rig.GetComponentsInChildren<MeshRenderer>())
+                    {
+                        if(renderer.sharedMaterial?.name!="Hard candy hair")continue;
+                        renderer.GetPropertyBlock(paint);
+                        Check(paint.HasColor("_BaseColor"),"Live hair has a per-display candy shade");
+                    }
+                }
+            }
             if (SessionState.GetBool(Key+"BeachLife",false))
             {
                 var animals=lobby.GetComponentsInChildren<IWildlifeActor>();

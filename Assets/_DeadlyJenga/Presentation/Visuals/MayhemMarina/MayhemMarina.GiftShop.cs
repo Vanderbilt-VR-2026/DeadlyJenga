@@ -27,30 +27,26 @@ namespace DeadlyJenga.CandyArt.Marina
         const float VaultZ = 1.0f, VaultAlong = 2.45f, VaultCentre = 2.38f, VaultOpening = 2.3f, VaultTop = 2.6f;
 
         static AvatarAppearance Look(AvatarHair hair, AvatarEyewear eyes, AvatarClothing clothes, AvatarAccessory extras) =>
-            new AvatarAppearance { hair = hair, eyewear = eyes, clothing = clothes, accessories = extras };
+            new AvatarAppearance { hair = hair, eyewear = eyes, clothing = clothes, accessories = extras, hairShade = AvatarHairShade.Match };
 
         // Outfits on the hanging display bodies, in rail order.
-        static readonly AvatarAppearance[] rackLooks =
+        readonly AvatarAppearance[] rackLooks = new AvatarAppearance[6];
+        readonly AvatarAppearance[] hatLooks = new AvatarAppearance[6];
+        bool displaysReady;
+        readonly int[] rackColors = ShuffledIndices(8);
+        static int[] ShuffledIndices(int count)
         {
-            Look(AvatarHair.Buzz, AvatarEyewear.None, AvatarClothing.Hoodie, AvatarAccessory.None),
-            Look(AvatarHair.SidePart, AvatarEyewear.Square, AvatarClothing.BomberJacket, AvatarAccessory.None),
-            Look(AvatarHair.Bun, AvatarEyewear.None, AvatarClothing.Overalls, AvatarAccessory.RobotAntenna),
-            Look(AvatarHair.Spikes, AvatarEyewear.VRVisor, AvatarClothing.PufferVest, AvatarAccessory.None),
-            Look(AvatarHair.Bob, AvatarEyewear.None, AvatarClothing.SailorShirt, AvatarAccessory.PropellerCap),
-            Look(AvatarHair.None, AvatarEyewear.Visor, AvatarClothing.Hoodie, AvatarAccessory.RobotAntenna),
-        };
-        static readonly int[] rackColors = { 0, 3, 1, 6, 2, 5 };
+            var order = new int[count];
+            var random = new System.Random(System.Guid.NewGuid().GetHashCode());
+            for (int i=0; i<count; i++)
+            {
+                int j=random.Next(i+1);
+                order[i]=order[j];
+                order[j]=i;
+            }
+            return order;
+        }
 
-        // Heads on the hat shelf, each showing off one head cosmetic.
-        static readonly AvatarAppearance[] hatLooks =
-        {
-            Look(AvatarHair.SidePart, AvatarEyewear.Monocle, AvatarClothing.None, AvatarAccessory.TopHat),
-            Look(AvatarHair.LongWaves, AvatarEyewear.None, AvatarClothing.None, AvatarAccessory.Crown),
-            Look(AvatarHair.Buzz, AvatarEyewear.Aviator, AvatarClothing.None, AvatarAccessory.CowboyHat),
-            Look(AvatarHair.Braids, AvatarEyewear.None, AvatarClothing.None, AvatarAccessory.PirateHat),
-            Look(AvatarHair.Curls, AvatarEyewear.None, AvatarClothing.None, AvatarAccessory.VikingHelmet),
-            Look(AvatarHair.TwinTails, AvatarEyewear.Heart, AvatarClothing.None, AvatarAccessory.CatEars),
-        };
         static readonly int[] hatColors = { 4, 1, 6, 0, 3, 5 };
 
         // The skins standing in the hero suit vault, in pod order (one pod each).

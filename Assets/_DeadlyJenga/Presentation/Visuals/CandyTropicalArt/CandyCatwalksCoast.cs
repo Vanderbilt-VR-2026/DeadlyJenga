@@ -84,6 +84,7 @@ namespace DeadlyJenga.CandyArt
             if (!blockSpires) BuildPaintedHorizon();
             if (waterpark) BuildWaterparkCoast();
             BuildHorizon(random);
+            Draw("Candy island settlements", SettlementChain(), 0);
             BuildRay();
             if (!blockSpires) boats=new CandyBenchyFleet(root.transform);
         }
@@ -423,6 +424,99 @@ namespace DeadlyJenga.CandyArt
                     strips.Triangle(k+1,k+3,k+2);
                 }
             }
+        }
+
+        internal static Mesh ResortBackdrop() => SettlementChain().Build("Candy island settlements");
+
+        static ArtMesh SettlementChain()
+        {
+            var mesh=new ArtMesh();
+            Color cream=new(1,.90f,.65f), berry=new(.93f,.13f,.32f), lagoon=new(.06f,.67f,.68f),
+                honey=new(.95f,.55f,.18f), cocoa=new(.26f,.12f,.09f);
+            var up=Vector3.up;
+            void Island(float bearing,float distance,float width,float depth,int district)
+            {
+                var inland=Quaternion.Euler(0,bearing,0)*Vector3.forward;
+                var side=Vector3.Cross(up,inland);
+                var center=inland*distance-up*.8f;
+                float seed=1.2f+district*1.73f,height=width*.17f;
+                mesh.Land(center,new Vector2(width,depth),height,seed,1,20,inland);
+                Vector3 Ground(float x,float z)=>center+side*x+inland*z+
+                    up*(height*ArtMesh.LandHeight(x/width,z/depth,seed,1));
+                void Tower(Vector3 foot,float radius,float h,Color roof,bool dome)
+                {
+                    int facets=dome?10:4;
+                    mesh.Tube(foot-up,foot+up*h,radius,radius*.94f,cream,facets);
+                    mesh.Tube(foot+up*h*.51f,foot+up*h*.65f,radius,radius,roof,facets);
+                    var cornice=foot+up*h;
+                    if(dome)mesh.Ellipsoid(cornice,new Vector3(radius*1.16f,h*.42f,radius*1.16f),roof,10,5);
+                    else mesh.Tube(cornice,cornice+up*h*.65f,radius*1.4f,.09f,roof,4);
+                    for(int k=-1;k<=1;k++)
+                    {
+                        var w=foot-inland*radius+side*k*radius*.4f+up*h*.30f;
+                        mesh.Quad(w-side*.25f,w+side*.25f,w+side*.25f+up*.8f,w-side*.25f+up*.8f,cocoa);
+                    }
+                }
+                int count=6+district;
+                for(int i=0;i<count;i++)
+                {
+                    float x=Mathf.Lerp(-.65f,.65f,(float)i/(count-1))*width;
+                    var foot=Ground(x,depth*(-.32f+.13f*Mathf.Sin(i*1.8f)));
+                    Tower(foot,1.5f+district*.35f,2.6f+i%3+district*.55f,
+                        i%3==0?berry:i%3==1?lagoon:honey,district%2==1);
+                }
+                if(district%3==0)
+                {
+                    Tower(Ground(0,depth*.19f),width*.14f,height*1.2f,lagoon,false);
+                    for(int i=0;i<4;i++)
+                    {
+                        var pole=Ground((i-1.5f)*3.8f,-depth*.57f);
+                        mesh.Tube(pole,pole+up*2,.15f,.15f,cocoa,6);
+                        mesh.Tube(pole+up*2,pole+up*3,1.7f,.1f,i%2==0?berry:honey,8);
+                    }
+                }
+                else if(district%3==1)
+                {
+                    Tower(Ground(0,depth*.2f),4.8f,8,berry,true);
+                    foreach(int k in new[]{-1,1})Tower(Ground(k*8,depth*.24f),2.2f,12,lagoon,true);
+                }
+                else
+                {
+                    for(int k=-1;k<=1;k++)Tower(Ground(k*6,depth*.25f),2.8f,7+k,honey,false);
+                    var foot=Ground(-width*.48f,-depth*.38f);
+                    for(int k=0;k<6;k++)mesh.Tube(foot+up*k*1.55f,foot+up*(k+1)*1.55f,
+                        1.65f-k*.12f,1.53f-k*.12f,k%2==0?cream:berry,10);
+                    mesh.Ellipsoid(foot+up*10,new Vector3(1.7f,1.3f,1.7f),honey,10,5);
+                }
+                // A gumdrop-headed harbor greeter, holding one arm up toward the arriving boats.
+                var plaza=Ground(width*.37f,0);
+                float scale=1+district*.25f;
+                Vector3 At(float x,float y)=>plaza+(side*x+up*y)*scale;
+                mesh.Tube(At(0,-1),At(0,.55f),2*scale,1.65f*scale,cream,8);
+                foreach(int sign in new[]{-1,1})
+                    mesh.Tube(At(sign*.85f,.5f),At(sign*.60f,2.4f),.45f*scale,.52f*scale,berry,7);
+                mesh.Ellipsoid(At(0,3),new Vector3(1.16f,1.5f,1.16f)*scale,berry,10,6);
+                mesh.Ellipsoid(At(0,5.1f),Vector3.one*1.22f*scale,berry,12,7);
+                mesh.Tube(At(-.83f,3.6f),At(-2.1f,4.9f),.42f*scale,.31f*scale,berry,7);
+                mesh.Tube(At(.83f,3.6f),At(1.6f,2.85f),.42f*scale,.31f*scale,berry,7);
+                foreach(int sign in new[]{-1,1})
+                    mesh.Ellipsoid(At(sign*.40f,5.22f)-inland*1.08f*scale,
+                        Vector3.one*.18f*scale,cocoa,7,4);
+                for(int i=0;i<5;i++)
+                {
+                    var foot=Ground((i-2)*width*.32f,depth*.45f);
+                    var crown=foot+up*(5.5f+i%3)+side*Mathf.Sin(i*1.7f);
+                    mesh.Tube(foot,crown,.36f,.18f,cocoa,6);
+                    for(int frond=0;frond<6;frond++)
+                    {
+                        var dir=Quaternion.Euler(0,frond*60+i*17,0)*side;
+                        mesh.Leaf(crown,dir,up*1.8f,3.1f,.62f,new Color(.10f,.46f,.28f),true,3);
+                    }
+                }
+            }
+            Island(36,138,19,13,0); Island(153,219,30,19,1); Island(266,318,37,23,2);
+            Island(322,395,45,26,3); Island(87,528,55,32,4); Island(202,660,61,34,5);
+            return mesh;
         }
 
         void BuildHorizon(System.Random random)

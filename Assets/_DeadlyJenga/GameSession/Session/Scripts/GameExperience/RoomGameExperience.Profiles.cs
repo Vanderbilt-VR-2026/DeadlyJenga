@@ -113,7 +113,7 @@ namespace DeadlyJenga.CastlePrototype
                 }
                 return rules;
             }
-            rules.teamCount=2;rules.sameHumanTeam=false;rules.automaticDisasters=false;
+            rules.sameHumanTeam=false;rules.automaticDisasters=false;
             rules.roundSeconds=120;rules.countdownSeconds=3;rules.victorySeconds=5;
             rules.starterInfected=p.modeId=="infection";
             return rules;

@@ -1,4 +1,5 @@
 using System;
+using DeadlyJenga.Core;
 using System.IO;
 using System.IO.Compression;
 using UnityEngine;
@@ -15,6 +16,7 @@ namespace DeadlyJenga.CandyArt.Marina
             public int meshCount;
             public Shape[] boxes;
             public Practical[] lights;
+            public DisplayAnchor[] displays;
         }
         [Serializable] sealed class Finish
         {
@@ -24,6 +26,43 @@ namespace DeadlyJenga.CandyArt.Marina
         }
         [Serializable] sealed class Shape { public string name; public float[] p, size; }
         [Serializable] sealed class Practical { public string name; public float[] p, color, aim; public float watts; }
+
+        [Serializable] sealed class DisplayAnchor { public float[] p; public string pose; }
+        [Serializable] sealed class DisplayCatalog { public AvatarAppearance[] hair, headgear, eyewear, outfits; }
+
+        void PrepareDisplayLooks()
+        {
+            if (displaysReady) return;
+            var catalog=JsonUtility.FromJson<DisplayCatalog>(Resources.Load<TextAsset>("WardrobeCatalog").text);
+            int[] hair=ShuffledIndices(catalog.hair.Length), hats=ShuffledIndices(catalog.headgear.Length),
+                eyes=ShuffledIndices(catalog.eyewear.Length), outfits=ShuffledIndices(catalog.outfits.Length);
+            for (int i=0;i<rackLooks.Length;i++)
+            {
+                rackLooks[i]=catalog.outfits[outfits[i%outfits.Length]];
+                rackLooks[i].hair=catalog.hair[hair[i%hair.Length]].hair;
+                if (i%2==0) rackLooks[i].eyewear=catalog.eyewear[eyes[i%eyes.Length]].eyewear;
+                rackLooks[i].hairShade=(AvatarHairShade)(1+i%3);
+                hatLooks[i]=catalog.headgear[hats[i%hats.Length]];
+                hatLooks[i].hairShade=(AvatarHairShade)(1+i%3);
+            }
+            displaysReady=true;
+        }
+
+        void DressStudio(Transform root, DisplayAnchor[] anchors)
+        {
+            PrepareDisplayLooks();
+            int hanging=0, head=0, standing=0;
+            foreach(var anchor in anchors)
+            {
+                var pose=(MannequinPose)Enum.Parse(typeof(MannequinPose),anchor.pose);
+                int slot=pose==MannequinPose.Head?head++:pose==MannequinPose.Hanging?hanging++:standing++;
+                var look=pose==MannequinPose.Head?hatLooks[slot%hatLooks.Length]:rackLooks[slot%rackLooks.Length];
+                float offset=pose==MannequinPose.Head?.22f:1.6f;
+                var feet=root.TransformPoint(Position(anchor.p)-Vector3.up*offset);
+                var rotation=root.rotation*Quaternion.Euler(0,pose==MannequinPose.Display?-90:0,0);
+                Mannequins.Create(root,feet,rotation,look,rackColors[slot%rackColors.Length],pose);
+            }
+        }
 
         StudioLayout studio;
 
@@ -67,6 +106,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 if (finish.alpha < .99f) renderer.shadowCastingMode = ShadowCastingMode.Off;
             }
             studio = recipe;
+            DressStudio(root,recipe.displays);
             foreach (var lamp in studio.lights)
             {
                 var light = Accent(lamp.name, Position(lamp.p), Tint(lamp.color), Mathf.Sqrt(lamp.watts) * .20f,

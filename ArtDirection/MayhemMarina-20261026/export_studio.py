@@ -18,7 +18,7 @@ groups = ["Shell", "Storefront", "Roof and cupola", "Porch", "Fixtures", "Mercha
           "Lights", "Figures (game avatars)", "Beach storefront details"]
 deps = bpy.context.evaluated_depsgraph_get()
 batches = defaultdict(lambda: ({}, [], []))
-blocks, lamps = [], []
+blocks, lamps, displays = [], [], []
 solids = ("Shop floor", "Front wall", "Back wall", "Left wall", "Right wall", "Window glass",
           "Left display window glass", "Right display window glass", "Door glass", "Timber post", "Surfboard", "Counter body", "Counter top",
           "Case base", "Case glass", "Case top", "Table top", "Hat shelf", "Centrepiece tier")
@@ -35,9 +35,13 @@ for group in groups:
             if min(abs(-center.y-end) for end in (-1.65, 9.85)) < .05:
                 continue
         if group == "Figures (game avatars)":
-            # The imported dinosaur, gargoyle and werewolf in the vault overlap the moving suit pods.
-            center = obj.matrix_world @ (sum((Vector(v) for v in obj.bound_box), Vector()) / 8)
-            if 10.5 < -center.x < 15.6 and -center.y > 8.3:
+            # Only the support sticks belong in the baked mesh. Unity dresses the live figures.
+            if not obj.name.startswith("Hanger stick"):
+                if obj.name.startswith("Stand-in head") and not obj.hide_render:
+                    x, y, z = unity(obj.matrix_world @ (sum((Vector(v) for v in obj.bound_box), Vector()) / 8))
+                    if not (10.5 < x < 15.6 and z > 8.3):
+                        pose = ("Hanging" if x < 12.5 else "Head") if z < -.5 else "Display"
+                        displays.append(dict(p=[x,y,z], pose=pose))
                 continue
         if obj.hide_render:
             continue
@@ -187,5 +191,5 @@ for name in names + ["LB Leaf","LB LeafLight","LB Wood","LB DarkWood"]:
             bpy.data.images.remove(packed)
     materials.append(entry)
 (out/"StudioLayout.json").write_text(json.dumps(dict(materials=materials, meshCount=len(names),
-    boxes=blocks, lights=lamps),indent=1))
+    boxes=blocks, lights=lamps, displays=displays),indent=1))
 print("STUDIO EXPORTED",len(names),"mesh batches;",len(materials),"finishes",flush=True)
