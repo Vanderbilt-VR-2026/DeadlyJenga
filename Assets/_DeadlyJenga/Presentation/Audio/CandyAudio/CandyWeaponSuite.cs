@@ -169,10 +169,12 @@ namespace DeadlyJenga.CandyAudio
             return sound != null && engine.PlayCue(sound, position, 1, owner, 1, local);
         }
 
+        static readonly Unity.Profiling.ProfilerMarker LoadCueMarker = new("DJ.Feedback.LoadWeaponCue");
         static CandyAudioCue Cue(string weapon, string cue)
         {
             string key = weapon + "_" + cue;
             if (cues.TryGetValue(key, out var found)) return found;
+            using var measurement = LoadCueMarker.Auto();
             var takes = new List<AudioClip>(Takes);
             for (int i = 1; i <= Takes; i++)
             {

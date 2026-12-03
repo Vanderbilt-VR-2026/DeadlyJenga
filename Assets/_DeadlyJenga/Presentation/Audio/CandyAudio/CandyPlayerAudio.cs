@@ -237,9 +237,11 @@ namespace DeadlyJenga.CandyAudio
         void OnEnable(){GameEvents.Emoted+=OnEmoted;GameEvents.EffectStarted+=OnEffectStarted;GameEvents.EffectEnded+=OnEffectEnded;GameEvents.Damaged+=OnDamaged;}
         void OnDisable(){GameEvents.Emoted-=OnEmoted;GameEvents.EffectStarted-=OnEffectStarted;GameEvents.EffectEnded-=OnEffectEnded;GameEvents.Damaged-=OnDamaged;}
         // Approved candy-mayhem hits (25 Nov 2026): crack, splinter, squelch and sprinkles; heavy adds a syrup splat.
+        static readonly Unity.Profiling.ProfilerMarker HurtMarker = new("DJ.Feedback.PlayerHurt");
         void OnDamaged(GameObject who,float amount)
         {
             if(who!=gameObject||amount<=0||float.IsNaN(amount)||!CandyAudioWorld.Near(transform.position,70)||Time.time<nextHurt)return;
+            using var measurement = HurtMarker.Auto();
             nextHurt=Time.time+.15f;
             CandyWeaponSuite.PlayExtra("body",amount>=25?"hurt-heavy":"hurt-light",transform.position+Vector3.up*motor.Height*.6f,GetInstanceID());
         }
