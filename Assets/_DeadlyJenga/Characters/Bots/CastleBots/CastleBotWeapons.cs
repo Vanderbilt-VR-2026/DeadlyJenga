@@ -441,8 +441,12 @@ namespace DeadlyJenga.CastleBots
                 var body = shotgunBodies[i];
                 var actor = body.GetComponentInParent<IModeActor>();
                 if (actor == null || actor.gameObject == gameObject || actor.gameObject == target.gameObject || !actor.Alive) continue;
-                if (shotgun) return false;
                 var relationship = RelationshipWith(actor);
+                if (shotgun)
+                {
+                    if (relationship != BotRelationship.Hostile) return false;
+                    continue;
+                }
                 // Current area damage can reach neutral actors and friendly actors without a formal team.
                 bool protect = relationship == BotRelationship.Neutral || relationship == BotRelationship.Friendly &&
                     (friendlyFire || Motor.Team < 0 || Motor.Team != actor.Team);
