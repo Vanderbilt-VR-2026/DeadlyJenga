@@ -30,7 +30,87 @@ ModelImporter:
     animationWrapMode: 0
     extraExposedTransformPaths: []
     extraUserProperties: []
-    clipAnimations: []
+    clipAnimations:
+    - serializedVersion: 16
+      name: Idle
+      takeName: Marina performances
+      internalID: 7400000
+      firstFrame: 0
+      lastFrame: 48
+      wrapMode: 2
+      loop: 1
+      loopTime: 1
+      keepOriginalOrientation: 1
+      keepOriginalPositionY: 1
+      keepOriginalPositionXZ: 1
+      maskType: 3
+      curves: []
+      events: []
+      transformMask: []
+    - serializedVersion: 16
+      name: Carry
+      takeName: Marina performances
+      internalID: 7400002
+      firstFrame: 49
+      lastFrame: 73
+      wrapMode: 2
+      loop: 1
+      loopTime: 1
+      keepOriginalOrientation: 1
+      keepOriginalPositionY: 1
+      keepOriginalPositionXZ: 1
+      maskType: 3
+      curves: []
+      events: []
+      transformMask: []
+    - serializedVersion: 16
+      name: Ready
+      takeName: Marina performances
+      internalID: 7400004
+      firstFrame: 74
+      lastFrame: 98
+      wrapMode: 1
+      loop: 0
+      loopTime: 0
+      keepOriginalOrientation: 1
+      keepOriginalPositionY: 1
+      keepOriginalPositionXZ: 1
+      maskType: 3
+      curves: []
+      events: []
+      transformMask: []
+    - serializedVersion: 16
+      name: Perform
+      takeName: Marina performances
+      internalID: 7400006
+      firstFrame: 99
+      lastFrame: 147
+      wrapMode: 2
+      loop: 1
+      loopTime: 1
+      keepOriginalOrientation: 1
+      keepOriginalPositionY: 1
+      keepOriginalPositionXZ: 1
+      maskType: 3
+      curves: []
+      events: []
+      transformMask: []
+    - serializedVersion: 16
+      name: Accent
+      takeName: Marina performances
+      internalID: 7400008
+      firstFrame: 148
+      lastFrame: 167
+      wrapMode: 2
+      loop: 1
+      loopTime: 1
+      keepOriginalOrientation: 1
+      keepOriginalPositionY: 1
+      keepOriginalPositionXZ: 1
+      maskType: 3
+      curves: []
+      events: []
+      transformMask: []
     isReadable: 0
   meshes:
     lODScreenPercentages: []

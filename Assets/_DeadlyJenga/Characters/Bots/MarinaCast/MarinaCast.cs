@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using DeadlyJenga.Core;
 using UnityEngine;
 
@@ -9,9 +10,36 @@ namespace DeadlyJenga.Characters
     {
         static readonly string[] Roles = { "Cashier", "Guitar", "Trumpet", "Violin", "Drifter", "Worker", "Janitor" };
         static readonly Vector3[] Marks = {
-            new(16.06f,1.91f,4.12f), new(3.45f,.71f,-6.45f), new(5.05f,.71f,-6.45f),
-            new(6.6f,.71f,-6.35f), new(-16.4f,.5f,15.2f), new(13.1f,1.91f,2.55f), new(-3.6f,1.86f,.4f)
+            new(16.06f,1.91f,4.12f), new(2.95f,.71f,-5.95f), new(4.55f,.71f,-5.95f),
+            new(6.05f,.71f,-5.80f), new(-14.4f,.5f,13.1f), new(13.1f,1.91f,2.55f), new(-3.6f,1.86f,.4f)
         };
+        [System.Serializable] sealed class Finish { public string name; public float r,g,b,metal,smooth; }
+        [System.Serializable] sealed class Palette { public Finish[] entries; }
+        readonly Dictionary<string,Material> finishes=new();
+        void PrepareFinishes()
+        {
+            var palette=JsonUtility.FromJson<Palette>(Resources.Load<TextAsset>("MarinaCast/Finishes").text);
+            var shader=Shader.Find("Universal Render Pipeline/Lit");
+            foreach(var f in palette.entries)
+            {
+                var m=new Material(shader){name=f.name};
+                m.SetColor("_BaseColor",new Color(f.r,f.g,f.b).gamma);
+                m.SetFloat("_Metallic",f.metal);
+                m.SetFloat("_Smoothness",f.smooth);
+                finishes.Add(f.name,m);
+            }
+        }
+        void Dress(GameObject visual)
+        {
+            foreach(var renderer in visual.GetComponentsInChildren<SkinnedMeshRenderer>())
+            {
+                var slots=renderer.sharedMaterials;
+                for(int i=0;i<slots.Length;i++)
+                    if(slots[i] && finishes.TryGetValue(slots[i].name,out var finish))slots[i]=finish;
+                renderer.sharedMaterials=slots;
+            }
+        }
+        void OnDestroy() { foreach(var m in finishes.Values) Destroy(m); }
         sealed class Resident
         {
             public Rigidbody Body;
@@ -39,6 +67,7 @@ namespace DeadlyJenga.Characters
         {
             session = GetComponent<ISessionInfo>();
             if (Services.World == null || Services.World.Radius < 30 || !(session is ILobbyControls)) { enabled = false; return; }
+            PrepareFinishes();
             for (int i = 0; i < actors.Length; i++)
             {
                 var prefab = Resources.Load<GameObject>("MarinaCast/"+Roles[i]);
@@ -60,6 +89,7 @@ namespace DeadlyJenga.Characters
                     cart.size=new Vector3(.48f,.50f,.79f); cart.center=new Vector3(.22f,.28f,.81f);
                 }
                 var visual=Instantiate(prefab,host.transform,false);
+                Dress(visual);
                 foreach(var marker in visual.GetComponentsInChildren<Transform>(true))
                     if(marker.name=="CastForward_"+Roles[i])
                     {
@@ -70,21 +100,20 @@ namespace DeadlyJenga.Characters
                 if(i==4) visual.transform.localPosition+=Vector3.down*.222f;
                 var player=visual.GetComponentInChildren<Animation>();
                 if(!player) player=visual.AddComponent<Animation>();
-                var take=player.clip;
-                if(!take) foreach(var clip in Resources.LoadAll<AnimationClip>("MarinaCast/"+Roles[i]))
-                    if(clip.legacy && !clip.name.StartsWith("__")) { take=clip; break; }
-                if(!take) { Debug.LogError("Missing Marina animation "+Roles[i]); Destroy(host); continue; }
                 player.playAutomatically=false;
-                Add(player,take,"Idle",0,48); Add(player,take,"Carry",49,73); Add(player,take,"Ready",74,98);
-                Add(player,take,"Perform",99,147); Add(player,take,"Accent",148,167);
+                foreach(var clip in Resources.LoadAll<AnimationClip>("MarinaCast/"+Roles[i]))
+                    if(clip.legacy && !clip.name.StartsWith("__") && !player.GetClip(clip.name))
+                        player.AddClip(clip,clip.name);
+                if(player["Idle"]==null || player["Carry"]==null || player["Ready"]==null ||
+                    player["Perform"]==null || player["Accent"]==null)
+                {
+                    Debug.LogError("Incomplete imported motion library for Marina "+Roles[i]);Destroy(host);continue;
+                }
+                foreach(AnimationState motion in player)motion.wrapMode=WrapMode.Loop;
                 player["Ready"].wrapMode=WrapMode.ClampForever;
                 actors[i]=new Resident { Body=body,Player=player,Home=home,Destination=home,Facing=facing,Until=i*.5f };
                 Play(actors[i],"Idle");
             }
-        }
-        static void Add(Animation player,AnimationClip take,string name,int first,int last)
-        {
-            player.AddClip(take,name,first,last); player[name].wrapMode=WrapMode.Loop;
         }
         static void Play(Resident a,string name)
         {

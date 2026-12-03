@@ -127,6 +127,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(actors.All(a=>a && a.GetComponent<Rigidbody>().isKinematic && a.GetComponent<Collider>()),"Seven solid kinematic performers");
                 if(actors.Any(a=>!a))yield break;
                 var players=actors.Select(a=>a.GetComponentInChildren<Animation>()).ToArray();
+                foreach(var p in players) if(p) Log($"Imported {p.name} carry {p["Carry"]?.length:F3}s, performance {p["Perform"]?.length:F3}s");
                 Check(players.All(p=>p && p["Carry"]!=null && p["Perform"]!=null && p["Perform"].length>1.8f),"All seven imported performance and carry clips");
                 if(players.Any(p=>!p))yield break;
                 bool song=false, resumed=false, mopped=false, rolled=false, drank=false, workerMoved=false;
@@ -153,7 +154,8 @@ namespace DeadlyJenga.DevTools.Editor
                 foreach(int index in new[]{4,6})
                 {
                     var actor=actors[index];var at=lobby.transform.InverseTransformPoint(actor.position);
-                    CastView(at+new Vector3(.8f,1.35f,2.3f),at+Vector3.up*.73f,roles[index]+".png");
+                    var eye=at+lobby.transform.InverseTransformDirection(actor.forward)*3.5f+Vector3.up*1.65f;
+                    CastView(eye,at+Vector3.up*.82f,roles[index]+".png");
                 }
                 yield break;
                 void CastView(Vector3 eye,Vector3 target,string file) =>
