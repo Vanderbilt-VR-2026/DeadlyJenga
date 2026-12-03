@@ -408,18 +408,26 @@ namespace DeadlyJenga.CastlePrototype
                 var scenes=runner.SceneInfo;
                 loadingRoomScene=scenes.SceneCount>0?scenes.Scenes[scenes.SceneCount-1]:SceneRef.None;
                 transitioning=true;
+                TraceLaunch("Fusion scene-start callback");
                 if(IsLobbyScene(loadingRoomScene)){ClearPendingMap();return;}
                 IslandLobby.Persistent?.ParkForMatch();
+                TraceLaunch("scene-start parked lobby");
                 ApplySceneSelection();
                 var experience=RoomGameExperience.Ensure(this);
                 if(experience&&experience.Experience==GameExperience.Game&&!experience.ApplySelectedProfile())
-                {experience.ReportSceneSelectionFailure();return;}
+                {
+                    TraceLaunch("scene-start could not apply curated profile");
+                    experience.ReportSceneSelectionFailure();
+                    return;
+                }
                 MatchSetup.FromLobby=true;MatchSetup.StartLocalSession=false;
                 MatchSetup.MapId=Catalog.maps[MapIndex].id;MatchSetup.ModeId=Catalog.modes[ModeIndex].id;
+                TraceLaunch("scene-start profile setup complete");
             };
             callbacks.OnSceneLoadDone=runner=>
             {
                 if(!CurrentOperation(attempt,attached)||!ReferenceEquals(runner,attached))return;
+                TraceLaunch("Fusion scene-done callback");
                 SwitchingMap=false;transitioning=false;
                 if(IsLobbyScene(loadingRoomScene))
                 {

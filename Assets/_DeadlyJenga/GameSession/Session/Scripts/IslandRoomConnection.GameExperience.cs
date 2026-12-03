@@ -17,6 +17,36 @@ namespace DeadlyJenga.CastlePrototype
         int experienceDispatchedAttempt;
         NetworkRunner experienceDispatchRunner;
 
+        internal static bool TraceLaunchEnabled { get; } =
+            Debug.isDebugBuild && Array.IndexOf(Environment.GetCommandLineArgs(), "--dj-room-launch-trace") >= 0;
+
+        [System.Diagnostics.Conditional("UNITY_EDITOR"), System.Diagnostics.Conditional("DEVELOPMENT_BUILD")]
+        internal void TraceLaunch(string detail)
+        {
+            if (!TraceLaunchEnabled) return;
+            try
+            {
+                var runner = Runner;
+                bool running = runner && runner.IsRunning;
+                int target = -1;
+                if (running)
+                {
+                    var scenes = runner.SceneInfo;
+                    if (scenes.SceneCount > 0 && scenes.Scenes[scenes.SceneCount-1].IsIndex)
+                        target = scenes.Scenes[scenes.SceneCount-1].AsIndex;
+                }
+                Debug.Log($"[RoomLaunch] utc={DateTime.UtcNow:O} real={Time.realtimeSinceStartupAsDouble:F3} " +
+                    $"frame={Time.frameCount} generation={generation} tick={(running ? runner.Tick.Raw : -1)} " +
+                    $"scene={SceneManager.GetActiveScene().buildIndex} sceneTarget={target} " +
+                    $"sceneBusy={running && runner.SceneManager?.IsBusy == true} departing={Departing} " +
+                    $"transitioning={transitioning} host={IsHost} {detail}", this);
+            }
+            catch (Exception error)
+            {
+                Debug.LogWarning($"[RoomLaunch] observation unavailable errorType={error.GetType().Name}", this);
+            }
+        }
+
         internal bool GameExperienceMemberId(NetworkRunner expected,PlayerRef player,out string id)
         {
             id=null;
