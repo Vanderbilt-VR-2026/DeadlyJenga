@@ -9,8 +9,10 @@ namespace DeadlyJenga.CandyAudio
     {
         static readonly List<AudioClip> generated=new List<AudioClip>();
         static readonly Dictionary<string,CandyAudioCue> cues=new Dictionary<string,CandyAudioCue>();
+        static readonly Dictionary<string,CandyAudioCue> emoteCues=new Dictionary<string,CandyAudioCue>();
+        static float[] emoteSamples;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void Reset(){foreach(var clip in generated)if(clip)UnityEngine.Object.Destroy(clip);generated.Clear();cues.Clear();}
+        static void Reset(){foreach(var clip in generated)if(clip)UnityEngine.Object.Destroy(clip);generated.Clear();cues.Clear();emoteCues.Clear();emoteSamples=null;}
         public static void PlayWeapon(EquipmentActionFrame action,bool global=false)
         {
             var cue=DescribeWeapon(action,global);
@@ -28,19 +30,26 @@ namespace DeadlyJenga.CandyAudio
         }
         public static void PlayEmote(GameObject who,string name)
         {
-            if(!who)return;int seed=StableHash(name);
-            CandyAudioEngine.Instance?.PlayCue(Get("emote/"+name,seed,.45f,true,false,false,false,EquipmentKind.None),who.transform.position+Vector3.up*1.3f,.7f,who.GetInstanceID());
+            if(!who)return;
+            CandyAudioEngine.Instance?.PlayCue(DescribeEmote(name),who.transform.position+Vector3.up*1.3f,.7f,who.GetInstanceID());
         }
         public static CandySound Id(string key)=>(CandySound)(1000+StableHash(key)%1000000);
-        public static CandyAudioCue DescribeEmote(string name)=>Get("emote/"+name,StableHash(name),.45f,true,false,false,false,EquipmentKind.None);
-        static int StableHash(string text){unchecked{int h=17;foreach(char c in text)h=h*31+c;return h&int.MaxValue;}}
-        static CandyAudioCue Get(string key,int seed,float duration,bool emote,bool shot,bool impact,bool reload,EquipmentKind kind,bool thunder=false)
+        public static CandyAudioCue DescribeEmote(string name)
         {
-            if(cues.TryGetValue(key,out var cue))return cue;
-            cue=new CandyAudioCue{sound=(CandySound)(1000+StableHash(key)%1000000),bus=CandyBus.Character,volume=emote?.45f:.7f,priority=emote?150:65,cooldown=emote?.5f:.035f,maxVoices=emote?3:5,maxDistance=emote?22:75,variants=new AudioClip[5]};
+            if (emoteCues.TryGetValue(name,out var cue)) return cue;
+            return Get("emote/"+name,StableHash(name),.45f,true,false,false,false,EquipmentKind.None,emoteName:name);
+        }
+        static int StableHash(string text){unchecked{int h=17;foreach(char c in text)h=h*31+c;return h&int.MaxValue;}}
+        static CandyAudioCue Get(string key,int seed,float duration,bool emote,bool shot,bool impact,bool reload,EquipmentKind kind,bool thunder=false,string emoteName=null)
+        {
+            if(!emote && cues.TryGetValue(key,out var cached))return cached;
+            var cue=new CandyAudioCue{sound=(CandySound)(1000+StableHash(key)%1000000),bus=CandyBus.Character,volume=emote?.45f:.7f,priority=emote?150:65,cooldown=emote?.5f:.035f,maxVoices=emote?3:5,maxDistance=emote?22:75,variants=new AudioClip[5]};
             if(kind==EquipmentKind.ChainGun&&shot){var recorded=Resources.LoadAll<AudioClip>("CandyArsenal/ChainGun");if(recorded.Length>0){cue.variants=recorded;cue.pitch=Vector2.one;cue.volume=.70f;cue.maxVoices=2;cue.cooldown=.075f;cue.priority=38;cues[key]=cue;return cue;}}
             const int rate=16000;
-            var samples=new float[Mathf.CeilToInt(rate*duration)];
+            int sampleCount=Mathf.CeilToInt(rate*duration);
+            // SetData copies PCM into each clip before the next variant overwrites the scratch buffer.
+            var samples=emote ? (emoteSamples ??= new float[sampleCount]) : new float[sampleCount];
+            bool meleeImpact=impact && EquipmentSpecifications.Get(kind).melee;
             for(int v=0;v<5;v++)
             {
                 var random=new System.Random(unchecked(seed*397+v*7919));float low=0,phase=0;
@@ -78,7 +87,7 @@ namespace DeadlyJenga.CandyAudio
                             value=(edge*.39f+Mathf.Sin(phase)*.12f)*swipe;
                         }
                     }
-                    else if(impact&&EquipmentSpecifications.Get(kind).melee)
+                    else if(meleeImpact)
                     {
                         float weight=kind==EquipmentKind.FlamingMarshmallow?.3f:1;
                         value=low*(.8f+weight)+Mathf.Sin(t*2*Mathf.PI*(90-48*u))*.38f*weight+noise*.14f;
@@ -109,7 +118,8 @@ namespace DeadlyJenga.CandyAudio
                 }
                 var clip=AudioClip.Create(key+" variant "+(v+1),samples.Length,1,rate,false);clip.SetData(samples,0);generated.Add(clip);cue.variants[v]=clip;
             }
-            cues[key]=cue;return cue;
+            if(emote)emoteCues.Add(emoteName,cue);else cues[key]=cue;
+            return cue;
         }
     }
 }
