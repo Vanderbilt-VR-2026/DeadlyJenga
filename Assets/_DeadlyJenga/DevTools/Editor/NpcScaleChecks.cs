@@ -489,6 +489,19 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 allocationTrace.WritePeak(NpcFixtureEvidence.Output(Evidence, "NpcWaveAllocationTree.txt"), 12);
                 File.AppendAllText(Report, $"Allocation diagnostic Unity frames {allocationMarked} through {frame}. Verified 100 live bots with active wave={valid}. Capture includes adjacent frames and profiler overhead.\n");
+                var runtime = MatchRuntime.Current;
+                var sinkState = (IActorSinkState)runtime;
+                int checkedActors = 0;
+                foreach (var bot in session.Bots().Bots)
+                {
+                    sinkState.GetSinkState(bot.gameObject, out bool sinking, out float progress);
+                    var rules = runtime.RulesFor(bot.gameObject);
+                    if (sinking != rules.sinking || !progress.Equals(rules.sinkProgress))
+                        throw new InvalidOperationException($"Sink display differs from movement rules for {bot.name}.");
+                    checkedActors++;
+                }
+                if (checkedActors != 100) throw new InvalidOperationException($"Expected 100 sink checks, saw {checkedActors}.");
+                File.AppendAllText(Report, $"PASS Sink display matched effective rules for {checkedActors} live bots after the allocation capture.\n");
                 DenseWaveChecks.CheckReducedSkinWeights();
                 File.AppendAllText(Report, "PASS Both reduced levels of the candy body and head preserve every bone influence and bind pose.\n");
                 DenseWaveChecks.CheckSpiritDiscovery();

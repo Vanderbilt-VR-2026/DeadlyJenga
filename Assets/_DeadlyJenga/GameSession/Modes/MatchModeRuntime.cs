@@ -7,7 +7,7 @@ using UnityEngine;
 namespace DeadlyJenga.Modes
 {
     [DefaultExecutionOrder(250)]
-    public sealed partial class MatchModeRuntime : MonoBehaviour, IMatchRuntime, IBotObjectives, IBotObjectiveExecution, IMysteryControls, IMatchReviewControls
+    public sealed partial class MatchModeRuntime : MonoBehaviour, IMatchRuntime, IActorSinkState, IBotObjectives, IBotObjectiveExecution, IMysteryControls, IMatchReviewControls
     {
         CastlePlaySession session;
         ModeSimulation simulation;
@@ -352,6 +352,30 @@ namespace DeadlyJenga.Modes
                 blocks[c.block].GetComponent<IBlockOwnership>()?.SetOwner(c.owner,color);
             }
         }
+        public void GetSinkState(GameObject actor, out bool sinking, out float progress)
+        {
+            if (Authority && !session.VisitingLobby && actor && actorIds.TryGetValue(actor, out var id))
+            {
+                if (ruleCache.TryGetValue(id, out var cached))
+                {
+                    sinking = cached.sinking;
+                    progress = cached.sinkProgress;
+                    return;
+                }
+                // A dry participant with dry base rules cannot acquire sinking from a role or equipment.
+                var defaults = Rules;
+                if (!defaults.sinking && defaults.sinkProgress == 0 && simulation?.Find(id)?.frame.sinking != true)
+                {
+                    sinking = false;
+                    progress = 0;
+                    return;
+                }
+            }
+            var effective = RulesFor(actor);
+            sinking = effective.sinking;
+            progress = effective.sinkProgress;
+        }
+
         public ModeRules RulesFor(GameObject actor)
         {
             if (session && session.VisitingLobby && actor &&

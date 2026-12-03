@@ -75,12 +75,34 @@ namespace DeadlyJenga.Presentation
             }
         }
         void RestoreHandTints(){foreach(var pair in handOriginals)if(pair.Key)pair.Key.SetPropertyBlock(pair.Value);handOriginals.Clear();}
+        static void ReadSink(IMatchRuntime runtime, GameObject actor, out bool sinking, out float progress)
+        {
+            if (runtime is IActorSinkState state)
+            {
+                state.GetSinkState(actor, out sinking, out progress);
+                return;
+            }
+            var rules = runtime.RulesFor(actor);
+            sinking = rules.sinking;
+            progress = rules.sinkProgress;
+        }
+
         void Health(IMatchRuntime runtime,MatchFrame f)
         {
             using var measurement=HealthMarker.Auto();
             staleLooks.Clear();foreach(var pair in looks)if(runtime.FindActor(pair.Key)?.Visual==null)staleLooks.Add(pair.Key);foreach(var id in staleLooks){ReleaseLooks(looks[id]);looks.Remove(id);displayedHealth.Remove(id);}
-            bool sinking=false;foreach(var p in f.players){var a=runtime.FindActor(p.id);if(a!=null&&runtime.RulesFor(a.gameObject).sinking){sinking=true;break;}}
-            if(!f.rules.healthEnabled&&!sinking){RestoreLooks();return;}
+            if (!f.rules.healthEnabled)
+            {
+                bool sinking = false;
+                foreach (var player in f.players)
+                {
+                    var actor = runtime.FindActor(player.id);
+                    if (actor == null) continue;
+                    ReadSink(runtime, actor.gameObject, out sinking, out _);
+                    if (sinking) break;
+                }
+                if (!sinking) { RestoreLooks(); return; }
+            }
             if(!healthShader)return;
             foreach(var p in f.players)
             {
@@ -104,7 +126,8 @@ namespace DeadlyJenga.Presentation
                 float shown=displayedHealth.TryGetValue(p.id,out var previous)?Mathf.Lerp(previous,target,1-Mathf.Exp(-24*Time.unscaledDeltaTime)):target;
                 if(Mathf.Abs(shown-target)<.001f)shown=target;displayedHealth[p.id]=shown;
                 float bottom=actor.transform.position.y,top=Mathf.Max(bottom+.1f,actor.ViewPose.position.y);
-                float recovering=target>previous+.0001f?1:0,sink=runtime.RulesFor(actor.gameObject).sinkProgress;
+                float recovering=target>previous+.0001f?1:0;
+                ReadSink(runtime, actor.gameObject, out _, out float sink);
                 foreach(var look in list)if(look.renderer)
                 {
                     UpdateHealthProperties(look.renderer, -1, shown, recovering, sink, bottom, top);

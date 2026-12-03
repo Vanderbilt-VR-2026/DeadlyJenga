@@ -175,6 +175,11 @@ namespace DeadlyJenga.Core
         public LanternFrame Copy() => (LanternFrame)MemberwiseClone();
     }
 
+    public interface IActorSinkState
+    {
+        void GetSinkState(GameObject actor, out bool sinking, out float progress);
+    }
+
     public interface IMatchRuntime
     {
         ModeRules Rules { get; }
