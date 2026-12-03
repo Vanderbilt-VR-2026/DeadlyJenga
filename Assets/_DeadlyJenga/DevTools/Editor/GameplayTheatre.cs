@@ -1131,6 +1131,10 @@ namespace DeadlyJenga.DevTools.Editor
             var world = Services.World;
             if (world == null || world.Blocks.Count == 0)
                 throw new InvalidOperationException("The requested map did not provide the active block world.");
+            // Theatre selects its map after the standalone session has raised SessionStarted.
+            if (!existingMatch && plan.map == "workshop-under-the-tree" &&
+                !session.TryGetComponent<DeadlyJenga.CandyArt.TreeDisasterVisuals>(out _))
+                session.gameObject.AddComponent<DeadlyJenga.CandyArt.TreeDisasterVisuals>();
             bool replay = !string.IsNullOrEmpty(plan.replaySource);
             Vector3 stage = (plan.useMapAnchor ? world.Center + plan.mapAnchor : Stage(world)) + plan.stageOffset;
             string stageSupport = "";
