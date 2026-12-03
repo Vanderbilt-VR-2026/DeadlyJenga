@@ -362,18 +362,18 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance |
                     System.Reflection.BindingFlags.NonPublic;
-                var water = typeof(CastleGenerator).GetMethod("UpdateBlockWaterContact", flags);
+                var waterContactStep = typeof(CastleGenerator).GetMethod("UpdateBlockWaterContact", flags);
                 var debris = map.Debris;
                 var debrisStep = typeof(CastleDebris).GetMethod("FixedUpdate", flags);
-                if (water != null) Trial("Castle block water contact alone", () => water.Invoke(map, null), true);
+                if (waterContactStep != null) Trial("Castle block water contact alone", () => waterContactStep.Invoke(map, null), true);
                 if (debris && debrisStep != null)
                 {
                     Trial("Castle debris update alone", () => debrisStep.Invoke(debris, null), true);
-                    if (water != null)
+                    if (waterContactStep != null)
                         Trial("Castle debris then water contact", () =>
                         {
                             debrisStep.Invoke(debris, null);
-                            water.Invoke(map, null);
+                            waterContactStep.Invoke(map, null);
                         }, true);
                 }
                 else Line("WAKE no fixed-step Castle debris component on this map");
