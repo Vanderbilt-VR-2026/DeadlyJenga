@@ -98,23 +98,36 @@ namespace DeadlyJenga.DevTools.Editor
         public static void AnalyzePlayerDeathCapturesBatch() => AnalyzePlayerDeaths(false);
         public static void ComparePlayerDeathCapturesBatch() => AnalyzePlayerDeaths(true);
         public static void AnalyzeCandyComparisonBatch() => AnalyzePlayerDeaths(true, true);
-        static void AnalyzePlayerDeaths(bool compare, bool candy = false)
+        public static void AnalyzeDeathWarmComparisonBatch() => AnalyzePlayerDeaths(true, true, true);
+
+        static void AnalyzePlayerDeaths(bool compare, bool candy = false, bool warm = false)
         {
             const string evidenceKey="NpcPlayerDeathCpu.Analysis";
             int code=1;
             bool wasRecording=ProfilerDriver.enabled;
             try
             {
-                NpcFixtureEvidence.Begin(evidenceKey,candy?"NpcCandyNativeCpu":"NpcPlayerDeathCpu");
-                var source=Environment.GetEnvironmentVariable(candy?"DJ_NPC_CANDY_PROFILE_DIR":"DJ_NPC_DEATH_PROFILE_DIR");
-                if(string.IsNullOrEmpty(source))
-                    source=Path.Combine(Path.GetTempPath(),candy?"DeadlyJenga-NpcCandyProfile":"DeadlyJenga-NpcDeathProfile");
+                string suite = warm ? "NpcDeathWarmCpu" : candy ? "NpcCandyNativeCpu" : "NpcPlayerDeathCpu";
+                string inputVariable = warm ? "DJ_NPC_DEATH_WARM_PROFILE_DIR" :
+                    candy ? "DJ_NPC_CANDY_PROFILE_DIR" : "DJ_NPC_DEATH_PROFILE_DIR";
+                string defaultInput = warm ? "DeadlyJenga-NpcDeathWarmProfile" :
+                    candy ? "DeadlyJenga-NpcCandyProfile" : "DeadlyJenga-NpcDeathProfile";
+                NpcFixtureEvidence.Begin(evidenceKey, suite);
+                var source = Environment.GetEnvironmentVariable(inputVariable);
+                if (string.IsNullOrEmpty(source))
+                    source = Path.Combine(Path.GetTempPath(), defaultInput);
                 ProfilerDriver.enabled=false;
                 foreach(string label in new[]{"sand-control","sand-death","solid-death"})
                 {
                     AnalyzeCapture(Path.Combine(source,label+".raw"),label,NpcFixtureEvidence.Output(evidenceKey,label),candy);
                     if(compare) AnalyzeCapture(Path.Combine(source,"candidate",label+".raw"),label,
                         NpcFixtureEvidence.Output(evidenceKey,"candidate-"+label),candy);
+                }
+                if (warm)
+                {
+                    WriteWarmFrames(source, NpcFixtureEvidence.Output(evidenceKey, "reference-warm.csv"));
+                    WriteWarmFrames(Path.Combine(source, "candidate"),
+                        NpcFixtureEvidence.Output(evidenceKey, "candidate-warm.csv"));
                 }
                 code=0;
             }
@@ -128,6 +141,32 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     Directory.CreateDirectory("Logs/Warm");
                     File.WriteAllText("Logs/Warm/exit.txt",code.ToString(CultureInfo.InvariantCulture));
+                }
+            }
+        }
+
+        static void WriteWarmFrames(string source, string output)
+        {
+            string[] markers =
+            {
+                "DJ.Death.CandyPieces.Warmup", "DJ.Death.MatchRules.Warmup", "DJ.Death.Visuals.Warmup",
+                "DJ.Death.BodyBurst.Warmup", "DJ.Death.WorldGlyphs.Warmup", "Font.CacheFontForText"
+            };
+            using var csv = new StreamWriter(output);
+            csv.WriteLine("capture,profile_frame,main_frame_ms," + string.Join(",", markers));
+            foreach (string capture in new[] { "startup", "sand-control" })
+            {
+                var path = Path.Combine(source, capture + ".raw");
+                if (!File.Exists(path) || !ProfilerDriver.LoadProfile(path, false))
+                    throw new IOException("Could not load warmup capture " + path);
+                for (int frame = Math.Max(0, ProfilerDriver.firstFrameIndex); frame <= ProfilerDriver.lastFrameIndex; frame++)
+                {
+                    using var raw = ProfilerDriver.GetRawFrameDataView(frame, 0);
+                    if (raw == null || !raw.valid) continue;
+                    csv.Write(FormattableString.Invariant($"{capture},{frame},{raw.frameTimeMs:F3}"));
+                    foreach (string marker in markers)
+                        csv.Write(FormattableString.Invariant($",{CandyMarkerTime(raw, marker):F3}"));
+                    csv.WriteLine();
                 }
             }
         }
