@@ -795,7 +795,7 @@ namespace DeadlyJenga.CastlePrototype
             recordingStart = false;
             var times = new List<double>(4000);
             int disconnected = 0, hitchSeconds = 0, minHumans = room.HumanCount;
-            double previous = CrossProcessFrameEvidence.BeginMatchHold(), end = previous + seconds, nextSecond = previous + 1;
+            double previous = CrossProcessFrameEvidence.BeginMatchHold(out double setupMs, out double admissionCloseMs), end = previous + seconds, nextSecond = previous + 1;
             double worstInSecond = 0;
             while (previous < end)
             {
@@ -816,6 +816,8 @@ namespace DeadlyJenga.CastlePrototype
                 }
             }
             CrossProcessFrameEvidence.FinishMatchHold();
+            if (setupMs >= 0 && times.Count > 0)
+                File.AppendAllText(Report, FormattableString.Invariant($"MATCH profile boundary setupBeforeHoldMs={setupMs:F3} admissionCloseInsideFirstFrameMs={admissionCloseMs:F3} firstFrameWallMs={times[0]:F3}\n"));
             SampleBots();
             var sorted = times.OrderBy(ms => ms).ToArray();
             double Percentile(float fraction) => sorted[Mathf.Clamp(Mathf.CeilToInt(sorted.Length * fraction) - 1, 0, sorted.Length - 1)];
