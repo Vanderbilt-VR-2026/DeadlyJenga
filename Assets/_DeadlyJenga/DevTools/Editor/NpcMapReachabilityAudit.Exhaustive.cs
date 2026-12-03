@@ -26,8 +26,8 @@ namespace DeadlyJenga.DevTools.Editor
         {
             public string sourceCommit, requiredGraph;
             public int offset, count;
-            public bool tikiPier, entirePier, tikiSkybridge, fossilCamp;
-            public bool FullWindow => entirePier || tikiSkybridge || fossilCamp;
+            public bool tikiPier, entirePier, tikiSkybridge, fossilCamp, shipBow;
+            public bool FullWindow => entirePier || tikiSkybridge || fossilCamp || shipBow;
         }
 
         sealed class PinnedHitOrder : IComparer<RaycastHit>
@@ -67,6 +67,12 @@ namespace DeadlyJenga.DevTools.Editor
             RequireBatchEditor();
             var selection = new ExhaustiveSelection { sourceCommit = ReadCheckoutSha(), tikiSkybridge = true };
             Begin(new[] { "mode-tiki-resort" }, true, selection);
+        }
+
+        public static void RunShipBowSpawnCrossingsBatch()
+        {
+            RequireBatchEditor();
+            Begin(new[] { "deck-ship" }, true, new ExhaustiveSelection { sourceCommit = ReadCheckoutSha(), shipBow = true });
         }
 
         public static void RunFossilCampCrossingsBatch()
@@ -193,7 +199,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void PrepareExhaustiveWindow()
         {
-            string scope = exhaustiveSelection.fossilCamp ? "fossil-excavation-camp" : exhaustiveSelection.tikiPier ? "tiki-pier" : exhaustiveSelection.tikiSkybridge ? "tiki-lookouts-and-skybridge" : "map-bounds";
+            string scope = exhaustiveSelection.shipBow ? "ship-registered-spawn-component" : exhaustiveSelection.fossilCamp ? "fossil-excavation-camp" : exhaustiveSelection.tikiPier ? "tiki-pier" : exhaustiveSelection.tikiSkybridge ? "tiki-lookouts-and-skybridge" : "map-bounds";
             if (exhaustiveSelection.tikiPier)
                 Append("EXHAUSTIVE EVIDENCE TikiRuntimeChecks independently capsule-casts the continuous pier; authored deck and landing colliders supply the explicit slice and initial supported anchor.");
             exhaustiveProfile = Digest(FormattableString.Invariant($"scope={scope}|seed={Seed}|grid={countX}x{countZ}|cell={cellX:F6}/{cellZ:F6}|radius={radius:F6}|height={height:F6}|skin={skin:F6}|step={step:F6}|slope={slope:F6}|mask={mask}|linkSampling=resumable|anchorProbeLimit={MaximumImmediateProbeSamples}|arrival={ArrivalRadius:F6}|vertical={VerticalTolerance:F6}"));
@@ -222,7 +228,18 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if (exhaustiveSelection.FullWindow)
             {
-                if (exhaustiveSelection.fossilCamp)
+                if (exhaustiveSelection.shipBow)
+                {
+                    // Keep the independently surveyed bow decks and directed transitions in the denominator.
+                    bool hasDeck(string name) => Trials.Any(trial => !trial.checkDirectedEdge &&
+                        Supports[trial.destination].collider.name == name);
+                    if (stands < 5 || Trials.Count - stands < 10 || !hasDeck("Bow deck 1") || !hasDeck("Bow deck 3"))
+                    {
+                        Append("EXHAUSTIVE UNRESOLVED registered ship spawn lost previously sampled bow coverage.");
+                        SessionState.SetBool(Failed, true);
+                    }
+                }
+                else if (exhaustiveSelection.fossilCamp)
                 {
                     // Preserve all four sampled decks and the six independently walked connections.
                     bool allFourDecks = Enumerable.Range(0, 4).All(number => Trials.Any(trial => !trial.checkDirectedEdge &&

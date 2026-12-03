@@ -380,6 +380,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void PlanActorTrials(string originKind, RaycastHit origin, int anchor)
         {
+            if (exhaustiveSelection?.shipBow == true && originKind != "registered-safe-spawn") return;
             if (TryCurrentPin(selected.id, out _) && originKind != extendedActorOrigin) return;
             if (PlannedOrigins.Any(point => (point - origin.point).sqrMagnitude < .0025f))
             {
