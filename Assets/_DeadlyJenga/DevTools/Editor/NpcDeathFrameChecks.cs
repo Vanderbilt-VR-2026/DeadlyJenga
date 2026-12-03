@@ -18,6 +18,7 @@ namespace DeadlyJenga.DevTools.Editor
     {
         const int Capacity=2048;
         const float MatchedStartSeconds=3;
+        const float SolidImpactSeconds=4;
         const float ControlReferenceSeconds=1.5f;
         const float ReferenceHalfWindowSeconds=.5f;
         static readonly string[] Counters={"Main Thread","Physics.Simulate","GC Allocated In Frame","DJ.Bot.Command",
@@ -58,7 +59,7 @@ namespace DeadlyJenga.DevTools.Editor
             CandyMelt.SuppressForProfiling=true;
             int eventFrame=-1,events=0,failedCases=0;
             float eventAt=-1;
-            var trace=traceAllocation ? new NpcAllocationTrace("DJ.Death.AllocationReference","Sand elimination") : null;
+            NpcAllocationTrace trace=null;
             void OnDeath(GameObject who,GameObject source)
             {
                 if(who!=bot.gameObject)return;
@@ -79,6 +80,8 @@ namespace DeadlyJenga.DevTools.Editor
                     // Rotate the order so each condition runs first in one repetition.
                     int condition=(trial+repeat)%3;
                     string label=condition==0?"sand-control":condition==1?"sand-death":"solid-death";
+                    if(traceAllocation && condition!=0)
+                        trace=new NpcAllocationTrace("DJ.Death.AllocationReference",label,profileCpu:condition==2);
                     var anchor=condition==2?solid:sand;
                     // Hold only the solid control still while allowing its actual grounding physics.
                     if(condition==2)motor.InputSuspended=true;
@@ -112,9 +115,10 @@ namespace DeadlyJenga.DevTools.Editor
                         if(index>=Capacity)throw new InvalidOperationException("Death capture buffer exhausted.");
                         var frame=FindPlayer(session,actor.ActorId);
                         float simElapsed=Time.time-start;
-                        if(traceAllocation && condition==1)
+                        if(trace!=null)
                         {
-                            if(eventFrame<0 && motor.SinkProgress>=.65f)trace.Start();
+                            bool approachingDeath=condition==1 ? motor.SinkProgress>=.65f : simElapsed>=SolidImpactSeconds-.5f;
+                            if(eventFrame<0 && approachingDeath)trace.Start();
                             if(eventFrame>=0 && Time.frameCount>=eventFrame+6)trace.Stop();
                         }
                         bool visible=actor.Visual && actor.Visual.gameObject.activeInHierarchy &&
@@ -136,7 +140,7 @@ namespace DeadlyJenga.DevTools.Editor
                             (!motor.Grounded || motor.Sinking || motor.StandingBody!=solidBody))
                             throw new InvalidOperationException($"Victim lost the original solid body before impact at {motor.transform.position:F3}.");
                         if(condition==0 && simElapsed>=MatchedStartSeconds)break;
-                        if(condition==2 && !delivered && Time.time-start>=4)
+                        if(condition==2 && !delivered && Time.time-start>=SolidImpactSeconds)
                         {
                             delivered=true;
                             impactFeet=motor.transform.position;
@@ -178,8 +182,12 @@ namespace DeadlyJenga.DevTools.Editor
                     pass &= session.Modes.Frame.teams[end.team].tickets==expectedTickets && session.SurvivorBots.Count==1 && CandyMelt.ProfileSpawnCount==meltCount;
                     int worst=0;for(int i=1;i<index;i++)if(rows[i].wall>rows[worst].wall)worst=i;
                     File.AppendAllText(report,$"{(pass?"PASS":"FAIL")} {label} repetition={repeat+1} n={index} worst={rows[worst].wall:F3}ms frame={rows[worst].frame} eliminatedFrame={eventFrame} events={events-beforeEvents} dying={sawDying} hiddenOrDead={sawHidden} returned={sawReturn}\n");
-                    if(traceAllocation && condition==1)
-                        trace.Write(Path.Combine(evidenceDirectory,"sand-death-allocation-tree.txt"),eventFrame);
+                    if(trace!=null)
+                    {
+                        string filename=condition==1?"sand-death-allocation-tree.txt":"solid-death-cpu-tree.txt";
+                        trace.Write(Path.Combine(evidenceDirectory,filename),eventFrame);
+                        trace=null;
+                    }
                     var captured=rows.Take(index);
                     File.AppendAllText(report,$"  first-alive-3s {Describe(captured.Where(row=>row.simElapsed<=MatchedStartSeconds && row.alive && !row.dying))}\n"+
                         $"  matched-reference kind={referenceKind} center={referenceText}s {Describe(captured.Where(row=>row.simBefore>=reference-ReferenceHalfWindowSeconds && row.simElapsed<=reference+ReferenceHalfWindowSeconds))}\n"+

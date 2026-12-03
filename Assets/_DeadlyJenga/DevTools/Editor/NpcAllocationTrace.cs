@@ -14,11 +14,13 @@ namespace DeadlyJenga.DevTools.Editor
         readonly string referenceName;
         readonly ProfilerMarker reference;
         readonly string label;
+        readonly bool profileCpu;
 
-        public NpcAllocationTrace(string referenceName, string label)
+        public NpcAllocationTrace(string referenceName, string label, bool profileCpu = false)
         {
             this.referenceName=referenceName;
             this.label=label;
+            this.profileCpu=profileCpu;
             reference=new ProfilerMarker(referenceName);
         }
         bool recording,wasEnabled,wasDriver,wasStacks;
@@ -33,7 +35,7 @@ namespace DeadlyJenga.DevTools.Editor
             firstFrame=ProfilerDriver.lastFrameIndex;
             ProfilerDriver.enabled=true;
             Profiler.enabled=true;
-            Profiler.enableAllocationCallstacks=true;
+            Profiler.enableAllocationCallstacks=!profileCpu;
             recording=true;
         }
 
@@ -104,14 +106,34 @@ namespace DeadlyJenga.DevTools.Editor
                     if(raw==null || !raw.valid)break;
                     using var tree=ProfilerDriver.GetHierarchyFrameDataView(f,thread,HierarchyFrameDataView.ViewModes.MergeSamplesWithTheSameName,HierarchyFrameDataView.columnGcMemory,false);
                     if(tree==null || !tree.valid)continue;
-                    if(thread!=0 && tree.GetItemColumnDataAsDouble(tree.GetRootItemID(),HierarchyFrameDataView.columnGcMemory)<65536)continue;
+                    bool cpuThread=profileCpu && (thread==0 || raw.threadName=="Render Thread");
+                    if(!cpuThread && thread!=0 && tree.GetItemColumnDataAsDouble(tree.GetRootItemID(),HierarchyFrameDataView.columnGcMemory)<65536)continue;
                     writer.WriteLine($"Profiler frame={f} relative={f-anchor} thread={raw.threadName} wall={tree.frameTimeMs:F3}ms");
                     WriteAllocationNodes(tree,writer,children,stack);
+                    if(cpuThread)WriteCpuNodes(tree,writer,children);
                 }
             }
         }
 
-        static void WriteAllocationNodes(HierarchyFrameDataView tree,StreamWriter writer,List<int> children,List<ulong> stack)
+        static void WriteCpuNodes(HierarchyFrameDataView tree,StreamWriter writer,List<int> children)
+        {
+            var pending=new Stack<(int id,string parent)>();
+            pending.Push((tree.GetRootItemID(),""));
+            while(pending.Count>0)
+            {
+                var (id,parent)=pending.Pop();
+                double ms=tree.GetItemColumnDataAsDouble(id,HierarchyFrameDataView.columnTotalTime);
+                if(ms<2)continue;
+                double self=tree.GetItemColumnDataAsDouble(id,HierarchyFrameDataView.columnSelfTime);
+                string name=tree.GetItemName(id);
+                string path=parent.Length==0?name:parent+" / "+name;
+                writer.WriteLine($"  CPU inclusive={ms:F3}ms self={self:F3}ms {path}");
+                children.Clear();tree.GetItemChildren(id,children);
+                for(int i=children.Count-1;i>=0;i--)pending.Push((children[i],path));
+            }
+        }
+
+        void WriteAllocationNodes(HierarchyFrameDataView tree,StreamWriter writer,List<int> children,List<ulong> stack)
         {
             var pending=new Stack<(int id,string parent)>();
             pending.Push((tree.GetRootItemID(),""));
@@ -123,7 +145,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(bytes<65536 && parent.Length!=0)continue;
                 string node=parent.Length==0?name:parent+" / "+name;
                 writer.WriteLine($"  {bytes:F0} bytes {node}");
-                if(name=="GC.Alloc")
+                if(name=="GC.Alloc" && !profileCpu)
                 {
                     stack.Clear();tree.GetItemCallstack(id,stack);
                     foreach(ulong address in stack)
