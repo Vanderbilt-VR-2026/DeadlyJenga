@@ -27,7 +27,7 @@ namespace DeadlyJenga.CastlePrototype
         float peakFallSpeed;
         internal float LandingSpeed { get; private set; }
         internal float LandedAt { get; private set; } = float.NegativeInfinity;
-        ModeRules modeRules;
+        ModeRules modeRules, observedModeRules;
         string actorId, displayName;
         int team = -1;
         Color actorColor = UnityEngine.Color.white;
@@ -118,7 +118,14 @@ namespace DeadlyJenga.CastlePrototype
 
         void UpdatePunch()
         {
-            if(MatchRuntime.Current!=null)ApplyModeRules(MatchRuntime.Current.RulesFor(gameObject));
+            var runtime = MatchRuntime.Current;
+            if (runtime is IModeActorRuleReader reader && reader.TryReadActorRules(gameObject, out var view))
+            {
+                observedModeRules ??= new ModeRules();
+                view.CopyValuesTo(observedModeRules);
+                ApplyModeRules(observedModeRules);
+            }
+            else if (runtime != null) ApplyModeRules(runtime.RulesFor(gameObject));
             if (externallyDriven || !PunchEnabled || CarryingFlag || InputSuspended || !vrInputFocused)
             { punchHandReady = false; return; }
             var weapon=GetComponent<CandyEquipment>();if(weapon?.Equipment.drawn==true){punchHandReady=false;return;}

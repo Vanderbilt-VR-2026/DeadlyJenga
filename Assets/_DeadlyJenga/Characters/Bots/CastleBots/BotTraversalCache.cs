@@ -82,7 +82,7 @@ namespace DeadlyJenga.CastleBots
             // Actor-specific restrictions cannot be shared between capability profiles.
             if (motor.ClimbPermission != null)
                 return CastleBotNavigation.TryLink(motor, from, to, out route, out speed);
-            var rules = MatchRuntime.Current?.RulesFor(motor.gameObject);
+            var rules = ModeActorRuleView.Read(MatchRuntime.Current,motor.gameObject);
             int capability;
             unchecked
             {
@@ -95,10 +95,10 @@ namespace DeadlyJenga.CastleBots
                 capability = capability * 31 + Mathf.RoundToInt(motor.vaultReach * 100);
                 capability = capability * 31 + Mathf.RoundToInt(motor.GripRemaining * 20);
                 capability = capability * 31 + (motor.CarryingFlag ? 1 : 0);
-                capability = capability * 31 + (rules == null || rules.canJump ? 1 : 0);
-                capability = capability * 31 + (rules == null || rules.canVault ? 1 : 0);
-                capability = capability * 31 + (rules == null || rules.canClimb ? 1 : 0);
-                capability = capability * 31 + (rules!=null&&rules.enemyClimbBlocked?motor.Team:-1);
+                capability = capability * 31 + (rules?.canJump != false ? 1 : 0);
+                capability = capability * 31 + (rules?.canVault != false ? 1 : 0);
+                capability = capability * 31 + (rules?.canClimb != false ? 1 : 0);
+                capability = capability * 31 + (rules?.enemyClimbBlocked==true?motor.Team:-1);
                 capability = capability * 31 + (motor.climbingEnabled?1:0);
                 capability = capability * 31 + Mathf.RoundToInt(motor.climbSpeed*100);
                 capability = capability * 31 + Mathf.RoundToInt(motor.climbGripSeconds*100);

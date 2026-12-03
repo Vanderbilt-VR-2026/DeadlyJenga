@@ -7,7 +7,7 @@ using UnityEngine;
 namespace DeadlyJenga.Modes
 {
     [DefaultExecutionOrder(250)]
-    public sealed partial class MatchModeRuntime : MonoBehaviour, IMatchRuntime, IActorSinkState, IBotObjectives, IBotObjectiveExecution, IMysteryControls, IMatchReviewControls
+    public sealed partial class MatchModeRuntime : MonoBehaviour, IMatchRuntime, IActorSinkState, IModeActorRuleReader, IBotObjectives, IBotObjectiveExecution, IMysteryControls, IMatchReviewControls
     {
         CastlePlaySession session;
         ModeSimulation simulation;
@@ -17,7 +17,18 @@ namespace DeadlyJenga.Modes
         readonly Dictionary<string,float> sinkStarted=new Dictionary<string,float>();
         readonly Dictionary<string,float> transitionUntil=new Dictionary<string,float>();
         readonly Dictionary<string,EliminationOutcome> delayedOutcomes=new Dictionary<string,EliminationOutcome>();
-        readonly Dictionary<string,ModeRules> ruleCache=new Dictionary<string,ModeRules>();
+        readonly Dictionary<string, ActorRuleCache> ruleCache = new Dictionary<string, ActorRuleCache>();
+        readonly ModeRules observedRulesScratch = new ModeRules();
+        static readonly ModeActorRuleView lobbyObservedRules = new ModeActorRuleView(new ModeRules
+        { island = IslandRule.Walkable, deathEnabled = false });
+
+        struct ActorRuleCache
+        {
+            public ModeRules mutableRules;
+            public ModeActorRuleView observed;
+            public GameObject actor;
+            public bool authority, hasObserved;
+        }
         SessionStats stats;
         RoundStatAnalyzer analyzer;
         MatchFrame frame=new MatchFrame();
@@ -358,9 +369,18 @@ namespace DeadlyJenga.Modes
             {
                 if (ruleCache.TryGetValue(id, out var cached))
                 {
-                    sinking = cached.sinking;
-                    progress = cached.sinkProgress;
-                    return;
+                    if (cached.mutableRules != null)
+                    {
+                        sinking = cached.mutableRules.sinking;
+                        progress = cached.mutableRules.sinkProgress;
+                        return;
+                    }
+                    if (HasObservedRules(cached, actor, true))
+                    {
+                        sinking = cached.observed.sinking;
+                        progress = cached.observed.sinkProgress;
+                        return;
+                    }
                 }
                 // A dry participant with dry base rules cannot acquire sinking from a role or equipment.
                 var defaults = Rules;
@@ -371,20 +391,86 @@ namespace DeadlyJenga.Modes
                     return;
                 }
             }
-            var effective = RulesFor(actor);
+            TryReadActorRules(actor, out var effective);
             sinking = effective.sinking;
             progress = effective.sinkProgress;
         }
 
+        bool UsesLobbyRules(GameObject actor) => session && session.VisitingLobby && actor &&
+            actor.TryGetComponent<IModeActor>(out var lobbyActor) && lobbyActor.ActorId is string lobbyId &&
+            (lobbyId == "lobby-visitor" || lobbyId.StartsWith("lobby-bot-", StringComparison.Ordinal));
+
         public ModeRules RulesFor(GameObject actor)
         {
-            if (session && session.VisitingLobby && actor &&
-                actor.TryGetComponent<IModeActor>(out var lobbyActor) && lobbyActor.ActorId is string lobbyId&&
-                (lobbyId=="lobby-visitor"||lobbyId.StartsWith("lobby-bot-",StringComparison.Ordinal)))
-                return new ModeRules { island=IslandRule.Walkable, deathEnabled=false };
-            string id=actor&&actorIds.TryGetValue(actor,out var found)?found:null;
-            if(id!=null&&ruleCache.TryGetValue(id,out var cached))return cached;
-            var rules=Rules.Copy();
+            if (UsesLobbyRules(actor))
+                return new ModeRules { island = IslandRule.Walkable, deathEnabled = false };
+
+            string id = actor && actorIds.TryGetValue(actor, out var found) ? found : null;
+            ActorRuleCache entry = default;
+            if (id != null && ruleCache.TryGetValue(id, out entry) && entry.mutableRules != null)
+                return entry.mutableRules;
+
+            var rules = Rules.Copy();
+            if (id != null && HasObservedRules(entry, actor, Authority))
+            {
+                // The observer may have been the first reader of this epoch, before the public object was needed.
+                entry.observed.CopyValuesTo(rules);
+                entry.mutableRules = rules;
+                ruleCache[id] = entry;
+            }
+            else if (ApplyActorRuleOverrides(actor, id, rules) && id != null)
+            {
+                entry.mutableRules = rules;
+                ruleCache[id] = entry;
+            }
+            return rules;
+        }
+
+        static bool HasObservedRules(ActorRuleCache entry, GameObject actor, bool authority)
+            => entry.hasObserved && entry.authority == authority && ReferenceEquals(entry.actor, actor);
+
+        public bool TryReadActorRules(GameObject actor, out ModeActorRuleView rules)
+        {
+            if (UsesLobbyRules(actor))
+            {
+                rules = lobbyObservedRules;
+                return true;
+            }
+
+            string id = actor && actorIds.TryGetValue(actor, out var found) ? found : null;
+            bool authority = Authority;
+            ActorRuleCache entry = default;
+            if (id != null && ruleCache.TryGetValue(id, out entry))
+            {
+                // A caller of the legacy API can edit its object. Observe the current legacy value when present.
+                if (entry.mutableRules != null)
+                {
+                    rules = new ModeActorRuleView(entry.mutableRules);
+                    return true;
+                }
+                if (HasObservedRules(entry, actor, authority))
+                {
+                    rules = entry.observed;
+                    return true;
+                }
+            }
+
+            new ModeActorRuleView(Rules).CopyValuesTo(observedRulesScratch);
+            bool registered = ApplyActorRuleOverrides(actor, id, observedRulesScratch);
+            rules = new ModeActorRuleView(observedRulesScratch);
+            if (registered && id != null)
+            {
+                entry.actor = actor;
+                entry.authority = authority;
+                entry.hasObserved = true;
+                entry.observed = rules;
+                ruleCache[id] = entry;
+            }
+            return true;
+        }
+
+        bool ApplyActorRuleOverrides(GameObject actor, string id, ModeRules rules)
+        {
             if(AuthoredLayout() is { sinkingGround:true })rules.island=IslandRule.Sink;
             IEnemyActor enemy = null;
             if (actor) actor.TryGetComponent(out enemy);
@@ -394,7 +480,7 @@ namespace DeadlyJenga.Modes
             }
             if(actor&&actor.TryGetComponent<IEnemyMovement>(out var enemyMovement)&&!enemyMovement.CanClimb)rules.canClimb=rules.canVault=false;
             MatchPlayerFrame f=null;if(Authority)f=simulation.Find(id)?.frame;else foreach(var row in frame.players)if(row.id==id){f=row;break;}
-            if(f==null)return rules;
+            if(f==null)return false;
             if(!Authority)rules.fallDamage=false;
             bool carrying=Authority&&simulation.CarriesFlag(id);
             if(!Authority)foreach(var flag in frame.flags)if(flag.carrier==id){carrying=true;break;}
@@ -409,7 +495,7 @@ namespace DeadlyJenga.Modes
             if(f.sinking&&rules.island==IslandRule.Sink){rules.sinking=true;rules.sinkProgress=f.sinkProgress;rules.canJump=false;rules.moveScale=rules.sinkMoveScale;}
             var phase=Authority?simulation.Phase:frame.phase;
             if(phase!=RoundPhase.Playing){rules.punchEnabled=false;rules.canJump=rules.canClimb=rules.canVault=false;rules.moveScale=0;rules.deathEnabled=false;rules.fallDamage=false;rules.sinking=false;}
-            if(id!=null)ruleCache[id]=rules;return rules;
+            return true;
         }
         public bool CanClimb(GameObject actor,IClimbable climbable)
         {
