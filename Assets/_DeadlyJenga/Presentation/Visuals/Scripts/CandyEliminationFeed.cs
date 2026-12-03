@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using DeadlyJenga.Core;
+using DeadlyJenga.CastlePrototype;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -143,7 +144,8 @@ namespace DeadlyJenga.Presentation
                 row.message.rectTransform.offsetMin = new Vector2(paired ? 118 : 68, paired ? 48 : 5);
                 row.message.rectTransform.offsetMax = new Vector2(-12, paired ? -8 : -5);
                 row.victimName.gameObject.SetActive(paired);
-                if (row.shownVictim != notice.victim || row.shownKiller != notice.killer)
+                bool changed = row.shownVictim != notice.victim || row.shownKiller != notice.killer;
+                if (changed)
                 {
                     row.shownVictim = notice.victim;
                     row.shownKiller = notice.killer;
@@ -161,6 +163,17 @@ namespace DeadlyJenga.Presentation
                 if (paired)
                     CandyScorePortraits.Show(row.killerPortrait, row.killerInitial, portraits.Get(match, notice.killer), notice.killer);
                 CandyScorePortraits.Show(row.victimPortrait, row.victimInitial, portraits.Get(match, notice.victim), notice.victim);
+                if (changed)
+                {
+                    EliminationEffects.ObserveDeathGlyphs("feed message", row.message);
+                    EliminationEffects.ObserveDeathGlyphs("feed victim initial", row.victimInitial);
+                    if (paired)
+                    {
+                        EliminationEffects.ObserveDeathGlyphs("feed action", row.action);
+                        EliminationEffects.ObserveDeathGlyphs("feed victim name", row.victimName);
+                        EliminationEffects.ObserveDeathGlyphs("feed killer initial", row.killerInitial);
+                    }
+                }
             }
         }
 

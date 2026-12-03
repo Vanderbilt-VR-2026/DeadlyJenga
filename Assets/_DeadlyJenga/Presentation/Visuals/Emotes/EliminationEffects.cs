@@ -282,7 +282,37 @@ namespace DeadlyJenga.CastlePrototype
             var t = go.GetComponent<Text>(); t.text = value; t.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             t.fontSize = size; t.fontStyle = FontStyle.Bold; t.alignment = TextAnchor.MiddleCenter; t.color = color; t.raycastTarget = false;
             t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            ObserveDeathGlyphs("world label", t);
             return t;
+        }
+
+#if DEVELOPMENT_BUILD || UNITY_EDITOR
+        static bool? observeDeathGlyphs;
+#endif
+
+        [System.Diagnostics.Conditional("DEVELOPMENT_BUILD")]
+        [System.Diagnostics.Conditional("UNITY_EDITOR")]
+        internal static void ObserveDeathGlyphs(string label, Text text)
+        {
+#if DEVELOPMENT_BUILD || UNITY_EDITOR
+            observeDeathGlyphs ??= Array.IndexOf(Environment.GetCommandLineArgs(), "--dj-glyph-witness") >= 0;
+            if (!observeDeathGlyphs.Value || !text.font || !text.font.dynamic || string.IsNullOrEmpty(text.text))
+                return;
+
+            var missing = new System.Text.StringBuilder();
+            for (int i = 0; i < text.text.Length; i++)
+            {
+                char glyph = text.text[i];
+                if (char.IsWhiteSpace(glyph) || text.text.IndexOf(glyph) != i ||
+                    text.font.GetCharacterInfo(glyph, out _, text.fontSize, text.fontStyle))
+                    continue;
+                if (missing.Length > 0) missing.Append(' ');
+                missing.Append(((int)glyph).ToString("X4"));
+            }
+
+            Debug.Log($"[DeathGlyphWitness] frame={Time.frameCount} label={label} font={text.font.name} " +
+                $"size={text.fontSize} style={text.fontStyle} cachedMisses={missing} text={text.text.Replace("\n", "\\n")}");
+#endif
         }
 
         void Update()
