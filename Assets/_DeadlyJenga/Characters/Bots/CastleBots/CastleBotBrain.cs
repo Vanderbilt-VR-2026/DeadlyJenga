@@ -158,6 +158,7 @@ namespace DeadlyJenga.CastleBots
         }
         public void Spawned(bool respawn)
         {
+            lastInitialPlanAt = float.NegativeInfinity;
             ResetCombat();
             ReleaseExecution("Spawned");
             directedJourney = resumeRequestedTravel = false;
@@ -725,6 +726,7 @@ namespace DeadlyJenga.CastleBots
         public int InitialSharedCreditDenials { get; private set; }
         public int InitialOwnerCreditDenials { get; private set; }
         public int InitialFrameTimeDenials { get; private set; }
+        public int InitialRecentServiceDeferrals { get; private set; }
         public int InitialPlanStarts { get; private set; }
         public int InitialUsablePlanStarts { get; private set; }
 
@@ -738,10 +740,23 @@ namespace DeadlyJenga.CastleBots
             if ((denial & BotPlanningBudget.SenseDenial.FrameTime) != 0) InitialFrameTimeDenials++;
         }
 #endif
+        float lastInitialPlanAt = float.NegativeInfinity;
+
         void Plan()
         {
+            if (Population.InitialPlanShouldYield(lastInitialPlanAt))
+            {
+#if UNITY_EDITOR
+                InitialRecentServiceDeferrals++;
+                RecordInitialDenial(BotPlanningBudget.SenseDenial.None);
+#endif
+                nextPlan = Time.time + .12f;
+                return;
+            }
             if(!BotPlanningBudget.TrySense(PlanningOwner,Population.Bots.Count,out var denial))
             {
+                if ((denial & (BotPlanningBudget.SenseDenial.SharedCredits | BotPlanningBudget.SenseDenial.FrameTime)) != 0)
+                    Population.NoteInitialPlanPressure(lastInitialPlanAt);
 #if UNITY_EDITOR
                 RecordInitialDenial(denial);
 #endif
@@ -753,6 +768,7 @@ namespace DeadlyJenga.CastleBots
 
         void StartInitialPlan()
         {
+            lastInitialPlanAt = Time.time;
 #if UNITY_EDITOR
             LastPlanSenseGranted = Time.time;
             if (FirstDeniedInitialPlan >= 0)

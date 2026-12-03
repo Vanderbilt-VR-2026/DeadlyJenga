@@ -55,6 +55,19 @@ namespace DeadlyJenga.CastleBots
         int fillFrame=-1,fillAttempts;
         double fillWorkSeconds;
         readonly List<CastleBotBrain> planningQueue=new List<CastleBotBrain>();
+        const float InitialPlanRepeatInterval = 2.25f;
+        float initialPlanContentionUntil;
+
+        internal bool InitialPlanShouldYield(float lastStart)
+            => bots.Count >= 32 && Time.time < initialPlanContentionUntil
+                && Time.time - lastStart < InitialPlanRepeatInterval;
+
+        internal void NoteInitialPlanPressure(float lastStart)
+        {
+            if (bots.Count >= 32 && Time.time - lastStart >= InitialPlanRepeatInterval)
+                initialPlanContentionUntil = Time.time + .35f;
+        }
+
         public int PlanningCount => Mathf.Max(1,planningQueue.Count);
         int serial;
         public BotWalkingRoutes WalkingRoutes { get; } = new BotWalkingRoutes();
@@ -204,7 +217,7 @@ namespace DeadlyJenga.CastleBots
                 nextPopulation=Time.time+.25f*fillAttempts;
         }
         void RemoveLast(){var bot=bots[bots.Count-1];bots.RemoveAt(bots.Count-1);if(bot){bot.gameObject.SetActive(false);Destroy(bot.gameObject);}}
-        public void ClearBots(){autoFill=false;while(bots.Count>0)RemoveLast();Status="NPCs cleared";}
+        public void ClearBots(){autoFill=false;while(bots.Count>0)RemoveLast();initialPlanContentionUntil=0;Status="NPCs cleared";}
         public void CastleRebuilt(){foreach(var bot in bots)if(bot){bot.Motor.jumpHeight=Session.Player.jumpHeight;if(Place(bot))bot.Spawned(false);}}
         void Update()
         {

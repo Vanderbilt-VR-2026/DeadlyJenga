@@ -29,7 +29,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         struct InitialPlanObservation
         {
-            public int SharedCredits, OwnerCredits, FrameTime, Started, Usable;
+            public int SharedCredits, OwnerCredits, FrameTime, Started, Usable, RecentService;
             public float LastSampleAt, GreatestObservedWait, LongestResolvedWait;
         }
 
@@ -48,7 +48,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void StartFairnessOutput()
         {
             if (PursuitRun)
-                File.WriteAllText(InitialPlanCsv, "population,case,seed,scene,map,mode,runActorId,lastSampleSimSeconds,sharedCreditDenials,personalCreditDenials,frameTimeDenials,planStarts,startsWithGoalOrPlanner,maxObservedOpenWaitSimSeconds,maxResolvedWaitSimSeconds\n");
+                File.WriteAllText(InitialPlanCsv, "population,case,seed,scene,map,mode,runActorId,lastSampleSimSeconds,sharedCreditDenials,personalCreditDenials,frameTimeDenials,planStarts,startsWithGoalOrPlanner,maxObservedOpenWaitSimSeconds,maxResolvedWaitSimSeconds,recentServiceYieldDenials\n");
             File.WriteAllText(FairnessCsv, "population,case,seed,scene,map,mode,simulationSeconds,eligiblePlannerBots,observedPendingWithoutServiceAtLeast1s,blockedWithoutEligiblePlanner,currentUnexplainedIdleAtLeast2s,lifetimeLongestIdleAtLeast2s,maxObservedPendingGapSeconds,maxPlannerAgeSeconds,longestWaitingBotRunInstanceId,botsDeniedInitialSenseInInterval,botsDeniedFallbackSenseInInterval,botsGrantedInitialSenseInInterval,blockedAfterInitialSenseDenial\n");
         }
 
@@ -121,6 +121,7 @@ namespace DeadlyJenga.DevTools.Editor
             row.SharedCredits = bot.InitialSharedCreditDenials;
             row.OwnerCredits = bot.InitialOwnerCreditDenials;
             row.FrameTime = bot.InitialFrameTimeDenials;
+            row.RecentService = bot.InitialRecentServiceDeferrals;
             row.Started = bot.InitialPlanStarts;
             row.Usable = bot.InitialUsablePlanStarts;
             row.LongestResolvedWait = bot.LongestResolvedInitialWait;
@@ -139,7 +140,7 @@ namespace DeadlyJenga.DevTools.Editor
                 foreach (var actor in InitialPlanOwners)
                 {
                     var row = actor.Value;
-                    admission.WriteLine(FormattableString.Invariant($"{population},{scenario},{actor.Key},{row.LastSampleAt:F3},{row.SharedCredits},{row.OwnerCredits},{row.FrameTime},{row.Started},{row.Usable},{row.GreatestObservedWait:F3},{row.LongestResolvedWait:F3}"));
+                    admission.WriteLine(FormattableString.Invariant($"{population},{scenario},{actor.Key},{row.LastSampleAt:F3},{row.SharedCredits},{row.OwnerCredits},{row.FrameTime},{row.Started},{row.Usable},{row.GreatestObservedWait:F3},{row.LongestResolvedWait:F3},{row.RecentService}"));
                 }
             }
             using var writer = File.AppendText(FairnessCsv);
