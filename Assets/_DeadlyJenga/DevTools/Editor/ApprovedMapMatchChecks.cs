@@ -59,6 +59,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunCompetitivePileup2() => StartCompetitive("block-spires", 4);
         public static void RunCompetitiveCircuit1() => StartCompetitive("tidal-circuit", 0);
         public static void RunCompetitiveCircuit2() => StartCompetitive("tidal-circuit", 4);
+        public static void RunCircuitFlagCapture() => Start("tidal-circuit:ctf:flag-capture");
         public static void RunCompetitiveWaterpark1() => StartCompetitive("mode-tycoon", 0);
         public static void RunCompetitiveWaterpark2() => StartCompetitive("mode-tycoon", 4);
         public static void RunCompetitiveCastle1() => StartCompetitive("mode-walled-castle", 0);
@@ -205,6 +206,12 @@ namespace DeadlyJenga.DevTools.Editor
                 setup.rules.roundSeconds = mode == "survival" ? 30 : 12;
                 setup.rules.victorySeconds = 2;
                 setup.rules.automaticDisasters = mode == "survival";
+                if (scope == "flag-capture")
+                {
+                    setup.rules.roundSeconds = 45;
+                    setup.rules.flagTarget = 1;
+                    setup.rules.flagWinByTwo = false;
+                }
             }
             room.ConfigureSetup(setup);
             yield return null;
@@ -277,6 +284,8 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 if (scope == "hill-footing")
                     yield return CheckHillFooting(session.Modes, player, bounds);
+                else if (scope == "flag-capture")
+                    yield return CheckFlagCapture(session.Modes, player, world);
                 else if (mode == "hill")
                     Check(bounds.Contains(session.Modes.Frame.hill),
                         $"King of the Hill objective is within the live arena ({session.Modes.Frame.hill:F3}, arena {bounds.min:F3} to {bounds.max:F3})");
@@ -517,6 +526,60 @@ namespace DeadlyJenga.DevTools.Editor
             Check(player.Grounded && player.Alive && Vector3.Distance(player.FootPosition, hill) <= modes.Rules.hillRadius,
                 $"Real survivor grounds inside the Hill at {player.FootPosition:F3}");
             Check(HillSeconds() - before >= .5f, $"Live Hill score increments after grounded arrival ({before:F2}s to {HillSeconds():F2}s)");
+        }
+
+        static IEnumerator CheckFlagCapture(MatchModeRuntime modes, CastleSurvivor player, IWorldQuery world)
+        {
+            if (!Check(modes.Rules.flagTarget == 1 && !modes.Rules.flagWinByTwo,
+                    "The live round applies the fixture's one-capture finish rule")) yield break;
+
+            string actorId = modes.LocalActorId;
+            MatchPlayerFrame LocalActor() => modes.Frame.players.FirstOrDefault(actor => actor.id == actorId);
+            var actor = LocalActor();
+            if (!Check(actor != null && actor.team >= 0, "Local survivor has a real Capture the Flag team"))
+                yield break;
+
+            FlagFrame FindFlag(int team) => modes.Frame.flags.FirstOrDefault(flag => flag.team == team);
+            var home = FindFlag(actor.team);
+            var enemy = modes.Frame.flags.FirstOrDefault(flag => flag.team != actor.team);
+            if (!Check(home != null && enemy != null && home.atHome && enemy.atHome, "Both live flags start at their bases"))
+                yield break;
+
+            int supportLayers = (1 << Layers.Block) | (1 << Layers.Surface) | 1;
+            bool FindFooting(Vector3 flag, out RaycastHit hit) =>
+                Physics.Raycast(flag + Vector3.up * .25f, Vector3.down, out hit, .85f, supportLayers,
+                    QueryTriggerInteraction.Ignore) && hit.normal.y >= .65f &&
+                hit.point.y >= world.WaterHeight(hit.point);
+
+            bool homeSupported = FindFooting(home.home, out var homeFooting);
+            bool enemySupported = FindFooting(enemy.home, out var enemyFooting);
+            Note($"Home flag={home.home:F3}, footing={homeFooting.collider}, normalY={homeFooting.normal.y:F2}; enemy flag={enemy.home:F3}, footing={enemyFooting.collider}, normalY={enemyFooting.normal.y:F2}");
+            if (!Check(homeSupported && enemySupported, "Both live flag bases have dry walkable footing"))
+                yield break;
+
+            int enemyTeam = enemy.team;
+            int homeTeam = actor.team;
+            int capturesBefore = actor.captures;
+            int teamCapturesBefore = modes.Frame.teams.First(team => team.id == homeTeam).captures;
+            player.Teleport(enemyFooting.point + Vector3.up * .15f, Quaternion.identity);
+            float stop = Time.realtimeSinceStartup + 15;
+            while (modes.Frame.phase == RoundPhase.Playing && player.Alive && Time.realtimeSinceStartup < stop &&
+                   (!player.Grounded || FindFlag(enemyTeam)?.carrier != actorId)) yield return null;
+            if (!Check(player.Alive && player.Grounded && FindFlag(enemyTeam)?.carrier == actorId,
+                    "The staged survivor reaches ground while carrying the live enemy flag"))
+                yield break;
+
+            player.Teleport(homeFooting.point + Vector3.up * .15f, Quaternion.identity);
+            stop = Time.realtimeSinceStartup + 15;
+            while (modes.Frame.phase == RoundPhase.Playing && player.Alive && Time.realtimeSinceStartup < stop &&
+                   (LocalActor()?.captures ?? 0) <= capturesBefore) yield return null;
+            var scoredTeam = modes.Frame.teams.First(team => team.id == homeTeam);
+            Check((LocalActor()?.captures ?? 0) == capturesBefore + 1 && scoredTeam.captures == teamCapturesBefore + 1,
+                "Returning the enemy flag credits the actual survivor and their team");
+            Check(FindFlag(enemyTeam)?.atHome == true, "Scored enemy flag returns to its base");
+            Check((modes.Frame.phase == RoundPhase.Victory || modes.Frame.phase == RoundPhase.Results) &&
+                    modes.Frame.winnerTeam == homeTeam && modes.Frame.elapsed < modes.Rules.roundSeconds,
+                "The scoring team wins immediately at the configured capture limit");
         }
 
         static IEnumerator SampleCastleWithoutCcd(IWorldQuery world)
