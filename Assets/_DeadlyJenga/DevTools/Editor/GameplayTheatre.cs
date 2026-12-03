@@ -635,6 +635,16 @@ namespace DeadlyJenga.DevTools.Editor
             RunLibraryPlan(plan);
         }
         public static void RunCinematicExtinction() => RunLibraryPlan(MapLibraryPlan("fossil-basin", "Extinction Event", -55, "MeteorShower", "Earthquake"));
+        public static void RunCinematicHorizonProof()
+        {
+            var plan = MapLibraryPlan("mode-tycoon", "Waterpark", 52, "Tsunami", "Earthquake");
+            plan.title = "Waterpark horizon proof";
+            plan.captureChaosStats = false;
+            plan.cues = Array.Empty<TheatrePlan.TheatreCue>();
+            plan.shots = plan.shots.Take(4).ToArray();
+            foreach (var shot in plan.shots) shot.duration = .5f;
+            RunLibraryPlan(plan);
+        }
         public static void RunCinematicWaterpark() => RunLibraryPlan(MapLibraryPlan("mode-tycoon", "Waterpark", 52, "Tsunami", "Earthquake"));
         public static void RunCinematicCastle() => RunLibraryPlan(MapLibraryPlan("mode-walled-castle", "Castle", -12));
         public static void RunCinematicRagnarok() => RunLibraryPlan(MapLibraryPlan("mode-twin-caldera", "Ragnarok", 106, "Tsunami", "MeteorShower"));
@@ -1172,11 +1182,28 @@ namespace DeadlyJenga.DevTools.Editor
             }
             var cameraObject = new GameObject("Gameplay Theatre camera");
             var camera = cameraObject.AddComponent<Camera>();
-            camera.enabled = false; camera.nearClipPlane = .08f; camera.farClipPlane = 1600;
-            camera.clearFlags = CameraClearFlags.Skybox; camera.allowHDR = true;
+            var gameplayCamera = session.ActiveCamera;
+            if (gameplayCamera)
+            {
+                UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(cameraObject, gameplayCamera.gameObject.scene);
+                camera.CopyFrom(gameplayCamera);
+                if (gameplayCamera.TryGetComponent<Skybox>(out var sky) && sky.enabled)
+                    cameraObject.AddComponent<Skybox>().material = sky.material;
+            }
+            camera.enabled = false;
+            camera.targetTexture = null;
+            camera.stereoTargetEye = StereoTargetEyeMask.None;
+            camera.nearClipPlane = .08f;
+            camera.farClipPlane = Mathf.Max(12000, gameplayCamera ? gameplayCamera.farClipPlane : 0);
+            if (!gameplayCamera) camera.clearFlags = CameraClearFlags.Skybox;
+            camera.allowHDR = true;
             var cameraData = camera.GetUniversalAdditionalCameraData();
             cameraData.allowXRRendering = false;
+            if (gameplayCamera && gameplayCamera.TryGetComponent<UniversalAdditionalCameraData>(out var gameplayData))
+                cameraData.volumeLayerMask = gameplayData.volumeLayerMask;
+            cameraData.volumeTrigger = camera.transform;
             cameraData.renderPostProcessing = true;
+            using var horizon = new CaptureOceanHorizon(camera);
             if (plan.shots.Any(shot => shot.autoFocus)) cameraData.requiresDepthTexture = true;
             var volumeObject = new GameObject("Theatre focus volume");
             var volume = volumeObject.AddComponent<UnityEngine.Rendering.Volume>();
@@ -1389,6 +1416,7 @@ namespace DeadlyJenga.DevTools.Editor
                             if ((actor.Value.position - chaosActors[actor.Key]).sqrMagnitude >= 4)
                                 movingActors.Add(actor.Key);
                     }
+                    horizon.Refresh();
                     for (int i = 0; i < plan.shots.Length; i++)
                     {
                         var shot = plan.shots[i];
@@ -2061,6 +2089,62 @@ namespace DeadlyJenga.DevTools.Editor
             camera.fieldOfView = shot.fov;
             return direction.magnitude;
         }
+        sealed class CaptureOceanHorizon : IDisposable
+        {
+            readonly Camera camera;
+            readonly (MeshFilter filter, float worldSize)[] surfaces;
+            readonly Dictionary<MeshFilter, (Mesh source, Mesh expanded)> expandedMeshes = new();
+
+            public CaptureOceanHorizon(Camera camera)
+            {
+                this.camera = camera;
+                surfaces = Object.FindObjectsByType<DeadlyJenga.CandyArt.CandyOceanSurface>(FindObjectsSortMode.None)
+                    .Where(ocean => ocean.profile && ocean.gameObject.scene == camera.gameObject.scene)
+                    .Select(ocean => (ocean.GetComponent<MeshFilter>(), Mathf.Max(100, ocean.profile.oceanSize)))
+                    .ToArray();
+                Refresh();
+            }
+
+            public void Refresh()
+            {
+                foreach (var (filter, worldSize) in surfaces)
+                {
+                    if (!filter || !filter.sharedMesh) continue;
+                    if (expandedMeshes.TryGetValue(filter, out var existing))
+                    {
+                        if (filter.sharedMesh == existing.expanded) continue;
+                        Object.Destroy(existing.expanded);
+                    }
+                    var source = filter.sharedMesh;
+                    var expanded = Object.Instantiate(source);
+                    var vertices = expanded.vertices;
+                    // Stretch only the static outer ring, keeping authored waves and shore geometry intact.
+                    float scale = Mathf.Max(1, camera.farClipPlane * 3 / worldSize);
+                    for (int i = 0; i < vertices.Length; i++)
+                    {
+                        if (Mathf.Max(Mathf.Abs(vertices[i].x), Mathf.Abs(vertices[i].z)) < .499f) continue;
+                        vertices[i].x *= scale;
+                        vertices[i].z *= scale;
+                    }
+                    expanded.vertices = vertices;
+                    var bounds = source.bounds;
+                    bounds.size = new Vector3(scale, bounds.size.y, scale);
+                    expanded.bounds = bounds;
+                    filter.sharedMesh = expanded;
+                    expandedMeshes[filter] = (source, expanded);
+                }
+            }
+
+            public void Dispose()
+            {
+                foreach (var (filter, meshes) in expandedMeshes)
+                {
+                    if (filter && filter.sharedMesh == meshes.expanded) filter.sharedMesh = meshes.source;
+                    Object.Destroy(meshes.expanded);
+                }
+            }
+        }
+
         static void Render(Camera camera, RenderTexture target, Texture2D image, string path, bool jpeg = false)
         {
             var old = RenderTexture.active;
