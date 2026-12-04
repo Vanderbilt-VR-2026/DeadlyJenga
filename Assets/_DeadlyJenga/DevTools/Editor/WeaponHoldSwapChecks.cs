@@ -268,6 +268,8 @@ namespace DeadlyJenga.DevTools.Editor
             try
             {
                 session.SendMessage("OnApplicationFocus", true);
+                // A batch editor starts unfocused; the survivor ignores input until it hears focus.
+                player.SendMessage("OnApplicationFocus", true, SendMessageOptions.DontRequireReceiver);
                 EmptySlot();
                 // Clear earlier pickups so only the one under test can take focus.
                 foreach (var pickup in runtime.Frame.pickups.Where(p => p != null).ToArray())
@@ -277,6 +279,12 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return new WaitForSeconds(.2f);
                 if (player.IsVR || equipment.PendingPickup != blaster)
                 {
+                    var eye = player.viewCamera ? player.viewCamera.transform.position : player.transform.position;
+                    var spot = runtime.Frame.pickups.FirstOrDefault(p => p != null && p.id == blaster);
+                    Note($"Focus diagnostics: focus={player.HasInputFocus} suspended={player.InputSuspended} alive={player.Alive} " +
+                        $"climbing={player.Climbing} menu={Services.Session?.MenuOpen} phase={runtime.Frame.phase} " +
+                        $"pickup={(spot == null ? "missing" : (spot.position - player.transform.position).magnitude.ToString("F2") + "m")} " +
+                        $"blocked={(spot != null && Physics.Linecast(eye, spot.position, (1 << Layers.Block) | (1 << Layers.Surface) | 1, QueryTriggerInteraction.Ignore))}");
                     Check(false, $"Real input: the pickup in front is focused (focus {equipment.PendingPickup}, wanted {blaster}, VR {player.IsVR})");
                     yield break;
                 }
