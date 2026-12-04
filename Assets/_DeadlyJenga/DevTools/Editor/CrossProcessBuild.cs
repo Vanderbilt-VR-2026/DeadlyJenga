@@ -78,6 +78,7 @@ namespace DeadlyJenga.CastlePrototype.Editor
 
         // Runs a real host and guest on the same LAN adapter, with isolated logs per invocation.
         public static void RunNearbyPairBatch() => RunPair("NearbyPair", "--dj-nearby-lobby");
+        public static void RunVipPlaylistPairBatch() => RunPair("VipPlaylistPair", "--dj-vip-playlist");
         public static void RunTidalCircuitPairBatch() => RunPair("TidalCircuitPair", "--dj-tidal-circuit");
 
         public static void RunSphinxJunctionPairBatch() => RunPair("SphinxJunctionPair", "--dj-sphinx-junction");
