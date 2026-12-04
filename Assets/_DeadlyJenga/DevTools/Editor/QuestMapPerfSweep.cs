@@ -12,6 +12,7 @@ using Unity.Profiling.LowLevel.Unsafe;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
 namespace DeadlyJenga.DevTools.Editor
@@ -25,6 +26,9 @@ namespace DeadlyJenga.DevTools.Editor
         // Phases are counted in physics steps (50 per simulated second) so a slow host still simulates the same span.
         const int WarmupSteps = 250, IdleSteps = 500, WaveCapSteps = 1250, MinWaveSteps = 500, PokeSteps = 1000, AfterSteps = 500;
         const float PhaseWallCap = 75;
+        const int AttributionWarmupSteps = 150, AttributionIdleSteps = 250, AttributionWaveSteps = 650, AttributionAfterSteps = 300;
+        const float AttributionShortWallCap = 45;
+        const string AttributionLabel = "walled-attribution";
         static string Report => ProjectPath.Report("QuestMapPerfSweep-" + SessionState.GetString(Key + "Label", "run") + ".txt");
         static string Json => ProjectPath.Report("QuestMapPerfSweep-" + SessionState.GetString(Key + "Label", "run") + ".json");
         static int failures;
@@ -38,6 +42,7 @@ namespace DeadlyJenga.DevTools.Editor
             "mode-walled-castle:iters", "mode-walled-castle:spec", "mode-walled-castle:group", "mode-walled-castle:all");
 
         public static void RunWalledCastle() => Start("walled", "mode-walled-castle");
+        public static void RunWalledAttribution() => Start(AttributionLabel, "mode-walled-castle:attribution");
 
         public static void RunWalledSleep() => Start("walled-sleep", "castle:warm", "mode-walled-castle:poke",
             "mode-walled-castle:sleep+poke", "mode-walled-castle:sleep+thresh+poke");
@@ -75,9 +80,13 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetString(Key + "Label", label);
             if (EditorApplication.isPlayingOrWillChangePlaymode || !ValidationRunGate.TryAcquire(Key))
                 throw new InvalidOperationException("The Play Mode validation editor is busy.");
+            string phases = label == AttributionLabel
+                ? "Warmup 150 steps, idle 250, tsunami 500–650 using the usual warning 0/20 m/s setup, after windows 300 each. " +
+                  "Wall caps are 75 s for wave and 45 s for other phases. Clock and camera observations do not force a render. "
+                : "Phases in physics steps (50/s): warmup 250, idle 500, tsunami (warning 0, 20 m/s) until it ends (500-1250) " +
+                  "or poke 1000, after-1 500, after-2 500; each capped at 75 s wall. ";
             File.WriteAllText(Report, "Desktop Editor proxy, not Quest. Real lobby launch, 1 survivor, no bots, no hands, " +
-                "health/death off, automatic disasters off. Phases in physics steps (50/s): warmup 250, idle 500, tsunami " +
-                "(warning 0, 20 m/s) until it ends (500-1250) or poke 1000, after-1 500, after-2 500; each capped at 75 s wall. ms per frame; (call x) per call.\n");
+                "health/death off, automatic disasters off. " + phases + "ms per frame; (call x) per call.\n");
             if (File.Exists(Json)) File.Delete(Json);
             SessionState.SetString(Key + "Maps", string.Join(",", scenarios));
             SessionState.SetInt(Key + "Exit", 1);
@@ -240,13 +249,14 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return null;
                 yield break;
             }
-            bool poke = tokens.Contains("poke"), profile = tokens.Contains("profile");
-            var changes = tokens.Where(token => token != "poke" && token != "profile" && token != "baseline" && token != "warm" && token != "oldsleep").ToArray();
+            bool poke = tokens.Contains("poke"), profile = tokens.Contains("profile"), attribution = tokens.Contains("attribution");
+            var changes = tokens.Where(token => token != "poke" && token != "profile" && token != "baseline" && token != "warm" &&
+                token != "oldsleep" && token != "attribution").ToArray();
             if (changes.Length > 0) yield return ApplyVariant(Services.World, changes);
 
             var label = mapId + (variant == "baseline" ? "" : ":" + variant);
-            yield return Measure(label, "warmup", WarmupSteps, null);
-            yield return Measure(label, "idle", IdleSteps, null);
+            yield return Measure(label, "warmup", attribution ? AttributionWarmupSteps : WarmupSteps, null, attribution);
+            yield return Measure(label, "idle", attribution ? AttributionIdleSteps : IdleSteps, null, attribution);
             if (profile) yield return DenseWavePerformance.ProfileTop(30, line => Note("idle " + line));
             if (profile) NoteGenerators();
 
@@ -271,15 +281,16 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(DemoDisasters.ExecuteForMode(session, "Tsunami", values), "catalog tsunami started");
                     wave = session.GetComponentsInChildren<MonoBehaviour>().OfType<IHazard>().FirstOrDefault(h => h.Active);
                 }
-                yield return Measure(label, "tsunami", WaveCapSteps, () => wave != null && wave.Active);
+                yield return Measure(label, "tsunami", attribution ? AttributionWaveSteps : WaveCapSteps,
+                    () => wave != null && wave.Active, attribution);
                 var hit = results.phases[results.phases.Count - 1];
                 if (mapId == "mode-gingerbread-kingdom")
                     Check(hit.displacedEnd >= 50, $"tsunami still wrecks the town: {hit.displacedEnd} pieces moved over 0.5 m");
                 DemoDisasters.StopAll(session);
             }
-            yield return Measure(label, "after-1", AfterSteps, null);
+            yield return Measure(label, "after-1", attribution ? AttributionAfterSteps : AfterSteps, null, attribution);
             if (profile) yield return DenseWavePerformance.ProfileTop(30, line => Note("after-1 " + line));
-            yield return Measure(label, "after-2", AfterSteps, null);
+            yield return Measure(label, "after-2", attribution ? AttributionAfterSteps : AfterSteps, null, attribution);
             var settled = results.phases[results.phases.Count - 1];
             Note($"settle summary awake-end={settled.awakeEnd} awake-mean={settled.awakeMean:F0} " +
                 $"Simulate call={settled.metrics.FirstOrDefault(m => m.name == "Physics.Simulate")?.perCallMean ?? 0:F2}ms " +
@@ -294,7 +305,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         // Which block worlds are alive, and how many of their bodies the water code treats as wet.
-        static void NoteGenerators()
+        static void NoteGenerators(string phase = null)
         {
             var wetField = typeof(CastleGenerator).GetField("dryDamping",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
@@ -302,7 +313,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 int wet = wetField?.GetValue(map) is System.Collections.ICollection items ? items.Count : -1;
                 int awake = map.Bodies.Count(body => body && !body.isKinematic && !body.IsSleeping());
-                Note($"generator {map.name} active={map.isActiveAndEnabled} preset={map.settings.layoutPreset} " +
+                Note($"generator {(phase == null ? "" : phase + " ")}{map.name} active={map.isActiveAndEnabled} preset={map.settings.layoutPreset} " +
                     $"bodies={map.Bodies.Count} awake={awake} wet={wet} world={(ReferenceEquals(Services.World, map))}");
             }
         }
@@ -359,9 +370,16 @@ namespace DeadlyJenga.DevTools.Editor
             "DJ.WaveContacts", "DJ.SurvivorMotorSync", "DJ.UnifiedRecovery", "Main Thread", "Render Thread",
             "GC Allocated In Frame", "Batches Count", "SetPass Calls Count", "Triangles Count"
         };
+        static readonly HashSet<string> AttributionMarkers = new HashSet<string>
+        {
+            "PlayerLoop", "EditorLoop", "RenderPipelineManager.DoRenderLoop_Internal", "UniversalRenderPipeline.RenderSingleCamera",
+            "DrawRenderers", "Gfx.ProcessCommands", "Gfx.WaitForGfxCommandsFromMainThread", "Gfx.WaitForPresentOnGfxThread",
+            "Gfx.PresentFrame", "WaitForTargetFPS", "GPU Frame Time", "CPU Main Thread Frame Time", "CPU Render Thread Frame Time",
+            "GC.Collect", "DJ.CrateBatches"
+        };
         static bool listedPhysics;
 
-        static IEnumerator Measure(string scenario, string phaseName, int steps, Func<bool> keepGoing)
+        static IEnumerator Measure(string scenario, string phaseName, int steps, Func<bool> keepGoing, bool attribution = false)
         {
             var world = Services.World;
             var handles = new List<ProfilerRecorderHandle>();
@@ -374,7 +392,8 @@ namespace DeadlyJenga.DevTools.Editor
                     .Where(d => d.Category == ProfilerCategory.Physics).Select(d => d.Name).Distinct().OrderBy(n => n)));
             }
             var recorders = descriptions
-                .Where(d => Watched.Contains(d.Name) || d.Category == ProfilerCategory.Physics && d.Flags.HasFlag(MarkerFlags.Counter))
+                .Where(d => Watched.Contains(d.Name) || attribution && AttributionMarkers.Contains(d.Name) ||
+                    d.Category == ProfilerCategory.Physics && d.Flags.HasFlag(MarkerFlags.Counter))
                 .GroupBy(d => d.Name).Select(g => g.First())
                 .Select(d => (name: d.Name, time: d.UnitType == ProfilerMarkerDataUnit.TimeNanoseconds,
                     recorder: ProfilerRecorder.StartNew(d.Category, d.Name, 1, ProfilerRecorderOptions.Default)))
@@ -389,9 +408,29 @@ namespace DeadlyJenga.DevTools.Editor
             var awake = new List<int>();
             double started = Time.realtimeSinceStartupAsDouble, last = started, nextBodies = started;
             double fixedStart = Time.fixedTimeAsDouble;
-            yield return null;
+            float wallCap = attribution && keepGoing == null ? AttributionShortWallCap : PhaseWallCap;
+            bool wallCapped = false;
+            using var process = attribution ? System.Diagnostics.Process.GetCurrentProcess() : null;
+            TimeSpan cpuStarted = process?.TotalProcessorTime ?? TimeSpan.Zero;
+            DateTimeOffset utcStarted = DateTimeOffset.UtcNow;
+            var camera = attribution ? Services.Session?.ActiveCamera : null;
+            int cameraFrames = 0, lastCameraFrame = -1;
+            void CameraRendered(ScriptableRenderContext _, Camera rendered)
+            {
+                if (camera && rendered == camera && lastCameraFrame != Time.frameCount)
+                {
+                    lastCameraFrame = Time.frameCount;
+                    cameraFrames++;
+                }
+            }
+            if (attribution) RenderPipelineManager.endCameraRendering += CameraRendered;
+            var timing = attribution && FrameTimingManager.IsFeatureEnabled() ? new FrameTiming[1] : null;
+            var cpuTiming = new List<double>();
+            var gpuTiming = new List<double>();
+            ulong lastTiming = 0;
             try
             {
+                yield return null;
                 while (true)
                 {
                     yield return null;
@@ -405,6 +444,16 @@ namespace DeadlyJenga.DevTools.Editor
                         var sample = r.GetSample(0);
                         values[i].Add(recorders[i].time ? sample.Value / 1e6 : sample.Value);
                         calls[i] += sample.Count;
+                    }
+                    if (timing != null)
+                    {
+                        FrameTimingManager.CaptureFrameTimings();
+                        if (FrameTimingManager.GetLatestTimings(1, timing) > 0 && timing[0].frameStartTimestamp > lastTiming)
+                        {
+                            lastTiming = timing[0].frameStartTimestamp;
+                            if (timing[0].cpuFrameTime > 0) cpuTiming.Add(timing[0].cpuFrameTime);
+                            if (timing[0].gpuFrameTime > 0) gpuTiming.Add(timing[0].gpuFrameTime);
+                        }
                     }
                     if (now >= nextBodies)
                     {
@@ -422,13 +471,17 @@ namespace DeadlyJenga.DevTools.Editor
                     int done = Mathf.RoundToInt((float)((Time.fixedTimeAsDouble - fixedStart) / Time.fixedDeltaTime));
                     bool minimumDone = done >= (keepGoing != null ? MinWaveSteps : steps);
                     bool finished = keepGoing == null ? minimumDone : minimumDone && !keepGoing() || done >= steps;
-                    if (finished || now - started >= PhaseWallCap) break;
+                    wallCapped = !finished && now - started >= wallCap;
+                    if (finished || wallCapped) break;
                 }
             }
             finally
             {
+                if (attribution) RenderPipelineManager.endCameraRendering -= CameraRendered;
                 foreach (var r in recorders) r.recorder.Dispose();
             }
+            DateTimeOffset utcEnded = DateTimeOffset.UtcNow;
+            double cpuSeconds = process == null ? 0 : (process.TotalProcessorTime - cpuStarted).TotalSeconds;
             phase.seconds = (float)(last - started);
             phase.fixedSteps = Mathf.RoundToInt((float)((Time.fixedTimeAsDouble - fixedStart) / Time.fixedDeltaTime));
             phase.frames = frames.Count;
@@ -445,6 +498,14 @@ namespace DeadlyJenga.DevTools.Editor
                 phase.metrics.Add(new Metric { name = recorders[i].name, mean = mean, p95 = p95, max = max, calls = calls[i],
                     perCallMean = recorders[i].time && calls[i] > 0 ? total / calls[i] : 0 });
             }
+            void AddTiming(string name, List<double> samples)
+            {
+                if (samples.Count == 0) return;
+                var (mean, p95, max) = Stats(samples);
+                phase.metrics.Add(new Metric { name = name, mean = mean, p95 = p95, max = max, calls = samples.Count });
+            }
+            AddTiming("FrameTiming CPU Frame", cpuTiming);
+            AddTiming("FrameTiming GPU Frame", gpuTiming);
             results.phases.Add(phase);
             string M(string name)
             {
@@ -457,6 +518,19 @@ namespace DeadlyJenga.DevTools.Editor
                 $"FixedBehaviour={M("FixedBehaviourUpdate")} TraversalSync={M("DJ.TraversalSurfaceSync")} Tsunami={M("DJ.Tsunami")} " +
                 $"awake mean/max/end={phase.awakeMean:F0}/{phase.awakeMax}/{phase.awakeEnd} of {phase.dynamicBodies} " +
                 $"displaced>0.5m={phase.displacedEnd}/{blocks.Length} colliders={phase.colliders}\n");
+            if (attribution)
+            {
+                Note($"ATTRIBUTION {phaseName} utc={utcStarted:O}..{utcEnded:O} pid={process.Id} " +
+                    $"processCpuSeconds={cpuSeconds:F2} avgCoreEquivalents={cpuSeconds / Math.Max(.001, phase.seconds):F2} " +
+                    $"graphics={SystemInfo.graphicsDeviceType} batch={Application.isBatchMode} cameraFrames={cameraFrames} " +
+                    $"timingEnabled={timing != null} cpuTimingSamples={cpuTiming.Count} gpuTimingSamples={gpuTiming.Count} " +
+                    $"wallCapped={wallCapped} goalSteps={steps}");
+                Note($"ATTRIBUTION {phaseName} main={M("Main Thread")} editor={M("EditorLoop")} render={M("Render Thread")} " +
+                    $"renderPipeline={M("RenderPipelineManager.DoRenderLoop_Internal")} crateBatches={M("DJ.CrateBatches")} " +
+                    $"presentWait={M("Gfx.WaitForPresentOnGfxThread")} gpuMarker={M("GPU Frame Time")} gpuTiming={M("FrameTiming GPU Frame")} " +
+                    $"water={M("DJ.CastleWaterContact")} elimination={M("DJ.CastleOceanElimination")} queries={M("Physics Queries")}");
+                NoteGenerators(phaseName);
+            }
             var counters = phase.metrics.Where(m => m.name.IndexOf("Contact", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 m.name.IndexOf("Bod", StringComparison.OrdinalIgnoreCase) >= 0 || m.name.IndexOf("Pair", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 m.name.IndexOf("Overlap", StringComparison.OrdinalIgnoreCase) >= 0 || m.name.IndexOf("Island", StringComparison.OrdinalIgnoreCase) >= 0);
