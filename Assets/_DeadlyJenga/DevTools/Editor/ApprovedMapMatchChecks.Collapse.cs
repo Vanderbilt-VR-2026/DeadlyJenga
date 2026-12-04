@@ -39,8 +39,8 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 var prefab = DemoDisasters.Prefabs.FirstOrDefault(p => p && p.name == id);
                 if (!prefab) { Note($"{id} is not offered on this map"); continue; }
-                // Measuring: Earthquake at 1x and 3x, Tornado at 2x (Cargo's Tornado jumps from 13% to 77% between 1x and 2x).
-                foreach (float multiplier in assert ? multipliers : id == "Earthquake" ? new[] { 1f, 3f } : new[] { 2f })
+                // Measuring: Earthquake at half and full force, Tornado at full force.
+                foreach (float multiplier in assert ? multipliers : id == "Earthquake" ? new[] { .5f, 1f } : new[] { 1f })
                 {
                     session.ResetMap();
                     yield return Wait(1.5f);
