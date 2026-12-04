@@ -95,7 +95,15 @@ namespace DeadlyJenga.Presentation
             // These mounts mark the center of the existing model opening, not its size.
             float radius=state.kind==EquipmentKind.DualRifle?.027f:state.kind==EquipmentKind.Blaster?.021f:.018f;
             float halfWidth=radius*Mathf.Abs(aperture.lossyScale.x),halfHeight=radius*Mathf.Abs(aperture.lossyScale.y);
+            // Q11: the player sights with one eye, about 3.2 cm beside the centre eye the camera reports,
+            // so in a headset measure from whichever eye is nearer the aperture axis.
             var eyeOffset=eye.transform.position-aperture.position;
+            if(vr)
+            {
+                var side=eye.transform.right*.032f;
+                Vector3 left=eyeOffset-side,right=eyeOffset+side;
+                eyeOffset=Vector3.ProjectOnPlane(left,aperture.forward).sqrMagnitude<Vector3.ProjectOnPlane(right,aperture.forward).sqrMagnitude?left:right;
+            }
             float relief=-Vector3.Dot(eyeOffset,aperture.forward);
             if(halfWidth<.001f||halfHeight<.001f||relief<=eye.nearClipPlane||
                 Mathf.Abs(Vector3.Dot(eyeOffset,aperture.right))>Mathf.Max(.025f,halfWidth)||

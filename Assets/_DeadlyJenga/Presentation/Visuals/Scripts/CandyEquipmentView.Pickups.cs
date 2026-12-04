@@ -127,8 +127,10 @@ namespace DeadlyJenga.Presentation
         {
             var point = pickup.position;
             var depth = eye.WorldToViewportPoint(point);
-            if (depth.z < eye.nearClipPlane + .12f || depth.x < -.08f || depth.x > 1.08f ||
-                depth.y < -.1f || depth.y > 1.06f) return false;
+            // Q11: in a headset pickups are usually near the hands, below or beside the centre view.
+            // The desktop viewport limits rejected them, so VR only needs the pickup in front.
+            if (vr ? depth.z < .05f : (depth.z < eye.nearClipPlane + .12f || depth.x < -.08f || depth.x > 1.08f ||
+                depth.y < -.1f || depth.y > 1.06f)) return false;
 
             var oldKind = current == null ? EquipmentKind.None : current.activePower != EquipmentKind.None ? current.activePower :
                 current.builtIn ? EquipmentKind.None : current.kind;
@@ -152,9 +154,9 @@ namespace DeadlyJenga.Presentation
             }
             var viewport = eye.WorldToViewportPoint(position);
             float halfWidth = TagWidth * scale / (2 * viewHeight * eye.aspect);
-            float shift = Mathf.Clamp(viewport.x, halfWidth + .015f, .985f - halfWidth) - viewport.x;
-            if (viewport.y + TagHeight * scale / (2 * viewHeight) > 1.02f ||
-                Mathf.Abs(shift) > halfWidth * .77f) return false;
+            float shift = vr ? 0 : Mathf.Clamp(viewport.x, halfWidth + .015f, .985f - halfWidth) - viewport.x;
+            if (!vr && (viewport.y + TagHeight * scale / (2 * viewHeight) > 1.02f ||
+                Mathf.Abs(shift) > halfWidth * .77f)) return false;
 
             if (!pickupTag && !BuildPickupTag()) return false;
             position += eye.transform.right * (shift * viewHeight * eye.aspect);
