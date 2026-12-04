@@ -129,9 +129,12 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         static bool probed;
+        static IBotObjectives previousObjectives;
+        static readonly List<(Vector3 start, Vector3 end, bool wide)> links = new List<(Vector3, Vector3, bool)>();
         static void Begin(CastlePlaySession session, MatchModeRuntime runtime)
         {
             probed = false;
+            links.Clear();
             var rules = runtime.Rules;
             Log($"MATCH map={MatchChoices.MapId} mode={rules.mode} phase={runtime.Frame.phase} island={rules.island} canClimb={rules.canClimb}");
             Check(rules.mode == GameModeKind.Survival, "running an actual Survival match");
@@ -180,6 +183,7 @@ namespace DeadlyJenga.DevTools.Editor
                     if (now) nowLinked++;
                     if (isWide) { wide++; if (now) wideNow++; }
                     else if (now) oldLinked++;
+                    if (now && start.y > Services.World.WaterHeight(start) + .5f) links.Add((start, end, isWide));
                     if (isWide && now && examples.Count < 6) examples.Add($"  {body.name} rise={rise:F2} from={start:F2} lands {landing:F2}, then walks to {end:F2}");
                 }
             }
@@ -188,16 +192,37 @@ namespace DeadlyJenga.DevTools.Editor
             foreach (var line in examples) Log(line);
             Check(tried > 0, "climb probe found rock faces to test");
             Check(wideNow > 0, "some wide-top climbs refused by the old rule now link");
+
+            // Spawned bots start on top of the structures and have nothing to climb. Stand each at the foot of a
+            // linked face (half wide tops, half narrow) and send it to the top; the bot's own planner picks the route.
+            // As in NpcRouteChecks, mode objectives step aside so the journey target is the bot's only goal.
+            previousObjectives = BotObjectives.Current;
+            BotObjectives.Current = null;
+            var wides = links.Where(l => l.wide).ToList();
+            var narrows = links.Where(l => !l.wide).ToList();
+            int i = 0;
+            foreach (var bot in stats.Keys.Where(b => b).ToArray())
+            {
+                var pool = (i % 2 == 0 && wides.Count > 0) || narrows.Count == 0 ? wides : narrows;
+                if (pool.Count == 0) break;
+                var link = pool[(i * 37) % pool.Count];
+                bot.Motor.Teleport(link.start + Vector3.up * .035f, Quaternion.LookRotation(Vector3.ProjectOnPlane(link.end - link.start, Vector3.up)));
+                bot.SetJourneyDestination(link.end, WatchSeconds);
+                var s = stats[bot]; s.startY = s.maxY = link.start.y;
+                Log($"  {bot.name} sent from {link.start:F2} to {link.end:F2} ({(link.wide ? "wide top" : "narrow top")})");
+                i++;
+            }
         }
 
         static void Finish()
         {
             EditorApplication.update -= Tick;
+            if (BotObjectives.Current == null) BotObjectives.Current = previousObjectives;
             int climbers = 0, climbs = 0, vaults = 0;
             foreach (var pair in stats)
             {
                 var s = pair.Value;
-                if (s.climbSeconds > .5f) climbers++;
+                if (s.climbSeconds > .5f && s.maxY > s.startY + 1) climbers++;
                 climbs += s.climbs; vaults += s.vaults;
                 Log(FormattableString.Invariant($"BOT {(pair.Key ? pair.Key.name : "gone")} climbs={s.climbs} climbSeconds={s.climbSeconds:F1} vaults={s.vaults} jumps={s.jumps} startY={s.startY:F1} maxY={s.maxY:F1} last={(pair.Key ? pair.Key.LastRouteChange : "")}"));
             }
