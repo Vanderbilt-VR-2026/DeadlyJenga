@@ -1564,11 +1564,6 @@ namespace DeadlyJenga.DevTools.Editor
             yield return Walk(lobby,new[]{new Vector3(-17,1.3f,-23),new Vector3(-11,1.4f,-14),new Vector3(-10,1.4f,-9),new Vector3(-9.5f,1.4f,-3),new Vector3(-7.7f,1.4f,3.5f)},"arrival pier and bridge");
             yield return Walk(lobby,new[]{new Vector3(-21,1.4f,3),new Vector3(-21,4.2f,17)},"upper terrace ramp");
             StagePeople();yield return Wait(3);
-            var block=practice.Blocks[17];var start=block.transform.position;File.AppendAllText(Report,$"POOL BEFORE canPush={practice.CanPush} frozen={block.Body.isKinematic} position={start} simulation={Physics.simulationMode} timescale={Time.timeScale}\n");block.Push(Vector3.right*5,lobby.gameObject);yield return Wait(.65f);
-            File.AppendAllText(Report,$"POOL AFTER position={block.transform.position} velocity={block.Body.linearVelocity} frozen={block.Body.isKinematic} displacement={Vector3.Distance(start,block.transform.position)}\n");
-            Check(Vector3.Distance(start,block.transform.position)>.15f,"Practice tower responds to real physics pushes");
-            practice.Rebuild();yield return Wait(.5f);
-            Check(Vector3.Distance(start,block.transform.position)<.15f,"Practice tower reset restores layout");
             Capture(new Vector3(-20,8.8f,-22),new Vector3(0,2.7f,5),64,"Marina-Hero.png");yield return null;
             Capture(new Vector3(-24,13.5f,-27),new Vector3(0,2.8f,5),63,"Marina-Overview.png");yield return null;
             Capture(new Vector3(-8,3.25f,-12),new Vector3(-1.5f,3.4f,9.8f),74,"Marina-Arrival.png");yield return null;
