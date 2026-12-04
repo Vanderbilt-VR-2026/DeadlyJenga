@@ -85,6 +85,7 @@ namespace DeadlyJenga.CastleBots
         List<Vector3> fireWalkTrail;
         float nextDisasterPlan, clearDisasterSince = -1;
         Vector3 climbStart, failedClimbStart, failedClimbEnd;
+        Vector3? climbLanding;
         float trackedClimbSince = -1, failedClimbUntil, nextClimbLandingCheck;
         Transform failedClimbSurface;
         public string Activity {get;private set;}="Exploring";
@@ -1066,13 +1067,14 @@ namespace DeadlyJenga.CastleBots
                 if(!objectiveReached){ObjectivesReached++;objectiveReached=true;}
                 command.look=Population.Session.world.Center-transform.position;return command;
             }
-            motor.ClimbLandingGoal=hasGoal&&goal.route==CastleBotRoute.Climb?goal.Point:null;
+            motor.ClimbLandingGoal=hasGoal&&goal.route==CastleBotRoute.Climb?climbLanding??goal.Point:null;
             if(hasGoal&&goal.route==CastleBotRoute.Climb)
             {
                 if (trackedClimbSince != goalSince)
                 {
                     trackedClimbSince = goalSince;
                     climbStart = transform.position;
+                    climbLanding = null;
                     nextClimbLandingCheck = 0;
                 }
                 var end=goal.Point;
@@ -1093,6 +1095,8 @@ namespace DeadlyJenga.CastleBots
                     }
                 }
                 if(motor.Grounded&&Mathf.Abs(end.y-transform.position.y)<.3f&&Vector3.Distance(end,transform.position)<.5f){Arrived();return command;}
+                // Came over the edge of a wide top: the climb is done; plan the walk across from here.
+                if(motor.Grounded&&!motor.Climbing&&Mathf.Abs(end.y-transform.position.y)<.3f&&transform.position.y>climbStart.y+.5f){Arrived();return command;}
                 var flat=Vector3.ProjectOnPlane(end-transform.position,Vector3.up);
                 if(motor.Climbing)
                 {
@@ -1102,8 +1106,9 @@ namespace DeadlyJenga.CastleBots
                     command.move=-normal+right*Mathf.Clamp(Vector3.Dot(flat,right)*2,-.75f,.75f);
                     Intent="Climbing toward a landing";
                 }
-                else if(CastleBotNavigation.ClimbLink(motor,transform.position,end,out var face))
+                else if(CastleBotNavigation.ClimbLink(motor,transform.position,end,out var face,out var landing))
                 {
+                    climbLanding=landing;motor.ClimbLandingGoal=landing;
                     var normal=face.normal;command.look=-normal;command.climbHeld=true;
                     var stage=face.point+normal*(motor.Capsule.radius+.025f);stage.y=transform.position.y;
                     if(!motor.Climbing&&motor.Grounded&&Vector3.Distance(stage,transform.position)>.12f)
