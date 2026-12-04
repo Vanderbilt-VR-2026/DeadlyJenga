@@ -349,32 +349,50 @@ namespace DeadlyJenga.DevTools.Editor
             File.AppendAllText(Report, $"Benchy gunwale edge probes={probes} misses={misses}\n");
             Check(probes >= 16 && misses == 0, "Benchy collision covers the art out to its gunwale edge (no overhang to slip off)");
 
-            // Walk outward from the dock toward the boat: last dock surface, then the first boat surface.
+            // Walk from the dock out toward the berth at stations along the hull: last dock surface, then the first boat surface.
+            // The dock top sits at .716 in lobby space; the berth and hull bounds come from the live boat.
+            var bounds = new Bounds(hull.position, Vector3.zero);
+            foreach (var c in body.GetComponentsInChildren<Collider>()) if (!c.isTrigger) bounds.Encapsulate(c.bounds);
+            var lo = lobby.transform.InverseTransformPoint(bounds.min);
+            var hi = lobby.transform.InverseTransformPoint(bounds.max);
+            float minX = Mathf.Min(lo.x, hi.x) + .3f, maxX = Mathf.Max(lo.x, hi.x) - .3f;
+            float far = Mathf.Max(lo.z, hi.z) + 4, near = MarinaDockActivities.Berth.z;
             float gap = float.MaxValue, step = 0;
-            for (float x = -23.6f; x <= -21.9f; x += .4f)
+            int stations = 0, found = 0;
+            var seen = new List<string>();
+            for (float x = minX; x <= maxX; x += .5f)
             {
+                stations++;
                 float dockEdge = float.NaN, dockTop = 0;
-                for (float z = -25.5f; z > -28.5f; z -= .025f)
+                for (float z = far; z > near; z -= .025f)
                 {
-                    var top = lobby.transform.TransformPoint(new Vector3(x, 4, z));
-                    var hits = Physics.RaycastAll(top, Vector3.down, 4, ~(1 << Layers.Survivor), QueryTriggerInteraction.Ignore);
+                    var top = lobby.transform.TransformPoint(new Vector3(x, 6, z));
+                    var hits = Physics.RaycastAll(top, Vector3.down, 8, ~(1 << Layers.Survivor), QueryTriggerInteraction.Ignore);
                     if (hits.Length == 0) continue;
                     var first = hits.OrderBy(h => h.distance).First();
                     if (first.rigidbody == body)
                     {
                         if (!float.IsNaN(dockEdge))
                         {
-                            gap = Mathf.Min(gap, dockEdge - z);
-                            step = Mathf.Max(step, first.point.y - dockTop);
+                            found++;
+                            float g = dockEdge - z, up = first.point.y - dockTop;
+                            seen.Add($"x={x:F1}:{g:F2}/{up:F2}");
+                            // Keep the best boarding spot: a short step wins, then the narrowest gap.
+                            bool ok = g < .45f && up < .5f, bestOk = gap < .45f && step < .5f;
+                            if ((ok && !bestOk) || (ok == bestOk && g < gap)) { gap = g; step = up; }
                         }
                         break;
                     }
                     float local = lobby.transform.InverseTransformPoint(first.point).y;
-                    if (local > 1 && local < 1.4f) { dockEdge = z; dockTop = first.point.y; }
+                    if (Mathf.Abs(local - .716f) < .2f) { dockEdge = z; dockTop = first.point.y; }
                 }
             }
-            File.AppendAllText(Report, $"Benchy boarding gap={gap:F2} m step up={step:F2} m\n");
-            Check(gap < .45f && step < .5f, $"Boarding from the dock is a short step ({gap:F2} m across, {step:F2} m up)");
+            File.AppendAllText(Report, $"Benchy boarding stations={stations} found={found} x=[{minX:F1},{maxX:F1}] z=[{far:F1},{near:F1}] best gap={(found > 0 ? gap.ToString("F2") : "none")} m step up={step:F2} m (x:gap/up) [{string.Join(", ", seen)}]\n");
+            bool boardable = found > 0 && gap < .45f && step < .5f;
+            if (!boardable) failed = true;
+            File.AppendAllText(Report, (boardable ? "PASS " : "FAIL ") + (found > 0
+                ? $"Boarding from the dock is a short step ({gap:F2} m across, {step:F2} m up)\n"
+                : "Boarding from the dock is a short step (probe found no dock edge next to the Benchy)\n"));
         }
 
         static void CaptureBenchy(IslandLobby lobby, Transform hull, MarinaDockActivities dock)
