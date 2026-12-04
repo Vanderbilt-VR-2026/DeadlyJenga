@@ -518,8 +518,8 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(animals.Select(a=>a.Species).Distinct().Count()==12,"Twelve original beach species are active");
                 Check(lobby.transform.Find("Marina panda clearing/Dumpling"),"Dumpling at the beach");
                 var boat=lobby.transform.Find("Moored Benchy")?.GetComponent<Rigidbody>();
-                Check(boat && !boat.isKinematic && boat.GetComponent<Collider>() && boat.GetComponentInChildren<MeshRenderer>() &&
-                    !lobby.transform.Find("Marina jet ski 1") && !lobby.transform.Find("Marina jet ski 2"),"Benchy hull and dynamic berth replace both jet skis");
+                Check(boat && boat.isKinematic && boat.GetComponent<DeadlyJenga.CastlePrototype.MarinaBoat>() && boat.GetComponentsInChildren<Collider>().Length>=10 && boat.GetComponentInChildren<MeshRenderer>() &&
+                    !lobby.transform.Find("Marina jet ski 1") && !lobby.transform.Find("Marina jet ski 2"),"Benchy hull, fitted collision and buoyant berth replace both jet skis");
                 if(boat)
                 {
                     float low=boat.position.y,high=low;
