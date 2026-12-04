@@ -37,10 +37,13 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunWalledCastle() => Start("walled", "mode-walled-castle");
 
-        public static void RunProfiles() => Start("profiles", "mode-twin-caldera:profile", "mode-gingerbread-kingdom:profile");
+        public static void RunProfiles() => Start("profiles", "mode-gingerbread-kingdom:profile", "mode-walled-castle:profile");
 
         public static void RunWalledVariants() => Start("walled-variants", "mode-walled-castle:poke", "mode-walled-castle:group+poke",
-            "mode-walled-castle:thresh+poke", "mode-walled-castle:sleep+poke", "mode-walled-castle:spec+poke");
+            "mode-walled-castle:thresh+poke");
+
+        public static void RunWalledVariants2() => Start("walled-variants-2", "mode-walled-castle:sleep+poke",
+            "mode-walled-castle:spec+poke", "mode-twin-caldera:profile");
 
         public static void RunAfterFix() => Start("after-fix", "castle", "mode-walled-castle:poke", "mode-gingerbread-kingdom", "mode-twin-caldera");
 
@@ -189,7 +192,7 @@ namespace DeadlyJenga.DevTools.Editor
             room.Launch();
 
             CastlePlaySession session = null;
-            deadline = Time.realtimeSinceStartup + 90;
+            deadline = Time.realtimeSinceStartup + 240;
             while (Time.realtimeSinceStartup < deadline)
             {
                 session = Services.Session as CastlePlaySession;
@@ -198,7 +201,16 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return null;
             }
             if (!Check(session && session.Survivor() && Services.World?.Blocks?.Count > 0 && MatchSetup.MapId == mapId,
-                    "match playing with the selected map")) yield break;
+                    $"match playing with the selected map (session={(bool)session} survivor={(session ? (bool)session.Survivor() : false)} " +
+                    $"blocks={Services.World?.Blocks?.Count ?? -1} phase={(session && session.Modes ? session.Modes.Frame?.phase.ToString() : "none")} " +
+                    $"mapId={MatchSetup.MapId})"))
+            {
+                if (session && session.Modes) session.Modes.ReturnToLobby();
+                deadline = Time.realtimeSinceStartup + 60;
+                while (!(IslandLobby.Current && Services.Session is IslandLobby) && Time.realtimeSinceStartup < deadline)
+                    yield return null;
+                yield break;
+            }
             session.SetMenu(false);
             if (session.Social != null) session.Social.VoiceEnabled = false;
             var player = session.Survivor();
@@ -216,6 +228,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return Measure(label, "warmup", WarmupSeconds, null);
             yield return Measure(label, "idle", IdleSeconds, null);
             if (profile) yield return DenseWavePerformance.ProfileTop(30, line => Note("idle " + line));
+            if (profile) NoteGenerators();
 
             if (poke)
             {
@@ -250,6 +263,20 @@ namespace DeadlyJenga.DevTools.Editor
             while (!(IslandLobby.Current && Services.Session is IslandLobby) && Time.realtimeSinceStartup < deadline)
                 yield return null;
             Check(IslandLobby.Current && Services.Session is IslandLobby, "returned to lobby");
+        }
+
+        // Which block worlds are alive, and how many of their bodies the water code treats as wet.
+        static void NoteGenerators()
+        {
+            var wetField = typeof(CastleGenerator).GetField("dryDamping",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            foreach (var map in Object.FindObjectsByType<CastleGenerator>(FindObjectsSortMode.None))
+            {
+                int wet = wetField?.GetValue(map) is System.Collections.ICollection items ? items.Count : -1;
+                int awake = map.Bodies.Count(body => body && !body.isKinematic && !body.IsSleeping());
+                Note($"generator {map.name} active={map.isActiveAndEnabled} preset={map.settings.layoutPreset} " +
+                    $"bodies={map.Bodies.Count} awake={awake} wet={wet} world={(ReferenceEquals(Services.World, map))}");
+            }
         }
 
         static IEnumerator ApplyVariant(IWorldQuery world, string[] tokens)
