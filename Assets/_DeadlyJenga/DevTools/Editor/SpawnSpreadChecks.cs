@@ -27,21 +27,42 @@ namespace DeadlyJenga.DevTools.Editor
         static int failures;
         static string context;
 
-        // map:mode:expectation. "structure" fails off-block feet and tight spawns; "info" only records.
+        // map:mode:expectation[:sand]. "structure" fails off-block spawns and tight spawns; "sand" also checks lethal sand.
         static readonly string[] Scenarios =
         {
             "mode-twin-caldera:survival:structure",
-            "tidal-circuit:demo:structure",
+            "tidal-circuit:demo:structure:sand",
             "tidal-circuit:hill:structure",
-            "mode-walled-castle:survival:info",
+            "mode-walled-castle:survival:structure",
         };
+
+        // Evan, Dec 4: Tidal Circuit sand sinks you to death in every mode (Murder Mystery is shelved),
+        // and the ocean kills as usual. The priority modes are VIP and team slayer (Last Team Standing).
+        static readonly string[] TidalSandScenarios =
+        {
+            "tidal-circuit:vip:spread:sand",
+            "tidal-circuit:teamtickets:spread:sand",
+        };
+        static readonly string[] TidalDemoSurvivalScenarios =
+        {
+            "tidal-circuit:demo:spread:sand",
+            "tidal-circuit:survival:spread:sand",
+        };
+        enum Scope { General, TidalPriority, TidalDemoSurvival, TidalFourModes }
+        const string SandName = "Sand lobes and submerged channels";
 
         static SpawnSpreadChecks() => EditorApplication.playModeStateChanged += OnState;
 
-        public static void Run()
+        public static void Run() => Begin(Scope.General);
+        public static void RunTidalSand() => Begin(Scope.TidalPriority);
+        public static void RunTidalSandDemoSurvival() => Begin(Scope.TidalDemoSurvival);
+        public static void RunTidalSandFourModes() => Begin(Scope.TidalFourModes);
+
+        static void Begin(Scope scope)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode || !ValidationRunGate.TryAcquire(Key))
                 throw new InvalidOperationException("The Play Mode validation editor is busy.");
+            SessionState.SetInt(Key + "Scope", (int)scope);
             File.WriteAllText(Report, $"Desktop Play Mode. Normal lobby launch, population {Population}, spawn footing and spread.\n");
             SessionState.SetInt(Key + "Exit", 1);
             SessionState.SetBool(Key, true);
@@ -92,12 +113,19 @@ namespace DeadlyJenga.DevTools.Editor
         static IEnumerator RunAll()
         {
             Application.runInBackground = true;
-            foreach (var scenario in Scenarios)
+            IEnumerable<string> scenarios = (Scope)SessionState.GetInt(Key + "Scope", (int)Scope.General) switch
+            {
+                Scope.TidalPriority => TidalSandScenarios,
+                Scope.TidalDemoSurvival => TidalDemoSurvivalScenarios,
+                Scope.TidalFourModes => TidalSandScenarios.Concat(TidalDemoSurvivalScenarios),
+                _ => Scenarios,
+            };
+            foreach (var scenario in scenarios)
             {
                 context = scenario;
                 var parts = scenario.Split(':');
                 var steps = new Stack<IEnumerator>();
-                steps.Push(Match(parts[0], parts[1], parts[2] == "structure"));
+                steps.Push(Match(parts[0], parts[1], parts[2] == "structure", parts.Length > 3 && parts[3] == "sand"));
                 while (steps.Count > 0)
                 {
                     object step;
@@ -123,7 +151,7 @@ namespace DeadlyJenga.DevTools.Editor
             EditorApplication.ExitPlaymode();
         }
 
-        static IEnumerator Match(string mapId, string modeId, bool structure)
+        static IEnumerator Match(string mapId, string modeId, bool structure, bool lethalSand)
         {
             float deadline = Time.realtimeSinceStartup + 40;
             IslandLobby lobby = null;
@@ -232,7 +260,27 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(offBlock == 0, $"every spawn-time point stands on a Block collider ({offBlock} off it)");
                 Check(closest >= MinimumSpread, "spawns are spread: " + summary);
             }
-            else Note("information only (Walled Castle courtyard vs structure is Evan's decision): " + summary);
+            else Note("information only: " + summary);
+            if (lethalSand)
+            {
+                int onSand = spawns.Count(s => s.Value.surface.StartsWith(SandName, StringComparison.Ordinal));
+                Check(onSand == 0, $"no spawn-time point is on the sand ({onSand} are)");
+                if (modeId == "demo" || modeId == "survival")
+                {
+                    string footing = Footing(player.transform.position, out bool block);
+                    Check(player.Grounded && block, $"local initial arrival is grounded on the structure: {footing}");
+                }
+                if (modeId == "survival")
+                {
+                    // Survival sends the eliminated player to spectator. Use the live local player on sand first.
+                    yield return CheckSinkingSand(modes, session, Services.World, expectSpectator: true);
+                }
+                else
+                {
+                    yield return CheckOcean(modes, session, Services.World, requireLocalRespawn: modeId == "demo");
+                    yield return CheckSinkingSand(modes, session, Services.World);
+                }
+            }
             MatchModeRuntime.SpawnChosen -= Record;
             modes.ReturnToLobby();
             deadline = Time.realtimeSinceStartup + 45;
@@ -251,6 +299,166 @@ namespace DeadlyJenga.DevTools.Editor
             spawns[id] = (point, surface, block, count);
         }
 
+        // Someone alive to test with: the local survivor, or a bot when the survivor is waiting to respawn.
+        static GameObject Subject(MatchModeRuntime modes, CastlePlaySession session, out string id, bool localOnly)
+        {
+            id = null;
+            foreach (var frame in modes.Frame.players)
+            {
+                if (frame == null || !frame.alive || frame.dying || frame.role == "hand" || frame.role == "spectator") continue;
+                var actor = modes.FindActor(frame.id);
+                if (actor == null || !actor.Alive || !actor.Grounded || !actor.gameObject.TryGetComponent<ITeleportable>(out _)) continue;
+                bool local = session.Survivor() && actor.gameObject == session.Survivor().gameObject;
+                if (localOnly && !local) continue;
+                if (id == null || local) { id = frame.id; if (local) break; }
+            }
+            return id == null ? null : modes.FindActor(id).gameObject;
+        }
+
+        static IEnumerator WaitForSubject(MatchModeRuntime modes, CastlePlaySession session, Action<GameObject, string> found,
+            bool localOnly = false)
+        {
+            float deadline = Time.realtimeSinceStartup + 20;
+            GameObject subject = null; string id = null;
+            while ((subject = Subject(modes, session, out id, localOnly)) == null && Time.realtimeSinceStartup < deadline) yield return null;
+            found(subject, id);
+        }
+
+        // Teleports the subject and reports how it was eliminated: seconds taken and whether it sank first.
+        static IEnumerator PlaceAndWatch(MatchModeRuntime modes, GameObject subject, string id, Vector3 point, float limit,
+            Action<bool, float, bool> done, bool verifySand = false)
+        {
+            bool eliminated = false, sank = false, stoodOnSand = false;
+            void OnEliminated(GameObject target, GameObject source) => eliminated |= target == subject;
+            GameEvents.Eliminated += OnEliminated;
+            float started = Time.realtimeSinceStartup;
+            float gameStarted = Time.time;
+            float wallLimit = verifySand ? 35 : limit;
+            try
+            {
+                subject.GetComponent<ITeleportable>().Teleport(point, Quaternion.identity);
+                while (!eliminated && Time.time < gameStarted + limit && Time.realtimeSinceStartup < started + wallLimit)
+                {
+                    var frame = modes.Frame.players.FirstOrDefault(p => p != null && p.id == id);
+                    if (frame != null && frame.sinking) sank = true;
+                    if (frame != null && !frame.alive) eliminated = true;
+                    if (verifySand && !stoodOnSand && modes.FindActor(id) is { Grounded: true } actor &&
+                        !actor.StandingBody && Vector3.ProjectOnPlane(actor.transform.position - point, Vector3.up).sqrMagnitude <= .25f)
+                    {
+                        stoodOnSand = Footing(actor.transform.position, out _).StartsWith(SandName, StringComparison.Ordinal);
+                        if (stoodOnSand) Note($"{id} grounded on dry sand at {actor.transform.position:F2}; actor rule {modes.RulesFor(subject).island}");
+                    }
+                    yield return null;
+                }
+            }
+            finally { GameEvents.Eliminated -= OnEliminated; }
+            if (verifySand)
+            {
+                Check(stoodOnSand, $"{id} actually stood on the target sand after placement");
+                var actor = modes.FindActor(id);
+                Note($"sand sample: game={Time.time - gameStarted:F2}s, phase={modes.Frame.phase}, final feet={subject.transform.position:F2}, " +
+                    $"grounded={actor?.Grounded}, standing body={actor?.StandingBody}, footing={Footing(subject.transform.position, out _)}");
+            }
+            done(eliminated, Time.realtimeSinceStartup - started, sank);
+        }
+
+        // Ocean contact kills, as on every island map.
+        static IEnumerator CheckOcean(MatchModeRuntime modes, CastlePlaySession session, IWorldQuery world,
+            bool requireLocalRespawn)
+        {
+            int mask = (1 << Layers.Block) | (1 << Layers.Surface) | 1;
+            var bounds = world.PlayableBounds;
+            Vector3 water = default; bool found = false;
+            for (float x = bounds.min.x - 10; x < bounds.max.x + 10 && !found; x += 2)
+            for (float z = bounds.min.z - 10; z < bounds.max.z + 10 && !found; z += 2)
+            {
+                var top = new Vector3(x, bounds.max.y + 20, z);
+                float level = world.WaterHeight(top);
+                bool deep = !Physics.Raycast(top, Vector3.down, out var hit, bounds.size.y + 80, mask, QueryTriggerInteraction.Ignore) ||
+                    hit.point.y < level - 3;
+                if (!deep) continue;
+                water = new Vector3(x, level - 1, z); found = true;
+            }
+            if (!Check(found, "found open ocean at least 3 m deep")) yield break;
+            GameObject subject = null; string id = null;
+            yield return WaitForSubject(modes, session, (s, i) => { subject = s; id = i; }, localOnly: requireLocalRespawn);
+            if (!Check(subject, "someone alive to drop into the ocean")) yield break;
+            int priorSpawns = spawns.TryGetValue(id, out var prior) ? prior.count : 0;
+            bool eliminated = false; float seconds = 0;
+            yield return PlaceAndWatch(modes, subject, id, water, 6, (e, s, _) => { eliminated = e; seconds = s; });
+            if (!Check(eliminated, $"{subject.name} in the ocean at {water:F1} is eliminated ({seconds:F2}s wall)")) yield break;
+
+            // Respawn outcomes keep frame.alive set while the authoritative death transition is still running.
+            float deadline = Time.realtimeSinceStartup + 25;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                var frame = modes.Frame.players.FirstOrDefault(p => p != null && p.id == id);
+                if (frame is { alive: false, role: "spectator" })
+                {
+                    if (requireLocalRespawn) Check(false, "Demo local participant must respawn after ocean death");
+                    else Note($"{id} became a spectator under the selected mode's elimination rules");
+                    yield break;
+                }
+                if (frame is { alive: true, dying: false } && modes.FindActor(id) is { Alive: true, Grounded: true } actor &&
+                    spawns.TryGetValue(id, out var spawn) && spawn.count > priorSpawns)
+                {
+                    string footing = Footing(actor.transform.position, out bool block);
+                    Check(spawn.block && block, $"{id} respawned and grounded on the structure after ocean death: {footing}");
+                    yield break;
+                }
+                yield return null;
+            }
+            Check(false, $"{id} completed the mode respawn after ocean death");
+        }
+
+        // Tidal Circuit's sand sinks a survivor and then eliminates them (not walkable, not instant).
+        static IEnumerator CheckSinkingSand(MatchModeRuntime modes, CastlePlaySession session, IWorldQuery world,
+            bool expectSpectator = false)
+        {
+            Check(modes.Rules.island == IslandRule.Sink, $"{modes.Rules.mode} island rule is {modes.Rules.island} (want Sink)");
+            int mask = (1 << Layers.Block) | (1 << Layers.Surface) | 1;
+            var bounds = world.PlayableBounds;
+            Vector3 sand = default;
+            bool found = false;
+            for (float x = bounds.min.x + 2; x < bounds.max.x - 2 && !found; x += 1.5f)
+            for (float z = bounds.min.z + 2; z < bounds.max.z - 2 && !found; z += 1.5f)
+            {
+                if (!Physics.Raycast(new Vector3(x, bounds.max.y + 20, z), Vector3.down, out var hit, bounds.size.y + 60, mask, QueryTriggerInteraction.Ignore))
+                    continue;
+                // Tidal's highest sand is 0.32 m above its water. Require dry sand beneath and around the capsule.
+                const float dryClearance = .15f;
+                if (hit.collider.name != SandName || hit.normal.y < .85f || hit.point.y < world.WaterHeight(hit.point) + dryClearance)
+                    continue;
+                if (Physics.CheckCapsule(hit.point + Vector3.up * .45f, hit.point + Vector3.up * 1.7f, .35f, mask, QueryTriggerInteraction.Ignore))
+                    continue;
+                bool DrySandAt(Vector3 offset) =>
+                    Physics.Raycast(hit.point + offset + Vector3.up, Vector3.down, out var edge, 2, mask, QueryTriggerInteraction.Ignore) &&
+                    edge.collider == hit.collider && edge.point.y >= world.WaterHeight(edge.point) + dryClearance;
+                if (!DrySandAt(Vector3.right * .5f) || !DrySandAt(Vector3.left * .5f) ||
+                    !DrySandAt(Vector3.forward * .5f) || !DrySandAt(Vector3.back * .5f))
+                    continue;
+                sand = hit.point; found = true;
+            }
+            if (!Check(found, "found dry sand away from the water")) yield break;
+            GameObject subject = null; string id = null;
+            yield return WaitForSubject(modes, session, (s, i) => { subject = s; id = i; }, localOnly: expectSpectator);
+            if (!Check(subject, expectSpectator ? "live local survivor ready for sand" : "someone alive to stand on the sand")) yield break;
+            int priorSpawns = spawns.TryGetValue(id, out var prior) ? prior.count : 0;
+            float grace = modes.Rules.sinkGraceSeconds;
+            bool eliminated = false, sank = false; float seconds = 0;
+            yield return PlaceAndWatch(modes, subject, id, sand + Vector3.up * .1f, grace + 8,
+                (e, s, k) => { eliminated = e; seconds = s; sank = k; }, verifySand: true);
+            Check(sank, $"{subject.name} on the sand at {sand:F2} starts sinking");
+            Check(eliminated, $"{subject.name} sinks to elimination ({seconds:F2}s wall, grace {grace:F1}s)");
+            if (expectSpectator && eliminated)
+            {
+                bool BecameSpectator() => modes.Frame.players.Any(p => p is { alive: false, role: "spectator" } && p.id == id);
+                float deadline = Time.realtimeSinceStartup + 10;
+                while (!BecameSpectator() && Time.realtimeSinceStartup < deadline) yield return null;
+                Check(BecameSpectator() && (!spawns.TryGetValue(id, out var after) || after.count == priorSpawns),
+                    "Survival sand elimination puts the local player in spectator without a respawn");
+            }
+        }
         static List<(string id, string name, bool bot, Vector3 point)> Present(MatchModeRuntime modes)
         {
             var list = new List<(string, string, bool, Vector3)>();

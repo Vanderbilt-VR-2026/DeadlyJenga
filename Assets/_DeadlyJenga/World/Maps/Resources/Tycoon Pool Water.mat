@@ -8,11 +8,10 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: Tycoon Pool Water
-  m_Shader: {fileID: 4800000, guid: 8335ad243e604a018990551009ecf5de, type: 3}
+  m_Shader: {fileID: 4800000, guid: e7c860efe23644e6af63eca4997c3d9f, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
-  m_ValidKeywords:
-  - _METALLICSPECGLOSSMAP
+  m_ValidKeywords: []
   m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 1
@@ -93,6 +92,8 @@ Material:
     - _ClearCoatSmoothness: 0
     - _Cull: 2
     - _Cutoff: 0.5
+    - _FlowSpeed: 0.45
+    - _FoamWidth: 0.32
     - _DetailAlbedoMapScale: 1
     - _DetailNormalMapScale: 1
     - _DstBlend: 0
@@ -104,10 +105,14 @@ Material:
     - _Metallic: 0
     - _OcclusionStrength: 1
     - _Parallax: 0.005
+    - _PatternScale: 0.28
     - _QueueOffset: 0
     - _ReceiveShadows: 1
+    - _RippleStrength: 0.32
     - _Smoothness: 0.82
     - _SmoothnessTextureChannel: 0
+    - _SlideSpeed: 2.6
+    - _Sparkle: 0.9
     - _SpecularHighlights: 1
     - _SrcBlend: 1
     - _SrcBlendAlpha: 1
@@ -119,6 +124,8 @@ Material:
     - _BaseColor: {r: 0.44, g: 0.84, b: 0.9, a: 1}
     - _Color: {r: 0.44, g: 0.84, b: 0.9, a: 1}
     - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
+    - _FoamColor: {r: 1, g: 0.98, b: 0.94, a: 1}
+    - _RimColor: {r: 0.86, g: 0.98, b: 1, a: 1}
     - _SpecColor: {r: 0.19999996, g: 0.19999996, b: 0.19999996, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

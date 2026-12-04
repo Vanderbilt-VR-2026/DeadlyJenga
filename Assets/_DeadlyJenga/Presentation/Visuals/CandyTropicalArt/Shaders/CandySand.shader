@@ -12,6 +12,7 @@ Shader "Candy Tropical/Sand"
         [NoScaleOffset] _CoastSandGrain("Golden sand grains",2D)="white"{}
         [NoScaleOffset] _CoastCaustics("Refracted sunlight",2D)="black"{}
         [HideInInspector] _CatwalksCoast("Catwalks beach",Float)=0
+        [HideInInspector] _ShoreLap("Shore lap height (m)",Float)=0
     }
     SubShader
     {
@@ -30,12 +31,13 @@ Shader "Candy Tropical/Sand"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "../../../Resources/CandyScenery/CandyCoastCaustics.hlsl"
+            #include "../../../Resources/CandyScenery/CandyShoreLap.hlsl"
             TEXTURE2D(_CoastSandGrain);SAMPLER(sampler_CoastSandGrain);
             TEXTURE2D(_ShoreDetail);SAMPLER(sampler_ShoreDetail);
             TEXTURE2D(_CoastShadow);SAMPLER(sampler_CoastShadow);
             CBUFFER_START(UnityPerMaterial)
             float4 _BaseColor;float _WaterHeight,_Grain,_ScenicStyle,_CatwalksCoast,_CoastShadowReady,_CoastDayWater,_CoastHasGrain;
-            float _ShoreDetailAmount;
+            float _ShoreDetailAmount,_ShoreLap;
             float4x4 _CoastShadowVP;
             CBUFFER_END
             struct Attributes{float4 positionOS:POSITION;float3 normalOS:NORMAL;UNITY_VERTEX_INPUT_INSTANCE_ID};
@@ -57,7 +59,9 @@ Shader "Candy Tropical/Sand"
                 float2 p=i.world.xz;
                 float distanceToEye=distance(i.world,_WorldSpaceCameraPos);
                 float patch=noise(p*.34);
-                float shoreHeight=i.world.y-_WaterHeight;
+                // The wet line follows the water as it laps up and back (zero unless a map sets _ShoreLap).
+                float lap=_ShoreLap*CandyShoreLap(p);
+                float shoreHeight=i.world.y-_WaterHeight-lap;
                 float wet=1-smoothstep(-.03,.36+patch*.28,shoreHeight);
 
                 // Moulded ridges shade against the sun and fall away on steep edges.
@@ -128,7 +132,7 @@ Shader "Candy Tropical/Sand"
                 if(_CatwalksCoast>.5)
                 {
                     float fade=(1-smoothstep(1.3,5.0,submerged))*(1-smoothstep(33,142,distanceToEye));
-                    float movingDepth=submerged+.045*sin(dot(p,float2(.83,.57))-_Time.y*1.38);
+                    float movingDepth=submerged+lap+.045*sin(dot(p,float2(.83,.57))-_Time.y*1.38);
                     float glimmer=CandyRefractedLight(p,submerged)*fade*smoothstep(.015,.21,movingDepth);
                     float dry=smoothstep(.0,.29,shoreHeight);
                     color*=lerp(float3(1.02,.91,.75),float3(1.46,1.19,.89),dry);

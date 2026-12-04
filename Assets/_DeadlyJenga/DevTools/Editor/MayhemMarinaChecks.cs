@@ -192,6 +192,7 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 SessionState.SetBool(KeepKey,false);SessionState.SetBool(Key,false);SessionState.SetBool(Key+"Arcade",false);SessionState.SetBool(Key+"Recovery",false);SessionState.SetBool(Key+"Drowning",false);SessionState.SetBool(Key+"PlayRotation",false);SessionState.SetBool(Key+"NinjaOverview",false);SessionState.SetBool(Key+"ShrinePandas",false);SessionState.SetBool(Key+"ShrineSwimming",false);Application.logMessageReceived-=Log;AssetDatabase.AllowAutoRefresh();EditorApplication.UnlockReloadAssemblies();
                 int exitCode = errors == 0 && !failed ? 0 : 2;
+                KeepReportCopy(exitCode);
                 if (SessionState.GetString("DJWarm.id", "") != "")
                 {
                     Directory.CreateDirectory("Logs/Warm");
@@ -199,6 +200,21 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 else EditorApplication.Exit(exitCode);
             }
+        }
+        // Every Marina check shares MayhemMarina.txt, so the next job in the same editor overwrote it.
+        // Keep a copy per run, named after the warm job id (or the time), so each result survives.
+        static void KeepReportCopy(int exitCode)
+        {
+            try
+            {
+                if(!File.Exists(Report))return;
+                string tag=SessionState.GetString("DJWarm.id","");
+                if(tag=="")tag=DateTime.Now.ToString("yyyyMMdd-HHmmss");
+                string copy=ProjectPath.Report("MayhemMarina-"+tag+".txt");
+                File.Copy(Report,copy,true);
+                File.AppendAllText(copy,"EXIT "+exitCode+"\n");
+            }
+            catch(Exception e){Debug.LogWarning("Could not keep a copy of the Marina report: "+e.Message);}
         }
         static void Log(string value,string stack,LogType type)
         {if(type==LogType.Error||type==LogType.Exception||type==LogType.Assert){errors++;File.AppendAllText(Report,"ERROR "+value+"\n"+stack+"\n");}}
@@ -783,6 +799,12 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 yield break;
             }
+            if (SessionState.GetBool(Key + "Podiums", false))
+            {
+                SessionState.SetBool(Key + "Podiums", false);
+                yield return CheckPodiums(lobby);
+                yield break;
+            }
             if (SessionState.GetBool(Key + "WildlifeDistribution", false))
             {
                 SessionState.SetBool(Key + "WildlifeDistribution", false);
@@ -795,10 +817,22 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return CheckLobbyHorizon(lobby);
                 yield break;
             }
+            if (SessionState.GetBool(Key + "LobbyLayoutQ49", false))
+            {
+                SessionState.SetBool(Key + "LobbyLayoutQ49", false);
+                yield return CheckLobbyLayout(lobby);
+                yield break;
+            }
             if (SessionState.GetBool(Key + "MarinaPhysics", false))
             {
                 SessionState.SetBool(Key + "MarinaPhysics", false);
                 yield return CheckMarinaPhysics(lobby);
+                yield break;
+            }
+            if (SessionState.GetBool(Key + "TerminalSize", false))
+            {
+                SessionState.SetBool(Key + "TerminalSize", false);
+                yield return CheckTerminalSize(lobby);
                 yield break;
             }
             if (SessionState.GetBool(Key + "DockActivities", false))
@@ -1041,7 +1075,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             var controls = lobby.GetComponent<IWildlifeControls>();
             var wild = lobby.GetComponentsInChildren<IWildlifeActor>().Cast<Component>().ToArray();
-            Check(controls?.Available == true && wild.Length == 12, "All twelve default wild animals spawn in the actual Marina");
+            Check(controls?.Available == true && wild.Length == controls.Species.Count - 1, "Every default wild animal except the left-out seal spawns in the actual Marina");
             Vector2 Flat(Vector3 p) => new Vector2(p.x, p.z);
             var player = lobby.Player.transform;
             var positions = wild.Select(animal => animal.transform.position).ToArray();
