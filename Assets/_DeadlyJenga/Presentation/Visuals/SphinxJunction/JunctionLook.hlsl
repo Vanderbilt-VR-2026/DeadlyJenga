@@ -21,20 +21,42 @@ float3 JunctionSkyRay(float3 originWS, float3 directionWS)
     return normalize(lerp(horizon,direction,smoothstep(.12,.58,direction.y)));
 }
 
-float3 JunctionPanorama(TEXTURE2D_PARAM(painting, paintingSampler), float3 direction, float mip)
+// Map-space view direction for the skybox. The painting lies at infinity, so it does not move with the player.
+float3 JunctionSkyDirection(float3 directionWS)
+{
+    return normalize(mul((float3x3)_JunctionWorldToMap, directionWS));
+}
+
+// The 4096 x 2048 painting is an equirectangular panorama: 360 degrees across and 180 degrees up.
+// Its far horizon sits at 44.6% of the height. The left and right edges are blended to meet.
+// The low painted sun stays in the southwest, aligned with the map lighting.
+float2 JunctionPanoramaUV(float3 direction)
 {
     float latitude = asin(clamp(direction.y, -.99999, .99999));
-    // The original painting places its dune line near 45% of the texture height.
-    // Keep the low painted sun in the southwest, aligned with the map lighting.
-    float u = frac(.585 + atan2(direction.x, direction.z) * .15915494);
-    float2 uv = float2(.06 + .94 * u, saturate(.425 + .54 * latitude));
-    float3 sky = SAMPLE_TEXTURE2D_LOD(painting, paintingSampler, uv, mip).rgb;
-    if (uv.x > .94)
-    {
-        float3 east = SAMPLE_TEXTURE2D_LOD(painting, paintingSampler, float2(uv.x-.94,uv.y), mip).rgb;
-        sky = lerp(sky, east, smoothstep(.94,1,uv.x));
-    }
-    return lerp(sky,float3(.048,.058,.165),smoothstep(.71,1.14,latitude));
+    float u = frac(.6325 + atan2(direction.x, direction.z) * .15915494);
+    return float2(u, saturate(.446 + latitude * .31830989));
+}
+
+float3 JunctionZenith(float3 sky, float3 direction)
+{
+    return lerp(sky, float3(.048,.058,.165), smoothstep(.93,1.0,direction.y) * .35);
+}
+
+float3 JunctionPanorama(TEXTURE2D_PARAM(painting, paintingSampler), float3 direction, float mip)
+{
+    float3 sky = SAMPLE_TEXTURE2D_LOD(painting, paintingSampler, JunctionPanoramaUV(direction), mip).rgb;
+    return JunctionZenith(sky, direction);
+}
+
+// Full-resolution skybox sample with proper mip selection. The u derivative is unwrapped
+// so the seam at u = 0/1 does not drop to the smallest mip (a visible line).
+float3 JunctionPanoramaFiltered(TEXTURE2D_PARAM(painting, paintingSampler), float3 direction)
+{
+    float2 uv = JunctionPanoramaUV(direction);
+    float2 dx = ddx(uv), dy = ddy(uv);
+    dx.x -= round(dx.x); dy.x -= round(dy.x);
+    float3 sky = SAMPLE_TEXTURE2D_GRAD(painting, paintingSampler, uv, dx, dy).rgb;
+    return JunctionZenith(sky, direction);
 }
 
 // Scene light (linear) to display colour (linear, ready for the sRGB target). The game runs without
