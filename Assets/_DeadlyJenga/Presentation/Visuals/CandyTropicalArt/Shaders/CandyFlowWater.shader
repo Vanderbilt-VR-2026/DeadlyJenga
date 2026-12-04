@@ -16,6 +16,7 @@ Shader "Candy Tropical/Flow Water"
         _FoamWidth("Bank Foam Width (m)", Float) = 0.32
         _Sparkle("Sparkle", Range(0,2)) = 0.9
         _Smoothness("Smoothness", Range(0,1)) = 0.82
+        _LoopCenter("Flat Flow Circles Around (world XZ)", Vector) = (0,0,0,0)
         [HideInInspector] _MetallicGlossMap("Surface Finish", 2D) = "white" {}
         [HideInInspector] _Cull("Cull", Float) = 2
     }
@@ -33,6 +34,7 @@ Shader "Candy Tropical/Flow Water"
         CBUFFER_START(UnityPerMaterial)
             float4 _BaseMap_ST;
             half4 _BaseColor, _RimColor, _FoamColor;
+            float4 _LoopCenter;
             float _PatternScale, _FlowSpeed, _SlideSpeed, _RippleStrength, _FoamWidth, _Sparkle, _Smoothness, _Cull;
         CBUFFER_END
         ENDHLSL
@@ -118,6 +120,12 @@ Shader "Candy Tropical/Flow Water"
                 else if (slopeSin > 0.15) flow = downhill / slopeSin;
                 else flow = normalize(cross(n, float3(0, 0, 1)) + float3(1e-4, 0, 0));
                 if (slopeSin > 0.05 && dot(flow, downhill) < 0) flow = -flow;
+                // Flat water (the lazy river) circles one way around the park, whichever way its panels were built.
+                else if (slopeSin <= 0.05)
+                {
+                    float2 r = pos.xz - _LoopCenter.xy;
+                    if (dot(flow.xz, float2(-r.y, r.x)) < 0) flow = -flow;
+                }
                 float3 across = normalize(cross(n, flow));
 
                 float slope = saturate(slopeSin * 3);
