@@ -89,6 +89,8 @@ namespace DeadlyJenga.CastleBots
 
         static bool IsIslandFooting(Collider floor)
         {
+            // Map ground marked lethal (Tidal Circuit sand, Gingerbread floor) counts like the island, on any layer.
+            if (floor.GetComponentInParent<ILethalGround>() != null) return true;
             int layer = floor.gameObject.layer;
             if (layer != 0 && layer != Layers.Surface) return false;
             return Climbables.TryGet(floor, out var owner) ? !owner.Body : !floor.attachedRigidbody;
