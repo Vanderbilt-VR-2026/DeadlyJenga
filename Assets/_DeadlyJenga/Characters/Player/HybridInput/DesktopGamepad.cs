@@ -65,6 +65,7 @@ namespace DeadlyJenga.CandyPlayers
         public static bool HolsterPressed=>Current?.buttonNorth.wasPressedThisFrame==true;
         public static bool DropPressed=>Current?.leftShoulder.wasPressedThisFrame==true;
         public static bool ModePressed=>Current?.rightShoulder.wasPressedThisFrame==true;
+        public static bool ReloadPressed=>Current?.dpad.down.wasPressedThisFrame==true;
         public static bool BashPressed=>Current?.rightStickButton.wasPressedThisFrame==true;
         public static bool MenuPressed=>Current?.startButton.wasPressedThisFrame==true;
         public static bool MenuHeld=>Current?.startButton.isPressed==true;

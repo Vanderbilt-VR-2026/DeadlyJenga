@@ -39,6 +39,9 @@ namespace DeadlyJenga.Presentation
                 caption = Label(pill.rectTransform, "Ammo status", 14, TextAnchor.MiddleCenter);
                 Place(caption.rectTransform, 0, -14, 136, 20);
                 caption.text = "LOW AMMO";
+                caption.resizeTextForBestFit = true;
+                caption.resizeTextMinSize = 10;
+                caption.resizeTextMaxSize = 14;
                 reloadTrack = Plate(pill.rectTransform, "Reload track", new Color(.35f, .30f, .50f));
                 reloadFill = Plate(reloadTrack.rectTransform, "Reload progress", Amber);
                 Place(reloadTrack.rectTransform, 0, -12, 142, 6);
@@ -159,6 +162,12 @@ namespace DeadlyJenga.Presentation
                 reloadTrack.enabled = reloading;
                 reloadFill.enabled = reloading;
                 caption.enabled = low;
+                if (low)
+                {
+                    bool manual = ManualReload(equipment, spec);
+                    caption.text = manual ? ReloadButton(equipment, spec, vr, vr ? null : MenuGamepad.Current) + " RELOAD" : "LOW AMMO";
+                    Place(caption.rectTransform, 0, -14, width - 12, 20);
+                }
                 mode.enabled = showMode;
                 modeBadge.enabled = showMode && flashMode;
                 if (showMode)
@@ -198,12 +207,24 @@ namespace DeadlyJenga.Presentation
                 else
                     action = triggerButton + " fire";
                 string controls = action + " · " + DrawButton(equipment, vr, pad) + " holster";
+                if (ManualReload(equipment, spec))
+                    controls += " · " + ReloadButton(equipment, spec, vr, pad) + " reload";
                 if (spec.modeSwitch)
                     controls += vr
                         ? "\nMode · Off-hand trigger (two) / Grip + A/X (solo)"
                         : " · " + (pad?.rightShoulder.shortDisplayName ?? pad?.rightShoulder.displayName ?? "R") + " mode";
                 return controls;
             }
+
+            // Q24: weapons the player may reload early. The rocket launcher and chain gun reload by themselves.
+            static bool ManualReload(EquipmentState equipment, EquipmentSpecification spec) =>
+                equipment.kind != EquipmentKind.ChainGun && equipment.kind != EquipmentKind.Blaster &&
+                equipment.kind != EquipmentKind.RocketLauncher && !equipment.builtIn &&
+                spec.magazine > 0 && (!spec.melee || equipment.shotgun);
+
+            // Matches CandyEquipment: off-hand A/X in VR, D-pad down on a gamepad, R (or U where R is mode) on keyboard.
+            static string ReloadButton(EquipmentState equipment, EquipmentSpecification spec, bool vr, Gamepad pad) =>
+                vr ? (equipment.leftHanded ? "A" : "X") : pad != null ? "D-PAD DOWN" : spec.modeSwitch ? "U" : "R";
 
             static string Mode(EquipmentKind kind, bool alternate) => kind switch
             {
