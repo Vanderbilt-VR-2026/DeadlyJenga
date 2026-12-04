@@ -295,7 +295,31 @@ namespace DeadlyJenga.CastlePrototype
             tabletRefreshAt = 0;
         }
 
-        static readonly float[] SmoothTurnPresets = { 15f, 30f, 45f, 60f, 90f, 120f, 180f, 240f, 270f, 360f };
+        // Vertical look on the stick while seated with two controllers (read by the survivor).
+        bool VerticalLook => PlayerPrefs.GetInt("SurvivorVR.SeatedDualPitch", 0) != 0;
+        void SetTabletVerticalLook(bool enabled)
+        {
+            PlayerPrefs.SetInt("SurvivorVR.SeatedDualPitch", enabled ? 1 : 0);
+            PlayerPrefs.Save();
+            tabletRefreshAt = 0;
+        }
+
+        // VR climb & vault: AR Climb (grip walls, default) or Simple Jump (hold Jump to climb, jump to vault).
+        // The survivor owns the rule; the menu only passes on the choice.
+        bool ArClimb => PlayerPrefs.GetInt("SurvivorVR.Climb.UseArClimb", 1) != 0;
+        void SetTabletArClimb(bool arClimb)
+        {
+            if (session.Player != null)
+                session.Player.gameObject.SendMessage("SetUseArClimb", arClimb, SendMessageOptions.DontRequireReceiver);
+            else
+            {
+                PlayerPrefs.SetInt("SurvivorVR.Climb.UseArClimb", arClimb ? 1 : 0);
+                PlayerPrefs.Save();
+            }
+            tabletRefreshAt = 0;
+        }
+
+        static readonly float[] SmoothTurnPresets ={ 15f, 30f, 45f, 60f, 90f, 120f, 180f, 240f, 270f, 360f };
         static readonly float[] SnapAnglePresets = { 15f, 30f, 45f, 60f, 90f };
 
         void StepTurnPreset(bool increment)
@@ -476,31 +500,42 @@ namespace DeadlyJenga.CastlePrototype
             MovementToggle("Vignette", 6, 84, () => VignetteEnabled, SetTabletVignette);
             MovementToggle("Haptics", 7, 16, () => HapticsEnabled, SetTabletHaptics);
             MovementToggle("Head bob", 8, -52, () => HeadBobEnabled, SetTabletHeadBob);
+            MovementToggle("Vertical look", 5, -122, () => VerticalLook, SetTabletVerticalLook);
 
-            // Bottom Row (y = -215):
+            // Row 5: Climb & Vault mode (VR): Simple Jump or AR Climb
+            const float climbRowY = -192;
+            TabletRule(comfortMainGroup, new Vector2(0, climbRowY), new Vector2(990, 60), new Color(.27f, .10f, .30f), true);
+            MovementIcon(3, new Vector2(-453, climbRowY), 68);
+            TabletText(comfortMainGroup, "Climb & Vault", new Vector2(-326, climbRowY), new Vector2(180, 50), 21, TextAnchor.MiddleLeft);
+            TabletControl(tabletActions, comfortMainGroup, () => "Simple Jump", new Vector2(-128, climbRowY), new Vector2(190, 48),
+                () => SetTabletArClimb(false), () => !ArClimb, () => true, TabletCoral, font: 22).Button.name = "Climb & Vault Simple Jump";
+            TabletControl(tabletActions, comfortMainGroup, () => "AR Climb", new Vector2(72, climbRowY), new Vector2(190, 48),
+                () => SetTabletArClimb(true), () => ArClimb, () => true, TabletCoral, font: 22).Button.name = "Climb & Vault AR Climb";
+
+            // Bottom Row (y = -277):
             // Left: Speed / Snap Angle Traversal with stacked ▲ / ▼ buttons to the right
             TabletControl(tabletActions, comfortMainGroup, () => Settings?.TurnLabel == "Snap"
                 ? $"Snap angle  {Settings.SnapAngle:0}°" : Settings?.TurnLabel == "PhysicalOnly"
                 ? "Physical turning" : $"Turn speed  {Settings?.SmoothTurnSpeed:0}°/s",
-                new Vector2(-310, -215), new Vector2(300, 64),
+                new Vector2(-310, -277), new Vector2(300, 64),
                 () => OpenComfortSlider(),
                 allowed: () => Settings != null && Settings.TurnLabel != "PhysicalOnly",
                 accent: TabletCoral, font: 22);
 
             // Stacked directly to the right: ▲ (up) directly above ▼ (down)
-            TabletControl(tabletActions, comfortMainGroup, () => "▲", new Vector2(-125, -199), new Vector2(50, 30),
+            TabletControl(tabletActions, comfortMainGroup, () => "▲", new Vector2(-125, -261), new Vector2(50, 30),
                 () => StepTurnPreset(true), allowed: () => Settings != null && Settings.TurnLabel != "PhysicalOnly",
                 accent: TabletCoral, font: 18);
 
-            TabletControl(tabletActions, comfortMainGroup, () => "▼", new Vector2(-125, -231), new Vector2(50, 30),
+            TabletControl(tabletActions, comfortMainGroup, () => "▼", new Vector2(-125, -293), new Vector2(50, 30),
                 () => StepTurnPreset(false), allowed: () => Settings != null && Settings.TurnLabel != "PhysicalOnly",
                 accent: TabletCoral, font: 18);
 
             // Right: Recenter height & Reset to default (blue)
-            TabletControl(tabletActions, comfortMainGroup, () => "Recenter height", new Vector2(105, -215), new Vector2(230, 64),
+            TabletControl(tabletActions, comfortMainGroup, () => "Recenter height", new Vector2(105, -277), new Vector2(230, 64),
                 () => Settings?.RecalibrateSeatedHeight(), allowed: () => Settings != null, accent: TabletCoral, font: 22);
 
-            TabletControl(tabletActions, comfortMainGroup, () => "Reset default", new Vector2(360, -215), new Vector2(210, 64),
+            TabletControl(tabletActions, comfortMainGroup, () => "Reset default", new Vector2(360, -277), new Vector2(210, 64),
                 () => ResetSeatedHeightDefault(), allowed: () => Settings != null, accent: new Color(.18f, .55f, .95f), font: 22);
 
             BuildComfortSliderOverlay(page);

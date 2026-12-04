@@ -145,11 +145,12 @@ namespace DeadlyJenga.CandyPlayers
             float pitch = lean * strideDirection.z + landing * 16f;
             float roll = -(run * 13f + gait * (1f - run) * 2f) * strideDirection.x;
             // Hips and shoulders twist against each other, in time with the arm swing.
+            // chestYaw (set before this call) turns the spine and chest toward the head and hands.
             float twist = Mathf.Lerp(3.5f, 9f, run) * gait * counter;
             float breath = Mathf.Sin(Time.time * 1.7f + breathSeed) * (1f - gait * .7f);
             Quaternion pelvis = Quaternion.Euler(frame.danceTorsoEuler * dance) * Quaternion.Euler(pitch * .25f, twist * .6f, roll * .2f);
-            Quaternion spineStep = Quaternion.Euler(pitch * .35f + breath * .4f, -twist * .7f, roll * .35f);
-            Quaternion chestStep = Quaternion.Euler(pitch * .4f + breath * .8f, -twist * .9f, roll * .45f);
+            Quaternion spineStep = Quaternion.Euler(pitch * .35f + breath * .4f, -twist * .7f + chestYaw * .4f, roll * .35f);
+            Quaternion chestStep = Quaternion.Euler(pitch * .4f + breath * .8f, -twist * .9f + chestYaw * .6f, roll * .45f);
             PoseSpine(offset, pelvis, spineStep, chestStep, crouch, width);
         }
 
