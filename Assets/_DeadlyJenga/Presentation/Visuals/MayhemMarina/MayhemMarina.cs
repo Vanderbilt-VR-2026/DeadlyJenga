@@ -71,6 +71,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 oceanProperties.SetVector("_Island", new Vector4(center.x, center.z, 24, 23));
                 oceanProperties.SetFloat("_WaterHeight", center.y + OceanLevel);
                 oceanProperties.SetFloat("_SandTop", center.y + OceanLevel - SeabedDepth);
+                PlaceShallows();
                 ocean.SetPropertyBlock(oceanProperties);
                 if(marinaSky && marinaSky.HasProperty("_CoastWaterLevel"))
                     marinaSky.SetFloat("_CoastWaterLevel",center.y+OceanLevel);
@@ -214,7 +215,7 @@ namespace DeadlyJenga.CandyArt.Marina
 
         public void Build(ILobbyControls lobby,CandyEnvironment environment)
         {
-            if(Built)return;controls=lobby;mesh=new MarinaMesh();
+            if(Built)return;controls=lobby;mesh=new MarinaMesh();PalmCrowns.Clear();
             visual=new GameObject("Visual · Mayhem Marina").transform;visual.SetParent(transform,false);
             PrepareDisplayLooks();
             LoadStudio();
@@ -226,6 +227,7 @@ namespace DeadlyJenga.CandyArt.Marina
             MarshAndBeach();BoatDock();LightingFixtures();SignMounts();
             mesh.Disk(new Vector3(0, OceanLevel - SeabedDepth - .12f, 3), 38, .12f, MarinaFinish.Sand, false, 80);
             mesh.Flush(visual,transform.TransformPoint(Vector3.up*OceanLevel).y);
+            BuildShoreHeights();
             if(controls!=null)controls.SetFloor(mesh.CollisionMesh,visual);
             BlenderArtPass();
             Environment(environment);PaintedHorizon();BuildOuterIslands();Water(environment);CruiseShips();Signs();
@@ -355,6 +357,7 @@ namespace DeadlyJenga.CandyArt.Marina
                     foreach(var region in new[]{"_ReefA","_ReefB","_ReefC","_ReefD","_CoastIslet","_CoastIsletB","_CoastIsletC"})
                         oceanProperties.SetVector(region,absent);
                 }
+                ApplyShallows();
             }
             LateUpdate();
         }
@@ -496,6 +499,6 @@ namespace DeadlyJenga.CandyArt.Marina
             return t;
         }
         void OnDestroy()
-        {mesh?.Dispose();foreach(var m in extraMeshes)if(m)Destroy(m);foreach(var m in extraMaterials)if(m)Destroy(m);if(volumeProfile)Destroy(volumeProfile);RestoreLighting();if(visual)Destroy(visual.gameObject);}
+        {mesh?.Dispose();if(shoreHeights)Destroy(shoreHeights);foreach(var m in extraMeshes)if(m)Destroy(m);foreach(var m in extraMaterials)if(m)Destroy(m);if(volumeProfile)Destroy(volumeProfile);RestoreLighting();if(visual)Destroy(visual.gameObject);}
     }
 }

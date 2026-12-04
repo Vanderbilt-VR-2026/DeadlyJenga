@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 
 namespace DeadlyJenga.CandyArt.Marina
 {
-    public enum MarinaFinish { Ivory, Stone, Wood, DarkWood, Coral, Teal, Red, Green, Purple, Leaf, LeafLight, Sand, Rock, Metal, Brass, Glow, CreamFabric, MintFabric, CoralFabric, Glass, CandyCream, CandyCoral, CandyLilac, CandyMint, CandyGrape, CanopyLining, NetCloth, StudioLeaf, StudioLeafLight, StudioBark, StudioBarkRings, BlueLed, TerminalGlass, ShellPaint, LagoonPaint, JadePaint, OchrePaint, VermilionPaint, CharcoalPaint, CarvedWood }
+    public enum MarinaFinish { Ivory, Stone, Wood, DarkWood, Coral, Teal, Red, Green, Purple, Leaf, LeafLight, Sand, Rock, Metal, Brass, Glow, CreamFabric, MintFabric, CoralFabric, Glass, CandyCream, CandyCoral, CandyLilac, CandyMint, CandyGrape, CanopyLining, NetCloth, StudioLeaf, StudioLeafLight, StudioBark, StudioBarkRings, BlueLed, TerminalGlass, ShellPaint, LagoonPaint, JadePaint, OchrePaint, VermilionPaint, CharcoalPaint, CarvedWood, StudioLeafSun }
 
     // Static art is combined by finish. The lobby receives a separate simplified solid mesh.
     public sealed class MarinaMesh : IDisposable
@@ -29,7 +29,10 @@ namespace DeadlyJenga.CandyArt.Marina
         public int CollisionTriangles=>collision.indices.Count/3;
         public Mesh CollisionMesh {get;private set;}
         public bool UseLocalPlantFinishes { get; set; }
-        public Material StudioLeaf, StudioLeafLight, StudioBark, StudioBarkRings;
+        public Material StudioLeaf, StudioLeafLight, StudioBark, StudioBarkRings, StudioLeafSun;
+        // The renderer each finish ended up on (the lobby reads the shore shape from the sand and rock).
+        readonly Dictionary<MarinaFinish,MeshRenderer> finishedRenderers=new();
+        public MeshRenderer RendererFor(MarinaFinish finish)=>finishedRenderers.TryGetValue(finish,out var r)?r:null;
 
         // Palm fronds: remember where a frond starts, then MarkSway once it is built. Vertices nearer
         // the crown move less, so fronds bend from the trunk instead of sliding off it.
@@ -414,6 +417,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 {
                     MarinaFinish.StudioLeaf => StudioLeaf,
                     MarinaFinish.StudioLeafLight => StudioLeafLight,
+                    MarinaFinish.StudioLeafSun => StudioLeafSun,
                     MarinaFinish.StudioBark => StudioBark,
                     MarinaFinish.StudioBarkRings => StudioBarkRings,
                     _ => null
@@ -421,6 +425,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 if (!material) { material = MaterialFor(entry.Key); materials.Add(material); }
                 var renderer=go.GetComponent<MeshRenderer>();
                 renderer.sharedMaterial=material;
+                finishedRenderers[entry.Key]=renderer;
                 if(entry.Key==MarinaFinish.Sand&&material.HasProperty("_WaterHeight"))
                     material.SetFloat("_WaterHeight",waterHeight);
             }
