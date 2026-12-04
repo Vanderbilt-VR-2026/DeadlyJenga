@@ -80,6 +80,8 @@ namespace DeadlyJenga.CastlePrototype
             body.linearDamping = .4f;
             body.angularDamping = 1.5f;
             body.interpolation = RigidbodyInterpolation.Interpolate;
+            // Held still until the dock's floor collider exists (the lobby hands it over a little after Start).
+            body.isKinematic = true;
             ring.gameObject.AddComponent<MarinaLifeRing>();
             return body;
         }
@@ -87,6 +89,13 @@ namespace DeadlyJenga.CastlePrototype
         void FloatLifeRing()
         {
             if (!lifeRing) return;
+            if (lifeRing.isKinematic)
+            {
+                var spot = transform.TransformPoint(LifeRingSpot);
+                if (Physics.Raycast(spot, -transform.up, out _, LifeRingHalfHeight + .3f, SolidMask, QueryTriggerInteraction.Ignore))
+                    lifeRing.isKinematic = false;
+                return;
+            }
             var local = transform.InverseTransformPoint(lifeRing.position);
             if (local.y < -4 || new Vector2(local.x, local.z).magnitude > 60)
             {
