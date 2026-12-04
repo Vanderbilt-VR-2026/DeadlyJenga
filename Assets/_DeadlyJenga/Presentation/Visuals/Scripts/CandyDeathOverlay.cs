@@ -20,7 +20,7 @@ namespace DeadlyJenga.Presentation
         Camera deathView;
         string actorId, deathRole, deathSpectating;
         int initialDeaths, confirmedDeaths;
-        bool sawDeadFrame, sawAliveAfterDeath, localEventSeen, menuAtDeath;
+        bool sawDeadFrame, sawAliveAfterDeath, localEventSeen, menuAtDeath, dimmed;
         float began, wipeAt = -1, gameOverAt = -1;
         Canvas bannerCanvas;
         Image bannerDim;
@@ -247,13 +247,8 @@ namespace DeadlyJenga.Presentation
 
             float now = Time.unscaledTime;
             var phase = deathMatch?.Frame?.phase;
-            if (gameOverAt < 0 && phase == RoundPhase.Victory)
-            {
-                canvas.enabled = false;
-                Destroy(gameObject);
-                return;
-            }
-            if (gameOverAt < 0 && phase == RoundPhase.Results) StartGameOver(session, camera);
+            // Q83: the round's end turns a pending death paint straight into GAME OVER.
+            if (gameOverAt < 0 && (phase == RoundPhase.Victory || phase == RoundPhase.Results)) StartGameOver(session, camera);
             if (gameOverAt >= 0)
             {
                 TickGameOver(now);
@@ -293,7 +288,7 @@ namespace DeadlyJenga.Presentation
             canvas.enabled = true;
         }
 
-        // Keep the banner immediately before the results panel, after the winner announcement.
+        // GAME OVER plays as soon as the round ends (Victory), before the winner and results.
         void StartGameOver(ISessionInfo session, Camera camera)
         {
             gameOverAt = Time.unscaledTime;
@@ -303,16 +298,23 @@ namespace DeadlyJenga.Presentation
             bannerCanvas = go.GetComponent<Canvas>();
             bannerCanvas.overrideSorting = true;
             bannerCanvas.sortingOrder = 520;
-            CandyHudLayout.Configure(bannerCanvas, null, camera, session?.IsVR ?? camera.stereoEnabled);
-            var dimObject = new GameObject("Dim", typeof(RectTransform), typeof(Image));
-            dimObject.transform.SetParent(go.transform, false);
-            bannerDim = dimObject.GetComponent<Image>();
-            bannerDim.raycastTarget = false;
-            bannerDim.color = new Color(.09f, .03f, .2f, 0);
-            var dimRect = bannerDim.rectTransform;
-            dimRect.anchorMin = Vector2.zero;
-            dimRect.anchorMax = Vector2.one;
-            dimRect.offsetMin = dimRect.offsetMax = Vector2.zero;
+            bool vr = session?.IsVR ?? camera.stereoEnabled;
+            CandyHudLayout.Configure(bannerCanvas, null, camera, vr);
+            // The desktop dim covers the whole screen. In VR the canvas is a small plane, so a dim
+            // there looked like a dark square behind the words (Q83); VR has no backing.
+            dimmed = !vr;
+            if (dimmed)
+            {
+                var dimObject = new GameObject("Dim", typeof(RectTransform), typeof(Image));
+                dimObject.transform.SetParent(go.transform, false);
+                bannerDim = dimObject.GetComponent<Image>();
+                bannerDim.raycastTarget = false;
+                bannerDim.color = new Color(.09f, .03f, .2f, 0);
+                var dimRect = bannerDim.rectTransform;
+                dimRect.anchorMin = Vector2.zero;
+                dimRect.anchorMax = Vector2.one;
+                dimRect.offsetMin = dimRect.offsetMax = Vector2.zero;
+            }
             var label = new GameObject("GAME OVER", typeof(RectTransform), typeof(Text));
             label.transform.SetParent(go.transform, false);
             bannerRect = (RectTransform)label.transform;
@@ -338,7 +340,7 @@ namespace DeadlyJenga.Presentation
         {
             float t = now - gameOverAt;
             if (t >= GameOverSeconds || !bannerCanvas || !bannerRect || !bannerText ||
-                !bannerOutline || !bannerShadow || !bannerDim)
+                !bannerOutline || !bannerShadow || dimmed && !bannerDim)
             {
                 Destroy(gameObject);
                 return;
@@ -356,7 +358,7 @@ namespace DeadlyJenga.Presentation
             bannerText.color = new Color(1f, .96f, .62f, Mathf.Clamp01(pop * 2) * fade);
             bannerOutline.effectColor = new Color(1f, .22f, .62f, fade);
             bannerShadow.effectColor = new Color(.25f, .08f, .5f, .8f * fade);
-            bannerDim.color = new Color(.09f, .03f, .2f, .5f * Mathf.Clamp01(t / .15f) * fade);
+            if (dimmed) bannerDim.color = new Color(.09f, .03f, .2f, .5f * Mathf.Clamp01(t / .15f) * fade);
         }
 
         void OnDestroy()

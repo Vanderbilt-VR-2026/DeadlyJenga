@@ -62,13 +62,14 @@ namespace DeadlyJenga.Presentation
             if (ReferenceEquals(session, source))
             {
                 LobbyLastRoundBoard.Observe(match, session);
-                bool results = frame?.phase == RoundPhase.Results;
-                if (results && !announcedRoundEnd && session?.ActiveCamera)
+                // Q83: GAME OVER plays when the round ends (Victory), not five seconds later at Results.
+                bool ended = frame?.phase == RoundPhase.Victory || frame?.phase == RoundPhase.Results;
+                if (ended && !announcedRoundEnd && session?.ActiveCamera)
                 {
                     CandyDeathOverlay.ShowGameOver(session);
                     announcedRoundEnd = true;
                 }
-                else if (!results) announcedRoundEnd = false;
+                else if (!ended) announcedRoundEnd = false;
             }
             bool show = frame?.phase == RoundPhase.Results && session != null && !CandyDeathOverlay.GameOverActive
                 && (session as ILobbyMatchVisitControls)?.VisitingLobby != true;
