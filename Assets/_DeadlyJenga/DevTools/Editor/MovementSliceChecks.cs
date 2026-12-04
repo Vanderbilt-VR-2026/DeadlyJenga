@@ -8,8 +8,8 @@ using UnityEngine;
 namespace DeadlyJenga.DevTools.Editor
 {
     // One warm-editor run for the Q09/Q10 movement slice:
-    // MovementArmsChecks (Characters logic), WristSeamChecks and HandVisualRegression (existing rig checks),
-    // and the two Movement Settings rows in the player tablet.
+    // MovementArmsChecks (Characters logic), WristSeamChecks, ArmPoseCaptures (before/after stills)
+    // and HandVisualRegression (rig checks), and the two Movement Settings rows in the player tablet.
     // Run: DeadlyJenga.DevTools.Editor.MovementSliceChecks.RunBatch
     public static class MovementSliceChecks
     {
@@ -43,9 +43,21 @@ namespace DeadlyJenga.DevTools.Editor
             }
             catch (Exception error) { Check(false, "Menu row check threw " + Inner(error)); }
 
-            // 3. Existing rig checks. Each throws on its first failure and writes its own report.
+            // A fresh editor can start in an unsaved untitled scene, which the scene-restoring checks cannot restore.
+            // Open a saved scene first (never saved by these checks).
+            try
+            {
+                var active = UnityEditor.SceneManagement.EditorSceneManager.GetActiveScene();
+                if (string.IsNullOrEmpty(active.path))
+                    UnityEditor.SceneManagement.EditorSceneManager.OpenScene(ProjectPath.Find("Lobby.unity"), UnityEditor.SceneManagement.OpenSceneMode.Single);
+            }
+            catch (Exception error) { Check(false, "Opening a saved scene threw " + Inner(error)); }
+
+            // 3. Rig checks. Each throws on its first failure and writes its own report.
             try { WristSeamChecks.Run(); Check(true, "WristSeamChecks.Run completed (Logs/Validation/WristSeams/report.txt)"); }
             catch (Exception error) { Check(false, "WristSeamChecks: " + Inner(error)); }
+            try { int stills = ArmPoseCaptures.Run(); Check(stills == ArmPoses.All.Length * 4, "ArmPoseCaptures wrote " + stills + " before/after stills (Logs/Validation/ArmPoses)"); }
+            catch (Exception error) { Check(false, "ArmPoseCaptures: " + Inner(error)); }
             try { HandVisualRegression.Run(); Check(true, "HandVisualRegression.Run completed (" + ProjectPath.Report("HandVisualRegression.txt") + ")"); }
             catch (Exception error) { Check(false, "HandVisualRegression: " + Inner(error)); }
 

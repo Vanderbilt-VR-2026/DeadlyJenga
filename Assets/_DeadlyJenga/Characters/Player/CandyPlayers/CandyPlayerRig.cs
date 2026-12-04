@@ -279,6 +279,11 @@ namespace DeadlyJenga.CandyPlayers
             torsoOffset.y+=groundDrop/scale;
             torsoOffset.y -= landing * .16f;
             torsoOffset.z -= landing * .055f;
+            // The chest turns toward where the head and hands are (Q10). Hips and legs stay with the rig.
+            float headYaw=forward.sqrMagnitude<.01f?0f:Mathf.DeltaAngle(bodyYaw,Mathf.Atan2(forward.x,forward.z)*Mathf.Rad2Deg);
+            Vector3 handsMid=(worldToRig.MultiplyPoint3x4(frame.left.position)+worldToRig.MultiplyPoint3x4(frame.right.position))*.5f-torsoOffset;
+            float yawTarget=downed||legacyArms?0f:CandyArmEstimate.ChestYaw(headYaw,handsMid)*(1f-dance);
+            chestYaw=Application.isPlaying?Mathf.LerpAngle(chestYaw,yawTarget,1f-Mathf.Exp(-12f*Time.deltaTime)):yawTarget;
             PoseTorso(frame, torsoOffset, crouch, width, run, dance, grounded && !downed, landing);
             var headOffset=frame.headRotation*((style?style.headCenterOffset:new Vector3(0,0,-.08f))+(fit?.headOffset??Vector3.zero))+Vector3.down*.14f;
             bones[1].SetPositionAndRotation(frame.head+headOffset*scale,frame.headRotation);
@@ -307,13 +312,23 @@ namespace DeadlyJenga.CandyPlayers
                 bones[thigh+2].SetPositionAndRotation(foot,feetTilt[side]*rigRotation*Quaternion.Euler(footPitch,0f,0f));bones[thigh+2].localScale=Vector3.one;
                 var hand=side==0?frame.left:frame.right;
                 Vector3 handLocal=inverseTorsoRotation*(worldToRig.MultiplyPoint3x4(hand.position)-chestPosition);
-                float across=Mathf.SmoothStep(0,1,Mathf.InverseLerp(-.12f*width,.18f*width,-sign*handLocal.x));
-                float ahead=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.03f,.25f,handLocal.z));
-                // The shoulder rolls forward on a reach across the chest. The tracked wrist stays fixed.
-                Vector3 shoulder=rigToWorld.MultiplyPoint3x4(chestPosition+torsoRotation*new Vector3(sign*.21f*width,1.255f*crouch,.12f*across*ahead));
                 // Seat the forearm inside the back of the palm, without moving the tracked grip.
                 Vector3 wrist=hand.position-hand.rotation*Vector3.forward*(.022f*scale);
-                Vector3 elbowPole=ElbowPole(wrist-shoulder,elbowOut*sign,elbowDown);
+                Vector3 shoulder,elbowPole;
+                if(legacyArms)
+                {
+                    float across=Mathf.SmoothStep(0,1,Mathf.InverseLerp(-.12f*width,.18f*width,-sign*handLocal.x));
+                    float ahead=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.03f,.25f,handLocal.z));
+                    shoulder=rigToWorld.MultiplyPoint3x4(chestPosition+torsoRotation*new Vector3(sign*.21f*width,1.255f*crouch,.12f*across*ahead));
+                    elbowPole=ElbowPole(wrist-shoulder,elbowOut*sign,elbowDown);
+                }
+                else
+                {
+                    // Two-bone IK with a torso-space elbow hint; the shoulder rolls and shrugs toward the hand.
+                    shoulder=rigToWorld.MultiplyPoint3x4(chestPosition+torsoRotation*CandyArmEstimate.Shoulder(handLocal,sign,width,crouch));
+                    Vector3 hint=worldTorsoRotation*CandyArmEstimate.ElbowHint(handLocal,sign,width,crouch);
+                    elbowPole=CandyArmEstimate.Pole(hint,wrist-shoulder,elbowOut*sign,elbowDown);
+                }
                 Vector3 elbow=SolveJoint(shoulder,wrist,.29f*scale,.27f*scale,elbowPole);
                 int upper=side==0?2:5;
                 var upperRotation=Segment(upper,shoulder,elbow,rigForward,rigRotation,segmentScale);
@@ -330,6 +345,9 @@ namespace DeadlyJenga.CandyPlayers
         // then turns at BodyTurnSpeed. Once the head has been still for a moment, the body catches up.
         const float HeadYawLead=35f,BodyTurnSpeed=180f,BodySettleSpeed=90f,BodySettleDelay=.6f,BodyTeleportDistance=1.5f;
         float bodyYaw,lastHeadYaw,settleTime;
+        float chestYaw;
+        // Before/after arm captures only (ArmPoseCaptures sets it by reflection): the pre-Q10 arms.
+        static bool legacyArms=false;
         bool bodyYawReady;
         int bodyYawFrame=-1;
         Vector3 bodyYawFeet;

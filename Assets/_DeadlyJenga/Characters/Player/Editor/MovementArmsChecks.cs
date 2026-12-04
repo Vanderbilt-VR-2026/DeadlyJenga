@@ -7,7 +7,7 @@ using DeadlyJenga.CandyPlayers;
 
 namespace DeadlyJenga.CastlePrototype.Editor
 {
-    // Q09 (VR climb & vault mode value) and Q10 (arm estimate). Pure logic, no scene, no devices.
+    // Q09 (VR climb & vault mode value) and Q10 (two-bone arm IK, CandyArmEstimate). Pure logic, no scene, no devices.
     // Run: DeadlyJenga.CastlePrototype.Editor.MovementArmsChecks.RunBatch
     public static class MovementArmsChecks
     {
@@ -33,64 +33,86 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 Check(!CastleSurvivor.UsesGripClimb(true, false, false) && !CastleSurvivor.UsesGripClimb(true, true, true),
                     "Desktop and bot survivors never use the grip motor");
 
-                // Q10: arm estimate. Right arm in a body frame: x out, y up, z forward.
-                Vector3 outward = Vector3.right, down = Vector3.down, shoulder = new Vector3(.21f, 1.40f, 0);
-                Vector3 Elbow(Vector3 wrist, Vector3 pole) => CandyArmEstimate.SolveJoint(shoulder, wrist, Upper, Fore, pole);
-                float ForearmMiss(Vector3 wrist, Vector3 elbow, Vector3 forward) => Vector3.Angle(wrist - elbow, forward);
+                // Q10: two-bone arm IK in torso space (x right, y up, z forward). Right arm unless noted.
+                const float R = 1, L = -1;
+                Vector3 Elbow(Vector3 hand, float side)
+                {
+                    Vector3 shoulder = CandyArmEstimate.Shoulder(hand, side, 1, 1);
+                    Vector3 hint = CandyArmEstimate.ElbowHint(hand, side, 1, 1);
+                    Vector3 pole = CandyArmEstimate.Pole(hint, hand - shoulder, Vector3.right * side, Vector3.down);
+                    return CandyArmEstimate.SolveJoint(shoulder, hand, Upper, Fore, pole);
+                }
+                // A simple chest ellipse (half width .19, half depth .14) between the waist and the shoulders.
+                bool InChest(Vector3 p) => p.y > .9f && p.y < 1.25f && p.x * p.x / (.19f * .19f) + p.z * p.z / (.14f * .14f) < 1;
+                bool ArmClear(Vector3 hand, float side)
+                {
+                    Vector3 shoulder = CandyArmEstimate.Shoulder(hand, side, 1, 1), elbow = Elbow(hand, side);
+                    for (int i = 0; i <= 20; i++)
+                        if (InChest(Vector3.Lerp(shoulder, elbow, i / 20f)) || InChest(Vector3.Lerp(elbow, hand, i / 20f))) return false;
+                    return true;
+                }
 
-                // Weapon held high in front of the face, pointing ahead.
-                Vector3 raised = new Vector3(.15f, 1.65f, .38f), aim = new Vector3(0, -.1f, 1).normalized;
-                Vector3 oldElbow = Elbow(raised, CandyArmEstimate.BodyPole(raised - shoulder, outward, down));
-                Vector3 newElbow = Elbow(raised, CandyArmEstimate.ElbowPole(raised - shoulder, outward, down, Vector3.forward, aim));
-                float oldMiss = ForearmMiss(raised, oldElbow, aim), newMiss = ForearmMiss(raised, newElbow, aim);
-                report.AppendLine("  raised weapon forearm-to-hand angle: old " + oldMiss.ToString("0.0") + " deg, new " + newMiss.ToString("0.0") + " deg");
-                Check(newMiss < oldMiss - 5, "Raised weapon: forearm lines up with the hand better than before");
-                Check(newElbow.y < raised.y - .05f && newElbow.y < shoulder.y + .2f, "Raised weapon: elbow stays below the hand (no chicken wing)");
-                Check(Mathf.Abs(Vector3.Distance(shoulder, newElbow) - Upper) < .002f && Mathf.Abs(Vector3.Distance(newElbow, raised) - Fore) < .002f,
+                // Hint: out, down and a little back for a hand on its own side.
+                Vector3 relaxed = CandyArmEstimate.ElbowHint(new Vector3(.30f, .75f, .09f), R, 1, 1);
+                Check(relaxed.x > .4f && relaxed.y < -.3f && relaxed.z < 0, "Relaxed hand: elbow hint points out, down and slightly back " + relaxed.ToString("F2"));
+                // Flare: the hint swings outward as the hand comes in toward the midline.
+                float own = CandyArmEstimate.ElbowHint(new Vector3(.25f, 1.15f, .35f), R, 1, 1).x;
+                float middle = CandyArmEstimate.ElbowHint(new Vector3(.02f, 1.15f, .35f), R, 1, 1).x;
+                Check(middle > own + .05f, "Hands toward the midline flare the elbows outward (" + own.ToString("F2") + " -> " + middle.ToString("F2") + ")");
+                // Past the midline the hint turns forward so crossed arms stay in front of the chest.
+                Check(CandyArmEstimate.ElbowHint(new Vector3(-.25f, 1.1f, .3f), R, 1, 1).z > .2f, "Crossed arm: elbow hint turns forward");
+                // Hands on hips: elbows out and back.
+                Vector3 hips = CandyArmEstimate.ElbowHint(new Vector3(.21f, .96f, 0), R, 1, 1);
+                Check(hips.x > .5f && hips.z < -.2f, "Hands on hips: elbow hint out and back " + hips.ToString("F2"));
+
+                // Realistic poses keep both arm segments out of the chest.
+                var poses = new (string name, Vector3 hand)[]
+                {
+                    ("hands together at sternum", new Vector3(.05f, 1.12f, .36f)), ("clap", new Vector3(.11f, 1.22f, .40f)),
+                    ("rifle support hand", new Vector3(-.03f, 1.22f, .50f)), ("rifle trigger hand", new Vector3(.16f, 1.19f, .24f)),
+                    ("reach across", new Vector3(-.24f, 1.10f, .38f)), ("hands on hips", new Vector3(.21f, .96f, 0)),
+                    ("arms crossed", new Vector3(-.2f, 1.15f, .23f)), ("raised weapon", new Vector3(.25f, 1.8f, .4f)),
+                };
+                foreach (var pose in poses)
+                    Check(ArmClear(pose.hand, R), "Arm stays out of the chest: " + pose.name + " (elbow " + Elbow(pose.hand, R).ToString("F2") + ")");
+                Vector3 sternumElbow = Elbow(new Vector3(.05f, 1.12f, .36f), R);
+                Check(sternumElbow.x > .2f && sternumElbow.y < 1.12f, "Hands meeting at the sternum: elbow out to the side and below the hands");
+
+                // Raised weapon: elbow below the hand, bone lengths hold, the wrist is reached.
+                Vector3 raised = new Vector3(.25f, 1.7f, .35f), raisedElbow = Elbow(raised, R), raisedShoulder = CandyArmEstimate.Shoulder(raised, R, 1, 1);
+                Check(raisedElbow.y < raised.y - .05f, "Raised weapon: elbow stays below the hand");
+                Check(Mathf.Abs(Vector3.Distance(raisedShoulder, raisedElbow) - Upper) < .002f && Mathf.Abs(Vector3.Distance(raisedElbow, raised) - Fore) < .002f,
                     "Raised weapon: bone lengths hold and the tracked wrist is reached");
-
-                // Arm hanging, hand pointing down: nothing to learn from the hand, body pole is kept.
-                Vector3 hanging = new Vector3(.25f, .85f, .05f);
-                Vector3 bodyPole = CandyArmEstimate.BodyPole(hanging - shoulder, outward, down);
-                Check(Vector3.Angle(bodyPole, CandyArmEstimate.ElbowPole(hanging - shoulder, outward, down, Vector3.forward, Vector3.down)) < 2,
-                    "Hanging arm keeps the existing down-and-out elbow");
-
-                // Reach across the chest with the hand pointing outward: the elbow is never pulled into the chest.
-                Vector3 across = new Vector3(-.15f, 1.25f, .30f);
-                Vector3 bodyElbow = Elbow(across, CandyArmEstimate.BodyPole(across - shoulder, outward, down));
-                Vector3 handElbow = Elbow(across, CandyArmEstimate.ElbowPole(across - shoulder, outward, down, Vector3.forward, Vector3.right));
-                Check(handElbow.x >= bodyElbow.x - .01f, "Cross-body reach never pulls the elbow toward the chest");
-                // Both hands together in front of the chest, pointing ahead (HandVisualRegression pose).
-                Vector3 centre = new Vector3(.05f, 1.1f, .45f);
-                Vector3 centreBody = Elbow(centre, CandyArmEstimate.BodyPole(centre - shoulder, outward, down));
-                Vector3 centreHand = Elbow(centre, CandyArmEstimate.ElbowPole(centre - shoulder, outward, down, Vector3.forward, Vector3.forward));
-                Check(centreHand.x >= centreBody.x - .001f, "Hands together in front never pull the elbow toward the chest");
-                // Hand at the chest centre, slightly behind the shoulders (seated HandVisualRegression pose).
-                Vector3 onChest = new Vector3(0, 1.32f, -.07f);
-                Vector3 chestBody = Elbow(onChest, CandyArmEstimate.BodyPole(onChest - shoulder, outward, down));
-                Vector3 chestHand = Elbow(onChest, CandyArmEstimate.ElbowPole(onChest - shoulder, outward, down, Vector3.forward, Vector3.forward));
-                Check(chestHand.z >= chestBody.z - .001f && chestHand.x >= chestBody.x - .001f,
-                    "Hand on the chest never pulls the elbow backward into the body");
-                // A hand at or behind the chest plane (ahead = 0) gets exactly the pre-slice elbow.
-                Check(CandyArmEstimate.ElbowPole(raised - shoulder, outward, down, Vector3.forward, aim, 0) ==
-                      CandyArmEstimate.BodyPole(raised - shoulder, outward, down),
-                    "Hands at or behind the chest keep the original torso-only elbow");
-
-                // Hand at chest height pointing down: the upward hint is damped, elbow stays near or below the shoulder.
-                Vector3 chest = new Vector3(.2f, 1.25f, .35f);
-                Vector3 pointDown = Elbow(chest, CandyArmEstimate.ElbowPole(chest - shoulder, outward, down, Vector3.forward, Vector3.down));
-                Check(pointDown.y <= shoulder.y + .1f, "Hand pointing down does not throw the elbow above the shoulder");
 
                 // Left arm mirrors the right arm.
                 Vector3 Mirror(Vector3 v) => new Vector3(-v.x, v.y, v.z);
-                Vector3 right = CandyArmEstimate.ElbowPole(raised - shoulder, outward, down, Vector3.forward, aim);
-                Vector3 left = CandyArmEstimate.ElbowPole(Mirror(raised) - Mirror(shoulder), -outward, down, Vector3.forward, Mirror(aim));
-                Check(Vector3.Angle(Mirror(right), left) < .5f, "Left and right arms mirror");
+                foreach (var pose in poses)
+                    if (Vector3.Distance(Mirror(Elbow(pose.hand, R)), Elbow(Mirror(pose.hand), L)) > .001f)
+                        Check(false, "Left and right arms mirror: " + pose.name);
+                Check(true, "Left and right arms mirror for every pose");
 
-                // Shoulder shrug: none for a low hand, a little for a raised one, capped.
+                // A hint parallel to the reach falls back to the torso-only pole instead of flipping.
+                Vector3 reach = new Vector3(1, -.8f, 0);
+                Check(CandyArmEstimate.Pole(reach.normalized, reach, Vector3.right, Vector3.down) == CandyArmEstimate.BodyPole(reach, Vector3.right, Vector3.down),
+                    "Hint along the reach falls back to the body pole");
+
+                // Shoulder: forward roll toward a reach, capped; shrug only for a raised hand, capped.
+                float Roll(Vector3 hand) => CandyArmEstimate.Shoulder(hand, R, 1, 1).z;
+                float Lift(Vector3 hand) => CandyArmEstimate.Shoulder(hand, R, 1, 1).y - CandyArmEstimate.ShoulderHeight;
+                Check(Roll(new Vector3(.30f, .75f, .09f)) < .02f && Lift(new Vector3(.30f, .75f, .09f)) == 0, "Relaxed hand: shoulder stays put");
+                float reachRoll = Roll(new Vector3(.2f, 1.2f, .50f));
+                Check(reachRoll > .03f && reachRoll <= CandyArmEstimate.MaxRoll + 1e-5f, "Forward reach rolls the shoulder forward, at most " + CandyArmEstimate.MaxRoll + " (" + reachRoll.ToString("F3") + ")");
+                Check(Roll(new Vector3(-.3f, 1.0f, .45f)) <= CandyArmEstimate.MaxRoll + CandyArmEstimate.MaxStretchRoll + 1e-5f, "Over-reach roll stays capped");
                 float low = CandyArmEstimate.Shrug(-.3f), mid = CandyArmEstimate.Shrug(.15f), high = CandyArmEstimate.Shrug(.6f);
-                Check(low == 0 && mid > 0 && mid < high && Mathf.Abs(high - CandyArmEstimate.MaxShrug) < 1e-5f,
+                Check(low == 0 && mid > 0 && mid < high && Mathf.Abs(high - CandyArmEstimate.MaxShrug) < 1e-5f && Lift(raised) > 0,
                     "Shoulder shrugs only for a raised hand and never past " + CandyArmEstimate.MaxShrug + " m");
+
+                // Chest yaw: average of head and hands, clamped.
+                Check(CandyArmEstimate.ChestYaw(0, new Vector3(0, 1.1f, .4f)) == 0, "Hands centred and head ahead: chest faces ahead");
+                Check(CandyArmEstimate.ChestYaw(0, new Vector3(.25f, 1.1f, .35f)) > 10, "Hands out to the right: chest turns right");
+                Check(Mathf.Approximately(CandyArmEstimate.ChestYaw(30, new Vector3(0, .9f, 0)), 15), "Hands at the sides: chest turns half way to the head");
+                Check(CandyArmEstimate.ChestYaw(90, new Vector3(1, 1, .4f)) == CandyArmEstimate.MaxChestYaw &&
+                      CandyArmEstimate.ChestYaw(-90, new Vector3(-1, 1, .4f)) == -CandyArmEstimate.MaxChestYaw, "Chest yaw is clamped to " + CandyArmEstimate.MaxChestYaw + " degrees");
             }
             catch (Exception error) { report.AppendLine("FAIL " + error); failed++; }
             finally { if (hadKey) PlayerPrefs.SetInt(key, oldValue); else PlayerPrefs.DeleteKey(key); }
