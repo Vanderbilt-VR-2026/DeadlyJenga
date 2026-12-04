@@ -2,6 +2,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using DeadlyJenga.Core;
+using DeadlyJenga.CandyAudio;
 using DeadlyJenga.Presentation;
 
 namespace DeadlyJenga.CastlePrototype
@@ -79,6 +80,7 @@ namespace DeadlyJenga.CastlePrototype
         }
         void Stop(bool remember)
         {
+            if (remember && canvas && canvas.enabled) Cue(CandySound.UiClick, .82f, .6f);
             if (remember) { PlayerPrefs.SetInt(SeenKey + (vr ? "VR" : "Desktop"), 1); PlayerPrefs.Save(); }
             ReleasePractice();
             index = -1; readyAt = 0; skipHeld = 0; navArmed = false;
@@ -122,9 +124,12 @@ namespace DeadlyJenga.CastlePrototype
             {
                 layoutCamera = session.ActiveCamera; layoutVR = vr;
                 CandyHudLayout.Configure(canvas, transform, layoutCamera, vr);
+                if (vr) FloatInWorld(); else PinToScreen();
                 canvas.overrideSorting = vr; canvas.sortingOrder = vr ? 350 : 30;
             }
             canvas.enabled = true;
+            if (vr) FollowHead(session.ActiveCamera.transform);
+            if (edgeArrow) edgeArrow.gameObject.SetActive(false);
             if (ReadInputs()) { ResetNavigation(); haveSample=false; RefreshPanel(); }
             if (!Navigate(Keyboard.current)) return;
             if (combat) { TickCombat(); return; }
@@ -138,9 +143,11 @@ namespace DeadlyJenga.CastlePrototype
             if (pin.gameObject.activeSelf)
             {
                 var target=index==0 ? course.position : crates[index-1].TransformPoint(Vector3.up*.5f);
-                pin.position=target+Vector3.up*((index==0?.95f:.12f)+.04f*Mathf.Sin(Time.time*3));
+                pin.position=target+Vector3.up*((index==0?.95f:.12f)+.08f*Mathf.Sin(Time.time*3));
+                pin.localScale=Vector3.one*(1.25f+.18f*Mathf.Sin(Time.time*6));
             }
             UpdateArrows(motor);
+            UpdateEdgeArrow(session.ActiveCamera);
             if(settingsStep)
             {
                 if (!tablet) tablet=GetComponent<SessionPresentation>();
@@ -164,7 +171,7 @@ namespace DeadlyJenga.CastlePrototype
             float age = Time.unscaledTime - confirmed;
             checkShort.localScale=new Vector3(1,Mathf.SmoothStep(0,1,age/.13f),1);
             checkLong.localScale=new Vector3(1,Mathf.SmoothStep(0,1,(age-.09f)/.18f),1);
-            check.localScale=Vector3.one*(2.15f+.25f*Mathf.Sin(Mathf.Clamp01(age/.38f)*Mathf.PI));
+            check.localScale=Vector3.one*(3.3f+.6f*Mathf.Sin(Mathf.Clamp01(age/.38f)*Mathf.PI));
             if (settingsStep)
             {
                 for (int i=0;i<confetti.Length;i++)
@@ -232,6 +239,7 @@ namespace DeadlyJenga.CastlePrototype
             vaultBaseline = ((IMovementState)Session.Player).VaultCount;
             foreach (var bit in confetti) bit.gameObject.SetActive(false);
             check.gameObject.SetActive(false);
+            Cue(CandySound.UiClick, 1.35f+.05f*step, .55f);
             RefreshPanel();
         }
         void RefreshPanel()

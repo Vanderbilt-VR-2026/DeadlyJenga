@@ -170,7 +170,8 @@ namespace DeadlyJenga.DevTools.Editor
                 lobby.SetMenu(false);
                 var view=lobby.ActiveCamera;
                 void Frame(string name) => CaptureEye(view, Card(), name);
-                Canvas Card() => view.GetComponentsInChildren<Canvas>(true).FirstOrDefault(c=>c.name=="Movement tutorial" && c.enabled);
+                // Q12: the tutorial panel floats in the world (child of the lobby), not on the camera.
+                Canvas Card() => lobby.GetComponentsInChildren<Canvas>(true).FirstOrDefault(c=>c.name=="Movement tutorial" && c.enabled);
                 Frame("00-arrival");
                 bool Showing(string title) => Card() && Card().GetComponentsInChildren<Text>().Any(t=>t.text==title);
                 while(!Showing("Try the crate course?") && Time.realtimeSinceStartup<deadline) yield return null;
@@ -211,6 +212,29 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return Wait(.2f);
                 Check(layout.UsesController(originalLeft) && layout.UsesController(!originalLeft),"Both controller owners reacquired");
                 Frame("01-waypoint");
+                // Q12: a lazily head-following hologram, and an edge arrow when the pin is out of view.
+                {
+                    var card=Card().transform;
+                    Check(!card.IsChildOf(view.transform),"Tutorial panel floats in the world instead of being bolted to the head");
+                    float Lag()=>Vector3.Angle(Vector3.ProjectOnPlane(view.transform.forward,Vector3.up),Vector3.ProjectOnPlane(card.forward,Vector3.up));
+                    Check(Lag()<15,"Tutorial panel starts in front of the player");
+                    var arrow=card.Find("Pin direction arrow");
+                    SimRig.head.rotation=Quaternion.Euler(0,150,0); yield return null; yield return null;
+                    float turnStep=Time.unscaledDeltaTime;
+                    float lagAfterTurn=Lag();
+                    var pinMarker=GameObject.Find("Course waypoint");
+                    var pinView=view.WorldToViewportPoint(pinMarker.transform.position);
+                    arrow=card.Find("Pin direction arrow");
+                    bool offscreen=pinView.z<0 || pinView.x<.08f || pinView.x>.92f || pinView.y<.08f || pinView.y>.92f;
+                    Check(offscreen && arrow && arrow.gameObject.activeSelf,"Edge arrow appears when the course pin is out of view");
+                    Log($"Panel lag {lagAfterTurn:0} degrees two frames after a 150 degree turn (frame {turnStep:0.000} s)");
+                    Check(lagAfterTurn>15,"Panel lags a sudden head turn instead of staying rigidly on the view");
+                    Frame("01b-edge-arrow");
+                    yield return Wait(1.6f);
+                    Check(Lag()<25,"Panel catches up and floats back in front after the turn");
+                    SimRig.head.rotation=Quaternion.identity; yield return Wait(1.6f);
+                    Check(Lag()<25,"Panel returns in front after turning back");
+                }
                 SimRig.rightTrigger=true; yield return null; SimRig.rightTrigger=false; yield return null;
                 Check(Showing("Move"),"Trigger taps cannot advance the course");
                 var entrance=GameObject.Find("Marina course entrance").transform;

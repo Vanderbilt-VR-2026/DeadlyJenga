@@ -678,10 +678,10 @@ namespace DeadlyJenga.CastlePrototype
             TabletRule(page,new(245,-35),new(466,330),TabletPanel,true);
             leftInputTitle=TabletText(page,"LEFT HAND",new(-245,89),new(420,38),27);
             rightInputTitle=TabletText(page,"RIGHT HAND",new(245,89),new(420,38),27);
-            leftController=TabletPicture(page,CandyHudVisuals.ControllerDiagram(0,true),new(-245,-10),new(125,126));
-            rightController=TabletPicture(page,CandyHudVisuals.ControllerDiagram(0,false),new(245,-10),new(125,126));
-            leftControllerHelp=TabletText(page,"",new(-245,-125),new(426,106),24);
-            rightControllerHelp=TabletText(page,"",new(245,-125),new(426,106),24);
+            leftController=TabletPicture(page,CandyHudVisuals.ControllerDiagram(0,true),new(-245,-4),new(176,178));
+            rightController=TabletPicture(page,CandyHudVisuals.ControllerDiagram(0,false),new(245,-4),new(176,178));
+            leftControllerHelp=TabletText(page,"",new(-245,-147),new(440,104),23);
+            rightControllerHelp=TabletText(page,"",new(245,-147),new(440,104),23);
             keyboardArt = Resources.Load<Texture2D>("MarinaControlArt/Keyboard");
             mouseArt = Resources.Load<Texture2D>("MarinaControlArt/Mouse");
             leftTouchArt = Resources.Load<Texture2D>("MarinaControlArt/Quest-left");
@@ -691,14 +691,19 @@ namespace DeadlyJenga.CastlePrototype
                 string[] names = { "Jump", "Vault", "Climb" };
                 for (int i = 0; i < names.Length; i++)
                 {
-                    float x = (i - 1) * 235;
+                    float x = -390 + i * 150;
                     var picture = TabletPicture(page, Resources.Load<Texture2D>("MarinaControlArt/" + names[i]),
-                        new(x, -251), new(108, 108));
+                        new(x, -255), new(104, 104));
                     picture.name = "Tutorial " + names[i];
                     lobbyMoves[i] = picture;
-                    TabletText(page, names[i], new(x, -315), new(180, 32), 23);
+                    TabletText(page, names[i], new(x, -317), new(150, 32), 23);
                 }
                 AnimateLobbyMoves();
+                // Quest playtest Q12: the movement tutorial can be replayed from the lobby.
+                TabletControl(tabletActions,page,()=>"Replay movement tutorial",new(245,-268),new(430,58),()=>{
+                    MovementTutorial.Replay();
+                    session.SetMenu(false);
+                },accent:TabletCream,font:26);
             }
             else
                 TabletControl(tabletActions,page,()=>"Replay quick tutorial",new(0,-251),new(480,58),()=>{
@@ -1329,8 +1334,8 @@ namespace DeadlyJenga.CastlePrototype
                 leftController.enabled=rightController.enabled=true;
                 leftController.texture=keyboardArt;
                 rightController.texture=mouseArt;
-                leftControllerHelp.text="WASD  ·  Move\nShift  ·  Sprint\nSpace  ·  Jump / hold to climb";
-                rightControllerHelp.text="Mouse  ·  Look\nLeft click  ·  Use weapon\nEsc  ·  Open menu";
+                leftControllerHelp.text=ColorActions("WASD  ·  Move\nShift  ·  Sprint\nSpace  ·  Jump / hold to climb");
+                rightControllerHelp.text=ColorActions("Mouse  ·  Look\nLeft click  ·  Use weapon\nEsc  ·  Open menu");
                 return;
             }
             bool left=ControllerPose(camera,true,out _,out _),right=ControllerPose(camera,false,out _,out _);
@@ -1346,8 +1351,30 @@ namespace DeadlyJenga.CastlePrototype
             if(reference)tabletInputLayout.text="Controller reference · waiting for tracking";
             leftController.texture=leftTouchArt;
             rightController.texture=rightTouchArt;
-            leftControllerHelp.text=TabletControllerHelp(true,left||reference,right||reference,tracked);
-            rightControllerHelp.text=TabletControllerHelp(false,right||reference,left||reference,tracked);
+            leftControllerHelp.text=ColorActions(TabletControllerHelp(true,left||reference,right||reference,tracked));
+            rightControllerHelp.text=ColorActions(TabletControllerHelp(false,right||reference,left||reference,tracked));
+        }
+
+        // Quest playtest Q12: each control is tinted by what it does, the same colour on both hands.
+        static string ColorActions(string help)
+        {
+            string Tint(string part)
+            {
+                int dot=part.IndexOf('·');
+                if(dot<0)return part;
+                string action=part.Substring(dot+1).Trim();
+                string color=action.StartsWith("Move")?"7CF5C8":action.StartsWith("Look")?"7CC4FF":action.StartsWith("Jump")?"FFE066":
+                    action.StartsWith("Sprint")?"FF8A80":action.Contains("menu")||action.StartsWith("Menu")?"C9A7FF":action.Contains("weapon")?"FF9AD5":null;
+                return color==null?part:"<color=#"+color+"><b>"+part.Substring(0,dot).TrimEnd()+"</b></color>  ·  "+action;
+            }
+            var lines=help.Split('\n');
+            for(int i=0;i<lines.Length;i++)
+            {
+                var parts=lines[i].Split(new[]{"  /  "},StringSplitOptions.None);
+                for(int j=0;j<parts.Length;j++)parts[j]=Tint(parts[j]);
+                lines[i]=string.Join("  /  ",parts);
+            }
+            return string.Join("\n",lines);
         }
 
         string TabletControllerHelp(bool left,bool present,bool other,bool tracked)
