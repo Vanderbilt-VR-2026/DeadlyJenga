@@ -97,7 +97,7 @@ namespace DeadlyJenga.CandyArt
         // Circuit sits in open sea, so its chain is fainter.
         void RefreshFarChain(IWorldQuery world,Vector3 origin,float waterLevel)
         {
-            bool wanted=Application.isPlaying && WorldOverride==null && world!=null && ApprovedTropicalCoast;
+            bool wanted=Application.isPlaying && isActiveAndEnabled && WorldOverride==null && world!=null && ApprovedTropicalCoast;
             if(!wanted || !ReferenceEquals(farChainWorld,world)) ReleaseFarChain();
             if(!wanted) return;
             if(!farChain)
