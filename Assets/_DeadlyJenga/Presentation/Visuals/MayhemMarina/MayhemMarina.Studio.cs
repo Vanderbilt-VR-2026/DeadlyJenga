@@ -92,8 +92,8 @@ namespace DeadlyJenga.CandyArt.Marina
                 if (finish.name == "LB DarkWood") mesh.StudioBarkRings = material;
                 if (i >= recipe.meshCount)
                 {
-                    if (finish.name == "LB Leaf") mesh.StudioLeaf = material;
-                    if (finish.name == "LB LeafLight") mesh.StudioLeafLight = material;
+                    if (finish.name == "LB Leaf") mesh.StudioLeaf = Breezy(material);
+                    if (finish.name == "LB LeafLight") mesh.StudioLeafLight = Breezy(material);
                     continue;
                 }
                 var meshPart = ReadStudioBatch(reader, finish.name, dropPottedPalms: true);

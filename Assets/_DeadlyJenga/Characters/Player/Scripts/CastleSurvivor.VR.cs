@@ -19,8 +19,13 @@ namespace DeadlyJenga.CastlePrototype
         [Range(15,360)] public float vrSmoothDegreesPerSecond=120;
         public bool autoDetectHybridControls=true;
         bool hybridProfileActive;
-        float profileChangeSince=-1;
-        const float ProfileChangeDelay=.6f;
+        readonly DeadlyJenga.CandyPlayers.InputModeSwitch inputModeSwitch=new DeadlyJenga.CandyPlayers.InputModeSwitch();
+        DeadlyJenga.CandyPlayers.InputModeSwitch.Side ReadInputModeSide(bool left)=>new DeadlyJenga.CandyPlayers.InputModeSwitch.Side
+        {
+            handTracked=candyTracking.WorldHand(left).skeletonTracked,
+            controllerTracked=DeadlyJenga.CandyPlayers.HybridXRInput.ControllerOwner(left)!=null,
+            controllerInput=DeadlyJenga.CandyPlayers.HybridXRInput.ControllerInput(left)
+        };
         public SurvivorVRPlayStyle vrPlayStyle=SurvivorVRPlayStyle.Seated;
         public SurvivorJumpGesture jumpGesture=SurvivorJumpGesture.IndexPinch;
         public InputAction seatedJump=new InputAction("Jump / hold to climb",InputActionType.Button,"<XRController>{RightHand}/primaryButton");
@@ -297,22 +302,18 @@ namespace DeadlyJenga.CastlePrototype
             if(!buttonHeld)jumpArmed=true;
             held=jumpArmed&&buttonHeld;pressed=held&&!previousJumpHeld;previousJumpHeld=held;
         }
+        // Auto play position only. A manual Seated/Standing pick turns Auto off, and then nothing here runs.
+        // The decision itself lives in InputModeSwitch (debounced, and it never touches handedness).
+        public bool AutoPlayPosition=>autoDetectHybridControls&&PlayerPrefs.GetInt("SurvivorVR.PlayPositionAuto",1)!=0;
         void DetectHybridControls()
         {
-            if(PlayerPrefs.GetInt("SurvivorVR.PlayPositionAuto",1)==0)return;
-            if(!autoDetectHybridControls)return;
+            if(!AutoPlayPosition){hybridProfileActive=false;inputModeSwitch.Reset();return;}
             if(!candyTracking)candyTracking=GetComponent<DeadlyJenga.CandyPlayers.CandyTrackingSource>();
             if(!candyTracking)return;
             if(Climbing||Vaulting)return;
-            // Switching control profile rebases the view, so only do it once the new situation has lasted a moment,
-            // and never rebase when the play style would not actually change.
-            bool wantHybrid=candyTracking.IsHybrid&&!hybridProfileActive;
-            bool wantDual=hybridProfileActive&&DeadlyJenga.CandyPlayers.HybridXRInput.DualControllers;
-            if(!wantHybrid&&!wantDual){profileChangeSince=-1;return;}
-            if(profileChangeSince<0)profileChangeSince=Time.unscaledTime;
-            if(Time.unscaledTime-profileChangeSince<ProfileChangeDelay)return;
-            profileChangeSince=-1;
-            if(wantHybrid)
+            if(!inputModeSwitch.Step(true,ReadInputModeSide(true),ReadInputModeSide(false),Time.unscaledTime))return;
+            if(inputModeSwitch.HandsActive==hybridProfileActive)return;
+            if(inputModeSwitch.HandsActive)
             {
                 hybridComfort=CaptureComfort();
                 if(vrPlayStyle!=SurvivorVRPlayStyle.Standing)SetVRPlayStyle(SurvivorVRPlayStyle.Standing,false);
