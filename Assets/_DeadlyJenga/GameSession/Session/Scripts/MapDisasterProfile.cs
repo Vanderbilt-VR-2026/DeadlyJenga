@@ -14,20 +14,42 @@ namespace DeadlyJenga.CastlePrototype
         public GameObject[] excluded=Array.Empty<GameObject>();
         public GameObject[] allowed=Array.Empty<GameObject>();
         public GameObject[] mapOnly=Array.Empty<GameObject>();
+        // Match disasters multiply their push forces (earthquake shake, tornado and meteor force) by this
+        // on this map, so sturdier maps break up about as much as Cargo does (Quest playtest Q04).
+        [Min(.1f)] public float structuralForce=1;
         static MapDisasterProfile[] profiles;
         static GameObject[] source, filtered;
         static string signature, activeMap;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void Reset(){profiles=null;source=filtered=null;signature=null;}
-        public static GameObject[] Filter(GameObject[] catalog)
+        static MapDisasterProfile Find(string current)
         {
-            var current=(Services.World as ISyncedWorld)?.SaveLayout()??"";
-            if(ReferenceEquals(source,catalog)&&activeMap==MatchChoices.MapId&&signature==current&&filtered!=null)return filtered;
             profiles??=Resources.LoadAll<MapDisasterProfile>("MapDisasterProfiles");
             string preset = current.StartsWith("{", StringComparison.Ordinal) ? JsonUtility.FromJson<Layout>(current)?.layoutPreset : null;
             var profile=Array.Find(profiles,p=>p&&((!string.IsNullOrEmpty(p.layoutSignature)&&p.layoutSignature==current)||
                 (!string.IsNullOrEmpty(p.layoutPreset)&&p.layoutPreset==preset)));
             if(!profile)profile=Array.Find(profiles,p=>p&&!string.IsNullOrEmpty(p.mapId)&&p.mapId==MatchChoices.MapId);
+            return profile;
+        }
+        // The active map's force multiplier (1 when the map has no profile).
+        public static float ForceScale()
+        {
+            var profile=Find((Services.World as ISyncedWorld)?.SaveLayout()??"");
+            return profile?Mathf.Max(.1f,profile.structuralForce):1;
+        }
+        // Scales every force parameter of a match disaster for the active map, within the parameter's range.
+        public static void ApplyForceScale(System.Collections.Generic.IReadOnlyList<DisasterParameter> parameters,float[] values)
+        {
+            float scale=ForceScale();
+            if(Mathf.Approximately(scale,1)||parameters==null||values==null)return;
+            for(int i=0;i<values.Length&&i<parameters.Count;i++)
+                if(parameters[i].id.ToLowerInvariant().Contains("force"))values[i]=parameters[i].Clamp(values[i]*scale);
+        }
+        public static GameObject[] Filter(GameObject[] catalog)
+        {
+            var current=(Services.World as ISyncedWorld)?.SaveLayout()??"";
+            if(ReferenceEquals(source,catalog)&&activeMap==MatchChoices.MapId&&signature==current&&filtered!=null)return filtered;
+            var profile=Find(current);
             source=catalog;signature=current;activeMap=MatchChoices.MapId;
             return filtered=catalog.Where(p=>p&&(!profile || Array.IndexOf(profile.excluded,p)<0)&&((profile && (Array.IndexOf(profile.allowed,p)>=0 || Array.IndexOf(profile.mapOnly,p)>=0)) || ((!profile || profile.includeGeneral) && !profiles.Any(other=>other&&Array.IndexOf(other.mapOnly,p)>=0)))).ToArray();
         }

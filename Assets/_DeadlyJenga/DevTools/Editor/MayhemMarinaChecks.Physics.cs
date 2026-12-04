@@ -209,6 +209,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if (float.IsNaN(BoatProbe(hull, body, new Vector3(2.5f, .8f, z), Vector3.left, 5))) open++;
             float doorway = open * .05f * scale;
             Check(doorway > .9f, $"Benchy side doorways are wide enough to walk through ({doorway:F2} m)");
+            CheckBenchyEdges(lobby, hull, body, art);
 
             // A player stands on the deck and on the roof while the boat keeps bobbing.
             var player = lobby.Player;
@@ -284,6 +285,12 @@ namespace DeadlyJenga.DevTools.Editor
             }
             File.AppendAllText(Report, $"Ocean height={water:F3} tallest wave={waves:F2}\n");
 
+            // Outer skin points of the art (hull-local), thinned to keep the overlap queries cheap.
+            var skin = new List<Vector3>();
+            var verts = art.sharedMesh.vertices;
+            for (int i = 0; i < verts.Length; i += 2)
+                if (Mathf.Abs(verts[i].x) > .17f) skin.Add(hull.InverseTransformPoint(art.transform.TransformPoint(verts[i])));
+
             var player = lobby.Player;
             player.Place(hull.TransformPoint(new Vector3(0, .3f, -1.9f)), hull.rotation);
             var parts = hull.GetComponentsInChildren<BoxCollider>();
@@ -303,9 +310,9 @@ namespace DeadlyJenga.DevTools.Editor
                     Physics.SyncTransforms();
                     foreach (var part in parts)
                         Bumps(part.transform.TransformPoint(part.center), Vector3.Scale(part.size, part.transform.lossyScale) * .5f, part.transform.rotation, ~(1 << Layers.Survivor));
-                    // The whole art outline, keel to smokestack, against the island's solid surfaces.
-                    var bounds = art.sharedMesh.bounds;
-                    Bumps(art.transform.TransformPoint(bounds.center), Vector3.Scale(bounds.extents, art.transform.lossyScale), art.transform.rotation, 1 | (1 << Layers.Surface));
+                    // The hull art's outer skin against the dock, its posts and the island.
+                    foreach (var point in skin)
+                        Bumps(pose.MultiplyPoint3x4(point), Vector3.one * .04f, Quaternion.identity, 1 | (1 << Layers.Surface));
                 }
                 yield return null;
             }
@@ -319,6 +326,79 @@ namespace DeadlyJenga.DevTools.Editor
             Check(high - low > .05f, $"The bigger Benchy still bobs over the cycle ({high - low:F3} m)");
             Check(clearance > .03f, $"No ocean surface rises above the Benchy's interior floors at max bob ({clearance:F2} m spare)");
             Check(bumps.Count == 0, "The Benchy clears the dock and the island while it bobs");
+        }
+
+        // The gunwale collision reaches the art's outer edge, and the step from the dock onto it is short.
+        static void CheckBenchyEdges(IslandLobby lobby, Transform hull, Rigidbody body, MeshFilter art)
+        {
+            var verts = art.sharedMesh.vertices.Select(v => hull.InverseTransformPoint(art.transform.TransformPoint(v))).ToArray();
+            int probes = 0, misses = 0;
+            float worst = 0;
+            for (float z = -1.9f; z <= .3f; z += .2f)
+            {
+                // Outer edge of the art between the waterline and the gunwale top, at this station.
+                float edge = verts.Where(v => Mathf.Abs(v.z - z) < .1f && v.y > .05f && v.y < .34f).Select(v => Mathf.Abs(v.x)).DefaultIfEmpty(0).Max();
+                if (edge < .5f) continue;
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    probes++;
+                    float y = BoatProbe(hull, body, new Vector3(side * (edge - .04f), 2, z), Vector3.down, 3);
+                    if (float.IsNaN(y) || y < 0) { misses++; worst = Mathf.Max(worst, edge); }
+                }
+            }
+            File.AppendAllText(Report, $"Benchy gunwale edge probes={probes} misses={misses}\n");
+            Check(probes >= 16 && misses == 0, "Benchy collision covers the art out to its gunwale edge (no overhang to slip off)");
+
+            // Walk from the dock out toward the berth at stations along the hull: last dock surface, then the first boat surface.
+            // The dock top sits at .716 in lobby space; the berth and hull bounds come from the live boat.
+            var bounds = new Bounds(hull.position, Vector3.zero);
+            foreach (var c in body.GetComponentsInChildren<Collider>()) if (!c.isTrigger) bounds.Encapsulate(c.bounds);
+            var lo = lobby.transform.InverseTransformPoint(bounds.min);
+            var hi = lobby.transform.InverseTransformPoint(bounds.max);
+            float minX = Mathf.Min(lo.x, hi.x) + .3f, maxX = Mathf.Max(lo.x, hi.x) - .3f;
+            float far = Mathf.Max(lo.z, hi.z) + 4, near = MarinaDockActivities.Berth.z;
+            float gap = float.MaxValue, step = 0;
+            int stations = 0, found = 0;
+            float dockLevel = lobby.transform.TransformPoint(new Vector3(0, .716f, 0)).y;
+            var seen = new List<string>();
+            for (float x = minX; x <= maxX; x += .5f)
+            {
+                stations++;
+                // Last walkable edge (dock or boarding step), its height, and the tallest rise so far.
+                float dockEdge = float.NaN, dockTop = 0, rise = 0;
+                for (float z = far; z > near; z -= .025f)
+                {
+                    var top = lobby.transform.TransformPoint(new Vector3(x, 6, z));
+                    var hits = Physics.RaycastAll(top, Vector3.down, 8, ~(1 << Layers.Survivor), QueryTriggerInteraction.Ignore);
+                    if (hits.Length == 0) continue;
+                    var first = hits.OrderBy(h => h.distance).First();
+                    if (first.rigidbody == body)
+                    {
+                        if (!float.IsNaN(dockEdge))
+                        {
+                            found++;
+                            float g = dockEdge - z, up = Mathf.Max(rise, first.point.y - dockTop);
+                            seen.Add($"x={x:F1}:{g:F2}/{up:F2}");
+                            // Keep the best boarding spot: a short step wins, then the narrowest gap.
+                            bool ok = g < .45f && up < .5f, bestOk = gap < .45f && step < .5f;
+                            if ((ok && !bestOk) || (ok == bestOk && g < gap)) { gap = g; step = up; }
+                        }
+                        break;
+                    }
+                    float local = lobby.transform.InverseTransformPoint(first.point).y;
+                    if (float.IsNaN(dockEdge)) { if (Mathf.Abs(local - .716f) < .2f) { dockEdge = z; dockTop = first.point.y; } continue; }
+                    // Anything lower than the dock is water or seabed (part of the gap); anything else is walkable.
+                    if (first.point.y < dockLevel - .2f) continue;
+                    if (first.point.y > dockTop + .02f) rise = Mathf.Max(rise, first.point.y - dockTop);
+                    dockEdge = z; dockTop = first.point.y;
+                }
+            }
+            File.AppendAllText(Report, $"Benchy boarding stations={stations} found={found} x=[{minX:F1},{maxX:F1}] z=[{far:F1},{near:F1}] best gap={(found > 0 ? gap.ToString("F2") : "none")} m step up={step:F2} m (x:gap/up) [{string.Join(", ", seen)}]\n");
+            bool boardable = found > 0 && gap < .45f && step < .5f;
+            if (!boardable) failed = true;
+            File.AppendAllText(Report, (boardable ? "PASS " : "FAIL ") + (found > 0
+                ? $"Boarding from the dock is a short step ({gap:F2} m across, {step:F2} m up)\n"
+                : "Boarding from the dock is a short step (probe found no dock edge next to the Benchy)\n"));
         }
 
         static void CaptureBenchy(IslandLobby lobby, Transform hull, MarinaDockActivities dock)
@@ -346,6 +426,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             Capture(side.eye, side.target, 50, "Marina-Benchy-After-Side.png");
             Capture(deck.eye, deck.target, 50, "Marina-Benchy-After-Deck.png");
+            Capture(new Vector3(-25.6f, 2.6f, -22.6f), new Vector3(-22.6f, 1.0f, -26.5f), 50, "Marina-Boarding-Step.png");
         }
     }
 }
