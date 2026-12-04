@@ -13,7 +13,7 @@ namespace DeadlyJenga.CastlePrototype
         public const float HullScale = 2.5f;
         // Berth further out from the dock for the wider hull, and riding high enough that
         // the ocean (waves included) never rises above its lowest floor while it bobs (Q30).
-        public static readonly Vector3 Berth = new(-20.8f,.74f,-29.8f);
+        public static readonly Vector3 Berth = new(-20.8f,.84f,-29.8f);
         static readonly Vector3 KnifeRack = new(11.5f, 4.96f, 15.25f);
         Rigidbody boat;
         MarinaBoat motion;
@@ -231,8 +231,8 @@ namespace DeadlyJenga.CastlePrototype
         public void Carry(Vector3 point, float dt)
         {
             velocity += Vector3.down * .9f * dt;
-            // Divide by the hull's scale so a bigger boat tips no further than the small one did.
-            spin += Vector3.Cross(point - position, Vector3.down) * (.3f * dt / Mathf.Max(1, transform.lossyScale.x));
+            // The lever arm grows with the hull, so divide by scale squared: a bigger boat tips less.
+            spin += Vector3.Cross(point - position, Vector3.down) * (.3f * dt / Mathf.Max(1, transform.lossyScale.x * transform.lossyScale.x));
         }
 
         // The same spring the dynamic version used, integrated here because the hull is kinematic.
