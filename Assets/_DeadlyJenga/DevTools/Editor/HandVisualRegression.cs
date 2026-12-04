@@ -121,8 +121,7 @@ namespace DeadlyJenga.DevTools.Editor
                                 " scale=" + scale + " seated=" + seated;
                             // Report every failing pose before stopping, so one run shows them all.
                             if (crossings == 0) Check(true, label);
-                            else { failures++; File.AppendAllText(Report, "FAIL " + label + " (" + crossings + " samples inside)
-"); }
+                            else { failures++; File.AppendAllText(Report, "FAIL " + label + " (" + crossings + " samples inside)\n"); }
                         }
                 if (failures > 0) throw new InvalidOperationException(failures + " arm poses cross the torso (see " + Report + ")");
                 rig.calibration = CandyAvatarCalibration.Current;
