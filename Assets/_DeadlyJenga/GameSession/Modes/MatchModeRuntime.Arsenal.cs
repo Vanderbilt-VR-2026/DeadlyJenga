@@ -8,6 +8,7 @@ namespace DeadlyJenga.Modes
     public sealed partial class MatchModeRuntime:IHeldEquipmentRuntime
     {
         const float WheelSpinUp=.60f, WheelLaunchInterval=.42f;
+        float chaingunCoolingCredit;
 
         sealed class HeldWeapon {public Pose pose;public float seen,start;public bool down;public int burst;}
         sealed class ArsenalProjectile {public int id,rocketCandyVariant,spikerCrystal;public string owner;public EquipmentKind kind;public Vector3 position,velocity;public float life,bornAt;}
@@ -17,7 +18,7 @@ namespace DeadlyJenga.Modes
         readonly HashSet<IModeActor> arsenalVictims=new HashSet<IModeActor>();
         public bool RequestEquipmentTrigger(bool held,Pose muzzle)=>SendEquipment(new EquipmentCommand{action="trigger",held=held,position=muzzle.position,forward=muzzle.rotation*Vector3.forward});
         void StopArsenalTrigger(string id){heldWeapons.Remove(id);if(equipment.TryGetValue(id,out var s)){s.triggerHeld=false;if(s.kind!=EquipmentKind.Blaster)s.charge=0;}}
-        void ResetArsenal(){heldWeapons.Clear();arsenalProjectiles.Clear();frame.weaponProjectiles=Array.Empty<EquipmentProjectileFrame>();}
+        void ResetArsenal(){chaingunCoolingCredit=0;heldWeapons.Clear();arsenalProjectiles.Clear();frame.weaponProjectiles=Array.Empty<EquipmentProjectileFrame>();}
         bool HoldArsenalTrigger(string id,EquipmentState state,EquipmentCommand command)
         {
             if(state.kind<=EquipmentKind.PoweredArmor)return false;
@@ -34,6 +35,7 @@ namespace DeadlyJenga.Modes
                 var held=heldWeapons[id];var state=EquipmentFor(id);var actor=FindActor(id);
                 if(actor==null||!actor.Alive||!state.drawn||Time.time-held.seen>.4f||simulation.Phase!=RoundPhase.Playing){StopArsenalTrigger(id);continue;}
                 var spec=EquipmentSpecifications.Get(state.kind);float charge=state.kind==EquipmentKind.Chainsaw&&state.shotgun?WheelSpinUp:spec.charge;
+                if (state.kind == EquipmentKind.ChainGun && state.reloadRemaining > 0) continue;
                 state.triggerHeld=true;state.charge=charge>0?Mathf.Clamp01((Time.time-held.start)/charge):1;equipment[id]=state;
                 // Bots submit each shot after a fresh aim and safety decision.
                 if(actor.IsBot)continue;
@@ -197,11 +199,32 @@ namespace DeadlyJenga.Modes
                 int next=UnityEngine.Random.Range(1,RocketCandy.VariantCount);
                 state.rocketCandyVariant=next>=state.rocketCandyVariant?next+1:next;
             }
+            if (state.kind == EquipmentKind.ChainGun)
+            {
+                state.triggerHeld = false;
+                state.charge = 0;
+            }
             state.reloadRemaining=EquipmentSpecifications.Get(state.kind).reloadSeconds;equipment[id]=state;
             AnnounceEquipment(id,state,EquipmentAction.Reload,FindActor(id)?.ViewPose.position??Vector3.zero);
         }
+        // Chaingun rounds carry remaining thermal capacity in whole shot units.
+        // The existing lock timer protects the overheated gun until a full cool-down.
         void TickMagazines(float dt)
         {
+            var chaingun = EquipmentSpecifications.Get(EquipmentKind.ChainGun);
+            chaingunCoolingCredit += dt * chaingun.magazine / chaingun.reloadSeconds;
+            int cooledShots = Mathf.FloorToInt(chaingunCoolingCredit);
+            chaingunCoolingCredit -= cooledShots;
+            foreach (var pickup in pickups)
+            {
+                if (pickup.kind != EquipmentKind.ChainGun || pickup.rounds < 0 ||
+                    pickup.rounds >= chaingun.magazine) continue;
+                if (pickup.rounds == 0)
+                {
+                    if (pickup.availableIn <= 0) pickup.rounds = chaingun.magazine;
+                }
+                else pickup.rounds = Mathf.Min(chaingun.magazine, pickup.rounds + cooledShots);
+            }
             foreach(var pair in equipment)
             {
                 var state=pair.Value;var spec=EquipmentSpecifications.Get(state.kind);
@@ -213,6 +236,8 @@ namespace DeadlyJenga.Modes
                 PrepareRocketCandy(state);
                 if(spec.magazine>0&&!state.magazineInitialized){state.rounds=spec.magazine;state.magazineInitialized=true;}
                 if(state.reloadRemaining>0){state.reloadRemaining=Mathf.Max(0,state.reloadRemaining-dt);if(state.reloadRemaining==0){state.rounds=spec.magazine;state.spikerLeftSpent=state.spikerRightSpent=0;if(heldWeapons.TryGetValue(pair.Key,out var held)){held.start=Time.time;if(state.kind!=EquipmentKind.RocketLauncher)held.burst=0;}}}
+                if (state.kind == EquipmentKind.ChainGun && !state.triggerHeld && state.reloadRemaining <= 0)
+                    state.rounds = Mathf.Min(chaingun.magazine, state.rounds + cooledShots);
                 if(state.embedRemaining>0){state.embedRemaining=Mathf.Max(0,state.embedRemaining-dt);if(state.embedRemaining==0)state.embeddedVictim=null;}
             }
         }

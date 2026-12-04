@@ -64,6 +64,16 @@ namespace DeadlyJenga.CandyAudio
             if(venting&&!blasterVenting&&nearby)
                 CandyWeaponSuite.TryHandlingSound("alien-blaster","reload",transform.position,GetInstanceID(),motor.IsLocal);
             blasterVenting=venting;
+            bool chaingunCooling = actor?.Alive == true && weapon?.kind == EquipmentKind.ChainGun &&
+                weapon.rounds == 0 && weapon.reloadRemaining > 0;
+            if (!chaingunCooling) playedChaingunVent = false;
+            else if (!playedChaingunVent && weapon.reloadRemaining <=
+                EquipmentSpecifications.Get(EquipmentKind.ChainGun).reloadSeconds - .25f)
+            {
+                playedChaingunVent = true;
+                if (nearby && weapon.drawn)
+                    CandyWeaponSuite.TryHandlingSound("chaingun", "cool-vent", p, GetInstanceID(), motor.IsLocal);
+            }
             if(held&&!suite&&(heldKind==EquipmentKind.NeedleDrill||heldKind==EquipmentKind.Chainsaw))
                 engine.Loop(CandySound.WeaponTransform,transform,.35f,motor.IsLocal,Mathf.Lerp(.65f,1.4f,weapon.charge));
             // Local breathing uses the reserved voice pool and the Character/master mixer.
@@ -223,7 +233,7 @@ namespace DeadlyJenga.CandyAudio
             }
             grounded=motor.Grounded;climbing=motor.Climbing;previousGrip=motor.Stamina;
         }
-        bool axePowered,blasterVenting;
+        bool axePowered,blasterVenting,playedChaingunVent;
         void ObserveAxeAudio(IModeActor actor, EquipmentState weapon, bool nearby)
         {
             bool powered=actor?.Alive==true&&weapon?.kind==EquipmentKind.LaserAxe&&weapon.drawn&&weapon.shotgun;

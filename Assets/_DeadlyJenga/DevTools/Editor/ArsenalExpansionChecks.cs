@@ -1328,6 +1328,32 @@ namespace DeadlyJenga.DevTools.Editor
                 float end=Time.realtimeSinceStartup+3;while(target.Health>=before&&Time.realtimeSinceStartup<end)yield return null;
                 Check(target.Health<before,"Physical target takes damage from "+kind+(target.Health<before?"":"; shooter="+player.transform.position+" target="+target.transform.position+" state="+JsonUtility.ToJson(runtime.EquipmentFor(runtime.LocalActorId))));
                 Check(ModeFrameValidation.Frame(JsonUtility.FromJson<MatchFrame>(runtime.CaptureFrameJson()),Services.World.Blocks.Count),"Snapshot validates after "+kind);
+                if (kind == EquipmentKind.ChainGun)
+                {
+                    var released = runtime.EquipmentFor(runtime.LocalActorId);
+                    yield return new WaitForSeconds(.35f);
+                    var cooled = runtime.EquipmentFor(runtime.LocalActorId);
+                    Check(!cooled.triggerHeld && cooled.reloadRemaining <= 0 && cooled.rounds > released.rounds,
+                        "Released Chaingun passively regains heat capacity without a reload");
+                    var held = (IHeldEquipmentRuntime)runtime;
+                    var safeMuzzle = new Pose(player.ViewPose.position,Quaternion.LookRotation(Vector3.up,Vector3.forward));
+                    float heatDeadline = Time.realtimeSinceStartup + 20;
+                    EquipmentState overheated;
+                    do
+                    {
+                        held.RequestEquipmentTrigger(true,safeMuzzle);
+                        yield return new WaitForSeconds(.075f);
+                        overheated = runtime.EquipmentFor(runtime.LocalActorId);
+                    }
+                    while (overheated.reloadRemaining <= 0 && Time.realtimeSinceStartup < heatDeadline);
+                    held.RequestEquipmentTrigger(false,safeMuzzle);
+                    Check(overheated.rounds == 0 && overheated.reloadRemaining > 0 && !overheated.triggerHeld &&
+                        !runtime.RequestEquipmentAttack(safeMuzzle),"An exhausted Chaingun stops spinning and cannot fire");
+                    yield return new WaitForSeconds(EquipmentSpecifications.Get(kind).reloadSeconds+.1f);
+                    var recovered = runtime.EquipmentFor(runtime.LocalActorId);
+                    Check(recovered.reloadRemaining <= 0 && recovered.rounds == EquipmentSpecifications.Get(kind).magazine,
+                        "The forced cooling lock ends with full heat capacity");
+                }
                 yield return new WaitForSeconds(.25f);
             }
             target.Place(new Vector3(150,10.02f,158),Quaternion.identity);target.InputSuspended=true;yield return new WaitForSeconds(.25f);
@@ -1598,14 +1624,17 @@ namespace DeadlyJenga.DevTools.Editor
                         state.rounds=0;
                         state.reloadRemaining=spec.reloadSeconds*.70f;
                         visual.Present(state,frame,true);
-                        Check(Vector3.Distance(feed.localPosition,seated)>.025f,"Reload extracts ammo from the weapon: "+kind);
+                        if (kind == EquipmentKind.ChainGun)
+                            Check(Vector3.Distance(feed.localPosition,seated)<.002f,"Chaingun belt stays seated during overheat");
+                        else
+                            Check(Vector3.Distance(feed.localPosition,seated)>.025f,"Reload extracts ammo from the weapon: "+kind);
                         state.reloadRemaining=spec.reloadSeconds*.30f;
                         visual.Present(state,frame,true);
                         Check(feed.gameObject.activeInHierarchy,"Fresh ammo is visible during insertion: "+kind);
                         if (kind == EquipmentKind.ChainGun)
                         {
                             var belt = feed.Find("Looped brass feed belt opaque");
-                            Check(belt, "Chaingun reload animates the reviewed feed belt");
+                            Check(belt, "Chaingun keeps the reviewed looped feed belt");
                             var filter = belt.GetComponent<MeshFilter>();
                             var initialBelt = filter.sharedMesh;
                             state.rounds = spec.magazine;

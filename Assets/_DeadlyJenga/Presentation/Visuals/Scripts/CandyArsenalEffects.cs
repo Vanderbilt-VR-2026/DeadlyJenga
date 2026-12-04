@@ -348,7 +348,7 @@ namespace DeadlyJenga.Presentation
                     {
                         float reloadSeconds=EquipmentSpecifications.Get(item.kind).reloadSeconds;
                         target=reload&&reloadSeconds>0 ? item.reloadRemaining/reloadSeconds :
-                            Mathf.Max(item.charge*.42f,consumed*recent);
+                            item.kind==EquipmentKind.ChainGun ? consumed : Mathf.Max(item.charge*.42f,consumed*recent);
                     }
                     effect.heat=Mathf.MoveTowards(effect.heat,target,Time.deltaTime*2.5f);
                 }

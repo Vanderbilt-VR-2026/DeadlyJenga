@@ -174,8 +174,7 @@ namespace DeadlyJenga.Modes
                     (beside-pickup.position).sqrMagnitude>.09f)dropPoint=beside;
                 var dropped=AddPickup(previous.kind,dropPoint,previous.remaining);
                 if(dropped==null)return false;
-                dropped.availableIn=1;
-                dropped.rounds=previous.magazineInitialized?previous.rounds:-1;
+                RetainDroppedCapacity(dropped,previous);
                 dropped.rocketCandyVariant=previous.rocketCandyVariant;
                 AnnounceEquipment(id,previous,EquipmentAction.Drop,dropPoint);
             }
@@ -209,6 +208,12 @@ namespace DeadlyJenga.Modes
             }
             PublishEquipment();return true;
         }
+        static void RetainDroppedCapacity(EquipmentPickup pickup, EquipmentState state)
+        {
+            pickup.availableIn = state.kind == EquipmentKind.ChainGun ? Mathf.Max(1, state.reloadRemaining) : 1;
+            pickup.rounds = state.magazineInitialized ? state.rounds : -1;
+        }
+
         void DropEquipment(string id,Vector3 point)
         {
             if(sheriffDrops.Contains(id))return;
@@ -226,8 +231,7 @@ namespace DeadlyJenga.Modes
                 var drop=AddPickup(state.kind,dropPoint,state.remaining);
                 if(drop!=null)
                 {
-                    drop.availableIn=1;
-                    drop.rounds=state.magazineInitialized?state.rounds:-1;
+                    RetainDroppedCapacity(drop,state);
                     drop.rocketCandyVariant=state.rocketCandyVariant;
                     AnnounceEquipment(id,state,EquipmentAction.Drop,dropPoint);
                 }
