@@ -3,6 +3,7 @@ using DeadlyJenga.Core;
 using DeadlyJenga.CandyArt;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.XR;
 
 namespace DeadlyJenga.Presentation
 {
@@ -40,7 +41,7 @@ namespace DeadlyJenga.Presentation
             bool visualOnly=cue=="PlayerArrival";
             if(visualOnly&&current)
             {
-                if(!current.visualArrival&&current.finishing)current.queuedVisualArrival=who;
+                if(!current.visualArrival&&(current.finishing||current.awaitingDepartureReveal))current.queuedVisualArrival=who;
                 return;
             }
             if(!current)
@@ -64,11 +65,14 @@ namespace DeadlyJenga.Presentation
         }
         void OnEnable()
         {GameEvents.Emoted+=Emoted;GameEvents.LobbyStarted+=Lobby;GameEvents.HomeStarted+=Lobby;RenderPipelineManager.beginCameraRendering+=ForCamera;RenderPipelineManager.endCameraRendering+=AfterCamera;}
+        // Home has no session: there the headset state and the main camera are used.
+        static ISessionInfo LiveSession=>Services.Session is Object owner&&!owner?null:Services.Session;
+        static bool HeadsetView=>LiveSession?.IsVR??XRSettings.isDeviceActive;
+        static Camera ViewCamera=>LiveSession!=null?LiveSession.ActiveCamera:Camera.main;
         void ForCamera(ScriptableRenderContext context,Camera camera)
         {
             if(!curtain)return;
-            var session=Services.Session;
-            bool active=fade>.001f&&session?.IsVR==true&&session.ActiveCamera==camera;
+            bool active=fade>.001f&&HeadsetView&&ViewCamera==camera;
             curtain.forceRenderingOff=!active;
             if(!active)return;
 
@@ -124,6 +128,12 @@ namespace DeadlyJenga.Presentation
 
         void Emoted(GameObject who,string emote)
         {
+            if(emote=="LobbyResumed"&&!arrival&&!finishing&&fade>.001f)
+            {
+                // A travel home holds the white until the returned lobby draws, then fades it out.
+                RevealAfterTravel();
+                return;
+            }
             if(emote=="LobbyResumed"||emote=="LobbyVisitOpened")
             {
                 if(!visualArrival)
@@ -134,18 +144,25 @@ namespace DeadlyJenga.Presentation
                 }
                 return;
             }
-            if(emote=="TravelArrived"&&!arrival)
-            {
-                awaitingDepartureReveal=true;
-                revealRequestedAt=Time.unscaledTime;
-                readyFrames=0;
-                foreach(var column in columns)if(column)column.SetVisible(false);
-            }
+            if(emote=="TravelArrived"&&!arrival)RevealAfterTravel();
             else if(emote=="DepartureCancelled"&&!arrival)Finish(false);
             else if(emote=="SpawnArrivalSettled"&&arrival&&!visualArrival&&who==Services.Session?.Player?.gameObject)
                 arrivalSettled=true;
         }
-        void Lobby(GameObject who)=>Finish(false);
+        void RevealAfterTravel()
+        {
+            awaitingDepartureReveal=true;
+            revealRequestedAt=Time.unscaledTime;
+            readyFrames=0;
+            foreach(var column in columns)if(column)column.SetVisible(false);
+        }
+        void Lobby(GameObject who)
+        {
+            // A new lobby reached by a beam travel keeps the white until it has drawn.
+            if(who&&!arrival&&!finishing&&fade>.001f&&who.GetComponent<ISessionInfo>() is { } lobby&&ReferenceEquals(Services.Session,lobby))
+            {RevealAfterTravel();return;}
+            Finish(false);
+        }
         void Finish(bool arrived)
         {
             if(finishing)return;
@@ -162,6 +179,7 @@ namespace DeadlyJenga.Presentation
                 columnHeight=arrival?ArrivalHeight():150;columnMesh=CandySummoningColumn.CreateMesh(columnHeight);
                 var player=Services.Session?.Player;
                 if(NetworkActors.Alive(player))AddTarget(player.transform,targets);
+                else if(!arrival&&LiveSession==null)AddViewer();
                 if(!visualArrival)foreach(var behaviour in FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Exclude,FindObjectsSortMode.None))
                 {
                     if(!(behaviour is INetworkActorView actor)||!actor.NetworkActive||actor.NetworkKind!=NetworkKinds.Survivor)continue;
@@ -186,6 +204,15 @@ namespace DeadlyJenga.Presentation
                 curtain.forceRenderingOff=true;
             }
             AddBots();Render();
+        }
+        // On Home there is no body, so the beam rises around the menu camera's floor point.
+        void AddViewer()
+        {
+            var eye=Camera.main;
+            if(!eye)return;
+            var floor=eye.transform.parent?eye.transform.parent:eye.transform;
+            AddTarget(floor,targets);
+            if(columns.Count>0&&columns[columns.Count-1].Target==floor)columns[columns.Count-1].SetRiderCamera(eye);
         }
         float ArrivalHeight()
         {
@@ -282,7 +309,7 @@ namespace DeadlyJenga.Presentation
         }
         void OnGUI()
         {
-            if((Services.Session?.IsVR??false)||fade<=0)return;
+            if(HeadsetView||fade<=0)return;
             GUI.depth=-10000;if(Event.current.type!=EventType.Repaint)return;
             var matrix=GUI.matrix;var color=GUI.color;
             try{GUI.matrix=Matrix4x4.identity;GUI.color=new Color(.985f,.99f,1,fade);GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),Texture2D.whiteTexture);}

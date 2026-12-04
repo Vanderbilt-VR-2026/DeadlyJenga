@@ -75,7 +75,28 @@ namespace DeadlyJenga.CastlePrototype
             if(!entry.consumed)
                 Debug.LogWarning("Home entry was not applied because a newer room action replaced it.");
         }
-        public bool Busy => loading || room && room.Busy;
+        public bool Busy => loading || travelling || room && room.Busy;
+        bool travelling;
+        // Leave Home with the same beam flyout as a match: departure, background load, arrival.
+        void FlyToLobby(Func<bool> stillWanted = null)
+        {
+            if (travelling) return;
+            travelling = true;
+            bool StillWanted()
+            {
+                bool wanted = this && (stillWanted == null || stillWanted());
+                if (!wanted && this) travelling = false;
+                return wanted;
+            }
+            if (room.TravelLocal(lobbyScene, "lobby", StillWanted,
+                () => { if (this) { travelling = false; message = "Could not open the lobby. " + room.Status; } }))
+                return;
+            travelling = false;
+            if (room.Departing) { message = "Still travelling. Try again in a moment."; return; }
+            LobbyLoad = SceneManager.LoadSceneAsync(lobbyScene);
+        }
+        // Fallback load used when the room could not start a travel (read by checks).
+        public AsyncOperation LobbyLoad { get; private set; }
         public string Status
         {
             get
@@ -182,7 +203,7 @@ namespace DeadlyJenga.CastlePrototype
                     {
                         if(room.Busy||room.Migrating||room.RoomSceneBusy||room.Departing||room.SwitchingMap)
                         { message = "Waiting for the requested room scene to finish loading."; return; }
-                        SceneManager.LoadScene(lobbyScene);
+                        FlyToLobby(()=>!room.HasRoomScene);
                     }
                 }
                 else message = room.Status;
@@ -244,7 +265,7 @@ namespace DeadlyJenga.CastlePrototype
                     {message="The previous room is still closing. Try Play again in a moment.";return;}
                     MatchSetup.BotTarget=10;
                     MatchSetup.HandCount=0;
-                    SceneManager.LoadScene(lobbyScene);
+                    FlyToLobby();
                 }
                 else if(profileId==null)
                 {
@@ -252,7 +273,7 @@ namespace DeadlyJenga.CastlePrototype
                     {message="The previous room is still closing. Try Developer again in a moment.";return;}
                     room.SelectMode(Array.FindIndex(room.Catalog.modes,mode=>mode.id=="demo"));
                     MatchSetup.BotTarget=10;MatchSetup.HandCount=0;
-                    SceneManager.LoadScene(lobbyScene);
+                    FlyToLobby();
                 }
                 else if(experience.StartQuickPlay(profileId))
                 {
