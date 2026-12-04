@@ -22,9 +22,11 @@ namespace DeadlyJenga.DevTools.Editor
         const string WitnessObjectiveId = "q05-ragnarok-measured-rock-top";
         static RouteWitness witness;
         static float nextTrace;
-        const string Report = "Logs/Validation/BotQ05Checks.txt";
+        const string DirectedOnlyKey = Key + ".DirectedOnly";
+        static bool DirectedOnly => SessionState.GetBool(DirectedOnlyKey, false);
+        static string Report => ProjectPath.Report(DirectedOnly ? "BotQ05DirectedClimb.txt" : "BotQ05Checks.txt");
         const string MapId = "mode-twin-caldera";
-        const float WatchSeconds = 50;
+        const float WatchSeconds = 50, DirectedSetupSeconds = 7;
 
         static double wallStarted;
         static float started = -1;
@@ -42,9 +44,14 @@ namespace DeadlyJenga.DevTools.Editor
             public RaycastHit start, end;
             public float deadline, climbSeconds, stableSince = -1, nearest = float.PositiveInfinity, maxY;
             public bool released, selected;
+            public int initialClimbs;
             public void Collect(GameObject actor, List<BotObjective> results)
             {
-                if (!bot || actor != bot.gameObject) return;
+                if (!bot || actor != bot.gameObject)
+                {
+                    previous?.Collect(actor, results);
+                    return;
+                }
                 results.Add(new BotObjective
                 {
                     id = WitnessObjectiveId, kind = BotObjectiveKind.Travel, position = end.point,
@@ -76,8 +83,12 @@ namespace DeadlyJenga.DevTools.Editor
             };
         }
 
-        public static void RunRagnarokRouteDiagnostic()
+        public static void RunRagnarokRouteDiagnostic() => Run(false);
+        public static void RunRagnarokDirectedClimb() => Run(true);
+
+        static void Run(bool directedOnly)
         {
+            SessionState.SetBool(DirectedOnlyKey, directedOnly);
             Directory.CreateDirectory(Path.GetDirectoryName(Report));
             File.WriteAllText(Report, "BotQ05Checks " + DateTime.Now.ToString("s", CultureInfo.InvariantCulture) + "\n");
             SessionState.SetInt(FailKey, 0);
@@ -131,6 +142,11 @@ namespace DeadlyJenga.DevTools.Editor
                     return;
                 }
                 CheckLiveFooting();
+                if (DirectedOnly)
+                {
+                    if (footingChecked && Time.time - started >= DirectedSetupSeconds) BeginRouteWitness();
+                    return;
+                }
                 bool trace = Time.time >= nextTrace;
                 if (trace) nextTrace = Time.time + 5;
                 foreach (var bot in bots)
@@ -179,7 +195,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             Check(bots.Count == 8, "spawned survival bots " + bots.Count);
             if (bots.Count == 0) throw new InvalidOperationException("No bots available for Ragnarok probes");
-            ClimbProbe(bots[0].Motor);
+            if (!DirectedOnly) ClimbProbe(bots[0].Motor);
             spawnRevision = MatchRuntime.Current.Frame.revision;
             started = Time.time;
         }
@@ -322,28 +338,45 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void BeginRouteWitness()
         {
-            var reference = bots.FirstOrDefault(bot => bot && bot.Motor.Alive && bot.Motor.Grounded && !bot.Motor.Sinking);
-            if (!reference || !FindClimbApproach(reference.Motor, out var start, out var end))
+            var runtime = MatchRuntime.Current as MatchModeRuntime;
+            var bot = bots.FirstOrDefault(candidate => candidate && candidate.Motor.Alive &&
+                candidate.Motor.Grounded && !candidate.Motor.Sinking && OriginalSurvivorReady(runtime, candidate.Motor));
+            if (!bot)
+            {
+                Check(false, "Directed witness found no grounded survivor already live in the Survival roster");
+                Exit();
+                return;
+            }
+            if (!FindClimbApproach(bot.Motor, out var start, out var end))
             {
                 Check(false, "Directed witness could not find an actual supported Ragnarok approach with a Climb link");
                 Exit();
                 return;
             }
-            var session = (CastlePlaySession)Services.Session;
-            session.SurvivorBots.Clear();
-            var bot = session.Bots().SpawnBot();
-            if (!bot)
-            {
-                Check(false, "Directed witness could not spawn a fresh survivor bot");
-                Exit();
-                return;
-            }
-            bot.diagnostics = true;
+            // Survival admits fresh actors after round start as spectators. Keep the original participant.
             bot.Motor.InputSuspended = true;
             bot.Motor.Teleport(start.point + Vector3.up * .06f, Quaternion.LookRotation(
                 Vector3.ProjectOnPlane(end.point - start.point, Vector3.up)));
-            witness = new RouteWitness { bot = bot, start = start, end = end, deadline = Time.time + 4 };
-            Log(FormattableString.Invariant($"DIRECTED witness live supports from={start.collider.name} {start.point:F3} to={end.collider.name} {end.point:F3} initial edge=Climb. New bot staged only at the starting stand."));
+            witness = new RouteWitness
+            {
+                bot = bot, start = start, end = end, deadline = Time.time + 4,
+                initialClimbs = bot.Climbs, previous = BotObjectives.Current
+            };
+            Log(FormattableString.Invariant($"DIRECTED witness original survivor={bot.Motor.ActorId} live supports from={start.collider.name} {start.point:F3} to={end.collider.name} {end.point:F3} initial edge=Climb; staged only at the starting stand"));
+        }
+
+        static bool OriginalSurvivorReady(MatchModeRuntime runtime, CastleSurvivor motor)
+        {
+            var frame = runtime?.Frame;
+            return runtime != null && runtime.Authority && frame?.rules?.mode == GameModeKind.Survival &&
+                frame.phase == RoundPhase.Playing && frame.players.Any(actor => actor.id == motor.ActorId &&
+                    actor.alive && !actor.dying && actor.role == "survivor");
+        }
+
+        static bool SameSupport(Collider observed, Collider expected)
+        {
+            return observed && expected && (observed == expected ||
+                observed.attachedRigidbody && observed.attachedRigidbody == expected.attachedRigidbody);
         }
 
         static bool FindClimbApproach(CastleSurvivor motor, out RaycastHit start, out RaycastHit end)
@@ -403,13 +436,17 @@ namespace DeadlyJenga.DevTools.Editor
             if (!witness.released)
             {
                 var live = MatchRuntime.Current as MatchModeRuntime;
-                bool ready = live != null && live.Frame.phase == RoundPhase.Playing &&
-                    live.Frame.players.Any(actor => actor.id == motor.ActorId && actor.alive && !actor.dying);
-                if (ready && motor.Grounded && motor.StandingSurface == witness.start.collider &&
-                    CastleBotNavigation.TryLink(motor, feet, witness.end.point, out var link, out _) &&
-                    link == CastleBotRoute.Climb)
+                bool ready = OriginalSurvivorReady(live, motor);
+                var effective = live?.RulesFor(motor.gameObject);
+                bool permitted = effective?.canClimb == true && effective.canVault;
+                bool atStart = motor.Grounded && SameSupport(motor.StandingSurface, witness.start.collider) &&
+                    Vector3.Distance(feet, witness.start.point) < .55f;
+                var link = CastleBotRoute.Walk;
+                bool climbEdge = atStart && permitted &&
+                    CastleBotNavigation.TryLink(motor, feet, witness.end.point, out link, out _) &&
+                    link == CastleBotRoute.Climb;
+                if (ready && climbEdge)
                 {
-                    witness.previous = BotObjectives.Current;
                     BotObjectives.Current = witness;
                     witness.released = true;
                     witness.deadline = Time.time + 18;
@@ -421,6 +458,8 @@ namespace DeadlyJenga.DevTools.Editor
                 else if (Time.time >= witness.deadline)
                 {
                     LogRoute("DIRECTED SETUP", bot);
+                    var frameActor = live?.Frame?.players.FirstOrDefault(actor => actor.id == motor.ActorId);
+                    Log($"DIRECTED gates phase={live?.Frame?.phase} role={frameActor?.role} alive={frameActor?.alive} registeredLive={ready} grounded={motor.Grounded} support={motor.StandingSurface?.name} expected={witness.start.collider.name} atStart={atStart} canClimb={permitted} edge={link} climbEdge={climbEdge}");
                     Check(false, "Directed witness could not settle and revalidate its original approach");
                     Exit();
                 }
@@ -436,12 +475,12 @@ namespace DeadlyJenga.DevTools.Editor
             witness.nearest = Mathf.Min(witness.nearest, Vector3.Distance(feet, witness.end.point));
             if (motor.Climbing) witness.climbSeconds += Time.deltaTime;
             var end = witness.end;
-            bool groundedAtTop = motor.Grounded && motor.StandingSurface == end.collider &&
+            bool groundedAtTop = motor.Grounded && SameSupport(motor.StandingSurface, end.collider) &&
                 Vector3.Distance(feet, end.point) <= 1.1f;
             witness.stableSince = groundedAtTop ? witness.stableSince < 0 ? Time.time : witness.stableSince : -1;
             bool reached = witness.stableSince >= 0 && Time.time - witness.stableSince >= .35f;
             if (!reached && Time.time < witness.deadline) return;
-            Log(FormattableString.Invariant($"DIRECTED result selected={witness.selected} climbs={bot.Climbs} motorClimbSeconds={witness.climbSeconds:F2} maxY={witness.maxY:F2} nearest={witness.nearest:F2} vaults={motor.VaultCount} jumps={bot.Jumps} routeFailures={bot.RouteFailures} landed={reached}"));
+            Log(FormattableString.Invariant($"DIRECTED result selected={witness.selected} newClimbs={bot.Climbs - witness.initialClimbs} motorClimbSeconds={witness.climbSeconds:F2} maxY={witness.maxY:F2} nearest={witness.nearest:F2} vaults={motor.VaultCount} jumps={bot.Jumps} routeFailures={bot.RouteFailures} landed={reached}"));
             Check(witness.selected && witness.climbSeconds >= .2f && reached,
                 "Directed witness selected the real rock target, climbed with the live motor, and settled on the recorded top");
             Exit();
