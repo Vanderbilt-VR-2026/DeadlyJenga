@@ -22,7 +22,9 @@ namespace DeadlyJenga.DevTools.Editor
     public static class QuestMapPerfSweep
     {
         const string Key = "QuestMapPerfSweep";
-        const float WarmupSeconds = 5, IdleSeconds = 10, WaveCapSeconds = 25, MinWaveSeconds = 10, AfterSeconds = 10;
+        // Phases are counted in physics steps (50 per simulated second) so a slow host still simulates the same span.
+        const int WarmupSteps = 250, IdleSteps = 500, WaveCapSteps = 1250, MinWaveSteps = 500, PokeSteps = 1000, AfterSteps = 500;
+        const float PhaseWallCap = 75;
         static string Report => ProjectPath.Report("QuestMapPerfSweep-" + SessionState.GetString(Key + "Label", "run") + ".txt");
         static string Json => ProjectPath.Report("QuestMapPerfSweep-" + SessionState.GetString(Key + "Label", "run") + ".json");
         static int failures;
@@ -37,15 +39,16 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunWalledCastle() => Start("walled", "mode-walled-castle");
 
-        public static void RunProfiles() => Start("profiles", "mode-gingerbread-kingdom:profile", "mode-walled-castle:profile");
+        public static void RunWalledSleep() => Start("walled-sleep", "castle:warm", "mode-walled-castle:poke",
+            "mode-walled-castle:sleep+poke", "mode-walled-castle:sleep+thresh+poke");
 
-        public static void RunWalledVariants() => Start("walled-variants", "mode-walled-castle:poke", "mode-walled-castle:group+poke",
-            "mode-walled-castle:thresh+poke");
+        public static void RunSettleOthers() => Start("settle-others", "castle:warm", "mode-gingerbread-kingdom",
+            "mode-gingerbread-kingdom:thresh", "mode-twin-caldera:profile");
 
-        public static void RunWalledVariants2() => Start("walled-variants-2", "mode-walled-castle:sleep+poke",
-            "mode-walled-castle:spec+poke", "mode-twin-caldera:profile");
+        public static void RunAfterFixWalled() => Start("after-fix-walled", "castle:warm", "mode-walled-castle:poke", "castle");
 
-        public static void RunAfterFix() => Start("after-fix", "castle", "mode-walled-castle:poke", "mode-gingerbread-kingdom", "mode-twin-caldera");
+        public static void RunAfterFixOthers() => Start("after-fix-others", "castle:warm", "mode-gingerbread-kingdom",
+            "mode-twin-caldera");
 
         [Serializable] public sealed class Metric { public string name; public double mean, p95, max, perCallMean; public long calls; }
         [Serializable] public sealed class Phase
@@ -68,8 +71,8 @@ namespace DeadlyJenga.DevTools.Editor
             if (EditorApplication.isPlayingOrWillChangePlaymode || !ValidationRunGate.TryAcquire(Key))
                 throw new InvalidOperationException("The Play Mode validation editor is busy.");
             File.WriteAllText(Report, "Desktop Editor proxy, not Quest. Real lobby launch, 1 survivor, no bots, no hands, " +
-                "health/death off, automatic disasters off. Phases: warmup 5s, idle 10s, catalog tsunami (warning 0, 20 m/s) " +
-                "until it ends (10-25s), after-1 10s, after-2 10s. vSync off, uncapped frame rate.\n");
+                "health/death off, automatic disasters off. Phases in physics steps (50/s): warmup 250, idle 500, tsunami " +
+                "(warning 0, 20 m/s) until it ends (500-1250) or poke 1000, after-1 500, after-2 500; each capped at 75 s wall. ms per frame; (call x) per call.\n");
             if (File.Exists(Json)) File.Delete(Json);
             SessionState.SetString(Key + "Maps", string.Join(",", scenarios));
             SessionState.SetInt(Key + "Exit", 1);
@@ -220,13 +223,23 @@ namespace DeadlyJenga.DevTools.Editor
             Note($"arrived grounded={player.Grounded} blocks={Services.World.Blocks.Count} map={Services.World.GetType().Name}");
 
             var tokens = variant.Split('+');
+            if (tokens.Contains("warm"))
+            {
+                // A first short launch so the measured scenarios do not pay the fresh editor's first match.
+                yield return new WaitForSecondsRealtime(5);
+                session.Modes.ReturnToLobby();
+                deadline = Time.realtimeSinceStartup + 60;
+                while (!(IslandLobby.Current && Services.Session is IslandLobby) && Time.realtimeSinceStartup < deadline)
+                    yield return null;
+                yield break;
+            }
             bool poke = tokens.Contains("poke"), profile = tokens.Contains("profile");
-            var changes = tokens.Where(token => token != "poke" && token != "profile" && token != "baseline").ToArray();
+            var changes = tokens.Where(token => token != "poke" && token != "profile" && token != "baseline" && token != "warm").ToArray();
             if (changes.Length > 0) yield return ApplyVariant(Services.World, changes);
 
             var label = mapId + (variant == "baseline" ? "" : ":" + variant);
-            yield return Measure(label, "warmup", WarmupSeconds, null);
-            yield return Measure(label, "idle", IdleSeconds, null);
+            yield return Measure(label, "warmup", WarmupSteps, null);
+            yield return Measure(label, "idle", IdleSteps, null);
             if (profile) yield return DenseWavePerformance.ProfileTop(30, line => Note("idle " + line));
             if (profile) NoteGenerators();
 
@@ -237,7 +250,7 @@ namespace DeadlyJenga.DevTools.Editor
                     .OrderByDescending(body => body.position.y).Take(30).ToArray();
                 foreach (var body in top) body.AddForce(Vector3.right * 3 + Vector3.up, ForceMode.VelocityChange);
                 Note($"poked {top.Length} top blocks");
-                yield return Measure(label, "poke", 20, null);
+                yield return Measure(label, "poke", PokeSteps, null);
             }
             else
             {
@@ -251,12 +264,12 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(DemoDisasters.ExecuteForMode(session, "Tsunami", values), "catalog tsunami started");
                     wave = session.GetComponentsInChildren<MonoBehaviour>().OfType<IHazard>().FirstOrDefault(h => h.Active);
                 }
-                yield return Measure(label, "tsunami", WaveCapSeconds, () => wave != null && wave.Active);
+                yield return Measure(label, "tsunami", WaveCapSteps, () => wave != null && wave.Active);
                 DemoDisasters.StopAll(session);
             }
-            yield return Measure(label, "after-1", AfterSeconds, null);
+            yield return Measure(label, "after-1", AfterSteps, null);
             if (profile) yield return DenseWavePerformance.ProfileTop(30, line => Note("after-1 " + line));
-            yield return Measure(label, "after-2", AfterSeconds, null);
+            yield return Measure(label, "after-2", AfterSteps, null);
 
             session.Modes.ReturnToLobby();
             deadline = Time.realtimeSinceStartup + 45;
@@ -282,13 +295,26 @@ namespace DeadlyJenga.DevTools.Editor
         static IEnumerator ApplyVariant(IWorldQuery world, string[] tokens)
         {
             string variant = string.Join("+", tokens);
+            bool thresh = tokens.Contains("thresh"), sleep = tokens.Contains("sleep");
             var map = world as CastleGenerator;
-            if (!Check(map, $"variant {variant} needs a CastleGenerator map")) yield break;
+            if (!map)
+            {
+                // Sleep handling applies to any block world (Gingerbread is not a CastleGenerator).
+                int touched = 0;
+                foreach (var body in world.Blocks)
+                {
+                    if (!body) continue;
+                    if (thresh) body.sleepThreshold = .02f;
+                    if (sleep && !body.isKinematic) body.Sleep();
+                    touched++;
+                }
+                Check(thresh || sleep, $"variant {variant} on {world.GetType().Name}: {touched} bodies");
+                yield break;
+            }
             bool all = tokens.Contains("all");
             bool group = all || tokens.Contains("group");
             bool iters = all || tokens.Contains("iters");
             bool spec = all || tokens.Contains("spec");
-            bool thresh = tokens.Contains("thresh"), sleep = tokens.Contains("sleep");
             if (group)
             {
                 map.groupRestingBlocks = true;
@@ -320,7 +346,7 @@ namespace DeadlyJenga.DevTools.Editor
         };
         static bool listedPhysics;
 
-        static IEnumerator Measure(string scenario, string phaseName, float seconds, Func<bool> keepGoing)
+        static IEnumerator Measure(string scenario, string phaseName, int steps, Func<bool> keepGoing)
         {
             var world = Services.World;
             var handles = new List<ProfilerRecorderHandle>();
@@ -378,9 +404,10 @@ namespace DeadlyJenga.DevTools.Editor
                         awake.Add(count);
                         phase.dynamicBodies = Mathf.Max(phase.dynamicBodies, dynamic);
                     }
-                    double elapsed = now - started;
-                    bool minimumDone = elapsed >= (keepGoing != null ? MinWaveSeconds : seconds);
-                    if (keepGoing == null ? minimumDone : minimumDone && !keepGoing() || elapsed >= seconds) break;
+                    int done = Mathf.RoundToInt((float)((Time.fixedTimeAsDouble - fixedStart) / Time.fixedDeltaTime));
+                    bool minimumDone = done >= (keepGoing != null ? MinWaveSteps : steps);
+                    bool finished = keepGoing == null ? minimumDone : minimumDone && !keepGoing() || done >= steps;
+                    if (finished || now - started >= PhaseWallCap) break;
                 }
             }
             finally
@@ -407,7 +434,7 @@ namespace DeadlyJenga.DevTools.Editor
             string M(string name)
             {
                 var m = phase.metrics.FirstOrDefault(x => x.name == name);
-                return m == null ? "n/a" : $"{m.mean:F2}/{m.p95:F2}";
+                return m == null ? "n/a" : $"{m.mean:F2}/{m.p95:F2}" + (m.perCallMean > 0 ? $"(call {m.perCallMean:F2})" : "");
             }
             File.AppendAllText(Report, $"PHASE {scenario} {phaseName} t={phase.seconds:F1}s frames={phase.frames} steps={phase.fixedSteps} " +
                 $"frame mean/p95/max={phase.frameMean:F1}/{phase.frameP95:F1}/{phase.frameMax:F1}ms " +
