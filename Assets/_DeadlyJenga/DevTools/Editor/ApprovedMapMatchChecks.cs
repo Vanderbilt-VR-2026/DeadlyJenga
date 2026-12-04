@@ -65,7 +65,12 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunDisasterCollapseA() => Start(CollapseMaps.Skip(1).Take(4).Select(id => id + "::collapse").ToArray());
         public static void RunDisasterCollapseB() => Start(new[] { "fossil-basin" }.Concat(CollapseMaps.Skip(5)).Select(id => id + "::collapse").ToArray());
         public static void RunDisasterCollapseCheck() => Start(TunedCollapseMaps.Select(id => id + "::collapse-check").ToArray());
+<<<<<<< 6d52abf46665a2736e475e4639659768c107942a
         public static void RunEgyptianCowboy() => Start("mode-sphinx-junction", "mode-sphinx-junction:survival");
+=======
+        // Q04 crumble: held-block maps (Block Spires, Waterpark) against Cargo, one disaster each at force x1.
+        public static void RunCrumbleCheck() => Start("castle::collapse-check", "block-spires::collapse-check", "mode-tycoon::collapse-check");
+>>>>>>> 98d3c26b116af8169e78894f05fc4a36321cf900
 
         public static void RunCompetitiveCargo1() => StartCompetitive("castle", 0);
         public static void RunCompetitiveCargo2() => StartCompetitive("castle", 4);

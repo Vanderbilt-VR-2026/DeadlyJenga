@@ -258,13 +258,17 @@ namespace DeadlyJenga.World.Hazards
                 if(body.isKinematic&&push==null)continue;
                 if(body.GetComponent<IBreakable>() is IBreakable breakable&&breakable.Broken)continue;
                 if(target.pushedAt==age)continue;
-                float interval=target.pushedAt>=0?Mathf.Clamp(age-target.pushedAt,dt,.18f):.1f;
+                // A block a structure holds in place wakes no physics, so it skips the wake budget, and its push
+                // covers the real time since its last one so it wears down at a steady rate (Q04).
+                bool held=body.isKinematic&&body.detectCollisions&&body.TryGetComponent<IHazardMotion>(out _);
+                float interval=target.pushedAt>=0?Mathf.Clamp(age-target.pushedAt,dt,held?.5f:.18f):.1f;
                 target.pushedAt=age;
-                if(body.isKinematic||body.IsSleeping()){wakes++;tornadoFrameWakes++;}
+                if(!held&&(body.isKinematic||body.IsSleeping())){wakes++;tornadoFrameWakes++;}
                 Vector3 impulse=Vector3.ClampMagnitude(acceleration*interval,30);
                 if(push!=null)push.Push(impulse,gameObject);
                 else body.AddForce(impulse,ForceMode.VelocityChange);
-                pushes++;tornadoFramePushes++;
+                // Held pushes only add wear, so they leave the push budget to loose pieces.
+                if(!held){pushes++;tornadoFramePushes++;}
             }
         }
 
