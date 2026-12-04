@@ -92,14 +92,6 @@ namespace DeadlyJenga.CandyArt.Marina
                 poolWater.SetFloat("_WaterHeight", center.y);
                 poolWater.SetFloat("_SandTop", center.y - .72f);
             }
-            if(paintedHorizon)
-            {
-                var horizonProperties=new MaterialPropertyBlock();
-                horizonProperties.SetFloat("_CoastStyle",3);
-                horizonProperties.SetFloat("_CoastWater",transform.position.y+OceanLevel);
-                paintedHorizon.SetPropertyBlock(horizonProperties);
-                if(paintedResorts) paintedResorts.SetPropertyBlock(horizonProperties);
-            }
         }
         IEnumerator CaptureReflection()
         {yield return null;yield return null;if(reflection)reflection.RenderProbe();}
@@ -239,7 +231,7 @@ namespace DeadlyJenga.CandyArt.Marina
             BuildShoreHeights();
             if(controls!=null)controls.SetFloor(mesh.CollisionMesh,visual);
             BlenderArtPass();
-            Environment(environment);PaintedHorizon();BuildOuterIslands();Water(environment);CruiseShips();Signs();
+            Environment(environment);PaintedHorizon();Water(environment);CruiseShips();Signs();
             Shader.SetGlobalVector(FrondBreezeId,FrondBreeze);
             Mark("Arrival",Arrival);Mark("Wardrobe",Wardrobe);Mark("Play screen",PlayScreen);
             Mark("Play interaction",new Vector3(0,1.285f,3.4f));Mark("Lounge",new Vector3(13,1.28f,5));
