@@ -191,6 +191,7 @@ namespace DeadlyJenga.Modes
             RefreshBlocks();SampleActors();
             simulation.Hill=HighestSupport();
             if(Authority){if(!deferInitialStart){simulation.StartRound();SetFlagHomes();foreach(var p in simulation.Participants)if(p.frame.alive&&p.frame.role!="spectator")Respawn(p.frame.id,p.frame.role);}frame=simulation.Snapshot();PublishEnemyActions();PublishEquipment();}
+            lateBotSpawnsArmed=true;
         }
         public static GameModeKind ParseMode(string id)
         {
@@ -253,6 +254,10 @@ namespace DeadlyJenga.Modes
             if(fresh&&identity!=null)simulation.PreserveIdentity(id,identity.noun);
             if(p!=null)actor.SetIdentity(id,p.frame.name,p.frame.team,p.frame.color);
             if(!deferred&&fresh&&!local&&!actor.IsBot&&p!=null&&!p.frame.dying&&p.frame.role=="survivor")pendingSpawns[id]=Time.time+.3f;
+            // Central-tower maps (Cargo) keep the bot fill's own placement for late bots; arena-wide
+            // structures and layouts that lift starts onto the blocks (Walled Castle) use the mode spawn.
+            if(lateBotSpawnsArmed&&fresh&&!local&&!enemy&&actor.IsBot&&p!=null&&p.frame.alive&&p.frame.role=="survivor"&&
+                Services.World!=null&&(StructureSpansArena(Services.World)||AuthoredLayout() is { topSpawns:true }))lateBotSpawns[id]=Time.time+.1f;
         }
         void Update()
         {
@@ -270,6 +275,7 @@ namespace DeadlyJenga.Modes
             TickRandomPickups();TickEquipment(Time.deltaTime);TickEnemyActions(Time.deltaTime);
             TickBlaster(Time.deltaTime);
             TickTransitions();TickSpectatorInput();
+            if(Authority)TickLateBotSpawns();
             if(Authority&&pendingSpawns.Count>0)
             {
                 var ready=new List<string>();foreach(var spawn in pendingSpawns)if(Time.time>=spawn.Value)ready.Add(spawn.Key);

@@ -49,6 +49,32 @@ namespace DeadlyJenga.CastlePrototype
             vrGripBuffer = PlayerPrefs.GetFloat(ClimbPreferencePrefix + "Buffer", vrGripBuffer);
             vrReleaseSmoothing = PlayerPrefs.GetFloat(ClimbPreferencePrefix + "Smoothing", vrReleaseSmoothing);
             vrGripVaultAssist = PlayerPrefs.GetInt(ClimbPreferencePrefix + "VaultAssist", vrGripVaultAssist ? 1 : 0) != 0;
+            useArClimb = ArClimbSaved;
+        }
+
+        // VR climb & vault mode (Q09). "AR Climb" = grab walls with the grip (the default, today's motor).
+        // "Simple Jump" = the historic route: hold Jump to climb, jump at a ledge to vault.
+        // Menus read UseArClimb / ArClimbPreference and call SetUseArClimb (e.g. via SendMessage).
+        public const string ArClimbPreference = ClimbPreferencePrefix + "UseArClimb";
+        public static bool ArClimbSaved => PlayerPrefs.GetInt(ArClimbPreference, 1) != 0;
+        public static bool UsesGripClimb(bool arClimb, bool vr, bool externallyDriven) => arClimb && vr && !externallyDriven;
+        bool useArClimb = true;
+        public bool UseArClimb => useArClimb;
+        public void SetUseArClimb(bool value)
+        {
+            PlayerPrefs.SetInt(ArClimbPreference, value ? 1 : 0);
+            PlayerPrefs.Save();
+            if (useArClimb == value) return;
+            if (Climbing) ReleaseClimb("Climb mode changed", false);
+            sinkVaultPending = toggleClimbActive = false;
+            climbHold = 0;
+            ResetVRJump();
+            for (int side = 0; side < 2; side++)
+            {
+                gripPressUntil[side] = float.NegativeInfinity;
+                gripWasHeld[side] = HybridXRInput.GripHeld(side == 0);
+            }
+            useArClimb = value;
         }
 
         internal bool WeaponAvailableDuringTraversal(EquipmentState state, bool handLeft) =>
@@ -57,7 +83,7 @@ namespace DeadlyJenga.CastlePrototype
 
         int drivingGrip = -1;
         readonly float[] gripPressUntil = new float[2];
-        bool ManualVRClimb => IsVR && !externallyDriven;
+        bool ManualVRClimb => UsesGripClimb(useArClimb, IsVR, externallyDriven);
         readonly Collider[] gripContacts = new Collider[32];
         readonly Collider[] heldFaces = new Collider[2];
         readonly Vector3[] localGrip = new Vector3[2];

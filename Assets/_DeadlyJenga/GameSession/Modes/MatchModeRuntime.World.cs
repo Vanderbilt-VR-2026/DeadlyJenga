@@ -56,6 +56,16 @@ namespace DeadlyJenga.Modes
             // Sample nearby supports closest to the intended height first. This preserves
             // room interiors and team territory when their original slot is occupied.
             float seed=ordinal*2.399963f;
+            // A spot chosen on the structure stays on the structure while any nearby block has room,
+            // so a small deck does not push the spawn onto the sand around it.
+            if(!requireBlock&&OnBlock(preferred))
+                for(int ring=1;ring<=12;ring++)
+                for(int step=0;step<8;step++)
+                {
+                    float angle=seed+step*Mathf.PI*.25f;
+                    var probe=preferred+new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle))*(ring*.65f);
+                    if(TrySpawnSupport(probe,1<<Layers.Block,actorId,out var deck))return deck;
+                }
             for(int ring=1;ring<=12;ring++)
             for(int step=0;step<8;step++)
             {
@@ -124,6 +134,14 @@ namespace DeadlyJenga.Modes
             if (Rules.spawn == SpawnRule.Top)
             {
                 var safe = world.SafeSpawnPoint();
+                // Maps that hand out several spawn decks in turn: skip decks used in the last few
+                // seconds. A map with one fixed point (Cargo) returns the same spot and is unchanged.
+                for (int i = 0; i < 12 && NearRecentSpawn(safe); i++)
+                {
+                    var next = world.SafeSpawnPoint();
+                    if ((next - safe).sqrMagnitude < .01f) break;
+                    if (!NearRecentSpawn(next)) { safe = next; break; }
+                }
                 if (Rules.island != IslandRule.Walkable &&
                     !Physics.Raycast(safe + Vector3.up * .25f, Vector3.down, .8f, 1 << Layers.Block, QueryTriggerInteraction.Ignore))
                     return HighestBlockSupport(world);
@@ -142,6 +160,9 @@ namespace DeadlyJenga.Modes
             float angle=Mathf.PI*2*index/Mathf.Max(1,count)+(world.PlayableBounds.size.x>world.PlayableBounds.size.z?Mathf.PI*.5f:0)+offset;
             Vector3 direction=new Vector3(Mathf.Sin(angle)*world.PlayableBounds.extents.x,0,Mathf.Cos(angle)*world.PlayableBounds.extents.z);
             float radius=Mathf.Max(.55f,SpawnRimFraction-.04f*(spread/8));
+            // When the structure covers the arena (a circuit, not a central tower), rim spawns
+            // stand on the block closest to the rim point instead of the ground around it.
+            if(StructureSpansArena(world)&&TryStructureFooting(world,world.Center+direction*radius,out var footing))return footing;
             for(int attempt=0;attempt<8;attempt++)
             {
                 Vector3 point=world.Center+direction*radius;
@@ -153,6 +174,60 @@ namespace DeadlyJenga.Modes
                 radius*=.8f;
             }
             return world.SafeSpawnPoint();
+        }
+        readonly List<(Vector3 point,float time)> recentSpawns=new();
+        void NoteSpawn(Vector3 point)
+        {
+            recentSpawns.RemoveAll(s=>Time.time-s.time>6);
+            recentSpawns.Add((point,Time.time));
+        }
+        bool NearRecentSpawn(Vector3 point,float radius=6)
+        {
+            foreach(var s in recentSpawns)
+                if(Time.time-s.time<=6&&new Vector2(point.x-s.point.x,point.z-s.point.z).sqrMagnitude<radius*radius)return true;
+            return false;
+        }
+        bool OnBlock(Vector3 feet)=>Physics.Raycast(feet+Vector3.up*.25f,Vector3.down,.8f,1<<Layers.Block,QueryTriggerInteraction.Ignore);
+        static bool StructureSpansArena(IWorldQuery world)
+        {
+            bool any=false;Bounds spread=default;
+            foreach(var block in world.Blocks)
+            {
+                if(!block||!block.gameObject.activeInHierarchy)continue;
+                var p=block.position;
+                if(!any){spread=new Bounds(p,Vector3.zero);any=true;}else spread.Encapsulate(p);
+            }
+            var arena=world.PlayableBounds.size;
+            return any&&spread.size.x>=arena.x*.5f&&spread.size.z>=arena.z*.5f;
+        }
+        readonly List<(float distance,Vector3 position)> structureCandidates=new();
+        bool TryStructureFooting(IWorldQuery world,Vector3 target,out Vector3 point)
+        {
+            point=default;
+            structureCandidates.Clear();
+            foreach(var block in world.Blocks)
+            {
+                if(!block||!block.gameObject.activeInHierarchy||block.linearVelocity.sqrMagnitude>1)continue;
+                var p=block.position;
+                structureCandidates.Add(((p.x-target.x)*(p.x-target.x)+(p.z-target.z)*(p.z-target.z),p));
+            }
+            structureCandidates.Sort((a,b)=>a.distance.CompareTo(b.distance));
+            float top=world.PlayableBounds.max.y+20;
+            int tried=0;
+            foreach(var (_,sample) in structureCandidates)
+            {
+                if(++tried>48)break;
+                // The topmost surface above this block must itself be a block (a deck, not sand).
+                if(!Physics.Raycast(new Vector3(sample.x,top,sample.z),Vector3.down,out var hit,top-world.PlayableBounds.min.y+20,
+                    SpawnSupportMask,QueryTriggerInteraction.Ignore))continue;
+                var owner=hit.collider.attachedRigidbody;
+                if(hit.collider.gameObject.layer!=Layers.Block&&!(owner&&owner.gameObject.layer==Layers.Block))continue;
+                if(hit.normal.y<.65f||hit.point.y<=world.WaterHeight(hit.point)+.2f)continue;
+                var feet=hit.point+Vector3.up*.045f;
+                if(!SpawnClear(feet,null))continue;
+                point=feet;return true;
+            }
+            return false;
         }
         void SetFlagHomes()
         {

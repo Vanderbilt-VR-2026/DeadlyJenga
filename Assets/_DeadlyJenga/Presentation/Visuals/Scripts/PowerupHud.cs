@@ -18,8 +18,15 @@ namespace DeadlyJenga.CastlePrototype
         Canvas canvas;
         Material material;
         Camera attached;
+        MeshRenderer vrQuad;
         Vector2 strength;
         bool triedBuild;
+        string lastBlock;
+
+        // The head-camera quad that draws the effect in VR (for checks).
+        public MeshRenderer VrRenderer => vrQuad;
+        public bool Showing => vrQuad && vrQuad.enabled || canvas && canvas.enabled;
+        public Material ScreenMaterial => material;
 
         public float ShownSpeedSeconds { get; private set; }
         public float ShownJumpSeconds { get; private set; }
@@ -39,12 +46,20 @@ namespace DeadlyJenga.CastlePrototype
         {
             var session = Services.Session;
             var camera = view?.ViewCamera;
-            if (effects == null || view?.ControlledHere != true || !camera || !camera.isActiveAndEnabled ||
-                (health != null && health.Health <= 0) || !OwnsView(session, camera))
+            string block = effects == null ? "no timers" : view?.ControlledHere != true ? "not controlled here" :
+                !camera || !camera.isActiveAndEnabled ? "no active camera" :
+                health != null && health.Health <= 0 ? "dead" : Blocked(session, camera);
+            if (block != null)
             {
+                // One device log line when a boost is running but the screen effect is held back.
+                if (effects != null && block != lastBlock &&
+                    (effects.SecondsRemaining(speedType) > 0 || effects.SecondsRemaining(jumpType) > 0))
+                    Debug.Log("[PowerupHud] boost active but hidden: " + block);
+                lastBlock = block;
                 Hide();
                 return;
             }
+            lastBlock = null;
 
             if (attached != camera)
             {
@@ -59,37 +74,49 @@ namespace DeadlyJenga.CastlePrototype
             if (strength == Vector2.zero)
             {
                 if (canvas) canvas.enabled = false;
+                CandyScreenPlane.HideQuad(vrQuad);
                 return;
             }
 
             if (!triedBuild) Build();
-            if (!canvas) return;
+            if (!material) return;
             bool vr = view.IsVR || camera.stereoEnabled;
-            CandyScreenPlane.Attach(canvas, camera, transform, vr);
-            CandyScreenPlane.Configure(canvas, camera, vr);
             material.SetVector(Boosts, new Vector4(strength.x, strength.y, 0, 0));
             material.SetFloat(Phase, time);
+            if (vr)
+            {
+                if (canvas) canvas.enabled = false;
+                CandyScreenPlane.ShowQuad(ref vrQuad, material, camera, "Powerup screen effects (VR)");
+                return;
+            }
+            CandyScreenPlane.HideQuad(vrQuad);
+            if (!canvas) return;
+            CandyScreenPlane.Attach(canvas, camera, transform, false);
+            CandyScreenPlane.Configure(canvas, camera, false);
             canvas.enabled = true;
         }
 
-        bool OwnsView(ISessionInfo session, Camera camera)
+        // Null when this player owns the view, otherwise why not (logged once on device).
+        string Blocked(ISessionInfo session, Camera camera)
         {
-            if (session == null) return true;
-            if (session.MenuOpen || session.PlayingHand || session.Player?.gameObject != gameObject ||
-                session.Player.InputSuspended || session.ActiveCamera != camera ||
-                (session as ILobbyMatchVisitControls)?.VisitingLobby == true ||
-                (session.Demo as ISpectatorControls)?.Spectating == true)
-                return false;
+            if (session == null) return null;
+            if (session.MenuOpen) return "menu open";
+            if (session.PlayingHand) return "playing the hand";
+            if (session.Player?.gameObject != gameObject) return "not the session player";
+            if (session.Player.InputSuspended) return "input suspended";
+            if (session.ActiveCamera != camera) return "session camera differs";
+            if ((session as ILobbyMatchVisitControls)?.VisitingLobby == true) return "visiting lobby";
+            if ((session.Demo as ISpectatorControls)?.Spectating == true) return "spectating";
 
             var match = MatchRuntime.Current;
             var frame = match?.Frame;
-            if (frame == null) return true;
-            if (frame.phase != RoundPhase.Playing) return false;
+            if (frame == null) return null;
+            if (frame.phase != RoundPhase.Playing) return "phase " + frame.phase;
             foreach (var player in frame.players)
                 if (player.id == match.LocalActorId)
                     return player.alive && !player.dying && player.role != "spectator" &&
-                        string.IsNullOrEmpty(player.spectating);
-            return false;
+                        string.IsNullOrEmpty(player.spectating) ? null : "local player not alive in frame";
+            return "local player missing from frame";
         }
 
         static float Ease(float value, bool active, float dt) =>
@@ -100,6 +127,7 @@ namespace DeadlyJenga.CastlePrototype
             triedBuild = true;
             var shader = Resources.Load<Shader>("CandyScenery/CandyPowerupScreenFx");
             if (!shader || !shader.isSupported) return;
+            material = new Material(shader) { name = "Local powerup screen effects", enableInstancing = true };
 
             var root = new GameObject("Powerup screen effects", typeof(RectTransform), typeof(Canvas));
             root.transform.SetParent(transform, false);
@@ -111,13 +139,13 @@ namespace DeadlyJenga.CastlePrototype
             image.rectTransform.anchorMin = Vector2.zero;
             image.rectTransform.anchorMax = Vector2.one;
             image.rectTransform.offsetMin = image.rectTransform.offsetMax = Vector2.zero;
-            material = new Material(shader) { name = "Local powerup screen effects" };
             image.material = material;
         }
 
         void Hide()
         {
             if (canvas) canvas.enabled = false;
+            CandyScreenPlane.HideQuad(vrQuad);
             strength = Vector2.zero;
             attached = null;
             ShownSpeedSeconds = ShownJumpSeconds = 0;
@@ -128,6 +156,7 @@ namespace DeadlyJenga.CastlePrototype
         void OnDestroy()
         {
             if (canvas) Destroy(canvas.gameObject);
+            if (vrQuad) Destroy(vrQuad.gameObject);
             if (material) Destroy(material);
         }
     }
