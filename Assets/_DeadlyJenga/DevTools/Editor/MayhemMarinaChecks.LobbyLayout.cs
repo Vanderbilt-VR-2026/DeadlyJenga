@@ -166,15 +166,23 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         // Positions (lobby space) of one procedural Marina finish, read from its built mesh.
+        // The boarding step's own art (dressed from the "Marina boarding step" body) is the step, not clutter on it.
         static IEnumerable<Vector3> Vertices(MayhemMarina marina, Transform root, string finish)
         {
             foreach (var filter in marina.GetComponentsInChildren<MeshFilter>(true))
             {
                 if (!filter.name.StartsWith("Marina ") || !filter.name.EndsWith(" " + finish)) continue;
+                if (OnBoardingStep(filter.transform)) continue;
                 var mesh = filter.sharedMesh;
                 if (!mesh || !mesh.isReadable) continue;
                 foreach (var v in mesh.vertices) yield return root.InverseTransformPoint(filter.transform.TransformPoint(v));
             }
+        }
+
+        static bool OnBoardingStep(Transform t)
+        {
+            for (; t; t = t.parent) if (t.name == "Marina boarding step") return true;
+            return false;
         }
             // Dock seams: the angled bridge meets the straight dock flush and level, its railings start on the
         // dock at the joint, the bollards stand on the deck, and the boarding step's footprint stays clear.
