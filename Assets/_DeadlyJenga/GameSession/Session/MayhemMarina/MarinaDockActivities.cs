@@ -12,6 +12,9 @@ namespace DeadlyJenga.CastlePrototype
         static readonly Vector3 Berth = new(-20.8f,-.12f,-27.72f);
         static readonly Vector3 KnifeRack = new(11.5f, 4.96f, 15.25f);
         Rigidbody boat;
+        MarinaBoat motion;
+        // True while the local player stands on the moored boat (its deck can dip below the waterline).
+        public bool CarriesPlayer { get; private set; }
         readonly List<Knife> knives = new(3);
 
         sealed class Knife
@@ -41,13 +44,15 @@ namespace DeadlyJenga.CastlePrototype
             throwKnife = new InputAction("Marina practice throw", InputActionType.Button, "<XRController>{RightHand}/triggerPressed");
             throwKnife.Enable();
             var hull = Body("Moored Benchy", Berth, Quaternion.Euler(0,90,0), "MarinaBenchy");
-            var collider = hull.gameObject.AddComponent<BoxCollider>();
-            collider.center = Vector3.up * .16f;
-            collider.size = new Vector3(1.68f,.70f,4.55f);
+            MarinaBoat.AddCollision(hull);
             boat = hull.gameObject.AddComponent<Rigidbody>();
             boat.mass = 320;
             boat.useGravity = false;
+            // Kinematic, so a player standing on the deck never shoves the hull away.
+            // MarinaBoat keeps the bobbing spring and takes shoves (IPushable) instead.
+            boat.isKinematic = true;
             boat.interpolation = RigidbodyInterpolation.Interpolate;
+            motion = hull.gameObject.AddComponent<MarinaBoat>();
             Body("Marina practice knife rack", KnifeRack, Quaternion.identity, "MarinaKnifeRack");
             for (int i = 0; i < 6; i++)
             {
@@ -88,18 +93,26 @@ namespace DeadlyJenga.CastlePrototype
 
         void FixedUpdate()
         {
-            if (!boat || !lobby || lobby.MatchResident) return;
+            CarriesPlayer = false;
+            if (!boat || !motion || !lobby || lobby.MatchResident) return;
             float t=Time.fixedTime;
             var offset = new Vector3(.045f*Mathf.Sin(.53f*t),.09f*Mathf.Sin(1.14f*t)+.035f*Mathf.Sin(.76f*t),0);
             var center = transform.TransformPoint(Berth+offset);
-            boat.AddForce((center-boat.position)*11f-boat.linearVelocity*5.4f,ForceMode.Acceleration);
             var target = transform.rotation * Quaternion.Euler(2.2f*Mathf.Sin(.87f*t),90+1.1f*Mathf.Sin(.42f*t),3.3f*Mathf.Sin(1.08f*t));
-            var error = target * Quaternion.Inverse(boat.rotation);
-            error.ToAngleAxis(out float angle,out var axis);
-            if (angle>180) angle-=360;
-            if (angle>.001f || angle<-.001f)
-                boat.AddTorque(axis*(angle*Mathf.Deg2Rad*9),ForceMode.Acceleration);
-            boat.AddTorque(-boat.angularVelocity*4.8f,ForceMode.Acceleration);
+            // A player standing on the deck weighs the boat down a little.
+            var player = lobby.Player;
+            if (NetworkActors.Alive(player) && player.gameObject.activeInHierarchy)
+            {
+                var feet = player.transform.position;
+                if ((feet - boat.position).sqrMagnitude < 25 &&
+                    Physics.Raycast(feet + Vector3.up * .3f, Vector3.down, out var hit, .6f, ~(1 << Layers.Survivor), QueryTriggerInteraction.Ignore) &&
+                    hit.rigidbody == boat)
+                {
+                    CarriesPlayer = true;
+                    motion.Carry(hit.point, Time.fixedDeltaTime);
+                }
+            }
+            motion.Follow(center, target, Time.fixedDeltaTime);
         }
 
         void CheckKnifeInput(bool interact)
@@ -181,6 +194,88 @@ namespace DeadlyJenga.CastlePrototype
         void OnDestroy()
         {
             throwKnife?.Dispose();
+        }
+    }
+
+    // The moored toy boat's body: a buoyant spring that also takes shoves and a rider's weight.
+    // Sizes below are the 4.8 m Benchy art measured in the hull's own space (bow +Z, waterline near y 0).
+    public sealed class MarinaBoat : MonoBehaviour, IPushable
+    {
+        const float Heft = .25f; // a heavy boat only takes a quarter of a shove
+        Rigidbody body;
+        Vector3 position, velocity, spin;
+        Quaternion rotation;
+
+        void Awake()
+        {
+            body = GetComponent<Rigidbody>();
+            position = transform.position;
+            rotation = transform.rotation;
+        }
+
+        public void Push(Vector3 force, GameObject source)
+        {
+            var change = Vector3.ClampMagnitude(force * Heft, 2);
+            velocity += change;
+            spin += Vector3.ClampMagnitude(Vector3.Cross(Vector3.up, change) * .5f, 1);
+        }
+
+        // Weight at a point on the deck: sinks the hull a little and tips it toward that side.
+        public void Carry(Vector3 point, float dt)
+        {
+            velocity += Vector3.down * .9f * dt;
+            spin += Vector3.Cross(point - position, Vector3.down) * .3f * dt;
+        }
+
+        // The same spring the dynamic version used, integrated here because the hull is kinematic.
+        public void Follow(Vector3 center, Quaternion target, float dt)
+        {
+            velocity += ((center - position) * 11f - velocity * 5.4f) * dt;
+            var error = target * Quaternion.Inverse(rotation);
+            error.ToAngleAxis(out float angle, out var axis);
+            if (angle > 180) angle -= 360;
+            if (Mathf.Abs(angle) > .001f) spin += axis * (angle * Mathf.Deg2Rad * 9 * dt);
+            spin -= spin * Mathf.Min(1, 4.8f * dt);
+            position += velocity * dt;
+            if (spin.sqrMagnitude > 1e-8f)
+                rotation = Quaternion.AngleAxis(spin.magnitude * Mathf.Rad2Deg * dt, spin.normalized) * rotation;
+            body.MovePosition(position);
+            body.MoveRotation(rotation);
+        }
+
+        public static void AddCollision(Transform hull)
+        {
+            // Hull and decks
+            Box(hull, "Aft deck", new Vector3(0, -.25f, -.86f), new Vector3(1.9f, .66f, 2.72f));
+            Box(hull, "Bow deck", new Vector3(0, .235f, 1.075f), new Vector3(1.9f, .8f, 1.05f), new Vector3(-16.7f, 0, 0));
+            Box(hull, "Bow deck tip", new Vector3(0, .495f, 1.94f), new Vector3(1.1f, .8f, .8f), new Vector3(-16.7f, 0, 0));
+            Box(hull, "Stern lip", new Vector3(0, .15f, -2.2f), new Vector3(1.9f, .2f, .14f));
+            Box(hull, "Stern box", new Vector3(0, .37f, -1.42f), new Vector3(.94f, .58f, .2f));
+            for (int side = -1; side <= 1; side += 2)
+            {
+                // Low gunwale aft, rising bulwarks toward the bow
+                Box(hull, "Gunwale", new Vector3(side * .97f, .17f, -.95f), new Vector3(.14f, .3f, 2.5f));
+                Box(hull, "Midship rail", new Vector3(side * 1.06f, .3f, .05f), new Vector3(.16f, .56f, .9f));
+                Box(hull, "Bow bulwark", new Vector3(side * .965f, .75f, .95f), new Vector3(.16f, .9f, .93f), new Vector3(0, side * -14.3f, 0));
+                Box(hull, "Bow bulwark front", new Vector3(side * .575f, .985f, 1.825f), new Vector3(.16f, .97f, 1.01f), new Vector3(0, side * -32.9f, 0));
+                // Cabin corner pillars; the side doorways between them stay open
+                Box(hull, "Cabin aft pillar", new Vector3(side * .53f, 1.15f, -.47f), new Vector3(.18f, 2.14f, .44f));
+                Box(hull, "Cabin front pillar", new Vector3(side * .56f, 1.15f, .68f), new Vector3(.26f, 2.14f, .54f));
+            }
+            Box(hull, "Bow tip", new Vector3(0, 1.05f, 2.27f), new Vector3(.6f, 1.1f, .16f));
+            // Cabin: walls below the windows, sloped roof and smokestack
+            Box(hull, "Cabin aft wall", new Vector3(0, .665f, -.58f), new Vector3(.9f, 1.17f, .2f));
+            Box(hull, "Cabin front wall", new Vector3(0, .69f, .71f), new Vector3(.9f, 1.22f, .48f));
+            Box(hull, "Cabin roof", new Vector3(0, 2.41f, .14f), new Vector3(1.58f, .3f, 1.84f), new Vector3(-5, 0, 0));
+            Box(hull, "Smokestack", new Vector3(0, 2.95f, -.39f), new Vector3(.5f, .95f, .55f));
+        }
+
+        static void Box(Transform hull, string name, Vector3 center, Vector3 size, Vector3 euler = default)
+        {
+            var part = new GameObject("Collision " + name).transform;
+            part.SetParent(hull, false);
+            part.SetLocalPositionAndRotation(center, Quaternion.Euler(euler));
+            part.gameObject.AddComponent<BoxCollider>().size = size;
         }
     }
 }
