@@ -123,8 +123,9 @@ namespace DeadlyJenga.Wildlife
             return !float.IsNegativeInfinity(best);
         }
         // Landward of the surf, with breaks for the course and pavilion ramps.
-        static readonly Vector2[] BeachHomes = { new(-23,6),new(-22,12),new(-21,15),new(-19,17),
-            new(-16,18),new(-22.8f,7.6f),new(-24,11),new(-14,16),new(-9,15),new(-6,18),new(-4,21),new(-2,15) };
+        // Spread home markers along the sand route instead of gathering behind the west shore.
+        static readonly Vector2[] BeachHomes = { new(-23,5),new(-23,13.4f),new(-17,18.6f),new(-13,17.2f),
+            new(-9,15.5f),new(-6,18.2f),new(-2,19),new(3,16.2f),new(7.5f,15),new(12,15.7f),new(-21,16.8f),new(17,14.5f) };
         internal bool MarinaBeach => session is ILobbyControls && world!=null && world.Radius>=30;
         // Centreline of the sand ribbon. Successive short legs follow the curved shore.
         static readonly Vector2[] SandRoute={new(-22,1.8f),new(-23,5),new(-24,9),new(-23,13.4f),new(-21,16.8f),
