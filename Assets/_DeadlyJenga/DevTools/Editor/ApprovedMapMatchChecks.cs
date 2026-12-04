@@ -18,8 +18,7 @@ namespace DeadlyJenga.DevTools.Editor
     public static partial class ApprovedMapMatchChecks
     {
         const string Key = "ApprovedMapMatchChecks";
-        const string DefaultReport = "ApprovedMapMatchChecks.report.txt";
-        static string Report => ProjectPath.Report(SessionState.GetString(Key + "Report", DefaultReport));
+        static string Report => ProjectPath.Report("ApprovedMapMatchChecks.report.txt");
         static readonly string[] CompetitiveModes =
             { "survival", "hill", "blockcontrol", "ctf", "infection", "teamtickets", "mystery", "ninja" };
         static int failures;
@@ -91,13 +90,10 @@ namespace DeadlyJenga.DevTools.Editor
         static void StartCompetitive(string mapId, int offset) =>
             Start(CompetitiveModes.Skip(offset).Take(4).Select(mode => mapId + ":" + mode).ToArray());
 
-        static void Start(params string[] maps) => StartWithReport(DefaultReport, maps);
-
-        static void StartWithReport(string report, params string[] maps)
+        static void Start(params string[] maps)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode || !ValidationRunGate.TryAcquire(Key))
                 throw new InvalidOperationException("The Play Mode validation editor is busy.");
-            SessionState.SetString(Key + "Report", report);
             File.WriteAllText(Report, "Desktop Play Mode. Normal local lobby launch and return. Scripted desktop traversal.\n");
             SessionState.SetString(Key + "Maps", string.Join(",", maps));
             SessionState.SetInt(Key + "Exit", 1);
@@ -428,10 +424,6 @@ namespace DeadlyJenga.DevTools.Editor
             }
             else if (scope == "marina")
                 yield return CheckMarinaViews(session);
-            else if (scope == "pileup-quake-exposure" || scope == "pileup-tornado-exposure")
-                yield return MeasurePileupExposure(session, scope == "pileup-quake-exposure" ? "Earthquake" : "Tornado");
-            else if (scope == "pileup-quake-release" || scope == "pileup-quake-release-default")
-                yield return MeasurePileupExposure(session, "Earthquake", scope == "pileup-quake-release-default" ? 1f : 2f, true);
             else if (scope == "collapse" || scope == "collapse-check")
                 yield return MeasureCollapse(session, mapId, scope == "collapse" ? new[] { 1f, 2f } : new[] { 1f }, scope == "collapse-check");
             else if (scope == "hazards" || scope == "material-hazards")

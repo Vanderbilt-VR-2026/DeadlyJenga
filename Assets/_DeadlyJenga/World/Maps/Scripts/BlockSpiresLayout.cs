@@ -33,20 +33,16 @@ namespace DeadlyJenga.CastlePrototype
         };
 
         internal static MagneticStructure BuildSupports(Transform root, List<CastlePlacement> layout,
-            IReadOnlyList<Rigidbody> bodies, bool twinIsland)
+            IReadOnlyList<Rigidbody> bodies)
         {
             var structure = root.gameObject.AddComponent<MagneticStructure>();
             structure.UseBatchedBreakaway();
-            int column = -1;
             for (int i = 0; i < bodies.Count; i++)
             {
                 bool baseCube = layout[i].Course == 0;
                 var support = bodies[i].gameObject.AddComponent<MagneticBlock>();
                 support.foundationAnchor = baseCube;
                 support.breakawayResistance = baseCube ? 9 : 5;
-                if (baseCube) column++;
-                if (twinIsland && layout[i].Course == 1)
-                    BlockSpiresTwinLayout.ConfigureQuakeKnee(BlockSpiresTwinLayout.Columns[column].Name, support);
                 structure.Add(support);
                 if (!baseCube) structure.Connect(i - 1, i);
             }

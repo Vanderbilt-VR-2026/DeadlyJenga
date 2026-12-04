@@ -109,7 +109,7 @@ namespace DeadlyJenga.CastlePrototype
             if(cityDebris&&cityDebris.TryPush(Body,force)){GameEvents.RaisePushed(gameObject,force);return;}
             if (physicsGroups && physicsGroups.TryPush(Body,force,source)) { GameEvents.RaisePushed(gameObject,force); return; }
             physicsGroups?.Disturb(Body);
-            if ((!debris || !debris.TryPush(Body,force)) && (!magnet || !magnet.TryPush(force, source))) Body.AddForce(force, ForceMode.VelocityChange);
+            if ((!debris || !debris.TryPush(Body,force)) && (!magnet || !magnet.TryPush(force))) Body.AddForce(force, ForceMode.VelocityChange);
             GameEvents.RaisePushed(gameObject, force);
         }
 

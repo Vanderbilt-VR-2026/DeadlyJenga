@@ -22,18 +22,6 @@ namespace DeadlyJenga.CastlePrototype
 
         public static IReadOnlyList<Column> Columns => columns;
 
-        internal static void ConfigureQuakeKnee(string column, MagneticBlock support)
-        {
-            // Only peripheral columns release in this pass. The base cube and both main towers keep their original strength.
-            switch (column)
-            {
-                case "Needle 20": support.ConfigureQuakeBearing(6f, 1.65f); break;
-                case "East Needle 06": support.ConfigureQuakeBearing(6f, 2.15f); break;
-                case "Needle 22": support.ConfigureQuakeBearing(12f, 3.5f); break;
-                case "East Needle 07": support.ConfigureQuakeBearing(12f, 4.6f); break;
-            }
-        }
-
         public static List<CastlePlacement> Build()
         {
             var layout = new List<CastlePlacement>(BlockCount);
