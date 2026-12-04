@@ -263,7 +263,12 @@ namespace DeadlyJenga.Wildlife
             if (pandaModel)
             {
                 if (pandaModel.activeSelf!=present) pandaModel.SetActive(present);
-                if (present) beachPanda?.Step(Time.deltaTime);
+                if (present && beachPanda != null)
+                {
+                    var player = session?.Player;
+                    if (player != null && player.gameObject) beachPanda.Bump(player.transform.position, Time.deltaTime);
+                    beachPanda.Step(Time.deltaTime);
+                }
             }
             for(int i=animals.Count-1;i>=0;i--)
             {
