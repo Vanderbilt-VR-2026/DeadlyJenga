@@ -15,10 +15,11 @@ using Object = UnityEngine.Object;
 namespace DeadlyJenga.DevTools.Editor
 {
     [InitializeOnLoad]
-    public static class ApprovedMapMatchChecks
+    public static partial class ApprovedMapMatchChecks
     {
         const string Key = "ApprovedMapMatchChecks";
-        static string Report => ProjectPath.Report("ApprovedMapMatchChecks.report.txt");
+        const string DefaultReport = "ApprovedMapMatchChecks.report.txt";
+        static string Report => ProjectPath.Report(SessionState.GetString(Key + "Report", DefaultReport));
         static readonly string[] CompetitiveModes =
             { "survival", "hill", "blockcontrol", "ctf", "infection", "teamtickets", "mystery", "ninja" };
         static int failures;
@@ -57,6 +58,9 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunPileupMaterialHazards() => Start("block-spires::material-hazards");
         public static void RunWaterparkWaveContacts() => Start("mode-tycoon::wave-1", "mode-tycoon::wave-2");
         public static void RunNeedlefrost() => Start("mode-needlefrost-keep");
+        // Q04: how much of each approved map the structural disasters break up (Cargo is the reference).
+        public static void RunDisasterCollapse() => Start(CollapseMaps.Select(id => id + "::collapse").ToArray());
+        public static void RunDisasterCollapseCheck() => Start(CollapseMaps.Select(id => id + "::collapse-check").ToArray());
 
         public static void RunCompetitiveCargo1() => StartCompetitive("castle", 0);
         public static void RunCompetitiveCargo2() => StartCompetitive("castle", 4);
@@ -81,10 +85,13 @@ namespace DeadlyJenga.DevTools.Editor
         static void StartCompetitive(string mapId, int offset) =>
             Start(CompetitiveModes.Skip(offset).Take(4).Select(mode => mapId + ":" + mode).ToArray());
 
-        static void Start(params string[] maps)
+        static void Start(params string[] maps) => StartWithReport(DefaultReport, maps);
+
+        static void StartWithReport(string report, params string[] maps)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode || !ValidationRunGate.TryAcquire(Key))
                 throw new InvalidOperationException("The Play Mode validation editor is busy.");
+            SessionState.SetString(Key + "Report", report);
             File.WriteAllText(Report, "Desktop Play Mode. Normal local lobby launch and return. Scripted desktop traversal.\n");
             SessionState.SetString(Key + "Maps", string.Join(",", maps));
             SessionState.SetInt(Key + "Exit", 1);
@@ -406,6 +413,8 @@ namespace DeadlyJenga.DevTools.Editor
             }
             else if (scope == "marina")
                 yield return CheckMarinaViews(session);
+            else if (scope == "collapse" || scope == "collapse-check")
+                yield return MeasureCollapse(session, mapId, scope == "collapse" ? new[] { 1f, 2f } : new[] { 1f }, scope == "collapse-check");
             else if (scope == "hazards" || scope == "material-hazards")
             {
                 var pending = scope == "material-hazards"
