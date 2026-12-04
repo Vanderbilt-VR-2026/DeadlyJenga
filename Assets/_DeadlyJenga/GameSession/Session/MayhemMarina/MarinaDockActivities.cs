@@ -58,6 +58,9 @@ namespace DeadlyJenga.CastlePrototype
             boat.interpolation = RigidbodyInterpolation.Interpolate;
             motion = hull.gameObject.AddComponent<MarinaBoat>();
             Body("Marina practice knife rack", KnifeRack, Quaternion.identity, "MarinaKnifeRack");
+            // The lobby floor (Surface layer) only collides with survivors, so loose props need their own deck.
+            var deck = Body("Marina dock deck for props", new Vector3(-20.8f, .716f - .12f, -25.0f), Quaternion.identity, null);
+            deck.gameObject.AddComponent<BoxCollider>().size = new Vector3(6.8f, .24f, 2.8f);
             lifeRing = SpawnLifeRing();
             for (int i = 0; i < 6; i++)
             {
