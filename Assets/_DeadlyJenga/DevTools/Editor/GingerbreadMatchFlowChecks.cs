@@ -43,7 +43,7 @@ namespace DeadlyJenga.DevTools.Editor
         const int ExpectedBodies = 463;
         static int errors; static bool failed;
         static Camera camera;
-        static string Report => Folder + "/matchflow.txt";
+        static string Report => RoofXr ? RoofReport : Folder + "/matchflow.txt";
 
         static GingerbreadMatchFlowChecks() { EditorApplication.playModeStateChanged += State; }
 
@@ -71,7 +71,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunRenderAudit() => RunLayout(false, renderAudit: true);
 
         static void RunLayout(bool imported, bool visualOnly = false, bool renderAudit = false, bool useProductionDefault = false, bool wholeCoverage = false,
-            bool facadeCoverage = false, bool facadeOnly = false, bool bakery = false, bool soundscape = false, bool nutmegOnly = false)
+            bool facadeCoverage = false, bool facadeOnly = false, bool bakery = false, bool soundscape = false, bool nutmegOnly = false,
+            bool roofXr = false)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Start in Edit Mode");
             SessionState.SetBool(Key + "Import", imported);
@@ -84,7 +85,8 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key + "Bakery", bakery);
             SessionState.SetBool(Key + "Soundscape", soundscape);
             SessionState.SetBool(Key + "NutmegOnly", nutmegOnly);
-            Directory.CreateDirectory(Folder);
+            SessionState.SetBool(Key + "RoofXr", roofXr);
+            Directory.CreateDirectory(Path.GetDirectoryName(Report));
             var layout = imported ? "Blender physics import" : "default playable layout";
             File.WriteAllText(Report, $"Gingerbread Kingdom ({layout}): Lobby.unity -> match settings -> Game.unity round\n");
             SessionState.SetBool(Key, true);
@@ -92,6 +94,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key + "Local", MatchSetup.StartLocalSession);
             MatchSetup.StartLocalSession = false;
             EditorSceneManager.OpenScene(ProjectPath.Find("Lobby.unity"));
+            if (roofXr) SetRoofXrPreference();
             EditorApplication.EnterPlaymode();
         }
 
@@ -113,6 +116,7 @@ namespace DeadlyJenga.DevTools.Editor
             MatchSetup.FromLobby = SessionState.GetBool(Key + "FromLobby", false);
             MatchSetup.StartLocalSession = SessionState.GetBool(Key + "Local", false);
             int code = errors == 0 && !failed ? 0 : 2;
+            if (RoofXr) RestoreRoofXrPreference();
             if (SessionState.GetString("DJWarm.id", "") != "") { Directory.CreateDirectory("Logs/Warm"); File.WriteAllText("Logs/Warm/exit.txt", code.ToString()); }
             else EditorApplication.Exit(code);
         }
@@ -217,6 +221,12 @@ namespace DeadlyJenga.DevTools.Editor
             for (until = Time.realtimeSinceStartup + 60; session.Modes.Frame.phase != RoundPhase.Playing && Time.realtimeSinceStartup < until;) yield return null;
             Check(session.Modes.Frame.phase == RoundPhase.Playing, $"A real {session.Modes.Rules.mode} round is playing");
             session.SetMenu(false); if (session.Social != null) session.Social.VoiceEnabled = false;
+            if (RoofXr)
+            {
+                yield return Wait(4);
+                yield return DiagnoseRoofXr(session, map);
+                yield break;
+            }
             if (SessionState.GetBool(Key + "Soundscape", false))
             {
                 yield return CheckVillageSounds(session, map);
