@@ -54,8 +54,19 @@ namespace DeadlyJenga.DevTools.Editor
                 Note($"SEA clip {name} loaded={(bool)Resources.Load<AudioClip>("CandyAudio/" + name)}");
 
             float seaWatch = Time.realtimeSinceStartup + 40, maxDolphin = 0, minDolphin = float.MaxValue;
+            // Bone motion is sampled all the way through: the loops are whole seconds long, so two
+            // snapshots 40 s apart land on the same frame and would hide any motion.
+            var motion = residents.ToDictionary(r => r, r => 0f);
+            var skeletons = residents.ToDictionary(r => r, r => r.GetComponentsInChildren<SkinnedMeshRenderer>(true).SelectMany(s => s.bones).Where(b => b).Distinct().ToArray());
             while (Time.realtimeSinceStartup < seaWatch)
             {
+                foreach (var r in residents)
+                {
+                    var bones = skeletons[r];
+                    var before = poses[r];
+                    for (int i = 0; i < Mathf.Min(bones.Length, before.Length); i++)
+                        motion[r] = Mathf.Max(motion[r], (r.InverseTransformPoint(bones[i].position) - before[i]).magnitude);
+                }
                 if (sea)
                     foreach (Transform t in sea)
                         if (t.name == "Dolphin" && t.gameObject.activeInHierarchy)
@@ -72,15 +83,11 @@ namespace DeadlyJenga.DevTools.Editor
 
             foreach (var r in residents)
             {
-                var bones = r.GetComponentsInChildren<SkinnedMeshRenderer>(true).SelectMany(s => s.bones).Where(b => b).Distinct().ToArray();
-                var before = poses[r];
-                float moved = 0;
-                for (int i = 0; i < Mathf.Min(bones.Length, before.Length); i++)
-                    moved = Mathf.Max(moved, (r.InverseTransformPoint(bones[i].position) - before[i]).magnitude);
+                float moved = motion[r];
                 var anim = r.GetComponentInChildren<Animation>(true);
                 string playing = anim ? string.Join(",", anim.Cast<AnimationState>().Where(s => anim.IsPlaying(s.name)).Select(s => s.name)) : "";
                 Note($"RESIDENT {r.name} bone motion over 40s={moved:F3} m playing={playing}");
-                Check(anim && anim.cullingType == AnimationCullingType.AlwaysAnimate && moved > .02f, $"{r.name} actually animates ({moved:F3} m)");
+                Check(anim && anim.cullingType == AnimationCullingType.AlwaysAnimate && moved > .05f, $"{r.name} actually animates ({moved:F3} m)");
             }
             var band = residents.First(r => r.name.EndsWith("Trumpet")).GetComponent<AudioSource>();
             Check(band && band.minDistance >= 6 && band.maxDistance >= 30, "Mariachi set carries across the plaza");
