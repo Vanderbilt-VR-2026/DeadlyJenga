@@ -10,8 +10,8 @@ namespace DeadlyJenga.CastlePrototype
         {
             var structure = root.gameObject.AddComponent<MagneticStructure>();
             structure.UseBatchedBreakaway();
-            // Interlocked modules: a disaster may break 1.5% of them per second (Q04).
-            structure.looseShare = .015f;
+            // Interlocked modules: a disaster may break 3.5% of them per second (Q04).
+            structure.looseShare = .035f;
             var bounds = new Bounds[bodies.Count];
             for (int i = 0; i < bodies.Count; i++)
             {
