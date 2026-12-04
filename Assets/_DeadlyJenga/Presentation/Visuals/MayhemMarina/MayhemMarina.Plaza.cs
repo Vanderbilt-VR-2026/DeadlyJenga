@@ -34,7 +34,8 @@ namespace DeadlyJenga.CandyArt.Marina
             var sea = new GameObject("Marina sea life");
             sea.transform.SetParent(visual, false);
             sea.transform.localPosition = Vector3.up * OceanLevel;
-            sea.AddComponent<CandySeaLife>().Build(110, 150, true, visual.Find("Marina ocean"));
+            // Q29: dolphins and the whale surface 90-145 m out (they were 130-235 m, too far to see or hear).
+            sea.AddComponent<CandySeaLife>().Build(90, 115, true, visual.Find("Marina ocean"));
         }
 
         void ShowtimePlaza()

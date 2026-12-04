@@ -842,6 +842,12 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return CheckDockActivities(lobby);
                 yield break;
             }
+            if (SessionState.GetBool(Key + "CastWildlife", false))
+            {
+                SessionState.SetBool(Key + "CastWildlife", false);
+                yield return CheckCastWildlife(lobby);
+                yield break;
+            }
             if(legacy)
             {
                 Check(lobby.GetComponents<CandyLobbyResort>().Any(x=>x.enabled),"Previous candy resort preserved and active");

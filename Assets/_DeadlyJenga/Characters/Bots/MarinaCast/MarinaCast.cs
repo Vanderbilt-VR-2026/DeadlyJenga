@@ -106,6 +106,9 @@ namespace DeadlyJenga.Characters
                 var player=visual.GetComponentInChildren<Animation>();
                 if(!player) player=visual.AddComponent<Animation>();
                 player.playAutomatically=false;
+                // Q26: with renderer-based culling the band could stop on one frame and look frozen.
+                // Seven performers, so always animating them is cheap.
+                player.cullingType=AnimationCullingType.AlwaysAnimate;
                 foreach(var clip in Resources.LoadAll<AnimationClip>("MarinaCast/"+Roles[i]))
                     if(clip.legacy && !clip.name.StartsWith("__") && !player.GetClip(clip.name))
                         player.AddClip(clip,clip.name);
@@ -141,11 +144,12 @@ namespace DeadlyJenga.Characters
             foreach(var a in actors) if(a!=null && a.Body.gameObject.activeSelf!=present) a.Body.gameObject.SetActive(present);
             if(!present)return;
             clock+=Time.fixedDeltaTime;
-            // First set starts twenty seconds after entering the lobby.
-            float bar=Mathf.Repeat(clock+60,80);
-            if(bar<1 && lastBar!=Mathf.FloorToInt((clock+60)/80))
+            // A set every 40 seconds (Q26: it used to be every 80, so the band mostly stood around);
+            // the first starts ten seconds after entering the lobby.
+            float bar=Mathf.Repeat(clock+30,40);
+            if(bar<1 && lastBar!=Mathf.FloorToInt((clock+30)/40))
             {
-                lastBar=Mathf.FloorToInt((clock+60)/80);
+                lastBar=Mathf.FloorToInt((clock+30)/40);
                 performing=true;
                 for(int i=1;i<=3;i++) performing &= actors[i]!=null && (actors[i].Body.position-actors[i].Home).sqrMagnitude<.002f;
             }
@@ -155,7 +159,7 @@ namespace DeadlyJenga.Characters
                 var a=actors[i]; if(a==null)continue;
                 if(i>=1 && i<=3)
                 {
-                    if(bar>=72 || performing)
+                    if(bar>=36 || performing)
                     {
                         if(Walk(a,a.Home,.88f))continue;
                         a.Body.MoveRotation(Quaternion.RotateTowards(a.Body.rotation,a.Facing,230*Time.fixedDeltaTime));
