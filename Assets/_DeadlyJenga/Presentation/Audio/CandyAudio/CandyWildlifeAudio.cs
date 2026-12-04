@@ -133,8 +133,9 @@ namespace DeadlyJenga.CandyAudio
             var clips=System.Array.ConvertAll(recordings[index],name=>Resources.Load<AudioClip>("CandyAudio/"+name));
             return beachCues[index]=new CandyAudioCue {
                 sound=(CandySound)(920+index),bus=CandyBus.Ambience,variants=clips,
-                volume=call==BeachCall.WhaleImpact?.63f:.48f,minDistance=pandaCall?3:16,
-                maxDistance=pandaCall?18:155,cooldown=.8f,maxVoices=1,priority=145
+                // Maritime calls carry out to the beach. The panda keeps its close local voice.
+                volume=pandaCall ? .48f : (call==BeachCall.WhaleImpact ? .7f : .56f), minDistance=pandaCall?3:45,
+                maxDistance=pandaCall?18:300,cooldown=.8f,maxVoices=1,priority=145
             };
         }
         public static bool PlayBeach(BeachCall call,Vector3 at,int owner)

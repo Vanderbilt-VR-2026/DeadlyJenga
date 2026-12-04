@@ -34,7 +34,8 @@ namespace DeadlyJenga.CandyArt.Marina
             var sea = new GameObject("Marina sea life");
             sea.transform.SetParent(visual, false);
             sea.transform.localPosition = Vector3.up * OceanLevel;
-            sea.AddComponent<CandySeaLife>().Build(110, 150, true, visual.Find("Marina ocean"));
+            // Keep the offshore pod in sight of the lobby.
+            sea.AddComponent<CandySeaLife>().Build(90, 115, true, visual.Find("Marina ocean"));
         }
 
         void ShowtimePlaza()
