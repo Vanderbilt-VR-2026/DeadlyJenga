@@ -147,8 +147,11 @@ namespace DeadlyJenga.CandyArt.Marina
             for(int i=0;i<14;i++)
             {
                 float t=(i+.5f)/15f;var center=p+Vector3.up*(height*t)+offset*t*t;
-                mesh.Ellipsoid(center,new Vector3(girth*Mathf.Lerp(.215f,.14f,t),.027f,girth*Mathf.Lerp(.215f,.14f,t)),F.DarkWood,rings:4,sides:12);
+                // Each bark ring lies across the trunk, so rings on a leaning palm stay round.
+                var across=Quaternion.FromToRotation(Vector3.up,Vector3.up*height+offset*(2*t));
+                mesh.Ellipsoid(center,new Vector3(girth*Mathf.Lerp(.215f,.14f,t),.027f,girth*Mathf.Lerp(.215f,.14f,t)),F.DarkWood,across,rings:4,sides:12);
             }
+            int leafFrom=mesh.VertexCount(F.Leaf),lightFrom=mesh.VertexCount(F.LeafLight);
             for(int leaf=0;leaf<8;leaf++)
             {
                 float angle=(leaf/8f*Mathf.PI*2)+seed*.37f;Vector3 dir=new(Mathf.Cos(angle),0,Mathf.Sin(angle)),side=Vector3.Cross(Vector3.up,dir);
@@ -163,6 +166,9 @@ namespace DeadlyJenga.CandyArt.Marina
                     mesh.Leaf(start,(-side*.94f+dir*.35f).normalized,blade,.12f,.10f,leaf%2==0?F.LeafLight:F.Leaf);
                 }
             }
+            // Fronds move in the breeze (Q40): free at the tips, still at the crown.
+            mesh.MarkSway(F.Leaf,leafFrom,crown,height*.56f,seed*1.7f);
+            mesh.MarkSway(F.LeafLight,lightFrom,crown,height*.56f,seed*1.7f);
             for(int i=0;i<3;i++){float a=i*Mathf.PI*2/3;mesh.Ellipsoid(crown+new Vector3(Mathf.Cos(a)*.2f,-.14f,Mathf.Sin(a)*.2f),new Vector3(.16f,.2f,.16f),F.DarkWood,rings:7,sides:10);}
             Shrub(p,.8f,seed);
         }

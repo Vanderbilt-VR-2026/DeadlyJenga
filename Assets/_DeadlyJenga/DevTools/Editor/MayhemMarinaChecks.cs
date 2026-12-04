@@ -190,7 +190,7 @@ namespace DeadlyJenga.DevTools.Editor
                     SessionState.SetBool(IslandLobby.LegacyLobbyPreference,preference==1);
                     PlayerPrefs.Save();SessionState.SetBool(Key+"Layout",false);
                 }
-                SessionState.SetBool(KeepKey,false);SessionState.SetBool(Key,false);SessionState.SetBool(Key+"Arcade",false);SessionState.SetBool(Key+"Recovery",false);SessionState.SetBool(Key+"PlayRotation",false);SessionState.SetBool(Key+"NinjaOverview",false);SessionState.SetBool(Key+"ShrinePandas",false);SessionState.SetBool(Key+"ShrineSwimming",false);Application.logMessageReceived-=Log;AssetDatabase.AllowAutoRefresh();EditorApplication.UnlockReloadAssemblies();
+                SessionState.SetBool(KeepKey,false);SessionState.SetBool(Key,false);SessionState.SetBool(Key+"Arcade",false);SessionState.SetBool(Key+"Recovery",false);SessionState.SetBool(Key+"Drowning",false);SessionState.SetBool(Key+"PlayRotation",false);SessionState.SetBool(Key+"NinjaOverview",false);SessionState.SetBool(Key+"ShrinePandas",false);SessionState.SetBool(Key+"ShrineSwimming",false);Application.logMessageReceived-=Log;AssetDatabase.AllowAutoRefresh();EditorApplication.UnlockReloadAssemblies();
                 int exitCode = errors == 0 && !failed ? 0 : 2;
                 if (SessionState.GetString("DJWarm.id", "") != "")
                 {
@@ -204,7 +204,7 @@ namespace DeadlyJenga.DevTools.Editor
         {if(type==LogType.Error||type==LogType.Exception||type==LogType.Assert){errors++;File.AppendAllText(Report,"ERROR "+value+"\n"+stack+"\n");}}
         static IEnumerator Guard()
         {
-            var stack=new Stack<IEnumerator>();stack.Push(SessionState.GetBool(KeepKey,false)?RunKeepScene():SessionState.GetBool(Key+"NinjaOverview",false)?RunNinjaOverviewScene():SessionState.GetBool(Key+"PlayRotation",false)?RunPlayRotationScene():SessionState.GetBool(Key+"Recovery",false)?RunRecoveryScene():SessionState.GetBool(Key+"Arcade",false)?RunArcadeScene():SessionState.GetBool(Key+"Layout",false)?RunLayoutScene():SessionState.GetBool(Key+"Network",false)?RunNetworkScene():SessionState.GetBool(Key+"Solo",false)?RunSoloScene():Run());
+            var stack=new Stack<IEnumerator>();stack.Push(SessionState.GetBool(KeepKey,false)?RunKeepScene():SessionState.GetBool(Key+"NinjaOverview",false)?RunNinjaOverviewScene():SessionState.GetBool(Key+"PlayRotation",false)?RunPlayRotationScene():SessionState.GetBool(Key+"Drowning",false)?RunDrowningScene():SessionState.GetBool(Key+"Recovery",false)?RunRecoveryScene():SessionState.GetBool(Key+"Arcade",false)?RunArcadeScene():SessionState.GetBool(Key+"Layout",false)?RunLayoutScene():SessionState.GetBool(Key+"Network",false)?RunNetworkScene():SessionState.GetBool(Key+"Solo",false)?RunSoloScene():Run());
             while(stack.Count>0)
             {
                 bool next=false;object value=null;
@@ -481,9 +481,8 @@ namespace DeadlyJenga.DevTools.Editor
             var note=panel.GetComponentInChildren<UnityEngine.UI.Image>(true).rectTransform;
             var noteBottom=note.parent.localPosition.y+note.localPosition.y+note.rect.yMin;
             Check(noteBottom>start.localPosition.y+start.rect.yMax,"Hover text has its own space above Start Match");
-            var beam=lobby.GetComponentsInChildren<MeshRenderer>().Single(r=>r.name=="Visual - beachside projector beam");
-            Check(beam.enabled&&beam.sharedMaterial.shader.isSupported&&!beam.GetComponent<Collider>(),
-                "Beachside projector uses supported art and does not block players or pointers");
+            Check(!lobby.GetComponentsInChildren<Transform>(true).Any(t=>t.name.ToLowerInvariant().Contains("projector")),
+                "The floating beachside projector is gone (Q38)");
             var cinema=lobby.GetComponentsInChildren<UnityEngine.UI.RawImage>(true)
                 .Single(image=>image.texture&&image.texture.name=="Marina projection vignette");
             Check(cinema.gameObject.activeInHierarchy,"Projected backdrop is visible on the default match screen");
@@ -647,10 +646,15 @@ namespace DeadlyJenga.DevTools.Editor
             var water=lobby.transform.TransformPoint(new Vector3(-14,0,-37));
             water.y=lobby.WaterHeight(water)-.06f;
             lobby.Player.Place(water,Quaternion.identity);
-            yield return Wait(.45f);
-            var recovered=lobby.transform.InverseTransformPoint(lobby.Player.transform.position);
-            Check(recovered.y>.6f&&Vector2.Distance(new Vector2(recovered.x,recovered.z),new Vector2(-10,-8))<5,
-                "Ocean crossing near water level returns the survivor to the dry arrival pier");
+            // Open ocean now drowns (Q43) and respawns on land; it no longer snaps back at once.
+            float back=Time.realtimeSinceStartup+6;
+            yield return Wait(.5f);
+            while(Time.realtimeSinceStartup<back&&(lobby.Player.transform.position.y<=lobby.WaterHeight(lobby.Player.transform.position)||
+                lobby.Player.gameObject.GetComponent<IDamageable>().Health<=0))yield return null;
+            yield return Wait(.3f);
+            var recovered=lobby.Player.transform.position;
+            Check(recovered.y>lobby.WaterHeight(recovered)+.05f&&lobby.Player.gameObject.GetComponent<IDamageable>().Health>0,
+                "Falling into the open ocean drowns and returns the survivor alive on dry land");
             if(Application.isFocused)Check(!lobby.Player.InputSuspended,"Ocean recovery keeps focused movement available");
             lobby.Player.Place(lobby.transform.TransformPoint(new Vector3(17,.47f,-8)),Quaternion.identity);
             yield return Wait(.4f);
