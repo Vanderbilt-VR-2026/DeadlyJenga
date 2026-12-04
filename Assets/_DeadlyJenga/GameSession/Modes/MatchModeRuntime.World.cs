@@ -134,6 +134,14 @@ namespace DeadlyJenga.Modes
             if (Rules.spawn == SpawnRule.Top)
             {
                 var safe = world.SafeSpawnPoint();
+                // Maps that hand out several spawn decks in turn: skip decks used in the last few
+                // seconds. A map with one fixed point (Cargo) returns the same spot and is unchanged.
+                for (int i = 0; i < 12 && NearRecentSpawn(safe); i++)
+                {
+                    var next = world.SafeSpawnPoint();
+                    if ((next - safe).sqrMagnitude < .01f) break;
+                    if (!NearRecentSpawn(next)) { safe = next; break; }
+                }
                 if (Rules.island != IslandRule.Walkable &&
                     !Physics.Raycast(safe + Vector3.up * .25f, Vector3.down, .8f, 1 << Layers.Block, QueryTriggerInteraction.Ignore))
                     return HighestBlockSupport(world);
@@ -166,6 +174,18 @@ namespace DeadlyJenga.Modes
                 radius*=.8f;
             }
             return world.SafeSpawnPoint();
+        }
+        readonly List<(Vector3 point,float time)> recentSpawns=new();
+        void NoteSpawn(Vector3 point)
+        {
+            recentSpawns.RemoveAll(s=>Time.time-s.time>6);
+            recentSpawns.Add((point,Time.time));
+        }
+        bool NearRecentSpawn(Vector3 point)
+        {
+            foreach(var s in recentSpawns)
+                if(Time.time-s.time<=6&&new Vector2(point.x-s.point.x,point.z-s.point.z).sqrMagnitude<6*6)return true;
+            return false;
         }
         bool OnBlock(Vector3 feet)=>Physics.Raycast(feet+Vector3.up*.25f,Vector3.down,.8f,1<<Layers.Block,QueryTriggerInteraction.Ignore);
         static bool StructureSpansArena(IWorldQuery world)
