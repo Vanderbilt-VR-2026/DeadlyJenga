@@ -207,7 +207,15 @@ namespace DeadlyJenga.CastlePrototype
                     g.joint.breakForce = Mathf.Min(g.cap, Mathf.Max(g.floor, g.load * g.margin));
                     g.joint.breakTorque = Mathf.Min(g.cap, Mathf.Max(g.floor * .75f, g.twist * g.margin));
                 }
+            // Rubble left by a disaster jittered awake for 20+ s (hundreds of hull bodies). Once the glue has
+            // learned its loads, let slow pieces rest sooner. Set after the settle so the glue loads are unchanged.
+            if (RubbleSleepThreshold > 0)
+                foreach (var body in pieces)
+                    if (body) body.sleepThreshold = RubbleSleepThreshold;
         }
+
+        // Measurement switch: 0 keeps the project default (.005).
+        public static float RubbleSleepThreshold = .02f;
 
         // Light ornaments (3 kg or less) ride, as part of its body, on the heaviest piece they are glued to
         // (following chains of ornaments down to their structure). As separate bodies they shook loose at rest.
