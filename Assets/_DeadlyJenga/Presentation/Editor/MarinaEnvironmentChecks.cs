@@ -109,6 +109,8 @@ namespace DeadlyJenga.Presentation.Editor
             var leafMaterial = leaf ? leaf.sharedMaterial : null;
             Check(leafMaterial && leafMaterial.shader.name == "DeadlyJenga/Marina Frond Sway" && leafMaterial.shader.isSupported,
                 "Q40 Palm fronds use the supported Marina Frond Sway shader (" + (leafMaterial ? leafMaterial.shader.name : "none") + ")");
+            Check(leafMaterial && !ShaderUtil.ShaderHasError(leafMaterial.shader) && leafMaterial.FindPass("ShadowCaster") >= 0,
+                "Q40 The frond shader compiles without errors and still casts shadows");
             Check(leafMaterial && leafMaterial.IsKeywordEnabled("_CLEARCOAT"), "Q40 Fronds keep their candy clear coat");
             var uv3 = new List<Vector2>();
             var leafMesh = leaf ? leaf.GetComponent<MeshFilter>().sharedMesh : null;
