@@ -192,6 +192,7 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 SessionState.SetBool(KeepKey,false);SessionState.SetBool(Key,false);SessionState.SetBool(Key+"Arcade",false);SessionState.SetBool(Key+"Recovery",false);SessionState.SetBool(Key+"Drowning",false);SessionState.SetBool(Key+"PlayRotation",false);SessionState.SetBool(Key+"NinjaOverview",false);SessionState.SetBool(Key+"ShrinePandas",false);SessionState.SetBool(Key+"ShrineSwimming",false);Application.logMessageReceived-=Log;AssetDatabase.AllowAutoRefresh();EditorApplication.UnlockReloadAssemblies();
                 int exitCode = errors == 0 && !failed ? 0 : 2;
+                KeepReportCopy(exitCode);
                 if (SessionState.GetString("DJWarm.id", "") != "")
                 {
                     Directory.CreateDirectory("Logs/Warm");
@@ -199,6 +200,21 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 else EditorApplication.Exit(exitCode);
             }
+        }
+        // Every Marina check shares MayhemMarina.txt, so the next job in the same editor overwrote it.
+        // Keep a copy per run, named after the warm job id (or the time), so each result survives.
+        static void KeepReportCopy(int exitCode)
+        {
+            try
+            {
+                if(!File.Exists(Report))return;
+                string tag=SessionState.GetString("DJWarm.id","");
+                if(tag=="")tag=DateTime.Now.ToString("yyyyMMdd-HHmmss");
+                string copy=ProjectPath.Report("MayhemMarina-"+tag+".txt");
+                File.Copy(Report,copy,true);
+                File.AppendAllText(copy,"EXIT "+exitCode+"\n");
+            }
+            catch(Exception e){Debug.LogWarning("Could not keep a copy of the Marina report: "+e.Message);}
         }
         static void Log(string value,string stack,LogType type)
         {if(type==LogType.Error||type==LogType.Exception||type==LogType.Assert){errors++;File.AppendAllText(Report,"ERROR "+value+"\n"+stack+"\n");}}
@@ -783,16 +799,40 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 yield break;
             }
+            if (SessionState.GetBool(Key + "Podiums", false))
+            {
+                SessionState.SetBool(Key + "Podiums", false);
+                yield return CheckPodiums(lobby);
+                yield break;
+            }
             if (SessionState.GetBool(Key + "WildlifeDistribution", false))
             {
                 SessionState.SetBool(Key + "WildlifeDistribution", false);
                 CheckWildlifeDistribution(lobby);
                 yield break;
             }
+            if (SessionState.GetBool(Key + "LobbyHorizon", false))
+            {
+                SessionState.SetBool(Key + "LobbyHorizon", false);
+                yield return CheckLobbyHorizon(lobby);
+                yield break;
+            }
+            if (SessionState.GetBool(Key + "LobbyLayoutQ49", false))
+            {
+                SessionState.SetBool(Key + "LobbyLayoutQ49", false);
+                yield return CheckLobbyLayout(lobby);
+                yield break;
+            }
             if (SessionState.GetBool(Key + "MarinaPhysics", false))
             {
                 SessionState.SetBool(Key + "MarinaPhysics", false);
                 yield return CheckMarinaPhysics(lobby);
+                yield break;
+            }
+            if (SessionState.GetBool(Key + "TerminalSize", false))
+            {
+                SessionState.SetBool(Key + "TerminalSize", false);
+                yield return CheckTerminalSize(lobby);
                 yield break;
             }
             if (SessionState.GetBool(Key + "DockActivities", false))
@@ -1041,7 +1081,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             var controls = lobby.GetComponent<IWildlifeControls>();
             var wild = lobby.GetComponentsInChildren<IWildlifeActor>().Cast<Component>().ToArray();
-            Check(controls?.Available == true && wild.Length == 12, "All twelve default wild animals spawn in the actual Marina");
+            Check(controls?.Available == true && wild.Length == controls.Species.Count - 1, "Every default wild animal except the left-out seal spawns in the actual Marina");
             Vector2 Flat(Vector3 p) => new Vector2(p.x, p.z);
             var player = lobby.Player.transform;
             var positions = wild.Select(animal => animal.transform.position).ToArray();
@@ -1100,8 +1140,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(passed,label);
                 if(label=="Second real Photon peer joins the production lobby")
                 {
-                    var pool=lobby.GetComponentInChildren<DeadlyJenga.World.Maps.MarinaPracticePool>();
-                    Check(pool&&!pool.CanPush&&pool.Blocks.All(b=>b.Body.isKinematic),"Connected Marina practice toys remain static on shared lobby");
+                    Check(!lobby.GetComponentInChildren<DeadlyJenga.World.Maps.MarinaPracticePool>(),"Shared Marina lobby has no floating practice tower (Q55)");
                 }
             });
             Check(lobby&&lobby.Player.gameObject.activeInHierarchy,"Original Marina remains usable after both peers leave");
@@ -1514,8 +1553,8 @@ namespace DeadlyJenga.DevTools.Editor
                 marina=lobby.gameObject.AddComponent<MayhemMarina>();marina.Build(lobby,view.Environment);
                 var screen=lobby.gameObject.AddComponent<MarinaScreen>();screen.Build(lobby,_=>{});
             }
-            var practice=DeadlyJenga.World.Maps.MarinaPracticePool.BuildFor(lobby.gameObject);
-            Check(practice.Blocks.Count==18,"Eighteen actual physics practice blocks built");
+            DeadlyJenga.World.Maps.MarinaPracticePool.HideMilkshakes(lobby.gameObject);
+            Check(!lobby.GetComponentInChildren<DeadlyJenga.World.Maps.MarinaPracticePool>(),"No floating practice tower in the marina (Q55)");
             Check(marina&&marina.Built,"Marina geometry completed without errors");
             Check(marina.CollisionTriangles>1000,"Authored solid collision mesh present");
             File.AppendAllText(Report,$"Architecture renderTriangles={marina.RenderTriangles}; collisionTriangles={marina.CollisionTriangles}; integration={integrated}\n");
@@ -1575,11 +1614,6 @@ namespace DeadlyJenga.DevTools.Editor
             yield return Walk(lobby,new[]{new Vector3(-17,1.3f,-23),new Vector3(-11,1.4f,-14),new Vector3(-10,1.4f,-9),new Vector3(-9.5f,1.4f,-3),new Vector3(-7.7f,1.4f,3.5f)},"arrival pier and bridge");
             yield return Walk(lobby,new[]{new Vector3(-21,1.4f,3),new Vector3(-21,4.2f,17)},"upper terrace ramp");
             StagePeople();yield return Wait(3);
-            var block=practice.Blocks[17];var start=block.transform.position;File.AppendAllText(Report,$"POOL BEFORE canPush={practice.CanPush} frozen={block.Body.isKinematic} position={start} simulation={Physics.simulationMode} timescale={Time.timeScale}\n");block.Push(Vector3.right*5,lobby.gameObject);yield return Wait(.65f);
-            File.AppendAllText(Report,$"POOL AFTER position={block.transform.position} velocity={block.Body.linearVelocity} frozen={block.Body.isKinematic} displacement={Vector3.Distance(start,block.transform.position)}\n");
-            Check(Vector3.Distance(start,block.transform.position)>.15f,"Practice tower responds to real physics pushes");
-            practice.Rebuild();yield return Wait(.5f);
-            Check(Vector3.Distance(start,block.transform.position)<.15f,"Practice tower reset restores layout");
             Capture(new Vector3(-20,8.8f,-22),new Vector3(0,2.7f,5),64,"Marina-Hero.png");yield return null;
             Capture(new Vector3(-24,13.5f,-27),new Vector3(0,2.8f,5),63,"Marina-Overview.png");yield return null;
             Capture(new Vector3(-8,3.25f,-12),new Vector3(-1.5f,3.4f,9.8f),74,"Marina-Arrival.png");yield return null;

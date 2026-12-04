@@ -14,11 +14,12 @@ namespace DeadlyJenga.CastlePrototype
         bool marinaArrivalAnnounced,marinaArrivalCuePrepared,marinaArrivalBeforeDeparture;
         int marinaPlacedGeneration=int.MinValue,marinaPlacedFloorRevision=-1;
         float nextMarinaArrival,nextMarinaRecovery;
+        // On the arrival circle, which sits level with Showtime Plaza (stone top .713).
         static readonly Vector3[] MarinaRecoveryPoints =
         {
-            new(-10,1.33f,-8),new(-11.5f,1.33f,-8),new(-8.5f,1.33f,-8),
-            new(-10,1.33f,-6.5f),new(-10,1.33f,-9.5f),new(-7,1.33f,-7),
-            new(-13,1.33f,-7),new(-13,1.33f,-9),new(-7,1.33f,-9),new(-10,1.33f,-5.2f)
+            new(-10,.72f,-8),new(-11.5f,.72f,-8),new(-8.5f,.72f,-8),
+            new(-10,.72f,-6.5f),new(-10,.72f,-9.5f),new(-7,.72f,-7),
+            new(-13,.72f,-7),new(-13,.72f,-9),new(-7,.72f,-9),new(-10,.72f,-5.2f)
         };
         readonly Collider[] marinaSpawnOverlaps=new Collider[64];
         internal int PreferredMarinaHostSlot

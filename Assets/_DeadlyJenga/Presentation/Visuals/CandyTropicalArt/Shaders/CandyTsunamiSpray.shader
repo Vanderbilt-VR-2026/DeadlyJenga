@@ -1,6 +1,6 @@
 Shader "Candy Tropical/Tsunami Spray"
 {
-    Properties { _CloudTexture("Aerated spray",2D)="white"{} _UseCloudTexture("Textured spray",Float)=0 }
+    Properties { _CloudTexture("Aerated spray",2D)="white"{} _UseCloudTexture("Textured spray",Float)=0 _SoftDepth("Soft edge from camera depth",Float)=0 }
     SubShader
     {
         Tags {"RenderPipeline"="UniversalPipeline" "Queue"="Transparent" "RenderType"="Transparent"}
@@ -14,12 +14,15 @@ Shader "Candy Tropical/Tsunami Spray"
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
-            TEXTURE2D(_CloudTexture); SAMPLER(sampler_CloudTexture); float _UseCloudTexture;
+            TEXTURE2D(_CloudTexture); SAMPLER(sampler_CloudTexture); float _UseCloudTexture,_SoftDepth;
             struct A {float4 positionOS:POSITION;float2 uv:TEXCOORD0;half4 color:COLOR;UNITY_VERTEX_INPUT_INSTANCE_ID};
             struct V {float4 positionCS:SV_POSITION;float2 uv:TEXCOORD0;half4 color:COLOR;float eye:TEXCOORD1;UNITY_VERTEX_OUTPUT_STEREO};
             V vert(A i){V o;UNITY_SETUP_INSTANCE_ID(i);UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);float3 world=TransformObjectToWorld(i.positionOS.xyz);o.positionCS=TransformWorldToHClip(world);o.eye=-TransformWorldToView(world).z;o.uv=i.uv;o.color=i.color;return o;}
             // Soft edge where a sheet meets blocks or ground (no camera depth: depth reads as far, no fade).
+            // Only read depth when the camera really has a depth texture (_SoftDepth, set by CandyTsunamiVisuals). Quest
+            // renders without one, and an unbound depth texture there can read as "near" and hide every splash.
             float Soft(V i){
+            if(_SoftDepth<.5)return 1;
             #if UNITY_REVERSED_Z
                 float scene=LinearEyeDepth(SampleSceneDepth(GetNormalizedScreenSpaceUV(i.positionCS)),_ZBufferParams);return saturate((scene-i.eye)/2.5);
             #else

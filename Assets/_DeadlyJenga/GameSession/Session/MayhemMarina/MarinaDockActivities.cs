@@ -9,9 +9,17 @@ namespace DeadlyJenga.CastlePrototype
     public sealed class MarinaDockActivities : MonoBehaviour
     {
         const int SolidMask = 1 | (1 << Layers.Surface);
-        static readonly Vector3 Berth = new(-20.8f,-.12f,-27.72f);
+        // The hull is the 4.8 m Benchy scaled up so players can walk around in it (Q52).
+        public const float HullScale = 2.5f;
+        // Berth further out from the dock for the wider hull, and riding high enough that
+        // the ocean (waves included) never rises above its lowest floor while it bobs (Q30).
+        public static readonly Vector3 Berth = new(-20.8f,.84f,-29.8f);
         static readonly Vector3 KnifeRack = new(11.5f, 4.96f, 15.25f);
-        Rigidbody boat;
+        // The life ring lies loose on the dock (dock top .716) and floats if it is knocked into the sea.
+        public static readonly Vector3 LifeRingSpot = new(-23.0f, .716f + LifeRingHalfHeight + .01f, -24.3f);
+        public const float LifeRingHalfHeight = .09f, LifeRingRadius = .45f;
+        const float OceanLevel = -.12f;
+        Rigidbody boat, lifeRing;
         MarinaBoat motion;
         // True while the local player stands on the moored boat (its deck can dip below the waterline).
         public bool CarriesPlayer { get; private set; }
@@ -44,6 +52,7 @@ namespace DeadlyJenga.CastlePrototype
             throwKnife = new InputAction("Marina practice throw", InputActionType.Button, "<XRController>{RightHand}/triggerPressed");
             throwKnife.Enable();
             var hull = Body("Moored Benchy", Berth, Quaternion.Euler(0,90,0), "MarinaBenchy");
+            hull.localScale = Vector3.one * HullScale;
             MarinaBoat.AddCollision(hull);
             boat = hull.gameObject.AddComponent<Rigidbody>();
             boat.mass = 320;
@@ -54,6 +63,10 @@ namespace DeadlyJenga.CastlePrototype
             boat.interpolation = RigidbodyInterpolation.Interpolate;
             motion = hull.gameObject.AddComponent<MarinaBoat>();
             Body("Marina practice knife rack", KnifeRack, Quaternion.identity, "MarinaKnifeRack");
+            // The lobby floor (Surface layer) only collides with survivors, so loose props need their own deck.
+            var deck = Body("Marina dock deck for props", new Vector3(-20.8f, .716f - .12f, -25.0f), Quaternion.identity, null);
+            deck.gameObject.AddComponent<BoxCollider>().size = new Vector3(6.8f, .24f, 2.8f);
+            lifeRing = SpawnLifeRing();
             for (int i = 0; i < 6; i++)
             {
                 var target = Body("Marina knife target " + (i + 1), new Vector3(10.5f + i * 1.4f, 5.2f, 18.04f),
@@ -62,6 +75,47 @@ namespace DeadlyJenga.CastlePrototype
                 hit.size = new Vector3(.82f, .82f, .15f);
                 hit.isTrigger = true;
             }
+        }
+
+        // One cheap box collider and a light body: players, hands and knives can shove it around.
+        Rigidbody SpawnLifeRing()
+        {
+            var ring = Body("Marina life ring", LifeRingSpot, Quaternion.Euler(0, 20, 0), "MarinaLifeRing");
+            var shape = ring.gameObject.AddComponent<BoxCollider>();
+            shape.size = new Vector3(LifeRingRadius * 2, LifeRingHalfHeight * 2, LifeRingRadius * 2);
+            var body = ring.gameObject.AddComponent<Rigidbody>();
+            body.mass = 2.5f;
+            body.linearDamping = .4f;
+            body.angularDamping = 1.5f;
+            body.interpolation = RigidbodyInterpolation.Interpolate;
+            // Held still until the dock's floor collider exists (the lobby hands it over a little after Start).
+            body.isKinematic = true;
+            ring.gameObject.AddComponent<MarinaLifeRing>();
+            return body;
+        }
+
+        void FloatLifeRing()
+        {
+            if (!lifeRing) return;
+            if (lifeRing.isKinematic)
+            {
+                var spot = transform.TransformPoint(LifeRingSpot);
+                if (Physics.Raycast(spot, -transform.up, out _, LifeRingHalfHeight + .3f, SolidMask, QueryTriggerInteraction.Ignore))
+                    lifeRing.isKinematic = false;
+                return;
+            }
+            var local = transform.InverseTransformPoint(lifeRing.position);
+            if (local.y < -4 || new Vector2(local.x, local.z).magnitude > 60)
+            {
+                lifeRing.position = transform.TransformPoint(LifeRingSpot);
+                lifeRing.rotation = transform.rotation * Quaternion.Euler(0, 20, 0);
+                lifeRing.linearVelocity = lifeRing.angularVelocity = Vector3.zero;
+                return;
+            }
+            float depth = OceanLevel - (local.y - LifeRingHalfHeight * .3f);
+            if (depth <= 0) return;
+            // Buoyancy: lift harder the deeper it sits, with water drag so it settles on the surface.
+            lifeRing.AddForce(-Physics.gravity * (1 + depth * 9) - lifeRing.linearVelocity * 1.8f, ForceMode.Acceleration);
         }
 
         Transform Body(string label, Vector3 localPosition, Quaternion localRotation, string cue)
@@ -93,18 +147,20 @@ namespace DeadlyJenga.CastlePrototype
 
         void FixedUpdate()
         {
+            FloatLifeRing();
             CarriesPlayer = false;
             if (!boat || !motion || !lobby || lobby.MatchResident) return;
             float t=Time.fixedTime;
             var offset = new Vector3(.045f*Mathf.Sin(.53f*t),.09f*Mathf.Sin(1.14f*t)+.035f*Mathf.Sin(.76f*t),0);
             var center = transform.TransformPoint(Berth+offset);
-            var target = transform.rotation * Quaternion.Euler(2.2f*Mathf.Sin(.87f*t),90+1.1f*Mathf.Sin(.42f*t),3.3f*Mathf.Sin(1.08f*t));
+            // A big boat pitches and rolls less, which is also easier on riders in VR.
+            var target = transform.rotation * Quaternion.Euler(1.3f*Mathf.Sin(.87f*t),90+.8f*Mathf.Sin(.42f*t),2f*Mathf.Sin(1.08f*t));
             // A player standing on the deck weighs the boat down a little.
             var player = lobby.Player;
             if (NetworkActors.Alive(player) && player.gameObject.activeInHierarchy)
             {
                 var feet = player.transform.position;
-                if ((feet - boat.position).sqrMagnitude < 25 &&
+                if ((feet - boat.position).sqrMagnitude < 10 * HullScale * HullScale &&
                     Physics.Raycast(feet + Vector3.up * .3f, Vector3.down, out var hit, .6f, ~(1 << Layers.Survivor), QueryTriggerInteraction.Ignore) &&
                     hit.rigidbody == boat)
                 {
@@ -197,8 +253,18 @@ namespace DeadlyJenga.CastlePrototype
         }
     }
 
+    // The dock's life ring: anything that pushes (hands, knives, disasters) can send it skidding.
+    public sealed class MarinaLifeRing : MonoBehaviour, IPushable
+    {
+        public void Push(Vector3 force, GameObject source)
+        {
+            if (TryGetComponent<Rigidbody>(out var body)) body.AddForce(force, ForceMode.VelocityChange);
+        }
+    }
+
     // The moored toy boat's body: a buoyant spring that also takes shoves and a rider's weight.
     // Sizes below are the 4.8 m Benchy art measured in the hull's own space (bow +Z, waterline near y 0).
+    // The hull transform is scaled up, so the boxes grow with it.
     public sealed class MarinaBoat : MonoBehaviour, IPushable
     {
         const float Heft = .25f; // a heavy boat only takes a quarter of a shove
@@ -224,7 +290,8 @@ namespace DeadlyJenga.CastlePrototype
         public void Carry(Vector3 point, float dt)
         {
             velocity += Vector3.down * .9f * dt;
-            spin += Vector3.Cross(point - position, Vector3.down) * .3f * dt;
+            // The lever arm grows with the hull, so divide by scale squared: a bigger boat tips less.
+            spin += Vector3.Cross(point - position, Vector3.down) * (.3f * dt / Mathf.Max(1, transform.lossyScale.x * transform.lossyScale.x));
         }
 
         // The same spring the dynamic version used, integrated here because the hull is kinematic.
