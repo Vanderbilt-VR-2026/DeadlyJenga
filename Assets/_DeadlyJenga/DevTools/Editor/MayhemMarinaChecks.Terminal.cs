@@ -108,7 +108,7 @@ namespace DeadlyJenga.DevTools.Editor
                     else File.AppendAllText(Report, $"MISS {id} from {eye} (range {range:F2})\n");
                 }
             }
-            Check(tried >= 12 && reached == tried, $"Main terminal buttons reached by the pointer from every standing spot ({reached}/{tried})");
+            Check(tried >= eyes.Length * 2 && reached == tried, $"Main terminal buttons reached by the pointer from every standing spot ({reached}/{tried})");
 
             // The MAP + MODE page that opens on the cinema shrank with it.
             var setup = lobby.GetComponentsInChildren<RectTransform>(true).Single(r => r.name == "MAP + MODE");
