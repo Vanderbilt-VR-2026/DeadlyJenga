@@ -63,10 +63,12 @@ namespace DeadlyJenga.CastlePrototype
         public void CycleTurn() => CycleVRTurn();
         public void CycleSnapAngle(){vrSnapAngle=vrSnapAngle<30?30:vrSnapAngle<45?45:vrSnapAngle<60?60:15;RememberComfort(snap:true);}
         public void CycleSmoothTurnSpeed(){vrSmoothDegreesPerSecond=vrSmoothDegreesPerSecond<90?90:vrSmoothDegreesPerSecond<180?180:vrSmoothDegreesPerSecond<270?270:vrSmoothDegreesPerSecond<360?360:60;RememberComfort(speed:true);}
-        public void UseStationaryPreset() => UseStationaryVR();
-        public void UseFluidPreset() => UseFluidVR();
+        // Picking Seated or Standing is a manual choice: Auto play position turns off and stays off
+        // until the player picks Auto again (SetAutoDetectHybrid(true)).
+        public void UseStationaryPreset() { SetAutoDetectHybrid(false); UseStationaryVR(); }
+        public void UseFluidPreset() { SetAutoDetectHybrid(false); UseFluidVR(); }
         public bool StandingPlay => vrPlayStyle == SurvivorVRPlayStyle.Standing;
-        public void UseStandingPreset() => UseStandingVR();
+        public void UseStandingPreset() { SetAutoDetectHybrid(false); UseStandingVR(); }
         public string JumpGestureLabel => jumpGesture.ToString();
         public void RecalibrateSeatedHeight() => CalibrateSeatedHeight();
         public string ControlDescription => VRControlDescription;
