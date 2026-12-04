@@ -31,7 +31,9 @@ namespace DeadlyJenga.CandyArt.Marina
 
             float h = MayhemMarina.FameStepCap;
             var drum = new MarinaMesh();
-            drum.Disk(Vector3.zero, Radius, h, F.Ivory, false, 40);
+            // Body and lip in the step's metal. The body stops under the lip: both tops used to sit
+            // at the same height and z-fought as the drum turned (Q68).
+            drum.Disk(Vector3.zero, Radius, h - .035f, finish, false, 40);
             drum.Disk(new Vector3(0, h - .035f, 0), Radius + .01f, .035f, finish, false, 40);
             drum.ArcSlab(new Vector3(0, .045f, 0), Vector2.one * Radius, Vector2.one * (Radius + .012f), .02f, 0, 360, F.Glow, false, 40);
             drum.Box(new Vector3(0, h + .002f, -Radius + .08f), new Vector3(.12f, .006f, .05f), F.Glow, .002f);
