@@ -481,9 +481,8 @@ namespace DeadlyJenga.DevTools.Editor
             var note=panel.GetComponentInChildren<UnityEngine.UI.Image>(true).rectTransform;
             var noteBottom=note.parent.localPosition.y+note.localPosition.y+note.rect.yMin;
             Check(noteBottom>start.localPosition.y+start.rect.yMax,"Hover text has its own space above Start Match");
-            var beam=lobby.GetComponentsInChildren<MeshRenderer>().Single(r=>r.name=="Visual - beachside projector beam");
-            Check(beam.enabled&&beam.sharedMaterial.shader.isSupported&&!beam.GetComponent<Collider>(),
-                "Beachside projector uses supported art and does not block players or pointers");
+            Check(!lobby.GetComponentsInChildren<Transform>(true).Any(t=>t.name.ToLowerInvariant().Contains("projector")),
+                "The floating beachside projector is gone (Q38)");
             var cinema=lobby.GetComponentsInChildren<UnityEngine.UI.RawImage>(true)
                 .Single(image=>image.texture&&image.texture.name=="Marina projection vignette");
             Check(cinema.gameObject.activeInHierarchy,"Projected backdrop is visible on the default match screen");
