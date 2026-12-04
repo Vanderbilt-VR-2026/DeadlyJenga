@@ -117,7 +117,7 @@ namespace DeadlyJenga.DevTools.Editor
             int departures=0;var clock=new System.Diagnostics.Stopwatch();double raisedMs=-1;
             Action<float> count=_=>{departures++;raisedMs=clock.Elapsed.TotalMilliseconds;};
             GameEvents.DepartureStarted+=count;
-            var before=room.SceneTravel;
+            var before=room.SceneTravel;int loadStartFrame=0;
             HomeFlyoutFrameRecorder.Begin();
             try
             {
@@ -130,7 +130,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(Object.FindFirstObjectByType<CandySessionTravel>(),name+": beam flyout visual starts");
                 if(beam!=null)Check(beam(),name+": beam columns rise around the viewer");
                 yield return Until(()=>room.SceneTravel!=before&&room.SceneTravel!=null,name+": travel requests a scene load",10);
-                var load=room.SceneTravel;
+                var load=room.SceneTravel;loadStartFrame=HomeFlyoutFrameRecorder.Count;
                 Check(!load.isDone,name+": scene load is asynchronous");
                 int loadFrames=0;float fadeAtLoad=Object.FindFirstObjectByType<CandySessionTravel>()?.FadeAmount??0;
                 while(!load.isDone){loadFrames++;yield return null;}
@@ -143,6 +143,12 @@ namespace DeadlyJenga.DevTools.Editor
             }
             finally{GameEvents.DepartureStarted-=count;}
             var frames=HomeFlyoutFrameRecorder.End();
+            int whiteBeforeLoad=frames.Take(loadStartFrame).Count(f=>f.fade>=.99f);
+            var reveal=frames.Skip(loadStartFrame).Where(f=>f.fade>.001f&&f.fade<.99f).ToList();
+            File.AppendAllText(Report,$"MEASURE {name} firstFrameAfterRequestMs={(frames.Count>0?frames[0].seconds*1000:0):F0} whiteFramesBeforeLoad={whiteBeforeLoad} "+
+                $"revealFrames={reveal.Count} maxRevealFrameMs={(reveal.Count>0?reveal.Max(f=>f.seconds)*1000:0):F0}\n");
+            if(whiteBeforeLoad<1){failures++;File.AppendAllText(Report,"FAIL "+name+": the curtain is fully white for at least one frame before the load starts\n");}
+            else File.AppendAllText(Report,"PASS "+name+": the curtain is fully white for at least one frame before the load starts\n");
             var visible=frames.Where(f=>f.fade<.99f).ToList();
             var worst=frames.OrderByDescending(f=>f.seconds).FirstOrDefault();
             var worstVisible=visible.OrderByDescending(f=>f.seconds).FirstOrDefault();
@@ -168,6 +174,7 @@ namespace DeadlyJenga.DevTools.Editor
         static readonly List<Frame> frames=new List<Frame>();
         static float started,last,shownFade;
         internal static void Begin(){seenRefreshes=Refreshes;frames.Clear();started=last=Time.realtimeSinceStartup;shownFade=0;Recording=true;}
+        internal static int Count=>frames.Count;
         internal static List<Frame> End(){Recording=false;return new List<Frame>(frames);}
         void Update()
         {

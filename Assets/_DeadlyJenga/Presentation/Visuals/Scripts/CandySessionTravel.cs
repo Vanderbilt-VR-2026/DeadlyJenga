@@ -34,7 +34,18 @@ namespace DeadlyJenga.Presentation
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Listen()
-        {current=null;GameEvents.DepartureStarted-=Begin;GameEvents.DepartureStarted+=Begin;GameEvents.Emoted-=ArrivalCue;GameEvents.Emoted+=ArrivalCue;}
+        {current=null;GameEvents.DepartureStarted-=Begin;GameEvents.DepartureStarted+=Begin;GameEvents.Emoted-=ArrivalCue;GameEvents.Emoted+=ArrivalCue;
+         GameEvents.HomeStarted-=Prewarm;GameEvents.HomeStarted+=Prewarm;GameEvents.LobbyStarted-=Prewarm;GameEvents.LobbyStarted+=Prewarm;}
+        // Shaders and the tall departure mesh are loaded once, before any travel, so the first frame after a click stays cheap.
+        static Shader columnShader,overlayShader;
+        static Mesh departureMesh;
+        static void Prewarm(GameObject _)
+        {
+            if(!columnShader)columnShader=Resources.Load<Shader>("CandyScenery/CandySummoningColumn");
+            if(!overlayShader)overlayShader=Resources.Load<Shader>("CandyScenery/CandyHeadsetOverlay");
+            if(!departureMesh){departureMesh=CandySummoningColumn.CreateMesh(150);departureMesh.hideFlags=HideFlags.DontSave;}
+        }
+        void ReleaseColumnMesh(){if(columnMesh&&columnMesh!=departureMesh)Destroy(columnMesh);columnMesh=null;}
         static void ArrivalCue(GameObject who,string cue)
         {
             if((cue!="SpawnArrival"&&cue!="PlayerArrival")||!who||who!=Services.Session?.Player?.gameObject)return;
@@ -172,11 +183,12 @@ namespace DeadlyJenga.Presentation
         void Build()
         {
             if(arrival){arrivalTime=0;arrivalTick=Time.unscaledTime;arrivalReadyAt=-1;}
-            var shader=Resources.Load<Shader>("CandyScenery/CandySummoningColumn");
+            Prewarm(null);
+            var shader=columnShader;
             if(shader)
             {
                 columnMaterial=new Material(shader){enableInstancing=true};
-                columnHeight=arrival?ArrivalHeight():150;columnMesh=CandySummoningColumn.CreateMesh(columnHeight);
+                columnHeight=arrival?ArrivalHeight():150;columnMesh=arrival?CandySummoningColumn.CreateMesh(columnHeight):departureMesh;
                 var player=Services.Session?.Player;
                 if(NetworkActors.Alive(player))AddTarget(player.transform,targets);
                 else if(!arrival&&LiveSession==null)AddViewer();
@@ -186,7 +198,7 @@ namespace DeadlyJenga.Presentation
                     AddTarget(behaviour.transform,targets);
                 }
             }
-            var overlay=Resources.Load<Shader>("CandyScenery/CandyHeadsetOverlay");
+            var overlay=overlayShader;
             if(overlay)
             {
                 var go=new GameObject("Stereo white arrival fade",typeof(MeshFilter),typeof(MeshRenderer));
@@ -222,7 +234,7 @@ namespace DeadlyJenga.Presentation
         void StartArrival()
         {
             foreach(var column in columns)if(column){column.SetVisible(false);column.gameObject.SetActive(false);Destroy(column.gameObject);}columns.Clear();
-            if(columnMesh)Destroy(columnMesh);
+            ReleaseColumnMesh();
             queuedVisualArrival=null;replayQueuedArrival=false;
             arrivalFade=visualArrival?0:1;
             awaitingDepartureReveal=false;
@@ -320,7 +332,7 @@ namespace DeadlyJenga.Presentation
             GameEvents.Emoted-=Emoted;GameEvents.LobbyStarted-=Lobby;GameEvents.HomeStarted-=Lobby;
             RenderPipelineManager.beginCameraRendering-=ForCamera;
             RenderPipelineManager.endCameraRendering-=AfterCamera;
-            if(columnMaterial)Destroy(columnMaterial);if(columnMesh)Destroy(columnMesh);
+            if(columnMaterial)Destroy(columnMaterial);ReleaseColumnMesh();
             if(curtainMaterial)Destroy(curtainMaterial);if(curtainMesh)Destroy(curtainMesh);
             if(current==this)
             {

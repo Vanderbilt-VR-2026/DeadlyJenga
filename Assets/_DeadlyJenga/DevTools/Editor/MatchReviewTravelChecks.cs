@@ -344,7 +344,9 @@ namespace DeadlyJenga.DevTools.Editor
             yield return new WaitForSecondsRealtime(.5f);
             Check(IslandLobby.Current&&lobby.Player.transform.position.y>baseY+10&&lobby.Player.InputSuspended,"Lobby survivor actually launches upward");
             var curtain=Object.FindFirstObjectByType<CandySessionTravel>();Check(curtain,"Persistent white liquid transition exists");
-            var material=(Material)Field(curtain,"liquid");Check(material&&material.GetFloat("_Progress")>.6f,"Flowing white flash covers view before map load");
+            // The old "liquid" material is gone: the beam columns rise, then the curtain's white fade covers the load.
+            Check(Object.FindObjectsByType<CandySummoningColumn>(FindObjectsSortMode.None).Length>0&&!curtain.Arriving,"Beam columns rise before map load");
+            yield return Until(()=>curtain&&curtain.FadeAmount>.95f,"White curtain covers view before map load",3);
             yield return Until(()=>Object.FindFirstObjectByType<CastlePlaySession>(),"Departure loads the selected real Game scene");
             yield return Until(()=>CandyAudioEngine.Instance&&CandyAudioEngine.Instance.GetComponentsInChildren<AudioSource>().Any(a=>a.clip&&a.clip.name.Contains("SpawnSlam")&&a.isPlaying),"Arrival plays the original candy slam through the pooled audio engine",2);
             yield return new WaitForSecondsRealtime(1.2f);GameEvents.DepartureStarted-=flight;
