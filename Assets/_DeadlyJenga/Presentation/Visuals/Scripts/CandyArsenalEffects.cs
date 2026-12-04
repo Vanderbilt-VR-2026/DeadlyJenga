@@ -38,7 +38,8 @@ namespace DeadlyJenga.Presentation
         readonly Dictionary<string,WeaponEffect> weaponEffects=new Dictionary<string,WeaponEffect>();
         readonly List<string> staleEffects=new List<string>();
         IMatchRuntime effectsRuntime;
-        ParticleSystem steam;
+        ParticleSystem steam, alienSteam;
+        Material alienSteamMaterial;
         MaterialPropertyBlock chargePaint;
         readonly Dictionary<int,Transform> shots=new Dictionary<int,Transform>();
         readonly Dictionary<string,Beam> beams=new Dictionary<string,Beam>();
@@ -485,40 +486,76 @@ namespace DeadlyJenga.Presentation
 
         void EmitSteam(WeaponEffect effect)
         {
-            if(!steam)
+            bool alien = effect.kind == EquipmentKind.Blaster;
+            ParticleSystem puff;
+            if (alien)
             {
-                var emitter=new GameObject("Weapon vent steam");
-                emitter.transform.SetParent(transform,false);
-                steam=emitter.AddComponent<ParticleSystem>();
-                steam.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);
-                var main=steam.main;
-                main.playOnAwake=false;main.maxParticles=128;
-                main.simulationSpace=ParticleSystemSimulationSpace.World;
-                var emission=steam.emission;emission.enabled=false;
-                var shape=steam.shape;shape.enabled=false;
-                var size=steam.sizeOverLifetime;size.enabled=true;
-                size.size=new ParticleSystem.MinMaxCurve(1,AnimationCurve.Linear(0,.35f,1,1.6f));
-                var fade=steam.colorOverLifetime;fade.enabled=true;
-                var gradient=new Gradient();
-                gradient.SetKeys(new[]{new GradientColorKey(Color.white,0),new GradientColorKey(Color.white,1)},
-                    new[]{new GradientAlphaKey(.7f,0),new GradientAlphaKey(1,.15f),new GradientAlphaKey(0,1)});
-                fade.color=gradient;
-                emitter.GetComponent<ParticleSystemRenderer>().sharedMaterial=ordnanceBurst;
-                steam.Play();
+                if (!alienSteam)
+                {
+                    var template = Resources.Load<Material>("Tsunami/Spray");
+                    var cloud = Resources.Load<Texture2D>("CandyScenery/StormCloudPuff");
+                    if (template)
+                    {
+                        alienSteamMaterial = new Material(template) { name = "Alien coolant steam" };
+                        alienSteamMaterial.SetFloat("_SoftDepth", 0);
+                        if (cloud)
+                        {
+                            alienSteamMaterial.SetTexture("_CloudTexture", cloud);
+                            alienSteamMaterial.SetFloat("_UseCloudTexture", 1);
+                        }
+                    }
+                    alienSteam = CreateSteamEmitter("Alien coolant steam", alienSteamMaterial ? alienSteamMaterial : ordnanceBurst, 64);
+                }
+                puff = alienSteam;
             }
+            else
+            {
+                if (!steam) steam = CreateSteamEmitter("Weapon vent steam", ordnanceBurst, 128);
+                puff = steam;
+            }
+
             var model=effect.model;
             var port=VentPoint(effect);
+            var tint=alien ? new Color(.42f,.75f,1f,.51f) : new Color(.69f,.77f,.82f,.48f);
             for(int i=0;i<18;i++)
             {
                 float side=i%2==0?1:-1;
                 float a=i*2.39996f;
                 var direction=model.right*(side*(.42f+.21f*Mathf.Cos(a)))+
                     Vector3.up*(.26f+.17f*Mathf.Sin(a))+model.forward*.13f;
-                steam.Emit(new ParticleSystem.EmitParams{
+                puff.Emit(new ParticleSystem.EmitParams{
                     position=model.TransformPoint(port+Vector3.right*(side*.055f)+Vector3.forward*(i%4*.018f)),
                     velocity=direction,startLifetime=.38f+i%5*.075f,startSize=.075f+i%4*.026f,
-                    startColor=new Color(.69f,.77f,.82f,.48f)},1);
+                    startColor=tint,rotation=alien ? i*137.5f : 0},1);
             }
+        }
+
+        ParticleSystem CreateSteamEmitter(string emitterName, Material material, int capacity)
+        {
+            var emitter = new GameObject(emitterName);
+            emitter.transform.SetParent(transform, false);
+            var puff = emitter.AddComponent<ParticleSystem>();
+            puff.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = puff.main;
+            main.playOnAwake = false;
+            main.maxParticles = capacity;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            var emission = puff.emission;
+            emission.enabled = false;
+            var shape = puff.shape;
+            shape.enabled = false;
+            var size = puff.sizeOverLifetime;
+            size.enabled = true;
+            size.size = new ParticleSystem.MinMaxCurve(1, AnimationCurve.Linear(0, .35f, 1, 1.6f));
+            var fade = puff.colorOverLifetime;
+            fade.enabled = true;
+            var gradient = new Gradient();
+            gradient.SetKeys(new[] { new GradientColorKey(Color.white, 0), new GradientColorKey(Color.white, 1) },
+                new[] { new GradientAlphaKey(.7f, 0), new GradientAlphaKey(1, .15f), new GradientAlphaKey(0, 1) });
+            fade.color = gradient;
+            emitter.GetComponent<ParticleSystemRenderer>().sharedMaterial = material;
+            puff.Play();
+            return puff;
         }
 
         LineRenderer MakeLine(string name,int points)
@@ -555,6 +592,7 @@ namespace DeadlyJenga.Presentation
             beams.Clear();
             while (stormStrokes.Count > 0) RetireStormStroke(stormStrokes.Count - 1);
             if(steam)steam.Clear();
+            if(alienSteam)alienSteam.Clear();
             foreach(var shell in shells)if(shell.model)shell.model.gameObject.SetActive(false);
         }
 
@@ -564,6 +602,7 @@ namespace DeadlyJenga.Presentation
             ReleaseOrdnance();
             if (stormMeshes != null) foreach (var mesh in stormMeshes) Destroy(mesh);
             if(shellMaterial)Destroy(shellMaterial);
+            if(alienSteamMaterial)Destroy(alienSteamMaterial);
             if(shellMesh)Destroy(shellMesh);
             foreach(var s in shots.Values)if(s)Destroy(s.gameObject);
 
