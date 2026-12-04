@@ -558,6 +558,8 @@ namespace DeadlyJenga.CandyArt.Marina
             {
                 int i = pod.GetSiblingIndex();
                 Mannequins.Create(pod, pod.TransformPoint(Vector3.up * .08f), pod.rotation, suitLooks[i], suitColors[i], MannequinPose.Display);
+                // In the studio shop the pods shrink with the other props to player size.
+                if (studio != null) pod.localScale = Vector3.one * PropScale;
             }
 
         }

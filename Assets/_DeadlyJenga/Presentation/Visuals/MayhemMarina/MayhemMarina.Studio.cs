@@ -14,6 +14,7 @@ namespace DeadlyJenga.CandyArt.Marina
         {
             public Finish[] materials;
             public int meshCount;
+            public float propScale;   // interior props were baked at this scale (0 = full size)
             public Shape[] boxes;
             public Practical[] lights;
             public DisplayAnchor[] displays;
@@ -58,13 +59,22 @@ namespace DeadlyJenga.CandyArt.Marina
                 int slot=pose==MannequinPose.Head?head++:pose==MannequinPose.Hanging?hanging++:standing++;
                 var look=pose==MannequinPose.Head?hatLooks[slot%hatLooks.Length]:rackLooks[slot%rackLooks.Length];
                 float offset=pose==MannequinPose.Head?.22f:1.6f;
-                var feet=root.TransformPoint(Position(anchor.p)-Vector3.up*offset);
+                // Build a full-size figure under a holder, then shrink the holder to the props' scale.
+                // Hanging ones shrink about their hook, the rest about their own base.
+                var p=Position(anchor.p);
+                var pivot=pose==MannequinPose.Hanging?p:p-Vector3.up*offset*PropScale;
+                var holder=new GameObject("Display holder").transform;
+                holder.SetParent(root,false);
+                holder.localPosition=pivot;
+                var feet=root.TransformPoint(pivot+(p-Vector3.up*offset*PropScale-pivot)/PropScale);
                 var rotation=root.rotation*Quaternion.Euler(0,pose==MannequinPose.Display?-90:0,0);
-                Mannequins.Create(root,feet,rotation,look,rackColors[slot%rackColors.Length],pose);
+                Mannequins.Create(holder,feet,rotation,look,rackColors[slot%rackColors.Length],pose);
+                holder.localScale=Vector3.one*PropScale;
             }
         }
 
         StudioLayout studio;
+        float PropScale => studio!=null&&studio.propScale>0?studio.propScale:1;
 
 
         static Vector3 Position(float[] p) => new Vector3(p[0], p[1], p[2]);
