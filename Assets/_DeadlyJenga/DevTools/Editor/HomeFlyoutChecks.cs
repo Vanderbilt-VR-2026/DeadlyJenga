@@ -117,14 +117,22 @@ namespace DeadlyJenga.DevTools.Editor
             int departures=0;var clock=new System.Diagnostics.Stopwatch();double raisedMs=-1;
             Action<float> count=_=>{departures++;raisedMs=clock.Elapsed.TotalMilliseconds;};
             GameEvents.DepartureStarted+=count;
+            double firstMs=-1;Action<float> first=_=>{if(firstMs<0)firstMs=clock.Elapsed.TotalMilliseconds;};
+            var field=typeof(GameEvents).GetField("DepartureStarted",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic);
+            field?.SetValue(null,Delegate.Combine(first,(Delegate)field.GetValue(null)));
             var before=room.SceneTravel;int loadStartFrame=0;
             HomeFlyoutFrameRecorder.Begin();
             try
             {
                 int refreshes=HomeFlyoutFrameRecorder.Refreshes;clock.Start();
                 go();
-                // This handler is subscribed last, so the time after it is the other departure listeners' cost.
-                File.AppendAllText(Report,$"MEASURE {name} requestMs={clock.Elapsed.TotalMilliseconds:F0} departureListenersDoneAtMs={raisedMs:F0} editorAssetRefreshes={HomeFlyoutFrameRecorder.Refreshes-refreshes}\n");
+                double requestMs=clock.Elapsed.TotalMilliseconds;
+                // Solo lobby launches may count down before departing.
+                float until=Time.realtimeSinceStartup+10;
+                while(departures==0&&Time.realtimeSinceStartup<until)yield return null;
+                // "first" runs before every listener and "count" after them all.
+                File.AppendAllText(Report,$"MEASURE {name} requestMs={requestMs:F0} eventRaisedAtMs={firstMs:F0} listenersMs={(firstMs>=0?raisedMs-firstMs:-1):F0} "+
+                    $"editorAssetRefreshes={HomeFlyoutFrameRecorder.Refreshes-refreshes}\n");
                 yield return null;
                 Check(departures==1,name+": DepartureStarted fires once");
                 Check(Object.FindFirstObjectByType<CandySessionTravel>(),name+": beam flyout visual starts");
@@ -141,7 +149,7 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return Until(()=>!Object.FindFirstObjectByType<CandySessionTravel>(),name+": arrival reveal removes the curtain",15);
                 yield return new WaitForSecondsRealtime(.5f);
             }
-            finally{GameEvents.DepartureStarted-=count;}
+            finally{GameEvents.DepartureStarted-=count;GameEvents.DepartureStarted-=first;}
             var frames=HomeFlyoutFrameRecorder.End();
             int whiteBeforeLoad=frames.Take(loadStartFrame).Count(f=>f.fade>=.99f);
             var reveal=frames.Skip(loadStartFrame).Where(f=>f.fade>.001f&&f.fade<.99f).ToList();

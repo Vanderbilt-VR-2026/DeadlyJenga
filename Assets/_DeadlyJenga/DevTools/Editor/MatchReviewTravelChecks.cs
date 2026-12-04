@@ -340,7 +340,8 @@ namespace DeadlyJenga.DevTools.Editor
             yield return new WaitForSecondsRealtime(1);
             lobby=IslandLobby.Current;room=lobby.Room;lobby.SelectMap("castle");lobby.SelectMode("demo");
             float baseY=lobby.Player.transform.position.y;int departures=0;Action<float> flight=seconds=>departures++;GameEvents.DepartureStarted+=flight;
-            room.Launch();Check(room.Departing&&lobby.Player.InputSuspended,"Solo start pauses controls and begins flight rather than loading abruptly");
+            room.Launch();yield return Until(()=>room.Departing,"Solo start counts down, then departs",6);
+            Check(lobby.Player.InputSuspended,"Solo start pauses controls and begins flight rather than loading abruptly");
             yield return new WaitForSecondsRealtime(.5f);
             Check(IslandLobby.Current&&lobby.Player.transform.position.y>baseY+10&&lobby.Player.InputSuspended,"Lobby survivor actually launches upward");
             var curtain=Object.FindFirstObjectByType<CandySessionTravel>();Check(curtain,"Persistent white liquid transition exists");
@@ -349,7 +350,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return Until(()=>curtain&&curtain.FadeAmount>.95f,"White curtain covers view before map load",3);
             yield return Until(()=>Object.FindFirstObjectByType<CastlePlaySession>(),"Departure loads the selected real Game scene");
             yield return Until(()=>CandyAudioEngine.Instance&&CandyAudioEngine.Instance.GetComponentsInChildren<AudioSource>().Any(a=>a.clip&&a.clip.name.Contains("SpawnSlam")&&a.isPlaying),"Arrival plays the original candy slam through the pooled audio engine",2);
-            yield return new WaitForSecondsRealtime(1.2f);GameEvents.DepartureStarted-=flight;
+            yield return Until(()=>!room.Departing&&!Object.FindFirstObjectByType<CandySessionTravel>(),"Arrival reveal finishes",15);GameEvents.DepartureStarted-=flight;
             session=Object.FindFirstObjectByType<CastlePlaySession>();
             Check(departures==1&&!room.Departing&&!Object.FindFirstObjectByType<CandySessionTravel>(),"Arrival clears departure state and removes the white curtain");
             Check(!(bool)Field(session,"travelInputHeld"),"Arrival restores input after the reveal");

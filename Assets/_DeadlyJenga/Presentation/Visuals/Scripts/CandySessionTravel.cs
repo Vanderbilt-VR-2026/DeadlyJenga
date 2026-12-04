@@ -24,7 +24,8 @@ namespace DeadlyJenga.Presentation
         float revealRequestedAt, arrivalReadyAt;
         int readyRenderFrame = -1, readyFrames;
         bool awaitingDepartureReveal, arrivalSettled;
-        const float RevealTimeout = 3.5f;
+        const float RevealTimeout = 3.5f, RevealHardLimit = 8f;
+        int smoothFrames;
         bool curtainStereo;
         float curtainNear,curtainAspect,curtainFov;
         bool finishing,arrival,visualArrival,replayQueuedArrival;float columnHeight=150,arrivalTime,arrivalTick;
@@ -134,8 +135,12 @@ namespace DeadlyJenga.Presentation
             readyFrames++;
         }
 
-        bool RevealReady(float now,float requestedAt) =>
-            (readyFrames>=2 && now-requestedAt>=.35f) || now-requestedAt>=RevealTimeout;
+        // Reveal only once the new place draws and its first heavy frames have passed, so no hitch is seen.
+        bool RevealReady(float now,float requestedAt)
+        {
+            float waited=now-requestedAt;bool settled=smoothFrames>=4;
+            return (readyFrames>=2&&waited>=.35f&&settled)||(waited>=RevealTimeout&&settled)||waited>=RevealHardLimit;
+        }
 
         void Emoted(GameObject who,string emote)
         {
@@ -282,6 +287,7 @@ namespace DeadlyJenga.Presentation
         }
         void LateUpdate()
         {
+            smoothFrames=Time.unscaledDeltaTime<.05f?smoothFrames+1:0;
             if(!finishing&&Time.unscaledTime>=nextBotRefresh)
             {nextBotRefresh=Time.unscaledTime+.1f;AddBots();}
             if(arrival&&!finishing){float now=Time.unscaledTime;arrivalTime=visualArrival?now-started:arrivalTime+Mathf.Clamp(now-arrivalTick,0,.05f);arrivalTick=now;}
@@ -293,7 +299,8 @@ namespace DeadlyJenga.Presentation
                 if(arrivalSettled && arrivalReadyAt>=0 && nowUnscaled-arrivalReadyAt>=.5f)Finish(false);
             }
             if(visualArrival&&arrival&&!finishing&&arrivalTime>=duration)Finish(false);
-            if(!finishing&&Time.unscaledTime-started>duration+8)Finish(false);
+            // Safety net if travel never arrives; long Quest loads stay covered.
+            if(!finishing&&!awaitingDepartureReveal&&Time.unscaledTime-started>duration+(arrival?8:20))Finish(false);
             Render();if(finishing&&Time.unscaledTime-finishedAt>.65f){replayQueuedArrival=true;Destroy(gameObject);}
         }
         void Render()
