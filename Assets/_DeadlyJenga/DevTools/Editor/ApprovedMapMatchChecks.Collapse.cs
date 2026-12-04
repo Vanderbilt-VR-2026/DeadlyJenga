@@ -34,6 +34,11 @@ namespace DeadlyJenga.DevTools.Editor
         static void StartCollapseMap(string mapId) =>
             StartWithReport($"ApprovedMapCollapse-{mapId}.report.txt", mapId + "::collapse");
 
+        public static void RunPileupEarthquakeExposure() =>
+            StartWithReport("PileupEarthquakeExposure.report.txt", "block-spires::pileup-quake-exposure");
+        public static void RunPileupTornadoExposure() =>
+            StartWithReport("PileupTornadoExposure.report.txt", "block-spires::pileup-tornado-exposure");
+
         const float CollapseSeconds = 12, SettleSeconds = 3, MovedMetres = 1;
         // A non-Cargo map passes when it loses at least this share of what Cargo loses.
         const float ComparableShare = .6f;
@@ -89,6 +94,173 @@ namespace DeadlyJenga.DevTools.Editor
                             $"{id} breaks up this map comparably to Cargo ({moved:P1} vs Cargo {cargo:P1})");
                 }
             }
+        }
+
+        sealed class PileupExposureBody
+        {
+            public Rigidbody body;
+            public MagneticBlock support;
+            public BoxCollider cube;
+            public Vector3 start;
+            public float health, scalarPush, maxSinglePush, tornadoSeconds;
+            public int pushes;
+            public bool east, foundation, released;
+            public float travel => body && body.gameObject.activeInHierarchy ? Vector3.Distance(start, body.position) : float.PositiveInfinity;
+            public float healthLost => support ? health - support.Health : health;
+        }
+
+        static IEnumerator MeasurePileupExposure(CastlePlaySession session, string hazard)
+        {
+            bool tornado = hazard == "Tornado";
+            const int seed = 429037;
+            session.ResetMap();
+            yield return Wait(2);
+            var world = Services.World;
+            float splitX = world.PlayableBounds.center.x;
+            var seen = new Dictionary<GameObject, PileupExposureBody>();
+            foreach (var block in Snapshot(world))
+            {
+                if (!block.body.TryGetComponent<MagneticBlock>(out var support)) continue;
+                seen.Add(block.body.gameObject, new PileupExposureBody
+                {
+                    body = block.body, support = support, start = block.position,
+                    cube = block.body.GetComponent<BoxCollider>(), health = support.Health,
+                    east = block.position.x >= splitX, foundation = support.foundationAnchor
+                });
+            }
+            if (!Check(seen.Count == BlockSpiresTwinLayout.BlockCount, $"actual Twin Island magnetic bodies {seen.Count}")) yield break;
+            Check(seen.Values.All(block => block.body.isKinematic && block.support.Supported &&
+                !block.support.Broken && Mathf.Approximately(block.health, block.foundation ? 9 : 5)),
+                "full untouched Twin Island starts with supported 9 HP bases and 5 HP upper pieces");
+            var prefab = DemoDisasters.Prefabs.FirstOrDefault(item => item && item.name == hazard);
+            if (!Check(prefab, $"{hazard} is offered by the production launcher")) yield break;
+            var parameters = DemoDisasters.Parameters(prefab);
+            var values = parameters.Select(parameter => parameter.id switch
+            {
+                "warning" => parameter.min,
+                "duration" => parameter.Clamp(CollapseSeconds),
+                "force" => parameter.Clamp(parameter.initial * 2),
+                _ => parameter.initial
+            }).ToArray();
+            float Value(string id) => values[Enumerable.Range(0, values.Length).First(index => parameters[index].id == id)];
+            float reach = tornado ? Value("reach") : 0;
+            float height = tornado ? Value("height") : 0;
+            Note($"EXPOSURE {hazard} force={Value("force"):F2}, duration={Value("duration"):F2}, warning={Value("warning"):F2}, " +
+                $"fixedStep={Time.fixedDeltaTime:F4}, reach={reach:F1}, height={height:F1}, xSplit={splitX:F1}, seed={seed}");
+
+            int eventFrame = -1, eventFramePushes = 0, largestFrame = 0, kinematicFramePushes = 0, largestKinematicFrame = 0;
+            int captured = 0, peakAwake = 0, peakPending = 0;
+            float warmedThrough = 0, lastAge = 0, nextSample = 0;
+            bool ended = false;
+            void OnPush(GameObject actor, Vector3 impulse)
+            {
+                if (!seen.TryGetValue(actor, out var block)) return;
+                if (eventFrame != Time.frameCount)
+                {
+                    eventFrame = Time.frameCount;
+                    eventFramePushes = kinematicFramePushes = 0;
+                }
+                largestFrame = Mathf.Max(largestFrame, ++eventFramePushes);
+                if (block.body.isKinematic) largestKinematicFrame = Mathf.Max(largestKinematicFrame, ++kinematicFramePushes);
+                block.pushes++;
+                float magnitude = impulse.magnitude;
+                block.scalarPush += magnitude;
+                block.maxSinglePush = Mathf.Max(block.maxSinglePush, magnitude);
+            }
+            var random = Random.state;
+            GameEvents.Pushed += OnPush;
+            try
+            {
+                Random.InitState(seed);
+                if (!Check(DemoDisasters.ExecuteForMode(session, hazard, values), $"{hazard} x2 starts via production Demo")) yield break;
+                float deadline = Time.realtimeSinceStartup + 95;
+                while (Time.realtimeSinceStartup < deadline && ReferenceEquals(world, Services.World))
+                {
+                    var frame = DisasterStates.Active.Select(source => source.Capture()).FirstOrDefault(current => current?.kind == hazard);
+                    if (frame == null)
+                    {
+                        if (captured > 0) { ended = true; break; }
+                    }
+                    else
+                    {
+                        warmedThrough = frame.age;
+                        if (frame.age >= nextSample)
+                        {
+                            int eastOverlap = 0, westOverlap = 0, awake = 0, pending = 0;
+                            float sinceLastSample = frame.age - lastAge;
+                            foreach (var block in seen.Values)
+                            {
+                                if (!block.body || !block.body.gameObject.activeInHierarchy) continue;
+                                if (!block.body.isKinematic)
+                                {
+                                    block.released = true;
+                                    if (!block.body.IsSleeping()) awake++;
+                                }
+                                else if (block.support.Broken) pending++;
+                                if (!tornado || !TornadoWithinReach(block, frame.center, reach, height)) continue;
+                                block.tornadoSeconds += sinceLastSample;
+                                if (block.east) eastOverlap++;
+                                else westOverlap++;
+                            }
+                            if (tornado)
+                                Note($"Tornado sample age={frame.age:F2} center={frame.center:F2}, live geometric overlap west={westOverlap} east={eastOverlap}");
+                            nextSample = frame.age + .25f;
+                            lastAge = frame.age;
+                            captured++;
+                            peakAwake = Mathf.Max(peakAwake, awake);
+                            peakPending = Mathf.Max(peakPending, pending);
+                        }
+                    }
+                    yield return null;
+                }
+            }
+            finally
+            {
+                GameEvents.Pushed -= OnPush;
+                DemoDisasters.StopAll(session);
+                Random.state = random;
+            }
+            yield return Wait(SettleSeconds);
+            Note($"EXPOSURE {hazard} active age through {warmedThrough:F2}, natural end={ended}, samples={captured}, " +
+                $"peak observed awake={peakAwake}, detached still kinematic={peakPending}, pushes/rendered frame={largestFrame} " +
+                $"all/{largestKinematicFrame} still kinematic at event");
+            foreach (var group in seen.Values.GroupBy(block => (block.east, block.foundation)))
+                NotePileupCohort(group.Key.east, group.Key.foundation, group.ToArray(), tornado);
+            Check(captured > 0 && ended && warmedThrough >= CollapseSeconds - .35f,
+                $"{hazard} naturally completed the requested active window with production state samples");
+            Check(seen.Values.Any(block => block.pushes > 0), $"{hazard} delivered an actual structural push");
+            Note("Displacement and support losses are measured diagnostics; a successful receipt is not a collapse acceptance.");
+        }
+
+        static bool TornadoWithinReach(PileupExposureBody block, Vector3 center, float reach, float height)
+        {
+            bool InFunnel(Vector3 point)
+            {
+                var offset = point - center;
+                return offset.y >= -2 && offset.y <= height && offset.x * offset.x + offset.z * offset.z < reach * reach;
+            }
+            if (InFunnel(block.body.worldCenterOfMass)) return true;
+            if (!block.cube || !block.cube.enabled) return false;
+            var bounds = block.cube.bounds;
+            if (bounds.max.y < center.y - 2 || bounds.min.y > center.y + height) return false;
+            return InFunnel(block.cube.ClosestPoint(new Vector3(center.x,
+                Mathf.Clamp(center.y + height * .5f, bounds.min.y, bounds.max.y), center.z)));
+        }
+
+        static void NotePileupCohort(bool east, bool foundation, PileupExposureBody[] bodies, bool tornado)
+        {
+            var stress = bodies.Select(body => body.scalarPush).OrderBy(value => value).ToArray();
+            var mostPushed = bodies.OrderByDescending(block => block.scalarPush).First();
+            Note($"COHORT {(east ? "east" : "west")} {(foundation ? "base" : "upper")} bodies={bodies.Length} " +
+                $"pushed={bodies.Count(block => block.pushes > 0)} events={bodies.Sum(block => block.pushes)} per-body max={bodies.Max(block => block.pushes)} " +
+                $"cumulative impulse median={stress[stress.Length / 2]:F2} max={stress[stress.Length - 1]:F2} m/s; " +
+                $"max single push={bodies.Max(block => block.maxSinglePush):F2} m/s; " +
+                $"health lost on {bodies.Count(block => block.healthLost > .001f)} max={bodies.Max(block => block.healthLost):F2} HP, " +
+                $"broken={bodies.Count(block => block.support && block.support.Broken)} released={bodies.Count(block => block.released || block.body && !block.body.isKinematic)} " +
+                $"moved >1m or removed={bodies.Count(block => block.travel > MovedMetres)}, most pushed at {mostPushed.start:F2} (lost {mostPushed.healthLost:F2} of {mostPushed.health:F2} HP)");
+            if (tornado)
+                Note($"COHORT geometric tornado exposure ever/max seconds {bodies.Count(block => block.tornadoSeconds > 0)}/{bodies.Max(block => block.tornadoSeconds):F2}, " +
+                    $"in reach with no push {bodies.Count(block => block.tornadoSeconds > 0 && block.pushes == 0)}");
         }
 
         static List<(Rigidbody body, Vector3 position, string label, bool kinematic)> Snapshot(IWorldQuery world) =>
