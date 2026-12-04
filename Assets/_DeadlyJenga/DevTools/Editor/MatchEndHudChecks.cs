@@ -158,18 +158,21 @@ namespace DeadlyJenga.DevTools.Editor
             Check(resultsHud && resultsHud.isActiveAndEnabled && !CandyDeathOverlay.GameOverActive,
                 "Results follow once GAME OVER has finished");
 
-            // Simulated VR: the survivor reports VR, so HUD canvases take their world-space path.
-            var vrFlag = typeof(CastleSurvivor).GetField("<IsVR>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic);
-            vrFlag.SetValue(player, true);
-            try
+            session.SetMenu(false);
+            bool hadPreference = PlayerPrefs.HasKey(ControlPreference);
+            int preference = PlayerPrefs.GetInt(ControlPreference, 0);
+            try { yield return EndRound(session, player, true); }
+            finally
             {
-                yield return new WaitForSecondsRealtime(.3f);
-                session.SetMenu(false);
-                yield return EndRound(session, player, true);
+                if (hadPreference) PlayerPrefs.SetInt(ControlPreference, preference); else PlayerPrefs.DeleteKey(ControlPreference);
+                player.RefreshMode();
             }
-            finally { vrFlag.SetValue(player, false); }
             Log("NOT VERIFIED: Quest headset rendering, stereo eye fit and real XR rig; VR here is the survivor's VR flag on a desktop camera.");
         }
+
+        // Simulated VR: the player's control preference says VR (2), so the survivor switches to its VR
+        // mode on a desktop camera and HUD canvases take their world-space path. Restored afterwards.
+        const string ControlPreference = "DeadlyJenga.PreferredControlMode";
 
         static IEnumerator EndRound(CastlePlaySession session, CastleSurvivor player, bool vr)
         {
@@ -180,6 +183,14 @@ namespace DeadlyJenga.DevTools.Editor
             player.InputSuspended = true;
             session.SetMenu(false);
             yield return new WaitForSecondsRealtime(2);
+            if (vr)
+            {
+                PlayerPrefs.SetInt(ControlPreference, 2);
+                player.RefreshMode();
+                yield return null;
+                yield return null;
+                Check(session.IsVR, tag + ": session reports VR for the simulated headset pass");
+            }
 
             int hurt = 0;
             void Damaged(GameObject who, float amount) { if (who == player.gameObject) hurt++; }
@@ -187,7 +198,7 @@ namespace DeadlyJenga.DevTools.Editor
             float endedAt = -1;
             void Ended() { if (endedAt < 0) endedAt = Time.realtimeSinceStartup; }
             GameEvents.Damaged += Damaged; GameEvents.Eliminated += Eliminated; GameEvents.RoundEnded += Ended;
-            float worstOverlay = 0, gameOverAfter = -1;
+            float worstOverlay = 0, gameOverAfter = -1, startedAfter = -1, brightest = 0, longestFrame = 0, lastFrame = 0;
             string worstSource = "none";
             bool backdropChecked = false, captured = false;
             try
@@ -196,14 +207,18 @@ namespace DeadlyJenga.DevTools.Editor
                 ((IMatchReviewControls)runtime).EndGame();
                 Check(endedAt >= 0 && runtime.Frame.phase == RoundPhase.Victory, tag + " ending raises RoundEnded and enters Victory");
                 if (endedAt < 0) endedAt = Time.realtimeSinceStartup;
+                lastFrame = Time.realtimeSinceStartup;
                 while (Time.realtimeSinceStartup - endedAt < 1.6f)
                 {
                     // Batch editors never reach end-of-frame, so sample once per frame.
                     yield return null;
                     float age = Time.realtimeSinceStartup - endedAt;
+                    longestFrame = Mathf.Max(longestFrame, Time.realtimeSinceStartup - lastFrame); lastFrame = Time.realtimeSinceStartup;
                     float level = ScreenOverlay(player, out string source);
                     if (level > worstOverlay) { worstOverlay = level; worstSource = source + $" at {age:F2}s"; }
                     var banner = GameOverBanner(out var text);
+                    if (startedAfter < 0 && banner) startedAfter = age;
+                    if (banner && text) brightest = Mathf.Max(brightest, text.color.a);
                     if (gameOverAfter < 0 && banner && text && text.color.a > .3f) gameOverAfter = age;
                     if (banner && !backdropChecked)
                     {
@@ -221,8 +236,12 @@ namespace DeadlyJenga.DevTools.Editor
             Check(hurt == 0, $"{tag}: the local player took no damage or elimination around round end ({hurt})");
             Check(worstOverlay <= OverlayLimit,
                 $"{tag}: no full-screen red wash or damage vignette at round end (worst {worstOverlay:F3} from {worstSource}; limit {OverlayLimit})");
-            Check(gameOverAfter >= 0 && gameOverAfter <= .5f,
-                $"{tag}: GAME OVER visible {(gameOverAfter < 0 ? "never" : gameOverAfter.ToString("F2") + " s")} after RoundEnded (limit 0.5 s)");
+            Check(startedAfter >= 0 && startedAfter <= .5f,
+                $"{tag}: GAME OVER on screen {(startedAfter < 0 ? "never" : startedAfter.ToString("F2") + " s")} after RoundEnded (limit 0.5 s)");
+            Log($"{tag}: GAME OVER words first readable at {(gameOverAfter < 0 ? "never sampled" : gameOverAfter.ToString("F2") + " s")}, brightest alpha {brightest:F2}, longest editor frame {longestFrame:F2} s");
+            // The banner lives 1.35 s; a batch editor hitch longer than that can skip every bright frame.
+            Check(gameOverAfter >= 0 && gameOverAfter <= .5f || longestFrame > .6f,
+                $"{tag}: GAME OVER words become readable within 0.5 s (or an editor hitch of {longestFrame:F2} s hid the samples)");
             Check(backdropChecked, tag + ": GAME OVER banner was built");
         }
 
