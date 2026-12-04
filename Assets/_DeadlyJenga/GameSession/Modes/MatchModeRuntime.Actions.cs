@@ -185,6 +185,22 @@ namespace DeadlyJenga.Modes
             Respawn(id,simulation.Find(id)?.frame.role??"survivor");CaptureStats();
         }
         static readonly ProfilerMarker respawnMarker=new ProfilerMarker("DJ.Death.Respawn");
+        // Raised with the actor id and feet position each time the mode picks a spawn (read by checks).
+        public static event Action<string,Vector3> SpawnChosen;
+        // Bots that join after the round started still get the mode's spawn on arena-wide structures.
+        readonly Dictionary<string,float> lateBotSpawns=new Dictionary<string,float>();
+        bool lateBotSpawnsArmed;
+        void TickLateBotSpawns()
+        {
+            if(lateBotSpawns.Count==0)return;
+            var ready=new List<string>();foreach(var spawn in lateBotSpawns)if(Time.time>=spawn.Value)ready.Add(spawn.Key);
+            foreach(var id in ready)
+            {
+                lateBotSpawns.Remove(id);
+                var p=simulation.Find(id);
+                if(p!=null&&p.frame.alive&&p.frame.role!="spectator"&&p.frame.role!="hand"&&FindActor(id)!=null)Respawn(id,p.frame.role);
+            }
+        }
         void Respawn(string id,string role)
         {
             using var measurement=respawnMarker.Auto();
@@ -193,6 +209,7 @@ namespace DeadlyJenga.Modes
             if(id!=LocalActorId&&!actor.IsBot){pendingSpawns.Remove(id);ResetRemoteHealth(id);RemoteEliminated?.Invoke(id,EliminationOutcome.Respawn);return;}
             int ordinal=ParticipantOrdinal(p);
             Vector3 point=SpawnPoint(p.frame.team,ordinal,role,id);
+            SpawnChosen?.Invoke(id,point);
             if(id==LocalActorId)ReserveSpawn(id,point);
             var rotation=Quaternion.LookRotation(Vector3.ProjectOnPlane((Services.World?.Center??Vector3.zero)-point,Vector3.up).normalized+Vector3.forward*.001f);
             if(actor.gameObject.GetComponent<IPlayableCharacter>() is IPlayableCharacter playable)playable.Place(point,rotation);
@@ -205,6 +222,7 @@ namespace DeadlyJenga.Modes
             if(powerReturnOverrides.TryGetValue(id,out var powerReturn)){powerReturnOverrides.Remove(id);return powerReturn;}
             if(MysteryActive&&mystery.IsDowned(id)){var actor=FindActor(id);if(actor!=null)return new Pose(actor.transform.position,actor.transform.rotation);}
             var p=simulation.Find(id);var point=SpawnPoint(p?.frame.team??-1,ParticipantOrdinal(p),p?.frame.role??"survivor",id);
+            SpawnChosen?.Invoke(id,point);
             if(reserve)ReserveSpawn(id,point);
             var direction=Vector3.ProjectOnPlane((Services.World?.Center??Vector3.zero)-point,Vector3.up);
             return new Pose(point,direction.sqrMagnitude>.01f?Quaternion.LookRotation(direction):Quaternion.identity);

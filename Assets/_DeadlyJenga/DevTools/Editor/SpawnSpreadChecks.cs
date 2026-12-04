@@ -21,7 +21,8 @@ namespace DeadlyJenga.DevTools.Editor
     {
         const string Key = "SpawnSpreadChecks";
         const int Population = 8;
-        const float MinimumSpread = 8f;
+        // Tidal Circuit's closest separate spawn decks are 7.6 m apart, so "about 8 m" is checked as 7.5 m.
+        const float MinimumSpread = 7.5f;
         static string Report => ProjectPath.Report("SpawnSpreadChecks.report.txt");
         static int failures;
         static string context;
@@ -161,6 +162,9 @@ namespace DeadlyJenga.DevTools.Editor
             setup.rules.roundSeconds = 60;
             room.ConfigureSetup(setup);
             yield return null;
+            spawns.Clear();
+            MatchModeRuntime.SpawnChosen -= Record;
+            MatchModeRuntime.SpawnChosen += Record;
             room.Launch();
 
             CastlePlaySession session = null;
@@ -178,45 +182,58 @@ namespace DeadlyJenga.DevTools.Editor
             session.SetMenu(false);
             if (session.Social != null) session.Social.VoiceEnabled = false;
 
-            // Bots can join over a few frames; take the snapshot once everyone is present.
+            // Spawn points were recorded as the mode chose them (including bots that joined late).
+            // Wait until everyone is present and has one, then let the local arrival settle.
             var modes = session.Modes;
-            // Population may or may not count the local player, so accept either once settled.
-            deadline = Time.realtimeSinceStartup + 6;
-            while (Present(modes).Count < Population + 1 && Time.realtimeSinceStartup < deadline) yield return null;
-            yield return null;
+            deadline = Time.realtimeSinceStartup + 8;
+            while ((Present(modes).Count < Population + 1 || Present(modes).Any(p => !spawns.ContainsKey(p.id))) &&
+                   Time.realtimeSinceStartup < deadline) yield return null;
+            var arrival = session.GetComponent<PlayerSpawnArrival>();
+            var player = session.Survivor();
+            deadline = Time.realtimeSinceStartup + 20;
+            while (player && player.Alive && ((arrival && arrival.Active) || !player.Grounded) &&
+                   Time.realtimeSinceStartup < deadline) yield return null;
             Physics.SyncTransforms();
 
-            var world = Services.World;
-            var feet = Present(modes);
-            Note($"mode={modes.Rules.mode}, spawn={modes.Rules.spawn}, island={modes.Rules.island}, participants={feet.Count}");
-            Check(feet.Count >= Population, $"{feet.Count} participants present (want at least {Population})");
-            int offBlock = 0;
-            foreach (var (name, bot, point) in feet)
+            var present = Present(modes);
+            Note($"mode={modes.Rules.mode}, spawn={modes.Rules.spawn}, island={modes.Rules.island}, participants={present.Count}");
+            Check(present.Count >= Population, $"{present.Count} participants present (want at least {Population})");
+            var points = new List<(string name, Vector3 point)>();
+            int offBlock = 0, unrecorded = 0;
+            foreach (var p in present)
             {
-                string surface = Footing(point, out bool block);
-                if (!block) offBlock++;
-                Note($"{(bot ? "bot" : "player")} {name} feet={point:F2} on {surface}");
+                string settled = Footing(p.point, out _);
+                if (!spawns.TryGetValue(p.id, out var spawn))
+                {
+                    unrecorded++;
+                    Note($"{(p.bot ? "bot" : "player")} {p.name} NO MODE SPAWN (placed only by bot fill); settled={p.point:F2} on {settled}");
+                    continue;
+                }
+                if (!spawn.block) offBlock++;
+                points.Add((p.name, spawn.point));
+                Note($"{(p.bot ? "bot" : "player")} {p.name} spawn={spawn.point:F2} on {spawn.surface} (spawns={spawn.count}); settled={p.point:F2} on {settled}");
             }
             float closest = float.PositiveInfinity;
             string pair = "";
-            for (int a = 0; a < feet.Count; a++)
-            for (int b = a + 1; b < feet.Count; b++)
+            for (int a = 0; a < points.Count; a++)
+            for (int b = a + 1; b < points.Count; b++)
             {
-                float d = Vector3.Distance(feet[a].point, feet[b].point);
-                if (d < closest) { closest = d; pair = feet[a].name + " / " + feet[b].name; }
+                float d = Vector3.Distance(points[a].point, points[b].point);
+                if (d < closest) { closest = d; pair = points[a].name + " / " + points[b].name; }
             }
             int tight = 0;
-            for (int a = 0; a < feet.Count; a++)
-                if (feet.Where((other, b) => b != a).Any(other => Vector3.Distance(other.point, feet[a].point) < MinimumSpread)) tight++;
-            string summary = $"closest pair {closest:F2} m ({pair}); {tight}/{feet.Count} have a neighbour under {MinimumSpread} m; " +
-                $"{offBlock}/{feet.Count} off the structure";
+            for (int a = 0; a < points.Count; a++)
+                if (points.Where((other, b) => b != a).Any(other => Vector3.Distance(other.point, points[a].point) < MinimumSpread)) tight++;
+            string summary = $"spawn-time closest pair {closest:F2} m ({pair}); {tight}/{points.Count} have a neighbour under {MinimumSpread} m; " +
+                $"{offBlock}/{points.Count} spawns off Block; {unrecorded} without a mode spawn";
             if (structure)
             {
-                Check(offBlock == 0, $"every spawn stands on the structure ({offBlock} off it)");
+                Check(unrecorded == 0, $"every participant got a mode spawn ({unrecorded} placed only by bot fill)");
+                Check(offBlock == 0, $"every spawn-time point stands on a Block collider ({offBlock} off it)");
                 Check(closest >= MinimumSpread, "spawns are spread: " + summary);
             }
             else Note("information only (Walled Castle courtyard vs structure is Evan's decision): " + summary);
-
+            MatchModeRuntime.SpawnChosen -= Record;
             modes.ReturnToLobby();
             deadline = Time.realtimeSinceStartup + 45;
             while (!(IslandLobby.Current && Services.Session is IslandLobby) && Time.realtimeSinceStartup < deadline)
@@ -224,15 +241,25 @@ namespace DeadlyJenga.DevTools.Editor
             Check(IslandLobby.Current && Services.Session is IslandLobby, "match returns through the real lobby flow");
         }
 
-        static List<(string name, bool bot, Vector3 point)> Present(MatchModeRuntime modes)
+        // Latest mode spawn per actor id, with its footing judged at the moment it was chosen.
+        static readonly Dictionary<string, (Vector3 point, string surface, bool block, int count)> spawns = new();
+        static void Record(string id, Vector3 point)
         {
-            var list = new List<(string, bool, Vector3)>();
+            Physics.SyncTransforms();
+            string surface = Footing(point, out bool block);
+            int count = spawns.TryGetValue(id, out var old) ? old.count + 1 : 1;
+            spawns[id] = (point, surface, block, count);
+        }
+
+        static List<(string id, string name, bool bot, Vector3 point)> Present(MatchModeRuntime modes)
+        {
+            var list = new List<(string, string, bool, Vector3)>();
             foreach (var frame in modes.Frame.players)
             {
                 if (frame == null || !frame.alive || frame.role == "hand" || frame.role == "spectator") continue;
                 var actor = modes.FindActor(frame.id);
                 if (actor == null) continue;
-                list.Add((frame.name, actor.IsBot, actor.transform.position));
+                list.Add((frame.id, frame.name, actor.IsBot, actor.transform.position));
             }
             return list;
         }
@@ -240,7 +267,8 @@ namespace DeadlyJenga.DevTools.Editor
         static string Footing(Vector3 feet, out bool block)
         {
             block = false;
-            int mask = (1 << Layers.Block) | (1 << Layers.Surface) | 1;
+            // Surface-layer survivor contact proxies are skipped so the ray reaches what is really underneath.
+            int mask = (1 << Layers.Block) | 1;
             if (!Physics.Raycast(feet + Vector3.up * .3f, Vector3.down, out var hit, 1.3f, mask, QueryTriggerInteraction.Ignore))
                 return "nothing within 1 m";
             var owner = hit.collider.attachedRigidbody;
