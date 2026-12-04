@@ -462,8 +462,10 @@ namespace DeadlyJenga.Presentation
             Color? ownerColor=CandyWeaponImpacts.SidearmOwnerColor(effectsRuntime,action);
             var tint = action.kind == EquipmentKind.RocketLauncher ? RocketCandy.ColorFor(action.rocketCandyVariant) :
                 action.kind == EquipmentKind.DualUzi ? SpikerShotTint(action.actor, action.spikerCrystal) : ownerColor ?? profile.tint;
+            // Successive Chaingun shots overlap. Keep the plume translucent at sustained fire rates.
+            float plumeOpacity=action.kind==EquipmentKind.ChainGun?.45f:1f;
             EmitMuzzle(origin,orientation,tint,profile.length*scale,profile.sparks,action.id,
-                action.kind==EquipmentKind.DualRifle, action.kind==EquipmentKind.GrenadeLauncher ? GrenadeCellColors : null);
+                action.kind==EquipmentKind.DualRifle, action.kind==EquipmentKind.GrenadeLauncher ? GrenadeCellColors : null,plumeOpacity);
             if(action.kind==EquipmentKind.RocketLauncher)
             {
                 var rear=mounted?model.TransformPoint(new Vector3(0,.205f,-.365f)):
@@ -475,16 +477,20 @@ namespace DeadlyJenga.Presentation
         }
 
         void EmitMuzzle(Vector3 origin,Quaternion orientation,Color tint,float size,int sparks,int seed,
-            bool candy=false, Color[] sparkPalette=null)
+            bool candy=false, Color[] sparkPalette=null,float plumeOpacity=1f)
         {
             if(burstParticles.isStopped)burstParticles.Play();
             var forward=orientation*Vector3.forward;
+            var core=Color.Lerp(tint,Color.white,.76f);
+            core.a*=plumeOpacity;
+            var plume=tint;
+            plume.a*=plumeOpacity;
             burstParticles.Emit(new ParticleSystem.EmitParams{
                 position=origin+forward*size*.16f,velocity=forward*size*12,startLifetime=.041f,
-                startSize=size*.82f,startColor=Color.Lerp(tint,Color.white,.76f)},1);
+                startSize=size*.82f,startColor=core},1);
             burstParticles.Emit(new ParticleSystem.EmitParams{
                 position=origin+forward*size*.22f,velocity=forward*size*8,startLifetime=.076f,
-                startSize=size*1.04f,startColor=tint},1);
+                startSize=size*1.04f,startColor=plume},1);
             if(size>.27f&&!candy)
                 burstParticles.Emit(new ParticleSystem.EmitParams{
                     position=origin+forward*size*.24f,velocity=forward*size*2.6f+Vector3.up*.38f,
