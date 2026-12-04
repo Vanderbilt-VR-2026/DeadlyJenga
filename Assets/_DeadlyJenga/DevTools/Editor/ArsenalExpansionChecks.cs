@@ -1915,6 +1915,9 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(!HasStormLine("Storm wielder current") && !HasStormLine("Storm deck shock ring"),
                     "Holstering clears Storm Axe player current and deck effects");
 
+                if (SessionState.GetBool(Key+"OrdnanceOnly",false))
+                    yield return CheckChaingunPresentation(runtime, player, effects);
+
                 bool HasStormLine(string prefix) => effects.GetComponentsInChildren<LineRenderer>()
                     .Any(line => line.enabled && line.name.StartsWith(prefix, StringComparison.Ordinal));
             }
@@ -1922,6 +1925,101 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 Object.Destroy(wall);
                 Object.Destroy(floor);
+            }
+        }
+
+        static IEnumerator CheckChaingunPresentation(MatchModeRuntime runtime, CastleSurvivor player,
+            DeadlyJenga.Presentation.CandyArsenalEffects effects)
+        {
+            Check(runtime.GiveEquipment(EquipmentKind.ChainGun), "The reviewed Chaingun equips in live gameplay");
+            yield return new WaitForSeconds(.65f);
+            var rotor = player.transform.Find("Visual - ChainGun/Foundry six-barrel rotor/Foundry six-barrel rotor opaque")
+                ?.GetComponent<Renderer>();
+            int heatId = Shader.PropertyToID("_ChaingunBarrelHeat");
+            var properties = new MaterialPropertyBlock();
+            float Heat()
+            {
+                rotor.GetPropertyBlock(properties);
+                return properties.GetFloat(heatId);
+            }
+            var surface = rotor ? rotor.sharedMaterial : null;
+            Check(rotor && rotor.enabled && rotor.gameObject.activeInHierarchy && surface && surface.HasProperty(heatId) &&
+                  surface.shader.isSupported && !ShaderUtil.ShaderHasError(surface.shader) && Heat() == 0,
+                "Live opaque Chaingun rotor uses a supported, cold barrel-heat shader at rest");
+            var burst = effects.transform.Find("Bounded ordnance blast particles")?.GetComponent<ParticleSystem>();
+            var renderer = burst ? burst.GetComponent<ParticleSystemRenderer>() : null;
+            var plume = renderer ? renderer.sharedMaterial : null;
+            Check(renderer && renderer.enabled && plume && plume.shader.name == "Candy/Ordnance Energy" &&
+                  plume.shader.isSupported && !ShaderUtil.ShaderHasError(plume.shader) &&
+                  plume.GetTag("RenderType",false) == "Transparent", "The live muzzle emitter uses the supported transparent ordnance shader");
+
+            var main = burst.main;
+            var particles = new ParticleSystem.Particle[main.maxParticles];
+            float spotSpeed = main.simulationSpeed;
+            var muzzle = new Pose(player.ViewPose.position + Vector3.forward * .6f, Quaternion.identity);
+            int sequence = runtime.Frame.equipmentSequence;
+            var accepted = new HashSet<int>();
+            float peak = 0;
+            bool core = false, shell = false;
+            try
+            {
+                burst.Clear(false);
+                // Keep already emitted sub-frame particles observable on a loaded editor.
+                // The runtime still supplies every particle, shader and start color.
+                main.simulationSpeed = .05f;
+                float deadline = Time.realtimeSinceStartup + 15;
+                while (Time.realtimeSinceStartup < deadline && (accepted.Count < 12 || peak <= .18f || !core || !shell))
+                {
+                    runtime.RequestEquipmentTrigger(true,muzzle);
+                    yield return null;
+                    foreach (var action in runtime.Frame.equipmentActions)
+                        if (action.id > sequence && action.kind == EquipmentKind.ChainGun && action.action == EquipmentAction.Shot)
+                            accepted.Add(action.id);
+                    peak = Mathf.Max(peak,Heat());
+                    int count = burst.GetParticles(particles);
+                    for (int i = 0; i < count; i++)
+                    {
+                        var particle = particles[i];
+                        if (Mathf.Abs(particle.startColor.a/255f - .45f) > .02f) continue;
+                        core |= Mathf.Abs(particle.startLifetime - .041f) < .001f;
+                        shell |= Mathf.Abs(particle.startLifetime - .076f) < .001f;
+                    }
+                }
+            }
+            finally
+            {
+                runtime.RequestEquipmentTrigger(false,muzzle);
+                main.simulationSpeed = spotSpeed;
+                burst.Clear(false);
+            }
+            Check(accepted.Count >= 12 && peak > .18f,
+                $"Sustained authoritative Chaingun fire heats the live opaque rotor ({accepted.Count} shots, heat {peak:F3})");
+            Check(core && shell,"Both plume particle layers emit with 45% start alpha during real Chaingun fire");
+            float cooled = Time.realtimeSinceStartup+8;
+            while (Heat()>.01f && Time.realtimeSinceStartup<cooled) yield return null;
+            Check(Heat()<=.01f && runtime.EquipmentFor(runtime.LocalActorId).drawn,
+                "The released Chaingun rotor returns to cold while still drawn");
+            float heatDeadline = Time.realtimeSinceStartup + 8;
+            try
+            {
+                while (Heat() <= .10f && Time.realtimeSinceStartup < heatDeadline)
+                {
+                    runtime.RequestEquipmentTrigger(true,muzzle);
+                    yield return null;
+                }
+                Check(Heat() > .10f, "Chaingun rotor is still warm when holster is requested");
+                bool acceptedHolster = runtime.RequestEquipment(false,false,false);
+                var holstered = runtime.EquipmentFor(runtime.LocalActorId);
+                Check(acceptedHolster && holstered.kind == EquipmentKind.ChainGun && !holstered.drawn,
+                    $"Authoritative Chaingun holster accepted (accepted={acceptedHolster}, drawn={holstered.drawn})");
+                yield return null;
+                yield return null;
+                Check(rotor && Heat() == 0,
+                    $"Holstering clears the Chaingun rotor heat property (active={rotor && rotor.gameObject.activeInHierarchy}, heat={(rotor ? Heat() : -1):F3})");
+            }
+            finally
+            {
+                runtime.RequestEquipmentTrigger(false,muzzle);
             }
         }
 
