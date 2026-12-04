@@ -69,7 +69,11 @@ namespace DeadlyJenga.CastlePrototype
         bool TryMarinaShorePose(out P.Pose pose)
         {
             pose=default;
-            if (!marinaHasDryFeet) return false;
+            if (!marinaHasDryFeet)
+            {
+                if (Debug.isDebugBuild) Debug.Log("Marina shore respawn: no dry footing was recorded.");
+                return false;
+            }
             MarinaEnvelope(out float radius,out float height,out var center,out float bottom);
             if (!MarinaFinite(center)||!float.IsFinite(radius)||!float.IsFinite(height)) return false;
             var inland=Vector3.ProjectOnPlane(Center-marinaLastDryFeet,Vector3.up);
@@ -78,21 +82,25 @@ namespace DeadlyJenga.CastlePrototype
             var side=Vector3.Cross(Vector3.up,inland);
             var rotation=Quaternion.LookRotation(inland,Vector3.up);
             Physics.SyncTransforms();
-            float[] steps={1.2f,2.2f,.4f,3.5f,5f};
-            float[] sides={0,1,-1};
+            float[] steps={1.2f,2.2f,.4f,3.5f,5f,7f};
+            float[] sides={0,1,-1,2,-2};
+            int missed=0,unsafeGround=0,blocked=0;string blockedBy="";
             foreach (float step in steps)
             foreach (float across in sides)
             {
                 var at=marinaLastDryFeet+inland*step+side*across;
-                if (!Physics.Raycast(at+Vector3.up*1.2f,Vector3.down,out var hit,3f,~0,QueryTriggerInteraction.Ignore)) continue;
-                if (hit.rigidbody && !hit.rigidbody.isKinematic) continue;
-                if (hit.collider.transform.IsChildOf(Player.transform)) continue;
-                if (hit.normal.y < .85f || hit.point.y <= WaterHeight(hit.point)+.05f) continue;
-                var feet=hit.point+Vector3.up*(.06f-bottom);
-                if (CheckMarinaCapsule(feet,rotation,radius,height,center,Player.gameObject,true,out _) != MarinaSpawnResult.Accepted) continue;
+                if (!Physics.Raycast(at+Vector3.up*1.5f,Vector3.down,out var hit,3.5f,~0,QueryTriggerInteraction.Ignore)) {missed++;continue;}
+                if (hit.rigidbody && !hit.rigidbody.isKinematic || hit.collider.transform.IsChildOf(Player.transform) ||
+                    hit.normal.y < .85f || hit.point.y <= WaterHeight(hit.point)+.05f) {unsafeGround++;continue;}
+                // A little above the sand so a sloped beach does not count as blocking the body.
+                var feet=hit.point+Vector3.up*(.2f-bottom);
+                if (CheckMarinaCapsule(feet,rotation,radius,height,center,Player.gameObject,true,out var reason) != MarinaSpawnResult.Accepted)
+                {blocked++;blockedBy=reason;continue;}
                 pose=new P.Pose(feet,rotation);
                 return true;
             }
+            if (Debug.isDebugBuild)
+                Debug.Log($"Marina shore respawn found no spot near {marinaLastDryFeet}: missed={missed} unsafe={unsafeGround} blocked={blocked} {blockedBy}");
             return false;
         }
     }

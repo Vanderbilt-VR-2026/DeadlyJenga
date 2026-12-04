@@ -51,6 +51,8 @@ namespace DeadlyJenga.DevTools.Editor
                 filterAtDeath=(float)underwaterField.GetValue(effects);
             }
             void Emoted(GameObject who,string cue){if(who==body&&cue=="PlayerArrival")arrivals++;}
+            void Note(string text,string stack,LogType type){if(text.StartsWith("Marina shore respawn"))File.AppendAllText(Report,"LOG "+text+"\n");}
+            Application.logMessageReceived+=Note;
             GameEvents.Eliminated+=Died;GameEvents.Emoted+=Emoted;
             try
             {
@@ -103,7 +105,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             finally
             {
-                GameEvents.Eliminated-=Died;GameEvents.Emoted-=Emoted;
+                GameEvents.Eliminated-=Died;GameEvents.Emoted-=Emoted;Application.logMessageReceived-=Note;
                 if(motor){motor.InputDriver=null;motor.externallyDriven=false;}
             }
         }
