@@ -126,11 +126,14 @@ namespace DeadlyJenga.DevTools.Editor
                     }
                 }
 
+            yield return CheckDockSeams(marina, root, Floor);
+
             // Walk the actual survivor from the cinema down the ramp, across the plaza and circle, over the bridge
             // to the dock; the floor along the way never steps up or down more than the survivor's step height.
+            // The bridge reaches the dock through its north edge, centred at x -20 (dock seams fix).
             var route = new[] { new Vector3(-3.8f, 1.9f, -1f), new Vector3(-3.8f, .75f, -6.2f), new Vector3(-7.5f, .75f, -7.6f),
-                new Vector3(-10f, .75f, -9.5f), new Vector3(-10.2f, .75f, -12.6f), new Vector3(-14f, .75f, -18.65f),
-                new Vector3(-17.6f, .75f, -24.4f), new Vector3(-20.3f, .75f, -24.8f) };
+                new Vector3(-10f, .75f, -9.5f), new Vector3(-10.2f, .75f, -12.6f), new Vector3(-15f, .75f, -17.95f),
+                new Vector3(-19.5f, .75f, -23f), new Vector3(-20.3f, .75f, -24.8f) };
             float step = Mathf.Max(.03f, lobby.Survivor().Capsule.stepOffset);
             float largest = 0, previous = float.NaN;
             for (int i = 1; i < route.Length; i++)
@@ -156,8 +159,9 @@ namespace DeadlyJenga.DevTools.Editor
             Capture(new Vector3(-2.5f, 8f, -22f), new Vector3(-13f, .7f, -14f), 60, "Q49-dock-bridge-circle-overview.png");
             Capture(new Vector3(-9f, 1.5f, -4.9f), new Vector3(-5.3f, 1f, -3.6f), 60, "Q58-ramp-skirt-outer.png");
             Capture(new Vector3(0f, 1.5f, -8.4f), new Vector3(0f, 1f, -3.4f), 66, "Q58-ramp-skirts-inner.png");
+            foreach (var (eye, target, fov, file) in DockSeamShots) Capture(eye, target, fov, file);
             foreach (var shot in new[] { "Q49-circle-meets-plaza.png", "Q49-Q51-dock-life-ring.png", "Q49-dock-bridge-circle-overview.png",
-                "Q58-ramp-skirt-outer.png", "Q58-ramp-skirts-inner.png" })
+                "Q58-ramp-skirt-outer.png", "Q58-ramp-skirts-inner.png" }.Concat(DockSeamShots.Select(shot => shot.file)))
                 File.AppendAllText(Report, "CAPTURE FILE " + Path.GetFullPath(ProjectPath.Report(shot)) + "\n");
         }
 
@@ -171,6 +175,76 @@ namespace DeadlyJenga.DevTools.Editor
                 if (!mesh || !mesh.isReadable) continue;
                 foreach (var v in mesh.vertices) yield return root.InverseTransformPoint(filter.transform.TransformPoint(v));
             }
+        }
+            // Dock seams: the angled bridge meets the straight dock flush and level, its railings start on the
+        // dock at the joint, the bollards stand on the deck, and the boarding step's footprint stays clear.
+        // Uses plain numbers (not Presentation constants) so the same check also runs on the old layout.
+        const float DockNorth = -23.6f, DockSouth = -26.4f, DockWest = -24.2f, DockEast = -17.4f;
+        const float BoardsNorth = -23.645f, BoardsTop = .740f;
+
+        static readonly (Vector3 eye, Vector3 target, float fov, string file)[] DockSeamShots =
+        {
+            (new Vector3(-25.6f, 2.6f, -22.6f), new Vector3(-22.6f, 1.0f, -26.5f), 50, "Dock-Seams-Boarding-View.png"),
+            (new Vector3(-23.8f, 2.3f, -20.6f), new Vector3(-19.8f, .7f, -23.9f), 55, "Dock-Seams-Joint.png"),
+            (new Vector3(-15.2f, 2.4f, -21.2f), new Vector3(-19.6f, .8f, -24.6f), 55, "Dock-Seams-Rails.png"),
+            (new Vector3(-19.2f, 15f, -21.4f), new Vector3(-19.4f, .7f, -22.6f), 48, "Dock-Seams-Overhead.png"),
+        };
+
+        static IEnumerator CheckDockSeams(MayhemMarina marina, Transform root, System.Func<float, float, float, float> floor)
+        {
+            bool OverDock(Vector3 v, float margin = 0) => v.x > DockWest + margin && v.x < DockEast - margin && v.z > DockSouth + margin && v.z < DockNorth - margin;
+            var wood = Vertices(marina, root, "Wood").ToList();
+
+            // Planks just north of the joint line sit at the baked dock boards' height (no step).
+            var atJoint = wood.Where(v => v.z > BoardsNorth && v.z < BoardsNorth + .03f && v.x > -22.3f && v.x < -17.7f && v.y > .6f && v.y < .8f).ToList();
+            float jointTop = atJoint.Count > 0 ? atJoint.Max(v => v.y) : float.NaN;
+            File.AppendAllText(Report, $"DOCK SEAMS jointTop={jointTop:F3} boards={BoardsTop:F3} jointVertices={atJoint.Count}\n");
+            Check(Mathf.Abs(jointTop - BoardsTop) < .004f, $"Bridge planks meet the dock boards level at the joint ({jointTop:F3} vs {BoardsTop:F3})");
+            // No bridge plank lies on the dock: nothing wooden sits between the deck top and the board top
+            // south of the joint, except the railing posts' feet.
+            int overlap = wood.Count(v => OverDock(v) && v.z < BoardsNorth - .005f && v.y > .725f && v.y < .745f);
+            Check(overlap == 0, $"No bridge plank overlaps the dock boards ({overlap} vertices)");
+            // No bridge plank or railing hangs past the dock's east end over the water.
+            int pastEnd = wood.Concat(Vertices(marina, root, "Purple")).Count(v => v.x > DockEast + .05f && v.x < -15.5f && v.z < DockNorth - .05f && v.z > -27.5f && v.y > .55f);
+            Check(pastEnd == 0, $"Nothing from the bridge hangs past the dock's east end ({pastEnd} vertices)");
+            // The walk floor is continuous across the joint, along its whole width.
+            int holes = 0; float worst = 0;
+            for (float x = -22.2f; x <= -17.8f; x += .2f)
+            {
+                float north = floor(x, BoardsNorth + .08f, 2.6f), south = floor(x, BoardsNorth - .08f, 2.6f);
+                if (float.IsNaN(north) || float.IsNaN(south)) holes++; else worst = Mathf.Max(worst, Mathf.Abs(north - south));
+            }
+            Check(holes == 0 && worst < .01f, $"Walk floor continuous across the joint ({holes} holes, largest step {worst:F3})");
+
+            // Railings: each side's first post stands on the dock right at the joint, and the posts are evenly spaced.
+            var caps = Vertices(marina, root, "Purple").Where(v => v.y > 1.6f && v.y < 2.0f && v.z > DockSouth && v.z < -11f && v.x > -25 && v.x < -8).ToList();
+            var posts = new List<Vector2>();
+            foreach (var v in caps)
+            {
+                var p = new Vector2(v.x, v.z);
+                int near = posts.FindIndex(q => Vector2.Distance(q, p) < .5f);
+                if (near < 0) posts.Add(p);
+            }
+            var onDock = posts.Where(p => p.x > DockWest && p.x < DockEast && p.y > DockSouth && p.y < DockNorth).ToList();
+            File.AppendAllText(Report, $"DOCK SEAMS posts={posts.Count} onDock={string.Join(" ", onDock.Select(p => $"({p.x:F2},{p.y:F2})"))}\n");
+            Check(onDock.Count == 2 && onDock.All(p => p.y > BoardsNorth - .35f), $"Both railings start with a post on the dock at the joint ({onDock.Count} posts on the dock)");
+
+            // Bollards stand fully on the deck, inside the water edge and both ends.
+            var dark = Vertices(marina, root, "DarkWood").ToList();
+            int overEdge = dark.Count(v => v.x > DockWest - .3f && v.x < DockEast + .3f && v.z < DockSouth - .002f && v.z > DockSouth - .4f && v.y > .7f);
+            var tops = dark.Where(v => v.y > .95f && v.y < 1.1f && v.z > DockSouth - .3f && v.z < -25.6f && v.x > DockWest - .3f && v.x < DockEast + .3f).ToList();
+            bool inside = tops.Count > 0 && tops.All(v => OverDock(v, .01f));
+            Check(overEdge == 0 && inside, $"Bollards stand on the deck inside its edges ({overEdge} vertices past the water edge, {tops.Count} top vertices)");
+
+            // The boarding step (x -23.05..-22.15, z -26.4..-25.8) lands on clear deck.
+            int inStep = new[] { "DarkWood", "Brass", "Wood", "Purple", "Glow" }.Sum(finish => Vertices(marina, root, finish)
+                .Count(v => v.x > -23.05f && v.x < -22.15f && v.z > DockSouth && v.z < -25.8f && v.y > .745f && v.y < 2.5f));
+            var clear = typeof(MayhemMarina).GetMethod("ClearBoardingStep", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+            var coil = clear != null ? (Vector3)clear.Invoke(null, new object[] { new Vector3(-22.8f, .76f, -25.85f) }) : new Vector3(-22.8f, .76f, -25.85f);
+            var board = clear != null ? (Vector3)clear.Invoke(null, new object[] { new Vector3(-22.8f, .74f, -25.85f) }) : Vector3.zero;
+            Check(inStep == 0 && coil.z > -25.75f && board == new Vector3(-22.8f, .74f, -25.85f),
+                $"Boarding step footprint is clear ({inStep} art vertices; baked rope coil moved to z {coil.z:F2}; dock boards untouched)");
+            yield break;
         }
     }
 }

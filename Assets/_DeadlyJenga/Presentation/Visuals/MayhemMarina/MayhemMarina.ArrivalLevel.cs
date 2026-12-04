@@ -14,6 +14,7 @@ namespace DeadlyJenga.CandyArt.Marina
         internal const float DockTop = PlazaTop + .006f;
         internal const float DockDrop = 1.24f - DockTop;
         static readonly Vector2 ArrivalCircle = new(-10, -8);
+        // The bridge line the baked art was made along (the bridge itself now starts at DockBridgeJoint).
         static readonly Vector2 BridgeDockEnd = new(-18, -25), BridgeCircleEnd = new(-10, -12.3f);
 
         // Read by the lobby layout check.
