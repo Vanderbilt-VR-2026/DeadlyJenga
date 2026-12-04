@@ -95,9 +95,10 @@ namespace DeadlyJenga.Presentation
 
                 var spec = EquipmentSpecifications.Get(kind);
                 string firingMode = Mode(kind, alternate);
-                bool hasAmmo = spec.magazine > 0 && (!spec.melee || alternate);
+                bool heatWeapon = kind == EquipmentKind.ChainGun;
+                bool hasAmmo = !heatWeapon && spec.magazine > 0 && (!spec.melee || alternate);
                 int rounds = Mathf.Clamp(equipment.magazineInitialized ? equipment.rounds : spec.magazine, 0, spec.magazine);
-                bool reloading = drawn && spec.reloadSeconds > 0 && equipment.reloadRemaining > 0;
+                bool reloading = !heatWeapon && drawn && spec.reloadSeconds > 0 && equipment.reloadRemaining > 0;
                 bool venting = drawn && kind == EquipmentKind.Blaster && equipment.reloadRemaining > 0;
                 bool empty = drawn && hasAmmo && rounds == 0 && !reloading;
                 int handCapacity = spec.magazine / 2;
@@ -119,6 +120,14 @@ namespace DeadlyJenga.Presentation
                 {
                     value.fontSize = 17;
                     value.text = DrawButton(equipment, vr, vr ? null : MenuGamepad.Current) + "  DRAW";
+                }
+                else if (heatWeapon)
+                {
+                    bool overheated = equipment.reloadRemaining > 0;
+                    value.fontSize = 17;
+                    value.color = overheated ? Amber : Cream;
+                    value.text = overheated ? "OVERHEATED" :
+                        "HEAT " + Mathf.RoundToInt(100f * (spec.magazine - rounds) / spec.magazine) + "%";
                 }
                 else if (reloading)
                 {

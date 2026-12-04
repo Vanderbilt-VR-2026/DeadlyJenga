@@ -14,6 +14,7 @@ namespace DeadlyJenga.Presentation
             public float lastShot, nextSpark;
         }
 
+        static readonly int BarrelHeat = Shader.PropertyToID("_ChaingunBarrelHeat");
         static readonly Color WristCyan = new Color(.08f,.68f,1f);
         static readonly Color WristCore = new Color(.61f,.95f,1f);
         const float BeamGrace = .135f, BeamFade = .055f;
@@ -26,6 +27,8 @@ namespace DeadlyJenga.Presentation
             public WielderCurrent current;
             public LineRenderer heatLine;
             public Transform[] heatBars;
+            public Renderer heatedBarrels;
+            public float barrelHeat;
             public Transform coolingPose, coolBody, coolGlass;
             public SkinnedMeshRenderer[] ventParts;
             public Renderer blasterChargePanel, blasterVentChargePanel;
@@ -311,11 +314,17 @@ namespace DeadlyJenga.Presentation
                                     effect.blasterVentChargePanel = effect.coolingPose
                                         ? effect.coolingPose.Find("Crimson Alien cooling pose opaque")?.GetComponent<Renderer>() : null;
                                 }
-                                if (item.kind == EquipmentKind.ChainGun && child.Find("Heat bar 1"))
+                                if (item.kind == EquipmentKind.ChainGun)
                                 {
-                                    effect.heatBars = new Transform[10];
-                                    for (int i = 0; i < effect.heatBars.Length; i++)
-                                        effect.heatBars[i] = child.Find("Heat bar " + (i + 1));
+                                    effect.heatedBarrels = child.Find("Foundry six-barrel rotor/Foundry six-barrel rotor opaque")
+                                        ?.GetComponent<Renderer>();
+                                    effect.barrelHeat = 0;
+                                    if (child.Find("Heat bar 1"))
+                                    {
+                                        effect.heatBars = new Transform[10];
+                                        for (int i = 0; i < effect.heatBars.Length; i++)
+                                            effect.heatBars[i] = child.Find("Heat bar " + (i + 1));
+                                    }
                                 }
                                 break;
                             }
@@ -349,7 +358,7 @@ namespace DeadlyJenga.Presentation
                     {
                         float reloadSeconds=EquipmentSpecifications.Get(item.kind).reloadSeconds;
                         target=reload&&reloadSeconds>0 ? item.reloadRemaining/reloadSeconds :
-                            Mathf.Max(item.charge*.42f,consumed*recent);
+                            item.kind==EquipmentKind.ChainGun ? consumed : Mathf.Max(item.charge*.42f,consumed*recent);
                     }
                     effect.heat=Mathf.MoveTowards(effect.heat,target,Time.deltaTime*2.5f);
                 }
@@ -371,6 +380,7 @@ namespace DeadlyJenga.Presentation
                         if (effect.heatBars[i] && effect.heatBars[i].gameObject.activeSelf != (i < lit))
                             effect.heatBars[i].gameObject.SetActive(i < lit);
                 }
+                PaintBarrelHeat(effect, active ? effect.heat : 0);
                 UpdateHeatLine(effect,active);
             }
 
@@ -465,6 +475,16 @@ namespace DeadlyJenga.Presentation
                 EquipmentKind.LaserAxe=>new Vector3(0,.25f,.94f),
                 _=>new Vector3(0,.18f,.48f)
             };
+        }
+
+        void PaintBarrelHeat(WeaponEffect effect, float heat)
+        {
+            if (!effect.heatedBarrels || Mathf.Approximately(effect.barrelHeat, heat)) return;
+            effect.barrelHeat = heat;
+            chargePaint ??= new MaterialPropertyBlock();
+            effect.heatedBarrels.GetPropertyBlock(chargePaint);
+            chargePaint.SetFloat(BarrelHeat, heat);
+            effect.heatedBarrels.SetPropertyBlock(chargePaint);
         }
 
         void UpdateHeatLine(WeaponEffect effect,bool active)
@@ -574,6 +594,7 @@ namespace DeadlyJenga.Presentation
         void ReleaseEffect(WeaponEffect effect)
         {
             if (effect.kind == EquipmentKind.Blaster) PresentBlasterHatch(effect, 0);
+            PaintBarrelHeat(effect, 0);
             if(effect.heatLine)Destroy(effect.heatLine.gameObject);
             ReleaseWielderCurrent(effect.current);
             if (effect.stormCharge?.filter) Destroy(effect.stormCharge.filter.gameObject);
