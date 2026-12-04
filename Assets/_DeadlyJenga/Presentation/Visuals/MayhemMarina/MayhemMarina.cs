@@ -9,7 +9,7 @@ namespace DeadlyJenga.CandyArt.Marina
 {
     public sealed partial class MayhemMarina : MonoBehaviour
     {
-        public static readonly Vector3 Arrival=new(-10,1.36f,-8);
+        public static readonly Vector3 Arrival=new(-10,ArrivalTop+.03f,-8);
         // Showtime Plaza: one open deck between the arrival island and the cinema.
         public static readonly Vector3 PlazaCenter = new(0, .71f, -3.6f);
         public const float PlazaRadius = 7.2f;
@@ -23,6 +23,15 @@ namespace DeadlyJenga.CandyArt.Marina
         static readonly Quaternion FameTurn = Quaternion.identity;
         public static readonly Vector3 Wardrobe = new(5.85f, CinemaFloor + .12f, 1.6f);
         public static readonly Vector3 PlayScreen=new(0,3.85f,PlayScreenDepth);
+        // Q60: the cinema (main terminal) is as tall as the JOIN/HOST cabinets, floor to hood top,
+        // and centred between them. Everything on it, UI included, shrinks by the same amount.
+        public const float CabinetTop = 4.51f;
+        const float CinemaFrameHeight = 3.50f;
+        public const float CinemaScale = (CabinetTop - CinemaFloor) / CinemaFrameHeight;
+        static Vector3 CinemaPivot => new(0, 3.85f, 11.16f);
+        public static Vector3 CinemaCenter => new(0, (CabinetTop + CinemaFloor) * .5f, 11.16f);
+        public static Vector3 CinemaFrameSize => new Vector3(7.48f, CinemaFrameHeight, .26f) * CinemaScale;
+        public static Vector3 FitCinema(Vector3 p) => CinemaCenter + (p - CinemaPivot) * CinemaScale;
         public static readonly Vector3 CodeKeyboard = new(-4.87f, 2.84f, 10.30f);
         public static readonly Quaternion CodeKeyboardFacing = Quaternion.Euler(61, 0, 0);
         // The wardrobe controls are a tablet on a stand, just off the stage to the player's left, tilted up.
@@ -71,6 +80,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 oceanProperties.SetVector("_Island", new Vector4(center.x, center.z, 24, 23));
                 oceanProperties.SetFloat("_WaterHeight", center.y + OceanLevel);
                 oceanProperties.SetFloat("_SandTop", center.y + OceanLevel - SeabedDepth);
+                PlaceShallows();
                 ocean.SetPropertyBlock(oceanProperties);
                 if(marinaSky && marinaSky.HasProperty("_CoastWaterLevel"))
                     marinaSky.SetFloat("_CoastWaterLevel",center.y+OceanLevel);
@@ -214,7 +224,7 @@ namespace DeadlyJenga.CandyArt.Marina
 
         public void Build(ILobbyControls lobby,CandyEnvironment environment)
         {
-            if(Built)return;controls=lobby;mesh=new MarinaMesh();
+            if(Built)return;controls=lobby;mesh=new MarinaMesh();PalmCrowns.Clear();ResetBakedArrivalReport();
             visual=new GameObject("Visual · Mayhem Marina").transform;visual.SetParent(transform,false);
             PrepareDisplayLooks();
             LoadStudio();
@@ -223,9 +233,10 @@ namespace DeadlyJenga.CandyArt.Marina
             Planting();
             mesh.UseLocalPlantFinishes = false;
             GiftShopWing();
-            MarshAndBeach();BoatDock();LightingFixtures();SignMounts();
+            MarshAndBeach();BoatDock();
             mesh.Disk(new Vector3(0, OceanLevel - SeabedDepth - .12f, 3), 38, .12f, MarinaFinish.Sand, false, 80);
             mesh.Flush(visual,transform.TransformPoint(Vector3.up*OceanLevel).y);
+            BuildShoreHeights();
             if(controls!=null)controls.SetFloor(mesh.CollisionMesh,visual);
             BlenderArtPass();
             Environment(environment);PaintedHorizon();BuildOuterIslands();Water(environment);CruiseShips();Signs();
@@ -235,7 +246,7 @@ namespace DeadlyJenga.CandyArt.Marina
             Mark("Beacon Walk", Vector3.Lerp(BeaconWalkStart, BeaconWalkEnd, .5f));
             Mark("Pool",new Vector3(17,.3f,-8));Mark("Roof terrace",new Vector3(-8,.38f,18.5f));
             Mark("Showtime plaza",PlazaCenter);Mark("Last match",FameBoard);
-            Mark("Overview camera",new Vector3(-29,18,-39));Mark("Arrival camera",new Vector3(-11,3.1f,-8.9f));
+            Mark("Overview camera",new Vector3(-29,18,-39));Mark("Arrival camera",new Vector3(-11,3.1f-ArrivalDrop,-8.9f));
             // Lobby footsteps (Q54): sand and wood art under the feet, plus the arrival couch circle as wood.
             DeadlyJenga.CandyAudio.CandyLobbyFootsteps.Register(visual,(Arrival,5.35f));
             Built=true;
@@ -272,7 +283,7 @@ namespace DeadlyJenga.CandyArt.Marina
             var amber = new Color(1, .68f, .34f);
             Accent("Cinema", new Vector3(0, 5.9f, 4.1f), new Color(1,.90f,.76f), 2.9f, 10);
             Accent("Garden lounge", new Vector3(-15, 3.9f, 4.75f), amber, 2.2f, 5.5f);
-            Accent("Arrival", new Vector3(-12.5f, 2.45f, -10.25f), amber, 2, 5.5f);
+            Accent("Arrival", new Vector3(-12.5f, 2.45f - ArrivalDrop, -10.25f), amber, 2, 5.5f);
             Accent("West terrace", new Vector3(-13.8f, 6.65f, 17.9f), amber, 3, 6.5f);
         }
         Light Accent(string zone, Vector3 position, Color color, float intensity, float range)
@@ -357,6 +368,7 @@ namespace DeadlyJenga.CandyArt.Marina
                     foreach(var region in new[]{"_ReefA","_ReefB","_ReefC","_ReefD","_CoastIslet","_CoastIsletB","_CoastIsletC"})
                         oceanProperties.SetVector(region,absent);
                 }
+                ApplyShallows();
             }
             LateUpdate();
         }
@@ -430,6 +442,6 @@ namespace DeadlyJenga.CandyArt.Marina
             return t;
         }
         void OnDestroy()
-        {mesh?.Dispose();foreach(var m in extraMeshes)if(m)Destroy(m);foreach(var m in extraMaterials)if(m)Destroy(m);if(volumeProfile)Destroy(volumeProfile);RestoreLighting();if(visual)Destroy(visual.gameObject);}
+        {mesh?.Dispose();if(shoreHeights)Destroy(shoreHeights);foreach(var m in extraMeshes)if(m)Destroy(m);foreach(var m in extraMaterials)if(m)Destroy(m);if(volumeProfile)Destroy(volumeProfile);RestoreLighting();if(visual)Destroy(visual.gameObject);}
     }
 }
