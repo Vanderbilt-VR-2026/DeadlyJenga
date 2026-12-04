@@ -79,8 +79,23 @@ namespace DeadlyJenga.CandyArt.Marina
                 }
                 return At(x,y,z);
             }
+            // Collision follows the carving itself (nose, lips and brow included) plus a small margin,
+            // so players cannot lean into the statue and see its inside.
+            Vector3 Shell(float a,float t)
+            {
+                var axis=At(0,t*2.95f-.27f,0);
+                float reach=0;
+                for(int i=-2;i<=2;i++)for(int j=-2;j<=2;j++)
+                {
+                    float near=Mathf.Clamp01(t+j*.018f);
+                    var offset=Surface(a+i*.065f,near)-At(0,near*2.95f-.27f,0);
+                    reach=Mathf.Max(reach,new Vector2(offset.x,offset.z).magnitude);
+                }
+                var outward=Surface(a,t)-axis;outward.y=0;
+                return axis+outward.normalized*(reach+.04f);
+            }
             mesh.CarvedLog(Surface,At(0,2.68f,0),studio!=null?F.CarvedWood:F.Wood);
-            mesh.SolidBox(At(0,1.13f,0),new Vector3(1.23f,2.75f,1.06f)*size,facing);
+            mesh.SolidLog(Shell,At(0,2.68f,0));
             ApplyCarvingPaint(design, size, facing, Surface);
         }
 
@@ -129,6 +144,7 @@ namespace DeadlyJenga.CandyArt.Marina
             for(int i=0;i<=16;i++){float t=i/16f;path.Add(p+Vector3.up*(height*t)+offset*t*t);}
             float girth=.78f+.50f*Mathf.Abs(Mathf.Sin(seed*2.12f));
             mesh.Tube(path,.21f*girth,F.Wood,12,false,.13f*girth);Vector3 crown=path[path.Count-1];
+            TrunkCollision(path,.21f*girth,.13f*girth);
             for(int i=0;i<14;i++)
             {
                 float t=(i+.5f)/15f;var center=p+Vector3.up*(height*t)+offset*t*t;
@@ -150,6 +166,19 @@ namespace DeadlyJenga.CandyArt.Marina
             }
             for(int i=0;i<3;i++){float a=i*Mathf.PI*2/3;mesh.Ellipsoid(crown+new Vector3(Mathf.Cos(a)*.2f,-.14f,Mathf.Sin(a)*.2f),new Vector3(.16f,.2f,.16f),F.DarkWood,rings:7,sides:10);}
             Shrub(p,.8f,seed);
+        }
+        // Collision only: four boxes along the trunk, so players walk around a palm (or climb it)
+        // instead of walking through it. The palm itself stays still.
+        void TrunkCollision(List<Vector3> path,float baseRadius,float topRadius)
+        {
+            const int segments=4;
+            for(int s=0;s<segments;s++)
+            {
+                var a=path[s*(path.Count-1)/segments];var b=path[(s+1)*(path.Count-1)/segments];
+                float r=Mathf.Lerp(baseRadius,topRadius,(s+.5f)/segments);
+                var along=b-a;
+                mesh.SolidBox((a+b)*.5f,new Vector3(r*1.8f,along.magnitude,r*1.8f),Quaternion.FromToRotation(Vector3.up,along));
+            }
         }
         void Pot(Vector3 p,float radius,float height,int seed)
         {
