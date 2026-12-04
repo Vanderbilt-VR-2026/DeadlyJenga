@@ -225,7 +225,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 bool next=false;object value=null;
                 try{next=stack.Peek().MoveNext();if(next)value=stack.Peek().Current;}
-                catch(Exception e){failed=true;File.AppendAllText(Report,"FAIL "+e+"\n");break;}
+                catch(Exception e){failed=true;File.AppendAllText(Report,"FAIL "+e+"\n");Debug.Log("FAIL "+e.Message);break;}
                 if(!next){(stack.Pop() as IDisposable)?.Dispose();continue;}
                 if(value is IEnumerator child){stack.Push(child);continue;}yield return value;
             }
@@ -233,7 +233,7 @@ namespace DeadlyJenga.DevTools.Editor
             File.AppendAllText(Report,$"COMPLETE failed={failed} runtimeErrors={errors}\n");EditorApplication.ExitPlaymode();
         }
         static void Check(bool value,string message)
-        {if(!value)throw new InvalidOperationException(message);File.AppendAllText(Report,"PASS "+message+"\n");}
+        {if(!value)throw new InvalidOperationException(message);File.AppendAllText(Report,"PASS "+message+"\n");Debug.Log("PASS "+message);}
         static IEnumerator Wait(float duration)
         {float end=Time.realtimeSinceStartup+duration;while(Time.realtimeSinceStartup<end)yield return null;}
         static string ArcadeBack(string id) => id switch
