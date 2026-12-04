@@ -88,14 +88,13 @@ namespace DeadlyJenga.CastlePrototype
         {
             if (!Supported || !collision.rigidbody || collision.rigidbody.isKinematic) return;
             if (Structure.BatchesBreakaway && collision.relativeVelocity.sqrMagnitude < 4f) return;
-            // A hard hit knocks a held block loose at once.
-            if (Structure.BatchesBreakaway && collision.relativeVelocity.magnitude >= Structure.hitRelease)
-            {
-                Eliminate(collision.gameObject);
-                return;
-            }
             // Convert contact impulse to the same velocity-change units used by IPushable.
-            Damage(collision.impulse.magnitude / Mathf.Max(1, Body.mass), collision.gameObject);
+            float amount = collision.impulse.magnitude / Mathf.Max(1, Body.mass);
+            // A hard hit knocks a held block loose at once.
+            if (Structure.BatchesBreakaway && collision.relativeVelocity.magnitude >= Structure.hitRelease) amount = MaxHealth;
+            // During a disaster, falling pieces share its break rate so one disaster cannot chain through the map.
+            if (Structure.BatchesBreakaway && Structure.UnderHazard) Wear(amount, collision.gameObject);
+            else Damage(amount, collision.gameObject);
         }
     }
 }

@@ -67,7 +67,7 @@ namespace DeadlyJenga.CastlePrototype
         float bottom, height = 1, reach = 1;
         bool measured;
         public int BrokenCount { get { int n = 0; foreach (var b in Blocks) if (b && b.Broken) n++; return n; } }
-        bool UnderHazard => Time.time - lastHazard < .5f;
+        internal bool UnderHazard => Time.time - lastHazard < .5f;
 
         // A disaster may break one more held block now. Keeps one disaster from flattening the map.
         internal bool TakeHazardBreak()
