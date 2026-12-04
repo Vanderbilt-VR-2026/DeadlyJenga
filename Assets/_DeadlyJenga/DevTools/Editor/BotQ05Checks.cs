@@ -23,7 +23,7 @@ namespace DeadlyJenga.DevTools.Editor
         const string Key = "BotQ05Checks.Pending";
         const string FailKey = "BotQ05Checks.Failures";
         const string Report = "Logs/Validation/BotQ05Checks.txt";
-        const string MapId = "twin-caldera";
+        const string MapId = "mode-twin-caldera";
         const float WatchSeconds = 50;
 
         static double wallStarted;
