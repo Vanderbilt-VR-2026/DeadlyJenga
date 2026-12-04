@@ -166,7 +166,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void LegacyArms(CandyPlayerRig rig,CandyAvatarFrame frame)
         {
             var joint=typeof(CandyPlayerRig).GetMethod("SolveJoint",Private);
-            var segment=typeof(CandyPlayerRig).GetMethod("Segment",Private);
+            var segment=typeof(CandyPlayerRig).GetMethod("Segment",Private,null,new[]{typeof(int),typeof(Vector3),typeof(Vector3),typeof(Vector3?)},null);
             for(int side=0;side<2;side++)
             {
                 float sign=side==0?-1:1;int upper=side==0?2:5;

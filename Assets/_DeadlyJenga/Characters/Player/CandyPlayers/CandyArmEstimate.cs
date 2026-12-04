@@ -38,8 +38,16 @@ namespace DeadlyJenga.CandyPlayers
             wrist.Normalize();
             // Elbows seldom point up; trust an upward hint less.
             weight *= Mathf.Lerp(1f, .5f, Mathf.Clamp01(-Vector3.Dot(wrist, down)));
-            Vector3 pole = body * (1 - weight) + wrist * weight;
-            return pole.sqrMagnitude < .01f ? body : pole.normalized;
+            // Never more inward than the torso-only elbow, so the arm can't cut through the chest.
+            // If the hand would pull it inward, trust the hand less (halve the weight a few times).
+            for (int tries = 0; tries < 4; tries++, weight *= .5f)
+            {
+                Vector3 pole = body * (1 - weight) + wrist * weight;
+                if (pole.sqrMagnitude < .01f) continue;
+                pole.Normalize();
+                if (Vector3.Dot(pole, outward) >= Vector3.Dot(body, outward)) return pole;
+            }
+            return body;
         }
 
         // Shoulder lift for a hand this far above the shoulder (rig units, positive = above).

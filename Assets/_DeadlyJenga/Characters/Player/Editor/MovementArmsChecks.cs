@@ -60,6 +60,11 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 Vector3 bodyElbow = Elbow(across, CandyArmEstimate.BodyPole(across - shoulder, outward, down));
                 Vector3 handElbow = Elbow(across, CandyArmEstimate.ElbowPole(across - shoulder, outward, down, Vector3.right));
                 Check(handElbow.x >= bodyElbow.x - .01f, "Cross-body reach never pulls the elbow toward the chest");
+                // Both hands together in front of the chest, pointing ahead (HandVisualRegression pose).
+                Vector3 centre = new Vector3(.05f, 1.1f, .45f);
+                Vector3 centreBody = Elbow(centre, CandyArmEstimate.BodyPole(centre - shoulder, outward, down));
+                Vector3 centreHand = Elbow(centre, CandyArmEstimate.ElbowPole(centre - shoulder, outward, down, Vector3.forward));
+                Check(centreHand.x >= centreBody.x - .001f, "Hands together in front never pull the elbow toward the chest");
 
                 // Hand at chest height pointing down: the upward hint is damped, elbow stays near or below the shoulder.
                 Vector3 chest = new Vector3(.2f, 1.25f, .35f);
