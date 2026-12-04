@@ -136,7 +136,22 @@ namespace DeadlyJenga.DevTools.Editor
             Require(Count("_CameraDepthTexture") + Count("DeclareDepthTexture") + Count("_CameraOpaqueTexture") + Count("GrabPass") == 0,
                 "No depth, opaque or grab texture reads");
             var srp = typeof(ShaderUtil).GetMethod("GetSRPBatcherCompatibilityCode", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
-            try { if (srp != null) Require((int)srp.Invoke(null, new object[] { shader, 0 }) == 0, "SRP Batcher compatible"); else Line("NOTE SRP Batcher query unavailable"); }
+            Line($"SRP Batcher context: build target {EditorUserBuildSettings.activeBuildTarget}, graphics API {SystemInfo.graphicsDeviceType}, batching enabled {UnityEngine.Rendering.GraphicsSettings.useScriptableRenderPipelineBatching}");
+            try
+            {
+                if (srp != null)
+                {
+                    int code = (int)srp.Invoke(null, new object[] { shader, 0 });
+                    Require(code == 0, "SRP Batcher compatible");
+                    if (code != 0)
+                    {
+                        var reason = typeof(ShaderUtil).GetMethod("GetSRPBatcherCompatibilityIssueReason",
+                            BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+                        Line($"SRP Batcher issue {code}: {reason?.Invoke(null, new object[] { shader, 0, code }) ?? "No Inspector reason available"}");
+                    }
+                }
+                else Line("NOTE SRP Batcher query unavailable");
+            }
             catch (Exception e) { Line("NOTE SRP Batcher query failed: " + e.GetBaseException().Message); }
 
             var asset = Resources.Load<Material>(WaterMaterialName);
