@@ -15,6 +15,9 @@ namespace DeadlyJenga.Modes
 
         void ApplyCombatImpact(IModeActor source, IModeActor target, float damage, Vector3 push, Vector3 point, bool shot)
         {
+            // PvP off (Demo friendly fire off): punches and weapons still push, but players and survivor bots take no damage from each other.
+            if(source!=null&&source!=target&&!ModeBotTactics.PlayersMayHarmEachOther(Rules)&&
+               !SpawnedEnemy(source)&&!SpawnedEnemy(target))damage=0;
             string victim=target.ActorId;
             var participant=simulation.Find(victim);
             int deaths=participant?.frame.deaths??0;

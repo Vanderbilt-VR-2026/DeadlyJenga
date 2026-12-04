@@ -64,11 +64,9 @@ namespace DeadlyJenga.CandyArt.Marina
             for (int i = 0; i < pods.Count; i++)
             {
                 float d = Mathf.Repeat(time * speed + i * length / pods.Count, length);
-                int k = 1;
-                while (k < points.Count - 1 && distance[k] < d) k++;
-                float f = Mathf.InverseLerp(distance[k - 1], distance[k], d);
-                Vector3 at = Vector3.Lerp(points[k - 1], points[k], f);
-                Vector3 tangent = points[k] - points[k - 1];
+                Vector3 at = PointAt(d);
+                // Q14: face along a tangent sampled across a short span so pods turn smoothly at corners.
+                Vector3 tangent = PointAt(d + .3f) - PointAt(d - .3f);
                 Vector3 outward = new Vector3(tangent.z, 0, -tangent.x);
                 if (Vector3.Dot(outward, at) < 0) outward = -outward;
                 pods[i].localPosition = at;
@@ -83,6 +81,14 @@ namespace DeadlyJenga.CandyArt.Marina
                     lights[i][j].intensity = 1.6f * pop;
                 }
             }
+        }
+
+        Vector3 PointAt(float d)
+        {
+            d = Mathf.Repeat(d, length);
+            int k = 1;
+            while (k < points.Count - 1 && distance[k] < d) k++;
+            return Vector3.Lerp(points[k - 1], points[k], Mathf.InverseLerp(distance[k - 1], distance[k], d));
         }
 
         void Update() => Place(Time.time);
