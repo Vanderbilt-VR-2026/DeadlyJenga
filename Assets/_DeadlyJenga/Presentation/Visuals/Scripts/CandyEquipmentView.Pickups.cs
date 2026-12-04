@@ -51,6 +51,8 @@ namespace DeadlyJenga.Presentation
         Canvas pickupTag;
         RawImage pickupTagPanel, pickupTagPointer, pickupTagKeycap;
         Text pickupTagName, pickupTagAction, pickupTagKey, pickupTagSwap;
+        Image pickupHoldTrack, pickupHoldFill;
+        const float HoldBarWidth = TagWidth - 60f;
         Material pickupGlass, pickupKey, pickupPointer;
         Color defaultTagGlass, defaultTagMint, defaultTagLime;
         EquipmentKind styledTag = (EquipmentKind)(-1);
@@ -92,7 +94,21 @@ namespace DeadlyJenga.Presentation
             pickupTagAction = TagText(rect, font, "Pickup action", 27, -17, PickupInk);
             pickupTagKey = TagText(rect, font, "Input key", 23, -17, Color.white);
             pickupTagSwap = TagText(rect, font, "Item details", 16, -46, SwapInk);
+            // Hold-to-swap progress: a thin bar along the bottom of the tag.
+            pickupHoldTrack = HoldBar(rect, "Hold track", new Color(.05f, .06f, .10f, .55f), new Vector2(.5f, .5f));
+            pickupHoldFill = HoldBar(rect, "Hold fill", SwapInk, new Vector2(0, .5f));
             return true;
+        }
+
+        static Image HoldBar(RectTransform parent, string name, Color color, Vector2 pivot)
+        {
+            var bar = new GameObject(name, typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+            bar.transform.SetParent(parent, false);
+            bar.rectTransform.pivot = pivot;
+            bar.color = color;
+            bar.raycastTarget = false;
+            bar.enabled = false;
+            return bar;
         }
 
         static RawImage TagSurface(RectTransform parent, string name, Vector2 size, Material material)
@@ -135,9 +151,10 @@ namespace DeadlyJenga.Presentation
             var oldKind = current == null ? EquipmentKind.None : current.activePower != EquipmentKind.None ? current.activePower :
                 current.builtIn ? EquipmentKind.None : current.kind;
             bool swap = oldKind != EquipmentKind.None;
-            bool needsHolster = vr && current?.drawn == true && !current.builtIn && current.kind != EquipmentKind.Dagger;
-            bool bothHandsBusy = needsHolster && (EquipmentSpecifications.Get(current.kind).twoHanded ||
-                current.kind is EquipmentKind.DualUzi or EquipmentKind.Chainsaw or EquipmentKind.LaserClaws);
+            // Characters decides whether this pickup needs a held press and how far along it is.
+            var hold = session.Player?.gameObject.GetComponent<IEquipmentSwapHold>();
+            bool needsHold = hold?.PickupNeedsHold ?? swap;
+            float holdProgress = hold?.PickupHoldProgress ?? 0;
 
             // Use the target's depth so the panel stays in the world. Its desktop size tracks the view angle.
             float viewHeight = eye.orthographic ? 2 * eye.orthographicSize :
@@ -168,11 +185,11 @@ namespace DeadlyJenga.Presentation
 
             SetPickupTagPalette(pickup.kind);
             pickupTagName.text = Name(pickup.kind).ToUpperInvariant();
-            string action = swap ? "Swap" : "Pick up";
+            string action = needsHold ? "Hold to swap" : swap ? "Swap" : "Pick up";
             string input = SwapInputHint(session);
             bool power = EquipmentSpecifications.Get(pickup.kind).power;
             var ink = power ? GetPowerupLook(pickup.kind).Upper : PickupInk;
-            SetPickupTagAction(input, action, swap, needsHolster, bothHandsBusy, ink);
+            SetPickupTagAction(input, action, swap, ink);
 
             string detail = swap ? "Leaves " + Name(oldKind).ToUpperInvariant() + " here" : "";
             if (showRounds)
@@ -184,7 +201,19 @@ namespace DeadlyJenga.Presentation
             pickupGlass.SetFloat("_Aspect", TagWidth / (TagHeight + extra));
             pickupTagPointer.rectTransform.anchoredPosition =
                 new Vector2(-shift * viewHeight * eye.aspect / scale, -TagHeight * .5f - extra - 7);
+            ShowHoldProgress(needsHold, holdProgress, -TagHeight * .5f - extra + 8);
             return true;
+        }
+
+        void ShowHoldProgress(bool needsHold, float progress, float y)
+        {
+            pickupHoldTrack.enabled = needsHold;
+            pickupHoldFill.enabled = needsHold && progress > 0;
+            if (!needsHold) return;
+            pickupHoldTrack.rectTransform.anchoredPosition = new Vector2(0, y);
+            pickupHoldTrack.rectTransform.sizeDelta = new Vector2(HoldBarWidth, 7);
+            pickupHoldFill.rectTransform.anchoredPosition = new Vector2(-HoldBarWidth * .5f, y);
+            pickupHoldFill.rectTransform.sizeDelta = new Vector2(HoldBarWidth * Mathf.Clamp01(progress), 7);
         }
 
         void SetPickupTagPalette(EquipmentKind kind)
@@ -205,12 +234,11 @@ namespace DeadlyJenga.Presentation
             pickupKey.SetColor("_Lime", lime);
         }
 
-        void SetPickupTagAction(string input, string action, bool swap, bool needsHolster, bool bothHandsBusy, Color ink)
+        void SetPickupTagAction(string input, string action, bool swap, Color ink)
         {
             var tint = swap ? SwapInk : ink;
             pickupTagAction.color = tint;
-            pickupTagAction.text = bothHandsBusy ? "Holster to swap" : needsHolster ? action + " · Use free hand" :
-                vr ? action + " · " + input : "· " + action.ToUpperInvariant();
+            pickupTagAction.text = vr ? action + " · " + input : "· " + action.ToUpperInvariant();
             pickupTagKeycap.enabled = pickupTagKey.enabled = !vr;
             pickupTagKey.text = vr ? "" : input;
             float keyWidth = vr ? 0 : Mathf.Max(42, pickupTagKey.preferredWidth + 14);

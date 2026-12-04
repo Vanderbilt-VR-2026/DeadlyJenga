@@ -135,6 +135,13 @@ namespace DeadlyJenga.Core
         int PendingPickup {get;}
         void ConfirmSwap(bool accept);
     }
+    // With the slot already full, a pickup needs a held press (a tap never swaps by accident).
+    // Characters reports the hold; Presentation draws its progress.
+    public interface IEquipmentSwapHold
+    {
+        bool PickupNeedsHold {get;}      // the focused pickup would replace the carried item
+        float PickupHoldProgress {get;}  // 0 to 1 while the pickup button is held, else 0
+    }
     // Authored pickups register their identity and position; the session owns collection.
     public interface IEquipmentPickupSource
     {
