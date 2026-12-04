@@ -179,8 +179,14 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 var foot = MayhemMarina.PalmFoot(spot);
                 float ledge = Mathf.Pow(foot.x / 24f, 2) + Mathf.Pow((foot.z - 4) / 21f, 2);
-                var hits = Physics.RaycastAll(World(foot + Vector3.up * 8), Vector3.down, 12, Solid, QueryTriggerInteraction.Ignore);
-                float ground = hits.Length > 0 ? hits.Min(h => Local(h.point).y) : float.NaN;
+                // Rays on a ring around the trunk (the trunk has its own collision); the lowest hit is the ground.
+                float ground = float.NaN;
+                for (int k = 0; k < 8; k++)
+                {
+                    var ring = foot + Quaternion.Euler(0, k * 45, 0) * new Vector3(0, 8, .6f);
+                    if (Physics.Raycast(World(ring), Vector3.down, out var hit, 12, Solid, QueryTriggerInteraction.Ignore)
+                        && !(Local(hit.point).y >= ground)) ground = Local(hit.point).y;
+                }
                 Check(ledge > 1 && foot.y < 1 && Mathf.Abs(ground - foot.y) < .4f,
                     $"Palm {label} on sand: foot={foot}; ledge ellipse={ledge:F3} (>1 is outside the stone); ground={ground:F2}");
             }
