@@ -335,6 +335,7 @@ namespace DeadlyJenga.CastlePrototype
             equipmentOffset=disasterOffset=mapOffset=batchTarget=0;disasterSelection=-1;
             if (disasterWheelUI) disasterWheelUI.SetActive(false);
             if (modeWheelUI) modeWheelUI.SetActive(false);
+            HideDisasterSliders(); // Q15
         }
         void SetRowPreview(int i,Texture image, bool twoCols = false, float btnW = 980f)
         {
