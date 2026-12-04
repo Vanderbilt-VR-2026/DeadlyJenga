@@ -20,18 +20,18 @@ namespace DeadlyJenga.CastlePrototype
         // Held back from Play even while Core still lists it as approved (Bushido is paused).
         static readonly string[] paused = { "mode-shrine-city" };
 
-        // Map id -> sheet modes that exist today. VIP (needs its 3-team rules) and Gun Game are not built yet.
+        // Map id -> sheet modes available with the current match rules.
         static readonly Dictionary<string, string[]> sheet = new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
             ["castle"] = new[] { "survival", "teamtickets" },                    // Cargo
             ["block-spires"] = new[] { "survival", "teamtickets" },              // Pileup
             ["mode-tycoon"] = new[] { "survival", "teamtickets" },               // Waterpark
-            ["mode-walled-castle"] = new[] { "survival", "teamtickets" },         // Castle
+            ["mode-walled-castle"] = new[] { "survival", "teamtickets", "vip" },  // Castle
             ["tidal-circuit"] = new[] { "survival", "teamtickets" },             // Obstacle Circuit
             ["fossil-basin"] = new[] { "survival" },                             // Extinction Event (custom Survival)
             ["mode-gingerbread-kingdom"] = new[] { "survival", "teamtickets" },
             ["mode-twin-caldera"] = new[] { "survival", "teamtickets" },         // Ragnarok
-            ["mode-sphinx-junction"] = new[] { "survival", "teamtickets" },      // Egyptian Cowboy, once approved
+            ["mode-sphinx-junction"] = new[] { "survival", "teamtickets", "vip" }, // Egyptian Cowboy, once approved
             ["mode-shrine-city"] = new[] { "survival" },                         // Bushido, paused
         };
 

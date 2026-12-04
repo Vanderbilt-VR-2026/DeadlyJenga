@@ -63,8 +63,6 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
                 "Egyptian Cowboy is in Play exactly when it is Play Approved (approved now: " + PlayApprovedMaps.Contains("mode-sphinx-junction") + ")");
             Check(PlayMenuRules.Allows("mode-sphinx-junction", "survival") == PlayApprovedMaps.Contains("mode-sphinx-junction"),
                 "Egyptian Cowboy has its sheet modes ready for approval");
-            report.AppendLine("INFO Core PlayApprovedMaps still lists Bushido: " + PlayApprovedMaps.Contains("mode-shrine-city") +
-                " (the map browser tab reads Core; Play itself excludes it)");
             return pairs;
         }
 
@@ -75,7 +73,10 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
             Check(!pairs.Any(p => p.map == "mode-shrine-city"), "Bushido is not in Play");
             Check(!pairs.Any(p => p.map == "workshop-under-the-tree" || p.map == "mode-tickets"),
                 "the old non-approved Play maps (Underneath the Tree, Last Stand Citadel) are gone");
-            Check(pairs.All(p => p.mode == "survival" || p.mode == "teamtickets"), "Play modes are Survival and Team Elimination only");
+            Check(pairs.All(p => p.mode == "survival" || p.mode == "teamtickets" || p.mode == "vip"),
+                "Play modes are Survival, Team Elimination and VIP");
+            Check(pairs.Any(p => p.map == "mode-walled-castle" && p.mode == "vip"),
+                "VIP is offered on the approved Castle map");
             Check(pairs.Where(p => p.map == "fossil-basin").All(p => p.mode == "survival"), "Extinction Event is Survival only");
             foreach (var map in new[] { "castle", "block-spires", "tidal-circuit", "fossil-basin", "mode-tycoon",
                          "mode-walled-castle", "mode-twin-caldera", "mode-gingerbread-kingdom" })
@@ -108,7 +109,8 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
             bool familyOnly = true;
             for (int i = 0; i < 500; i++)
             {
-                familyOnly &= PlayMenuRules.Pick(pairs, p => p.map, p => p.mode, PlayMenuRules.AutoPvp, "pvp/" + i)?.mode == "teamtickets";
+                familyOnly &= PlayMenuRules.Family(
+                    PlayMenuRules.Pick(pairs, p => p.map, p => p.mode, PlayMenuRules.AutoPvp, "pvp/" + i)?.mode) == PlayMenuRules.Pvp;
                 familyOnly &= PlayMenuRules.Pick(pairs, p => p.map, p => p.mode, PlayMenuRules.AutoSurvival, "surv/" + i)?.mode == "survival";
             }
             Check(familyOnly, "PvP Auto Play only draws PvP pairs and Survival Auto Play only Survival pairs");

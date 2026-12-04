@@ -12,7 +12,8 @@ namespace DeadlyJenga.CastlePrototype
 
         internal static bool IsPlayApproved(LobbyOption map)
         {
-            return PlayApprovedMaps.Contains(map?.id);
+            return PlayApprovedMaps.Contains(map?.id) &&
+                !string.Equals(map.id, "mode-shrine-city", StringComparison.OrdinalIgnoreCase);
         }
 
         internal static bool IsInDevelopment(LobbyOption map)
