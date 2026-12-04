@@ -122,23 +122,25 @@ namespace DeadlyJenga.Wildlife
             // so players bump into it instead of walking through it.
             void AddBody(SkinnedMeshRenderer skin)
             {
-                var baked = new Mesh();
-                skin.BakeMesh(baked, true);
-                var vertices = baked.vertices;
-                Object.Destroy(baked);
-                if (vertices.Length == 0) return;
-                var toWorld = Matrix4x4.TRS(skin.transform.position, skin.transform.rotation, Vector3.one);
+                // The sampled bones outline the skeleton (head to tail, feet to back).
                 var root = model.transform;
-                var bounds = new Bounds(root.InverseTransformPoint(toWorld.MultiplyPoint3x4(vertices[0])), Vector3.zero);
-                foreach (var vertex in vertices) bounds.Encapsulate(root.InverseTransformPoint(toWorld.MultiplyPoint3x4(vertex)));
+                var bones = skin.bones;
+                if (bones.Length == 0) return;
+                var bounds = new Bounds(root.InverseTransformPoint(skin.rootBone ? skin.rootBone.position : root.position), Vector3.zero);
+                foreach (var bone in bones) if (bone) bounds.Encapsulate(root.InverseTransformPoint(bone.position));
+
+                // Sizes in metres, then back into the model's own units for the collider.
+                float scale = Mathf.Max(root.lossyScale.x, .0001f);
+                float length = Mathf.Clamp(bounds.size.z * scale, .5f, 2f);
+                float radius = Mathf.Clamp(Mathf.Max(Mathf.Min(bounds.size.x, bounds.size.y) * scale * .5f, length * .22f), .15f, .5f);
 
                 // Ignore Raycast: ground probes skip the panda, but players still collide with it.
                 model.layer = 2;
                 var capsule = model.AddComponent<CapsuleCollider>();
                 capsule.direction = 2; // along the body, head to tail
-                capsule.center = bounds.center;
-                capsule.radius = Mathf.Min(bounds.size.x, bounds.size.y) * .45f;
-                capsule.height = Mathf.Max(bounds.size.z, capsule.radius * 2);
+                capsule.center = new Vector3(bounds.center.x, Mathf.Max(bounds.center.y, radius / scale), bounds.center.z);
+                capsule.radius = radius / scale;
+                capsule.height = Mathf.Max(length, radius * 2) / scale;
                 var physicsBody = model.AddComponent<Rigidbody>();
                 physicsBody.isKinematic = true;
                 physicsBody.useGravity = false;
