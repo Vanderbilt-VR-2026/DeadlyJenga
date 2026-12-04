@@ -357,13 +357,17 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 if (!Physics.Raycast(new Vector3(x, bounds.max.y + 20, z), Vector3.down, out var hit, bounds.size.y + 60, mask, QueryTriggerInteraction.Ignore))
                     continue;
-                if (hit.collider.name != SandName || hit.normal.y < .85f || hit.point.y < world.WaterHeight(hit.point) + .5f)
+                // Tidal's highest sand is 0.32 m above its water. Require dry sand beneath and around the capsule.
+                const float dryClearance = .15f;
+                if (hit.collider.name != SandName || hit.normal.y < .85f || hit.point.y < world.WaterHeight(hit.point) + dryClearance)
                     continue;
                 if (Physics.CheckCapsule(hit.point + Vector3.up * .45f, hit.point + Vector3.up * 1.7f, .35f, mask, QueryTriggerInteraction.Ignore))
                     continue;
-                // Keep away from the water's edge so only the sand can be the cause.
-                if (!Physics.Raycast(hit.point + new Vector3(2, 2, 0), Vector3.down, 4, mask) || !Physics.Raycast(hit.point + new Vector3(-2, 2, 0), Vector3.down, 4, mask) ||
-                    !Physics.Raycast(hit.point + new Vector3(0, 2, 2), Vector3.down, 4, mask) || !Physics.Raycast(hit.point + new Vector3(0, 2, -2), Vector3.down, 4, mask))
+                bool DrySandAt(Vector3 offset) =>
+                    Physics.Raycast(hit.point + offset + Vector3.up, Vector3.down, out var edge, 2, mask, QueryTriggerInteraction.Ignore) &&
+                    edge.collider == hit.collider && edge.point.y >= world.WaterHeight(edge.point) + dryClearance;
+                if (!DrySandAt(Vector3.right * .5f) || !DrySandAt(Vector3.left * .5f) ||
+                    !DrySandAt(Vector3.forward * .5f) || !DrySandAt(Vector3.back * .5f))
                     continue;
                 sand = hit.point; found = true;
             }
