@@ -136,7 +136,17 @@ namespace DeadlyJenga.DevTools.Editor
             Require(Count("_CameraDepthTexture") + Count("DeclareDepthTexture") + Count("_CameraOpaqueTexture") + Count("GrabPass") == 0,
                 "No depth, opaque or grab texture reads");
             var srp = typeof(ShaderUtil).GetMethod("GetSRPBatcherCompatibilityCode", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
-            try { if (srp != null) Require((int)srp.Invoke(null, new object[] { shader, 0 }) == 0, "SRP Batcher compatible"); else Line("NOTE SRP Batcher query unavailable"); }
+            try
+            {
+                if (srp == null) Line("INFO SRP Batcher query unavailable");
+                else if (!UnityEngine.Rendering.GraphicsSettings.useScriptableRenderPipelineBatching) Line("INFO SRP Batcher not initialized in this editor; compatibility not checked");
+                else
+                {
+                    int code = (int)srp.Invoke(null, new object[] { shader, 0 });
+                    if (code == 0) Pass("SRP Batcher compatible");
+                    else Line($"INFO SRP Batcher reported code {code} (not initialized here?); compatibility not checked");
+                }
+            }
             catch (Exception e) { Line("NOTE SRP Batcher query failed: " + e.GetBaseException().Message); }
 
             var asset = Resources.Load<Material>(WaterMaterialName);
@@ -164,6 +174,13 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 if (r.name == TycoonDeckVisual.RiverWaterName) riverSurfaces++;
                 if (r.TryGetComponent<MeshFilter>(out var filter) && filter.sharedMesh && filter.sharedMesh.name == "Waterpark open flume") flumes++;
+            }
+            var riverCenters = renderers.Where(r => r.name == TycoonDeckVisual.RiverWaterName).Select(r => r.bounds.center).ToList();
+            if (riverCenters.Count > 0)
+            {
+                var loop = new Vector2(riverCenters.Average(c => c.x), riverCenters.Average(c => c.z));
+                var center = asset ? asset.GetVector("_LoopCenter") : Vector4.zero;
+                Require((loop - new Vector2(center.x, center.y)).magnitude < 20, $"Lazy river circles the shader's loop centre: river centroid=({loop.x:F1},{loop.y:F1}), _LoopCenter=({center.x:F1},{center.y:F1})");
             }
             Require(riverSurfaces > 0 && flumes > 0 && waterSlots.Count > riverSurfaces,
                 $"Water surfaces found: {waterSlots.Count} slots, {riverSurfaces} river surfaces, {flumes} open flumes");

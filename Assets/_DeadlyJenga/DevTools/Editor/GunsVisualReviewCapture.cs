@@ -795,18 +795,19 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return null;
                 }
                 view = session.ActiveCamera;
-                foreach (var name in new[] { "Body feedback - no bars", "Powerup screen effects" })
+                // In VR both layers are mesh quads on the head camera (PowerupHud / CandyStaminaHud.VrRenderer).
+                var body = player.GetComponent<CandyStaminaHud>();
+                var boost = player.GetComponent<PowerupHud>();
+                foreach (var (name, quad) in new[] { ("Body feedback", body ? body.VrRenderer : null), ("Powerup screen effects", boost ? boost.VrRenderer : null) })
                 {
-                    var canvas = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None).FirstOrDefault(c => c.name == name);
-                    bool ok = canvas && canvas.enabled && canvas.renderMode == RenderMode.WorldSpace &&
-                        canvas.transform.parent == view.transform && (view.cullingMask & (1 << canvas.gameObject.layer)) != 0;
-                    Check(ok, $"VR: '{name}' is shown on the head camera, on a layer it draws " +
-                        $"({(canvas ? canvas.renderMode + ", parent " + (canvas.transform.parent ? canvas.transform.parent.name : "-") + ", layer " + canvas.gameObject.layer : "missing")})");
+                    bool ok = quad && quad.enabled && quad.gameObject.activeInHierarchy &&
+                        quad.transform.parent == view.transform && (view.cullingMask & (1 << quad.gameObject.layer)) != 0;
+                    Check(ok, $"VR: '{name}' quad is shown on the head camera, on a layer it draws " +
+                        $"({(quad ? "enabled " + quad.enabled + ", parent " + (quad.transform.parent ? quad.transform.parent.name : "-") + ", layer " + quad.gameObject.layer : "missing")})");
                 }
-                // Camera renders draw world-space canvases, so these are the actual VR layers (no overlay pasted on).
+                // Camera renders draw the head-camera quads, so these are the actual VR layers (no overlay pasted on).
                 ShootFirstPerson("VR-speed-and-jump.jpg");
-                var feedback = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None).FirstOrDefault(c => c.name == "Body feedback - no bars");
-                var stamina = feedback ? feedback.GetComponentInChildren<UnityEngine.UI.Image>()?.material : null;
+                var stamina = body ? body.ScreenMaterial : null;
                 if (stamina)
                 {
                     stamina.SetVector("_State", new Vector4(.85f, 0, 0, 0));
@@ -880,7 +881,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
-        // The VR stamina and powerup layers are world-space canvases on the head camera; keep them in pictures.
+        // The desktop stamina and powerup layers are canvases; keep them in pictures (in VR they are quads).
         static bool ScreenLayer(Canvas canvas) => canvas.name == "Body feedback - no bars" || canvas.name == "Powerup screen effects";
 
         static Bounds BoundsOf(GameObject go)

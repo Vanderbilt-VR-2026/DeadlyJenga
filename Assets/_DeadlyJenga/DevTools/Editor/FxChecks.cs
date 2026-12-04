@@ -333,8 +333,12 @@ namespace DeadlyJenga.DevTools.Editor
             Check(MatchRuntime.Current == null, "Lobby has no match runtime (the match-only overlay path cannot fire)");
             var survivor = lobby.Survivor();
             var overlays = Object.FindObjectsByType<CandyDeathOverlay>(FindObjectsSortMode.None).Length;
+            var reactions = Object.FindFirstObjectByType<DeadlyJenga.CandyAudio.CandyPlayerReactions>();
+            int deathCues = reactions ? reactions.DeathCues : 0;
             survivor.Eliminate(null);
             yield return new WaitForSeconds(.35f);
+            int played = reactions ? reactions.DeathCues - deathCues : -1;
+            Check(played <= 1, "Lobby death plays at most one death cue from the reactions source (played " + played + ")");
             var canvas = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None).FirstOrDefault(c => c.name == "Candy death overlay");
             Check(CandyDeathOverlay.LobbyDeathShowing && canvas && canvas.enabled, "Lobby elimination shows the death overlay");
             Check(Object.FindObjectsByType<CandyDeathOverlay>(FindObjectsSortMode.None).Length == overlays + 1, "Exactly one overlay for one death");
@@ -345,6 +349,13 @@ namespace DeadlyJenga.DevTools.Editor
         static void Capture(Camera camera, string name)
         {
             if (!camera) return;
+            // The batch session reopens the menu (no cursor lock), so close it and hide nearby tablets for the still.
+            Services.Session?.SetMenu(false);
+            var tablets = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None)
+                .Where(c => c.isRootCanvas && c.renderMode == RenderMode.WorldSpace && c.gameObject.activeSelf &&
+                    (c.transform.position - camera.transform.position).sqrMagnitude < 36 && c.name != "Candy death overlay")
+                .Select(c => c.gameObject).ToList();
+            foreach (var tablet in tablets) tablet.SetActive(false);
             var target = new RenderTexture(1280, 720, 24); var previous = RenderTexture.active; var old = camera.targetTexture;
             try
             {
@@ -356,7 +367,11 @@ namespace DeadlyJenga.DevTools.Editor
                 File.AppendAllText(Report, "CAPTURE FILE " + path + "\n");
             }
             catch (Exception e) { Note("capture " + name + " failed: " + e.Message); }
-            finally { camera.targetTexture = old; RenderTexture.active = previous; Object.Destroy(target); }
+            finally
+            {
+                camera.targetTexture = old; RenderTexture.active = previous; Object.Destroy(target);
+                foreach (var tablet in tablets) if (tablet) tablet.SetActive(true);
+            }
         }
 
         static void CaptureAt(Vector3 eye, Vector3 target, string name)
