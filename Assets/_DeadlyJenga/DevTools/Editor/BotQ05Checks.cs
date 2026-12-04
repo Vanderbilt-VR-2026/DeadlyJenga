@@ -174,25 +174,28 @@ namespace DeadlyJenga.DevTools.Editor
             Check(rules != null && rules.island != IslandRule.Walkable, ModeId + ": island rule is not walkable");
             Check(motorRules != null, ModeId + ": the bot's motor has match rules");
 
-            // The map's own sand: every top point of a lethal collider must be refused as a landing.
+            // The map's own sand (sinking island ground since 0d6fc56c, plus anything marked ILethalGround):
+            // every open top point must be refused as a landing.
             int sampled = 0, refused = 0;
             var lethal = UnityEngine.Object.FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None).OfType<ILethalGround>()
-                .Cast<MonoBehaviour>().SelectMany(m => m.GetComponentsInChildren<Collider>()).Where(c => c && c.enabled).Distinct().ToArray();
+                .Cast<MonoBehaviour>().SelectMany(m => m.GetComponentsInChildren<Collider>())
+                .Concat(UnityEngine.Object.FindObjectsByType<MeshCollider>(FindObjectsSortMode.None).Where(c => c.name == "Sand lobes and submerged channels"))
+                .Where(c => c && c.enabled).Distinct().ToArray();
             foreach (var shape in lethal)
             {
                 var b = shape.bounds;
-                for (int x = 1; x < 6; x++)
-                for (int z = 1; z < 6; z++)
+                for (int x = 1; x < 12; x++)
+                for (int z = 1; z < 12; z++)
                 {
-                    var from = new Vector3(Mathf.Lerp(b.min.x, b.max.x, x / 6f), b.max.y + 2, Mathf.Lerp(b.min.z, b.max.z, z / 6f));
+                    var from = new Vector3(Mathf.Lerp(b.min.x, b.max.x, x / 12f), b.max.y + 2, Mathf.Lerp(b.min.z, b.max.z, z / 12f));
                     if (!Physics.Raycast(from, Vector3.down, out var hit, b.size.y + 4, CastleBotNavigation.QueryMask, QueryTriggerInteraction.Ignore) ||
                         hit.collider != shape || hit.normal.y < .5f) continue;
                     sampled++;
                     if (!CastleBotNavigation.Landing(motor, hit.point, out _)) refused++;
                 }
             }
-            Log($"  lethal colliders={lethal.Length} sand points sampled={sampled} refused={refused}");
-            Check(sampled > 0 && refused == sampled, ModeId + ": bot refuses every sampled point of the map's lethal sand");
+            Log($"  sand colliders={lethal.Length} sand points sampled={sampled} refused={refused}");
+            Check(sampled > 0 && refused == sampled, ModeId + ": bot refuses every sampled open point of the map's sand");
 
             // A clean pair of pads far from the map: ordinary next to lethal.
             var origin = Services.World.Center + new Vector3(400, 30, 400);
