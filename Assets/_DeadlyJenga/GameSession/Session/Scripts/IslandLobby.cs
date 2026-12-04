@@ -138,7 +138,8 @@ namespace DeadlyJenga.CastlePrototype
             bool outside=(feet-Center).sqrMagnitude>lobbyLayoutReturnDistance*lobbyLayoutReturnDistance;
             if (UsesMarinaSpawns)
             {
-                if (outside||feet.y<WaterHeight(feet)-.025f)
+                // The moored boat's deck dips just below the waterline as it bobs; standing on it is not swimming.
+                if (outside||feet.y<WaterHeight(feet)-.025f&&!OnMarinaBoat)
                     RecoverMarinaPlayer();
             }
             else if (outside||feet.y<-.9f) PlaceLocalLobbyArrival();
