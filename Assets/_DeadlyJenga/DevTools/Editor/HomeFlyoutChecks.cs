@@ -69,13 +69,16 @@ namespace DeadlyJenga.DevTools.Editor
         static void Check(bool value,string label){File.AppendAllText(Report,(value?"PASS ":"FAIL ")+label+"\n");if(!value)throw new Exception(label);}
         static IEnumerator Guard()
         {
-            var test=Scenario();
-            while(true)
+            // Nested steps run here so a failure ends the check instead of stalling it.
+            var stack=new Stack<IEnumerator>();stack.Push(Scenario());
+            while(stack.Count>0)
             {
                 bool next=false;object value=null;Exception caught=null;
-                try{next=test.MoveNext();if(next)value=test.Current;}catch(Exception e){caught=e;}
-                if(caught!=null){failures++;File.AppendAllText(Report,"FAIL "+caught+"\n");break;}
-                if(!next)break;yield return value;
+                try{next=stack.Peek().MoveNext();if(next)value=stack.Peek().Current;}catch(Exception e){caught=e;}
+                if(caught!=null){failures++;File.AppendAllText(Report,"FAIL "+caught.Message+"\n");break;}
+                if(!next){stack.Pop();continue;}
+                if(value is IEnumerator nested){stack.Push(nested);continue;}
+                yield return value;
             }
             HomeFlyoutFrameRecorder.Recording=false;
             File.AppendAllText(Report,$"COMPLETE failures={failures}; errors={errors}. Headset comfort and Quest frame times remain unverified.\n");
@@ -111,13 +114,17 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator Travel(string name,IslandRoomConnection room,Action go,Func<bool> arrived,Func<bool> beam)
         {
-            int departures=0;Action<float> count=_=>departures++;
+            int departures=0;var clock=new System.Diagnostics.Stopwatch();double raisedMs=-1;
+            Action<float> count=_=>{departures++;raisedMs=clock.Elapsed.TotalMilliseconds;};
             GameEvents.DepartureStarted+=count;
             var before=room.SceneTravel;
             HomeFlyoutFrameRecorder.Begin();
             try
             {
+                int refreshes=HomeFlyoutFrameRecorder.Refreshes;clock.Start();
                 go();
+                // This handler is subscribed last, so the time after it is the other departure listeners' cost.
+                File.AppendAllText(Report,$"MEASURE {name} requestMs={clock.Elapsed.TotalMilliseconds:F0} departureListenersDoneAtMs={raisedMs:F0} editorAssetRefreshes={HomeFlyoutFrameRecorder.Refreshes-refreshes}\n");
                 yield return null;
                 Check(departures==1,name+": DepartureStarted fires once");
                 Check(Object.FindFirstObjectByType<CandySessionTravel>(),name+": beam flyout visual starts");
@@ -142,25 +149,33 @@ namespace DeadlyJenga.DevTools.Editor
             File.AppendAllText(Report,$"MEASURE {name} frames={frames.Count} maxFrameMs={worst.seconds*1000:F0} (fade {worst.fade:F2}) "+
                 $"maxVisibleFrameMs={worstVisible.seconds*1000:F0} longFrames={frames.Count(f=>f.seconds>LongFrame)} longVisibleFrames={visible.Count(f=>f.seconds>LongFrame)}\n");
             foreach(var f in frames.Where(f=>f.seconds>LongFrame))
-                File.AppendAllText(Report,$"LONGFRAME {name} t={f.at:F2}s ms={f.seconds*1000:F0} fade={f.fade:F2}\n");
-            Check(visible.All(f=>f.seconds<=LongFrame),name+": no frame over 100 ms while the view is not fully white");
+                File.AppendAllText(Report,$"LONGFRAME {name} t={f.at:F2}s ms={f.seconds*1000:F0} fade={f.fade:F2} editorAssetRefresh={f.editorRefresh}\n");
+            // Editor-only asset database refreshes never happen on Quest; they are listed above but not counted.
+            bool smooth=visible.All(f=>f.seconds<=LongFrame||f.editorRefresh);
+            File.AppendAllText(Report,(smooth?"PASS ":"FAIL ")+name+": no frame over 100 ms while the view is not fully white\n");
+            if(!smooth)failures++;
         }
     }
 
     public sealed class HomeFlyoutFrameRecorder:MonoBehaviour
     {
-        public struct Frame{public float at,seconds,fade;}
+        public struct Frame{public float at,seconds,fade;public bool editorRefresh;}
         internal static bool Recording;
+        internal static int Refreshes;
+        static int seenRefreshes;
+        sealed class RefreshCounter:AssetPostprocessor
+        {static void OnPostprocessAllAssets(string[] imported,string[] deleted,string[] moved,string[] movedFrom)=>Refreshes++;}
         static readonly List<Frame> frames=new List<Frame>();
         static float started,last,shownFade;
-        internal static void Begin(){frames.Clear();started=last=Time.realtimeSinceStartup;shownFade=0;Recording=true;}
+        internal static void Begin(){seenRefreshes=Refreshes;frames.Clear();started=last=Time.realtimeSinceStartup;shownFade=0;Recording=true;}
         internal static List<Frame> End(){Recording=false;return new List<Frame>(frames);}
         void Update()
         {
             if(!Recording)return;
             float now=Time.realtimeSinceStartup;
             // A long gap keeps showing the previous frame, so record the fade that was on screen.
-            frames.Add(new Frame{at=now-started,seconds=now-last,fade=shownFade});
+            frames.Add(new Frame{at=now-started,seconds=now-last,fade=shownFade,editorRefresh=Refreshes!=seenRefreshes});
+            seenRefreshes=Refreshes;
             var travel=FindFirstObjectByType<CandySessionTravel>();
             shownFade=travel?travel.FadeAmount:0;
             last=now;
