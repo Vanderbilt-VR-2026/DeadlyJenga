@@ -33,7 +33,8 @@ namespace DeadlyJenga.CandyAudio
             if(!players[i])return;
             var s=sources[i]=resident.gameObject.AddComponent<AudioSource>();
             s.playOnAwake=false; s.spatialBlend=1; s.dopplerLevel=0;
-            s.minDistance=i==2?2.6f:1; s.maxDistance=i==2?19:7;
+            // Q26: the band was only audible right next to it. The set now carries across the plaza.
+            s.minDistance=i==2?7:1.5f; s.maxDistance=i==2?36:10;
             s.rolloffMode=AudioRolloffMode.Linear;
         }
         void Update()

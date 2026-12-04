@@ -89,6 +89,8 @@ namespace DeadlyJenga.CastleBots
 
         static bool IsIslandFooting(Collider floor)
         {
+            // Map ground marked lethal (Tidal Circuit sand, Gingerbread floor) counts like the island, on any layer.
+            if (floor.GetComponentInParent<ILethalGround>() != null) return true;
             int layer = floor.gameObject.layer;
             if (layer != 0 && layer != Layers.Surface) return false;
             return Climbables.TryGet(floor, out var owner) ? !owner.Body : !floor.attachedRigidbody;
@@ -292,8 +294,12 @@ namespace DeadlyJenga.CastleBots
             return TryClimb(out route,out speed);
         }
         public static bool ClimbLink(CastleSurvivor motor,Vector3 start,Vector3 end,out RaycastHit face)
+            =>ClimbLink(motor,start,end,out face,out _);
+        // landing: where the bot comes over the edge. For a wide top it is a point just inside the climbed
+        // edge, and the bot walks the rest of the top to end afterwards.
+        public static bool ClimbLink(CastleSurvivor motor,Vector3 start,Vector3 end,out RaycastHit face,out Vector3 landing)
         {
-            face=default;
+            face=default;landing=end;
             var rules=ModeActorRuleView.Read(MatchRuntime.Current,motor.gameObject);
             if(!motor.climbingEnabled||motor.CarryingFlag||rules?.canClimb==false||rules?.canVault==false)return false;
             float rise=end.y-start.y;
@@ -301,7 +307,13 @@ namespace DeadlyJenga.CastleBots
             float reach=motor.Capsule.radius+.48f*motor.playerScale;
             float budget=motor.climbSpeed*Mathf.Max(.2f,motor.climbGripSeconds)*Mathf.Max(.15f,motor.GripRemaining)*.65f;
             if(rise<.2f||rise>budget)return false;
-            var flat=Vector3.ProjectOnPlane(end-start,Vector3.up);if(flat.magnitude>Mathf.Max(2,reach+1))return false;
+            var flat=Vector3.ProjectOnPlane(end-start,Vector3.up);
+            if(flat.magnitude>Mathf.Max(2,reach+1))
+            {
+                if(!EdgeLanding(motor,start,end,reach,out landing))return false;
+                end=landing;rise=end.y-start.y;flat=Vector3.ProjectOnPlane(end-start,Vector3.up);
+                if(rise<.2f||flat.magnitude>Mathf.Max(2,reach+1))return false;
+            }
             Vector3 direction=flat.normalized;if(direction.sqrMagnitude<.1f)return false;
             if(!Physics.Raycast(start+Vector3.up*motor.StandingHeight*.85f,direction,out face,flat.magnitude+reach,TraversalCollision.ClimbMask,QueryTriggerInteraction.Ignore))return false;
             if (!PermittedClimbFace(motor, face)) return false;
@@ -317,6 +329,26 @@ namespace DeadlyJenga.CastleBots
                 if(!found)return false;
             }
             return true;
+        }
+        // A wide top: find the face the bot would climb on the way to end, then a flat point a short step
+        // inside its edge at the same height as end, from which the bot can walk across the top to end.
+        static bool EdgeLanding(CastleSurvivor motor,Vector3 start,Vector3 end,float reach,out Vector3 landing)
+        {
+            landing=end;
+            var flat=Vector3.ProjectOnPlane(end-start,Vector3.up);
+            if(!Physics.Raycast(start+Vector3.up*motor.StandingHeight*.85f,flat.normalized,out var face,flat.magnitude,
+                TraversalCollision.ClimbMask,QueryTriggerInteraction.Ignore))return false;
+            var inward=-Vector3.ProjectOnPlane(face.normal,Vector3.up);
+            if(inward.sqrMagnitude<.01f)return false;
+            inward.Normalize();
+            for(float step=reach+.3f;step<=reach+1.2f;step+=.3f)
+            {
+                var probe=face.point+inward*step;probe.y=end.y+.4f;
+                if(!Ground(probe,.8f,out var top)||top.normal.y<.85f||Mathf.Abs(top.point.y-end.y)>.25f)continue;
+                var candidate=top.point+Vector3.up*.035f;
+                if(Room(motor,candidate)&&Walkable(motor,candidate,end)){landing=candidate;return true;}
+            }
+            return false;
         }
         static bool PermittedClimbFace(CastleSurvivor motor, RaycastHit hit)
         {

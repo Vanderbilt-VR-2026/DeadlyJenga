@@ -6,6 +6,7 @@ namespace DeadlyJenga.CandyArt
 {
     // Distant #3DBenchy toy boats (3DBenchy.com, CC0 public domain) sailing around the Castle/Tycoon coast.
     // Glossy candy white body with red trim. Visual only: no colliders.
+    // The moored Marina boat uses the Blender pass in DeadlyJenga-Creator-Toolkit/Models/benchy (weighted normals, baked AO).
     // Meshes come from the official two-colour Dualprint STLs, simplified in Blender and stored as
     // Resources/CandyScenery/BenchyWhite.bytes and BenchyRed.bytes (vertex count, triangle count, positions, indices).
     internal sealed class CandyBenchyFleet
@@ -14,7 +15,7 @@ namespace DeadlyJenga.CandyArt
 
         readonly GameObject root;
         readonly List<Boat> boats = new();
-        readonly Material white, red, dark;
+        readonly Material white, red, dark, mooredWhite, mooredRed;
         readonly Mesh whiteMesh, redMesh;
 
         public CandyBenchyFleet(Transform parent, bool moored=false)
@@ -30,7 +31,9 @@ namespace DeadlyJenga.CandyArt
             redMesh = LoadMesh("BenchyRed");
             if (moored)
             {
-                var display = whiteMesh && redMesh ? BuildBenchy("Harbor launch",4.8f) : Build("Harbor launch",1.65f);
+                // The moored boat is seen up close: clear-coat candy plastic with baked ambient occlusion and shadows.
+                mooredWhite = Glossy("BenchyWhiteAO", white); mooredRed = Glossy("BenchyRedAO", red);
+                var display = whiteMesh && redMesh ? BuildBenchy("Harbor launch",4.8f,true) : Build("Harbor launch",1.65f);
                 display.SetParent(root.transform,false);
                 CandyAudio.CandyBoatAudio.Attach(display, CandyAudio.CandyBoatAudio.Kind.Moored);
                 return;
@@ -59,6 +62,22 @@ namespace DeadlyJenga.CandyArt
             return m;
         }
 
+        // The Marina studio clear-coat template keeps its shader variant in player builds.
+        static Material Glossy(string occlusion, Material plain)
+        {
+            var template = Resources.Load<Material>("MayhemMarina/Studio/Studio clear coat");
+            if (!template) return plain;
+            var m = new Material(template) { name = "Candy toy boat clear coat" };
+            m.SetColor("_BaseColor", plain.GetColor("_BaseColor"));
+            var ao = Resources.Load<Texture2D>("CandyScenery/" + occlusion);
+            if (ao) m.SetTexture("_BaseMap", ao);
+            m.SetFloat("_Smoothness", .8f);
+            m.SetFloat("_Metallic", 0);
+            m.SetFloat("_ClearCoatMask", 1);
+            m.SetFloat("_ClearCoatSmoothness", .95f);
+            return m;
+        }
+
         static Mesh LoadMesh(string name)
         {
             var asset = Resources.Load<TextAsset>("CandyScenery/" + name);
@@ -71,16 +90,28 @@ namespace DeadlyJenga.CandyArt
             var triangles = new int[triangleCount * 3];
             for (int i = 0; i < triangles.Length; i++, at += 4) triangles[i] = System.BitConverter.ToInt32(data, at);
             var mesh = new Mesh { name = name, vertices = vertices, triangles = triangles };
-            mesh.RecalculateNormals();
+            // Newer files also carry Blender's weighted normals and UVs (for the baked occlusion).
+            if (data.Length >= at + vertexCount * 20)
+            {
+                var normals = new Vector3[vertexCount];
+                for (int i = 0; i < vertexCount; i++, at += 12)
+                    normals[i] = new Vector3(System.BitConverter.ToSingle(data, at), System.BitConverter.ToSingle(data, at + 4), System.BitConverter.ToSingle(data, at + 8));
+                var uvs = new Vector2[vertexCount];
+                for (int i = 0; i < vertexCount; i++, at += 8)
+                    uvs[i] = new Vector2(System.BitConverter.ToSingle(data, at), System.BitConverter.ToSingle(data, at + 4));
+                mesh.normals = normals;
+                mesh.uv = uvs;
+            }
+            else mesh.RecalculateNormals();
             mesh.RecalculateBounds();
             return mesh;
         }
 
         // length = boat length in metres (the stored mesh is one unit long, bow along +Z, keel at y = 0).
-        Transform BuildBenchy(string name, float length)
+        Transform BuildBenchy(string name, float length, bool closeUp = false)
         {
             var boat = new GameObject(name).transform;
-            foreach (var (mesh, material) in new[] { (whiteMesh, white), (redMesh, red) })
+            foreach (var (mesh, material) in new[] { (whiteMesh, closeUp ? mooredWhite : white), (redMesh, closeUp ? mooredRed : red) })
             {
                 var part = new GameObject(name + " " + mesh.name);
                 part.transform.SetParent(boat, false);
@@ -89,8 +120,8 @@ namespace DeadlyJenga.CandyArt
                 part.AddComponent<MeshFilter>().sharedMesh = mesh;
                 var r = part.AddComponent<MeshRenderer>();
                 r.sharedMaterial = material;
-                r.shadowCastingMode = ShadowCastingMode.Off;
-                r.receiveShadows = false;
+                r.shadowCastingMode = closeUp ? ShadowCastingMode.On : ShadowCastingMode.Off;
+                r.receiveShadows = closeUp;
             }
             return boat;
         }
@@ -155,6 +186,8 @@ namespace DeadlyJenga.CandyArt
         {
             if (root) Object.Destroy(root);
             Object.Destroy(white); Object.Destroy(red); Object.Destroy(dark);
+            if (mooredWhite && mooredWhite != white) Object.Destroy(mooredWhite);
+            if (mooredRed && mooredRed != red) Object.Destroy(mooredRed);
             if (whiteMesh) Object.Destroy(whiteMesh);
             if (redMesh) Object.Destroy(redMesh);
         }

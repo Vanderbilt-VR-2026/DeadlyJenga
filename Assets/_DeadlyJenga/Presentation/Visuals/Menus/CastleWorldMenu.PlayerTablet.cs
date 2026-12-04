@@ -295,7 +295,31 @@ namespace DeadlyJenga.CastlePrototype
             tabletRefreshAt = 0;
         }
 
-        static readonly float[] SmoothTurnPresets = { 15f, 30f, 45f, 60f, 90f, 120f, 180f, 240f, 270f, 360f };
+        // Vertical look on the stick while seated with two controllers (read by the survivor).
+        bool VerticalLook => PlayerPrefs.GetInt("SurvivorVR.SeatedDualPitch", 0) != 0;
+        void SetTabletVerticalLook(bool enabled)
+        {
+            PlayerPrefs.SetInt("SurvivorVR.SeatedDualPitch", enabled ? 1 : 0);
+            PlayerPrefs.Save();
+            tabletRefreshAt = 0;
+        }
+
+        // VR climb & vault: AR Climb (grip walls, default) or Simple Jump (hold Jump to climb, jump to vault).
+        // The survivor owns the rule; the menu only passes on the choice.
+        bool ArClimb => PlayerPrefs.GetInt("SurvivorVR.Climb.UseArClimb", 1) != 0;
+        void SetTabletArClimb(bool arClimb)
+        {
+            if (session.Player != null)
+                session.Player.gameObject.SendMessage("SetUseArClimb", arClimb, SendMessageOptions.DontRequireReceiver);
+            else
+            {
+                PlayerPrefs.SetInt("SurvivorVR.Climb.UseArClimb", arClimb ? 1 : 0);
+                PlayerPrefs.Save();
+            }
+            tabletRefreshAt = 0;
+        }
+
+        static readonly float[] SmoothTurnPresets ={ 15f, 30f, 45f, 60f, 90f, 120f, 180f, 240f, 270f, 360f };
         static readonly float[] SnapAnglePresets = { 15f, 30f, 45f, 60f, 90f };
 
         void StepTurnPreset(bool increment)
@@ -476,31 +500,42 @@ namespace DeadlyJenga.CastlePrototype
             MovementToggle("Vignette", 6, 84, () => VignetteEnabled, SetTabletVignette);
             MovementToggle("Haptics", 7, 16, () => HapticsEnabled, SetTabletHaptics);
             MovementToggle("Head bob", 8, -52, () => HeadBobEnabled, SetTabletHeadBob);
+            MovementToggle("Vertical look", 5, -122, () => VerticalLook, SetTabletVerticalLook);
 
-            // Bottom Row (y = -215):
+            // Row 5: Climb & Vault mode (VR): Simple Jump or AR Climb
+            const float climbRowY = -192;
+            TabletRule(comfortMainGroup, new Vector2(0, climbRowY), new Vector2(990, 60), new Color(.27f, .10f, .30f), true);
+            MovementIcon(3, new Vector2(-453, climbRowY), 68);
+            TabletText(comfortMainGroup, "Climb & Vault", new Vector2(-326, climbRowY), new Vector2(180, 50), 21, TextAnchor.MiddleLeft);
+            TabletControl(tabletActions, comfortMainGroup, () => "Simple Jump", new Vector2(-128, climbRowY), new Vector2(190, 48),
+                () => SetTabletArClimb(false), () => !ArClimb, () => true, TabletCoral, font: 22).Button.name = "Climb & Vault Simple Jump";
+            TabletControl(tabletActions, comfortMainGroup, () => "AR Climb", new Vector2(72, climbRowY), new Vector2(190, 48),
+                () => SetTabletArClimb(true), () => ArClimb, () => true, TabletCoral, font: 22).Button.name = "Climb & Vault AR Climb";
+
+            // Bottom Row (y = -277):
             // Left: Speed / Snap Angle Traversal with stacked ▲ / ▼ buttons to the right
             TabletControl(tabletActions, comfortMainGroup, () => Settings?.TurnLabel == "Snap"
                 ? $"Snap angle  {Settings.SnapAngle:0}°" : Settings?.TurnLabel == "PhysicalOnly"
                 ? "Physical turning" : $"Turn speed  {Settings?.SmoothTurnSpeed:0}°/s",
-                new Vector2(-310, -215), new Vector2(300, 64),
+                new Vector2(-310, -277), new Vector2(300, 64),
                 () => OpenComfortSlider(),
                 allowed: () => Settings != null && Settings.TurnLabel != "PhysicalOnly",
                 accent: TabletCoral, font: 22);
 
             // Stacked directly to the right: ▲ (up) directly above ▼ (down)
-            TabletControl(tabletActions, comfortMainGroup, () => "▲", new Vector2(-125, -199), new Vector2(50, 30),
+            TabletControl(tabletActions, comfortMainGroup, () => "▲", new Vector2(-125, -261), new Vector2(50, 30),
                 () => StepTurnPreset(true), allowed: () => Settings != null && Settings.TurnLabel != "PhysicalOnly",
                 accent: TabletCoral, font: 18);
 
-            TabletControl(tabletActions, comfortMainGroup, () => "▼", new Vector2(-125, -231), new Vector2(50, 30),
+            TabletControl(tabletActions, comfortMainGroup, () => "▼", new Vector2(-125, -293), new Vector2(50, 30),
                 () => StepTurnPreset(false), allowed: () => Settings != null && Settings.TurnLabel != "PhysicalOnly",
                 accent: TabletCoral, font: 18);
 
             // Right: Recenter height & Reset to default (blue)
-            TabletControl(tabletActions, comfortMainGroup, () => "Recenter height", new Vector2(105, -215), new Vector2(230, 64),
+            TabletControl(tabletActions, comfortMainGroup, () => "Recenter height", new Vector2(105, -277), new Vector2(230, 64),
                 () => Settings?.RecalibrateSeatedHeight(), allowed: () => Settings != null, accent: TabletCoral, font: 22);
 
-            TabletControl(tabletActions, comfortMainGroup, () => "Reset default", new Vector2(360, -215), new Vector2(210, 64),
+            TabletControl(tabletActions, comfortMainGroup, () => "Reset default", new Vector2(360, -277), new Vector2(210, 64),
                 () => ResetSeatedHeightDefault(), allowed: () => Settings != null, accent: new Color(.18f, .55f, .95f), font: 22);
 
             BuildComfortSliderOverlay(page);
@@ -678,10 +713,10 @@ namespace DeadlyJenga.CastlePrototype
             TabletRule(page,new(245,-35),new(466,330),TabletPanel,true);
             leftInputTitle=TabletText(page,"LEFT HAND",new(-245,89),new(420,38),27);
             rightInputTitle=TabletText(page,"RIGHT HAND",new(245,89),new(420,38),27);
-            leftController=TabletPicture(page,CandyHudVisuals.ControllerDiagram(0,true),new(-245,-10),new(125,126));
-            rightController=TabletPicture(page,CandyHudVisuals.ControllerDiagram(0,false),new(245,-10),new(125,126));
-            leftControllerHelp=TabletText(page,"",new(-245,-125),new(426,106),24);
-            rightControllerHelp=TabletText(page,"",new(245,-125),new(426,106),24);
+            leftController=TabletPicture(page,CandyHudVisuals.ControllerDiagram(0,true),new(-245,-4),new(176,178));
+            rightController=TabletPicture(page,CandyHudVisuals.ControllerDiagram(0,false),new(245,-4),new(176,178));
+            leftControllerHelp=TabletText(page,"",new(-245,-147),new(440,104),23);
+            rightControllerHelp=TabletText(page,"",new(245,-147),new(440,104),23);
             keyboardArt = Resources.Load<Texture2D>("MarinaControlArt/Keyboard");
             mouseArt = Resources.Load<Texture2D>("MarinaControlArt/Mouse");
             leftTouchArt = Resources.Load<Texture2D>("MarinaControlArt/Quest-left");
@@ -691,14 +726,19 @@ namespace DeadlyJenga.CastlePrototype
                 string[] names = { "Jump", "Vault", "Climb" };
                 for (int i = 0; i < names.Length; i++)
                 {
-                    float x = (i - 1) * 235;
+                    float x = -390 + i * 150;
                     var picture = TabletPicture(page, Resources.Load<Texture2D>("MarinaControlArt/" + names[i]),
-                        new(x, -251), new(108, 108));
+                        new(x, -255), new(104, 104));
                     picture.name = "Tutorial " + names[i];
                     lobbyMoves[i] = picture;
-                    TabletText(page, names[i], new(x, -315), new(180, 32), 23);
+                    TabletText(page, names[i], new(x, -317), new(150, 32), 23);
                 }
                 AnimateLobbyMoves();
+                // Quest playtest Q12: the movement tutorial can be replayed from the lobby.
+                TabletControl(tabletActions,page,()=>"Replay movement tutorial",new(245,-268),new(430,58),()=>{
+                    MovementTutorial.Replay();
+                    session.SetMenu(false);
+                },accent:TabletCream,font:26);
             }
             else
                 TabletControl(tabletActions,page,()=>"Replay quick tutorial",new(0,-251),new(480,58),()=>{
@@ -1329,8 +1369,8 @@ namespace DeadlyJenga.CastlePrototype
                 leftController.enabled=rightController.enabled=true;
                 leftController.texture=keyboardArt;
                 rightController.texture=mouseArt;
-                leftControllerHelp.text="WASD  ·  Move\nShift  ·  Sprint\nSpace  ·  Jump / hold to climb";
-                rightControllerHelp.text="Mouse  ·  Look\nLeft click  ·  Use weapon\nEsc  ·  Open menu";
+                leftControllerHelp.text=ColorActions("WASD  ·  Move\nShift  ·  Sprint\nSpace  ·  Jump / hold to climb");
+                rightControllerHelp.text=ColorActions("Mouse  ·  Look\nLeft click  ·  Use weapon\nEsc  ·  Open menu");
                 return;
             }
             bool left=ControllerPose(camera,true,out _,out _),right=ControllerPose(camera,false,out _,out _);
@@ -1346,8 +1386,30 @@ namespace DeadlyJenga.CastlePrototype
             if(reference)tabletInputLayout.text="Controller reference · waiting for tracking";
             leftController.texture=leftTouchArt;
             rightController.texture=rightTouchArt;
-            leftControllerHelp.text=TabletControllerHelp(true,left||reference,right||reference,tracked);
-            rightControllerHelp.text=TabletControllerHelp(false,right||reference,left||reference,tracked);
+            leftControllerHelp.text=ColorActions(TabletControllerHelp(true,left||reference,right||reference,tracked));
+            rightControllerHelp.text=ColorActions(TabletControllerHelp(false,right||reference,left||reference,tracked));
+        }
+
+        // Quest playtest Q12: each control is tinted by what it does, the same colour on both hands.
+        static string ColorActions(string help)
+        {
+            string Tint(string part)
+            {
+                int dot=part.IndexOf('·');
+                if(dot<0)return part;
+                string action=part.Substring(dot+1).Trim();
+                string color=action.StartsWith("Move")?"7CF5C8":action.StartsWith("Look")?"7CC4FF":action.StartsWith("Jump")?"FFE066":
+                    action.StartsWith("Sprint")?"FF8A80":action.Contains("menu")||action.StartsWith("Menu")?"C9A7FF":action.Contains("weapon")?"FF9AD5":null;
+                return color==null?part:"<color=#"+color+"><b>"+part.Substring(0,dot).TrimEnd()+"</b></color>  ·  "+action;
+            }
+            var lines=help.Split('\n');
+            for(int i=0;i<lines.Length;i++)
+            {
+                var parts=lines[i].Split(new[]{"  /  "},StringSplitOptions.None);
+                for(int j=0;j<parts.Length;j++)parts[j]=Tint(parts[j]);
+                lines[i]=string.Join("  /  ",parts);
+            }
+            return string.Join("\n",lines);
         }
 
         string TabletControllerHelp(bool left,bool present,bool other,bool tracked)

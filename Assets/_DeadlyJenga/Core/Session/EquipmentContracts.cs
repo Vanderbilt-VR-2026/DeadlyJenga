@@ -98,6 +98,11 @@ namespace DeadlyJenga.Core
     {
         bool RequestDropEquipment();
     }
+    // Asks to reload the held weapon before its magazine is empty. The host decides if it is allowed.
+    public interface IReloadEquipmentRuntime
+    {
+        bool RequestEquipmentReload();
+    }
     public interface IHeldEquipmentRuntime
     {
         bool RequestEquipmentTrigger(bool held,Pose muzzle);

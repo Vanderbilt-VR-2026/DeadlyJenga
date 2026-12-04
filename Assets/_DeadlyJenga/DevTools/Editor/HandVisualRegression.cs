@@ -20,7 +20,7 @@ namespace DeadlyJenga.DevTools.Editor
             assertions++;
             File.AppendAllText(Report, "PASS " + label + "\n");
         }
-        static bool InsideTorso(Vector3 point)
+        internal static bool InsideTorso(Vector3 point)
         {
             if (point.y <= TorsoHeights[0] || point.y >= TorsoHeights[TorsoHeights.Length - 1]) return false;
             int i = 0;
@@ -44,19 +44,25 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void ApplyPreviewPose(CandyPlayerRig rig, Vector3 leftWrist, float scale, bool seated, float curl, Quaternion? wristRotation = null)
         {
-            Vector3 origin = rig.transform.position;
             var rotation = wristRotation ?? Quaternion.identity;
-            var rightWrist = new Vector3(-leftWrist.x, leftWrist.y, leftWrist.z);
+            ApplyPreviewPose(rig, leftWrist, new Vector3(-leftWrist.x, leftWrist.y, leftWrist.z), scale, seated, curl, rotation, rotation);
+        }
+
+        // Both wrists given separately (rig space at scale 1: x right, y up, z forward; feet at the origin).
+        public static void ApplyPreviewPose(CandyPlayerRig rig, Vector3 leftWrist, Vector3 rightWrist, float scale, bool seated, float curl,
+            Quaternion leftRotation, Quaternion rightRotation)
+        {
+            Vector3 origin = rig.transform.position;
             rig.SeatedVisual = seated;
             var frame = new CandyAvatarFrame
             {
                 feet = origin, head = origin + Vector3.up * 1.6f * scale,
                 headRotation = Quaternion.identity, scale = scale, seated = seated,
                 left = new CandyHandPose { tracked = true, skeletonTracked = true,
-                    position = origin + leftWrist * scale, rotation = rotation,
+                    position = origin + leftWrist * scale, rotation = leftRotation,
                     skeleton = CandyHandSkeleton.Rest(true, curl) },
                 right = new CandyHandPose { tracked = true, skeletonTracked = true,
-                    position = origin + rightWrist * scale, rotation = rotation,
+                    position = origin + rightWrist * scale, rotation = rightRotation,
                     skeleton = CandyHandSkeleton.Rest(false, curl) }
             };
             rig.ApplyFrame(frame, true, 0);
@@ -88,24 +94,21 @@ namespace DeadlyJenga.DevTools.Editor
             var flyer = HandTopologyRebake.LastFlyingPreview;
             Check(HandTopologyRebake.FlyingDistalCrossDigitTriangles(flyer.sharedMesh, flyer.sharedMesh.bindposes[0]) == 0,
                 "Native regenerated 16-bone flying hand has no distal cross-digit triangles");
-            var poses = new[]
-            {
-                new Vector3(-.30f, .75f, .09f), new Vector3(-.05f, 1.1f, .45f),
-                new Vector3(0, 1.32f, -.07f), new Vector3(.28f, 1.0f, .30f),
-                new Vector3(.2f, 1.15f, .23f), new Vector3(-.25f, 1.8f, .4f)
-            };
+            var poses = ArmPoses.All;
             var baked = new Mesh { name = "Temporary native hand skin check" };
             try
             {
+                // Every pose is physically possible: no wrist starts inside the torso.
+                foreach (var pose in poses)
+                    Check(!InsideTorso(pose.left) && !InsideTorso(pose.right), "Pose " + pose.name + " keeps both wrists outside the torso");
+                int failures = 0;
                 foreach (var fit in new[] { null, CandyAvatarCalibration.Current })
                 foreach (float scale in new[] { .5f, 1f })
                     foreach (bool seated in new[] { false, true })
-                        foreach (var wrist in poses)
+                        foreach (var pose in poses)
                         {
-                            // Production local VR uses Current fit with the seated visual posture.
-                            if (fit != null && !seated && wrist != poses[poses.Length - 1]) continue;
                             rig.calibration = fit;
-                            ApplyPreviewPose(rig, wrist, scale, seated, .1f);
+                            ApplyPreviewPose(rig, pose.left, pose.right, scale, seated, .1f, pose.leftRotation, pose.rightRotation);
                             int crossings = 0;
                             foreach (int upper in new[] { 2, 5 })
                             {
@@ -114,15 +117,19 @@ namespace DeadlyJenga.DevTools.Editor
                                 var hand = rig.AppearanceBone(upper + 2).position;
                                 crossings += TorsoCrossings(rig, shoulder, elbow) + TorsoCrossings(rig, elbow, hand);
                             }
-                            Check(crossings == 0, "Native arm centerlines avoid torso for wrist=" + wrist.ToString("F3") +
-                                " scale=" + scale + " seated=" + seated);
+                            string label = "Native arm centerlines avoid torso for " + pose.name + " fit=" + (fit != null) +
+                                " scale=" + scale + " seated=" + seated;
+                            // Report every failing pose before stopping, so one run shows them all.
+                            if (crossings == 0) Check(true, label);
+                            else { failures++; File.AppendAllText(Report, "FAIL " + label + " (" + crossings + " samples inside)\n"); }
                         }
+                if (failures > 0) throw new InvalidOperationException(failures + " arm poses cross the torso (see " + Report + ")");
                 rig.calibration = CandyAvatarCalibration.Current;
-                ApplyPreviewPose(rig, poses[0], .5f, true, .2f, Quaternion.Euler(12, 23, 34));
+                ApplyPreviewPose(rig, poses[0].left, .5f, true, .2f, Quaternion.Euler(12, 23, 34));
                 rig.calibration = null;
                 foreach (float curl in new[] { 0f, .5f, 1f })
                 {
-                    ApplyPreviewPose(rig, poses[0], 1, false, curl);
+                    ApplyPreviewPose(rig, poses[0].left, 1, false, curl);
                     rig.bodyRenderer.BakeMesh(baked);
                     Check(baked.vertexCount == rig.bodyRenderer.sharedMesh.vertexCount, "Native BakeMesh preserves count at curl=" + curl);
                     foreach (var point in baked.vertices)
@@ -130,8 +137,8 @@ namespace DeadlyJenga.DevTools.Editor
                             throw new InvalidOperationException("Native hand deformation has a non-finite vertex");
                     Check(true, "Native body hand deformation is finite at curl=" + curl);
                 }
-                ApplyPreviewPose(before, poses[0], 1, false, 0);
-                ApplyPreviewPose(rig, poses[0], 1, false, 0);
+                ApplyPreviewPose(before, poses[0].left, 1, false, 0);
+                ApplyPreviewPose(rig, poses[0].left, 1, false, 0);
                 File.AppendAllText(Report, "COMPLETE assertions=" + assertions +
                     ". Scratch scene remains for inspection; source assets unchanged. Centerline checks exclude skin thickness and do not establish HMD comfort or actual controller input. KEEP/captures and separate asset application remain pending.\n");
             }

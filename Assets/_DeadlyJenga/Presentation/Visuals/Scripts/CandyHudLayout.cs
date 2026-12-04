@@ -18,8 +18,10 @@ namespace DeadlyJenga.Presentation
             {
                 root.SetParent(view.transform,false);canvas.renderMode=RenderMode.WorldSpace;canvas.worldCamera=view;
                 root.sizeDelta=ReferenceSize;root.localPosition=new Vector3(0,0,1.1f);root.localRotation=Quaternion.identity;root.localScale=Vector3.one*.0007f;
+                var filter=root.GetComponent<CandyHudShakeFilter>();if(!filter)filter=root.gameObject.AddComponent<CandyHudShakeFilter>();
+                filter.Bind(view.transform,root.localPosition);
             }
-            else{root.SetParent(owner,false);canvas.renderMode=RenderMode.ScreenSpaceOverlay;root.localScale=Vector3.one;}
+            else{root.SetParent(owner,false);canvas.renderMode=RenderMode.ScreenSpaceOverlay;root.localScale=Vector3.one;var filter=root.GetComponent<CandyHudShakeFilter>();if(filter)filter.Unbind();}
         }
         public static string PlayerName(MatchPlayerFrame player)
             =>"<color=#"+ColorUtility.ToHtmlStringRGB(player.color)+">"+(player.name??"").Replace("<","‹").Replace(">","›")+"</color>";

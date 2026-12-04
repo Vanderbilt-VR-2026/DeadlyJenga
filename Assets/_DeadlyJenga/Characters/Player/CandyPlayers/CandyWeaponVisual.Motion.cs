@@ -677,7 +677,7 @@ namespace DeadlyJenga.CandyPlayers
         const float RocketStickLength = 1.40f;
         const float RocketStickFront = .046f;
         const float RocketCandySeat = .027f;
-        const float RocketCandyDiameter = .65f;
+        const float RocketCandyDiameter = .475f;
         const float RocketFeedStart = 14f / 90;
         const float RocketStrokeStart = 20f / 90;
         const float RocketStrokeEnd = 68f / 90;
@@ -703,7 +703,7 @@ namespace DeadlyJenga.CandyPlayers
                 float center = RocketCandySeat + RocketCandyDiameter * .5f;
                 rocketCandyHead=MakeCandyPart(rocketCandy,"Round lollipop",head,rocketSugarMaterial,center,Vector3.one*RocketCandyDiameter);
                 var cylinder=Resources.GetBuiltinResource<Mesh>("Cylinder.fbx");
-                rocketCandySeam=MakeCandyPart(rocketCandy,"Molded candy seam",cylinder,rocketSugarMaterial,center,new Vector3(.677f,.038f,.677f));
+                rocketCandySeam=MakeCandyPart(rocketCandy,"Molded candy seam",cylinder,rocketSugarMaterial,center,new Vector3(.495f,.038f,.495f));
                 rocketCandySeam.transform.localRotation=Quaternion.Euler(90,0,0);
                 var stick=MakeCandyPart(rocketCandy,"White bore-fit stick",cylinder,rocketStickMaterial,
                     RocketStickFront - RocketStickLength * .5f, new Vector3(.045f, RocketStickLength * .5f, .045f));
