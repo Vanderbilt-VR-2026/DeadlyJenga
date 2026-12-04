@@ -198,7 +198,8 @@ namespace DeadlyJenga.DevTools.Editor
                 if (endedAt < 0) endedAt = Time.realtimeSinceStartup;
                 while (Time.realtimeSinceStartup - endedAt < 1.6f)
                 {
-                    yield return new WaitForEndOfFrame();
+                    // Batch editors never reach end-of-frame, so sample once per frame.
+                    yield return null;
                     float age = Time.realtimeSinceStartup - endedAt;
                     float level = ScreenOverlay(player, out string source);
                     if (level > worstOverlay) { worstOverlay = level; worstSource = source + $" at {age:F2}s"; }
@@ -296,22 +297,30 @@ namespace DeadlyJenga.DevTools.Editor
             Texture2D pixels = null;
             try
             {
-                if (vr)
+                // World-space HUD renders with the camera (VR: one eye). For desktop, overlay canvases are
+                // routed through the camera for this one render, then restored.
+                var camera = session.ActiveCamera;
+                var target = RenderTexture.GetTemporary(vr ? 1280 : 1600, vr ? 1280 : 900, 24, RenderTextureFormat.ARGB32);
+                var oldTarget = camera.targetTexture; var oldActive = RenderTexture.active;
+                var overlays = vr ? new Canvas[0] : Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None)
+                    .Where(c => c.isActiveAndEnabled && c.isRootCanvas && c.renderMode == RenderMode.ScreenSpaceOverlay).ToArray();
+                try
                 {
-                    // World-space HUD renders with the camera, so the camera image is the headset view (one eye).
-                    var camera = session.ActiveCamera;
-                    var target = RenderTexture.GetTemporary(1280, 1280, 24, RenderTextureFormat.ARGB32);
-                    var oldTarget = camera.targetTexture; var oldActive = RenderTexture.active;
-                    try
+                    foreach (var canvas in overlays)
                     {
-                        camera.targetTexture = target; camera.Render();
-                        RenderTexture.active = target;
-                        pixels = new Texture2D(target.width, target.height, TextureFormat.RGB24, false);
-                        pixels.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0); pixels.Apply();
+                        canvas.renderMode = RenderMode.ScreenSpaceCamera; canvas.worldCamera = camera;
+                        canvas.planeDistance = camera.nearClipPlane + .05f;
                     }
-                    finally { camera.targetTexture = oldTarget; RenderTexture.active = oldActive; RenderTexture.ReleaseTemporary(target); }
+                    camera.targetTexture = target; camera.Render();
+                    RenderTexture.active = target;
+                    pixels = new Texture2D(target.width, target.height, TextureFormat.RGB24, false);
+                    pixels.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0); pixels.Apply();
                 }
-                else pixels = ScreenCapture.CaptureScreenshotAsTexture();
+                finally
+                {
+                    camera.targetTexture = oldTarget; RenderTexture.active = oldActive; RenderTexture.ReleaseTemporary(target);
+                    foreach (var canvas in overlays) if (canvas) { canvas.renderMode = RenderMode.ScreenSpaceOverlay; canvas.worldCamera = null; }
+                }
                 if (!pixels || pixels.width < 8) { Log("NOTE still not captured for " + file); return; }
                 File.WriteAllBytes(path, pixels.EncodeToPNG());
                 Log("CAPTURE FILE " + path);
