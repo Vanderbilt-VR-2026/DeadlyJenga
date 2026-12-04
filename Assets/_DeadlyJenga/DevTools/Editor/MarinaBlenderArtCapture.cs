@@ -43,12 +43,13 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunPaintedIslands() => StartCapture(false,paintedIslands:true);
         public static void RunShore() => StartCapture(false,shore:true);
 
-        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false,bool exhibit=false,bool beachLife=false,bool residents=false,bool performers=false,bool exportPhysical=false,bool resort=false,bool xrTour=false,bool paintedIslands=false,bool physicalReview=false,bool practice=false,bool lessonReview=false)
+        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false,bool exhibit=false,bool beachLife=false,bool residents=false,bool performers=false,bool exportPhysical=false,bool resort=false,bool xrTour=false,bool paintedIslands=false,bool physicalReview=false,bool practice=false,bool lessonReview=false,bool xrVaultClimb=false)
         {
             SessionState.SetBool(Key+"LessonReview",lessonReview);
             SessionState.SetBool(Key+"Practice",practice);
             SessionState.SetBool(Key+"PhysicalReview",physicalReview);
             SessionState.SetBool(Key+"Islands",paintedIslands);
+            SessionState.SetBool(Key+"XrVaultClimb",xrVaultClimb);
             SessionState.SetBool(Key+"XrTour",xrTour); if(xrTour) TourPreferences(true);
             SessionState.SetBool(Key+"Resort",resort);
             SessionState.SetBool(Key+"ExportPhysical",exportPhysical);
@@ -100,9 +101,11 @@ namespace DeadlyJenga.DevTools.Editor
                 if(SessionState.GetBool(Key+"PhysicalReview",false)) expected=14;
                 if(SessionState.GetBool(Key+"XrTour",false))
                 {
-                    var stages=new[]{"00-invitation","01-waypoint","01b-edge-arrow","02-Jump","03-Vault","04-Climb","05-burnout","05-finished"};
-                    var names=stages.SelectMany(stage=>new[]{"xr-tour-"+stage+".png","xr-detail-"+stage+".png"})
-                        .Prepend("xr-tour-00-arrival.png").ToArray();
+                    bool focused=SessionState.GetBool(Key+"XrVaultClimb",false);
+                    var stages=focused ? new[]{"03-Vault","04-Climb"} :
+                        new[]{"00-invitation","01-waypoint","01b-edge-arrow","02-Jump","03-Vault","04-Climb","05-burnout","05-finished"};
+                    var manifest=stages.SelectMany(stage=>new[]{"xr-tour-"+stage+".png","xr-detail-"+stage+".png"});
+                    var names=(focused ? manifest : manifest.Prepend("xr-tour-00-arrival.png")).ToArray();
                     expected=names.Length;
                     var captured=File.ReadLines(Path.Combine(Output,"report.txt")).Where(line=>line.StartsWith("CAPTURE "))
                         .Select(line=>line.Substring(8).Split(';')[0]).ToArray();
