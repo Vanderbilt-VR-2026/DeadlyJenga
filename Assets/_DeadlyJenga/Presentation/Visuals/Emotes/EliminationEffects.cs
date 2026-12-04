@@ -215,6 +215,9 @@ namespace DeadlyJenga.CastlePrototype
                 group.alpha = Mathf.Clamp01((1 - k) / .25f);
             });
             fx.a = at;
+            // Q07: a canvas is 600 units wide at scale 1. Start invisible so a death raised after this
+            // frame's Update never shows a map-sized label before the first tick shrinks it.
+            go.transform.localScale = Vector3.zero;
         }
 
         void Banner()
@@ -237,6 +240,7 @@ namespace DeadlyJenga.CastlePrototype
                 f.go.transform.localScale = Vector3.one * .0011f * pop;
                 group.alpha = Mathf.Clamp01((1 - k) / .2f);
             });
+            go.transform.localScale = Vector3.zero; // Q07: same as Label; stays hidden if there is no camera.
         }
 
         static Text Text(Transform parent, string value, int size, Color color)

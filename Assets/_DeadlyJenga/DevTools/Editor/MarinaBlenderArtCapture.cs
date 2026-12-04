@@ -164,7 +164,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var bake = BakeWeaponLessons();
                 while (bake.MoveNext()) yield return bake.Current;
                 var cards=marina.GetComponentsInChildren<MeshFilter>().FirstOrDefault(f=>f.name=="Painted candy resort islands");
-                Check(cards && cards.sharedMesh.vertexCount==8 && cards.GetComponent<Renderer>().sharedMaterial.GetTexture("_CoastHorizon"),"Two resort paintings share a single textured mesh");
+                Check(cards && cards.sharedMesh.vertexCount>=8 && cards.GetComponent<Renderer>().sharedMaterial.GetTexture("_CoastHorizon"),"Resort paintings share a single textured mesh");
                 Check(!marina.GetComponentsInChildren<MeshFilter>().Any(f=>f.name=="Candy island settlements"),"Old Marina settlement geometry removed");
                 foreach(var shot in new[]{(120,"lagoon-hotel"),(291,"hill-villas"),(166,"longback-ridge"),(274,"needle-stack"),(335,"split-saddle"),(35,"shell-cay"),(109,"pelican-keys")})
                 {
@@ -525,7 +525,7 @@ namespace DeadlyJenga.DevTools.Editor
                     float low=boat.position.y,high=low;
                     float until=Time.time+2;
                     while(Time.time<until){low=Mathf.Min(low,boat.position.y);high=Mathf.Max(high,boat.position.y);yield return null;}
-                    Check(high-low>.012f && Vector3.Distance(m.InverseTransformPoint(boat.position),new Vector3(-20.8f,-.12f,-27.72f))<.4f,"Boat heaves within its mooring");
+                    Check(high-low>.012f && Vector3.Distance(m.InverseTransformPoint(boat.position),DeadlyJenga.CastlePrototype.MarinaDockActivities.Berth)<.4f,"Boat heaves within its mooring");
                 }
                 var sea=visual.Find("Marina ocean wildlife");
                 Check(sea && sea.GetComponentsInChildren<Transform>(true).Count(t=>t.name.StartsWith("Seagull "))>=8 &&

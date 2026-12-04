@@ -50,15 +50,17 @@ namespace DeadlyJenga.CandyArt.Marina
         static readonly int[] hatColors = { 4, 1, 6, 0, 3, 5 };
 
         // The skins standing in the hero suit vault, in pod order (one pod each).
+        // Q14: only skins with an approved model. CyberSamurai, SpacePirate and CandyKnight fall back
+        // to the procedural armor and read as the Iron Suit, so Elf, RobinHood and Gingerbread stand in.
         static readonly AvatarAppearance[] suitLooks =
         {
-            new AvatarAppearance { skin = AvatarSkin.CyberSamurai },
+            new AvatarAppearance { skin = AvatarSkin.Elf },
             new AvatarAppearance { skin = AvatarSkin.NeonRobot },
             new AvatarAppearance { skin = AvatarSkin.CrystalKnight },
             new AvatarAppearance { skin = AvatarSkin.StormWizard },
             new AvatarAppearance { skin = AvatarSkin.Astronaut },
-            new AvatarAppearance { skin = AvatarSkin.SpacePirate },
-            new AvatarAppearance { skin = AvatarSkin.CandyKnight },
+            new AvatarAppearance { skin = AvatarSkin.RobinHood },
+            new AvatarAppearance { skin = AvatarSkin.Gingerbread },
             new AvatarAppearance { skin = AvatarSkin.DeepSeaDiver },
             new AvatarAppearance { skin = AvatarSkin.DiscoAlien },
             new AvatarAppearance { skin = AvatarSkin.MushroomSprite },
@@ -250,11 +252,10 @@ namespace DeadlyJenga.CandyArt.Marina
             Ball(0, 8.35f, 0, new Vector3(.42f, .15f, .05f), F.Brass);
             B(.52f, 8.35f, 0, new Vector3(.22f, .24f, .04f), F.Brass, .01f);
 
-            // Porch: lamps, planters, two benches.
+            // Porch: lamps and two benches (no planters, Q47).
             foreach (float s in new[] { -1f, 1f })
             {
                 DeckLight(P(s * 2.0f, .03f, -hd - ShopPorch + .35f));
-                Pot(P(s * (hw - .7f), .03f, -hd - .55f), .38f, .65f, s > 0 ? 31 : 32);
                 float benchX = s * 3.3f, benchZ = -hd - .4f;
                 B(benchX, .42f, benchZ, new Vector3(1.6f, .07f, .45f), F.Wood, .02f, true);
                 B(benchX, .75f, benchZ + .2f, new Vector3(1.6f, .4f, .06f), F.Wood, .02f);
@@ -528,8 +529,9 @@ namespace DeadlyJenga.CandyArt.Marina
                 }
                 Sign("HERO SUITS", P(-hw + .3f, (VaultTop + H) * .5f, vz), .03f, cream, new Vector3(0, yaw - 90, 0));
             }
-            Accent("Hero suit vault", P(-hw + 1.6f, 2.7f, vz), new Color(.75f, .85f, 1f), 1.8f, 5f);
-            Accent("Hero suit housing", P(vx - 1.2f, 2.3f, vz), new Color(.6f, .8f, 1f), 1.2f, 4.5f);
+            // Q14: warm key light so the skins read rich and glossy instead of cold and washed out.
+            Accent("Hero suit vault", P(-hw + 1.6f, 2.7f, vz), new Color(1f, .9f, .78f), 1.6f, 5f);
+            Accent("Hero suit housing", P(vx - 1.2f, 2.3f, vz), new Color(1f, .86f, .74f), 1.0f, 4.5f);
 
             // The moving pods. Each pod is its own object; MarinaPodTrack slides them around the loop.
             var loop = new GameObject("Hero suit vault loop").transform;
@@ -546,14 +548,14 @@ namespace DeadlyJenga.CandyArt.Marina
                 podMesh.Disk(Vector3.up * .0f, podRadius + .04f, .08f, F.Ivory, false, 28);
                 podMesh.ArcSlab(Vector3.up * .08f, Vector2.one * podRadius, Vector2.one * (podRadius + .03f), .015f, 0, 360, F.Glow, false, 28);
                 podMesh.Box(new Vector3(0, 1.05f, -(podRadius - .02f)), new Vector3(.62f, 1.95f, .04f), i % 2 == 0 ? F.Teal : F.CandyGrape, .02f);
-                podMesh.Tube(new[] { Vector3.up * .08f, Vector3.up * podHeight }, podRadius + .02f, F.Glass, 24);
+                // Q14: no glass tube around the figure; it hazed the skins.
                 podMesh.ArcSlab(Vector3.up * (podHeight - .04f), Vector2.one * (podRadius - .05f), Vector2.one * (podRadius + .05f), .05f, 0, 360, F.Brass, false, 28);
                 podMesh.Disk(Vector3.up * (podHeight - .05f), podRadius - .05f, .02f, F.Glow, false, 24);
                 podMesh.Flush(pod, 0);
                 track.Add(pod, podMesh);
             }
             track.Place(0);
-            FogMachine(P(-hw + .55f, .12f, vz), q, new Vector3(1.2f, .02f, VaultOpening * 1.7f));
+            // Q14: no fog mist in front of the vault; it made the skins look foggy.
             foreach (Transform pod in loop)
             {
                 int i = pod.GetSiblingIndex();

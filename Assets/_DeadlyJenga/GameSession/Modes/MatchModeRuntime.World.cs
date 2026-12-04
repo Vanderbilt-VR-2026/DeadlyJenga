@@ -181,10 +181,10 @@ namespace DeadlyJenga.Modes
             recentSpawns.RemoveAll(s=>Time.time-s.time>6);
             recentSpawns.Add((point,Time.time));
         }
-        bool NearRecentSpawn(Vector3 point)
+        bool NearRecentSpawn(Vector3 point,float radius=6)
         {
             foreach(var s in recentSpawns)
-                if(Time.time-s.time<=6&&new Vector2(point.x-s.point.x,point.z-s.point.z).sqrMagnitude<6*6)return true;
+                if(Time.time-s.time<=6&&new Vector2(point.x-s.point.x,point.z-s.point.z).sqrMagnitude<radius*radius)return true;
             return false;
         }
         bool OnBlock(Vector3 feet)=>Physics.Raycast(feet+Vector3.up*.25f,Vector3.down,.8f,1<<Layers.Block,QueryTriggerInteraction.Ignore);

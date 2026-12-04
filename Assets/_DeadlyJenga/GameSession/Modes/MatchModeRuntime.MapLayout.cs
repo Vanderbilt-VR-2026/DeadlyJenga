@@ -23,6 +23,7 @@ namespace DeadlyJenga.Modes
                 simulation.Phase!=RoundPhase.Countdown||Rules.mode is not (GameModeKind.Survival or GameModeKind.TeamTickets)))return null;
             return authoredLayout;
         }
+        const float LayoutTopSpacing=7.5f;
         Vector3 LayoutPosition(Vector3 local)=>((ISyncedWorld)Services.World).Root.TransformPoint(local);
         bool TryLayoutSpawn(int team,int ordinal,string role,string actorId,out Vector3 point)
         {
@@ -36,10 +37,13 @@ namespace DeadlyJenga.Modes
                 spawns=layout.teams[group].spawns;
             }
             if(spawns==null||spawns.Length==0)return false;
+            // Starts lifted onto block tops can land close together; first keep them well apart.
+            for(int pass=layout.topSpawns?0:1;pass<2;pass++)
             for(int attempt=0;attempt<spawns.Length;attempt++)
             {
                 int index=(Mathf.Max(0,ordinal)+attempt)%spawns.Length;
                 if(!layout.TrySpawnPosition(Services.World,spawns[index],out var candidate))continue;
+                if(pass==0&&NearRecentSpawn(candidate,LayoutTopSpacing))continue;
                 if(layout.playOpeningOnly&&candidate.y<=Services.World.WaterHeight(candidate)+.02f)continue;
                 if(!Physics.Raycast(candidate+Vector3.up*.25f,Vector3.down,.5f,SpawnSupportMask,QueryTriggerInteraction.Ignore)||
                     !SpawnClear(candidate,actorId))continue;

@@ -32,6 +32,7 @@ namespace DeadlyJenga.CandyArt
             {
                 var display = whiteMesh && redMesh ? BuildBenchy("Harbor launch",4.8f) : Build("Harbor launch",1.65f);
                 display.SetParent(root.transform,false);
+                CandyAudio.CandyBoatAudio.Attach(display, CandyAudio.CandyBoatAudio.Kind.Moored);
                 return;
             }
             // Far rings only, so boats never come near the island or its reefs.
@@ -44,6 +45,7 @@ namespace DeadlyJenga.CandyArt
             {
                 var boat = whiteMesh && redMesh ? BuildBenchy("Toy boat " + (++i), f.scale * 2.8f) : Build("Toy boat " + (++i), f.scale);
                 boat.SetParent(root.transform, false);
+                CandyAudio.CandyBoatAudio.Attach(boat, CandyAudio.CandyBoatAudio.Kind.Boat);
                 boats.Add(new Boat { root = boat, radius = f.radius, angle = f.start * Mathf.Deg2Rad, speed = f.speed, bob = i * 1.7f, clockwise = f.clockwise });
             }
         }

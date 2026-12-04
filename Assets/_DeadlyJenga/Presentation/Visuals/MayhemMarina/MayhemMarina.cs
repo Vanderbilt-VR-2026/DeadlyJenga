@@ -9,7 +9,7 @@ namespace DeadlyJenga.CandyArt.Marina
 {
     public sealed partial class MayhemMarina : MonoBehaviour
     {
-        public static readonly Vector3 Arrival=new(-10,1.36f,-8);
+        public static readonly Vector3 Arrival=new(-10,ArrivalTop+.03f,-8);
         // Showtime Plaza: one open deck between the arrival island and the cinema.
         public static readonly Vector3 PlazaCenter = new(0, .71f, -3.6f);
         public const float PlazaRadius = 7.2f;
@@ -23,6 +23,15 @@ namespace DeadlyJenga.CandyArt.Marina
         static readonly Quaternion FameTurn = Quaternion.identity;
         public static readonly Vector3 Wardrobe = new(5.85f, CinemaFloor + .12f, 1.6f);
         public static readonly Vector3 PlayScreen=new(0,3.85f,PlayScreenDepth);
+        // Q60: the cinema (main terminal) is as tall as the JOIN/HOST cabinets, floor to hood top,
+        // and centred between them. Everything on it, UI included, shrinks by the same amount.
+        public const float CabinetTop = 4.51f;
+        const float CinemaFrameHeight = 3.50f;
+        public const float CinemaScale = (CabinetTop - CinemaFloor) / CinemaFrameHeight;
+        static Vector3 CinemaPivot => new(0, 3.85f, 11.16f);
+        public static Vector3 CinemaCenter => new(0, (CabinetTop + CinemaFloor) * .5f, 11.16f);
+        public static Vector3 CinemaFrameSize => new Vector3(7.48f, CinemaFrameHeight, .26f) * CinemaScale;
+        public static Vector3 FitCinema(Vector3 p) => CinemaCenter + (p - CinemaPivot) * CinemaScale;
         public static readonly Vector3 CodeKeyboard = new(-4.87f, 2.84f, 10.30f);
         public static readonly Quaternion CodeKeyboardFacing = Quaternion.Euler(61, 0, 0);
         // The wardrobe controls are a tablet on a stand, just off the stage to the player's left, tilted up.
@@ -71,6 +80,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 oceanProperties.SetVector("_Island", new Vector4(center.x, center.z, 24, 23));
                 oceanProperties.SetFloat("_WaterHeight", center.y + OceanLevel);
                 oceanProperties.SetFloat("_SandTop", center.y + OceanLevel - SeabedDepth);
+                PlaceShallows();
                 ocean.SetPropertyBlock(oceanProperties);
                 if(marinaSky && marinaSky.HasProperty("_CoastWaterLevel"))
                     marinaSky.SetFloat("_CoastWaterLevel",center.y+OceanLevel);
@@ -214,7 +224,7 @@ namespace DeadlyJenga.CandyArt.Marina
 
         public void Build(ILobbyControls lobby,CandyEnvironment environment)
         {
-            if(Built)return;controls=lobby;mesh=new MarinaMesh();
+            if(Built)return;controls=lobby;mesh=new MarinaMesh();PalmCrowns.Clear();ResetBakedArrivalReport();
             visual=new GameObject("Visual · Mayhem Marina").transform;visual.SetParent(transform,false);
             PrepareDisplayLooks();
             LoadStudio();
@@ -223,9 +233,10 @@ namespace DeadlyJenga.CandyArt.Marina
             Planting();
             mesh.UseLocalPlantFinishes = false;
             GiftShopWing();
-            MarshAndBeach();BoatDock();LightingFixtures();SignMounts();
+            MarshAndBeach();BoatDock();
             mesh.Disk(new Vector3(0, OceanLevel - SeabedDepth - .12f, 3), 38, .12f, MarinaFinish.Sand, false, 80);
             mesh.Flush(visual,transform.TransformPoint(Vector3.up*OceanLevel).y);
+            BuildShoreHeights();
             if(controls!=null)controls.SetFloor(mesh.CollisionMesh,visual);
             BlenderArtPass();
             Environment(environment);PaintedHorizon();BuildOuterIslands();Water(environment);CruiseShips();Signs();
@@ -235,7 +246,9 @@ namespace DeadlyJenga.CandyArt.Marina
             Mark("Beacon Walk", Vector3.Lerp(BeaconWalkStart, BeaconWalkEnd, .5f));
             Mark("Pool",new Vector3(17,.3f,-8));Mark("Roof terrace",new Vector3(-8,.38f,18.5f));
             Mark("Showtime plaza",PlazaCenter);Mark("Last match",FameBoard);
-            Mark("Overview camera",new Vector3(-29,18,-39));Mark("Arrival camera",new Vector3(-11,3.1f,-8.9f));
+            Mark("Overview camera",new Vector3(-29,18,-39));Mark("Arrival camera",new Vector3(-11,3.1f-ArrivalDrop,-8.9f));
+            // Lobby footsteps (Q54): sand and wood art under the feet, plus the arrival couch circle as wood.
+            DeadlyJenga.CandyAudio.CandyLobbyFootsteps.Register(visual,(Arrival,5.35f));
             Built=true;
         }
         void Mark(string id,Vector3 position)
@@ -270,7 +283,7 @@ namespace DeadlyJenga.CandyArt.Marina
             var amber = new Color(1, .68f, .34f);
             Accent("Cinema", new Vector3(0, 5.9f, 4.1f), new Color(1,.90f,.76f), 2.9f, 10);
             Accent("Garden lounge", new Vector3(-15, 3.9f, 4.75f), amber, 2.2f, 5.5f);
-            Accent("Arrival", new Vector3(-12.5f, 2.45f, -10.25f), amber, 2, 5.5f);
+            Accent("Arrival", new Vector3(-12.5f, 2.45f - ArrivalDrop, -10.25f), amber, 2, 5.5f);
             Accent("West terrace", new Vector3(-13.8f, 6.65f, 17.9f), amber, 3, 6.5f);
         }
         Light Accent(string zone, Vector3 position, Color color, float intensity, float range)
@@ -355,76 +368,9 @@ namespace DeadlyJenga.CandyArt.Marina
                     foreach(var region in new[]{"_ReefA","_ReefB","_ReefC","_ReefD","_CoastIslet","_CoastIsletB","_CoastIsletC"})
                         oceanProperties.SetVector(region,absent);
                 }
+                ApplyShallows();
             }
             LateUpdate();
-        }
-        void PaintedHorizon()
-        {
-            var shader=Resources.Load<Shader>("CandyScenery/CandyCatwalksCoast");
-            var artwork=Resources.Load<Texture2D>("CandyScenery/CatwalksHorizon");
-            if(!shader || !artwork)return;
-            var material=new Material(shader){name="Marina · distant painted land"};
-            material.SetTexture("_CoastHorizon",artwork);
-            extraMaterials.Add(material);
-            const int spans=40;
-            var vertices=new Vector3[(spans+1)*2];
-            var uv=new Vector2[vertices.Length];
-            var colors=new Color[vertices.Length];
-            var triangles=new int[spans*6];
-            for(int i=0;i<=spans;i++)
-            {
-                float t=i/(float)spans,angle=Mathf.Lerp(124,43,t)*Mathf.Deg2Rad;
-                var point=new Vector3(Mathf.Cos(angle)*446,OceanLevel-6.8f,Mathf.Sin(angle)*446);
-                vertices[i*2]=point;vertices[i*2+1]=point+Vector3.up*72;
-                uv[i*2]=new Vector2(t,.222f);uv[i*2+1]=new Vector2(t,.52f);
-                colors[i*2]=colors[i*2+1]=Color.white;
-                if(i==spans)continue;
-                int a=i*2,j=i*6;
-                triangles[j]=a;triangles[j+1]=a+1;triangles[j+2]=a+2;
-                triangles[j+3]=a+1;triangles[j+4]=a+3;triangles[j+5]=a+2;
-            }
-            var strip=new Mesh{name="Marina painted horizon",vertices=vertices,uv=uv,colors=colors,triangles=triangles};
-            strip.RecalculateNormals();strip.RecalculateBounds();extraMeshes.Add(strip);
-            paintedHorizon=WaterSurface("Marina distant island backdrop",Vector3.zero,strip,material);
-            PaintedResorts(shader);
-            paintedHorizon.receiveShadows=false;
-            paintedHorizon.lightProbeUsage=LightProbeUsage.Off;
-            paintedHorizon.reflectionProbeUsage=ReflectionProbeUsage.Off;
-        }
-        void PaintedResorts(Shader shader)
-        {
-            var atlas=Resources.Load<Texture2D>("CandyScenery/MarinaResortIsles");
-            if(!atlas) return;
-            var material=new Material(shader){name="Marina painted resort islands"};
-            material.SetTexture("_CoastHorizon",atlas);
-            extraMaterials.Add(material);
-
-            var vertices=new List<Vector3>();
-            var uvs=new List<Vector2>();
-            var triangles=new List<int>();
-            // Coordinates cover the three illustrated shorelines in the 2048 x 1024 atlas.
-            void Island(float bearing,float distance,float width,int top,int bottom,float waterInset)
-            {
-                var outward=Quaternion.Euler(0,bearing,0)*Vector3.forward;
-                var right=Vector3.Cross(Vector3.up,outward)*width*.5f;
-                var shore=outward*distance+Vector3.up*(OceanLevel-waterInset);
-                var height=Vector3.up*(width*(bottom-top)/2016f);
-                int a=vertices.Count;
-                vertices.Add(shore-right); vertices.Add(shore-right+height); vertices.Add(shore+right); vertices.Add(shore+right+height);
-                float low=1-bottom/1024f, high=1-top/1024f;
-                uvs.Add(new Vector2(16f/2048,low)); uvs.Add(new Vector2(16f/2048,high));
-                uvs.Add(new Vector2(2032f/2048,low)); uvs.Add(new Vector2(2032f/2048,high));
-                triangles.AddRange(new[]{a,a+1,a+2,a+1,a+3,a+2});
-            }
-            Island(120,345,160,6,227,.3f);     // Lagoon hotel and cabanas
-            Island(291,530,204,251,575,.4f);    // Distant hillside villas
-            var mesh=new Mesh{name="Two illustrated resort islands"};
-            mesh.SetVertices(vertices); mesh.SetUVs(0,uvs); mesh.SetTriangles(triangles,0);
-            mesh.RecalculateNormals(); mesh.RecalculateBounds(); extraMeshes.Add(mesh);
-            paintedResorts=WaterSurface("Painted candy resort islands",Vector3.zero,mesh,material);
-            paintedResorts.receiveShadows=false;
-            paintedResorts.lightProbeUsage=LightProbeUsage.Off;
-            paintedResorts.reflectionProbeUsage=ReflectionProbeUsage.Off;
         }
         Renderer WaterSurface(string label, Vector3 position, Mesh surface, Material material)
         {
@@ -496,6 +442,6 @@ namespace DeadlyJenga.CandyArt.Marina
             return t;
         }
         void OnDestroy()
-        {mesh?.Dispose();foreach(var m in extraMeshes)if(m)Destroy(m);foreach(var m in extraMaterials)if(m)Destroy(m);if(volumeProfile)Destroy(volumeProfile);RestoreLighting();if(visual)Destroy(visual.gameObject);}
+        {mesh?.Dispose();if(shoreHeights)Destroy(shoreHeights);foreach(var m in extraMeshes)if(m)Destroy(m);foreach(var m in extraMaterials)if(m)Destroy(m);if(volumeProfile)Destroy(volumeProfile);RestoreLighting();if(visual)Destroy(visual.gameObject);}
     }
 }
