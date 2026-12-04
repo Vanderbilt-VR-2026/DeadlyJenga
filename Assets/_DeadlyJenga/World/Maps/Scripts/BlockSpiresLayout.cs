@@ -40,6 +40,8 @@ namespace DeadlyJenga.CastlePrototype
             // Packed 1 m columns lean on each other, so loose cubes need a harder push to fall clear.
             structure.looseKick = 4.5f;
             structure.looseShare = .01f;
+            // Low cubes take little wear, so a disaster eats spires from the top instead of cutting whole columns.
+            structure.shelteredWear = .15f;
             for (int i = 0; i < bodies.Count; i++)
             {
                 bool baseCube = layout[i].Course == 0;

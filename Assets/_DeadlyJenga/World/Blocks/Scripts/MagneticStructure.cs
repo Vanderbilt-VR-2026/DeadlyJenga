@@ -26,7 +26,8 @@ namespace DeadlyJenga.CastlePrototype
             if (pending)
             {
                 pending = false;
-                Recompute();
+                if (batchedBreakaway) DetachAroundBreaks();
+                else Recompute();
                 Changed?.Invoke();
             }
             if (releases.Count > 0) ReleasePieces();
@@ -157,6 +158,7 @@ namespace DeadlyJenga.CastlePrototype
             {
                 block.Supported = false;
                 releases.Enqueue(block);
+                broke.Add(block.Index);
                 pending = true;
                 return;
             }
@@ -218,9 +220,60 @@ namespace DeadlyJenga.CastlePrototype
             block.Body.interpolation = Replica ? RigidbodyInterpolation.None : RigidbodyInterpolation.Interpolate;
             if (!pinned && wasPinned) block.Body.WakeUp();
         }
+        // Only the blocks next to a break can lose support. Search from each one for a foundation;
+        // a group that cannot reach one comes loose this step. Much cheaper than walking the whole map.
+        readonly List<int> broke = new List<int>();
+        readonly List<int> group = new List<int>();
+        int[] seen;
+        int searchId;
+
+        void DetachAroundBreaks()
+        {
+            using var sample = RecomputeMarker.Auto();
+            if (seen == null || seen.Length < Blocks.Count) seen = new int[Blocks.Count];
+            for (int i = 0; i < broke.Count; i++)
+                foreach (int n in neighbors[broke[i]])
+                {
+                    if (Blocks[n].Broken || ReachesFoundation(n)) continue;
+                    foreach (int g in group)
+                    {
+                        var block = Blocks[g];
+                        block.Supported = false;
+                        block.Broken = true;
+                        releases.Enqueue(block);
+                    }
+                }
+            broke.Clear();
+        }
+
+        bool ReachesFoundation(int start)
+        {
+            searchId++;
+            queue.Clear();
+            group.Clear();
+            queue.Enqueue(start);
+            seen[start] = searchId;
+            while (queue.Count > 0)
+            {
+                int a = queue.Dequeue();
+                group.Add(a);
+                if (Blocks[a].foundationAnchor) return true;
+                foreach (int b in neighbors[a])
+                {
+                    var next = Blocks[b];
+                    // Same rule as Recompute: a weaker block cannot hold up a stronger one.
+                    if (next.Broken || seen[b] == searchId || next.strength < Blocks[a].strength) continue;
+                    seen[b] = searchId;
+                    queue.Enqueue(b);
+                }
+            }
+            return false;
+        }
+
         public void Recompute()
         {
             using var sample = RecomputeMarker.Auto();
+            broke.Clear();
             Recomputations++;
             queue.Clear();
             foreach (var block in Blocks)
