@@ -27,7 +27,8 @@ namespace DeadlyJenga.DevTools.Editor
         static bool SawStaffOnly => SessionState.GetBool(Key+"SawStaffOnly",false);
         static bool StockPistolOnly=>SessionState.GetBool(Key+"StockPistolOnly",false);
         static bool PistolMotionOnly=>SessionState.GetBool(Key+"PistolMotionOnly",false);
-        static string Report=>ProjectPath.Report(SessionState.GetBool(Key+"FinalPolishOnly",false)?"FinalPolish.txt":SessionState.GetBool(Key+"WeaponRefinementOnly",false)?"WeaponRefinement.txt":NeedleOnly?"NeedleDrillArt.txt":BoxingGloveOnly?"BoxingGloveArt.txt":PistolMotionOnly?"PistolMotion.txt":
+        static bool ChainsawCadenceOnly=>SessionState.GetBool(Key+"ChainsawCadenceOnly",false);
+        static string Report=>ProjectPath.Report(ChainsawCadenceOnly?"ChainsawCadence.txt":SessionState.GetBool(Key+"FinalPolishOnly",false)?"FinalPolish.txt":SessionState.GetBool(Key+"WeaponRefinementOnly",false)?"WeaponRefinement.txt":NeedleOnly?"NeedleDrillArt.txt":BoxingGloveOnly?"BoxingGloveArt.txt":PistolMotionOnly?"PistolMotion.txt":
             StockPistolOnly?"StockPistolArt.txt":SawStaffOnly?"SawWheelStaffContacts.txt":"ArsenalExpansion.txt");
         sealed class PickupSource:IEquipmentPickupSource {public EquipmentKind Kind{get;set;}public Vector3 Position{get;set;}public float Duration{get;set;}=1;}
         [Serializable] sealed class SavedScene { public string path; public bool loaded, active; }
@@ -69,6 +70,7 @@ namespace DeadlyJenga.DevTools.Editor
                         File.AppendAllText(Report,"ERROR Restoring editor scene setup: "+error+"\n");
                     }
                     failed|=!completed;File.AppendAllText(Report,$"COMPLETE checks={checks} runtimeErrors={errors} failed={failed}. Desktop runtime; headset not tested.\n");
+                    SessionState.SetBool(Key+"ChainsawCadenceOnly",false);
                     SessionState.SetBool(Key+"MotionOnly",false);
                     SessionState.SetBool(Key+"OrdnanceOnly",false);
                     int result = failed || errors > 0 ? 1 : 0;
@@ -112,11 +114,14 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunNeedleDrill()=>Start(false, needleOnly:true);
 
-        static void Start(bool barbedBatOnly, bool cosmeticWeaponsOnly=false, bool candyOnly=false, bool sawStaffOnly=false, bool marshmallowOnly=false, bool ironSuitOnly=false, bool stockPistolOnly=false, bool pistolMotionOnly=false, bool boxingGloveOnly=false, bool needleOnly=false, bool motionOnly=false, bool ordnanceOnly=false, bool arsenalGameOnly=false, bool weaponRefinementOnly=false, bool finalPolishOnly=false, bool fallbackDaggerOnly=false)
+        public static void RunChainsawCadence()=>Start(false, chainsawCadenceOnly:true);
+
+        static void Start(bool barbedBatOnly, bool cosmeticWeaponsOnly=false, bool candyOnly=false, bool sawStaffOnly=false, bool marshmallowOnly=false, bool ironSuitOnly=false, bool stockPistolOnly=false, bool pistolMotionOnly=false, bool boxingGloveOnly=false, bool needleOnly=false, bool motionOnly=false, bool ordnanceOnly=false, bool arsenalGameOnly=false, bool weaponRefinementOnly=false, bool finalPolishOnly=false, bool fallbackDaggerOnly=false, bool chainsawCadenceOnly=false)
         {
             SessionState.SetBool(Key+"FallbackDaggerOnly", fallbackDaggerOnly);
             SessionState.SetBool(Key+"WeaponRefinementOnly", weaponRefinementOnly);
             SessionState.SetBool(Key+"FinalPolishOnly", finalPolishOnly);
+            SessionState.SetBool(Key+"ChainsawCadenceOnly",chainsawCadenceOnly);
             SessionState.SetBool(Key+"MotionOnly",motionOnly);
             SessionState.SetBool(Key+"OrdnanceOnly",ordnanceOnly);
             SessionState.SetBool(Key+"ArsenalGameOnly",arsenalGameOnly);
@@ -1230,6 +1235,87 @@ namespace DeadlyJenga.DevTools.Editor
             Check(new[]{GameModeKind.CaptureFlag,GameModeKind.KingOfHill,GameModeKind.BlockControl,GameModeKind.TeamTickets}.All(m=>ModeSimulation.Defaults(m).defaultDagger)&&!ModeSimulation.Defaults(GameModeKind.MurderMystery).defaultDagger,"PvP defaults use daggers while Mystery keeps role weapons");
         }
 
+        static IEnumerator CheckChainsawCadence(MatchModeRuntime runtime, CastleSurvivor player, CastleSurvivor target)
+        {
+            target.Place(new Vector3(150,10.02f,156), Quaternion.identity);
+            target.InputSuspended = true;
+            yield return new WaitForSeconds(.25f);
+            Check(runtime.GiveEquipment(EquipmentKind.Chainsaw) && runtime.RequestEquipment(true,false,true),
+                "Chainsaw switches to wheel launcher");
+            yield return new WaitForSeconds(.65f);
+            var origin = player.ViewPose.position + Vector3.forward * .4f;
+            var muzzle = new Pose(origin, Quaternion.LookRotation(target.transform.position + Vector3.up * .55f - origin));
+            var trigger = (IHeldEquipmentRuntime)runtime;
+            var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            wall.name = "Wheel lodge test surface";
+            wall.layer = Layers.Surface;
+            wall.transform.position = muzzle.position + muzzle.rotation * Vector3.forward * 3;
+            wall.transform.localScale = new Vector3(2,2,.3f);
+            Physics.SyncTransforms();
+            try
+            {
+                int sequence = runtime.Frame.equipmentSequence;
+                float started = Time.time;
+                float deadline = Time.realtimeSinceStartup + 10;
+                var shotIds = new HashSet<int>();
+                var shotTimes = new List<float>();
+                bool sawFlying = false, sawLodged = false;
+                int originalSnapshot = -1;
+                float maxFrame = 0;
+                do
+                {
+                    trigger.RequestEquipmentTrigger(true,muzzle);
+                    yield return null;
+                    float elapsed = Time.time - started;
+                    maxFrame = Mathf.Max(maxFrame, Time.deltaTime);
+                    sawFlying |= runtime.Frame.weaponProjectiles.Any(p=>p.kind==EquipmentKind.Chainsaw);
+                    var actions = runtime.Frame.equipmentActions;
+                    int visibleShots = 0;
+                    foreach (var action in actions)
+                    {
+                        if (action.id <= sequence || action.kind != EquipmentKind.Chainsaw) continue;
+                        if (action.action == EquipmentAction.Impact && action.shotgun) sawLodged = true;
+                        if (action.action != EquipmentAction.Shot) continue;
+                        visibleShots++;
+                        if (shotIds.Add(action.id)) shotTimes.Add(elapsed);
+                    }
+                    // The old fixture counted only still-visible announcements at this sample.
+                    if (originalSnapshot < 0 && elapsed >= 1.48f) originalSnapshot = visibleShots;
+                }
+                while (Time.time - started < 1.8f && Time.realtimeSinceStartup < deadline);
+                trigger.RequestEquipmentTrigger(false,muzzle);
+                File.AppendAllText(Report, $"INFO held saw shot samples=[{string.Join(", ",shotTimes.Select(t=>t.ToString("F3")))}] " +
+                    $"old 1.48s snapshot={originalSnapshot}, max game frame={maxFrame:F3}, flying={sawFlying}, lodged={sawLodged}\n");
+                Check(sawFlying && shotIds.Count >= 2,"Held trigger launches multiple wheels after one spin-up");
+                Check(sawLodged,"A world collision publishes a wheel lodging cue");
+                Check(shotTimes[0] >= .53f,"Wheel launcher waits for its initial spin-up");
+                var lodged = Object.FindObjectsByType<TrailRenderer>(FindObjectsSortMode.None)
+                    .FirstOrDefault(t=>t.name=="Visual - Chainsaw projectile" && !t.emitting);
+                Check(lodged!=null,"A wheel remains visible after impact");
+                Check(Mathf.Abs(Vector3.Dot(lodged.transform.up, wall.transform.forward)) < .25f,
+                    "The lodged saw axle is tangent to the wall and the teeth enter edge-first");
+                var lodgedPosition = lodged.transform.position;
+                yield return new WaitForSeconds(1);
+                Check(lodged && lodged.gameObject.activeInHierarchy &&
+                    Vector3.Distance(lodged.transform.position,lodgedPosition) < .03f,"The wheel stays seated on the surface");
+                bool fractured = false;
+                float breakDeadline = Time.time + 3.4f;
+                while (!fractured && Time.time < breakDeadline)
+                {
+                    var fragments = GameObject.Find("Pooled wheel fragments");
+                    fractured = fragments && fragments.GetComponent<ParticleSystem>().particleCount > 0;
+                    yield return null;
+                }
+                Check(fractured,"A dropped wheel emits fragments");
+            }
+            finally
+            {
+                trigger.RequestEquipmentTrigger(false,muzzle);
+                wall.SetActive(false);
+                Object.Destroy(wall);
+            }
+        }
+
         static IEnumerator Test()
         {
             var session=Object.FindFirstObjectByType<CastlePlaySession>();float until=Time.realtimeSinceStartup+30;
@@ -1305,6 +1391,13 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return NeedleDrillArt(session,runtime,player,target);
                 yield break;
             }
+            if (ChainsawCadenceOnly)
+            {
+                yield return CheckChainsawCadence(runtime,player,target);
+                Check(errors==0,"No unexpected runtime errors in the Chainsaw cadence fixture");
+                Object.Destroy(floor);
+                yield break;
+            }
             Check(EquipmentSpecifications.All.Length==Enum.GetValues(typeof(EquipmentKind)).Length,"Every serialized equipment kind has one shared specification");
             Check((int)EquipmentKind.PoweredArmor==8&&(int)EquipmentKind.Blaster==3,"Existing equipment wire identities stay unchanged");
             foreach(EquipmentKind kind in Enum.GetValues(typeof(EquipmentKind)))
@@ -1337,54 +1430,8 @@ namespace DeadlyJenga.DevTools.Editor
             for(int i=0;i<7;i++){trigger.RequestEquipmentTrigger(true,muzzle);yield return new WaitForSeconds(.08f);}
             int burstShots=runtime.Frame.equipmentActions.Count(a=>a.id>first&&a.kind==EquipmentKind.StockPistol&&a.action==EquipmentAction.Shot);
             Check(burstShots==3,"One held burst fires exactly three rounds"+(burstShots==3?"":" (saw "+burstShots+")"));trigger.RequestEquipmentTrigger(false,muzzle);
-            target.Place(new Vector3(150,10.02f,156),Quaternion.identity);target.InputSuspended=true;yield return new WaitForSeconds(.25f);
-            Check(runtime.GiveEquipment(EquipmentKind.Chainsaw)&&runtime.RequestEquipment(true,false,true),"Chainsaw switches to wheel launcher");
-            yield return new WaitForSeconds(.65f);
+            yield return CheckChainsawCadence(runtime,player,target);
             muzzle=new Pose(player.ViewPose.position+Vector3.forward*.4f,Quaternion.LookRotation(target.transform.position+Vector3.up*.55f-player.ViewPose.position-Vector3.forward*.4f));
-            var wall=GameObject.CreatePrimitive(PrimitiveType.Cube);
-            wall.name="Wheel lodge test surface";
-            wall.layer=Layers.Surface;
-            wall.transform.position=muzzle.position+muzzle.rotation*Vector3.forward*3;
-            wall.transform.localScale=new Vector3(2,2,.3f);
-            Physics.SyncTransforms();
-            first=runtime.Frame.equipmentSequence;
-            float chargeStart=Time.time;
-            bool sawFlying=false,sawLodged=false,earlyWheel=false;
-            while(Time.time-chargeStart<1.48f)
-            {
-                trigger.RequestEquipmentTrigger(true,muzzle);
-                yield return new WaitForSeconds(.05f);
-                sawFlying|=runtime.Frame.weaponProjectiles.Any(p=>p.kind==EquipmentKind.Chainsaw);
-                sawLodged|=runtime.Frame.equipmentActions.Any(a=>a.id>first&&a.kind==EquipmentKind.Chainsaw&&
-                    a.action==EquipmentAction.Impact&&a.shotgun);
-                if(Time.time-chargeStart<.53f)
-                    earlyWheel|=sawFlying;
-            }
-            trigger.RequestEquipmentTrigger(false,muzzle);
-            int wheels=runtime.Frame.equipmentActions.Count(a=>a.id>first&&a.kind==EquipmentKind.Chainsaw&&a.action==EquipmentAction.Shot);
-            Check(sawFlying&&wheels>=2,"Held trigger launches multiple wheels after one spin-up");
-            Check(sawLodged,"A world collision publishes a wheel lodging cue");
-            Check(!earlyWheel,"Wheel launcher waits for its initial spin-up");
-            var lodged=Object.FindObjectsByType<TrailRenderer>(FindObjectsSortMode.None)
-                .FirstOrDefault(t=>t.name=="Visual - Chainsaw projectile"&&!t.emitting);
-            Check(lodged!=null,"A wheel remains visible after impact");
-            Check(Mathf.Abs(Vector3.Dot(lodged.transform.up, wall.transform.forward)) < .25f,
-                "The lodged saw axle is tangent to the wall and the teeth enter edge-first");
-            var lodgedPosition=lodged?lodged.transform.position:Vector3.zero;
-            yield return new WaitForSeconds(1);
-            Check(lodged&&lodged.gameObject.activeInHierarchy&&
-                Vector3.Distance(lodged.transform.position,lodgedPosition)<.03f,"The wheel stays seated on the surface");
-            bool fractured=false;
-            float breakDeadline=Time.time+3.4f;
-            while(!fractured&&Time.time<breakDeadline)
-            {
-                var fragments=GameObject.Find("Pooled wheel fragments");
-                fractured=fragments&&fragments.GetComponent<ParticleSystem>().particleCount>0;
-                yield return null;
-            }
-            Check(fractured,"A dropped wheel emits fragments");
-            wall.SetActive(false);
-            Object.Destroy(wall);
             Check(runtime.GiveEquipment(EquipmentKind.LaserAxe)&&runtime.RequestEquipment(true,false,true),"Axe switches to full-width laser");yield return new WaitForSeconds(.65f);float health=target.Health;Check(runtime.RequestEquipmentAttack(muzzle),"Axe laser attack accepted");Check(target.Health<health,"Axe beam damages a physical target at range");
             target.Place(new Vector3(150,10.02f,156),Quaternion.identity);target.InputSuspended=true;yield return new WaitForSeconds(.25f);
             Check(runtime.GiveEquipment(EquipmentKind.WristLaser),"Oxblood wrist laser equips");
