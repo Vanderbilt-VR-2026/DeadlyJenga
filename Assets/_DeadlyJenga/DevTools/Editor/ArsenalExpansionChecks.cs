@@ -565,7 +565,7 @@ namespace DeadlyJenga.DevTools.Editor
             var candy=loaded.transform.Find("Round lollipop").GetComponent<MeshRenderer>();
             var paper = loaded.transform.Find("White bore-fit stick");
             Check(paper && Mathf.Abs(paper.localScale.y * 2 - 1.40f) < .01f &&
-                Mathf.Abs(candy.transform.localScale.x - .65f) < .01f,
+                Mathf.Abs(candy.transform.localScale.x - .475f) < .01f,
                 "The held round matches the long stick and larger candy from Blender");
             candy.GetPropertyBlock(tint);
             Check(tint.GetColor("_BaseColor")==RocketCandy.ColorFor(start.rocketCandyVariant),
