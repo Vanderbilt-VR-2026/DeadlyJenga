@@ -311,7 +311,8 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(Object.FindObjectsByType<LineRenderer>(FindObjectsSortMode.None).Any(l => l.name == "Tapered exhaust filament" && l.enabled),
                     "Exhaust filaments are drawn");
                 var jet = flames.FirstOrDefault(r => r.name == "Cyan exhaust envelope");
-                if (jet) CaptureAt(jet.bounds.center + new Vector3(.9f, .35f, .9f), jet.bounds.center, "fx-suit-thrusters.png");
+                session.SetMenu(false);
+                if (jet) CaptureAt(jet.bounds.center + new Vector3(1.4f, -.1f, 1.4f), jet.bounds.center + Vector3.up * .3f, "fx-suit-thrusters.png");
                 runtime.RequestEquipment(false, false, false);
             }
             finally { if (controls) controls.enabled = enabled; }

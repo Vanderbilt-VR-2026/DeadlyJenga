@@ -52,7 +52,8 @@ namespace DeadlyJenga.Presentation
             if (quad.gameObject.layer != layer) quad.gameObject.layer = layer;
             if (quad.sharedMaterial != material) quad.sharedMaterial = material;
             float depth = camera.nearClipPlane + Mathf.Min(.12f, (camera.farClipPlane - camera.nearClipPlane) * .5f);
-            var extent = Extent(camera, depth) * 1.15f;
+            // Oversized on purpose: the shaders use per-eye screen UVs, and pixels outside the view cost nothing.
+            var extent = Extent(camera, depth) * 1.6f;
             var scale = camera.transform.lossyScale;
             t.localPosition = new Vector3(0, 0, depth / Mathf.Max(.0001f, Mathf.Abs(scale.z)));
             t.localRotation = Quaternion.identity;
