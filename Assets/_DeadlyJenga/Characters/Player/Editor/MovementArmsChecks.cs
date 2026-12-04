@@ -13,9 +13,11 @@ namespace DeadlyJenga.CastlePrototype.Editor
     {
         const float Upper = .29f, Fore = .27f;
 
-        public static void RunBatch()
+        // Writes Logs/Validation/MovementArmsChecks.txt and returns the number of failures.
+        public static int Evaluate(out string text)
         {
             var report = new StringBuilder(); int failed = 0;
+            text = "";
             void Check(bool pass, string text) { report.AppendLine((pass ? "PASS " : "FAIL ") + text); if (!pass) failed++; }
             string key = CastleSurvivor.ArClimbPreference;
             bool hadKey = PlayerPrefs.HasKey(key); int oldValue = PlayerPrefs.GetInt(key, 1);
@@ -81,7 +83,16 @@ namespace DeadlyJenga.CastlePrototype.Editor
             report.AppendLine("Failures=" + failed + "; pure logic only, no headset, no avatar render.");
             Directory.CreateDirectory("Logs/Validation");
             File.WriteAllText("Logs/Validation/MovementArmsChecks.txt", report.ToString());
-            Debug.Log(report.ToString());
+            text = report.ToString();
+            Debug.Log(text);
+            return failed;
+        }
+
+        public static void RunBatch() => Finish(Evaluate(out _));
+
+        // Ends a batch or warm-editor run with the right exit code.
+        public static void Finish(int failed)
+        {
             string warmId = SessionState.GetString("DJWarm.id", "");
             if (Guid.TryParseExact(warmId, "N", out _))
             {
