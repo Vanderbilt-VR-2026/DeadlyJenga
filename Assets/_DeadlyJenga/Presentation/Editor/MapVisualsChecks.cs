@@ -53,6 +53,8 @@ namespace DeadlyJenga.Presentation.Editor
             var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
             Require(texture && texture.anisoLevel >= 4 && texture.wrapModeU == TextureWrapMode.Repeat && texture.mipmapCount > 1,
                 $"Extinction sky filtering: {texture?.width}x{texture?.height}, aniso={texture?.anisoLevel}, wrapU={texture?.wrapModeU}, mips={texture?.mipmapCount}");
+            Require(texture && texture.width >= 4096 && importer.maxTextureSize >= 4096 && android.maxTextureSize >= 4096,
+                $"Extinction sky is at least 4096 wide: imported={texture?.width}, default max={importer.maxTextureSize}, Android max={android.maxTextureSize}");
             var sky = AssetDatabase.LoadAssetAtPath<Material>(ProjectPath.Find("Painted desert dusk.mat"));
             Require(sky && sky.shader == shader && sky.mainTexture == texture, "Extinction sky material uses the panorama shader and the restored painting");
         }
