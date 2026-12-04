@@ -23,17 +23,26 @@ namespace DeadlyJenga.DevTools.Editor
     {
         const string Key = "QuestMapPerfSweep";
         const float WarmupSeconds = 5, IdleSeconds = 10, WaveCapSeconds = 25, MinWaveSeconds = 10, AfterSeconds = 10;
-        static string Report => ProjectPath.Report("QuestMapPerfSweep.report.txt");
-        static string Json => ProjectPath.Report("QuestMapPerfSweep.json");
+        static string Report => ProjectPath.Report("QuestMapPerfSweep-" + SessionState.GetString(Key + "Label", "run") + ".txt");
+        static string Json => ProjectPath.Report("QuestMapPerfSweep-" + SessionState.GetString(Key + "Label", "run") + ".json");
         static int failures;
         static string context;
 
-        // Scenario = mapId[:variant]. Variants only apply to CastleGenerator maps.
-        public static void RunAll() => Start(
+        // Scenario = mapId[:token+token]. Tokens: iters, spec, group, all, thresh, sleep (CastleGenerator only),
+        // poke (wake the tower with a push instead of a tsunami), profile (top script methods).
+        // Each run must fit the pool's 10 minute test limit, so the sweep is split into several entry points.
+        public static void RunAll() => Start("all",
             "castle", "mode-walled-castle", "mode-gingerbread-kingdom", "mode-twin-caldera",
             "mode-walled-castle:iters", "mode-walled-castle:spec", "mode-walled-castle:group", "mode-walled-castle:all");
 
-        public static void RunWalledCastle() => Start("mode-walled-castle");
+        public static void RunWalledCastle() => Start("walled", "mode-walled-castle");
+
+        public static void RunProfiles() => Start("profiles", "mode-twin-caldera:profile", "mode-gingerbread-kingdom:profile");
+
+        public static void RunWalledVariants() => Start("walled-variants", "mode-walled-castle:poke", "mode-walled-castle:group+poke",
+            "mode-walled-castle:thresh+poke", "mode-walled-castle:sleep+poke", "mode-walled-castle:spec+poke");
+
+        public static void RunAfterFix() => Start("after-fix", "castle", "mode-walled-castle:poke", "mode-gingerbread-kingdom", "mode-twin-caldera");
 
         [Serializable] public sealed class Metric { public string name; public double mean, p95, max, perCallMean; public long calls; }
         [Serializable] public sealed class Phase
@@ -50,8 +59,9 @@ namespace DeadlyJenga.DevTools.Editor
 
         static QuestMapPerfSweep() => EditorApplication.playModeStateChanged += OnState;
 
-        static void Start(params string[] scenarios)
+        static void Start(string label, params string[] scenarios)
         {
+            SessionState.SetString(Key + "Label", label);
             if (EditorApplication.isPlayingOrWillChangePlaymode || !ValidationRunGate.TryAcquire(Key))
                 throw new InvalidOperationException("The Play Mode validation editor is busy.");
             File.WriteAllText(Report, "Desktop Editor proxy, not Quest. Real lobby launch, 1 survivor, no bots, no hands, " +
@@ -197,25 +207,42 @@ namespace DeadlyJenga.DevTools.Editor
             while (((arrival && arrival.Active) || !player.Grounded) && Time.realtimeSinceStartup < deadline) yield return null;
             Note($"arrived grounded={player.Grounded} blocks={Services.World.Blocks.Count} map={Services.World.GetType().Name}");
 
-            if (variant != "baseline") yield return ApplyVariant(Services.World, variant);
+            var tokens = variant.Split('+');
+            bool poke = tokens.Contains("poke"), profile = tokens.Contains("profile");
+            var changes = tokens.Where(token => token != "poke" && token != "profile" && token != "baseline").ToArray();
+            if (changes.Length > 0) yield return ApplyVariant(Services.World, changes);
 
             var label = mapId + (variant == "baseline" ? "" : ":" + variant);
             yield return Measure(label, "warmup", WarmupSeconds, null);
             yield return Measure(label, "idle", IdleSeconds, null);
+            if (profile) yield return DenseWavePerformance.ProfileTop(30, line => Note("idle " + line));
 
-            var prefab = DemoDisasters.Prefabs.FirstOrDefault(item => item && item.name == "Tsunami");
-            IHazard wave = null;
-            if (Check(prefab, "tsunami prefab"))
+            if (poke)
             {
-                var values = DemoDisasters.Parameters(prefab).Select(parameter => parameter.initial).ToArray();
-                if (values.Length == 5) { values[0] = 20; values[4] = 0; }
-                UnityEngine.Random.InitState(4183);
-                Check(DemoDisasters.ExecuteForMode(session, "Tsunami", values), "catalog tsunami started");
-                wave = session.GetComponentsInChildren<MonoBehaviour>().OfType<IHazard>().FirstOrDefault(h => h.Active);
+                // Wake the tower the way a disaster would: shove the highest blocks sideways.
+                var top = Services.World.Blocks.Where(body => body && !body.isKinematic && body.gameObject.activeInHierarchy)
+                    .OrderByDescending(body => body.position.y).Take(30).ToArray();
+                foreach (var body in top) body.AddForce(Vector3.right * 3 + Vector3.up, ForceMode.VelocityChange);
+                Note($"poked {top.Length} top blocks");
+                yield return Measure(label, "poke", 20, null);
             }
-            yield return Measure(label, "tsunami", WaveCapSeconds, () => wave != null && wave.Active);
-            DemoDisasters.StopAll(session);
+            else
+            {
+                var prefab = DemoDisasters.Prefabs.FirstOrDefault(item => item && item.name == "Tsunami");
+                IHazard wave = null;
+                if (Check(prefab, "tsunami prefab"))
+                {
+                    var values = DemoDisasters.Parameters(prefab).Select(parameter => parameter.initial).ToArray();
+                    if (values.Length == 5) { values[0] = 20; values[4] = 0; }
+                    UnityEngine.Random.InitState(4183);
+                    Check(DemoDisasters.ExecuteForMode(session, "Tsunami", values), "catalog tsunami started");
+                    wave = session.GetComponentsInChildren<MonoBehaviour>().OfType<IHazard>().FirstOrDefault(h => h.Active);
+                }
+                yield return Measure(label, "tsunami", WaveCapSeconds, () => wave != null && wave.Active);
+                DemoDisasters.StopAll(session);
+            }
             yield return Measure(label, "after-1", AfterSeconds, null);
+            if (profile) yield return DenseWavePerformance.ProfileTop(30, line => Note("after-1 " + line));
             yield return Measure(label, "after-2", AfterSeconds, null);
 
             session.Modes.ReturnToLobby();
@@ -225,13 +252,16 @@ namespace DeadlyJenga.DevTools.Editor
             Check(IslandLobby.Current && Services.Session is IslandLobby, "returned to lobby");
         }
 
-        static IEnumerator ApplyVariant(IWorldQuery world, string variant)
+        static IEnumerator ApplyVariant(IWorldQuery world, string[] tokens)
         {
+            string variant = string.Join("+", tokens);
             var map = world as CastleGenerator;
             if (!Check(map, $"variant {variant} needs a CastleGenerator map")) yield break;
-            bool group = variant == "group" || variant == "all";
-            bool iters = variant == "iters" || variant == "all";
-            bool spec = variant == "spec" || variant == "all";
+            bool all = tokens.Contains("all");
+            bool group = all || tokens.Contains("group");
+            bool iters = all || tokens.Contains("iters");
+            bool spec = all || tokens.Contains("spec");
+            bool thresh = tokens.Contains("thresh"), sleep = tokens.Contains("sleep");
             if (group)
             {
                 map.groupRestingBlocks = true;
@@ -245,6 +275,8 @@ namespace DeadlyJenga.DevTools.Editor
                 if (iters) { body.solverIterations = 6; body.solverVelocityIterations = 1; }
                 if (spec && !body.isKinematic && body.collisionDetectionMode == CollisionDetectionMode.ContinuousDynamic)
                     body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+                if (thresh) body.sleepThreshold = .02f;
+                if (sleep && !body.isKinematic) body.Sleep();
                 changed++;
             }
             Note($"variant {variant} applied to {changed} bodies");
