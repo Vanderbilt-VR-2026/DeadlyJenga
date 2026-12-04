@@ -185,8 +185,23 @@ namespace DeadlyJenga.DevTools.Editor
             // HUD: low ammo shows the reload button instead of plain LOW AMMO.
             SetRounds(2);
             yield return new WaitForSeconds(.3f);
-            var caption = Object.FindObjectsByType<Text>(FindObjectsSortMode.None).FirstOrDefault(t => t.name == "Ammo status" && t.enabled);
-            Check(caption != null && caption.text.EndsWith("RELOAD"), "Low-ammo HUD shows the reload prompt: \"" + (caption ? caption.text : "missing") + "\"");
+            // The HUD's own text helpers (the live canvas can be hidden in a background editor).
+            var readout = typeof(DeadlyJenga.Presentation.CandyEquipmentView).GetNestedTypes(Any)
+                .FirstOrDefault(t => t.GetMethod("ReloadButton", Any) != null);
+            Check(readout != null, "HUD readout has a reload button label");
+            if (readout != null)
+            {
+                var pistol = new EquipmentState { kind = EquipmentKind.StockPistol, drawn = true, rounds = 2, magazineInitialized = true };
+                var rocket = new EquipmentState { kind = EquipmentKind.RocketLauncher, drawn = true, rounds = 1, magazineInitialized = true };
+                string label = (string)readout.GetMethod("ReloadButton", Any).Invoke(null, new object[] { pistol, spec, false, null });
+                string vrLabel = (string)readout.GetMethod("ReloadButton", Any).Invoke(null, new object[] { pistol, spec, true, null });
+                string hint = (string)readout.GetMethod("ControlHint", Any).Invoke(null, new object[] { pistol, spec, false });
+                string rocketHint = (string)readout.GetMethod("ControlHint", Any).Invoke(null, new object[] { rocket, EquipmentSpecifications.Get(EquipmentKind.RocketLauncher), false });
+                Check(label == "U" && vrLabel == "X", $"Reload button reads U on keyboard (R is mode) and X in VR ({label}/{vrLabel})");
+                Check((hint.Contains("U reload") || hint.Contains("D-PAD DOWN reload")) && !rocketHint.Contains("reload"), "Control hint lists reload for the pistol, not the rocket: \"" + hint + "\"");
+            }
+            var caption = Resources.FindObjectsOfTypeAll<Text>().FirstOrDefault(t => t.name == "Ammo status" && t.enabled && t.gameObject.scene.IsValid());
+            Note("Live low-ammo caption: \"" + (caption ? caption.text : "HUD hidden in this editor") + "\"");
 
             // Holstered weapons are refused.
             SetRounds(10);
