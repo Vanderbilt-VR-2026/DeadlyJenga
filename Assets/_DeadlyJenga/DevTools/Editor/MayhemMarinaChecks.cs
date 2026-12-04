@@ -799,6 +799,12 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 yield break;
             }
+            if (SessionState.GetBool(Key + "Podiums", false))
+            {
+                SessionState.SetBool(Key + "Podiums", false);
+                yield return CheckPodiums(lobby);
+                yield break;
+            }
             if (SessionState.GetBool(Key + "WildlifeDistribution", false))
             {
                 SessionState.SetBool(Key + "WildlifeDistribution", false);
@@ -1057,7 +1063,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             var controls = lobby.GetComponent<IWildlifeControls>();
             var wild = lobby.GetComponentsInChildren<IWildlifeActor>().Cast<Component>().ToArray();
-            Check(controls?.Available == true && wild.Length == 12, "All twelve default wild animals spawn in the actual Marina");
+            Check(controls?.Available == true && wild.Length == controls.Species.Count - 1, "Every default wild animal except the left-out seal spawns in the actual Marina");
             Vector2 Flat(Vector3 p) => new Vector2(p.x, p.z);
             var player = lobby.Player.transform;
             var positions = wild.Select(animal => animal.transform.position).ToArray();
