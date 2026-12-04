@@ -70,7 +70,7 @@ namespace DeadlyJenga.CandyAudio
         }
         static string Id(GameObject who)
         {string id=who.GetComponent<IModeActor>()?.ActorId;return string.IsNullOrEmpty(id)?"object:"+who.GetInstanceID():id;}
-        static bool Human(GameObject who)=>who&&(who.GetComponent<IMovementState>()!=null||who.GetComponent<IModeActor>()!=null)&&!CandyJaguarAudio.IsJaguar(who.transform)&&who.GetComponent<IEnemyActor>()?.IsEnemy!=true;
+        internal static bool Human(GameObject who)=>who&&(who.GetComponent<IMovementState>()!=null||who.GetComponent<IModeActor>()!=null)&&!CandyJaguarAudio.IsJaguar(who.transform)&&who.GetComponent<IEnemyActor>()?.IsEnemy!=true;
         void Damage(GameObject who,float amount)
         {
             if(MatchRuntime.Current!=null||!Human(who)||float.IsNaN(amount)||float.IsInfinity(amount)||amount<=0)return;
