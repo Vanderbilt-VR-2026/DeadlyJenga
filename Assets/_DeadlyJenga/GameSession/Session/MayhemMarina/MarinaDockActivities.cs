@@ -11,9 +11,9 @@ namespace DeadlyJenga.CastlePrototype
         const int SolidMask = 1 | (1 << Layers.Surface);
         // The hull is the 4.8 m Benchy scaled up so players can walk around in it (Q52).
         public const float HullScale = 2.5f;
-        // Berth further out from the dock for the wider hull, and riding high enough that
-        // the ocean (waves included) never rises above its lowest floor while it bobs (Q30).
-        public static readonly Vector3 Berth = new(-20.8f,.84f,-29.8f);
+        // Berth beside the dock with a short step across onto the gunwale, and riding high enough
+        // that the ocean (waves included) never rises above its lowest floor while it bobs (Q30).
+        public static readonly Vector3 Berth = new(-20.8f,.84f,-29.55f);
         static readonly Vector3 KnifeRack = new(11.5f, 4.96f, 15.25f);
         Rigidbody boat;
         MarinaBoat motion;
@@ -262,8 +262,9 @@ namespace DeadlyJenga.CastlePrototype
             for (int side = -1; side <= 1; side += 2)
             {
                 // Low gunwale aft, rising bulwarks toward the bow
-                Box(hull, "Gunwale", new Vector3(side * .97f, .17f, -.95f), new Vector3(.14f, .3f, 2.5f));
-                Box(hull, "Midship rail", new Vector3(side * 1.06f, .3f, .05f), new Vector3(.16f, .56f, .9f));
+                // The gunwale follows the hull's flare out to the art's outer edge, so nobody stands on art without collision.
+                Box(hull, "Gunwale", new Vector3(side * .95f, .17f, -.95f), new Vector3(.24f, .3f, 2.52f), new Vector3(0, side * 6.2f, 0));
+                Box(hull, "Midship rail", new Vector3(side * 1.1f, .3f, .05f), new Vector3(.2f, .56f, .9f));
                 Box(hull, "Bow bulwark", new Vector3(side * .965f, .75f, .95f), new Vector3(.16f, .9f, .93f), new Vector3(0, side * -14.3f, 0));
                 Box(hull, "Bow bulwark front", new Vector3(side * .575f, .985f, 1.825f), new Vector3(.16f, .97f, 1.01f), new Vector3(0, side * -32.9f, 0));
                 // Cabin corner pillars; the side doorways between them stay open
