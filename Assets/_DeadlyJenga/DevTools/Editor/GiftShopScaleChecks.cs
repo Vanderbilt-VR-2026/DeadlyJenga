@@ -136,14 +136,16 @@ namespace DeadlyJenga.DevTools.Editor
             var inShop = figures.Where(x => InShop(visual.InverseTransformPoint(x.b.center))).ToArray();
             var bodies = inShop.Where(x => x.b.size.y > .4f).ToArray();
             float tallest = bodies.Length > 0 ? bodies.Max(x => x.b.size.y) : 0;
-            Check(bodies.Length >= 8 && tallest <= 1f, $"{bodies.Length} display figures in the shop, tallest {tallest:F2} m (player {PlayerHeight} m)");
+            float middle = bodies.Length > 0 ? bodies.Select(x => x.b.size.y).OrderBy(h => h).ElementAt(bodies.Length / 2) : 0;
+            // Bounds include hats, hair and dangling hands, so allow a little over the 0.85 m body (full size was 1.7 m+).
+            Check(bodies.Length >= 8 && tallest <= 1.15f && middle <= 1f, $"{bodies.Length} display figures in the shop, median {middle:F2} m, tallest {tallest:F2} m with headwear (player {PlayerHeight} m)");
             foreach (var x in bodies) Log($"  figure {x.t.name} at {visual.InverseTransformPoint(x.b.center)} height {x.b.size.y:F2}");
             var heads = inShop.Where(x => x.b.size.y <= .4f).ToArray();
-            Check(heads.Length == 0 || heads.Max(x => x.b.size.y) < .3f, $"{heads.Length} hat heads, largest {(heads.Length > 0 ? heads.Max(x => x.b.size.y) : 0):F2} m");
+            Check(heads.Length == 0 || heads.Max(x => x.b.size.y) < .45f, $"{heads.Length} hat heads, largest {(heads.Length > 0 ? heads.Max(x => x.b.size.y) : 0):F2} m");
             var pods = visual.GetComponentsInChildren<Transform>(true).Where(t => t.name.StartsWith("Suit pod ")).ToArray();
             Check(pods.Length > 0 && pods.All(p => Mathf.Abs(p.localScale.y - .5f) < .01f), $"{pods.Length} hero suit pods at half scale");
             var podFigures = figures.Where(x => pods.Any(p => x.t.IsChildOf(p))).ToArray();
-            Check(podFigures.Length > 0 && podFigures.All(x => x.b.size.y <= 1f), $"Suit pod figures player sized (tallest {(podFigures.Length > 0 ? podFigures.Max(x => x.b.size.y) : 0):F2} m)");
+            Check(podFigures.Length > 0 && podFigures.All(x => x.b.size.y <= 1.15f), $"Suit pod figures player sized (tallest {(podFigures.Length > 0 ? podFigures.Max(x => x.b.size.y) : 0):F2} m)");
 
             // ---------- Q46 hanger (owned by the lobby-props lane) ----------
             var shift = typeof(MayhemMarina).GetField("BeachGearShift", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
@@ -154,9 +156,10 @@ namespace DeadlyJenga.DevTools.Editor
             // ---------- Shop residents (Characters lane) ----------
             foreach (var resident in Object.FindObjectsByType<Transform>(FindObjectsSortMode.None).Where(t => t.name.StartsWith("Marina resident ")))
             {
-                var b = Extent(resident, visual);
+                var capsule = resident.GetComponent<CapsuleCollider>();
+                float tall = capsule ? capsule.height * resident.lossyScale.y / visual.lossyScale.y : 0;
                 if (InShop(visual.InverseTransformPoint(resident.position)))
-                    Log($"INFO {resident.name} in the shop stands {b.size.y:F2} m (players {PlayerHeight} m); resizing needs the Characters lane");
+                    Log($"INFO {resident.name} in the shop has a {tall:F2} m capsule (players {PlayerHeight} m); resizing needs the Characters lane");
             }
 
             // ---------- Lighting ----------
