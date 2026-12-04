@@ -132,10 +132,12 @@ namespace DeadlyJenga.CastlePrototype
         public static bool ExecuteForMode(CastlePlaySession session,string id,float[] values=null)
             => ExecuteForMode(session,id,values,out _);
 
-        internal static bool ExecuteForMode(CastlePlaySession session,string id,float[] values,out IHazard started)
-            => ExecuteInternal(session,id,null,null,values,out started);
+        internal static bool ExecuteForMode(CastlePlaySession session,string id,float[] values,out IHazard started,
+            bool authoredContinuous=false)
+            => ExecuteInternal(session,id,null,null,values,out started,authoredContinuous);
 
-        static bool ExecuteInternal(CastlePlaySession session,string id,float? speed,float? force,float[] values,out IHazard started)
+        static bool ExecuteInternal(CastlePlaySession session,string id,float? speed,float? force,float[] values,out IHazard started,
+            bool authoredContinuous=false)
         {
             started=null;
             if(values!=null&&values.Length==0)values=null;
@@ -159,7 +161,18 @@ namespace DeadlyJenga.CastlePrototype
             // Demo-only spawn overrides; the prefab and an already running wave stay untouched.
             if (speed.HasValue && force.HasValue)
                 instance.GetComponent<IWaveTuning>()?.Configure(speed.Value, force.Value);
-            if(values!=null)instance.GetComponent<IDemoHazard>()?.Configure(values);
+            if (values != null)
+            {
+                if (authoredContinuous && prefab.name == "MeteorShower")
+                {
+                    // The optional trailing value is internal to the authored scheduler. Demo and peer vectors keep their schema.
+                    var scheduledValues = new float[values.Length + 1];
+                    Array.Copy(values, scheduledValues, values.Length);
+                    scheduledValues[values.Length] = 1;
+                    values = scheduledValues;
+                }
+                instance.GetComponent<IDemoHazard>()?.Configure(values);
+            }
             hazard.Begin();
             if (!hazard.Active)
             {

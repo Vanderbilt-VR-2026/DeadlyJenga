@@ -68,7 +68,7 @@ namespace DeadlyJenga.Modes
                     values[p] = parameter.id == "warning" ? parameter.min :
                         item.continuous && parameter.id == "duration" ? parameter.max : parameter.initial;
                 }
-                if (!DemoDisasters.ExecuteForMode(session, item.prefab.name, values, out var hazard))
+                if (!DemoDisasters.ExecuteForMode(session, item.prefab.name, values, out var hazard, item.continuous))
                 {
                     if (item.continuous) nextMapHazard[i] = elapsed + 1;
                     continue;
