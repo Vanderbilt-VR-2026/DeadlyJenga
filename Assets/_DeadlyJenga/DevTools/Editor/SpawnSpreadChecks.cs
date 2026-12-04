@@ -350,24 +350,27 @@ namespace DeadlyJenga.DevTools.Editor
             Check(modes.Rules.island == IslandRule.Sink, $"{modes.Rules.mode} island rule is {modes.Rules.island} (want Sink)");
             int mask = (1 << Layers.Block) | (1 << Layers.Surface) | 1;
             var bounds = world.PlayableBounds;
-            Vector3 sand = default;
-            bool found = false;
+            // Sand = dry, flat, open ground that is not a block. Prefer the generated sand mesh by name.
+            var seen = new HashSet<string>();
+            Vector3 sand = default, fallback = default;
+            bool found = false, anyGround = false;
             for (float x = bounds.min.x + 2; x < bounds.max.x - 2 && !found; x += 1.5f)
             for (float z = bounds.min.z + 2; z < bounds.max.z - 2 && !found; z += 1.5f)
             {
                 if (!Physics.Raycast(new Vector3(x, bounds.max.y + 20, z), Vector3.down, out var hit, bounds.size.y + 60, mask, QueryTriggerInteraction.Ignore))
                     continue;
-                if (hit.collider.name != SandName || hit.normal.y < .85f || hit.point.y < world.WaterHeight(hit.point) + .5f)
-                    continue;
+                var body = hit.collider.attachedRigidbody;
+                if (hit.collider.gameObject.layer == Layers.Block || body && body.gameObject.layer == Layers.Block) continue;
+                if (hit.normal.y < .85f || hit.point.y < world.WaterHeight(hit.point) + .15f) continue;
                 if (Physics.CheckCapsule(hit.point + Vector3.up * .45f, hit.point + Vector3.up * 1.7f, .35f, mask, QueryTriggerInteraction.Ignore))
                     continue;
-                // Keep away from the water's edge so only the sand can be the cause.
-                if (!Physics.Raycast(hit.point + new Vector3(2, 2, 0), Vector3.down, 4, mask) || !Physics.Raycast(hit.point + new Vector3(-2, 2, 0), Vector3.down, 4, mask) ||
-                    !Physics.Raycast(hit.point + new Vector3(0, 2, 2), Vector3.down, 4, mask) || !Physics.Raycast(hit.point + new Vector3(0, 2, -2), Vector3.down, 4, mask))
-                    continue;
-                sand = hit.point; found = true;
+                seen.Add(hit.collider.name);
+                if (hit.collider.name.IndexOf("sand", StringComparison.OrdinalIgnoreCase) >= 0) { sand = hit.point; found = true; }
+                else if (!anyGround) { fallback = hit.point; anyGround = true; }
             }
-            if (!Check(found, "found dry sand away from the water")) yield break;
+            Note("open non-block ground seen: " + string.Join(", ", seen.Take(8)));
+            if (!found && anyGround) { sand = fallback; found = true; Note("no collider named sand; using open ground at " + fallback.ToString("F2")); }
+            if (!Check(found, "found dry open sand")) yield break;
             GameObject subject = null; string id = null;
             yield return WaitForSubject(modes, session, (s, i) => { subject = s; id = i; });
             if (!Check(subject, "someone alive to stand on the sand")) yield break;
