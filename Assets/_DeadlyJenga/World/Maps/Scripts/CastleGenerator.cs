@@ -23,6 +23,8 @@ namespace DeadlyJenga.CastlePrototype
         [Tooltip("Experimental shared groups for naturally sleeping blocks. Disabled by default: current Editor measurements regress overall frame time.")]
         public bool groupRestingBlocks;
         [Min(1)] public int physicsGroupThreshold = 1500;
+        // Measurement switch: false restores the old awake start on Walled Castle.
+        public static bool RestWalledCastleAtSpawn = true;
         MagneticStructure breakawaySupports;
         public CastlePhysicsGroups PhysicsGroups { get; private set; }
         [Header("Debris cleanup")]
@@ -78,7 +80,23 @@ namespace DeadlyJenga.CastlePrototype
             {
                 if (!body) continue;
                 bool wet = dryDamping.Count != 0 && dryDamping.ContainsKey(body);
-                if (!wet && body.IsSleeping()) continue;
+                if (body.IsSleeping())
+                {
+                    if (!wet) continue;
+                    // A resting wet block keeps its water drag until it wakes. Twin Caldera has ~900 of these,
+                    // and re-testing them (bounds and a raycast each) cost ~30 ms a frame. Only blocks that may
+                    // be deep enough to retire still go through the full test.
+                    if (!BlenderCastle && !body.isKinematic && body.gameObject.activeInHierarchy &&
+                        TryWaterReach(body, out float reach) && body.position.y - reach > waterHeight - RetireDepth)
+                        continue;
+                    // A resting block that already passed the full test at this spot and water level stays as it is.
+                    var restingAt = new Vector4(body.position.x, body.position.y, body.position.z, waterHeight);
+                    if (!body.isKinematic && body.gameObject.activeInHierarchy &&
+                        restingWaterChecks.TryGetValue(body, out var checkedAt) && checkedAt == restingAt) continue;
+                    restingWaterChecks[body] = restingAt;
+                }
+                // Cheap early out for dry blocks far above the water: same test as below, without reading bounds.
+                if (!wet && !BlenderCastle && FarAboveWater(body)) continue;
                 if (!body.gameObject.activeInHierarchy || body.isKinematic)
                 {
                     if (wet) RestoreDryDamping(body);
@@ -171,6 +189,30 @@ namespace DeadlyJenga.CastlePrototype
             return true;
         }
 
+        // How far any part of a block's collider can reach from its body position (measured once).
+        readonly Dictionary<Rigidbody, float> waterReach = new();
+        readonly Dictionary<Rigidbody, Vector4> restingWaterChecks = new();
+
+        bool TryWaterReach(Rigidbody body, out float reach)
+        {
+            if (waterReach.TryGetValue(body, out reach)) return true;
+            var shape = body.GetComponent<Collider>();
+            if (!shape) return false;
+            var bounds = shape.bounds;
+            reach = (bounds.center - body.position).magnitude + bounds.extents.magnitude;
+            waterReach.Add(body, reach);
+            return true;
+        }
+
+        bool FarAboveWater(Rigidbody body)
+        {
+            if (!TryWaterReach(body, out float reach)) return false;
+            float step = Time.fixedDeltaTime;
+            float gravity = body.useGravity ? Physics.gravity.y : 0;
+            float fall = Mathf.Max(0, -(body.linearVelocity.y + gravity * step) * step);
+            return body.position.y - reach - waterHeight > fall;
+        }
+
         void RestoreDryDamping(Rigidbody body)
         {
             if (!dryDamping.Remove(body, out var dry)) return;
@@ -187,6 +229,8 @@ namespace DeadlyJenga.CastlePrototype
                 entry.Key.angularDamping = entry.Value.angular;
             }
             dryDamping.Clear();
+            waterReach.Clear();
+            restingWaterChecks.Clear();
         }
 
         void Start() { if (generateOnStart) Rebuild(); }
@@ -612,7 +656,13 @@ namespace DeadlyJenga.CastlePrototype
                 Debris.VisualFastDebris=visualFastDebris;Debris.VisualSpeed=visualDebrisSpeed;Debris.AccelerationThreshold=visualDebrisAcceleration;
                 Debris.Initialize(Bodies,PhysicsGroups);
             }
-            // Let gravity settle the tower naturally: do not hide instability by sleeping it at spawn.
+            // Other maps let gravity settle the tower naturally, so instability is not hidden.
+            // Walled Castle's 4183 blocks were measured stable (nothing moved over 0.5 m while settling),
+            // but they stayed awake for 40+ seconds, costing about 50x the physics time of the resting
+            // castle. It starts at rest instead; any push, hit or disaster wakes the blocks as usual.
+            if (Application.isPlaying && RestWalledCastleAtSpawn && settings.layoutPreset == WalledCastleLayout.Preset)
+                foreach (var body in Bodies)
+                    if (body && !body.isKinematic) body.Sleep();
             LastBuildMilliseconds = (Time.realtimeSinceStartup - started) * 1000;
         }
     }
