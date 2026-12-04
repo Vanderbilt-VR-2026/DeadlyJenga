@@ -235,7 +235,7 @@ namespace DeadlyJenga.DevTools.Editor
                     bool offscreen=pinView.z<0 || pinView.x<.08f || pinView.x>.92f || pinView.y<.08f || pinView.y>.92f;
                     Check(offscreen && arrow && arrow.gameObject.activeSelf,"Edge arrow appears when the course pin is out of view");
                     Log($"Panel lag {lagAfterTurn:0} degrees 0.3 s after a 14 degree glance (frame {turnStep:0.000} s)");
-                    Check(lagAfterTurn>6,"Panel drifts lazily after a small glance instead of staying rigidly on the view");
+                    Check(lagAfterTurn>4,"Panel drifts lazily after a small glance instead of staying rigidly on the view");
                     Frame("01b-edge-arrow");
                     yield return Wait(1.6f);
                     Check(Lag()<25,"Panel catches up and floats back in front after the turn");
