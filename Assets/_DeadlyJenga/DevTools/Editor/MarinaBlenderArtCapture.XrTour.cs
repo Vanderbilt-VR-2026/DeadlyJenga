@@ -389,8 +389,11 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return null;
                     var tracking=motor.GetComponent<CandyTrackingSource>();
                     Check(tracking&&tracking.trackingOrigin,"Burnout uses the active tracked hands");
+                    // Let the lesson register the initial grip before moving along the first edge.
+                    yield return GripPull(motor,tracking,NextGripIsLeft(motor,0),CratePalm(purple,motor.FootPosition),Vector3.zero);
+                    bool caught=motor.Climbing,completedLap=false;
+                    Check(caught,$"Burnout registers the initial grip on purple at {motor.FootPosition}");
                     var route=BurnoutRoute(purple,motor.FootPosition,motor.Capsule.radius+.09f);
-                    bool caught=false,completedLap=false;
                     float lowestGrip=1,until=Time.realtimeSinceStartup+35;
                     int grip=0,waypoint=0;
                     while(Showing("Grip burnout") && Time.realtimeSinceStartup<until)
