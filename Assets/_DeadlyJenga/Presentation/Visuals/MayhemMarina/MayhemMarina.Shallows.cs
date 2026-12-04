@@ -17,6 +17,7 @@ namespace DeadlyJenga.CandyArt.Marina
         public const float ShoreLap = .05f;
         public static readonly Vector2 ShoreMapCenter = new(0, 3);
         public Texture2D ShoreHeights => shoreHeights;
+        public MeshRenderer ShoreSand => mesh?.RendererFor(MarinaFinish.Sand);
         // For the lobby checks: shallow and dry grid points, and how long the bake took.
         public int ShallowTexels { get; private set; }
         public int DryTexels { get; private set; }

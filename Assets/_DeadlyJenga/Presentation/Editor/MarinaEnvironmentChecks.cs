@@ -177,9 +177,13 @@ namespace DeadlyJenga.Presentation.Editor
             Check(marina.ShoreBakeMilliseconds < 250, $"Q57 The shore bake is cheap ({marina.ShoreBakeMilliseconds:0} ms once at load)");
             Check(Mathf.Approximately(block.GetFloat("_ShoreLap"), MayhemMarina.ShoreLap) && MayhemMarina.ShoreLap > .02f && MayhemMarina.ShoreLap < .07f,
                 $"Q57 The water laps {MayhemMarina.ShoreLap * 100:0} cm up the sand and back (under the 7 cm clip margin)");
-            var sand = marina.GetComponentsInChildren<MeshRenderer>(true).FirstOrDefault(r => r.sharedMaterial && r.sharedMaterial.shader.name == "Candy Tropical/Sand");
+            var sand = marina.ShoreSand;
             var sandMaterial = sand ? sand.sharedMaterial : null;
-            Check(sandMaterial && Mathf.Approximately(sandMaterial.GetFloat("_ShoreLap"), MayhemMarina.ShoreLap) &&
+            if (sandMaterial)
+                Log($"Q57 beach sand {sand.name}: shader {sandMaterial.shader.name}, lap {(sandMaterial.HasProperty("_ShoreLap") ? sandMaterial.GetFloat("_ShoreLap") : -1):0.00}, " +
+                    $"caustics {(sandMaterial.HasProperty("_CoastCaustics") && sandMaterial.GetTexture("_CoastCaustics") ? sandMaterial.GetTexture("_CoastCaustics").name : "none")}, coast {(sandMaterial.HasProperty("_CatwalksCoast") ? sandMaterial.GetFloat("_CatwalksCoast") : -1)}");
+            else Log("Q57 beach sand renderer not found");
+            Check(sandMaterial && sandMaterial.shader.name == "Candy Tropical/Sand" && Mathf.Approximately(sandMaterial.GetFloat("_ShoreLap"), MayhemMarina.ShoreLap) &&
                   sandMaterial.GetTexture("_CoastCaustics") && sandMaterial.GetFloat("_CatwalksCoast") > .5f && !ShaderUtil.ShaderHasError(sandMaterial.shader),
                 "Q57 The beach sand glimmers like Cargo's and its wet line follows the lapping water");
         }
@@ -293,16 +297,16 @@ namespace DeadlyJenga.Presentation.Editor
             {
                 var lobby = marina.transform;
                 // The north cove: stand on the sand above the waterline and look out over the shallows.
-                var shore = lobby.TransformPoint(new Vector3(-6, 1.95f, 13.5f));
+                var shore = lobby.TransformPoint(new Vector3(-6.5f, 1.9f, 15.5f));
                 camera.transform.position = shore;
-                camera.transform.LookAt(lobby.TransformPoint(new Vector3(-9, -.4f, 22)));
+                camera.transform.LookAt(lobby.TransformPoint(new Vector3(-9, -.5f, 21)));
                 Object.DestroyImmediate(Shot(camera, Path.Combine(folder, "q57-shallows-a.png")));
-                var wide = lobby.TransformPoint(new Vector3(-24, 4.5f, 2));
+                var wide = lobby.TransformPoint(new Vector3(-3, 9, 10));
                 camera.transform.position = wide;
-                camera.transform.LookAt(lobby.TransformPoint(new Vector3(-16, -.2f, 18)));
+                camera.transform.LookAt(lobby.TransformPoint(new Vector3(-10, -.3f, 21)));
                 Object.DestroyImmediate(Shot(camera, Path.Combine(folder, "q57-shallows-wide.png")));
-                camera.transform.position = lobby.TransformPoint(new Vector3(-12, 3.2f, -1));
-                camera.transform.LookAt(lobby.TransformPoint(new Vector3(-18, 4.5f, 11)));
+                camera.transform.position = lobby.TransformPoint(new Vector3(-9, 9.5f, 4));
+                camera.transform.LookAt(lobby.TransformPoint(new Vector3(-16, 4, 12)));
                 camera.fieldOfView = 80;
                 Object.DestroyImmediate(Shot(camera, Path.Combine(folder, "q59-palm-crowns.png")));
                 if (sunLeaf)
