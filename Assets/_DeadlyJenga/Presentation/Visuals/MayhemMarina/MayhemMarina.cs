@@ -228,7 +228,8 @@ namespace DeadlyJenga.CandyArt.Marina
             mesh.Flush(visual,transform.TransformPoint(Vector3.up*OceanLevel).y);
             if(controls!=null)controls.SetFloor(mesh.CollisionMesh,visual);
             BlenderArtPass();
-            Environment(environment);PaintedHorizon();BuildOuterIslands();Water(environment);CruiseShips();Signs();BuildProjectorBeam();
+            Environment(environment);PaintedHorizon();BuildOuterIslands();Water(environment);CruiseShips();Signs();
+            Shader.SetGlobalVector(FrondBreezeId,FrondBreeze);
             Mark("Arrival",Arrival);Mark("Wardrobe",Wardrobe);Mark("Play screen",PlayScreen);
             Mark("Play interaction",new Vector3(0,1.285f,3.4f));Mark("Lounge",new Vector3(13,1.28f,5));
             Mark("Beacon Walk", Vector3.Lerp(BeaconWalkStart, BeaconWalkEnd, .5f));
@@ -325,7 +326,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 var fauna = new GameObject("Marina ocean wildlife").transform;
                 fauna.SetParent(visual,false);
                 fauna.localPosition = Vector3.up*OceanLevel;
-                fauna.gameObject.AddComponent<CandySeaLife>().Build(32,64,false,ocean.transform,marinaBeach:true);
+                fauna.gameObject.AddComponent<CandySeaLife>().Build(32,64,false,ocean.transform,marinaBeach:true,gullCount:CandySeaLife.MarinaBeachGulls);
                 oceanProperties = new MaterialPropertyBlock();
                 oceanProperties.SetFloat("_HasTerrain", 0);
                 oceanProperties.SetFloat("_Submersion", SeabedDepth);
@@ -388,58 +389,19 @@ namespace DeadlyJenga.CandyArt.Marina
             extraMaterials.Add(material);
             return material;
         }
-        void BuildProjectorBeam()
+        // Palm fronds sway in one shared breeze, worked out in the frond shader (no per-palm scripts).
+        // x: how far a frond tip moves (m), y: sway speed, zw: wind direction across the ground.
+        public static readonly int FrondBreezeId = Shader.PropertyToID("_MarinaBreeze");
+        public static readonly Vector4 FrondBreeze = new(.11f, 1.3f, .8f, .6f);
+        static Shader frondSway;
+        static Material Breezy(Material leaf)
         {
-            var shader=Shader.Find("Universal Render Pipeline/Particles/Unlit");
-            if (!shader) return;
-
-            var material=new Material(shader){name="Marina soft projector light"};
-            material.SetOverrideTag("RenderType","Transparent");
-            material.SetFloat("_Surface",1);
-            material.SetFloat("_SrcBlend",(float)BlendMode.SrcAlpha);
-            material.SetFloat("_DstBlend",(float)BlendMode.One);
-            material.SetFloat("_ZWrite",0);
-            material.SetFloat("_Cull",0);
-            material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-            material.renderQueue=(int)RenderQueue.Transparent;
-            material.SetColor("_BaseColor",new Color(1,.87f,.68f,.10f));
-            extraMaterials.Add(material);
-
-            var corners=new[]{
-                new Vector2(-1,-1),new Vector2(1,-1),new Vector2(1,1),new Vector2(-1,1)
-            };
-            var vertices=new Vector3[12];
-            var colors=new Color[12];
-            var indices=new List<int>();
-            var screen=ProjectionSurface+Vector3.back*.045f;
-            for (int ring=0;ring<3;ring++)
-            {
-                float fraction=ring==0?0:ring==1?.20f:1;
-                float opacity=ring==0?.92f:ring==1?.70f:.08f;
-                for (int side=0;side<4;side++)
-                {
-                    var corner=corners[side];
-                    var start=ProjectorLens+new Vector3(corner.x*.095f,corner.y*.075f,0);
-                    var end=screen+new Vector3(corner.x*3.37f,corner.y*1.50f,0);
-                    int index=ring*4+side;
-                    vertices[index]=Vector3.Lerp(start,end,fraction);
-                    colors[index]=new Color(1,1,1,opacity);
-                    if (ring==2) continue;
-                    int next=ring*4+(side+1)%4;
-                    indices.AddRange(new[]{index,next,index+4,next,next+4,index+4});
-                }
-            }
-
-            var beamMesh=new Mesh{name="Marina projector light frustum",vertices=vertices,colors=colors,triangles=indices.ToArray()};
-            beamMesh.RecalculateBounds();
-            extraMeshes.Add(beamMesh);
-            var beam=new GameObject("Visual - beachside projector beam",typeof(MeshFilter),typeof(MeshRenderer));
-            beam.transform.SetParent(visual,false);
-            beam.GetComponent<MeshFilter>().sharedMesh=beamMesh;
-            var renderer=beam.GetComponent<MeshRenderer>();
-            renderer.sharedMaterial=material;
-            renderer.shadowCastingMode=ShadowCastingMode.Off;
-            renderer.receiveShadows=false;
+            if (!frondSway) frondSway = Resources.Load<Shader>("MayhemMarina/MarinaFrondSway");
+            if (!frondSway || !frondSway.isSupported) return leaf;
+            var keywords = leaf.shaderKeywords;
+            leaf.shader = frondSway;
+            leaf.shaderKeywords = keywords;
+            return leaf;
         }
 
         void Signs()
