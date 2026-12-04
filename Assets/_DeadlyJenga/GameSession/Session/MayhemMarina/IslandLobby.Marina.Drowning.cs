@@ -5,7 +5,7 @@ using P=DeadlyJenga.CastlePrototype.CastleLanProtocol;
 namespace DeadlyJenga.CastlePrototype
 {
     // Marina lobby water rule: wading in the shallows is fine. Once the survivor's head stays
-    // under the ocean, they drown (Eliminate + the drowning cue), then come back on dry land
+    // under the ocean, they drown (Eliminate, which plays the normal death), then come back on dry land
     // near where they went in, with the arrival beam. Presentation draws the underwater
     // filter, the death and the beam from the camera depth and these events.
     public sealed partial class IslandLobby
@@ -39,17 +39,16 @@ namespace DeadlyJenga.CastlePrototype
             bool headUnder=eye.y < WaterHeight(eye)-DrownEyeDepth;
             marinaUnderwaterFor=headUnder ? marinaUnderwaterFor+Time.unscaledDeltaTime : 0;
             if (marinaUnderwaterFor < DrownHoldSeconds && feet.y > water-DrownFailsafeDepth) return false;
-            BeginMarinaDrowning(eye);
+            BeginMarinaDrowning();
             return true;
         }
 
-        void BeginMarinaDrowning(Vector3 eye)
+        void BeginMarinaDrowning()
         {
             marinaDrowning=true;
             marinaUnderwaterFor=0;
             marinaRespawnAt=Time.unscaledTime+DrownRespawnSeconds;
             SetMenu(MenuOpen);
-            GameEvents.RaiseMatchSound(MatchSoundCue.DrowningDeath,eye);
             Player.gameObject.GetComponent<IDamageable>()?.Eliminate(gameObject);
         }
 

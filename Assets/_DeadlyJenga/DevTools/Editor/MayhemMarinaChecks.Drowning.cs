@@ -79,7 +79,7 @@ namespace DeadlyJenga.DevTools.Editor
                 float deepEnd=Time.realtimeSinceStartup+10;
                 while(Time.realtimeSinceStartup<deepEnd&&deaths==0){lobby.Player.InputSuspended=false;yield return null;}
                 motor.InputDriver=null;motor.externallyDriven=false;
-                File.AppendAllText(Report,$"DEATH deaths={deaths} eyeDepth={eyeDepthAtDeath:F2} filter={filterAtDeath:F2}\n");
+                File.AppendAllText(Report,$"DEATH deaths={deaths} eyeDepth={eyeDepthAtDeath:F2} filter={filterAtDeath:F2} feet={motor.transform.position} eye={motor.ViewCamera.transform.position}\n");
                 Check(deaths==1,"Deep water triggers a drowning death");
                 Check(eyeDepthAtDeath>=.2f,"The drowning happened with the head under the water");
                 Check(filterAtDeath>.05f,"The existing underwater filter was showing before the death");
@@ -110,50 +110,67 @@ namespace DeadlyJenga.DevTools.Editor
 
         static float FlatDistance(Vector3 v)=>new Vector2(v.x,v.z).magnitude;
 
-        // Marches out from the island center until it finds dry sand, then a walkable slope
-        // into shallow water, then open deep water.
+        // The Marina back beach, copied from MayhemMarina's Coast survey (lobby-local x,z):
+        // each row runs from inland sand (x1,z1) out to the reef edge (x2,z2), where the
+        // sand dips about 0.8 m under the water and then ends over open ocean.
+        static readonly Vector4[] BeachRows =
+        {
+            new(-3,10.5f, -8.5f,24.8f), new(0,10.5f, -4.4f,26), new(-6,10.5f, -12,19.8f),
+            new(4,10.5f, 1,21.4f), new(-9.5f,12, -16.8f,20.9f), new(7.8f,10, 7.2f,18.9f)
+        };
+
+        // Walks each beach row from inland to the reef with downward rays and picks the
+        // first with dry sand, a shallow wading strip and open water past the edge.
+        // Every probe is logged so a failure shows exactly what the rays hit.
         static bool FindBeachRoute(IslandLobby lobby,GameObject body,out Vector3 land,out Vector3 shallow,out Vector3 deep)
         {
             land=shallow=deep=default;
-            var center=lobby.Center;
-            float water=lobby.WaterHeight(center);
             Physics.SyncTransforms();
-            for(int angle=0;angle<360;angle+=5)
+            foreach(var row in BeachRows)
             {
-                var dir=Quaternion.Euler(0,angle,0)*Vector3.forward;
-                Vector3 lastDry=default,shallowStart=default;bool haveDry=false,haveShallow=false;float previous=float.NaN;
-                for(float r=6;r<48;r+=.25f)
+                var inner=lobby.transform.TransformPoint(new Vector3(row.x,0,row.y));
+                var outer=lobby.transform.TransformPoint(new Vector3(row.z,0,row.w));
+                var outward=Vector3.ProjectOnPlane(outer-inner,Vector3.up).normalized;
+                float water=lobby.WaterHeight(outer);
+                bool haveLand=false,haveShallow=false;
+                var log=new System.Text.StringBuilder($"ROW {row} water={water:F2}\n");
+                for(float across=.4f;across<=1.001f;across+=.03f)
                 {
-                    var p=center+dir*r;
-                    bool hit=Physics.Raycast(new Vector3(p.x,water+6,p.z),Vector3.down,out var h,12,~0,QueryTriggerInteraction.Ignore)&&
-                        !h.collider.transform.IsChildOf(body.transform);
-                    float y=hit?h.point.y:float.NegativeInfinity;
-                    bool walkable=hit&&h.normal.y>.8f&&!h.rigidbody&&(float.IsNaN(previous)||Mathf.Abs(y-previous)<=.3f);
-                    previous=y;
-                    if(walkable&&y>water+.05f){lastDry=h.point;haveDry=true;haveShallow=false;continue;}
-                    if(haveDry&&walkable&&y>water-1.1f)
-                    {
-                        if(!haveShallow&&y<water-.3f){haveShallow=true;shallowStart=h.point;}
-                        continue;
-                    }
-                    if(haveShallow&&(!hit||y<water-1.5f))
-                    {
-                        float run=FlatDistance(p-shallowStart);
-                        var candidate=lastDry-dir*.8f;
-                        bool clear=!Physics.CheckCapsule(candidate+Vector3.up*.6f,candidate+Vector3.up*1.7f,.35f,~0,QueryTriggerInteraction.Ignore);
-                        if(run>=.75f&&clear)
-                        {
-                            land=candidate;
-                            shallow=shallowStart+dir*Mathf.Min(.5f,run*.5f);
-                            deep=p+dir*4;
-                            return true;
-                        }
-                    }
-                    haveDry=haveShallow=false;
-                    if(!hit)break;
+                    var p=Vector3.Lerp(inner,outer,across);
+                    bool hit=Probe(lobby,body,p,water,out var h);
+                    log.Append($"  a={across:F2} {Describe(hit,h)}\n");
+                    if(!hit||h.normal.y<.8f||h.rigidbody)continue;
+                    float y=h.point.y;
+                    if(y>water+.1f&&!haveShallow&&
+                        !Physics.CheckCapsule(h.point+Vector3.up*.6f,h.point+Vector3.up*1.7f,.35f,~0,QueryTriggerInteraction.Ignore))
+                    {land=h.point;haveLand=true;}
+                    else if(haveLand&&y<water-.35f&&y>water-1.1f&&!haveShallow){shallow=h.point;haveShallow=true;}
+                }
+                // Past the reef edge the ocean must be open: no collider near the surface.
+                var past=outer+outward*1.5f;
+                bool pastHit=Probe(lobby,body,past,water,out var ph);
+                bool open=!pastHit||ph.point.y<water-1.5f;
+                log.Append($"  past edge {Describe(pastHit,ph)} open={open}\n");
+                File.AppendAllText(Report,log.ToString());
+                if(haveLand&&haveShallow&&open)
+                {
+                    deep=outer+outward*5;
+                    return true;
                 }
             }
             return false;
         }
+
+        static bool Probe(IslandLobby lobby,GameObject body,Vector3 p,float water,out RaycastHit hit)
+        {
+            var hits=Physics.RaycastAll(new Vector3(p.x,water+5,p.z),Vector3.down,10,~0,QueryTriggerInteraction.Ignore);
+            System.Array.Sort(hits,(a,b)=>a.distance.CompareTo(b.distance));
+            foreach(var h in hits)
+                if(!h.collider.transform.IsChildOf(body.transform)){hit=h;return true;}
+            hit=default;return false;
+        }
+
+        static string Describe(bool hit,RaycastHit h)=>!hit?"no hit":
+            $"hit '{h.collider.name}' layer={LayerMask.LayerToName(h.collider.gameObject.layer)} y={h.point.y:F2} normalY={h.normal.y:F2}{(h.rigidbody?" rigidbody":"")}";
     }
 }
