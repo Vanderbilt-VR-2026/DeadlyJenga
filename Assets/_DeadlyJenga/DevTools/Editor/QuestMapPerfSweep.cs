@@ -48,6 +48,10 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunAfterFixWalled() => Start("after-fix-walled", "castle:warm", "mode-walled-castle:poke",
             "mode-walled-castle");
 
+        // Gingerbread rubble sleep threshold: old (0 = project default) and new in one run, plus Twin Caldera water profile.
+        public static void RunGingerbreadAndCaldera() => Start("gingerbread-caldera", "castle:warm",
+            "mode-gingerbread-kingdom:oldsleep", "mode-gingerbread-kingdom", "mode-twin-caldera:profile");
+
         public static void RunAfterFixOthers() => Start("after-fix-others", "castle:warm", "mode-gingerbread-kingdom",
             "mode-twin-caldera");
 
@@ -183,6 +187,8 @@ namespace DeadlyJenga.DevTools.Editor
                    Time.realtimeSinceStartup < deadline) yield return null;
             if (!Check(room.MapIndex == mapIndex && room.CanLaunch, $"{mapId}/{selected.id} can launch")) yield break;
 
+            bool oldSleep = variant.Split('+').Contains("oldsleep");
+            GingerbreadKingdom.RubbleSleepThreshold = oldSleep ? 0 : .02f;
             var setup = room.Setup;
             setup.population = 1;
             setup.hands = 0;
@@ -235,7 +241,7 @@ namespace DeadlyJenga.DevTools.Editor
                 yield break;
             }
             bool poke = tokens.Contains("poke"), profile = tokens.Contains("profile");
-            var changes = tokens.Where(token => token != "poke" && token != "profile" && token != "baseline" && token != "warm").ToArray();
+            var changes = tokens.Where(token => token != "poke" && token != "profile" && token != "baseline" && token != "warm" && token != "oldsleep").ToArray();
             if (changes.Length > 0) yield return ApplyVariant(Services.World, changes);
 
             var label = mapId + (variant == "baseline" ? "" : ":" + variant);
@@ -266,11 +272,19 @@ namespace DeadlyJenga.DevTools.Editor
                     wave = session.GetComponentsInChildren<MonoBehaviour>().OfType<IHazard>().FirstOrDefault(h => h.Active);
                 }
                 yield return Measure(label, "tsunami", WaveCapSteps, () => wave != null && wave.Active);
+                var hit = results.phases[results.phases.Count - 1];
+                if (mapId == "mode-gingerbread-kingdom")
+                    Check(hit.displacedEnd >= 50, $"tsunami still wrecks the town: {hit.displacedEnd} pieces moved over 0.5 m");
                 DemoDisasters.StopAll(session);
             }
             yield return Measure(label, "after-1", AfterSteps, null);
             if (profile) yield return DenseWavePerformance.ProfileTop(30, line => Note("after-1 " + line));
             yield return Measure(label, "after-2", AfterSteps, null);
+            var settled = results.phases[results.phases.Count - 1];
+            Note($"settle summary awake-end={settled.awakeEnd} awake-mean={settled.awakeMean:F0} " +
+                $"Simulate call={settled.metrics.FirstOrDefault(m => m.name == "Physics.Simulate")?.perCallMean ?? 0:F2}ms " +
+                $"rubbleSleep={GingerbreadKingdom.RubbleSleepThreshold}");
+            GingerbreadKingdom.RubbleSleepThreshold = .02f;
 
             session.Modes.ReturnToLobby();
             deadline = Time.realtimeSinceStartup + 45;
