@@ -89,6 +89,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Note($"RESIDENT {r.name} bone motion over 40s={moved:F3} m playing={playing}");
                 // The Drifter lounges with a slow sway, so a smaller reach still means it is moving.
                 Check(anim && anim.cullingType == AnimationCullingType.AlwaysAnimate && moved > (r.name.EndsWith("Drifter") ? .015f : .05f), $"{r.name} actually animates ({moved:F3} m)");
+                if (r.name.EndsWith("Cashier") || r.name.EndsWith("Worker")) { var c = r.GetComponent<CapsuleCollider>(); Check(c && c.height < .8f, $"{r.name} is gift-shop size ({(c ? c.height : 0):F2} m capsule)"); }
             }
             var band = residents.First(r => r.name.EndsWith("Trumpet")).GetComponent<AudioSource>();
             Check(band && band.minDistance >= 6 && band.maxDistance >= 30, "Mariachi set carries across the plaza");

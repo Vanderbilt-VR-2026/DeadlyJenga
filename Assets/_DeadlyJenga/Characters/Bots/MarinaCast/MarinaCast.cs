@@ -86,7 +86,9 @@ namespace DeadlyJenga.Characters
                 var body=host.AddComponent<Rigidbody>(); body.isKinematic=true; body.useGravity=false;
                 body.interpolation=RigidbodyInterpolation.Interpolate;
                 var capsule=host.AddComponent<CapsuleCollider>();
-                capsule.radius=i==4?.28f:.23f; capsule.height=i==4?.86f:i==5?1.02f:1.52f;
+                // The gift shop props are half size, so its Cashier (0) and Worker (5) are too.
+                float size=i==0||i==5?.5f:1;
+                capsule.radius=(i==4?.28f:.23f)*size; capsule.height=(i==4?.86f:i==5?1.02f:1.52f)*size;
                 capsule.center=Vector3.up*(capsule.height*.5f);
                 if(i==6)
                 {
@@ -94,6 +96,7 @@ namespace DeadlyJenga.Characters
                     cart.size=new Vector3(.48f,.50f,.79f); cart.center=new Vector3(.22f,.28f,.81f);
                 }
                 var visual=Instantiate(prefab,host.transform,false);
+                visual.transform.localScale*=size;
                 Dress(visual);
                 foreach(var marker in visual.GetComponentsInChildren<Transform>(true))
                     if(marker.name=="CastForward_"+Roles[i])
