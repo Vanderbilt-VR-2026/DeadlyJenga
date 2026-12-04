@@ -32,6 +32,9 @@ namespace DeadlyJenga.Presentation
             view.audioRig=DeadlyJenga.CandyAudio.CreatureSoundRig.Create(species,go.transform);
             return view;
         }
+        // A silent creature still moves; it just never plays its own calls.
+        public bool Voiced => audioRig != null;
+        public void Silence() => audioRig = null;
         public void WaterSound(DeadlyJenga.CandyAudio.CreatureSoundRig.WaterSound action,Vector3 at)
             =>audioRig?.Water(action,at);
         public float CueTime(string cue,float fallback)
