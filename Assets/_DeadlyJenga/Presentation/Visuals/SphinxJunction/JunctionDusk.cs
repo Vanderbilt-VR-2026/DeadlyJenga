@@ -30,7 +30,6 @@ namespace DeadlyJenga.CandyArt
         Texture2D surfaceDetail;
         public Shader steamShader;
         Material steamMaterial;
-        Mesh dunes;
         GameObject sheet;
         CandyEnvironment environment;
         bool previousWater,previousSand;
@@ -183,6 +182,8 @@ namespace DeadlyJenga.CandyArt
             sky.SetTexture("_MainTex",panorama);
             sand=new Material(sandShader);
             if(sandAlbedo)sand.SetTexture("_SandTex",sandAlbedo);
+            var detail=Resources.Load<Texture2D>("SphinxJunctionSandDetail");
+            if(detail)sand.SetTexture("_DetailTex",detail);
             if(steamShader)steamMaterial=new Material(steamShader);
             sheet=GameObject.CreatePrimitive(PrimitiveType.Plane);
             var col=sheet.GetComponent<Collider>();
@@ -193,44 +194,10 @@ namespace DeadlyJenga.CandyArt
             sheet.transform.localPosition=new Vector3(0,-.7356f,0);
             sheet.transform.localScale=new Vector3(33.6f,1,37);
             sheet.GetComponent<Renderer>().sharedMaterial=sand;
-            AddDistantDunes();
+            JunctionHorizon.Place(transform);
             JunctionSkyline.Place(transform, skylineShader);
         }
 
-        void AddDistantDunes()
-        {
-            const int sectors = 180, rows = 7;
-            var vertices = new Vector3[(sectors + 1) * rows];
-            var indices = new int[sectors * (rows - 1) * 6];
-            int index = 0;
-            for (int i = 0; i <= sectors; i++)
-            {
-                float a = 2 * Mathf.PI * (i % sectors) / sectors;
-                float near = 103 + 9 * Mathf.Sin(3*a + .8f) + 5 * Mathf.Cos(7*a);
-                float far = 146 + 8 * Mathf.Sin(4*a - .6f);
-                float crest = 2.4f + 1.7f * Mathf.Sin(5*a) + .9f * Mathf.Cos(9*a);
-                float ridge = 3.8f + 1.9f * Mathf.Cos(6*a) + 1.2f * Mathf.Sin(11*a);
-                for (int row = 0; row < rows; row++)
-                {
-                    float r = row switch { 0 => near-18, 1 => near-4, 2 => near, 3 => near+9,
-                        4 => far-16, 5 => far, _ => far+13 };
-                    float h = row switch { 1 => crest*.74f, 2 => crest, 4 => ridge*.31f, 5 => ridge, _ => -.95f };
-                    int v = i * rows + row;
-                    vertices[v] = new Vector3(r*Mathf.Cos(a)/1.103f, h, r*Mathf.Sin(a));
-                    if (i == sectors || row == rows-1) continue;
-                    indices[index++] = v; indices[index++] = v+rows; indices[index++] = v+1;
-                    indices[index++] = v+1; indices[index++] = v+rows; indices[index++] = v+rows+1;
-                }
-            }
-            dunes = new Mesh { name = "Distant windward and leeward dunes", vertices = vertices, triangles = indices };
-            dunes.RecalculateNormals();
-            var scenery = new GameObject("Distant dunes");
-            scenery.transform.SetParent(transform, false);
-            scenery.AddComponent<MeshFilter>().sharedMesh = dunes;
-            var renderer = scenery.AddComponent<MeshRenderer>();
-            renderer.sharedMaterial = sand;
-            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        }
         void LateUpdate()
         {
             if(!sky) return;
@@ -303,6 +270,6 @@ namespace DeadlyJenga.CandyArt
             }
             if(sky && RenderSettings.skybox==sky) RenderSettings.skybox=previousSky;
         }
-        void OnDestroy(){if(sky)Destroy(sky);if(sand)Destroy(sand);if(steamMaterial)Destroy(steamMaterial);if(dunes)Destroy(dunes);}
+        void OnDestroy(){if(sky)Destroy(sky);if(sand)Destroy(sand);if(steamMaterial)Destroy(steamMaterial);}
     }
 }

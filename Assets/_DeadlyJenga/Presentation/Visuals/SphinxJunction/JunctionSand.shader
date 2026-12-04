@@ -1,5 +1,8 @@
 Shader "DeadlyJenga/Sphinx Junction/Dry flowing sand" {
- Properties { _SandTex ("Baked sand colour",2D)="white"{} }
+ Properties { _SandTex ("Baked sand colour",2D)="white"{}
+  [NoScaleOffset] _DetailTex ("Close sand detail: RG tilt, B brightness",2D)="gray"{}
+  _DetailScale ("Detail tiles per metre",Float)=1.9
+  _DetailFade ("Detail fade distance in metres",Float)=26 }
  SubShader { Tags {"RenderPipeline"="UniversalPipeline" "RenderType"="Opaque"} Pass {
  Tags { "LightMode"="UniversalForward" }
  HLSLPROGRAM
@@ -11,13 +14,13 @@ Shader "DeadlyJenga/Sphinx Junction/Dry flowing sand" {
  #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
  #include "JunctionLook.hlsl"
  TEXTURE2D(_SandTex); SAMPLER(sampler_SandTex);
+ TEXTURE2D(_DetailTex); SAMPLER(sampler_DetailTex);
+ float _DetailScale, _DetailFade;
  struct A {float4 p:POSITION; float3 n:NORMAL; UNITY_VERTEX_INPUT_INSTANCE_ID};
  struct V {float4 p:SV_POSITION;float3 w:TEXCOORD0;float3 n:TEXCOORD1;UNITY_VERTEX_OUTPUT_STEREO};
  V vert(A i){V o;UNITY_SETUP_INSTANCE_ID(i);UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);o.w=TransformObjectToWorld(i.p.xyz);o.n=TransformObjectToWorldNormal(i.n);o.p=TransformWorldToHClip(o.w);return o;}
- float hash21(float2 p){return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
- float valueNoise(float2 p){float2 c=floor(p),f=frac(p);f=f*f*(3-2*f);
-  return lerp(lerp(hash21(c),hash21(c+float2(1,0)),f.x),lerp(hash21(c+float2(0,1)),hash21(c+1),f.x),f.y);}
  half4 frag(V i):SV_Target {
+  UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
   float3 m=mul(_JunctionWorldToMap,float4(i.w,1)).xyz;
   float3 b=JunctionToBlender(m);
   clip(185-length(b.xy));   // the Blender sand is a 185 m disc
@@ -35,10 +38,16 @@ Shader "DeadlyJenga/Sphinx Junction/Dry flowing sand" {
   float r=length(p),a=atan2(p.y,p.x);
   float whorl=cos((65+seed*31)*r+2*a+_Time.y*.72)*(1-smoothstep(.07,.36,r))*smoothstep(.2,.75,seed);
   albedo*=1+.16*whorl;
-  // fine matte grain, like the Blender bump (noise 6.3 per metre, strength 0.21)
-  float2 g=b.xy*6.3;
-  float h=valueNoise(g), hx=valueNoise(g+float2(.35,0)), hy=valueNoise(g+float2(0,.35));
-  float3 n=normalize(i.n+.06*float3(h-hx,0,h-hy));
+  // Close-range detail: two scales of one small tiling sand texture (grain and micro ripples).
+  // It fades out with distance, so far sand keeps the smooth Blender look and does not shimmer.
+  float eye=distance(GetCameraPositionWS(),i.w);
+  float near=1-smoothstep(_DetailFade*.25,_DetailFade,eye);
+  float mid=1-smoothstep(_DetailFade,_DetailFade*3,eye);
+  float3 fine=SAMPLE_TEXTURE2D(_DetailTex,sampler_DetailTex,x*_DetailScale).rgb;
+  float3 broad=SAMPLE_TEXTURE2D(_DetailTex,sampler_DetailTex,x*(_DetailScale*.23)+.37).rgb;
+  float2 tilt=(fine.rg-.5)*(.22*near)+(broad.rg-.5)*(.12*mid);
+  albedo*=lerp(1,.84+.32*fine.b,near*.8)*lerp(1,.9+.2*broad.b,mid*.6);
+  float3 n=normalize(i.n+float3(tilt.x,0,tilt.y));
   float3 direct, ambient;
   JunctionLightTerms(n, i.w, direct, ambient);
   float shadow = JunctionPyramidShade(b);
