@@ -436,7 +436,7 @@ namespace DeadlyJenga.DevTools.Editor
             Check(boards.Length==2 && Vector3.Dot(boards[0].transform.forward,boards[1].transform.forward)<-.85f,
                 "Folding stand reads COMING SOON on both sides");
             Check(Hit(new Vector3(8.7f,2.5f,4.1f),Vector3.down,1), "Shop entrance has walkable floor");
-            Check(Hit(new Vector3(14f,2.45f,4.1f),Vector3.right,2), "Checkout counter aligns with collision");
+            Check(Hit(new Vector3(14f,2.1f,4.1f),Vector3.right,1.3f), "Checkout counter aligns with collision");
             // Same 36 mm horizontal sensor and 16:10 frame as the Blender realism pass.
             void ShopView(Vector3 eye,Vector3 target,float lens,string file)
             {

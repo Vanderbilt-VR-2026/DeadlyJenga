@@ -79,6 +79,9 @@ namespace DeadlyJenga.Characters
                 if (!prefab) { Debug.LogError("Missing Marina performer "+Roles[i]); continue; }
                 var host = new GameObject("Marina resident "+Roles[i]);
                 host.transform.SetParent(transform,false);
+                // The imported shop figures stand 2.03 m and 1.30 m at rest. Scale the collider
+                // and animated model together to match the default 0.85 m lobby player.
+                if (i==0 || i==5) host.transform.localScale = Vector3.one * (i==0 ? .42f : .65f);
                 Vector3 home = transform.TransformPoint(Marks[i]);
                 if (i == 4 && Physics.Raycast(home+Vector3.up*3,Vector3.down,out var hit,5,1|(1<<Layers.Surface),QueryTriggerInteraction.Ignore)) home.y = hit.point.y;
                 var facing = transform.rotation * Quaternion.Euler(0,i == 0 ? -90 : i == 4 ? 132 : i == 5 ? 180 : -24,0);

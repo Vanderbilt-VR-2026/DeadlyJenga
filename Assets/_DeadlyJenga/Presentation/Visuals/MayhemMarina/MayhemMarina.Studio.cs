@@ -14,6 +14,7 @@ namespace DeadlyJenga.CandyArt.Marina
         {
             public Finish[] materials;
             public int meshCount;
+            public float propScale;
             public Shape[] boxes;
             public Practical[] lights;
             public DisplayAnchor[] displays;
@@ -58,13 +59,19 @@ namespace DeadlyJenga.CandyArt.Marina
                 int slot=pose==MannequinPose.Head?head++:pose==MannequinPose.Hanging?hanging++:standing++;
                 var look=pose==MannequinPose.Head?hatLooks[slot%hatLooks.Length]:rackLooks[slot%rackLooks.Length];
                 float offset=pose==MannequinPose.Head?.22f:1.6f;
-                var feet=root.TransformPoint(Position(anchor.p)-Vector3.up*offset);
+                var holder=new GameObject("Display holder").transform;
+                holder.SetParent(root,false);
+                holder.localPosition=Position(anchor.p);
+                var feet=holder.TransformPoint(Vector3.down*offset);
                 var rotation=root.rotation*Quaternion.Euler(0,pose==MannequinPose.Display?-90:0,0);
-                Mannequins.Create(root,feet,rotation,look,rackColors[slot%rackColors.Length],pose);
+                Mannequins.Create(holder,feet,rotation,look,rackColors[slot%rackColors.Length],pose);
+                // The pivot is the authored hook, head anchor or display mark.
+                holder.localScale=Vector3.one*StudioPropScale;
             }
         }
 
         StudioLayout studio;
+        float StudioPropScale => studio!=null&&studio.propScale>0?studio.propScale:1;
 
 
         static Vector3 Position(float[] p) => new Vector3(p[0], p[1], p[2]);

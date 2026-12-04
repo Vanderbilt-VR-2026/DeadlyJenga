@@ -560,6 +560,7 @@ namespace DeadlyJenga.CandyArt.Marina
             {
                 int i = pod.GetSiblingIndex();
                 Mannequins.Create(pod, pod.TransformPoint(Vector3.up * .08f), pod.rotation, suitLooks[i], suitColors[i], MannequinPose.Display);
+                pod.localScale = Vector3.one * StudioPropScale;
             }
 
         }
