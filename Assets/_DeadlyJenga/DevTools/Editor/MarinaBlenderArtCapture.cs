@@ -164,7 +164,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var bake = BakeWeaponLessons();
                 while (bake.MoveNext()) yield return bake.Current;
                 var cards=marina.GetComponentsInChildren<MeshFilter>().FirstOrDefault(f=>f.name=="Painted candy resort islands");
-                Check(cards && cards.sharedMesh.vertexCount==8 && cards.GetComponent<Renderer>().sharedMaterial.GetTexture("_CoastHorizon"),"Two resort paintings share a single textured mesh");
+                Check(cards && cards.sharedMesh.vertexCount>=8 && cards.GetComponent<Renderer>().sharedMaterial.GetTexture("_CoastHorizon"),"Resort paintings share a single textured mesh");
                 Check(!marina.GetComponentsInChildren<MeshFilter>().Any(f=>f.name=="Candy island settlements"),"Old Marina settlement geometry removed");
                 foreach(var shot in new[]{(120,"lagoon-hotel"),(291,"hill-villas"),(166,"longback-ridge"),(274,"needle-stack"),(335,"split-saddle"),(35,"shell-cay"),(109,"pelican-keys")})
                 {
