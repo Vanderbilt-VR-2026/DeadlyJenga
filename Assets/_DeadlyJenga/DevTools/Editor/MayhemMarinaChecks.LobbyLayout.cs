@@ -89,11 +89,17 @@ namespace DeadlyJenga.DevTools.Editor
             Check(art && art.sharedMaterials.Length == 3 && art.sharedMaterials[0].GetFloat("_Smoothness") > .8f && !art.GetComponent<Collider>(),
                 "Life ring has its glossy orange, white and rope Visual (no collider)");
             yield return Wait(2.5f);
+            // "Still" means it no longer drifts: under 1 cm of travel over half a second (solver jitter in place is fine).
+            var settled = root.InverseTransformPoint(body.position);
+            var velocity = body.linearVelocity;
+            yield return Wait(.5f);
             var rest = root.InverseTransformPoint(body.position);
-            File.AppendAllText(Report, $"LIFE RING rest={rest} speed={body.linearVelocity.magnitude:F3} up={Vector3.Dot(ring.up, root.up):F3}\n");
+            float drift = Vector3.Distance(settled, rest);
+            File.AppendAllText(Report, $"LIFE RING rest=({rest.x:F3}, {rest.y:F3}, {rest.z:F3}) drift={drift:F4} velocity={velocity:F3} " +
+                $"sleeping={body.IsSleeping()} up={Vector3.Dot(ring.up, root.up):F3}\n");
             bool OnDock(Vector3 p) => p.x > -24.1f && p.x < -17.5f && p.z > -26.3f && p.z < -23.7f &&
                 Mathf.Abs(p.y - MarinaDockActivities.LifeRingHalfHeight - dock) < .03f;
-            Check(OnDock(rest) && body.linearVelocity.magnitude < .05f && Vector3.Dot(ring.up, root.up) > .98f,
+            Check(OnDock(rest) && drift < .01f && Vector3.Dot(ring.up, root.up) > .98f,
                 "Life ring rests flat and still on the dock floor");
             ring.GetComponent<IPushable>().Push(root.right * 2f, null);
             yield return Wait(1.5f);
