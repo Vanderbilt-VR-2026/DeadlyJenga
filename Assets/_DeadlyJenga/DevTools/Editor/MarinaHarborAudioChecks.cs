@@ -29,6 +29,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Boats(scratch.transform);
                 Footsteps(scratch.transform);
                 Catalog();
+                WaterparkScore();
                 Log("COMPLETE");
                 code = 0;
             }
@@ -71,20 +72,20 @@ namespace DeadlyJenga.DevTools.Editor
             var ships = new GameObject("Cruise ships (check)"); ships.transform.SetParent(scratch, false);
             ships.AddComponent<MarinaCruiseShips>().Build(null, -.12f);
 
-            Expect(moored, "Harbor launch", 1, CandyBoatAudio.Kind.Moored);
-            Expect(sea, "Toy boat", 4, CandyBoatAudio.Kind.Boat);
-            Expect(ships.transform, "Cruise ship ·", 3, CandyBoatAudio.Kind.CruiseShip);
+            Expect(moored, "^Harbor launch$", 1, CandyBoatAudio.Kind.Moored);
+            Expect(sea, "^Toy boat [0-9]+$", 4, CandyBoatAudio.Kind.Boat);
+            Expect(ships.transform, "^Cruise ship · ", 3, CandyBoatAudio.Kind.CruiseShip);
             Check(CandyBoatAudio.LoopingBoats == 1 && CandyBoatAudio.EventBoats == 2 && CandyBoatAudio.LoopingShips == 1,
                 "Voice cap: 1 looping boat, 2 boats with one-shots, 1 looping cruise ship");
             Check(MarinaHarborSounds.Describe(S.HullLap).maxDistance <= 40 && MarinaHarborSounds.Describe(S.CruiseDrone).maxDistance >= 400,
                 "Distance attenuation: boat loops local, cruise drone carries offshore");
         }
 
-        static void Expect(Transform parent, string prefix, int count, CandyBoatAudio.Kind kind)
+        static void Expect(Transform parent, string pattern, int count, CandyBoatAudio.Kind kind)
         {
             var boats = parent.GetComponentsInChildren<Transform>(true)
-                .Where(t => t.name.StartsWith(prefix) && !(t.parent && t.parent.name.StartsWith(prefix))).ToArray();   // boat roots, not their parts
-            Check(boats.Length == count, prefix + ": " + boats.Length + " boats built");
+                .Where(t => System.Text.RegularExpressions.Regex.IsMatch(t.name, pattern)).ToArray();   // boat roots only
+            Check(boats.Length == count, pattern + ": " + boats.Length + " boats built");
             foreach (var boat in boats)
             {
                 var audio = boat.GetComponent<CandyBoatAudio>();
@@ -140,6 +141,18 @@ namespace DeadlyJenga.DevTools.Editor
             var entries = CandySoundCatalog.Build(Resources.Load<CandyAudioBank>("CandyAudio/Default"));
             foreach (S sound in Enum.GetValues(typeof(S)))
                 Check(entries.Count(e => e.id == MarinaHarborSounds.Id(sound)) == 1, "Sound Studio lists " + sound);
+        }
+
+        // Q79: the Waterpark score is about 3-4 dB louder than its old 0.7 bank volume, without passing unity gain.
+        static void WaterparkScore()
+        {
+            var bank = Resources.Load<CandyAudioBank>("CandyAudio/Default");
+            var score = CandySoundCatalog.Authored(bank, CandySound.WaterparkMusic);
+            float boost = score != null ? 20 * Mathf.Log10(score.volume / .7f) : 0;
+            float output = score != null ? score.volume * bank.master * bank.music : 1;
+            Check(score != null && score.bus == CandyBus.Music && score.loop && score.variants.Length == 1 && score.variants[0] &&
+                  boost >= 3 && boost <= 4 && score.volume <= 1 && output < bank.master * bank.world,
+                "Waterpark score +" + boost.ToString("0.0") + " dB (volume " + score?.volume + ", output " + output.ToString("0.00") + " under world SFX bus)");
         }
 
         static void Check(bool condition, string label)
