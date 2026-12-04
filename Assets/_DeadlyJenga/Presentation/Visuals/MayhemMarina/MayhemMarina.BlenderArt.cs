@@ -17,7 +17,7 @@ namespace DeadlyJenga.CandyArt.Marina
         {
             if(!UseBlenderArt)return;
             BuildFinishBatches("Terminal cabinet finishes", "TerminalFinishes", "TerminalCabinets", CinemaTrim);
-            BuildFinishBatches("Resort stonework and signage", "ResortFinishes", "ResortSurfaces");
+            BuildFinishBatches("Resort stonework and signage", "ResortFinishes", "ResortSurfaces", ClearBoardingStep);
             BuildFinishBatches("Carving inlay and tool marks", "CarvingJoineryFinishes", "CarvingJoinery");
             BuildGableGlow();
             var data=Resources.Load<TextAsset>("MayhemMarina/MarinaCanopy");
@@ -83,6 +83,12 @@ namespace DeadlyJenga.CandyArt.Marina
             extraMaterials.Add(glow);
             extraMeshes.Add(mesh);
         }
+
+        // The baked coil of mooring line sat where the dock's boarding step lands (x -23.05..-22.15,
+        // z -26.4..-25.8); it now lies 15 cm further onto the deck. Only the coil is inside this box.
+        internal static Vector3 ClearBoardingStep(Vector3 p) =>
+            p.x > -23.1f && p.x < -22.55f && p.z > -25.88f && p.z < -25.34f && p.y > DockTop + .029f
+                ? p + Vector3.forward * .15f : p;
 
         // The terminal batch also holds the cinema's posts and top-rail trim; they shrink with the cinema (Q60).
         internal static Vector3 CinemaTrim(Vector3 p)

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using F=DeadlyJenga.CandyArt.Marina.MarinaFinish;
 
@@ -34,7 +35,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 var p=new Vector3(Mathf.Sin(a)*8.85f,1.23f,4+Mathf.Cos(a)*10.85f);
                 mesh.Box(p,new Vector3(1.05f,.24f,.48f),F.Ivory,.07f,false,Quaternion.Euler(0,a*Mathf.Rad2Deg+90,0));
             }
-            Bridge(new Vector3(-18,DockTop,-25),new Vector3(-10,ArrivalTop,-12.3f),3.6f,0);
+            DockBridge();
             mesh.Box(new Vector3(-8.27f,1.225f,3.15f),new Vector3(1.12f,.12f,2.65f),F.Stone,0,true);
             mesh.Box(new Vector3(0,1.294f,3.1f),new Vector3(15.4f,.007f,1.1f),F.Ivory,.002f);
             TileLines(new Vector3(0,1.292f,7.2f),new Vector2(15,9));
@@ -116,12 +117,35 @@ namespace DeadlyJenga.CandyArt.Marina
             mesh.Box(new Vector3(-20.8f,1.244f,-26.27f) + down,new Vector3(6.32f,.014f,.16f),F.DarkWood,.006f);
             for (int i=0;i<9;i++)
                 mesh.Box(new Vector3(-23.6f+i*.70f,1.254f,-26.27f) + down,new Vector3(.27f,.012f,.13f),F.Brass,.005f);
-            for (int i = 0; i < 4; i++)
+            // Four bollards, evenly spaced between the brass strips and fully on the deck
+            // (radius .12, so they stay 8 cm inside the water edge and 13 cm inside both ends).
+            foreach (var spot in DockBollards)
             {
-                var point = new Vector3(-23.9f + i * 1.9f, 1.24f, -26.36f) + down;
+                var point = new Vector3(spot.x, DockTop, spot.y);
                 mesh.Beam(point - Vector3.up * 1.65f, point + Vector3.up * .32f, .12f, F.DarkWood);
                 mesh.Disk(point + Vector3.up * .28f, .15f, .065f, F.Brass, false, 14);
             }
+        }
+        // Bollard centres (x, z). The boarding step lands at x -23.05 to -22.15, between the first two.
+        internal static readonly Vector2[] DockBollards = { new(-23.95f, -26.2f), new(-21.85f, -26.2f), new(-19.75f, -26.2f), new(-17.65f, -26.2f) };
+
+        // The baked dock boards stop 4 cm short of the deck's north edge and sit 2.4 cm above it.
+        internal const float DockBoardsNorth = -23.645f, DockBoardLift = .024f;
+        // Where the bridge's centre line crosses the dock's north edge.
+        internal static readonly Vector3 DockBridgeJoint = new(-20f, DockTop, DockBoardsNorth);
+        internal static readonly Vector3 DockBridgeCircleEnd = new(-10, ArrivalTop, -12.3f);
+
+        // The bridge leaves the dock through its north edge. Its first planks are cut along that edge,
+        // so they meet the dock boards flush (no overlap, no gap) and at the boards' height, and the
+        // whole bridge width lands on the dock instead of hanging past its end.
+        void DockBridge()
+        {
+            var along = Vector3.ProjectOnPlane(DockBridgeCircleEnd - DockBridgeJoint, Vector3.up).normalized;
+            // Start far enough back that both corners of the square bridge end are on the dock.
+            float back = 1.8f * Mathf.Abs(along.x) / along.z + .05f;
+            var from = DockBridgeJoint - along * back;
+            from.y = DockTop;
+            Bridge(from, DockBridgeCircleEnd, 3.6f, 0, false, DockBridgeJoint, Vector3.forward, DockBoardLift);
         }
 
         // Kept only as named spots (the review camera and the lobby checks use them).
@@ -148,22 +172,46 @@ namespace DeadlyJenga.CandyArt.Marina
             for(float x=-area.x*.5f+.8f;x<area.x*.5f;x+=1.55f)mesh.Box(center+Vector3.right*x,new Vector3(.013f,.006f,area.y),F.Ivory,.001f);
             for(float z=-area.y*.5f+.7f;z<area.y*.5f;z+=1.55f)mesh.Box(center+Vector3.forward*z+Vector3.up*.002f,new Vector3(area.x,.006f,.013f),F.Ivory,.001f);
         }
-        void Bridge(Vector3 from,Vector3 to,float width,float arch,bool rightSideEntry=false)
+        // clipPoint/keep (optional): only bridge on the keep side of that line is drawn, and the railings
+        // start there. startLift raises the planks at that line to meet the next floor, fading out by the far end.
+        void Bridge(Vector3 from,Vector3 to,float width,float arch,bool rightSideEntry=false,
+            Vector3? clipPoint=null,Vector3 keep=default,float startLift=0)
         {
             Vector3 direction=Vector3.ProjectOnPlane(to-from,Vector3.up).normalized,side=Vector3.Cross(Vector3.up,direction);float length=Vector3.Distance(from,to);var q=Quaternion.LookRotation(direction);
             Vector3 P(float t)=>Vector3.Lerp(from,to,t)+Vector3.up*Mathf.Sin(t*Mathf.PI)*arch;
+            float Keep(Vector3 p)=>clipPoint.HasValue?Vector3.Dot(Vector3.ProjectOnPlane(p-clipPoint.Value,Vector3.up),keep):1;
+            // Where a line along the bridge (offset sideways) crosses the clip line, as a fraction of its length.
+            float ClipAt(Vector3 offset,float inside=0)
+            {
+                if(!clipPoint.HasValue)return 0;
+                float k0=Keep(from+offset),k1=Keep(to+offset);
+                return Mathf.Abs(k1-k0)<1e-4f?0:Mathf.Clamp01((inside-k0)/(k1-k0));
+            }
+            float joint=ClipAt(Vector3.zero);
+            float Lift(float t)=>startLift*Mathf.Clamp01((1-t)/Mathf.Max(.001f,1-joint));
             int planks=Mathf.CeilToInt(length/.29f);
             for(int i=0;i<planks;i++)
             {
                 float t=(i+.5f)/planks;var slope=(P(Mathf.Min(1,t+.01f))-P(Mathf.Max(0,t-.01f))).normalized;
                 var pose=Quaternion.LookRotation(slope);
-                mesh.Box(P(t)-pose*Vector3.up*.07f,new Vector3(width,.14f,length/planks+.009f),F.Wood,.018f,false,pose);
-                foreach(int sign in new[]{-1,1})mesh.Ellipsoid(P(t)+side*(sign*(width*.5f-.12f))+Vector3.up*.007f,new Vector3(.025f,.008f,.025f),F.Brass,rings:4,sides:8);
+                var top=P(t)+Vector3.up*Lift(t);
+                var size=new Vector3(width,.14f,length/planks+.009f);
+                var corners=new List<Vector3>();
+                foreach(var c in new[]{new Vector2(-1,-1),new Vector2(1,-1),new Vector2(1,1),new Vector2(-1,1)})
+                    corners.Add(top+pose*new Vector3(c.x*size.x*.5f,0,c.y*size.z*.5f));
+                int inside=corners.Count(c=>Keep(c)>=0);
+                if(inside==0)continue;
+                if(inside==4)mesh.Box(top-pose*Vector3.up*.07f,size,F.Wood,.018f,false,pose);
+                else CutPlank(corners,top,pose,Keep);
+                foreach(int sign in new[]{-1,1})
+                {
+                    var nail=top+side*(sign*(width*.5f-.12f))+Vector3.up*.007f;
+                    if(Keep(nail)>.03f)mesh.Ellipsoid(nail,new Vector3(.025f,.008f,.025f),F.Brass,rings:4,sides:8);
+                }
             }
             int spans=arch>0?12:1;
             for(int i=0;i<spans;i++)
                 mesh.WalkStrip(P(i/(float)spans),P((i+1f)/spans),side*(width*.5f));
-            int posts=Mathf.CeilToInt(length/2.1f);
             for(int sign=-1;sign<=1;sign+=2)
             {
                 if(rightSideEntry && sign==1)
@@ -174,10 +222,15 @@ namespace DeadlyJenga.CandyArt.Marina
                     Rail(P(.93f)+offset,P(1)+offset);
                     continue;
                 }
+                // With a clip line, the railing's first post stands 10 cm back from it, on the floor it meets.
+                var railOffset=side*(sign*(width*.5f+.08f));
+                float first=ClipAt(railOffset,-.1f);
+                int posts=Mathf.Max(1,Mathf.CeilToInt(length*(1-first)/2.1f));
+                float T(float f)=>Mathf.Lerp(first,1,f);
                 var ropeLow=new List<Vector3>();var ropeHigh=new List<Vector3>();
                 for(int i=0;i<=posts;i++)
                 {
-                    float t=i/(float)posts;var p=P(t)+side*(sign*(width*.5f+.08f));Post(p);
+                    var p=P(T(i/(float)posts))+railOffset;Post(p);
                     if(i%2==0)
                     {
                         mesh.Beam(p-Vector3.up*.15f,p-Vector3.up*2.1f,.14f,F.DarkWood);
@@ -187,11 +240,37 @@ namespace DeadlyJenga.CandyArt.Marina
                     for(int s=0;s<10;s++)
                     {
                         float u=s/10f;if(i==posts&&s>0)break;
-                        float at=(i+u)/posts;var r=P(Mathf.Min(1,at))+side*(sign*(width*.5f+.08f));float sag=Mathf.Sin(u*Mathf.PI)*.13f;
+                        var r=P(T(Mathf.Min(1,(i+u)/posts)))+railOffset;float sag=Mathf.Sin(u*Mathf.PI)*.13f;
                         ropeLow.Add(r+Vector3.up*(.55f-sag));ropeHigh.Add(r+Vector3.up*(1.0f-sag));
                     }
                 }
                 mesh.Tube(ropeLow,.035f,F.Wood,7);mesh.Tube(ropeHigh,.045f,F.Wood,7,true);
+            }
+        }
+        // One plank cut by the clip line: its top outline is clipped, then drawn as a solid slab .14 m deep.
+        void CutPlank(List<Vector3> corners,Vector3 center,Quaternion pose,System.Func<Vector3,float> keep)
+        {
+            var top=new List<Vector3>();
+            for(int i=0;i<corners.Count;i++)
+            {
+                Vector3 a=corners[i],b=corners[(i+1)%corners.Count];
+                float ka=keep(a),kb=keep(b);
+                if(ka>=0)top.Add(a);
+                if((ka>=0)!=(kb>=0))top.Add(Vector3.Lerp(a,b,ka/(ka-kb)));
+            }
+            if(top.Count<3)return;
+            Vector3 up=pose*Vector3.up,depth=up*.14f;
+            Vector2 Uv(Vector3 p)=>new Vector2(Vector3.Dot(p-center,pose*Vector3.right),Vector3.Dot(p-center,pose*Vector3.forward))*.28f;
+            mesh.Polygon(top,top.Select(Uv).ToList(),up,F.Wood);
+            mesh.Polygon(top.Select(p=>p-depth).ToList(),top.Select(Uv).ToList(),-up,F.Wood);
+            var middle=top.Aggregate(Vector3.zero,(sum,p)=>sum+p)/top.Count;
+            for(int i=0;i<top.Count;i++)
+            {
+                Vector3 a=top[i],b=top[(i+1)%top.Count];
+                var outward=Vector3.Cross(b-a,up).normalized;
+                if(Vector3.Dot(outward,(a+b)*.5f-middle)<0)outward=-outward;
+                float run=Vector3.Distance(a,b);
+                mesh.Polygon(new[]{a,b,b-depth,a-depth},new[]{new Vector2(0,0),new Vector2(run,0),new Vector2(run,.14f),new Vector2(0,.14f)},outward,F.Wood);
             }
         }
         void Post(Vector3 p)
