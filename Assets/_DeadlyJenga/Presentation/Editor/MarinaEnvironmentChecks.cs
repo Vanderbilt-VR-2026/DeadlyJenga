@@ -162,10 +162,12 @@ namespace DeadlyJenga.Presentation.Editor
             Object.DestroyImmediate(island.gameObject);
 
             ShallowsChecks(marina);
+            var nearestShip = CruiseDistanceChecks(lobby);
             var sunLeaf = CrownChecks(lobby);
 
             Capture(lobby, leaf, beach);
             CaptureShoreAndCrowns(marina, sunLeaf);
+            CaptureCruiseShip(marina, nearestShip);
         }
 
         // Q57: the ocean knows the real shore, so it clears and glimmers over shallow sand like Cargo,
@@ -198,6 +200,68 @@ namespace DeadlyJenga.Presentation.Editor
             Check(sandMaterial && sandMaterial.shader.name == "Candy Tropical/Sand" && Mathf.Approximately(sandMaterial.GetFloat("_ShoreLap"), MayhemMarina.ShoreLap) &&
                   sandMaterial.GetTexture("_CoastCaustics") && sandMaterial.GetFloat("_CatwalksCoast") > .5f && !ShaderUtil.ShaderHasError(sandMaterial.shader),
                 "Q57 The beach sand glimmers like Cargo's and its wet line follows the lapping water");
+        }
+
+        // Cruise ships keep their distance: every hull vertex stays far from the lobby, the dock and the
+        // toy-boat (Benchy) rings, and the outer liner still passes inside the 3D outer islands.
+        public const float MinShipDistance = 320, BenchyClearance = 60;
+        static readonly Vector2 Dock = new(-20.8f, -25);
+        static Transform CruiseDistanceChecks(Transform lobby)
+        {
+            var fleet = lobby.GetComponentInChildren<MarinaCruiseShips>(true);
+            Check(fleet && fleet.transform.childCount == 3, "Cruise The lobby has its three liners");
+            if (!fleet) return null;
+            float Flat(Vector3 world) { var p = lobby.InverseTransformPoint(world); return new Vector2(p.x, p.z).magnitude; }
+            float FromDock(Vector3 world) { var p = lobby.InverseTransformPoint(world); return (new Vector2(p.x, p.z) - Dock).magnitude; }
+            IEnumerable<Vector3> Hull(Transform ship) => ship.GetComponentsInChildren<MeshFilter>(true)
+                .Where(f => f.sharedMesh && f.sharedMesh.isReadable)
+                .SelectMany(f => f.sharedMesh.vertices.Select(v => f.transform.TransformPoint(v)));
+            Transform nearestShip = null;
+            float nearest = float.MaxValue, nearestDock = float.MaxValue, farthest = 0;
+            foreach (Transform ship in fleet.transform)
+            {
+                var points = Hull(ship).ToArray();
+                if (points.Length == 0) continue;
+                float closest = points.Min(Flat);
+                if (closest < nearest) { nearest = closest; nearestShip = ship; }
+                nearestDock = Mathf.Min(nearestDock, points.Min(FromDock));
+                farthest = Mathf.Max(farthest, points.Max(Flat));
+                Log($"Cruise {ship.name}: hull {closest:0} to {points.Max(Flat):0} m from the lobby centre");
+            }
+            float benchy = 0;
+            foreach (var boat in Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None)
+                         .Where(t => t.name.StartsWith("Toy boat ") || t.name == "Harbor launch"))
+                benchy = Mathf.Max(benchy, Flat(boat.position) + 15);
+            if (benchy == 0) benchy = 245 + 15;
+            var islands = lobby.GetComponentsInChildren<MeshRenderer>(true).FirstOrDefault(r => r.name == "Marina outer islands");
+            var islandMesh = islands ? islands.GetComponent<MeshFilter>().sharedMesh : null;
+            float islandInner = islandMesh && islandMesh.isReadable ? islandMesh.vertices.Min(v => Flat(islands.transform.TransformPoint(v))) : 1000;
+            Check(nearest >= MinShipDistance,
+                $"Cruise The nearest liner hull stays {nearest:0} m from the lobby (minimum {MinShipDistance:0}; lanes start at {MarinaCruiseShips.InnerRoute:0} m, was 290)");
+            Check(nearestDock >= MinShipDistance - 30, $"Cruise Liners stay {nearestDock:0} m from the boat dock");
+            Check(nearest >= benchy + BenchyClearance,
+                $"Cruise Liners stay {nearest - benchy:0} m outside the toy-boat route (furthest toy boat edge {benchy:0} m)");
+            float outerLane = MarinaCruiseShips.InnerRoute + 2 * MarinaCruiseShips.RouteSpacing;
+            Check(farthest + 5 < islandInner && outerLane + 25 < islandInner,
+                $"Cruise The outer liner ({farthest:0} m) still passes inside the 3D outer islands ({islandInner:0} m)");
+            return nearestShip;
+        }
+
+        static void CaptureCruiseShip(MayhemMarina marina, Transform ship)
+        {
+            if (!ship) return;
+            var camera = new GameObject("Marina cruise capture camera").AddComponent<Camera>();
+            camera.fieldOfView = 70;
+            camera.nearClipPlane = .1f;
+            camera.farClipPlane = 1500;
+            try
+            {
+                var anchor = marina.Anchor("Arrival camera");
+                camera.transform.position = anchor ? anchor.position : marina.transform.position + Vector3.up * 3;
+                camera.transform.LookAt(ship.position + Vector3.up * 10);
+                Object.DestroyImmediate(Shot(camera, Path.Combine(Path.GetFullPath("Logs/Captures/MarinaEnvironment"), "cruise-distance.png")));
+            }
+            finally { Object.DestroyImmediate(camera.gameObject); }
         }
 
         // Q59: palm crowns differ in frond count, reach, droop and colour, with the same leaf budget.

@@ -59,8 +59,9 @@ namespace DeadlyJenga.CandyArt.Marina
 
         // Raise the model so more hull shows; the boot stripe then sits at the waterline.
         const float FreeboardLift = 1.5f;
-        // Circular lanes at 290, 340 and 390 m: clear of the lobby island (Q30) and inside the 3D outer islands.
-        const float InnerRoute = 290, RouteSpacing = 50;
+        // Circular lanes at 340, 370 and 400 m: far enough that the liners read as distant ships and
+        // stay well clear of the dock and the toy-boat (Benchy) rings, but still inside the 3D outer islands.
+        public const float InnerRoute = 340, RouteSpacing = 30;
 
         readonly List<Ship> ships = new();
         readonly List<MarinaMesh> meshes = new();
