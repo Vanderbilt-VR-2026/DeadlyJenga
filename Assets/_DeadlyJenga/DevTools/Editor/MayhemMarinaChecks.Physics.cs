@@ -359,11 +359,13 @@ namespace DeadlyJenga.DevTools.Editor
             float far = Mathf.Max(lo.z, hi.z) + 4, near = MarinaDockActivities.Berth.z;
             float gap = float.MaxValue, step = 0;
             int stations = 0, found = 0;
+            float dockLevel = lobby.transform.TransformPoint(new Vector3(0, .716f, 0)).y;
             var seen = new List<string>();
             for (float x = minX; x <= maxX; x += .5f)
             {
                 stations++;
-                float dockEdge = float.NaN, dockTop = 0;
+                // Last walkable edge (dock or boarding step), its height, and the tallest rise so far.
+                float dockEdge = float.NaN, dockTop = 0, rise = 0;
                 for (float z = far; z > near; z -= .025f)
                 {
                     var top = lobby.transform.TransformPoint(new Vector3(x, 6, z));
@@ -375,7 +377,7 @@ namespace DeadlyJenga.DevTools.Editor
                         if (!float.IsNaN(dockEdge))
                         {
                             found++;
-                            float g = dockEdge - z, up = first.point.y - dockTop;
+                            float g = dockEdge - z, up = Mathf.Max(rise, first.point.y - dockTop);
                             seen.Add($"x={x:F1}:{g:F2}/{up:F2}");
                             // Keep the best boarding spot: a short step wins, then the narrowest gap.
                             bool ok = g < .45f && up < .5f, bestOk = gap < .45f && step < .5f;
@@ -384,7 +386,11 @@ namespace DeadlyJenga.DevTools.Editor
                         break;
                     }
                     float local = lobby.transform.InverseTransformPoint(first.point).y;
-                    if (Mathf.Abs(local - .716f) < .2f) { dockEdge = z; dockTop = first.point.y; }
+                    if (float.IsNaN(dockEdge)) { if (Mathf.Abs(local - .716f) < .2f) { dockEdge = z; dockTop = first.point.y; } continue; }
+                    // Anything lower than the dock is water or seabed (part of the gap); anything else is walkable.
+                    if (first.point.y < dockLevel - .2f) continue;
+                    if (first.point.y > dockTop + .02f) rise = Mathf.Max(rise, first.point.y - dockTop);
+                    dockEdge = z; dockTop = first.point.y;
                 }
             }
             File.AppendAllText(Report, $"Benchy boarding stations={stations} found={found} x=[{minX:F1},{maxX:F1}] z=[{far:F1},{near:F1}] best gap={(found > 0 ? gap.ToString("F2") : "none")} m step up={step:F2} m (x:gap/up) [{string.Join(", ", seen)}]\n");
@@ -420,6 +426,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             Capture(side.eye, side.target, 50, "Marina-Benchy-After-Side.png");
             Capture(deck.eye, deck.target, 50, "Marina-Benchy-After-Deck.png");
+            Capture(new Vector3(-25.6f, 2.6f, -22.6f), new Vector3(-22.6f, 1.0f, -26.5f), 50, "Marina-Boarding-Step.png");
         }
     }
 }

@@ -67,6 +67,7 @@ namespace DeadlyJenga.CastlePrototype
             var deck = Body("Marina dock deck for props", new Vector3(-20.8f, .716f - .12f, -25.0f), Quaternion.identity, null);
             deck.gameObject.AddComponent<BoxCollider>().size = new Vector3(6.8f, .24f, 2.8f);
             lifeRing = SpawnLifeRing();
+            AddBoardingStep();
             for (int i = 0; i < 6; i++)
             {
                 var target = Body("Marina knife target " + (i + 1), new Vector3(10.5f + i * 1.4f, 5.2f, 18.04f),
@@ -75,6 +76,27 @@ namespace DeadlyJenga.CastlePrototype
                 hit.size = new Vector3(.82f, .82f, .15f);
                 hit.isTrigger = true;
             }
+        }
+
+        // Two steps on the dock's water edge up to the Benchy's rim (about .89 m above the dock),
+        // so boarding is three short rises instead of one tall one. Berth and rim stay as they are.
+        // Presentation dresses it from the "MarinaBoardingStep" cue (dock planks, "Visual" child).
+        public static readonly Vector3 BoardingStep = new(-22.6f, .716f, -26.0f);
+        public const float StepRise = .297f;
+        void AddBoardingStep()
+        {
+            var step = Body("Marina boarding step", BoardingStep, Quaternion.identity, "MarinaBoardingStep");
+            // Lower step: 0.6 m deep. Upper step: 0.4 m deep, flush with the dock's water edge (z -26.4).
+            StepBox(step, "Lower", new Vector3(0, StepRise * .5f, -.1f), new Vector3(.9f, StepRise, .6f));
+            StepBox(step, "Upper", new Vector3(0, StepRise, -.2f), new Vector3(.9f, StepRise * 2, .4f));
+        }
+
+        static void StepBox(Transform step, string name, Vector3 center, Vector3 size)
+        {
+            var part = new GameObject("Collision " + name + " step").transform;
+            part.SetParent(step, false);
+            part.localPosition = center;
+            part.gameObject.AddComponent<BoxCollider>().size = size;
         }
 
         // One cheap box collider and a light body: players, hands and knives can shove it around.
