@@ -56,6 +56,8 @@ namespace DeadlyJenga.DevTools.Editor
             for (float along = 4.6f; along <= 7.6f; along += .25f)
             {
                 var p = arrival + toPlaza * along;
+                // Past here the line reaches the foot of the wooden plaza-to-cinema ramp, which is meant to rise.
+                if (Mathf.Abs(p.x) > 1.9f && Mathf.Abs(p.x) < 5.7f && p.y > -5.45f && p.y < -2.2f) continue;
                 float h = Floor(p.x, p.y);
                 Check(JustAbove(h, .012f), $"Old ramp footprint flat at {along:F2} m ({h:F3})");
             }
