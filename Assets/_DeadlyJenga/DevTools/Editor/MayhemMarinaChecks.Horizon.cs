@@ -19,9 +19,9 @@ namespace DeadlyJenga.DevTools.Editor
     // records "before" pictures on older source (where its assertions are expected to fail).
     public static partial class MayhemMarinaChecks
     {
-        // Measured on 2139de8a (run lobby-horizon-before): five separate islands, three painted pieces.
+        // Measured on 2139de8a (run lobby-horizon-before): 5 islands, 3 painted pieces, 17 draw calls, 21.9k island triangles.
         const int BeforeIslandCount = 5, BeforeStripCount = 3;
-        const float BeforeMeanIslandWidth = 99, BeforeLargestIsland = 193, BeforeStripRadius = 345, BeforeShipLane = 250;
+        const float BeforeMeanIslandWidth = 99, BeforeLargestIsland = 188, BeforeStripRadius = 354, BeforeShipLane = 250;
         static readonly string[] BeforeIslandNames = { "Longback Ridge", "Needle Stack", "Split Saddle", "Shell Cay", "Pelican Keys" };
 
         public static void RunLobbyHorizon()
