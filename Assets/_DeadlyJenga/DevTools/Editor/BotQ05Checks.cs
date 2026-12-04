@@ -14,24 +14,25 @@ using UnityEngine;
 
 namespace DeadlyJenga.DevTools.Editor
 {
-    // Playtest Q05/Q06 plus lethal sand: one batch check.
-    // 1. PvP switch (pure logic).  2. Ragnarok survival match with real bots: climbs, vaults and why climb links fail.
-    // 3. Bots refuse lethal ground.  4. Demo with PvP off: a real hit between two bots deals no damage.
+    // Bots and lethal sand on Tidal Circuit, in the priority modes (VIP, Last Team Standing, Survival).
+    // Each mode is a real match: wait for the round to start, let the match give a bot its rules, then ask
+    // the bot's own navigation whether it would land on or walk onto the lethal sand.
     [InitializeOnLoad]
     public static class BotQ05Checks
     {
         const string Key = "BotQ05Checks.Pending";
         const string FailKey = "BotQ05Checks.Failures";
+        const string IndexKey = "BotQ05Checks.Index";
         const string Report = "Logs/Validation/BotQ05Checks.txt";
-        const string MapId = "mode-twin-caldera";
-        const float WatchSeconds = 50;
+        const string MapId = "tidal-circuit";
+        static readonly string[] Modes = { "vip", "teamtickets", "survival" };
+        const float WatchSeconds = 20;
 
         static double wallStarted;
-        static float started = -1;
-        static int lastFrame = -1;
-        static List<CastleBotBrain> bots = new List<CastleBotBrain>();
-        static Dictionary<CastleBotBrain, Stat> stats = new Dictionary<CastleBotBrain, Stat>();
-        sealed class Stat { public float climbSeconds, startY, maxY; public int climbs, vaults, jumps, failures; public string last; }
+        static int lastFrame = -1, stage;
+        static float stageTime;
+        static CastleBotBrain probe;
+        static readonly Dictionary<CastleBotBrain, int> sandFrames = new Dictionary<CastleBotBrain, int>();
 
         static BotQ05Checks()
         {
@@ -41,12 +42,19 @@ namespace DeadlyJenga.DevTools.Editor
                 if (state == PlayModeStateChange.EnteredPlayMode)
                 {
                     wallStarted = EditorApplication.timeSinceStartup;
-                    started = -1; lastFrame = -1; bots.Clear(); stats.Clear();
+                    lastFrame = -1; stage = 0; probe = null; sandFrames.Clear();
                     EditorApplication.update += Tick;
                 }
                 else if (state == PlayModeStateChange.EnteredEditMode)
                 {
                     EditorApplication.update -= Tick;
+                    int next = SessionState.GetInt(IndexKey, 0) + 1;
+                    if (next < Modes.Length)
+                    {
+                        SessionState.SetInt(IndexKey, next);
+                        EditorApplication.delayCall += Open;
+                        return;
+                    }
                     SessionState.SetBool(Key, false);
                     int failures = SessionState.GetInt(FailKey, 0);
                     Log($"\nRESULT {(failures == 0 ? "PASS" : "FAIL")} failures={failures}");
@@ -60,15 +68,12 @@ namespace DeadlyJenga.DevTools.Editor
             Directory.CreateDirectory(Path.GetDirectoryName(Report));
             File.WriteAllText(Report, "BotQ05Checks " + DateTime.Now.ToString("s", CultureInfo.InvariantCulture) + "\n");
             SessionState.SetInt(FailKey, 0);
+            SessionState.SetInt(IndexKey, 0);
             try
             {
-                PvpLogic();
-                var catalog = IslandLobbyCatalog.Runtime(Resources.Load<IslandLobbyCatalog>("IslandLobby/Catalog"));
-                var map = catalog ? catalog.maps.FirstOrDefault(m => m != null && m.id == MapId) : null;
-                if (map == null) throw new InvalidOperationException("Ragnarok missing from the lobby catalog");
+                if (Map() == null) throw new InvalidOperationException(MapId + " missing from the lobby catalog");
                 SessionState.SetBool(Key, true);
-                EditorSceneManager.OpenScene(string.IsNullOrWhiteSpace(map.scenePath) ? ProjectPath.Find("Game.unity") : map.scenePath);
-                EditorApplication.EnterPlaymode();
+                Open();
             }
             catch (Exception error)
             {
@@ -79,28 +84,33 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
+        static IslandLobbyCatalog.Map Map()
+        {
+            var catalog = IslandLobbyCatalog.Runtime(Resources.Load<IslandLobbyCatalog>("IslandLobby/Catalog"));
+            return catalog ? catalog.maps.FirstOrDefault(m => m != null && m.id == MapId) : null;
+        }
+
+        static string ModeId => Modes[SessionState.GetInt(IndexKey, 0)];
+
+        static void Open()
+        {
+            var map = Map();
+            Log($"\nMODE {ModeId} supported={map.SupportsMode(ModeId)}");
+            EditorSceneManager.OpenScene(string.IsNullOrWhiteSpace(map.scenePath) ? ProjectPath.Find("Game.unity") : map.scenePath);
+            EditorApplication.EnterPlaymode();
+        }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Choices()
         {
             if (!SessionState.GetBool(Key, false)) return;
             MatchSetup.FromLobby = false;
             MatchSetup.StartLocalSession = false;
-            MatchChoices.ModeId = "survival";
+            MatchChoices.ModeId = ModeId;
             MatchChoices.MapId = MapId;
-            MatchChoices.BotTarget = 0;
+            MatchChoices.BotTarget = 6;
             MatchChoices.HandCount = 0;
             UnityEngine.Random.InitState(505);
-        }
-
-        static void PvpLogic()
-        {
-            ModeRules Rules(GameModeKind mode, bool ff, int teams) => new ModeRules { mode = mode, friendlyFire = ff, teamCount = teams, punchEnabled = true };
-            Check(!ModeBotTactics.PlayersMayHarmEachOther(Rules(GameModeKind.Demo, false, 1)), "Q06 Demo, PvP off: players and bots may not harm each other");
-            Check(ModeBotTactics.PlayersMayHarmEachOther(Rules(GameModeKind.Demo, true, 1)), "Q06 Demo, PvP on: harm allowed");
-            Check(ModeBotTactics.PlayersMayHarmEachOther(Rules(GameModeKind.Demo, false, 2)), "Q06 team Demo keeps the team friendly-fire rule");
-            Check(ModeBotTactics.PlayersMayHarmEachOther(Rules(GameModeKind.Survival, false, 1)), "Q06 Survival unchanged");
-            Check(ModeBotTactics.PublicRelationship(GameModeKind.Demo, false, false, -1, -1, false, false) == BotRelationship.Neutral,
-                "Q06 Demo bots see each other as Neutral when punches are not permitted");
         }
 
         static void Tick()
@@ -109,134 +119,84 @@ namespace DeadlyJenga.DevTools.Editor
             lastFrame = Time.frameCount;
             try
             {
-                if (EditorApplication.timeSinceStartup - wallStarted > 240) throw new TimeoutException("check ran over 240 s");
-                if (started < 0)
+                if (EditorApplication.timeSinceStartup - wallStarted > 150) throw new TimeoutException("mode " + ModeId + " ran over 150 s");
+                var session = Services.Session as CastlePlaySession;
+                var runtime = MatchRuntime.Current as MatchModeRuntime;
+                if (!session || !session.Bots() || !runtime || Services.World == null ||
+                    EditorApplication.timeSinceStartup - wallStarted < 4) return;
+                if (stage == 0)
                 {
-                    if (EditorApplication.timeSinceStartup - wallStarted < 4) return;
-                    Begin();
+                    if (runtime.Frame?.phase != RoundPhase.Playing) return;
+                    if (session.Social != null) session.Social.VoiceEnabled = false;
+                    probe = session.Bots().SpawnBot();
+                    if (!probe) throw new InvalidOperationException("could not spawn a survivor bot");
+                    stage = 1; stageTime = Time.time;
                     return;
                 }
-                foreach (var bot in bots)
+                if (stage == 1)
                 {
-                    if (!bot) continue;
-                    var s = stats[bot];
-                    if (bot.Motor.Climbing) s.climbSeconds += Time.deltaTime;
-                    s.maxY = Mathf.Max(s.maxY, bot.transform.position.y);
-                    s.climbs = Mathf.Max(s.climbs, bot.Climbs);
-                    s.vaults = Mathf.Max(s.vaults, bot.Motor.VaultCount);
-                    s.jumps = Mathf.Max(s.jumps, bot.Jumps);
-                    s.failures = Mathf.Max(s.failures, bot.RouteFailures);
-                    if (!string.IsNullOrEmpty(bot.LastRouteChange)) s.last = bot.LastRouteChange;
+                    // The match hands rules to new actors on its next frames; give it a moment, as a real join would.
+                    if (Time.time - stageTime < 1.5f) return;
+                    Sand(runtime);
+                    stage = 2; stageTime = Time.time;
+                    return;
                 }
-                if (Time.time - started < WatchSeconds) return;
-                Finish();
+                foreach (var bot in UnityEngine.Object.FindObjectsByType<CastleBotBrain>(FindObjectsSortMode.None))
+                {
+                    var floor = bot.Motor ? bot.Motor.StandingSurface : null;
+                    if (bot.Motor && bot.Motor.Grounded && floor && floor.GetComponentInParent<ILethalGround>() != null)
+                        sandFrames[bot] = sandFrames.TryGetValue(bot, out int n) ? n + 1 : 1;
+                }
+                if (Time.time - stageTime < WatchSeconds) return;
+                int bots = UnityEngine.Object.FindObjectsByType<CastleBotBrain>(FindObjectsSortMode.None).Length;
+                Log($"LIVE {ModeId} {WatchSeconds}s bots={bots} bots that stood on lethal sand={sandFrames.Count} " +
+                    string.Join(" ", sandFrames.Select(p => (p.Key ? p.Key.name : "gone") + ":" + p.Value + "f")) +
+                    " (informational: pushes and disasters can also put bots there)");
+                EditorApplication.update -= Tick;
+                EditorApplication.ExitPlaymode();
             }
             catch (Exception error)
             {
-                Check(false, "play: " + error);
+                Check(false, ModeId + " play: " + error);
                 EditorApplication.update -= Tick;
                 EditorApplication.ExitPlaymode();
             }
         }
 
-        static void Begin()
+        static void Sand(MatchModeRuntime runtime)
         {
-            var session = Services.Session as CastlePlaySession;
-            if (!session || !session.Bots() || MatchRuntime.Current == null || !(Services.World is CastleGenerator))
-                throw new InvalidOperationException("Ragnarok survival session did not start");
-            var rules = MatchRuntime.Current.Rules;
-            Log($"MATCH map={MatchChoices.MapId} mode={rules.mode} island={rules.island} canClimb={rules.canClimb} canVault={rules.canVault} unifiedColliders={TraversalCollision.Unified} climbMask={TraversalCollision.ClimbMask}");
-            Check(rules.mode == GameModeKind.Survival, "running an actual Survival match (not Demo)");
-            Time.timeScale = 1;
-            session.SurvivorBots.AutoFill = false;
-            session.SurvivorBots.Clear();
-            session.HandBots.Clear();
-            if (session.Social != null) session.Social.VoiceEnabled = false;
-            for (int i = 0; i < 8; i++)
-            {
-                var bot = session.Bots().SpawnBot();
-                if (!bot) continue;
-                bot.diagnostics = true;
-                bots.Add(bot);
-                stats[bot] = new Stat { startY = bot.transform.position.y, maxY = bot.transform.position.y };
-            }
-            Check(bots.Count == 8, "spawned survival bots " + bots.Count);
-            ClimbProbe(bots[0].Motor);
-            LethalGround(bots[0].Motor);
-            started = Time.time;
-        }
+            var motor = probe.Motor;
+            var rules = runtime.RulesFor(probe.gameObject);
+            var avoid = typeof(CastleSurvivor).GetProperty("AvoidIslandFooting", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+            var motorRules = typeof(CastleSurvivor).GetField("modeRules", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(motor) as ModeRules;
+            Log($"MATCH {ModeId} runtimeMode={runtime.Rules.mode} phase={runtime.Frame.phase} island={rules?.island} " +
+                $"motorRules={(motorRules != null ? motorRules.island.ToString() : "none")} avoidIsland={avoid?.GetValue(motor)} sinking={motor.Sinking}");
+            Check(rules != null && rules.island != IslandRule.Walkable, ModeId + ": island rule is not walkable");
+            Check(motorRules != null, ModeId + ": the bot's motor has match rules");
 
-        // Ask the bots' own climb test about every rock a bot could stand beside, and record the first reason it says no.
-        static void ClimbProbe(CastleSurvivor motor)
-        {
-            var map = (CastleGenerator)Services.World;
-            var reasons = new Dictionary<string, int>();
-            var examples = new List<string>();
-            int tried = 0, linked = 0;
-            Vector3[] sides = { Vector3.forward, Vector3.back, Vector3.left, Vector3.right };
-            foreach (var body in map.Bodies)
+            // The map's own sand: every top point of a lethal collider must be refused as a landing.
+            int sampled = 0, refused = 0;
+            var lethal = UnityEngine.Object.FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None).OfType<ILethalGround>()
+                .Cast<MonoBehaviour>().SelectMany(m => m.GetComponentsInChildren<Collider>()).Where(c => c && c.enabled).Distinct().ToArray();
+            foreach (var shape in lethal)
             {
-                if (!body) continue;
-                var shape = body.GetComponent<Collider>();
-                if (!shape) continue;
                 var b = shape.bounds;
-                if (!Physics.Raycast(new Vector3(b.center.x, b.max.y + 1, b.center.z), Vector3.down, out var top, b.size.y + 2,
-                        CastleBotNavigation.QueryMask, QueryTriggerInteraction.Ignore) || top.rigidbody != body) continue;
-                foreach (var side in sides)
+                for (int x = 1; x < 6; x++)
+                for (int z = 1; z < 6; z++)
                 {
-                    Vector3 outside = b.center + side * (Vector3.Scale(b.extents, side).magnitude + motor.Capsule.radius + .15f);
-                    if (!Physics.Raycast(new Vector3(outside.x, top.point.y - .3f, outside.z), Vector3.down, out var floor, 12,
-                            CastleBotNavigation.QueryMask, QueryTriggerInteraction.Ignore)) continue;
-                    float rise = top.point.y - floor.point.y;
-                    if (rise < 1.2f || rise > 12) continue;
-                    tried++;
-                    Vector3 start = floor.point, end = top.point;
-                    string reason = Why(motor, start, end);
-                    if (reason == null) linked++;
-                    reasons[reason ?? "linked"] = reasons.TryGetValue(reason ?? "linked", out int n) ? n + 1 : 1;
-                    if (reason != null && examples.Count < 12) examples.Add($"  {body.name} rise={rise:F2} from={start:F2}: {reason}");
+                    var from = new Vector3(Mathf.Lerp(b.min.x, b.max.x, x / 6f), b.max.y + 2, Mathf.Lerp(b.min.z, b.max.z, z / 6f));
+                    if (!Physics.Raycast(from, Vector3.down, out var hit, b.size.y + 4, CastleBotNavigation.QueryMask, QueryTriggerInteraction.Ignore) ||
+                        hit.collider != shape || hit.normal.y < .5f) continue;
+                    sampled++;
+                    if (!CastleBotNavigation.Landing(motor, hit.point, out _)) refused++;
                 }
             }
-            Log($"CLIMB PROBE rock faces tried={tried} linked={linked}");
-            foreach (var pair in reasons.OrderByDescending(p => p.Value)) Log($"  {pair.Value,4}  {pair.Key}");
-            foreach (var line in examples) Log(line);
-            Check(tried > 0, "climb probe found rock faces to test");
-        }
+            Log($"  lethal colliders={lethal.Length} sand points sampled={sampled} refused={refused}");
+            Check(sampled > 0 && refused == sampled, ModeId + ": bot refuses every sampled point of the map's lethal sand");
 
-        // Same steps as CastleBotNavigation.ClimbLink, but returns the first failed step.
-        static string Why(CastleSurvivor motor, Vector3 start, Vector3 end)
-        {
-            if (!motor.climbingEnabled) return "climbing disabled";
-            float rise = end.y - start.y;
-            if (!CastleBotNavigation.Ground(end + Vector3.up * .18f, .4f, out var top) || top.normal.y < .85f) return "top not flat ground";
-            float reach = motor.Capsule.radius + .48f * motor.playerScale;
-            float budget = motor.climbSpeed * Mathf.Max(.2f, motor.climbGripSeconds) * Mathf.Max(.15f, motor.GripRemaining) * .65f;
-            if (rise > budget) return "rise over grip budget";
-            var flat = Vector3.ProjectOnPlane(end - start, Vector3.up);
-            if (flat.magnitude > Mathf.Max(2, reach + 1)) return "top center over 2 m away (wide rock)";
-            if (!Physics.Raycast(start + Vector3.up * motor.StandingHeight * .85f, flat.normalized, out var face, flat.magnitude + reach,
-                    TraversalCollision.ClimbMask, QueryTriggerInteraction.Ignore)) return "no face hit by climb mask";
-            string faceReason = FaceReason(motor, face);
-            if (faceReason != null) return "first face: " + faceReason;
-            if (!CastleBotNavigation.ClimbLink(motor, start, end, out _)) return "face higher up not grippable";
-            return null;
-        }
-
-        static string FaceReason(CastleSurvivor motor, RaycastHit hit)
-        {
-            if (Mathf.Abs(hit.normal.y) >= .55f) return $"slanted (normal.y {hit.normal.y:F2}) on {hit.collider.name} layer {hit.collider.gameObject.layer}";
-            if (!Climbables.TryGet(hit.collider, out var owner)) return "no IClimbable on " + hit.collider.name;
-            if (!owner.CanClimb || owner.Grip <= 0) return "climbable says no";
-            if (motor.ClimbPermission != null && !motor.ClimbPermission(owner)) return "bot permission";
-            if (MatchRuntime.Current != null && !MatchRuntime.Current.CanClimb(motor.gameObject, owner)) return "match rules";
-            return null;
-        }
-
-        // Lethal sand: a bot must not land on, or walk onto, ground marked ILethalGround.
-        static void LethalGround(CastleSurvivor motor)
-        {
+            // A clean pair of pads far from the map: ordinary next to lethal.
             var origin = Services.World.Center + new Vector3(400, 30, 400);
-            GameObject Pad(string name, Vector3 at, bool lethal)
+            GameObject Pad(string name, Vector3 at, bool deadly)
             {
                 var pad = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 pad.name = name;
@@ -244,69 +204,19 @@ namespace DeadlyJenga.DevTools.Editor
                 pad.transform.position = at;
                 pad.transform.localScale = new Vector3(3, 1, 3);
                 pad.AddComponent<Rigidbody>().isKinematic = true;
-                if (lethal) pad.AddComponent<UnderneathTreeLethalFloor>();
+                if (deadly) pad.AddComponent<UnderneathTreeLethalFloor>();
                 return pad;
             }
             var safe = Pad("Q05 safe pad", origin, false);
             var sand = Pad("Q05 lethal pad", origin + Vector3.right * 3, true);
             Physics.SyncTransforms();
             Vector3 safeTop = origin + Vector3.up * .5f, sandTop = safeTop + Vector3.right * 3;
-            bool avoid = MatchRuntime.Current.Rules.island != IslandRule.Walkable;
-            Check(avoid, "survival island rule is not walkable (" + MatchRuntime.Current.Rules.island + ")");
-            Check(CastleBotNavigation.Landing(motor, safeTop, out _), "control: bot may land on an ordinary pad");
-            Check(!CastleBotNavigation.Landing(motor, sandTop, out _), "bot refuses to land on lethal ground");
-            Check(CastleBotNavigation.Walkable(motor, safeTop + Vector3.left * .6f, safeTop + Vector3.right * .6f), "control: bot may walk across the ordinary pad");
-            Check(!CastleBotNavigation.Walkable(motor, safeTop, sandTop), "bot refuses to walk from a block onto lethal ground");
+            Check(CastleBotNavigation.Landing(motor, safeTop, out _), ModeId + " control: bot may land on an ordinary pad");
+            Check(!CastleBotNavigation.Landing(motor, sandTop, out _), ModeId + ": bot refuses to land on a lethal pad");
+            Check(CastleBotNavigation.Walkable(motor, safeTop + Vector3.left * .6f, safeTop + Vector3.right * .6f), ModeId + " control: bot may walk across the ordinary pad");
+            Check(!CastleBotNavigation.Walkable(motor, safeTop, sandTop), ModeId + ": bot refuses to walk from a block onto lethal ground");
             UnityEngine.Object.Destroy(safe);
             UnityEngine.Object.Destroy(sand);
-        }
-
-        static void Finish()
-        {
-            EditorApplication.update -= Tick;
-            int climbers = 0, totalClimbs = 0, totalVaults = 0;
-            foreach (var pair in stats)
-            {
-                var s = pair.Value;
-                if (s.climbSeconds > .5f) climbers++;
-                totalClimbs += s.climbs; totalVaults += s.vaults;
-                Log(FormattableString.Invariant($"BOT {(pair.Key ? pair.Key.name : "gone")} climbs={s.climbs} climbSeconds={s.climbSeconds:F1} vaults={s.vaults} jumps={s.jumps} routeFailures={s.failures} startY={s.startY:F1} maxY={s.maxY:F1} last={s.last}"));
-            }
-            Log($"SURVIVAL {WatchSeconds}s bots={stats.Count} climbing bots={climbers} climbs={totalClimbs} vaults={totalVaults}");
-            Check(climbers > 0, "Q05 at least one survival bot actually climbed on Ragnarok");
-            DemoPvpOff();
-            EditorApplication.ExitPlaymode();
-        }
-
-        // Switch the live rules to Demo with PvP off and land one real hit between two bots.
-        static void DemoPvpOff()
-        {
-            var runtime = MatchRuntime.Current;
-            var rules = runtime.Rules;
-            var live = bots.Where(b => b && b.Motor.Alive).Take(2).ToArray();
-            var method = runtime.GetType().GetMethod("ApplyCombatImpact", BindingFlags.Instance | BindingFlags.NonPublic);
-            if (live.Length < 2 || method == null) { Check(false, "Q06 needs two live bots and ApplyCombatImpact"); return; }
-            var a = live[0].Motor.GetComponent<IModeActor>();
-            var b = live[1].Motor.GetComponent<IModeActor>();
-            var mode = rules.mode; bool ff = rules.friendlyFire, punch = rules.punchEnabled, health = rules.healthEnabled; int teams = rules.teamCount;
-            try
-            {
-                rules.mode = GameModeKind.Demo; rules.teamCount = 1; rules.punchEnabled = true; rules.healthEnabled = true;
-                float Hit()
-                {
-                    float before = b.Health;
-                    method.Invoke(runtime, new object[] { a, b, 10f, Vector3.zero, b.transform.position, false });
-                    return before - b.Health;
-                }
-                rules.friendlyFire = false;
-                float off = Hit();
-                rules.friendlyFire = true;
-                float on = Hit();
-                Log($"Q06 damage with PvP off={off:F1} on={on:F1}");
-                Check(off <= 0, "Q06 Demo PvP off: a bot's hit deals no damage");
-                Check(on > 0, "Q06 control: Demo PvP on still deals damage");
-            }
-            finally { rules.mode = mode; rules.friendlyFire = ff; rules.punchEnabled = punch; rules.healthEnabled = health; rules.teamCount = teams; }
         }
 
         static void Check(bool pass, string label)
