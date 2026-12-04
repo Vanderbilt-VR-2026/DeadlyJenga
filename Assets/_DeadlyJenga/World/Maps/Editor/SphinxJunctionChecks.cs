@@ -436,6 +436,13 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 }
                 else if(phase==32 && elapsed>3.2f)
                 {
+                    // Q75: the sand now catches falling debris and swallows it slowly.
+                    Check(coach.gameObject.activeSelf && map.IsSinkingInSand(coach),"Derailed coach is caught by the open sand and sinks slowly");
+                    Check(releasedPier.gameObject.activeSelf && map.IsSinkingInSand(releasedPier),"Unseated foundation is caught by the open sand and sinks slowly");
+                    began=Time.fixedTime;phase=35;
+                }
+                else if(phase==35 && (elapsed>28 || !coach.gameObject.activeSelf && !releasedPier.gameObject.activeSelf))
+                {
                     var endPosition=coach.transform.position;
                     Log($"Sand drop: active={coach.gameObject.activeSelf}, position={endPosition:F2}, sand={map.WaterHeight(endPosition):F2}, cleanup={map.Center.y-14:F2}");
                     Check(!coach.gameObject.activeSelf && endPosition.y<map.WaterHeight(endPosition),
