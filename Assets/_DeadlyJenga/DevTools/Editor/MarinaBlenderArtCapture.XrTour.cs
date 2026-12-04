@@ -98,6 +98,9 @@ namespace DeadlyJenga.DevTools.Editor
             return offsets.Select(point=>center+crate.right*point.x+crate.forward*point.y).ToArray();
         }
 
+        // How many times MovementTutorial asked for each CandyTutorialSounds cue (Start, StepComplete, SkipHold, Complete).
+        static int TutorialSounds(int cue)=>((int[])typeof(MovementTutorial).GetField("TutorialSoundCalls",
+            System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic).GetValue(null))[cue];
         static void CaptureEye(Camera view, Canvas card, string name)
         {
             Canvas.ForceUpdateCanvases();
@@ -170,7 +173,8 @@ namespace DeadlyJenga.DevTools.Editor
                 lobby.SetMenu(false);
                 var view=lobby.ActiveCamera;
                 void Frame(string name) => CaptureEye(view, Card(), name);
-                Canvas Card() => view.GetComponentsInChildren<Canvas>(true).FirstOrDefault(c=>c.name=="Movement tutorial" && c.enabled);
+                // Q12: the tutorial panel floats in the world (child of the lobby), not on the camera.
+                Canvas Card() => lobby.GetComponentsInChildren<Canvas>(true).FirstOrDefault(c=>c.name=="Movement tutorial" && c.enabled);
                 Frame("00-arrival");
                 bool Showing(string title) => Card() && Card().GetComponentsInChildren<Text>().Any(t=>t.text==title);
                 while(!Showing("Try the crate course?") && Time.realtimeSinceStartup<deadline) yield return null;
@@ -179,6 +183,7 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return null;
                 SimRig.rightTrigger=true; yield return Wait(1); SimRig.rightTrigger=false; yield return Wait(.12f);
                 Check(PlayerPrefs.GetInt(Seen)==1,"Holding skip declines before any course step");
+                Check(TutorialSounds(2)>=1,"Holding skip plays the tutorial skip-hold sweep");
                 PlayerPrefs.DeleteKey(Seen);
                 deadline=Time.realtimeSinceStartup+8;
                 while(!Showing("Try the crate course?") && Time.realtimeSinceStartup<deadline) yield return null;
@@ -187,6 +192,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(Showing("Begin Tutorial?") && !Showing("Move"),"First trigger requests start confirmation");
                 SimRig.rightTrigger=true; yield return Wait(.12f); SimRig.rightTrigger=false; yield return Wait(.12f);
                 Check(Showing("Move"),"Second trigger accepts optional course");
+                Check(TutorialSounds(0)>=1,"Accepting the course plays the tutorial start cue");
                 var handed=Services.Session.Player.gameObject.GetComponent<IBlasterControls>();
                 var originalLeft=handed.LeftHanded;
                 try
@@ -211,6 +217,31 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return Wait(.2f);
                 Check(layout.UsesController(originalLeft) && layout.UsesController(!originalLeft),"Both controller owners reacquired");
                 Frame("01-waypoint");
+                // Q12: a lazily head-following hologram, and an edge arrow when the pin is out of view.
+                {
+                    var card=Card().transform;
+                    Check(!card.IsChildOf(view.transform),"Tutorial panel floats in the world instead of being bolted to the head");
+                    float Lag()=>Vector3.Angle(Vector3.ProjectOnPlane(view.transform.forward,Vector3.up),Vector3.ProjectOnPlane(card.forward,Vector3.up));
+                    Check(Lag()<15,"Tutorial panel starts in front of the player");
+                    var arrow=card.Find("Pin direction arrow");
+                    // A small glance stays inside the follow dead zone, so the panel drifts only slowly.
+                    SimRig.head.rotation=Quaternion.Euler(0,14,0); yield return Wait(.3f);
+                    float turnStep=Time.unscaledDeltaTime;
+                    float lagAfterTurn=Lag();
+                    SimRig.head.rotation=Quaternion.Euler(0,150,0); yield return null; yield return null;
+                    var pinMarker=GameObject.Find("Course waypoint");
+                    var pinView=view.WorldToViewportPoint(pinMarker.transform.position);
+                    arrow=card.Find("Pin direction arrow");
+                    bool offscreen=pinView.z<0 || pinView.x<.08f || pinView.x>.92f || pinView.y<.08f || pinView.y>.92f;
+                    Check(offscreen && arrow && arrow.gameObject.activeSelf,"Edge arrow appears when the course pin is out of view");
+                    Log($"Panel lag {lagAfterTurn:0} degrees 0.3 s after a 14 degree glance (frame {turnStep:0.000} s)");
+                    Check(lagAfterTurn>4,"Panel drifts lazily after a small glance instead of staying rigidly on the view");
+                    Frame("01b-edge-arrow");
+                    yield return Wait(1.6f);
+                    Check(Lag()<25,"Panel catches up and floats back in front after the turn");
+                    SimRig.head.rotation=Quaternion.identity; yield return Wait(1.6f);
+                    Check(Lag()<25,"Panel returns in front after turning back");
+                }
                 SimRig.rightTrigger=true; yield return null; SimRig.rightTrigger=false; yield return null;
                 Check(Showing("Move"),"Trigger taps cannot advance the course");
                 var entrance=GameObject.Find("Marina course entrance").transform;
@@ -345,6 +376,7 @@ namespace DeadlyJenga.DevTools.Editor
                         yield return Wait(.82f);
                     }
                     Check(Showing("Grip burnout") && PlayerPrefs.GetInt(Seen)!=1,"Climb leads to grip burnout");
+                    Check(TutorialSounds(1)>=4,$"Each finished step plays the step-complete cue ({TutorialSounds(1)} so far)");
                     Frame("05-burnout");
                     var purple=targets[2];
                     // Stage the optional dismount. The lap itself uses alternating tracked grip input.
@@ -386,6 +418,7 @@ namespace DeadlyJenga.DevTools.Editor
                     deadline=Time.realtimeSinceStartup+5;
                     while(PlayerPrefs.GetInt(Seen)!=1 && Time.realtimeSinceStartup<deadline) yield return null;
                     Check(PlayerPrefs.GetInt(Seen)==1,"Visiting Movement Settings finishes the tour and records completion");
+                    Check(TutorialSounds(3)>=1,"Finishing the tour plays the tutorial complete cue");
                     Frame("05-finished");
                 }
                 finally { Drive(Vector2.zero,false); }
