@@ -32,6 +32,7 @@ Shader "Candy Tropical/Sand"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "../../../Resources/CandyScenery/CandyCoastCaustics.hlsl"
             #include "../../../Resources/CandyScenery/CandyShoreLap.hlsl"
+            #include "CandyLookGrade.hlsl"
             TEXTURE2D(_CoastSandGrain);SAMPLER(sampler_CoastSandGrain);
             TEXTURE2D(_ShoreDetail);SAMPLER(sampler_ShoreDetail);
             TEXTURE2D(_CoastShadow);SAMPLER(sampler_CoastShadow);
@@ -159,7 +160,7 @@ Shader "Candy Tropical/Sand"
                         color=lerp(color,filtered,smoothstep(.08,.19,eyeDepth));
                     }
                 }
-                return half4(MixFog(color,i.fog),1);
+                return half4(MixFog(CandyLookGrade(color,1.07h),i.fog),1);
             }
             ENDHLSL
         }
