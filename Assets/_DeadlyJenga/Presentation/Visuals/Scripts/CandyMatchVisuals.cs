@@ -22,7 +22,7 @@ namespace DeadlyJenga.Presentation
         MaterialPropertyBlock props;
         static readonly int HealthId=Shader.PropertyToID("_Health"), RecoveringId=Shader.PropertyToID("_Recovering"), SinkId=Shader.PropertyToID("_Sink"), BottomId=Shader.PropertyToID("_Bottom"), TopId=Shader.PropertyToID("_Top"), MeltId=Shader.PropertyToID("_MeltStart");
         static readonly Unity.Profiling.ProfilerMarker HealthMarker=new("DJ.Visual.Health");
-        Shader healthShader;Material healthMaterial;float scanAt,transitionAt=-100,sinkCurtain;bool curtainStereo;Color transitionColor;Image curtain;Canvas canvas;Camera view;Material liquid;bool viewVR;
+        Shader healthShader;Material healthMaterial;float scanAt,transitionAt=-100,sinkCurtain;bool curtainStereo;Color transitionColor=Color.white;Image curtain;Canvas canvas;Camera view;Material liquid;bool viewVR;
         bool wasOutage;string skin="";int winner=-2;readonly Dictionary<Renderer,MaterialPropertyBlock> winnerOriginal=new Dictionary<Renderer,MaterialPropertyBlock>();
         readonly Dictionary<Renderer,Material> blockOriginals=new Dictionary<Renderer,Material>();readonly Dictionary<(Material,string),Material> teamMaterials=new Dictionary<(Material,string),Material>();int claimRevision=-1;
         readonly List<string> staleLooks=new List<string>();CandyEnvironment[] environments;float environmentAt;
@@ -30,9 +30,9 @@ namespace DeadlyJenga.Presentation
         readonly HashSet<string> melting=new HashSet<string>();readonly HashSet<Renderer> hidden=new HashSet<Renderer>();
         readonly HashSet<string> hiddenPlayers=new HashSet<string>();static readonly List<Renderer> rendererBuffer=new List<Renderer>();
         IMatchRuntime splatRuntime;bool splatNotified;int splatDeaths;
-        void OnEnable(){props=new MaterialPropertyBlock();healthShader=Resources.Load<Shader>("CandyScenery/CandyAvatarHealth");if(healthShader&&!healthMaterial){healthMaterial=new Material(healthShader);healthMaterial.enableInstancing=true;healthMaterial.SetFloat("_Smoothness",.8f);}GameEvents.Eliminated+=Eliminated;GameEvents.RoundEnded+=RoundEnded;}
-        void RoundEnded(){transitionAt=Time.unscaledTime;transitionColor=new Color(.96f,.97f,1);}
-        void OnDisable(){GameEvents.Eliminated-=Eliminated;GameEvents.RoundEnded-=RoundEnded;RestoreHandTints();RestoreLooks();RestoreWinner();RestoreBlocks();foreach(var r in hidden)if(r)r.forceRenderingOff=false;hidden.Clear();hiddenPlayers.Clear();melting.Clear();if(canvas)canvas.enabled=false;}
+        void OnEnable(){props=new MaterialPropertyBlock();healthShader=Resources.Load<Shader>("CandyScenery/CandyAvatarHealth");if(healthShader&&!healthMaterial){healthMaterial=new Material(healthShader);healthMaterial.enableInstancing=true;healthMaterial.SetFloat("_Smoothness",.8f);}GameEvents.Eliminated+=Eliminated;}
+        // Q83: no full-screen wash at round end. The curtain shader tinted it pink-red; GAME OVER marks the end.
+        void OnDisable(){GameEvents.Eliminated-=Eliminated;RestoreHandTints();RestoreLooks();RestoreWinner();RestoreBlocks();foreach(var r in hidden)if(r)r.forceRenderingOff=false;hidden.Clear();hiddenPlayers.Clear();melting.Clear();if(canvas)canvas.enabled=false;}
         void Update()
         {
             var runtime=MatchRuntime.Current;if(runtime?.Frame==null){if(canvas)canvas.enabled=false;return;}var f=runtime.Frame;
