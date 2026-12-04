@@ -104,7 +104,8 @@ namespace DeadlyJenga.CastlePrototype
         // Map + mode terminal
         public bool IsHost=>Room.LocalIsLobbyHost;
         public bool Connected=>Room.Connected;
-        public bool CanConfigure=>!VisitingLobby&&Room.CanConfigure&&!ExperienceProvider.PlayerPlaylist;
+        // In Play the host may pick only Play pairs, and only while nothing is queued.
+        public bool CanConfigure=>!VisitingLobby&&Room.CanConfigure&&(!ExperienceProvider.PlayerPlaylist||ExperienceProvider.CanQueuePlay);
         bool AllowsMode(string id)=>!ExperienceProvider.PlayerPlaylist||ExperienceProvider.CanChoosePlayMode(id);
         bool AllowsMap(IslandLobbyCatalog.Map map,string mode)=>map.SupportsMode(mode)&&
             (!ExperienceProvider.PlayerPlaylist||ExperienceProvider.CanChoosePlayPair(map.id,mode));
@@ -112,22 +113,23 @@ namespace DeadlyJenga.CastlePrototype
         public string ModeTitle=>catalog.modes[Room.ModeIndex].title;
         public void CycleMap(int step)
         {
-            if(!CanConfigure)return;int at=Room.MapIndex;for(int i=0;i<catalog.maps.Length;i++){at=(at+step+catalog.maps.Length)%catalog.maps.Length;if(!AllowsMap(catalog.maps[at],SelectedModeId))continue;Room.SelectMap(at);return;}
+            if(!CanConfigure)return;int at=Room.MapIndex;for(int i=0;i<catalog.maps.Length;i++){at=(at+step+catalog.maps.Length)%catalog.maps.Length;if(!AllowsMap(catalog.maps[at],SelectedModeId))continue;Room.SelectMap(at);NotePlayPick(true);return;}
         }
         public void CycleMode(int step)
         {
-            if(!CanConfigure)return;int at=Room.ModeIndex;for(int i=0;i<catalog.modes.Length;i++){at=(at+step+catalog.modes.Length)%catalog.modes.Length;if(!catalog.modes[at].available||!AllowsMode(catalog.modes[at].id)||!Array.Exists(catalog.maps,m=>AllowsMap(m,catalog.modes[at].id)))continue;Room.SelectMode(at);return;}
+            if(!CanConfigure)return;int at=Room.ModeIndex;for(int i=0;i<catalog.modes.Length;i++){at=(at+step+catalog.modes.Length)%catalog.modes.Length;if(!catalog.modes[at].available||!AllowsMode(catalog.modes[at].id)||!Array.Exists(catalog.maps,m=>AllowsMap(m,catalog.modes[at].id)))continue;Room.SelectMode(at);NotePlayPick(false);return;}
         }
-        public bool SelectMap(string id){int i=Array.FindIndex(catalog.maps,m=>m.id==id);if(i<0||!CanConfigure||!AllowsMap(catalog.maps[i],SelectedModeId))return false;Room.SelectMap(i);return true;}
-        public bool SelectMode(string id){int i=Array.FindIndex(catalog.modes,m=>m.id==id);if(i<0||!CanConfigure||!catalog.modes[i].available||!AllowsMode(id)||!Array.Exists(catalog.maps,m=>AllowsMap(m,id)))return false;Room.SelectMode(i);return true;}
+        public bool SelectMap(string id){int i=Array.FindIndex(catalog.maps,m=>m.id==id);if(i<0||!CanConfigure||!AllowsMap(catalog.maps[i],SelectedModeId))return false;Room.SelectMap(i);NotePlayPick(true);return true;}
+        public bool SelectMode(string id){int i=Array.FindIndex(catalog.modes,m=>m.id==id);if(i<0||!CanConfigure||!catalog.modes[i].available||!AllowsMode(id)||!Array.Exists(catalog.maps,m=>AllowsMap(m,id)))return false;Room.SelectMode(i);NotePlayPick(false);return true;}
+        void NotePlayPick(bool map){if(ExperienceProvider.PlayerPlaylist)ExperienceProvider.NotePlayPick(map);}
         public bool CanStart=>VisitingLobby?VisitOwner.CanLeaveEliminationVisit:ExperienceProvider.PlayerPlaylist?
-            ExperienceProvider.CanGo:Room.CanLaunch||(Room.LaunchPending||Room.LaunchCountdownActive)&&Room.LocalIsLobbyHost;
-        public bool StartPending=>!VisitingLobby&&(Room.LaunchPending||Room.LaunchCountdownActive);
+            ExperienceProvider.CanGo||ExperienceProvider.CanCancelPlay:Room.CanLaunch||(Room.LaunchPending||Room.LaunchCountdownActive)&&Room.LocalIsLobbyHost;
+        public bool StartPending=>!VisitingLobby&&(Room.LaunchPending||Room.LaunchCountdownActive||ExperienceProvider.PlayQueued);
         public void StartOrCancel()
         {
             if (!CanStart) return;
             if (VisitingLobby) { ReturnToMatch(); return; }
-            if (ExperienceProvider.PlayerPlaylist) { ExperienceProvider.Go(); return; }
+            if (ExperienceProvider.PlayerPlaylist) { if (ExperienceProvider.CanCancelPlay) ExperienceProvider.CancelPlay(); else ExperienceProvider.Go(); return; }
             if (Room.LaunchPending || Room.LaunchCountdownActive) Room.CancelLaunch(); else Room.Launch();
         }
         public string SetupHint{get;private set;}="";

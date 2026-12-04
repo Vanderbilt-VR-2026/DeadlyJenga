@@ -26,12 +26,10 @@ namespace DeadlyJenga.CastlePrototype
             ProfileList list;
             try{list=JsonUtility.FromJson<ProfileList>(asset.text);}catch(ArgumentException){return;}
             var catalog = room.Catalog;
+            // Play only offers approved maps with the modes on the map-mode sheet (PlayMenuRules).
             var playable = from mode in catalog.modes
-                           where mode!=null&&mode.available&&(mode.id=="survival"||mode.id=="teamtickets"||mode.id=="vip")
                            from map in catalog.maps
-                           where map!=null&&map.SupportsMode(mode.id)&&
-                               IsPlayerPlaylistMap(map.id, mode.id)&&(map.mapPrefab||map.id=="castle")&&
-                               SceneUtility.GetBuildIndexByScenePath(map.scenePath)>=0
+                           where PlayMenuRules.Offers(map,mode)
                            select new CuratedGameProfile
                            {
                                id="play:"+mode.id+"/"+map.id, modeId=mode.id, mapId=map.id,
@@ -49,13 +47,6 @@ namespace DeadlyJenga.CastlePrototype
                 signatures[p.id]=p.layoutSignature;
             }
             profilesLoaded=true;
-        }
-        static bool IsPlayerPlaylistMap(string mapId, string modeId)
-        {
-            if (modeId == "vip") return mapId == "mode-tickets";
-            // Keep the existing workshop entry and leave the paused Bushido map out of rotation.
-            return mapId == "workshop-under-the-tree" ||
-                (mapId != "mode-shrine-city" && PlayApprovedMaps.Contains(mapId));
         }
 
         IslandLobbyCatalog.Map MapFor(string id)=>room&&room.Catalog?Array.Find(room.Catalog.maps,m=>m!=null&&m.id==id):null;
@@ -129,9 +120,22 @@ namespace DeadlyJenga.CastlePrototype
         CuratedGameProfile NextProfile()
         {
             EnsureProfiles();var s=State;
+            if(s.playerPlaylist)return PickPlayProfile(s.playChoice.Length>0?s.playChoice:PlayMenuRules.Auto,s);
             var candidates=profiles.Where(p=>p!=null&&IsPlayProfile(p)==s.playerPlaylist&&ProfileAvailable(p.id,s.humanIds.Length)).ToArray();
             // The random room identity seeds a choice that stays stable after replay or migration.
             return candidates.Length==0?null:candidates[ProfileIndex(s.roomId,s.round,candidates.Length)];
+        }
+        // Manual plays the map + mode on the terminal; Auto choices draw from the available Play pairs.
+        CuratedGameProfile PickPlayProfile(string choice,GameFlowState s)
+        {
+            int humans=s.humanIds.Length;
+            if(choice==PlayMenuRules.Manual)
+            {
+                var picked=FindProfile("play:"+room.Catalog.modes[room.ModeIndex].id+"/"+room.Catalog.maps[room.MapIndex].id);
+                return picked!=null&&ProfileAvailable(picked.id,humans)?picked:null;
+            }
+            var pairs=PlayPairs().Where(p=>ProfileAvailable(p.id,humans)).ToArray();
+            return PlayMenuRules.Pick(pairs,p=>p.mapId,p=>p.modeId,choice,s.roomId+"/"+s.round+"/"+s.selectionVersion);
         }
         void SelectNext()
         {
