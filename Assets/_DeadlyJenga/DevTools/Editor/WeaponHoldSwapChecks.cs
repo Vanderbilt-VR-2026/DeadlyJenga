@@ -283,6 +283,13 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return null;
                 }
                 yield return new WaitForSeconds(.1f);
+                if (session.MenuOpen && Cursor.lockState != CursorLockMode.Locked)
+                {
+                    // Desktop play reopens the pause menu while the cursor is unlocked, and an unfocused
+                    // editor cannot lock it (CastleInputValidation skips its keyboard checks for the same reason).
+                    File.AppendAllText(Report, "SKIP Real keyboard E/V section: this editor cannot lock the cursor, so the pause menu holds input. Run interactively for it.\n");
+                    yield break;
+                }
                 if (player.IsVR || equipment.PendingPickup != blaster)
                 {
                     var eye = player.viewCamera ? player.viewCamera.transform.position : player.transform.position;
