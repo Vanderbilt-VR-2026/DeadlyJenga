@@ -1958,10 +1958,28 @@ namespace DeadlyJenga.DevTools.Editor
             while (Heat()>.01f && Time.realtimeSinceStartup<cooled) yield return null;
             Check(Heat()<=.01f && runtime.EquipmentFor(runtime.LocalActorId).drawn,
                 "The released Chaingun rotor returns to cold while still drawn");
-            runtime.RequestEquipment(false,false,false);
-            yield return null;
-            yield return null;
-            Check(!rotor || !rotor.gameObject.activeInHierarchy && Heat()==0,"Holstering clears the Chaingun rotor heat property");
+            float heatDeadline = Time.realtimeSinceStartup + 8;
+            try
+            {
+                while (Heat() <= .10f && Time.realtimeSinceStartup < heatDeadline)
+                {
+                    runtime.RequestEquipmentTrigger(true,muzzle);
+                    yield return null;
+                }
+                Check(Heat() > .10f, "Chaingun rotor is still warm when holster is requested");
+                bool acceptedHolster = runtime.RequestEquipment(false,false,false);
+                var holstered = runtime.EquipmentFor(runtime.LocalActorId);
+                Check(acceptedHolster && holstered.kind == EquipmentKind.ChainGun && !holstered.drawn,
+                    $"Authoritative Chaingun holster accepted (accepted={acceptedHolster}, drawn={holstered.drawn})");
+                yield return null;
+                yield return null;
+                Check(rotor && Heat() == 0,
+                    $"Holstering clears the Chaingun rotor heat property (active={rotor && rotor.gameObject.activeInHierarchy}, heat={(rotor ? Heat() : -1):F3})");
+            }
+            finally
+            {
+                runtime.RequestEquipmentTrigger(false,muzzle);
+            }
         }
 
         static IEnumerator CheckSpikerHands(MatchModeRuntime runtime, CastleSurvivor player, GameObject wall)
