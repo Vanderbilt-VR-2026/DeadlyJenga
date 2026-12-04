@@ -80,7 +80,7 @@ namespace DeadlyJenga.CandyPlayers
         }
         public void SetWeaponHand(bool value)
         {
-            PlayerPrefs.SetInt("CandyBlaster.LeftHanded",value?1:0);PlayerPrefs.Save();ApplyWeaponHand(motor&&motor.IsVR&&HybridXRInput.SingleController?HybridXRInput.SingleControllerLeft:value);
+            PlayerPrefs.SetInt("CandyBlaster.LeftHanded",value?1:0);PlayerPrefs.Save();ApplyWeaponHand(value);
         }
         void ApplyWeaponHand(bool value)
         {
@@ -653,7 +653,8 @@ namespace DeadlyJenga.CandyPlayers
             if(!Local)return;
             UpdatePractice();
             bool preferred=PlayerPrefs.GetInt("CandyBlaster.LeftHanded",0)!=0;
-            bool effective=motor.IsVR&&HybridXRInput.SingleController?HybridXRInput.SingleControllerLeft:preferred;
+            // Never auto-switch handedness: one held controller does not move the weapon hand.
+            bool effective=InputModeSwitch.WeaponHandLeft(preferred,HybridXRInput.SingleController,HybridXRInput.SingleControllerLeft);
             ApplyWeaponHand(effective);
             var state=ReadEquipment(updateEquipment);if(state.kind!=EquipmentKind.LaserClaws||!state.drawn)offhandReady=false;UpdatePower(state);if(state.kind!=EquipmentKind.PoweredArmor)SetSuitThrust(false);if(state.kind!=EquipmentKind.PoweredArmor||!state.drawn){motor.ClearHoverFlight();suitWasFlying=false;}
             if(motor.InputSuspended||!motor.HasInputFocus||!motor.Alive||Services.Session?.MenuOpen==true){ResetBashTracking();CancelBashPresentation();ClearPickupFocus();SetSuitThrust(MaintainPausedSuit(state));ReleaseHeldArsenal();handFireArmed[0]=handFireArmed[1]=false;armed=false;handReady=false;return;}
