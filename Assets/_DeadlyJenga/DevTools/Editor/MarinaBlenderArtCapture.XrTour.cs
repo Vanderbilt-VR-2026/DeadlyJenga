@@ -437,10 +437,36 @@ namespace DeadlyJenga.DevTools.Editor
                             yield return Wait(.82f);
                             continue;
                         }
+                        bool vaultStep=step==1;
+                        var vaultLesson=vaultStep ? lobby.GetComponentInChildren<MovementTutorial>() : null;
+                        const BindingFlags lessonFields=BindingFlags.Instance|BindingFlags.NonPublic;
+                        var lessonIndex=typeof(MovementTutorial).GetField("index",lessonFields);
+                        var confirmedAt=typeof(MovementTutorial).GetField("confirmed",lessonFields);
+                        var completionMark=typeof(MovementTutorial).GetField("check",lessonFields);
+                        const int vaultLessonIndex=2;
+                        bool VaultConfirmed() =>
+                            Card() && (int)lessonIndex.GetValue(vaultLesson)==vaultLessonIndex &&
+                            (float)confirmedAt.GetValue(vaultLesson)>0 &&
+                            completionMark.GetValue(vaultLesson) is RectTransform mark &&
+                            mark.gameObject.activeInHierarchy;
+                        string VaultState()
+                        {
+                            var capsule=motor.Capsule.bounds;
+                            var localFeet=goal.InverseTransformPoint(capsule.center-Vector3.up*capsule.extents.y);
+                            return $"stage={lessonIndex.GetValue(vaultLesson)}, confirmedAt={confirmedAt.GetValue(vaultLesson)}, " +
+                                $"unscaled={Time.unscaledTime:F3}, card={Card()!=null}, menu={Services.Session.MenuOpen}, paused={motor.InputPaused}, " +
+                                $"grounded={motor.Grounded}, capsule feet in green crate={localFeet}, motor feet={motor.FootPosition}";
+                        }
                         float airborne=0;
                         bool jumped=false, secondPress=false;
-                        for(int i=0;i<550 && Showing(titles[step]);i++)
+                        for(int i=0;i<550 && (vaultStep ? !VaultConfirmed() : Showing(titles[step]));i++)
                         {
+                            if(vaultStep && !Showing(titles[step]))
+                            {
+                                Drive(Vector2.zero,false);
+                                yield return null;
+                                continue;
+                            }
                             var local=goal.InverseTransformPoint(motor.FootPosition);
                             float distance=Vector3.ProjectOnPlane(goal.position-motor.FootPosition,Vector3.up).magnitude;
                             bool launch=step<2 && !jumped && motor.Grounded && distance<2.1f;
@@ -453,6 +479,19 @@ namespace DeadlyJenga.DevTools.Editor
                             yield return null;
                         }
                         Drive(Vector2.zero,false);
+                        if(vaultStep)
+                        {
+                            if(!VaultConfirmed())
+                                throw new InvalidOperationException("Green vault completion check was never visible. "+VaultState());
+                            Check(true,"Vault completed through the production motor and displayed the green check at "+motor.FootPosition);
+                            Log("Vault confirmation: "+VaultState());
+                            float nextPromptDeadline=Time.realtimeSinceStartup+5f;
+                            while(!Showing("Climb") && Time.realtimeSinceStartup<nextPromptDeadline) yield return null;
+                            if(!Showing("Climb"))
+                                throw new InvalidOperationException("Green vault confirmed but the Climb prompt did not appear. "+VaultState());
+                            Log("Vault to Climb handoff: "+VaultState());
+                            continue;
+                        }
                         Check(!Showing(titles[step]),titles[step]+" completed through the production motor at "+motor.FootPosition);
                         yield return Wait(.82f);
                     }
