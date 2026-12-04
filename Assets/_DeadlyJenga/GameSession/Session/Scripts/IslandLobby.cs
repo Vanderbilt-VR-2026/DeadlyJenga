@@ -139,8 +139,9 @@ namespace DeadlyJenga.CastlePrototype
             if (UsesMarinaSpawns)
             {
                 // Home lobby: deep water drowns (IslandLobby.Marina.Drowning.cs). A visit from a match keeps the quick return.
+                // The moored boat's deck dips just below the waterline as it bobs; standing on it is not swimming.
                 bool drowning=!VisitOwner&&TickMarinaDrowning(feet);
-                bool visitInWater=VisitOwner&&feet.y<WaterHeight(feet)-.025f;
+                bool visitInWater=VisitOwner&&feet.y<WaterHeight(feet)-.025f&&!OnMarinaBoat;
                 if (!drowning&&(outside||visitInWater))
                     RecoverMarinaPlayer();
             }

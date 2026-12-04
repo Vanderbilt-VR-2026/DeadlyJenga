@@ -86,6 +86,30 @@ namespace DeadlyJenga.CandyArt.Marina
             }
         }
 
+        // Collision only: a closed, coarse shell around a carved log such as the tiki statues.
+        public void SolidLog(Func<float,float,Vector3> surface, Vector3 crown, int columns = 24, int rows = 14)
+        {
+            var grid = new Vector3[(columns + 1) * (rows + 1)];
+            for (int y = 0; y <= rows; y++)
+                for (int x = 0; x <= columns; x++)
+                    grid[y * (columns + 1) + x] = surface((float)x / columns * Mathf.PI * 2 - Mathf.PI, (float)y / rows);
+            for (int y = 0; y < rows; y++)
+                for (int x = 0; x < columns; x++)
+                {
+                    int i = y * (columns + 1) + x;
+                    Vector3 a = grid[i], b = grid[i + 1], c = grid[i + columns + 1], d = grid[i + columns + 2];
+                    var middle = (a + b + c + d) * .25f;
+                    Quad(collision, a, b, c, d, (middle - new Vector3(crown.x, middle.y, crown.z)).normalized);
+                }
+            for (int x = 0; x < columns; x++)
+            {
+                int top = collision.Vertex(crown, Vector3.up, Vector2.zero);
+                collision.Vertex(grid[rows * (columns + 1) + x], Vector3.up, Vector2.zero);
+                collision.Vertex(grid[rows * (columns + 1) + x + 1], Vector3.up, Vector2.zero);
+                collision.Triangle(top, top + 1, top + 2, Vector3.up);
+            }
+        }
+
         public void Box(Vector3 center,Vector3 size,MarinaFinish finish,float bevel=.07f,bool solid=false,Quaternion? rotation=null)
         {
             var b=Get(finish);var q=rotation??Quaternion.identity;Vector3 half=size*.5f;
