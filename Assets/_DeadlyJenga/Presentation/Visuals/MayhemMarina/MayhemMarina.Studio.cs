@@ -96,10 +96,12 @@ namespace DeadlyJenga.CandyArt.Marina
                     if (finish.name == "LB LeafLight") mesh.StudioLeafLight = Breezy(material);
                     continue;
                 }
-                var meshPart = ReadStudioBatch(reader, finish.name);
+                var meshPart = ReadStudioBatch(reader, finish.name, dropPottedPalms: true);
                 extraMeshes.Add(meshPart);
+                if (meshPart.GetIndexCount(0) == 0) continue;
                 var go = new GameObject(finish.name, typeof(MeshFilter), typeof(MeshRenderer));
                 go.transform.SetParent(root, false);
+                if (finish.name.StartsWith("SB Surfboard")) go.transform.localPosition = BeachGearShift;
                 go.GetComponent<MeshFilter>().sharedMesh = meshPart;
                 var renderer = go.GetComponent<MeshRenderer>();
                 renderer.sharedMaterial = material;
@@ -137,7 +139,7 @@ namespace DeadlyJenga.CandyArt.Marina
             return true;
         }
 
-        static Mesh ReadStudioBatch(BinaryReader reader, string name)
+        static Mesh ReadStudioBatch(BinaryReader reader, string name, bool dropPottedPalms = false)
         {
             int vertices = reader.ReadInt32(), indices = reader.ReadInt32();
             var mesh = new Mesh { name = name };
@@ -147,6 +149,8 @@ namespace DeadlyJenga.CandyArt.Marina
             var vertexBytes = reader.ReadBytes(checked(vertices * 32));
             mesh.SetVertexBufferData(vertexBytes, 0, 0, vertexBytes.Length);
             var indexBytes = reader.ReadBytes(checked(indices * 4));
+            if (dropPottedPalms && IsPottedPalmBatch(name))
+                indexBytes = DropPottedPalms(name, vertexBytes, indexBytes, ref indices);
             mesh.SetIndexBufferParams(indices, IndexFormat.UInt32);
             mesh.SetIndexBufferData(indexBytes, 0, 0, indexBytes.Length);
             mesh.subMeshCount = 1;
@@ -155,6 +159,75 @@ namespace DeadlyJenga.CandyArt.Marina
             mesh.RecalculateTangents();
             mesh.UploadMeshData(true);
             return mesh;
+        }
+
+        // Q47: the four potted palms in the shop's corners are baked into shared studio batches.
+        // Each connected piece of a pot, trunk or crown is found and its triangles are left out.
+        static readonly Vector2[] PottedPalmSpots = { new(8.45f, -1.3f), new(8.45f, 9.5f), new(16.25f, -1.3f), new(16.25f, 9.5f) };
+
+        static bool IsPottedPalmBatch(string name) =>
+            name is "SS Coral" or "SS Ivory trim" or "SS Dark wood" or "SS Palm leaf";
+
+        static bool IsPottedPalmPart(string name, Vector3 min, Vector3 max)
+        {
+            foreach (var spot in PottedPalmSpots)
+            {
+                bool Inside(float half, float low, float high) =>
+                    min.x >= spot.x - half && max.x <= spot.x + half && min.z >= spot.y - half && max.z <= spot.y + half
+                    && min.y >= low && max.y <= high;
+                // Pots and their rims are big pieces; small shop goods near the corners stay.
+                if (name is "SS Coral" or "SS Ivory trim")
+                {
+                    if (Inside(.31f, 1.84f, 2.5f) && Mathf.Max(max.x - min.x, max.z - min.z) >= .3f) return true;
+                }
+                else if (name == "SS Dark wood")
+                {
+                    if (Inside(.07f, 2.44f, 3.38f)) return true;
+                }
+                else if (Inside(.7f, 3.1f, 3.46f)) return true;
+            }
+            return false;
+        }
+
+        static byte[] DropPottedPalms(string name, byte[] vertexBytes, byte[] indexBytes, ref int indices)
+        {
+            int vertexCount = vertexBytes.Length / 32;
+            var index = new int[indices];
+            for (int i = 0; i < indices; i++) index[i] = (int)BitConverter.ToUInt32(indexBytes, i * 4);
+
+            // Group vertices that share triangles into pieces.
+            var parent = new int[vertexCount];
+            for (int i = 0; i < vertexCount; i++) parent[i] = i;
+            int Root(int v) { while (parent[v] != v) v = parent[v] = parent[parent[v]]; return v; }
+            for (int t = 0; t + 2 < indices; t += 3)
+            {
+                int a = Root(index[t]);
+                parent[Root(index[t + 1])] = a;
+                parent[Root(index[t + 2])] = a;
+            }
+
+            var min = new Vector3[vertexCount];
+            var max = new Vector3[vertexCount];
+            for (int i = 0; i < vertexCount; i++) { min[i] = Vector3.positiveInfinity; max[i] = Vector3.negativeInfinity; }
+            for (int i = 0; i < vertexCount; i++)
+            {
+                var p = new Vector3(BitConverter.ToSingle(vertexBytes, i * 32), BitConverter.ToSingle(vertexBytes, i * 32 + 4),
+                    BitConverter.ToSingle(vertexBytes, i * 32 + 8));
+                int r = Root(i);
+                min[r] = Vector3.Min(min[r], p);
+                max[r] = Vector3.Max(max[r], p);
+            }
+
+            var kept = new MemoryStream(indexBytes.Length);
+            for (int t = 0; t + 2 < indices; t += 3)
+            {
+                int r = Root(index[t]);
+                if (IsPottedPalmPart(name, min[r], max[r])) continue;
+                kept.Write(indexBytes, t * 4, 12);
+            }
+            var result = kept.ToArray();
+            indices = result.Length / 4;
+            return result;
         }
 
         static Material StudioMaterial(Finish finish, Material coatTemplate)
@@ -215,7 +288,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 if (shape.name.StartsWith("Centrepiece tier"))
                     mesh.SolidDisk(center - Vector3.up * size.y * .5f, size.x * .5f, size.y);
                 else
-                    mesh.SolidBox(center, size);
+                    mesh.SolidBox(shape.name.StartsWith("Surfboard") ? center + BeachGearShift : center, size);
             }
             HeroVault(floor, 90, false);
         }

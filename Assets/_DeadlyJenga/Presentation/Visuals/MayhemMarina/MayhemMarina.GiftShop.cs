@@ -252,11 +252,10 @@ namespace DeadlyJenga.CandyArt.Marina
             Ball(0, 8.35f, 0, new Vector3(.42f, .15f, .05f), F.Brass);
             B(.52f, 8.35f, 0, new Vector3(.22f, .24f, .04f), F.Brass, .01f);
 
-            // Porch: lamps, planters, two benches.
+            // Porch: lamps and two benches (no planters, Q47).
             foreach (float s in new[] { -1f, 1f })
             {
                 DeckLight(P(s * 2.0f, .03f, -hd - ShopPorch + .35f));
-                Pot(P(s * (hw - .7f), .03f, -hd - .55f), .38f, .65f, s > 0 ? 31 : 32);
                 float benchX = s * 3.3f, benchZ = -hd - .4f;
                 B(benchX, .42f, benchZ, new Vector3(1.6f, .07f, .45f), F.Wood, .02f, true);
                 B(benchX, .75f, benchZ + .2f, new Vector3(1.6f, .4f, .06f), F.Wood, .02f);
