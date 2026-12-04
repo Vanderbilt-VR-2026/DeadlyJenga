@@ -102,6 +102,7 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 Check(Roll(new Vector3(.30f, .75f, .09f)) < .02f && Lift(new Vector3(.30f, .75f, .09f)) == 0, "Relaxed hand: shoulder stays put");
                 float reachRoll = Roll(new Vector3(.2f, 1.2f, .50f));
                 Check(reachRoll > .03f && reachRoll <= CandyArmEstimate.MaxRoll + 1e-5f, "Forward reach rolls the shoulder forward, at most " + CandyArmEstimate.MaxRoll + " (" + reachRoll.ToString("F3") + ")");
+                Check(Roll(raised) < .02f, "Raised hand: shoulder lifts but barely rolls forward (" + Roll(raised).ToString("F3") + ")");
                 Check(Roll(new Vector3(-.3f, 1.0f, .45f)) <= CandyArmEstimate.MaxRoll + CandyArmEstimate.MaxStretchRoll + 1e-5f, "Over-reach roll stays capped");
                 float low = CandyArmEstimate.Shrug(-.3f), mid = CandyArmEstimate.Shrug(.15f), high = CandyArmEstimate.Shrug(.6f);
                 Check(low == 0 && mid > 0 && mid < high && Mathf.Abs(high - CandyArmEstimate.MaxShrug) < 1e-5f && Lift(raised) > 0,

@@ -42,10 +42,13 @@ namespace DeadlyJenga.CandyPlayers
             Vector3 reach = hand - rest;
             float distance = reach.magnitude;
             float forwardness = distance > .001f ? Mathf.Max(0, reach.z / distance) : 0;
-            float reachRoll = Smooth(.30f, ArmReach, distance) * forwardness;
-            float roll = Mathf.Min(MaxRoll, MaxRoll * Mathf.Max(reachRoll, Across(hand, side, width) * Ahead(hand)) + shrug * .5f);
+            // A raised hand lifts the shoulder instead of rolling it forward; a forward roll there
+            // pulls the arm away from the chest mesh, which has no clavicle.
+            float level = 1 - Smooth(0, .3f, hand.y - rest.y);
+            float reachRoll = Smooth(.30f, ArmReach, distance) * forwardness * level;
+            float roll = MaxRoll * Mathf.Max(reachRoll, Across(hand, side, width) * Ahead(hand));
             // A hand past arm's length pulls the shoulder a little further forward (protraction).
-            roll += Mathf.Min(MaxStretchRoll, Mathf.Max(0, distance - ArmReach)) * Smooth(0, .2f, hand.z);
+            roll += Mathf.Min(MaxStretchRoll, Mathf.Max(0, distance - ArmReach)) * Smooth(0, .2f, hand.z) * level;
             return rest + new Vector3(0, shrug, roll);
         }
 
