@@ -19,9 +19,12 @@ namespace DeadlyJenga.CandyArt.Marina
             mesh.Box(new Vector3(0,1.22f,7.2f),new Vector3(16,.13f,9.4f),F.Stone,.045f,true);
             mesh.Box(new Vector3(-14,.6f,8),new Vector3(11,1.2f,12),F.Ivory,.4f,true);
             mesh.Box(new Vector3(-14,1.22f,8),new Vector3(11,.13f,12),F.Stone,.04f,true);
-            mesh.Disk(new Vector3(-10,-.8f,-8),5.55f,2,F.Rock,true);
-            mesh.Disk(new Vector3(-10,1.2f,-8),5.35f,.13f,F.Stone,true);
-            mesh.ArcSlab(new Vector3(-10,1.34f,-8),Vector2.one*4.9f,Vector2.one*5.3f,.10f,15,250,F.Wood,false,48);
+            // The arrival circle sits level with the plaza (see MayhemMarina.ArrivalLevel).
+            mesh.Disk(new Vector3(-10,-.8f-ArrivalDrop,-8),5.55f,2,F.Rock,true);
+            mesh.Disk(new Vector3(-10,ArrivalTop-.13f,-8),5.35f,.13f,F.Stone,true);
+            // The wooden rim stays open where the circle meets the plaza, so the floors join flat.
+            mesh.ArcSlab(new Vector3(-10,1.34f-ArrivalDrop,-8),Vector2.one*4.9f,Vector2.one*5.3f,.10f,15,31,F.Wood,false,6);
+            mesh.ArcSlab(new Vector3(-10,1.34f-ArrivalDrop,-8),Vector2.one*4.9f,Vector2.one*5.3f,.10f,101,250,F.Wood,false,32);
             // Individual copings give the water's edge a rounded masonry rhythm.
             for(int i=0;i<30;i++)
             {
@@ -31,14 +34,14 @@ namespace DeadlyJenga.CandyArt.Marina
                 var p=new Vector3(Mathf.Sin(a)*8.85f,1.23f,4+Mathf.Cos(a)*10.85f);
                 mesh.Box(p,new Vector3(1.05f,.24f,.48f),F.Ivory,.07f,false,Quaternion.Euler(0,a*Mathf.Rad2Deg+90,0));
             }
-            Bridge(new Vector3(-18,1.24f,-25),new Vector3(-10,1.33f,-12.3f),3.6f,0);
+            Bridge(new Vector3(-18,DockTop,-25),new Vector3(-10,ArrivalTop,-12.3f),3.6f,0);
             mesh.Box(new Vector3(-8.27f,1.225f,3.15f),new Vector3(1.12f,.12f,2.65f),F.Stone,0,true);
             mesh.Box(new Vector3(0,1.294f,3.1f),new Vector3(15.4f,.007f,1.1f),F.Ivory,.002f);
             TileLines(new Vector3(0,1.292f,7.2f),new Vector2(15,9));
             if (!UseBlenderArt) TileLines(new Vector3(-14,1.292f,7),new Vector2(10,10));
             for(int i=0;i<5;i++)
             {
-                float a=i*2.21f;Rock(new Vector3(-10+Mathf.Cos(a)*5.35f,-.05f,-8+Mathf.Sin(a)*5.35f),new Vector3(1.7f,.9f,1.3f),i);
+                float a=i*2.21f;Rock(new Vector3(-10+Mathf.Cos(a)*5.35f,-.05f-ArrivalDrop,-8+Mathf.Sin(a)*5.35f),new Vector3(1.7f,.9f,1.3f),i);
             }
         }
         // Paired survey points run from the outer training deck around the rear of the
@@ -106,14 +109,16 @@ namespace DeadlyJenga.CandyArt.Marina
 
         void BoatDock()
         {
-            mesh.Box(new Vector3(-20.8f, 1.12f, -25.0f), new Vector3(6.8f, .24f, 2.8f), F.Wood, .045f, true);
+            // Level with the plaza and the arrival circle (see MayhemMarina.ArrivalLevel).
+            var down = Vector3.down * DockDrop;
+            mesh.Box(new Vector3(-20.8f, 1.12f, -25.0f) + down, new Vector3(6.8f, .24f, 2.8f), F.Wood, .045f, true);
             // Mark the open water edge with a flush contrasting trim.
-            mesh.Box(new Vector3(-20.8f,1.244f,-26.27f),new Vector3(6.32f,.014f,.16f),F.DarkWood,.006f);
+            mesh.Box(new Vector3(-20.8f,1.244f,-26.27f) + down,new Vector3(6.32f,.014f,.16f),F.DarkWood,.006f);
             for (int i=0;i<9;i++)
-                mesh.Box(new Vector3(-23.6f+i*.70f,1.254f,-26.27f),new Vector3(.27f,.012f,.13f),F.Brass,.005f);
+                mesh.Box(new Vector3(-23.6f+i*.70f,1.254f,-26.27f) + down,new Vector3(.27f,.012f,.13f),F.Brass,.005f);
             for (int i = 0; i < 4; i++)
             {
-                var point = new Vector3(-23.9f + i * 1.9f, 1.24f, -26.36f);
+                var point = new Vector3(-23.9f + i * 1.9f, 1.24f, -26.36f) + down;
                 mesh.Beam(point - Vector3.up * 1.65f, point + Vector3.up * .32f, .12f, F.DarkWood);
                 mesh.Disk(point + Vector3.up * .28f, .15f, .065f, F.Brass, false, 14);
             }
@@ -129,15 +134,6 @@ namespace DeadlyJenga.CandyArt.Marina
                 mesh.Box(basePosition + facing * Vector3.right * (side * (width * .5f - .25f)) + Vector3.up * .64f,
                     new Vector3(.14f, 1.28f, .19f), F.DarkWood, .035f, false, facing);
             mesh.Box(basePosition + Vector3.up * 1.35f, new Vector3(width, .64f, .14f), F.Teal, .065f, false, facing);
-        }
-        void SignMounts()
-        {
-            mesh.Box(new Vector3(-10, 1.340f, -10.1f), new Vector3(5.1f, .018f, .8f), F.Ivory, .008f);
-        }
-        void LightingFixtures()
-        {
-            DeckLight(new Vector3(-12.5f, 1.33f, -10.25f));
-            DeckLight(new Vector3(-7.5f, 1.33f, -10.25f));
         }
         void DeckLight(Vector3 foot)
         {
@@ -214,13 +210,13 @@ namespace DeadlyJenga.CandyArt.Marina
             {
                 float x=side*(rampInner+rampOuter)*.5f;
                 Ramp(new Vector3(x,PlazaTop,CinemaFront-rampLength),new Vector3(x,CinemaFloor,CinemaFront),rampOuter-rampInner,false,F.Wood);
+                // Dark bamboo siding closes the open space under both long edges of the ramp.
+                RampSkirt(side*(rampInner+.04f),-side,CinemaFront-rampLength,CinemaFront);
+                RampSkirt(side*(rampOuter-.04f),side,CinemaFront-rampLength,CinemaFront);
             }
             // Masonry face under the cinema front, down to the plaza.
             mesh.Box(new Vector3(0,(PlazaTop-.05f+CinemaFloor-.58f)*.5f,CinemaFront+2.35f),new Vector3(15.8f,CinemaFloor-.58f-PlazaTop+.05f,4.7f),F.Ivory,.06f,true);
-            // From the arrival deck a short ramp leads down into the plaza.
-            var arrivalDir=new Vector3(PlazaCenter.x-Arrival.x,0,PlazaCenter.z-Arrival.z).normalized;
-            var arrivalEdge=new Vector3(Arrival.x,1.33f,Arrival.z)+arrivalDir*5.3f;
-            Ramp(arrivalEdge,new Vector3(arrivalEdge.x,PlazaTop,arrivalEdge.z)+arrivalDir*2.3f,3.2f,false);
+            // The arrival circle now meets the plaza flush, so the old stone ramp between them is gone.
             float depth=CinemaBack-CinemaFront;
             float center=(CinemaFront+CinemaBack)*.5f;
             mesh.Box(new Vector3(0,CinemaFloor-.3f,center),new Vector3(15.8f,.6f,depth),F.Stone,0,true);
@@ -507,7 +503,7 @@ namespace DeadlyJenga.CandyArt.Marina
         {
             for(int i=0;i<3;i++)
             {
-                float angle=Mathf.Lerp(130,205,i/2f)*Mathf.Deg2Rad;var p=new Vector3(-10+Mathf.Cos(angle)*4.0f,1.33f,-8+Mathf.Sin(angle)*4.0f);
+                float angle=Mathf.Lerp(130,205,i/2f)*Mathf.Deg2Rad;var p=new Vector3(-10+Mathf.Cos(angle)*4.0f,ArrivalTop,-8+Mathf.Sin(angle)*4.0f);
                 Sofa(p,1.35f,Quaternion.Euler(0,90-angle*Mathf.Rad2Deg,0));
             }
         }
@@ -546,6 +542,25 @@ namespace DeadlyJenga.CandyArt.Marina
             mesh.WalkStrip(from,to,Vector3.Cross(Vector3.up,slope).normalized*(width*.5f));
             if(!guarded)return;
             Vector3 side=Vector3.Cross(Vector3.up,slope).normalized*(width*.5f+.12f);Rail(from-side,to-side);Rail(from+side,to+side);
+        }
+        // Bamboo siding under one long edge of a plaza-to-cinema ramp, from the plaza floor up to the ramp.
+        // A dark backing panel (also solid, so nobody walks under the ramp) sits behind upright canes.
+        // x: the edge, just inside the ramp; outward: +1 or -1 (which way the siding faces).
+        void RampSkirt(float x,float outward,float lowZ,float highZ)
+        {
+            float floor=PlazaTop-.02f;
+            float Top(float z)=>Mathf.Lerp(PlazaTop,CinemaFloor,Mathf.InverseLerp(lowZ,highZ,z))-.05f;
+            mesh.Pane(new Vector3(x,floor,highZ),new Vector3(x,floor,lowZ),new Vector3(x,Top(highZ),highZ),new Vector3(x,floor+.004f,lowZ),F.DarkWood,true);
+            float cane=x+outward*.035f;
+            for(float z=lowZ+.16f;z<highZ-.03f;z+=.085f)
+            {
+                if(Top(z)-floor<.07f)continue;
+                mesh.Tube(new[]{new Vector3(cane,floor,z),new Vector3(cane,Top(z),z)},.04f,F.DarkWood,6);
+            }
+            // Two lashing rails tie the canes together: one along the floor, one under the ramp edge.
+            float rail=x+outward*.08f;
+            mesh.Beam(new Vector3(rail,floor+.07f,lowZ+.45f),new Vector3(rail,floor+.07f,highZ),.03f,F.DarkWood);
+            mesh.Beam(new Vector3(rail,Top(lowZ+.9f)-.06f,lowZ+.9f),new Vector3(rail,Top(highZ)-.06f,highZ),.03f,F.DarkWood);
         }
         void Rail(Vector3 from,Vector3 to)
         {

@@ -47,8 +47,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 if(Mathf.Abs(p.z-9.0f)<2.0f && Mathf.Abs(p.x)>19) continue;
                 Shrub(BeachPoint(1.1f+i*.96f,.30f+.16f*Mathf.Sin(i*1.6f)),.48f+(i%4)*.16f,i);
             }
-            mesh.Beam(new Vector3(-16.5f,1.24f,-20.1f),new Vector3(-16.5f,2.48f,-20.1f),.10f,F.DarkWood);
-            LifeRing(new Vector3(-16.5f,1.98f,-20.28f),Quaternion.Euler(0,25,0));
+            // The life ring lies loose on the dock now (MarinaDockActivities + MarinaLifeRingArt).
         }
         void BeachCarving(Vector3 sand,float yaw,float size,int design)
         {
@@ -192,14 +191,6 @@ namespace DeadlyJenga.CandyArt.Marina
         {
             mesh.Disk(p,.23f,.16f,F.Ivory,false,20);mesh.Disk(p+Vector3.up*.15f,.16f,.19f,color,false,20);
             mesh.Disk(p+Vector3.up*.34f,.13f,.12f,F.Ivory,false,20);mesh.Ellipsoid(p+Vector3.up*.48f,new Vector3(.13f,.18f,.13f),color,rings:7,sides:12);
-        }
-        void LifeRing(Vector3 p,Quaternion q)
-        {
-            for(int section=0;section<8;section++)
-            {
-                var path=new List<Vector3>();for(int i=0;i<=8;i++){float a=(section+i/8f)*Mathf.PI/4;path.Add(p+q*new Vector3(Mathf.Cos(a)*.48f,Mathf.Sin(a)*.48f,0));}
-                mesh.Tube(path,.105f,section%2==0?F.Coral:F.Ivory,10);
-            }
         }
         void DistantIslands()
         {

@@ -649,7 +649,7 @@ namespace DeadlyJenga.DevTools.Editor
             lobby.Player.Place(water,Quaternion.identity);
             yield return Wait(.45f);
             var recovered=lobby.transform.InverseTransformPoint(lobby.Player.transform.position);
-            Check(recovered.y>1.15f&&Vector2.Distance(new Vector2(recovered.x,recovered.z),new Vector2(-10,-8))<5,
+            Check(recovered.y>.6f&&Vector2.Distance(new Vector2(recovered.x,recovered.z),new Vector2(-10,-8))<5,
                 "Ocean crossing near water level returns the survivor to the dry arrival pier");
             if(Application.isFocused)Check(!lobby.Player.InputSuspended,"Ocean recovery keeps focused movement available");
             lobby.Player.Place(lobby.transform.TransformPoint(new Vector3(17,.47f,-8)),Quaternion.identity);
@@ -783,6 +783,12 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 SessionState.SetBool(Key + "WildlifeDistribution", false);
                 CheckWildlifeDistribution(lobby);
+                yield break;
+            }
+            if (SessionState.GetBool(Key + "LobbyLayoutQ49", false))
+            {
+                SessionState.SetBool(Key + "LobbyLayoutQ49", false);
+                yield return CheckLobbyLayout(lobby);
                 yield break;
             }
             if (SessionState.GetBool(Key + "DockActivities", false))
