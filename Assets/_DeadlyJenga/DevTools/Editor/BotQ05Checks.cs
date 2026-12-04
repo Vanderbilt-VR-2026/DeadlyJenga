@@ -22,6 +22,7 @@ namespace DeadlyJenga.DevTools.Editor
     {
         const string Key = "BotQ05Checks.Pending";
         const string FailKey = "BotQ05Checks.Failures";
+        const string RagnarokOnly = "BotQ05Checks.RagnarokOnly";
         const string Report = "Logs/Validation/BotQ05Checks.txt";
         const string MapId = "mode-twin-caldera";
         const float WatchSeconds = 50;
@@ -29,6 +30,8 @@ namespace DeadlyJenga.DevTools.Editor
         static double wallStarted;
         static float started = -1;
         static int lastFrame = -1;
+        static int spawnRevision;
+        static bool footingChecked;
         static List<CastleBotBrain> bots = new List<CastleBotBrain>();
         static Dictionary<CastleBotBrain, Stat> stats = new Dictionary<CastleBotBrain, Stat>();
         sealed class Stat { public float climbSeconds, startY, maxY; public int climbs, vaults, jumps, failures; public string last; }
@@ -41,13 +44,14 @@ namespace DeadlyJenga.DevTools.Editor
                 if (state == PlayModeStateChange.EnteredPlayMode)
                 {
                     wallStarted = EditorApplication.timeSinceStartup;
-                    started = -1; lastFrame = -1; bots.Clear(); stats.Clear();
+                    started = -1; lastFrame = -1; footingChecked = false; bots.Clear(); stats.Clear();
                     EditorApplication.update += Tick;
                 }
                 else if (state == PlayModeStateChange.EnteredEditMode)
                 {
                     EditorApplication.update -= Tick;
                     SessionState.SetBool(Key, false);
+                    SessionState.EraseBool(RagnarokOnly);
                     int failures = SessionState.GetInt(FailKey, 0);
                     Log($"\nRESULT {(failures == 0 ? "PASS" : "FAIL")} failures={failures}");
                     EditorApplication.delayCall += () => Complete(failures == 0 ? 0 : 1);
@@ -55,14 +59,18 @@ namespace DeadlyJenga.DevTools.Editor
             };
         }
 
-        public static void Run()
+        public static void Run() => Start(false);
+        public static void RunRagnarok() => Start(true);
+
+        static void Start(bool ragnarokOnly)
         {
+            SessionState.SetBool(RagnarokOnly, ragnarokOnly);
             Directory.CreateDirectory(Path.GetDirectoryName(Report));
             File.WriteAllText(Report, "BotQ05Checks " + DateTime.Now.ToString("s", CultureInfo.InvariantCulture) + "\n");
             SessionState.SetInt(FailKey, 0);
             try
             {
-                PvpLogic();
+                if (!ragnarokOnly) PvpLogic();
                 var catalog = IslandLobbyCatalog.Runtime(Resources.Load<IslandLobbyCatalog>("IslandLobby/Catalog"));
                 var map = catalog ? catalog.maps.FirstOrDefault(m => m != null && m.id == MapId) : null;
                 if (map == null) throw new InvalidOperationException("Ragnarok missing from the lobby catalog");
@@ -75,6 +83,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(false, "setup: " + error.Message);
                 SessionState.SetBool(Key, false);
                 Log("\nRESULT FAIL");
+                SessionState.EraseBool(RagnarokOnly);
                 Complete(1);
             }
         }
@@ -116,6 +125,7 @@ namespace DeadlyJenga.DevTools.Editor
                     Begin();
                     return;
                 }
+                CheckLiveFooting();
                 foreach (var bot in bots)
                 {
                     if (!bot) continue;
@@ -161,8 +171,9 @@ namespace DeadlyJenga.DevTools.Editor
                 stats[bot] = new Stat { startY = bot.transform.position.y, maxY = bot.transform.position.y };
             }
             Check(bots.Count == 8, "spawned survival bots " + bots.Count);
+            if (bots.Count == 0) throw new InvalidOperationException("No bots available for Ragnarok probes");
             ClimbProbe(bots[0].Motor);
-            LethalGround(bots[0].Motor);
+            spawnRevision = MatchRuntime.Current.Frame.revision;
             started = Time.time;
         }
 
@@ -232,7 +243,56 @@ namespace DeadlyJenga.DevTools.Editor
             return null;
         }
 
-        // Lethal sand: a bot must not land on, or walk onto, ground marked ILethalGround.
+        static void CheckLiveFooting()
+        {
+            if (footingChecked) return;
+            var runtime = MatchRuntime.Current as MatchModeRuntime;
+            var frame = runtime?.Frame;
+            if (frame != null && frame.revision > spawnRevision)
+            {
+                foreach (var bot in bots)
+                {
+                    if (!bot || !bot.Motor.Alive || bot.Motor.Sinking || !bot.Motor.Grounded ||
+                        !frame.players.Any(x => x.id == bot.Motor.ActorId && x.alive && !x.dying)) continue;
+                    var effective = runtime.RulesFor(bot.Motor.gameObject);
+                    if (effective.island == IslandRule.Walkable) continue;
+                    footingChecked = true;
+                    Log($"Q05 footing: bot {bot.Motor.ActorId}, host frame {frame.revision}, applied island {effective.island}, sinking {bot.Motor.Sinking}");
+                    LethalGround(bot.Motor);
+                    RagnarokLava(bot.Motor);
+                    return;
+                }
+            }
+            if (Time.time - started > 6)
+            {
+                footingChecked = true;
+                Check(false, "a live grounded dry bot received the Ragnarok rules before footing probes");
+            }
+        }
+
+        static void RagnarokLava(CastleSurvivor motor)
+        {
+            var world = Services.World;
+            var bounds = world.PlayableBounds;
+            for (int x = -4; x <= 4; x++)
+            for (int z = -4; z <= 4; z++)
+            {
+                var point = bounds.center + new Vector3(x * bounds.extents.x * .2f, 0, z * bounds.extents.z * .2f);
+                point.y = world.WaterHeight(point);
+                var origin = new Vector3(point.x, Mathf.Max(bounds.max.y, point.y) + 4, point.z);
+                if (Physics.Raycast(origin, Vector3.down, origin.y - point.y + .35f,
+                    CastleBotNavigation.QueryMask, QueryTriggerInteraction.Ignore)) continue;
+                Log($"Q05 actual Ragnarok lava surface {point:F2}: no terrain or structure above the selected column");
+                Check(!CastleBotNavigation.Landing(motor, point, out _),
+                    "Ragnarok open lava does not offer a bot landing");
+                Check(!CastleBotNavigation.Walkable(motor, point - Vector3.right * .4f, point),
+                    "Ragnarok open lava does not offer a supported walking step");
+                return;
+            }
+            Check(false, "an unobstructed column to Ragnarok's actual lava height was found");
+        }
+
+        // Supplemental marker control: these pads are test geometry. Ragnarok lava uses the map height instead.
         static void LethalGround(CastleSurvivor motor)
         {
             var origin = Services.World.Center + new Vector3(400, 30, 400);
@@ -251,7 +311,12 @@ namespace DeadlyJenga.DevTools.Editor
             var sand = Pad("Q05 lethal pad", origin + Vector3.right * 3, true);
             Physics.SyncTransforms();
             Vector3 safeTop = origin + Vector3.up * .5f, sandTop = safeTop + Vector3.right * 3;
-            bool avoid = MatchRuntime.Current.Rules.island != IslandRule.Walkable;
+            Check(CastleBotNavigation.Ground(safeTop + Vector3.up * .18f, .38f, out var safeHit) &&
+                safeHit.collider.gameObject == safe, "control ray samples the ordinary test pad");
+            Check(CastleBotNavigation.Ground(sandTop + Vector3.up * .18f, .38f, out var lethalHit) &&
+                lethalHit.collider.gameObject == sand && lethalHit.collider.GetComponent<ILethalGround>() != null,
+                "control ray samples the explicitly marked lethal test pad");
+            bool avoid = ((MatchModeRuntime)MatchRuntime.Current).RulesFor(motor.gameObject).island != IslandRule.Walkable;
             Check(avoid, "survival island rule is not walkable (" + MatchRuntime.Current.Rules.island + ")");
             Check(CastleBotNavigation.Landing(motor, safeTop, out _), "control: bot may land on an ordinary pad");
             Check(!CastleBotNavigation.Landing(motor, sandTop, out _), "bot refuses to land on lethal ground");
@@ -274,7 +339,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             Log($"SURVIVAL {WatchSeconds}s bots={stats.Count} climbing bots={climbers} climbs={totalClimbs} vaults={totalVaults}");
             Check(climbers > 0, "Q05 at least one survival bot actually climbed on Ragnarok");
-            DemoPvpOff();
+            if (!SessionState.GetBool(RagnarokOnly, false)) DemoPvpOff();
             EditorApplication.ExitPlaymode();
         }
 
