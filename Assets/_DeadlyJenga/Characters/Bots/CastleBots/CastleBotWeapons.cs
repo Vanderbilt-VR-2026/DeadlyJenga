@@ -305,7 +305,7 @@ namespace DeadlyJenga.CastleBots
             if(aim.sqrMagnitude<.0001f){ReleaseBotTrigger(state);return false;}
             command.look=aim;
             if(state.reloadRemaining>0)
-            {WeaponReason="Reloading; keep moving";ReleaseBotTrigger(state);return true;}
+            {WeaponReason=state.kind==EquipmentKind.ChainGun?"Cooling Chaingun; keep moving":"Reloading; keep moving";ReleaseBotTrigger(state);return true;}
 
             var approach = command;
             command.move=Vector3.zero;command.jump=false;command.climbHeld=false;fighting=true;

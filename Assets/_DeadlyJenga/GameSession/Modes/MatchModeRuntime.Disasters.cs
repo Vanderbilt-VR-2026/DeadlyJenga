@@ -17,6 +17,11 @@ namespace DeadlyJenga.Modes
         readonly HashSet<string> playedDisasters=new HashSet<string>();
         readonly HashSet<HazardType> runningDisasters=new HashSet<HazardType>();
         string lastDisaster="";
+        MapDisasterProfile.ScheduledHazard[] survivalSchedule = System.Array.Empty<MapDisasterProfile.ScheduledHazard>();
+        float[] nextMapHazard = System.Array.Empty<float>();
+        IHazard[] continuousMapHazards = System.Array.Empty<IHazard>();
+        string mapHazardWarning = "";
+        float mapHazardNext = float.PositiveInfinity;
 
         bool InPlayPlaylist=>RoomGameExperience.ForManagedMatch(session)?.PlayerPlaylist==true;
         bool PlayDisasters=>InPlayPlaylist;
@@ -27,6 +32,64 @@ namespace DeadlyJenga.Modes
         {
             playedDisasters.Clear();
             lastDisaster="";
+            RestoreMapSurvivalSchedule(false);
+        }
+
+        void RestoreMapSurvivalSchedule(bool resumed)
+        {
+            survivalSchedule = Rules.mode == GameModeKind.Survival
+                ? MapDisasterProfile.SurvivalScheduleFor(MatchChoices.MapId)
+                : System.Array.Empty<MapDisasterProfile.ScheduledHazard>();
+            nextMapHazard = new float[survivalSchedule.Length];
+            continuousMapHazards = new IHazard[survivalSchedule.Length];
+            for (int i = 0; i < survivalSchedule.Length; i++)
+            {
+                var item = survivalSchedule[i];
+                nextMapHazard[i] = resumed && !item.continuous
+                    ? item.NextAfter(simulation.Elapsed) : item.firstSeconds;
+            }
+            mapHazardWarning = "";
+            mapHazardNext = float.PositiveInfinity;
+        }
+
+        void TickMapSurvivalSchedule(float elapsed)
+        {
+            for (int i = 0; i < survivalSchedule.Length; i++)
+            {
+                var item = survivalSchedule[i];
+                if (elapsed < nextMapHazard[i] || continuousMapHazards[i]?.Active == true) continue;
+                if (!item.continuous) nextMapHazard[i] = item.NextAfter(elapsed);
+                if (!item.prefab) continue;
+                var parameters = DemoDisasters.Parameters(item.prefab);
+                var values = new float[parameters.Count];
+                for (int p = 0; p < values.Length; p++)
+                {
+                    var parameter = parameters[p];
+                    values[p] = parameter.id == "warning" ? parameter.min :
+                        item.continuous && parameter.id == "duration" ? parameter.max : parameter.initial;
+                }
+                if (!DemoDisasters.ExecuteForMode(session, item.prefab.name, values, out var hazard, item.continuous))
+                {
+                    if (item.continuous) nextMapHazard[i] = elapsed + 1;
+                    continue;
+                }
+                if (item.continuous) continuousMapHazards[i] = hazard;
+            }
+
+            string warning = "";
+            mapHazardNext = float.PositiveInfinity;
+            for (int i = 0; i < survivalSchedule.Length; i++)
+            {
+                var item = survivalSchedule[i];
+                if (!item.prefab || item.continuous && elapsed >= item.firstSeconds || nextMapHazard[i] >= mapHazardNext)
+                    continue;
+                mapHazardNext = nextMapHazard[i];
+                warning = item.prefab.name;
+            }
+            if (mapHazardNext - elapsed > Rules.disasterWarningSeconds) warning = "";
+            if (warning.Length > 0 && warning != mapHazardWarning)
+                GameEvents.RaiseEmoted(gameObject, "DisasterWarning");
+            mapHazardWarning = warning;
         }
         string ChooseDisaster()
         {
@@ -111,6 +174,11 @@ namespace DeadlyJenga.Modes
             if(!Rules.automaticDisasters)return;
             DemoDisasters.WarmCatalog();
             float elapsed=simulation.Elapsed;
+            if (survivalSchedule.Length > 0)
+            {
+                TickMapSurvivalSchedule(elapsed);
+                return;
+            }
             if(disasters.NextIn(elapsed)>0||disasters.WarningRemaining(elapsed)>0)return;
 
             string before=disasters.Pending;
@@ -120,6 +188,14 @@ namespace DeadlyJenga.Modes
         void WriteDisasterFrame()
         {
             if(simulation.Phase!=RoundPhase.Playing){frame.disasterWarning="";frame.disasterWarningRemaining=frame.disasterNextIn=0;return;}
+            if (survivalSchedule.Length > 0)
+            {
+                float remaining = float.IsPositiveInfinity(mapHazardNext) ? 0 : Mathf.Max(0, mapHazardNext - simulation.Elapsed);
+                frame.disasterWarning = mapHazardWarning;
+                frame.disasterWarningRemaining = mapHazardWarning.Length == 0 ? 0 : remaining;
+                frame.disasterNextIn = mapHazardWarning.Length == 0 ? remaining : 0;
+                return;
+            }
             frame.disasterWarning=disasters.Pending;
             frame.disasterWarningRemaining=disasters.WarningRemaining(simulation.Elapsed);
             frame.disasterNextIn=disasters.NextIn(simulation.Elapsed);

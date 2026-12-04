@@ -135,7 +135,8 @@ namespace DeadlyJenga.CandyAudio
                 sound=(CandySound)(920+index),bus=CandyBus.Ambience,variants=clips,
                 // Dolphins and whales surface 90-145 m out from the Marina; with the engine's linear
                 // rolloff a 155 m limit left them silent (Q29), so sea calls carry much further.
-                volume=call==BeachCall.WhaleImpact?.7f:.56f,minDistance=pandaCall?3:45,
+                // The panda keeps its former, quieter close voice.
+                volume=pandaCall ? .48f : (call==BeachCall.WhaleImpact ? .7f : .56f), minDistance=pandaCall?3:45,
                 maxDistance=pandaCall?18:300,cooldown=.8f,maxVoices=1,priority=145
             };
         }

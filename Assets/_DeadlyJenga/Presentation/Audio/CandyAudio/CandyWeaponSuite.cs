@@ -67,6 +67,8 @@ namespace DeadlyJenga.CandyAudio
                 return gun != null && Emit(engine, gun, "impact", action.position, owner);
             }
 
+            if (action.action == EquipmentAction.Reload && action.kind == EquipmentKind.ChainGun)
+                return Emit(engine, "chaingun", "overheat", action.position, owner);
             if (PlayHandling(action)) return true;
             if (action.action == EquipmentAction.Reload && action.kind == EquipmentKind.Blaster)
                 return Emit(engine, "alien-blaster", "vent", action.position, owner);

@@ -99,10 +99,13 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(coast && sea,id+" coast and marine population active");
                 if(!coast || !sea)continue;
                 var painted=coast.GetComponentsInChildren<MeshRenderer>();
-                Check(painted.Any(r=>r.name.StartsWith("Waterpark outer coast")) && painted.Any(r=>r.name.StartsWith("Painted distant")),id+" both horizon artworks");
-                var relief=painted.FirstOrDefault(r=>r.name=="Offshore wooded bluff");
-                Check(relief && relief.sharedMaterial.GetTexture("_CoastGranite")==Resources.Load<Texture2D>("CandyScenery/WaterparkPaintedStone") &&
-                    relief.sharedMaterial.GetFloat("_WaterparkIslandPaint")>0,id+" three-dimensional painted granite and distance haze");
+                // Q31: the close 3D far islands are gone; the soft painted chain wraps the map instead.
+                var chain=Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None).FirstOrDefault(r=>r.name.StartsWith("Far painted island chain"));
+                var strips=painted.FirstOrDefault(r=>r.name.StartsWith("Waterpark outer coast"));
+                Check(strips && chain,id+" both horizon artworks");
+                Check(chain && strips && chain.sharedMaterial.shader.name=="Candy Tropical/Far Horizon Strip" && strips.sharedMaterial.shader==chain.sharedMaterial.shader,
+                    id+" painted horizon uses the soft alpha-faded strip shader");
+                Check(!painted.Any(r=>r.name=="Offshore wooded bluff"||r.name=="Candy island settlements"),id+" no close 3D far islands or candy settlements");
                 var rigs=sea.GetComponentsInChildren<DeadlyJenga.Presentation.CreaturePose>(true);
                 foreach(var species in new[] {"Harbor gull","Silkfin","Skipper","Pebble","Riptide","Sunveil","Polaris"})
                     Check(rigs.Any(r=>r.name==species && r.GetComponent<MeshFilter>().sharedMesh),id+" imported animated "+species);

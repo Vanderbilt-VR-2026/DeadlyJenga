@@ -244,8 +244,8 @@ namespace DeadlyJenga.CandyAudio.Editor
             Add("storm-axe", "charge", "The drawn axe enters its powered bolt mode.", "CandyPlayerAudio.ObserveAxeAudio");
             Add("storm-axe", "charged-loop", "Spatial electricity while the drawn axe is in bolt mode.", "CandyPlayerAudio.ObserveAxeAudio");
             Add("storm-axe", "player-crackle", "Quiet owner-only crackle while the drawn axe is in bolt mode.", "CandyPlayerAudio.ObserveAxeAudio");
-            Add("chaingun", "overheat", "Audition only. The Chaingun has a spin-up state and no overheat event.");
-            Add("chaingun", "cool-vent", "Audition only. The Chaingun has no cooling vent event.");
+            Add("chaingun", "overheat", "The accepted final shot exhausts the Chaingun heat capacity.", "CandyWeaponSuite.Play");
+            Add("chaingun", "cool-vent", "The drawn Chaingun vents after the authoritative overheat lock begins.", "CandyPlayerAudio");
             Add("sugar-corps", "bounce", "Audition only. The launcher detonates on contact and emits no bounce event.");
             Add("pickup", "spawn", "A nearby weapon pickup becomes ready.", "CandyEquipmentView.ShowPickup");
             Add("pickup", "idle-loop", "Loops near an available weapon pickup until collection or despawn.", "CandyEquipmentView.ShowPickup");

@@ -541,6 +541,7 @@ MonoBehaviour:
     walkableIsland: 0
     supportedModes:
     - demo
+    - survival
   - id: workshop-under-the-tree
     title: Underneath the Tree
     scenePath: Assets/_DeadlyJenga/GameSession/Session/Scenes/Game.unity

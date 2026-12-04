@@ -41,6 +41,7 @@ namespace DeadlyJenga.Modes
                 ResetEquipment();mystery=null;ClearMysteryBodies();pendingBotHealth.Clear();simulation.StartRound();restoredHistory=false;return;
             }
             disasters.Restore(simulation.Elapsed,saved.disasterWarning,saved.disasterWarningRemaining,saved.disasterNextIn);
+            RestoreMapSurvivalSchedule(true);
             foreach(var row in saved.players)
             {
                 remoteHealth.Seed(row.id,row.health,row.dying||!row.alive);

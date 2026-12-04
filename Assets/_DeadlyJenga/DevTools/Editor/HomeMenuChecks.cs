@@ -269,7 +269,7 @@ namespace DeadlyJenga.DevTools.Editor
             Require(catwalks == null || !survivalMaps.Contains(catwalks.title), "Archived Castle Catwalks stays out of Quick Play");
 
             const string modeName = "VIP";
-            const string mapId = "mode-tickets";
+            const string mapId = "mode-walled-castle";
             int mode = Array.IndexOf(home.QuickPlayModes, modeName);
             Require(mode >= 0, "Quick Play exposes " + modeName + " in its normal mode list");
             home.SelectQuickPlayMode(mode);
@@ -292,7 +292,7 @@ namespace DeadlyJenga.DevTools.Editor
             string details = $"room={room?.GamePhase}/{room?.GameStatus} profile={room?.ProfileId} " +
                 $"map={MatchSetup.MapId} mode={frame?.rules?.mode}/{frame?.phase} " +
                 $"bots={match?.SurvivorBots?.Count}/{match?.SurvivorBots?.TargetPopulation} status={match?.SurvivorBots?.Status}";
-            Require(room?.GamePhase == RoomGamePhase.Playing && room.ProfileId == "play:vip/mode-tickets" &&
+            Require(room?.GamePhase == RoomGamePhase.Playing && room.ProfileId == "play:vip/" + mapId &&
                 frame?.rules?.mode == GameModeKind.Vip && frame.phase == RoundPhase.Playing, "Ordinary Play starts the actual VIP round. " + details);
             int[] teams = frame.players.Where(p => p.isVip && p.alive).Select(p => p.team).OrderBy(team => team).ToArray();
             Require(frame.players.Count(p => p.alive && p.bot) == 11 && frame.players.Count(p => p.alive && !p.bot) == 1,

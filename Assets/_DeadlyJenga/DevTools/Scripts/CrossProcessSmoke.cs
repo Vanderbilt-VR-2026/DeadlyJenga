@@ -444,10 +444,10 @@ namespace DeadlyJenga.CastlePrototype
                     home.Host();
                     yield return Until(()=>IslandLobby.Current && room.IsHost && room.CanConfigure && RoomGameExperience.Current,
                         "Home Host enters the player lobby",90);
-                    room.SelectMode(Array.FindIndex(room.Catalog.modes,mode=>mode.id=="vip"));
+                    Require(IslandLobby.Current.SelectMode("vip"), "Player lobby accepts VIP selection");
                     yield return Until(()=>IslandLobby.Current.SelectedModeId=="vip","Player lobby selects VIP",30);
-                    room.SelectMap(Array.FindIndex(room.Catalog.maps,map=>map.id=="mode-tickets"));
-                    yield return Until(()=>IslandLobby.Current.SelectedMapId=="mode-tickets","Player lobby selects mode-tickets",30);
+                    Require(IslandLobby.Current.SelectMap(VipPlaylistMap), "Player lobby accepts Castle selection");
+                    yield return Until(()=>IslandLobby.Current.SelectedMapId==VipPlaylistMap,"Player lobby selects Castle",30);
                 }
                 else if (MatchTest)
                 {
@@ -585,6 +585,7 @@ namespace DeadlyJenga.CastlePrototype
         static bool EarlyMatchLaunch => Environment.GetCommandLineArgs().Contains("--dj-match-early-launch");
 
         // Chosen while the host is alone: a joined guest standing in a lobby slot blocks terminal changes.
+        const string VipPlaylistMap = "mode-walled-castle";
         static bool VipPlaylist => Environment.GetCommandLineArgs().Contains("--dj-vip-playlist");
         static bool VipMatch => VipPlaylist || Environment.GetCommandLineArgs().Contains("--dj-vip-match");
         static bool VipRoundResult => VipMatch && Environment.GetCommandLineArgs().Contains("--dj-vip-round-result");
@@ -605,11 +606,7 @@ namespace DeadlyJenga.CastlePrototype
 
         IEnumerator CheckVipMatch(IslandRoomConnection room,int humans,int bots,float seconds)
         {
-            if(room.IsHost)
-            {
-                if(VipPlaylist)RoomGameExperience.Current.RequestStart();
-                else IslandLobby.Current.StartOrCancel();
-            }
+            if(room.IsHost)IslandLobby.Current.StartOrCancel();
             CastlePlaySession session=null;
             float nextSample=0;
             string lastAdmission=null;
@@ -642,7 +639,7 @@ namespace DeadlyJenga.CastlePrototype
                     $"targetPopulation={population?.TargetPopulation} localBots={population?.Count} remoteBotViews={replicas}";
             }
             yield return Until(VipRoundReady,"VIP round starts with requested bot population",150,AdmissionDetails);
-            if(VipPlaylist)Require(RoomGameExperience.Current && RoomGameExperience.Current.ProfileId=="play:vip/mode-tickets",
+            if(VipPlaylist)Require(RoomGameExperience.Current && RoomGameExperience.Current.ProfileId=="play:vip/"+VipPlaylistMap,
                 "Both players enter the curated VIP profile");
             vipSamples.Clear();
             vipResultRecord=null;
