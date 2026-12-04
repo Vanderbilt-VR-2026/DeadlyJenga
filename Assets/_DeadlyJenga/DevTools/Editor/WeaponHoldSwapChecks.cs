@@ -275,8 +275,14 @@ namespace DeadlyJenga.DevTools.Editor
                 foreach (var pickup in runtime.Frame.pickups.Where(p => p != null).ToArray())
                     ((List<EquipmentPickup>)typeof(MatchModeRuntime).GetField("pickups", Any).GetValue(runtime)).RemoveAll(p => p.id == pickup.id);
                 int blaster = Spawn(EquipmentKind.Blaster);
-                player.InputSuspended = false;
-                yield return new WaitForSeconds(.2f);
+                // An unfocused batch editor may have opened the pause menu, which suspends input.
+                for (int i = 0; i < 12; i++)
+                {
+                    if (session.MenuOpen) session.SetMenu(false);
+                    player.InputSuspended = false;
+                    yield return null;
+                }
+                yield return new WaitForSeconds(.1f);
                 if (player.IsVR || equipment.PendingPickup != blaster)
                 {
                     var eye = player.viewCamera ? player.viewCamera.transform.position : player.transform.position;
