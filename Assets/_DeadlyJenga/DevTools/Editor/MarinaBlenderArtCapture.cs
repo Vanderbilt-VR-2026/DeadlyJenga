@@ -525,7 +525,7 @@ namespace DeadlyJenga.DevTools.Editor
                     float low=boat.position.y,high=low;
                     float until=Time.time+2;
                     while(Time.time<until){low=Mathf.Min(low,boat.position.y);high=Mathf.Max(high,boat.position.y);yield return null;}
-                    Check(high-low>.012f && Vector3.Distance(m.InverseTransformPoint(boat.position),new Vector3(-20.8f,-.12f,-27.72f))<.4f,"Boat heaves within its mooring");
+                    Check(high-low>.012f && Vector3.Distance(m.InverseTransformPoint(boat.position),DeadlyJenga.CastlePrototype.MarinaDockActivities.Berth)<.4f,"Boat heaves within its mooring");
                 }
                 var sea=visual.Find("Marina ocean wildlife");
                 Check(sea && sea.GetComponentsInChildren<Transform>(true).Count(t=>t.name.StartsWith("Seagull "))>=8 &&
