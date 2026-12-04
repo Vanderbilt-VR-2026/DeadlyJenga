@@ -236,6 +236,8 @@ namespace DeadlyJenga.CandyArt.Marina
             Mark("Pool",new Vector3(17,.3f,-8));Mark("Roof terrace",new Vector3(-8,.38f,18.5f));
             Mark("Showtime plaza",PlazaCenter);Mark("Last match",FameBoard);
             Mark("Overview camera",new Vector3(-29,18,-39));Mark("Arrival camera",new Vector3(-11,3.1f,-8.9f));
+            // Lobby footsteps (Q54): sand and wood art under the feet, plus the arrival couch circle as wood.
+            DeadlyJenga.CandyAudio.CandyLobbyFootsteps.Register(visual,(Arrival,5.35f));
             Built=true;
         }
         void Mark(string id,Vector3 position)
