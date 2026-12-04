@@ -97,10 +97,14 @@ namespace DeadlyJenga.DevTools.Editor
             }
             float settle = Time.realtimeSinceStartup + 4; while (Time.realtimeSinceStartup < settle) yield return null;
             lobby.SetMenu(false);
-            var visual = marina.transform.Cast<Transform>().First(t => t.name.StartsWith("Visual"));
-            var dressing = visual.Find("Visual · Gift shop dressing");
+            var dressing = marina.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name.EndsWith("Gift shop dressing"));
             Check(dressing, "Gift shop dressing root built (studio shop loaded)");
-            if (!dressing) yield break;
+            if (!dressing)
+            {
+                Log("Studio shop present: " + marina.GetComponentsInChildren<Transform>(true).Any(t => t.name == "Seaside Souvenirs (studio)"));
+                yield break;
+            }
+            var visual = dressing.parent;
 
             // ---------- Q64: glass in the rear cashier window ----------
             var window = new Bounds(MayhemMarina.CashierWindowCenter, MayhemMarina.CashierWindowSize + Vector3.one * .04f);
