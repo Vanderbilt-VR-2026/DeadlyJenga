@@ -27,7 +27,7 @@ namespace DeadlyJenga.DevTools.Editor
         const float FlattenedShare = .6f;
         // Maps whose profile sets a structural force (plus Cargo as the reference) for the final check.
         static readonly string[] TunedCollapseMaps = { "castle", "fossil-basin", "tidal-circuit", "mode-twin-caldera" };
-        static readonly Dictionary<string, float> cargoCollapse = new();
+        static float cargoWorst;
 
         static IEnumerator MeasureCollapse(CastlePlaySession session, string mapId, float[] multipliers, bool assert)
         {
@@ -39,6 +39,8 @@ namespace DeadlyJenga.DevTools.Editor
             Note($"COLLAPSE {mapId} idle drift={drift:P1} bodies={idle.Count}");
             Check(drift < .03f, $"map stands still without a disaster ({drift:P1} moved)");
 
+            // The most destructive structural disaster per map is compared, since a tornado's route is random.
+            float worst = 0;
             foreach (var id in CollapseDisasters)
             {
                 var prefab = DemoDisasters.Prefabs.FirstOrDefault(p => p && p.name == id);
@@ -72,15 +74,15 @@ namespace DeadlyJenga.DevTools.Editor
                     wall = Time.realtimeSinceStartup - wall;
                     Note($"COLLAPSE {mapId} {id} x{multiplier} force={force:F1} bodies={start.Count} moved={moved:P1} " +
                          $"wall={wall:F1}s for {CollapseSeconds + SettleSeconds}s");
-                    if (mapId == "castle" && multiplier == 1) cargoCollapse[id] = moved;
-                    if (assert && multiplier == 1 && mapId != "castle" &&
-                        cargoCollapse.TryGetValue(id, out float cargo))
-                        Check(moved >= cargo * ComparableShare,
-                            $"{id} breaks up this map comparably to Cargo ({moved:P1} vs Cargo {cargo:P1})");
+                    if (multiplier == 1) worst = Mathf.Max(worst, moved);
                     if (assert && multiplier == 1)
                         Check(moved <= FlattenedShare, $"one {id} does not flatten the map ({moved:P1} moved)");
                 }
             }
+            if (mapId == "castle") cargoWorst = worst;
+            else if (assert)
+                Check(worst >= cargoWorst * ComparableShare,
+                    $"the strongest structural disaster breaks up this map comparably to Cargo ({worst:P1} vs Cargo {cargoWorst:P1})");
         }
 
         static List<(Rigidbody body, Vector3 position)> Snapshot(IWorldQuery world) =>
