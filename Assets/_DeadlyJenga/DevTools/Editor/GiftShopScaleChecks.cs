@@ -1,9 +1,11 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using DeadlyJenga.CandyArt.Marina;
 using DeadlyJenga.CastlePrototype;
+using Unity.Collections;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -113,7 +115,6 @@ namespace DeadlyJenga.DevTools.Editor
             // ---------- Building keeps its size ----------
             Check(Hit(visual, new Vector3(8.7f, 2.5f, 4.1f), Vector3.down, 1, out var floorHit) && Mathf.Abs(floorHit - Floor) < .05f,
                 $"Shop floor still walkable at the entrance (top {floorHit:F3})");
-            Check(Hit(visual, new Vector3(12.35f, 3.2f, 4.1f), Vector3.up, 4, out var ceiling) && ceiling > 5.9f, $"Ceiling unchanged (hit at {ceiling:F2})");
             Check(Hit(visual, new Vector3(16.3f, 4.1f, 4.1f), Vector3.right, 1, out _), "Back wall / cashier window still solid");
 
             // ---------- Props: collision tops ----------
@@ -131,19 +132,24 @@ namespace DeadlyJenga.DevTools.Editor
 
             // ---------- Props: visible mesh tops ----------
             var studioRoot = marina.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "Seaside Souvenirs (studio)") ?? visual;
-            var batches = studioRoot.GetComponentsInChildren<MeshFilter>(true).Where(f => f.sharedMesh && f.sharedMesh.isReadable && f.name.StartsWith("S")).ToArray();
+            var batches = studioRoot.GetComponentsInChildren<MeshFilter>()
+                .Where(f => f.sharedMesh && f.TryGetComponent<MeshRenderer>(out var renderer) && renderer.enabled &&
+                    f.name.StartsWith("S", StringComparison.Ordinal)).ToArray();
+            var shopVertices = batches.SelectMany(f => VisibleVertices(f.sharedMesh)
+                .Select(v => visual.InverseTransformPoint(f.transform.TransformPoint(v)))).ToArray();
+            var ceilingVertices = shopVertices.Where(p => p.x > 10.8f && p.x < 13.9f && p.z > 2.2f && p.z < 6.2f &&
+                p.y >= 5.9f && p.y <= 6.2f).ToArray();
+            float ceiling = ceilingVertices.Length > 0 ? ceilingVertices.Max(p => p.y) : 0;
+            Check(Mathf.Abs(ceiling - 6.06f) < .025f && ceilingVertices.Length >= 32,
+                $"Rendered central ceiling remains at its authored height ({ceiling:F3})");
             void MeshTop(string what, float x0, float x1, float z0, float z1, float most)
             {
-                float top = 0;
-                foreach (var f in batches)
-                    foreach (var v in f.sharedMesh.vertices)
-                    {
-                        var p = visual.InverseTransformPoint(f.transform.TransformPoint(v));
-                        if (p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1 && p.y > 1.8f && p.y < 4.9f) top = Mathf.Max(top, p.y - Floor);
-                    }
+                float top = shopVertices.Where(p => p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1 && p.y > 1.8f && p.y < 4.9f)
+                    .Select(p => p.y - Floor).DefaultIfEmpty().Max();
                 Check(top > .1f && top < most, $"{what} art stands {top:F2} m tall (under {most} m, player {playerHeight:F2} m)");
             }
-            Check(batches.Length > 20, $"Studio art batches readable ({batches.Length})");
+            Check(batches.Length > 20 && shopVertices.Length > 1000,
+                $"Rendered Studio art supplies {shopVertices.Length} referenced vertices across {batches.Length} batches");
             MeshTop("Counter", 14.8f, 15.6f, 2.4f, 5.8f, .8f);
             MeshTop("Centrepiece", 11.2f, 13.1f, 2.7f, 5.5f, 1f);
             MeshTop("Table south", 10f, 10.7f, .2f, 1.4f, .8f);
@@ -214,13 +220,57 @@ namespace DeadlyJenga.DevTools.Editor
             return hit;
         }
 
+        static IEnumerable<Vector3> VisibleVertices(Mesh mesh)
+        {
+            using var access = MeshUtility.AcquireReadOnlyMeshData(mesh);
+            var data = access[0];
+            using var vertices = new NativeArray<Vector3>(data.vertexCount, Allocator.Temp);
+            data.GetVertices(vertices);
+            var used = new bool[data.vertexCount];
+            for (int slot = 0; slot < data.subMeshCount; slot++)
+            {
+                var surface = data.GetSubMesh(slot);
+                using var indices = new NativeArray<int>(surface.indexCount, Allocator.Temp);
+                data.GetIndices(indices, slot);
+                for (int i = 0; i < indices.Length; i++)
+                {
+                    int vertex = indices[i];
+                    if (used[vertex]) continue;
+                    used[vertex] = true;
+                    yield return vertices[vertex];
+                }
+            }
+        }
+
         static Bounds Bounds(Transform root)
         {
-            var renderers = root.GetComponentsInChildren<Renderer>().Where(r => r.enabled && !(r is ParticleSystemRenderer)).ToArray();
-            if (renderers.Length == 0) return new Bounds();
-            var b = renderers[0].bounds;
-            foreach (var r in renderers) b.Encapsulate(r.bounds);
-            return b;
+            var bounds = new Bounds();
+            bool started = false;
+            var baked = new Mesh();
+            try
+            {
+                foreach (var renderer in root.GetComponentsInChildren<Renderer>().Where(r => r.enabled))
+                {
+                    Mesh mesh;
+                    if (renderer is SkinnedMeshRenderer skin && skin.sharedMesh)
+                    {
+                        skin.BakeMesh(baked);
+                        mesh = baked;
+                    }
+                    else if (renderer is MeshRenderer && renderer.TryGetComponent<MeshFilter>(out var filter))
+                        mesh = filter.sharedMesh;
+                    else continue;
+                    if (!mesh || mesh.vertexCount == 0) continue;
+                    foreach (var vertex in VisibleVertices(mesh))
+                    {
+                        var world = renderer.transform.TransformPoint(vertex);
+                        if (started) bounds.Encapsulate(world);
+                        else { bounds = new Bounds(world, Vector3.zero); started = true; }
+                    }
+                }
+                return bounds;
+            }
+            finally { Object.Destroy(baked); }
         }
 
         static void Capture(Vector3 eye, Vector3 target, float fov, string file, int w = 1440, int h = 900)
