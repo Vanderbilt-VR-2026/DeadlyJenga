@@ -22,6 +22,13 @@ namespace DeadlyJenga.DevTools.Editor
             RunLayout(false);
         }
 
+        // The podium check plus the world-physics lane's Marina check, in one editor run.
+        public static void RunPodiumsAndPhysics()
+        {
+            SessionState.SetBool(Key + "PodiumsPhysics", true);
+            RunPodiums();
+        }
+
         static IEnumerator CheckPodiums(IslandLobby lobby)
         {
             var visual = MarinaVisual(lobby);
@@ -33,6 +40,11 @@ namespace DeadlyJenga.DevTools.Editor
             CheckTikiFacing(visual, marina);
             yield return CheckTikis(lobby);
             yield return CapturePodiums(lobby, visual, marina);
+            if (SessionState.GetBool(Key + "PodiumsPhysics", false))
+            {
+                SessionState.SetBool(Key + "PodiumsPhysics", false);
+                yield return CheckMarinaPhysics(lobby);
+            }
         }
 
         static T Member<T>(string name) => (T)typeof(MayhemMarina).GetField(name, AnyMember).GetValue(null);

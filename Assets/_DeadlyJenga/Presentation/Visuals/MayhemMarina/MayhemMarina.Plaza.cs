@@ -79,10 +79,11 @@ namespace DeadlyJenga.CandyArt.Marina
             // Low lanterns ring the plaza edge so it reads as a stage at every time of day.
             foreach (float angle in new[] { -160f, 140f, 180f })
                 DeckLight(OnPlaza(angle, PlazaRadius - .55f, PlazaTop - PlazaCenter.y));
-            // Flower planters between the lanterns soften the open-water edge.
-            foreach (float a in new[] { -145f, -75f, 128f, 160f })
-                Pot(OnPlaza(a, PlazaRadius - .7f, PlazaTop - PlazaCenter.y), .42f, .7f, (int)a + 400);
         }
+
+        // Q45/Q46: the clothing rack and the gift-shop surfboards moved together from the shop's south
+        // window to its north end, against the solid front wall past the left window.
+        public static readonly Vector3 BeachGearShift = new(0, 0, 10.6f);
 
         void StyleStage()
         {
@@ -116,7 +117,7 @@ namespace DeadlyJenga.CandyArt.Marina
             // Keep the cabinet and clothing rack on opposite sides of the mirror.
             {
                 var rack = turn * Quaternion.Euler(0, -38, 0);
-                Vector3 R(float x, float y, float z) => At(2.35f, 0, 1.15f) + rack * new Vector3(x, y, z);
+                Vector3 R(float x, float y, float z) => At(2.35f, 0, 1.15f) + BeachGearShift + rack * new Vector3(x, y, z);
                 // Same display style as the gift shop: bodies hang side-on from the rod on white
                 // lollipop sticks, and the hats sit on real player heads on short upright sticks.
                 const float rod = 2.4f, shelf = 2.78f;
