@@ -132,13 +132,24 @@ Shader "Candy Tropical/Flow Water"
                 float speed = lerp(_FlowSpeed, _SlideSpeed, slope);
                 float stretch = lerp(1, 0.45, slope);
                 float t = _Time.y;
-                float2 p = float2(dot(pos, across), dot(pos, flow));
-
-                // Two copies of the ripple map moving at different speeds and angles.
-                float2 q1 = float2(p.x, (p.y - t * speed) * stretch) * _PatternScale;
-                float2 q2 = float2(p.x * 0.87 + 0.37, (p.y - t * speed * 0.62) * stretch * 0.9) * _PatternScale * 1.31;
+                // Slides use a frame along the slope; flat water uses plain world XZ so panels join without seams.
+                bool sloped = slopeSin > 0.05;
+                float2 p = sloped ? float2(dot(pos, across), dot(pos, flow)) : pos.xz;
+                float2 dir = sloped ? float2(0, 1) : normalize(flow.xz + float2(1e-5, 0));
+                // Flow-map style: two copies scroll and restart half a cycle apart, so neighbouring
+                // panels with slightly different directions never drift far apart.
+                const float cycle = 2.0;
+                float phaseA = frac(t / cycle), phaseB = frac(t / cycle + 0.5);
+                float blendB = abs(1 - 2 * phaseA);
+                float2 travel = dir * speed * cycle;
+                float2 pa = p - travel * phaseA, pb = p - travel * phaseB + 0.43;
+                float2 q1a = float2(pa.x, pa.y * stretch) * _PatternScale;
+                float2 q1b = float2(pb.x, pb.y * stretch) * _PatternScale;
+                // Second layer: larger, world-locked, drifting slowly. Continuous everywhere.
+                float2 q2 = float2(p.x * 0.87 + 0.37, p.y * stretch * 0.9 - t * 0.05) * _PatternScale * 1.31;
                 q2 = float2(q2.x * 0.94 - q2.y * 0.34, q2.x * 0.34 + q2.y * 0.94) + float2(0.11 * sin(t * 0.21), 0);
-                half3 c1 = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, q1).rgb;
+                half3 c1 = lerp(SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, q1a).rgb,
+                    SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, q1b).rgb, blendB);
                 half3 c2 = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, q2).rgb;
                 half l1 = Luma(c1), l2 = Luma(c2);
                 half3 albedo = _BaseColor.rgb * (c1 + c2) * 0.54h;
@@ -147,9 +158,10 @@ Shader "Candy Tropical/Flow Water"
                 float3 cameraPos = GetCameraPositionWS();
                 half detail = 1 - smoothstep(22.0, 70.0, distance(cameraPos, pos));
                 float2 k1 = float2(0.62, 0.78), k2 = float2(-0.5, 0.87), k3 = float2(0.96, -0.28);
-                float2 grad = k1 * cos(dot(q1, k1) * 41.0) + k2 * cos(dot(q2, k2) * 33.0) * 0.7
-                    + k3 * cos(dot(q1 + q2, k3) * 23.0 + t * 1.3) * 0.5;
-                float3 normal = normalize(n + (across * grad.x + flow * grad.y) * _RippleStrength * detail);
+                float2 grad = k1 * lerp(cos(dot(q1a, k1) * 41.0), cos(dot(q1b, k1) * 41.0), blendB)
+                    + k2 * cos(dot(q2, k2) * 33.0) * 0.7 + k3 * cos(dot(q2, k3) * 23.0 + t * 1.3) * 0.5;
+                float3 tx = sloped ? across : float3(1, 0, 0), ty = sloped ? flow : float3(0, 0, 1);
+                float3 normal = normalize(n + (tx * grad.x + ty * grad.y) * _RippleStrength * detail);
 
                 float4 shadowCoord = TransformWorldToShadowCoord(pos);
                 Light sun = GetMainLight(shadowCoord);
@@ -172,7 +184,7 @@ Shader "Candy Tropical/Flow Water"
                 if (mapped)
                 {
                     float edge = min(i.uv.x, 1 - i.uv.x) * length(alongU);
-                    float wobble = 0.09 * sin(p.y * 5.0 - t * speed * 5.0 + p.x * 2.0) + 0.05 * sin(p.y * 11.3 - t * speed * 8.0);
+                    float wobble = 0.09 * sin(dot(p, dir) * 5.0 - t * 2.5) + 0.05 * sin(dot(p, float2(1.7, 1.1)) * 6.0 - t * 3.7);
                     half foam = (1 - smoothstep(0, _FoamWidth, edge + wobble)) * (0.7h + 0.3h * l1);
                     half3 foamLit = _FoamColor.rgb * saturate(ambient + sun.color * shadow * 0.8h);
                     color = lerp(color, foamLit, foam);
