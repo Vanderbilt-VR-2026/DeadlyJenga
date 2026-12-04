@@ -57,6 +57,10 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunRestAndWaterCheck() => Start("rest-water", "castle:warm",
             "mode-walled-castle:awake+tsunamionly", "mode-walled-castle:tsunamionly", "mode-twin-caldera:profile+idleonly");
 
+        // Twin Caldera water cost at idle and through a tsunami, after the resting-water cache.
+        public static void RunCalderaWater() => Start("caldera-water", "castle:warm",
+            "mode-twin-caldera:profile+idleonly", "mode-twin-caldera:profile+tsunamionly");
+
         public static void RunAfterFixOthers() => Start("after-fix-others", "castle:warm", "mode-gingerbread-kingdom",
             "mode-twin-caldera");
 

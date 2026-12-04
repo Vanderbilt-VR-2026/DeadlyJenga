@@ -89,6 +89,11 @@ namespace DeadlyJenga.CastlePrototype
                     if (!BlenderCastle && !body.isKinematic && body.gameObject.activeInHierarchy &&
                         TryWaterReach(body, out float reach) && body.position.y - reach > waterHeight - RetireDepth)
                         continue;
+                    // A resting block that already passed the full test at this spot and water level stays as it is.
+                    var restingAt = new Vector4(body.position.x, body.position.y, body.position.z, waterHeight);
+                    if (!body.isKinematic && body.gameObject.activeInHierarchy &&
+                        restingWaterChecks.TryGetValue(body, out var checkedAt) && checkedAt == restingAt) continue;
+                    restingWaterChecks[body] = restingAt;
                 }
                 // Cheap early out for dry blocks far above the water: same test as below, without reading bounds.
                 if (!wet && !BlenderCastle && FarAboveWater(body)) continue;
@@ -186,6 +191,7 @@ namespace DeadlyJenga.CastlePrototype
 
         // How far any part of a block's collider can reach from its body position (measured once).
         readonly Dictionary<Rigidbody, float> waterReach = new();
+        readonly Dictionary<Rigidbody, Vector4> restingWaterChecks = new();
 
         bool TryWaterReach(Rigidbody body, out float reach)
         {
@@ -224,6 +230,7 @@ namespace DeadlyJenga.CastlePrototype
             }
             dryDamping.Clear();
             waterReach.Clear();
+            restingWaterChecks.Clear();
         }
 
         void Start() { if (generateOnStart) Rebuild(); }
