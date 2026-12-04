@@ -23,6 +23,10 @@ namespace DeadlyJenga.DevTools.Editor
         const float CollapseSeconds = 10, SettleSeconds = 2, MovedMetres = 1;
         // A non-Cargo map passes when it loses at least this share of what Cargo loses.
         const float ComparableShare = .6f;
+        // ...and no single disaster may move more than this share of a map in one trial.
+        const float FlattenedShare = .6f;
+        // Maps whose profile sets a structural force (plus Cargo as the reference) for the final check.
+        static readonly string[] TunedCollapseMaps = { "castle", "fossil-basin", "tidal-circuit", "mode-twin-caldera" };
         static readonly Dictionary<string, float> cargoCollapse = new();
 
         static IEnumerator MeasureCollapse(CastlePlaySession session, string mapId, float[] multipliers, bool assert)
@@ -73,6 +77,8 @@ namespace DeadlyJenga.DevTools.Editor
                         cargoCollapse.TryGetValue(id, out float cargo))
                         Check(moved >= cargo * ComparableShare,
                             $"{id} breaks up this map comparably to Cargo ({moved:P1} vs Cargo {cargo:P1})");
+                    if (assert && multiplier == 1)
+                        Check(moved <= FlattenedShare, $"one {id} does not flatten the map ({moved:P1} moved)");
                 }
             }
         }
