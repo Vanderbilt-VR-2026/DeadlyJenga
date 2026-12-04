@@ -112,6 +112,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 }
             }
             if (partyMaterial) AddPartyDeck(root, design, s);
+            CandyAudio.CandyBoatAudio.Attach(root, CandyAudio.CandyBoatAudio.Kind.CruiseShip);
             var ship = new Ship { root = root, speed = speed, length = length, bobSeed = length };
             ship.radius=InnerRoute+ships.Count*RouteSpacing;
             ship.bearing=startFraction*Mathf.PI*2;
