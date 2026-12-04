@@ -46,3 +46,5 @@ MonoBehaviour:
     - {x: -20, y: .06, z: 12}
     - {x: 20, y: .06, z: 12}
   hill: {x: 3, y: 8.44, z: -4}
+  topSpawns: 1
+  topSearch: 24

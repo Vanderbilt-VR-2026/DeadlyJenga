@@ -52,7 +52,23 @@ namespace DeadlyJenga.Presentation
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
-        static void Listen() => GameEvents.MatchSound += EnvironmentDeath;
+        static void Listen()
+        {
+            GameEvents.MatchSound += EnvironmentDeath;
+            GameEvents.Eliminated += LobbyDeath;
+        }
+
+        // Matches show the paint through CandyMatchVisuals; the lobby has no match, so the local player's own
+        // elimination shows it here. Paint only: the death sound and haptics already come from Audio.
+        static void LobbyDeath(GameObject who, GameObject source)
+        {
+            if (MatchRuntime.Current != null || !who) return;
+            var session = Services.Session;
+            if (session?.Player == null || session.PlayingHand || who != session.Player.gameObject) return;
+            Request(who.GetComponent<IModeActor>()?.Color ?? Color.cyan, true);
+        }
+
+        public static bool LobbyDeathShowing => active && active.deathMatch == null && active.gameOverAt < 0;
 
         static void EnvironmentDeath(MatchSoundCue cue, Vector3 point)
         {
@@ -195,6 +211,9 @@ namespace DeadlyJenga.Presentation
                 !ReferenceEquals(deathView, camera)) return true;
             if (session?.MenuOpen != true) menuAtDeath = false;
             else if (!menuAtDeath) return true;
+
+            // Lobby: no player frame, so clear once the character is back (or after a few seconds).
+            if (deathMatch == null) return LocalCharacterAlive() || Time.unscaledTime - began > 4;
 
             var frame = deathMatch?.Frame;
             if (frame?.phase == RoundPhase.Results || frame?.phase == RoundPhase.Victory) return true;

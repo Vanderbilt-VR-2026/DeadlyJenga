@@ -79,10 +79,11 @@ namespace DeadlyJenga.CandyArt.Marina
             // Low lanterns ring the plaza edge so it reads as a stage at every time of day.
             foreach (float angle in new[] { -160f, 140f, 180f })
                 DeckLight(OnPlaza(angle, PlazaRadius - .55f, PlazaTop - PlazaCenter.y));
-            // Flower planters between the lanterns soften the open-water edge.
-            foreach (float a in new[] { -145f, -75f, 128f, 160f })
-                Pot(OnPlaza(a, PlazaRadius - .7f, PlazaTop - PlazaCenter.y), .42f, .7f, (int)a + 400);
         }
+
+        // Q45/Q46: the clothing rack and the gift-shop surfboards moved together from the shop's south
+        // window to its north end, against the solid front wall past the left window.
+        public static readonly Vector3 BeachGearShift = new(0, 0, 10.6f);
 
         void StyleStage()
         {
@@ -116,7 +117,7 @@ namespace DeadlyJenga.CandyArt.Marina
             // Keep the cabinet and clothing rack on opposite sides of the mirror.
             {
                 var rack = turn * Quaternion.Euler(0, -38, 0);
-                Vector3 R(float x, float y, float z) => At(2.35f, 0, 1.15f) + rack * new Vector3(x, y, z);
+                Vector3 R(float x, float y, float z) => At(2.35f, 0, 1.15f) + BeachGearShift + rack * new Vector3(x, y, z);
                 // Same display style as the gift shop: bodies hang side-on from the rod on white
                 // lollipop sticks, and the hats sit on real player heads on short upright sticks.
                 const float rod = 2.4f, shelf = 2.78f;
@@ -159,14 +160,18 @@ namespace DeadlyJenga.CandyArt.Marina
             // Winners' steps in front of the board. Solid, so players can hop up for a victory pose.
             // On each one a round piston head pivots back and forth, carrying the winner's statue and
             // three pop-up spotlights that light it (see MarinaFamePiston).
-            F[] finishes = { F.Brass, F.Metal, F.Coral };
+            // Each step is solid polished metal (gold, silver, reddish bronze) with its rank engraved
+            // into a plate on the front face, toward the plaza.
             for (int i = 0; i < FameSteps.Length; i++)
             {
                 var step = FameSteps[i];
                 var top = FamePodium + turn * step;
-                mesh.Box(top - Vector3.up * (step.y * .5f), new Vector3(1.1f, step.y, 1.0f), F.CandyCream, .09f, true, turn);
+                var metal = MarinaPodium.Metals[i];
+                mesh.Box(top - Vector3.up * (step.y * .5f), new Vector3(1.1f, step.y, 1.0f), metal, .09f, true, turn);
+                var front = turn * Vector3.back;
+                MarinaPodium.Plate(mesh, top - Vector3.up * (step.y * .5f) + front * .5f, front, metal, MarinaPodium.Labels[i]);
                 mesh.ArcSlab(top, Vector2.one * .49f, Vector2.one * .53f, .015f, 0, 360, F.Glow, false, 40);
-                MarinaFamePiston.Build(visual, i, top, turn, finishes[i]);
+                MarinaFamePiston.Build(visual, i, top, turn, metal);
             }
             Accent("Recent match", FamePodium + turn * new Vector3(0, 3.1f, -1.8f), new Color(1, .86f, .62f), 2.6f, 6.5f);
         }
