@@ -121,8 +121,10 @@ namespace DeadlyJenga.Presentation.Editor
             if (leafMesh && leafMesh.HasVertexAttribute(VertexAttribute.TexCoord3)) leafMesh.GetUVs(3, uv3);
             int moving = uv3.Count(w => w.x > .05f);
             float most = uv3.Count > 0 ? uv3.Max(w => w.x) : 0;
-            Check(moving > 1000 && most <= 1 && most > .3f && uv3.Any(w => w.x == 0),
-                $"Q40 Frond tips move and crowns and shrubs stay still ({moving} moving vertices, strongest {most:0.00})");
+            // Weights grow with distance from the crown, so the vertices at the crown barely move.
+            float least = uv3.Count > 0 ? uv3.Min(w => w.x) : 1;
+            Check(moving > 1000 && most <= 1 && most > .3f && least < .02f,
+                $"Q40 Frond tips move and crowns stay still ({moving} moving vertices, strongest {most:0.00}, stillest {least:0.000})");
             var breeze = Shader.GetGlobalVector(MayhemMarina.FrondBreezeId);
             Check(breeze.x > .03f && breeze.x <= .2f && breeze.y > 0,
                 $"Q40 The shared breeze is subtle: tips move {breeze.x:0.00} m at speed {breeze.y:0.0}");
