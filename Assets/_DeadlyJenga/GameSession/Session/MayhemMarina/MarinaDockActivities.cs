@@ -9,7 +9,11 @@ namespace DeadlyJenga.CastlePrototype
     public sealed class MarinaDockActivities : MonoBehaviour
     {
         const int SolidMask = 1 | (1 << Layers.Surface);
-        static readonly Vector3 Berth = new(-20.8f,-.12f,-27.72f);
+        // The hull is the 4.8 m Benchy scaled up so players can walk around in it (Q52).
+        public const float HullScale = 2.5f;
+        // Berth further out from the dock for the wider hull, and riding high enough that
+        // the ocean (waves included) never rises above its lowest floor while it bobs (Q30).
+        public static readonly Vector3 Berth = new(-20.8f,.74f,-29.8f);
         static readonly Vector3 KnifeRack = new(11.5f, 4.96f, 15.25f);
         Rigidbody boat;
         MarinaBoat motion;
@@ -44,6 +48,7 @@ namespace DeadlyJenga.CastlePrototype
             throwKnife = new InputAction("Marina practice throw", InputActionType.Button, "<XRController>{RightHand}/triggerPressed");
             throwKnife.Enable();
             var hull = Body("Moored Benchy", Berth, Quaternion.Euler(0,90,0), "MarinaBenchy");
+            hull.localScale = Vector3.one * HullScale;
             MarinaBoat.AddCollision(hull);
             boat = hull.gameObject.AddComponent<Rigidbody>();
             boat.mass = 320;
@@ -98,13 +103,14 @@ namespace DeadlyJenga.CastlePrototype
             float t=Time.fixedTime;
             var offset = new Vector3(.045f*Mathf.Sin(.53f*t),.09f*Mathf.Sin(1.14f*t)+.035f*Mathf.Sin(.76f*t),0);
             var center = transform.TransformPoint(Berth+offset);
-            var target = transform.rotation * Quaternion.Euler(2.2f*Mathf.Sin(.87f*t),90+1.1f*Mathf.Sin(.42f*t),3.3f*Mathf.Sin(1.08f*t));
+            // A big boat pitches and rolls less, which is also easier on riders in VR.
+            var target = transform.rotation * Quaternion.Euler(1.3f*Mathf.Sin(.87f*t),90+.8f*Mathf.Sin(.42f*t),2f*Mathf.Sin(1.08f*t));
             // A player standing on the deck weighs the boat down a little.
             var player = lobby.Player;
             if (NetworkActors.Alive(player) && player.gameObject.activeInHierarchy)
             {
                 var feet = player.transform.position;
-                if ((feet - boat.position).sqrMagnitude < 25 &&
+                if ((feet - boat.position).sqrMagnitude < 10 * HullScale * HullScale &&
                     Physics.Raycast(feet + Vector3.up * .3f, Vector3.down, out var hit, .6f, ~(1 << Layers.Survivor), QueryTriggerInteraction.Ignore) &&
                     hit.rigidbody == boat)
                 {
@@ -199,6 +205,7 @@ namespace DeadlyJenga.CastlePrototype
 
     // The moored toy boat's body: a buoyant spring that also takes shoves and a rider's weight.
     // Sizes below are the 4.8 m Benchy art measured in the hull's own space (bow +Z, waterline near y 0).
+    // The hull transform is scaled up, so the boxes grow with it.
     public sealed class MarinaBoat : MonoBehaviour, IPushable
     {
         const float Heft = .25f; // a heavy boat only takes a quarter of a shove
@@ -224,7 +231,8 @@ namespace DeadlyJenga.CastlePrototype
         public void Carry(Vector3 point, float dt)
         {
             velocity += Vector3.down * .9f * dt;
-            spin += Vector3.Cross(point - position, Vector3.down) * .3f * dt;
+            // Divide by the hull's scale so a bigger boat tips no further than the small one did.
+            spin += Vector3.Cross(point - position, Vector3.down) * (.3f * dt / Mathf.Max(1, transform.lossyScale.x));
         }
 
         // The same spring the dynamic version used, integrated here because the hull is kinematic.
