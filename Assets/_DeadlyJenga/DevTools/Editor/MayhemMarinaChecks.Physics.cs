@@ -13,8 +13,8 @@ using Object = UnityEngine.Object;
 
 namespace DeadlyJenga.DevTools.Editor
 {
-    // Quest playtest Q36 (panda + palms), Q37 (tiki collision) and Q42 (Benchy collision and body)
-    // in the actual Mayhem Marina lobby. Batch entry: MayhemMarinaChecks.RunMarinaPhysics.
+    // Quest playtest Q36 (panda + palms), Q37 (tiki collision), Q42 (Benchy collision and body),
+    // Q52 (bigger Benchy) and Q30 (no ocean inside the Benchy) in the actual Mayhem Marina lobby. Batch entry: MayhemMarinaChecks.RunMarinaPhysics.
     public static partial class MayhemMarinaChecks
     {
         const BindingFlags AnyMember = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
@@ -99,7 +99,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void CheckPalms(IslandLobby lobby)
         {
             var visual = MarinaVisual(lobby);
-            foreach (var (station, across) in new[] { (3.8f, .50f), (1.7f, .53f) })
+            foreach (var (station, across) in new[] { (3.8f, .50f), (MayhemMarina.WestRampNorthPalm.x, MayhemMarina.WestRampNorthPalm.y) })
             {
                 var root = Beach(visual, station, across);
                 int blocked = 0;
@@ -153,10 +153,11 @@ namespace DeadlyJenga.DevTools.Editor
             yield return Wait(.3f);
         }
 
+        // from, direction and distance are in the hull's own (unscaled 4.8 m Benchy) units.
         static float BoatProbe(Transform boat, Rigidbody body, Vector3 from, Vector3 direction, float distance)
         {
             var origin = boat.TransformPoint(from);
-            var hits = Physics.RaycastAll(origin, boat.TransformDirection(direction), distance, ~(1 << Layers.Survivor), QueryTriggerInteraction.Ignore)
+            var hits = Physics.RaycastAll(origin, boat.TransformDirection(direction), distance * boat.lossyScale.x, ~(1 << Layers.Survivor), QueryTriggerInteraction.Ignore)
                 .Where(h => h.rigidbody == body).OrderBy(h => h.distance).ToArray();
             return hits.Length > 0 ? boat.InverseTransformPoint(hits[0].point).y : float.NaN;
         }
@@ -172,6 +173,18 @@ namespace DeadlyJenga.DevTools.Editor
             Check(body && body.isKinematic && motion && colliders >= 20, $"Benchy is a kinematic buoyant body with fitted collision ({colliders} boxes)");
             Physics.SyncTransforms();
 
+            // Q52: the whole hull (art and boxes together) is scaled up from the 4.8 m boat.
+            var art = hull.GetComponentsInChildren<MeshFilter>().FirstOrDefault(f => f.sharedMesh && f.sharedMesh.name == "BenchyWhite");
+            Check(art, "Benchy art mesh is under the hull");
+            float length = art.sharedMesh.bounds.size.z * art.transform.lossyScale.z;
+            float scale = hull.lossyScale.x;
+            File.AppendAllText(Report, $"Benchy hull scale={scale:F2} art length={length:F2} m (was 4.73 m)\n");
+            Check(scale >= 2 && length >= 2 * 4.73f, $"Benchy is at least twice its old size ({length:F1} m long)");
+            var deckBox = hull.Find("Collision Aft deck").GetComponent<BoxCollider>();
+            var deckSize = Vector3.Scale(deckBox.size, deckBox.transform.lossyScale);
+            Check(deckSize.x > 3.5f && deckSize.z > 5, $"Benchy collision scales with the art (aft deck {deckSize.x:F1} x {deckSize.z:F1} m)");
+            if (!System.Environment.GetCommandLineArgs().Contains("-skipMarinaCapture")) CaptureBenchy(lobby, hull, dock);
+
             void Top(string label, Vector3 from, float lowest, float highest)
             {
                 float y = BoatProbe(hull, body, from, Vector3.down, 4);
@@ -186,6 +199,16 @@ namespace DeadlyJenga.DevTools.Editor
             Check(!float.IsNaN(BoatProbe(hull, body, new Vector3(2.5f, 1, 1), Vector3.left, 2.5f)), "Benchy bow bulwark blocks from the side");
             Check(!float.IsNaN(BoatProbe(hull, body, new Vector3(0, .9f, -2.6f), Vector3.forward, 2.6f)), "Benchy cabin back wall blocks from the stern");
             Check(float.IsNaN(BoatProbe(hull, body, new Vector3(2.5f, 1.2f, .08f), Vector3.left, 5)), "Benchy side doorways stay open");
+            // Walkable at VR scale: headroom in the cabin and doorways a player fits through.
+            float roofUnderside = BoatProbe(hull, body, new Vector3(0, .3f, .1f), Vector3.up, 3);
+            float headroom = (roofUnderside - .08f) * scale;
+            File.AppendAllText(Report, $"Benchy cabin headroom={headroom:F2} m\n");
+            Check(!float.IsNaN(roofUnderside) && headroom > 2.2f, $"Benchy cabin has standing headroom ({headroom:F2} m)");
+            int open = 0;
+            for (float z = -.2f; z <= .4f; z += .05f)
+                if (float.IsNaN(BoatProbe(hull, body, new Vector3(2.5f, .8f, z), Vector3.left, 5))) open++;
+            float doorway = open * .05f * scale;
+            Check(doorway > .9f, $"Benchy side doorways are wide enough to walk through ({doorway:F2} m)");
 
             // A player stands on the deck and on the roof while the boat keeps bobbing.
             var player = lobby.Player;
@@ -209,8 +232,10 @@ namespace DeadlyJenga.DevTools.Editor
             }
             yield return Stand("aft deck", new Vector3(0, .3f, -1.2f), -.05f, .35f);
             Check(carried, "The boat knows it carries the player (no water recovery on its deck)");
+            yield return Stand("cabin", new Vector3(0, .3f, .1f), -.05f, .35f);
             yield return Stand("roof", new Vector3(0, 2.8f, .3f), 2.4f, 2.85f);
             Check(high - low > .01f, $"The boat keeps bobbing with a rider ({high - low:F3} m)");
+            yield return CheckBenchyWaterline(lobby, hull, body, art);
             player.Place(lobby.SafeSpawnPoint(), Quaternion.identity);
             yield return Wait(.5f);
 
@@ -221,7 +246,106 @@ namespace DeadlyJenga.DevTools.Editor
             Check(peak - before > .12f, $"A shove heaves the boat ({peak - before:F2} m)");
             yield return Wait(3);
             var rest = lobby.transform.InverseTransformPoint(hull.position);
-            Check(Vector3.Distance(rest, new Vector3(-20.8f, -.12f, -27.72f)) < .4f, "The boat settles back into its berth");
+            Check(Vector3.Distance(rest, MarinaDockActivities.Berth) < .4f, "The boat settles back into its berth");
+        }
+
+        // Q30: over a full bob cycle with a rider at the stern, the ocean (plus its tallest wave) stays
+        // below every floor inside the hull art, and the hull never runs into the dock or the island.
+        static IEnumerator CheckBenchyWaterline(IslandLobby lobby, Transform hull, Rigidbody body, MeshFilter art)
+        {
+            var floors = new List<Vector3>();
+            foreach (var filter in hull.GetComponentsInChildren<MeshFilter>())
+            {
+                var mesh = filter.sharedMesh;
+                if (!mesh || !mesh.name.StartsWith("Benchy")) continue;
+                var v = mesh.vertices;
+                var t = mesh.triangles;
+                for (int i = 0; i < t.Length; i += 3)
+                {
+                    Vector3 a = v[t[i]], b = v[t[i + 1]], c = v[t[i + 2]], middle = (a + b + c) / 3;
+                    // Upward faces inside the deck outline. Below .09 (one unit = boat length) is the keel's outside.
+                    if (Vector3.Cross(b - a, c - a).normalized.y < .9f || Mathf.Abs(middle.x) > .2f || Mathf.Abs(middle.z) > .42f || middle.y < .09f) continue;
+                    floors.Add(hull.InverseTransformPoint(filter.transform.TransformPoint(middle)));
+                }
+            }
+            float lowest = floors.Count > 0 ? floors.Min(f => f.y) : float.NaN;
+            File.AppendAllText(Report, $"Benchy interior floor samples={floors.Count} lowest local y={lowest:F3}\n");
+            Check(floors.Count > 50, "Benchy interior floors sampled from the art");
+
+            var marina = lobby.GetComponent<MayhemMarina>();
+            var ocean = (Renderer)typeof(MayhemMarina).GetField("ocean", AnyMember).GetValue(marina);
+            float water = lobby.transform.TransformPoint(Vector3.up * -.12f).y, waves = .32f;
+            if (ocean && ocean.HasPropertyBlock())
+            {
+                var block = new MaterialPropertyBlock();
+                ocean.GetPropertyBlock(block);
+                water = Mathf.Max(water, block.GetFloat("_WaterHeight"));
+                waves = Mathf.Max(.12f, block.GetFloat("_WaveHeight"));
+            }
+            File.AppendAllText(Report, $"Ocean height={water:F3} tallest wave={waves:F2}\n");
+
+            var player = lobby.Player;
+            player.Place(hull.TransformPoint(new Vector3(0, .3f, -1.9f)), hull.rotation);
+            var parts = hull.GetComponentsInChildren<BoxCollider>();
+            var hits = new Collider[16];
+            var bumps = new HashSet<string>();
+            float clearance = float.MaxValue, low = float.MaxValue, high = float.MinValue;
+            int frames = 0;
+            float end = Time.realtimeSinceStartup + 10;
+            while (Time.realtimeSinceStartup < end)
+            {
+                var pose = hull.localToWorldMatrix;
+                foreach (var floor in floors) clearance = Mathf.Min(clearance, pose.MultiplyPoint3x4(floor).y - water - waves);
+                low = Mathf.Min(low, hull.position.y);
+                high = Mathf.Max(high, hull.position.y);
+                if (frames++ % 6 == 0)
+                {
+                    Physics.SyncTransforms();
+                    foreach (var part in parts)
+                        Bumps(part.transform.TransformPoint(part.center), Vector3.Scale(part.size, part.transform.lossyScale) * .5f, part.transform.rotation, ~(1 << Layers.Survivor));
+                    // The whole art outline, keel to smokestack, against the island's solid surfaces.
+                    var bounds = art.sharedMesh.bounds;
+                    Bumps(art.transform.TransformPoint(bounds.center), Vector3.Scale(bounds.extents, art.transform.lossyScale), art.transform.rotation, 1 | (1 << Layers.Surface));
+                }
+                yield return null;
+            }
+            void Bumps(Vector3 center, Vector3 half, Quaternion rotation, int mask)
+            {
+                int count = Physics.OverlapBoxNonAlloc(center, half, hits, rotation, mask, QueryTriggerInteraction.Ignore);
+                for (int i = 0; i < count; i++)
+                    if (hits[i].attachedRigidbody != body && !hits[i].transform.IsChildOf(hull)) bumps.Add(hits[i].name);
+            }
+            File.AppendAllText(Report, $"Benchy bob cycle frames={frames} heave={high - low:F3} m worst floor clearance above wave tops={clearance:F3} m bumps=[{string.Join(", ", bumps)}]\n");
+            Check(high - low > .05f, $"The bigger Benchy still bobs over the cycle ({high - low:F3} m)");
+            Check(clearance > .03f, $"No ocean surface rises above the Benchy's interior floors at max bob ({clearance:F2} m spare)");
+            Check(bumps.Count == 0, "The Benchy clears the dock and the island while it bobs");
+        }
+
+        static void CaptureBenchy(IslandLobby lobby, Transform hull, MarinaDockActivities dock)
+        {
+            captureOrigin = lobby.transform.position;
+            var side = (eye: new Vector3(-6, 7, -44), target: new Vector3(-20.8f, 2.2f, -28.5f));
+            var deck = (eye: new Vector3(-31, 10, -37), target: new Vector3(-20.5f, .8f, -29));
+            // Before: the old 4.8 m boat at its old berth, posed for the picture only.
+            hull.GetLocalPositionAndRotation(out var position, out var rotation);
+            var size = hull.localScale;
+            dock.enabled = false;
+            hull.SetLocalPositionAndRotation(new Vector3(-20.8f, -.12f, -27.72f), Quaternion.Euler(0, 90, 0));
+            hull.localScale = Vector3.one;
+            try
+            {
+                Capture(side.eye, side.target, 50, "Marina-Benchy-Before-Side.png");
+                Capture(deck.eye, deck.target, 50, "Marina-Benchy-Before-Deck.png");
+            }
+            finally
+            {
+                hull.localScale = size;
+                hull.SetLocalPositionAndRotation(position, rotation);
+                dock.enabled = true;
+                Physics.SyncTransforms();
+            }
+            Capture(side.eye, side.target, 50, "Marina-Benchy-After-Side.png");
+            Capture(deck.eye, deck.target, 50, "Marina-Benchy-After-Deck.png");
         }
     }
 }

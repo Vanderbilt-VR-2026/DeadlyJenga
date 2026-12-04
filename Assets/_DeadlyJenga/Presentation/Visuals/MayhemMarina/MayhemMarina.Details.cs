@@ -6,9 +6,14 @@ namespace DeadlyJenga.CandyArt.Marina
 {
     public sealed partial class MayhemMarina
     {
+        // Q44: two palms used to stand in the stone ledge behind the training course. They now stand on
+        // the sand either side of the west beach ramp. Values are (beach station, across the beach).
+        public static readonly Vector2 WestRampSouthPalm = new(2.5f, .60f), WestRampNorthPalm = new(3.45f, .55f);
+        public static Vector3 PalmFoot(Vector2 spot) => BeachPoint(spot.x, spot.y);
+
         void Planting()
         {
-            // Rock shelves and sea grape break up the two ends of the north cove.
+            // Rock shelves break up the two ends of the north cove. No bushes or potted plants (Q47/Q48).
             foreach (float head in new[] { 1.5f, 5.4f, 9.8f, 14.4f, 18.7f })
                 for (int i=0; i<4; i++)
                 {
@@ -16,37 +21,21 @@ namespace DeadlyJenga.CandyArt.Marina
                     Rock(p-Vector3.up*.22f,new Vector3(.72f+i*.15f,.52f+i*.13f,.95f),i+(int)(head*11),true);
                 }
             Palm(BeachPoint(3.8f,.50f),6.8f,.65f,0);
-            Palm(BeachPoint(1.7f,.53f),4.6f,-.4f,7);
-            float[] groves = { 2, 4.8f, 5.5f, 6.1f, 8.8f, 9.5f, 10.3f, 12.3f, 15.1f, 18.9f };
+            // West beach, just north of the beach ramp: on sand, clear of the stone ledge (Q44).
+            Palm(BeachPoint(WestRampNorthPalm.x,WestRampNorthPalm.y),4.6f,-.4f,7);
+            float[] groves = { WestRampSouthPalm.x, 4.8f, 5.5f, 6.1f, 8.8f, 9.5f, 10.3f, 12.3f, 15.1f, 18.9f };
             for (int i=0; i<groves.Length; i++)
             {
                 float station=groves[i];
                 bool besideCarving = i == 3 || i == 5;
-                var p=BeachPoint(station,besideCarving ? .09f : .41f+.09f*(i%3));
+                // The first one stands on the sand just south of the west beach ramp (Q44).
+                var p=BeachPoint(station,i==0 ? WestRampSouthPalm.y : besideCarving ? .09f : .41f+.09f*(i%3));
                 if(Mathf.Abs(p.x-PlayScreen.x)<6 && Mathf.Abs(p.z-PlayScreen.z)<7) p=BeachPoint(station,.69f);
                 Palm(p,3.9f+(i*7%9)*.41f,i%2==0?1.25f+(i%3)*.34f:-.78f,i+10);
-                for (int j=0;j<4;j++)
-                {
-                    bool nearCarving = besideCarving || (i == 2 && j >= 2);
-                    float across = nearCarving ? .075f+.03f*j : .31f+.09f*(j%3);
-                    Shrub(BeachPoint(station+(j-1.5f)*.18f,across),.72f+j*.14f,i*7+j);
-                }
             }
             BeachCarving(BeachPoint(4.25f,.59f),-57,1.04f,0);
             BeachCarving(BeachPoint(6.55f,.60f),-96,.79f,1);
             BeachCarving(BeachPoint(9.8f,.56f),-117,1.22f,2);
-            Vector3[] pots={new(-15.4f,1.285f,2.42f),new(6.9f,CinemaFloor,11.05f)};
-            for(int i=0;i<pots.Length;i++)Pot(pots[i],.45f+(i%3)*.07f,.72f+(i%2)*.12f,i+20);
-            for(int i=0;i<18;i++)
-            {
-                float degrees=Mathf.Lerp(-125,110,i/17f);
-                if(degrees>EastCut)continue;
-                float a=degrees*Mathf.Deg2Rad;
-                var p=new Vector3(Mathf.Sin(a)*21.2f,1.25f,4+Mathf.Cos(a)*18.7f);
-                // Leave clear approaches to the beach ramps.
-                if(Mathf.Abs(p.z-9.0f)<2.0f && Mathf.Abs(p.x)>19) continue;
-                Shrub(BeachPoint(1.1f+i*.96f,.30f+.16f*Mathf.Sin(i*1.6f)),.48f+(i%4)*.16f,i);
-            }
             mesh.Beam(new Vector3(-16.5f,1.24f,-20.1f),new Vector3(-16.5f,2.48f,-20.1f),.10f,F.DarkWood);
             LifeRing(new Vector3(-16.5f,1.98f,-20.28f),Quaternion.Euler(0,25,0));
         }
@@ -171,7 +160,6 @@ namespace DeadlyJenga.CandyArt.Marina
             mesh.MarkSway(F.Leaf,leafFrom,crown,height*.56f,seed*1.7f);
             mesh.MarkSway(F.LeafLight,lightFrom,crown,height*.56f,seed*1.7f);
             for(int i=0;i<3;i++){float a=i*Mathf.PI*2/3;mesh.Ellipsoid(crown+new Vector3(Mathf.Cos(a)*.2f,-.14f,Mathf.Sin(a)*.2f),new Vector3(.16f,.2f,.16f),F.DarkWood,rings:7,sides:10);}
-            Shrub(p,.8f,seed);
         }
         // Collision only: four boxes along the trunk, so players walk around a palm (or climb it)
         // instead of walking through it. The palm itself stays still.
@@ -221,7 +209,9 @@ namespace DeadlyJenga.CandyArt.Marina
         void Rock(Vector3 p,Vector3 radius,int seed,bool solid=false)
         {
             mesh.Ellipsoid(p,radius,F.Rock,Quaternion.Euler(seed*17,seed*63,seed*11),rings:6,sides:10,solid:solid);
-            mesh.Ellipsoid(p+new Vector3(radius.x*.43f,radius.y*.21f,0),radius*.64f,F.Ivory,Quaternion.Euler(14,seed*41,7),rings:5,sides:8);
+            // The second chunk keeps the rock finish. The sculpted shore replaces the F.Rock batch, so
+            // with F.Ivory this chunk was left on its own and rendered plain white (Q56).
+            mesh.Ellipsoid(p+new Vector3(radius.x*.43f,radius.y*.21f,0),radius*.64f,F.RockChunk,Quaternion.Euler(14,seed*41,7),rings:5,sides:8);
         }
         void Buoy(Vector3 p,F color)
         {

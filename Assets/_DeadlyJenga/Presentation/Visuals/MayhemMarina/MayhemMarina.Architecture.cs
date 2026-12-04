@@ -469,10 +469,8 @@ namespace DeadlyJenga.CandyArt.Marina
         // Routes stay clear: the cinema connector (z 7.6) and the ramp down to the back beach (x -12).
         void GardenLounge()
         {
-            const float floor = 1.285f;
+            // No potted plants here any more (Q47).
             BuildTrainingCourse();
-            foreach (var p in new[] { new Vector3(-18.6f, floor, 3.0f), new Vector3(-11.6f, floor, 3.0f) })
-                Pot(p, .5f, .85f, (int)(p.x * 7 + p.z));
         }
 
         void Portal(Vector3 center,float width,float height,float depth,bool wardrobePassage=false)
