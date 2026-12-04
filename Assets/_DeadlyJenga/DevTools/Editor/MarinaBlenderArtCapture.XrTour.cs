@@ -98,6 +98,9 @@ namespace DeadlyJenga.DevTools.Editor
             return offsets.Select(point=>center+crate.right*point.x+crate.forward*point.y).ToArray();
         }
 
+        // How many times MovementTutorial asked for each CandyTutorialSounds cue (Start, StepComplete, SkipHold, Complete).
+        static int TutorialSounds(int cue)=>((int[])typeof(MovementTutorial).GetField("TutorialSoundCalls",
+            System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic).GetValue(null))[cue];
         static void CaptureEye(Camera view, Canvas card, string name)
         {
             Canvas.ForceUpdateCanvases();
@@ -180,6 +183,7 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return null;
                 SimRig.rightTrigger=true; yield return Wait(1); SimRig.rightTrigger=false; yield return Wait(.12f);
                 Check(PlayerPrefs.GetInt(Seen)==1,"Holding skip declines before any course step");
+                Check(TutorialSounds(2)>=1,"Holding skip plays the tutorial skip-hold sweep");
                 PlayerPrefs.DeleteKey(Seen);
                 deadline=Time.realtimeSinceStartup+8;
                 while(!Showing("Try the crate course?") && Time.realtimeSinceStartup<deadline) yield return null;
@@ -188,6 +192,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(Showing("Begin Tutorial?") && !Showing("Move"),"First trigger requests start confirmation");
                 SimRig.rightTrigger=true; yield return Wait(.12f); SimRig.rightTrigger=false; yield return Wait(.12f);
                 Check(Showing("Move"),"Second trigger accepts optional course");
+                Check(TutorialSounds(0)>=1,"Accepting the course plays the tutorial start cue");
                 var handed=Services.Session.Player.gameObject.GetComponent<IBlasterControls>();
                 var originalLeft=handed.LeftHanded;
                 try
@@ -369,6 +374,7 @@ namespace DeadlyJenga.DevTools.Editor
                         yield return Wait(.82f);
                     }
                     Check(Showing("Grip burnout") && PlayerPrefs.GetInt(Seen)!=1,"Climb leads to grip burnout");
+                    Check(TutorialSounds(1)>=4,$"Each finished step plays the step-complete cue ({TutorialSounds(1)} so far)");
                     Frame("05-burnout");
                     var purple=targets[2];
                     // Stage the optional dismount. The lap itself uses alternating tracked grip input.
@@ -410,6 +416,7 @@ namespace DeadlyJenga.DevTools.Editor
                     deadline=Time.realtimeSinceStartup+5;
                     while(PlayerPrefs.GetInt(Seen)!=1 && Time.realtimeSinceStartup<deadline) yield return null;
                     Check(PlayerPrefs.GetInt(Seen)==1,"Visiting Movement Settings finishes the tour and records completion");
+                    Check(TutorialSounds(3)>=1,"Finishing the tour plays the tutorial complete cue");
                     Frame("05-finished");
                 }
                 finally { Drive(Vector2.zero,false); }

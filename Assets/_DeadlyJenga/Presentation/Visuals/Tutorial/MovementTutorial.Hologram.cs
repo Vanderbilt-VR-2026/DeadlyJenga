@@ -79,10 +79,12 @@ namespace DeadlyJenga.CastlePrototype
             edgeArrow.localScale = Vector3.one * (1 + .12f * Mathf.Sin(Time.unscaledTime * 6));
         }
 
-        void Cue(CandySound sound, float pitch, float volume)
+        // Q13 tutorial cues from the audio lane. The counts let the editor check confirm each moment fired.
+        static readonly int[] TutorialSoundCalls = new int[4];
+        static void TutorialSound(CandyTutorialSounds.Cue cue)
         {
-            var engine = CandyAudioEngine.Instance;
-            if (engine && engine.Listener) engine.Play(sound, engine.Listener.position, volume, GetInstanceID(), pitch, true);
+            TutorialSoundCalls[(int)cue]++;
+            CandyTutorialSounds.Play(cue);
         }
     }
 }

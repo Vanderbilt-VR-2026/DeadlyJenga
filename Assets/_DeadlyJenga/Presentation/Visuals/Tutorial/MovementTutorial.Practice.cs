@@ -63,7 +63,6 @@ namespace DeadlyJenga.CastlePrototype
         {
             var engine=CandyAudioEngine.Instance;
             if(engine && engine.Listener) engine.Play(CandySound.UiClick,engine.Listener.position,.8f,GetInstanceID(),1.12f+.06f*index,true);
-            Cue(CandySound.PointScored, 1, .7f);
             if(vr && (left || right)) CandyFeedback.MenuPress(Single?left:dominantLeft);
         }
         void ReleasePractice()

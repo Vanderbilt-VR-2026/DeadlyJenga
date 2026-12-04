@@ -80,7 +80,6 @@ namespace DeadlyJenga.CastlePrototype
         }
         void Stop(bool remember)
         {
-            if (remember && canvas && canvas.enabled) Cue(CandySound.UiClick, .82f, .6f);
             if (remember) { PlayerPrefs.SetInt(SeenKey + (vr ? "VR" : "Desktop"), 1); PlayerPrefs.Save(); }
             ReleasePractice();
             index = -1; readyAt = 0; skipHeld = 0; navArmed = false;
@@ -159,13 +158,14 @@ namespace DeadlyJenga.CastlePrototype
             if (confirmed == 0 && Reached(motor))
             {
                 Reward();
+                if (!settingsStep) TutorialSound(CandyTutorialSounds.Cue.StepComplete);
                 confirmed = Time.unscaledTime;
                 check.gameObject.SetActive(true);
                 pin.gameObject.SetActive(false);
                 stage.gameObject.SetActive(false);
                 controls.gameObject.SetActive(false);
                 titleText.gameObject.SetActive(false);
-                if (settingsStep) bodyText.text = "Adjust your movement settings here";
+                if (settingsStep) { bodyText.text = "Adjust your movement settings here"; TutorialSound(CandyTutorialSounds.Cue.Complete); }
             }
             if (confirmed == 0) return;
             float age = Time.unscaledTime - confirmed;
@@ -239,7 +239,6 @@ namespace DeadlyJenga.CastlePrototype
             vaultBaseline = ((IMovementState)Session.Player).VaultCount;
             foreach (var bit in confetti) bit.gameObject.SetActive(false);
             check.gameObject.SetActive(false);
-            Cue(CandySound.UiClick, 1.35f+.05f*step, .55f);
             RefreshPanel();
         }
         void RefreshPanel()

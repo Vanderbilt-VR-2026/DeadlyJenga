@@ -146,7 +146,13 @@ namespace DeadlyJenga.CastlePrototype
             }
             float duration=inviting?.65f:1.1f;
             if (!held) { navArmed=true; skipHeld=0; }
-            else if (navArmed) skipHeld+=Time.unscaledDeltaTime;
+            else if (navArmed)
+            {
+                // A short tap is a press; only a real hold starts the 1 s skip sweep.
+                bool tapping=skipHeld<.15f;
+                skipHeld+=Time.unscaledDeltaTime;
+                if (tapping && skipHeld>=.15f) TutorialSound(CandyTutorialSounds.Cue.SkipHold);
+            }
             float fill=Mathf.Clamp01(skipHeld/duration);
             skipFill.sizeDelta=new Vector2(111*fill,3);
             skipChipImage.color=Color.Lerp(new Color(.07f,.18f,.23f,.97f),new Color(.52f,.21f,.09f,1),fill);
@@ -159,7 +165,7 @@ namespace DeadlyJenga.CastlePrototype
                 actionPulse=Time.unscaledTime;
                 if(vr) MenuAim.PulsePress(pressingDevice);
                 if(confirmationUntil==0) { confirmationUntil=Time.unscaledTime+4; UpdateNavigationLabel(); }
-                else if(accept) { inviting=false; if(combat) StartCombat(); else Show(0); }
+                else if(accept) { inviting=false; TutorialSound(CandyTutorialSounds.Cue.Start); if(combat) StartCombat(); else Show(0); }
                 else if (!combat) Show(index-1);
                 else { ReleasePractice(); OfferCombat(); }
             }
