@@ -46,7 +46,7 @@ Shader "DeadlyJenga/Sphinx Junction/Far desert and horizon strips"
                 {
                     half4 art = SAMPLE_TEXTURE2D(_StripTex, sampler_StripTex, i.uv);
                     clip(art.a - .57);
-                    float haze = .18 + .5 * smoothstep(380.0, 620.0, distanceToEye);
+                    float haze = .42 + .4 * smoothstep(380.0, 620.0, distanceToEye);   // soft, far silhouettes
                     return half4(lerp(art.rgb, painted, haze), 1);
                 }
                 // Open sand: the same colour, light and dust the 185 m Blender disc ends with.
