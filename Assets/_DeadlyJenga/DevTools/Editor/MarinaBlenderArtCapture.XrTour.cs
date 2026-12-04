@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using DeadlyJenga.CandyPlayers;
@@ -216,38 +217,79 @@ namespace DeadlyJenga.DevTools.Editor
                 finally { UnityEngine.InputSystem.InputSystem.EnableDevice(dominant); }
                 yield return Wait(.2f);
                 Check(layout.UsesController(originalLeft) && layout.UsesController(!originalLeft),"Both controller owners reacquired");
+                double waypointCaptureStarted = Time.realtimeSinceStartupAsDouble;
                 Frame("01-waypoint");
-                // Q12: a lazily head-following hologram, and an edge arrow when the pin is out of view.
+                double waypointCaptureSeconds = Time.realtimeSinceStartupAsDouble - waypointCaptureStarted;
+                // The PNG captures are synchronous. Let their long frame finish before commanding the turn.
                 {
-                    var card=Card().transform;
+                    const float frameBudget = .05f;
+                    const int stableFramesNeeded = 3;
+                    const float turnBudget = .15f;
+                    var card = Card().transform;
+                    Vector3 Heading(Transform target) => Vector3.ProjectOnPlane(target.forward,Vector3.up);
+                    float Lag() => Vector3.Angle(Heading(view.transform),Heading(card));
                     Check(!card.IsChildOf(view.transform),"Tutorial panel floats in the world instead of being bolted to the head");
-                    float Lag()=>Vector3.Angle(Vector3.ProjectOnPlane(view.transform.forward,Vector3.up),Vector3.ProjectOnPlane(card.forward,Vector3.up));
                     Check(Lag()<15,"Tutorial panel starts in front of the player");
-                    var initialHeading=Vector3.ProjectOnPlane(view.transform.forward,Vector3.up);
-                    SimRig.head.rotation=Quaternion.Euler(0,150,0);
-                    float turnDeadline=Time.realtimeSinceStartup+1;
-                    float observedTurn=0;
-                    // The XR device, camera and tutorial update in different phases.
-                    while(observedTurn<100 && Time.realtimeSinceStartup<turnDeadline)
+
+                    int stableFrames = 0;
+                    float cadenceDeadline = Time.realtimeSinceStartup + 3;
+                    float maxRecoveryDelta = 0;
+                    while (stableFrames < stableFramesNeeded && Time.realtimeSinceStartup < cadenceDeadline)
                     {
                         yield return null;
-                        observedTurn=Vector3.Angle(initialHeading,Vector3.ProjectOnPlane(view.transform.forward,Vector3.up));
+                        float delta = Time.unscaledDeltaTime;
+                        maxRecoveryDelta = Mathf.Max(delta,maxRecoveryDelta);
+                        stableFrames = delta > 0 && delta <= frameBudget ? stableFrames + 1 : 0;
                     }
-                    float lagAfterTurn=Lag();
+
+                    var initialHeading = Heading(view.transform);
+                    float turnStart = Time.unscaledTime;
+                    float observeDeadline = Time.realtimeSinceStartup + 1;
+                    float observedTurn = 0;
+                    var samples = new List<(int frame,float elapsed,float delta,float heading,float lag)>();
+                    SimRig.head.rotation = Quaternion.Euler(0,150,0);
+                    while (observedTurn < 100 && Time.realtimeSinceStartup < observeDeadline)
+                    {
+                        yield return null;
+                        observedTurn = Vector3.Angle(initialHeading,Heading(view.transform));
+                        samples.Add((Time.frameCount,Time.unscaledTime-turnStart,Time.unscaledDeltaTime,observedTurn,Lag()));
+                    }
+                    float lagAfterTurn = Lag();
+                    bool validCadence = stableFrames == stableFramesNeeded && samples.Count > 0 &&
+                        samples.All(sample => sample.delta > 0 && sample.delta <= frameBudget) &&
+                        samples[samples.Count-1].elapsed <= turnBudget;
+                    float heldUntil = Time.unscaledTime + 1.6f;
+                    while (Time.unscaledTime < heldUntil) yield return null;
+                    float settledLag = Lag();
+
+                    Log($"Head turn fixture: waypoint renders/PNG {waypointCaptureSeconds:F3} s, longest recovery frame {maxRecoveryDelta:F3} s, consecutive qualifying frames {stableFrames}");
+                    foreach (var sample in samples)
+                        Log($"Head turn frame {sample.frame}: elapsed {sample.elapsed:F3} s, unscaled dt {sample.delta:F3} s, applied turn {sample.heading:F1} deg, panel lag {sample.lag:F1} deg");
+                    Check(validCadence,"Head-turn sample has three preceding frames and each sampled frame within 50 ms, with at most 150 ms until pose delivery");
                     Check(observedTurn>=100,$"Tracked camera receives head turn ({observedTurn:F1} degrees)");
-                    Check(observedTurn>=100 && lagAfterTurn>15,
-                        $"Panel trails the observed sudden head turn by {lagAfterTurn:F1} degrees");
-                    yield return null;
+                    if (validCadence && observedTurn>=100)
+                        Check(lagAfterTurn>15,$"Panel trails the observed sudden head turn by {lagAfterTurn:F1} degrees");
+                    else Log("UNOBSERVED panel turn comfort: head pose or frame cadence did not qualify");
+                    Check(settledLag<25,$"Panel catches up to {settledLag:F1} degrees after 1.6 s without capture");
+
                     var pinMarker=GameObject.Find("Course waypoint");
                     var pinView=view.WorldToViewportPoint(pinMarker.transform.position);
                     var arrow=card.Find("Pin direction arrow");
                     bool offscreen=pinView.z<0 || pinView.x<.08f || pinView.x>.92f || pinView.y<.08f || pinView.y>.92f;
                     Check(offscreen && arrow && arrow.gameObject.activeSelf,"Edge arrow appears when the course pin is out of view");
                     Frame("01b-edge-arrow");
+                    stableFrames=0;
+                    cadenceDeadline=Time.realtimeSinceStartup+3;
+                    while (stableFrames<stableFramesNeeded && Time.realtimeSinceStartup<cadenceDeadline)
+                    {
+                        yield return null;
+                        float delta=Time.unscaledDeltaTime;
+                        stableFrames=delta>0 && delta<=frameBudget ? stableFrames+1 : 0;
+                    }
+                    SimRig.head.rotation=Quaternion.identity;
                     yield return Wait(1.6f);
-                    Check(Lag()<25,"Panel catches up and floats back in front after the turn");
-                    SimRig.head.rotation=Quaternion.identity; yield return Wait(1.6f);
-                    Check(Lag()<25,"Panel returns in front after turning back");
+                    Check(Vector3.Angle(initialHeading,Heading(view.transform))<10 && Lag()<25,
+                        "Tracked view and floating panel return to the front after turning back");
                 }
                 SimRig.rightTrigger=true; yield return null; SimRig.rightTrigger=false; yield return null;
                 Check(Showing("Move"),"Trigger taps cannot advance the course");
