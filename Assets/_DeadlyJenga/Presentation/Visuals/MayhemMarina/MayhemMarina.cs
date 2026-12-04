@@ -23,6 +23,15 @@ namespace DeadlyJenga.CandyArt.Marina
         static readonly Quaternion FameTurn = Quaternion.identity;
         public static readonly Vector3 Wardrobe = new(5.85f, CinemaFloor + .12f, 1.6f);
         public static readonly Vector3 PlayScreen=new(0,3.85f,PlayScreenDepth);
+        // Q60: the cinema (main terminal) is as tall as the JOIN/HOST cabinets, floor to hood top,
+        // and centred between them. Everything on it, UI included, shrinks by the same amount.
+        public const float CabinetTop = 4.51f;
+        const float CinemaFrameHeight = 3.50f;
+        public const float CinemaScale = (CabinetTop - CinemaFloor) / CinemaFrameHeight;
+        static Vector3 CinemaPivot => new(0, 3.85f, 11.16f);
+        public static Vector3 CinemaCenter => new(0, (CabinetTop + CinemaFloor) * .5f, 11.16f);
+        public static Vector3 CinemaFrameSize => new Vector3(7.48f, CinemaFrameHeight, .26f) * CinemaScale;
+        public static Vector3 FitCinema(Vector3 p) => CinemaCenter + (p - CinemaPivot) * CinemaScale;
         public static readonly Vector3 CodeKeyboard = new(-4.87f, 2.84f, 10.30f);
         public static readonly Quaternion CodeKeyboardFacing = Quaternion.Euler(61, 0, 0);
         // The wardrobe controls are a tablet on a stand, just off the stage to the player's left, tilted up.
@@ -488,7 +497,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 {
                     var corner=corners[side];
                     var start=ProjectorLens+new Vector3(corner.x*.095f,corner.y*.075f,0);
-                    var end=screen+new Vector3(corner.x*3.37f,corner.y*1.50f,0);
+                    var end=screen+new Vector3(corner.x*3.37f,corner.y*1.50f,0)*CinemaScale;
                     int index=ring*4+side;
                     vertices[index]=Vector3.Lerp(start,end,fraction);
                     colors[index]=new Color(1,1,1,opacity);

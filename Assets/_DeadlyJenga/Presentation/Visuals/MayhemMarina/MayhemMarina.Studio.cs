@@ -137,7 +137,7 @@ namespace DeadlyJenga.CandyArt.Marina
             return true;
         }
 
-        static Mesh ReadStudioBatch(BinaryReader reader, string name)
+        static Mesh ReadStudioBatch(BinaryReader reader, string name, System.Func<Vector3, Vector3> move = null)
         {
             int vertices = reader.ReadInt32(), indices = reader.ReadInt32();
             var mesh = new Mesh { name = name };
@@ -145,6 +145,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 new VertexAttributeDescriptor(VertexAttribute.Normal),
                 new VertexAttributeDescriptor(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 2));
             var vertexBytes = reader.ReadBytes(checked(vertices * 32));
+            if (move != null) MoveVertices(vertexBytes, vertices, move);
             mesh.SetVertexBufferData(vertexBytes, 0, 0, vertexBytes.Length);
             var indexBytes = reader.ReadBytes(checked(indices * 4));
             mesh.SetIndexBufferParams(indices, IndexFormat.UInt32);

@@ -16,7 +16,7 @@ namespace DeadlyJenga.CandyArt.Marina
         void BlenderArtPass()
         {
             if(!UseBlenderArt)return;
-            BuildFinishBatches("Terminal cabinet finishes", "TerminalFinishes", "TerminalCabinets");
+            BuildFinishBatches("Terminal cabinet finishes", "TerminalFinishes", "TerminalCabinets", CinemaTrim);
             BuildFinishBatches("Resort stonework and signage", "ResortFinishes", "ResortSurfaces");
             BuildFinishBatches("Carving inlay and tool marks", "CarvingJoineryFinishes", "CarvingJoinery");
             BuildGableGlow();
@@ -82,7 +82,26 @@ namespace DeadlyJenga.CandyArt.Marina
             extraMeshes.Add(mesh);
         }
 
-        void BuildFinishBatches(string rootName, string layoutName, string meshName)
+        // The terminal batch also holds the cinema's posts and top-rail trim; they shrink with the cinema (Q60).
+        internal static Vector3 CinemaTrim(Vector3 p)
+        {
+            float x = Mathf.Abs(p.x);
+            return x < 3.66f || x < 3.8f && p.y > 4.8f ? FitCinema(p) : p;
+        }
+
+        static void MoveVertices(byte[] bytes, int count, System.Func<Vector3, Vector3> move)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                int at = i * 32;
+                var p = move(new Vector3(System.BitConverter.ToSingle(bytes, at), System.BitConverter.ToSingle(bytes, at + 4), System.BitConverter.ToSingle(bytes, at + 8)));
+                System.BitConverter.TryWriteBytes(new System.Span<byte>(bytes, at, 4), p.x);
+                System.BitConverter.TryWriteBytes(new System.Span<byte>(bytes, at + 4, 4), p.y);
+                System.BitConverter.TryWriteBytes(new System.Span<byte>(bytes, at + 8, 4), p.z);
+            }
+        }
+
+        void BuildFinishBatches(string rootName, string layoutName, string meshName, System.Func<Vector3, Vector3> move = null)
         {
             var layout = Resources.Load<TextAsset>("MayhemMarina/" + layoutName);
             var data = Resources.Load<TextAsset>("MayhemMarina/" + meshName);
@@ -94,7 +113,7 @@ namespace DeadlyJenga.CandyArt.Marina
             using var reader = new BinaryReader(stream);
             foreach (var finish in JsonUtility.FromJson<StudioLayout>(layout.text).materials)
             {
-                var part = ReadStudioBatch(reader, finish.name);
+                var part = ReadStudioBatch(reader, finish.name, move);
                 var material = StudioMaterial(finish, null);
                 extraMeshes.Add(part);
                 extraMaterials.Add(material);

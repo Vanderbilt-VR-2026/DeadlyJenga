@@ -386,19 +386,20 @@ namespace DeadlyJenga.CandyArt.Marina
                 GiftShop(floor,90);
         }
         static readonly Vector3 ProjectorLens = new(-1.35f,5.49f,5.75f);
-        static readonly Vector3 ProjectionSurface = new(0,3.85f,10.91f);
+        static Vector3 ProjectionSurface => FitCinema(new(0,3.85f,10.91f));
 
         void BuildBeachCinema()
         {
-            mesh.Box(new Vector3(0,3.85f,11.16f),new Vector3(7.48f,3.50f,.26f),F.CandyGrape,.13f);
-            mesh.Box(new Vector3(0,3.85f,10.99f),new Vector3(7.25f,3.28f,.09f),F.CreamFabric,.026f);
-            mesh.Beam(new Vector3(-3.80f,5.55f,10.99f),new Vector3(3.80f,5.55f,10.99f),.13f,F.Metal);
-            mesh.Beam(new Vector3(-3.69f,2.18f,10.99f),new Vector3(3.69f,2.18f,10.99f),.075f,F.DarkWood);
+            const float s = CinemaScale;
+            mesh.Box(FitCinema(new Vector3(0,3.85f,11.16f)),CinemaFrameSize,F.CandyGrape,.13f*s);
+            mesh.Box(FitCinema(new Vector3(0,3.85f,10.99f)),new Vector3(7.25f,3.28f,.09f)*s,F.CreamFabric,.026f*s);
+            mesh.Beam(FitCinema(new Vector3(-3.80f,5.55f,10.99f)),FitCinema(new Vector3(3.80f,5.55f,10.99f)),.13f*s,F.Metal);
+            mesh.Beam(FitCinema(new Vector3(-3.69f,2.18f,10.99f)),FitCinema(new Vector3(3.69f,2.18f,10.99f)),.075f*s,F.DarkWood);
             for (int side=-1;side<=1;side+=2)
             {
                 float x=side*3.61f;
-                mesh.Beam(new Vector3(x,5.57f,11.00f),new Vector3(x,6.12f,11.00f),.024f,F.Brass);
-                mesh.Ellipsoid(new Vector3(side*3.82f,5.55f,10.99f),new Vector3(.13f,.145f,.145f),F.Brass);
+                mesh.Beam(FitCinema(new Vector3(x,5.57f,11.00f)),FitCinema(new Vector3(x,6.12f,11.00f)),.024f*s,F.Brass);
+                mesh.Ellipsoid(FitCinema(new Vector3(side*3.82f,5.55f,10.99f)),new Vector3(.13f,.145f,.145f)*s,F.Brass);
             }
 
             var direction=(ProjectionSurface-ProjectorLens).normalized;
@@ -416,7 +417,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 mesh.Box(housing+offset,new Vector3(.018f,.022f,.25f),F.DarkWood,.006f,false,facing);
             }
 
-            CandyRainbow(new Vector3(0,5.46f,10.82f),.41f);
+            CandyRainbow(FitCinema(new Vector3(0,5.46f,10.82f)),.41f*s);
             BuildCandyCabinet(false);
             BuildCandyCabinet(true);
         }
