@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using DeadlyJenga.CastleBots;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
@@ -14,21 +13,27 @@ using UnityEngine;
 
 namespace DeadlyJenga.DevTools.Editor
 {
-    // Playtest Q05/Q06 plus lethal sand: one batch check.
-    // 1. PvP switch (pure logic).  2. Ragnarok survival match with real bots: climbs, vaults and why climb links fail.
-    // 3. Bots refuse lethal ground.  4. Demo with PvP off: a real hit between two bots deals no damage.
+    // Q05 runs Ragnarok Survival traversal and lethal-ground checks.
+    // Q06 starts a separate Cargo Demo round and compares bot punch contact with PvP off/on.
     [InitializeOnLoad]
     public static class BotQ05Checks
     {
         const string Key = "BotQ05Checks.Pending";
         const string FailKey = "BotQ05Checks.Failures";
-        const string Report = "Logs/Validation/BotQ05Checks.txt";
+        const string DemoKey = "BotQ05Checks.Demo";
+        static bool Demo => SessionState.GetBool(DemoKey, false);
+        static string Report => Demo ? "Logs/Validation/BotQ06DemoPvp.txt" : "Logs/Validation/BotQ05Checks.txt";
+        static string ScenarioMap => Demo ? "castle" : MapId;
         const string MapId = "mode-twin-caldera";
         const float WatchSeconds = 50;
 
         static double wallStarted;
         static float started = -1;
         static int lastFrame = -1;
+        static CastleBotBrain[] demoBots;
+        static Vector3 demoCenter;
+        static float nextDemoCheck;
+        static bool checkedPvpOff;
         static List<CastleBotBrain> bots = new List<CastleBotBrain>();
         static Dictionary<CastleBotBrain, Stat> stats = new Dictionary<CastleBotBrain, Stat>();
         sealed class Stat { public float climbSeconds, startY, maxY; public int climbs, vaults, jumps, failures; public string last; }
@@ -42,6 +47,7 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     wallStarted = EditorApplication.timeSinceStartup;
                     started = -1; lastFrame = -1; bots.Clear(); stats.Clear();
+                    demoBots = null; checkedPvpOff = false;
                     EditorApplication.update += Tick;
                 }
                 else if (state == PlayModeStateChange.EnteredEditMode)
@@ -50,22 +56,28 @@ namespace DeadlyJenga.DevTools.Editor
                     SessionState.SetBool(Key, false);
                     int failures = SessionState.GetInt(FailKey, 0);
                     Log($"\nRESULT {(failures == 0 ? "PASS" : "FAIL")} failures={failures}");
+                    SessionState.EraseBool(DemoKey);
                     EditorApplication.delayCall += () => Complete(failures == 0 ? 0 : 1);
                 }
             };
         }
 
-        public static void Run()
+        public static void Run() => Start(false);
+        public static void RunDemoPvp() => Start(true);
+
+        static void Start(bool demo)
         {
+            SessionState.SetBool(DemoKey, demo);
             Directory.CreateDirectory(Path.GetDirectoryName(Report));
-            File.WriteAllText(Report, "BotQ05Checks " + DateTime.Now.ToString("s", CultureInfo.InvariantCulture) + "\n");
+            File.WriteAllText(Report, (demo ? "Q06 Cargo Demo PvP " : "Q05 Ragnarok Survival ") +
+                DateTime.Now.ToString("s", CultureInfo.InvariantCulture) + "\n");
             SessionState.SetInt(FailKey, 0);
             try
             {
-                PvpLogic();
+                if (demo) PvpLogic();
                 var catalog = IslandLobbyCatalog.Runtime(Resources.Load<IslandLobbyCatalog>("IslandLobby/Catalog"));
-                var map = catalog ? catalog.maps.FirstOrDefault(m => m != null && m.id == MapId) : null;
-                if (map == null) throw new InvalidOperationException("Ragnarok missing from the lobby catalog");
+                var map = catalog ? catalog.maps.FirstOrDefault(m => m != null && m.id == ScenarioMap) : null;
+                if (map == null) throw new InvalidOperationException(ScenarioMap + " missing from the lobby catalog");
                 SessionState.SetBool(Key, true);
                 EditorSceneManager.OpenScene(string.IsNullOrWhiteSpace(map.scenePath) ? ProjectPath.Find("Game.unity") : map.scenePath);
                 EditorApplication.EnterPlaymode();
@@ -75,6 +87,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(false, "setup: " + error.Message);
                 SessionState.SetBool(Key, false);
                 Log("\nRESULT FAIL");
+                SessionState.EraseBool(DemoKey);
                 Complete(1);
             }
         }
@@ -85,8 +98,8 @@ namespace DeadlyJenga.DevTools.Editor
             if (!SessionState.GetBool(Key, false)) return;
             MatchSetup.FromLobby = false;
             MatchSetup.StartLocalSession = false;
-            MatchChoices.ModeId = "survival";
-            MatchChoices.MapId = MapId;
+            MatchChoices.ModeId = Demo ? "demo" : "survival";
+            MatchChoices.MapId = ScenarioMap;
             MatchChoices.BotTarget = 0;
             MatchChoices.HandCount = 0;
             UnityEngine.Random.InitState(505);
@@ -110,6 +123,7 @@ namespace DeadlyJenga.DevTools.Editor
             try
             {
                 if (EditorApplication.timeSinceStartup - wallStarted > 240) throw new TimeoutException("check ran over 240 s");
+                if (Demo) { TickDemo(); return; }
                 if (started < 0)
                 {
                     if (EditorApplication.timeSinceStartup - wallStarted < 4) return;
@@ -274,39 +288,90 @@ namespace DeadlyJenga.DevTools.Editor
             }
             Log($"SURVIVAL {WatchSeconds}s bots={stats.Count} climbing bots={climbers} climbs={totalClimbs} vaults={totalVaults}");
             Check(climbers > 0, "Q05 at least one survival bot actually climbed on Ragnarok");
-            DemoPvpOff();
             EditorApplication.ExitPlaymode();
         }
 
-        // Switch the live rules to Demo with PvP off and land one real hit between two bots.
-        static void DemoPvpOff()
+        static void TickDemo()
         {
-            var runtime = MatchRuntime.Current;
+            var session = Services.Session as CastlePlaySession;
+            var runtime = MatchRuntime.Current as MatchModeRuntime;
+            if (!session || !session.Bots() || !runtime || Services.World == null ||
+                runtime.Frame?.phase != RoundPhase.Playing ||
+                EditorApplication.timeSinceStartup - wallStarted < 4) return;
+
             var rules = runtime.Rules;
-            var live = bots.Where(b => b && b.Motor.Alive).Take(2).ToArray();
-            var method = runtime.GetType().GetMethod("ApplyCombatImpact", BindingFlags.Instance | BindingFlags.NonPublic);
-            if (live.Length < 2 || method == null) { Check(false, "Q06 needs two live bots and ApplyCombatImpact"); return; }
-            var a = live[0].Motor.GetComponent<IModeActor>();
-            var b = live[1].Motor.GetComponent<IModeActor>();
-            var mode = rules.mode; bool ff = rules.friendlyFire, punch = rules.punchEnabled, health = rules.healthEnabled; int teams = rules.teamCount;
+            if (!runtime.Authority || rules.mode != GameModeKind.Demo || MatchChoices.MapId != ScenarioMap ||
+                ModeSimulation.TeamMode(rules))
+                throw new InvalidOperationException("Q06 did not launch an authoritative non-team Cargo Demo round");
+
+            if (demoBots == null)
+            {
+                Log($"MATCH map={MatchChoices.MapId} mode={rules.mode} phase={runtime.Frame.phase}");
+                session.SurvivorBots.AutoFill = false;
+                session.SurvivorBots.Clear();
+                session.HandBots.Clear();
+                if (session.Social != null) session.Social.VoiceEnabled = false;
+                demoBots = new[] { session.Bots().SpawnBot(), session.Bots().SpawnBot() };
+                if (demoBots.Any(x => !x || !x.Motor || !x.Motor.Alive))
+                    throw new InvalidOperationException("Q06 failed to spawn two fresh live survivors");
+                // Suppress autonomous attacks during the comparison. Their live motors and actor registration stay active.
+                foreach (var bot in demoBots) bot.enabled = false;
+
+                var world = Services.World;
+                demoCenter = world.Center;
+                demoCenter.y = Mathf.Max(world.TopHeight, world.WaterHeight(demoCenter)) + 6;
+                var platform = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                platform.name = "Q06 punch contact platform";
+                platform.layer = Layers.Surface;
+                platform.transform.position = demoCenter - Vector3.up * .5f;
+                platform.transform.localScale = new Vector3(9, 1, 9);
+                nextDemoCheck = Time.time + .3f;
+                return;
+            }
+
+            if (Time.time < nextDemoCheck) return;
+            var source = demoBots[0].Motor;
+            var target = demoBots[1].Motor;
+            var attacker = source.GetComponent<IModeActor>();
+            var victim = target.GetComponent<IModeActor>();
+            if (!source.Alive || !target.Alive || attacker?.IsBot != true || victim?.IsBot != true)
+                throw new InvalidOperationException("Q06 combat pair is no longer two live bot actors");
+            if (!runtime.Frame.players.Any(x => x.id == attacker.ActorId && x.alive && !x.dying) ||
+                !runtime.Frame.players.Any(x => x.id == victim.ActorId && x.alive && !x.dying)) return;
+
+            rules.healthEnabled = true;
+            rules.punchEnabled = true;
+            rules.friendlyFire = checkedPvpOff;
+            source.Place(demoCenter + Vector3.up * .04f - Vector3.forward * .7f, Quaternion.identity);
+            target.Place(demoCenter + Vector3.up * .04f + Vector3.forward * .7f, Quaternion.identity);
+            Physics.SyncTransforms();
+
+            float before = target.Health;
+            bool pushed = false;
+            void ObservePush(GameObject subject, Vector3 force) => pushed |= subject == target.gameObject && force.sqrMagnitude > .01f;
+            GameEvents.Pushed += ObservePush;
+            bool accepted;
             try
             {
-                rules.mode = GameModeKind.Demo; rules.teamCount = 1; rules.punchEnabled = true; rules.healthEnabled = true;
-                float Hit()
-                {
-                    float before = b.Health;
-                    method.Invoke(runtime, new object[] { a, b, 10f, Vector3.zero, b.transform.position, false });
-                    return before - b.Health;
-                }
-                rules.friendlyFire = false;
-                float off = Hit();
-                rules.friendlyFire = true;
-                float on = Hit();
-                Log($"Q06 damage with PvP off={off:F1} on={on:F1}");
-                Check(off <= 0, "Q06 Demo PvP off: a bot's hit deals no damage");
-                Check(on > 0, "Q06 control: Demo PvP on still deals damage");
+                var origin = source.transform.position + Vector3.up * .6f + Vector3.forward * .25f;
+                accepted = runtime.RequestPunch(source.gameObject, origin, Vector3.forward, 3);
             }
-            finally { rules.mode = mode; rules.friendlyFire = ff; rules.punchEnabled = punch; rules.healthEnabled = health; rules.teamCount = teams; }
+            finally { GameEvents.Pushed -= ObservePush; }
+            float damage = before - target.Health;
+            Log($"Q06 match={rules.mode} PvP={rules.friendlyFire} command={accepted} targetPush={pushed} healthLoss={damage:F2}");
+            if (!checkedPvpOff)
+            {
+                Check(accepted && pushed && Mathf.Abs(damage) < .001f,
+                    "Q06 Demo PvP off: a confirmed bot punch pushes without health loss");
+                checkedPvpOff = true;
+                nextDemoCheck = Time.time + Mathf.Max(.3f, rules.punchCooldown + .15f);
+                return;
+            }
+
+            Check(accepted && pushed && damage > 0,
+                "Q06 Demo PvP on: the same bot punch pushes and reduces health");
+            EditorApplication.update -= Tick;
+            EditorApplication.ExitPlaymode();
         }
 
         static void Check(bool pass, string label)
