@@ -28,6 +28,7 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
             {
                 var pairs = CatalogPairs();
                 CheckPairs(pairs);
+                CheckExtinctionSchedule();
                 CheckAutoPlay(pairs);
                 CheckFlow(pairs);
             }
@@ -82,6 +83,24 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
                          "mode-walled-castle", "mode-twin-caldera", "mode-gingerbread-kingdom" })
                 Check(pairs.Any(p => p.map == map && p.mode == "survival"), "Survival is offered on " + map);
             Check(pairs.Any(p => p.mode == "teamtickets"), "Team Elimination is offered");
+        }
+
+        static void CheckExtinctionSchedule()
+        {
+            var schedule = MapDisasterProfile.SurvivalScheduleFor("fossil-basin");
+            Check(schedule.Length == 3 && schedule.All(item => item.prefab && item.prefab.GetComponent<IHazard>() is IMapHazard),
+                "Extinction Event has exactly three valid scheduled hazard prefabs");
+            var meteors = Array.Find(schedule, item => item.prefab && item.prefab.name == "MeteorShower");
+            var planet = Array.Find(schedule, item => item.prefab && item.prefab.name == "PlanetKillerMeteor");
+            var fire = Array.Find(schedule, item => item.prefab && item.prefab.name == "Fire");
+            Check(meteors != null && meteors.continuous && meteors.firstSeconds == 20,
+                "Extinction Event starts continuous meteors at 20 seconds");
+            Check(planet != null && !planet.continuous && planet.NextAfter(0) == 60 && planet.NextAfter(60) == 120 &&
+                  planet.NextAfter(125) == 180, "Extinction Event fires Planet Killer at each minute without replaying past events");
+            Check(fire != null && !fire.continuous && fire.NextAfter(0) == 60 && float.IsPositiveInfinity(fire.NextAfter(60)),
+                "Extinction Event starts fire once at 60 seconds");
+            Check(MapDisasterProfile.SurvivalScheduleFor("castle").Length == 0,
+                "Cargo keeps the normal Survival rotation");
         }
 
         static void CheckAutoPlay(List<Pair> pairs)

@@ -10,6 +10,22 @@ namespace DeadlyJenga.CastlePrototype
     {
         public string layoutSignature, layoutPreset, mapId;
         public bool includeGeneral;
+        [Serializable]
+        public sealed class ScheduledHazard
+        {
+            public GameObject prefab;
+            public float firstSeconds;
+            public float repeatSeconds;
+            public bool continuous;
+
+            public float NextAfter(float elapsed)
+            {
+                if (elapsed < firstSeconds) return firstSeconds;
+                if (repeatSeconds <= 0) return float.PositiveInfinity;
+                return firstSeconds + (Mathf.Floor((elapsed - firstSeconds) / repeatSeconds) + 1) * repeatSeconds;
+            }
+        }
+        public ScheduledHazard[] survivalSchedule = Array.Empty<ScheduledHazard>();
         [Serializable] sealed class Layout { public string layoutPreset; }
         public GameObject[] excluded=Array.Empty<GameObject>();
         public GameObject[] allowed=Array.Empty<GameObject>();
@@ -19,11 +35,17 @@ namespace DeadlyJenga.CastlePrototype
         static string signature, activeMap;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void Reset(){profiles=null;source=filtered=null;signature=null;}
+        static MapDisasterProfile[] Profiles => profiles ??= Resources.LoadAll<MapDisasterProfile>("MapDisasterProfiles");
+
+        public static ScheduledHazard[] SurvivalScheduleFor(string mapId) =>
+            Array.Find(Profiles, profile => profile && profile.mapId == mapId && profile.survivalSchedule?.Length > 0)
+                ?.survivalSchedule ?? Array.Empty<ScheduledHazard>();
+
         public static GameObject[] Filter(GameObject[] catalog)
         {
             var current=(Services.World as ISyncedWorld)?.SaveLayout()??"";
             if(ReferenceEquals(source,catalog)&&activeMap==MatchChoices.MapId&&signature==current&&filtered!=null)return filtered;
-            profiles??=Resources.LoadAll<MapDisasterProfile>("MapDisasterProfiles");
+            var profiles = Profiles;
             string preset = current.StartsWith("{", StringComparison.Ordinal) ? JsonUtility.FromJson<Layout>(current)?.layoutPreset : null;
             var profile=Array.Find(profiles,p=>p&&((!string.IsNullOrEmpty(p.layoutSignature)&&p.layoutSignature==current)||
                 (!string.IsNullOrEmpty(p.layoutPreset)&&p.layoutPreset==preset)));
