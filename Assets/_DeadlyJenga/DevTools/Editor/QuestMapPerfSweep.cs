@@ -45,7 +45,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunSettleOthers() => Start("settle-others", "castle:warm", "mode-gingerbread-kingdom",
             "mode-gingerbread-kingdom:thresh", "mode-twin-caldera:profile");
 
-        public static void RunAfterFixWalled() => Start("after-fix-walled", "castle:warm", "mode-walled-castle:poke", "castle");
+        public static void RunAfterFixWalled() => Start("after-fix-walled", "castle:warm", "mode-walled-castle:poke",
+            "mode-walled-castle");
 
         public static void RunAfterFixOthers() => Start("after-fix-others", "castle:warm", "mode-gingerbread-kingdom",
             "mode-twin-caldera");
