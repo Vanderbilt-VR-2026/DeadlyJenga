@@ -243,5 +243,5 @@ Shader "DeadlyJenga/Marina Frond Sway"
         }
     }
 
-    FallBack "Hidden/Universal Render Pipeline/Lit"
+    FallBack "Hidden/Universal Render Pipeline/FallbackError"
 }

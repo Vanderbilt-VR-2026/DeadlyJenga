@@ -56,6 +56,8 @@ namespace DeadlyJenga.CandyArt
         // VoicedGulls may call, so the sky gets busier without the calls piling up.
         public const int MarinaBeachGulls = 20, IslandGulls = 12, OffshoreGulls = 8, MaxGulls = 24, VoicedGulls = 8;
         public int GullCount => gulls.Count;
+        // Gulls actually in the sky: a flock hides with its ocean (the lobby hides the map's own ocean).
+        public int VisibleGullCount => shown && isActiveAndEnabled ? gulls.Count : 0;
         public int VoicedGullCount { get { int n = 0; foreach (var g in gulls) if (g.pose && g.pose.Voiced) n++; return n; } }
 
         public void Build(float nearRadius, float farRadius, bool keepSouth = false, Transform hideWhenInactive = null, bool marinaBeach=false, int gullCount=OffshoreGulls)

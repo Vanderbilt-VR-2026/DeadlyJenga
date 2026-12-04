@@ -126,7 +126,8 @@ namespace DeadlyJenga.Presentation.Editor
             // Q41: more gulls in the lobby, a few more on tropical maps, within the budget.
             var flocks = lobby.GetComponentsInChildren<CandySeaLife>(true);
             var beach = flocks.FirstOrDefault(f => f.name == "Marina ocean wildlife");
-            int total = flocks.Sum(f => f.GullCount);
+            int total = flocks.Sum(f => f.VisibleGullCount);
+            Log("Q41 lobby flocks: " + string.Join(", ", flocks.Select(f => $"{f.name} {f.VisibleGullCount} flying of {f.GullCount}")));
             Check(beach && beach.GullCount == CandySeaLife.MarinaBeachGulls,
                 $"Q41 The lobby beach ring flies {(beach ? beach.GullCount : 0)} gulls (target {CandySeaLife.MarinaBeachGulls}, was 8)");
             Check(total <= CandySeaLife.MarinaBeachGulls + CandySeaLife.OffshoreGulls && flocks.All(f => f.GullCount <= CandySeaLife.MaxGulls),
@@ -193,6 +194,12 @@ namespace DeadlyJenga.Presentation.Editor
                     var toward = lobby.position - crown.center; toward.y = 0;
                     camera.transform.position = crown.center + toward.normalized * 7.5f + Vector3.down * 1.2f;
                     camera.transform.LookAt(crown.center);
+                    // The first offscreen render can use shader variants that are not ready yet; discard it.
+                    var warmup = new RenderTexture(1280, 720, 24);
+                    camera.targetTexture = warmup;
+                    camera.Render();
+                    camera.targetTexture = null;
+                    Object.DestroyImmediate(warmup);
                     var first = Shot(camera, Path.Combine(folder, "q40-palm-breeze-a.png"));
                     Shader.SetGlobalVector(MayhemMarina.FrondBreezeId, Vector4.Scale(MayhemMarina.FrondBreeze, new Vector4(8, 1, 1, 1)));
                     var bent = Shot(camera, Path.Combine(folder, "q40-palm-breeze-exaggerated.png"));
