@@ -73,7 +73,7 @@ namespace DeadlyJenga.DevTools.Editor
 
             Expect(moored, "Harbor launch", 1, CandyBoatAudio.Kind.Moored);
             Expect(sea, "Toy boat", 4, CandyBoatAudio.Kind.Boat);
-            Expect(ships.transform, "Cruise ship", 3, CandyBoatAudio.Kind.CruiseShip);
+            Expect(ships.transform, "Cruise ship ·", 3, CandyBoatAudio.Kind.CruiseShip);
             Check(CandyBoatAudio.LoopingBoats == 1 && CandyBoatAudio.EventBoats == 2 && CandyBoatAudio.LoopingShips == 1,
                 "Voice cap: 1 looping boat, 2 boats with one-shots, 1 looping cruise ship");
             Check(MarinaHarborSounds.Describe(S.HullLap).maxDistance <= 40 && MarinaHarborSounds.Describe(S.CruiseDrone).maxDistance >= 400,
@@ -82,7 +82,8 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void Expect(Transform parent, string prefix, int count, CandyBoatAudio.Kind kind)
         {
-            var boats = parent.GetComponentsInChildren<Transform>(true).Where(t => t.name.StartsWith(prefix)).ToArray();
+            var boats = parent.GetComponentsInChildren<Transform>(true)
+                .Where(t => t.name.StartsWith(prefix) && !(t.parent && t.parent.name.StartsWith(prefix))).ToArray();   // boat roots, not their parts
             Check(boats.Length == count, prefix + ": " + boats.Length + " boats built");
             foreach (var boat in boats)
             {
