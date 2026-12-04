@@ -310,8 +310,9 @@ namespace DeadlyJenga.Presentation
             if(!Expanded&&canvas.enabled&&f.phase==RoundPhase.Playing)
             {
                 disasterLabels.Clear();
-                bool survival=f.rules.mode==GameModeKind.Survival;
-                var next=IncomingDisaster(f,out float seconds,survival?disasterLabels:null);
+                // Q15: running disasters move to the side list in every mode (not only Survival), so a
+                // hazard that is still going stays visible after its countdown card closes.
+                var next=IncomingDisaster(f,out float seconds,disasterLabels);
                 warning.Show(next == null ? null : CandyDisasterWarningCard.DisplayName(next), seconds);
                 activeDisasters.enabled=disasterLabels.Count>0;
                 if(activeDisasters.enabled)

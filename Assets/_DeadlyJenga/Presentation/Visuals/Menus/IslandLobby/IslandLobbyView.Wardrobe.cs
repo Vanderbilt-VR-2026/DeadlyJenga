@@ -462,7 +462,10 @@ namespace DeadlyJenga.CastlePrototype
                 wardrobePose=Player.gameObject.GetComponent<IAvatarInspectionPose>();
                 if(wardrobePose!=null){wardrobeWasNeutral=wardrobePose.NeutralInspection;wardrobePose.NeutralInspection=true;}
 
-                if(UsesMayhemMarina)StartFittingView();
+                // Q14: in a headset the third-person fitting camera switched the eye camera off, so the
+                // controller rays could not reach the panel. VR keeps its own eyes, the tablet panel and
+                // the live world-space mirror instead.
+                if(UsesMayhemMarina&&!Player.IsVR)StartFittingView();
                 if(!Player.IsVR){Cursor.lockState=CursorLockMode.None;Cursor.visible=true;BuildDesktopWardrobe();}
 
                 wardrobePanel.gameObject.SetActive(Player.IsVR);
