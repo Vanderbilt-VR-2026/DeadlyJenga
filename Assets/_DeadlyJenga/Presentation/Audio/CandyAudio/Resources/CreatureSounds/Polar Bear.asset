@@ -1,0 +1,134 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d9ed8ea72fde5e6478fc9e0574d88975, type: 3}
+  m_Name: Polar Bear
+  m_EditorClassIdentifier:
+  cues:
+  - sound: 38019
+    displayName: Polar Bear / Swim
+    category: Wildlife / Polar Bear
+    triggerNotes: Swimming loop
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 0a15a29b11c65bd4af0250a9fec4f4ab, type: 3}
+    bus: 2
+    volume: 0.68
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 1.1
+    maxVoices: 2
+    priority: 178
+    minDistance: 3
+    maxDistance: 76
+    loop: 1
+    output: {fileID: 0}
+  - sound: 38020
+    displayName: Polar Bear / Surface
+    category: Wildlife / Polar Bear
+    triggerNotes: Head breaks the surface
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 03092d1c43e5529594d13f508703c784, type: 3}
+    bus: 2
+    volume: 0.68
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 1.1
+    maxVoices: 2
+    priority: 178
+    minDistance: 3
+    maxDistance: 76
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38021
+    displayName: Polar Bear / Dive
+    category: Wildlife / Polar Bear
+    triggerNotes: Push off and dip
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 6791aab41de757d5a968f243c7b5d32d, type: 3}
+    bus: 2
+    volume: 0.68
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 1.1
+    maxVoices: 2
+    priority: 178
+    minDistance: 3
+    maxDistance: 76
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38022
+    displayName: Polar Bear / Breath
+    category: Wildlife / Polar Bear
+    triggerNotes: Resting breath on shore loop
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 6c0d4f2840b2556f96b8e643b09746d1, type: 3}
+    bus: 2
+    volume: 0.68
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 1.1
+    maxVoices: 2
+    priority: 178
+    minDistance: 3
+    maxDistance: 76
+    loop: 1
+    output: {fileID: 0}
+  - sound: 38023
+    displayName: Polar Bear / Scent
+    category: Wildlife / Polar Bear
+    triggerNotes: Scenting on shore
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 03c6b70fd5ee5df282812ebe6326cf39, type: 3}
+    bus: 2
+    volume: 0.68
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 1.1
+    maxVoices: 2
+    priority: 178
+    minDistance: 3
+    maxDistance: 76
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38024
+    displayName: Polar Bear / Chuff
+    category: Wildlife / Polar Bear
+    triggerNotes: Warning chuff on shore
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 60a70818101853eb8d9f03ef520b96ea, type: 3}
+    bus: 2
+    volume: 0.68
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 1.1
+    maxVoices: 2
+    priority: 178
+    minDistance: 3
+    maxDistance: 76
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38025
+    displayName: Polar Bear / Shake
+    category: Wildlife / Polar Bear
+    triggerNotes: Shaking dry on reaching shore
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 3e9388030f6c5e0fbcc5808469da99b5, type: 3}
+    bus: 2
+    volume: 0.68
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 1.1
+    maxVoices: 2
+    priority: 178
+    minDistance: 3
+    maxDistance: 76
+    loop: 0
+    output: {fileID: 0}

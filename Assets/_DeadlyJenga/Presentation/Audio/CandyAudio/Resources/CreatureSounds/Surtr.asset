@@ -1,0 +1,83 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d9ed8ea72fde5e6478fc9e0574d88975, type: 3}
+  m_Name: Surtr
+  m_EditorClassIdentifier:
+  cues:
+  - sound: 38038
+    displayName: Surtr / forge breath
+    category: Wildlife / Surtr
+    triggerNotes: "Emit from the mouth. Exhale starts at the sync point."
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: d937213a86cf5c51bf4cd36528e72339, type: 3}
+    bus: 1
+    volume: 0.85
+    pitch: {x: 0.97, y: 1.03}
+    cooldown: 4
+    maxVoices: 2
+    priority: 82
+    minDistance: 10
+    maxDistance: 180
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38039
+    displayName: Surtr / sword windup
+    category: Wildlife / Surtr
+    triggerNotes: "Emit from the blade. Peak tension at the sync point; start the slash there."
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 8772ff312b0153f8a2b0317f805a21e7, type: 3}
+    bus: 1
+    volume: 0.85
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 0
+    maxVoices: 2
+    priority: 82
+    minDistance: 10
+    maxDistance: 180
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38040
+    displayName: Surtr / sword slash
+    category: Wildlife / Surtr
+    triggerNotes: "Emit from the blade tip so the pass sweeps across the listener."
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 6a6a68a30f4c545c965ebea1389287fc, type: 3}
+    bus: 1
+    volume: 0.9
+    pitch: {x: 0.95, y: 1.05}
+    cooldown: 0
+    maxVoices: 2
+    priority: 82
+    minDistance: 8
+    maxDistance: 160
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38041
+    displayName: Surtr / overhead impact
+    category: Wildlife / Surtr
+    triggerNotes: "Giant, far-carrying source. Leave headroom; duck ambience briefly on the hit. Emit at the strike point."
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 5904b16cf5105aae83df4564225c3a92, type: 3}
+    bus: 1
+    volume: 1.0
+    pitch: {x: 0.97, y: 1.03}
+    cooldown: 0
+    maxVoices: 2
+    priority: 82
+    minDistance: 15
+    maxDistance: 260
+    loop: 0
+    output: {fileID: 0}

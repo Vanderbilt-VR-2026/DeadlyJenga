@@ -1,0 +1,102 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d9ed8ea72fde5e6478fc9e0574d88975, type: 3}
+  m_Name: Crumbquake
+  m_EditorClassIdentifier:
+  cues:
+  - sound: 38042
+    displayName: Crumbquake / snow emergence
+    category: Wildlife / Crumbquake
+    triggerNotes: "Emit at ground level. Break-out at the sync point."
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 309c19ce77ae53a5a47fdcd1bf385295, type: 3}
+    bus: 1
+    volume: 0.85
+    pitch: {x: 0.97, y: 1.03}
+    cooldown: 0
+    maxVoices: 2
+    priority: 82
+    minDistance: 8
+    maxDistance: 140
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38043
+    displayName: Crumbquake / icing creak
+    category: Wildlife / Crumbquake
+    triggerNotes: "Emit from the joint that is moving. Good idle or pre-attack tell."
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: d866867541d6543f9fa67118f586ea92, type: 3}
+    bus: 1
+    volume: 0.6
+    pitch: {x: 0.92, y: 1.08}
+    cooldown: 1.5
+    maxVoices: 2
+    priority: 82
+    minDistance: 4
+    maxDistance: 70
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38044
+    displayName: Crumbquake / fist hit
+    category: Wildlife / Crumbquake
+    triggerNotes: "Emit at the fist."
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 4add72fb555a5b24af7b701112b6237f, type: 3}
+    bus: 1
+    volume: 0.95
+    pitch: {x: 0.94, y: 1.06}
+    cooldown: 0
+    maxVoices: 2
+    priority: 82
+    minDistance: 8
+    maxDistance: 150
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38045
+    displayName: Crumbquake / footstep
+    category: Wildlife / Crumbquake
+    triggerNotes: "Three variants; pick at random without repeating. Emit at the foot."
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 103ae931655b5bf9b338952e11a43cb5, type: 3}
+    - {fileID: 8300000, guid: 877747a95ccf543e9fcdc1dc774665f9, type: 3}
+    - {fileID: 8300000, guid: 6efe08be6f99584480cb1230b511c576, type: 3}
+    bus: 1
+    volume: 0.75
+    pitch: {x: 0.94, y: 1.06}
+    cooldown: 0.25
+    maxVoices: 2
+    priority: 82
+    minDistance: 6
+    maxDistance: 110
+    loop: 0
+    output: {fileID: 0}
+  - sound: 38046
+    displayName: Crumbquake / retreat
+    category: Wildlife / Crumbquake
+    triggerNotes: "Emit at ground level. Final thump at the sync point."
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 778a4dc3427159969d6d696f21514b2e, type: 3}
+    bus: 1
+    volume: 0.8
+    pitch: {x: 0.97, y: 1.03}
+    cooldown: 0
+    maxVoices: 2
+    priority: 82
+    minDistance: 8
+    maxDistance: 140
+    loop: 0
+    output: {fileID: 0}

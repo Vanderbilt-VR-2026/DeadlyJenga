@@ -85,6 +85,11 @@ namespace DeadlyJenga.CastlePrototype
         {
             if (!prefab) return "Missing disaster prefab.";
             string key = (prefab.GetComponent<IHazard>()?.Type?.name ?? prefab.name ?? "").ToLowerInvariant();
+            if (key == "surtr swordfall") return "Surtr swings his flaming sword through the tower. Move clear of the blade before the downswing.";
+            if (key == "khetri skyfall") return "The solar griffin banks above the arena, then dives talons-first into the blocks. Clear the landing zone.";
+            if (key == "calico roundup") return "Calico ambles around the junction. Watch the giant cowboy wander past the towers.";
+            if (key == "crumbquake stomp") return "A gingerbread giant climbs out of the snow and swings at the tower. Keep moving when its fists rise.";
+            if (key == "rimeback rampage") return "Rimeback rises from the water, drums his chest and pounds the icebound towers. Step back from the targeted blocks.";
             if (key.Contains("acid")) return "Corrosive rain erodes exposed blocks and drains nearby players until clear skies return.";
             if (key.Contains("antigrav") || key.Contains("anti-grav") || key.Contains("anti grav")) return "Reverses gravity across the arena, lifting loose blocks and survivors skyward.";
             if (key.Contains("quake")) return "Rolling tremors shake every tower, rattling joints loose and toppling unstable blocks.";

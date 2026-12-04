@@ -65,8 +65,8 @@ namespace DeadlyJenga.CandyArt
                 Paint(lit, new Color(.97f, .97f, .96f), .55f), Paint(lit, new Color(.62f, .67f, .74f), .5f),
                 Paint(lit, new Color(.08f, .08f, .10f), .5f), Paint(lit, new Color(1f, .78f, .15f), .65f), Paint(lit, new Color(.03f, .03f, .05f), .9f),
             };
-
-            for (int i = 0; i < 8; i++) gulls.Add(MakeGull(i, gullBody, gullArm, gullHand, gullPaint));
+            bool localBirds = !marina && !keepSouth && MatchChoices.MapId is ("mode-needlefrost-keep" or "mode-sphinx-junction" or "mode-twin-caldera" or "mode-gingerbread-kingdom");
+            for (int i = 0; !localBirds && i < 8; i++) gulls.Add(MakeGull(i, gullBody, gullArm, gullHand, gullPaint));
 
             var dolphinMesh = Keep(SeaLifeShapes.Dolphin(DolphinLength));
             var dolphinPaint = new[] { Paint(lit, new Color(.40f, .47f, .55f), .85f), Paint(lit, new Color(.86f, .89f, .92f), .8f), Paint(lit, new Color(.03f, .03f, .05f), .9f) };

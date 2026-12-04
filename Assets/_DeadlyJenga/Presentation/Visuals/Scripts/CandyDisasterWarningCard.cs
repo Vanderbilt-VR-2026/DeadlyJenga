@@ -64,6 +64,11 @@ namespace DeadlyJenga.Presentation
             "planetkillerornament" => "One colossal ornament drops from above, smashing through a wide section of the room.",
             "flyingdragon" => "A dragon swoops over the rooftops, knocking loose blocks and setting its targets ablaze.",
             "dragonattack" => "A bronze dragon claws at the towers from the ground and blasts whatever stays in reach with fire.",
+            "surtrswordfall" => "Surtr swings his flaming sword through the tower. Move clear of the blade before the downswing.",
+            "khetriskyfall" => "The solar griffin banks above the arena, then dives talons-first into the blocks. Clear the landing zone.",
+            "calicoroundup" => "Calico ambles around the junction. Watch the giant cowboy wander past the towers.",
+            "crumbquakestomp" => "A gingerbread giant climbs out of the snow and swings at the tower. Keep moving when its fists rise.",
+            "rimebackrampage" => "Rimeback rises from the water, drums his chest and pounds the icebound towers. Step back from the targeted blocks.",
             _ => fallback
         };
 

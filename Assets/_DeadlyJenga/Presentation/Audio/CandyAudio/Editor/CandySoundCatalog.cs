@@ -40,6 +40,10 @@ namespace DeadlyJenga.CandyAudio.Editor
                 entries.Add(new CandySoundEntry { id = id, title = Label(id.ToString()), category = Category(id),
                     trigger = Describe(id), symbol = "CandySound." + id, fallback = () => CandyAudioDefaults.Find(captured) });
             }
+            foreach(var species in Resources.LoadAll<CandyAudioBank>("CreatureSounds"))
+                foreach(var cue in species.cues)
+                    entries.Add(new CandySoundEntry { id=cue.sound, title=cue.displayName, category=cue.category,
+                        trigger=cue.triggerNotes, symbol="CreatureSoundRig.Sample", fallback=()=>cue });
             foreach (var cue in EgyptianCowboySoundscape.CreateCues().Append(EgyptianCowboySoundscape.CreateScore()))
                 entries.Add(new CandySoundEntry { id = cue.sound, title = cue.displayName, category = cue.category,
                     trigger = cue.triggerNotes, symbol = "EgyptianCowboySoundscape", fallback = () => cue });
