@@ -211,6 +211,17 @@ namespace DeadlyJenga.CandyAudio.Editor
             Add("duplex", "reload", "Audition only. Duplex has no magazine reload action.");
             foreach (var weapon in new[] { "duplex", "saw-shooter", "stock-pistol", "storm-axe" })
                 Add(weapon, "mode", "An accepted weapon mode switch changes the model.");
+            Add("chainsaw", "swing", "Chainsaw (saw mode) melee swing is accepted.", "CandyWeaponSuite.Play");
+            Add("chainsaw", "hit-block", "Chainsaw melee Impact lands on a block or surface.", "CandyWeaponSuite.Play");
+            Add("chainsaw", "hit-player", "Chainsaw melee Impact lands on a player.", "CandyWeaponSuite.Play");
+            foreach (CandyTutorialSounds.Cue cue in Enum.GetValues(typeof(CandyTutorialSounds.Cue)))
+            {
+                var made = CandyTutorialSounds.Describe(cue);
+                var entry = entries.Find(e => e.id == made.sound);
+                if (entry == null) entries.Add(entry = new CandySoundEntry { id = made.sound });
+                entry.title = made.displayName; entry.category = made.category; entry.trigger = made.triggerNotes;
+                entry.symbol = "CandyTutorialSounds.Play"; entry.fallback = () => made;
+            }
             Add("weapon", "draw", "A weapon is drawn.");
             Add("weapon", "holster", "A weapon is holstered.");
             Add("weapon", "swap", "A weapon is swapped.");
