@@ -242,6 +242,4 @@ Shader "DeadlyJenga/Marina Frond Sway"
             ENDHLSL
         }
     }
-
-    FallBack "Hidden/Universal Render Pipeline/FallbackError"
 }
