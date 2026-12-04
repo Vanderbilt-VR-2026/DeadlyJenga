@@ -690,6 +690,7 @@ namespace DeadlyJenga.CandyPlayers
                 return;
             }
             if(state.kind==EquipmentKind.PoweredArmor){ResetBashTracking();CancelBashPresentation();UpdateSuit(state);return;}
+            if(TryManualReload(state)){ResetBashTracking();CancelBashPresentation();return;}
             if(practice==null) UpdateWeaponBash(state);
             bool vr=motor.IsVR,pressed=vr?trigger.WasPressedThisFrame():(Mouse.current?.leftButton.wasPressedThisFrame==true||DesktopGamepad.FirePressed);
             bool held=vr?trigger.IsPressed():(Cursor.lockState==CursorLockMode.Locked||DesktopGamepad.Current!=null)&&(Mouse.current?.leftButton.isPressed==true||DesktopGamepad.FireHeld);

@@ -101,6 +101,7 @@ namespace DeadlyJenga.Modes
             if(command.action=="drop")return DropEquipmentManually(id);
             var state=EquipmentFor(id);if(state.kind==EquipmentKind.None)return false;
             if(command.action=="trigger")return HoldArsenalTrigger(id,state,command);
+            if(command.action=="reload")return ReloadEquipmentManually(id,state,actor);
             if(command.action=="thrust")
             {
                 if(state.kind!=EquipmentKind.PoweredArmor||command.thrust&&!state.drawn)return false;
