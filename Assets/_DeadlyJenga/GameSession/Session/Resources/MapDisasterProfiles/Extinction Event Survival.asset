@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f7ab8b8bb66d4843b0da1f0741ea74ce, type: 3}
+  m_Name: Extinction Event Survival
+  m_EditorClassIdentifier:
+  layoutSignature:
+  layoutPreset:
+  mapId: fossil-basin
+  includeGeneral: 1
+  survivalSchedule:
+  - prefab: {fileID: 100000, guid: 8f83130979484753ab32d9a82723cbd6, type: 3}
+    firstSeconds: 20
+    repeatSeconds: 0
+    continuous: 1
+  - prefab: {fileID: 100000, guid: 02b81e99fc7c41a39e2ba4aeea9235c0, type: 3}
+    firstSeconds: 60
+    repeatSeconds: 60
+    continuous: 0
+  - prefab: {fileID: 100000, guid: 52d10c6a066e4fef8cd130d9e5a97bea, type: 3}
+    firstSeconds: 60
+    repeatSeconds: 0
+    continuous: 0
+  excluded: []
+  allowed: []
+  mapOnly: []

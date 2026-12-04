@@ -34,6 +34,9 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunStructures() => Start("castle", "block-spires", "tidal-circuit");
         public static void RunTraversalFollowups() => Start("tidal-circuit::move", "mode-twin-caldera::move", "mode-gingerbread-kingdom::move");
         public static void RunIslands() => Start("fossil-basin", "mode-tycoon", "mode-walled-castle");
+        public static void RunExtinctionSurvivalSchedule() => Start(
+            "fossil-basin:survival:extinction-schedule", "fossil-basin:survival:extinction-restart");
+        const int ExtinctionLongRoundSeconds = 146, ExtinctionRestartRoundSeconds = 24;
         public static void RunApprovedMapScores() => Start("block-spires::score", "tidal-circuit::score", "castle::score", "mode-walled-castle::score");
         public static void RunCastleCargoScores() => Start("mode-walled-castle::score", "castle::score");
         public static void RunWalledCastle() => Start("mode-walled-castle");
@@ -211,8 +214,9 @@ namespace DeadlyJenga.DevTools.Editor
             if (!Check(room.MapIndex == mapIndex && room.ModeIndex == modeIndex && room.CanLaunch,
                 "selected map and mode can launch from lobby")) yield break;
 
+            bool extinctionSchedule = scope == "extinction-schedule" || scope == "extinction-restart";
             var setup = room.Setup;
-            setup.population = selected.id == "demo" || scope == "lantern-score" ? 1 : 3;
+            setup.population = selected.id == "demo" || scope == "lantern-score" || extinctionSchedule ? 1 : 3;
             setup.hands = 0;
             setup.rules.healthEnabled = true;
             setup.rules.countdownSeconds = 0;
@@ -222,6 +226,8 @@ namespace DeadlyJenga.DevTools.Editor
                 setup.rules.roundSeconds = mode == "survival" ? 30 : 12;
                 setup.rules.victorySeconds = 2;
                 setup.rules.automaticDisasters = mode == "survival";
+                if (extinctionSchedule)
+                    setup.rules.roundSeconds = scope == "extinction-restart" ? ExtinctionRestartRoundSeconds : ExtinctionLongRoundSeconds;
                 if (scope == "flag-capture")
                 {
                     setup.rules.roundSeconds = 45;
@@ -253,6 +259,12 @@ namespace DeadlyJenga.DevTools.Editor
 
             session.SetMenu(false);
             if (session.Social != null) session.Social.VoiceEnabled = false;
+            if (extinctionSchedule)
+            {
+                yield return CheckExtinctionSurvival(session, scope == "extinction-restart");
+                yield return ReturnFromMatch(session);
+                yield break;
+            }
             var world = Services.World;
             var player = session.Survivor();
             var bounds = world.PlayableBounds;
@@ -426,11 +438,101 @@ namespace DeadlyJenga.DevTools.Editor
             else
                 yield return GameplayChecks(session, selected.id, world, player, scope == "move");
 
+            yield return ReturnFromMatch(session);
+        }
+
+        static IEnumerator ReturnFromMatch(CastlePlaySession session)
+        {
             session.Modes.ReturnToLobby();
-            deadline = Time.realtimeSinceStartup + 45;
+            float deadline = Time.realtimeSinceStartup + 45;
             while (!(IslandLobby.Current && Services.Session is IslandLobby) && Time.realtimeSinceStartup < deadline)
                 yield return null;
             Check(IslandLobby.Current && Services.Session is IslandLobby, "match returns through the real lobby flow");
+        }
+
+        static IEnumerator CheckExtinctionSurvival(CastlePlaySession session, bool restart)
+        {
+            var runtime = session.Modes;
+            if (!Check(session.HasWorldAuthority && runtime.Rules.mode == GameModeKind.Survival &&
+                       runtime.Rules.automaticDisasters && runtime.Frame.elapsed < 5,
+                       "normal local-authority Survival starts with real match clock and automatic disasters")) yield break;
+
+            var starts = new List<(string hazard, float elapsed)>();
+            int activeMeteors = 0, activeHazards = 0;
+            IHazard meteor = null;
+            bool continuous = true, roundEnded = false, activeAtRoundEnd = false, activeBeyondNaturalExpiry = false;
+            bool MeteorActive() => activeMeteors == 1 && meteor is Component instance && instance && meteor.Active;
+            void OnStart(HazardType hazard, Vector3 _)
+            {
+                string name = hazard.name;
+                starts.Add((name, runtime.Frame.elapsed));
+                if (name == "Meteor Shower")
+                {
+                    activeMeteors++;
+                    meteor = session.GetComponentsInChildren<MonoBehaviour>().OfType<IHazard>()
+                        .FirstOrDefault(candidate => candidate.Type == hazard && candidate.Active);
+                    continuous &= MeteorActive();
+                }
+                activeHazards++;
+            }
+            void OnEnd(HazardType hazard, Vector3 _)
+            {
+                if (hazard.name == "Meteor Shower") activeMeteors--;
+                activeHazards--;
+            }
+            // This event precedes hazard cleanup in OnPhase(Victory). The sampled presentation frame can
+            // still say Playing when StopAll raises HazardEnded.
+            void OnRoundEnd()
+            {
+                roundEnded = true;
+                activeAtRoundEnd = MeteorActive();
+            }
+            Check(!session.GetComponentsInChildren<MonoBehaviour>().OfType<IHazard>().Any(h => h.Active),
+                "round begins without carried-over hazards");
+            GameEvents.HazardStarted += OnStart;
+            GameEvents.HazardEnded += OnEnd;
+            GameEvents.RoundEnded += OnRoundEnd;
+            try
+            {
+                float deadline = Time.realtimeSinceStartup + (restart ? 110 : 455);
+                while (runtime.Frame.phase != RoundPhase.Results && Time.realtimeSinceStartup < deadline)
+                {
+                    var frame = runtime.Frame;
+                    if (!roundEnded && frame.phase == RoundPhase.Playing && frame.elapsed >= 21 &&
+                        continuous && !MeteorActive())
+                    {
+                        Note($"Meteor Shower inactive during gameplay at {frame.elapsed:F2}s (event count {activeMeteors})");
+                        continuous = false;
+                    }
+                    if (!roundEnded && frame.phase == RoundPhase.Playing && frame.elapsed >= 143 && MeteorActive())
+                        activeBeyondNaturalExpiry = true;
+                    yield return null;
+                }
+            }
+            finally
+            {
+                GameEvents.HazardStarted -= OnStart;
+                GameEvents.HazardEnded -= OnEnd;
+                GameEvents.RoundEnded -= OnRoundEnd;
+            }
+
+            float[] Times(string hazard) => starts.Where(start => start.hazard == hazard).Select(start => start.elapsed).ToArray();
+            bool OnSchedule(float[] actual, params float[] expected) => actual.Length == expected.Length &&
+                actual.Zip(expected, (observed, target) => Mathf.Abs(observed - target) <= .5f).All(inRange => inRange);
+            Note("Authority hazard starts: " + string.Join(", ", starts.Select(start => $"{start.hazard}@{start.elapsed:F2}s")));
+            Check(OnSchedule(Times("Meteor Shower"), 20) && continuous && activeAtRoundEnd,
+                "one continuous meteor shower starts at 20 seconds and stays active through the round");
+            if (!restart)
+                Check(activeBeyondNaturalExpiry, "the original meteor shower is still active past its normal 140-second expiry");
+            Check(restart ? Times("Meteor (Planet Killer)").Length == 0 : OnSchedule(Times("Meteor (Planet Killer)"), 60, 120),
+                restart ? "new round has no stale Planet Killer launch" : "Planet Killer runs exactly once at 60 and 120 seconds");
+            Check(restart ? Times("Fire").Length == 0 : OnSchedule(Times("Fire"), 60),
+                restart ? "new round has no stale Fire launch" : "Fire starts only once at 60 seconds");
+            Check(starts.Count == (restart ? 1 : 4), "only the authored map hazards were launched");
+            int expectedSeconds = restart ? ExtinctionRestartRoundSeconds : ExtinctionLongRoundSeconds;
+            Check(roundEnded && runtime.Frame.phase == RoundPhase.Results && runtime.Frame.elapsed >= expectedSeconds - .5f &&
+                  activeMeteors == 0 && activeHazards == 0 && !session.GetComponentsInChildren<MonoBehaviour>().OfType<IHazard>().Any(h => h.Active),
+                $"round reaches Results at {runtime.Frame.elapsed:F2}s and cleans up all active hazards");
         }
 
         sealed class TraversalPoseSample

@@ -13,6 +13,7 @@ namespace DeadlyJenga.World.Hazards
         protected virtual bool FallingOrnaments => false;
         DisasterParameter[] parameters;
         float[] values;
+        bool roundLongMeteor;
         protected IWorldQuery world;
         protected Bounds area;
         float age, nextTick, strength;
@@ -32,9 +33,14 @@ namespace DeadlyJenga.World.Hazards
         { var p=Parameters; if(values==null){values=new float[p.Count];for(int i=0;i<p.Count;i++)values[i]=p[i].initial;} }
         public void Configure(float[] input)
         {
-            if(Active||input==null||input.Length!=Parameters.Count)throw new ArgumentException("Disaster settings do not match the parameter schema.");
+            int count = Parameters.Count;
+            // An authored continuous Meteor Shower can supply one extra internal value after the normal settings.
+            bool authoredContinuous = Kind == "MeteorShower" && input != null && input.Length == count + 1 && input[count] == 1f;
+            if (Active || input == null || (input.Length != count && !authoredContinuous))
+                throw new ArgumentException("Disaster settings do not match the parameter schema.");
             for(int i=0;i<input.Length;i++)if(float.IsNaN(input[i])||float.IsInfinity(input[i]))throw new ArgumentException("Disaster settings must be finite.");
-            values=new float[input.Length];for(int i=0;i<input.Length;i++)values[i]=parameters[i].Clamp(input[i]);
+            values=new float[count];for(int i=0;i<count;i++)values[i]=parameters[i].Clamp(input[i]);
+            roundLongMeteor = authoredContinuous;
         }
         protected virtual DisasterParameter[] MakeParameters()
         {
@@ -102,7 +108,7 @@ namespace DeadlyJenga.World.Hazards
             // A map change (for example returning to the lobby) ends this disaster instead of moving it to the new world.
             if(world==null||!ReferenceEquals(Services.World,world)){End();return;}
             float dt=Time.fixedDeltaTime;age+=dt;
-            if(!Toggle&&Kind!="PlanetKillerMeteor"&&Kind!="Fire"&&age>=V("warning")+V("duration")){End();return;}
+            if(!roundLongMeteor&&!Toggle&&Kind!="PlanetKillerMeteor"&&Kind!="Fire"&&age>=V("warning")+V("duration")){End();return;}
             if(age<V("warning"))return;
             if(!started){started=true;if(Kind=="Fire")SeedFire();if(Kind=="PowerOutage")SeedLights();}
             if(Kind=="MeteorShower"||Kind=="PlanetKillerMeteor")TickMeteors(dt);
@@ -421,7 +427,7 @@ namespace DeadlyJenga.World.Hazards
             if(!Active)return null;
             if(capturedAt==Time.frameCount&&cached!=null)return cached;
             capturedAt=Time.frameCount;
-            return cached=new DisasterFrame{sampledAt=Time.time,kind=FrameKind,label=Kind=="AntiGravity"?"Low Gravity":Type?Type.name:Kind,center=Kind=="Tornado"?TornadoCenter:area.center,size=area.size,age=age,warning=Mathf.Max(0,V("warning")-age),remaining=Kind=="Fire"?FireRemaining():Toggle||Kind=="PlanetKillerMeteor"?-1:Mathf.Max(0,V("duration")+V("warning")-age),values=values,points=Kind=="Tornado"?new[]{new DisasterPoint{position=TornadoCenter,velocity=tornadoVelocity}}:meteors.ToArray(),blocks=burning.ToArray(),burns=Kind=="Fire"?CaptureBurns():null};
+            return cached=new DisasterFrame{sampledAt=Time.time,kind=FrameKind,label=Kind=="AntiGravity"?"Low Gravity":Type?Type.name:Kind,center=Kind=="Tornado"?TornadoCenter:area.center,size=area.size,age=age,warning=Mathf.Max(0,V("warning")-age),remaining=Kind=="Fire"?FireRemaining():roundLongMeteor||Toggle||Kind=="PlanetKillerMeteor"?-1:Mathf.Max(0,V("duration")+V("warning")-age),values=values,points=Kind=="Tornado"?new[]{new DisasterPoint{position=TornadoCenter,velocity=tornadoVelocity}}:meteors.ToArray(),blocks=burning.ToArray(),burns=Kind=="Fire"?CaptureBurns():null};
         }
         protected override void EndHazard()
         {

@@ -106,6 +106,7 @@ namespace DeadlyJenga.CastlePrototype
                 content.Append("|ack-anchored-lossless-world-xor-v1");
                 content.Append("|lateupdate-lossless-hotpath-bundle-v1|play-entry-rotation-v1");
                 content.Append("|compact-sidearm-1|rocket-candy-1");
+                content.Append("|play-menu-1");
                 foreach(var map in maps)content.Append("|map:").Append(map.id).Append(":").Append(string.Join(",",map.supportedModes??Array.Empty<string>()));
                 foreach(var mode in modes)content.Append("|mode:").Append(mode.id).Append(':').Append(mode.available);
                 using(var hash=System.Security.Cryptography.SHA256.Create())
