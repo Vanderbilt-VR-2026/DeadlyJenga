@@ -25,6 +25,7 @@ namespace DeadlyJenga.DevTools.Editor
         // Phases are counted in physics steps (50 per simulated second) so a slow host still simulates the same span.
         const int WarmupSteps = 250, IdleSteps = 500, WaveCapSteps = 1250, MinWaveSteps = 500, PokeSteps = 1000, AfterSteps = 500;
         const float PhaseWallCap = 75;
+        static float phaseCap = PhaseWallCap;
         static string Report => ProjectPath.Report("QuestMapPerfSweep-" + SessionState.GetString(Key + "Label", "run") + ".txt");
         static string Json => ProjectPath.Report("QuestMapPerfSweep-" + SessionState.GetString(Key + "Label", "run") + ".json");
         static int failures;
@@ -51,6 +52,10 @@ namespace DeadlyJenga.DevTools.Editor
         // Gingerbread rubble sleep threshold: old (0 = project default) and new in one run, plus Twin Caldera water profile.
         public static void RunGingerbreadAndCaldera() => Start("gingerbread-caldera", "castle:warm",
             "mode-gingerbread-kingdom:oldsleep", "mode-gingerbread-kingdom", "mode-twin-caldera:profile");
+
+        // Same tsunami on Walled Castle started awake (old) and at rest (new), and Twin Caldera's idle water cost.
+        public static void RunRestAndWaterCheck() => Start("rest-water", "castle:warm",
+            "mode-walled-castle:awake+tsunamionly", "mode-walled-castle:tsunamionly", "mode-twin-caldera:profile+idleonly");
 
         public static void RunAfterFixOthers() => Start("after-fix-others", "castle:warm", "mode-gingerbread-kingdom",
             "mode-twin-caldera");
@@ -189,6 +194,7 @@ namespace DeadlyJenga.DevTools.Editor
 
             bool oldSleep = variant.Split('+').Contains("oldsleep");
             GingerbreadKingdom.RubbleSleepThreshold = oldSleep ? 0 : .02f;
+            CastleGenerator.RestWalledCastleAtSpawn = !variant.Split('+').Contains("awake");
             var setup = room.Setup;
             setup.population = 1;
             setup.hands = 0;
@@ -241,16 +247,20 @@ namespace DeadlyJenga.DevTools.Editor
                 yield break;
             }
             bool poke = tokens.Contains("poke"), profile = tokens.Contains("profile");
-            var changes = tokens.Where(token => token != "poke" && token != "profile" && token != "baseline" && token != "warm" && token != "oldsleep").ToArray();
+            var changes = tokens.Where(token => token != "poke" && token != "profile" && token != "baseline" && token != "warm" && token != "oldsleep" &&
+                token != "awake" && token != "tsunamionly" && token != "idleonly").ToArray();
             if (changes.Length > 0) yield return ApplyVariant(Services.World, changes);
 
             var label = mapId + (variant == "baseline" ? "" : ":" + variant);
-            yield return Measure(label, "warmup", WarmupSteps, null);
-            yield return Measure(label, "idle", IdleSteps, null);
+            bool waveOnly = tokens.Contains("tsunamionly"), idleOnly = tokens.Contains("idleonly");
+            phaseCap = waveOnly ? 240 : PhaseWallCap;
+            yield return Measure(label, "warmup", waveOnly ? 50 : WarmupSteps, null);
+            if (!waveOnly) yield return Measure(label, "idle", IdleSteps, null);
             if (profile) yield return DenseWavePerformance.ProfileTop(30, line => Note("idle " + line));
             if (profile) NoteGenerators();
 
-            if (poke)
+            if (idleOnly) { }
+            else if (poke)
             {
                 // Wake the tower the way a disaster would: shove the highest blocks sideways.
                 var top = Services.World.Blocks.Where(body => body && !body.isKinematic && body.gameObject.activeInHierarchy)
@@ -277,14 +287,15 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(hit.displacedEnd >= 50, $"tsunami still wrecks the town: {hit.displacedEnd} pieces moved over 0.5 m");
                 DemoDisasters.StopAll(session);
             }
-            yield return Measure(label, "after-1", AfterSteps, null);
+            if (!idleOnly) yield return Measure(label, "after-1", waveOnly ? 250 : AfterSteps, null);
             if (profile) yield return DenseWavePerformance.ProfileTop(30, line => Note("after-1 " + line));
-            yield return Measure(label, "after-2", AfterSteps, null);
+            if (!idleOnly && !waveOnly) yield return Measure(label, "after-2", AfterSteps, null);
             var settled = results.phases[results.phases.Count - 1];
             Note($"settle summary awake-end={settled.awakeEnd} awake-mean={settled.awakeMean:F0} " +
                 $"Simulate call={settled.metrics.FirstOrDefault(m => m.name == "Physics.Simulate")?.perCallMean ?? 0:F2}ms " +
                 $"rubbleSleep={GingerbreadKingdom.RubbleSleepThreshold}");
             GingerbreadKingdom.RubbleSleepThreshold = .02f;
+            CastleGenerator.RestWalledCastleAtSpawn = true;
 
             session.Modes.ReturnToLobby();
             deadline = Time.realtimeSinceStartup + 45;
@@ -422,7 +433,7 @@ namespace DeadlyJenga.DevTools.Editor
                     int done = Mathf.RoundToInt((float)((Time.fixedTimeAsDouble - fixedStart) / Time.fixedDeltaTime));
                     bool minimumDone = done >= (keepGoing != null ? MinWaveSteps : steps);
                     bool finished = keepGoing == null ? minimumDone : minimumDone && !keepGoing() || done >= steps;
-                    if (finished || now - started >= PhaseWallCap) break;
+                    if (finished || now - started >= phaseCap) break;
                 }
             }
             finally
