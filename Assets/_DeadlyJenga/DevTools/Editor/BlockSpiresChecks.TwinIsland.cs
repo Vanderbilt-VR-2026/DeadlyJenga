@@ -218,10 +218,11 @@ namespace DeadlyJenga.DevTools.Editor
             var expectedApproved = new[]
             {
                 "castle", StandardMapId, "tidal-circuit", "fossil-basin", "mode-tycoon",
-                "mode-walled-castle", "mode-twin-caldera", "mode-gingerbread-kingdom"
+                "mode-walled-castle", "mode-twin-caldera", "mode-gingerbread-kingdom",
+                "mode-sphinx-junction"
             };
             Check(approved.Select(map => map.id).OrderBy(id => id).SequenceEqual(expectedApproved.OrderBy(id => id)),
-                "The normal Play Approved browser contains only the current eight maps (Bushido paused)");
+                "The normal Play Approved browser contains only the current nine maps (Bushido paused, Egyptian Cowboy approved)");
             var renamedMaps = new[]
             {
                 (Id: "castle", Title: "Cargo"),

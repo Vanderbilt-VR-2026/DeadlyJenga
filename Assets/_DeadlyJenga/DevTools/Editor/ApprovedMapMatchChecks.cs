@@ -57,6 +57,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunPileupMaterialHazards() => Start("block-spires::material-hazards");
         public static void RunWaterparkWaveContacts() => Start("mode-tycoon::wave-1", "mode-tycoon::wave-2");
         public static void RunNeedlefrost() => Start("mode-needlefrost-keep");
+        public static void RunEgyptianCowboy() => Start("mode-sphinx-junction", "mode-sphinx-junction:survival");
 
         public static void RunCompetitiveCargo1() => StartCompetitive("castle", 0);
         public static void RunCompetitiveCargo2() => StartCompetitive("castle", 4);
