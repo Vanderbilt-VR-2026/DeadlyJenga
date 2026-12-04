@@ -38,6 +38,16 @@ namespace DeadlyJenga.DevTools.Editor
             float drift = MovedShare(idle, .25f);
             Note($"COLLAPSE {mapId} idle drift={drift:P1} bodies={idle.Count}");
             Check(drift < .03f, $"map stands still without a disaster ({drift:P1} moved)");
+            // Held structures: nothing may hang in the air, and blocks must react at once.
+            bool held = Structures().Any();
+            int idleFloating = held ? FloatingBlocks() : 0;
+            if (held)
+            {
+                Note($"COLLAPSE {mapId} idle floating={idleFloating}");
+                if (mapId == "block-spires") Check(idleFloating == 0, $"no held block hangs in the air at rest ({idleFloating})");
+                yield return MeasureReleaseLatency(mapId);
+                yield return MeasurePushResponse(mapId);
+            }
 
             // The most destructive structural disaster per map is compared, since a tornado's route is random.
             float worst = 0;
@@ -73,7 +83,13 @@ namespace DeadlyJenga.DevTools.Editor
                     float moved = MovedShare(start, MovedMetres);
                     wall = Time.realtimeSinceStartup - wall;
                     Note($"COLLAPSE {mapId} {id} x{multiplier} force={force:F1} bodies={start.Count} moved={moved:P1} " +
-                         $"wall={wall:F1}s for {CollapseSeconds + SettleSeconds}s");
+                         $"wall={wall:F1}s for {CollapseSeconds + SettleSeconds}s{MagnetNote()}");
+                    if (held)
+                    {
+                        int floating = FloatingBlocks();
+                        Note($"COLLAPSE {mapId} {id} x{multiplier} floating={floating} (idle {idleFloating})");
+                        if (mapId == "block-spires") Check(floating == 0, $"no held block is left hanging after the {id} ({floating})");
+                    }
                     if (multiplier == 1) worst = Mathf.Max(worst, moved);
                     if (assert && multiplier == 1)
                         Check(moved <= FlattenedShare, $"one {id} does not flatten the map ({moved:P1} moved)");
@@ -83,6 +99,100 @@ namespace DeadlyJenga.DevTools.Editor
             else if (assert)
                 Check(worst >= cargoWorst * ComparableShare,
                     $"the strongest structural disaster breaks up this map comparably to Cargo ({worst:P1} vs Cargo {cargoWorst:P1})");
+        }
+
+        static IEnumerable<MagneticStructure> Structures() =>
+            Object.FindObjectsByType<MagneticStructure>(FindObjectsSortMode.None).Where(s => s && s.Blocks.Count > 0);
+
+        static readonly Collider[] beneath = new Collider[16];
+        static int BlockMask => ~((1 << Layers.Survivor) | (1 << Layers.Surface));
+
+        // The held block resting on top of `block`, if any (within 5 cm).
+        static MagneticBlock Below(MagneticBlock block)
+        {
+            var bounds = block.GetComponent<BoxCollider>().bounds;
+            var centre = new Vector3(bounds.center.x, bounds.min.y - .025f, bounds.center.z);
+            var half = new Vector3(bounds.extents.x * .45f, .03f, bounds.extents.z * .45f);
+            int n = Physics.OverlapBoxNonAlloc(centre, half, beneath, Quaternion.identity, BlockMask, QueryTriggerInteraction.Ignore);
+            MagneticBlock found = null;
+            for (int i = 0; i < n; i++)
+            {
+                var other = beneath[i];
+                if (!other || other.attachedRigidbody == block.Body) continue;
+                if (other.attachedRigidbody && other.attachedRigidbody.TryGetComponent<MagneticBlock>(out var magnet)) found = magnet;
+                else return block; // something that is not a held block (ground, rock) holds it
+            }
+            return found;
+        }
+
+        // Held (kinematic) blocks with no collider within 5 cm beneath them.
+        static int FloatingBlocks()
+        {
+            int floating = 0;
+            foreach (var structure in Structures())
+                foreach (var block in structure.Blocks)
+                    if (block && block.Supported && !block.foundationAnchor && block.gameObject.activeInHierarchy && !Below(block))
+                        floating++;
+            return floating;
+        }
+
+        // Remove the block under a held block and time how long the held block takes to start falling.
+        static IEnumerator MeasureReleaseLatency(string mapId)
+        {
+            MagneticBlock top = null, support = null;
+            foreach (var structure in Structures())
+            {
+                foreach (var block in structure.Blocks)
+                {
+                    if (!block || !block.Supported || block.foundationAnchor) continue;
+                    var under = Below(block);
+                    if (under && under != block && under.Supported && !under.foundationAnchor) { top = block; support = under; break; }
+                }
+                if (top) break;
+            }
+            if (!top) { Note($"COLLAPSE {mapId} release latency: no stacked held pair found"); yield break; }
+            float start = Time.time, latency = -1;
+            support.gameObject.SetActive(false);
+            while (Time.time - start < 1)
+            {
+                yield return new WaitForFixedUpdate();
+                if (!top.Body.isKinematic && top.Body.linearVelocity.y < -.05f) { latency = Time.time - start; break; }
+            }
+            Note($"COLLAPSE {mapId} release latency={(latency < 0 ? "none in 1 s" : $"{latency:F3}s")}");
+            // Block Spires stacks cubes; Waterpark's interlocked modules are held sideways by design.
+            if (mapId == "block-spires")
+                Check(latency >= 0 && latency < .2f, $"a held block falls at once when its support goes ({(latency < 0 ? "never" : $"{latency:F3}s")})");
+        }
+
+        // Push the highest held block like a player would and time how long until it moves.
+        static IEnumerator MeasurePushResponse(string mapId)
+        {
+            var top = Structures().SelectMany(s => s.Blocks).Where(b => b && b.Supported && !b.foundationAnchor)
+                .OrderByDescending(b => b.Body.position.y).FirstOrDefault();
+            if (!top) yield break;
+            var pusher = new GameObject("Collapse check pusher");
+            float start = Time.time, latency = -1;
+            top.GetComponent<IPushable>().Push(Vector3.right * 2, pusher);
+            while (Time.time - start < 1)
+            {
+                yield return new WaitForFixedUpdate();
+                if (!top.Body.isKinematic && top.Body.linearVelocity.magnitude > .5f) { latency = Time.time - start; break; }
+            }
+            Object.Destroy(pusher);
+            Note($"COLLAPSE {mapId} push response={(latency < 0 ? "none in 1 s" : $"{latency:F3}s")}");
+            Check(latency >= 0 && latency < .2f, $"a pushed held block moves at once ({(latency < 0 ? "never" : $"{latency:F3}s")})");
+        }
+
+        // Held structures (Block Spires, Waterpark): how many of their blocks the disaster broke loose.
+        static string MagnetNote()
+        {
+            int blocks = 0, broken = 0;
+            foreach (var structure in Structures())
+            {
+                blocks += structure.Blocks.Count;
+                broken += structure.BrokenCount;
+            }
+            return blocks > 0 ? $" magnets broken={broken}/{blocks}" : "";
         }
 
         static List<(Rigidbody body, Vector3 position)> Snapshot(IWorldQuery world) =>
