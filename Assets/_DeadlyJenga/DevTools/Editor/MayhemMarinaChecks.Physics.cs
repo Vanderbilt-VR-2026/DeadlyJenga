@@ -346,8 +346,7 @@ namespace DeadlyJenga.DevTools.Editor
                     if (float.IsNaN(y) || y < 0) { misses++; worst = Mathf.Max(worst, edge); }
                 }
             }
-            File.AppendAllText(Report, $"Benchy gunwale edge probes={probes} misses={misses}
-");
+            File.AppendAllText(Report, $"Benchy gunwale edge probes={probes} misses={misses}\n");
             Check(probes >= 16 && misses == 0, "Benchy collision covers the art out to its gunwale edge (no overhang to slip off)");
 
             // Walk outward from the dock toward the boat: last dock surface, then the first boat surface.
@@ -374,8 +373,7 @@ namespace DeadlyJenga.DevTools.Editor
                     if (local > 1 && local < 1.4f) { dockEdge = z; dockTop = first.point.y; }
                 }
             }
-            File.AppendAllText(Report, $"Benchy boarding gap={gap:F2} m step up={step:F2} m
-");
+            File.AppendAllText(Report, $"Benchy boarding gap={gap:F2} m step up={step:F2} m\n");
             Check(gap < .45f && step < .5f, $"Boarding from the dock is a short step ({gap:F2} m across, {step:F2} m up)");
         }
 
