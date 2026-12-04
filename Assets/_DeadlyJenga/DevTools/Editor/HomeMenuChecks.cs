@@ -254,6 +254,20 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return ObserveLanternScore(lanternMatch);
                 yield break;
             }
+            var catalog = IslandRoomConnection.Instance.Catalog;
+            string survivalTitle = catalog.modes.First(m => m.id == "survival").title;
+            int survivalMode = Array.IndexOf(home.QuickPlayModes, survivalTitle);
+            Require(survivalMode >= 0, "Quick Play exposes Survival in its normal mode list");
+            home.SelectQuickPlayMode(survivalMode);
+            var survivalMaps = home.QuickPlayMaps;
+            foreach (string expected in new[] { "castle", "mode-tycoon" })
+            {
+                string title = catalog.maps.First(m => m.id == expected).title;
+                Require(survivalMaps.Contains(title), "Survival Quick Play offers " + title);
+            }
+            var catwalks = catalog.maps.FirstOrDefault(m => m.id == "mode-castle-catwalks");
+            Require(catwalks == null || !survivalMaps.Contains(catwalks.title), "Archived Castle Catwalks stays out of Quick Play");
+
             const string modeName = "VIP";
             const string mapId = "mode-tickets";
             int mode = Array.IndexOf(home.QuickPlayModes, modeName);

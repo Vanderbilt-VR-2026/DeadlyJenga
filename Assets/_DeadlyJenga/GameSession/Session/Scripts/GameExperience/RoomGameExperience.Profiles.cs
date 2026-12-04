@@ -30,7 +30,7 @@ namespace DeadlyJenga.CastlePrototype
                            where mode!=null&&mode.available&&(mode.id=="survival"||mode.id=="teamtickets"||mode.id=="vip")
                            from map in catalog.maps
                            where map!=null&&map.SupportsMode(mode.id)&&
-                               (mode.id=="vip"?map.id=="mode-tickets":map.id=="mode-castle-catwalks"||map.id=="workshop-under-the-tree")&&
+                               IsPlayerPlaylistMap(map.id, mode.id)&&(map.mapPrefab||map.id=="castle")&&
                                SceneUtility.GetBuildIndexByScenePath(map.scenePath)>=0
                            select new CuratedGameProfile
                            {
@@ -50,6 +50,14 @@ namespace DeadlyJenga.CastlePrototype
             }
             profilesLoaded=true;
         }
+        static bool IsPlayerPlaylistMap(string mapId, string modeId)
+        {
+            if (modeId == "vip") return mapId == "mode-tickets";
+            // Keep the existing workshop entry and leave the paused Bushido map out of rotation.
+            return mapId == "workshop-under-the-tree" ||
+                (mapId != "mode-shrine-city" && PlayApprovedMaps.Contains(mapId));
+        }
+
         IslandLobbyCatalog.Map MapFor(string id)=>room&&room.Catalog?Array.Find(room.Catalog.maps,m=>m!=null&&m.id==id):null;
         CuratedGameProfile FindProfile(string id)
         {EnsureProfiles();return string.IsNullOrEmpty(id)?null:Array.Find(profiles,p=>p!=null&&p.id==id);}
