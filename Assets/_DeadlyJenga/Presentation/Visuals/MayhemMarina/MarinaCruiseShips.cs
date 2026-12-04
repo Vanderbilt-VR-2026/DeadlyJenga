@@ -59,8 +59,8 @@ namespace DeadlyJenga.CandyArt.Marina
 
         // Raise the model so more hull shows; the boot stripe then sits at the waterline.
         const float FreeboardLift = 1.5f;
-        // Lanes stay this far from the island centre and only cross the southern half of the sea.
-        const float InnerRoute = 250, RouteSpacing = 80;
+        // Circular lanes at 290, 340 and 390 m: clear of the lobby island (Q30) and inside the 3D outer islands.
+        const float InnerRoute = 290, RouteSpacing = 50;
 
         readonly List<Ship> ships = new();
         readonly List<MarinaMesh> meshes = new();
@@ -112,6 +112,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 }
             }
             if (partyMaterial) AddPartyDeck(root, design, s);
+            CandyAudio.CandyBoatAudio.Attach(root, CandyAudio.CandyBoatAudio.Kind.CruiseShip);
             var ship = new Ship { root = root, speed = speed, length = length, bobSeed = length };
             ship.radius=InnerRoute+ships.Count*RouteSpacing;
             ship.bearing=startFraction*Mathf.PI*2;

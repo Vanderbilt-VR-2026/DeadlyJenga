@@ -8,6 +8,7 @@ namespace DeadlyJenga.Presentation
     public sealed partial class CandyEquipmentView
     {
         const float PadHeight = -.195f;
+        internal const float HologramRadius = .8f;
         static Mesh bubbleSphere;
         static MaterialPropertyBlock pickupBlock;
 
@@ -72,10 +73,13 @@ namespace DeadlyJenga.Presentation
             view.orb = new GameObject("Weapon pickup orb").transform;
             view.orb.SetParent(view.root, false);
 
+            // The bubble wraps the holographic sugar lattice at the same size (Q25: it had grown to the full
+            // clearance radius, so it read as a large second outer bubble).
+            float hologram = radius * HologramRadius;
             view.shell = PickupPart(view.orb, "Pickup bubble shell", BubbleSphere, CandyPickupArt.Bubble);
-            view.shell.transform.localScale = Vector3.one * (radius * 2);
+            view.shell.transform.localScale = Vector3.one * (hologram * 2);
             view.core = PickupPart(view.orb, "Pickup sugar lattice", CandyPickupArt.Lattice, CandyPickupArt.Sparkle).transform;
-            view.core.localScale = Vector3.one * (radius * .78f);
+            view.core.localScale = Vector3.one * hologram;
 
             view.spinA = PickupComet(view.orb, CandyPickupArt.CometCyan, radius * .72f);
             view.tiltA = Quaternion.Euler(24, 0, 10);

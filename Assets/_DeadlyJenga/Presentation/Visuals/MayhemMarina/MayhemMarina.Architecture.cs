@@ -294,6 +294,14 @@ namespace DeadlyJenga.CandyArt.Marina
             }
         }
 
+        public const string ComingSoonTitle = "COMING\nSOON";
+        public const string ComingSoonNote = "Accepting large unsolicited cash donations,\nloan forgiveness, and employment";
+        // Scale a sign so it fits inside width x height metres.
+        static void FitSign(TextMesh label,float width,float height)
+        {
+            var bounds=label.GetComponent<MeshRenderer>().localBounds;
+            label.transform.localScale=Vector3.one*Mathf.Min(width/Mathf.Max(.001f,bounds.size.x),height/Mathf.Max(.001f,bounds.size.y));
+        }
         void GiftShopSignStand()
         {
             var foot = new Vector3(6.85f,CinemaFloor,ShopDoorZ+2.15f);
@@ -307,11 +315,12 @@ namespace DeadlyJenga.CandyArt.Marina
                 Vector3 Face(float x,float y,float z) => center + facing*new Vector3(x,y,z);
                 mesh.Box(center,new Vector3(.94f,.91f,.055f),F.Wood,.035f,true,facing);
                 mesh.Box(Face(0,0,-.036f),new Vector3(.84f,.80f,.025f),F.Teal,.018f,false,facing);
-                foreach (float h in new[]{-.23f,.23f})
-                    mesh.Box(Face(0,h,-.053f),new Vector3(.54f,.013f,.008f),F.Brass,0,false,facing);
-                var label=Sign("COMING SOON",Face(0,0,-.056f),.1f,Color.white,facing.eulerAngles);
-                var bounds=label.GetComponent<MeshRenderer>().localBounds;
-                label.transform.localScale=Vector3.one*(.75f/Mathf.Max(.001f,bounds.size.x));
+                // Q66: bold COMING SOON on two lines, a brass rule, then a smaller plain two-line note.
+                mesh.Box(Face(0,-.07f,-.053f),new Vector3(.6f,.013f,.008f),F.Brass,0,false,facing);
+                FitSign(Sign(ComingSoonTitle,Face(0,.17f,-.056f),.1f,Color.white,facing.eulerAngles),.56f,.34f);
+                var note=Sign(ComingSoonNote,Face(0,-.22f,-.056f),.1f,Color.white,facing.eulerAngles);
+                note.fontStyle=FontStyle.Normal;
+                FitSign(note,.76f,.2f);
                 foreach (float x in new[]{-.44f,.44f})
                     mesh.Beam(At(x,.025f,-side*.30f),At(x,1.20f,0),.032f,F.Wood,true);
             }
@@ -469,10 +478,8 @@ namespace DeadlyJenga.CandyArt.Marina
         // Routes stay clear: the cinema connector (z 7.6) and the ramp down to the back beach (x -12).
         void GardenLounge()
         {
-            const float floor = 1.285f;
+            // No potted plants here any more (Q47).
             BuildTrainingCourse();
-            foreach (var p in new[] { new Vector3(-18.6f, floor, 3.0f), new Vector3(-11.6f, floor, 3.0f) })
-                Pot(p, .5f, .85f, (int)(p.x * 7 + p.z));
         }
 
         void Portal(Vector3 center,float width,float height,float depth,bool wardrobePassage=false)

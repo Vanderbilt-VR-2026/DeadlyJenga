@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 
 namespace DeadlyJenga.CandyArt.Marina
 {
-    public enum MarinaFinish { Ivory, Stone, Wood, DarkWood, Coral, Teal, Red, Green, Purple, Leaf, LeafLight, Sand, Rock, Metal, Brass, Glow, CreamFabric, MintFabric, CoralFabric, Glass, CandyCream, CandyCoral, CandyLilac, CandyMint, CandyGrape, CanopyLining, NetCloth, StudioLeaf, StudioLeafLight, StudioBark, StudioBarkRings, BlueLed, TerminalGlass, ShellPaint, LagoonPaint, JadePaint, OchrePaint, VermilionPaint, CharcoalPaint, CarvedWood, StudioLeafSun }
+    public enum MarinaFinish { Ivory, Stone, Wood, DarkWood, Coral, Teal, Red, Green, Purple, Leaf, LeafLight, Sand, Rock, Metal, Brass, Glow, CreamFabric, MintFabric, CoralFabric, Glass, CandyCream, CandyCoral, CandyLilac, CandyMint, CandyGrape, CanopyLining, NetCloth, StudioLeaf, StudioLeafLight, StudioBark, StudioBarkRings, BlueLed, TerminalGlass, ShellPaint, LagoonPaint, JadePaint, OchrePaint, VermilionPaint, CharcoalPaint, CarvedWood, RockChunk, StudioLeafSun }
 
     // Static art is combined by finish. The lobby receives a separate simplified solid mesh.
     public sealed class MarinaMesh : IDisposable
@@ -434,7 +434,7 @@ namespace DeadlyJenga.CandyArt.Marina
         static string ScanFor(MarinaFinish finish) => finish switch
         {
             MarinaFinish.Stone => "Tile",
-            MarinaFinish.Rock => "Rock",
+            MarinaFinish.Rock or MarinaFinish.RockChunk => "Rock",
             MarinaFinish.Wood or MarinaFinish.DarkWood => "Deck",
             MarinaFinish.CarvedWood => "Carving",
             _ => null
@@ -506,6 +506,8 @@ namespace DeadlyJenga.CandyArt.Marina
             m.SetColor("_BaseColor",finish switch
             {
                 MarinaFinish.CarvedWood => new Color(.36f,.23f,.14f),
+                // Loose rock pieces look like Rock but stay when the sculpted shore replaces Rock (Q56).
+                MarinaFinish.RockChunk => colors[(int)MarinaFinish.Rock],
                 MarinaFinish.Sand => new Color(.89f,.84f,.76f),
                 MarinaFinish.BlueLed => new Color(.10f,.39f,1f),
                 MarinaFinish.TerminalGlass => new Color(.65f,.87f,.95f,.085f),

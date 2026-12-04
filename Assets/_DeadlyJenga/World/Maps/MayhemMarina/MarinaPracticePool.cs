@@ -19,11 +19,15 @@ namespace DeadlyJenga.World.Maps
         public IReadOnlyList<MarinaPracticeBlock> Blocks=>blocks;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Listen()=>GameEvents.LobbyStarted+=Attach;
+        // Q55: the practice tower stood on the old pool basin, which is now open water, so it
+        // floated out from the gift shop. The marina keeps only the milkshake hidden; no tower is built.
         static void Attach(GameObject root)
         {
             var world=root.GetComponent<IWorldQuery>();
-            if(world!=null&&Mathf.Approximately(world.Radius,37))BuildFor(root);
+            if(world!=null&&Mathf.Approximately(world.Radius,37))HideMilkshakes(root);
         }
+        public static void HideMilkshakes(GameObject root)
+        {foreach(var old in root.GetComponentsInChildren<LobbyMilkshake>(true))old.gameObject.SetActive(false);}
         public static MarinaPracticePool BuildFor(GameObject root)
         {
             var found=root.GetComponentInChildren<MarinaPracticePool>(true);if(found)return found;

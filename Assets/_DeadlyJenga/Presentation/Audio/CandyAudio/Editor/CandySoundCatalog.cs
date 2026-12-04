@@ -105,6 +105,13 @@ namespace DeadlyJenga.CandyAudio.Editor
                         action == IceCastleAmbience.Action.Slab ? "CandyAudioWorld.Splash" : "CandyAudioWorld.ShipSounds",
                     trigger = actionTriggers[(int)action], fallback = () => cue });
             }
+            foreach (MarinaHarborSounds.Sound harbor in Enum.GetValues(typeof(MarinaHarborSounds.Sound)))
+            {
+                var cue = MarinaHarborSounds.Describe(harbor);
+                bool step = harbor is MarinaHarborSounds.Sound.SandStep or MarinaHarborSounds.Sound.WoodStep;
+                entries.Add(new CandySoundEntry { id = cue.sound, title = cue.displayName, category = cue.category,
+                    symbol = step ? "CandyPlayerAudio.LateUpdate" : "CandyBoatAudio.Update", trigger = cue.triggerNotes, fallback = () => cue });
+            }
             foreach (EquipmentKind kind in Enum.GetValues(typeof(EquipmentKind)))
             {
                 if (kind <= EquipmentKind.PoweredArmor || kind == EquipmentKind.FlyingHand) continue;
@@ -211,6 +218,17 @@ namespace DeadlyJenga.CandyAudio.Editor
             Add("duplex", "reload", "Audition only. Duplex has no magazine reload action.");
             foreach (var weapon in new[] { "duplex", "saw-shooter", "stock-pistol", "storm-axe" })
                 Add(weapon, "mode", "An accepted weapon mode switch changes the model.");
+            Add("chainsaw", "swing", "Chainsaw (saw mode) melee swing is accepted.", "CandyWeaponSuite.Play");
+            Add("chainsaw", "hit-block", "Chainsaw melee Impact lands on a block or surface.", "CandyWeaponSuite.Play");
+            Add("chainsaw", "hit-player", "Chainsaw melee Impact lands on a player.", "CandyWeaponSuite.Play");
+            foreach (CandyTutorialSounds.Cue cue in Enum.GetValues(typeof(CandyTutorialSounds.Cue)))
+            {
+                var made = CandyTutorialSounds.Describe(cue);
+                var entry = entries.Find(e => e.id == made.sound);
+                if (entry == null) entries.Add(entry = new CandySoundEntry { id = made.sound });
+                entry.title = made.displayName; entry.category = made.category; entry.trigger = made.triggerNotes;
+                entry.symbol = "CandyTutorialSounds.Play"; entry.fallback = () => made;
+            }
             Add("weapon", "draw", "A weapon is drawn.");
             Add("weapon", "holster", "A weapon is holstered.");
             Add("weapon", "swap", "A weapon is swapped.");
@@ -298,7 +316,7 @@ namespace DeadlyJenga.CandyAudio.Editor
             if (Emotes.Survivor.Contains(s) || Emotes.Hand.Contains(s)) return "GameEvents.Emoted reports '" + s + "' for this character. The player audio observer plays it once when the character is within 70 m of the listener. " + CandyAudioStudio.Description(sound);
             return sound switch {
                 CandySound.FootstepCandy => "Grounded travel passes the step-distance threshold while not climbing or vaulting. A downward surface check selects this cue for non-sand surfaces; minimum step gap is 0.19 s. Gain follows movement speed.",
-                CandySound.FootstepSand => "Same grounded step-distance trigger as candy footsteps, but the surface is tagged Sand or the ground check finds no surface. Minimum step gap is 0.19 s.",
+                CandySound.FootstepSand => "Same grounded step-distance trigger as candy footsteps, but the surface is tagged Sand or the ground check finds no surface. Minimum step gap is 0.19 s. The Marina lobby's sand and wood use the lobby footsteps instead.",
                 CandySound.Jump => "Character leaves the ground with upward speed above 2 m/s, outside a vault.",
                 CandySound.LandSoft => "Character becomes grounded after more than 0.1 s airborne, with recorded falling speed at or below 5 m/s.",
                 CandySound.LandHard => "Character becomes grounded after more than 0.1 s airborne, with recorded falling speed above 5 m/s. Gain grows with falling speed.",
