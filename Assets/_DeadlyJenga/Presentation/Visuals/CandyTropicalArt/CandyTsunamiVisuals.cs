@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using DeadlyJenga.Core;
 
 namespace DeadlyJenga.CandyArt
@@ -26,6 +27,7 @@ namespace DeadlyJenga.CandyArt
         [System.Serializable] sealed class ProfileData { public int lateralSamples, pathSamples, alongSamples; public float crestAlong; public float[] path, envelope; }
         ProfileData profile;
         Texture2D profileTexture, envelopeTexture;
+        static readonly int SoftDepthId = Shader.PropertyToID("_SoftDepth");
         static readonly int ProfileId = Shader.PropertyToID("_SurgeProfile"), EnvelopeId = Shader.PropertyToID("_SurgeEnvelope"), ReadyId = Shader.PropertyToID("_SurgeProfileReady");
 
         void Awake() { environment = GetComponent<CandyEnvironment>(); properties = new MaterialPropertyBlock(); LoadProfile(); }
@@ -222,10 +224,18 @@ namespace DeadlyJenga.CandyArt
             spray.transform.localRotation = Quaternion.identity;
             var shape = spray.shape; shape.scale = new Vector3(wave.width * .8f, .1f, .5f);
             if(spindrift){var mistShape=spindrift.shape;mistShape.scale=shape.scale;}
-            var camera = Camera.main;
+            var camera = Services.Session?.ActiveCamera; if (!camera) camera = Camera.main;
+            sprayMaterial.SetFloat(SoftDepthId, CameraHasDepth(camera) ? 1 : 0);
             bool close = camera && Vector3.Distance(camera.transform.position, visual.transform.position) < Mathf.Max(160,wave.width*2);
             if (wave.height > 1 && close) { if (!spray.isPlaying) spray.Play(); EmitCrest(Time.deltaTime); }
             else spray.Stop(true, ParticleSystemStopBehavior.StopEmitting);
+        }
+
+        // True only when this camera renders a depth texture (Quest's pipeline has none unless a camera asks for it).
+        public static bool CameraHasDepth(Camera camera)
+        {
+            if (!camera || !(GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset)) return false;
+            return camera.GetUniversalAdditionalCameraData().requiresDepthTexture;
         }
 
         Vector3 CurlPoint(float across,float t)

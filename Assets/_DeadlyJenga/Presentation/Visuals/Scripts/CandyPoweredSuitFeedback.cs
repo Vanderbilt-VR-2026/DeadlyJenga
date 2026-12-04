@@ -27,7 +27,7 @@ namespace DeadlyJenga.Presentation
         readonly CandyEquipmentActionCursor cursor = new CandyEquipmentActionCursor();
         readonly Pulse[] pulses = new Pulse[20];
         IMatchRuntime runtime;
-        Material glow, ribbon, sparkSurface;
+        Material glow, flame, ribbon, sparkSurface;
         ParticleSystem impactSparks;
         int nextPulse;
 
@@ -42,6 +42,14 @@ namespace DeadlyJenga.Presentation
         void Awake()
         {
             glow = Resources.Load<Material>("CandyUtilityGlow");
+            // The jets were opaque unlit spheres: without the PC bloom (Quest has no HDR or post) they read as
+            // flat blue blobs. A soft additive flame shader glows on its own, in both eyes.
+            var flameShader = CandyPowerupAuras.GlowShader;
+            if (flameShader)
+            {
+                flame = new Material(flameShader) { name = "Powered suit thruster flame", enableInstancing = true };
+                flame.SetFloat("_Flame", 1);
+            }
             var shader = Resources.Load<Shader>("CandyOrdnance");
             if (shader)
             {
@@ -155,7 +163,7 @@ namespace DeadlyJenga.Presentation
             go.transform.SetParent(parent,false);
             go.GetComponent<MeshFilter>().sharedMesh = Resources.GetBuiltinResource<Mesh>("Sphere.fbx");
             var renderer = go.GetComponent<MeshRenderer>();
-            renderer.sharedMaterial = glow;
+            renderer.sharedMaterial = flame ? flame : glow;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
             var properties = new MaterialPropertyBlock();
@@ -297,6 +305,7 @@ namespace DeadlyJenga.Presentation
         void OnDestroy()
         {
             if (ribbon) Destroy(ribbon);
+            if (flame) Destroy(flame);
             if (sparkSurface) Destroy(sparkSurface);
         }
     }

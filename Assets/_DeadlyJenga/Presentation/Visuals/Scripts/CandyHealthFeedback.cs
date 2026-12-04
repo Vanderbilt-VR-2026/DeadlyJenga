@@ -58,7 +58,7 @@ namespace DeadlyJenga.Presentation
                 if (change > .001f)
                 {
                     Healing = Mathf.Min(1, Healing + .2f + change);
-                    if (Time.unscaledTime - lastHealingSound > 1.2f)
+                    if (Time.unscaledTime - lastHealingSound > 3f)
                     { CandySoundSuite.Local(CandySound.HealthRegenerating); lastHealingSound = Time.unscaledTime; }
                 }
             }

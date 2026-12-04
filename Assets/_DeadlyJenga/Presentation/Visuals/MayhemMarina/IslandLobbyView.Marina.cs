@@ -515,7 +515,9 @@ namespace DeadlyJenga.CastlePrototype
             if (page == "style")
             {
                 CloseMarinaDetail();
-                if (Vector3.Distance(Player.transform.position, WardrobePosition) > 2)
+                // Q14: the wardrobe only opens within WardrobeEnterRadius, so the old 2 m threshold left
+                // players between 1.25 and 2 m with a wardrobe that silently refused to open.
+                if (Vector3.Distance(Player.transform.position, WardrobePosition) > WardrobeEnterRadius * .5f)
                     Player.Place(WardrobePosition + Vector3.up * .04f, transform.rotation * MayhemMarina.StyleScreenFacing);
                 SetWardrobeOpen(true);
                 return;
