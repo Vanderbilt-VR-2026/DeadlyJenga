@@ -36,8 +36,7 @@ namespace DeadlyJenga.CandyArt.Marina
             BeachCarving(BeachPoint(4.25f,.59f),1.04f,0);
             BeachCarving(BeachPoint(6.55f,.60f),.79f,1);
             BeachCarving(BeachPoint(9.8f,.56f),1.22f,2);
-            mesh.Beam(new Vector3(-16.5f,1.24f,-20.1f),new Vector3(-16.5f,2.48f,-20.1f),.10f,F.DarkWood);
-            LifeRing(new Vector3(-16.5f,1.98f,-20.28f),Quaternion.Euler(0,25,0));
+            // The life ring lies loose on the dock now (MarinaDockActivities + MarinaLifeRingArt).
         }
         // The lobby's layout centre, which the tiki faces look toward (Q71: they used to stare out to sea).
         internal static readonly Vector3 LobbyHeart=new(0,0,1);
@@ -271,14 +270,6 @@ namespace DeadlyJenga.CandyArt.Marina
         {
             mesh.Disk(p,.23f,.16f,F.Ivory,false,20);mesh.Disk(p+Vector3.up*.15f,.16f,.19f,color,false,20);
             mesh.Disk(p+Vector3.up*.34f,.13f,.12f,F.Ivory,false,20);mesh.Ellipsoid(p+Vector3.up*.48f,new Vector3(.13f,.18f,.13f),color,rings:7,sides:12);
-        }
-        void LifeRing(Vector3 p,Quaternion q)
-        {
-            for(int section=0;section<8;section++)
-            {
-                var path=new List<Vector3>();for(int i=0;i<=8;i++){float a=(section+i/8f)*Mathf.PI/4;path.Add(p+q*new Vector3(Mathf.Cos(a)*.48f,Mathf.Sin(a)*.48f,0));}
-                mesh.Tube(path,.105f,section%2==0?F.Coral:F.Ivory,10);
-            }
         }
         void DistantIslands()
         {

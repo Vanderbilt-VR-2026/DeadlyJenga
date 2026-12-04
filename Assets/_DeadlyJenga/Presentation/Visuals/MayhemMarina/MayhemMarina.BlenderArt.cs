@@ -46,7 +46,8 @@ namespace DeadlyJenga.CandyArt.Marina
             if (!data) return null;
             using var zip = new GZipStream(new MemoryStream(data.bytes), CompressionMode.Decompress);
             using var reader = new BinaryReader(zip);
-            return ReadStudioBatch(reader, "Sculpted shore " + finish);
+            return ReadStudioBatch(reader, "Sculpted shore " + finish,
+                finish == MarinaFinish.Rock ? (System.Action<byte[]>)(bytes => LowerBakedArrival(bytes, true)) : null);
         }
 
         void BuildGableGlow()
@@ -95,7 +96,7 @@ namespace DeadlyJenga.CandyArt.Marina
             using var reader = new BinaryReader(stream);
             foreach (var finish in JsonUtility.FromJson<StudioLayout>(layout.text).materials)
             {
-                var part = ReadStudioBatch(reader, finish.name);
+                var part = ReadStudioBatch(reader, finish.name, bytes => LowerBakedArrival(bytes, false));
                 // Q65: the CANDY / CLOTHES neon tubes burn brighter (same cyan) so they pop without bloom.
                 if (finish.name == "Bent cyan neon glass") finish.strength = NeonSignStrength;
                 var material = StudioMaterial(finish, null);

@@ -650,6 +650,9 @@ namespace DeadlyJenga.CastlePrototype
                     dockBoat?.Dispose();
                     dockBoat = new CandyBenchyFleet(root,true);
                     break;
+                case "MarinaLifeRing":
+                    MarinaLifeRingArt.Attach(root);
+                    break;
                 case "MarinaKnifeRack":
                     Box(root, "Practice knife rack", Vector3.down * .12f, new Vector3(1.16f, .24f, .62f), CandyInk);
                     for (int i = -1; i <= 1; i += 2)
