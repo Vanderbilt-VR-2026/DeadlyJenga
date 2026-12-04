@@ -11,6 +11,7 @@ namespace DeadlyJenga.CastlePrototype
     {
         Canvas canvas;
         Material material;
+        MeshRenderer vrQuad;
         IMovementState owner;
         CandyHealthFeedback health;
         Vector4 state;
@@ -22,7 +23,11 @@ namespace DeadlyJenga.CastlePrototype
         public static bool RevisedLook = true;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetLook() => RevisedLook = true;
-        public float Opacity => canvas && canvas.enabled ? state.x : 0;
+        public float Opacity => Showing ? state.x : 0;
+        public bool Showing => vrQuad && vrQuad.enabled || canvas && canvas.enabled;
+        // The head-camera quad that draws the body feedback (and powerup tint) in VR, for checks.
+        public MeshRenderer VrRenderer => vrQuad;
+        public Material ScreenMaterial => material;
         public static float TargetOpacity(bool climbing, float grip, bool hidden) =>
             hidden ? 0 : Mathf.SmoothStep(0, 1, 1 - Mathf.Clamp01(grip));
         void Build()
@@ -37,7 +42,7 @@ namespace DeadlyJenga.CastlePrototype
             var image = go.GetComponent<Image>(); image.raycastTarget = false;
             image.rectTransform.anchorMin = Vector2.zero; image.rectTransform.anchorMax = Vector2.one;
             image.rectTransform.offsetMin = image.rectTransform.offsetMax = Vector2.zero;
-            material = new Material(shader) { name = "Local body feedback" };
+            material = new Material(shader) { name = "Local body feedback", enableInstancing = true };
             material.SetTexture("_Masks", Resources.Load<Texture2D>("CandyScenery/CandyBodyMasks"));
             material.SetTexture("_SandTex", Resources.Load<Texture2D>("CandyScenery/CatwalksSandGrain"));
             image.material = material;
@@ -92,13 +97,22 @@ namespace DeadlyJenga.CastlePrototype
             powerupTint = Vector2.MoveTowards(powerupTint, activePowerups, Mathf.Max(0, dt) * 3);
             if (state.sqrMagnitude < .00001f && powerupTint.sqrMagnitude < .00001f &&
                 health.Healing <= 0 && health.Impact <= 0)
-            { if (canvas) canvas.enabled = false; return; }
+            { if (canvas) canvas.enabled = false; CandyScreenPlane.HideQuad(vrQuad); return; }
             if (!canvas) Build(); if (!canvas) return;
             var camera = view.ViewCamera;
             // In VR the plane rides on the head camera, on a layer that camera draws.
             bool vr = view.IsVR || camera.stereoEnabled;
-            CandyScreenPlane.Attach(canvas, camera, transform, vr);
-            CandyScreenPlane.Configure(canvas, camera, vr);
+            if (vr)
+            {
+                canvas.enabled = false;
+                CandyScreenPlane.ShowQuad(ref vrQuad, material, camera, "Body feedback (VR)");
+            }
+            else
+            {
+                CandyScreenPlane.HideQuad(vrQuad);
+                CandyScreenPlane.Attach(canvas, camera, transform, false);
+                CandyScreenPlane.Configure(canvas, camera, false);
+            }
             material.SetVector("_State", state);
             material.SetVector("_Powerups", new Vector4(powerupTint.x, powerupTint.y, 0, 0));
             material.SetColor("_Ink", player?.color ?? (body.GetComponent<IModeActor>()?.Color ?? Color.cyan));
@@ -107,7 +121,7 @@ namespace DeadlyJenga.CastlePrototype
             material.SetFloat("_FeedbackTime", Time.unscaledTime % 120);
             material.SetFloat("_StaminaStyle", RevisedLook ? 1 : 0);
             material.SetFloat("_StaminaRecover", RevisedLook ? recovering * Mathf.Clamp01(state.x * 4) : 0);
-            canvas.enabled = true;
+            canvas.enabled = !vr;
         }
         void UpdateDesktopSprint(IPlayerView view, Component session, bool running, float dt)
         {
@@ -142,12 +156,13 @@ namespace DeadlyJenga.CastlePrototype
         {
             ClearDesktopSprint();
             if (canvas) canvas.enabled = false;
+            CandyScreenPlane.HideQuad(vrQuad);
             state = Vector4.zero;
             recovering = 0;
             powerupTint = Vector2.zero;
             if (health) health.ResetDisplay();
         }
         void OnDisable() => Hide();
-        void OnDestroy() { if (canvas) Destroy(canvas.gameObject); if (material) Destroy(material); }
+        void OnDestroy() { if (canvas) Destroy(canvas.gameObject); if (vrQuad) Destroy(vrQuad.gameObject); if (material) Destroy(material); }
     }
 }

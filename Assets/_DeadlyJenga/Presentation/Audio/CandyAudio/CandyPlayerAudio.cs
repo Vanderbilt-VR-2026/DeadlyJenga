@@ -137,10 +137,13 @@ namespace DeadlyJenga.CandyAudio
                     bool polar=CandyAudioWorld.Instance && CandyAudioWorld.Instance.PolarActive;
                     int mask=(1<<Layers.Surface) | (polar ? 1<<Layers.Block : 0);
                     bool iceStep=false;
+                    CandyAudioCue lobbyStep=null;
                     if(Physics.Raycast(p+Vector3.up*.2f,Vector3.down,out var hit,.65f,mask,QueryTriggerInteraction.Ignore))
                     {
                         iceStep=polar && (hit.collider.name=="Frosted ice tread" ||
                             (hit.rigidbody && hit.rigidbody.name.Contains(" step ",StringComparison.OrdinalIgnoreCase)));
+                        // Lobby sand and wood (Q54) have their own steps; elsewhere this is null and nothing changes.
+                        if(!polar)lobbyStep=CandyLobbyFootsteps.CueAt(hit.point);
                         if(hit.collider.TryGetComponent<CandyAudioSurface>(out var surface)&&surface.surface==CandySurface.Sand)cue=CandySound.FootstepSand;
                         else if (MatchChoices.MapId == "mode-tycoon" && Services.World != null)
                             cue = Vector3.Dot(hit.normal, Vector3.up) < .97f ? CandySound.WaterparkStairStep : CandySound.WaterparkDeckStep;
@@ -149,6 +152,7 @@ namespace DeadlyJenga.CandyAudio
                     float gain=Mathf.Clamp(Vector3.ProjectOnPlane(d,Vector3.up).magnitude/dt/7,.15f,.65f);
                     if(iceStep)
                         engine.PlayCue(IceCastleAmbience.DescribeAction(IceCastleAmbience.Action.Stair),hit.point,gain,GetInstanceID());
+                    else if(lobbyStep!=null)engine.PlayCue(lobbyStep,p,gain,GetInstanceID(),Mathf.Clamp(1/motor.Scale*.5f,.85f,1.2f)*voicePitch);
                     else Sound(cue,p,gain,Mathf.Clamp(1/motor.Scale*.5f,.85f,1.2f));
                     if(Boosted(speedBoost))CandyWeaponSuite.PlayExtra("speed-powerup","footstep",p,GetInstanceID());
                     if(ground>4.5f)

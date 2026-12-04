@@ -16,7 +16,7 @@ namespace DeadlyJenga.CandyArt
         public static RainSkin? RainSkinOverride;   // DevTools captures preview a skin on any map
 
         struct Landing { public Vector3 position; public float born, life, size; public int seed; public bool fume; }
-        const int MaxLandings = 96;
+        const int MaxLandings = 320;
         readonly List<Landing> landings = new List<Landing>(MaxLandings);
         readonly List<Matrix4x4> landingPuffs = new List<Matrix4x4>(MaxLandings), fumePuffs = new List<Matrix4x4>(MaxLandings);
         Material acidRain, lavaRain, iceRain, acidSplash, acidFume, emberSplash, iceFog, rainMaterial;
@@ -70,18 +70,36 @@ namespace DeadlyJenga.CandyArt
             }
         }
 
-        void RainLandings(DisasterFrame f, RainSkin skin)
+        // Landing probes per frame, from the number of falling drops. Every drop lands once per fall cycle
+        // (about 2.2 s), so the probes follow that rate up to a fixed budget (Q17: too few impacts for the drops).
+        public static int RainLandingCasts(int drops, bool mobile)
+        {
+            float perFrame = drops * .45f / (mobile ? 72f : 60f);
+            return Mathf.Clamp(Mathf.CeilToInt(perFrame), mobile ? 3 : 6, mobile ? 14 : 26);
+        }
+
+        public int LastRainLandingCasts { get; private set; }
+
+        void RainLandings(DisasterFrame f, RainSkin skin, int drops)
         {
             BuildRainSkins();
             if (skin != landingSkin) { landings.Clear(); landingSkin = skin; }
-            int casts = Application.isMobilePlatform ? 3 : 6;
+            int casts = LastRainLandingCasts = RainLandingCasts(drops, Application.isMobilePlatform);
             int mask = (1 << Layers.Block) | (1 << Layers.Surface);
+            var world = Services.World;
             for (int i = 0; i < casts && landings.Count < MaxLandings - 1; i++)
             {
                 int seed = landingSeed++;
                 var top = f.center + new Vector3((Hash(seed) - .5f) * f.size.x, f.size.y * .5f + 20, (Hash(seed + 977) - .5f) * f.size.z);
-                if (!Physics.Raycast(top, Vector3.down, out var hit, f.size.y + 60, mask, QueryTriggerInteraction.Ignore)) continue;
-                if (Services.World != null && hit.point.y <= Services.World.WaterHeight(hit.point) + .15f) continue;   // drops into the sea: no splat
+                bool landed = Physics.Raycast(top, Vector3.down, out var hit, f.size.y + 60, mask, QueryTriggerInteraction.Ignore);
+                float sea = world != null ? world.WaterHeight(top) : float.NegativeInfinity;
+                if (!landed || hit.point.y <= sea + .15f)
+                {
+                    // Drops into the sea leave a small splat on the surface (no burn fume, no sound).
+                    if (world == null || sea < top.y - f.size.y - 60) continue;
+                    landings.Add(new Landing { position = new Vector3(top.x, sea + .05f, top.z), born = Time.time, seed = seed, life = .35f + Hash(seed + 5) * .2f, size = .7f + Hash(seed + 7) * .5f });
+                    continue;
+                }
                 RainSplatSound(hit.point);
                 switch (skin)
                 {

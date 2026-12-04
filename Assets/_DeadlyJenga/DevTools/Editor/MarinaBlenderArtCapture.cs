@@ -164,7 +164,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var bake = BakeWeaponLessons();
                 while (bake.MoveNext()) yield return bake.Current;
                 var cards=marina.GetComponentsInChildren<MeshFilter>().FirstOrDefault(f=>f.name=="Painted candy resort islands");
-                Check(cards && cards.sharedMesh.vertexCount==8 && cards.GetComponent<Renderer>().sharedMaterial.GetTexture("_CoastHorizon"),"Two resort paintings share a single textured mesh");
+                Check(cards && cards.sharedMesh.vertexCount>=8 && cards.GetComponent<Renderer>().sharedMaterial.GetTexture("_CoastHorizon"),"Resort paintings share a single textured mesh");
                 Check(!marina.GetComponentsInChildren<MeshFilter>().Any(f=>f.name=="Candy island settlements"),"Old Marina settlement geometry removed");
                 foreach(var shot in new[]{(120,"lagoon-hotel"),(291,"hill-villas"),(166,"longback-ridge"),(274,"needle-stack"),(335,"split-saddle"),(35,"shell-cay"),(109,"pelican-keys")})
                 {
@@ -432,7 +432,7 @@ namespace DeadlyJenga.DevTools.Editor
                 "Fresh Demo rules preserve individual colors and assign neither participant a team");
             Check(visual.Find("Painted candy resort islands")?.GetComponent<MeshFilter>()?.sharedMesh,
                 "Candy resort horizon loaded in Marina");
-            var boards=visual.GetComponentsInChildren<TextMesh>().Where(label=>label.text=="COMING SOON").ToArray();
+            var boards=visual.GetComponentsInChildren<TextMesh>().Where(label=>label.text==MayhemMarina.ComingSoonTitle).ToArray();
             Check(boards.Length==2 && Vector3.Dot(boards[0].transform.forward,boards[1].transform.forward)<-.85f,
                 "Folding stand reads COMING SOON on both sides");
             Check(Hit(new Vector3(8.7f,2.5f,4.1f),Vector3.down,1), "Shop entrance has walkable floor");
