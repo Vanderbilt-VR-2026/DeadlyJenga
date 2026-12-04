@@ -385,8 +385,9 @@ namespace DeadlyJenga.CandyArt.Marina
             else
                 GiftShop(floor,90);
         }
-        static readonly Vector3 ProjectorLens = new(-1.35f,5.49f,5.75f);
-        static readonly Vector3 ProjectionSurface = new(0,3.85f,10.91f);
+        // Where the hanging projector used to be. It read as floating in the headset (Q38), so the
+        // screen now stands on its own; checks use this point to make sure nothing is left there.
+        public static readonly Vector3 RemovedProjectorSpot = new(-1.35f,5.49f,5.75f);
 
         void BuildBeachCinema()
         {
@@ -399,21 +400,6 @@ namespace DeadlyJenga.CandyArt.Marina
                 float x=side*3.61f;
                 mesh.Beam(new Vector3(x,5.57f,11.00f),new Vector3(x,6.12f,11.00f),.024f,F.Brass);
                 mesh.Ellipsoid(new Vector3(side*3.82f,5.55f,10.99f),new Vector3(.13f,.145f,.145f),F.Brass);
-            }
-
-            var direction=(ProjectionSurface-ProjectorLens).normalized;
-            var facing=Quaternion.LookRotation(direction);
-            var housing=ProjectorLens-direction*.31f;
-            mesh.Beam(housing+Vector3.up*.14f,new Vector3(housing.x,6.25f,housing.z),.049f,F.DarkWood);
-            mesh.Box(housing,new Vector3(.68f,.35f,.59f),F.CandyCream,.082f,false,facing);
-            mesh.Box(housing+facing*new Vector3(0,-.125f,0),new Vector3(.67f,.11f,.58f),F.Teal,.045f,false,facing);
-            mesh.Box(housing+direction*.28f,new Vector3(.47f,.28f,.09f),F.DarkWood,.045f,false,facing);
-            mesh.Ellipsoid(ProjectorLens-direction*.047f,new Vector3(.17f,.135f,.094f),F.Brass,facing);
-            mesh.Ellipsoid(ProjectorLens,new Vector3(.112f,.088f,.028f),F.Glow,facing);
-            for (int vent=0;vent<3;vent++)
-            {
-                var offset=facing*new Vector3(.34f,.06f-vent*.057f,-.05f);
-                mesh.Box(housing+offset,new Vector3(.018f,.022f,.25f),F.DarkWood,.006f,false,facing);
             }
 
             CandyRainbow(new Vector3(0,5.46f,10.82f),.41f);
