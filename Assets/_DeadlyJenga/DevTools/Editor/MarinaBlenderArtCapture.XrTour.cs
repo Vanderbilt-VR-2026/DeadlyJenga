@@ -223,17 +223,26 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(!card.IsChildOf(view.transform),"Tutorial panel floats in the world instead of being bolted to the head");
                     float Lag()=>Vector3.Angle(Vector3.ProjectOnPlane(view.transform.forward,Vector3.up),Vector3.ProjectOnPlane(card.forward,Vector3.up));
                     Check(Lag()<15,"Tutorial panel starts in front of the player");
-                    var arrow=card.Find("Pin direction arrow");
-                    SimRig.head.rotation=Quaternion.Euler(0,150,0); yield return null; yield return null;
-                    float turnStep=Time.unscaledDeltaTime;
+                    var initialHeading=Vector3.ProjectOnPlane(view.transform.forward,Vector3.up);
+                    SimRig.head.rotation=Quaternion.Euler(0,150,0);
+                    float turnDeadline=Time.realtimeSinceStartup+1;
+                    float observedTurn=0;
+                    // The XR device, camera and tutorial update in different phases.
+                    while(observedTurn<100 && Time.realtimeSinceStartup<turnDeadline)
+                    {
+                        yield return null;
+                        observedTurn=Vector3.Angle(initialHeading,Vector3.ProjectOnPlane(view.transform.forward,Vector3.up));
+                    }
                     float lagAfterTurn=Lag();
+                    Check(observedTurn>=100,$"Tracked camera receives head turn ({observedTurn:F1} degrees)");
+                    Check(observedTurn>=100 && lagAfterTurn>15,
+                        $"Panel trails the observed sudden head turn by {lagAfterTurn:F1} degrees");
+                    yield return null;
                     var pinMarker=GameObject.Find("Course waypoint");
                     var pinView=view.WorldToViewportPoint(pinMarker.transform.position);
-                    arrow=card.Find("Pin direction arrow");
+                    var arrow=card.Find("Pin direction arrow");
                     bool offscreen=pinView.z<0 || pinView.x<.08f || pinView.x>.92f || pinView.y<.08f || pinView.y>.92f;
                     Check(offscreen && arrow && arrow.gameObject.activeSelf,"Edge arrow appears when the course pin is out of view");
-                    Log($"Panel lag {lagAfterTurn:0} degrees two frames after a 150 degree turn (frame {turnStep:0.000} s)");
-                    Check(lagAfterTurn>15,"Panel lags a sudden head turn instead of staying rigidly on the view");
                     Frame("01b-edge-arrow");
                     yield return Wait(1.6f);
                     Check(Lag()<25,"Panel catches up and floats back in front after the turn");
@@ -387,8 +396,17 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return null;
                     var tracking=motor.GetComponent<CandyTrackingSource>();
                     Check(tracking&&tracking.trackingOrigin,"Burnout uses the active tracked hands");
+                    // Let the lesson register the initial grip before moving along the first edge.
+                    yield return GripPull(motor,tracking,NextGripIsLeft(motor,0),CratePalm(purple,motor.FootPosition),Vector3.zero);
+                    bool caught=motor.Climbing,completedLap=false;
+                    Check(caught,$"Burnout registers the initial grip on purple at {motor.FootPosition}");
                     var route=BurnoutRoute(purple,motor.FootPosition,motor.Capsule.radius+.09f);
-                    bool caught=false,completedLap=false;
+                    var lesson=lobby.GetComponentInChildren<MovementTutorial>();
+                    var arcField=typeof(MovementTutorial).GetField("arc",BindingFlags.Instance|BindingFlags.NonPublic);
+                    var edgesField=typeof(MovementTutorial).GetField("edges",BindingFlags.Instance|BindingFlags.NonPublic);
+                    int lastRecordedWaypoint=-1;
+                    float largestArc=0;
+                    int visitedSides=0;
                     float lowestGrip=1,until=Time.realtimeSinceStartup+35;
                     int grip=0,waypoint=0;
                     while(Showing("Grip burnout") && Time.realtimeSinceStartup<until)
@@ -399,15 +417,25 @@ namespace DeadlyJenga.DevTools.Editor
                             caught=true;
                             completedLap|=Showing("Hold until grip runs out");
                             lowestGrip=Mathf.Min(lowestGrip,motor.Stamina);
+                            if(lesson)
+                            {
+                                largestArc=Mathf.Max(largestArc,Mathf.Abs((float)arcField.GetValue(lesson)));
+                                visitedSides|=(int)edgesField.GetValue(lesson);
+                            }
                         }
                         else if(caught) break;
                         if(completedLap) { yield return null; continue; }
                         var feet=motor.FootPosition;
                         while(waypoint<route.Length-1 && Vector3.Distance(feet,route[waypoint])<.12f) waypoint++;
+                        if(waypoint!=lastRecordedWaypoint)
+                        {
+                            Log($"XR burnout waypoint {waypoint}: feet {purple.InverseTransformPoint(feet)}, target {route[waypoint]}, grip {motor.Stamina:F3}, arc {largestArc:F1}, sides {visitedSides}");
+                            lastRecordedWaypoint=waypoint;
+                        }
                         Vector3 pull=Vector3.ClampMagnitude(route[waypoint]-feet,.34f);
                         yield return GripPull(motor,tracking,NextGripIsLeft(motor,grip++),CratePalm(purple,feet),pull);
                     }
-                    Log($"XR burnout caught={caught} lap={completedLap} handoffs={grip} waypoint={waypoint} minimum grip={lowestGrip:F3} final grip={motor.Stamina:F3} feet={motor.FootPosition} status={motor.ActionStatus}");
+                    Log($"XR burnout caught={caught} lap={completedLap} handoffs={grip} waypoint={waypoint} max measured arc={largestArc:F1} visited side mask={visitedSides} minimum grip={lowestGrip:F3} final grip={motor.Stamina:F3} feet={motor.FootPosition} status={motor.ActionStatus}");
                     SetSimGrip(true,false);
                     SetSimGrip(false,false);
                     Drive(Vector2.zero,false); yield return Wait(.85f);
