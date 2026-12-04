@@ -279,9 +279,9 @@ namespace DeadlyJenga.DevTools.Editor
             id = null;
             foreach (var frame in modes.Frame.players)
             {
-                if (frame == null || !frame.alive || frame.role == "hand" || frame.role == "spectator") continue;
+                if (frame == null || !frame.alive || frame.dying || frame.role == "hand" || frame.role == "spectator") continue;
                 var actor = modes.FindActor(frame.id);
-                if (actor == null || !actor.gameObject.TryGetComponent<ITeleportable>(out _)) continue;
+                if (actor == null || !actor.Alive || !actor.Grounded || !actor.gameObject.TryGetComponent<ITeleportable>(out _)) continue;
                 bool local = session.Survivor() && actor.gameObject == session.Survivor().gameObject;
                 if (id == null || local) { id = frame.id; if (local) break; }
             }
@@ -298,24 +298,39 @@ namespace DeadlyJenga.DevTools.Editor
 
         // Teleports the subject and reports how it was eliminated: seconds taken and whether it sank first.
         static IEnumerator PlaceAndWatch(MatchModeRuntime modes, GameObject subject, string id, Vector3 point, float limit,
-            Action<bool, float, bool> done)
+            Action<bool, float, bool> done, bool verifySand = false)
         {
-            bool eliminated = false, sank = false;
+            bool eliminated = false, sank = false, stoodOnSand = false;
             void OnEliminated(GameObject target, GameObject source) => eliminated |= target == subject;
             GameEvents.Eliminated += OnEliminated;
             float started = Time.realtimeSinceStartup;
+            float gameStarted = Time.time;
+            float wallLimit = verifySand ? 35 : limit;
             try
             {
                 subject.GetComponent<ITeleportable>().Teleport(point, Quaternion.identity);
-                while (!eliminated && Time.realtimeSinceStartup < started + limit)
+                while (!eliminated && Time.time < gameStarted + limit && Time.realtimeSinceStartup < started + wallLimit)
                 {
                     var frame = modes.Frame.players.FirstOrDefault(p => p != null && p.id == id);
                     if (frame != null && frame.sinking) sank = true;
                     if (frame != null && !frame.alive) eliminated = true;
+                    if (verifySand && !stoodOnSand && modes.FindActor(id) is { Grounded: true } actor &&
+                        !actor.StandingBody && Vector3.ProjectOnPlane(actor.transform.position - point, Vector3.up).sqrMagnitude <= .25f)
+                    {
+                        stoodOnSand = Footing(actor.transform.position, out _).StartsWith(SandName, StringComparison.Ordinal);
+                        if (stoodOnSand) Note($"{id} grounded on dry sand at {actor.transform.position:F2}; actor rule {modes.RulesFor(subject).island}");
+                    }
                     yield return null;
                 }
             }
             finally { GameEvents.Eliminated -= OnEliminated; }
+            if (verifySand)
+            {
+                Check(stoodOnSand, $"{id} actually stood on the target sand after placement");
+                var actor = modes.FindActor(id);
+                Note($"sand sample: game={Time.time - gameStarted:F2}s, phase={modes.Frame.phase}, final feet={subject.transform.position:F2}, " +
+                    $"grounded={actor?.Grounded}, standing body={actor?.StandingBody}, footing={Footing(subject.transform.position, out _)}");
+            }
             done(eliminated, Time.realtimeSinceStartup - started, sank);
         }
 
@@ -339,9 +354,31 @@ namespace DeadlyJenga.DevTools.Editor
             GameObject subject = null; string id = null;
             yield return WaitForSubject(modes, session, (s, i) => { subject = s; id = i; });
             if (!Check(subject, "someone alive to drop into the ocean")) yield break;
+            int priorSpawns = spawns.TryGetValue(id, out var prior) ? prior.count : 0;
             bool eliminated = false; float seconds = 0;
             yield return PlaceAndWatch(modes, subject, id, water, 6, (e, s, _) => { eliminated = e; seconds = s; });
-            Check(eliminated, $"{subject.name} in the ocean at {water:F1} is eliminated ({seconds:F2}s wall)");
+            if (!Check(eliminated, $"{subject.name} in the ocean at {water:F1} is eliminated ({seconds:F2}s wall)")) yield break;
+
+            // Respawn outcomes keep frame.alive set while the authoritative death transition is still running.
+            float deadline = Time.realtimeSinceStartup + 25;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                var frame = modes.Frame.players.FirstOrDefault(p => p != null && p.id == id);
+                if (frame is { alive: false, role: "spectator" })
+                {
+                    Note($"{id} became a spectator under the selected mode's elimination rules");
+                    yield break;
+                }
+                if (frame is { alive: true, dying: false } && modes.FindActor(id) is { Alive: true, Grounded: true } actor &&
+                    spawns.TryGetValue(id, out var spawn) && spawn.count > priorSpawns)
+                {
+                    string footing = Footing(actor.transform.position, out bool block);
+                    Check(spawn.block && block, $"{id} respawned and grounded on the structure after ocean death: {footing}");
+                    yield break;
+                }
+                yield return null;
+            }
+            Check(false, $"{id} completed the mode respawn after ocean death");
         }
 
         // Tidal Circuit's sand sinks a survivor and then eliminates them (not walkable, not instant).
@@ -377,7 +414,8 @@ namespace DeadlyJenga.DevTools.Editor
             if (!Check(subject, "someone alive to stand on the sand")) yield break;
             float grace = modes.Rules.sinkGraceSeconds;
             bool eliminated = false, sank = false; float seconds = 0;
-            yield return PlaceAndWatch(modes, subject, id, sand + Vector3.up * .1f, grace + 8, (e, s, k) => { eliminated = e; seconds = s; sank = k; });
+            yield return PlaceAndWatch(modes, subject, id, sand + Vector3.up * .1f, grace + 8,
+                (e, s, k) => { eliminated = e; seconds = s; sank = k; }, verifySand: true);
             Check(sank, $"{subject.name} on the sand at {sand:F2} starts sinking");
             Check(eliminated, $"{subject.name} sinks to elimination ({seconds:F2}s wall, grace {grace:F1}s)");
         }
