@@ -20,8 +20,11 @@ namespace DeadlyJenga.CastlePrototype
             var rules=DeadlyJenga.Modes.ModeSimulation.Defaults(mode);
             if(mode==GameModeKind.Demo){rules.healthEnabled=true;rules.friendlyFire=true;}
             if(map?.walkableIsland==true)rules.island=IslandRule.Walkable;
+            // Sand that sinks you in every mode (Evan, Dec 4). Murder Mystery is shelved and keeps its own rule.
+            if(map!=null&&System.Array.IndexOf(SinkingSandMaps,map.id)>=0&&mode!=GameModeKind.MurderMystery)rules.island=IslandRule.Sink;
             return rules;
         }
+        public static readonly string[] SinkingSandMaps={"tidal-circuit"};
         public static void ApplyMap()
         {
             var map=SelectedMap;if(map==null||!map.mapPrefab)return;

@@ -44,6 +44,7 @@ Shader "Candy Tropical/Ocean"
         [HideInInspector] _CoastIsletC("Palm islet C",Vector)=(0,0,1,1)
         [HideInInspector] _CoastalDetail("Physical coast detail",Float)=0
         [HideInInspector] _SoakingPool("Soaking pool mode, depth and fade",Vector)=(0,0,0,0)
+        [HideInInspector] _ShoreLap("Shore lap height (m)",Float)=0
     }
     SubShader
     {
@@ -76,6 +77,7 @@ Shader "Candy Tropical/Ocean"
             float4 _SurgeOrigin, _SurgeDirection;
             float _SurgeWidth, _SurgeDepth, _SurgeHeight;
             float _WaveHeight,_WaveSpeed,_WaveChop,_WaveExtent,_Submersion,_SandTop,_SandDepth,_Plateau,_WaterHeight,_HasTerrain,_CoastalDetail;
+            float _ShoreLap;
             CBUFFER_END
             #include "CandySurgeSurface.hlsl"
             float _CandyOutage;
@@ -87,6 +89,7 @@ Shader "Candy Tropical/Ocean"
             TEXTURE2D(_CoastReflection);SAMPLER(sampler_CoastReflection);
             #include "../../../Resources/CandyScenery/CandyCoastPanorama.hlsl"
             #include "../../../Resources/CandyScenery/CandyCoastCaustics.hlsl"
+            #include "../../../Resources/CandyScenery/CandyShoreLap.hlsl"
             #include "../../../Resources/NinjaScenery/MoonlitLake.hlsl"
             struct Attributes{float4 positionOS:POSITION;UNITY_VERTEX_INPUT_INSTANCE_ID};
             struct Varyings{float4 positionCS:SV_POSITION;float3 world:TEXCOORD0;float3 normal:TEXCOORD1;float2 poolLocal:TEXCOORD2;float fog:TEXCOORD3;UNITY_VERTEX_OUTPUT_STEREO};
@@ -136,7 +139,10 @@ Shader "Candy Tropical/Ocean"
                 Wave(float2(-.6,.8),7.5,amplitude*.3,sail,time*.87,offset,dx,dz);
                 Wave(float2(.24,-.971),17,amplitude*.15,sail,time*.68,offset,dx,dz);
                 float3 wake=_SurgeHeight>.001?(CandySurgeWakeSample(world.xz)+CandySurgeOuterSample(world.xz)):0;
-                o.world=world+offset+float3(0,wake.x,0);o.normal=normalize(cross(dz,dx)+float3(wake.y,0,wake.z));
+                o.world=world+offset+float3(0,wake.x,0);
+                // Shallow water laps up the sand and back (zero unless a map sets _ShoreLap).
+                o.world.y+=_ShoreLap*(1-smoothstep(.1,1.2,depth))*CandyShoreLap(world.xz);
+                o.normal=normalize(cross(dz,dx)+float3(wake.y,0,wake.z));
                 o.positionCS=TransformWorldToHClip(o.world);o.fog=ComputeFogFactor(o.positionCS.z);return o;
             }
             float2 SwellSlope(float2 p,float time,float distanceToEye,out float crest)
