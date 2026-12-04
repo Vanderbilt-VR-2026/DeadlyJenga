@@ -68,7 +68,8 @@ namespace DeadlyJenga.CandyArt.Marina
                 // Q14: face along a tangent sampled across a short span so pods turn smoothly at corners.
                 Vector3 tangent = PointAt(d + .3f) - PointAt(d - .3f);
                 Vector3 outward = new Vector3(tangent.z, 0, -tangent.x);
-                if (Vector3.Dot(outward, at) < 0) outward = -outward;
+                // The loop always runs the same way round, so this side is always outward. The old
+                // per-point sign test flipped pods where the outward side was nearly square to the centre.
                 pods[i].localPosition = at;
                 pods[i].localRotation = Quaternion.LookRotation(outward);
                 // Lamps rise and light up only while the pod is in the shop; out of sight they sink and switch off.
