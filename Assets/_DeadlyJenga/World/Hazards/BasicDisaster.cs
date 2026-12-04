@@ -261,7 +261,8 @@ namespace DeadlyJenga.World.Hazards
                 Vector3 impulse=Vector3.ClampMagnitude(acceleration*interval,30);
                 if(push!=null)push.Push(impulse,gameObject);
                 else body.AddForce(impulse,ForceMode.VelocityChange);
-                pushes++;tornadoFramePushes++;
+                // Held pushes only add wear, so they leave the push budget to loose pieces.
+                if(!held){pushes++;tornadoFramePushes++;}
             }
         }
 
