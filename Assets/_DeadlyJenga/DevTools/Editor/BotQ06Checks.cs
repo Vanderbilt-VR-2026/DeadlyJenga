@@ -25,6 +25,7 @@ namespace DeadlyJenga.DevTools.Editor
         static Vector3 demoCenter;
         static float nextDemoCheck;
         static bool checkedPvpOff;
+        static bool punchStaged;
 
         static BotQ06Checks() => EditorApplication.playModeStateChanged += OnPlayMode;
 
@@ -37,6 +38,7 @@ namespace DeadlyJenga.DevTools.Editor
                 lastFrame = -1;
                 demoBots = null;
                 checkedPvpOff = false;
+                punchStaged = false;
                 EditorApplication.update += Tick;
             }
             else if (state == PlayModeStateChange.EnteredEditMode)
@@ -165,12 +167,39 @@ namespace DeadlyJenga.DevTools.Editor
             if (!runtime.Frame.players.Any(x => x.id == attacker.ActorId && x.alive && !x.dying) ||
                 !runtime.Frame.players.Any(x => x.id == victim.ActorId && x.alive && !x.dying)) return;
 
-            rules.healthEnabled = true;
-            rules.punchEnabled = true;
-            rules.friendlyFire = checkedPvpOff;
-            source.Place(demoCenter + Vector3.up * .04f - Vector3.forward * .7f, Quaternion.identity);
-            target.Place(demoCenter + Vector3.up * .04f + Vector3.forward * .7f, Quaternion.identity);
-            Physics.SyncTransforms();
+            if (!punchStaged)
+            {
+                if (!SessionDevelopmentPolicy.CanExecuteLocal(session))
+                    throw new InvalidOperationException("Q06 Demo tuning is unavailable to the local authority");
+
+                var settings = rules.Copy();
+                settings.healthEnabled = true;
+                settings.punchEnabled = true;
+                settings.friendlyFire = checkedPvpOff;
+                // Use the Demo settings path so existing actor-rule snapshots are invalidated.
+                runtime.Configure(settings);
+                source.Place(demoCenter + Vector3.up * .04f - Vector3.forward * .7f, Quaternion.identity);
+                target.Place(demoCenter + Vector3.up * .04f + Vector3.forward * .7f, Quaternion.identity);
+                Physics.SyncTransforms();
+                punchStaged = true;
+                nextDemoCheck = Time.time + .15f;
+                return;
+            }
+
+            var effective = runtime.RulesFor(source.gameObject);
+            var held = runtime.EquipmentFor(attacker.ActorId);
+            var origin = source.transform.position + Vector3.up * .6f + Vector3.forward * .25f;
+            var toTarget = target.transform.position + Vector3.up * .6f - origin;
+            float distance = toTarget.magnitude;
+            float viewDistance = Vector3.Distance(origin, attacker.ViewPose.position);
+            bool clear = !Physics.Raycast(origin, toTarget.normalized, distance,
+                (1 << Layers.Block) | (1 << Layers.Surface), QueryTriggerInteraction.Ignore);
+            Log(FormattableString.Invariant($"Q06 ready actor={attacker.ActorId} target={victim.ActorId} authority={runtime.Authority} basePunch={rules.punchEnabled} effectivePunch={effective.punchEnabled} health={effective.healthEnabled} basePvP={rules.friendlyFire} effectivePvP={effective.friendlyFire} carrying={effective.carryingFlag} held={held.kind} drawn={held.drawn} viewDistance={viewDistance:F2} targetDistance={distance:F2} clear={clear}"));
+            if (!rules.punchEnabled || !effective.punchEnabled || !effective.healthEnabled ||
+                rules.friendlyFire != checkedPvpOff || effective.friendlyFire != checkedPvpOff ||
+                effective.carryingFlag || held.drawn || viewDistance > 3 || distance < .01f || distance >= 2.2f ||
+                Vector3.Dot(toTarget.normalized, Vector3.forward) < .45f || !clear)
+                throw new InvalidOperationException("Q06 staged bot pair does not meet the live punch prerequisites");
 
             float before = target.Health;
             bool pushed = false;
@@ -179,7 +208,6 @@ namespace DeadlyJenga.DevTools.Editor
             bool accepted;
             try
             {
-                var origin = source.transform.position + Vector3.up * .6f + Vector3.forward * .25f;
                 accepted = runtime.RequestPunch(source.gameObject, origin, Vector3.forward, 3);
             }
             finally { GameEvents.Pushed -= ObservePush; }
@@ -190,7 +218,8 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(accepted && pushed && Mathf.Abs(damage) < .001f,
                     "Q06 Demo PvP off: a confirmed bot punch pushes without health loss");
                 checkedPvpOff = true;
-                nextDemoCheck = Time.time + Mathf.Max(.3f, rules.punchCooldown + .15f);
+                punchStaged = false;
+                nextDemoCheck = Time.time + Mathf.Max(.3f, effective.punchCooldown + .15f);
                 return;
             }
 
