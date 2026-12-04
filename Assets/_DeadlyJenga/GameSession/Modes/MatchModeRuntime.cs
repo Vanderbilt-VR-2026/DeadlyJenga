@@ -254,9 +254,10 @@ namespace DeadlyJenga.Modes
             if(fresh&&identity!=null)simulation.PreserveIdentity(id,identity.noun);
             if(p!=null)actor.SetIdentity(id,p.frame.name,p.frame.team,p.frame.color);
             if(!deferred&&fresh&&!local&&!actor.IsBot&&p!=null&&!p.frame.dying&&p.frame.role=="survivor")pendingSpawns[id]=Time.time+.3f;
-            // Central-tower maps (Cargo) keep the bot fill's own placement for late bots.
+            // Central-tower maps (Cargo) keep the bot fill's own placement for late bots; arena-wide
+            // structures and layouts that lift starts onto the blocks (Walled Castle) use the mode spawn.
             if(lateBotSpawnsArmed&&fresh&&!local&&!enemy&&actor.IsBot&&p!=null&&p.frame.alive&&p.frame.role=="survivor"&&
-                Services.World!=null&&StructureSpansArena(Services.World))lateBotSpawns[id]=Time.time+.1f;
+                Services.World!=null&&(StructureSpansArena(Services.World)||AuthoredLayout() is { topSpawns:true }))lateBotSpawns[id]=Time.time+.1f;
         }
         void Update()
         {

@@ -33,15 +33,22 @@ namespace DeadlyJenga.CandyArt.Marina
                 if(Mathf.Abs(p.x-PlayScreen.x)<6 && Mathf.Abs(p.z-PlayScreen.z)<7) p=BeachPoint(station,.69f);
                 Palm(p,3.9f+(i*7%9)*.41f,i%2==0?1.25f+(i%3)*.34f:-.78f,i+10);
             }
-            BeachCarving(BeachPoint(4.25f,.59f),-57,1.04f,0);
-            BeachCarving(BeachPoint(6.55f,.60f),-96,.79f,1);
-            BeachCarving(BeachPoint(9.8f,.56f),-117,1.22f,2);
-            mesh.Beam(new Vector3(-16.5f,1.24f,-20.1f),new Vector3(-16.5f,2.48f,-20.1f),.10f,F.DarkWood);
-            LifeRing(new Vector3(-16.5f,1.98f,-20.28f),Quaternion.Euler(0,25,0));
+            BeachCarving(BeachPoint(4.25f,.59f),1.04f,0);
+            BeachCarving(BeachPoint(6.55f,.60f),.79f,1);
+            BeachCarving(BeachPoint(9.8f,.56f),1.22f,2);
+            // The life ring lies loose on the dock now (MarinaDockActivities + MarinaLifeRingArt).
         }
-        void BeachCarving(Vector3 sand,float yaw,float size,int design)
+        // The lobby's layout centre, which the tiki faces look toward (Q71: they used to stare out to sea).
+        internal static readonly Vector3 LobbyHeart=new(0,0,1);
+        readonly List<Pose> tikiPoses=new();
+        public IReadOnlyList<Pose> TikiPoses=>tikiPoses;
+        void BeachCarving(Vector3 sand,float size,int design)
         {
+            var look=LobbyHeart-sand;
+            float yaw=Mathf.Atan2(look.x,look.z)*Mathf.Rad2Deg;
+            // Art and collision shell are both built through this one facing, so they turn together.
             var facing=Quaternion.Euler(0,yaw,design==1?-3:design==2?2:0);
+            tikiPoses.Add(new Pose(sand,facing));
             Vector3 At(float x,float y,float z)=>sand+facing*new Vector3(x,y,z)*size;
             float Bell(float x)=>Mathf.Exp(-x*x);
             Vector3 Surface(float a,float t)
@@ -141,25 +148,71 @@ namespace DeadlyJenga.CandyArt.Marina
                 var across=Quaternion.FromToRotation(Vector3.up,Vector3.up*height+offset*(2*t));
                 mesh.Ellipsoid(center,new Vector3(girth*Mathf.Lerp(.215f,.14f,t),.027f,girth*Mathf.Lerp(.215f,.14f,t)),F.DarkWood,across,rings:4,sides:12);
             }
-            int leafFrom=mesh.VertexCount(F.Leaf),lightFrom=mesh.VertexCount(F.LeafLight);
-            for(int leaf=0;leaf<8;leaf++)
+            // Q59: every crown has its own frond count, reach, droop, leaflet size and colour mix.
+            var look=CrownLook(seed);
+            var sun=mesh.UseLocalPlantFinishes&&mesh.StudioLeafSun?F.StudioLeafSun:F.LeafLight;
+            int leafFrom=mesh.VertexCount(F.Leaf),lightFrom=mesh.VertexCount(F.LeafLight),sunFrom=mesh.VertexCount(sun);
+            // Fuller crowns get slightly fewer leaflets per frond, so the leaf budget stays the same.
+            int leaflets=look.fronds>8?12:14,steps=leaflets+2,sunFronds=0;
+            for(int leaf=0;leaf<look.fronds;leaf++)
             {
-                float angle=(leaf/8f*Mathf.PI*2)+seed*.37f;Vector3 dir=new(Mathf.Cos(angle),0,Mathf.Sin(angle)),side=Vector3.Cross(Vector3.up,dir);
-                float length=height*(.43f+.13f*Mathf.Abs(Mathf.Sin(seed+leaf*1.73f)));var stem=new List<Vector3>();
-                for(int i=0;i<=16;i++){float t=i/16f;stem.Add(crown+dir*(length*t)+Vector3.up*(Mathf.Sin(t*Mathf.PI)*.8f-.95f*t*t));}
+                bool lower=leaf%2==1;
+                float jitter=Mathf.Sin(seed*3.1f+leaf*2.3f);
+                float angle=(leaf/(float)look.fronds*Mathf.PI*2)+seed*.37f+jitter*.22f;Vector3 dir=new(Mathf.Cos(angle),0,Mathf.Sin(angle)),side=Vector3.Cross(Vector3.up,dir);
+                float length=height*(.43f+.13f*Mathf.Abs(Mathf.Sin(seed+leaf*1.73f)))*look.reach*(lower?.9f:1);
+                float droop=look.droop*(lower?1.3f:1)*(.88f+.12f*jitter);
+                var stem=new List<Vector3>();
+                Vector3 Along(float t)=>crown+dir*(length*t)+Vector3.up*(Mathf.Sin(t*Mathf.PI)*.8f*look.lift-.95f*droop*t*t);
+                for(int i=0;i<=16;i++)stem.Add(Along(i/16f));
                 mesh.Tube(stem,.032f,F.LeafLight,5,false,.009f);
-                for(int i=1;i<15;i++)
+                var (top,under)=FrondTones(look.palette,leaf,lower,seed,sun);
+                if(top==sun)sunFronds++;
+                for(int i=1;i<=leaflets;i++)
                 {
-                    float t=i/16f;var start=crown+dir*(length*t)+Vector3.up*(Mathf.Sin(t*Mathf.PI)*.8f-.95f*t*t);
-                    float blade=Mathf.Sin(t*Mathf.PI)*1.05f;
-                    mesh.Leaf(start,(side*.94f+dir*.35f).normalized,blade,.12f,.10f,leaf%2==0?F.Leaf:F.LeafLight);
-                    mesh.Leaf(start,(-side*.94f+dir*.35f).normalized,blade,.12f,.10f,leaf%2==0?F.LeafLight:F.Leaf);
+                    float t=i/(float)steps;
+                    float blade=Mathf.Sin(t*Mathf.PI)*1.05f*look.blade;
+                    mesh.Leaf(Along(t),(side*.94f+dir*.35f).normalized,blade,look.width,.10f,top);
+                    mesh.Leaf(Along(t),(-side*.94f+dir*.35f).normalized,blade,look.width,.10f,under);
                 }
             }
+            look.leaflets=look.fronds*leaflets*2;look.sunFronds=sunFronds;
+            PalmCrowns.Add(look);
             // Fronds move in the breeze (Q40): free at the tips, still at the crown.
-            mesh.MarkSway(F.Leaf,leafFrom,crown,height*.56f,seed*1.7f);
-            mesh.MarkSway(F.LeafLight,lightFrom,crown,height*.56f,seed*1.7f);
+            float reach=height*.56f*look.reach;
+            mesh.MarkSway(F.Leaf,leafFrom,crown,reach,seed*1.7f);
+            mesh.MarkSway(F.LeafLight,lightFrom,crown,reach,seed*1.7f);
+            if(sun!=F.LeafLight)mesh.MarkSway(sun,sunFrom,crown,reach,seed*1.7f);
             for(int i=0;i<3;i++){float a=i*Mathf.PI*2/3;mesh.Ellipsoid(crown+new Vector3(Mathf.Cos(a)*.2f,-.14f,Mathf.Sin(a)*.2f),new Vector3(.16f,.2f,.16f),F.DarkWood,rings:7,sides:10);}
+        }
+        // How one palm crown is built (Q59). The lobby checks read these to confirm the variety.
+        public struct PalmCrown
+        {
+            public int fronds, palette, leaflets, sunFronds;
+            public float reach, droop, lift, blade, width;
+        }
+        public static readonly List<PalmCrown> PalmCrowns = new();
+        // Palettes: 0 lush (mostly dark), 1 bright (mostly light), 2 sun-touched (some yellowed fronds).
+        static PalmCrown CrownLook(int seed)
+        {
+            float Hash(int k)=>Mathf.Repeat(Mathf.Sin(seed*12.9898f+k*78.233f)*43758.547f,1f);
+            return new PalmCrown
+            {
+                fronds=6+Mathf.Min(4,(int)(Hash(1)*5)),
+                reach=Mathf.Lerp(.84f,1.16f,Hash(2)),
+                droop=Mathf.Lerp(.6f,1.45f,Hash(3)),
+                lift=Mathf.Lerp(.6f,1.1f,Hash(4)),
+                blade=Mathf.Lerp(.85f,1.15f,Hash(5)),
+                width=Mathf.Lerp(.09f,.15f,Hash(6)),
+                palette=seed%3
+            };
+        }
+        static (F top,F under) FrondTones(int palette,int leaf,bool lower,int seed,F sun)
+        {
+            bool yellowed=lower&&Mathf.Repeat(Mathf.Sin(seed*7.31f+leaf*3.7f)*9187.3f,1f)<(palette==2?.7f:.15f);
+            if(yellowed)return (sun,sun);
+            if(palette==0)return leaf%3==0?(F.LeafLight,F.Leaf):(F.Leaf,F.Leaf);
+            if(palette==1)return leaf%3==0?(F.Leaf,F.LeafLight):(F.LeafLight,F.LeafLight);
+            return leaf%2==0?(F.Leaf,F.LeafLight):(F.LeafLight,F.Leaf);
         }
         // Collision only: four boxes along the trunk, so players walk around a palm (or climb it)
         // instead of walking through it. The palm itself stays still.
@@ -217,14 +270,6 @@ namespace DeadlyJenga.CandyArt.Marina
         {
             mesh.Disk(p,.23f,.16f,F.Ivory,false,20);mesh.Disk(p+Vector3.up*.15f,.16f,.19f,color,false,20);
             mesh.Disk(p+Vector3.up*.34f,.13f,.12f,F.Ivory,false,20);mesh.Ellipsoid(p+Vector3.up*.48f,new Vector3(.13f,.18f,.13f),color,rings:7,sides:12);
-        }
-        void LifeRing(Vector3 p,Quaternion q)
-        {
-            for(int section=0;section<8;section++)
-            {
-                var path=new List<Vector3>();for(int i=0;i<=8;i++){float a=(section+i/8f)*Mathf.PI/4;path.Add(p+q*new Vector3(Mathf.Cos(a)*.48f,Mathf.Sin(a)*.48f,0));}
-                mesh.Tube(path,.105f,section%2==0?F.Coral:F.Ivory,10);
-            }
         }
         void DistantIslands()
         {

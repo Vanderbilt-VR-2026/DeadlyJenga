@@ -86,14 +86,25 @@ namespace DeadlyJenga.CandyArt.Marina
             for (int i = 0; i < recipe.materials.Length; i++)
             {
                 var finish = recipe.materials[i];
+                // Q65: the SUNRISE shell letters and their sea-glass plaques glow, so the sign reads across the lobby.
+                if (finish.name == "SB Shell cream") { finish.glow = new[] { 1f, .94f, .80f }; finish.strength = ShellSignStrength; }
+                if (finish.name == "SB Sea glass teal") { finish.glow = new[] { .25f, .85f, .85f }; finish.strength = SeaGlassSignStrength; }
                 var material = StudioMaterial(finish, string.IsNullOrEmpty(finish.normal) ? glossy : texturedGloss);
                 extraMaterials.Add(material);
+                studioMaterials[finish.name] = material;
                 if (finish.name == "LB Wood") mesh.StudioBark = material;
                 if (finish.name == "LB DarkWood") mesh.StudioBarkRings = material;
                 if (i >= recipe.meshCount)
                 {
                     if (finish.name == "LB Leaf") mesh.StudioLeaf = Breezy(material);
-                    if (finish.name == "LB LeafLight") mesh.StudioLeafLight = Breezy(material);
+                    if (finish.name == "LB LeafLight")
+                    {
+                        mesh.StudioLeafLight = Breezy(material);
+                        // A third, sun-yellowed frond tone so the palm crowns differ in colour (Q59).
+                        mesh.StudioLeafSun = new Material(mesh.StudioLeafLight) { name = "LB LeafSun" };
+                        mesh.StudioLeafSun.SetColor("_BaseColor", mesh.StudioLeafLight.GetColor("_BaseColor") * SunLeafTint);
+                        extraMaterials.Add(mesh.StudioLeafSun);
+                    }
                     continue;
                 }
                 var meshPart = ReadStudioBatch(reader, finish.name, dropPottedPalms: true);
@@ -139,7 +150,9 @@ namespace DeadlyJenga.CandyArt.Marina
             return true;
         }
 
-        static Mesh ReadStudioBatch(BinaryReader reader, string name, bool dropPottedPalms = false)
+        public static readonly Color SunLeafTint = new(1.18f, 1.06f, .58f, 1);
+
+        static Mesh ReadStudioBatch(BinaryReader reader, string name, Action<byte[]> reshape = null, bool dropPottedPalms = false, Func<Vector3, Vector3> move = null)
         {
             int vertices = reader.ReadInt32(), indices = reader.ReadInt32();
             var mesh = new Mesh { name = name };
@@ -147,6 +160,8 @@ namespace DeadlyJenga.CandyArt.Marina
                 new VertexAttributeDescriptor(VertexAttribute.Normal),
                 new VertexAttributeDescriptor(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 2));
             var vertexBytes = reader.ReadBytes(checked(vertices * 32));
+            reshape?.Invoke(vertexBytes);
+            if (move != null) MoveVertices(vertexBytes, vertices, move);
             mesh.SetVertexBufferData(vertexBytes, 0, 0, vertexBytes.Length);
             var indexBytes = reader.ReadBytes(checked(indices * 4));
             if (dropPottedPalms && IsPottedPalmBatch(name))
@@ -291,6 +306,7 @@ namespace DeadlyJenga.CandyArt.Marina
                     mesh.SolidBox(shape.name.StartsWith("Surfboard") ? center + BeachGearShift : center, size);
             }
             HeroVault(floor, 90, false);
+            GiftShopDressing(floor);
         }
     }
 }
