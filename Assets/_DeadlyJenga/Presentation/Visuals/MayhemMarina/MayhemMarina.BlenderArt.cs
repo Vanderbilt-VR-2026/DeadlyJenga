@@ -16,7 +16,7 @@ namespace DeadlyJenga.CandyArt.Marina
         void BlenderArtPass()
         {
             if(!UseBlenderArt)return;
-            BuildFinishBatches("Terminal cabinet finishes", "TerminalFinishes", "TerminalCabinets");
+            BuildFinishBatches("Terminal cabinet finishes", "TerminalFinishes", "TerminalCabinets", CinemaTrim);
             BuildFinishBatches("Resort stonework and signage", "ResortFinishes", "ResortSurfaces");
             BuildFinishBatches("Carving inlay and tool marks", "CarvingJoineryFinishes", "CarvingJoinery");
             BuildGableGlow();
@@ -84,7 +84,28 @@ namespace DeadlyJenga.CandyArt.Marina
             extraMeshes.Add(mesh);
         }
 
-        void BuildFinishBatches(string rootName, string layoutName, string meshName)
+        // The terminal batch also holds the cinema's posts and top-rail trim; they shrink with the cinema (Q60).
+        internal static Vector3 CinemaTrim(Vector3 p)
+        {
+            float x = Mathf.Abs(p.x);
+            // Cinema posts reach |x| 3.73 (their end caps 3.747); cabinet parts start at 3.732 and never
+            // come below y 2.4 or above y 5 there.
+            return x < 3.729f || x < 3.748f && (p.y < 2.4f || p.y > 5f) ? FitCinema(p) : p;
+        }
+
+        static void MoveVertices(byte[] bytes, int count, System.Func<Vector3, Vector3> move)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                int at = i * 32;
+                var p = move(new Vector3(System.BitConverter.ToSingle(bytes, at), System.BitConverter.ToSingle(bytes, at + 4), System.BitConverter.ToSingle(bytes, at + 8)));
+                System.BitConverter.TryWriteBytes(new System.Span<byte>(bytes, at, 4), p.x);
+                System.BitConverter.TryWriteBytes(new System.Span<byte>(bytes, at + 4, 4), p.y);
+                System.BitConverter.TryWriteBytes(new System.Span<byte>(bytes, at + 8, 4), p.z);
+            }
+        }
+
+        void BuildFinishBatches(string rootName, string layoutName, string meshName, System.Func<Vector3, Vector3> move = null)
         {
             var layout = Resources.Load<TextAsset>("MayhemMarina/" + layoutName);
             var data = Resources.Load<TextAsset>("MayhemMarina/" + meshName);
@@ -96,7 +117,7 @@ namespace DeadlyJenga.CandyArt.Marina
             using var reader = new BinaryReader(stream);
             foreach (var finish in JsonUtility.FromJson<StudioLayout>(layout.text).materials)
             {
-                var part = ReadStudioBatch(reader, finish.name, bytes => LowerBakedArrival(bytes, false));
+                var part = ReadStudioBatch(reader, finish.name, bytes => LowerBakedArrival(bytes, false), move: move);
                 // Q65: the CANDY / CLOTHES neon tubes burn brighter (same cyan) so they pop without bloom.
                 if (finish.name == "Bent cyan neon glass") finish.strength = NeonSignStrength;
                 var material = StudioMaterial(finish, null);

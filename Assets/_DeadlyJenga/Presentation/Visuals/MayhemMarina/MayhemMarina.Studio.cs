@@ -152,7 +152,7 @@ namespace DeadlyJenga.CandyArt.Marina
 
         public static readonly Color SunLeafTint = new(1.18f, 1.06f, .58f, 1);
 
-        static Mesh ReadStudioBatch(BinaryReader reader, string name, Action<byte[]> reshape = null, bool dropPottedPalms = false)
+        static Mesh ReadStudioBatch(BinaryReader reader, string name, Action<byte[]> reshape = null, bool dropPottedPalms = false, Func<Vector3, Vector3> move = null)
         {
             int vertices = reader.ReadInt32(), indices = reader.ReadInt32();
             var mesh = new Mesh { name = name };
@@ -161,6 +161,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 new VertexAttributeDescriptor(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 2));
             var vertexBytes = reader.ReadBytes(checked(vertices * 32));
             reshape?.Invoke(vertexBytes);
+            if (move != null) MoveVertices(vertexBytes, vertices, move);
             mesh.SetVertexBufferData(vertexBytes, 0, 0, vertexBytes.Length);
             var indexBytes = reader.ReadBytes(checked(indices * 4));
             if (dropPottedPalms && IsPottedPalmBatch(name))

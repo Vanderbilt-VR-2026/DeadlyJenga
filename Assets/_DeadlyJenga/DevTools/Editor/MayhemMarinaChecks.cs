@@ -829,6 +829,12 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return CheckMarinaPhysics(lobby);
                 yield break;
             }
+            if (SessionState.GetBool(Key + "TerminalSize", false))
+            {
+                SessionState.SetBool(Key + "TerminalSize", false);
+                yield return CheckTerminalSize(lobby);
+                yield break;
+            }
             if (SessionState.GetBool(Key + "DockActivities", false))
             {
                 SessionState.SetBool(Key + "DockActivities", false);
