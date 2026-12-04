@@ -23,7 +23,7 @@ namespace DeadlyJenga.CandyPlayers
             return pole.normalized;
         }
 
-        public static Vector3 ElbowPole(Vector3 reach, Vector3 outward, Vector3 down, Vector3 handForward)
+        public static Vector3 ElbowPole(Vector3 reach, Vector3 outward, Vector3 down, Vector3 bodyForward, Vector3 handForward)
         {
             Vector3 body = BodyPole(reach, outward, down);
             Vector3 direction = reach.normalized;
@@ -38,14 +38,15 @@ namespace DeadlyJenga.CandyPlayers
             wrist.Normalize();
             // Elbows seldom point up; trust an upward hint less.
             weight *= Mathf.Lerp(1f, .5f, Mathf.Clamp01(-Vector3.Dot(wrist, down)));
-            // Never more inward than the torso-only elbow, so the arm can't cut through the chest.
+            // Never more inward or further back than the torso-only elbow, so the arm cannot cut through the chest.
             // If the hand would pull it inward, trust the hand less (halve the weight a few times).
             for (int tries = 0; tries < 4; tries++, weight *= .5f)
             {
                 Vector3 pole = body * (1 - weight) + wrist * weight;
                 if (pole.sqrMagnitude < .01f) continue;
                 pole.Normalize();
-                if (Vector3.Dot(pole, outward) >= Vector3.Dot(body, outward)) return pole;
+                if (Vector3.Dot(pole, outward) >= Vector3.Dot(body, outward) &&
+                    Vector3.Dot(pole, bodyForward) >= Mathf.Min(0, Vector3.Dot(body, bodyForward))) return pole;
             }
             return body;
         }

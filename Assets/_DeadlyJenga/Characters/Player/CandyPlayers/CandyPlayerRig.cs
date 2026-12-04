@@ -317,7 +317,7 @@ namespace DeadlyJenga.CandyPlayers
                 Vector3 handForward=hand.rotation*Vector3.forward;
                 Vector3 wrist=hand.position-handForward*(.022f*scale);
                 // The elbow follows the hand's direction so the forearm stays in line with the wrist.
-                Vector3 elbowPole=CandyArmEstimate.ElbowPole(wrist-shoulder,elbowOut*sign,elbowDown,handForward);
+                Vector3 elbowPole=CandyArmEstimate.ElbowPole(wrist-shoulder,elbowOut*sign,elbowDown,worldTorsoRotation*Vector3.forward,handForward);
                 Vector3 elbow=SolveJoint(shoulder,wrist,.29f*scale,.27f*scale,elbowPole);
                 int upper=side==0?2:5;
                 var upperRotation=Segment(upper,shoulder,elbow,rigForward,rigRotation,segmentScale);
