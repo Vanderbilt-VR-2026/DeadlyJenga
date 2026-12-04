@@ -86,7 +86,9 @@ namespace DeadlyJenga.CandyArt.Marina
         internal static Vector3 CinemaTrim(Vector3 p)
         {
             float x = Mathf.Abs(p.x);
-            return x < 3.66f || x < 3.8f && p.y > 4.8f ? FitCinema(p) : p;
+            // Cinema posts reach |x| 3.73 (their end caps 3.747); cabinet parts start at 3.732 and never
+            // come below y 2.4 or above y 5 there.
+            return x < 3.729f || x < 3.748f && (p.y < 2.4f || p.y > 5f) ? FitCinema(p) : p;
         }
 
         static void MoveVertices(byte[] bytes, int count, System.Func<Vector3, Vector3> move)
