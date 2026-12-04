@@ -33,15 +33,22 @@ namespace DeadlyJenga.CandyArt.Marina
                 if(Mathf.Abs(p.x-PlayScreen.x)<6 && Mathf.Abs(p.z-PlayScreen.z)<7) p=BeachPoint(station,.69f);
                 Palm(p,3.9f+(i*7%9)*.41f,i%2==0?1.25f+(i%3)*.34f:-.78f,i+10);
             }
-            BeachCarving(BeachPoint(4.25f,.59f),-57,1.04f,0);
-            BeachCarving(BeachPoint(6.55f,.60f),-96,.79f,1);
-            BeachCarving(BeachPoint(9.8f,.56f),-117,1.22f,2);
-            mesh.Beam(new Vector3(-16.5f,1.24f,-20.1f),new Vector3(-16.5f,2.48f,-20.1f),.10f,F.DarkWood);
-            LifeRing(new Vector3(-16.5f,1.98f,-20.28f),Quaternion.Euler(0,25,0));
+            BeachCarving(BeachPoint(4.25f,.59f),1.04f,0);
+            BeachCarving(BeachPoint(6.55f,.60f),.79f,1);
+            BeachCarving(BeachPoint(9.8f,.56f),1.22f,2);
+            // The life ring lies loose on the dock now (MarinaDockActivities + MarinaLifeRingArt).
         }
-        void BeachCarving(Vector3 sand,float yaw,float size,int design)
+        // The lobby's layout centre, which the tiki faces look toward (Q71: they used to stare out to sea).
+        internal static readonly Vector3 LobbyHeart=new(0,0,1);
+        readonly List<Pose> tikiPoses=new();
+        public IReadOnlyList<Pose> TikiPoses=>tikiPoses;
+        void BeachCarving(Vector3 sand,float size,int design)
         {
+            var look=LobbyHeart-sand;
+            float yaw=Mathf.Atan2(look.x,look.z)*Mathf.Rad2Deg;
+            // Art and collision shell are both built through this one facing, so they turn together.
             var facing=Quaternion.Euler(0,yaw,design==1?-3:design==2?2:0);
+            tikiPoses.Add(new Pose(sand,facing));
             Vector3 At(float x,float y,float z)=>sand+facing*new Vector3(x,y,z)*size;
             float Bell(float x)=>Mathf.Exp(-x*x);
             Vector3 Surface(float a,float t)
@@ -263,14 +270,6 @@ namespace DeadlyJenga.CandyArt.Marina
         {
             mesh.Disk(p,.23f,.16f,F.Ivory,false,20);mesh.Disk(p+Vector3.up*.15f,.16f,.19f,color,false,20);
             mesh.Disk(p+Vector3.up*.34f,.13f,.12f,F.Ivory,false,20);mesh.Ellipsoid(p+Vector3.up*.48f,new Vector3(.13f,.18f,.13f),color,rings:7,sides:12);
-        }
-        void LifeRing(Vector3 p,Quaternion q)
-        {
-            for(int section=0;section<8;section++)
-            {
-                var path=new List<Vector3>();for(int i=0;i<=8;i++){float a=(section+i/8f)*Mathf.PI/4;path.Add(p+q*new Vector3(Mathf.Cos(a)*.48f,Mathf.Sin(a)*.48f,0));}
-                mesh.Tube(path,.105f,section%2==0?F.Coral:F.Ivory,10);
-            }
         }
         void DistantIslands()
         {

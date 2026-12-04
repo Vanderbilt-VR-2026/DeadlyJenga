@@ -116,15 +116,25 @@ namespace DeadlyJenga.Presentation.Editor
             Check(leafMaterial && !ShaderUtil.ShaderHasError(leafMaterial.shader) && leafMaterial.FindPass("ShadowCaster") >= 0,
                 "Q40 The frond shader compiles without errors and still casts shadows");
             Check(leafMaterial && leafMaterial.IsKeywordEnabled("_CLEARCOAT"), "Q40 Fronds keep their candy clear coat");
-            var uv3 = new List<Vector2>();
-            var leafMesh = leaf ? leaf.GetComponent<MeshFilter>().sharedMesh : null;
-            if (leafMesh && leafMesh.HasVertexAttribute(VertexAttribute.TexCoord3)) leafMesh.GetUVs(3, uv3);
-            int moving = uv3.Count(w => w.x > .05f);
-            float most = uv3.Count > 0 ? uv3.Max(w => w.x) : 0;
-            // Weights grow with distance from the crown, so the vertices at the crown barely move.
-            float least = uv3.Count > 0 ? uv3.Min(w => w.x) : 1;
-            Check(moving > 1000 && most <= 1 && most > .3f && least < .02f,
-                $"Q40 Frond tips move and crowns stay still ({moving} moving vertices, strongest {most:0.00}, stillest {least:0.000})");
+            List<Vector2> SwayWeights(MeshRenderer renderer)
+            {
+                var weights = new List<Vector2>();
+                var mesh = renderer ? renderer.GetComponent<MeshFilter>().sharedMesh : null;
+                if (mesh && mesh.HasVertexAttribute(VertexAttribute.TexCoord3)) mesh.GetUVs(3, weights);
+                return weights;
+            }
+            var frondWeights = SwayWeights(leaf);
+            var stemWeights = SwayWeights(plants.FirstOrDefault(r => r.name.EndsWith("StudioLeafLight")));
+            int moving = frondWeights.Count(w => w.x > .05f);
+            float most = frondWeights.Count > 0 ? frondWeights.Max(w => w.x) : 0;
+            // Shrubs used to supply zero-weight vertices in the shared leaf batch. The anchored
+            // frond roots are the near-zero positive weights on the first rings of the stem tubes.
+            int anchors = stemWeights.Count(w => w.x > 0 && w.x <= .001f);
+            bool barkStill = plants.Where(r => r.name.EndsWith("StudioBark") || r.name.EndsWith("StudioBarkRings"))
+                .All(r => SwayWeights(r).All(w => w.x == 0));
+            Check(moving > 1000 && most > .3f && anchors > 0 && barkStill &&
+                  frondWeights.Concat(stemWeights).All(w => float.IsFinite(w.x) && w.x >= 0 && w.x <= 1),
+                $"Q40 Frond tips move, stem roots stay anchored and bark stays still ({moving} moving vertices, {anchors} anchors, strongest {most:0.00})");
             var breeze = Shader.GetGlobalVector(MayhemMarina.FrondBreezeId);
             Check(breeze.x > .03f && breeze.x <= .2f && breeze.y > 0,
                 $"Q40 The shared breeze is subtle: tips move {breeze.x:0.00} m at speed {breeze.y:0.0}");

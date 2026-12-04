@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 
 namespace DeadlyJenga.CandyArt.Marina
 {
-    public enum MarinaFinish { Ivory, Stone, Wood, DarkWood, Coral, Teal, Red, Green, Purple, Leaf, LeafLight, Sand, Rock, Metal, Brass, Glow, CreamFabric, MintFabric, CoralFabric, Glass, CandyCream, CandyCoral, CandyLilac, CandyMint, CandyGrape, CanopyLining, NetCloth, StudioLeaf, StudioLeafLight, StudioBark, StudioBarkRings, BlueLed, TerminalGlass, ShellPaint, LagoonPaint, JadePaint, OchrePaint, VermilionPaint, CharcoalPaint, CarvedWood, RockChunk, StudioLeafSun }
+    public enum MarinaFinish { Ivory, Stone, Wood, DarkWood, Coral, Teal, Red, Green, Purple, Leaf, LeafLight, Sand, Rock, Metal, Brass, Glow, CreamFabric, MintFabric, CoralFabric, Glass, CandyCream, CandyCoral, CandyLilac, CandyMint, CandyGrape, CanopyLining, NetCloth, StudioLeaf, StudioLeafLight, StudioBark, StudioBarkRings, BlueLed, TerminalGlass, ShellPaint, LagoonPaint, JadePaint, OchrePaint, VermilionPaint, CharcoalPaint, CarvedWood, RockChunk, PodiumGold, PodiumSilver, PodiumBronze, PodiumEngraving, StudioLeafSun }
 
     // Static art is combined by finish. The lobby receives a separate simplified solid mesh.
     public sealed class MarinaMesh : IDisposable
@@ -128,6 +128,13 @@ namespace DeadlyJenga.CandyArt.Marina
             }
         }
 
+        // A flat convex polygon (art only), fanned from its first point.
+        public void Polygon(IList<Vector3> points,IList<Vector2> uvs,Vector3 normal,MarinaFinish finish)
+        {
+            var b=Get(finish);int start=b.vertices.Count;
+            for(int i=0;i<points.Count;i++)b.Vertex(points[i],normal,uvs[i]);
+            for(int i=1;i+1<points.Count;i++)b.Triangle(start,start+i,start+i+1,normal);
+        }
         public void Box(Vector3 center,Vector3 size,MarinaFinish finish,float bevel=.07f,bool solid=false,Quaternion? rotation=null)
         {
             var b=Get(finish);var q=rotation??Quaternion.identity;Vector3 half=size*.5f;
@@ -407,7 +414,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 if (!mesh)
                 {
                     mesh = Make(entry.Value, objectName);
-                    if (ScanFor(entry.Key) != null || entry.Key is MarinaFinish.StudioBark or MarinaFinish.StudioBarkRings)
+                    if (ScanFor(entry.Key) != null || entry.Key is MarinaFinish.StudioBark or MarinaFinish.StudioBarkRings || MarinaPodium.IsPodiumFinish(entry.Key))
                         mesh.RecalculateTangents();
                 }
                 meshes.Add(mesh);
@@ -420,6 +427,8 @@ namespace DeadlyJenga.CandyArt.Marina
                     MarinaFinish.StudioLeafSun => StudioLeafSun,
                     MarinaFinish.StudioBark => StudioBark,
                     MarinaFinish.StudioBarkRings => StudioBarkRings,
+                    // Podium metals are shared by every mesh that uses them and are never freed here.
+                    _ when MarinaPodium.IsPodiumFinish(entry.Key) => MarinaPodium.Material(entry.Key),
                     _ => null
                 };
                 if (!material) { material = MaterialFor(entry.Key); materials.Add(material); }

@@ -1763,6 +1763,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var blaster = player.transform.Find("Visual - Blaster");
                 var hatch = blaster ? blaster.Find("Open cooling hatch pose") : null;
                 Check(hatch && !hatch.gameObject.activeSelf, "The Alien Blaster hatch is closed at rest");
+                Check(!effects.transform.Find("Alien coolant steam"), "A cool Alien Blaster starts without the steam pool");
                 var shot = new Pose(player.ViewPose.position + Vector3.forward * .6f, Quaternion.identity);
                 var plasmaView = session.GetComponent<DeadlyJenga.Presentation.CandyPlasmaView>();
                 bool physicsImpact = false, impactVisual = false;
@@ -1792,6 +1793,14 @@ namespace DeadlyJenga.DevTools.Editor
                     }
                 }
                 Check(hatch.gameObject.activeSelf, "Reaching overheat opens the reviewed cooling hatch");
+                var coolant = effects.transform.Find("Alien coolant steam");
+                var coolantParticles = coolant ? coolant.GetComponent<ParticleSystem>() : null;
+                var coolantMaterial = coolant ? coolant.GetComponent<ParticleSystemRenderer>().sharedMaterial : null;
+                Check(coolantParticles && coolantParticles.particleCount > 0 && coolantParticles.main.maxParticles == 64 &&
+                    coolantMaterial && coolantMaterial.shader.isSupported &&
+                    coolantMaterial.GetFloat("_UseCloudTexture") > .5f && coolantMaterial.GetTexture("_CloudTexture") &&
+                    coolantMaterial.GetFloat("_SoftDepth") < .5f,
+                    "The live cooling hatch emits bounded textured coolant without a depth texture");
                 Check(physicsImpact, "The reviewed plasma shot hits the fixture wall");
                 Check(impactVisual, "Physics contact renders the segmented plasma shock fronts");
                 float ventDeadline = Time.realtimeSinceStartup + 4;
@@ -1807,6 +1816,11 @@ namespace DeadlyJenga.DevTools.Editor
                 File.AppendAllText(Report, $"Cooled Alien owner state kind={cooled.kind} drawn={cooled.drawn} heat={cooled.charge:F3} remaining={cooled.reloadRemaining:F3} phase={runtime.Frame.phase} alive={player.Alive} active={blaster.gameObject.activeInHierarchy}\n");
                 Check(cooled.kind == EquipmentKind.Blaster && cooled.drawn && !hatch.gameObject.activeSelf,
                     "The reviewed hatch eases shut after cooling while the weapon stays equipped");
+                float plumeDeadline = Time.realtimeSinceStartup + 1.2f;
+                while (coolantParticles && coolantParticles.particleCount > 0 && Time.realtimeSinceStartup < plumeDeadline)
+                    yield return null;
+                Check(coolantParticles && coolantParticles.particleCount == 0,
+                    "The Alien coolant plume dissipates once the hatch closes");
                 runtime.StartRound();
                 yield return null;
                 player.Place(new Vector3(150,10.05f,149), Quaternion.identity);
