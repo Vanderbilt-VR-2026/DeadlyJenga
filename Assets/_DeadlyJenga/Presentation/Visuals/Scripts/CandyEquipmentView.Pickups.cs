@@ -173,7 +173,7 @@ namespace DeadlyJenga.Presentation
 
             string detail = swap ? "Leaves " + Name(oldKind).ToUpperInvariant() + " here" : "";
             if (pickup.rounds >= 0)
-                detail += (swap ? "  Â·  " : "") + pickup.rounds + " rounds";
+                detail += (swap ? "  ·  " : "") + pickup.rounds + " rounds";
             pickupTagSwap.enabled = showDetails;
             pickupTagSwap.text = detail;
             pickupTagPanel.rectTransform.sizeDelta = new Vector2(TagWidth, TagHeight + extra);
@@ -206,8 +206,8 @@ namespace DeadlyJenga.Presentation
         {
             var tint = swap ? SwapInk : ink;
             pickupTagAction.color = tint;
-            pickupTagAction.text = bothHandsBusy ? "Holster to swap" : needsHolster ? action + " Â· Use free hand" :
-                vr ? action + " Â· " + input : "Â· " + action.ToUpperInvariant();
+            pickupTagAction.text = bothHandsBusy ? "Holster to swap" : needsHolster ? action + " · Use free hand" :
+                vr ? action + " · " + input : "· " + action.ToUpperInvariant();
             pickupTagKeycap.enabled = pickupTagKey.enabled = !vr;
             pickupTagKey.text = vr ? "" : input;
             float keyWidth = vr ? 0 : Mathf.Max(42, pickupTagKey.preferredWidth + 14);
@@ -400,7 +400,7 @@ namespace DeadlyJenga.Presentation
             var facing=anchor.position-eye.transform.position;
             if(facing.sqrMagnitude>.0001f)anchor.rotation=Quaternion.LookRotation(facing);
             string detail=resting?"Ready in "+Mathf.CeilToInt(pickup.availableIn)+"s":
-                !ready?"Dropped Â· ready shortly":view.dropped?"Dropped gear":pickup.station?"Weapon station":"";
+                !ready?"Dropped · ready shortly":view.dropped?"Dropped gear":pickup.station?"Weapon station":"";
             if(focused&&pickup.rounds>=0)detail=pickup.rounds+" rounds";
             string label=Name(pickup.kind)+(detail.Length>0?"\n"+detail:"");
             if(view.label.text!=label)view.label.text=view.labelShadow.text=label;
