@@ -82,6 +82,10 @@ namespace DeadlyJenga.Wildlife
             Activity activity;
             float angle, elapsed, duration, stride;
             int stops;
+            // A shove slides the panda off its loop; it then drifts back.
+            Vector3 shove, shoveVelocity;
+            Collider body;
+            internal Collider Body => body;
 
             public Resident(GameObject model, AnimationClip clip, SkinnedMeshRenderer skin, int index,Vector2 center,bool followGround)
             {
@@ -111,13 +115,73 @@ namespace DeadlyJenga.Wildlife
                 }
                 facingCorrection = Quaternion.Inverse(Quaternion.LookRotation(forward));
                 Place();
+                if (followGround) AddBody(skin);
+            }
+
+            // The Marina beach panda gets a kinematic capsule fitted to its walking pose,
+            // so players bump into it instead of walking through it.
+            void AddBody(SkinnedMeshRenderer skin)
+            {
+                var baked = new Mesh();
+                skin.BakeMesh(baked, true);
+                var vertices = baked.vertices;
+                Object.Destroy(baked);
+                if (vertices.Length == 0) return;
+                var toWorld = Matrix4x4.TRS(skin.transform.position, skin.transform.rotation, Vector3.one);
+                var root = model.transform;
+                var bounds = new Bounds(root.InverseTransformPoint(toWorld.MultiplyPoint3x4(vertices[0])), Vector3.zero);
+                foreach (var vertex in vertices) bounds.Encapsulate(root.InverseTransformPoint(toWorld.MultiplyPoint3x4(vertex)));
+
+                // Ignore Raycast: ground probes skip the panda, but players still collide with it.
+                model.layer = 2;
+                var capsule = model.AddComponent<CapsuleCollider>();
+                capsule.direction = 2; // along the body, head to tail
+                capsule.center = bounds.center;
+                capsule.radius = Mathf.Min(bounds.size.x, bounds.size.y) * .45f;
+                capsule.height = Mathf.Max(bounds.size.z, capsule.radius * 2);
+                var physicsBody = model.AddComponent<Rigidbody>();
+                physicsBody.isKinematic = true;
+                physicsBody.useGravity = false;
+                model.AddComponent<PandaBody>().resident = this;
+                body = capsule;
+            }
+
+            // force is a velocity change in m/s (IPushable).
+            internal void Shove(Vector3 force)
+            {
+                var local = model.transform.parent.InverseTransformDirection(force);
+                local.y = 0;
+                shoveVelocity = Vector3.ClampMagnitude(shoveVelocity + local, 2.5f);
+            }
+
+            // Walking into the panda nudges it away from the player.
+            internal void Bump(Vector3 player, float dt)
+            {
+                if (!body) return;
+                var feet = player + Vector3.up * .5f;
+                var gap = body.ClosestPoint(feet) - feet;
+                gap.y = 0;
+                if (gap.sqrMagnitude > .16f) return;
+                var away = model.transform.position - player;
+                away.y = 0;
+                if (away.sqrMagnitude > .0001f) Shove(away.normalized * 3 * dt);
+            }
+
+            void StepShove(float dt)
+            {
+                if (shove == Vector3.zero && shoveVelocity == Vector3.zero) return;
+                shove = Vector3.ClampMagnitude(shove + shoveVelocity * dt, 1.2f);
+                shoveVelocity *= Mathf.Exp(-5 * dt);
+                shove = Vector3.MoveTowards(shove, Vector3.zero, .25f * dt);
+                if (shove.sqrMagnitude < .0001f && shoveVelocity.sqrMagnitude < .0001f) shove = shoveVelocity = Vector3.zero;
+                if (activity != Activity.Walk) Place();
             }
 
             void Place()
             {
 
                 var direction = index % 2 == 0 ? 1 : -1;
-                model.transform.localPosition = new Vector3(center.x + radius*Mathf.Cos(angle),0,center.y + radius*Mathf.Sin(angle));
+                model.transform.localPosition = new Vector3(center.x + radius*Mathf.Cos(angle),0,center.y + radius*Mathf.Sin(angle)) + shove;
                 if (followGround && Physics.Raycast(model.transform.position+Vector3.up,Vector3.down,out var hit,2,
                     IslandWildlife.GroundMask,QueryTriggerInteraction.Ignore))
                     model.transform.position=hit.point;
@@ -129,6 +193,7 @@ namespace DeadlyJenga.Wildlife
 
             public void Step(float dt)
             {
+                StepShove(dt);
                 elapsed += dt;
                 if (activity == Activity.Walk)
                 {
@@ -170,5 +235,12 @@ namespace DeadlyJenga.Wildlife
                 elapsed = 0;
             }
         }
+    }
+
+    // Lets knives and disasters shove the Marina beach panda (Core's IPushable).
+    public sealed class PandaBody : MonoBehaviour, IPushable
+    {
+        internal ShrinePandaGrove.Resident resident;
+        public void Push(Vector3 force, GameObject source) => resident?.Shove(force);
     }
 }
