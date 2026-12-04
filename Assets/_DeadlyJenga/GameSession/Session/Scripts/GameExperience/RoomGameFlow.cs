@@ -24,6 +24,7 @@ namespace DeadlyJenga.CastlePrototype
         public string[] withdrawnIds = Array.Empty<string>();
         public string modeStartOperation="";
         public int modeStartRound;
+        public string playChoice="";   // Play menu: what START queued (PlayMenuRules choices), "" before the first start
         public bool demo, automatic, startRequested, playerPlaylist, openDevelopment;
         public GameFlowPhase phase;
         public GameFlowEffect pending;
@@ -54,7 +55,7 @@ namespace DeadlyJenga.CastlePrototype
             humanIds=(string[])s.humanIds.Clone(), readyIds=(string[])s.readyIds.Clone(), launchIds=(string[])s.launchIds.Clone(),
             playlistIds=(string[])s.playlistIds.Clone(),
             withdrawnIds=(string[])s.withdrawnIds.Clone(),
-            modeStartOperation=s.modeStartOperation,modeStartRound=s.modeStartRound,
+            modeStartOperation=s.modeStartOperation,modeStartRound=s.modeStartRound,playChoice=s.playChoice,
             timings=new GameFlowTimings { selection=s.timings.selection, results=s.timings.results, sceneTimeout=s.timings.sceneTimeout, profileTimeout=s.timings.profileTimeout }
         };
 
@@ -90,6 +91,8 @@ namespace DeadlyJenga.CastlePrototype
                 throw new ArgumentException("Game phase needs a selected profile.");
             if (s.playerPlaylist && s.demo || s.openDevelopment && !s.demo)
                 throw new ArgumentException("Conflicting room entry policies.");
+            if (s.playChoice == null || s.playChoice.Length > 0 && (!s.playerPlaylist || !PlayMenuRules.ValidChoice(s.playChoice)))
+                throw new ArgumentException("Invalid Play menu choice.");
             if (s.demo && (s.automatic || s.phase != GameFlowPhase.Idle || s.pending != GameFlowEffect.None))
                 throw new ArgumentException("Demo cannot own an automatic Game transition.");
             if (!ValidIds(s.humanIds) || !ValidIds(s.readyIds) || !ValidIds(s.launchIds) || !ValidIds(s.playlistIds) || !ValidIds(s.withdrawnIds))
@@ -263,6 +266,29 @@ namespace DeadlyJenga.CastlePrototype
             return true;
         }
 
+        // Play menu START: queue a picked or drawn pair behind a short countdown that can still be cancelled.
+        // Auto choices keep going: after each match the next draw is queued with the normal selection delay.
+        public bool QueuePlay(int term, string choice, string profile, bool eligible, double delay)
+        {
+            if (!Owns(term) || !data.playerPlaylist || !PlayMenuRules.ValidChoice(choice) || !ValidDelay(delay) ||
+                data.humanIds.Length == 0 || Transitioning ||
+                data.phase != GameFlowPhase.Idle && data.phase != GameFlowPhase.Failed) return false;
+            if (!Select(term, profile, eligible)) return false;
+            data.playChoice = choice; data.automatic = true; data.remaining = delay;
+            Changed(); return true;
+        }
+
+        // Play menu CANCEL: stop a queued start or the next Auto Play draw and go back to the menu.
+        public bool CancelPlay(int term)
+        {
+            if (!Owns(term) || !data.playerPlaylist || Transitioning ||
+                data.phase != GameFlowPhase.Choosing && data.phase != GameFlowPhase.Selected && data.phase != GameFlowPhase.WaitingReady) return false;
+            data.automatic = false; data.startRequested = false; data.playChoice = ""; data.profileId = "";
+            checked { data.selectionVersion++; }
+            ClearReady(); ClearOperation(); data.phase = GameFlowPhase.Idle; data.remaining = 0;
+            Changed(); return true;
+        }
+
         public bool RequestStart(int term, int selectionVersion, int rosterVersion)
         {
             if (!Owns(term) || data.demo || data.phase != GameFlowPhase.WaitingReady || string.IsNullOrEmpty(data.profileId) ||
@@ -331,6 +357,8 @@ namespace DeadlyJenga.CastlePrototype
             if (!Owns(term) || !Transitioning || data.operationId != operation || data.pending != destination) return false;
             if (data.phase != GameFlowPhase.LoadingGame && data.phase != GameFlowPhase.LoadingLobby && data.phase != GameFlowPhase.Failed) return false;
             bool game = destination == GameFlowEffect.LoadGame;
+            // A manual pick plays once; back in the lobby the player chooses Play Again or something else.
+            if (!game && data.playChoice == PlayMenuRules.Manual) data.automatic = false;
             ClearOperation(); data.phase = game ? GameFlowPhase.Playing : data.automatic ? GameFlowPhase.Choosing : GameFlowPhase.Idle;
             data.remaining = !game && data.automatic && !data.playerPlaylist ? ChooseDelay : 0;
             if (!game) data.profileId = "";

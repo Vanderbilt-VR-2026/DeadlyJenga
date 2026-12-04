@@ -62,8 +62,8 @@ namespace DeadlyJenga.CastlePrototype
         internal bool CanChooseFirstRound=>PlayerPlaylist&&!TransportRecovering&&State.round==0&&State.phase==GameFlowPhase.Idle;
         internal bool IsRotatingLobby=>PlayerPlaylist&&LobbyVisible;
         internal bool CanGo => PlayerPlaylist && LobbyVisible && room && !room.Busy && !room.Departing &&
-            !TransportRecovering && !WaitingForRoster && State.round==0 &&
-            State.phase is GameFlowPhase.Idle or GameFlowPhase.Selected or GameFlowPhase.WaitingReady &&
+            !TransportRecovering && !WaitingForRoster &&
+            (State.phase==GameFlowPhase.Idle || State.round==0 && State.phase is GameFlowPhase.Selected or GameFlowPhase.WaitingReady) &&
             Array.IndexOf(State.humanIds,room.GameExperienceLocalId)>=0 &&
             (room.LocalIsLobbyHost&&State.phase==GameFlowPhase.Idle || !LocalReady);
         internal bool DevelopmentAllowed=>Experience==GameExperience.Demo&&!TransportRecovering;
@@ -105,13 +105,13 @@ namespace DeadlyJenga.CastlePrototype
                 if(state.demo)return OpenDevelopment?"Developer lobby · all members have development controls.":"Demo · development controls available to permitted players.";
                 if(state.playerPlaylist)
                 {
-                    if(state.phase==GameFlowPhase.Idle)return "Press GO when you are ready to play.";
-                    if(state.phase==GameFlowPhase.WaitingReady&&state.round==0)return $"Waiting for GO · {ReadyCount}/{RequiredReadyCount} ready";
-                    if(state.phase==GameFlowPhase.Choosing)return "Choosing the next game…";
+                    if(state.phase==GameFlowPhase.Idle)return PlayMenuStatus;
+                    if(state.phase==GameFlowPhase.WaitingReady&&state.round==0&&ReadyCount<RequiredReadyCount)return $"Waiting for GO · {ReadyCount}/{RequiredReadyCount} ready";
+                    if(state.phase==GameFlowPhase.Choosing)return "AUTO PLAY · choosing the next game";
                     if(state.phase==GameFlowPhase.Results)return "Returning the group to the lobby in "+Mathf.CeilToInt(CountdownSeconds)+" s.";
                     if(state.phase==GameFlowPhase.Selected||state.phase==GameFlowPhase.WaitingReady)
-                        return "NEXT  "+room.Catalog.modes[room.ModeIndex].title+" · "+room.Catalog.maps[room.MapIndex].title+
-                            "  |  "+Mathf.CeilToInt(CountdownSeconds)+" s";
+                        return (state.playChoice==PlayMenuRules.Manual?"STARTING ":"AUTO PLAY NEXT ")+room.Catalog.modes[room.ModeIndex].title+" · "+room.Catalog.maps[room.MapIndex].title+
+                            " | "+Mathf.CeilToInt(CountdownSeconds)+" s";
                     return state.phase==GameFlowPhase.Playing?"Round in progress.":"Loading the next scene…";
                 }
                 if((state.phase==GameFlowPhase.LoadingGame||state.phase==GameFlowPhase.Playing||state.phase==GameFlowPhase.Results)&&!string.IsNullOrEmpty(MatchStatus))return MatchStatus;
@@ -135,9 +135,66 @@ namespace DeadlyJenga.CastlePrototype
         internal void Go()
         {
             if(!CanGo)return;
-            if(room.Connected){SetReady(true);return;}
-            var profile=NextProfile();
-            if(profile!=null)StartPlayerFirstRound(profile.id);
+            if(CanQueuePlay){QueuePlay(PlayStartChoice);return;}
+            if(room.Connected)SetReady(true);
+        }
+
+        // Play menu. GameSession owns these rules; the lobby terminals only show the values and call these.
+        // START plays the map + mode the player picked, or Auto Play when nothing was picked.
+        // A picked mode without a picked map means Auto Play within that mode's PvP or Survival family.
+        bool playMapPicked,playModePicked;
+        internal bool PlayQueued=>PlayerPlaylist&&State.automatic&&
+            (State.pending==GameFlowEffect.None||State.pending==GameFlowEffect.ChooseProfile)&&
+            (State.phase==GameFlowPhase.Choosing||State.phase==GameFlowPhase.Selected||State.phase==GameFlowPhase.WaitingReady);
+        internal bool CanQueuePlay=>PlayerPlaylist&&LobbyVisible&&IsAuthority&&room.LocalIsLobbyHost&&!room.Busy&&!room.Departing&&
+            !TransportRecovering&&!WaitingForRoster&&Array.IndexOf(State.humanIds,room.GameExperienceLocalId)>=0&&
+            (State.phase==GameFlowPhase.Idle||State.phase==GameFlowPhase.Failed&&
+                (State.pending==GameFlowEffect.None||State.pending==GameFlowEffect.ChooseProfile));
+        internal bool CanCancelPlay=>PlayQueued&&LobbyVisible&&IsAuthority&&room.LocalIsLobbyHost&&!room.Busy&&!TransportRecovering;
+        internal string PlayChoice=>State?.playChoice??"";
+        internal string PlayStartChoice
+        {
+            get
+            {
+                if(playMapPicked||!playModePicked&&PlayChoice==PlayMenuRules.Manual)return PlayMenuRules.Manual;
+                if(!playModePicked)return PlayMenuRules.Auto;
+                return PlayMenuRules.Family(room.Catalog.modes[room.ModeIndex].id)==PlayMenuRules.Pvp?PlayMenuRules.AutoPvp:PlayMenuRules.AutoSurvival;
+            }
+        }
+        internal void NotePlayPick(bool map){if(map)playMapPicked=true;else playModePicked=true;}
+        internal void QueueAutoPlay(string family)=>QueuePlay(family==PlayMenuRules.Pvp?PlayMenuRules.AutoPvp:
+            family==PlayMenuRules.Survival?PlayMenuRules.AutoSurvival:PlayMenuRules.Auto);
+        internal void QueueManualPlay()=>QueuePlay(PlayMenuRules.Manual);
+        internal void CancelPlay(){if(!CanCancelPlay)return;ClearPlayPicks();Submit("cancel");}
+        void ClearPlayPicks(){playMapPicked=playModePicked=false;}
+        void QueuePlay(string choice)
+        {
+            if(!CanQueuePlay||!PlayMenuRules.ValidChoice(choice))return;
+            ClearPlayPicks();
+            Submit("start",choice);
+        }
+        string PlayMenuStatus
+        {
+            get
+            {
+                var choice=PlayStartChoice;
+                string pair=room.Catalog.modes[room.ModeIndex].title+" · "+room.Catalog.maps[room.MapIndex].title;
+                if(choice==PlayMenuRules.Manual)
+                    return (!playMapPicked&&!playModePicked?"PLAY AGAIN · ":"START · ")+pair;
+                if(choice==PlayMenuRules.AutoPvp)return "PvP AUTO PLAY · random PvP game";
+                if(choice==PlayMenuRules.AutoSurvival)return "SURVIVAL AUTO PLAY · random map";
+                return "AUTO PLAY · or pick a mode or map";
+            }
+        }
+        // The host's START: draw or take the pair now so every machine sees the same countdown.
+        bool QueuePlayCommand(string sender,string choice)
+        {
+            var s=State;
+            if(!PlayMenuRules.ValidChoice(choice)||!LobbyVisible)return false;
+            var profile=PickPlayProfile(choice,s);
+            if(!IsPlayProfile(profile)||!room.ExperienceSelect(profile,ProfileRules(profile)))return false;
+            flow.EnrollPlaylist(s.authorityTerm,sender,true);
+            return flow.QueuePlay(s.authorityTerm,choice,profile.id,ProfileAvailable(profile.id,s.humanIds.Length),PlayMenuRules.ManualStartSeconds);
         }
         public void RequestRematch()=>Submit("rematch");
         public void RequestReturn()=>Submit("return");
@@ -238,6 +295,11 @@ namespace DeadlyJenga.CastlePrototype
                 if (changed) CommitFlow();
                 return;
             }
+            if(s.playerPlaylist&&command.verb=="cancel")
+            {
+                if(leader&&flow.CancelPlay(s.authorityTerm))CommitFlow();
+                return;
+            }
             if((s.playerPlaylist||s.openDevelopment)&&
                 (command.verb=="experience"||command.verb=="automatic"||command.verb=="cancel"||command.verb=="ready"))return;
             if(s.playerPlaylist&&command.verb=="rematch")return;
@@ -263,7 +325,7 @@ namespace DeadlyJenga.CastlePrototype
             }
             else if(leader&&command.verb=="start"&&s.playerPlaylist)
             {
-                if(LobbyVisible)StartPlayerFirstRound("play:"+room.Catalog.modes[room.ModeIndex].id+"/"+room.Catalog.maps[room.MapIndex].id);
+                if(QueuePlayCommand(sender,command.value))CommitFlow();
                 return;
             }
             else if(leader&&command.verb=="start")changed=flow.RequestStart(s.authorityTerm,s.selectionVersion,s.rosterVersion);

@@ -285,7 +285,7 @@ namespace DeadlyJenga.CandyArt.Marina
             }
             int countdownSeconds = 0;
             bool countdown = false;
-            if (playlist && experience.AutomaticRounds && !lobby.CanStart && experience.GamePhase == RoomGamePhase.Selected)
+            if (playlist && experience.AutomaticRounds && experience.GamePhase == RoomGamePhase.Selected)
             {
                 countdownSeconds = Mathf.Max(0, Mathf.CeilToInt(experience?.CountdownSeconds ?? 0));
                 countdown = countdownSeconds <= 10;
@@ -293,7 +293,7 @@ namespace DeadlyJenga.CandyArt.Marina
             else if (lobby.StartPending)
             {
                 countdown = true;
-                countdownSeconds = 3;
+                countdownSeconds = playlist ? Mathf.Max(1, Mathf.CeilToInt(experience.CountdownSeconds)) : 3;
                 if (!string.IsNullOrEmpty(lobby.SetupHint) && lobby.SetupHint.StartsWith("MATCH STARTING IN ", StringComparison.Ordinal))
                 {
                     var parts = lobby.SetupHint.Split(' ');
@@ -331,14 +331,16 @@ namespace DeadlyJenga.CandyArt.Marina
             playlistStatus.text=visiting?"Live match on the spectator TVs":countdown?
                 $"{seconds}":
                 lobby.Connected?$"ROOM {lobby.HostCode}    |    {humans} / {Mathf.Max(10,humans)}":
-                "LOCAL PLAY";
+                playlist&&!string.IsNullOrEmpty(lobby.SetupHint)?lobby.SetupHint:"LOCAL PLAY";
+            playlistStatus.resizeTextForBestFit=!countdown;playlistStatus.resizeTextMinSize=11;playlistStatus.resizeTextMaxSize=17;
             int totalPlayers=(lobby as ILobbyDetails)?.Setup?.population??MatchChoices.BotTarget;
             if(totalPlayers<=0)totalPlayers=10;
             if(playerCountLabel)playerCountLabel.text=$"{totalPlayers} PLAYERS";
-            modeCard.gameObject.SetActive(!visiting&&!playlist&&!countdown);
+            // Play shows both cards too: picking a mode or map is the Play menu's manual choice.
+            modeCard.gameObject.SetActive(!visiting&&!countdown);
             mapCard.gameObject.SetActive(!visiting&&!countdown);
             modeCard.anchoredPosition=new Vector2(-169,12);
-            mapCard.anchoredPosition=new Vector2(playlist?0:169,12);
+            mapCard.anchoredPosition=new Vector2(169,12);
             foreach(var target in targets)
             {
                 if(target.id is "marina-settings" or "marina-style")
@@ -347,7 +349,7 @@ namespace DeadlyJenga.CandyArt.Marina
                     target.face.gameObject.SetActive(!visiting&&(!countdown||(lobby.StartPending&&lobby.CanStart)));
             }
             playTitle.text=visiting?(lobby.CanStart?"Return to match":"WATCH LIVE"):
-                playlist?(experience.LocalReady?"READY":"GO"):lobby.StartPending?"Cancel start":"Start match";
+                lobby.StartPending&&lobby.CanStart?"Cancel start":playlist?(experience.LocalReady&&!lobby.CanStart?"READY":"GO"):"Start match";
             joinTitle.text=visiting?"Room info":"Room code";
             hostTitle.text=visiting?"Room info":lobby.Connected?(lobby.IsHost?"Manage room":"Create room"):"Create room";
             joinStatus.text=visiting?(MatchEnded?"Match complete":"Match in progress"):lobby.Busy?"Connecting…":lobby.Connected?"In a room":"Find your friends";
