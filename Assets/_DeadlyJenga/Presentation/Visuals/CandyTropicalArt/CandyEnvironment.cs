@@ -133,7 +133,7 @@ namespace DeadlyJenga.CandyArt
                 go.transform.SetParent(transform,false);
                 seaLife=go.AddComponent<CandySeaLife>();
                 float radius=Mathf.Max(12,world.Radius);
-                seaLife.Build(Mathf.Max(28,radius*1.7f),radius*2.3f+25,false,waterRenderer.transform);
+                seaLife.Build(Mathf.Max(28,radius*1.7f),radius*2.3f+25,false,waterRenderer.transform,gullCount:CandySeaLife.IslandGulls);
             }
             seaLife.transform.position=new Vector3(origin.x,waterLevel,origin.z);
         }

@@ -59,6 +59,11 @@ namespace DeadlyJenga.CastlePrototype
             new(-36,.48f,-26),new(36,.48f,26),new(0,.48f,-28),new(0,.48f,28)
         };
         int curatedSpawnCursor;
+        // Twin Caldera spawn spreading: ranked clear landings, the spaced ones, and whose turn is next.
+        const float CalderaSpawnSpacing = 9f;
+        readonly List<(float score, Vector3 feet)> calderaLandings = new();
+        readonly List<Vector3> calderaSpread = new();
+        int calderaSpawnCursor;
         bool CuratedCtf => !magneticMap && !environmentOnly && settings.layoutPreset == "ctf";
         float nextKillCheck;
         int debrisCursor;
@@ -389,8 +394,9 @@ namespace DeadlyJenga.CastlePrototype
             if (settings.layoutPreset == TwinCalderaLayout.Preset)
             {
                 var scene = gameObject.scene.GetPhysicsScene();
-                Vector3 bestFeet = default;
-                float bestScore = float.NegativeInfinity;
+                bool Free(Vector3 feet, int mask) => scene.OverlapCapsule(feet+Vector3.up*.2f,feet+Vector3.up*1.15f,.18f,
+                    curatedSpawnClearance,mask,QueryTriggerInteraction.Ignore) == 0;
+                calderaLandings.Clear();
                 foreach (var block in Bodies)
                 {
                     if (!block || !block.gameObject.activeInHierarchy) continue;
@@ -399,13 +405,30 @@ namespace DeadlyJenga.CastlePrototype
                     if (!shape || !shape.Raycast(new Ray(new Vector3(p.x,shape.bounds.max.y+1,p.z),Vector3.down),out var hit,40)
                         || hit.normal.y < .88f || hit.point.y <= waterHeight+.35f) continue;
                     var feet = hit.point + Vector3.up*.08f;
+                    if (!Free(feet, 1<<Layers.Block)) continue;
                     float score = hit.point.y + (block.name.Contains("landing") && !block.name.Contains("bearing") ? 64 : 0);
-                    if (score <= bestScore || scene.OverlapCapsule(feet+Vector3.up*.2f,feet+Vector3.up*1.15f,.18f,
-                        curatedSpawnClearance,(1<<Layers.Block)|(1<<Layers.Survivor),QueryTriggerInteraction.Ignore)>0) continue;
-                    bestFeet=feet; bestScore=score;
+                    calderaLandings.Add((score, feet));
                 }
-                if (!float.IsNegativeInfinity(bestScore)) return bestFeet;
-                return transform.position + Vector3.up*(waterHeight+.1f);
+                if (calderaLandings.Count == 0) return transform.position + Vector3.up*(waterHeight+.1f);
+                // Keep the best landings that are well apart, then hand them out in turn so a
+                // full lobby spreads over the cones instead of stacking on the single top landing.
+                calderaLandings.Sort((a,b) => b.score.CompareTo(a.score));
+                calderaSpread.Clear();
+                foreach (var (_, feet) in calderaLandings)
+                {
+                    bool apart = true;
+                    foreach (var other in calderaSpread)
+                        if (new Vector2(feet.x-other.x, feet.z-other.z).sqrMagnitude < CalderaSpawnSpacing*CalderaSpawnSpacing) { apart = false; break; }
+                    if (apart) calderaSpread.Add(feet);
+                }
+                for (int n = 0; n < calderaSpread.Count; n++)
+                {
+                    var feet = calderaSpread[calderaSpawnCursor++ % calderaSpread.Count];
+                    if (Free(feet, 1<<Layers.Survivor)) return feet;
+                }
+                foreach (var (_, feet) in calderaLandings)
+                    if (Free(feet, 1<<Layers.Survivor)) return feet;
+                return calderaLandings[0].feet;
             }
             Collider best = null; float highest = float.NegativeInfinity;
             foreach (var body in Bodies)
@@ -458,6 +481,7 @@ namespace DeadlyJenga.CastlePrototype
         {
             Revision++;
             curatedSpawnCursor = 0;
+            calderaSpawnCursor = 0;
             CastleLayout.Validate(settings);
             var caldera = !environmentOnly && settings.layoutPreset == TwinCalderaLayout.Preset ? TwinCalderaLayout.Create() : null;
             var layout = environmentOnly || magneticMap || UseBlenderCastle ? new List<CastlePlacement>() : caldera != null ? caldera.Pieces.ConvertAll(p => p.placement) : CastleLayout.Build(settings);
