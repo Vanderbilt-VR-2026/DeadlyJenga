@@ -791,6 +791,12 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return CheckLobbyLayout(lobby);
                 yield break;
             }
+            if (SessionState.GetBool(Key + "MarinaPhysics", false))
+            {
+                SessionState.SetBool(Key + "MarinaPhysics", false);
+                yield return CheckMarinaPhysics(lobby);
+                yield break;
+            }
             if (SessionState.GetBool(Key + "DockActivities", false))
             {
                 SessionState.SetBool(Key + "DockActivities", false);
