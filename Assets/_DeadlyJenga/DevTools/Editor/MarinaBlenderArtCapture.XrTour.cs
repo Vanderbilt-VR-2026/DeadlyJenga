@@ -367,40 +367,72 @@ namespace DeadlyJenga.DevTools.Editor
                         {
                             var tracker=motor.GetComponent<CandyTrackingSource>();
                             Check(tracker&&tracker.trackingOrigin,"Tracked-grip lesson has a live tracking origin");
+                            float greenTop=targets[1].TransformPoint(Vector3.up*.5f).y;
+                            bool OnGreen() => motor.Grounded && !motor.Vaulting &&
+                                Mathf.Abs(motor.FootPosition.y-greenTop)<.2f;
+                            Drive(Vector2.zero,false);
+                            float settleDeadline=Time.realtimeSinceStartup+1;
+                            while(!OnGreen() && Time.realtimeSinceStartup<settleDeadline) yield return null;
+                            Check(OnGreen(),$"Purple climb starts on the completed green vault (feet {motor.FootPosition}, top {greenTop:F2})");
+
                             Vector3 firstPalm=CratePalm(goal,motor.FootPosition);
                             Vector3 face=goal.InverseTransformPoint(firstPalm);
                             bool faceX=Mathf.Abs(face.x)>.495f;
                             Vector3 outward=faceX ? goal.right*Mathf.Sign(face.x) : goal.forward*Mathf.Sign(face.z);
                             Vector3 shoulder=firstPalm+outward*(motor.Capsule.radius+.085f);
-                            bool reachedFace=false;
-                            int pulls=0;
-                            for(int i=0;i<150&&Showing(titles[step]);i++)
+                            // The shoulder target is outside the green footprint. Reach and grip
+                            // before walking off the vault, then pull toward the wall with the hand.
+                            float handLead=.50f*motor.playerScale;
+                            bool anchored=false;
+                            int initialTries=0, pulls=0;
+                            float climbDeadline=Time.realtimeSinceStartup+28;
+                            while(Time.realtimeSinceStartup<climbDeadline && Showing(titles[step]))
                             {
                                 Vector3 feet=motor.FootPosition;
                                 Vector3 approach=Vector3.ProjectOnPlane(shoulder-feet,Vector3.up);
-                                if(!reachedFace && approach.magnitude>.11f)
+                                if(!anchored)
                                 {
-                                    Vector3 forward=Vector3.ProjectOnPlane(motor.ViewCamera.transform.forward,Vector3.up).normalized;
-                                    Vector3 right=Vector3.Cross(Vector3.up,forward);
-                                    Drive(Vector2.ClampMagnitude(new Vector2(Vector3.Dot(approach,right),Vector3.Dot(approach,forward))*3f,1),false);
-                                    yield return null;
-                                    continue;
+                                    if(!OnGreen())
+                                    {
+                                        Log($"Tracked climb lost green footing before first grip; feet {feet}, remaining approach {approach.magnitude:F3}m.");
+                                        break;
+                                    }
+                                    if(approach.magnitude>handLead)
+                                    {
+                                        Vector3 forward=Vector3.ProjectOnPlane(motor.ViewCamera.transform.forward,Vector3.up).normalized;
+                                        Vector3 right=Vector3.Cross(Vector3.up,forward);
+                                        float input=Mathf.Clamp((approach.magnitude-handLead)*2f,.18f,.75f);
+                                        Vector3 approachDirection=approach.normalized;
+                                        Drive(new Vector2(Vector3.Dot(approachDirection,right),Vector3.Dot(approachDirection,forward))*input,false);
+                                        yield return null;
+                                        continue;
+                                    }
                                 }
-                                reachedFace=true;
                                 Drive(Vector2.zero,false);
                                 float y=Mathf.Clamp(goal.InverseTransformPoint(feet+Vector3.up*.9f).y,-.49f,.49f);
                                 Vector3 palm=goal.TransformPoint(new Vector3(face.x,y,face.z))+outward*.015f;
-                                bool left=NextGripIsLeft(motor,pulls);
-                                yield return GripPull(motor,tracker,left,palm,Vector3.up*.32f);
+                                if(!anchored)
+                                {
+                                    bool left=NextGripIsLeft(motor,initialTries);
+                                    yield return GripPull(motor,tracker,left,palm,Vector3.zero);
+                                    anchored=motor.Climbing && ActiveGrip(motor)>=0;
+                                    Log($"Tracked climb initial grip {++initialTries}: start feet {feet}, palm {palm}, driver {ActiveGrip(motor)}, feet {motor.FootPosition}, status {motor.ActionStatus}.");
+                                    if(!anchored && initialTries>=3) break;
+                                    continue;
+                                }
+                                float inward=Mathf.Clamp(Vector3.Dot(approach,-outward),0,.18f);
+                                bool pullLeft=NextGripIsLeft(motor,pulls);
+                                yield return GripPull(motor,tracker,pullLeft,palm,Vector3.up*.32f-outward*inward);
                                 if(pulls++<3)
                                 {
-                                    var observed=tracker.WorldHand(left);
-                                    Log($"Tracked climb stroke {pulls}: scale {motor.playerScale:F3} driver {ActiveGrip(motor)} input {HybridXRInput.GripHeld(left)} tracked {observed.tracked} palm {observed.position} target {palm} feet {motor.FootPosition} motor {motor.ActionStatus}.");
+                                    var observed=tracker.WorldHand(pullLeft);
+                                    Log($"Tracked climb stroke {pulls}: scale {motor.playerScale:F3} driver {ActiveGrip(motor)} input {HybridXRInput.GripHeld(pullLeft)} tracked {observed.tracked} palm {observed.position} target {palm} feet {motor.FootPosition} motor {motor.ActionStatus}.");
                                 }
                             }
                             SetSimGrip(true,false);
                             SetSimGrip(false,false);
-                            Log($"Tracked climb reached face {reachedFace}; handoffs {pulls}.");
+                            Log($"Tracked climb first supported grip {anchored}; handoffs {pulls}.");
+                            Check(anchored && pulls>0,"The live motor acquired purple from the supported transition and received tracked pulls");
                             Check(!Showing(titles[step]),"Climb completed through tracked grips at "+motor.FootPosition);
                             yield return Wait(.82f);
                             continue;
