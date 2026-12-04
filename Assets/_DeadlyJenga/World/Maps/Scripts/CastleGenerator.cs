@@ -598,7 +598,8 @@ namespace DeadlyJenga.CastlePrototype
                 TycoonWater.Build(generatedRoot, Bodies, layout);
             }
             if (Application.isPlaying && BlockSpiresLayout.IsBlockSpires(settings.layoutPreset))
-                breakawaySupports = BlockSpiresLayout.BuildSupports(generatedRoot, layout, Bodies);
+                breakawaySupports = BlockSpiresLayout.BuildSupports(generatedRoot, layout, Bodies,
+                    settings.layoutPreset == BlockSpiresTwinLayout.Preset);
             if (Application.isPlaying && !breakawaySupports && groupRestingBlocks && Bodies.Count>=physicsGroupThreshold)
             {
                 PhysicsGroups=generatedRoot.gameObject.AddComponent<CastlePhysicsGroups>();

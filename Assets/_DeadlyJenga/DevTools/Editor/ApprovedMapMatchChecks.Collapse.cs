@@ -39,6 +39,11 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunPileupTornadoExposure() =>
             StartWithReport("PileupTornadoExposure.report.txt", "block-spires::pileup-tornado-exposure");
 
+        public static void RunPileupQuakeRelease() =>
+            StartWithReport("PileupQuakeRelease.report.txt", "block-spires::pileup-quake-release");
+        public static void RunPileupQuakeReleaseDefault() =>
+            StartWithReport("PileupQuakeReleaseDefault.report.txt", "block-spires::pileup-quake-release-default");
+
         const float CollapseSeconds = 12, SettleSeconds = 3, MovedMetres = 1;
         // A non-Cargo map passes when it loses at least this share of what Cargo loses.
         const float ComparableShare = .6f;
@@ -109,13 +114,17 @@ namespace DeadlyJenga.DevTools.Editor
             public float healthLost => support ? health - support.Health : health;
         }
 
-        static IEnumerator MeasurePileupExposure(CastlePlaySession session, string hazard)
+        static IEnumerator MeasurePileupExposure(CastlePlaySession session, string hazard, float multiplier = 2, bool requireRelease = false)
         {
             bool tornado = hazard == "Tornado";
             const int seed = 429037;
             session.ResetMap();
-            yield return Wait(2);
             var world = Services.World;
+            var idle = requireRelease ? Snapshot(world) : null;
+            yield return Wait(2);
+            if (requireRelease)
+                Check(idle.Count == BlockSpiresTwinLayout.BlockCount && MovedShare(idle, .02f) == 0,
+                    "full untouched candidate holds its authored poses before quake");
             float splitX = world.PlayableBounds.center.x;
             var seen = new Dictionary<GameObject, PileupExposureBody>();
             foreach (var block in Snapshot(world))
@@ -139,7 +148,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 "warning" => parameter.min,
                 "duration" => parameter.Clamp(CollapseSeconds),
-                "force" => parameter.Clamp(parameter.initial * 2),
+                "force" => parameter.Clamp(parameter.initial * multiplier),
                 _ => parameter.initial
             }).ToArray();
             float Value(string id) => values[Enumerable.Range(0, values.Length).First(index => parameters[index].id == id)];
@@ -172,7 +181,7 @@ namespace DeadlyJenga.DevTools.Editor
             try
             {
                 Random.InitState(seed);
-                if (!Check(DemoDisasters.ExecuteForMode(session, hazard, values), $"{hazard} x2 starts via production Demo")) yield break;
+                if (!Check(DemoDisasters.ExecuteForMode(session, hazard, values), $"{hazard} x{multiplier} starts via production Demo")) yield break;
                 float deadline = Time.realtimeSinceStartup + 95;
                 while (Time.realtimeSinceStartup < deadline && ReferenceEquals(world, Services.World))
                 {
@@ -229,7 +238,53 @@ namespace DeadlyJenga.DevTools.Editor
             Check(captured > 0 && ended && warmedThrough >= CollapseSeconds - .35f,
                 $"{hazard} naturally completed the requested active window with production state samples");
             Check(seen.Values.Any(block => block.pushes > 0), $"{hazard} delivered an actual structural push");
-            Note("Displacement and support losses are measured diagnostics; a successful receipt is not a collapse acceptance.");
+            if (requireRelease)
+            {
+                CheckPileupQuakeRelease((CastleGenerator)world, seen.Values.ToArray(), multiplier > 1,
+                    peakAwake, largestKinematicFrame);
+                session.ResetMap();
+                var rebuild = Snapshot(Services.World);
+                yield return Wait(2);
+                Check(rebuild.Count == BlockSpiresTwinLayout.BlockCount && MovedShare(rebuild, .02f) == 0 &&
+                    rebuild.All(block => block.body && block.body.isKinematic &&
+                        block.body.GetComponent<MagneticBlock>() is MagneticBlock support &&
+                        support.Supported && !support.Broken && Mathf.Approximately(support.Health, support.MaxHealth)),
+                    "full rebuild restores all 1582 untouched supports and original health");
+            }
+            else Note("Displacement and support losses are measured diagnostics; a successful receipt is not a collapse acceptance.");
+        }
+
+        static void CheckPileupQuakeRelease(CastleGenerator world, PileupExposureBody[] bodies, bool strong,
+            int peakAwake, int peakKinematicPushes)
+        {
+            const float columnTolerance = .05f;
+            foreach (var name in new[] { "Needle 20", "East Needle 06", "Needle 22", "East Needle 07" })
+            {
+                var column = BlockSpiresTwinLayout.Columns.Single(item => item.Name == name);
+                var lower = world.transform.TransformPoint(new Vector3(column.X, .5f, column.Z));
+                var kneePose = world.transform.TransformPoint(new Vector3(column.X, 1.5f, column.Z));
+                var stack = bodies.Where(block => Vector3.ProjectOnPlane(block.start - lower, Vector3.up).sqrMagnitude <
+                    columnTolerance * columnTolerance).ToArray();
+                var knee = stack.SingleOrDefault(block => Vector3.Distance(block.start, kneePose) < columnTolerance);
+                int fallen = stack.Count(block => !block.foundation && block.travel > MovedMetres);
+                bool expectedToRelease = strong || name == "Needle 20" || name == "East Needle 06";
+                bool kneeBroke = knee != null && knee.support && knee.support.Broken && knee.pushes > 0;
+                bool released = knee != null && (knee.released || knee.body && !knee.body.isKinematic);
+                Note($"QUAKE {name} target={expectedToRelease}, knee at {kneePose:F2}, broken={kneeBroke}, " +
+                    $"released={released}, displaced over 1m={fallen}, pieces={stack.Length}");
+                if (expectedToRelease)
+                    Check(kneeBroke && released && fallen >= 2, $"{name} breaks at its authored knee with useful local motion");
+                else
+                    Check(knee != null && knee.support && knee.support.Supported && !knee.support.Broken && fallen == 0,
+                        $"{name} remains supported at ordinary quake force");
+            }
+            int displaced = bodies.Count(block => block.travel > MovedMetres);
+            Check(displaced >= 10 && displaced <= 120, $"actual map displacement stays useful and bounded ({displaced} cubes >1m)");
+            Check(bodies.Where(block => block.foundation).All(block => block.support && block.support.Supported &&
+                    !block.support.Broken && block.body && block.body.isKinematic),
+                "all 86 structural bases remain pinned");
+            Check(peakKinematicPushes > 0 && peakKinematicPushes <= 18 && peakAwake <= 48,
+                $"observed quake respects bounded wake and awake counts ({peakKinematicPushes} kinematic pushes/frame, {peakAwake} awake sampled)");
         }
 
         static bool TornadoWithinReach(PileupExposureBody block, Vector3 center, float reach, float height)

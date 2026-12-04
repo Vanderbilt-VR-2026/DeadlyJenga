@@ -415,6 +415,8 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return CheckMarinaViews(session);
             else if (scope == "pileup-quake-exposure" || scope == "pileup-tornado-exposure")
                 yield return MeasurePileupExposure(session, scope == "pileup-quake-exposure" ? "Earthquake" : "Tornado");
+            else if (scope == "pileup-quake-release" || scope == "pileup-quake-release-default")
+                yield return MeasurePileupExposure(session, "Earthquake", scope == "pileup-quake-release-default" ? 1f : 2f, true);
             else if (scope == "collapse" || scope == "collapse-check")
                 yield return MeasureCollapse(session, mapId, scope == "collapse" ? new[] { 1f, 2f } : new[] { 1f }, scope == "collapse-check");
             else if (scope == "hazards" || scope == "material-hazards")
