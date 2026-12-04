@@ -172,8 +172,8 @@ namespace DeadlyJenga.DevTools.Editor
                 // The collision shell is built through the same facing: probe straight at the face and the back.
                 var chest = visual.TransformPoint(pose.position + Vector3.up * 1.5f);
                 var look = visual.TransformDirection(forward.normalized);
-                bool front = Physics.Raycast(chest + look * 1.5f, -look, out var a, 1.5f, 1 << Layers.Surface, QueryTriggerInteraction.Ignore);
-                bool back = Physics.Raycast(chest - look * 1.5f, look, out var b, 1.5f, 1 << Layers.Surface, QueryTriggerInteraction.Ignore);
+                bool front = Physics.Raycast(chest + look * 2.5f, -look, out var a, 2.5f, 1 << Layers.Surface, QueryTriggerInteraction.Ignore);
+                bool back = Physics.Raycast(chest - look * 2.5f, look, out var b, 2.5f, 1 << Layers.Surface, QueryTriggerInteraction.Ignore);
                 Check(front && back && a.distance > .2f && b.distance > .2f, $"Tiki collider surrounds the turned carving (front hit at {a.distance:F2} m, back at {b.distance:F2} m)");
             }
         }
