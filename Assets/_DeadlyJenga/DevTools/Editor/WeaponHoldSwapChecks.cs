@@ -23,7 +23,7 @@ namespace DeadlyJenga.DevTools.Editor
     [InitializeOnLoad]
     public static class WeaponHoldSwapChecks
     {
-        const string Key = "WeaponHoldSwapChecks";
+        const string StateKey = "WeaponHoldSwapChecks";
         const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
         static int checks;
         static bool failed, completed;
@@ -43,7 +43,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             EditorApplication.playModeStateChanged += state =>
             {
-                if (!SessionState.GetBool(Key, false)) return;
+                if (!SessionState.GetBool(StateKey, false)) return;
                 if (state == PlayModeStateChange.EnteredPlayMode)
                 {
                     checks = 0;
@@ -52,9 +52,9 @@ namespace DeadlyJenga.DevTools.Editor
                         Object.FindFirstObjectByType<CastlePlaySession>().StartCoroutine(Guard());
                 }
                 if (state != PlayModeStateChange.EnteredEditMode) return;
-                SessionState.SetBool(Key, false);
-                MatchSetup.FromLobby = SessionState.GetBool(Key + "Lobby", false);
-                MatchSetup.StartLocalSession = SessionState.GetBool(Key + "Local", false);
+                SessionState.SetBool(StateKey, false);
+                MatchSetup.FromLobby = SessionState.GetBool(StateKey + "Lobby", false);
+                MatchSetup.StartLocalSession = SessionState.GetBool(StateKey + "Local", false);
                 failed |= !completed;
                 File.AppendAllText(Report, $"COMPLETE checks={checks} failed={failed}. Desktop editor; Quest and guest not tested.\n");
                 int result = failed ? 1 : 0;
@@ -74,9 +74,9 @@ namespace DeadlyJenga.DevTools.Editor
                 if (UnityEngine.SceneManagement.SceneManager.GetSceneAt(i).isDirty)
                     throw new InvalidOperationException("Save edited scenes first.");
             File.WriteAllText(Report, "Weapon hold-to-swap (Game.unity Play Mode, solo host, desktop editor)\n");
-            SessionState.SetBool(Key + "Lobby", MatchSetup.FromLobby);
-            SessionState.SetBool(Key + "Local", MatchSetup.StartLocalSession);
-            SessionState.SetBool(Key, true);
+            SessionState.SetBool(StateKey + "Lobby", MatchSetup.FromLobby);
+            SessionState.SetBool(StateKey + "Local", MatchSetup.StartLocalSession);
+            SessionState.SetBool(StateKey, true);
             MatchSetup.FromLobby = false;
             MatchSetup.StartLocalSession = false;
             MatchSetup.MapId = "castle";
