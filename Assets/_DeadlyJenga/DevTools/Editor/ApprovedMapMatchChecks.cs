@@ -66,6 +66,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunDisasterCollapseA() => Start(CollapseMaps.Skip(1).Take(4).Select(id => id + "::collapse").ToArray());
         public static void RunDisasterCollapseB() => Start(new[] { "fossil-basin" }.Concat(CollapseMaps.Skip(5)).Select(id => id + "::collapse").ToArray());
         public static void RunDisasterCollapseCheck() => Start(TunedCollapseMaps.Select(id => id + "::collapse-check").ToArray());
+        public static void RunEgyptianCowboy() => Start("mode-sphinx-junction", "mode-sphinx-junction:survival");
 
         public static void RunCompetitiveCargo1() => StartCompetitive("castle", 0);
         public static void RunCompetitiveCargo2() => StartCompetitive("castle", 4);

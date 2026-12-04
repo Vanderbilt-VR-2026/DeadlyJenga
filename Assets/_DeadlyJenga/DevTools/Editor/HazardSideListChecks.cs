@@ -157,6 +157,13 @@ namespace DeadlyJenga.DevTools.Editor
             var hud = session.GetComponent<CandyMatchHud>();
             Check(hud, "Match HUD present");
             if (!hud) yield break;
+            // The incoming-disaster popup plays DisasterWarningTone; it should resolve to the approved siren clip.
+            var engine = DeadlyJenga.CandyAudio.CandyAudioEngine.Instance;
+            DeadlyJenga.CandyAudio.CandyAudioCue warningCue = null;
+            bool hasCue = engine && engine.TryGetCue(DeadlyJenga.CandyAudio.CandySound.DisasterWarningTone, out warningCue);
+            var siren = hasCue && warningCue.variants != null && warningCue.variants.Length > 0 ? warningCue.variants[0] : null;
+            Check(siren && siren.name == "DisasterPopupSiren" && siren.length > 1.5f && siren.length < 3f,
+                $"Disaster popup cue uses the DisasterPopupSiren resource clip: engine={(bool)engine} clip={(siren ? siren.name : "none")} length={(siren ? siren.length : 0):0.00}s");
             var fixture = new Fixture(original);
             var disaster = new FakeDisaster();
             DisasterStates.Active.Add(disaster);
