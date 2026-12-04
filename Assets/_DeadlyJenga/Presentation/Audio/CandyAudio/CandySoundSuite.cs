@@ -13,7 +13,9 @@ namespace DeadlyJenga.CandyAudio
         internal static float MixGain(CandySound sound) => sound switch
         {
             CandySound.ScoreboardOpen or CandySound.PointScored or CandySound.RoundResults or
-            CandySound.StaminaLow or CandySound.StaminaUsable or CandySound.HealthRegenerating => 2f,
+            CandySound.StaminaLow or CandySound.StaminaUsable => 2f,
+            // Q11: regeneration repeats while healing; at 2x it was far too loud in the headset.
+            CandySound.HealthRegenerating => .8f,
             CandySound.HitConfirm or CandySound.KillConfirm => 1.3f,
             _ => Contains(sound) ? 1.65f : 1f
         };

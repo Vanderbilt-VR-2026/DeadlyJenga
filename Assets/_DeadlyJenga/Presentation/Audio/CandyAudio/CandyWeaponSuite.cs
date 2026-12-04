@@ -117,6 +117,7 @@ namespace DeadlyJenga.CandyAudio
             EquipmentKind.LaserClaws => "laser-claws",
             EquipmentKind.FlamingMarshmallow => "flaming-marshmallow",
             EquipmentKind.LaserAxe when !action.shotgun => "storm-axe",
+            EquipmentKind.Chainsaw when !action.shotgun => "chainsaw",   // Q21: had no melee sounds
             _ => null
         };
 
@@ -239,14 +240,15 @@ namespace DeadlyJenga.CandyAudio
                 category = "Weapons",
                 variants = takes.ToArray(),
                 bus = CandyBus.Character,
-                volume = fire ? .85f : swing ? .6f : explosion ? .95f : .75f,
+                // Q21: gunfire, swings and hits were too quiet and faded out too close, so distant fights went unheard.
+                volume = fire ? 1f : swing ? .8f : explosion ? .95f : .9f,
                 pitch = new Vector2(.98f, 1.02f),
                 loop = cue.EndsWith("-loop", System.StringComparison.Ordinal) || cue == "player-crackle",
                 cooldown = weapon == "chaingun" ? .045f : weapon == "wrist-laser" && cue == "impact" ? .3f : .03f,
                 maxVoices = weapon == "chaingun" ? 3 : 6,
                 priority = explosion ? 30 : fire ? 45 : 70,
-                minDistance = explosion ? 6 : fire ? 3 : swing ? 1.3f : 2,
-                maxDistance = explosion ? 160 : fire ? 90 : swing ? 24 : 70
+                minDistance = explosion ? 6 : fire ? 6 : swing ? 2 : 3,
+                maxDistance = explosion ? 160 : fire ? 150 : swing ? 35 : 90
             };
             if (weapon == "water-pistol" && fire) made.volume = 1f;
             if (weapon == "water-pistol" && cue is "slosh-low" or "slosh" or "slosh-high" or "open" or "pour-loop" or "seat")

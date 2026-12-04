@@ -21,9 +21,14 @@ namespace DeadlyJenga.CandyPlayers
             {
                 if(value<EquipmentKind.Blaster||EquipmentSpecifications.Get(value).power&&value!=EquipmentKind.FlyingHand)continue;
                 var model=value==EquipmentKind.PoweredArmor?ArmorPickup():Create(value);var parts=new List<EquipmentModelPart>();
+                bool armor=value==EquipmentKind.PoweredArmor;
                 foreach(var renderer in model.GetComponentsInChildren<MeshRenderer>())
                 {
-                    if(!renderer.enabled)continue;var mesh=renderer.GetComponent<MeshFilter>();if(!mesh||!mesh.sharedMesh)continue;
+                    // The suit's pieces start hidden for the put-on animation (Q81: the pickup then had no parts and
+                    // fell back to the icon). The pickup shows them seated instead.
+                    if(!renderer.enabled&&!armor)continue;
+                    if(!renderer.enabled){var shell=renderer.transform;shell.localPosition=Vector3.zero;shell.localRotation=Quaternion.identity;shell.localScale=Vector3.one;}
+                    var mesh=renderer.GetComponent<MeshFilter>();if(!mesh||!mesh.sharedMesh)continue;
                     var material=renderer.sharedMaterial;
                     var block=new MaterialPropertyBlock();renderer.GetPropertyBlock(block);
                     var color=block.HasColor("_BaseColor") ? block.GetColor("_BaseColor") :

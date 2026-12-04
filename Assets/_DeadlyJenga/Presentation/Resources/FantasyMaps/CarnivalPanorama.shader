@@ -25,12 +25,14 @@ Shader "DeadlyJenga/Carnival Panorama"
     float2 uv=float2(frac(atan2(d.x,d.z)/6.28318530718+.5+_Rotation/360),acos(clamp(d.y,-1,1))/3.14159265359);
     uv.y+=_HorizonBias*(1-d.y*d.y);
     float2 texUV=float2(uv.x,1-uv.y);
-    float3 color=SAMPLE_TEXTURE2D(_MainTex,sampler_MainTex,texUV).rgb;
+    // Mip level from wrap-free derivatives, so the longitude seam does not drop to the smallest mip.
+    float2 gx=ddx(texUV),gy=ddy(texUV);gx.x-=round(gx.x);gy.x-=round(gy.x);
+    float3 color=SAMPLE_TEXTURE2D_GRAD(_MainTex,sampler_MainTex,texUV,gx,gy).rgb;
     float edge=min(uv.x,1-uv.x);
     float blend=(1-smoothstep(0,.018,edge))*.5;
-    color=lerp(color,SAMPLE_TEXTURE2D(_MainTex,sampler_MainTex,float2(1-uv.x,texUV.y)).rgb,blend);
+    color=lerp(color,SAMPLE_TEXTURE2D_GRAD(_MainTex,sampler_MainTex,float2(1-uv.x,texUV.y),gx,gy).rgb,blend);
     float cap=1-smoothstep(0,.018,min(uv.y,1-uv.y));
-    color=lerp(color,SAMPLE_TEXTURE2D(_MainTex,sampler_MainTex,float2(.5,texUV.y)).rgb,cap);
+    color=lerp(color,SAMPLE_TEXTURE2D_GRAD(_MainTex,sampler_MainTex,float2(.5,texUV.y),gx,gy).rgb,cap);
     if (_MarineHaze > 0)
     {
      // Extend the sky just above the painted shoreline into a continuous offshore haze.

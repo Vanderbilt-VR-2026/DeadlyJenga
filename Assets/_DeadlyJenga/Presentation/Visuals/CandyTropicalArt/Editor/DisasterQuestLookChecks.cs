@@ -7,14 +7,23 @@ using UnityEngine;
 
 namespace DeadlyJenga.CandyArt.Editor
 {
-    // Edit-mode checks for the disaster looks Evan reported missing on the Quest APK (Q16-Q20).
+    // Edit Mode and targeted Play Mode checks for the reported disaster visuals (Q16-Q20).
     // Each check asserts the concrete cause that was fixed. Report: Logs/Validation/DisasterQuestLookChecks.txt.
     // Run with -executeMethod DeadlyJenga.CandyArt.Editor.DisasterQuestLookChecks.RunBatch.
+    [InitializeOnLoad]
     public static class DisasterQuestLookChecks
     {
         const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
         static string Report => ProjectPath.Report("DisasterQuestLookChecks.txt");
+        const string SplashResult = "DJDisasterQuestLook.SplashResult";
+        const int Idle = -2;
+        const int AwaitingSplash = -1;
         static int failures;
+
+        static DisasterQuestLookChecks()
+        {
+            EditorApplication.playModeStateChanged += OnPlayModeChanged;
+        }
 
         sealed class FakeDisaster : IDisasterState
         {
@@ -25,7 +34,7 @@ namespace DeadlyJenga.CandyArt.Editor
         public static void RunBatch()
         {
             failures = 0;
-            File.WriteAllText(Report, "Disaster Quest look checks (Q16-Q20), edit mode.\n");
+            File.WriteAllText(Report, "Disaster Quest look checks (Q16-Q20), Edit Mode checks and Play Mode splash emission.\n");
             var steps = new (string name, System.Action run)[]
             {
                 ("Q16 meteor bodies", MeteorBodies), ("Q16 meteor plume", MeteorPlume), ("Q17 tsunami splash", TsunamiSplash),
@@ -37,8 +46,45 @@ namespace DeadlyJenga.CandyArt.Editor
                 try { step.run(); }
                 catch (System.Exception e) { Check(false, step.name + " ran without an exception: " + e); }
             }
-            Log(failures == 0 ? "RESULT PASS" : "RESULT FAIL (" + failures + " failed)");
-            Finish(failures == 0 ? 0 : 1);
+            SessionState.SetInt(SplashResult, AwaitingSplash);
+            SessionState.SetInt(SplashResult + ".EditFailures", failures);
+            EditorApplication.EnterPlaymode();
+        }
+
+        static void OnPlayModeChanged(PlayModeStateChange change)
+        {
+            int result = SessionState.GetInt(SplashResult, Idle);
+            if (result == Idle) return;
+
+            if (change == PlayModeStateChange.EnteredPlayMode && result == AwaitingSplash)
+            {
+                EditorApplication.delayCall += RunSplashEmission;
+            }
+            else if (change == PlayModeStateChange.EnteredEditMode)
+            {
+                SessionState.EraseInt(SplashResult);
+                failures = SessionState.GetInt(SplashResult + ".EditFailures", 0);
+                SessionState.EraseInt(SplashResult + ".EditFailures");
+                if (result == AwaitingSplash) Check(false, "Play Mode splash emission completed");
+                else failures += result;
+
+                Log(failures == 0 ? "RESULT PASS" : "RESULT FAIL (" + failures + " failed)");
+                Finish(failures == 0 ? 0 : 1);
+            }
+        }
+
+        static void RunSplashEmission()
+        {
+            if (!EditorApplication.isPlaying || SessionState.GetInt(SplashResult, Idle) != AwaitingSplash) return;
+
+            failures = 0;
+            try { TsunamiParticles(); }
+            catch (System.Exception e) { Check(false, "Play Mode splash emission ran without an exception: " + e); }
+            finally
+            {
+                SessionState.SetInt(SplashResult, failures);
+                EditorApplication.ExitPlaymode();
+            }
         }
 
         // Shaders drawn with Graphics.DrawMeshInstanced from runtime materials need a saved instanced material,
@@ -67,8 +113,7 @@ namespace DeadlyJenga.CandyArt.Editor
                 Check(material && material.shader && material.shader.isSupported && material.shader.name.Contains("Meteor Rock") && material.enableInstancing,
                     "Meteor body material uses the supported v2 rock shader with instancing on (" + (material ? material.shader.name : "none") + ")");
                 Check(material && material.GetTexture("_ColorTex") && material.GetTexture("_GlowTex"), "Meteor body material has its baked crust and glow textures");
-                if (meshes != null) foreach (var m in meshes) if (m) Object.DestroyImmediate(m);
-                if (material) Object.DestroyImmediate(material);
+                Invoke(visuals, "DestroyRockKit");
             }
             finally { Object.DestroyImmediate(host); }
         }
@@ -86,7 +131,7 @@ namespace DeadlyJenga.CandyArt.Editor
                     "Meteor plume material is transparent (queue " + (tail ? tail.renderQueue : 0) + ")");
                 Check(atlas && atlas.width >= 512 && UnityEngine.Experimental.Rendering.GraphicsFormatUtility.HasAlphaChannel(atlas.graphicsFormat),
                     "Meteor plume plays the baked flipbook with alpha (" + (atlas ? atlas.width + "x" + atlas.height + " " + atlas.graphicsFormat : "missing") + ")");
-                foreach (var m in new[] { tail, Field<Material>(visuals, "planetTailMaterial") }) if (m) Object.DestroyImmediate(m);
+                Invoke(visuals, "DestroyMeteorTails");
             }
             finally { Object.DestroyImmediate(host); }
         }
@@ -107,18 +152,42 @@ namespace DeadlyJenga.CandyArt.Editor
                     "Splash particles use the spray shader with the camera-depth guard");
                 Check(material && material.GetFloat("_SoftDepth") < .5f && !CandyTsunamiVisuals.CameraHasDepth(null),
                     "Without a camera depth texture (Quest) the splash skips its depth fade instead of hiding");
-                if (spray)
-                {
-                    spray.Emit(new ParticleSystem.EmitParams { position = Vector3.zero, startLifetime = 1, startSize = 1 }, 9);
-                    Check(spray.particleCount >= 9, "Splash emitter accepts contact bursts (" + spray.particleCount + " particles)");
-                }
             }
-            finally
+            finally { Object.DestroyImmediate(host); }
+        }
+
+        static void TsunamiParticles()
+        {
+            var host = new GameObject("Tsunami Play Mode emission check");
+            try
             {
-                var visual = Field<GameObject>(host ? host.GetComponent<CandyTsunamiVisuals>() : null, "visual");
-                if (visual) Object.DestroyImmediate(visual);
-                Object.DestroyImmediate(host);
+                var tsunami = host.AddComponent<CandyTsunamiVisuals>();
+                Invoke(tsunami, "Build");
+                var spray = Field<ParticleSystem>(tsunami, "spray");
+                var spindrift = Field<ParticleSystem>(tsunami, "spindrift");
+                if (!spray || !spindrift)
+                {
+                    Check(false, "Play Mode splash has both native particle systems");
+                    return;
+                }
+
+                typeof(CandyTsunamiVisuals).GetField("wave", Any).SetValue(tsunami, new WaveFrame
+                {
+                    active = true,
+                    direction = Vector3.forward,
+                    width = 40f,
+                    depth = 12f,
+                    height = 8f,
+                });
+                spray.Play();
+                const float interval = .05f;
+                Invoke(tsunami, "EmitCrest", interval);
+                int sprayCount = spray.particleCount;
+                int spindriftCount = spindrift.particleCount;
+                Check(sprayCount >= 15 && spindriftCount >= 3,
+                    $"Play Mode wave emits crest spray ({sprayCount}) and spindrift ({spindriftCount}) through EmitCrest");
             }
+            finally { Object.Destroy(host); }
         }
 
         static void RainImpacts()
@@ -212,11 +281,11 @@ namespace DeadlyJenga.CandyArt.Editor
             Log("INFO Quest renderer post-processing data: " + (post == null ? "unknown" : post.objectReferenceValue ? "present" : "none (vampire must not rely on post)"));
         }
 
-        static void Invoke(object target, string method) =>
-            target.GetType().GetMethod(method, Any).Invoke(target, null);
+        static void Invoke(object target, string method, params object[] arguments) =>
+            target.GetType().GetMethod(method, Any).Invoke(target, arguments);
 
         static T Field<T>(object target, string name) where T : class =>
-            target == null ? null : target.GetType().GetField(name, Any)?.GetValue(target) as T;
+            target.GetType().GetField(name, Any)?.GetValue(target) as T;
 
         static void Check(bool passed, string label)
         {
