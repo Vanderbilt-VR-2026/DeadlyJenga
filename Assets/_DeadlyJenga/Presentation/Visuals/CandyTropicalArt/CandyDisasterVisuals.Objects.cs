@@ -254,10 +254,14 @@ namespace DeadlyJenga.CandyArt
             PrepareTornadoAt(frame, center, water);
             var transform = Matrix4x4.TRS(center, Quaternion.identity, Vector3.one);
             var camera = Services.Session?.ActiveCamera;
-            if (supportsTornadoVolume && RequestTornadoDepth(camera))
+            // Quest: no scene depth. Forcing a depth texture there costs a whole depth pass, and an XR depth read
+            // that fails clips the funnel away, leaving only the flat wisps (Q18). The funnel still depth-tests
+            // against blocks through the depth it writes for its first visible cloud sample.
+            bool sceneDepth = !compactStorm;
+            if (supportsTornadoVolume && camera && (!sceneDepth || RequestTornadoDepth(camera)))
             {
                 tornadoVolume.SetFloat("_StormDissolve", tornadoDissolve);
-                tornadoVolume.SetFloat("_StormUseSceneDepth", 1f);
+                tornadoVolume.SetFloat("_StormUseSceneDepth", sceneDepth ? 1f : 0f);
                 Graphics.DrawMesh(funnel, transform, storm, 0, camera, 0, tornadoVolume, ShadowCastingMode.Off, false);
             }
             if (tornadoDissolve < .96f)
@@ -482,7 +486,7 @@ namespace DeadlyJenga.CandyArt
                 RainDropShape(skin, Hash(seed + 3), out float width, out float length);
                 acidStreaks.Add(Matrix4x4.TRS(position, rotation, new Vector3(width, length, 1)));
             }
-            RainLandings(f, skin);
+            RainLandings(f, skin, Mathf.Max(0, count));
         }
         void ClearObjects(){meteorLooks.Clear();fragments.Clear();landings.Clear();impacts.Clear();lastTornado=null;ReleaseTornadoDepth();}
         void DestroyObjects(){DestroyRainSkins();DestroyRockKit();DestroyMeteorSkins();DestroyImpacts();DestroyMeteorTails();foreach(var m in new[]{stone,chipMaterial,smoke,flame,dust,storm,stormMist,stormRibbon,stormFlash,acid,gravityBubble,tornadoSpray,tornadoFoam,tornadoRemnants})if(m)Destroy(m);if(rock)Destroy(rock);if(quad)Destroy(quad);if(stormNoise)Destroy(stormNoise);if(stormRibbons)Destroy(stormRibbons);}

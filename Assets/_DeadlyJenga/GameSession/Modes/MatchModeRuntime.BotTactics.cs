@@ -12,6 +12,10 @@ namespace DeadlyJenga.Modes
         // A small preference between otherwise legal, visible opponents leaves room to address an immediate threat.
         public static float OpponentRoleBonus(bool playerCompetition, bool spawnedEnemy, bool visible)
             => visible && (playerCompetition != spawnedEnemy) ? .12f : 0;
+        // A teamless Demo uses its friendly-fire switch as the PvP switch: when it is off, players and
+        // survivor bots cannot hurt each other. Spawned enemies (monsters) still fight everyone.
+        public static bool PlayersMayHarmEachOther(ModeRules rules)
+            => rules == null || rules.mode != GameModeKind.Demo || rules.friendlyFire || ModeSimulation.TeamMode(rules);
         public static BotRelationship PublicRelationship(GameModeKind mode, bool teamMode, bool punchesPermitted,
             int observerTeam, int observedTeam, bool observerInfected, bool observedInfected)
         {
@@ -68,9 +72,16 @@ namespace DeadlyJenga.Modes
             return PublicRelationship(Rules, ModeSimulation.TeamMode(Rules), source.frame, target.frame);
         }
 
-        static BotRelationship PublicRelationship(ModeRules rules, bool teamMode, MatchPlayerFrame source, MatchPlayerFrame target)
-            => ModeBotTactics.PublicRelationship(rules.mode, teamMode, rules.punchEnabled,
+        BotRelationship PublicRelationship(ModeRules rules, bool teamMode, MatchPlayerFrame source, MatchPlayerFrame target)
+        {
+            bool punches = rules.punchEnabled && (ModeBotTactics.PlayersMayHarmEachOther(rules) ||
+                SpawnedEnemy(source.id) || SpawnedEnemy(target.id));
+            return ModeBotTactics.PublicRelationship(rules.mode, teamMode, punches,
                 source.team, target.team, source.role=="infected", target.role=="infected");
+        }
+        bool SpawnedEnemy(string id) => SpawnedEnemy(FindActor(id));
+        static bool SpawnedEnemy(IModeActor actor)
+            => actor != null && actor.gameObject && actor.gameObject.GetComponent<IEnemyActor>()?.IsEnemy == true;
 
         sealed partial class MatchBotFacts
         {

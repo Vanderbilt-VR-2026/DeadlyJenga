@@ -157,19 +157,26 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 Check(!track.GetComponentsInChildren<Renderer>(true).Any(r => r.name.EndsWith("Glass")), "Suit pods have no glass tube");
                 var pods = Enumerable.Range(0, track.transform.childCount).Select(i => track.transform.GetChild(i)).ToArray();
-                var last = pods.Select(p => p.localRotation).ToArray();
+                const float sampleInterval = .02f;
+                const int sampleCount = 3000;
                 float worst = 0;
-                for (float time = .02f; time < 60; time += .02f)
+                try
                 {
-                    track.Place(time);
-                    for (int i = 0; i < pods.Length; i++)
+                    // Seed the first comparison from the same clock as the samples.
+                    track.Place(0f);
+                    var last = pods.Select(p => p.localRotation).ToArray();
+                    for (int sample = 1; sample <= sampleCount; sample++)
                     {
-                        worst = Mathf.Max(worst, Quaternion.Angle(last[i], pods[i].localRotation));
-                        last[i] = pods[i].localRotation;
+                        track.Place(sample * sampleInterval);
+                        for (int i = 0; i < pods.Length; i++)
+                        {
+                            worst = Mathf.Max(worst, Quaternion.Angle(last[i], pods[i].localRotation));
+                            last[i] = pods[i].localRotation;
+                        }
                     }
                 }
-                track.Place(Time.time);
-                Check(worst < 2, $"Suit pods turn smoothly: largest turn per 0.02 s = {worst:F2} deg (corner pieces are 5.6 deg)");
+                finally { track.Place(Time.time); }
+                Check(worst < 2, $"Suit pods turn smoothly: largest turn per 0.02 s = {worst:F2} deg (limit 2 deg)");
             }
             Check(!GameObject.Find("Hero suit vault mist") && !Object.FindObjectsByType<Transform>(FindObjectsSortMode.None).Any(t => t.name.Contains("Fog machine")),
                 "No fog mist in front of the hero suit vault");

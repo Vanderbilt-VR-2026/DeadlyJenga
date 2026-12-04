@@ -38,15 +38,16 @@ namespace DeadlyJenga.CastlePrototype
                 new Vector3(plinthWidth, LobbyLiveMap.PlinthHeight, plinthWidth));
             foreach(float x in new[]{-4.87f,4.87f})
                 lobby.AddBlocker(marina.transform,new Vector3(x,3.08f,11.13f),new Vector3(2.08f,2.48f,.96f));
+            lobby.AddBlocker(marina.transform,CinemaBlockerCenter,CinemaBlockerSize);
             wardrobeCenter=MayhemMarina.Wardrobe;
             var pod=transform.Find("Visual - wardrobe pod");if(pod)pod.gameObject.SetActive(false);
-            var detailCenter = new Vector3(0, 3.85f, 10.88f);
+            var detailCenter = MayhemMarina.FitCinema(new Vector3(0, 3.85f, 10.88f));
             MountMarinaScreen(joinStation, MarinaScreen.CabinetScreen(false), Quaternion.identity, 1.69f, 1.55f);
             MountMarinaScreen(hostStation, MarinaScreen.CabinetScreen(true), Quaternion.identity, 1.69f, 1.55f);
             foreach (var child in joinStation.GetComponentsInChildren<Transform>(true))
                 if (child.name.StartsWith("CRT ", System.StringComparison.Ordinal)) child.gameObject.SetActive(false);
             BuildMarinaRoomScreens();
-            MountMarinaScreen(setupStation, detailCenter, Quaternion.identity, 6.4f, 2.95f);
+            MountMarinaScreen(setupStation, detailCenter, Quaternion.identity, 6.4f*MayhemMarina.CinemaScale, 2.95f*MayhemMarina.CinemaScale);
             MountMarinaScreen(wardrobePanel, MayhemMarina.StyleScreen, MayhemMarina.StyleTabletFacing, .62f, .48f);
             BuildKeyboardGrabBar();
             marinaScreen=gameObject.AddComponent<MarinaScreen>();marinaScreen.Build(lobby,OpenMarinaDetail);
@@ -74,6 +75,11 @@ namespace DeadlyJenga.CastlePrototype
             TerminalUiStyle.Apply(hostStation);
             TerminalUiStyle.Apply(setupStation);
         }
+        // Q60: the cinema's collision is its frame. Its front stays just behind the screen UI,
+        // so pointer rays (which stop at solid surfaces) still reach every button.
+        const float CinemaBlockerFront = 10.98f, CinemaBlockerBack = 11.30f;
+        internal static Vector3 CinemaBlockerCenter => new(0, MayhemMarina.CinemaCenter.y, (CinemaBlockerFront + CinemaBlockerBack) * .5f);
+        internal static Vector3 CinemaBlockerSize => new(MayhemMarina.CinemaFrameSize.x, MayhemMarina.CinemaFrameSize.y, CinemaBlockerBack - CinemaBlockerFront);
         static void MountMarinaScreen(RectTransform screen, Vector3 position, Quaternion rotation, float maxWidth, float maxHeight)
         {
             screen.SetLocalPositionAndRotation(position, rotation);
@@ -651,6 +657,9 @@ namespace DeadlyJenga.CastlePrototype
                 case "MarinaBenchy":
                     dockBoat?.Dispose();
                     dockBoat = new CandyBenchyFleet(root,true);
+                    break;
+                case "MarinaLifeRing":
+                    MarinaLifeRingArt.Attach(root);
                     break;
                 case "MarinaKnifeRack":
                     Box(root, "Practice knife rack", Vector3.down * .12f, new Vector3(1.16f, .24f, .62f), CandyInk);
