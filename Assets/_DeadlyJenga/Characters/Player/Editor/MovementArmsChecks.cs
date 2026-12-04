@@ -71,6 +71,10 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 Vector3 chestHand = Elbow(onChest, CandyArmEstimate.ElbowPole(onChest - shoulder, outward, down, Vector3.forward, Vector3.forward));
                 Check(chestHand.z >= chestBody.z - .001f && chestHand.x >= chestBody.x - .001f,
                     "Hand on the chest never pulls the elbow backward into the body");
+                // A hand at or behind the chest plane (ahead = 0) gets exactly the pre-slice elbow.
+                Check(CandyArmEstimate.ElbowPole(raised - shoulder, outward, down, Vector3.forward, aim, 0) ==
+                      CandyArmEstimate.BodyPole(raised - shoulder, outward, down),
+                    "Hands at or behind the chest keep the original torso-only elbow");
 
                 // Hand at chest height pointing down: the upward hint is damped, elbow stays near or below the shoulder.
                 Vector3 chest = new Vector3(.2f, 1.25f, .35f);

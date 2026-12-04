@@ -311,13 +311,13 @@ namespace DeadlyJenga.CandyPlayers
                 float ahead=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.03f,.25f,handLocal.z));
                 // The shoulder rolls forward on a reach across the chest. The tracked wrist stays fixed.
                 // A raised hand also shrugs the shoulder up a little (CandyArmEstimate).
-                float shrug=CandyArmEstimate.Shrug(handLocal.y-1.255f*crouch);
+                float shrug=CandyArmEstimate.Shrug(handLocal.y-1.255f*crouch)*ahead;
                 Vector3 shoulder=rigToWorld.MultiplyPoint3x4(chestPosition+torsoRotation*new Vector3(sign*.21f*width,1.255f*crouch+shrug,.12f*across*ahead+shrug*.5f));
                 // Seat the forearm inside the back of the palm, without moving the tracked grip.
                 Vector3 handForward=hand.rotation*Vector3.forward;
                 Vector3 wrist=hand.position-handForward*(.022f*scale);
                 // The elbow follows the hand's direction so the forearm stays in line with the wrist.
-                Vector3 elbowPole=CandyArmEstimate.ElbowPole(wrist-shoulder,elbowOut*sign,elbowDown,worldTorsoRotation*Vector3.forward,handForward);
+                Vector3 elbowPole=CandyArmEstimate.ElbowPole(wrist-shoulder,elbowOut*sign,elbowDown,worldTorsoRotation*Vector3.forward,handForward,ahead);
                 Vector3 elbow=SolveJoint(shoulder,wrist,.29f*scale,.27f*scale,elbowPole);
                 int upper=side==0?2:5;
                 var upperRotation=Segment(upper,shoulder,elbow,rigForward,rigRotation,segmentScale);

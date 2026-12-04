@@ -23,7 +23,8 @@ namespace DeadlyJenga.CandyPlayers
             return pole.normalized;
         }
 
-        public static Vector3 ElbowPole(Vector3 reach, Vector3 outward, Vector3 down, Vector3 bodyForward, Vector3 handForward)
+        // ahead: 0 for a hand at or behind the chest (torso-only elbow, as before), 1 for a hand well in front.
+        public static Vector3 ElbowPole(Vector3 reach, Vector3 outward, Vector3 down, Vector3 bodyForward, Vector3 handForward, float ahead = 1)
         {
             Vector3 body = BodyPole(reach, outward, down);
             Vector3 direction = reach.normalized;
@@ -33,7 +34,7 @@ namespace DeadlyJenga.CandyPlayers
             if (inward < 0) back -= outward * inward;
             Vector3 wrist = Vector3.ProjectOnPlane(back, direction);
             // A hand pointing along the reach says nothing about the elbow.
-            float weight = WristFollow * Mathf.Clamp01((wrist.magnitude - .1f) / .3f);
+            float weight = WristFollow * Mathf.Clamp01(ahead) * Mathf.Clamp01((wrist.magnitude - .1f) / .3f);
             if (weight <= 0) return body;
             wrist.Normalize();
             // Elbows seldom point up; trust an upward hint less.
