@@ -785,6 +785,12 @@ namespace DeadlyJenga.DevTools.Editor
                 CheckWildlifeDistribution(lobby);
                 yield break;
             }
+            if (SessionState.GetBool(Key + "LobbyHorizon", false))
+            {
+                SessionState.SetBool(Key + "LobbyHorizon", false);
+                yield return CheckLobbyHorizon(lobby);
+                yield break;
+            }
             if (SessionState.GetBool(Key + "MarinaPhysics", false))
             {
                 SessionState.SetBool(Key + "MarinaPhysics", false);
