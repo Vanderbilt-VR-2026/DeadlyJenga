@@ -49,18 +49,82 @@ namespace DeadlyJenga.CastlePrototype
                 if (!block || !block.gameObject.activeSelf) { moving.RemoveAt(i); continue; }
                 if (!block.Body.isKinematic && !block.Body.IsSleeping()) awake++;
             }
-            while (releases.Count > 0 && releasedThisFrame < ReleasesPerFrame && awake < MovingBudget)
+            // A disaster keeps every loose piece awake, so the awake budget would stall.
+            // While one is wearing the structure down, pieces come loose at a steady rate instead.
+            bool shaking = UnderHazard;
+            float rate = Mathf.Max(MovingBudget, Blocks.Count * looseShare);
+            releaseTokens = Mathf.Min(rate, releaseTokens + rate * Time.fixedDeltaTime);
+            while (releases.Count > 0 && releasedThisFrame < ReleasesPerFrame &&
+                   (shaking ? releaseTokens >= 1 : awake < MovingBudget))
             {
                 var block = releases.Dequeue();
                 if (!block || !block.gameObject.activeSelf || !block.Body.isKinematic) continue;
                 SetBody(block);
                 var impulse = releaseVelocity[block.Index];
                 releaseVelocity[block.Index] = Vector3.zero;
+                if (shaking) impulse += LooseKick(block);
                 if (impulse.sqrMagnitude > 0) block.Body.AddForce(impulse, ForceMode.VelocityChange);
                 moving.Add(block);
                 releasedThisFrame++;
                 awake++;
+                if (shaking) releaseTokens--;
             }
+        }
+
+        // Disaster wear (batched structures only). Maps may change these after building the structure.
+        // Damage per 1 m/s of disaster push, on the most exposed (highest, outermost) block.
+        public float hazardWear = 1;
+        // Share of hazardWear that the lowest, innermost block takes.
+        [Range(0, 1)] public float shelteredWear = .35f;
+        // Outward speed (m/s) of a piece that comes loose while a disaster is acting on the structure.
+        public float looseKick = 2.5f;
+        // Share of the structure that may come loose per second during a disaster.
+        public float looseShare = .025f;
+        float lastHazard = -10, releaseTokens = MovingBudget;
+        Vector3 center;
+        float bottom, height = 1, reach = 1;
+        bool measured;
+        public int BrokenCount { get { int n = 0; foreach (var b in Blocks) if (b && b.Broken) n++; return n; } }
+        bool UnderHazard => Time.time - lastHazard < .5f;
+
+        // How much of a disaster push a supported block takes as damage.
+        internal float HazardWear(MagneticBlock block)
+        {
+            lastHazard = Time.time;
+            if (!measured) Measure();
+            var p = rest[block.Index].position;
+            float high = (p.y - bottom) / height;
+            float outer = new Vector2(p.x - center.x, p.z - center.z).magnitude / reach;
+            float exposure = Mathf.Clamp01((high + outer) * .6f);
+            return hazardWear * Mathf.Lerp(shelteredWear, 1, exposure);
+        }
+
+        void Measure()
+        {
+            measured = true;
+            if (rest.Count == 0) return;
+            var bounds = new Bounds(rest[0].position, Vector3.zero);
+            foreach (var pose in rest) bounds.Encapsulate(pose.position);
+            center = bounds.center;
+            bottom = bounds.min.y;
+            height = Mathf.Max(1, bounds.size.y);
+            reach = 1;
+            foreach (var pose in rest)
+                reach = Mathf.Max(reach, new Vector2(pose.position.x - center.x, pose.position.z - center.z).magnitude);
+        }
+
+        // Pieces that come loose during a disaster tumble outward instead of standing in place.
+        Vector3 LooseKick(MagneticBlock block)
+        {
+            if (looseKick <= 0) return Vector3.zero;
+            if (!measured) Measure();
+            var away = block.Body.position - center;
+            away.y = 0;
+            if (away.sqrMagnitude < .01f) away = Vector3.right;
+            // A small fixed spread per block so pieces do not all leave on the same line.
+            float turn = ((uint)block.Index * 2654435761u >> 24) / 255f * 60 - 30;
+            away = Quaternion.Euler(0, turn, 0) * away.normalized;
+            return (away + Vector3.up * .25f) * looseKick;
         }
 
         internal void AddReleaseVelocity(MagneticBlock block, Vector3 velocity)

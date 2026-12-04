@@ -73,7 +73,7 @@ namespace DeadlyJenga.DevTools.Editor
                     float moved = MovedShare(start, MovedMetres);
                     wall = Time.realtimeSinceStartup - wall;
                     Note($"COLLAPSE {mapId} {id} x{multiplier} force={force:F1} bodies={start.Count} moved={moved:P1} " +
-                         $"wall={wall:F1}s for {CollapseSeconds + SettleSeconds}s");
+                         $"wall={wall:F1}s for {CollapseSeconds + SettleSeconds}s{MagnetNote()}");
                     if (multiplier == 1) worst = Mathf.Max(worst, moved);
                     if (assert && multiplier == 1)
                         Check(moved <= FlattenedShare, $"one {id} does not flatten the map ({moved:P1} moved)");
@@ -83,6 +83,18 @@ namespace DeadlyJenga.DevTools.Editor
             else if (assert)
                 Check(worst >= cargoWorst * ComparableShare,
                     $"the strongest structural disaster breaks up this map comparably to Cargo ({worst:P1} vs Cargo {cargoWorst:P1})");
+        }
+
+        // Held structures (Block Spires, Waterpark): how many of their blocks the disaster broke loose.
+        static string MagnetNote()
+        {
+            int blocks = 0, broken = 0;
+            foreach (var structure in Object.FindObjectsByType<MagneticStructure>(FindObjectsSortMode.None))
+            {
+                blocks += structure.Blocks.Count;
+                broken += structure.BrokenCount;
+            }
+            return blocks > 0 ? $" magnets broken={broken}/{blocks}" : "";
         }
 
         static List<(Rigidbody body, Vector3 position)> Snapshot(IWorldQuery world) =>

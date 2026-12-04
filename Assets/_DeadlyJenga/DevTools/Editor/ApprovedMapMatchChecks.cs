@@ -62,6 +62,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunDisasterCollapseA() => Start(CollapseMaps.Skip(1).Take(4).Select(id => id + "::collapse").ToArray());
         public static void RunDisasterCollapseB() => Start(new[] { "fossil-basin" }.Concat(CollapseMaps.Skip(5)).Select(id => id + "::collapse").ToArray());
         public static void RunDisasterCollapseCheck() => Start(TunedCollapseMaps.Select(id => id + "::collapse-check").ToArray());
+        // Q04 crumble: held-block maps (Block Spires, Waterpark) against Cargo, one disaster each at force x1.
+        public static void RunCrumbleCheck() => Start("castle::collapse-check", "block-spires::collapse-check", "mode-tycoon::collapse-check");
 
         public static void RunCompetitiveCargo1() => StartCompetitive("castle", 0);
         public static void RunCompetitiveCargo2() => StartCompetitive("castle", 4);

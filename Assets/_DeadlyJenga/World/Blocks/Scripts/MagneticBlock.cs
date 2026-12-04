@@ -27,13 +27,17 @@ namespace DeadlyJenga.CastlePrototype
                 Structure.Break(this);
         }
 
-        public bool TryPush(Vector3 velocity)
+        public bool TryPush(Vector3 velocity) => TryPush(velocity, null);
+
+        public bool TryPush(Vector3 velocity, GameObject source)
         {
             if (!Structure) return false;
             if (Structure.Replica) return true;
             if (!Supported && !Body.isKinematic) return false;
             if (!Supported && !Structure.BatchesBreakaway) return false;
-            Damage(velocity.magnitude, null);
+            // A disaster wears a held block down over its duration, high and outer blocks first.
+            float wear = Supported && Structure.BatchesBreakaway && IsHazard(source) ? Structure.HazardWear(this) : 1;
+            Damage(velocity.magnitude * wear, source);
             if (!Supported)
             {
                 if (Structure.BatchesBreakaway) Structure.AddReleaseVelocity(this, velocity);
@@ -41,6 +45,15 @@ namespace DeadlyJenga.CastlePrototype
             }
             return true;
         }
+        static GameObject lastSource;
+        static bool lastWasHazard;
+        static bool IsHazard(GameObject source)
+        {
+            if (!source) return false;
+            if (source != lastSource) { lastSource = source; lastWasHazard = source.TryGetComponent<IHazard>(out _); }
+            return lastWasHazard;
+        }
+
         public void Damage(float amount, GameObject source)
         {
             if (!Structure || Structure.Replica || Broken || !Supported || amount <= 0 || float.IsNaN(amount)) return;
