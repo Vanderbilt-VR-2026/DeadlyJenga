@@ -67,6 +67,12 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key + "WildlifeDistribution", true);
             RunLayout(false);
         }
+        public static void RunWildlifeRoaming()
+        {
+            SessionState.SetBool(Key + "WildlifeRoaming", true);
+            RunWildlifeDistribution();
+        }
+
         public static void RunDockActivities()
         {
             SessionState.SetBool(Key + "DockActivities", true);
@@ -808,7 +814,12 @@ namespace DeadlyJenga.DevTools.Editor
             if (SessionState.GetBool(Key + "WildlifeDistribution", false))
             {
                 SessionState.SetBool(Key + "WildlifeDistribution", false);
-                CheckWildlifeDistribution(lobby);
+                if (SessionState.GetBool(Key + "WildlifeRoaming", false))
+                {
+                    SessionState.SetBool(Key + "WildlifeRoaming", false);
+                    yield return CheckWildlifeRoaming(lobby);
+                }
+                else CheckWildlifeDistribution(lobby);
                 yield break;
             }
             if (SessionState.GetBool(Key + "LobbyHorizon", false))
@@ -1098,6 +1109,47 @@ namespace DeadlyJenga.DevTools.Editor
                 Vector2.Distance(Flat(companion.transform.position), Flat(player.position)) < 5.5f,
                 "Companion still spawns nearby and follows the player");
         }
+        static IEnumerator CheckWildlifeRoaming(IslandLobby lobby)
+        {
+            var animals = lobby.GetComponentsInChildren<DeadlyJenga.Wildlife.IslandAnimal>();
+            var controls = lobby.GetComponent<IWildlifeControls>();
+            var names = animals.Select(animal => animal.Species).ToArray();
+            Check(controls?.Available == true && names.Distinct().Count() == names.Length &&
+                  controls.Species.Where(species => species != "seal").All(names.Contains) && names.All(controls.Species.Contains),
+                $"Marina loaded each roaming species, with seal optional per podium scope ({string.Join(", ", names)})");
+
+            Vector2 Flat(Vector3 p) => new Vector2(p.x, p.z);
+            var start = animals.Select(animal => Flat(lobby.transform.InverseTransformPoint(animal.transform.position))).ToArray();
+            var distance = animals.Select(animal => animal.DistanceTravelled).ToArray();
+            var furthest = new float[animals.Length];
+            float started = Time.time;
+            float deadline = Time.realtimeSinceStartup + 150;
+            bool dry = true;
+            while (Time.time - started < 40 && Time.realtimeSinceStartup < deadline)
+            {
+                for (int i = 0; i < animals.Length; i++)
+                {
+                    var position = animals[i].transform.position;
+                    furthest[i] = Mathf.Max(furthest[i], Vector2.Distance(start[i], Flat(lobby.transform.InverseTransformPoint(position))));
+                    dry &= lobby.PlayableBounds.Contains(position) && position.y > lobby.WaterHeight(position);
+                }
+                yield return Wait(.25f);
+            }
+
+            var end = animals.Select(animal => Flat(lobby.transform.InverseTransformPoint(animal.transform.position))).ToArray();
+            int startWest = start.Count(p => p.x < -18), endWest = end.Count(p => p.x < -18);
+            for (int i = 0; i < animals.Length; i++)
+                File.AppendAllText(Report, $"Q28 {names[i]} start={start[i]} end={end[i]} travelled={animals[i].DistanceTravelled - distance[i]:F1}m furthest={furthest[i]:F1}m\n");
+            Check(Time.time - started >= 40 && dry, "Q28 wildlife remained on supported coast bounds above water for 40 game seconds");
+            Check(startWest <= 4 && start.Max(p => p.x) - start.Min(p => p.x) > 25 &&
+                  endWest <= 4 && end.Max(p => p.x) - end.Min(p => p.x) > 20,
+                $"Q28 wildlife spreads along the shore at arrival and after roaming ({startWest} west initially, {endWest} west after 40s)");
+            for (int i = 0; i < animals.Length; i++)
+                if (names[i] != "tortoise")
+                    Check(animals[i].DistanceTravelled - distance[i] > 5 && furthest[i] > 1.5f,
+                        $"Q28 {names[i]} walks beyond its starting area without player intervention");
+        }
+
         static IEnumerator CheckDockActivities(IslandLobby lobby)
         {
             var activities = lobby.GetComponent<MarinaDockActivities>();
