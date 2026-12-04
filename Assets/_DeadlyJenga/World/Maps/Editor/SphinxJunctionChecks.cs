@@ -76,7 +76,7 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 if(!SessionState.GetBool(Key,false))return;
                 if(state==PlayModeStateChange.EnteredPlayMode)
                 {
-                    phase=0;failed=false;town58=false;deadline=EditorApplication.timeSinceStartup+540;
+                    phase=0;failed=false;town58=false;deadline=EditorApplication.timeSinceStartup+900;
                     EditorApplication.update+=Tick;
                 }
                 if(state==PlayModeStateChange.EnteredEditMode)
