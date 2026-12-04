@@ -41,7 +41,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator MeasureCollapse(CastlePlaySession session, string mapId, float[] multipliers, bool assert)
         {
-            Note($"map force scale={MapDisasterProfile.ForceScale():F2}");
+            Note("Using production Demo hazard defaults and explicit force multipliers.");
             // Stability: the untouched map should stand still.
             var idle = Snapshot(Services.World);
             yield return Wait(3);
@@ -67,7 +67,6 @@ namespace DeadlyJenga.DevTools.Editor
                         if (parameters[i].id == "warning") values[i] = parameters[i].min;
                         if (parameters[i].id == "duration") values[i] = parameters[i].Clamp(CollapseSeconds);
                     }
-                    MapDisasterProfile.ApplyForceScale(parameters, values);
                     float force = 0;
                     for (int i = 0; i < values.Length; i++)
                         if (parameters[i].id == "force") force = values[i] = parameters[i].Clamp(values[i] * multiplier);
