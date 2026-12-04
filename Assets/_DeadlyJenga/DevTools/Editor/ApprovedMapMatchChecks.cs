@@ -59,6 +59,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunNeedlefrost() => Start("mode-needlefrost-keep");
         // Q04: how much of each approved map the structural disasters break up (Cargo is the reference).
         public static void RunDisasterCollapse() => Start(CollapseMaps.Select(id => id + "::collapse").ToArray());
+        public static void RunDisasterCollapseA() => Start(CollapseMaps.Skip(1).Take(4).Select(id => id + "::collapse").ToArray());
+        public static void RunDisasterCollapseB() => Start(CollapseMaps.Skip(5).Select(id => id + "::collapse").ToArray());
         public static void RunDisasterCollapseCheck() => Start(CollapseMaps.Select(id => id + "::collapse-check").ToArray());
 
         public static void RunCompetitiveCargo1() => StartCompetitive("castle", 0);

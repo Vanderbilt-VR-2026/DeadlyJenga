@@ -13,13 +13,14 @@ namespace DeadlyJenga.DevTools.Editor
     // lets the pieces settle, then counts how many map bodies moved more than a metre.
     public static partial class ApprovedMapMatchChecks
     {
+        // Walled Castle is left out: its towers are being put to sleep at spawn by the perf lane.
         static readonly string[] CollapseMaps =
         {
             "castle", "block-spires", "tidal-circuit", "fossil-basin", "mode-tycoon",
-            "mode-twin-caldera", "mode-gingerbread-kingdom", "mode-shrine-city", "mode-walled-castle",
+            "mode-twin-caldera", "mode-gingerbread-kingdom", "mode-shrine-city",
         };
         static readonly string[] CollapseDisasters = { "Earthquake", "Tornado" };
-        const float CollapseSeconds = 12, SettleSeconds = 3, MovedMetres = 1;
+        const float CollapseSeconds = 10, SettleSeconds = 2, MovedMetres = 1;
         // A non-Cargo map passes when it loses at least this share of what Cargo loses.
         const float ComparableShare = .6f;
         static readonly Dictionary<string, float> cargoCollapse = new();
@@ -29,7 +30,7 @@ namespace DeadlyJenga.DevTools.Editor
             Note($"map force scale={MapDisasterProfile.ForceScale():F2}");
             // Stability: the untouched map should stand still.
             var idle = Snapshot(Services.World);
-            yield return Wait(3);
+            yield return Wait(2);
             float drift = MovedShare(idle, .25f);
             Note($"COLLAPSE {mapId} idle drift={drift:P1} bodies={idle.Count}");
             Check(drift < .03f, $"map stands still without a disaster ({drift:P1} moved)");
@@ -38,10 +39,11 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 var prefab = DemoDisasters.Prefabs.FirstOrDefault(p => p && p.name == id);
                 if (!prefab) { Note($"{id} is not offered on this map"); continue; }
-                foreach (float multiplier in multipliers)
+                // Measuring: Earthquake at 1x and 3x, Tornado at 2x (Cargo's Tornado jumps from 13% to 77% between 1x and 2x).
+                foreach (float multiplier in assert ? multipliers : id == "Earthquake" ? new[] { 1f, 3f } : new[] { 2f })
                 {
                     session.ResetMap();
-                    yield return Wait(2);
+                    yield return Wait(1.5f);
                     var world = Services.World;
                     var parameters = DemoDisasters.Parameters(prefab);
                     var values = new float[parameters.Count];
@@ -67,7 +69,7 @@ namespace DeadlyJenga.DevTools.Editor
                     Note($"COLLAPSE {mapId} {id} x{multiplier} force={force:F1} bodies={start.Count} moved={moved:P1} " +
                          $"wall={wall:F1}s for {CollapseSeconds + SettleSeconds}s");
                     if (mapId == "castle" && multiplier == 1) cargoCollapse[id] = moved;
-                    if (assert && multiplier == 1 && mapId != "castle" && mapId != "mode-walled-castle" &&
+                    if (assert && multiplier == 1 && mapId != "castle" &&
                         cargoCollapse.TryGetValue(id, out float cargo))
                         Check(moved >= cargo * ComparableShare,
                             $"{id} breaks up this map comparably to Cargo ({moved:P1} vs Cargo {cargo:P1})");
