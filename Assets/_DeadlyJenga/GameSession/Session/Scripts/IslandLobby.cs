@@ -54,6 +54,7 @@ namespace DeadlyJenga.CastlePrototype
         InputAction menu;bool focused=true;
         ISurvivorBotPopulation lobbyBots;IBotPopulation lobbyHands;float nextLobbyPopulation;
         bool lobbyWildlifeSeeded;
+        public const string MarinaLeftOutSpecies = "seal";
         void PopulateLobbyWildlife()
         {
             if (lobbyWildlifeSeeded || MatchResident || !Retained) return;
@@ -62,7 +63,8 @@ namespace DeadlyJenga.CastlePrototype
             lobbyWildlifeSeeded=true;
             if (UsesMarinaSpawns)
             {
-                foreach (var species in wildlife.Species) wildlife.Spawn(species,false);
+                // The seal (seen as a manatee in Quest playtests, Q69) is not part of the Marina's wildlife.
+                foreach (var species in wildlife.Species) if (species != MarinaLeftOutSpecies) wildlife.Spawn(species,false);
                 return;
             }
             wildlife.Spawn("fox",false);

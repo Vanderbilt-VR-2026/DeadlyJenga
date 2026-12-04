@@ -72,6 +72,7 @@ namespace DeadlyJenga.CandyArt.Marina
         bool AnyFaceVisible => Visible || (joinFace && joinFace.gameObject.activeSelf) ||
             (hostFace && hostFace.gameObject.activeSelf);
 
+        const float CinemaPixel=.0095f;
         internal static Vector3 CabinetScreen(bool host) => new Vector3(host ? 4.87f : -4.87f, 3.28f, 10.521f);
 
         public void SetCabinetVisibility(bool join, bool host)
@@ -86,7 +87,7 @@ namespace DeadlyJenga.CandyArt.Marina
             var go=new GameObject("Marina · live cinema terminal",typeof(RectTransform),typeof(Canvas));
             go.transform.SetParent(transform,false);
             canvas=go.GetComponent<RectTransform>();canvas.sizeDelta=new Vector2(720,320);
-            canvas.localPosition=MayhemMarina.PlayScreen+Vector3.back*.20f;canvas.localScale=Vector3.one*.0095f;
+            canvas.localPosition=MayhemMarina.FitCinema(MayhemMarina.PlayScreen+Vector3.back*.20f);canvas.localScale=Vector3.one*(CinemaPixel*MayhemMarina.CinemaScale);
             var worldCanvas=go.GetComponent<Canvas>();worldCanvas.renderMode=RenderMode.WorldSpace;
             worldCanvas.overrideSorting=true;worldCanvas.sortingOrder=70;
             var scaler=go.AddComponent<CanvasScaler>();scaler.dynamicPixelsPerUnit=3.5f;scaler.referencePixelsPerUnit=100;
@@ -216,6 +217,8 @@ namespace DeadlyJenga.CandyArt.Marina
             face.SetParent(canvas,false);
             face.sizeDelta=new Vector2(175,157);
             face.localPosition=(CabinetScreen(host)-canvas.localPosition)/canvas.localScale.x;
+            // The cabinets keep their size when the cinema shrinks (Q60).
+            face.localScale=Vector3.one*(CinemaPixel/canvas.localScale.x);
             return face;
         }
         static void CabinetHeading(RectTransform parent,string title)
