@@ -2,6 +2,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using DeadlyJenga.Core;
+using DeadlyJenga.CandyAudio;
 using DeadlyJenga.Presentation;
 
 namespace DeadlyJenga.CastlePrototype
