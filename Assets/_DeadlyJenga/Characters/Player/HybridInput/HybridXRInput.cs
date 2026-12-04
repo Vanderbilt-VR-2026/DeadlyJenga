@@ -79,6 +79,17 @@ namespace DeadlyJenga.CandyPlayers
             return true;
         }
         public static bool ControllerTracked(bool left)=>Controller(left)!=null;
+        // Real input on a tracked controller (trigger, grip, stick or a button press). Auto play position needs this
+        // before it goes back to controllers, so a controller that only comes back into tracking does not count.
+        public static bool ControllerInput(bool left)
+        {
+            var controller=Controller(left);
+            if(controller==null)return false;
+            float Axis(string name)=>controller.TryGetChildControl<AxisControl>(name)?.ReadValue()??0;
+            bool Button(string name)=>controller.TryGetChildControl<ButtonControl>(name)?.isPressed==true;
+            return Axis("trigger")>.15f||Axis("grip")>.15f||Stick(controller).sqrMagnitude>.06f||
+                Button("primaryButton")||Button("secondaryButton")||Button("gripPressed")||MoveClickHeld(controller);
+        }
         internal static bool DualControllers => ControllerOwner(true) != null && ControllerOwner(false) != null;
         public static bool SingleController => (ControllerOwner(true) != null) != (ControllerOwner(false) != null);
         public static bool SingleControllerLeft => ControllerOwner(true) != null && ControllerOwner(false) == null;

@@ -51,7 +51,16 @@ namespace DeadlyJenga.CandyArt
         // near: gulls circle out beyond this ring; far: dolphins and the whale play beyond it.
         // southOnly keeps swimmers in the southern half (for maps with land to the north).
         // hideWith: optional object (such as the ocean surface); sea life hides while it is inactive.
-        public void Build(float nearRadius, float farRadius, bool keepSouth = false, Transform hideWhenInactive = null, bool marinaBeach=false)
+        // Gull budget (Q41). The lobby beach ring flies the most, tropical maps a few more than before,
+        // the far offshore ring stays as it was. No flock ever goes past MaxGulls, and only the first
+        // VoicedGulls may call, so the sky gets busier without the calls piling up.
+        public const int MarinaBeachGulls = 20, IslandGulls = 12, OffshoreGulls = 8, MaxGulls = 24, VoicedGulls = 8;
+        public int GullCount => gulls.Count;
+        // Gulls actually in the sky: a flock hides with its ocean (the lobby hides the map's own ocean).
+        public int VisibleGullCount => shown && isActiveAndEnabled ? gulls.Count : 0;
+        public int VoicedGullCount { get { int n = 0; foreach (var g in gulls) if (g.pose && g.pose.Voiced) n++; return n; } }
+
+        public void Build(float nearRadius, float farRadius, bool keepSouth = false, Transform hideWhenInactive = null, bool marinaBeach=false, int gullCount=OffshoreGulls)
         {
             marina=marinaBeach; authored=!marina && CandyEnvironment.ApprovedTropicalCoast; near = nearRadius; far = farRadius; southOnly = keepSouth; hideWith = hideWhenInactive;
             var lit = Shader.Find("Universal Render Pipeline/Lit");
@@ -66,7 +75,8 @@ namespace DeadlyJenga.CandyArt
                 Paint(lit, new Color(.08f, .08f, .10f), .5f), Paint(lit, new Color(1f, .78f, .15f), .65f), Paint(lit, new Color(.03f, .03f, .05f), .9f),
             };
             bool localBirds = !marina && !keepSouth && MatchChoices.MapId is ("mode-needlefrost-keep" or "mode-sphinx-junction" or "mode-twin-caldera" or "mode-gingerbread-kingdom");
-            for (int i = 0; !localBirds && i < 8; i++) gulls.Add(MakeGull(i, gullBody, gullArm, gullHand, gullPaint));
+            int flock = Mathf.Clamp(gullCount, 0, MaxGulls);
+            for (int i = 0; !localBirds && i < flock; i++) gulls.Add(MakeGull(i, gullBody, gullArm, gullHand, gullPaint));
 
             var dolphinMesh = Keep(SeaLifeShapes.Dolphin(DolphinLength));
             var dolphinPaint = new[] { Paint(lit, new Color(.40f, .47f, .55f), .85f), Paint(lit, new Color(.86f, .89f, .92f), .8f), Paint(lit, new Color(.03f, .03f, .05f), .9f) };
@@ -126,7 +136,12 @@ namespace DeadlyJenga.CandyArt
             var leftArm = Segment(root, arm, new Vector3(-.07f, .045f, .07f), -1, "Left wing");
             var rightArm = Segment(root, arm, new Vector3(.07f, .045f, .07f), 1, "Right wing");
             float outer = Mathf.Min(near * 1.9f, far * .92f);
-            var pose=authored ? CreaturePose.Create("Harbor gull",root,1.75f) : null;
+            // The lobby's extra gulls use the authored gull (one draw each, animated on the GPU)
+            // instead of the hand-built one, which costs a draw per wing part.
+            bool extraLobbyGull = marina && index >= OffshoreGulls;
+            var pose=authored || extraLobbyGull ? CreaturePose.Create("Harbor gull",root,1.75f) : null;
+            // The lobby has its own gull ambience; elsewhere only the first few gulls call.
+            if(pose && (marina || index >= VoicedGulls)) pose.Silence();
             if(pose)
             {
                 root.GetComponent<Renderer>().enabled=false;
