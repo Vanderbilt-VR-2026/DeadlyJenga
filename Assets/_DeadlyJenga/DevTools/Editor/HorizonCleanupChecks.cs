@@ -191,13 +191,21 @@ namespace DeadlyJenga.DevTools.Editor
                 var player = session.Survivor();
                 var eye = player.transform.position + Vector3.up * 1.6f;
                 var hidden = player.GetComponentsInChildren<Renderer>(true).Where(r => !r.forceRenderingOff).ToArray();
+                // Menus that may still be open would cover the horizon; hide them only for the stills.
+                session.SetMenu(false);
+                var panels = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None).Where(c => c.enabled && c.renderMode != RenderMode.ScreenSpaceOverlay).ToArray();
                 foreach (var r in hidden) r.forceRenderingOff = true;
+                foreach (var c in panels) c.enabled = false;
                 try
                 {
                     foreach (int bearing in new[] { 0, 90, 180, 270 })
                         Capture(mapId, bearing, eye, Quaternion.Euler(0, bearing, 0) * Vector3.forward, session.ActiveCamera);
                 }
-                finally { foreach (var r in hidden) if (r) r.forceRenderingOff = false; }
+                finally
+                {
+                    foreach (var r in hidden) if (r) r.forceRenderingOff = false;
+                    foreach (var c in panels) if (c) c.enabled = true;
+                }
                 CheckMap(mapId, eye);
             }
             if (session && session.Modes) session.Modes.ReturnToLobby();
