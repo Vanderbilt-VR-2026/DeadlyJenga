@@ -79,6 +79,7 @@ namespace DeadlyJenga.Modes
                     if(parameter=="duration")values[i]=parameters[i].Clamp(Mathf.Min(values[i],TeamDisasterDuration));
                 }
             }
+            MapDisasterProfile.ApplyForceScale(parameters,values);
             bool started=DemoDisasters.ExecuteForMode(session,id,values,out var hazard);
             if(started&&hazard!=null)
             {
