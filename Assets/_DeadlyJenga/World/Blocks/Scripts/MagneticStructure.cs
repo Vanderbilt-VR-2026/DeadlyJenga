@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Unity.Profiling;
 using UnityEngine;
 
 namespace DeadlyJenga.CastlePrototype
@@ -31,8 +32,12 @@ namespace DeadlyJenga.CastlePrototype
             if (releases.Count > 0) ReleasePieces();
         }
 
+        static readonly ProfilerMarker ReleaseMarker = new ProfilerMarker("DJ.Magnet.Release");
+        static readonly ProfilerMarker RecomputeMarker = new ProfilerMarker("DJ.Magnet.Recompute");
+
         void ReleasePieces()
         {
+            using var sample = ReleaseMarker.Auto();
             // Every loose piece is let go the step it comes loose, so nothing hangs in the air.
             // A disaster limits how fast it breaks blocks instead (see TakeHazardBreak).
             bool shaking = UnderHazard;
@@ -215,6 +220,7 @@ namespace DeadlyJenga.CastlePrototype
         }
         public void Recompute()
         {
+            using var sample = RecomputeMarker.Auto();
             Recomputations++;
             queue.Clear();
             foreach (var block in Blocks)

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
+using Unity.Profiling;
 using UnityEngine;
 
 namespace DeadlyJenga.DevTools.Editor
@@ -77,13 +78,15 @@ namespace DeadlyJenga.DevTools.Editor
                     var start = Snapshot(world);
                     float wall = Time.realtimeSinceStartup;
                     if (!Check(DemoDisasters.ExecuteForMode(session, id, values), $"{id} x{multiplier} starts")) continue;
-                    yield return Wait(CollapseSeconds);
+                    var cost = new CollapseCost();
+                    yield return SampleCost(world, CollapseSeconds, cost);
                     DemoDisasters.StopAll(session);
                     yield return Wait(SettleSeconds);
                     float moved = MovedShare(start, MovedMetres);
                     wall = Time.realtimeSinceStartup - wall;
                     Note($"COLLAPSE {mapId} {id} x{multiplier} force={force:F1} bodies={start.Count} moved={moved:P1} " +
                          $"wall={wall:F1}s for {CollapseSeconds + SettleSeconds}s{MagnetNote()}");
+                    Note($"COST {mapId} {id} x{multiplier} {cost}");
                     if (held)
                     {
                         int floating = FloatingBlocks();
@@ -99,6 +102,54 @@ namespace DeadlyJenga.DevTools.Editor
             else if (assert)
                 Check(worst >= cargoWorst * ComparableShare,
                     $"the strongest structural disaster breaks up this map comparably to Cargo ({worst:P1} vs Cargo {cargoWorst:P1})");
+        }
+
+        // Where a disaster trial's frame time goes (Physics.Simulate, scripts, the magnet code) and how many bodies are awake.
+        sealed class CollapseCost
+        {
+            public int frames;
+            public double frameMs, maxFrameMs, physicsMs, fixedScriptMs, recomputeMs, releaseMs;
+            public int peakAwake;
+            public override string ToString()
+            {
+                int n = Mathf.Max(1, frames);
+                return $"frames={frames} frame={frameMs / n:F1}ms max={maxFrameMs:F0}ms physics={physicsMs / n:F1}ms " +
+                       $"fixedScripts={fixedScriptMs / n:F1}ms magnetRecompute={recomputeMs / n:F2}ms magnetRelease={releaseMs / n:F2}ms " +
+                       $"peakAwake={peakAwake}";
+            }
+        }
+
+        static IEnumerator SampleCost(IWorldQuery world, float seconds, CollapseCost cost)
+        {
+            var physics = ProfilerRecorder.StartNew(ProfilerCategory.Physics, "Physics.Simulate");
+            var scripts = ProfilerRecorder.StartNew(ProfilerCategory.Scripts, "FixedBehaviourUpdate");
+            var recompute = ProfilerRecorder.StartNew(ProfilerCategory.Scripts, "DJ.Magnet.Recompute");
+            var release = ProfilerRecorder.StartNew(ProfilerCategory.Scripts, "DJ.Magnet.Release");
+            float until = Time.time + seconds, deadline = Time.realtimeSinceStartup + 120, last = Time.realtimeSinceStartup;
+            try
+            {
+                while (Time.time < until && Time.realtimeSinceStartup < deadline)
+                {
+                    yield return null;
+                    float now = Time.realtimeSinceStartup;
+                    double ms = (now - last) * 1000; last = now;
+                    cost.frames++;
+                    cost.frameMs += ms;
+                    if (ms > cost.maxFrameMs) cost.maxFrameMs = ms;
+                    cost.physicsMs += physics.LastValue * 1e-6;
+                    cost.fixedScriptMs += scripts.LastValue * 1e-6;
+                    cost.recomputeMs += recompute.LastValue * 1e-6;
+                    cost.releaseMs += release.LastValue * 1e-6;
+                    if (cost.frames % 15 == 0)
+                    {
+                        int awake = 0;
+                        foreach (var body in world.Blocks)
+                            if (body && !body.isKinematic && !body.IsSleeping()) awake++;
+                        if (awake > cost.peakAwake) cost.peakAwake = awake;
+                    }
+                }
+            }
+            finally { physics.Dispose(); scripts.Dispose(); recompute.Dispose(); release.Dispose(); }
         }
 
         static IEnumerable<MagneticStructure> Structures() =>
