@@ -66,6 +66,9 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return Wait(.25f);
             }
             Note($"SEA dolphins seen {minDolphin:F0}-{maxDolphin:F0} m from the player");
+            var cue = DeadlyJenga.CandyAudio.CandyWildlifeAudio.BeachCue(DeadlyJenga.CandyAudio.CandyWildlifeAudio.BeachCall.DolphinBreach);
+            Check(maxDolphin > 0 && maxDolphin < 170 && cue.maxDistance > maxDolphin + 60,
+                $"Dolphins surface within sight ({maxDolphin:F0} m) and their calls carry to {cue.maxDistance} m");
 
             foreach (var r in residents)
             {
@@ -77,14 +80,21 @@ namespace DeadlyJenga.DevTools.Editor
                 var anim = r.GetComponentInChildren<Animation>(true);
                 string playing = anim ? string.Join(",", anim.Cast<AnimationState>().Where(s => anim.IsPlaying(s.name)).Select(s => s.name)) : "";
                 Note($"RESIDENT {r.name} bone motion over 40s={moved:F3} m playing={playing}");
+                Check(anim && anim.cullingType == AnimationCullingType.AlwaysAnimate && moved > .02f, $"{r.name} actually animates ({moved:F3} m)");
             }
+            var band = residents.First(r => r.name.EndsWith("Trumpet")).GetComponent<AudioSource>();
+            Check(band && band.minDistance >= 6 && band.maxDistance >= 30, "Mariachi set carries across the plaza");
 
             for (int i = 0; i < animals.Length; i++)
             {
                 var a = animals[i];
                 Note($"WILD {a.Species} travelled={a.DistanceTravelled - start[i]:F1} m net={Vector3.Distance(startPos[i], animals[i].transform.position):F1} " +
                      $"at={lobby.transform.InverseTransformPoint(animals[i].transform.position)}");
+                if (a.Species != "tortoise") Check(a.DistanceTravelled - start[i] > 5, $"{a.Species} keeps moving");
             }
+            var spots = animals.Select(a => lobby.transform.InverseTransformPoint(a.transform.position)).ToArray();
+            int west = spots.Count(p => p.x < -18);
+            Check(west <= 4 && spots.Max(p => p.x) - spots.Min(p => p.x) > 20, $"Wildlife spreads along the beach ({west} on the west shore)");
         }
 
         static float Height(GameObject root)
