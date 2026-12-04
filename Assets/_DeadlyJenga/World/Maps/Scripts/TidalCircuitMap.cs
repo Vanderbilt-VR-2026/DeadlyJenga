@@ -107,8 +107,7 @@ namespace DeadlyJenga.CastlePrototype
             var beach=new GameObject("Sand lobes and submerged channels");
             beach.transform.SetParent(generated,false);
             beach.AddComponent<MeshCollider>().sharedMesh=shoreMesh;
-            // The sand is deadly ground, like the sandbank on Pileup: the match eliminates a survivor standing on it.
-            beach.AddComponent<UnderneathTreeLethalFloor>();
+            // The sand is ordinary island ground: the match rules sink a survivor standing on it (GameSession).
             beach.AddComponent<MeshFilter>().sharedMesh=shoreMesh;
             if(sand)beach.AddComponent<MeshRenderer>().sharedMaterial=sand;
         }
