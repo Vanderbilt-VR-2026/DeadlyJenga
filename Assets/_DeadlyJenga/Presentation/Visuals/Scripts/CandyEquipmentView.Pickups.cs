@@ -144,7 +144,8 @@ namespace DeadlyJenga.Presentation
                 2 * depth.z / Mathf.Abs(eye.projectionMatrix.m11);
             float scale = vr ? .00105f : Mathf.Clamp(viewHeight * .39f / TagWidth, .00075f, .004f);
             float rise = vr ? .23f : Mathf.Max(.21f, viewHeight * .15f);
-            bool showDetails = swap || pickup.rounds >= 0;
+            bool showRounds = pickup.rounds >= 0 && pickup.kind != EquipmentKind.ChainGun;
+            bool showDetails = swap || showRounds;
             float extra = showDetails ? DetailHeight : 0;
             var position = point + eye.transform.up * (rise + extra * scale);
             if (view.orb)
@@ -174,7 +175,7 @@ namespace DeadlyJenga.Presentation
             SetPickupTagAction(input, action, swap, needsHolster, bothHandsBusy, ink);
 
             string detail = swap ? "Leaves " + Name(oldKind).ToUpperInvariant() + " here" : "";
-            if (pickup.rounds >= 0)
+            if (showRounds)
                 detail += (swap ? "  ·  " : "") + pickup.rounds + " rounds";
             pickupTagSwap.enabled = showDetails;
             pickupTagSwap.text = detail;
@@ -403,7 +404,7 @@ namespace DeadlyJenga.Presentation
             if(facing.sqrMagnitude>.0001f)anchor.rotation=Quaternion.LookRotation(facing);
             string detail=resting?"Ready in "+Mathf.CeilToInt(pickup.availableIn)+"s":
                 !ready?"Dropped · ready shortly":view.dropped?"Dropped gear":pickup.station?"Weapon station":"";
-            if(focused&&pickup.rounds>=0)detail=pickup.rounds+" rounds";
+            if(focused&&pickup.rounds>=0&&pickup.kind!=EquipmentKind.ChainGun)detail=pickup.rounds+" rounds";
             string label=Name(pickup.kind)+(detail.Length>0?"\n"+detail:"");
             if(view.label.text!=label)view.label.text=view.labelShadow.text=label;
             view.label.color=resting?new Color(.70f,.74f,.79f):Color.Lerp(tint,Color.white,.30f);

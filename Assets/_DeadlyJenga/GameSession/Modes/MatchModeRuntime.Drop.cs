@@ -42,8 +42,7 @@ namespace DeadlyJenga.Modes
             if(actor==null||!TryDropPosition(actor,out var point))return false;
             var drop=AddPickup(state.kind,point,state.remaining);
             if(drop==null)return false;
-            drop.availableIn=1;
-            drop.rounds=state.magazineInitialized?state.rounds:-1;
+            RetainDroppedCapacity(drop,state);
             StopArsenalTrigger(id);
             equipment.Remove(id);weaponCooldown.Remove(id);thrustSeen.Remove(id);
             AnnounceEquipment(id,state,EquipmentAction.Drop,point);

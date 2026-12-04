@@ -27,7 +27,8 @@ namespace DeadlyJenga.DevTools.Editor
         static bool SawStaffOnly => SessionState.GetBool(Key+"SawStaffOnly",false);
         static bool StockPistolOnly=>SessionState.GetBool(Key+"StockPistolOnly",false);
         static bool PistolMotionOnly=>SessionState.GetBool(Key+"PistolMotionOnly",false);
-        static string Report=>ProjectPath.Report(SessionState.GetBool(Key+"FinalPolishOnly",false)?"FinalPolish.txt":SessionState.GetBool(Key+"WeaponRefinementOnly",false)?"WeaponRefinement.txt":NeedleOnly?"NeedleDrillArt.txt":BoxingGloveOnly?"BoxingGloveArt.txt":PistolMotionOnly?"PistolMotion.txt":
+        static bool ChaingunHeatOnly=>SessionState.GetBool(Key+"ChaingunHeatOnly",false);
+        static string Report=>ProjectPath.Report(ChaingunHeatOnly?"ChaingunHeat.txt":SessionState.GetBool(Key+"FinalPolishOnly",false)?"FinalPolish.txt":SessionState.GetBool(Key+"WeaponRefinementOnly",false)?"WeaponRefinement.txt":NeedleOnly?"NeedleDrillArt.txt":BoxingGloveOnly?"BoxingGloveArt.txt":PistolMotionOnly?"PistolMotion.txt":
             StockPistolOnly?"StockPistolArt.txt":SawStaffOnly?"SawWheelStaffContacts.txt":"ArsenalExpansion.txt");
         sealed class PickupSource:IEquipmentPickupSource {public EquipmentKind Kind{get;set;}public Vector3 Position{get;set;}public float Duration{get;set;}=1;}
         [Serializable] sealed class SavedScene { public string path; public bool loaded, active; }
@@ -69,6 +70,7 @@ namespace DeadlyJenga.DevTools.Editor
                         File.AppendAllText(Report,"ERROR Restoring editor scene setup: "+error+"\n");
                     }
                     failed|=!completed;File.AppendAllText(Report,$"COMPLETE checks={checks} runtimeErrors={errors} failed={failed}. Desktop runtime; headset not tested.\n");
+                    SessionState.SetBool(Key+"ChaingunHeatOnly",false);
                     SessionState.SetBool(Key+"MotionOnly",false);
                     SessionState.SetBool(Key+"OrdnanceOnly",false);
                     int result = failed || errors > 0 ? 1 : 0;
@@ -112,11 +114,14 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunNeedleDrill()=>Start(false, needleOnly:true);
 
-        static void Start(bool barbedBatOnly, bool cosmeticWeaponsOnly=false, bool candyOnly=false, bool sawStaffOnly=false, bool marshmallowOnly=false, bool ironSuitOnly=false, bool stockPistolOnly=false, bool pistolMotionOnly=false, bool boxingGloveOnly=false, bool needleOnly=false, bool motionOnly=false, bool ordnanceOnly=false, bool arsenalGameOnly=false, bool weaponRefinementOnly=false, bool finalPolishOnly=false, bool fallbackDaggerOnly=false)
+        public static void RunChaingunHeat()=>Start(false, chaingunHeatOnly:true);
+
+        static void Start(bool barbedBatOnly, bool cosmeticWeaponsOnly=false, bool candyOnly=false, bool sawStaffOnly=false, bool marshmallowOnly=false, bool ironSuitOnly=false, bool stockPistolOnly=false, bool pistolMotionOnly=false, bool boxingGloveOnly=false, bool needleOnly=false, bool motionOnly=false, bool ordnanceOnly=false, bool arsenalGameOnly=false, bool weaponRefinementOnly=false, bool finalPolishOnly=false, bool fallbackDaggerOnly=false, bool chaingunHeatOnly=false)
         {
             SessionState.SetBool(Key+"FallbackDaggerOnly", fallbackDaggerOnly);
             SessionState.SetBool(Key+"WeaponRefinementOnly", weaponRefinementOnly);
             SessionState.SetBool(Key+"FinalPolishOnly", finalPolishOnly);
+            SessionState.SetBool(Key+"ChaingunHeatOnly",chaingunHeatOnly);
             SessionState.SetBool(Key+"MotionOnly",motionOnly);
             SessionState.SetBool(Key+"OrdnanceOnly",ordnanceOnly);
             SessionState.SetBool(Key+"ArsenalGameOnly",arsenalGameOnly);
@@ -1310,6 +1315,7 @@ namespace DeadlyJenga.DevTools.Editor
             foreach(EquipmentKind kind in Enum.GetValues(typeof(EquipmentKind)))
             {
                 if(kind<=EquipmentKind.PoweredArmor||EquipmentSpecifications.Get(kind).power)continue;
+                if (ChaingunHeatOnly && kind != EquipmentKind.ChainGun) continue;
                 player.Place(new Vector3(150,10.02f,150),Quaternion.identity);player.InputSuspended=true;
                 target.Place(new Vector3(150,10.02f,EquipmentSpecifications.Get(kind).melee?151:kind==EquipmentKind.GrenadeLauncher?155:158),Quaternion.identity);target.InputSuspended=true;Physics.SyncTransforms();yield return new WaitForSeconds(.24f);
                 Check(runtime.GiveEquipment(kind),"Demo grant equips "+kind);Check(runtime.EquipmentFor(runtime.LocalActorId).drawn,"Granted weapon is drawn: "+kind);
@@ -1328,7 +1334,39 @@ namespace DeadlyJenga.DevTools.Editor
                 float end=Time.realtimeSinceStartup+3;while(target.Health>=before&&Time.realtimeSinceStartup<end)yield return null;
                 Check(target.Health<before,"Physical target takes damage from "+kind+(target.Health<before?"":"; shooter="+player.transform.position+" target="+target.transform.position+" state="+JsonUtility.ToJson(runtime.EquipmentFor(runtime.LocalActorId))));
                 Check(ModeFrameValidation.Frame(JsonUtility.FromJson<MatchFrame>(runtime.CaptureFrameJson()),Services.World.Blocks.Count),"Snapshot validates after "+kind);
+                if (kind == EquipmentKind.ChainGun)
+                {
+                    var released = runtime.EquipmentFor(runtime.LocalActorId);
+                    yield return new WaitForSeconds(.35f);
+                    var cooled = runtime.EquipmentFor(runtime.LocalActorId);
+                    Check(!cooled.triggerHeld && cooled.reloadRemaining <= 0 && cooled.rounds > released.rounds,
+                        "Released Chaingun passively regains heat capacity without a reload");
+                    var held = (IHeldEquipmentRuntime)runtime;
+                    var safeMuzzle = new Pose(player.ViewPose.position,Quaternion.LookRotation(Vector3.up,Vector3.forward));
+                    float heatDeadline = Time.realtimeSinceStartup + 20;
+                    EquipmentState overheated;
+                    do
+                    {
+                        held.RequestEquipmentTrigger(true,safeMuzzle);
+                        yield return new WaitForSeconds(.075f);
+                        overheated = runtime.EquipmentFor(runtime.LocalActorId);
+                    }
+                    while (overheated.reloadRemaining <= 0 && Time.realtimeSinceStartup < heatDeadline);
+                    held.RequestEquipmentTrigger(false,safeMuzzle);
+                    Check(overheated.rounds == 0 && overheated.reloadRemaining > 0 && !overheated.triggerHeld &&
+                        !runtime.RequestEquipmentAttack(safeMuzzle),"An exhausted Chaingun stops spinning and cannot fire");
+                    yield return new WaitForSeconds(EquipmentSpecifications.Get(kind).reloadSeconds+.1f);
+                    var recovered = runtime.EquipmentFor(runtime.LocalActorId);
+                    Check(recovered.reloadRemaining <= 0 && recovered.rounds == EquipmentSpecifications.Get(kind).magazine,
+                        "The forced cooling lock ends with full heat capacity");
+                }
                 yield return new WaitForSeconds(.25f);
+            }
+            if (ChaingunHeatOnly)
+            {
+                Check(errors==0,"No unexpected runtime errors in the Chaingun heat fixture");
+                Object.Destroy(floor);
+                yield break;
             }
             target.Place(new Vector3(150,10.02f,158),Quaternion.identity);target.InputSuspended=true;yield return new WaitForSeconds(.25f);
             var muzzle=new Pose(player.ViewPose.position+Vector3.forward*.4f,Quaternion.LookRotation(target.transform.position+Vector3.up*.55f-player.ViewPose.position-Vector3.forward*.4f));var trigger=(IHeldEquipmentRuntime)runtime;
@@ -1598,14 +1636,17 @@ namespace DeadlyJenga.DevTools.Editor
                         state.rounds=0;
                         state.reloadRemaining=spec.reloadSeconds*.70f;
                         visual.Present(state,frame,true);
-                        Check(Vector3.Distance(feed.localPosition,seated)>.025f,"Reload extracts ammo from the weapon: "+kind);
+                        if (kind == EquipmentKind.ChainGun)
+                            Check(Vector3.Distance(feed.localPosition,seated)<.002f,"Chaingun belt stays seated during overheat");
+                        else
+                            Check(Vector3.Distance(feed.localPosition,seated)>.025f,"Reload extracts ammo from the weapon: "+kind);
                         state.reloadRemaining=spec.reloadSeconds*.30f;
                         visual.Present(state,frame,true);
                         Check(feed.gameObject.activeInHierarchy,"Fresh ammo is visible during insertion: "+kind);
                         if (kind == EquipmentKind.ChainGun)
                         {
                             var belt = feed.Find("Looped brass feed belt opaque");
-                            Check(belt, "Chaingun reload animates the reviewed feed belt");
+                            Check(belt, "Chaingun keeps the reviewed looped feed belt");
                             var filter = belt.GetComponent<MeshFilter>();
                             var initialBelt = filter.sharedMesh;
                             state.rounds = spec.magazine;

@@ -274,7 +274,7 @@ namespace DeadlyJenga.CandyPlayers
 
         void PoseDesktopReloadHand(ref CandyAvatarFrame frame, EquipmentState state)
         {
-            if (!state.drawn || state.reloadRemaining <= 0 || kind == EquipmentKind.RocketLauncher || kind == EquipmentKind.WristLaser) return;
+            if (!state.drawn || state.reloadRemaining <= 0 || kind is EquipmentKind.RocketLauncher or EquipmentKind.WristLaser or EquipmentKind.ChainGun) return;
             var spec = EquipmentSpecifications.Get(kind);
             if (spec.reloadSeconds <= 0 || spec.melee && !state.shotgun) return;
             float phase = 1 - Mathf.Clamp01(state.reloadRemaining / spec.reloadSeconds);
@@ -513,8 +513,8 @@ namespace DeadlyJenga.CandyPlayers
         {
             if (!assembly) return;
             var spec = EquipmentSpecifications.Get(kind);
-            bool reloading = state.drawn && state.reloadRemaining > 0 && spec.reloadSeconds > 0 &&
-                (!spec.melee || state.shotgun);
+            bool reloading = kind != EquipmentKind.ChainGun && state.drawn && state.reloadRemaining > 0 &&
+                spec.reloadSeconds > 0 && (!spec.melee || state.shotgun);
             float phase = reloading ? 1 - Mathf.Clamp01(state.reloadRemaining / spec.reloadSeconds) : 0;
             if (kind == EquipmentKind.RocketLauncher)
             {
@@ -529,7 +529,6 @@ namespace DeadlyJenga.CandyPlayers
             {
                 EquipmentKind.SheriffHammer => new Vector3(side * .14f, -.045f, 0),
                 EquipmentKind.GrenadeLauncher => new Vector3(side * .28f, -.065f, 0),
-                EquipmentKind.ChainGun => new Vector3(.28f, -.19f, 0),
                 EquipmentKind.NeedleDrill => new Vector3(0, -.045f, -.30f),
                 EquipmentKind.DualUzi => new Vector3(side * .18f, -.27f, -.07f),
                 EquipmentKind.Chainsaw => Vector3.up * .23f,
