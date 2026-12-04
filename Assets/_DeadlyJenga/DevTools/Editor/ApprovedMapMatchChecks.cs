@@ -450,12 +450,20 @@ namespace DeadlyJenga.DevTools.Editor
 
             var starts = new List<(string hazard, float elapsed)>();
             int activeMeteors = 0, activeHazards = 0;
-            bool continuous = true;
+            IHazard meteor = null;
+            bool continuous = true, roundEnded = false, activeAtRoundEnd = false;
+            bool MeteorActive() => activeMeteors == 1 && meteor is Component instance && instance && meteor.Active;
             void OnStart(HazardType hazard, Vector3 _)
             {
                 string name = hazard.name;
                 starts.Add((name, runtime.Frame.elapsed));
-                if (name == "Meteor Shower") activeMeteors++;
+                if (name == "Meteor Shower")
+                {
+                    activeMeteors++;
+                    meteor = session.GetComponentsInChildren<MonoBehaviour>().OfType<IHazard>()
+                        .FirstOrDefault(candidate => candidate.Type == hazard && candidate.Active);
+                    continuous &= MeteorActive();
+                }
                 activeHazards++;
             }
             void OnEnd(HazardType hazard, Vector3 _)
@@ -463,18 +471,30 @@ namespace DeadlyJenga.DevTools.Editor
                 if (hazard.name == "Meteor Shower") activeMeteors--;
                 activeHazards--;
             }
+            // This event precedes hazard cleanup in OnPhase(Victory). The sampled presentation frame can
+            // still say Playing when StopAll raises HazardEnded.
+            void OnRoundEnd()
+            {
+                roundEnded = true;
+                activeAtRoundEnd = MeteorActive();
+            }
             Check(!session.GetComponentsInChildren<MonoBehaviour>().OfType<IHazard>().Any(h => h.Active),
                 "round begins without carried-over hazards");
             GameEvents.HazardStarted += OnStart;
             GameEvents.HazardEnded += OnEnd;
+            GameEvents.RoundEnded += OnRoundEnd;
             try
             {
                 float deadline = Time.realtimeSinceStartup + (restart ? 110 : 400);
                 while (runtime.Frame.phase != RoundPhase.Results && Time.realtimeSinceStartup < deadline)
                 {
                     var frame = runtime.Frame;
-                    if (frame.phase == RoundPhase.Playing && frame.elapsed >= 21)
-                        continuous &= activeMeteors == 1;
+                    if (!roundEnded && frame.phase == RoundPhase.Playing && frame.elapsed >= 21 &&
+                        continuous && !MeteorActive())
+                    {
+                        Note($"Meteor Shower inactive during gameplay at {frame.elapsed:F2}s (event count {activeMeteors})");
+                        continuous = false;
+                    }
                     yield return null;
                 }
             }
@@ -482,21 +502,22 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 GameEvents.HazardStarted -= OnStart;
                 GameEvents.HazardEnded -= OnEnd;
+                GameEvents.RoundEnded -= OnRoundEnd;
             }
 
             float[] Times(string hazard) => starts.Where(start => start.hazard == hazard).Select(start => start.elapsed).ToArray();
             bool OnSchedule(float[] actual, params float[] expected) => actual.Length == expected.Length &&
                 actual.Zip(expected, (observed, target) => Mathf.Abs(observed - target) <= .5f).All(inRange => inRange);
             Note("Authority hazard starts: " + string.Join(", ", starts.Select(start => $"{start.hazard}@{start.elapsed:F2}s")));
-            Check(OnSchedule(Times("Meteor Shower"), 20) && continuous,
+            Check(OnSchedule(Times("Meteor Shower"), 20) && continuous && activeAtRoundEnd,
                 "one continuous meteor shower starts at 20 seconds and stays active through the round");
             Check(restart ? Times("Meteor (Planet Killer)").Length == 0 : OnSchedule(Times("Meteor (Planet Killer)"), 60, 120),
                 restart ? "new round has no stale Planet Killer launch" : "Planet Killer runs exactly once at 60 and 120 seconds");
             Check(restart ? Times("Fire").Length == 0 : OnSchedule(Times("Fire"), 60),
                 restart ? "new round has no stale Fire launch" : "Fire starts only once at 60 seconds");
             Check(starts.Count == (restart ? 1 : 4), "only the authored map hazards were launched");
-            Check(runtime.Frame.phase == RoundPhase.Results && runtime.Frame.elapsed >= (restart ? 24 : 126) - .5f &&
-                  activeHazards == 0 && !session.GetComponentsInChildren<MonoBehaviour>().OfType<IHazard>().Any(h => h.Active),
+            Check(roundEnded && runtime.Frame.phase == RoundPhase.Results && runtime.Frame.elapsed >= (restart ? 24 : 126) - .5f &&
+                  activeMeteors == 0 && activeHazards == 0 && !session.GetComponentsInChildren<MonoBehaviour>().OfType<IHazard>().Any(h => h.Active),
                 $"round reaches Results at {runtime.Frame.elapsed:F2}s and cleans up all active hazards");
         }
 
