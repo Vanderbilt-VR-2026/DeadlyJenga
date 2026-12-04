@@ -15,10 +15,6 @@ namespace DeadlyJenga.CastlePrototype
         readonly Queue<MagneticBlock> releases = new Queue<MagneticBlock>();
         readonly List<MagneticBlock> moving = new List<MagneticBlock>();
         readonly List<Vector3> releaseVelocity = new List<Vector3>();
-        const int ReleasesPerFrame = 5;
-        const int MovingBudget = 48;
-        int releaseFrame = -1;
-        int releasedThisFrame;
         bool batchedBreakaway, pending;
         internal bool BatchesBreakaway => batchedBreakaway;
         public void UseBatchedBreakaway() => batchedBreakaway = true;
@@ -37,25 +33,10 @@ namespace DeadlyJenga.CastlePrototype
 
         void ReleasePieces()
         {
-            if (releaseFrame != Time.frameCount)
-            {
-                releaseFrame = Time.frameCount;
-                releasedThisFrame = 0;
-            }
-            int awake = 0;
-            for (int i = moving.Count - 1; i >= 0; i--)
-            {
-                var block = moving[i];
-                if (!block || !block.gameObject.activeSelf) { moving.RemoveAt(i); continue; }
-                if (!block.Body.isKinematic && !block.Body.IsSleeping()) awake++;
-            }
-            // A disaster keeps every loose piece awake, so the awake budget would stall.
-            // While one is wearing the structure down, pieces come loose at a steady rate instead.
+            // Every loose piece is let go the step it comes loose, so nothing hangs in the air.
+            // A disaster limits how fast it breaks blocks instead (see TakeHazardBreak).
             bool shaking = UnderHazard;
-            float rate = Mathf.Max(MovingBudget, Blocks.Count * looseShare);
-            releaseTokens = Mathf.Min(rate, releaseTokens + rate * Time.fixedDeltaTime);
-            while (releases.Count > 0 && releasedThisFrame < ReleasesPerFrame &&
-                   (shaking ? releaseTokens >= 1 : awake < MovingBudget))
+            while (releases.Count > 0)
             {
                 var block = releases.Dequeue();
                 if (!block || !block.gameObject.activeSelf || !block.Body.isKinematic) continue;
@@ -65,9 +46,6 @@ namespace DeadlyJenga.CastlePrototype
                 if (shaking) impulse += LooseKick(block);
                 if (impulse.sqrMagnitude > 0) block.Body.AddForce(impulse, ForceMode.VelocityChange);
                 moving.Add(block);
-                releasedThisFrame++;
-                awake++;
-                if (shaking) releaseTokens--;
             }
         }
 
@@ -78,14 +56,30 @@ namespace DeadlyJenga.CastlePrototype
         [Range(0, 1)] public float shelteredWear = .35f;
         // Outward speed (m/s) of a piece that comes loose while a disaster is acting on the structure.
         public float looseKick = 2.5f;
-        // Share of the structure that may come loose per second during a disaster.
-        public float looseShare = .025f;
-        float lastHazard = -10, releaseTokens = MovingBudget;
+        // Share of the structure a disaster may break per second (pieces above a break fall with it).
+        public float looseShare = .02f;
+        // A push (m/s) from a player, hand or weapon that knocks a held block loose at once.
+        public float pushRelease = .5f;
+        // A hit by a moving body (relative m/s) that knocks a held block loose at once.
+        public float hitRelease = 4f;
+        float lastHazard = -10, breakTokens = -1, lastRefill;
         Vector3 center;
         float bottom, height = 1, reach = 1;
         bool measured;
         public int BrokenCount { get { int n = 0; foreach (var b in Blocks) if (b && b.Broken) n++; return n; } }
         bool UnderHazard => Time.time - lastHazard < .5f;
+
+        // A disaster may break one more held block now. Keeps one disaster from flattening the map.
+        internal bool TakeHazardBreak()
+        {
+            float rate = Mathf.Max(1, Blocks.Count * looseShare);
+            if (breakTokens < 0) breakTokens = rate * .5f;
+            else breakTokens = Mathf.Min(rate * .5f, breakTokens + rate * (Time.time - lastRefill));
+            lastRefill = Time.time;
+            if (breakTokens < 1) return false;
+            breakTokens--;
+            return true;
+        }
 
         // How much of a disaster push a supported block takes as damage.
         internal float HazardWear(MagneticBlock block)

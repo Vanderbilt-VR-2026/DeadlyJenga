@@ -39,7 +39,7 @@ namespace DeadlyJenga.CastlePrototype
             structure.UseBatchedBreakaway();
             // Packed 1 m columns lean on each other, so loose cubes need a harder push to fall clear.
             structure.looseKick = 4.5f;
-            structure.looseShare = .035f;
+            structure.looseShare = .015f;
             for (int i = 0; i < bodies.Count; i++)
             {
                 bool baseCube = layout[i].Course == 0;

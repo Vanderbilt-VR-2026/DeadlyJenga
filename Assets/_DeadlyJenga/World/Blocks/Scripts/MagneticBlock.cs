@@ -35,9 +35,15 @@ namespace DeadlyJenga.CastlePrototype
             if (Structure.Replica) return true;
             if (!Supported && !Body.isKinematic) return false;
             if (!Supported && !Structure.BatchesBreakaway) return false;
-            // A disaster wears a held block down over its duration, high and outer blocks first.
-            float wear = Supported && Structure.BatchesBreakaway && IsHazard(source) ? Structure.HazardWear(this) : 1;
-            Damage(velocity.magnitude * wear, source);
+            if (Supported && Structure.BatchesBreakaway)
+            {
+                // A disaster wears a held block down over its duration, high and outer blocks first.
+                if (IsHazard(source)) Wear(velocity.magnitude * Structure.HazardWear(this), source);
+                // Anything else (players, hands, weapons) knocks it loose at once, like a normal body.
+                else if (velocity.magnitude >= Structure.pushRelease) Eliminate(source);
+                else Damage(velocity.magnitude, source);
+            }
+            else Damage(velocity.magnitude, source);
             if (!Supported)
             {
                 if (Structure.BatchesBreakaway) Structure.AddReleaseVelocity(this, velocity);
@@ -62,6 +68,18 @@ namespace DeadlyJenga.CastlePrototype
             if (damage >= MaxHealth) Structure.Break(this);
         }
         public void Eliminate(GameObject source) => Damage(MaxHealth, source);
+
+        // Disaster wear may only finish a block while the structure's break rate allows it.
+        void Wear(float amount, GameObject source)
+        {
+            if (Broken || amount <= 0 || float.IsNaN(amount)) return;
+            if (damage + amount >= MaxHealth && !Structure.TakeHazardBreak())
+            {
+                damage = Mathf.Max(damage, MaxHealth - .001f);
+                return;
+            }
+            Damage(amount, source);
+        }
         [ContextMenu("Break magnetic connections (Play Mode)")]
         void BreakFromInspector() { if (Application.isPlaying) Eliminate(gameObject); }
         void OnCollisionEnter(Collision collision) => ApplyContact(collision);
@@ -70,6 +88,12 @@ namespace DeadlyJenga.CastlePrototype
         {
             if (!Supported || !collision.rigidbody || collision.rigidbody.isKinematic) return;
             if (Structure.BatchesBreakaway && collision.relativeVelocity.sqrMagnitude < 4f) return;
+            // A hard hit knocks a held block loose at once.
+            if (Structure.BatchesBreakaway && collision.relativeVelocity.magnitude >= Structure.hitRelease)
+            {
+                Eliminate(collision.gameObject);
+                return;
+            }
             // Convert contact impulse to the same velocity-change units used by IPushable.
             Damage(collision.impulse.magnitude / Mathf.Max(1, Body.mass), collision.gameObject);
         }
