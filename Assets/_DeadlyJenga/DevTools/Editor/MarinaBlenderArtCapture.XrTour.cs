@@ -224,16 +224,18 @@ namespace DeadlyJenga.DevTools.Editor
                     float Lag()=>Vector3.Angle(Vector3.ProjectOnPlane(view.transform.forward,Vector3.up),Vector3.ProjectOnPlane(card.forward,Vector3.up));
                     Check(Lag()<15,"Tutorial panel starts in front of the player");
                     var arrow=card.Find("Pin direction arrow");
-                    SimRig.head.rotation=Quaternion.Euler(0,150,0); yield return null; yield return null;
+                    // A small glance stays inside the follow dead zone, so the panel drifts only slowly.
+                    SimRig.head.rotation=Quaternion.Euler(0,14,0); yield return Wait(.3f);
                     float turnStep=Time.unscaledDeltaTime;
                     float lagAfterTurn=Lag();
+                    SimRig.head.rotation=Quaternion.Euler(0,150,0); yield return null; yield return null;
                     var pinMarker=GameObject.Find("Course waypoint");
                     var pinView=view.WorldToViewportPoint(pinMarker.transform.position);
                     arrow=card.Find("Pin direction arrow");
                     bool offscreen=pinView.z<0 || pinView.x<.08f || pinView.x>.92f || pinView.y<.08f || pinView.y>.92f;
                     Check(offscreen && arrow && arrow.gameObject.activeSelf,"Edge arrow appears when the course pin is out of view");
-                    Log($"Panel lag {lagAfterTurn:0} degrees two frames after a 150 degree turn (frame {turnStep:0.000} s)");
-                    Check(lagAfterTurn>15,"Panel lags a sudden head turn instead of staying rigidly on the view");
+                    Log($"Panel lag {lagAfterTurn:0} degrees 0.3 s after a 14 degree glance (frame {turnStep:0.000} s)");
+                    Check(lagAfterTurn>6,"Panel drifts lazily after a small glance instead of staying rigidly on the view");
                     Frame("01b-edge-arrow");
                     yield return Wait(1.6f);
                     Check(Lag()<25,"Panel catches up and floats back in front after the turn");
