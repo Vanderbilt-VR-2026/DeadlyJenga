@@ -32,9 +32,9 @@ namespace DeadlyJenga.CandyArt.Marina
                     Shrub(BeachPoint(station+(j-1.5f)*.18f,across),.72f+j*.14f,i*7+j);
                 }
             }
-            BeachCarving(BeachPoint(4.25f,.59f),-57,1.04f,0);
-            BeachCarving(BeachPoint(6.55f,.60f),-96,.79f,1);
-            BeachCarving(BeachPoint(9.8f,.56f),-117,1.22f,2);
+            BeachCarving(BeachPoint(4.25f,.59f),1.04f,0);
+            BeachCarving(BeachPoint(6.55f,.60f),.79f,1);
+            BeachCarving(BeachPoint(9.8f,.56f),1.22f,2);
             Vector3[] pots={new(-15.4f,1.285f,2.42f),new(6.9f,CinemaFloor,11.05f)};
             for(int i=0;i<pots.Length;i++)Pot(pots[i],.45f+(i%3)*.07f,.72f+(i%2)*.12f,i+20);
             for(int i=0;i<18;i++)
@@ -50,9 +50,17 @@ namespace DeadlyJenga.CandyArt.Marina
             mesh.Beam(new Vector3(-16.5f,1.24f,-20.1f),new Vector3(-16.5f,2.48f,-20.1f),.10f,F.DarkWood);
             LifeRing(new Vector3(-16.5f,1.98f,-20.28f),Quaternion.Euler(0,25,0));
         }
-        void BeachCarving(Vector3 sand,float yaw,float size,int design)
+        // The lobby's layout centre, which the tiki faces look toward (Q71: they used to stare out to sea).
+        internal static readonly Vector3 LobbyHeart=new(0,0,1);
+        readonly List<Pose> tikiPoses=new();
+        public IReadOnlyList<Pose> TikiPoses=>tikiPoses;
+        void BeachCarving(Vector3 sand,float size,int design)
         {
+            var look=LobbyHeart-sand;
+            float yaw=Mathf.Atan2(look.x,look.z)*Mathf.Rad2Deg;
+            // Art and collision shell are both built through this one facing, so they turn together.
             var facing=Quaternion.Euler(0,yaw,design==1?-3:design==2?2:0);
+            tikiPoses.Add(new Pose(sand,facing));
             Vector3 At(float x,float y,float z)=>sand+facing*new Vector3(x,y,z)*size;
             float Bell(float x)=>Mathf.Exp(-x*x);
             Vector3 Surface(float a,float t)
