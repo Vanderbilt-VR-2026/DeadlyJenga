@@ -99,7 +99,7 @@ namespace DeadlyJenga.DevTools.Editor
         static void CheckPalms(IslandLobby lobby)
         {
             var visual = MarinaVisual(lobby);
-            foreach (var (station, across) in new[] { (3.8f, .50f), (1.7f, .53f) })
+            foreach (var (station, across) in new[] { (3.8f, .50f), (MayhemMarina.WestRampNorthPalm.x, MayhemMarina.WestRampNorthPalm.y) })
             {
                 var root = Beach(visual, station, across);
                 int blocked = 0;
