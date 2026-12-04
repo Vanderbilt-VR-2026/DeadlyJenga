@@ -43,6 +43,7 @@ Shader "Candy Tropical/Molded Plastic"
             #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Fog.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitInput.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "CandyLookGrade.hlsl"
 
             TEXTURECUBE(_CastlePlasticSky);
             SAMPLER(sampler_CastlePlasticSky);
@@ -80,7 +81,7 @@ Shader "Candy Tropical/Molded Plastic"
                 }
 
                 half4 color = UniversalFragmentPBR(input, surface);
-                color.rgb += coat;
+                color.rgb = CandyLookGrade(color.rgb + coat);
                 return color;
             }
 
