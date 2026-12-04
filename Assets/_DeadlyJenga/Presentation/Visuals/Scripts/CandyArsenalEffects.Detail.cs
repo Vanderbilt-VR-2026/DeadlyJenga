@@ -170,12 +170,12 @@ namespace DeadlyJenga.Presentation
             }
             rocketCandyTint ??= new MaterialPropertyBlock();
             // Match the held lollipop so the flash follows the same stick after release.
-            const float scale=.66f, candyDiameter=.65f, candySeat=.027f, stickLength=1.40f, stickFront=.046f;
+            const float scale=.66f, candyDiameter=.475f, candySeat=.027f, stickLength=1.40f, stickFront=.046f;
             float candyCenter = candySeat + candyDiameter * .5f;
             var sphere=Resources.GetBuiltinResource<Mesh>("Sphere.fbx");
             ModelPiece(root,"Round candy projectile",sphere,rocketCandyMaterial,Vector3.forward*(candyCenter*scale),Vector3.one*(candyDiameter*scale));
             var cylinder=Resources.GetBuiltinResource<Mesh>("Cylinder.fbx");
-            var seam=ModelPiece(root,"Candy seam",cylinder,rocketCandyMaterial,Vector3.forward*(candyCenter*scale),new Vector3(.677f,.038f,.677f)*scale);
+            var seam=ModelPiece(root,"Candy seam",cylinder,rocketCandyMaterial,Vector3.forward*(candyCenter*scale),new Vector3(.495f,.038f,.495f)*scale);
             seam.localRotation=Quaternion.Euler(90,0,0);
             var stick=ModelPiece(root,"Paper stick",cylinder,rocketPaperMaterial,Vector3.forward*((stickFront-stickLength*.5f)*scale),new Vector3(.045f,stickLength*.5f,.045f)*scale);
             stick.localRotation=Quaternion.Euler(90,0,0);
