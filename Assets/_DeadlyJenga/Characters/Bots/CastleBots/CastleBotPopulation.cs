@@ -45,6 +45,7 @@ namespace DeadlyJenga.CastleBots
         public string Status {get;private set;}="";
         readonly List<CastleBotBrain> bots=new List<CastleBotBrain>();
         readonly List<CastleBotLanding> spawnSites=new List<CastleBotLanding>();
+        const int SpreadBotLimit=16,SpreadSiteLimit=600;const float SpreadSpacing=8f;
         readonly FallingBlockThreats hazards=new FallingBlockThreats();
         readonly Collider[] nearbySurvivors=new Collider[16];
         CastleBotPersonality[] profiles;
@@ -117,13 +118,19 @@ namespace DeadlyJenga.CastleBots
                 }
                 spawnSites.Sort((a,b)=>b.score.CompareTo(a.score));
             }
-            foreach(var site in spawnSites)
+            // First try to keep a small group well apart (high sites first), then pack the rest
+            // closely. The wide pass is capped so a large fill stays cheap.
+            bool spread=bots.Count<SpreadBotLimit;
+            for(int pass=spread?0:1;pass<2;pass++)
+            for(int index=0;index<spawnSites.Count&&(pass==1||index<SpreadSiteLimit);index++)
             {
+                var site=spawnSites[index];
                 if(!site.surface||!site.surface.gameObject.activeInHierarchy||site.body&&!site.body.isKinematic&&site.body.linearVelocity.magnitude>1)continue;
                 var p=site.Point;
+                if(pass==0&&BotNear(p,bot,SpreadSpacing))continue;
                 if(!CastleBotNavigation.Landing(bot.Motor,p,out var hit))continue;
                 p=hit.point+Vector3.up*.06f;
-                if (SpawnOccupied(bot, p) || BotNear(p, bot, .7f)) continue;
+                if (SpawnOccupied(bot, p) || BotNear(p, bot, pass==0?SpreadSpacing:.7f)) continue;
                 var direction=Vector3.ProjectOnPlane(Session.world.Center-p,Vector3.up);
                 bot.Motor.Teleport(p,direction.sqrMagnitude>.01f?Quaternion.LookRotation(direction):Quaternion.identity);return true;
             }
