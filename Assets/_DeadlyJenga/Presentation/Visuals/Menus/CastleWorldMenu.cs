@@ -108,6 +108,9 @@ namespace DeadlyJenga.CastlePrototype
                     {sectionGlyphs[i].texture=CandyHudVisuals.Icon(i<icons.Length?icons[i]:CandyHudIcon.Settings);sectionGlyphs[i].gameObject.SetActive(false);}
             }
             if(!tuningPage)handPhysicsPage=false;
+            // Q15: the disaster sliders share the menu body; hide them on every other page, including
+            // pages that return early below.
+            if(!disasterPage)HideDisasterSliders();
             if(PointNavigation(pressed))return;
             if(PointMapControls(camera,pressed))return;
             if(developerChild&&!giveEquipmentPage&&!randomPowerupPage&&!powerupPage&&!tabletopPage&&!tuningPage&&menuSection<0)developerChild=false;

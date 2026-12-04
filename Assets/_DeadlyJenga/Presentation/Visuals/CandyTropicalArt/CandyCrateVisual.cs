@@ -11,7 +11,6 @@ namespace DeadlyJenga.CandyArt
         public CandyArtProfile profile;
         [SerializeField] Mesh authoredNearMesh;
         [SerializeField] bool tintAuthoredFasteners;
-        const float AuthoredMeshDistance = 8f;
         static readonly Dictionary<string, Mesh> Cache = new Dictionary<string, Mesh>();
         static readonly Dictionary<Material, Material[]> FastenerPalettes = new();
         List<Material> currentSlots;
@@ -66,7 +65,8 @@ namespace DeadlyJenga.CandyArt
             Vector3 size = transform.lossyScale;
             size = new Vector3(Mathf.Max(.01f,Mathf.Abs(size.x)),Mathf.Max(.01f,Mathf.Abs(size.y)),Mathf.Max(.01f,Mathf.Abs(size.z)));
             int detail = Detail(size);
-            if (inGameScene && Application.isPlaying && !authoredNearMesh && detail < 2 && MatchChoices.MapId == "castle")
+            // Cargo keeps its crate design at every distance (336 triangles, instanced when distant).
+            if (inGameScene && Application.isPlaying && !authoredNearMesh && MatchChoices.MapId == "castle")
             {
                 if (!triedCargoMesh)
                 {
@@ -83,8 +83,8 @@ namespace DeadlyJenga.CandyArt
                     return;
                 }
             }
-            if (authoredNearMesh && (!Application.isPlaying ||
-                view && (transform.position - view.transform.position).sqrMagnitude < AuthoredMeshDistance * AuthoredMeshDistance))
+            // The authored crate replaces the close procedural crate, which costs about the same.
+            if (authoredNearMesh && (!Application.isPlaying || detail == 0))
             {
                 filter.sharedMesh = authoredNearMesh;
                 ApplyFastenerPalette(true);
