@@ -8,6 +8,7 @@ Shader "DeadlyJenga/DuplexSurface"
         [HideInInspector] _IndicatorLevel("Indicator level", Float) = 1
         [HideInInspector] _BlasterCharge("Blaster remaining charge", Float) = 1
         [HideInInspector] _BlasterVentFlash("Blaster red refill flash", Float) = 0
+        [HideInInspector] _ChaingunBarrelHeat("Chaingun barrel heat", Float) = 0
     }
     SubShader
     {
@@ -37,6 +38,7 @@ Shader "DeadlyJenga/DuplexSurface"
             half _IndicatorLevel;
             half _BlasterCharge;
             half _BlasterVentFlash;
+            half _ChaingunBarrelHeat;
             CBUFFER_END
 
             struct Attributes
@@ -216,7 +218,8 @@ Shader "DeadlyJenga/DuplexSurface"
                 surface.metallic = input.finish.x;
                 surface.smoothness = input.finish.y;
                 surface.normalTS = half3(0,0,1);
-                surface.emission = emission;
+                half heat = smoothstep(.18, .96, _ChaingunBarrelHeat);
+                surface.emission = emission + half3(1.25, .20, .035) * (heat * heat);
                 surface.occlusion = 1;
                 surface.alpha = opacity;
                 half4 color = UniversalFragmentPBR(data, surface);
