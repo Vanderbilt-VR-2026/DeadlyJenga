@@ -11,9 +11,10 @@ using UnityEngine.Rendering;
 
 namespace DeadlyJenga.Presentation.Editor
 {
-    // Lobby environment checks for Evan's Quest playtest notes Q38-Q41, in real Play Mode:
-    // the floating projector is gone, palm trunks keep their shape, fronds sway, and the gull
-    // population stays inside its budget. Run with -executeMethod ...MarinaEnvironmentChecks.RunBatch.
+    // Lobby environment checks for Evan's Quest playtest notes Q38-Q41, Q57 and Q59, in real Play Mode:
+    // the floating projector is gone, palm trunks keep their shape, fronds sway, the gull
+    // population stays inside its budget, the beach has Cargo's glimmering, lapping shallows, and
+    // the palm crowns differ from each other. Run with -executeMethod ...MarinaEnvironmentChecks.RunBatch.
     [InitializeOnLoad]
     public static class MarinaEnvironmentChecks
     {
@@ -28,7 +29,7 @@ namespace DeadlyJenga.Presentation.Editor
         public static void RunBatch()
         {
             failures = 0;
-            File.WriteAllText(Report, "Mayhem Marina environment (Q38 projector, Q39 palms, Q40 breeze, Q41 gulls) in actual Unity Play Mode.\n");
+            File.WriteAllText(Report, "Mayhem Marina environment (Q38 projector, Q39 palms, Q40 breeze, Q41 gulls, Q57 shallows, Q59 crowns) in actual Unity Play Mode.\n");
             SessionState.SetBool(Key, true);
             SessionState.SetInt(Key + "Failures", 0);
             EditorSceneManager.OpenScene(ProjectPath.Find("Lobby.unity"));
@@ -148,7 +149,68 @@ namespace DeadlyJenga.Presentation.Editor
                 $"Q41 A tropical map flies {island.GullCount} gulls (was 8), {island.VoicedGullCount} of them calling (limit {CandySeaLife.VoicedGulls})");
             Object.DestroyImmediate(island.gameObject);
 
+            ShallowsChecks(marina);
+            var sunLeaf = CrownChecks(lobby);
+
             Capture(lobby, leaf, beach);
+            CaptureShoreAndCrowns(marina, sunLeaf);
+        }
+
+        // Q57: the ocean knows the real shore, so it clears and glimmers over shallow sand like Cargo,
+        // and the water edge laps up and back without uncovering the sand it is clipped against.
+        static void ShallowsChecks(MayhemMarina marina)
+        {
+            var ocean = marina.GetComponentsInChildren<MeshRenderer>(true).FirstOrDefault(r => r.name == "Marina ocean");
+            var block = new MaterialPropertyBlock();
+            if (ocean) ocean.GetPropertyBlock(block);
+            var shader = ocean && ocean.sharedMaterial ? ocean.sharedMaterial.shader : null;
+            Check(shader && shader.name == "Candy Tropical/Ocean" && !ShaderUtil.ShaderHasError(shader),
+                "Q57 The lobby sea uses Cargo's ocean shader, compiled without errors (" + (shader ? shader.name : "none") + ")");
+            Check(marina.ShoreHeights && block.GetTexture("_TerrainHeight") == marina.ShoreHeights && block.GetFloat("_HasTerrain") > .5f,
+                "Q57 The sea reads the baked lobby shore heights");
+            Check(block.GetFloat("_CatwalksCoast") > .5f && block.GetTexture("_CoastCaustics"),
+                "Q57 The sea uses Cargo's coast water and refracted-light texture");
+            float area = MayhemMarina.ShoreMapExtent / MayhemMarina.ShoreMapSize;
+            area *= area;
+            Check(marina.ShallowTexels * area > 150 && marina.DryTexels > 0,
+                $"Q57 Shallow sand lies just past the beach ({marina.ShallowTexels * area:0} m2 under 0-1.2 m of water, {marina.DryTexels * area:0} m2 dry)");
+            Check(marina.ShoreBakeMilliseconds < 250, $"Q57 The shore bake is cheap ({marina.ShoreBakeMilliseconds:0} ms once at load)");
+            Check(Mathf.Approximately(block.GetFloat("_ShoreLap"), MayhemMarina.ShoreLap) && MayhemMarina.ShoreLap > .02f && MayhemMarina.ShoreLap < .07f,
+                $"Q57 The water laps {MayhemMarina.ShoreLap * 100:0} cm up the sand and back (under the 7 cm clip margin)");
+            var sand = marina.ShoreSand;
+            var sandMaterial = sand ? sand.sharedMaterial : null;
+            if (sandMaterial)
+                Log($"Q57 beach sand {sand.name}: shader {sandMaterial.shader.name}, lap {(sandMaterial.HasProperty("_ShoreLap") ? sandMaterial.GetFloat("_ShoreLap") : -1):0.00}, " +
+                    $"caustics {(sandMaterial.HasProperty("_CoastCaustics") && sandMaterial.GetTexture("_CoastCaustics") ? sandMaterial.GetTexture("_CoastCaustics").name : "none")}, coast {(sandMaterial.HasProperty("_CatwalksCoast") ? sandMaterial.GetFloat("_CatwalksCoast") : -1)}");
+            else Log("Q57 beach sand renderer not found");
+            Check(sandMaterial && sandMaterial.shader.name == "Candy Tropical/Sand" && Mathf.Approximately(sandMaterial.GetFloat("_ShoreLap"), MayhemMarina.ShoreLap) &&
+                  sandMaterial.GetTexture("_CoastCaustics") && sandMaterial.GetFloat("_CatwalksCoast") > .5f && !ShaderUtil.ShaderHasError(sandMaterial.shader),
+                "Q57 The beach sand glimmers like Cargo's and its wet line follows the lapping water");
+        }
+
+        // Q59: palm crowns differ in frond count, reach, droop and colour, with the same leaf budget.
+        static MeshRenderer CrownChecks(Transform lobby)
+        {
+            var crowns = MayhemMarina.PalmCrowns;
+            Log("Q59 crowns: " + string.Join("; ", crowns.Select(c => $"{c.fronds} fronds x{c.reach:0.00} droop {c.droop:0.00} palette {c.palette} sun {c.sunFronds}")));
+            int counts = crowns.Select(c => c.fronds).Distinct().Count();
+            float reachLow = crowns.Count > 0 ? crowns.Min(c => c.reach) : 1, reachHigh = crowns.Count > 0 ? crowns.Max(c => c.reach) : 1;
+            float droopLow = crowns.Count > 0 ? crowns.Min(c => c.droop) : 1, droopHigh = crowns.Count > 0 ? crowns.Max(c => c.droop) : 1;
+            Check(crowns.Count >= 10, $"Q59 The lobby palms report their crowns ({crowns.Count})");
+            Check(counts >= 3, $"Q59 Crowns differ in density ({counts} different frond counts, {crowns.Min(c => c.fronds)}-{crowns.Max(c => c.fronds)})");
+            Check(reachHigh / reachLow > 1.2f && droopHigh / droopLow > 1.5f,
+                $"Q59 Crowns differ in build and form (reach {reachLow:0.00}-{reachHigh:0.00}, droop {droopLow:0.00}-{droopHigh:0.00})");
+            Check(crowns.Select(c => c.palette).Distinct().Count() == 3 && crowns.Sum(c => c.sunFronds) > 0,
+                $"Q59 Crowns differ in colour (3 palettes, {crowns.Sum(c => c.sunFronds)} sun-yellowed fronds)");
+            int leaflets = crowns.Sum(c => c.leaflets), before = crowns.Count * 8 * 14 * 2;
+            Check(leaflets <= before * 1.05f, $"Q59 Leaf budget kept ({leaflets} leaflets, was {before})");
+            var sunLeaf = lobby.GetComponentsInChildren<MeshRenderer>(true).FirstOrDefault(r => r.name.EndsWith("StudioLeafSun"));
+            var uv3 = new List<Vector2>();
+            var mesh = sunLeaf ? sunLeaf.GetComponent<MeshFilter>().sharedMesh : null;
+            if (mesh && mesh.HasVertexAttribute(VertexAttribute.TexCoord3)) mesh.GetUVs(3, uv3);
+            Check(sunLeaf && sunLeaf.sharedMaterial.shader.name == "DeadlyJenga/Marina Frond Sway" && uv3.Count(w => w.x > .05f) > 100,
+                $"Q59 Sun-yellowed fronds sway in the breeze too ({uv3.Count(w => w.x > .05f)} moving vertices)");
+            return sunLeaf;
         }
 
         // Builds one steeply leaning trunk the way the lobby palms are built and measures how far
@@ -217,6 +279,44 @@ namespace DeadlyJenga.Presentation.Editor
                     camera.transform.LookAt(beach.transform.position + Vector3.up * 22 + (beach.transform.position - camera.transform.position).normalized * 10);
                     camera.fieldOfView = 80;
                     Object.DestroyImmediate(Shot(camera, Path.Combine(folder, "q41-lobby-gulls.png")));
+                }
+            }
+            finally { Object.DestroyImmediate(camera.gameObject); }
+        }
+
+        // Pictures for review: the beach edge from standing height and from the west deck,
+        // a grove of palm crowns, and one sun-touched crown.
+        static void CaptureShoreAndCrowns(MayhemMarina marina, MeshRenderer sunLeaf)
+        {
+            string folder = Path.GetFullPath("Logs/Captures/MarinaEnvironment");
+            var camera = new GameObject("Marina shore capture camera").AddComponent<Camera>();
+            camera.fieldOfView = 70;
+            camera.nearClipPlane = .05f;
+            camera.farClipPlane = 900;
+            try
+            {
+                var lobby = marina.transform;
+                // The north cove: stand on the sand above the waterline and look out over the shallows.
+                var shore = lobby.TransformPoint(new Vector3(-6.5f, 1.9f, 15.5f));
+                camera.transform.position = shore;
+                camera.transform.LookAt(lobby.TransformPoint(new Vector3(-9, -.5f, 21)));
+                Object.DestroyImmediate(Shot(camera, Path.Combine(folder, "q57-shallows-a.png")));
+                var wide = lobby.TransformPoint(new Vector3(-3, 9, 10));
+                camera.transform.position = wide;
+                camera.transform.LookAt(lobby.TransformPoint(new Vector3(-10, -.3f, 21)));
+                Object.DestroyImmediate(Shot(camera, Path.Combine(folder, "q57-shallows-wide.png")));
+                camera.transform.position = lobby.TransformPoint(new Vector3(-9, 9.5f, 4));
+                camera.transform.LookAt(lobby.TransformPoint(new Vector3(-16, 4, 12)));
+                camera.fieldOfView = 80;
+                Object.DestroyImmediate(Shot(camera, Path.Combine(folder, "q59-palm-crowns.png")));
+                if (sunLeaf)
+                {
+                    var crown = FirstPalm(sunLeaf);
+                    var toward = lobby.position - crown.center; toward.y = 0;
+                    camera.fieldOfView = 55;
+                    camera.transform.position = crown.center + toward.normalized * 8f + Vector3.down * 1.5f;
+                    camera.transform.LookAt(crown.center);
+                    Object.DestroyImmediate(Shot(camera, Path.Combine(folder, "q59-sun-touched-crown.png")));
                 }
             }
             finally { Object.DestroyImmediate(camera.gameObject); }

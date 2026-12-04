@@ -97,7 +97,14 @@ namespace DeadlyJenga.CandyArt.Marina
                 if (i >= recipe.meshCount)
                 {
                     if (finish.name == "LB Leaf") mesh.StudioLeaf = Breezy(material);
-                    if (finish.name == "LB LeafLight") mesh.StudioLeafLight = Breezy(material);
+                    if (finish.name == "LB LeafLight")
+                    {
+                        mesh.StudioLeafLight = Breezy(material);
+                        // A third, sun-yellowed frond tone so the palm crowns differ in colour (Q59).
+                        mesh.StudioLeafSun = new Material(mesh.StudioLeafLight) { name = "LB LeafSun" };
+                        mesh.StudioLeafSun.SetColor("_BaseColor", mesh.StudioLeafLight.GetColor("_BaseColor") * SunLeafTint);
+                        extraMaterials.Add(mesh.StudioLeafSun);
+                    }
                     continue;
                 }
                 var meshPart = ReadStudioBatch(reader, finish.name, dropPottedPalms: true);
@@ -142,6 +149,8 @@ namespace DeadlyJenga.CandyArt.Marina
             }
             return true;
         }
+
+        public static readonly Color SunLeafTint = new(1.18f, 1.06f, .58f, 1);
 
         static Mesh ReadStudioBatch(BinaryReader reader, string name, bool dropPottedPalms = false)
         {
