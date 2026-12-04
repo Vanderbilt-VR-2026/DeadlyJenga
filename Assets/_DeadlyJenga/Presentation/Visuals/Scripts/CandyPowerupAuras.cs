@@ -68,13 +68,14 @@ namespace DeadlyJenga.Presentation
         void LateUpdate()
         {
             var match = MatchRuntime.Current;
-            if (match?.Frame?.equipment == null) { Clear(); return; }
             float dt = Time.deltaTime;
             if (!speedType) speedType = Resources.Load<EffectType>("Powerups/Speed2x");
             if (!jumpType) jumpType = Resources.Load<EffectType>("Powerups/Jump3x");
             if (Time.time >= refreshTimers) { refreshTimers = Time.time + 2; timers.Clear(); }
             foreach (var aura in auras.Values) aura.seen = false;
-            foreach (var item in match.Frame.equipment)
+            // Without a match equipment list (lobby, or a mode without one) characters still carry their own timers.
+            var equipment = match?.Frame?.equipment ?? System.Array.Empty<EquipmentState>();
+            foreach (var item in equipment)
             {
                 if (item == null || string.IsNullOrEmpty(item.actor)) continue;
                 var power = item.activePower != EquipmentKind.None ? item.activePower : item.kind;
@@ -347,15 +348,20 @@ namespace DeadlyJenga.Presentation
                 for (int x = 0; x < 4; x++) soft.SetPixel(x, y, new Color(1, 1, 1, value));
             }
             soft.Apply();
-            glow = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit")) { name = "Powerup aura glow" };
+            // Our own additive shader from Resources: URP's Particles/Unlit, found by name, is not in Quest builds,
+            // so the auras never appeared on device.
+            glow = new Material(GlowShader) { name = "Powerup aura glow", enableInstancing = true };
             glow.SetTexture("_BaseMap", soft);
-            glow.SetFloat("_Surface", 1);
-            glow.SetFloat("_Blend", 2);
-            glow.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
-            glow.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
-            glow.SetFloat("_ZWrite", 0);
-            glow.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-            glow.renderQueue = 3000;
+        }
+
+        internal static Shader GlowShader
+        {
+            get
+            {
+                var shader = Resources.Load<Shader>("CandyScenery/CandyFxGlow");
+                if (shader && shader.isSupported) return shader;
+                return Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            }
         }
 
         void Release(Aura aura) { if (aura.root) Destroy(aura.root.gameObject); }
