@@ -14,6 +14,8 @@ namespace DeadlyJenga.CandyArt.Marina
         {
             public readonly List<Vector3> vertices=new(),normals=new();
             public readonly List<Vector2> uv=new();
+            // Frond breeze per vertex (x: how free to move, y: palm phase); empty when nothing sways.
+            public readonly List<Vector2> sway=new();
             public readonly List<int> indices=new();
             public int Vertex(Vector3 p,Vector3 n,Vector2 t){int i=vertices.Count;vertices.Add(p);normals.Add(n);uv.Add(t);return i;}
             public void Triangle(int a,int b,int c,Vector3 normal)
@@ -29,6 +31,19 @@ namespace DeadlyJenga.CandyArt.Marina
         public bool UseLocalPlantFinishes { get; set; }
         public Material StudioLeaf, StudioLeafLight, StudioBark, StudioBarkRings;
 
+        // Palm fronds: remember where a frond starts, then MarkSway once it is built. Vertices nearer
+        // the crown move less, so fronds bend from the trunk instead of sliding off it.
+        public int VertexCount(MarinaFinish finish)=>Get(finish).vertices.Count;
+        public void MarkSway(MarinaFinish finish,int from,Vector3 crown,float reach,float phase)
+        {
+            var b=Get(finish);
+            while(b.sway.Count<b.vertices.Count)b.sway.Add(Vector2.zero);
+            for(int i=from;i<b.vertices.Count;i++)
+            {
+                float free=Mathf.Clamp01(Vector3.Distance(b.vertices[i],crown)/reach);
+                b.sway[i]=new Vector2(free*free,phase);
+            }
+        }
         Batch Get(MarinaFinish finish)
         {
             if (UseLocalPlantFinishes)
@@ -264,11 +279,15 @@ namespace DeadlyJenga.CandyArt.Marina
         {ArcSlab(center,Vector2.zero,Vector2.one*radius,height,0,360,finish,solid,sides);}
         public void Tube(IList<Vector3> points,float radius,MarinaFinish finish,int sides=10,bool solid=false,float endRadius=-1)
         {
-            var b=Get(finish);int start=b.vertices.Count;
+            var b=Get(finish);int start=b.vertices.Count;var u=Vector3.zero;
             for(int i=0;i<points.Count;i++)
             {
                 var tangent=(points[Mathf.Min(i+1,points.Count-1)]-points[Mathf.Max(0,i-1)]).normalized;
-                var u=Vector3.Cross(tangent,Mathf.Abs(tangent.y)>.95f?Vector3.forward:Vector3.up).normalized;var v=Vector3.Cross(tangent,u);
+                // Carry the previous ring's side along the curve. Picking it fresh per ring flipped it
+                // where a leaning palm trunk tilted past 18 degrees, which pinched one segment (Q39).
+                if(i>0)u=Vector3.ProjectOnPlane(u,tangent).normalized;
+                if(u.sqrMagnitude<.5f)u=Vector3.Cross(tangent,Mathf.Abs(tangent.y)>.95f?Vector3.forward:Vector3.up).normalized;
+                var v=Vector3.Cross(tangent,u);
                 float r=endRadius>=0?Mathf.Lerp(radius,endRadius,i/(float)(points.Count-1)):radius;
                 for(int j=0;j<=sides;j++){float a=j*Mathf.PI*2/sides;var n=u*Mathf.Cos(a)+v*Mathf.Sin(a);b.Vertex(points[i]+n*r,n,new Vector2(j/(float)sides,i*.15f));}
             }
@@ -479,7 +498,9 @@ namespace DeadlyJenga.CandyArt.Marina
         }
 
         static Mesh Make(Batch b,string name)
-        {var m=new Mesh{name=name,indexFormat=IndexFormat.UInt32};m.SetVertices(b.vertices);m.SetNormals(b.normals);m.SetUVs(0,b.uv);m.SetTriangles(b.indices,0);m.RecalculateBounds();return m;}
+        {var m=new Mesh{name=name,indexFormat=IndexFormat.UInt32};m.SetVertices(b.vertices);m.SetNormals(b.normals);m.SetUVs(0,b.uv);
+            if(b.sway.Count>0){while(b.sway.Count<b.vertices.Count)b.sway.Add(Vector2.zero);m.SetUVs(3,b.sway);}
+            m.SetTriangles(b.indices,0);m.RecalculateBounds();return m;}
         public static Material MaterialFor(MarinaFinish finish)
         {
             Color[] colors={new(1,.94f,.81f),new(.93f,.80f,.63f),new(.83f,.51f,.28f),new(.51f,.31f,.19f),new(1,.25f,.32f),new(.10f,.47f,.44f),new(.95f,.045f,.06f),new(.075f,.79f,.29f),new(.57f,.12f,.85f),new(.12f,.43f,.17f),new(.43f,.68f,.19f),new(.80f,.63f,.40f),new(.64f,.57f,.46f),new(.10f,.16f,.19f),new(.69f,.40f,.12f),new(1,.74f,.34f),new(1,.89f,.70f),new(.28f,.77f,.68f),new(.98f,.41f,.43f),new(.15f,.56f,.64f,.19f),new(1,.95f,.84f),new(1,.33f,.38f),new(.68f,.48f,.92f),new(.29f,.85f,.69f),new(.12f,.055f,.19f),new(1,.94f,.79f),new(1,.95f,.86f)};

@@ -140,8 +140,11 @@ namespace DeadlyJenga.CastlePrototype
             bool outside=(feet-Center).sqrMagnitude>lobbyLayoutReturnDistance*lobbyLayoutReturnDistance;
             if (UsesMarinaSpawns)
             {
+                // Home lobby: deep water drowns (IslandLobby.Marina.Drowning.cs). A visit from a match keeps the quick return.
                 // The moored boat's deck dips just below the waterline as it bobs; standing on it is not swimming.
-                if (outside||feet.y<WaterHeight(feet)-.025f&&!OnMarinaBoat)
+                bool drowning=!VisitOwner&&TickMarinaDrowning(feet);
+                bool visitInWater=VisitOwner&&feet.y<WaterHeight(feet)-.025f&&!OnMarinaBoat;
+                if (!drowning&&(outside||visitInWater))
                     RecoverMarinaPlayer();
             }
             else if (outside||feet.y<-.9f) PlaceLocalLobbyArrival();
@@ -200,7 +203,7 @@ namespace DeadlyJenga.CastlePrototype
         {
             MenuOpen=open;
             if (!NetworkActors.Alive(Player)) return;
-            Player.InputSuspended=(marinaArrivalPending&&!marinaArrivalPlaced)||departing||!focused||open;
+            Player.InputSuspended=(marinaArrivalPending&&!marinaArrivalPlaced)||marinaDrowning||departing||!focused||open;
             Cursor.lockState=!Player.IsVR&&focused&&!open?CursorLockMode.Locked:CursorLockMode.None;
             Cursor.visible=!Player.IsVR&&(open||!focused);
         }
