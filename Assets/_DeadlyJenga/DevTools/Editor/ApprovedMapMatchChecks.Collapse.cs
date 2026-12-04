@@ -19,6 +19,21 @@ namespace DeadlyJenga.DevTools.Editor
             "mode-twin-caldera", "mode-gingerbread-kingdom", "mode-shrine-city", "mode-walled-castle",
         };
         static readonly string[] CollapseDisasters = { "Earthquake", "Tornado" };
+
+        // Use one map per checked request under the shared warm editor time limit.
+        public static void RunCollapseCargo() => StartCollapseMap("castle");
+        public static void RunCollapsePileup() => StartCollapseMap("block-spires");
+        public static void RunCollapseCircuit() => StartCollapseMap("tidal-circuit");
+        public static void RunCollapseFossil() => StartCollapseMap("fossil-basin");
+        public static void RunCollapseWaterpark() => StartCollapseMap("mode-tycoon");
+        public static void RunCollapseRagnarok() => StartCollapseMap("mode-twin-caldera");
+        public static void RunCollapseGingerbread() => StartCollapseMap("mode-gingerbread-kingdom");
+        public static void RunCollapseBushido() => StartCollapseMap("mode-shrine-city");
+        public static void RunCollapseWalledCastle() => StartCollapseMap("mode-walled-castle");
+
+        static void StartCollapseMap(string mapId) =>
+            StartWithReport($"ApprovedMapCollapse-{mapId}.report.txt", mapId + "::collapse");
+
         const float CollapseSeconds = 12, SettleSeconds = 3, MovedMetres = 1;
         // A non-Cargo map passes when it loses at least this share of what Cargo loses.
         const float ComparableShare = .6f;
