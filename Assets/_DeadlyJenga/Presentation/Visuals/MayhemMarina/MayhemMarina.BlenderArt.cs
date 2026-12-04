@@ -71,6 +71,7 @@ namespace DeadlyJenga.CandyArt.Marina
             var mesh = new Mesh { name="Gable neon spill", vertices=points, uv=uv,
                 triangles=new[]{0,1,2,0,2,3,4,5,6,4,6,7} };
             var glow = new Material(shader) { name="Cyan glass glow", mainTexture=texture };
+            glow.SetFloat("_Intensity", 1.8f);
             var part = new GameObject(mesh.name,typeof(MeshFilter),typeof(MeshRenderer));
             part.transform.SetParent(visual,false);
             part.GetComponent<MeshFilter>().sharedMesh = mesh;
@@ -95,6 +96,8 @@ namespace DeadlyJenga.CandyArt.Marina
             foreach (var finish in JsonUtility.FromJson<StudioLayout>(layout.text).materials)
             {
                 var part = ReadStudioBatch(reader, finish.name);
+                // Q65: the CANDY / CLOTHES neon tubes burn brighter (same cyan) so they pop without bloom.
+                if (finish.name == "Bent cyan neon glass") finish.strength = NeonSignStrength;
                 var material = StudioMaterial(finish, null);
                 extraMeshes.Add(part);
                 extraMaterials.Add(material);

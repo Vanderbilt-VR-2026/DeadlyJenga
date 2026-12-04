@@ -432,7 +432,7 @@ namespace DeadlyJenga.DevTools.Editor
                 "Fresh Demo rules preserve individual colors and assign neither participant a team");
             Check(visual.Find("Painted candy resort islands")?.GetComponent<MeshFilter>()?.sharedMesh,
                 "Candy resort horizon loaded in Marina");
-            var boards=visual.GetComponentsInChildren<TextMesh>().Where(label=>label.text=="COMING SOON").ToArray();
+            var boards=visual.GetComponentsInChildren<TextMesh>().Where(label=>label.text==MayhemMarina.ComingSoonTitle).ToArray();
             Check(boards.Length==2 && Vector3.Dot(boards[0].transform.forward,boards[1].transform.forward)<-.85f,
                 "Folding stand reads COMING SOON on both sides");
             Check(Hit(new Vector3(8.7f,2.5f,4.1f),Vector3.down,1), "Shop entrance has walkable floor");
