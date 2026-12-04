@@ -337,7 +337,7 @@ namespace DeadlyJenga.Modes
                         if ((evadePredators || !close) &&
                             !IsEnemy(p.frame.id)) continue;
                     }
-                    var relationship = PublicRelationship(owner.Rules, teamMode, self.frame, p.frame);
+                    var relationship = owner.PublicRelationship(owner.Rules, teamMode, self.frame, p.frame);
                     if (relationship is BotRelationship.Friendly or BotRelationship.Neutral) continue;
 
                     // Spawned enemies in other modes receive only normal perception and memory.
