@@ -27,13 +27,13 @@ namespace DeadlyJenga.DevTools.Editor
         static int failures;
         static string context;
 
-        // map:mode:expectation. "structure" fails off-block feet and tight spawns; "info" only records.
+        // map:mode:expectation[:sand]. "structure" fails off-block spawns and tight spawns; "sand" also checks lethal sand.
         static readonly string[] Scenarios =
         {
             "mode-twin-caldera:survival:structure",
-            "tidal-circuit:demo:structure",
+            "tidal-circuit:demo:structure:sand",
             "tidal-circuit:hill:structure",
-            "mode-walled-castle:survival:info",
+            "mode-walled-castle:survival:structure",
         };
 
         static SpawnSpreadChecks() => EditorApplication.playModeStateChanged += OnState;
@@ -97,7 +97,7 @@ namespace DeadlyJenga.DevTools.Editor
                 context = scenario;
                 var parts = scenario.Split(':');
                 var steps = new Stack<IEnumerator>();
-                steps.Push(Match(parts[0], parts[1], parts[2] == "structure"));
+                steps.Push(Match(parts[0], parts[1], parts[2] == "structure", parts.Length > 3 && parts[3] == "sand"));
                 while (steps.Count > 0)
                 {
                     object step;
@@ -123,7 +123,7 @@ namespace DeadlyJenga.DevTools.Editor
             EditorApplication.ExitPlaymode();
         }
 
-        static IEnumerator Match(string mapId, string modeId, bool structure)
+        static IEnumerator Match(string mapId, string modeId, bool structure, bool lethalSand)
         {
             float deadline = Time.realtimeSinceStartup + 40;
             IslandLobby lobby = null;
@@ -232,7 +232,8 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(offBlock == 0, $"every spawn-time point stands on a Block collider ({offBlock} off it)");
                 Check(closest >= MinimumSpread, "spawns are spread: " + summary);
             }
-            else Note("information only (Walled Castle courtyard vs structure is Evan's decision): " + summary);
+            else Note("information only: " + summary);
+            if (lethalSand) yield return CheckLethalSand(modes, session.Survivor(), Services.World);
             MatchModeRuntime.SpawnChosen -= Record;
             modes.ReturnToLobby();
             deadline = Time.realtimeSinceStartup + 45;
@@ -249,6 +250,39 @@ namespace DeadlyJenga.DevTools.Editor
             string surface = Footing(point, out bool block);
             int count = spawns.TryGetValue(id, out var old) ? old.count + 1 : 1;
             spawns[id] = (point, surface, block, count);
+        }
+
+        // Tidal Circuit's sand is deadly ground: a survivor standing on it is eliminated, as by water.
+        static IEnumerator CheckLethalSand(MatchModeRuntime modes, CastleSurvivor player, IWorldQuery world)
+        {
+            Check(modes.Rules.island != IslandRule.Walkable, $"demo island rule is {modes.Rules.island}, not Walkable");
+            int mask = (1 << Layers.Block) | (1 << Layers.Surface) | 1;
+            var bounds = world.PlayableBounds;
+            Vector3 sand = default;
+            bool found = false;
+            for (float x = bounds.min.x + 2; x < bounds.max.x - 2 && !found; x += 1.5f)
+            for (float z = bounds.min.z + 2; z < bounds.max.z - 2 && !found; z += 1.5f)
+            {
+                if (!Physics.Raycast(new Vector3(x, bounds.max.y + 20, z), Vector3.down, out var hit, bounds.size.y + 60, mask, QueryTriggerInteraction.Ignore))
+                    continue;
+                if (!hit.collider.TryGetComponent<ILethalGround>(out _) || hit.normal.y < .85f || hit.point.y < world.WaterHeight(hit.point) + .15f)
+                    continue;
+                if (Physics.CheckCapsule(hit.point + Vector3.up * .45f, hit.point + Vector3.up * 1.7f, .35f, mask, QueryTriggerInteraction.Ignore))
+                    continue;
+                sand = hit.point; found = true;
+            }
+            if (!Check(found, "found dry sand marked as lethal ground")) yield break;
+            bool eliminated = false;
+            void OnEliminated(GameObject target, GameObject source) => eliminated |= target == player.gameObject;
+            GameEvents.Eliminated += OnEliminated;
+            float started = Time.realtimeSinceStartup;
+            try
+            {
+                player.Teleport(sand + Vector3.up * .1f, Quaternion.identity);
+                while (!eliminated && Time.realtimeSinceStartup < started + 8) yield return null;
+            }
+            finally { GameEvents.Eliminated -= OnEliminated; }
+            Check(eliminated, $"survivor placed on sand at {sand:F2} is eliminated ({Time.realtimeSinceStartup - started:F2}s wall)");
         }
 
         static List<(string id, string name, bool bot, Vector3 point)> Present(MatchModeRuntime modes)

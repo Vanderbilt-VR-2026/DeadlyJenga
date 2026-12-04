@@ -86,8 +86,12 @@ namespace DeadlyJenga.CandyArt.Marina
             for (int i = 0; i < recipe.materials.Length; i++)
             {
                 var finish = recipe.materials[i];
+                // Q65: the SUNRISE shell letters and their sea-glass plaques glow, so the sign reads across the lobby.
+                if (finish.name == "SB Shell cream") { finish.glow = new[] { 1f, .94f, .80f }; finish.strength = ShellSignStrength; }
+                if (finish.name == "SB Sea glass teal") { finish.glow = new[] { .25f, .85f, .85f }; finish.strength = SeaGlassSignStrength; }
                 var material = StudioMaterial(finish, string.IsNullOrEmpty(finish.normal) ? glossy : texturedGloss);
                 extraMaterials.Add(material);
+                studioMaterials[finish.name] = material;
                 if (finish.name == "LB Wood") mesh.StudioBark = material;
                 if (finish.name == "LB DarkWood") mesh.StudioBarkRings = material;
                 if (i >= recipe.meshCount)
@@ -291,6 +295,7 @@ namespace DeadlyJenga.CandyArt.Marina
                     mesh.SolidBox(shape.name.StartsWith("Surfboard") ? center + BeachGearShift : center, size);
             }
             HeroVault(floor, 90, false);
+            GiftShopDressing(floor);
         }
     }
 }
