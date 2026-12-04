@@ -1,15 +1,16 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using DeadlyJenga.CandyAudio;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
+using DeadlyJenga.Presentation;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
-using Object = UnityEngine.Object;
 
 namespace DeadlyJenga.DevTools.Editor
 {
@@ -21,12 +22,14 @@ namespace DeadlyJenga.DevTools.Editor
         [Serializable] sealed class SavedScenes { public SceneSetup[] values; }
 
         static bool automatic;
+        static bool observedRunning;
         static int phase, cueCount, lastFrame;
-        static double deadline;
+        static double deadline, nextObservation, hudDeadline;
         static AudioClip playedClip;
         static Canvas canvas;
         static string activeLabel;
         static CastlePlaySession session;
+        static readonly FieldInfo hudCanvas = typeof(CandyMatchHud).GetField("canvas", BindingFlags.Instance | BindingFlags.NonPublic);
 
         static DisasterWarningHudChecks() => EditorApplication.playModeStateChanged += OnPlayMode;
         public static void Run() => Start(false);
@@ -43,6 +46,7 @@ namespace DeadlyJenga.DevTools.Editor
                 File.WriteAllText(Report, (scheduled ? "Scheduled Cargo Survival" : "Manual Cargo Demo") +
                     " · real Lobby and Game HUD · editor playback evidence only\n");
                 SessionState.SetBool(Key + ".automatic", scheduled);
+                SessionState.SetBool(Key + ".background", Application.runInBackground);
                 SessionState.SetString(Key + ".scenes", JsonUtility.ToJson(new SavedScenes { values = EditorSceneManager.GetSceneManagerSetup() }));
                 SessionState.SetInt(Key + ".exit", 2);
                 SessionState.SetBool(Key, true);
@@ -64,14 +68,20 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 automatic = SessionState.GetBool(Key + ".automatic", false);
                 cueCount = 0; lastFrame = -1; playedClip = null; canvas = null; session = null; activeLabel = null;
+                Application.runInBackground = true;
+                observedRunning = false;
+                nextObservation = 0;
                 Advance(0, 90);
                 CandyAudioEngine.SoundPlayed += OnSound;
+                GameEvents.HazardEnded += OnHazardEnd;
                 EditorApplication.update += Tick;
             }
             else if (state == PlayModeStateChange.EnteredEditMode)
             {
                 CandyAudioEngine.SoundPlayed -= OnSound;
+                GameEvents.HazardEnded -= OnHazardEnd;
                 EditorApplication.update -= Tick;
+                Application.runInBackground = SessionState.GetBool(Key + ".background", false);
                 SessionState.SetBool(Key, false);
                 ValidationRunGate.Release(Key);
                 var saved = JsonUtility.FromJson<SavedScenes>(SessionState.GetString(Key + ".scenes", ""));
@@ -92,6 +102,12 @@ namespace DeadlyJenga.DevTools.Editor
             if (sound != CandySound.DisasterWarningTone) return;
             cueCount++;
             playedClip = clip;
+        }
+
+        static void OnHazardEnd(HazardType type, Vector3 _)
+        {
+            if (phase >= 5 && session)
+                Log($"END hazard={type?.name} fixed={Time.fixedTime:F2} authority={session.HasWorldAuthority}");
         }
 
         static void Tick()
@@ -178,32 +194,66 @@ namespace DeadlyJenga.DevTools.Editor
                 return;
             }
 
-            if (!canvas) canvas = Object.FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None)
-                .FirstOrDefault(view => view.name == "Visual - match telemetry" && view.isActiveAndEnabled);
-            if (!canvas || !canvas.isActiveAndEnabled) return;
+            var hud = session ? session.GetComponent<CandyMatchHud>() : null;
+            if (!canvas && hud) canvas = hudCanvas.GetValue(hud) as Canvas;
+            if (!canvas) return;
             var warningCard = canvas.transform.Find("Disaster warning");
             var active = canvas.transform.Find("Active disasters").GetComponent<Text>();
             var waveState = Tracked.Waves.FirstOrDefault(view => view.Wave.active)?.Wave;
             if (phase == 5)
             {
-                if (!warningCard.gameObject.activeInHierarchy) return;
+                if (!canvas.isActiveAndEnabled || !warningCard.gameObject.activeInHierarchy) return;
                 bool liveCountdown = automatic ? match.Frame.disasterWarningRemaining > 0 : waveState?.warningRemaining > 0;
                 Check(liveCountdown, "Incoming card follows the live host or hazard countdown");
                 Check(cueCount == 1 && playedClip, "The incoming card starts one real audio-engine cue");
                 var source = CandyAudioEngine.Instance.GetComponentsInChildren<AudioSource>()
                     .FirstOrDefault(voice => voice.clip == playedClip && voice.spatialBlend == 0 && voice.volume > 0 && !voice.mute);
                 Check(source && AudioListener.volume > 0, "Cue uses a local 2D voice at nonzero gain (" + playedClip.name + ")");
-                activeLabel = automatic ? match.Frame.disasterWarning : "Tsunami";
+                activeLabel = warningCard.GetComponentsInChildren<Text>().Single(text => text.resizeTextForBestFit).text;
                 Check(!active.enabled, "The scheduled hazard has not appeared as active during its initial warning");
                 Advance(6, 55);
                 return;
             }
             if (phase == 6)
             {
-                if (!active.enabled || warningCard.gameObject.activeInHierarchy) return;
+                bool center = canvas.isActiveAndEnabled && warningCard.gameObject.activeInHierarchy;
+                bool side = canvas.isActiveAndEnabled && active.isActiveAndEnabled;
+                bool waveRunning = waveState is { active: true, warningRemaining: <= 0 };
+                var runningLabels = automatic
+                    ? DisasterStates.Active.Select(view => view?.Capture())
+                        .Where(frame => frame != null && !frame.residualOnly && frame.warning <= 0)
+                        .Select(frame => frame.label).ToArray()
+                    : Array.Empty<string>();
+                bool running = automatic ? waveRunning || runningLabels.Length>0 : waveRunning;
+                double now = EditorApplication.timeSinceStartup;
+                if (now >= nextObservation || running && !observedRunning)
+                {
+                    nextObservation = now + 4;
+                    var spectating = (session.Demo as ISpectatorControls)?.Spectating ?? false;
+                    Log($"OBS stage={phase} game={Time.time:F2} fixed={Time.fixedTime:F2} scale={Time.timeScale:F2} " +
+                        $"captureDt={Time.captureDeltaTime:F4} authority={session.HasWorldAuthority} " +
+                        $"focused={Application.isFocused} phase={match?.Frame?.phase} menu={session.MenuOpen} " +
+                        $"spectating={spectating} scoreboard={CandyMatchHud.Expanded} xr={session.IsVR} " +
+                        $"wave={waveState?.active}/{waveState?.warningRemaining:F2}/{waveState?.remaining:F2} " +
+                        $"scheduled='{match?.Frame?.disasterWarning}'/{match?.Frame?.disasterWarningRemaining:F2} " +
+                        $"activeHazards='{string.Join(", ",runningLabels)}' canvas={canvas.isActiveAndEnabled} center={center} " +
+                        $"side={side} text='{active.text.Replace('\n', ' ')}' cues={cueCount}");
+                }
+                if (running && !observedRunning)
+                {
+                    observedRunning = true;
+                    hudDeadline = now + 3;
+                }
+                if (!observedRunning) return;
+                if (!running || !side || center)
+                {
+                    if (now >= hudDeadline) throw new InvalidOperationException(
+                        $"Active gameplay was observed, but the owned HUD did not complete the handoff. Active={running}, center={center}, side={side}.");
+                    return;
+                }
                 Check(cueCount == 1, "Countdown refresh did not replay the cue");
                 Check(active.text.Contains("ACTIVE DISASTERS") &&
-                    (automatic || active.text.Contains(activeLabel, StringComparison.OrdinalIgnoreCase)) &&
+                    active.text.Contains(activeLabel, StringComparison.OrdinalIgnoreCase) &&
                     active.rectTransform.anchoredPosition.x > 0 && active.preferredHeight <= active.rectTransform.rect.height,
                     "Warning gives way to a readable right-side active indicator (" + active.text.Replace('\n', ' ') + ")");
                 if (automatic) { Finish(); return; }
