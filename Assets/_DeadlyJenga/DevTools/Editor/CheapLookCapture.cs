@@ -120,10 +120,10 @@ namespace DeadlyJenga.DevTools.Editor
             if (!Check(lobby && Services.Session?.ActiveCamera, "lobby ready")) yield break;
             yield return new WaitForSecondsRealtime(3);
             var eye = Services.Session.ActiveCamera.transform;
-            Shoot("lobby-eye", eye.position, eye.position + eye.forward);
             var flat = Vector3.ProjectOnPlane(eye.forward, Vector3.up).normalized;
             if (flat.sqrMagnitude < .1f) flat = Vector3.forward;
-            Shoot("lobby-wide", eye.position - flat * 14 + Vector3.up * 7, eye.position + flat * 12);
+            Shoot("wide", eye.position - flat * 14 + Vector3.up * 7, eye.position + flat * 12);
+            Shoot("high", eye.position - flat * 30 + Vector3.up * 18, eye.position + flat * 20);
 
             foreach (var map in Maps) yield return Map(map);
         }
@@ -180,14 +180,20 @@ namespace DeadlyJenga.DevTools.Editor
             var world = Services.World;
             var eye = session.ActiveCamera.transform;
             Note($"world center={world.Center} top={world.TopHeight:0.0} radius={world.Radius:0.0} blocks={world.Blocks.Count}");
-            Shoot("eye", eye.position, eye.position + eye.forward);
             var target = new Vector3(world.Center.x, Mathf.Lerp(world.Center.y, world.TopHeight, .4f), world.Center.z);
+            // Player eye turned toward the castle (UI layer hidden so an open menu does not cover it).
+            Shoot("eye", eye.position, new Vector3(target.x, eye.position.y, target.z));
             var side = new Vector3(.75f, .5f, -1f).normalized;
             Shoot("overview", target + side * Mathf.Max(25, world.Radius * 2.4f), target);
             var outward = Vector3.ProjectOnPlane(eye.position - world.Center, Vector3.up).normalized;
             if (outward.sqrMagnitude < .1f) outward = Vector3.right;
-            var shore = world.Center + outward * Mathf.Max(8, world.Radius * .8f) + Vector3.up * (world.WaterHeight(world.Center) + 6 - world.Center.y);
-            Shoot("horizon", shore, shore + outward * 100 - Vector3.up * 8);
+            float water = world.WaterHeight(world.Center);
+            // From the sea looking back at the island, then along the sea to the horizon.
+            var boat = world.Center + outward * (world.Radius + 14);
+            boat.y = water + 3;
+            Shoot("from-sea", boat, target);
+            var along = Quaternion.Euler(0, 70, 0) * outward;
+            Shoot("horizon", boat, boat + along * 100 + Vector3.up * 2);
 
             session.Modes.ReturnToLobby();
             deadline = Time.realtimeSinceStartup + 60;
@@ -205,6 +211,7 @@ namespace DeadlyJenga.DevTools.Editor
             camera.enabled = false;
             camera.stereoTargetEye = StereoTargetEyeMask.None;
             camera.fieldOfView = 70;
+            camera.cullingMask &= ~(1 << LayerMask.NameToLayer("UI"));
             camera.transform.SetPositionAndRotation(position, Quaternion.LookRotation(lookAt - position, Vector3.up));
             var planes = GeometryUtility.CalculateFrustumPlanes(camera);
             var target = new RenderTexture(Width, Height, 24);
@@ -215,6 +222,7 @@ namespace DeadlyJenga.DevTools.Editor
             string name = context + "-" + view;
             try
             {
+                camera.Render();  // first render warms up anything streamed in, so before and after match
                 foreach (var (grade, tag) in new[] { (0f, "before"), (1f, "after") })
                 {
                     CandyLookGrade.Strength = grade;

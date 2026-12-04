@@ -81,7 +81,7 @@ Shader "Candy Tropical/Molded Plastic"
                 }
 
                 half4 color = UniversalFragmentPBR(input, surface);
-                color.rgb = CandyLookGrade(color.rgb + coat);
+                color.rgb = CandyLookGrade(color.rgb + coat, 1.0h);
                 return color;
             }
 

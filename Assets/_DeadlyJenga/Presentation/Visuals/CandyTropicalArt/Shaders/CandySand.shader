@@ -160,7 +160,7 @@ Shader "Candy Tropical/Sand"
                         color=lerp(color,filtered,smoothstep(.08,.19,eyeDepth));
                     }
                 }
-                return half4(MixFog(CandyLookGrade(color),i.fog),1);
+                return half4(MixFog(CandyLookGrade(color,1.07h),i.fog),1);
             }
             ENDHLSL
         }

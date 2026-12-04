@@ -305,7 +305,7 @@ Shader "Candy Tropical/Ocean"
                 float alpha=lerp(1,.22+reefTint*.24,clarity*transmission);
                 float shimmer=smoothstep(.46,.79,broad.a*.35+medium.a*.53+fine.a*.12);
                 color+=float3(.018,.20,.23)*shimmer*clarity;
-                return half4(MixFog(CandyLookGrade(color),i.fog),max(max(alpha,foam),reflectionCoverage*.67));
+                return half4(MixFog(CandyLookGrade(color,1.07h),i.fog),max(max(alpha,foam),reflectionCoverage*.67));
             }
             half4 frag(Varyings i):SV_Target
             {
@@ -405,7 +405,7 @@ Shader "Candy Tropical/Ocean"
                     foam=max(foam,surf*smoothstep(.47,.95,band)*visibility*lerp(.52,.78,_FoamStrength));
                 }
                 color=lerp(color,_Foam.rgb,foam);
-                color=CandyLookGrade(color);
+                color=CandyLookGrade(color,1.07h);
                 if(!pool)
                 {
                     float farDepth=-TransformWorldToView(i.world).z;
