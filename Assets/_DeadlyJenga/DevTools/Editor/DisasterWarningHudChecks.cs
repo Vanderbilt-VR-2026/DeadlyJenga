@@ -18,12 +18,13 @@ namespace DeadlyJenga.DevTools.Editor
     public static class DisasterWarningHudChecks
     {
         const string Key = "DisasterWarningHudChecks";
+        const string ControlModeKey = "DeadlyJenga.PreferredControlMode";
         static string Report => ProjectPath.Report("DisasterWarningHud.txt");
         [Serializable] sealed class SavedScenes { public SceneSetup[] values; }
 
         static bool automatic;
         static bool observedRunning;
-        static int phase, cueCount, lastFrame;
+        static int phase, cueCount, lastFrame, menuSettledFrame;
         static double deadline, nextObservation, hudDeadline;
         static AudioClip playedClip;
         static Canvas canvas;
@@ -44,9 +45,12 @@ namespace DeadlyJenga.DevTools.Editor
             try
             {
                 File.WriteAllText(Report, (scheduled ? "Scheduled Cargo Survival" : "Manual Cargo Demo") +
-                    " · real Lobby and Game HUD · editor playback evidence only\n");
+                    " · real Lobby and Game HUD · " +
+                    (Application.isBatchMode ? "editor XR mirror" : "interactive editor") + " playback evidence only\n");
                 SessionState.SetBool(Key + ".automatic", scheduled);
                 SessionState.SetBool(Key + ".background", Application.runInBackground);
+                SessionState.SetBool(Key + ".hadControl", PlayerPrefs.HasKey(ControlModeKey));
+                SessionState.SetInt(Key + ".control", PlayerPrefs.GetInt(ControlModeKey));
                 SessionState.SetString(Key + ".scenes", JsonUtility.ToJson(new SavedScenes { values = EditorSceneManager.GetSceneManagerSetup() }));
                 SessionState.SetInt(Key + ".exit", 2);
                 SessionState.SetBool(Key, true);
@@ -70,6 +74,7 @@ namespace DeadlyJenga.DevTools.Editor
                 cueCount = 0; lastFrame = -1; playedClip = null; canvas = null; session = null; activeLabel = null;
                 Application.runInBackground = true;
                 observedRunning = false;
+                menuSettledFrame = -1;
                 nextObservation = 0;
                 Advance(0, 90);
                 CandyAudioEngine.SoundPlayed += OnSound;
@@ -82,6 +87,12 @@ namespace DeadlyJenga.DevTools.Editor
                 GameEvents.HazardEnded -= OnHazardEnd;
                 EditorApplication.update -= Tick;
                 Application.runInBackground = SessionState.GetBool(Key + ".background", false);
+                if (Application.isBatchMode)
+                {
+                    if (SessionState.GetBool(Key + ".hadControl", false))
+                        PlayerPrefs.SetInt(ControlModeKey, SessionState.GetInt(Key + ".control", 0));
+                    else PlayerPrefs.DeleteKey(ControlModeKey);
+                }
                 SessionState.SetBool(Key, false);
                 ValidationRunGate.Release(Key);
                 var saved = JsonUtility.FromJson<SavedScenes>(SessionState.GetString(Key + ".scenes", ""));
@@ -176,10 +187,29 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 session = Services.Session as CastlePlaySession;
                 if (!session || session.Player == null || !session.Player.gameObject || match?.Frame?.phase != RoundPhase.Playing) return;
-                Check(match.Rules.mode == (automatic ? GameModeKind.Survival : GameModeKind.Demo) &&
-                    MatchChoices.MapId == "castle" && match.Rules.automaticDisasters == automatic,
-                    "Production Game session entered requested round with the expected scheduler setting");
-                session.SetMenu(false);
+                if (menuSettledFrame < 0)
+                {
+                    Check(match.Rules.mode == (automatic ? GameModeKind.Survival : GameModeKind.Demo) &&
+                        MatchChoices.MapId == "castle" && match.Rules.automaticDisasters == automatic,
+                        "Production Game session entered requested round with the expected scheduler setting");
+                    if (Application.isBatchMode)
+                    {
+                        // Batch cannot lock the OS cursor. Use the normal stationary VR mirror.
+                        PlayerPrefs.SetInt(ControlModeKey, 2);
+                        var motor = session.Player.gameObject.GetComponent<CastleSurvivor>();
+                        Check(motor, "Batch mirror has a real local survivor");
+                        motor.controlMode = FlyingHand.ControlMode.VR;
+                        motor.RefreshMode();
+                    }
+                    else if (!Application.isFocused)
+                        session.SendMessage("OnApplicationFocus", true, SendMessageOptions.RequireReceiver);
+                    session.SetMenu(false);
+                    menuSettledFrame = Time.frameCount + 3;
+                    return;
+                }
+                if (Time.frameCount < menuSettledFrame) return;
+                Check(!session.MenuOpen && (!Application.isBatchMode || session.IsVR),
+                    $"The gameplay menu stays closed on the normal view path (XR={session.IsVR}, cursor={Cursor.lockState})");
                 if (!automatic)
                 {
                     var demo = session.Demo;
@@ -256,6 +286,17 @@ namespace DeadlyJenga.DevTools.Editor
                     active.text.Contains(activeLabel, StringComparison.OrdinalIgnoreCase) &&
                     active.rectTransform.anchoredPosition.x > 0 && active.preferredHeight <= active.rectTransform.rect.height,
                     "Warning gives way to a readable right-side active indicator (" + active.text.Replace('\n', ' ') + ")");
+                if (session.IsVR)
+                {
+                    var camera = session.ActiveCamera;
+                    Check(camera && canvas.renderMode == RenderMode.WorldSpace && canvas.worldCamera == camera,
+                        "The live XR sidebar is on the active match camera's world-space canvas");
+                    var corners = new Vector3[4];
+                    active.rectTransform.GetWorldCorners(corners);
+                    Check(corners.Select(camera.WorldToViewportPoint).All(point =>
+                            point.z > 0 && point.x > .5f && point.x < 1 && point.y > 0 && point.y < 1),
+                        "The active sidebar remains in the right half of the XR mirror view");
+                }
                 if (automatic) { Finish(); return; }
                 session.Demo.Run(DemoCommand.StopDisasters);
                 Advance(7, 15);
