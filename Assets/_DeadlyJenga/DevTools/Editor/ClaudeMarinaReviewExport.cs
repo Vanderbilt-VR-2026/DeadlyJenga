@@ -46,7 +46,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 t.GetField("captureOrigin",f).SetValue(null,lobby.transform.position);
                 if(Services.Session?.SurvivorBots!=null){Services.Session.SurvivorBots.AutoFill=false;Services.Session.SurvivorBots.Running=false;Services.Session.SurvivorBots.Clear();}
-                DeadlyJenga.World.Maps.MarinaPracticePool.BuildFor(lobby.gameObject);
+                DeadlyJenga.World.Maps.MarinaPracticePool.HideMilkshakes(lobby.gameObject);
                 foreach(var r in Services.Session.Player.gameObject.GetComponentsInChildren<Renderer>(true))r.enabled=false;
                 lobby.enabled=false;
                 t.GetMethod("StagePeople",f).Invoke(null,null);

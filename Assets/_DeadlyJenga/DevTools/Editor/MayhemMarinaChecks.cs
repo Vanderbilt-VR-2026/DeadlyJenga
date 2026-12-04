@@ -1084,8 +1084,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(passed,label);
                 if(label=="Second real Photon peer joins the production lobby")
                 {
-                    var pool=lobby.GetComponentInChildren<DeadlyJenga.World.Maps.MarinaPracticePool>();
-                    Check(pool&&!pool.CanPush&&pool.Blocks.All(b=>b.Body.isKinematic),"Connected Marina practice toys remain static on shared lobby");
+                    Check(!lobby.GetComponentInChildren<DeadlyJenga.World.Maps.MarinaPracticePool>(),"Shared Marina lobby has no floating practice tower (Q55)");
                 }
             });
             Check(lobby&&lobby.Player.gameObject.activeInHierarchy,"Original Marina remains usable after both peers leave");
@@ -1498,8 +1497,8 @@ namespace DeadlyJenga.DevTools.Editor
                 marina=lobby.gameObject.AddComponent<MayhemMarina>();marina.Build(lobby,view.Environment);
                 var screen=lobby.gameObject.AddComponent<MarinaScreen>();screen.Build(lobby,_=>{});
             }
-            var practice=DeadlyJenga.World.Maps.MarinaPracticePool.BuildFor(lobby.gameObject);
-            Check(practice.Blocks.Count==18,"Eighteen actual physics practice blocks built");
+            DeadlyJenga.World.Maps.MarinaPracticePool.HideMilkshakes(lobby.gameObject);
+            Check(!lobby.GetComponentInChildren<DeadlyJenga.World.Maps.MarinaPracticePool>(),"No floating practice tower in the marina (Q55)");
             Check(marina&&marina.Built,"Marina geometry completed without errors");
             Check(marina.CollisionTriangles>1000,"Authored solid collision mesh present");
             File.AppendAllText(Report,$"Architecture renderTriangles={marina.RenderTriangles}; collisionTriangles={marina.CollisionTriangles}; integration={integrated}\n");
