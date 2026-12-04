@@ -74,7 +74,12 @@ namespace DeadlyJenga.CandyAudio
         void HazardStart(HazardType type, Vector3 at) => Emit(CandyAudioTrigger.HazardStarted, at, type ? type.name : "");
         void HazardEnd(HazardType type, Vector3 at) => Emit(CandyAudioTrigger.HazardEnded, at, type ? type.name : "");
         void Damage(GameObject actor, float amount) => Emit(CandyAudioTrigger.PlayerDamaged, actor ? actor.transform.position : At, strength: amount, actor: actor);
-        void Death(GameObject actor, GameObject source) => Emit(CandyAudioTrigger.PlayerEliminated, actor ? actor.transform.position : At, actor: actor);
+        void Death(GameObject actor, GameObject source)
+        {
+            // Lobby survivor deaths already play CandyPlayerReactions' death cue; a bank binding here would double it.
+            if (MatchRuntime.Current == null && CandyPlayerReactions.Human(actor)) return;
+            Emit(CandyAudioTrigger.PlayerEliminated, actor ? actor.transform.position : At, actor: actor);
+        }
         void Emote(GameObject actor, string name) => Emit(CandyAudioTrigger.Emote, actor ? actor.transform.position : At, name, actor: actor);
         void Hit(Vector3 at, float strength) => Emit(CandyAudioTrigger.BlockHit, at, strength: strength);
         void Broken(GameObject block, Vector3 at, Vector3 velocity) => Emit(CandyAudioTrigger.BlockBroken, at, strength: velocity.magnitude);

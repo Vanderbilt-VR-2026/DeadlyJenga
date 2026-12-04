@@ -73,6 +73,7 @@ namespace DeadlyJenga.CastlePrototype
             Physics.SyncTransforms();
             if (structure != null) ExcludeAuthoredOverlaps();
             SetReplica(replica);
+            ResetSand();
             Revision++;
         }
         public string SaveLayout() => Signature;
@@ -106,8 +107,10 @@ namespace DeadlyJenga.CastlePrototype
             foreach(var seat in seatsToCheck)
                 if(seat.Seated && seat.BearingMoved) seat.ReleaseSeat();
             DriveTrain();
+            SinkInSand();
             if (Time.fixedTime < cleanup) return;
             cleanup = Time.fixedTime + .18f;
+            ScanSand();
             RestoreSeparatedContacts();
             var physics = gameObject.scene.GetPhysicsScene();
             var p = new Vector3(Center.x,WaterHeight(Center)-3.95f,Center.z);

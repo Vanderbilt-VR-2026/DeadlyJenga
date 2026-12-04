@@ -7,6 +7,9 @@ namespace DeadlyJenga.CandyArt
     // Detached scenic groups beyond the map. One render mesh shares the desert haze across them.
     internal sealed class JunctionSkyline : MonoBehaviour
     {
+        // Q73: the groups sit twice as far out as first authored (about 240-370 m), between the
+        // sand disc and dune ridges and the painted horizon strips at 400 m and beyond.
+        public const float Push = 2f, Grow = 1.45f;
         Mesh mesh;
         Material material;
 
@@ -35,6 +38,7 @@ namespace DeadlyJenga.CandyArt
             }
             void Mesa(float x, float z, float width, float depth, float height, float seed)
             {
+                x*=Push; z*=Push; width*=Grow; depth*=Grow; height*=Grow;
                 const int sides = 23;
                 float[] levels = {0,.29f,.41f,.48f,.53f,.86f,.91f,.97f,1};
                 float[] radii = {1.24f,.87f,.77f,.76f,.62f,.60f,.54f,.55f,.52f};
@@ -67,6 +71,7 @@ namespace DeadlyJenga.CandyArt
             }
             void Pyramid(float x, float z, float halfBase, float height, float yaw)
             {
+                x*=Push; z*=Push; halfBase*=Grow; height*=Grow;
                 Color shade = new(.64f,.40f,.43f), limestone = new(.99f,.76f,.49f);
                 const int courses = 15;
                 Vector3 Corner(int i, float y, float radius)
