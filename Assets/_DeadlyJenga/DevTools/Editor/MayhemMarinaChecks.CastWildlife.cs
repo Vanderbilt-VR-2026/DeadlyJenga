@@ -21,7 +21,7 @@ namespace DeadlyJenga.DevTools.Editor
             RunLayout(false);
         }
 
-        static void Note(string line) => File.AppendAllText(Report, line + "\n");
+        static void Note(string line) { File.AppendAllText(Report, line + "\n"); Debug.Log(line); }
 
         static IEnumerator CheckCastWildlife(IslandLobby lobby)
         {
