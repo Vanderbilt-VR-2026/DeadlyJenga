@@ -76,9 +76,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: DeadlyJenga.Presentation::DeadlyJenga.CandyArt.ChristmasTownAtmosphere
   winterSky: {fileID: 2100000, guid: 5184c5c354e34970b1741ad549db33a4, type: 2}
   localLights: []
-  fogColor: {r: 0.095, g: 0.119, b: 0.191, a: 1}
-  fogStart: 80
-  fogEnd: 320
+  fogColor: {r: 0.17, g: 0.25, b: 0.4, a: 1}
+  fogStart: 60
+  fogEnd: 230
   ambientSky: {r: 0.31, g: 0.37, b: 0.49, a: 1}
   ambientEquator: {r: 0.40, g: 0.34, b: 0.30, a: 1}
   ambientGround: {r: 0.21, g: 0.16, b: 0.14, a: 1}

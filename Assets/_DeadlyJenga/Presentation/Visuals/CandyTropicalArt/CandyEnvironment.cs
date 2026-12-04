@@ -50,6 +50,10 @@ namespace DeadlyJenga.CandyArt
         DeadlyJenga.Presentation.FossilBasinScenery fossilBasin;
         CandySeaLife seaLife;
         object seaLifeWorld;
+        MeshRenderer farChain;
+        object farChainWorld;
+        readonly System.Collections.Generic.List<Mesh> farChainMeshes=new();
+        readonly System.Collections.Generic.List<Material> farChainMaterials=new();
         IWorldQuery arrivalReadyWorld;
         int arrivalReadyFrame = -1;
 
@@ -86,6 +90,35 @@ namespace DeadlyJenga.CandyArt
             arrivalReadyWorld=null;
             arrivalReadyFrame=-1;
             ReleaseCoast();
+            ReleaseFarChain();
+        }
+
+        // Q31: the soft painted far island chain all the way round the tropical maps.
+        // Circuit sits in open sea, so its chain is fainter.
+        void RefreshFarChain(IWorldQuery world,Vector3 origin,float waterLevel)
+        {
+            bool wanted=Application.isPlaying && WorldOverride==null && world!=null && ApprovedTropicalCoast;
+            if(!wanted || !ReferenceEquals(farChainWorld,world)) ReleaseFarChain();
+            if(!wanted) return;
+            if(!farChain)
+            {
+                farChainWorld=world;
+                float faint=MatchChoices.MapId=="tidal-circuit"?.2f:0;
+                farChain=CandyFarHorizon.BuildChain(transform,"Far painted island chain · visual only",Vector3.zero,0,
+                    560,612,50,faint,farChainMeshes,farChainMaterials);
+                if(!farChain) return;
+            }
+            farChain.transform.position=new Vector3(origin.x,waterLevel,origin.z);
+        }
+
+        void ReleaseFarChain()
+        {
+            farChainWorld=null;
+            if(farChain) Destroy(farChain.gameObject);
+            farChain=null;
+            foreach(var mesh in farChainMeshes) if(mesh) Destroy(mesh);
+            foreach(var material in farChainMaterials) if(material) Destroy(material);
+            farChainMeshes.Clear(); farChainMaterials.Clear();
         }
 
         void ReleaseCoast()
@@ -146,6 +179,7 @@ namespace DeadlyJenga.CandyArt
             {
                 RestoreCaldera();
                 if(catwalksCoast!=null) ReleaseCoast();
+                ReleaseFarChain();
                 return;
             }
             if(Application.isPlaying && WorldOverride==null && world is Component current &&
@@ -154,6 +188,7 @@ namespace DeadlyJenga.CandyArt
                 if(!showingCaldera)
                 {
                     ReleaseCoast();
+                    ReleaseFarChain();
                     priorWaterHidden=waterRenderer.forceRenderingOff;
                     priorSandHidden=sandRenderer.forceRenderingOff;
                     priorSky=RenderSettings.skybox;
@@ -203,6 +238,7 @@ namespace DeadlyJenga.CandyArt
             waterRenderer.transform.localPosition=new Vector3(0,waterLevel-origin.y,0);
             waterRenderer.transform.localScale=new Vector3(profile.oceanSize,1,profile.oceanSize);
             RefreshSeaLife(world,origin,waterLevel);
+            RefreshFarChain(world,origin,waterLevel);
             var ocean=waterRenderer.GetComponent<CandyOceanSurface>();
             if(ocean)
             {
