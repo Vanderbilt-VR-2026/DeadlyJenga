@@ -88,7 +88,7 @@ namespace DeadlyJenga.World.Hazards
         protected override void BeginHazard(IWorldQuery map,Bounds bounds,float intensity,float seconds)
         {
             EnsureValues();world=map;area=bounds;strength=intensity;age=nextTick=0;started=false;cached=null;capturedAt=-1;
-            earthquakeCursor=earthquakeWakeCount=0;earthquakeFrame=-1;iceRevision=iceBlockCount=-1;
+            earthquakeCursor=earthquakeWakeCount=earthquakeHeld=earthquakeHeldLast=earthquakeTick=0;earthquakeFrame=-1;iceRevision=iceBlockCount=-1;
             if(Kind=="Tornado"){tornadoCursor=0;tornadoBudgetFrame=-1;tornadoPushAt.Clear();BeginTornadoRoute();}
             DisasterStates.Active.Add(this);
             if(Kind=="Vampire")GameEvents.Eliminated+=ResetSunlight;
@@ -340,7 +340,11 @@ namespace DeadlyJenga.World.Hazards
             TornadoCenter = next;
             tornadoPower = Mathf.SmoothStep(0f, 1f, progress / .12f) * (1f - departure);
         }
-        int earthquakeCursor,earthquakeWakeCount,earthquakeFrame=-1;
+        int earthquakeCursor,earthquakeWakeCount,earthquakeFrame=-1,earthquakeHeld,earthquakeHeldLast,earthquakeTick;
+        // Blocks a structure holds pinned (kinematic, shaken through IPushable) wake no physics, so they skip the
+        // wake budget. About HeldBudget of them are shaken per step, each with its push scaled up by how rarely it
+        // is reached, so a big pinned map wears down at a steady rate instead of almost never (Quest playtest Q04).
+        const int HeldBudget=64;const float HeldShare=.15f;
         void TickEarthquake(float dt)
         {
             float phase=(age-V("warning"))*V("frequency")*Mathf.PI*2;
@@ -354,23 +358,27 @@ namespace DeadlyJenga.World.Hazards
             int wakeLimit=Application.isMobilePlatform||count>=700?18:int.MaxValue;
             var velocity=impulse*strength;
             var torque=new Vector3(impulse.z,0,-impulse.x)*.08f;
+            earthquakeTick++;
+            earthquakeHeldLast=earthquakeHeld;
+            earthquakeHeld=0;
+            int stride=Mathf.Max(1,Mathf.CeilToInt(earthquakeHeldLast/(float)HeldBudget));
             for(int i=0;i<count;i++)
             {
                 int index=(start+i)%count;
                 var body=blocks[index];
                 if(!body||!body.gameObject.activeInHierarchy)continue;
-                bool wake=body.isKinematic||body.IsSleeping();
-                if(wake&&earthquakeWakeCount>=wakeLimit)continue;
                 if(body.isKinematic)
                 {
+                    earthquakeHeld++;
+                    if((index+earthquakeTick)%stride!=0)continue;
                     if(!body.TryGetComponent<IHazardMotion>(out _)||!body.TryGetComponent<IPushable>(out var held))continue;
-                    held.Push(velocity,gameObject);
+                    held.Push(velocity*(HeldShare*stride),gameObject);
+                    continue;
                 }
-                else
-                {
-                    body.AddForce(velocity,ForceMode.VelocityChange);
-                    body.AddTorque(torque,ForceMode.VelocityChange);
-                }
+                bool wake=body.IsSleeping();
+                if(wake&&earthquakeWakeCount>=wakeLimit)continue;
+                body.AddForce(velocity,ForceMode.VelocityChange);
+                body.AddTorque(torque,ForceMode.VelocityChange);
                 if(wake){earthquakeWakeCount++;nextWake=index+1;}
             }
             earthquakeCursor=nextWake;

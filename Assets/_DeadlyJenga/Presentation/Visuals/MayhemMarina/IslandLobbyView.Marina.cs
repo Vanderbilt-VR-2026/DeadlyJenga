@@ -13,6 +13,7 @@ namespace DeadlyJenga.CastlePrototype
         MayhemMarina marina;
         MarinaScreen marinaScreen;
         CandyBenchyFleet dockBoat;
+        MarinaMesh boardingStep;
         RectTransform marinaBack,marinaMirror,marinaStylePrompt;
         Texture2D marinaMaskTexture;
         Sprite marinaMaskSprite;
@@ -661,6 +662,9 @@ namespace DeadlyJenga.CastlePrototype
                 case "MarinaLifeRing":
                     MarinaLifeRingArt.Attach(root);
                     break;
+                case "MarinaBoardingStep":
+                    BuildBoardingStep(root);
+                    break;
                 case "MarinaKnifeRack":
                     Box(root, "Practice knife rack", Vector3.down * .12f, new Vector3(1.16f, .24f, .62f), CandyInk);
                     for (int i = -1; i <= 1; i += 2)
@@ -680,6 +684,25 @@ namespace DeadlyJenga.CastlePrototype
                     break;
             }
         }
+        // The dock's boarding step in the dock's own wood, with the dark trim and brass strips of its edge.
+        // Sizes match the step colliders GameSession builds (two .297 m rises, .9 m wide).
+        void BuildBoardingStep(Transform root)
+        {
+            if (root.Find("Visual")) return;
+            var visual = new GameObject("Visual").transform;
+            visual.SetParent(root, false);
+            boardingStep?.Dispose();
+            boardingStep = new MarinaMesh();
+            const float rise = .297f;
+            boardingStep.Box(new Vector3(0, rise * .5f, -.1f), new Vector3(.9f, rise, .6f), MarinaFinish.Wood, .03f);
+            boardingStep.Box(new Vector3(0, rise, -.2f), new Vector3(.9f, rise * 2, .4f), MarinaFinish.Wood, .03f);
+            foreach (var (z, top) in new[] { (.19f, rise), (-.01f, rise * 2) })
+            {
+                boardingStep.Box(new Vector3(0, top + .006f, z - .07f), new Vector3(.84f, .014f, .12f), MarinaFinish.DarkWood, .005f);
+                boardingStep.Box(new Vector3(0, top + .015f, z - .07f), new Vector3(.6f, .01f, .08f), MarinaFinish.Brass, .004f);
+            }
+            boardingStep.Flush(visual, 0);
+        }
         void BuildMarinaKnife(Transform root, Vector3 offset)
         {
             Box(root, "Knife grip", offset + Vector3.back * .10f, new Vector3(.055f, .05f, .19f), CandyInk);
@@ -687,6 +710,6 @@ namespace DeadlyJenga.CastlePrototype
             Ellipsoid(root, "Knife blade", offset + Vector3.forward * .12f, new Vector3(.075f, .025f, .27f), new Color(.79f, .88f, .95f));
         }
         partial void DisposeMayhemMarina()
-        {dockBoat?.Dispose();DisposeMarinaRoomScreens();GameEvents.Emoted -= MarinaActivityArt;if(marinaScreen)Destroy(marinaScreen);if(marina)Destroy(marina);if(marinaBack)Destroy(marinaBack.gameObject);if(marinaStylePrompt)Destroy(marinaStylePrompt.gameObject);if(marinaMirror)Destroy(marinaMirror.gameObject);if(marinaMaskSprite)Destroy(marinaMaskSprite);if(marinaMaskTexture)Destroy(marinaMaskTexture);}
+        {dockBoat?.Dispose();boardingStep?.Dispose();DisposeMarinaRoomScreens();GameEvents.Emoted -= MarinaActivityArt;if(marinaScreen)Destroy(marinaScreen);if(marina)Destroy(marina);if(marinaBack)Destroy(marinaBack.gameObject);if(marinaStylePrompt)Destroy(marinaStylePrompt.gameObject);if(marinaMirror)Destroy(marinaMirror.gameObject);if(marinaMaskSprite)Destroy(marinaMaskSprite);if(marinaMaskTexture)Destroy(marinaMaskTexture);}
     }
 }

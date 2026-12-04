@@ -15,7 +15,7 @@ using Object = UnityEngine.Object;
 namespace DeadlyJenga.DevTools.Editor
 {
     [InitializeOnLoad]
-    public static class ApprovedMapMatchChecks
+    public static partial class ApprovedMapMatchChecks
     {
         const string Key = "ApprovedMapMatchChecks";
         static string Report => ProjectPath.Report("ApprovedMapMatchChecks.report.txt");
@@ -57,6 +57,11 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunPileupMaterialHazards() => Start("block-spires::material-hazards");
         public static void RunWaterparkWaveContacts() => Start("mode-tycoon::wave-1", "mode-tycoon::wave-2");
         public static void RunNeedlefrost() => Start("mode-needlefrost-keep");
+        // Q04: how much of each approved map the structural disasters break up (Cargo is the reference).
+        public static void RunDisasterCollapse() => Start(CollapseMaps.Select(id => id + "::collapse").ToArray());
+        public static void RunDisasterCollapseA() => Start(CollapseMaps.Skip(1).Take(4).Select(id => id + "::collapse").ToArray());
+        public static void RunDisasterCollapseB() => Start(new[] { "fossil-basin" }.Concat(CollapseMaps.Skip(5)).Select(id => id + "::collapse").ToArray());
+        public static void RunDisasterCollapseCheck() => Start(TunedCollapseMaps.Select(id => id + "::collapse-check").ToArray());
 
         public static void RunCompetitiveCargo1() => StartCompetitive("castle", 0);
         public static void RunCompetitiveCargo2() => StartCompetitive("castle", 4);
@@ -406,6 +411,8 @@ namespace DeadlyJenga.DevTools.Editor
             }
             else if (scope == "marina")
                 yield return CheckMarinaViews(session);
+            else if (scope == "collapse" || scope == "collapse-check")
+                yield return MeasureCollapse(session, mapId, scope == "collapse" ? new[] { 1f, 2f } : new[] { 1f }, scope == "collapse-check");
             else if (scope == "hazards" || scope == "material-hazards")
             {
                 var pending = scope == "material-hazards"

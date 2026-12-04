@@ -11,9 +11,9 @@ namespace DeadlyJenga.CastlePrototype
         const int SolidMask = 1 | (1 << Layers.Surface);
         // The hull is the 4.8 m Benchy scaled up so players can walk around in it (Q52).
         public const float HullScale = 2.5f;
-        // Berth further out from the dock for the wider hull, and riding high enough that
-        // the ocean (waves included) never rises above its lowest floor while it bobs (Q30).
-        public static readonly Vector3 Berth = new(-20.8f,.84f,-29.8f);
+        // Berth beside the dock with a short step across onto the gunwale, and riding high enough
+        // that the ocean (waves included) never rises above its lowest floor while it bobs (Q30).
+        public static readonly Vector3 Berth = new(-20.8f,.84f,-29.55f);
         static readonly Vector3 KnifeRack = new(11.5f, 4.96f, 15.25f);
         // The life ring lies loose on the dock (dock top .716) and floats if it is knocked into the sea.
         public static readonly Vector3 LifeRingSpot = new(-23.0f, .716f + LifeRingHalfHeight + .01f, -24.3f);
@@ -67,6 +67,7 @@ namespace DeadlyJenga.CastlePrototype
             var deck = Body("Marina dock deck for props", new Vector3(-20.8f, .716f - .12f, -25.0f), Quaternion.identity, null);
             deck.gameObject.AddComponent<BoxCollider>().size = new Vector3(6.8f, .24f, 2.8f);
             lifeRing = SpawnLifeRing();
+            AddBoardingStep();
             for (int i = 0; i < 6; i++)
             {
                 var target = Body("Marina knife target " + (i + 1), new Vector3(10.5f + i * 1.4f, 5.2f, 18.04f),
@@ -75,6 +76,27 @@ namespace DeadlyJenga.CastlePrototype
                 hit.size = new Vector3(.82f, .82f, .15f);
                 hit.isTrigger = true;
             }
+        }
+
+        // Two steps on the dock's water edge up to the Benchy's rim (about .89 m above the dock),
+        // so boarding is three short rises instead of one tall one. Berth and rim stay as they are.
+        // Presentation dresses it from the "MarinaBoardingStep" cue (dock planks, "Visual" child).
+        public static readonly Vector3 BoardingStep = new(-22.6f, .716f, -26.0f);
+        public const float StepRise = .297f;
+        void AddBoardingStep()
+        {
+            var step = Body("Marina boarding step", BoardingStep, Quaternion.identity, "MarinaBoardingStep");
+            // Lower step: 0.6 m deep. Upper step: 0.4 m deep, flush with the dock's water edge (z -26.4).
+            StepBox(step, "Lower", new Vector3(0, StepRise * .5f, -.1f), new Vector3(.9f, StepRise, .6f));
+            StepBox(step, "Upper", new Vector3(0, StepRise, -.2f), new Vector3(.9f, StepRise * 2, .4f));
+        }
+
+        static void StepBox(Transform step, string name, Vector3 center, Vector3 size)
+        {
+            var part = new GameObject("Collision " + name + " step").transform;
+            part.SetParent(step, false);
+            part.localPosition = center;
+            part.gameObject.AddComponent<BoxCollider>().size = size;
         }
 
         // One cheap box collider and a light body: players, hands and knives can shove it around.
@@ -321,8 +343,9 @@ namespace DeadlyJenga.CastlePrototype
             for (int side = -1; side <= 1; side += 2)
             {
                 // Low gunwale aft, rising bulwarks toward the bow
-                Box(hull, "Gunwale", new Vector3(side * .97f, .17f, -.95f), new Vector3(.14f, .3f, 2.5f));
-                Box(hull, "Midship rail", new Vector3(side * 1.06f, .3f, .05f), new Vector3(.16f, .56f, .9f));
+                // The gunwale follows the hull's flare out to the art's outer edge, so nobody stands on art without collision.
+                Box(hull, "Gunwale", new Vector3(side * .95f, .17f, -.95f), new Vector3(.24f, .3f, 2.52f), new Vector3(0, side * 6.2f, 0));
+                Box(hull, "Midship rail", new Vector3(side * 1.1f, .3f, .05f), new Vector3(.2f, .56f, .9f));
                 Box(hull, "Bow bulwark", new Vector3(side * .965f, .75f, .95f), new Vector3(.16f, .9f, .93f), new Vector3(0, side * -14.3f, 0));
                 Box(hull, "Bow bulwark front", new Vector3(side * .575f, .985f, 1.825f), new Vector3(.16f, .97f, 1.01f), new Vector3(0, side * -32.9f, 0));
                 // Cabin corner pillars; the side doorways between them stay open
