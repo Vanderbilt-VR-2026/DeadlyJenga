@@ -192,6 +192,7 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 SessionState.SetBool(KeepKey,false);SessionState.SetBool(Key,false);SessionState.SetBool(Key+"Arcade",false);SessionState.SetBool(Key+"Recovery",false);SessionState.SetBool(Key+"Drowning",false);SessionState.SetBool(Key+"PlayRotation",false);SessionState.SetBool(Key+"NinjaOverview",false);SessionState.SetBool(Key+"ShrinePandas",false);SessionState.SetBool(Key+"ShrineSwimming",false);Application.logMessageReceived-=Log;AssetDatabase.AllowAutoRefresh();EditorApplication.UnlockReloadAssemblies();
                 int exitCode = errors == 0 && !failed ? 0 : 2;
+                KeepReportCopy(exitCode);
                 if (SessionState.GetString("DJWarm.id", "") != "")
                 {
                     Directory.CreateDirectory("Logs/Warm");
@@ -199,6 +200,21 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 else EditorApplication.Exit(exitCode);
             }
+        }
+        // Every Marina check shares MayhemMarina.txt, so the next job in the same editor overwrote it.
+        // Keep a copy per run, named after the warm job id (or the time), so each result survives.
+        static void KeepReportCopy(int exitCode)
+        {
+            try
+            {
+                if(!File.Exists(Report))return;
+                string tag=SessionState.GetString("DJWarm.id","");
+                if(tag=="")tag=DateTime.Now.ToString("yyyyMMdd-HHmmss");
+                string copy=ProjectPath.Report("MayhemMarina-"+tag+".txt");
+                File.Copy(Report,copy,true);
+                File.AppendAllText(copy,"EXIT "+exitCode+"\n");
+            }
+            catch(Exception e){Debug.LogWarning("Could not keep a copy of the Marina report: "+e.Message);}
         }
         static void Log(string value,string stack,LogType type)
         {if(type==LogType.Error||type==LogType.Exception||type==LogType.Assert){errors++;File.AppendAllText(Report,"ERROR "+value+"\n"+stack+"\n");}}
