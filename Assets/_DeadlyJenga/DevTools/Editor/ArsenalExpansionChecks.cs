@@ -1056,8 +1056,7 @@ namespace DeadlyJenga.DevTools.Editor
                 // Q97: one head-camera mesh draws the body feedback on PC and in VR (no canvas).
                 var shell = hud.VrRenderer;
                 var material = hud.ScreenMaterial;
-                if (shell) File.AppendAllText(Report, $"VR shell enabled={shell.enabled} parent={shell.transform.parent == head.transform} layer={shell.gameObject.layer} mask={head.cullingMask}
-");
+                if (shell) File.AppendAllText(Report, $"VR shell enabled={shell.enabled} parent={shell.transform.parent == head.transform} layer={shell.gameObject.layer} mask={head.cullingMask}\n");
                 Check(shell && shell.enabled && shell.transform.parent == head.transform &&
                     (head.cullingMask & (1 << shell.gameObject.layer)) != 0 && material && material.GetVector("_HeadView").z > .5f,
                     "VR body feedback uses a visible head-camera mesh in the head-fixed lens view");
