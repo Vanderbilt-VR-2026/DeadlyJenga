@@ -30,16 +30,16 @@ namespace DeadlyJenga.DevTools.Editor
         static readonly Dictionary<string, Framing> framings = new()
         {
             // Wide, flat map: lower and closer so the circuit fills the 3:1 picture.
-            ["tidal-circuit"] = new Framing { yaw = -10, elevation = 26, zoom = .58f, aimHeight = .3f },
+            ["tidal-circuit"] = new Framing { yaw = -10, elevation = 26, zoom = .8f, aimHeight = .3f },
             // Low enough to show the sunset sea and cliffs behind the dig site.
-            ["fossil-basin"] = new Framing { yaw = -15, elevation = 20, zoom = .85f, aimHeight = .3f },
+            ["fossil-basin"] = new Framing { yaw = -15, elevation = 20, zoom = 1.02f, aimHeight = .3f },
             ["mode-sphinx-junction"] = new Framing { yaw = -40, elevation = 28, zoom = .72f, aimHeight = .3f },
             ["mode-twin-caldera"] = new Framing { yaw = -40, elevation = 30, zoom = .65f, aimHeight = .3f },
             ["mode-gingerbread-kingdom"] = new Framing { yaw = -40, elevation = 30, zoom = .62f, aimHeight = .3f },
         };
 
         // Maps re-shot after review (a full run of every map is close to the 10-minute job limit).
-        static readonly string[] retakes = { "tidal-circuit", "fossil-basin", "mode-sphinx-junction", "mode-twin-caldera", "mode-gingerbread-kingdom" };
+        static readonly string[] retakes = { "tidal-circuit", "fossil-basin" };
 
         public static void CaptureRetakes() => Capture(retakes.Where(PlayApprovedMaps.Contains).ToList());
 
