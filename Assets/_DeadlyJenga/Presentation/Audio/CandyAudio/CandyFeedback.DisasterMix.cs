@@ -74,7 +74,7 @@ namespace DeadlyJenga.CandyAudio
             acidActive=true;
             acidBounds=new Bounds(frame.center,frame.size+Vector3.one*2);
             acidTickDamage=frame.values!=null&&frame.values.Length>0?frame.values[0]*.1f:.6f;
-            bool sheltered=Services.World?.IsSheltered(engine.Listener.position)==true;
+            bool sheltered=Services.World?.IsSheltered(engine.EarPosition)==true;
             target.coverMix=StepCover(target.coverMix,sheltered,.1f);
             float bed=.24f+.60f*proximity;
             engine.Loop(CandySound.AcidSizzle,target.anchor,bed*Mathf.Lerp(1,.12f,target.coverMix),muffling:.82f*target.coverMix);
@@ -133,7 +133,7 @@ namespace DeadlyJenga.CandyAudio
             if(proximity>.25f)
                 engine.Loop(CandySound.CycloneDebris,target.anchor,proximity*ferocity*.43f,false,Mathf.Lerp(.8f,1.2f,ferocity));
             if(frame.values==null||frame.values.Length<4)return;
-            var delta=engine.Listener.position-frame.center;
+            var delta=engine.EarPosition-frame.center;
             float distance=new Vector2(delta.x,delta.z).magnitude;
             float radius=Mathf.Max(1,frame.values[1]*.5f);
             bool atHeight=delta.y>=-1&&delta.y<=frame.values[0];
@@ -144,7 +144,8 @@ namespace DeadlyJenga.CandyAudio
             }
             else if(!atHeight||distance>radius*2)target.nearTornado=false;
             float inside=atHeight?1-Mathf.Clamp01(distance/radius):0;
-            if(inside>.01f)
+            // The pressure is a local (2D) sound for someone standing inside; the remote ear skips it.
+            if(inside>.01f&&!engine.RemoteLive)
                 engine.Loop(CandySound.TornadoPressure,engine.Listener,inside*(.55f+.35f*ferocity),true,muffling:.35f);
         }
 
@@ -158,7 +159,7 @@ namespace DeadlyJenga.CandyAudio
             float near=reach*reach,next=near;
             for(int i=0;i<frame.points.Length;i++)
             {
-                float distance=(frame.points[i].position-engine.Listener.position).sqrMagnitude;
+                float distance=(frame.points[i].position-engine.EarPosition).sqrMagnitude;
                 if(distance<near){second=first;next=near;first=i;near=distance;}
                 else if(distance<next){second=i;next=distance;}
             }
@@ -187,7 +188,7 @@ namespace DeadlyJenga.CandyAudio
         void MeteorWhistles(CandyAudioEngine engine,string key,DisasterFrame frame)
         {
             const float lead=2.1f,earliest=1.1f;
-            Vector3 listener=engine.Listener.position;
+            Vector3 listener=engine.EarPosition;
             foreach(var point in frame.points)
             {
                 float speed=point.velocity.sqrMagnitude;

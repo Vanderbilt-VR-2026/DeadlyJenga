@@ -426,6 +426,11 @@ namespace DeadlyJenga.DevTools.Editor
             }
             else if (scope == "marina")
                 yield return CheckMarinaViews(session);
+            else if (scope == "marina-audio")
+            {
+                yield return CheckMarinaLiveAudio(session);
+                yield break;
+            }
             else if (scope == "collapse" || scope == "collapse-check")
                 yield return MeasureCollapse(session, mapId, scope == "collapse" ? new[] { 1f, 2f } : new[] { 1f }, scope == "collapse-check");
             else if (scope == "hazards" || scope == "material-hazards")

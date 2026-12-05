@@ -14,6 +14,9 @@ namespace DeadlyJenga.Presentation
         MaterialPropertyBlock properties;
         CreatureMotionAsset.Clip clip;
         public CreatureMotionAsset.Clip Current => clip;
+        Vector3 localCentre;
+        // Where the middle of the posed body is right now, in world space (the pose itself is drawn on the GPU).
+        public Vector3 BodyCentre => transform.TransformPoint(localCentre);
         public static CreaturePose Create(string species, Transform parent, float length)
         {
             var model=Resources.Load<CreatureMotionAsset>("CreatureMotion/"+species);
@@ -65,6 +68,10 @@ namespace DeadlyJenga.Presentation
             }
             float frame=Mathf.Clamp01(phase)*(clip.count-1);
             int lower=Mathf.FloorToInt(frame), rows=clip.poses.height/clip.count;
+            var c=clip.centres;
+            localCentre=c!=null && c.Length==clip.count
+                ? Vector3.Lerp(c[lower],c[Mathf.Min(clip.count-1,lower+1)],frame-lower)
+                : asset.low+asset.span*.5f;
             properties.SetVector("_Frames",new Vector4(lower*rows,Mathf.Min(clip.count-1,lower+1)*rows,frame-lower,1f/clip.poses.height));
             surface.SetPropertyBlock(properties);
             audioRig?.Sample(motion,phase,contactTime,surfaceTime,voiceTime,clip.duration);
