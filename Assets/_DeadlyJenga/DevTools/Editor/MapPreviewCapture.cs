@@ -29,14 +29,27 @@ namespace DeadlyJenga.DevTools.Editor
 
         static readonly Dictionary<string, Framing> framings = new()
         {
+            // Wide, flat map: lower and closer so the circuit fills the 3:1 picture.
+            ["tidal-circuit"] = new Framing { yaw = -10, elevation = 26, zoom = .58f, aimHeight = .3f },
+            // Low enough to show the sunset sea and cliffs behind the dig site.
+            ["fossil-basin"] = new Framing { yaw = -15, elevation = 20, zoom = .85f, aimHeight = .3f },
+            ["mode-sphinx-junction"] = new Framing { yaw = -40, elevation = 28, zoom = .72f, aimHeight = .3f },
+            ["mode-twin-caldera"] = new Framing { yaw = -40, elevation = 30, zoom = .65f, aimHeight = .3f },
+            ["mode-gingerbread-kingdom"] = new Framing { yaw = -40, elevation = 30, zoom = .62f, aimHeight = .3f },
         };
+
+        // Maps re-shot after review (a full run of every map is close to the 10-minute job limit).
+        static readonly string[] retakes = { "tidal-circuit", "fossil-basin", "mode-sphinx-junction", "mode-twin-caldera", "mode-gingerbread-kingdom" };
+
+        public static void CaptureRetakes() => Capture(retakes.Where(PlayApprovedMaps.Contains).ToList());
 
         [MenuItem("Tools/Deadly Jenga/Maps/Map Pictures/Play Approved Overviews (to Logs)")]
         static void Menu() => CaptureApproved();
 
-        public static void CaptureApproved()
+        public static void CaptureApproved() => Capture(PlayApprovedMaps.Ids.ToList());
+
+        static void Capture(List<string> ids)
         {
-            var ids = PlayApprovedMaps.Ids.ToList();
             var sizes = new Dictionary<string, Vector2Int>();
             foreach (var id in ids) sizes[id] = SizeFor(id);
             string output = Path.GetFullPath(Path.Combine("Logs", "Captures", "MapPreviews-" + DateTime.Now.ToString("yyyyMMdd-HHmmss")));
