@@ -235,7 +235,7 @@ namespace DeadlyJenga.DevTools.Editor
                 }
 
                 // Q88: Quest has no reflection probe, so render the podiums with every reflection off
-                // and read the real pixel colour beside each engraved plate.
+                // and read the real pixel colour of each podium drum.
                 float savedReflections = RenderSettings.reflectionIntensity;
                 var probes = Object.FindObjectsByType<ReflectionProbe>(FindObjectsSortMode.None).Where(p => p.enabled).ToArray();
                 RenderSettings.reflectionIntensity = 0;
@@ -260,9 +260,11 @@ namespace DeadlyJenga.DevTools.Editor
                     {
                         var sum = Color.clear;
                         int count = 0;
-                        foreach (float side in new[] { -.4f, .4f })
+                        // Sample the bare metal of each drum's front (the step faces carry the dark
+                        // engraved plate across most of their width, which is not the metal colour).
+                        foreach (float side in new[] { -.2f, 0f, .2f })
                         {
-                            var spot = At(steps[i].x + side, steps[i].y * .5f, -.51f);
+                            var spot = At(steps[i].x + side, steps[i].y + .085f, -Mathf.Sqrt(.47f * .47f - side * side) - .006f);
                             var vp = camera.WorldToViewportPoint(spot);
                             int px = Mathf.RoundToInt(vp.x * 1600), py = Mathf.RoundToInt(vp.y * 900);
                             for (int x = -3; x <= 3; x++)

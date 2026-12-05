@@ -145,21 +145,34 @@ namespace DeadlyJenga.DevTools.Editor
             const int Solid = ~(1 << Layers.Survivor);
 
             // Q47/Q48: palm leaves are the only leaf geometry left near the lobby. Bushes and potted
-            // plants sat low (sand, decks, pot tops); every palm crown is well above 2.9 m.
-            int lowLeaves = 0, leafVertices = 0;
+            // plants sat low (sand, decks, pot tops); every palm crown is well above 2.9 m. Since Q59 some
+            // crowns droop, so the free-swinging tips of palm fronds (breeze weight in UV3) may hang lower.
+            int lowLeaves = 0, leafVertices = 0, droopingTips = 0;
+            var sway = new System.Collections.Generic.List<Vector2>();
+            var lowSpots = new System.Collections.Generic.Dictionary<string, int>();
             foreach (var filter in marina.GetComponentsInChildren<MeshFilter>(true))
             {
                 if (!filter.name.StartsWith("Marina") || !filter.name.EndsWith("Leaf") && !filter.name.EndsWith("LeafLight")) continue;
                 var mesh = filter.sharedMesh;
                 if (!mesh || !mesh.isReadable) { Check(false, "Leaf batch readable: " + filter.name); continue; }
-                foreach (var v in mesh.vertices)
+                mesh.GetUVs(3, sway);
+                var vertices = mesh.vertices;
+                for (int i = 0; i < vertices.Length; i++)
                 {
-                    var p = Local(filter.transform.TransformPoint(v));
+                    var p = Local(filter.transform.TransformPoint(vertices[i]));
                     if (new Vector2(p.x, p.z).magnitude > 40) continue;
                     leafVertices++;
-                    if (p.y < 2.9f) lowLeaves++;
+                    if (p.y < 2.9f && i < sway.Count && sway[i].x > .3f) { droopingTips++; continue; }
+                    if (p.y < 2.9f)
+                    {
+                        lowLeaves++;
+                        string spot = $"{filter.name} near ({Mathf.Round(p.x)}, {Mathf.Round(p.y * 2) / 2}, {Mathf.Round(p.z)})";
+                        lowSpots[spot] = lowSpots.TryGetValue(spot, out int seen) ? seen + 1 : 1;
+                    }
                 }
             }
+            Log($"INFO {droopingTips} drooping palm-frond tip vertices hang below 2.9 m (allowed)");
+            foreach (var spot in lowSpots.OrderByDescending(x => x.Value).Take(8)) Log($"INFO low leaf vertices: {spot.Value} {spot.Key}");
             Check(leafVertices > 0 && lowLeaves == 0, $"No bushes or potted plants: {lowLeaves} of {leafVertices} lobby leaf vertices sit below 2.9 m");
             var shop = marina.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "Seaside Souvenirs (studio)");
             Check(shop, "Studio gift shop present");
@@ -224,6 +237,10 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(above > 1.0f && above < 1.6f, $"Name tag floats {above:F2} m above the wardrobe spot (was 2.35 m; player 0.85 m)");
                 Check(letters >= .12f, $"Name tag letters are {letters * 100:F1} cm tall (was 8.3 cm), readable from a few metres");
                 Check(Vector2.Distance(new Vector2(top.x, top.z), new Vector2(MayhemMarina.Wardrobe.x, MayhemMarina.Wardrobe.z)) < .2f, "Name tag sits over the wardrobe spot");
+                var mirror = lobby.GetComponentsInChildren<Canvas>(true).FirstOrDefault(c => c.name == "Marina live wardrobe mirror");
+                var tagCanvas = tag.GetComponent<Canvas>();
+                Check(tagCanvas && (!mirror || tagCanvas.sortingOrder > mirror.sortingOrder),
+                    $"Name tag draws over the live mirror behind it (order {(tagCanvas ? tagCanvas.sortingOrder : 0)} vs {(mirror ? mirror.sortingOrder : 0)})");
                 Log($"INFO name tag '{(label ? label.text : "")}' at {top}, scale {tag.lossyScale.y:F4}");
                 var facing = tag.rotation * Vector3.back;
                 Capture(root, Local(tag.position + facing * 3.5f) + new Vector3(0, -1.3f + .8f, 0), top + Vector3.down * .3f, 60, "q106-name-tag-from-3.5m.png");

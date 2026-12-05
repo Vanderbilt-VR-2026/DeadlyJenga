@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections.Generic;
 using DeadlyJenga.Core;
 using UnityEngine;
@@ -78,20 +79,23 @@ namespace DeadlyJenga.Characters
             // Signed volume of each shell around its own centre: negative means it faces inward.
             var centre=new Dictionary<int,Vector4>();
             foreach(var s in skin) foreach(var v in source.GetTriangles(s)) { int r=Root(v); centre.TryGetValue(r,out var c); centre[r]=c+new Vector4(vertices[v].x,vertices[v].y,vertices[v].z,1); }
-            var volume=new Dictionary<int,float>(); var count=new Dictionary<int,int>();
+            var volume=new Dictionary<int,float>(); var size=new Dictionary<int,float>(); var count=new Dictionary<int,int>();
             foreach(var s in skin)
             {
                 var triangles=source.GetTriangles(s);
                 for(int t=0;t<triangles.Length;t+=3)
                 {
                     int r=Root(triangles[t]); var c4=centre[r]; var c=(Vector3)c4/c4.w;
-                    volume.TryGetValue(r,out var sum); count.TryGetValue(r,out var n);
-                    volume[r]=sum+Vector3.Dot(vertices[triangles[t]]-c,Vector3.Cross(vertices[triangles[t+1]]-c,vertices[triangles[t+2]]-c))/6;
+                    volume.TryGetValue(r,out var sum); size.TryGetValue(r,out var abs); count.TryGetValue(r,out var n);
+                    float part=Vector3.Dot(vertices[triangles[t]]-c,Vector3.Cross(vertices[triangles[t+1]]-c,vertices[triangles[t+2]]-c))/6;
+                    volume[r]=sum+part; size[r]=abs+Mathf.Abs(part);
                     count[r]=n+1;
                 }
             }
             var flip=new HashSet<int>();
-            foreach(var shell in volume) if(shell.Value < -.00005f && count[shell.Key]>=40) flip.Add(shell.Key);
+            // Scale-free: most of the shell's volume must point inward (works in any import unit).
+            foreach(var shell in volume) if(shell.Value < -.3f*size[shell.Key] && count[shell.Key]>=40) flip.Add(shell.Key);
+            Debug.Log($"[MarinaCast] {renderer.name}: {volume.Count} skin shells, turned {flip.Count} outward ({string.Join(", ",volume.Select(v=>$"{v.Value/Mathf.Max(1e-9f,size[v.Key]):F2}x{count[v.Key]}"))})");
             if(flip.Count==0) return;
             var mesh=Instantiate(source); mesh.name=source.name+" (outward skin)";
             var normals=mesh.normals; var tangents=mesh.tangents;

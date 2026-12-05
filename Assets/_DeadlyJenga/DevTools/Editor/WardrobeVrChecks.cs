@@ -24,6 +24,7 @@ namespace DeadlyJenga.DevTools.Editor
         const string Seen = "DeadlyJenga.MovementTutorialSeen.VR", Mode = "DeadlyJenga.PreferredControlMode";
         const BindingFlags Any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
         static string Output => Path.GetFullPath("Logs/Validation/WardrobeVr");
+        static readonly Type MenuAim = typeof(IslandLobbyView).Assembly.GetType("DeadlyJenga.Presentation.MenuAim");
         static bool failed;
 
         static WardrobeVrChecks() => EditorApplication.playModeStateChanged += State;
@@ -33,7 +34,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling) return;
             Directory.CreateDirectory(Output);
-            File.WriteAllText(Path.Combine(Output, "report.txt"), "Wardrobe Q14: real Lobby.unity, simulated headset and controllers. No physical Quest claim.\n");
+            File.WriteAllText(Path.Combine(Output, "report.txt"), "Wardrobe Q105: real Lobby.unity, simulated headset and controllers. No physical Quest claim.\n");
             SessionState.SetBool(Key + "Legacy", SessionState.GetBool(IslandLobby.LegacyLobbyPreference, false));
             SessionState.EraseBool(IslandLobby.LegacyLobbyPreference);
             Preferences(true);
@@ -222,9 +223,34 @@ namespace DeadlyJenga.DevTools.Editor
                     var physicalDir = back * dir;
                     var space = eye.GetComponentInParent<Unity.XR.CoreUtils.XROrigin>().CameraFloorOffsetObject.transform;
                     var rotation = Quaternion.Inverse(space.rotation) * Quaternion.LookRotation(physicalDir, Vector3.up);
+                    var position = space.InverseTransformPoint(physicalStart);
                     SimRig.rightTrigger = false;
-                    SimRig.right = new Pose(space.InverseTransformPoint(physicalStart) - rotation * new Vector3(0, 0, .025f), rotation);
-                    yield return Wait(.4f);
+                    // Aim, read back the pointer pose the menus really use, and correct (the simulated
+                    // controller may add its own pointer offset), a few times until the mapped ray is on the item.
+                    var itemRect = (RectTransform)items[pick];
+                    bool onItem = false;
+                    Ray mapped = default;
+                    for (int round = 0; round < 4; round++)
+                    {
+                        SimRig.right = new Pose(position, rotation);
+                        yield return Wait(.25f);
+                        // MenuAim is internal to Presentation, so it is reached by reflection.
+                        var poseArgs = new object[] { eye, false, null, null, eye.transform.parent };
+                        if (!(bool)MenuAim.GetMethod("PhysicalPose").Invoke(null, poseArgs)) { Log("Aim: no tracked right controller"); continue; }
+                        var pointer = (Pose)poseArgs[2];
+                        mapped = new Ray(origin + turn * (pointer.position - tracked), turn * (pointer.rotation * Vector3.forward));
+                        var pointArgs = new object[] { mapped, itemRect, 11f, null, null };
+                        onItem = (bool)MenuAim.GetMethod("TryPoint").Invoke(null, pointArgs);
+                        var hit = (Vector3)pointArgs[4];
+                        Log($"Aim round {round}: mapped ray {mapped.origin:F2} -> {mapped.direction:F2}, on item {onItem}{(onItem ? " at " + hit.ToString("F2") : "")}");
+                        if (onItem) break;
+                        var wanted = (target - mapped.origin).normalized;
+                        var fix = Quaternion.FromToRotation(mapped.direction, wanted);
+                        // Turn the physical controller by the same correction, expressed in tracking space.
+                        rotation = Quaternion.Inverse(space.rotation) * (back * fix * turn) * space.rotation * rotation;
+                        position += space.InverseTransformVector(back * (start - mapped.origin));
+                    }
+                    Check(onItem, $"Mapped controller ray lands on gallery item {pick}");
                     var beam = Field<LineRenderer>("lobbyAimBeam");
                     Log($"Aim: item {pick} at {target}, beam {(beam ? beam.enabled + " " + beam.GetPosition(beam.positionCount - 1) : "none")}");
                     Capture(fitting, "q105-vr-wardrobe-ray-on-item.png");

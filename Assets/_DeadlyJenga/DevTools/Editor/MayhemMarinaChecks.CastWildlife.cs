@@ -185,12 +185,14 @@ namespace DeadlyJenga.DevTools.Editor
                         ? headTriangles.Aggregate(Vector3.zero, (sum, t) => sum + (t.a + t.b + t.c) / 3) / headTriangles.Count
                         : r.position + Vector3.up * head * .9f;
                     var eye = center + forward * .8f + Vector3.up * .03f;
+                    // Every head is measured (the log compares them); the orange clerk is the one that must pass.
+                    var near = headTriangles.Where(t => Vector3.Dot((t.a + t.b + t.c) / 3 - center, forward) > .01f).ToList();
+                    int facing = near.Count(t => Vector3.Dot(Vector3.Cross(t.b - t.a, t.c - t.a), eye - (t.a + t.b + t.c) / 3) > 0);
+                    float share = near.Count > 0 ? facing / (float)near.Count : 0;
+                    var meshes = string.Join(", ", r.GetComponentsInChildren<SkinnedMeshRenderer>(false).Where(s => s.sharedMesh).Select(s => s.sharedMesh.name));
+                    Note($"RESIDENT {r.name} head: {headTriangles.Count} skin triangles, {near.Count} on the front half, {facing} face the camera ({share:P0}); meshes {meshes}");
                     if (worker)
                     {
-                        var near = headTriangles.Where(t => Vector3.Dot((t.a + t.b + t.c) / 3 - center, forward) > .01f).ToList();
-                        int facing = near.Count(t => Vector3.Dot(Vector3.Cross(t.b - t.a, t.c - t.a), eye - (t.a + t.b + t.c) / 3) > 0);
-                        float share = near.Count > 0 ? facing / (float)near.Count : 0;
-                        Note($"RESIDENT {r.name} head: {headTriangles.Count} skin triangles, {near.Count} on the front half, {facing} face the camera");
                         Soft(r.GetComponentsInChildren<SkinnedMeshRenderer>(false).Any(s => s.enabled && s.sharedMaterials.Any(DeadlyJenga.Characters.MarinaCast.IsSkin)),
                             $"{r.name} head renderer is present and enabled");
                         Soft(headTriangles.Count > 100 && share >= .8f, $"{r.name} head is solid from the front ({share:P0} of the front-half skin faces the viewer)");

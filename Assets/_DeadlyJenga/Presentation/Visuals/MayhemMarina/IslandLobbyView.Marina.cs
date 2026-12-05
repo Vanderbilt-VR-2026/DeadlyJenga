@@ -70,6 +70,9 @@ namespace DeadlyJenga.CastlePrototype
             sign.SetLocalPositionAndRotation(MayhemMarina.Wardrobe + Vector3.up * WardrobeSignHeight, Quaternion.Euler(0,90,0));
             sign.localScale = Vector3.one * WardrobeSignScale;
             fittingSign.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+            // The live mirror canvas behind it draws at sorting order 60 and painted over the tag; draw after it.
+            fittingSign.GetComponent<Canvas>().overrideSorting = true;
+            fittingSign.GetComponent<Canvas>().sortingOrder = 61;
             var title = Label(sign, "Customize Character", 0, 32, 420, 64);
             title.color = new Color(.47f,1f,.92f);
             title.gameObject.AddComponent<Outline>().effectColor = new Color(.02f,.16f,.2f,.95f);
