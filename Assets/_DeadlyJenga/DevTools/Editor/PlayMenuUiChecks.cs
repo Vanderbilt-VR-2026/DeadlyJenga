@@ -12,6 +12,7 @@ using Unity.XR.CoreUtils;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.Rendering.Universal;
 using Object = UnityEngine.Object;
 using SimRig = DeadlyJenga.DevTools.Editor.TrailerStudio.StudioAcceptance.XrDevices;
@@ -640,12 +641,52 @@ namespace DeadlyJenga.DevTools.Editor
                 rotation = Quaternion.FromToRotation(ray.direction, (target - ray.origin).normalized) * rotation;
             }
             Require(aimed == id, $"XR: the production pointer reaches {id} (hit={aimed}, ray={ray.origin:F2}/{ray.direction:F2})");
-            SimRig.rightTrigger = true;
-            yield return Wait(.12f);
-            SimRig.rightTrigger = false;
+            var select = (InputAction)typeof(MarinaScreen).GetField("select", Any).GetValue(screen);
+            var release = typeof(MarinaScreen).GetField("requireRelease", Any);
+            var blocked = typeof(MarinaScreen).GetProperty("ModalBlocked", Any);
+            var consumed = MenuAimType.GetProperty("InputConsumed", BindingFlags.Public | BindingFlags.Static);
+            var tracked = MenuAimType.GetMethod("TryActionPointer", BindingFlags.NonPublic | BindingFlags.Static);
+            var controller = SimRig.ControllerDevice(false);
+            var rawTrigger = controller.TryGetChildControl<UnityEngine.InputSystem.Controls.AxisControl>("trigger");
+            string State()
+            {
+                var args = new object[] { eye, select, null, null, space };
+                return $"raw={rawTrigger?.ReadValue():F2} action={select.phase}, " +
+                    $"pressed={select.WasPressedThisFrame()}, device={select.activeControl?.device?.name}, " +
+                    $"actionPointer={tracked?.Invoke(null, args)}, menu={lobby.MenuOpen}, " +
+                    $"blocked={blocked?.GetValue(screen)}, consumed={consumed?.GetValue(null)}, release={release?.GetValue(screen)}";
+            }
+            int pressCount = 0;
+            void OnSelect(InputAction.CallbackContext context)
+            {
+                pressCount++;
+                if (pressCount <= 2)
+                    Note($"INFO XR {id}: select performed by {context.control.device.name} ({context.control.path}); {State()}");
+            }
+            select.performed += OnSelect;
+            try
+            {
+                Note($"INFO XR {id} before trigger: {State()}, bindings={select.controls.Count}");
+                SimRig.rightTrigger = true;
+                float holdEnd = Time.realtimeSinceStartup + .18f;
+                string last = null;
+                int traces = 0;
+                do
+                {
+                    yield return null;
+                    string state = State();
+                    if (state != last && traces < 6) { Note($"INFO XR {id} while held: {state}"); traces++; }
+                    last = state;
+                } while (Time.realtimeSinceStartup < holdEnd);
+            }
+            finally
+            {
+                SimRig.rightTrigger = false;
+                select.performed -= OnSelect;
+            }
             float deadline = Time.realtimeSinceStartup + .6f;
             while (!acted() && Time.realtimeSinceStartup < deadline) yield return null;
-            Require(acted(), $"XR: simulated controller trigger activates {id}");
+            Require(acted(), $"XR: simulated controller trigger activates {id} (action edges={pressCount}, {State()})");
         }
 
         // A capture from the simulated headset's own eye pose and field of view.
