@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using UnityEngine;
 using UnityEngine.UI;
@@ -147,7 +148,7 @@ namespace DeadlyJenga.Presentation
                     new Vector2(-74, 0), 2f);
                 thumb.gameObject.AddComponent<Mask>().showMaskGraphic = false;
                 var illustration = Child<RawImage>(thumb.rectTransform, "Illustration", new Vector2(59, 39), Vector2.zero);
-                var eyebrow = Label(body.rectTransform, "ACTIVE", Peach, 11, new Vector2(102, 15), new Vector2(3, 11));
+                Label(body.rectTransform, "ACTIVE", Peach, 11, new Vector2(102, 15), new Vector2(3, 11));
                 var title = Label(body.rectTransform, "", Ivory, 17, new Vector2(136, 24), new Vector2(30, -8));
                 title.resizeTextForBestFit = true;
                 title.resizeTextMinSize = 12;
