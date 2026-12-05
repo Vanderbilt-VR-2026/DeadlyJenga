@@ -14,8 +14,8 @@ namespace DeadlyJenga.CandyAudio
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void Reset() => cues.Clear();
 
-        // Plays the approved sounds for this action. Returns false when the action has none,
-        // so the caller can keep the older shared sound.
+        // A routed cue may be culled by the mixer. Return false only when there is no
+        // approved cue for this action, so a cull never revives an old fallback sound.
         public static bool Play(EquipmentActionFrame action)
         {
             var engine = CandyAudioEngine.Instance;
@@ -28,13 +28,13 @@ namespace DeadlyJenga.CandyAudio
                 string melee = MeleeId(action);
                 if (melee != null)
                 {
-                    bool played = Emit(engine, melee, "swing", action.position, owner);
+                    bool played = RouteCue(engine, melee, "swing", action.position, owner);
                     // Arsenal melee publishes Impact on confirmed contact. Only the role sword
                     // carries its confirmed contact on Shot.
                     if (action.kind == EquipmentKind.MurderSword && action.endpoints != null && action.endpoints.Length > 0)
                     {
                         var point = action.endpoints[0];
-                        played |= Emit(engine, melee, HitsPlayer(point) ? "hit-player" : "hit-block", point, owner);
+                        played |= RouteCue(engine, melee, HitsPlayer(point) ? "hit-player" : "hit-block", point, owner);
                     }
                     return played;
                 }
@@ -42,16 +42,17 @@ namespace DeadlyJenga.CandyAudio
                 string gun = RangedId(action);
                 if (gun == null) return false;
                 // The wrist laser fires every 0.1 s: its ignition and hum come from Held instead.
-                bool fired = action.kind == EquipmentKind.WristLaser || Emit(engine, gun, "fire", action.position, owner);
-                // Hitscan guns announce no separate impact, so their hits sound at the shot's endpoints.
-                if (Hitscan(action.kind) && action.endpoints != null)
+                bool fired = action.kind == EquipmentKind.WristLaser || RouteCue(engine, gun, "fire", action.position, owner);
+                // These older guns report contact only in Shot. Arsenal guns publish an authoritative
+                // Impact as a separate action, so playing their endpoints would duplicate it.
+                if (ImpactOnShot(action.kind) && action.endpoints != null)
                 {
                     int heard = 0;
                     foreach (var end in action.endpoints)
                     {
                         if (heard >= 2) break;
                         if ((end - action.position).magnitude >= spec.range - .12f) continue;
-                        Emit(engine, gun, "impact", end, owner);
+                        RouteCue(engine, gun, "impact", end, owner);
                         heard++;
                     }
                 }
@@ -62,21 +63,21 @@ namespace DeadlyJenga.CandyAudio
             {
                 string melee = MeleeId(action);
                 if (melee != null)
-                    return Emit(engine, melee, HitsPlayer(action.position) ? "hit-player" : "hit-block", action.position, owner);
+                    return RouteCue(engine, melee, HitsPlayer(action.position) ? "hit-player" : "hit-block", action.position, owner);
                 string gun = RangedId(action);
-                return gun != null && Emit(engine, gun, "impact", action.position, owner);
+                return gun != null && RouteCue(engine, gun, "impact", action.position, owner);
             }
 
             if (action.action == EquipmentAction.Reload && action.kind == EquipmentKind.ChainGun)
-                return Emit(engine, "chaingun", "overheat", action.position, owner);
+                return RouteCue(engine, "chaingun", "overheat", action.position, owner);
             if (PlayHandling(action)) return true;
             if (action.action == EquipmentAction.Reload && action.kind == EquipmentKind.Blaster)
-                return Emit(engine, "alien-blaster", "vent", action.position, owner);
+                return RouteCue(engine, "alien-blaster", "vent", action.position, owner);
             // Approved 25 Nov 2026: bubble pop + clack on pickup, pop-and-clatter when a player dies holding a weapon.
             if (action.action == EquipmentAction.Pickup)
-                return Emit(engine, "weapon-pickup", "grab", action.position, owner);
+                return RouteCue(engine, "weapon-pickup", "grab", action.position, owner);
             if (action.action == EquipmentAction.Drop && DiedHolding(action.actor))
-                return Emit(engine, "weapon-drop", "death-drop", action.position, owner);
+                return RouteCue(engine, "weapon-drop", "death-drop", action.position, owner);
             return false;
         }
 
@@ -123,8 +124,15 @@ namespace DeadlyJenga.CandyAudio
             _ => null
         };
 
-        static bool Hitscan(EquipmentKind kind) => kind is EquipmentKind.DualRifle or EquipmentKind.SheriffHammer or
-            EquipmentKind.StockPistol or EquipmentKind.ChainGun or EquipmentKind.NeedleDrill or EquipmentKind.WristLaser;
+        static bool ImpactOnShot(EquipmentKind kind) => kind is EquipmentKind.DualRifle or EquipmentKind.SheriffHammer;
+
+        static bool RouteCue(CandyAudioEngine engine, string weapon, string cue, Vector3 position, int owner)
+        {
+            var sound = Cue(weapon, cue);
+            if (sound == null) return false;
+            engine.PlayCue(sound, position, 1, owner);
+            return true;
+        }
 
         // Trigger-held sounds, called every frame per player: chaingun spin up/down and the
         // wrist laser's ignition, hum and cut-off. Returns true when it voiced this weapon.
