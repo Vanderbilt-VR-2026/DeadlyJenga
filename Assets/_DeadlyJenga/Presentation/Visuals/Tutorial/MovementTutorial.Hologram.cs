@@ -36,7 +36,8 @@ namespace DeadlyJenga.CastlePrototype
             canvas.transform.localScale = Vector3.one * (WorldUnit / Mathf.Max(.0001f, transform.lossyScale.x));
             following = false;
             panel.anchoredPosition = new Vector2(-170, -60);
-            panel.localScale = Vector3.one * 1.42f;
+            // Q91: twice the earlier 1.42 so the small lines read at 1.6 m in the headset.
+            panel.localScale = Vector3.one * 2.84f;
             Overlay(true);
         }
 
