@@ -289,6 +289,23 @@ namespace DeadlyJenga.CastlePrototype
             Changed(); return true;
         }
 
+        // Play menu STOP AUTO PLAY (Q102): no further game is drawn. In the lobby this is CANCEL; during
+        // a match the room goes back to the lobby now; while a scene loads it lands on the start menu.
+        public bool StopPlay(int term)
+        {
+            if (!Owns(term) || !data.playerPlaylist) return false;
+            if (data.phase == GameFlowPhase.Choosing || data.phase == GameFlowPhase.Selected || data.phase == GameFlowPhase.WaitingReady)
+                return CancelPlay(term);
+            if (!data.automatic && data.playChoice.Length == 0) return false;
+            data.automatic = false; data.startRequested = false; data.playChoice = "";
+            if (data.phase == GameFlowPhase.Playing || data.phase == GameFlowPhase.Results ||
+                data.phase == GameFlowPhase.Failed && data.pending == GameFlowEffect.LoadGame)
+                Begin(GameFlowEffect.ReturnLobby, GameFlowPhase.LoadingLobby, data.timings.sceneTimeout);
+            else if (data.phase == GameFlowPhase.Failed && data.pending == GameFlowEffect.ChooseProfile)
+            { ClearOperation(); data.phase = GameFlowPhase.Idle; data.remaining = 0; data.profileId = ""; }
+            Changed(); return true;
+        }
+
         public bool RequestStart(int term, int selectionVersion, int rosterVersion)
         {
             if (!Owns(term) || data.demo || data.phase != GameFlowPhase.WaitingReady || string.IsNullOrEmpty(data.profileId) ||

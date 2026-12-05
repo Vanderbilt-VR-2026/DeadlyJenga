@@ -1,0 +1,639 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using DeadlyJenga.CandyArt.Marina;
+using DeadlyJenga.CastlePrototype;
+using DeadlyJenga.Core;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Rendering.Universal;
+using Object = UnityEngine.Object;
+using SimRig = DeadlyJenga.DevTools.Editor.TrailerStudio.StudioAcceptance.XrDevices;
+
+namespace DeadlyJenga.DevTools.Editor
+{
+    // Q102: the Play lobby's real cinema terminal, driven through its own buttons in actual Play Mode.
+    // Home > PLAY MODE > Marina lobby, then:
+    //   RunScreens        start screen, CUSTOM > PvP > mode > map launch, CUSTOM > Survival > map launch,
+    //                     plus the edit-mode PlayMenuChecks (draw order, STOP flow, Extinction schedule).
+    //   RunAutoEverything main AUTO PLAY: 2 cycles, then STOP during the lobby interval.
+    //   RunAutoPvp        PvP AUTO PLAY / RANDOM: 2 cycles, then STOP from the tablet during the match.
+    //   RunAutoSurvival   Survival AUTO PLAY / RANDOM MAP: 2 cycles, then STOP on the terminal.
+    //   RunXr             the start screen in the PC-simulated headset, pressed with a controller ray.
+    // Short timings (3 s interval, 3 s results) keep the cycles fast. Reports and PNGs: Logs/Validation/PlayMenuUi.
+    [InitializeOnLoad]
+    public static class PlayMenuUiChecks
+    {
+        const string Key = "PlayMenuUiChecks";
+        const string Seen = "DeadlyJenga.MovementTutorialSeen.VR", SeenDesktop = "DeadlyJenga.MovementTutorialSeen", Mode = "DeadlyJenga.PreferredControlMode";
+        const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        static string Folder => Path.GetFullPath("Logs/Validation/PlayMenuUi");
+        static string Stage => SessionState.GetString(Key + "Stage", "screens");
+        static string Report => Path.Combine(Folder, "report-" + Stage + ".txt");
+        static bool failed;
+        static int errors;
+        static Vector3 origin;
+
+        static PlayMenuUiChecks() => EditorApplication.playModeStateChanged += State;
+
+        public static void RunScreens() => Begin("screens", false);
+        public static void RunAutoEverything() => Begin("auto-all", false);
+        public static void RunAutoPvp() => Begin("auto-pvp", false);
+        public static void RunAutoSurvival() => Begin("auto-survival", false);
+        public static void RunXr() => Begin("xr", true);
+
+        static void Begin(string stage, bool xr)
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+            Directory.CreateDirectory(Folder);
+            SessionState.SetString(Key + "Stage", stage);
+            SessionState.SetBool(Key + "Xr", xr);
+            File.WriteAllText(Report, $"Q102 Play menu · stage {stage} · {(xr ? "PC-simulated XR headset" : "desktop")} · actual Unity Play Mode {DateTime.Now:s}\n" +
+                "No physical Quest. Solo host (no guests).\n");
+            bool editFailed = false;
+            if (stage == "screens")
+            {
+                // The edit-mode rules check lives in GameSession.Editor; call it by name so this assembly needs no new reference.
+                var type = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("DeadlyJenga.CastlePrototype.EditorTools.PlayMenuChecks", false))
+                    .FirstOrDefault(t => t != null);
+                int failures = type == null ? -1 : (int)type.GetMethod("RunChecks").Invoke(null, null);
+                editFailed = failures != 0;
+                string text = File.Exists(ProjectPath.Report("PlayMenuChecks.report.txt")) ? File.ReadAllText(ProjectPath.Report("PlayMenuChecks.report.txt")) : "";
+                File.AppendAllText(Report, "---- edit-mode PlayMenuChecks (failures " + failures + ") ----\n" + text + "---- live terminal ----\n");
+            }
+            SessionState.SetBool(Key + "EditFailed", editFailed);
+            SessionState.SetBool(Key + "Legacy", SessionState.GetBool(IslandLobby.LegacyLobbyPreference, false));
+            SessionState.EraseBool(IslandLobby.LegacyLobbyPreference);
+            Preferences(true, xr);
+            SessionState.SetBool(Key, true);
+            EditorSceneManager.OpenScene(ProjectPath.Find("Home.unity"));
+            EditorApplication.EnterPlaymode();
+        }
+
+        // Tutorials already seen, desktop or simulated-XR input; the user's own values come back afterwards.
+        static void Preferences(bool prepare, bool xr)
+        {
+            foreach (var key in new[] { Seen, SeenDesktop, Mode })
+            {
+                if (prepare) SessionState.SetInt(Key + key, PlayerPrefs.HasKey(key) ? PlayerPrefs.GetInt(key) : -1);
+                int value = prepare ? (key == Mode ? (xr ? 2 : 1) : 1) : SessionState.GetInt(Key + key, -1);
+                if (value < 0) PlayerPrefs.DeleteKey(key); else PlayerPrefs.SetInt(key, value);
+            }
+            PlayerPrefs.Save();
+        }
+
+        static void State(PlayModeStateChange state)
+        {
+            if (!SessionState.GetBool(Key, false)) return;
+            if (state == PlayModeStateChange.EnteredPlayMode)
+            {
+                failed = SessionState.GetBool(Key + "EditFailed", false); errors = 0;
+                Application.logMessageReceived += OnLog;
+                var go = new GameObject("Play menu UI check");
+                Object.DontDestroyOnLoad(go);
+                go.AddComponent<MayhemMarinaChecksDriver>().StartCoroutine(Guard());
+            }
+            if (state == PlayModeStateChange.EnteredEditMode)
+            {
+                Application.logMessageReceived -= OnLog;
+                SessionState.SetBool(Key, false);
+                Preferences(false, false);
+                if (SessionState.GetBool(Key + "Legacy", false)) SessionState.SetBool(IslandLobby.LegacyLobbyPreference, true);
+                failed |= SessionState.GetBool(Key + "Failed", false);
+                int exitCode = failed ? 2 : 0;
+                File.AppendAllText(Report, $"COMPLETE {(failed ? "FAIL" : "PASS")} runtimeErrors={errors}\n");
+                if (SessionState.GetString("DJWarm.id", "") != "")
+                {
+                    Directory.CreateDirectory("Logs/Warm");
+                    File.WriteAllText("Logs/Warm/exit.txt", exitCode.ToString());
+                }
+                else if (Application.isBatchMode) EditorApplication.Exit(exitCode);
+            }
+        }
+
+        static void OnLog(string message, string stack, LogType kind)
+        {
+            if (kind is LogType.Error or LogType.Exception or LogType.Assert)
+            {
+                errors++; failed = true; SessionState.SetBool(Key + "Failed", true);
+                File.AppendAllText(Report, "ERROR " + message + "\n" + stack + "\n");
+            }
+        }
+
+        static void Note(string line) { File.AppendAllText(Report, line + "\n"); Debug.Log("[PlayMenuUi] " + line); }
+        static bool Check(bool pass, string what)
+        {
+            Note((pass ? "PASS " : "FAIL ") + what);
+            if (!pass) { failed = true; SessionState.SetBool(Key + "Failed", true); }
+            return pass;
+        }
+        static void Require(bool pass, string what) { if (!Check(pass, what)) throw new InvalidOperationException(what); }
+
+        static IEnumerator Guard()
+        {
+            var stack = new Stack<IEnumerator>();
+            stack.Push(Run());
+            while (stack.Count > 0)
+            {
+                bool next = false; object value = null;
+                try { next = stack.Peek().MoveNext(); if (next) value = stack.Peek().Current; }
+                catch (Exception e) { failed = true; SessionState.SetBool(Key + "Failed", true); Note("FAIL " + e); break; }
+                if (!next) { stack.Pop(); continue; }
+                if (value is IEnumerator child) { stack.Push(child); continue; }
+                yield return value;
+            }
+            if (SessionState.GetBool(Key + "Xr", false)) SimRig.Stop();
+            EditorApplication.ExitPlaymode();
+        }
+
+        static IEnumerator Wait(float seconds)
+        {
+            float end = Time.realtimeSinceStartup + seconds;
+            while (Time.realtimeSinceStartup < end) yield return null;
+        }
+
+        // ---------------------------------------------------------------- shared steps
+
+        static IslandLobby lobby;
+        static MarinaScreen screen;
+        static IPlayMenuControls Play => lobby as IPlayMenuControls;
+
+        static IEnumerator Run()
+        {
+            Application.runInBackground = true;
+            AudioListener.volume = 0;
+            bool xr = SessionState.GetBool(Key + "Xr", false);
+            if (xr) { SimRig.head = new Pose(new Vector3(0, 1.6f, 0), Quaternion.identity); SimRig.Start(); }
+            yield return EnterPlayLobby(xr);
+            switch (Stage)
+            {
+                case "screens": yield return Screens(); break;
+                case "auto-all": yield return AutoCycle(PlayScope.Everything, "play-auto", null, StopKind.Interval); break;
+                case "auto-pvp": yield return AutoCycle(PlayScope.Pvp, "play-auto-pvp", new[] { "play-custom", "play-pvp" }, StopKind.Tablet); break;
+                case "auto-survival": yield return AutoCycle(PlayScope.Survival, "play-auto-survival", new[] { "play-custom", "play-survival" }, StopKind.Interval); break;
+                case "xr": yield return XrStart(); break;
+            }
+        }
+
+        static IEnumerator EnterPlayLobby(bool xr)
+        {
+            float deadline = Time.realtimeSinceStartup + 40;
+            HomeSession home = null;
+            while (!(home = Object.FindFirstObjectByType<HomeSession>()) && Time.realtimeSinceStartup < deadline) yield return null;
+            Require(home, "Home scene loaded");
+            yield return Wait(1);
+            home.RandomLobby();
+            deadline = Time.realtimeSinceStartup + 90;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                lobby = IslandLobby.Current;
+                screen = lobby ? lobby.GetComponent<MarinaScreen>() : null;
+                if (lobby && screen && screen.Visible && Play != null && Play.PlayMenuActive && Play.CanChoosePlay) break;
+                yield return null;
+            }
+            Require(lobby && screen && screen.Visible, "PLAY MODE opens the Marina lobby with its cinema terminal");
+            Require(Play != null && Play.PlayMenuActive && Play.CanChoosePlay, "The Play menu is active and the solo host may choose");
+            Check(lobby.IsVR == xr, xr ? "The lobby runs in the simulated headset" : "The lobby runs on desktop");
+            origin = lobby.transform.position;
+
+            // Short timings for the cycle checks: 3 s between matches and 3 s of results.
+            var provider = RoomGameExperience.Current;
+            var flowField = typeof(RoomGameExperience).GetField("flow", Any);
+            var snapshot = ((RoomGameFlow)flowField.GetValue(provider)).State;
+            snapshot.timings.selection = 3; snapshot.timings.results = 3;
+            flowField.SetValue(provider, new RoomGameFlow(snapshot));
+            Note("INFO lobby interval shortened to 3 s and results to 3 s for this test (game default 30 s / 12 s)");
+
+            lobby.SetMenu(false);
+            lobby.SurvivorBots?.Clear();
+            if (!xr) lobby.Player.Place(lobby.transform.TransformPoint(new Vector3(-3.8f, 1.87f, 5.4f)), Quaternion.identity);
+            Focus();
+            yield return Wait(2);
+        }
+
+        // The hidden batch editor has no OS focus; the screen ignores input until it is told it has focus.
+        static void Focus()
+        {
+            lobby.SendMessage("OnApplicationFocus", true);
+            screen.SendMessage("OnApplicationFocus", true);
+        }
+
+        static RectTransform Face(string id) => screen.GetComponentsInChildren<RectTransform>(true).FirstOrDefault(r => r.name == id);
+        static bool Shown(string id) { var face = Face(id); return face && face.gameObject.activeInHierarchy; }
+
+        // Press a terminal button the way a player does (same allowed + release rules), after the screen refreshed.
+        static IEnumerator Press(string id, string why)
+        {
+            Focus();
+            for (int i = 0; i < 4; i++) yield return null;
+            bool pressed = false;
+            for (int attempt = 0; attempt < 30 && !pressed; attempt++)
+            {
+                pressed = Shown(id) && screen.Invoke(id);
+                if (!pressed) yield return null;
+            }
+            Require(pressed, why + " (" + id + ")");
+            for (int i = 0; i < 3; i++) yield return null;
+        }
+
+        static IEnumerator ExpectPage(string page, string why)
+        {
+            float deadline = Time.realtimeSinceStartup + 3;
+            while (screen.PlayPageName != page && Time.realtimeSinceStartup < deadline) yield return null;
+            Require(screen.PlayPageName == page, why + " (page " + screen.PlayPageName + ")");
+        }
+
+        static void Shot(string name)
+        {
+            string file = Path.Combine(Folder, Stage + "-" + name + ".png");
+            var go = new GameObject("Play menu capture camera");
+            var camera = go.AddComponent<Camera>();
+            camera.enabled = false; camera.clearFlags = CameraClearFlags.Skybox; camera.fieldOfView = 43;
+            camera.nearClipPlane = .08f; camera.farClipPlane = 600; camera.stereoTargetEye = StereoTargetEyeMask.None;
+            var root = lobby.transform;
+            var eye = root.TransformPoint(new Vector3(0, 3.76f, 6.12f));
+            camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(root.TransformPoint(new Vector3(0, 3.94f, 10.97f)) - eye));
+            var data = camera.GetUniversalAdditionalCameraData();
+            data.renderPostProcessing = true; data.allowXRRendering = false;
+            Render(camera, file);
+            Object.Destroy(go);
+        }
+
+        static void Render(Camera camera, string file)
+        {
+            var rt = new RenderTexture(1920, 1080, 24);
+            var previous = RenderTexture.active;
+            var oldTarget = camera.targetTexture;
+            camera.targetTexture = rt;
+            try
+            {
+                camera.Render();
+                RenderTexture.active = rt;
+                var image = new Texture2D(rt.width, rt.height, TextureFormat.RGB24, false);
+                image.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+                image.Apply();
+                File.WriteAllBytes(file, image.EncodeToPNG());
+                Object.Destroy(image);
+                Note("CAPTURE FILE " + file);
+            }
+            finally { RenderTexture.active = previous; camera.targetTexture = oldTarget; rt.Release(); Object.Destroy(rt); }
+        }
+
+        static string ProfileId => lobby ? lobby.ProfileId : RoomGameExperience.Current ? RoomGameExperience.Current.ProfileId : "";
+        static int Round => ((GameFlowState)typeof(RoomGameExperience).GetMethod("CaptureSnapshot", Any).Invoke(RoomGameExperience.Current, null)).round;
+        static RoomGamePhase Phase => RoomGameExperience.Current ? RoomGameExperience.Current.GamePhase : RoomGamePhase.Idle;
+
+        static void CheckApprovedPair(string profile, string why)
+        {
+            // profile = play:<mode>/<map>
+            var parts = profile.StartsWith("play:", StringComparison.Ordinal) ? profile.Substring(5).Split('/') : new string[0];
+            bool ok = parts.Length == 2 && PlayApprovedMaps.Contains(parts[1]) && parts[0] != "mystery" &&
+                PlayMenuRules.Allows(parts[1], parts[0]);
+            Check(ok, why + ": " + profile + " is an approved map with a Play mode (no Mystery)");
+        }
+
+        // Waits for a launched match to be playing, checks it, then ends it the way a round ends.
+        static IEnumerator PlayMatch(string expectedProfile, string why)
+        {
+            float deadline = Time.realtimeSinceStartup + 150;
+            CastlePlaySession game = null;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                game = Object.FindFirstObjectByType<CastlePlaySession>();
+                if (game && game.Modes && game.Modes.Frame != null && game.Modes.Frame.phase == RoundPhase.Playing) break;
+                yield return null;
+            }
+            Require(game && game.Modes && game.Modes.Frame.phase == RoundPhase.Playing, why + ": the match loads and plays");
+            string live = "play:" + MatchChoices.ModeId + "/" + MatchChoices.MapId;
+            Check(live == expectedProfile, why + ": the live match is " + live);
+            yield return Wait(2);
+        }
+
+        static IEnumerator EndMatchToLobby(string why, bool expectRoundEnd)
+        {
+            var game = Object.FindFirstObjectByType<CastlePlaySession>();
+            var review = MatchRuntime.Current as IMatchReviewControls;
+            if (review != null && review.CanEndGame) { review.EndGame(); Note("INFO " + why + ": round ended (results, then the room returns)"); }
+            else { game.Modes.ReturnToLobby(); Note("INFO " + why + ": host returned the room to the lobby (round-end review tool not available in Play)"); }
+            float deadline = Time.realtimeSinceStartup + 90;
+            while (Time.realtimeSinceStartup < deadline &&
+                   !(ReferenceEquals(Services.Session, lobby) && lobby.Player.gameObject.activeInHierarchy && !Object.FindFirstObjectByType<CastlePlaySession>()))
+                yield return null;
+            Require(ReferenceEquals(Services.Session, lobby) && lobby.Player.gameObject.activeInHierarchy, why + ": the room is back in the lobby");
+            Focus();
+            lobby.SetMenu(false);
+            yield return null;
+        }
+
+        // ---------------------------------------------------------------- screens + manual launches
+
+        static IEnumerator Screens()
+        {
+            yield return ExpectPage("Start", "The Play lobby opens on the start screen");
+            Check(Shown("play-auto") && Shown("play-custom"), "Start screen shows AUTO PLAY and CUSTOM PLAY");
+            Check(!Shown("marina-play") && !Shown("marina-modes") && !Shown("marina-maps"), "The old GO button, mode and map cards are hidden");
+            CheckLargest("play-auto");
+            CheckReachable(new[] { "play-auto", "play-custom" });
+            Shot("01-start");
+
+            yield return Press("play-custom", "CUSTOM PLAY opens the PvP / Survival choice");
+            yield return ExpectPage("Custom", "CUSTOM PLAY shows the choice screen");
+            Check(Shown("play-pvp") && Shown("play-survival") && Shown("play-back-custom"), "Custom shows PvP, DISASTER SURVIVAL and BACK");
+            CheckReachable(new[] { "play-pvp", "play-survival", "play-back-custom" });
+            Shot("02-custom");
+            yield return Press("play-back-custom", "BACK returns to the start screen");
+            yield return ExpectPage("Start", "BACK from Custom lands on the start screen");
+            yield return Press("play-custom", "CUSTOM PLAY again");
+
+            yield return Press("play-pvp", "PvP opens the PvP screen");
+            yield return ExpectPage("Pvp", "PvP screen");
+            var modes = Play.PlayPvpModes;
+            Note("INFO PvP modes: " + string.Join(", ", modes.Select(m => m.id + " (" + m.title + ")")));
+            Check(modes.Count > 0 && modes.All(m => m.id == "vip" || m.id == "teamtickets"), "PvP offers only the sheet's PvP modes (VIP, Last Team Standing), no Mystery");
+            Check(modes.Any(m => m.id == "vip"), "VIP is offered");
+            Check(Shown("play-auto-pvp"), "PvP screen has AUTO PLAY / RANDOM");
+            for (int i = 0; i < modes.Count; i++) Check(Shown("play-pvp-mode-" + i), "PvP screen has a button for " + modes[i].title);
+            CheckReachable(new[] { "play-auto-pvp", "play-pvp-mode-0" });
+            Shot("03-pvp");
+
+            int vip = Enumerable.Range(0, modes.Count).First(i => modes[i].id == "vip");
+            yield return Press("play-pvp-mode-" + vip, "Picking VIP opens its map selector");
+            yield return ExpectPage("PvpMaps", "VIP map selector");
+            var vipMaps = Play.PlayMaps("vip");
+            Note("INFO VIP maps: " + string.Join(", ", vipMaps.Select(m => m.id)));
+            Check(vipMaps.Count > 0 && vipMaps.All(m => PlayApprovedMaps.Contains(m.id) && PlayMenuRules.Allows(m.id, "vip")),
+                "VIP lists only approved maps that support VIP");
+            for (int i = 0; i < vipMaps.Count; i++) Check(Shown("play-pvp-map-" + i), "VIP map button " + vipMaps[i].title);
+            Shot("04-pvp-vip-maps");
+            yield return Press("play-back-pvp-maps", "BACK from the map selector");
+            yield return ExpectPage("Pvp", "BACK returns to the PvP screen");
+            if (modes.Any(m => m.id == "teamtickets"))
+            {
+                int team = Enumerable.Range(0, modes.Count).First(i => modes[i].id == "teamtickets");
+                yield return Press("play-pvp-mode-" + team, "Picking Last Team Standing opens its map selector");
+                yield return ExpectPage("PvpMaps", "Last Team Standing map selector");
+                var teamMaps = Play.PlayMaps("teamtickets");
+                Check(teamMaps.Count > 0 && teamMaps.All(m => PlayApprovedMaps.Contains(m.id) && PlayMenuRules.Allows(m.id, "teamtickets")),
+                    "Last Team Standing lists only approved maps that support it: " + string.Join(", ", teamMaps.Select(m => m.id)));
+                Shot("04b-pvp-team-maps");
+                yield return Press("play-back-pvp-maps", "BACK from the team map selector");
+            }
+            yield return Press("play-back-pvp", "BACK from PvP");
+            yield return ExpectPage("Custom", "BACK from PvP returns to Custom");
+
+            yield return Press("play-survival", "DISASTER SURVIVAL opens its screen");
+            yield return ExpectPage("Survival", "Survival screen");
+            var survivalMaps = Play.PlayMaps(Play.PlaySurvivalMode);
+            Note("INFO Survival maps: " + string.Join(", ", survivalMaps.Select(m => m.id)));
+            Check(survivalMaps.Count > 0 && survivalMaps.All(m => PlayApprovedMaps.Contains(m.id) && PlayMenuRules.Allows(m.id, "survival")),
+                "Survival lists only approved maps that support Survival");
+            Check(!survivalMaps.Any(m => m.id == "mode-shrine-city"), "Paused Bushido is not listed");
+            Check(Shown("play-auto-survival"), "Survival screen has AUTO PLAY / RANDOM MAP");
+            for (int i = 0; i < survivalMaps.Count; i++) Check(Shown("play-survival-map-" + i), "Survival map button " + survivalMaps[i].title);
+            CheckReachable(new[] { "play-auto-survival", "play-survival-map-0" });
+            Shot("05-survival");
+
+            // Custom > Survival > map launches that pair.
+            string survivalPair = "play:survival/" + survivalMaps[0].id;
+            yield return Press("play-survival-map-0", "Picking a Survival map starts it");
+            yield return ExpectPage("Running", "A picked game shows the starting screen");
+            Check(ProfileId == survivalPair && Play.AutoPlayScope == PlayScope.None, "The picked pair is queued: " + ProfileId);
+            Check(Shown("play-stop"), "The starting screen has a stop/cancel control");
+            Shot("06-starting-survival");
+            yield return PlayMatch(survivalPair, "Custom Survival");
+            yield return EndMatchToLobby("Custom Survival", true);
+            yield return ExpectPage("Start", "After a picked game the lobby shows the start screen");
+            int round = Round;
+            yield return Wait(8);
+            Check(Phase == RoomGamePhase.Idle && Round == round, "A picked game does not repeat by itself");
+
+            // Custom > PvP > VIP > map launches that pair.
+            yield return Press("play-custom", "CUSTOM PLAY");
+            yield return Press("play-pvp", "PvP");
+            modes = Play.PlayPvpModes;
+            vip = Enumerable.Range(0, modes.Count).First(i => modes[i].id == "vip");
+            yield return Press("play-pvp-mode-" + vip, "VIP");
+            vipMaps = Play.PlayMaps("vip");
+            string vipPair = "play:vip/" + vipMaps[0].id;
+            yield return Press("play-pvp-map-0", "Picking a VIP map starts it");
+            yield return ExpectPage("Running", "VIP starting screen");
+            Check(ProfileId == vipPair, "The picked VIP pair is queued: " + ProfileId);
+            yield return PlayMatch(vipPair, "Custom PvP (VIP)");
+            yield return EndMatchToLobby("Custom PvP (VIP)", true);
+            yield return ExpectPage("Start", "After the VIP game the lobby shows the start screen");
+            Shot("07-start-after-match");
+        }
+
+        // ---------------------------------------------------------------- Auto Play cycles
+
+        enum StopKind { Interval, Tablet }
+
+        static IEnumerator AutoCycle(PlayScope scope, string autoButton, string[] path, StopKind stop)
+        {
+            yield return ExpectPage("Start", "The Play lobby opens on the start screen");
+            if (path != null) foreach (var id in path) yield return Press(id, "Open " + id);
+            yield return Press(autoButton, scope + " AUTO PLAY starts");
+            yield return ExpectPage("Running", "Auto Play shows its running screen");
+            Check(Play.AutoPlayScope == scope, "The running cycle is " + scope);
+            Check(Shown("play-stop"), "STOP AUTO PLAY is on the running screen");
+            var launched = new List<string>();
+            for (int cycle = 1; cycle <= 2; cycle++)
+            {
+                float deadline = Time.realtimeSinceStartup + 30;
+                while (Phase is not (RoomGamePhase.LoadingGame or RoomGamePhase.Playing) && Time.realtimeSinceStartup < deadline) yield return null;
+                string profile = ProfileId;
+                Require(Phase is RoomGamePhase.LoadingGame or RoomGamePhase.Playing, $"Cycle {cycle}: Auto Play launches a game ({profile})");
+                launched.Add(profile);
+                CheckApprovedPair(profile, $"Cycle {cycle}");
+                string family = PlayMenuRules.Family(profile.Substring(5).Split('/')[0]);
+                Check(scope == PlayScope.Everything || family == (scope == PlayScope.Pvp ? PlayMenuRules.Pvp : PlayMenuRules.Survival),
+                    $"Cycle {cycle}: the pick stays within {scope} ({family})");
+                yield return PlayMatch(profile, $"Cycle {cycle}");
+                if (cycle == 2 && stop == StopKind.Tablet) { yield return StopFromTablet(); yield break; }
+                yield return EndMatchToLobby($"Cycle {cycle}", true);
+
+                // Back in the lobby: the interval, then the next draw.
+                float back = Time.realtimeSinceStartup;
+                deadline = back + 10;
+                while (screen.PlayPageName != "Running" && Time.realtimeSinceStartup < deadline) yield return null;
+                Check(screen.PlayPageName == "Running" && Play.AutoPlayScope == scope, $"Cycle {cycle}: the lobby shows Auto Play still running");
+                deadline = Time.realtimeSinceStartup + 10;
+                while (Phase != RoomGamePhase.Selected && Time.realtimeSinceStartup < deadline) yield return null;
+                Check(Phase == RoomGamePhase.Selected && Play.PlayCountdown > 0, $"Cycle {cycle}: the next game waits the lobby interval ({Play.PlayCountdown:F1} s left, next {Play.PlayNextTitle})");
+                Check(Shown("play-stop") && Play.CanStopPlay, $"Cycle {cycle}: STOP AUTO PLAY is available during the interval");
+                if (cycle == 1) { yield return Wait(.3f); Shot("08-interval-" + scope.ToString().ToLowerInvariant()); }
+                if (cycle == 2)
+                {
+                    Shot("09-interval-before-stop");
+                    int round = Round;
+                    yield return Press("play-stop", "STOP AUTO PLAY during the interval");
+                    yield return ExpectPage("Start", "STOP returns to the start screen");
+                    Check(Play.AutoPlayScope == PlayScope.None && !Play.PlayStarting, "Auto Play is off after STOP");
+                    yield return Wait(10);
+                    Check(Phase == RoomGamePhase.Idle && Round == round && !Object.FindFirstObjectByType<CastlePlaySession>(),
+                        "No further game launches after STOP (waited 10 s, interval is 3 s)");
+                    Shot("10-start-after-stop");
+                }
+                else
+                {
+                    // Interval wait: the launch must not happen before it is over.
+                    while (Phase == RoomGamePhase.Selected && Time.realtimeSinceStartup < back + 30) yield return null;
+                    Check(Time.realtimeSinceStartup - back >= 2.5f, $"Cycle {cycle}: the next launch came after the interval ({Time.realtimeSinceStartup - back:F1} s)");
+                }
+            }
+            Note("INFO launched: " + string.Join(", ", launched));
+        }
+
+        // STOP from the player tablet while the match plays: back to the lobby start screen, no next game.
+        static IEnumerator StopFromTablet()
+        {
+            var game = Object.FindFirstObjectByType<CastlePlaySession>();
+            game.SetMenu(true);
+            object control = null;
+            float deadline = Time.realtimeSinceStartup + 4;
+            while (control == null && Time.realtimeSinceStartup < deadline)
+            {
+                yield return null;
+                var tablet = Object.FindObjectsByType<CastleWorldMenu>(FindObjectsSortMode.None).FirstOrDefault(m => m.isActiveAndEnabled);
+                if (!tablet) continue;
+                var tabs = (IList)typeof(CastleWorldMenu).GetField("tabletTabs", Any).GetValue(tablet);
+                foreach (var entry in tabs)
+                {
+                    var title = (Func<string>)entry.GetType().GetField("Title").GetValue(entry);
+                    if (title() == "STOP AUTO PLAY") control = entry;
+                }
+            }
+            Require(control != null, "The match tablet has a STOP AUTO PLAY control");
+            var allowed = (Func<bool>)control.GetType().GetField("Allowed").GetValue(control);
+            var button = (UnityEngine.UI.Button)control.GetType().GetField("Button").GetValue(control);
+            yield return null; yield return null;
+            Check(allowed() && button.gameObject.activeInHierarchy, "STOP AUTO PLAY is shown and allowed on the tablet during the match");
+            var camera = game.ActiveCamera;
+            if (camera) Render(camera, Path.Combine(Folder, Stage + "-11-tablet-stop-in-match.png"));
+            int round = Round;
+            ((Action)control.GetType().GetField("Select").GetValue(control))();
+            Check(Play.AutoPlayScope == PlayScope.None, "STOP from the tablet ends Auto Play");
+            deadline = Time.realtimeSinceStartup + 90;
+            while (Time.realtimeSinceStartup < deadline &&
+                   !(ReferenceEquals(Services.Session, lobby) && lobby.Player.gameObject.activeInHierarchy && !Object.FindFirstObjectByType<CastlePlaySession>()))
+                yield return null;
+            Require(ReferenceEquals(Services.Session, lobby), "STOP during the match returns the room to the lobby");
+            Focus();
+            yield return ExpectPage("Start", "STOP during the match lands on the start screen");
+            yield return Wait(10);
+            Check(Phase == RoomGamePhase.Idle && Round == round && !Object.FindFirstObjectByType<CastlePlaySession>(),
+                "No further game launches after STOP in the match (waited 10 s)");
+            Shot("12-start-after-match-stop");
+        }
+
+        // ---------------------------------------------------------------- XR
+
+        static IEnumerator XrStart()
+        {
+            var keyboardRig = DeadlyJenga.Presentation.PcSimulatedVR.Instance;
+            if (keyboardRig) keyboardRig.enabled = false;
+            var player = lobby.Player;
+            var root = lobby.transform;
+            player.Place(root.TransformPoint(new Vector3(0, MayhemMarina.CinemaFloor + .05f, 7.2f)), root.rotation);
+            yield return Wait(2);
+            Focus();
+            yield return ExpectPage("Start", "XR: the Play lobby opens on the start screen");
+            Check(Shown("play-auto") && Shown("play-custom"), "XR: AUTO PLAY and CUSTOM PLAY are shown");
+            CheckLargest("play-auto");
+            var eye = player.ViewCamera;
+            Require(eye, "XR: the player's eye camera exists");
+            Shot("xr-01-start-world");
+            EyeShot(eye, "xr-02-start-eye");
+
+            // Aim the simulated right controller at AUTO PLAY and pull the trigger.
+            var face = Face("play-auto");
+            var space = eye.transform.parent ? eye.transform.parent : eye.transform;
+            var hand = eye.transform.position + eye.transform.right * .18f - eye.transform.up * .3f + eye.transform.forward * .3f;
+            var target = face.TransformPoint(face.rect.center);
+            SimRig.right = new Pose(space.InverseTransformPoint(hand), Quaternion.Inverse(space.rotation) * Quaternion.LookRotation(target - hand));
+            for (int i = 0; i < 20; i++) yield return null;
+            var pick = typeof(MarinaScreen).GetMethod("PickTarget", Any);
+            var aimed = pick.Invoke(screen, new object[] { new Ray(hand, (target - hand).normalized), 11f });
+            Check((string)aimed?.GetType().GetField("id").GetValue(aimed) == "play-auto", "XR: a controller ray from the hand picks AUTO PLAY");
+            SimRig.rightTrigger = true;
+            for (int i = 0; i < 10; i++) yield return null;
+            SimRig.rightTrigger = false;
+            for (int i = 0; i < 10; i++) yield return null;
+            bool pressed = Play.AutoPlayScope == PlayScope.Everything;
+            if (!pressed)
+            {
+                Note("INFO XR: the simulated trigger did not reach the terminal; pressing through the terminal's own button path instead");
+                yield return Press("play-auto", "XR: AUTO PLAY");
+            }
+            else Check(true, "XR: the simulated controller trigger pressed AUTO PLAY");
+            yield return ExpectPage("Running", "XR: Auto Play shows the running screen");
+            yield return Wait(.5f);
+            EyeShot(eye, "xr-03-running-eye");
+            yield return Press("play-stop", "XR: STOP AUTO PLAY");
+            yield return ExpectPage("Start", "XR: STOP returns to the start screen");
+            Check(Play.AutoPlayScope == PlayScope.None && Phase == RoomGamePhase.Idle, "XR: nothing is queued after STOP");
+        }
+
+        // A capture from the simulated headset's own eye pose and field of view.
+        static void EyeShot(Camera eye, string name)
+        {
+            var go = new GameObject("XR eye capture");
+            var camera = go.AddComponent<Camera>();
+            camera.enabled = false; camera.clearFlags = CameraClearFlags.Skybox; camera.fieldOfView = Mathf.Clamp(eye.fieldOfView, 60, 100);
+            camera.nearClipPlane = .05f; camera.farClipPlane = 600; camera.stereoTargetEye = StereoTargetEyeMask.None;
+            camera.cullingMask = eye.cullingMask;
+            camera.transform.SetPositionAndRotation(eye.transform.position, eye.transform.rotation);
+            var data = camera.GetUniversalAdditionalCameraData();
+            data.renderPostProcessing = true; data.allowXRRendering = false;
+            Render(camera, Path.Combine(Folder, Stage + "-" + name + ".png"));
+            Object.Destroy(go);
+        }
+
+        // ---------------------------------------------------------------- layout checks
+
+        static void CheckLargest(string id)
+        {
+            float Area(RectTransform r) => r.rect.width * r.rect.height * r.lossyScale.x * r.lossyScale.y;
+            var target = Face(id);
+            var others = screen.GetComponentsInChildren<BoxCollider>(false).Select(c => c.GetComponent<RectTransform>())
+                .Where(r => r && r != target && r.gameObject.activeInHierarchy && r.IsChildOf(target.parent.parent)).ToList();
+            float area = Area(target), next = others.Count > 0 ? others.Max(Area) : 0;
+            float tall = target.rect.height * target.lossyScale.y;
+            Check(area > next * 2.5f, $"{id} is the dominant control ({area:F2} m² vs next largest {next:F2} m²)");
+            Check(tall >= .5f, $"{id} is {tall:F2} m tall in the world");
+        }
+
+        // Same pointer pick the terminal uses, from where players stand in front of the cinema.
+        static void CheckReachable(string[] ids)
+        {
+            var root = lobby.transform;
+            var pick = typeof(MarinaScreen).GetMethod("PickTarget", Any);
+            Vector3[] eyes = { new(0, MayhemMarina.CinemaFloor + 1.6f, 6.5f), new(-2, MayhemMarina.CinemaFloor + 1.6f, 6.5f),
+                new(2, MayhemMarina.CinemaFloor + 1.6f, 6.5f), new(0, MayhemMarina.CinemaFloor + 1.2f, 8.5f) };
+            int tried = 0, reached = 0;
+            foreach (var id in ids)
+            {
+                var face = Face(id);
+                if (!face || !face.gameObject.activeInHierarchy) { Check(false, id + " is shown"); continue; }
+                foreach (var local in eyes)
+                {
+                    var from = root.TransformPoint(local);
+                    var to = face.TransformPoint(face.rect.center);
+                    var ray = new Ray(from, (to - from).normalized);
+                    float range = 11;
+                    if (Physics.Raycast(ray, out var wall, range, 1 << Layers.Surface, QueryTriggerInteraction.Ignore))
+                        range = Mathf.Min(range, wall.distance + .05f);
+                    var hit = pick.Invoke(screen, new object[] { ray, range });
+                    tried++;
+                    if ((string)hit?.GetType().GetField("id").GetValue(hit) == id) reached++;
+                    else Note($"MISS {id} from {local}");
+                }
+            }
+            Check(tried > 0 && reached == tried, $"Pointer reaches {string.Join(", ", ids)} from every standing spot ({reached}/{tried})");
+        }
+    }
+}

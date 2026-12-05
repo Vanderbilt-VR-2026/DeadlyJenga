@@ -297,7 +297,7 @@ namespace DeadlyJenga.CastlePrototype
             }
             if(s.playerPlaylist&&command.verb=="cancel")
             {
-                if(leader&&flow.CancelPlay(s.authorityTerm))CommitFlow();
+                if(leader&&(command.value=="stop"?StopPlayCommand():flow.CancelPlay(s.authorityTerm)))CommitFlow();
                 return;
             }
             if((s.playerPlaylist||s.openDevelopment)&&
@@ -345,6 +345,7 @@ namespace DeadlyJenga.CastlePrototype
             EnsureProfiles();UpdateRoster();
             if(CanChooseFirstRound&&LobbyVisible)EnsureFirstRoundSelection();
             if(State.phase==GameFlowPhase.LoadingGame||State.phase==GameFlowPhase.Playing||State.phase==GameFlowPhase.Results||State.phase==GameFlowPhase.Failed&&State.pending==GameFlowEffect.LoadGame)TickMatch(Time.unscaledTime);
+            FinishStopAfterLoad();
             var s=State;
             if(!s.demo&&!s.playerPlaylist&&s.automatic&&(s.phase==GameFlowPhase.Selected||s.phase==GameFlowPhase.WaitingReady))
                 foreach(var id in s.playlistIds)if(Array.IndexOf(s.readyIds,id)<0&&flow.SetReady(s.authorityTerm,id,s.selectionVersion,s.rosterVersion,true))CommitFlow();

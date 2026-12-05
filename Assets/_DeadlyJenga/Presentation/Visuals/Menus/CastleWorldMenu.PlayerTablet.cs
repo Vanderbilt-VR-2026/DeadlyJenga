@@ -151,6 +151,12 @@ namespace DeadlyJenga.CastlePrototype
             // Popout Resume button tab at bottom edge of tablet frame
             TabletControl(tabletTabs,nav,()=>"RESUME",new(0,-366),new(220,50),()=>session.SetMenu(false),accent:TabletPanel,font:22);
 
+            // Play menu (Q102): STOP AUTO PLAY on every tablet page while a cycle runs, also during a match.
+            TabletControl(tabletTabs,nav,()=>"STOP AUTO PLAY",new(-330,-366),new(300,50),()=>{
+                (session as IPlayMenuControls)?.StopPlay();
+                session.SetMenu(false);
+            },allowed:()=>session is IPlayMenuControls play&&play.AutoPlayScope!=PlayScope.None&&play.CanStopPlay,accent:TabletCoral,font:22);
+
             TabletRule(nav,new Vector2(0,270),new Vector2(1010,4),TabletCoral);
 
             for (int i=0;i<tabletPages.Length;i++)
