@@ -84,7 +84,9 @@ namespace DeadlyJenga.CandyAudio
             float distanceSquared=(camera.transform.position-point).sqrMagnitude;
             bool mobile=Application.isMobilePlatform;
             float heavyRange=mobile?32f:65f;
-            if(strength>=(mobile?20f:12f)&&distanceSquared<heavyRange*heavyRange&&Time.unscaledTime>=nextHeavyImpact)
+            var engine=CandyAudioEngine.Instance;
+            bool heard=distanceSquared<heavyRange*heavyRange||engine&&engine.RemoteLive&&engine.Hears(point,heavyRange);
+            if(strength>=(mobile?20f:12f)&&heard&&Time.unscaledTime>=nextHeavyImpact)
             {
                 nextHeavyImpact=Time.unscaledTime+(mobile?.75f:.34f);
                 CandyAudioEngine.Instance?.Play(CandySound.BlockSmash,point,
@@ -145,12 +147,12 @@ namespace DeadlyJenga.CandyAudio
                 var anchor=target.anchor;
                 anchor.position=f.center;
                 bool areaSound=f.kind=="Earthquake"||f.kind=="Icey"||f.kind=="AntiGravity"||f.kind=="PowerOutage"||f.kind=="AcidRain"||f.kind=="Vampire";
-                if(areaSound)anchor.position=new Bounds(f.center,f.size).ClosestPoint(e.Listener.position);
+                if(areaSound)anchor.position=new Bounds(f.center,f.size).ClosestPoint(e.EarPosition);
                 float reach=Mathf.Max(12,f.size.magnitude*.65f),ferocity=1;
                 if(f.kind=="Tornado"&&f.values!=null&&f.values.Length>3)
                 {
                     var position=f.center;
-                    position.y=Mathf.Clamp(e.Listener.position.y,f.center.y,f.center.y+Mathf.Max(1,f.values[0]));
+                    position.y=Mathf.Clamp(e.EarPosition.y,f.center.y,f.center.y+Mathf.Max(1,f.values[0]));
                     anchor.position=position;
                     reach=Mathf.Max(24,f.values[3]*2);
                     ferocity=Mathf.Clamp01(f.values[2]/40);
@@ -163,7 +165,7 @@ namespace DeadlyJenga.CandyAudio
                     {
                         int id=f.blocks[target.nearestFire];
                         if(id>=0&&id<bodies.Count&&bodies[id])
-                        {anchor.position=bodies[id].position;nearest=(anchor.position-e.Listener.position).sqrMagnitude;}
+                        {anchor.position=bodies[id].position;nearest=(anchor.position-e.EarPosition).sqrMagnitude;}
                     }
                     target.fireCursor%=f.blocks.Length;
                     for(int i=0;i<Mathf.Min(f.blocks.Length,24);i++)
@@ -171,13 +173,13 @@ namespace DeadlyJenga.CandyAudio
                         int index=target.fireCursor;target.fireCursor=(index+1)%f.blocks.Length;
                         int id=f.blocks[index];
                         if(id<0||id>=bodies.Count||!bodies[id])continue;
-                        float squared=(bodies[id].position-e.Listener.position).sqrMagnitude;
+                        float squared=(bodies[id].position-e.EarPosition).sqrMagnitude;
                         if(squared>=nearest)continue;
                         nearest=squared;anchor.position=bodies[id].position;target.nearestFire=index;
                     }
                     reach=45;
                 }
-                float distance=Vector3.Distance(e.Listener.position,anchor.position),proximity=1-Mathf.Clamp01(distance/reach);
+                float distance=Vector3.Distance(e.EarPosition,anchor.position),proximity=1-Mathf.Clamp01(distance/reach);
                 if(f.warning>0)
                 {
                     if(!target.warned)target.warned=Warn(e,kind,f.warning);

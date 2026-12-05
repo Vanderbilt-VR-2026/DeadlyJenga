@@ -172,6 +172,8 @@ namespace DeadlyJenga.CastlePrototype
         }
 
         internal bool LeaderOnly { get; set; }
+        // Q111: the character the player-POV channel follows (the live-map audio listens from it).
+        internal IModeActor PovActor => channels.Length > 0 ? channels[0]?.actor : null;
         float nextRoster;
         double nextFrame;
         int nextChannel, lastVisibleFrame = -1;
