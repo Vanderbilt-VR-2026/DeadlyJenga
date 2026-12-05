@@ -28,14 +28,26 @@ namespace DeadlyJenga.CastlePrototype
             grabOffset = transform.InverseTransformPoint(position);
             target = position;
             held = true;
+            if (!Held.Contains(this)) Held.Add(this);
             rigid.WakeUp();
             return true;
         }
         public void Hold(Vector3 position) => target = position;
-        public void Release() => held = false;
-        void FixedUpdate()
+        public void Release() { held = false; Held.Remove(this); }
+        // Only held pieces need a physics step. ~800 pieces each with their own FixedUpdate cost
+        // a call per piece per step on Quest, so the map steps the held ones instead.
+        static readonly List<GingerbreadPiece> Held = new();
+        internal static void StepHeld()
         {
-            if (!held || !Authoritative) return;
+            for (int i = Held.Count - 1; i >= 0; i--)
+            {
+                var piece = Held[i];
+                if (!piece || !piece.held) { Held.RemoveAt(i); continue; }
+                if (piece.Authoritative) piece.Pull();
+            }
+        }
+        void Pull()
+        {
             var at = transform.TransformPoint(grabOffset);
             var pull = (target - at) * 180 - rigid.GetPointVelocity(at) * 14;
             rigid.AddForceAtPosition(Vector3.ClampMagnitude(pull, 190), at, ForceMode.Acceleration);
@@ -46,7 +58,7 @@ namespace DeadlyJenga.CastlePrototype
             rigid.AddForce(force, ForceMode.VelocityChange);
             GameEvents.RaisePushed(gameObject, force);
         }
-        void OnDisable() => held = false;
+        void OnDisable() { held = false; Held.Remove(this); }
         void OnDestroy()
         {
             foreach (var shape in shapes) Climbables.Unregister(shape);

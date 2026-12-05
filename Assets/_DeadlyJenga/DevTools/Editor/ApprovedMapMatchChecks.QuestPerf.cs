@@ -30,6 +30,11 @@ namespace DeadlyJenga.DevTools.Editor
         {
             yield return Wait(3);
             var world = Services.World;
+            var resting = Object.FindFirstObjectByType<DeadlyJenga.CandyArt.KingdomRestingBatches>();
+            float wallLimit = Time.realtimeSinceStartup + 60;
+            while (resting && !resting.BuildComplete && Time.realtimeSinceStartup < wallLimit) yield return null;
+            if (resting) Note($"PERF {mapId} resting batches={resting.BatchCount} sources={resting.SourceCount} hiddenRenderers={resting.HiddenRenderers} " +
+                $"detached={resting.DetachedSources} complete={resting.BuildComplete}");
             int pieces = world.Blocks.Count(b => b);
             int colliders = world.Blocks.Where(b => b).Sum(b => b.GetComponentsInChildren<Collider>().Length);
             int joints = world.Blocks.Where(b => b).Sum(b => b.GetComponents<Joint>().Length);
@@ -263,6 +268,8 @@ namespace DeadlyJenga.DevTools.Editor
                  $"update={Per(2)} lateUpdate={Per(3)} gcAllocPerFrame={sums[4] / n / 1024:F0}KB (peak {peaks[4] / 1024:F0}KB) gcCollect={Per(5)} " +
                  $"windowBounce={Per(6)} structureBatches={Per(7)} processReports={Per(8)} awakePeak={awakePeak} moved>1m={MovedShare(start, 1):P0} (mean/peak ms per frame)");
             WorstFrame(mapId, phase, firstFrame);
+            var batches = Object.FindFirstObjectByType<DeadlyJenga.CandyArt.KingdomRestingBatches>();
+            if (batches) Note($"BATCH {mapId} {phase} detached={batches.DetachedSources}/{batches.SourceCount} batches={batches.BatchCount}");
             ProfilerDriver.enabled = driver;
             ProfilerDriver.profileEditor = profileEditor;
             UnityEngine.Profiling.Profiler.enabled = profiler;

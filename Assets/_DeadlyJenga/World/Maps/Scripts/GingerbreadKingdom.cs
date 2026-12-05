@@ -49,6 +49,7 @@ namespace DeadlyJenga.CastlePrototype
         }
         void FixedUpdate()
         {
+            GingerbreadPiece.StepHeld();
             FinishBlenderSettle();
             if(Time.time<nextFallCheck)return;
             nextFallCheck=Time.time+.1f;

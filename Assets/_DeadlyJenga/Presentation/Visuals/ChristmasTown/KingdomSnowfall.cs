@@ -23,7 +23,8 @@ namespace DeadlyJenga.CandyArt
             flakes.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             var main = flakes.main;
             main.playOnAwake = false;
-            main.maxParticles = 450;
+            // Quest: a lighter fall (about 290 flakes alive) and cached collision instead of a ray per flake per frame.
+            main.maxParticles = 320;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             var emission = flakes.emission;
             emission.enabled = false;
@@ -31,7 +32,8 @@ namespace DeadlyJenga.CandyArt
             collision.enabled = true;
             collision.type = ParticleSystemCollisionType.World;
             collision.mode = ParticleSystemCollisionMode.Collision3D;
-            collision.quality = ParticleSystemCollisionQuality.High;
+            collision.quality = ParticleSystemCollisionQuality.Medium;
+            collision.voxelSize = .5f;
             collision.collidesWith = CoverMask;
             collision.enableDynamicColliders = true;
             collision.lifetimeLoss = 1;
@@ -66,7 +68,7 @@ namespace DeadlyJenga.CandyArt
             Vector3 eye = camera.transform.position;
             if ((eye - lastEye).sqrMagnitude > 1600) flakes.Clear();
             lastEye = eye;
-            budget = Mathf.Min(12, budget + Time.deltaTime * 54);
+            budget = Mathf.Min(8, budget + Time.deltaTime * 36);
             while (budget >= 1)
             {
                 budget--;

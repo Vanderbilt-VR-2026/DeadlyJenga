@@ -37,6 +37,9 @@ namespace DeadlyJenga.CandyArt
         [Min(0)] public float groundSpillStrength;
         [Range(0, 24)] public int vrGroundSpillCap;
         [Min(0)] public float groundSpillContact;
+        // Combine resting map pieces into a few draws per cell (see KingdomRestingBatches).
+        public bool batchRestingPieces;
+        KingdomRestingBatches restingBatches;
         readonly List<Light> spill=new List<Light>();
         readonly List<(MeshRenderer surface, Light window, Vector3 start)> groundSpill=new();
         Mesh groundSpillQuad;
@@ -63,6 +66,8 @@ namespace DeadlyJenga.CandyArt
         float previousStart,previousEnd,nextFind;
         FogMode previousFogMode;AmbientMode previousAmbientMode;
         int[] lightOrder;
+        Vector3 sortFrom;
+        Comparison<int> lightComparison;
         public void ApplyPreview()
         {
             RenderSettings.skybox=winterSky;RenderSettings.fog=true;RenderSettings.fogColor=fogColor;
@@ -206,6 +211,9 @@ namespace DeadlyJenga.CandyArt
         void OnEnable()
         {
             if(!Application.isPlaying)return;
+            // Kept outside the map so the window-spill scan never sees the combined meshes.
+            if (batchRestingPieces && !restingBatches)
+                restingBatches = new GameObject("Gingerbread resting batches").AddComponent<KingdomRestingBatches>();
             if (desktopShadowDistance > 0)
             {
                 RenderPipelineManager.beginCameraRendering += ExtendCameraShadows;
@@ -289,7 +297,9 @@ namespace DeadlyJenga.CandyArt
                 }
                 var view=Services.Session?.ActiveCamera;
                 var position=view?view.transform.position:transform.position;
-                Array.Sort(lightOrder,(a,b)=>Distance(localLights[a],position).CompareTo(Distance(localLights[b],position)));
+                sortFrom=position;
+                lightComparison??=(a,b)=>Distance(localLights[a],sortFrom).CompareTo(Distance(localLights[b],sortFrom));
+                Array.Sort(lightOrder,lightComparison);
                 int liveLights = 0;
                 foreach (int index in lightOrder)
                 {
@@ -325,6 +335,8 @@ namespace DeadlyJenga.CandyArt
         }
         void OnDisable()
         {
+            if (restingBatches) Destroy(restingBatches.gameObject);
+            restingBatches = null;
             RenderPipelineManager.beginCameraRendering -= ExtendCameraShadows;
             RenderPipelineManager.endCameraRendering -= EndCameraShadows;
             RestoreCameraShadows();
