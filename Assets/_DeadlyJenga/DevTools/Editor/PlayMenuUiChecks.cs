@@ -66,6 +66,7 @@ namespace DeadlyJenga.DevTools.Editor
                 File.AppendAllText(Report, "---- edit-mode PlayMenuChecks (failures " + failures + ") ----\n" + text + "---- live terminal ----\n");
             }
             SessionState.SetBool(Key + "EditFailed", editFailed);
+            SessionState.EraseBool(Key + "Failed");
             SessionState.SetBool(Key + "Legacy", SessionState.GetBool(IslandLobby.LegacyLobbyPreference, false));
             SessionState.EraseBool(IslandLobby.LegacyLobbyPreference);
             Preferences(true, xr);
