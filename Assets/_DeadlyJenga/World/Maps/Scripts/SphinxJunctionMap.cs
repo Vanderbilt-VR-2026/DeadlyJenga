@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using DeadlyJenga.Core;
+using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -101,17 +102,23 @@ namespace DeadlyJenga.CastlePrototype
                 rb.isKinematic = value || OnRails(rb) || member.Seated;
             }
         }
+        static readonly ProfilerMarker StepMarker = new("DJ.Sphinx.SeatsTrain"), SandMarker = new("DJ.Sphinx.Sand"),
+            CleanupMarker = new("DJ.Sphinx.Cleanup"), SeamsMarker = new("DJ.Sphinx.Seams");
         void FixedUpdate()
         {
             if (!built || replica || Services.Session is IWorldAuthority a && !a.HasWorldAuthority) return;
-            foreach(var seat in seatsToCheck)
-                if(seat.Seated && seat.BearingMoved) seat.ReleaseSeat();
-            DriveTrain();
-            SinkInSand();
+            using (StepMarker.Auto())
+            {
+                foreach(var seat in seatsToCheck)
+                    if(seat.Seated && seat.BearingMoved) seat.ReleaseSeat();
+                DriveTrain();
+            }
+            using (SandMarker.Auto()) SinkInSand();
             if (Time.fixedTime < cleanup) return;
             cleanup = Time.fixedTime + .18f;
+            using var tick = CleanupMarker.Auto();
             ScanSand();
-            RestoreSeparatedContacts();
+            using (SeamsMarker.Auto()) RestoreSeparatedContacts();
             var physics = gameObject.scene.GetPhysicsScene();
             var p = new Vector3(Center.x,WaterHeight(Center)-3.95f,Center.z);
             int hits = physics.OverlapBox(p,new Vector3(Radius+12,4,Radius+12),victims,Quaternion.identity,~((1<<Layers.Block)|(1<<Layers.Surface)),QueryTriggerInteraction.Ignore);
