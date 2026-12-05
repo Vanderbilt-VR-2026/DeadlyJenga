@@ -254,8 +254,16 @@ namespace DeadlyJenga.DevTools.Editor
             var requested = typeof(CastleSurvivor).GetProperty("SprintRequested", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             bool forced = false;
             float tunnel = 0;
+            // Sprinting in place: pull the player back before they run off the castle into lethal sand.
+            var home = player.transform.position; var homeTurn = player.transform.rotation;
+            var mover = player.GetComponent<ITeleportable>();
             void Drive()
             {
+                var drift = player.transform.position - home; drift.y = 0;
+                if (drift.magnitude > 1.5f || player.transform.position.y < home.y - 1f)
+                {
+                    if (mover != null) mover.Teleport(home, homeTurn); else player.transform.SetPositionAndRotation(home, homeTurn);
+                }
                 if (sim) { sim.TestMove = new Vector2(0, 1); }
                 if (forced && !player.SprintRequested) requested.SetValue(player, true);
                 var feedback = body ? body.ScreenMaterial : null;
@@ -316,7 +324,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return Hold(session, player, 40, each);
             var camera = player.ViewCamera;
             var shell = find();
-            var state = shell && shell.sharedMaterial ? shell.sharedMaterial.GetVector("_State") : Vector4.zero;
+            var state = shell && shell.sharedMaterial && shell.sharedMaterial.HasProperty("_State") ? shell.sharedMaterial.GetVector("_State") : Vector4.zero;
             Note($"{name}: at measure status '{player.StatusText}' grounded={player.Grounded} pos={player.transform.position} state={state}");
             Check(shell && shell.gameObject.activeInHierarchy && shell.enabled, name + ": effect object is active and its renderer enabled");
             Check(shell && camera && shell.transform.parent == camera.transform, name + ": effect is parented to the VR head camera");
