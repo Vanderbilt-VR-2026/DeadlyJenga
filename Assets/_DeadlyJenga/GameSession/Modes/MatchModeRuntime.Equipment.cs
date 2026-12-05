@@ -11,6 +11,9 @@ namespace DeadlyJenga.Modes
         readonly HashSet<string> holsteredDaggers = new HashSet<string>();
         readonly Dictionary<string,bool> equipmentHands=new Dictionary<string,bool>();
         readonly Dictionary<string,EquipmentState> equipment=new Dictionary<string,EquipmentState>();
+        // Q94: running speed/jump powers live beside the single item slot, so they never replace or drop a weapon.
+        readonly Dictionary<string,EquipmentState> activePowers=new Dictionary<string,EquipmentState>();
+        readonly List<string> expiredPowers=new List<string>();
         readonly List<EquipmentPickup> pickups=new List<EquipmentPickup>();
         readonly Dictionary<IEquipmentPickupSource,int> authoredPickups=new Dictionary<IEquipmentPickupSource,int>();
         readonly Dictionary<string,float> weaponCooldown=new Dictionary<string,float>();
@@ -38,9 +41,11 @@ namespace DeadlyJenga.Modes
         public void ReadEquipment(string id, EquipmentState destination)
         {
             if(string.IsNullOrEmpty(id)){emptyEquipment.CopyTo(destination);return;}
-            EquipmentState state=null;
-            if(Authority)equipment.TryGetValue(id,out state);
+            EquipmentState state=null,power=null;
+            if(Authority){equipment.TryGetValue(id,out state);activePowers.TryGetValue(id,out power);}
             else foreach(var value in frame.equipment)if(value.actor==id){state=value;break;}
+            // Q94: a power-only entry (an old snapshot) still counts as the running power.
+            if(power==null&&state!=null&&IsMovementPower(state.kind))power=state;
             if((state==null||state.kind is EquipmentKind.None or EquipmentKind.Speed or EquipmentKind.Jump)&&AllowsSurvivalPickup(EquipmentKind.Dagger)&&Rules.defaultDagger&&Rules.punchEnabled&&simulation?.Phase==RoundPhase.Playing)
             {
                 var p = simulation.Find(id);
@@ -51,8 +56,9 @@ namespace DeadlyJenga.Modes
                     emptyEquipment.CopyTo(destination);
                     destination.actor=id;
                     destination.kind=EquipmentKind.Dagger;
-                    destination.activePower=state?.kind??EquipmentKind.None;
-                    destination.remaining=state?.remaining??20;
+                    destination.activePower=power?.kind??EquipmentKind.None;
+                    destination.remaining=power?.remaining??20;
+                    destination.powerRemaining=power?.remaining??0;
                     destination.drawn=!holsteredDaggers.Contains(id);
                     destination.builtIn=true;
                     destination.embeddedVictim=state?.embeddedVictim;
@@ -67,7 +73,12 @@ namespace DeadlyJenga.Modes
             }
             (state??emptyEquipment).CopyTo(destination);
             if(state==null)destination.actor=id;
+            // Q94: the authority keeps powers beside the slot. Alone, a power keeps the old power-only shape.
+            if(!Authority||power==null||power==state)return;
+            if(destination.kind==EquipmentKind.None){destination.kind=power.kind;destination.remaining=power.remaining;}
+            else{destination.activePower=power.kind;destination.powerRemaining=power.remaining;}
         }
+        static bool IsMovementPower(EquipmentKind kind)=>kind is EquipmentKind.Speed or EquipmentKind.Jump;
         bool SendEquipment(EquipmentCommand command)
         {
             if(Authority)return EquipmentCommandFor(LocalActorId,command);
@@ -163,7 +174,11 @@ namespace DeadlyJenga.Modes
             if (!PickupPathClear(eye, pickup.position) && (actor.IsBot ||
                 !PickupWithinReach(actor.HandPose(true).position, eye, pickup.position) &&
                 !PickupWithinReach(actor.HandPose(false).position, eye, pickup.position))) return false;
+            // Q94: a power is collected by walking into it and never touches the item slot.
+            if(IsMovementPower(pickup.kind))return TakePower(id,actor,pickup);
             var previous=equipment.TryGetValue(id,out var heldItem)?heldItem.Copy():EquipmentFor(id);
+            // Only a power running (no item): the slot is empty, and the power keeps going.
+            if(IsMovementPower(previous.kind)&&!previous.builtIn)previous=new EquipmentState{actor=id,leftHanded=previous.leftHanded};
             if(previous.kind!=EquipmentKind.None&&!previous.builtIn&&!swap)return false;
             if(MysteryActive&&pickup.kind==EquipmentKind.SheriffHammer&&mystery.Role(id)!=MysteryRole.Sheriff&&!mystery.CanRecoverDroppedSheriff(id))return false;
             if(previous.kind!=EquipmentKind.None&&!previous.builtIn)
@@ -200,6 +215,24 @@ namespace DeadlyJenga.Modes
             randomPickups.Remove(pickup.id);
             if(pickup.kind==EquipmentKind.FlyingHand){equipment.Remove(id);simulation.HandPower(id,30);}
             if(MysteryActive)mystery.SetSpecial(id,false);
+            if (actor.IsBot)
+            {
+                botPickupReceipts[(id, pickup.id)] = Time.time;
+                botDirector?.CompleteInteraction(new BotDirectorActor {
+                    id = id, team = actor.Team, body = actor.gameObject, position = actor.transform.position
+                });
+            }
+            PublishEquipment();return true;
+        }
+        // Collecting the same power again refreshes it; a different power replaces it. The held item is untouched.
+        bool TakePower(string id,IModeActor actor,EquipmentPickup pickup)
+        {
+            var power=new EquipmentState{actor=id,kind=pickup.kind,remaining=Mathf.Clamp(pickup.remaining,.1f,20)};
+            activePowers[id]=power;
+            if(equipment.TryGetValue(id,out var held)&&IsMovementPower(held.kind))equipment.Remove(id);
+            AnnounceEquipment(id,power,EquipmentAction.Pickup,pickup.position);
+            if(pickup.station)pickup.availableIn=15;else pickups.Remove(pickup);
+            randomPickups.Remove(pickup.id);
             if (actor.IsBot)
             {
                 botPickupReceipts[(id, pickup.id)] = Time.time;
@@ -259,7 +292,16 @@ namespace DeadlyJenga.Modes
         {
             var actor=FindActor(id);if(actor==null||!AllowsSurvivalPickup(kind))return false;
             if(kind==EquipmentKind.FlyingHand){if(actor.IsBot)return false;DropEquipment(id,actor.transform.position);AnnounceEquipment(id,new EquipmentState{kind=kind},EquipmentAction.Pickup,actor.transform.position);simulation.HandPower(id,30);return true;}
+            if(IsMovementPower(kind))
+            {
+                // Q94: a granted power runs beside the held item, like a collected one.
+                var power=new EquipmentState{actor=id,kind=kind,remaining=20};
+                activePowers[id]=power;
+                AnnounceEquipment(id,power,EquipmentAction.Pickup,actor.ViewPose.position);
+                if(publish)PublishEquipment();return true;
+            }
             var previous=equipment.TryGetValue(id,out var heldItem)?heldItem.Copy():EquipmentFor(id);
+            if(IsMovementPower(previous.kind)&&!previous.builtIn)previous=new EquipmentState{actor=id,leftHanded=previous.leftHanded};
             if(dropPrevious&&previous.kind!=EquipmentKind.None&&!previous.builtIn&&previous.kind!=kind)
             {
                 if(pickups.Count>=128)return false;
@@ -305,6 +347,14 @@ namespace DeadlyJenga.Modes
                 if(state.kind==EquipmentKind.Speed||state.kind==EquipmentKind.Jump){state.remaining-=dt;if(state.remaining<=0)equipment.Remove(pair.Key);}
                 if(simulation.CarriesFlag(pair.Key)&&state.drawn){state.drawn=false;state.thrust=false;AnnounceEquipment(pair.Key,state,EquipmentAction.Holster,actor.ViewPose.position);}
             }
+            expiredPowers.Clear();
+            foreach(var pair in activePowers)
+            {
+                var actor=FindActor(pair.Key);var p=simulation.Find(pair.Key);
+                pair.Value.remaining-=dt;
+                if(actor==null||p==null||!p.frame.alive||p.frame.dying||!actor.Alive||pair.Value.remaining<=0)expiredPowers.Add(pair.Key);
+            }
+            foreach(var expired in expiredPowers)activePowers.Remove(expired);
             // Role weapons share the slot, but concealed roles never enter the public snapshot.
             if(MysteryActive)foreach(var p in simulation.Participants)
             {
@@ -338,6 +388,13 @@ namespace DeadlyJenga.Modes
                     ReadEquipment(player.frame.id, equipmentToPublish);
                     if (equipmentToPublish.builtIn) publishedEquipment.Add(equipmentToPublish.Copy());
                 }
+            // Q94: players carrying only a power (no item, no built-in dagger).
+            foreach (var power in activePowers.Values)
+            {
+                if (equipment.ContainsKey(power.actor) || Published(power.actor)) continue;
+                ReadEquipment(power.actor, equipmentToPublish);
+                if (equipmentToPublish.kind != EquipmentKind.None) publishedEquipment.Add(equipmentToPublish.Copy());
+            }
             frame.equipment = publishedEquipment.ToArray();
             publishedEquipment.Clear();
             var visiblePickups = pickups.Count == 0 ? Array.Empty<EquipmentPickup>() : new EquipmentPickup[pickups.Count];
@@ -355,7 +412,12 @@ namespace DeadlyJenga.Modes
             frame.pickups = visiblePickups;
             PublishEquipmentAnnouncements();WritePowerupFrame();ruleCache.Clear();
         }
-        void ResetEquipment(){holsteredDaggers.Clear();ResetArsenal();loadoutAlive.Clear();ResetRandomPickups();ResetEquipmentAnnouncements();equipment.Clear();pickups.Clear();authoredPickups.Clear();weaponCooldown.Clear();handCooldowns.Clear();thrustSeen.Clear();sheriffDrops.Clear();stationsSeeded=false;PublishEquipment();}
+        bool Published(string actor)
+        {
+            foreach (var item in publishedEquipment) if (item.actor == actor) return true;
+            return false;
+        }
+        void ResetEquipment(){activePowers.Clear();holsteredDaggers.Clear();ResetArsenal();loadoutAlive.Clear();ResetRandomPickups();ResetEquipmentAnnouncements();equipment.Clear();pickups.Clear();authoredPickups.Clear();weaponCooldown.Clear();handCooldowns.Clear();thrustSeen.Clear();sheriffDrops.Clear();stationsSeeded=false;PublishEquipment();}
         void RestoreEquipment(MatchFrame saved)
         {
             holsteredDaggers.Clear();
@@ -364,10 +426,14 @@ namespace DeadlyJenga.Modes
             if(ValidPowerupSpawns(saved.powerupSpawns)){spawnSettings=CopySpawnSettings(saved.powerupSpawns);spawnMode=Rules.mode;nextRandomPickup=Time.time+saved.nextPowerupIn;}
             equipmentAnnouncements.Clear();equipmentEpoch=string.IsNullOrEmpty(saved.equipmentEpoch)?Guid.NewGuid().ToString("N"):saved.equipmentEpoch;
             equipmentSequence=Mathf.Max(0,saved.equipmentSequence);
-            equipment.Clear();pickups.Clear();authoredPickups.Clear();weaponCooldown.Clear();handCooldowns.Clear();thrustSeen.Clear();nextPickup=0;
+            equipment.Clear();activePowers.Clear();pickups.Clear();authoredPickups.Clear();weaponCooldown.Clear();handCooldowns.Clear();thrustSeen.Clear();nextPickup=0;
             foreach(var state in saved.equipment??Array.Empty<EquipmentState>()){var copy=state.Copy();copy.thrust=false;copy.triggerHeld=false;if(copy.kind!=EquipmentKind.Blaster)copy.charge=0;equipmentHands[state.actor]=copy.leftHanded;
                 if (copy.builtIn && !copy.drawn) holsteredDaggers.Add(state.actor);
-                if(copy.builtIn&&copy.activePower!=EquipmentKind.None){copy.kind=copy.activePower;copy.activePower=EquipmentKind.None;copy.builtIn=false;copy.drawn=false;}
+                // Q94: powers go back beside the slot (from an item, a built-in dagger, or a power-only entry).
+                float powerLeft=copy.PowerSecondsLeft;var power=copy.Power;
+                if(power!=EquipmentKind.None&&powerLeft>0)activePowers[state.actor]=new EquipmentState{actor=state.actor,kind=power,remaining=Mathf.Min(powerLeft,20)};
+                copy.activePower=EquipmentKind.None;copy.powerRemaining=0;
+                if(IsMovementPower(copy.kind))continue;
                 PrepareRocketCandy(copy);
                 if(!copy.builtIn)equipment[state.actor]=copy;}
             foreach(var pickup in saved.pickups??Array.Empty<EquipmentPickup>()){pickups.Add(pickup);nextPickup=Mathf.Max(nextPickup,pickup.id);}

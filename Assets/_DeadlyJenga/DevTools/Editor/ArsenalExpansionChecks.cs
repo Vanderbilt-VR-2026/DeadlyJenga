@@ -1225,7 +1225,7 @@ namespace DeadlyJenga.DevTools.Editor
             Check(runtime.GiveEquipment(EquipmentKind.Speed),"Speed power equips beside fallback dagger");yield return new WaitForSeconds(.15f);
             Check(runtime.EquipmentFor(runtime.LocalActorId).kind==EquipmentKind.Dagger&&runtime.EquipmentFor(runtime.LocalActorId).activePower==EquipmentKind.Speed&&player.PowerupSpeedMultiplier==2,"Movement power keeps the fallback blade visible and applies its real effect");
             var power=runtime.RegisterPickup(new PickupSource{Kind=EquipmentKind.Jump,Position=player.transform.position+Vector3.forward*.5f+Vector3.up*.3f});
-            Check(!runtime.RequestPickup(power,false)&&runtime.RequestPickup(power,true),"A carried timed power still requires normal swap confirmation");yield return new WaitForSeconds(.15f);
+            Check(runtime.RequestPickup(power,false),"A timed power is collected by walking in, with no swap confirmation (Q94)");yield return new WaitForSeconds(.15f);
             Check(runtime.EquipmentFor(runtime.LocalActorId).activePower==EquipmentKind.Jump&&Mathf.Approximately(player.EffectiveJumpHeight,player.jumpHeight*3),"Jump power coexists with the blade");
             var timed=JsonUtility.FromJson<MatchFrame>(runtime.CaptureFrameJson());Check(ModeFrameValidation.Frame(timed,Services.World.Blocks.Count),"Combined fallback and timed-power snapshot validates");
             typeof(MatchModeRuntime).GetMethod("RestoreEquipment",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(runtime,new object[]{timed});

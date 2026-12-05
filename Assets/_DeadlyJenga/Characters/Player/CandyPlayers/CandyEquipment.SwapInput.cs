@@ -15,9 +15,11 @@ namespace DeadlyJenga.CandyPlayers
 
         public float Progress { get; private set; }
 
-        // A built-in dagger is not a carried item, so it never needs a hold.
+        // A built-in dagger is not a carried item, so it never needs a hold. Neither is a running speed/jump
+        // power (Q94): it rides beside the slot and a pickup never replaces it.
         public static bool NeedsHold(EquipmentState current) =>
-            current != null && current.kind != EquipmentKind.None && !current.builtIn;
+            current != null && current.kind != EquipmentKind.None && !current.builtIn &&
+            current.kind is not (EquipmentKind.Speed or EquipmentKind.Jump);
 
         public void Reset()
         {
@@ -48,10 +50,14 @@ namespace DeadlyJenga.CandyPlayers
         const float PickupRange = 1.65f;
         const float GripReach = .55f;
         const float AimFocus = .92f;
+        // Q86: in a headset the pickup sits low, beside the gaze; a ~40 degree cone keeps the prompt helpful.
+        const float XrAimFocus = .77f;
+        // Q94: powers are collected by walking into them (feet within this distance).
+        const float PowerTouch = .70f;
         const float GrabBuffer = .18f;
         const int PickupOccluders = (1 << Layers.Block) | (1 << Layers.Surface) | 1;
         int pendingPickup;
-        float nextPickupRequest;
+        float nextPickupRequest, nextPowerRequest;
         float leftGrabUntil, rightGrabUntil;
         bool leftGripHeld, rightGripHeld;
         bool pickupNeedsHold;
@@ -114,10 +120,10 @@ namespace DeadlyJenga.CandyPlayers
             bool leftGrab = leftGrabUntil > now || needsHold && leftGripHeld;
             bool rightGrab = rightGrabUntil > now || needsHold && rightGripHeld;
             bool focusLeftReach = false, focusRightReach = false;
-            bool slotFree = current.kind == EquipmentKind.None || current.builtIn && current.activePower == EquipmentKind.None;
             EquipmentPickup focused = null, touchingPower = null;
             float best = float.NegativeInfinity;
-            float powerDistance = .70f * .70f;
+            float powerDistance = PowerTouch * PowerTouch;
+            float aimFocus = vr ? XrAimFocus : AimFocus;
             int bestPriority = -1;
             foreach (var pickup in frame.pickups)
             {
@@ -127,8 +133,16 @@ namespace DeadlyJenga.CandyPlayers
                 var delta = pickup.position - eye.position;
                 float depth = delta.magnitude;
                 float alignment = depth > .01f ? Vector3.Dot(eye.forward, delta / depth) : 1;
-                bool autoPower = slotFree && feetDistance < powerDistance &&
-                    (pickup.kind == EquipmentKind.Speed || pickup.kind == EquipmentKind.Jump);
+                // Q94: speed/jump are never a weapon. They are walked into (armed or not) and never prompt.
+                if (pickup.kind == EquipmentKind.Speed || pickup.kind == EquipmentKind.Jump)
+                {
+                    if (feetDistance < powerDistance && ClearPickupPath(eye.position, pickup.position))
+                    {
+                        touchingPower = pickup;
+                        powerDistance = feetDistance;
+                    }
+                    continue;
+                }
                 float leftDistance = leftPoint.HasValue ? (leftPoint.Value - pickup.position).sqrMagnitude : float.PositiveInfinity;
                 float rightDistance = rightPoint.HasValue ? (rightPoint.Value - pickup.position).sqrMagnitude : float.PositiveInfinity;
                 if (leftDistance <= GripReach * GripReach && !ClearPickupPath(leftPoint.Value, pickup.position))
@@ -141,14 +155,8 @@ namespace DeadlyJenga.CandyPlayers
                 bool reachable = handDistance <= GripReach * GripReach;
                 bool grabbing = grabDistance <= GripReach * GripReach;
                 bool closeDesktop = !vr && feetDistance < .9f * .9f;
-                if (!autoPower && !reachable && !closeDesktop && alignment < AimFocus) continue;
+                if (!reachable && !closeDesktop && alignment < aimFocus) continue;
                 if (!reachable && !ClearPickupPath(eye.position, pickup.position)) continue;
-                if (autoPower)
-                {
-                    touchingPower = pickup;
-                    powerDistance = feetDistance;
-                    continue;
-                }
 
                 // A squeeze chooses the closest item to that hand, even when looking elsewhere.
                 int priority = grabbing ? 2 : reachable ? 1 : 0;
@@ -163,6 +171,11 @@ namespace DeadlyJenga.CandyPlayers
             }
 
             pickupNeedsHold = needsHold;
+            if (touchingPower != null && now >= nextPowerRequest)
+            {
+                nextPowerRequest = now + .45f;
+                Runtime?.RequestPickup(touchingPower.id, false);
+            }
             if (focused != null)
             {
                 pendingPickup = focused.id;
@@ -182,15 +195,7 @@ namespace DeadlyJenga.CandyPlayers
                 if (fireHeld) pressed = held = false;
                 if (holdGate.Step(focused.id, needsHold, pressed, held, now)) return TakeFocusedPickup();
             }
-            else
-            {
-                holdGate.Reset();
-                if (touchingPower != null && Time.unscaledTime >= nextPickupRequest)
-                {
-                    nextPickupRequest = Time.unscaledTime + .45f;
-                    Runtime?.RequestPickup(touchingPower.id, false);
-                }
-            }
+            else holdGate.Reset();
             return false;
         }
 

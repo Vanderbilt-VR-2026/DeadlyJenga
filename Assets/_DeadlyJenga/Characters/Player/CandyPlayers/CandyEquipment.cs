@@ -753,10 +753,11 @@ namespace DeadlyJenga.CandyPlayers
         }
         void UpdatePower(EquipmentState state)
         {
-            var kind=state.activePower!=EquipmentKind.None?state.activePower:state.kind;
+            // Q94: the power may run beside a held weapon, with its own timer.
+            var kind=state.Power;float remaining=state.PowerSecondsLeft;
             var speed=speedEffect?speedEffect:speedEffect=Resources.Load<EffectType>("Powerups/Speed2x");var jump=jumpEffect?jumpEffect:jumpEffect=Resources.Load<EffectType>("Powerups/Jump3x");
             if(lastPower!=kind){if(lastPower==EquipmentKind.Speed)motor.Remove(speed);if(lastPower==EquipmentKind.Jump)motor.Remove(jump);lastPower=kind;}
-            if((kind==EquipmentKind.Speed||kind==EquipmentKind.Jump)&&state.remaining>0)motor.Apply(new Effect{type=kind==EquipmentKind.Speed?speed:jump,duration=state.remaining,strength=1,source=gameObject});
+            if((kind==EquipmentKind.Speed||kind==EquipmentKind.Jump)&&remaining>0)motor.Apply(new Effect{type=kind==EquipmentKind.Speed?speed:jump,duration=remaining,strength=1,source=gameObject});
         }
         internal void PoseWeaponPresentationHands(ref CandyAvatarFrame frame,float deltaTime)
         {

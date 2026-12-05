@@ -78,9 +78,10 @@ namespace DeadlyJenga.Presentation
             foreach (var item in equipment)
             {
                 if (item == null || string.IsNullOrEmpty(item.actor)) continue;
-                var power = item.activePower != EquipmentKind.None ? item.activePower : item.kind;
-                float speed = power == EquipmentKind.Speed ? item.remaining : 0;
-                float jump = power == EquipmentKind.Jump ? item.remaining : 0;
+                // A power can run beside a held weapon (Q94), with its own timer.
+                var power = item.Power;
+                float speed = power == EquipmentKind.Speed ? item.PowerSecondsLeft : 0;
+                float jump = power == EquipmentKind.Jump ? item.PowerSecondsLeft : 0;
                 // Map pickups apply the effect straight to the character, so read its own timers too.
                 if (auras.TryGetValue(item.actor, out var known) && known.timed != null)
                 {
