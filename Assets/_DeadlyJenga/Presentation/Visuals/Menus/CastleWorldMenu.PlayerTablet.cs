@@ -1056,15 +1056,22 @@ namespace DeadlyJenga.CastlePrototype
             {
                 tabletSelectedWeaponStats.text = "Powered Iron Suit\nFlight & supersonic sprint";
             }
-            else if (spec.damage > 0)
-            {
-                string mag = spec.magazine > 0 ? spec.magazine.ToString() : "∞";
-                tabletSelectedWeaponStats.text = $"Damage: {spec.damage:0}   Range: {spec.range:0}m\nMag: {mag}   Rate: {1f/Mathf.Max(0.05f, spec.cooldown):0.0}/s";
-            }
             else
             {
-                tabletSelectedWeaponStats.text = "Standard equipment";
+                tabletSelectedWeaponStats.text = WeaponWheelStats(tabletWeaponSelected);
             }
+        }
+
+        // Q98: the Chaingun is heat-only, so its card never lists a magazine.
+        public static string WeaponWheelStats(EquipmentKind kind)
+        {
+            var spec = EquipmentSpecifications.Get(kind);
+            if (spec.damage <= 0) return "Standard equipment";
+            string rate = $"Rate: {1f/Mathf.Max(0.05f, spec.cooldown):0.0}/s";
+            if (kind == EquipmentKind.ChainGun)
+                return $"Damage: {spec.damage:0}   Range: {spec.range:0}m\nHeat only, cools on release   {rate}";
+            string mag = spec.magazine > 0 ? spec.magazine.ToString() : "∞";
+            return $"Damage: {spec.damage:0}   Range: {spec.range:0}m\nMag: {mag}   {rate}";
         }
 
         bool CanGiveSelectedWeapon()
