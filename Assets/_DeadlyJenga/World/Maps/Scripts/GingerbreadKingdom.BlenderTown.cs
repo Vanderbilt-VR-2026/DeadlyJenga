@@ -212,7 +212,20 @@ namespace DeadlyJenga.CastlePrototype
             if (RubbleSleepThreshold > 0)
                 foreach (var body in pieces)
                     if (body) body.sleepThreshold = RubbleSleepThreshold;
+            // The settle runs at 16/6 so the glue learns steady loads; afterwards fewer solver passes
+            // keep a quake or tornado (every body awake) affordable on Quest. 0 keeps 16/6.
+            if (SettledSolverIterations > 0)
+                foreach (var body in pieces)
+                    if (body)
+                    {
+                        body.solverIterations = SettledSolverIterations;
+                        body.solverVelocityIterations = SettledVelocityIterations;
+                    }
         }
+
+        // Measurement switch: solver passes after the settle (0 keeps the build values, 16/6).
+        public static int SettledSolverIterations = 0;
+        public static int SettledVelocityIterations = 2;
 
         // Measurement switch: 0 keeps the project default (.005).
         public static float RubbleSleepThreshold = .02f;

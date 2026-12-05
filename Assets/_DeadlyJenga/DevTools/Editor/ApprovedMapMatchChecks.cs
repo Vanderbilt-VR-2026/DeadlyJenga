@@ -424,6 +424,8 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(source.isPlaying && source.timeSamples > firstSample, "score playback cursor advances");
                 }
             }
+            else if (scope == "quest-perf")
+                yield return MeasureQuestPerf(session, mapId, player.ViewCamera, player.FootPosition);
             else if (scope == "marina")
                 yield return CheckMarinaViews(session);
             else if (scope == "collapse" || scope == "collapse-check")
