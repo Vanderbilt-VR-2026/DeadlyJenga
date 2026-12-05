@@ -61,12 +61,12 @@ namespace DeadlyJenga.DevTools.Editor
             var importer = AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(clip)) as AudioImporter;
             var android = importer ? importer.GetOverrideSampleSettings("Android") : default;
             Note($"MARIACHI clip length={clip.length:F1}s loadState={clip.loadState} androidOverride={(importer && importer.ContainsSampleSettingsOverride("Android"))} " +
-                 $"androidLoad={android.loadType} format={android.compressionFormat} preload={(importer && importer.preloadAudioData)} " +
-                 $"background={(importer && importer.loadInBackground)} normalize={(importer && importer.normalize)}");
+                 $"androidLoad={android.loadType} format={android.compressionFormat} preload={android.preloadAudioData} " +
+                 $"background={(importer && importer.loadInBackground)} normalize={Normalized(importer)}");
             Soft(clip.loadState == AudioDataLoadState.Loaded, "Mariachi clip is loaded");
             Soft(importer && importer.ContainsSampleSettingsOverride("Android") &&
                  android.loadType != AudioClipLoadType.Streaming && android.compressionFormat == AudioCompressionFormat.Vorbis &&
-                 importer.preloadAudioData && !importer.loadInBackground,
+                 android.preloadAudioData && !importer.loadInBackground,
                 "Android import: Vorbis, in memory, preloaded, not loaded in the background");
             float peak = 0;
             if (clip.loadType == AudioClipLoadType.DecompressOnLoad)
@@ -74,10 +74,18 @@ namespace DeadlyJenga.DevTools.Editor
                 var samples = new float[clip.samples * clip.channels];
                 if (clip.GetData(samples, 0)) foreach (var s in samples) peak = Mathf.Max(peak, Mathf.Abs(s));
             }
-            Soft(importer && importer.normalize && peak > .85f, $"Mariachi recording is normalized (peak {peak:F2})");
+            Soft(Normalized(importer) && peak > .85f, $"Mariachi recording is normalized (peak {peak:F2})");
 
             // Near the band the 2D lobby music steps back so the band leads the plaza.
             Note($"MARIACHI lobby music duck={CandyLobbyMusic.Duck:F2} (1 = no duck; depends on where the listener is)");
+        }
+
+        // Unity 6 has no public AudioImporter.normalize; read the serialized flag instead.
+        static bool Normalized(AudioImporter importer)
+        {
+            if (!importer) return false;
+            var flag = new SerializedObject(importer).FindProperty("normalize") ?? new SerializedObject(importer).FindProperty("m_Normalize");
+            return flag != null && flag.boolValue;
         }
 
         // Custom rolloff curves are stored as distance / maxDistance; past maxDistance the last value holds.
