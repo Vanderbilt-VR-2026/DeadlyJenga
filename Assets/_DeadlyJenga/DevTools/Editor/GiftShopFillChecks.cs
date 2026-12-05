@@ -429,7 +429,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 ("checkout counter front", 14.4f, 4.1f), ("hero suit opening", 13.35f, 8.3f), ("sweets bay front", 15.75f, 0.1f),
                 ("souvenirs bay front", 15.75f, 8.1f), ("souvenir table", 12.6f, 7.05f), ("candy cart", 15.3f, 9.3f),
-                ("plush stand", 11.25f, 0.95f), ("postcard spinner", 10.15f, 2.2f), ("sunglasses spinner", 10.15f, 6.05f),
+                ("plush stand", 11.25f, 0.95f), ("postcard spinner", 10.3f, 2.2f), ("sunglasses spinner", 10.3f, 6.05f),
                 ("beach bin and lifebuoy", 12.65f, -0.65f), ("hat shelf", 14.4f, -0.8f), ("south table", 11.2f, 2.0f), ("north table", 11.2f, 6.4f)
             })
             {
