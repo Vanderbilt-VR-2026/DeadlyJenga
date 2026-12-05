@@ -36,7 +36,15 @@ namespace DeadlyJenga.Core
         public Vector3 embeddedPoint;
         public float embedRemaining;
         public float remaining;
+        // Seconds left on activePower. A movement power runs beside the slot, so `remaining` stays the held item's.
+        public float powerRemaining;
         public EquipmentState Copy()=>(EquipmentState)MemberwiseClone();
+
+        // The running movement power, whether it rides beside an item (activePower) or is all the player carries.
+        public EquipmentKind Power => activePower != EquipmentKind.None ? activePower :
+            kind is EquipmentKind.Speed or EquipmentKind.Jump ? kind : EquipmentKind.None;
+        public float PowerSecondsLeft => activePower != EquipmentKind.None ? (powerRemaining > 0 ? powerRemaining : remaining) :
+            kind is EquipmentKind.Speed or EquipmentKind.Jump ? remaining : 0;
 
         public void CopyTo(EquipmentState destination)
         {
@@ -61,6 +69,7 @@ namespace DeadlyJenga.Core
             destination.embeddedPoint = embeddedPoint;
             destination.embedRemaining = embedRemaining;
             destination.remaining = remaining;
+            destination.powerRemaining = powerRemaining;
         }
     }
     [Serializable] public sealed class EquipmentPickup

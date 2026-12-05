@@ -249,9 +249,9 @@ namespace DeadlyJenga.DevTools.Editor
             Check(gate.Progress == 0 && !gate.Step(8, true, false, true, 5.6f) && gate.Step(8, true, false, true, 5.76f),
                 "Gate: focus moving to another item restarts the hold");
             Check(!PickupHoldGate.NeedsHold(new EquipmentState { kind = EquipmentKind.Dagger, builtIn = true }) &&
-                PickupHoldGate.NeedsHold(new EquipmentState { kind = EquipmentKind.Speed }) &&
+                !PickupHoldGate.NeedsHold(new EquipmentState { kind = EquipmentKind.Speed }) &&
                 PickupHoldGate.NeedsHold(new EquipmentState { kind = EquipmentKind.ChainGun, drawn = false }),
-                "Gate: built-in dagger taps; a timed power or holstered weapon needs a hold");
+                "Gate: built-in dagger and a running timed power tap (Q94: powers are not in the slot); a holstered weapon needs a hold");
         }
 
         static IEnumerator RealInput(CandyEquipment equipment, IEquipmentSwapHold hold)

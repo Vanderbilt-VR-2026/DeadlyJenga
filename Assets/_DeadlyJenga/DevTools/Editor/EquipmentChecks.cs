@@ -61,14 +61,14 @@ namespace DeadlyJenga.DevTools.Editor
             int blaster=Pickup(inventory,EquipmentKind.Blaster,point);Check(inventory.RequestPickup(blaster,true),"Pickup blaster works with testing disabled");controls.SetEquipped(true);yield return null;
             player.InputSuspended=false;Check(controls.FireOnce(),"A collected blaster fires without the demo testing toggle");player.InputSuspended=true;yield return null;
             Check(!runtime.BlasterTestingEnabled&&runtime.Frame.blaster.enabled&&runtime.Frame.blaster.shots.Length>0,"Collected blaster projectiles remain visible without enabling demo testing");
-            int speed=Pickup(inventory,EquipmentKind.Speed,point);Check(inventory.RequestPickup(speed,true),"Timed speed power replaces a weapon through the same slot");
+            int speed=Pickup(inventory,EquipmentKind.Speed,point);Check(inventory.RequestPickup(speed,false)&&inventory.EquipmentFor(runtime.LocalActorId).kind==EquipmentKind.Blaster,"Timed speed power is walked into beside the blaster (Q94: powers are not weapons)");
             yield return null;player.InputSuspended=false;yield return null;player.InputSuspended=true;
             Check(player.PowerupSpeedMultiplier==2&&player.PowerupUnlimitedStamina,"Owned speed item applies the actual movement effect");
             int jump=Pickup(inventory,EquipmentKind.Jump,point);Check(inventory.RequestPickup(jump,true),"Jump power swaps with speed power");
             yield return null;
             Check(player.PowerupSpeedMultiplier==1&&player.EffectiveJumpHeight>player.jumpHeight*2.9f,"Swap removes old speed effect and applies jump without stacking");
-            int glove=Pickup(inventory,EquipmentKind.BoxingGlove,point);Check(inventory.RequestPickup(glove,true),"Glove replaces timed power");yield return null;
-            Check(!player.PowerupUnlimitedStamina,"Replacing a power removes its stamina benefit");
+            int glove=Pickup(inventory,EquipmentKind.BoxingGlove,point);Check(inventory.RequestPickup(glove,true),"Glove replaces the blaster");yield return null;
+            Check(player.PowerupUnlimitedStamina&&inventory.EquipmentFor(runtime.LocalActorId).activePower==EquipmentKind.Jump,"A weapon swap keeps the running jump power");
             var target=session.SurvivorBots.SpawnOne();Check(target,"Physical glove damage target spawns");var motor=target.GetComponent<CastleSurvivor>();target.GetComponent<CastleBotBrain>().enabled=false;motor.InputSuspended=true;
             motor.Place(player.transform.position+Vector3.forward*.8f,Quaternion.identity);yield return new WaitForSeconds(.6f);Physics.SyncTransforms();
             player.viewCamera.transform.rotation=Quaternion.LookRotation(motor.Capsule.bounds.center-player.viewCamera.transform.position);controls.SetEquipped(true);yield return null;
