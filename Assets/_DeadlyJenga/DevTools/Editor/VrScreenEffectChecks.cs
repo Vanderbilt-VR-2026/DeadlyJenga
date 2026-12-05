@@ -254,16 +254,18 @@ namespace DeadlyJenga.DevTools.Editor
             var requested = typeof(CastleSurvivor).GetProperty("SprintRequested", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             bool forced = false;
             float tunnel = 0;
-            // Sprinting in place: pull the player back before they run off the castle into lethal sand.
-            var home = player.transform.position; var homeTurn = player.transform.rotation;
-            var mover = player.GetComponent<ITeleportable>();
+            // Sprint in a tight circle (turning about 300 degrees a second) so the player stays on the
+            // castle top instead of running off into lethal sand. Teleporting would end the sprint.
+            var home = player.transform.position;
+            float lastDrive = Time.realtimeSinceStartup;
             void Drive()
             {
+                float now = Time.realtimeSinceStartup;
+                float turn = Mathf.Clamp(now - lastDrive, 0, .1f) * 300f; lastDrive = now;
                 var drift = player.transform.position - home; drift.y = 0;
-                if (drift.magnitude > 1.5f || player.transform.position.y < home.y - 1f)
-                {
-                    if (mover != null) mover.Teleport(home, homeTurn); else player.transform.SetPositionAndRotation(home, homeTurn);
-                }
+                // Past 1 m from the start, turn harder back toward it.
+                if (drift.magnitude > 1f && Vector3.Dot(player.transform.forward, drift) > 0) turn *= 2f;
+                player.transform.Rotate(0, turn, 0, Space.World);
                 if (sim) { sim.TestMove = new Vector2(0, 1); }
                 if (forced && !player.SprintRequested) requested.SetValue(player, true);
                 var feedback = body ? body.ScreenMaterial : null;
