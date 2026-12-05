@@ -55,19 +55,16 @@ namespace DeadlyJenga.DevTools.Editor
                     Time.timeScale=1;Application.logMessageReceived-=Log;SessionState.SetBool(Key,false);
                     if (!warm) { AssetDatabase.AllowAutoRefresh(); EditorApplication.UnlockReloadAssemblies(); }
                     var original=SessionState.GetString(Key+"Scene","");if(File.Exists(original))EditorSceneManager.OpenScene(original);
-                    if(SessionState.GetBool(Key+"Board",false)||SessionState.GetBool(Key+"TimeSlip",false))
+                    SessionState.SetBool(Key+"Board",false);
+                    SessionState.SetBool(Key+"TimeSlip",false);
+                    bool completed = SessionState.GetBool(Key+"Completed",false);
+                    int exit = completed && failures == 0 && errors == 0 ? 0 : 2;
+                    if (!string.IsNullOrEmpty(SessionState.GetString("DJWarm.id", "")))
                     {
-                        SessionState.SetBool(Key+"Board",false);
-                        SessionState.SetBool(Key+"TimeSlip",false);
-                        bool completed = !warm || SessionState.GetBool(Key+"Completed",false);
-                        int exit = completed && failures == 0 && errors == 0 ? 0 : 2;
-                        if (!string.IsNullOrEmpty(SessionState.GetString("DJWarm.id", "")))
-                        {
-                            Directory.CreateDirectory("Logs/Warm");
-                            File.WriteAllText("Logs/Warm/exit.txt", exit.ToString());
-                        }
-                        else if (Application.isBatchMode) EditorApplication.Exit(exit);
+                        Directory.CreateDirectory("Logs/Warm");
+                        File.WriteAllText("Logs/Warm/exit.txt", exit.ToString());
                     }
+                    else if (Application.isBatchMode) EditorApplication.Exit(exit);
                 }
             };
         }
@@ -300,10 +297,15 @@ namespace DeadlyJenga.DevTools.Editor
             int roundEnded=0;Action ended=()=>roundEnded++;GameEvents.RoundEnded+=ended;
             review.EndGame();GameEvents.RoundEnded-=ended;
             Check(runtime.Frame.phase==RoundPhase.Victory&&roundEnded==1&&runtime.LatestReport!=null,"End Game uses real victory event and captures the normal post-game report");
+            var results = session.GetComponent<CandyResultsHud>();
+            Check(results, "The live match has its normal results HUD");
+            yield return Until(() => CandyDeathOverlay.GameOverActive, "GAME OVER appears during Victory", 5);
+            Check(!(bool)Field(results,"visible"), "Results stay hidden during GAME OVER");
             simulation.Tick(.3f);Set(runtime,"nextSample",0f);Call(runtime,"Update");
-            yield return null;
-            var results=session.GetComponent<CandyResultsHud>();Call(results,"Update");
-            Check(runtime.Frame.phase==RoundPhase.Results&&(bool)Field(results,"visible")&&session.MenuOpen,"Normal results screen opens after victory");
+            yield return Until(() => runtime.Frame.phase == RoundPhase.Results, "Victory advances to Results", 5);
+            yield return Until(() => !CandyDeathOverlay.GameOverActive, "The unscaled GAME OVER cue finishes", 5);
+            yield return Until(() => (bool)Field(results,"visible") && session.MenuOpen,
+                "Normal results screen opens after victory", 5);
             Call(results,"Act",0);Check(simulation.Phase==RoundPhase.Countdown&&!session.MenuOpen,"Stay / Next Round starts the normal new-round path");
             Time.timeScale=1;runtime.ReturnToLobby();yield return Until(()=>IslandLobby.Current,"Return to Lobby uses actual scene flow");
             yield return new WaitForSecondsRealtime(.6f);
