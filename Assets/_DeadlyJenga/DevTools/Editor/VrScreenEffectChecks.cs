@@ -280,7 +280,7 @@ namespace DeadlyJenga.DevTools.Editor
             float until = Time.realtimeSinceStartup + 2.5f;
             while (player.StatusText != "SPRINTING" && Time.realtimeSinceStartup < until)
             {
-                session.SetMenu(false); player.InputSuspended = false; Drive();
+                Unpause(session, player); Drive();
                 if (sim && Time.realtimeSinceStartup > until - 2.2f) sim.TestSprint = false;
                 yield return null;
             }
@@ -290,7 +290,7 @@ namespace DeadlyJenga.DevTools.Editor
                 forced = true;
                 until = Time.realtimeSinceStartup + 2.5f;
                 while (player.StatusText != "SPRINTING" && Time.realtimeSinceStartup < until)
-                { session.SetMenu(false); player.InputSuspended = false; Drive(); yield return null; }
+                { Unpause(session, player); Drive(); yield return null; }
             }
             Check(player.StatusText == "SPRINTING", "Survivor sprints in VR (status '" + player.StatusText + "')");
             yield return Measure("sprint", session, player, () => body ? body.VrRenderer : null, null, Drive, () =>
@@ -319,11 +319,19 @@ namespace DeadlyJenga.DevTools.Editor
             if (!real) Note("Frame health was set directly for the low-health still (damage did not reach the frame)");
         }
 
+        // SetMenu(false) re-suspends input while the batch editor is unfocused, and suspending
+        // input cancels a sprint, so only touch the session when something is actually paused.
+        static void Unpause(CastlePlaySession session, CastleSurvivor player)
+        {
+            if (session.MenuOpen) session.SetMenu(false);
+            if (player.InputSuspended) player.InputSuspended = false;
+        }
+
         static IEnumerator Hold(CastlePlaySession session, CastleSurvivor player, int frames, Action each = null)
         {
             for (int frame = 0; frame < frames; frame++)
             {
-                session.SetMenu(false); player.InputSuspended = false; each?.Invoke();
+                Unpause(session, player); each?.Invoke();
                 yield return null;
             }
         }
@@ -354,7 +362,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 yield return Hold(session, player, 1, each);
                 float wait = Time.realtimeSinceStartup + gap;
-                while (Time.realtimeSinceStartup < wait) { session.SetMenu(false); player.InputSuspended = false; each?.Invoke(); yield return null; }
+                while (Time.realtimeSinceStartup < wait) { Unpause(session, player); each?.Invoke(); yield return null; }
                 later.Add(AlphaMap(camera, shell));
             }
             float mean = first.Average(), peak = first.Max();
