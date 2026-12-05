@@ -118,6 +118,7 @@ namespace DeadlyJenga.CastlePrototype
             cleanup = Time.fixedTime + .18f;
             using var tick = CleanupMarker.Auto();
             ScanSand();
+            RelaxFreeDebris();
             using (SeamsMarker.Auto()) RestoreSeparatedContacts();
             var physics = gameObject.scene.GetPhysicsScene();
             var p = new Vector3(Center.x,WaterHeight(Center)-3.95f,Center.z);
