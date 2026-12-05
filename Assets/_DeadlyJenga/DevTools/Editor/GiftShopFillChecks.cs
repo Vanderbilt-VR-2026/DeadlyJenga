@@ -445,6 +445,33 @@ namespace DeadlyJenga.DevTools.Editor
                     for (int h = 0; h < n; h++) names.Add($"{hits[h].name} ({hits[h].GetType().Name})");
                 }
                 foreach (var name in names) Log($"INFO     blocked near there by {name}");
+                // Map of the 3 m around the target: # blocked, . clear but cut off, o reached, X target. Rows run +z first.
+                for (int b = k + 15; b >= k - 15; b--)
+                {
+                    var row = new System.Text.StringBuilder($"INFO     z {z0 + b * step,5:F2} ");
+                    for (int a = i - 15; a <= i + 15; a++)
+                        row.Append(a < 0 || b < 0 || a >= nx || b >= nz ? ' ' : a == i && b == k ? 'X' : !free[a, b] ? '#' : seen[a, b] ? 'o' : '.');
+                    Log(row.ToString());
+                }
+                Log($"INFO     columns x {x0 + (i - 15) * step:F2} to {x0 + (i + 15) * step:F2}");
+                // Where the nearest blocked cells touch: push-out direction from the blocking collider.
+                for (int a = 0; a < 8; a++)
+                {
+                    float ang = a * Mathf.PI / 4, px = x + Mathf.Cos(ang) * .3f, pz = z + Mathf.Sin(ang) * .3f;
+                    int n = Blockers(visual, px, pz, radius * scale, hits);
+                    if (n == 0) continue;
+                    var capsule = new GameObject("Walkway probe").AddComponent<CapsuleCollider>();
+                    capsule.radius = radius * scale; capsule.height = (1.4f - .75f) * scale + 2 * radius * scale;
+                    capsule.transform.SetPositionAndRotation(visual.TransformPoint(new Vector3(px, Floor + (.75f + 1.4f) * .5f, pz)), visual.rotation);
+                    for (int h = 0; h < n; h++)
+                        if (Physics.ComputePenetration(capsule, capsule.transform.position, capsule.transform.rotation,
+                            hits[h], hits[h].transform.position, hits[h].transform.rotation, out var dir, out float depth))
+                        {
+                            var d = visual.InverseTransformDirection(dir);
+                            Log($"INFO     probe ({px:F2}, {pz:F2}) pushed {depth / scale * 100:F0} cm toward ({d.x:F2}, {d.y:F2}, {d.z:F2}) by {hits[h].name}");
+                        }
+                    Object.DestroyImmediate(capsule.gameObject);
+                }
             }
         }
 
