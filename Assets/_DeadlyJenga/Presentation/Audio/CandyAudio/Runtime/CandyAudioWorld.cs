@@ -32,7 +32,7 @@ namespace DeadlyJenga.CandyAudio
         }
         void Awake(){Instance=this;}
         public static bool Near(Vector3 p,float range=80)
-        {var e=CandyAudioEngine.Instance;return e&&e.Listener&&(e.Listener.position-p).sqrMagnitude<range*range;}
+        {var e=CandyAudioEngine.Instance;return e&&e.Hears(p,range);}
         void Update()
         {
             var engine=CandyAudioEngine.Instance;if(!engine||!engine.bank)return;
@@ -100,19 +100,22 @@ namespace DeadlyJenga.CandyAudio
                 else if (EgyptianCowboySoundscape.Active)
                     EgyptianCowboySoundscape.PlayScore(engine, intensity);
                 else
-                {
-                    var cue = ExtinctionSoundscape.Active ? CandySound.LastLightOverTheBasin
-                        : MatchChoices.MapId == "mode-gingerbread-kingdom" ? CandySound.GingerbreadMusic
-                        : MatchRuntime.Current != null && MatchChoices.MapId == "block-spires" ? CandySound.PileupMusic
-                        : MatchRuntime.Current != null && MatchChoices.MapId == "tidal-circuit" ? CandySound.ObstacleCircuitMusic
-                        : MatchRuntime.Current != null && MatchChoices.MapId == "castle" ? CandySound.CargoMusic
-                        : MatchRuntime.Current != null && MatchChoices.MapId == "mode-walled-castle" ? CandySound.WalledCastleMusic
-                        : waterpark && engine.TryGetCue(CandySound.WaterparkMusic, out _)
-                            ? CandySound.WaterparkMusic : CandySound.Music;
-                    engine.Loop(cue, transform, intensity, true);
-                }
+                    engine.Loop(MapMusic(engine), transform, intensity, true);
             }
             tension=Mathf.MoveTowards(tension,0,Time.deltaTime*.1f);
+        }
+        // The current map's match music (also the lobby live-map bed, Q111).
+        internal static CandySound MapMusic(CandyAudioEngine engine)
+        {
+            bool waterpark = MatchChoices.MapId == "mode-tycoon" && Services.World != null;
+            return ExtinctionSoundscape.Active ? CandySound.LastLightOverTheBasin
+                : MatchChoices.MapId == "mode-gingerbread-kingdom" ? CandySound.GingerbreadMusic
+                : MatchRuntime.Current != null && MatchChoices.MapId == "block-spires" ? CandySound.PileupMusic
+                : MatchRuntime.Current != null && MatchChoices.MapId == "tidal-circuit" ? CandySound.ObstacleCircuitMusic
+                : MatchRuntime.Current != null && MatchChoices.MapId == "castle" ? CandySound.CargoMusic
+                : MatchRuntime.Current != null && MatchChoices.MapId == "mode-walled-castle" ? CandySound.WalledCastleMusic
+                : waterpark && engine.TryGetCue(CandySound.WaterparkMusic, out _)
+                    ? CandySound.WaterparkMusic : CandySound.Music;
         }
         public void Lean(Vector3 position,float amount)
         {

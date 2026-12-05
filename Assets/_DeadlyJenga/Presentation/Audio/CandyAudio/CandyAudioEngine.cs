@@ -25,7 +25,18 @@ namespace DeadlyJenga.CandyAudio
         {
             public AudioSource source;public AudioLowPassFilter filter;public CandyAudioCue cue;
             public Transform follow;public bool looping,reserved;public float gain,target,requestedAt,muffling,lastFilter;public int owner,requestedFrame;
+            // Q111: heard through the remote ear and played at the live-map miniature.
+            public bool remote,bed;public float distanceGain=1;
         }
+        // Q111: a second, virtual ear inside a running match (the lobby's live-map miniature).
+        // Match sounds the lobby listener is too far to hear are heard from Ear instead, and play at
+        // Project(position) with the ear's own short rolloff. No extra sources: the pool is shared.
+        public ICandyRemoteEar RemoteEar {get;set;}
+        public bool RemoteLive=>RemoteEar!=null&&RemoteEar.Live;
+        public int RemoteVoices {get;private set;}
+        public int RemoteHighlights {get;private set;}
+        public Vector3 EarPosition=>RemoteLive?RemoteEar.Ear:Listener?Listener.position:Vector3.zero;
+        float remoteTokens,remoteTokenAt;
         readonly Dictionary<CandySound,CandyAudioCue> cues=new Dictionary<CandySound,CandyAudioCue>();
         readonly Dictionary<CandySound,int> previousClip=new Dictionary<CandySound,int>();
         readonly Dictionary<long,float> cooldowns=new Dictionary<long,float>();
@@ -91,7 +102,29 @@ namespace DeadlyJenga.CandyAudio
             if(count>1&&previousClip.TryGetValue(cue.sound,out int last)&&index==last)index=(index+1+Random.Range(0,count-1))%count;
             previousClip[cue.sound]=index;return cue.variants[index];
         }
-        bool Audible(CandyAudioCue cue,Vector3 position,bool local)=>local||Listener&&(position-Listener.position).sqrMagnitude<cue.maxDistance*cue.maxDistance;
+        bool Audible(CandyAudioCue cue,Vector3 position,bool local)=>local||NearListener(cue.maxDistance,position)||HeardRemotely(cue.maxDistance,position);
+        bool NearListener(float range,Vector3 position)=>Listener&&(position-Listener.position).sqrMagnitude<range*range;
+        bool HeardRemotely(float range,Vector3 position)=>RemoteLive&&RemoteEar.Covers(position)&&(position-RemoteEar.Ear).sqrMagnitude<range*range;
+        // True when a sound at this point can be heard by the lobby listener or the remote ear.
+        public bool Hears(Vector3 position,float range)=>NearListener(range,position)||HeardRemotely(range,position);
+        // Match-space loudness as if standing at the ear: full inside minDistance, silent at maxDistance.
+        float RemoteDistanceGain(CandyAudioCue cue,Vector3 position)
+        {
+            float distance=Vector3.Distance(position,RemoteEar.Ear),near=Mathf.Max(.1f,cue.minDistance),far=Mathf.Max(near+1,cue.maxDistance);
+            return 1-Mathf.Clamp01((distance-near)/(far-near));
+        }
+        bool RemoteRoomFor(bool bed)
+        {
+            if(bed)return true;
+            return RemoteHighlights<Mathf.Max(0,RemoteEar.MaxVoices-RemoteEar.BedVoices);
+        }
+        void MakeRemote(Voice voice,Vector3 position,bool bed)
+        {
+            voice.remote=true;voice.bed=bed;voice.distanceGain=bed?1:RemoteDistanceGain(voice.cue,position);
+            voice.source.transform.position=RemoteEar.Project(position);voice.source.spatialBlend=1;
+            voice.source.minDistance=RemoteEar.MinDistance;voice.source.maxDistance=RemoteEar.MaxDistance;
+            if(!bed)RemoteHighlights++;RemoteVoices++;
+        }
         public bool Play(CandySound sound,Vector3 position,float intensity=1,int owner=0,float pitch=1,bool local=false)
         {
             if(!bank||!FindCue(sound,out var cue)){Culled++;return false;}
@@ -105,6 +138,8 @@ namespace DeadlyJenga.CandyAudio
             using var measurement = FeedbackMarker.Auto();
             if(cue!=null&&cues.TryGetValue(cue.sound,out var authored))cue=authored;
             if(!bank||cue==null||!cue.enabled||cue.variants==null||cue.variants.Length==0||!Audible(cue,position,local)){Culled++;return false;}
+            bool remote=!local&&!NearListener(cue.maxDistance,position);
+            if(remote&&(RemoteDistanceGain(cue,position)<.03f||!RemoteRoomFor(false)&&!StealRemote(cue,intensity)||!TakeRemoteToken())){Culled++;return false;}
             long key=((long)owner<<32)^(uint)cue.sound;float now=Time.unscaledTime;
             if(cooldowns.TryGetValue(key,out float until)&&now<until){Culled++;return false;}
             float elapsed=now-tokenAt;
@@ -132,6 +167,7 @@ namespace DeadlyJenga.CandyAudio
                 free=steal;
             }
             if(!Prepare(free,cue,position,local,pitch))return false;
+            if(remote)MakeRemote(free,position,false);
             free.gain=gain;free.follow=null;free.source.loop=false;
             if(startSeconds>0)free.source.time=Mathf.Min(startSeconds,Mathf.Max(0,free.source.clip.length-.02f));
             free.source.volume=Volume(free);free.source.Play();
@@ -151,7 +187,8 @@ namespace DeadlyJenga.CandyAudio
             voice.source.Stop();voice.cue=cue;voice.source.clip=clip;voice.source.transform.position=position;
             voice.source.spatialBlend=local?0:1;voice.source.minDistance=Mathf.Max(.1f,cue.minDistance);voice.source.maxDistance=Mathf.Max(cue.minDistance+1,cue.maxDistance);
             voice.source.priority=Mathf.Clamp(cue.priority,0,256);voice.source.outputAudioMixerGroup=cue.output;
-            voice.source.pitch=Mathf.Clamp(Random.Range(cue.pitch.x,cue.pitch.y)*pitch,.5f,1.8f);voice.muffling=voice.lastFilter=0;voice.filter.enabled=false;return true;
+            voice.source.pitch=Mathf.Clamp(Random.Range(cue.pitch.x,cue.pitch.y)*pitch,.5f,1.8f);voice.muffling=voice.lastFilter=0;voice.filter.enabled=false;
+            voice.remote=voice.bed=false;voice.distanceGain=1;return true;
         }
         // Repeated requests are smoothed into one bounded voice. Silence releases it.
         public void Loop(CandySound sound,Transform owner,float intensity,bool local=false,float pitch=1,float muffling=0)
@@ -166,6 +203,11 @@ namespace DeadlyJenga.CandyAudio
             var sound=cue.sound;
             int id=owner.GetInstanceID();Voice selected=null;
             foreach(var v in voices)if(v.looping&&v.cue==cue&&v.owner==id){selected=v;break;}
+            bool remote=!local&&!NearListener(cue.maxDistance,owner.position);
+            bool bed=remote&&owner==RemoteEar.BedAnchor;
+            // A loop that crosses between the lobby and the remote ear restarts with the other settings.
+            if(selected!=null&&selected.remote!=remote){selected.source.Stop();selected.cue=null;selected.remote=false;selected=null;}
+            if(selected==null&&remote&&!RemoteRoomFor(bed)&&!StealRemote(cue,intensity))return;
             if(selected==null)
             {
                 // One breath voice per player. Fade the old state before replacing it,
@@ -194,6 +236,7 @@ namespace DeadlyJenga.CandyAudio
                     if(selected==null)return;
                 }
                 if(!Prepare(selected,cue,owner.position,local,pitch))return;
+                if(remote)MakeRemote(selected,owner.position,bed);
                 selected.owner=id;selected.follow=owner;selected.gain=0;selected.source.volume=0;selected.source.loop=true;
                 bool mapScore = startAtBeginning || sound == CandySound.GingerbreadMusic || sound == CandySound.LastLightOverTheBasin || (IsMatchMusic(sound) && sound != CandySound.Music);
                 selected.source.time = mapScore ? 0 : Random.Range(0, Mathf.Max(0, selected.source.clip.length - .05f));
@@ -207,6 +250,34 @@ namespace DeadlyJenga.CandyAudio
         }
         static bool IsMatchMusic(CandySound sound) => sound is CandySound.Music or CandySound.WaterparkMusic or CandySound.WalledCastleMusic or CandySound.CargoMusic or CandySound.ObstacleCircuitMusic or CandySound.PileupMusic;
         internal void MakeRoomForFeedback()=>duckUntil=Time.unscaledTime+.22f;
+        // For checks and the Sound Studio: the voices currently playing through the remote ear.
+        public void CollectRemote(List<(CandySound sound,AudioSource source,bool bed)> into)
+        {
+            into.Clear();
+            foreach(var voice in voices)
+                if(voice.remote&&voice.cue!=null&&voice.source&&voice.source.isPlaying)into.Add((voice.cue.sound,voice.source,voice.bed));
+        }
+        // A full remote budget only gives way to a more important one-shot: the weakest remote one-shot stops.
+        bool StealRemote(CandyAudioCue cue,float intensity)
+        {
+            Voice weakest=null;float least=float.PositiveInfinity;
+            foreach(var voice in voices)
+            {
+                if(!voice.remote||voice.bed||voice.looping||voice.cue==null||!voice.source.isPlaying)continue;
+                float importance=Importance(voice.gain*voice.distanceGain,voice.cue,voice.source.priority);
+                if(importance<least){least=importance;weakest=voice;}
+            }
+            if(weakest==null||Importance(Mathf.Clamp(intensity,.03f,1.3f),cue,cue.priority)<=least)return false;
+            weakest.source.Stop();weakest.cue=null;weakest.remote=false;RemoteHighlights--;RemoteVoices--;return true;
+        }
+        // Remote one-shots are rate-limited on their own so a firefight cannot flood the miniature.
+        bool TakeRemoteToken()
+        {
+            float now=Time.unscaledTime,rate=RemoteEar.EventsPerSecond;
+            remoteTokens=Mathf.Min(rate,remoteTokens+(now-remoteTokenAt)*rate);remoteTokenAt=now;
+            if(remoteTokens<1)return false;
+            remoteTokens--;return true;
+        }
 
         float Importance(float gain,CandyAudioCue cue,int priority)
             => gain*cue.volume*bank.Gain(cue.bus)*CandySoundSuite.MixGain(cue.sound)*(257-Mathf.Clamp(priority,0,256));
@@ -216,8 +287,9 @@ namespace DeadlyJenga.CandyAudio
             var cue=voice.cue;
             bool background=cue.bus==CandyBus.Ambience||cue.bus==CandyBus.Music||voice.looping&&cue.bus==CandyBus.World;
             float mix=background?backgroundGain:1;
+            float remote=voice.remote?voice.distanceGain*(RemoteLive?RemoteEar.Gain:0):1;
             return Mathf.Clamp01(voice.gain*cue.volume*bank.master*bank.Gain(cue.bus)*
-                CandySoundSuite.MixGain(cue.sound)*focusGain*auditionDucking*mix);
+                CandySoundSuite.MixGain(cue.sound)*focusGain*auditionDucking*mix*remote);
         }
         void Update()
         {
@@ -233,18 +305,28 @@ namespace DeadlyJenga.CandyAudio
             backgroundGain=Mathf.MoveTowards(backgroundGain,ducking?.58f:1,
                 Time.unscaledDeltaTime*(ducking?24:1.4f));
             focusGain=Mathf.MoveTowards(focusGain,focus?1:0,Time.unscaledDeltaTime*4);ActiveVoices=0;
+            RemoteVoices=RemoteHighlights=0;
             float waveCutoff=WaveImmersion>0?18000*Mathf.Pow(.045f,WaveImmersion):18000;
             foreach(var voice in voices)
             {
                 // Stop can reach the audio thread after this frame; a released
                 // voice must not be mixed using the cue that was just cleared.
                 if(voice.cue==null){if(voice.source.isPlaying)voice.source.Stop();continue;}
-                if((CandyHomeMusic.Active||CandyLobbyMusic.Active)&&voice.cue.bus==CandyBus.Music){voice.source.Stop();voice.cue=null;continue;}
+                if(!voice.remote&&(CandyHomeMusic.Active||CandyLobbyMusic.Active)&&voice.cue.bus==CandyBus.Music){voice.source.Stop();voice.cue=null;continue;}
+                if(voice.remote&&!RemoteLive){voice.source.Stop();voice.cue=null;continue;}
                 if(!voice.source.isPlaying)continue;
+                if(voice.remote){RemoteVoices++;if(!voice.bed)RemoteHighlights++;}
                 if(voice.looping)
                 {
                     if(!voice.follow||!voice.follow.gameObject.activeInHierarchy||(Time.frameCount - voice.requestedFrame > 1 && Time.unscaledTime-voice.requestedAt>.25f))voice.target=0;
-                    if(voice.follow&&voice.source.spatialBlend>.5f)voice.source.transform.position=voice.follow.position;
+                    if(voice.remote&&voice.follow)
+                    {
+                        var at=voice.follow.position;
+                        if(!voice.bed&&!HeardRemotely(voice.cue.maxDistance,at))voice.target=0;
+                        if(!voice.bed)voice.distanceGain=Mathf.MoveTowards(voice.distanceGain,RemoteDistanceGain(voice.cue,at),Time.unscaledDeltaTime*2);
+                        voice.source.transform.position=RemoteEar.Project(at);
+                    }
+                    else if(voice.follow&&voice.source.spatialBlend>.5f)voice.source.transform.position=voice.follow.position;
                     voice.gain=Mathf.MoveTowards(voice.gain,voice.target,Time.unscaledDeltaTime*2);
                     if(voice.target==0&&voice.gain<.001f){voice.source.Stop();voice.cue=null;continue;}
                 }

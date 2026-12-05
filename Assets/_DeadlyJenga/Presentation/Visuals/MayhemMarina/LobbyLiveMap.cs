@@ -65,6 +65,31 @@ namespace DeadlyJenga.Presentation
             floor.transform.localPosition = MayhemMarina.CinemaTable;
             var display = floor.AddComponent<LobbyLiveMap>();
             display.Build(viewer);
+            floor.AddComponent<DeadlyJenga.CandyAudio.LobbyLiveMapAudio>().Initialize(display, viewer);
+        }
+
+        internal Transform Miniature => miniature;
+
+        // Where the miniature puts a map: origin is the match-space point at the table's centre,
+        // footprint the match-space area shown, scale the size of the copy. Shared with the audio.
+        internal static bool Fit(IWorldQuery world, out Vector3 origin, out Bounds footprint, out float scale)
+        {
+            origin = default;
+            scale = 0;
+            footprint = world.PlayableBounds;
+            float size = Mathf.Max(footprint.size.x, footprint.size.z);
+            if (size <= .01f || float.IsNaN(size) || float.IsInfinity(size)) return false;
+            var water = world.WaterHeight(footprint.center);
+            if (float.IsNaN(water) || float.IsInfinity(water)) water = footprint.min.y;
+            var sand = DeadlyJenga.CandyArt.CandyEnvironment.ForMap(world as Component)?.sandRenderer as MeshRenderer;
+            if (sand && sand.enabled && sand.bounds.Intersects(footprint) &&
+                Mathf.Max(sand.bounds.size.x, sand.bounds.size.z) <= size * 2.25f)
+                footprint.Encapsulate(sand.bounds);
+            origin = new Vector3(footprint.center.x, water, footprint.center.z);
+            footprint.Expand(new Vector3(size * .2f, 0, size * .2f));
+            float fittedWidth = Mathf.Max(footprint.size.x, footprint.size.z);
+            scale = Mathf.Min(MapWidth / fittedWidth, 1.3f / Mathf.Max(1, footprint.max.y - water));
+            return true;
         }
 
         void Build(ISessionInfo session)
@@ -247,22 +272,11 @@ namespace DeadlyJenga.Presentation
             ResetReplica();
             var root = synced?.Root;
             if (!root) root = (world as Component)?.transform;
-            footprint = world.PlayableBounds;
-            float size = Mathf.Max(footprint.size.x, footprint.size.z);
-            if (!root || size <= .01f || float.IsNaN(size) || float.IsInfinity(size)) return;
+            if (!root || !Fit(world, out origin, out footprint, out scale)) return;
             map = world;
             runtime = match;
             revision = synced?.Revision ?? 0;
-            var water = world.WaterHeight(footprint.center);
-            if (float.IsNaN(water) || float.IsInfinity(water)) water = footprint.min.y;
             var sand = DeadlyJenga.CandyArt.CandyEnvironment.ForMap(world as Component)?.sandRenderer as MeshRenderer;
-            if (sand && sand.enabled && sand.bounds.Intersects(footprint) &&
-                Mathf.Max(sand.bounds.size.x, sand.bounds.size.z) <= size * 2.25f)
-                footprint.Encapsulate(sand.bounds);
-            origin = new Vector3(footprint.center.x, water, footprint.center.z);
-            footprint.Expand(new Vector3(size * .2f, 0, size * .2f));
-            float fittedWidth = Mathf.Max(footprint.size.x, footprint.size.z);
-            scale = Mathf.Min(MapWidth / fittedWidth, 1.3f / Mathf.Max(1, footprint.max.y - water));
             miniature.localScale = Vector3.one * scale;
 
             var collected = new HashSet<MeshRenderer>();
