@@ -12,16 +12,20 @@ namespace DeadlyJenga.CandyArt.Marina
     public sealed partial class MarinaScreen
     {
         enum PlayPage { Start, Custom, Pvp, PvpMaps, Survival, Running }
-        const int MapSlots = 12, ModeSlots = 4;
+        const int MapSlots = 12, ModeSlots = 4, SurvivalSlots = 6;
         IPlayMenuControls play;
         PlayPage playPage;
         string playMode = "";
         readonly Dictionary<PlayPage, RectTransform> playPages = new();
         readonly LobbyOption[] pvpModeChoices = new LobbyOption[ModeSlots];
-        readonly LobbyOption[] pvpMapChoices = new LobbyOption[MapSlots], survivalMapChoices = new LobbyOption[MapSlots];
+        readonly LobbyOption[] pvpMapChoices = new LobbyOption[MapSlots], survivalMapChoices = new LobbyOption[SurvivalSlots];
         readonly RectTransform[] pvpModeButtons = new RectTransform[ModeSlots];
-        readonly RectTransform[] pvpMapButtons = new RectTransform[MapSlots], survivalMapButtons = new RectTransform[MapSlots];
-        readonly Text[] pvpModeLabels = new Text[ModeSlots], pvpMapLabels = new Text[MapSlots], survivalMapLabels = new Text[MapSlots];
+        readonly RectTransform[] pvpMapButtons = new RectTransform[MapSlots], survivalMapButtons = new RectTransform[SurvivalSlots];
+        readonly Text[] pvpModeLabels = new Text[ModeSlots], pvpMapLabels = new Text[MapSlots], survivalMapLabels = new Text[SurvivalSlots];
+        readonly RawImage[] survivalMapPictures = new RawImage[SurvivalSlots];
+        RectTransform survivalPrev, survivalNext;
+        Text survivalPageLabel;
+        int survivalPage;
         Text autoSubtitle, pvpSubtitle, runningNext, runningTime, runningHint, stopLabel;
 
         // What the menu is showing; checks and captures read it.
@@ -73,12 +77,21 @@ namespace DeadlyJenga.CandyArt.Marina
             MapGrid(pvpMaps, "play-pvp-map-", pvpMapButtons, pvpMapLabels, pvpMapChoices, 54, () => playMode);
             PlayBack("play-back-pvp-maps", pvpMaps, PlayPage.Pvp);
 
-            var survivalPage = PlayPageRoot(PlayPage.Survival);
+            var survivalRoot = PlayPageRoot(PlayPage.Survival);
             var autoSurvival = Button("play-auto-survival", new Vector2(0, 64), new Vector2(440, 36), Coral,
-                () => play.StartAutoPlay(PlayScope.Survival), () => play.CanChoosePlay, survivalPage);
+                () => play.StartAutoPlay(PlayScope.Survival), () => play.CanChoosePlay, survivalRoot);
             ActionText("AUTO PLAY / RANDOM MAP", new Vector2(424, 32), 24, autoSurvival);
-            MapGrid(survivalPage, "play-survival-map-", survivalMapButtons, survivalMapLabels, survivalMapChoices, 22, () => play.PlaySurvivalMode);
-            PlayBack("play-back-survival", survivalPage, PlayPage.Custom);
+            PictureMapGrid(survivalRoot, "play-survival-map-", survivalMapButtons, survivalMapLabels, survivalMapPictures, survivalMapChoices,
+                () => play.PlaySurvivalMode);
+            survivalPrev = Button("play-survival-prev", new Vector2(-96, -124), new Vector2(110, 34), Lilac, () => { survivalPage--; RefreshPlayMenu(false); },
+                () => survivalPage > 0, survivalRoot);
+            ActionText("< PREV", new Vector2(102, 30), 18, survivalPrev);
+            survivalNext = Button("play-survival-next", new Vector2(96, -124), new Vector2(110, 34), Lilac, () => { survivalPage++; RefreshPlayMenu(false); },
+                () => (survivalPage + 1) * SurvivalSlots < play.PlayMaps(play.PlaySurvivalMode).Count, survivalRoot);
+            ActionText("NEXT >", new Vector2(102, 30), 18, survivalNext);
+            survivalPageLabel = Text("", new Vector2(0, -124), new Vector2(80, 30), 18, survivalRoot);
+            survivalPageLabel.color = Cream;
+            PlayBack("play-back-survival", survivalRoot, PlayPage.Custom);
 
             var running = PlayPageRoot(PlayPage.Running);
             runningNext = Text("", new Vector2(0, 44), new Vector2(650, 56), 44, running);
@@ -108,12 +121,11 @@ namespace DeadlyJenga.CandyArt.Marina
             ActionText("BACK", new Vector2(116, 30), 18, back);
         }
 
-        // Three columns of map buttons. Each slot starts the map with the mode the page is for.
+        // Three columns of map buttons (PvP). Each slot starts the map with the mode the page is for.
         void MapGrid(RectTransform parent, string prefix, RectTransform[] buttons, Text[] labels, LobbyOption[] choices, float top, Func<string> mode)
         {
-            // Up to 4 rows of 3; rows stay clear of AUTO above and BACK below.
-            bool survival = prefix.Contains("survival");
-            float step = survival ? 37 : 44, height = survival ? 32 : 38;
+            // Up to 4 rows of 3; rows stay clear of BACK below.
+            const float step = 44, height = 38;
             for (int i = 0; i < MapSlots; i++)
             {
                 int slot = i;
@@ -125,8 +137,55 @@ namespace DeadlyJenga.CandyArt.Marina
             }
         }
 
+        // Two rows of three tall map buttons, each with the map's square picture on its right (Disaster Survival).
+        // More maps go on further pages (PREV / NEXT).
+        void PictureMapGrid(RectTransform parent, string prefix, RectTransform[] buttons, Text[] labels, RawImage[] pictures,
+            LobbyOption[] choices, Func<string> mode)
+        {
+            const float width = 210, height = 64, picture = 56;
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                int slot = i;
+                var at = new Vector2((i % 3 - 1) * 222, 10 - i / 3 * 70);
+                buttons[i] = Button(prefix + i, at, new Vector2(width, height), Mint,
+                    () => { if (choices[slot] != null) play.StartPlay(mode(), choices[slot].id); },
+                    () => play.CanChoosePlay && choices[slot] != null, parent);
+                pictures[i] = LiveImage(buttons[i], new Vector2(width * .5f - 5 - picture * .5f, 0), new Vector2(picture, picture));
+                pictures[i].name = "Map picture";
+                var label = ActionText("", new Vector2(width - picture - 22, height - 8), 20, buttons[i]);
+                label.rectTransform.anchoredPosition = new Vector2(-(picture + 4) * .5f + 2, 0);
+                label.horizontalOverflow = HorizontalWrapMode.Wrap;
+                labels[i] = label;
+            }
+        }
+
+        // Square crops that frame each map tightly: centre x, centre y (from the top) and side, as fractions of
+        // the picture's width, height and height. Maps not listed use a centred full-height square.
+        static readonly Dictionary<string, Vector3> MapCrops = new()
+        {
+            ["block-spires"] = new Vector3(.51f, .52f, .82f), ["castle"] = new Vector3(.50f, .47f, .80f),
+            ["fossil-basin"] = new Vector3(.44f, .50f, 1f), ["mode-gingerbread-kingdom"] = new Vector3(.53f, .50f, 1f),
+            ["mode-needlefrost-keep"] = new Vector3(.49f, .60f, .72f), ["mode-sphinx-junction"] = new Vector3(.55f, .52f, 1f),
+            ["mode-twin-caldera"] = new Vector3(.42f, .50f, 1f), ["mode-tycoon"] = new Vector3(.48f, .53f, .78f),
+            ["mode-walled-castle"] = new Vector3(.49f, .55f, .90f), ["tidal-circuit"] = new Vector3(.53f, .50f, 1f),
+        };
+
+        static void ShowMapPicture(RawImage image, string mapId)
+        {
+            var texture = MapPreviewImages.Get(mapId);
+            image.texture = texture;
+            image.enabled = texture;
+            if (!texture) return;
+            var crop = MapCrops.TryGetValue(mapId, out var c) ? c : new Vector3(.5f, .5f, 1f);
+            float side = Mathf.Clamp01(crop.z), across = Mathf.Min(1, side * texture.height / texture.width);
+            float left = Mathf.Clamp(crop.x - across * .5f, 0, 1 - across);
+            float bottom = Mathf.Clamp(1 - crop.y - side * .5f, 0, 1 - side);
+            image.uvRect = new Rect(left, bottom, across, side);
+        }
+
         void OpenPlayPage(PlayPage page)
         {
+            if (page == PlayPage.Survival && playPage != PlayPage.Survival) survivalPage = 0;
             playPage = page;
             RefreshPlayMenu(false);
         }
@@ -199,7 +258,21 @@ namespace DeadlyJenga.CandyArt.Marina
                     break;
                 case PlayPage.Survival:
                     mainHeading.text = "DISASTER SURVIVAL";
-                    FillMaps(play.PlayMaps(play.PlaySurvivalMode), survivalMapButtons, survivalMapLabels, survivalMapChoices);
+                    var survivalMaps = play.PlayMaps(play.PlaySurvivalMode);
+                    int pages = Mathf.Max(1, Mathf.CeilToInt(survivalMaps.Count / (float)SurvivalSlots));
+                    survivalPage = Mathf.Clamp(survivalPage, 0, pages - 1);
+                    for (int i = 0; i < SurvivalSlots; i++)
+                    {
+                        int index = survivalPage * SurvivalSlots + i;
+                        survivalMapChoices[i] = index < survivalMaps.Count ? survivalMaps[index] : null;
+                        survivalMapButtons[i].gameObject.SetActive(survivalMapChoices[i] != null);
+                        if (survivalMapChoices[i] == null) continue;
+                        survivalMapLabels[i].text = survivalMapChoices[i].title;
+                        ShowMapPicture(survivalMapPictures[i], survivalMapChoices[i].id);
+                    }
+                    survivalPrev.gameObject.SetActive(pages > 1);
+                    survivalNext.gameObject.SetActive(pages > 1);
+                    survivalPageLabel.text = pages > 1 ? $"{survivalPage + 1} / {pages}" : "";
                     break;
                 case PlayPage.Running:
                     var scope = play.AutoPlayScope;

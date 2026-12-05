@@ -393,9 +393,36 @@ namespace DeadlyJenga.DevTools.Editor
                 "Survival lists only approved maps that support Survival");
             Check(!survivalMaps.Any(m => m.id == "mode-shrine-city"), "Paused Bushido is not listed");
             Check(Shown("play-auto-survival"), "Survival screen has AUTO PLAY / RANDOM MAP");
-            for (int i = 0; i < survivalMaps.Count; i++) Check(Shown("play-survival-map-" + i), "Survival map button " + survivalMaps[i].title);
-            CheckReachable(new[] { "play-auto-survival", "play-survival-map-0" });
-            Shot("05-survival");
+            // Six tall map buttons per page, each with its map's square picture; PREV / NEXT reach the rest.
+            const int perPage = 6;
+            int survivePages = (survivalMaps.Count + perPage - 1) / perPage;
+            for (int page = 0; page < survivePages; page++)
+            {
+                for (int slot = 0; slot < perPage; slot++)
+                {
+                    int index = page * perPage + slot;
+                    if (index >= survivalMaps.Count) { Check(!Shown("play-survival-map-" + slot), $"Page {page + 1} hides empty slot {slot}"); continue; }
+                    var face = Face("play-survival-map-" + slot);
+                    var picture = face ? face.GetComponentInChildren<UnityEngine.UI.RawImage>(true) : null;
+                    var label = face ? face.GetComponentInChildren<UnityEngine.UI.Text>(true) : null;
+                    Check(Shown("play-survival-map-" + slot) && label && label.text == survivalMaps[index].title,
+                        $"Survival page {page + 1} shows {survivalMaps[index].title}");
+                    Check(picture && picture.enabled && picture.texture &&
+                        Mathf.Abs(picture.uvRect.width * picture.texture.width - picture.uvRect.height * picture.texture.height) < 2 &&
+                        Mathf.Abs(picture.rectTransform.rect.width - picture.rectTransform.rect.height) < .5f &&
+                        face.rect.height >= 60 && picture.rectTransform.anchoredPosition.x > 0,
+                        $"{survivalMaps[index].title} has a square map picture on the right of a tall button");
+                }
+                if (page == 0) CheckReachable(new[] { "play-auto-survival", "play-survival-map-0" });
+                Shot(page == 0 ? "05-survival" : "05-survival-page" + (page + 1));
+                if (page + 1 < survivePages) yield return Press("play-survival-next", $"NEXT shows Survival map page {page + 2}");
+            }
+            if (survivePages > 1)
+            {
+                for (int page = survivePages - 1; page > 0; page--) yield return Press("play-survival-prev", "PREV goes back a Survival map page");
+                var first = Face("play-survival-map-0");
+                Check(first && first.GetComponentInChildren<UnityEngine.UI.Text>(true).text == survivalMaps[0].title, "PREV returns to the first Survival map page");
+            }
 
             // Custom > Survival > map launches that pair.
             string survivalPair = "play:survival/" + survivalMaps[0].id;
