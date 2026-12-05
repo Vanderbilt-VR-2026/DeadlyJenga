@@ -69,10 +69,20 @@ namespace DeadlyJenga.DevTools.Editor
             };
         }
         [MenuItem("Tools/Deadly Jenga/Validation/Check Development Review and Lobby Travel")]
-        public static void Run()
+        public static void Run() => Start(false, false);
+
+        public static void RunLocalResults() => Start(true, false);
+
+        public static void RunPhotonProbe() => Start(false, true);
+
+        static void Start(bool localResults, bool photonProbe)
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Stop Play Mode before this check.");
-            File.WriteAllText(Report,"Development review, footprints and lobby travel integration\n");
+            string scope = localResults ? "Local results and lobby return" : photonProbe ?
+                "Same-editor Photon probe" : "Development review, footprints and lobby travel integration";
+            File.WriteAllText(Report, scope + "\n");
+            SessionState.SetBool(Key + "LocalResults", localResults);
+            SessionState.SetBool(Key + "PhotonProbe", photonProbe);
             SessionState.SetString(Key+"Scene",SceneManager.GetActiveScene().path);SessionState.SetBool(Key,true);
             bool warm = !string.IsNullOrEmpty(SessionState.GetString("DJWarm.id",""));
             SessionState.SetBool(Key+"Warm",warm);
@@ -80,7 +90,8 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key+"Completed",false);
             if (!warm) { EditorApplication.LockReloadAssemblies(); AssetDatabase.DisallowAutoRefresh(); }
             MatchSetup.FromLobby=false;MatchSetup.StartLocalSession=false;MatchSetup.ModeId="demo";MatchSetup.MapId="castle";
-            EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));EditorApplication.EnterPlaymode();
+            EditorSceneManager.OpenScene(ProjectPath.Find(photonProbe ? "Lobby.unity" : "Game.unity"));
+            EditorApplication.EnterPlaymode();
         }
         static void Log(string message,string trace,UnityEngine.LogType type)
         {
@@ -108,14 +119,32 @@ namespace DeadlyJenga.DevTools.Editor
         }
         static IEnumerator Guard()
         {
-            var test=SessionState.GetBool(Key+"TimeSlip",false)?CheckTimeSlip():
-                SessionState.GetBool(Key+"Board",false)?CheckLobbyBoard():CheckScene();
-            while(true)
+            var steps = new Stack<IEnumerator>();
+            steps.Push(SessionState.GetBool(Key+"TimeSlip",false) ? CheckTimeSlip() :
+                SessionState.GetBool(Key+"Board",false) ? CheckLobbyBoard() : CheckScene());
+            while (steps.Count > 0)
             {
-                bool next=false;object value=null;Exception caught=null;
-                try{next=test.MoveNext();if(next)value=test.Current;}catch(Exception e){caught=e;}
-                if(caught!=null){failures++;File.AppendAllText(Report,"FAIL "+caught+"\n");break;}
-                if(!next)break;yield return value;
+                bool next = false;
+                object value = null;
+                Exception caught = null;
+                try
+                {
+                    var step = steps.Peek();
+                    next = step.MoveNext();
+                    if (next) value = step.Current;
+                }
+                catch (Exception error) { caught = error; }
+                if (caught != null)
+                {
+                    failures++;
+                    File.AppendAllText(Report, "FAIL " + caught + "\n");
+                    // Unwind owning iterators so their room and subscriptions are cleaned up.
+                    while (steps.Count > 0) (steps.Pop() as IDisposable)?.Dispose();
+                    break;
+                }
+                if (!next) { steps.Pop(); continue; }
+                if (value is IEnumerator nested) { steps.Push(nested); continue; }
+                yield return value;
             }
             File.AppendAllText(Report,$"COMPLETE failures={failures}; errors={errors}. Headset visibility and comfort remain unverified.\n");
             SessionState.SetBool(Key+"Completed",true);
@@ -256,6 +285,19 @@ namespace DeadlyJenga.DevTools.Editor
         }
         static IEnumerator CheckScene()
         {
+            if (SessionState.GetBool(Key + "PhotonProbe", false))
+            {
+                yield return CheckLobbyTransport();
+                yield break;
+            }
+            yield return CheckLocalResults();
+            if (SessionState.GetBool(Key + "LocalResults", false)) yield break;
+            yield return CheckLobbyTransport();
+            yield return CheckSoloDeparture();
+        }
+
+        static IEnumerator CheckLocalResults()
+        {
             yield return new WaitForSeconds(1);
             var session=Object.FindFirstObjectByType<CastlePlaySession>();Check(session&&session.Modes,"Actual Game scene starts");
             session.SurvivorBots.AutoFill=false;session.SurvivorBots.Clear();
@@ -308,8 +350,19 @@ namespace DeadlyJenga.DevTools.Editor
                 "Normal results screen opens after victory", 5);
             Call(results,"Act",0);Check(simulation.Phase==RoundPhase.Countdown&&!session.MenuOpen,"Stay / Next Round starts the normal new-round path");
             Time.timeScale=1;runtime.ReturnToLobby();yield return Until(()=>IslandLobby.Current,"Return to Lobby uses actual scene flow");
-            yield return new WaitForSecondsRealtime(.6f);
-            var lobby=IslandLobby.Current;var room=lobby.Room;
+            yield return Until(() => Services.Session == IslandLobby.Current && IslandLobby.Current.Player?.ViewCamera?.isActiveAndEnabled == true,
+                "The returned local lobby has a live player camera");
+            Check(IslandLobby.Current.Room && !IslandLobby.Current.Room.Connected,
+                "The local results and lobby return used no Photon room");
+        }
+
+        static IEnumerator CheckLobbyTransport()
+        {
+            yield return Until(() => IslandLobby.Current && IslandLobby.Current.Room,
+                "The actual lobby scene and room control are ready");
+            var lobby = IslandLobby.Current;
+            var room = lobby.Room;
+            Check(!room.Connected, "Photon probe starts from a local lobby");
             lobby.SelectMap("castle");lobby.SelectMode("demo");
             var config=NetworkProjectConfig.Global;var previous=config.PeerMode;NetworkRunner probe=null;
             try
@@ -318,7 +371,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var host=room.Host();yield return Until(()=>host.IsCompleted,"Photon host completes startup",50);if(host.IsFaulted)throw host.Exception;
                 Check(room.IsHost,"Actual production Photon room hosts successfully: "+room.Status);
                 var probeObject=new GameObject("Development travel client probe");Object.DontDestroyOnLoad(probeObject);probe=probeObject.AddComponent<NetworkRunner>();
-                var secondary=probe;bool departure=false;int states=0;
+                bool departure=false;int states=0;
                 var callbacks=new NetworkDelegates();
                 callbacks.OnReliableDataReceived=(runner,source,key,data)=>
                 {
@@ -326,11 +379,37 @@ namespace DeadlyJenga.DevTools.Editor
                     if(channel==0x44455054&&kind==1&&data.Length==4)departure=BitConverter.ToSingle(data.ToArray(),0)>0;
                     if(channel==0x49534C44&&kind==3){states++;runner.SendReliableDataToServer(ReliableKey.FromInts(channel,4,serial,0),Array.Empty<byte>());}
                 };
-                probe.AddCallbacks(callbacks);var app=PhotonAppSettings.Global.AppSettings.GetCopy();app.FixedRegion=room.Region;app.AppVersion=(app.AppVersion??"")+"/"+lobby.catalog.NetworkVersion;
-                var join=probe.StartGame(new StartGameArgs{GameMode=GameMode.Client,SessionName=room.Code,EnableClientSessionCreation=false,CustomPhotonAppSettings=app,Scene=new NetworkSceneInfo(),SceneManager=probeObject.AddComponent<NetworkSceneManagerDefault>()});
-                yield return Until(()=>join.IsCompleted,"Independent Photon client joins",50);Check(join.Result.Ok,"Two Photon peers connect to the actual room");
-                probe.SendReliableDataToServer(ReliableKey.FromInts(0x49534C44,1,0,0),Array.Empty<byte>());
-                yield return Until(()=>states>1,"Independent client acknowledges lobby setup");
+                probe.AddCallbacks(callbacks);
+                var app = PhotonAppSettings.Global.AppSettings.GetCopy();
+                app.FixedRegion = room.Region;
+                app.AppVersion = (string)Call(room, "RoomProtocol", app.AppVersion);
+                long userKey = BitConverter.ToInt64(Guid.NewGuid().ToByteArray(), 0) | 1L;
+                string userId = userKey.ToString("X16", System.Globalization.CultureInfo.InvariantCulture);
+                var join = probe.StartGame(new StartGameArgs
+                {
+                    GameMode = GameMode.Client,
+                    SessionName = room.Code,
+                    EnableClientSessionCreation = false,
+                    CustomPhotonAppSettings = app,
+                    Config = IslandRoomConnection.MigrationConfig(),
+                    PlayerUniqueId = userKey,
+                    AuthValues = new Photon.Realtime.AuthenticationValues(userId),
+                    Scene = new NetworkSceneInfo(),
+                    SceneManager = probeObject.AddComponent<NetworkSceneManagerDefault>()
+                });
+                yield return Until(() => join.IsCompleted, "Second Photon runner finishes connection attempt", 50);
+                if (join.IsFaulted) throw join.Exception;
+                Check(join.Result.Ok, "Same-editor second Photon runner joins the real room: " + join.Result.ShutdownReason);
+                yield return Until(() => room.HumanCount == 2 && !probe.LocalPlayer.IsNone &&
+                    room.Runner.GetPlayerUserId(probe.LocalPlayer) == userId, "Host sees the distinct authenticated guest", 15);
+                float readyDeadline = Time.realtimeSinceStartup + 30;
+                while (states < 2 && Time.realtimeSinceStartup < readyDeadline)
+                {
+                    if (states == 0)
+                        probe.SendReliableDataToServer(ReliableKey.FromInts(0x49534C44,1,0,0),Array.Empty<byte>());
+                    yield return new WaitForSecondsRealtime(.5f);
+                }
+                Check(states >= 2, "Same-editor guest acknowledges lobby setup and receives a subsequent state");
                 room.Launch();yield return Until(()=>room.Departing,"Host starts synchronized departure");
                 yield return Until(()=>departure,"Departure packet reaches the second actual Fusion peer",1);
                 Call(room,"CancelDeparture");yield return null;
@@ -338,9 +417,18 @@ namespace DeadlyJenga.DevTools.Editor
                 var stop=probe.Shutdown();yield return Until(()=>stop.IsCompleted,"Probe shuts down");Object.Destroy(probeObject);probe=null;
                 var leave=room.Leave();yield return Until(()=>leave.IsCompleted&&!room.Connected,"Host room closes cleanly");
             }
-            finally{if(probe){_=probe.Shutdown();Object.Destroy(probe.gameObject);}config.PeerMode=previous;}
+            finally
+            {
+                if(probe){_=probe.Shutdown();Object.Destroy(probe.gameObject);}
+                if (room && room.Connected) _ = room.Leave();
+                config.PeerMode = previous;
+            }
+        }
+
+        static IEnumerator CheckSoloDeparture()
+        {
             yield return new WaitForSecondsRealtime(1);
-            lobby=IslandLobby.Current;room=lobby.Room;lobby.SelectMap("castle");lobby.SelectMode("demo");
+            var lobby=IslandLobby.Current;var room=lobby.Room;lobby.SelectMap("castle");lobby.SelectMode("demo");
             float baseY=lobby.Player.transform.position.y;int departures=0;Action<float> flight=seconds=>departures++;GameEvents.DepartureStarted+=flight;
             room.Launch();yield return Until(()=>room.Departing,"Solo start counts down, then departs",6);
             Check(lobby.Player.InputSuspended,"Solo start pauses controls and begins flight rather than loading abruptly");
@@ -353,7 +441,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return Until(()=>Object.FindFirstObjectByType<CastlePlaySession>(),"Departure loads the selected real Game scene");
             yield return Until(()=>CandyAudioEngine.Instance&&CandyAudioEngine.Instance.GetComponentsInChildren<AudioSource>().Any(a=>a.clip&&a.clip.name.Contains("SpawnSlam")&&a.isPlaying),"Arrival plays the original candy slam through the pooled audio engine",2);
             yield return Until(()=>!room.Departing&&!Object.FindFirstObjectByType<CandySessionTravel>(),"Arrival reveal finishes",15);GameEvents.DepartureStarted-=flight;
-            session=Object.FindFirstObjectByType<CastlePlaySession>();
+            var session=Object.FindFirstObjectByType<CastlePlaySession>();
             Check(departures==1&&!room.Departing&&!Object.FindFirstObjectByType<CandySessionTravel>(),"Arrival clears departure state and removes the white curtain");
             Check(!(bool)Field(session,"travelInputHeld"),"Arrival restores input after the reveal");
             Check(errors==0,"No gameplay errors during integration");
