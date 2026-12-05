@@ -85,6 +85,8 @@ namespace DeadlyJenga.CandyArt.Marina
         // Q45/Q46: the clothing rack and the gift-shop surfboards moved together from the shop's south
         // window to its north end, against the solid front wall past the left window.
         public static readonly Vector3 BeachGearShift = new(0, 0, 10.6f);
+        // Where the clothing rack stands (its base centre), the spot it had before Q45/Q46.
+        public static Vector3 RackCenter => new Vector3(Wardrobe.x, CinemaFloor, Wardrobe.z) + StyleStageTurn * new Vector3(2.35f, 0, 1.15f);
 
         void StyleStage()
         {
@@ -117,8 +119,10 @@ namespace DeadlyJenga.CandyArt.Marina
 
             // Keep the cabinet and clothing rack on opposite sides of the mirror.
             {
+                // Q104: the rack is back at its original spot beside the style stage. Only the gift-shop
+                // surfboards still use BeachGearShift (Q45/Q46 had moved the rack with them).
                 var rack = turn * Quaternion.Euler(0, -38, 0);
-                Vector3 R(float x, float y, float z) => At(2.35f, 0, 1.15f) + BeachGearShift + rack * new Vector3(x, y, z);
+                Vector3 R(float x, float y, float z) => RackCenter + rack * new Vector3(x, y, z);
                 // Same display style as the gift shop: bodies hang side-on from the rod on white
                 // lollipop sticks, and the hats sit on real player heads on short upright sticks.
                 const float rod = 2.4f, shelf = 2.78f;

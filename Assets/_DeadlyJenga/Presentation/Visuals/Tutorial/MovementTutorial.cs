@@ -72,6 +72,7 @@ namespace DeadlyJenga.CastlePrototype
             if (canvas) Destroy(canvas.gameObject);
             if (pin) Destroy(pin.gameObject);
             if (pinMaterial) Destroy(pinMaterial);
+            if (overlay) Destroy(overlay);
             if (pinMesh) Destroy(pinMesh);
             if (badgeSprite) Destroy(badgeSprite);
             if (badgeTexture) Destroy(badgeTexture);

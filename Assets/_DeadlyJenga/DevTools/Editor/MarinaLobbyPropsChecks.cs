@@ -145,21 +145,34 @@ namespace DeadlyJenga.DevTools.Editor
             const int Solid = ~(1 << Layers.Survivor);
 
             // Q47/Q48: palm leaves are the only leaf geometry left near the lobby. Bushes and potted
-            // plants sat low (sand, decks, pot tops); every palm crown is well above 2.9 m.
-            int lowLeaves = 0, leafVertices = 0;
+            // plants sat low (sand, decks, pot tops); every palm crown is well above 2.9 m. Since Q59 some
+            // crowns droop, so the free-swinging tips of palm fronds (breeze weight in UV3) may hang lower.
+            int lowLeaves = 0, leafVertices = 0, droopingTips = 0;
+            var sway = new System.Collections.Generic.List<Vector2>();
+            var lowSpots = new System.Collections.Generic.Dictionary<string, int>();
             foreach (var filter in marina.GetComponentsInChildren<MeshFilter>(true))
             {
                 if (!filter.name.StartsWith("Marina") || !filter.name.EndsWith("Leaf") && !filter.name.EndsWith("LeafLight")) continue;
                 var mesh = filter.sharedMesh;
                 if (!mesh || !mesh.isReadable) { Check(false, "Leaf batch readable: " + filter.name); continue; }
-                foreach (var v in mesh.vertices)
+                mesh.GetUVs(3, sway);
+                var vertices = mesh.vertices;
+                for (int i = 0; i < vertices.Length; i++)
                 {
-                    var p = Local(filter.transform.TransformPoint(v));
+                    var p = Local(filter.transform.TransformPoint(vertices[i]));
                     if (new Vector2(p.x, p.z).magnitude > 40) continue;
                     leafVertices++;
-                    if (p.y < 2.9f) lowLeaves++;
+                    if (p.y < 2.9f && i < sway.Count && sway[i].x > .3f) { droopingTips++; continue; }
+                    if (p.y < 2.9f)
+                    {
+                        lowLeaves++;
+                        string spot = $"{filter.name} near ({Mathf.Round(p.x)}, {Mathf.Round(p.y * 2) / 2}, {Mathf.Round(p.z)})";
+                        lowSpots[spot] = lowSpots.TryGetValue(spot, out int seen) ? seen + 1 : 1;
+                    }
                 }
             }
+            Log($"INFO {droopingTips} drooping palm-frond tip vertices hang below 2.9 m (allowed)");
+            foreach (var spot in lowSpots.OrderByDescending(x => x.Value).Take(8)) Log($"INFO low leaf vertices: {spot.Value} {spot.Key}");
             Check(leafVertices > 0 && lowLeaves == 0, $"No bushes or potted plants: {lowLeaves} of {leafVertices} lobby leaf vertices sit below 2.9 m");
             var shop = marina.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "Seaside Souvenirs (studio)");
             Check(shop, "Studio gift shop present");
@@ -198,17 +211,40 @@ namespace DeadlyJenga.DevTools.Editor
                 "Surfboards at the north end of the storefront: " + string.Join(", ", boards.Select(b => Local(b.bounds.center).ToString("F2"))));
             Check(Physics.Raycast(World(new Vector3(6.6f, 3.01f, 9.75f)), root.right, 1.1f, Solid, QueryTriggerInteraction.Ignore),
                 "Surfboard collision moved with the boards");
-            Check(!Physics.Raycast(World(new Vector3(6.6f, 3.01f, -.85f)), root.right, 1.1f, Solid, QueryTriggerInteraction.Ignore),
-                "Nothing solid left in front of the south display window");
-
-            // Q46: the clothing rack moved by the same shift; its posts stand at the new spot only.
+            // Q104 (after Q46): the clothing rack is back at its original spot by the style stage and the
+            // south window (the Q46 move took it to the north end with the surfboards).
             var rackTurn = Quaternion.Euler(0, 90, 0) * Quaternion.Euler(0, -38, 0);
-            var rackOld = new Vector3(MayhemMarina.Wardrobe.x, MayhemMarina.CinemaFloor, MayhemMarina.Wardrobe.z) + Quaternion.Euler(0, 90, 0) * new Vector3(2.35f, 0, 1.15f);
-            var rackNew = rackOld + MayhemMarina.BeachGearShift;
+            var rackOriginal = new Vector3(MayhemMarina.Wardrobe.x, MayhemMarina.CinemaFloor, MayhemMarina.Wardrobe.z) + Quaternion.Euler(0, 90, 0) * new Vector3(2.35f, 0, 1.15f);
+            var rackNorth = rackOriginal + MayhemMarina.BeachGearShift;
             bool Post(Vector3 anchor) => new[] { -.75f, .75f }.All(x =>
                 Physics.CheckSphere(World(anchor + rackTurn * new Vector3(x, 1.2f, 0)), .1f, Solid, QueryTriggerInteraction.Ignore));
-            Check(Post(rackNew), $"Clothing rack posts stand at the north end of the storefront: {rackNew}");
-            Check(!Post(rackOld), $"No rack posts left at the old spot by the south window: {rackOld}");
+            Check((MayhemMarina.RackCenter - rackOriginal).sqrMagnitude < 1e-6f, $"Rack centre {MayhemMarina.RackCenter} is the original (pre-Q46, 543c815d3) spot {rackOriginal}");
+            Check(Post(rackOriginal), $"Clothing rack posts stand at the original spot by the style stage: {rackOriginal}");
+            Check(!Post(rackNorth), $"No rack posts left at the north end of the storefront: {rackNorth}");
+            var rackArt = marina.GetComponentsInChildren<Transform>(true).Where(t => t.name == "Hanging display avatar")
+                .Select(t => Local(t.position)).Where(p => Vector3.Distance(new Vector3(p.x, 0, p.z), new Vector3(rackOriginal.x, 0, rackOriginal.z)) < 1.2f).ToArray();
+            Check(rackArt.Length >= 4, $"Rack hanging outfits drawn at the original spot ({rackArt.Length} within 1.2 m)");
+
+            // Q106: the cyan "Customize Character" tag is bigger and lower, just above a player on the wardrobe spot.
+            var tag = marina.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "Wardrobe hologram");
+            Check(tag, "Wardrobe name tag present");
+            if (tag)
+            {
+                var label = tag.GetComponentInChildren<UnityEngine.UI.Text>(true);
+                var top = Local(tag.position);
+                float above = top.y - MayhemMarina.Wardrobe.y;
+                float letters = label ? label.fontSize * tag.lossyScale.y / root.lossyScale.y : 0;
+                Check(above > 1.0f && above < 1.6f, $"Name tag floats {above:F2} m above the wardrobe spot (was 2.35 m; player 0.85 m)");
+                Check(letters >= .12f, $"Name tag letters are {letters * 100:F1} cm tall (was 8.3 cm), readable from a few metres");
+                Check(Vector2.Distance(new Vector2(top.x, top.z), new Vector2(MayhemMarina.Wardrobe.x, MayhemMarina.Wardrobe.z)) < .2f, "Name tag sits over the wardrobe spot");
+                var mirror = lobby.GetComponentsInChildren<Canvas>(true).FirstOrDefault(c => c.name == "Marina live wardrobe mirror");
+                var tagCanvas = tag.GetComponent<Canvas>();
+                Check(tagCanvas && (!mirror || tagCanvas.sortingOrder > mirror.sortingOrder),
+                    $"Name tag draws over the live mirror behind it (order {(tagCanvas ? tagCanvas.sortingOrder : 0)} vs {(mirror ? mirror.sortingOrder : 0)})");
+                Log($"INFO name tag '{(label ? label.text : "")}' at {top}, scale {tag.lossyScale.y:F4}");
+                var facing = tag.rotation * Vector3.back;
+                Capture(root, Local(tag.position + facing * 3.5f) + new Vector3(0, -1.3f + .8f, 0), top + Vector3.down * .3f, 60, "q106-name-tag-from-3.5m.png");
+            }
 
             // Q55: no floating practice tower out from the gift shop.
             Check(!lobby.GetComponentInChildren<MarinaPracticePool>(true) && !Object.FindObjectsByType<MarinaPracticeBlock>(FindObjectsInactive.Include, FindObjectsSortMode.None).Any(),
@@ -231,7 +267,8 @@ namespace DeadlyJenga.DevTools.Editor
 
             yield return Wait(1);
             Capture(root, new Vector3(1.6f, 3.6f, 2.6f), new Vector3(7.6f, 2.9f, 6.2f), 72, "lobby-props-storefront.png");
-            Capture(root, new Vector3(3.2f, 3.3f, 6.2f), new Vector3(7.4f, 2.6f, 9.9f), 66, "lobby-props-rack-corner.png");
+            Capture(root, new Vector3(3.2f, 3.3f, 6.2f), new Vector3(7.4f, 2.6f, 9.9f), 66, "lobby-props-north-corner.png");
+            Capture(root, rackOriginal + new Vector3(-3.6f, 1.6f, 2.6f), rackOriginal + Vector3.up * 1.2f, 64, "q104-rack-original-spot.png");
             Capture(root, new Vector3(-17.5f, 4.6f, 8.8f), new Vector3(-24.3f, 2.4f, 8.9f), 72, "lobby-props-west-ramp-palms.png");
             Capture(root, new Vector3(9.5f, 4.2f, -2.5f), new Vector3(17, .6f, -8), 66, "lobby-props-shop-water.png");
             Capture(root, new Vector3(-12.5f, 3.1f, -10.5f), MayhemMarina.PlazaCenter + new Vector3(0, 1.6f, 2), 72, "lobby-props-plaza.png");

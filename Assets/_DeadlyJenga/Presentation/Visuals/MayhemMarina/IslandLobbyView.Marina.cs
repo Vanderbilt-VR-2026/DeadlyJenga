@@ -66,9 +66,13 @@ namespace DeadlyJenga.CastlePrototype
             fittingSign = new GameObject("Wardrobe hologram", typeof(RectTransform), typeof(Canvas));
             var sign = (RectTransform)fittingSign.transform;
             sign.SetParent(marina.transform, false);
-            sign.SetLocalPositionAndRotation(MayhemMarina.Wardrobe + Vector3.up * 2.35f, Quaternion.Euler(0,90,0));
-            sign.localScale = Vector3.one * .0026f;
+            // Q106: bigger and lower, just above a player's head on the stage, so it reads from a few metres in VR.
+            sign.SetLocalPositionAndRotation(MayhemMarina.Wardrobe + Vector3.up * WardrobeSignHeight, Quaternion.Euler(0,90,0));
+            sign.localScale = Vector3.one * WardrobeSignScale;
             fittingSign.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+            // The live mirror canvas behind it draws at sorting order 60 and painted over the tag; draw after it.
+            fittingSign.GetComponent<Canvas>().overrideSorting = true;
+            fittingSign.GetComponent<Canvas>().sortingOrder = 61;
             var title = Label(sign, "Customize Character", 0, 32, 420, 64);
             title.color = new Color(.47f,1f,.92f);
             title.gameObject.AddComponent<Outline>().effectColor = new Color(.02f,.16f,.2f,.95f);
@@ -76,6 +80,9 @@ namespace DeadlyJenga.CastlePrototype
             TerminalUiStyle.Apply(hostStation);
             TerminalUiStyle.Apply(setupStation);
         }
+        // The cyan "Customize Character" tag: height above the stage spot and world size per canvas unit
+        // (32 px letters are about 13 cm tall). It was 2.35 m up at .0026.
+        internal const float WardrobeSignHeight = 1.3f, WardrobeSignScale = .0042f;
         // Q60: the cinema's collision is its frame. Its front stays just behind the screen UI,
         // so pointer rays (which stop at solid surfaces) still reach every button.
         const float CinemaBlockerFront = 10.98f, CinemaBlockerBack = 11.30f;
