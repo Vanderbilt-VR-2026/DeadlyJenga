@@ -15,6 +15,11 @@ namespace DeadlyJenga.Presentation
         static readonly Color Violet = new Color(.61f, .27f, 1), Magenta = new Color(1, .35f, .92f);
         const int Streams = 4, Spirals = 3, SpiralPoints = 28, RingPoints = 48;
         const float FadeIn = .25f, FadeOut = .4f, BlinkSeconds = 3, PulseSeconds = .8f, BurstSeconds = .35f;
+        // Q93: the first widths (4.5%, 3% of body height, 2.5 cm rings) with a thin soft core all but vanished on
+        // Quest: no bloom, lower resolution and foveation. Wider ribbons with a solid core read at match distances.
+        public const float StreamWidth = .07f, SpiralWidth = .05f, RingWidth = .045f;
+        // How much the glow also covers what is behind it (0 = additive only, which washes out on bright sand).
+        public const float GlowBody = .6f;
 
         sealed class Aura
         {
@@ -188,7 +193,7 @@ namespace DeadlyJenga.Presentation
                 var trail = aura.streams[i];
                 trail.enabled = showBody && speedShown > .01f;
                 trail.time = Mathf.Lerp(.16f, .42f, Mathf.InverseLerp(1, 9, aura.groundSpeed));
-                trail.widthMultiplier = .045f * h;
+                trail.widthMultiplier = StreamWidth * h;
                 var color = Color.Lerp(Lime, Lemon, i * .3f);
                 trail.startColor = new Color(color.r, color.g, color.b, .85f * speedShown);
                 trail.endColor = new Color(Lime.r, Lime.g, Lime.b, 0);
@@ -211,7 +216,7 @@ namespace DeadlyJenga.Presentation
                     float r = h * (.34f - .1f * u) * tight;
                     line.SetPosition(p, new Vector3(Mathf.Cos(a) * r, u * h * .8f * lift, Mathf.Sin(a) * r));
                 }
-                line.widthMultiplier = .03f * h;
+                line.widthMultiplier = SpiralWidth * h;
                 line.startColor = new Color(Violet.r, Violet.g, Violet.b, .1f * jumpShown);
                 line.endColor = new Color(Magenta.r, Magenta.g, Magenta.b, .85f * jumpShown);
             }
@@ -298,14 +303,14 @@ namespace DeadlyJenga.Presentation
             aura.innerRing = Line(aura.root, "Jump inner ring", RingPoints, true);
             aura.pulse = Line(aura.root, "Jump ring pulse", RingPoints, true);
             aura.burstRing = Line(aura.root, "Jump take-off ring", RingPoints, true);
-            foreach (var ring in new[] { aura.ring, aura.innerRing, aura.pulse, aura.burstRing }) ring.widthMultiplier = .025f;
+            foreach (var ring in new[] { aura.ring, aura.innerRing, aura.pulse, aura.burstRing }) ring.widthMultiplier = RingWidth;
 
             // Small lemon sparks kicked back off the feet while running.
             var sparks = new GameObject("Speed foot sparks").AddComponent<ParticleSystem>();
             sparks.transform.SetParent(aura.root, false);
             sparks.transform.localPosition = Vector3.up * .05f;
             var main = sparks.main;
-            main.startLifetime = .35f; main.startSpeed = 1.6f; main.startSize = .025f;
+            main.startLifetime = .35f; main.startSpeed = 1.6f; main.startSize = .04f;
             main.gravityModifier = .5f; main.simulationSpace = ParticleSystemSimulationSpace.World;
             main.startColor = new ParticleSystem.MinMaxGradient(Lemon, Color.white);
             main.maxParticles = 40;
@@ -344,7 +349,7 @@ namespace DeadlyJenga.Presentation
             for (int y = 0; y < 32; y++)
             {
                 float across = 1 - Mathf.Abs(y / 31f * 2 - 1);
-                float value = Mathf.Pow(across, 1.6f);
+                float value = Mathf.SmoothStep(0, 1, Mathf.Clamp01(across * 1.8f));
                 for (int x = 0; x < 4; x++) soft.SetPixel(x, y, new Color(1, 1, 1, value));
             }
             soft.Apply();
@@ -352,6 +357,7 @@ namespace DeadlyJenga.Presentation
             // so the auras never appeared on device.
             glow = new Material(GlowShader) { name = "Powerup aura glow", enableInstancing = true };
             glow.SetTexture("_BaseMap", soft);
+            glow.SetFloat("_Body", GlowBody);
         }
 
         internal static Shader GlowShader
