@@ -11,7 +11,7 @@ using UnityEngine.UI;
 namespace DeadlyJenga.CandyArt.Marina
 {
     // Requests still go through the real lobby. This is only its simplified front face.
-    public sealed class MarinaScreen : MonoBehaviour
+    public sealed partial class MarinaScreen : MonoBehaviour
     {
         sealed class Target {public string id;public BoxCollider collider;public Image face;public Color color;public Action action;public Func<bool> allowed;public Text actionLabel;public Graphic glyph;public Outline outline;public Shadow glow;public float pressedUntil;}
         readonly List<Target> targets=new();
@@ -164,6 +164,7 @@ namespace DeadlyJenga.CandyArt.Marina
             focusPanel.gameObject.SetActive(false);
             select=MenuAim.SelectAction("Marina right select",false);select.Enable();
             leftSelect=MenuAim.SelectAction("Marina left select",true);leftSelect.Enable();
+            BuildPlayMenu();
             EnsureAimCanvas();Refresh();TerminalUiStyle.Apply(canvas);
         }
         void BuildProjectedBackdrop()
@@ -366,6 +367,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 FitPreview(modePicture,modeMissing);
             }
             if(mapId!=nextMap){mapId=nextMap;mapPicture.texture=MapPreviewImages.Get(mapId);FitPreview(mapPicture,mapMissing);}
+            RefreshPlayMenu(visiting);
         }
         Text LiveColumn(Vector2 position,Vector2 size)
         {

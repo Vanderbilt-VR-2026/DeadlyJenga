@@ -57,8 +57,9 @@ namespace DeadlyJenga.CastlePrototype
             map != null && mode != null && mode.available && map.SupportsMode(mode.id) && Allows(map.id, mode.id) &&
             (map.mapPrefab || map.id == "castle") && SceneUtility.GetBuildIndexByScenePath(map.scenePath) >= 0;
 
-        // Auto Play: draw a map, then PvP or Survival 50/50 when the map has both, then a mode in that family.
-        // Family Auto Play only uses that family's pairs. The seed keeps the draw the same on every machine.
+        // Auto Play draws in this order (Q102): main Auto Play picks PvP or Survival 50/50;
+        // PvP then picks a PvP mode, then a map for that mode; Survival picks a map.
+        // Family Auto Play skips the first step. The seed keeps the draw the same on every machine.
         public static T Pick<T>(IReadOnlyList<T> pairs, Func<T, string> map, Func<T, string> mode, string choice, string seed)
             where T : class
         {
@@ -66,14 +67,16 @@ namespace DeadlyJenga.CastlePrototype
             string family = FamilyOf(choice);
             var usable = pairs.Where(p => p != null && Family(mode(p)) != "" && (family == "" || Family(mode(p)) == family)).ToList();
             if (usable.Count == 0) return null;
-            var maps = usable.Select(map).Distinct().OrderBy(id => id, StringComparer.Ordinal).ToList();
-            string mapId = maps[Roll(seed + "/map", maps.Count)];
-            var onMap = usable.Where(p => map(p) == mapId).ToList();
-            var families = onMap.Select(p => Family(mode(p))).Distinct().OrderBy(f => f, StringComparer.Ordinal).ToList();
+            var families = usable.Select(p => Family(mode(p))).Distinct().OrderBy(f => f, StringComparer.Ordinal).ToList();
             string chosen = families[Roll(seed + "/family", families.Count)];
-            var inFamily = onMap.Where(p => Family(mode(p)) == chosen).OrderBy(mode, StringComparer.Ordinal).ToList();
-            return inFamily[Roll(seed + "/mode", inFamily.Count)];
+            var inFamily = usable.Where(p => Family(mode(p)) == chosen).ToList();
+            var modes = inFamily.Select(mode).Distinct().OrderBy(id => id, StringComparer.Ordinal).ToList();
+            string modeId = modes[Roll(seed + "/mode", modes.Count)];
+            var onMode = inFamily.Where(p => mode(p) == modeId).OrderBy(map, StringComparer.Ordinal).ToList();
+            return onMode[Roll(seed + "/map", onMode.Count)];
         }
+
+        public static bool IsAuto(string choice) => choice == Auto || choice == AutoPvp || choice == AutoSurvival;
 
         public static int Roll(string seed, int count)
         {

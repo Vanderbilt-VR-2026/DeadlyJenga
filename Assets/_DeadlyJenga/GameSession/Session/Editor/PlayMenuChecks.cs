@@ -10,7 +10,9 @@ using UnityEngine;
 namespace DeadlyJenga.CastlePrototype.EditorTools
 {
     // Edit-mode check for the Play menu (Q08): approved-only Play pairs, Auto Play draws,
-    // the manual 3 s start, cancel, Play Again and the 30 s Auto Play repeat.
+    // the manual 3 s start, cancel, Play Again and the 30 s Auto Play repeat. Q102: the 50/50 family,
+    // then mode, then map draw order, and STOP AUTO PLAY in a match and while loading.
+    // The live terminal is checked in DevTools PlayMenuUiChecks.
     // Batch: -executeMethod DeadlyJenga.CastlePrototype.EditorTools.PlayMenuChecks.Run
     public static class PlayMenuChecks
     {
@@ -21,6 +23,19 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
 
         [MenuItem("Tools/Deadly Jenga/Checks/Play Menu")]
         public static void Run()
+        {
+            int code = RunChecks() == 0 ? 0 : 2;
+            if (SessionState.GetString("DJWarm.id", "") != "")
+            {
+                Directory.CreateDirectory("Logs/Warm");
+                File.WriteAllText("Logs/Warm/exit.txt", code.ToString());
+            }
+            else if (Application.isBatchMode) EditorApplication.Exit(code);
+        }
+
+        // The same checks without leaving the editor, for runs that also test the live Play menu
+        // (DevTools PlayMenuUiChecks). Writes PlayMenuChecks.report.txt and returns the failure count.
+        public static int RunChecks()
         {
             report.Clear(); failures = 0;
             report.AppendLine("PlayMenuChecks " + DateTime.Now.ToString("s"));
@@ -35,13 +50,7 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
             catch (Exception e) { Fail("exception " + e); }
             report.AppendLine(failures == 0 ? "RESULT PASS" : "RESULT FAIL " + failures);
             File.WriteAllText(ProjectPath.Report("PlayMenuChecks.report.txt"), report.ToString());
-            int code = failures == 0 ? 0 : 2;
-            if (SessionState.GetString("DJWarm.id", "") != "")
-            {
-                Directory.CreateDirectory("Logs/Warm");
-                File.WriteAllText("Logs/Warm/exit.txt", code.ToString());
-            }
-            else if (Application.isBatchMode) EditorApplication.Exit(code);
+            return failures;
         }
 
         static void Check(bool ok, string what) { report.AppendLine((ok ? "PASS " : "FAIL ") + what); if (!ok) failures++; }
@@ -105,26 +114,44 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
 
         static void CheckAutoPlay(List<Pair> pairs)
         {
-            var maps = pairs.Select(p => p.map).Distinct().ToList();
-            var mapCount = new Dictionary<string, int>(); var familyOnMixed = new Dictionary<string, int>();
+            // Q102 draw order: main Auto Play picks PvP or Survival 50/50, PvP then a mode, then a map.
+            var family = new Dictionary<string, int>(); var pvpModes = new Dictionary<string, int>();
+            var survivalMaps = new Dictionary<string, int>(); var pvpMaps = new Dictionary<string, Dictionary<string, int>>();
             const int draws = 4000;
             for (int i = 0; i < draws; i++)
             {
                 var pick = PlayMenuRules.Pick(pairs, p => p.map, p => p.mode, PlayMenuRules.Auto, "room/" + i);
-                if (pick == null) { Fail("Auto Play drew nothing"); return; }
-                mapCount[pick.map] = mapCount.TryGetValue(pick.map, out var c) ? c + 1 : 1;
-                if (pairs.Count(p => p.map == pick.map) > 1)
+                if (pick == null || !pairs.Any(p => p.map == pick.map && p.mode == pick.mode)) { Fail("Auto Play drew a pair Play does not offer: " + pick); return; }
+                string f = PlayMenuRules.Family(pick.mode);
+                family[f] = family.TryGetValue(f, out var c) ? c + 1 : 1;
+                if (f == PlayMenuRules.Survival) survivalMaps[pick.map] = survivalMaps.TryGetValue(pick.map, out var n) ? n + 1 : 1;
+                else
                 {
-                    string family = PlayMenuRules.Family(pick.mode);
-                    familyOnMixed[family] = familyOnMixed.TryGetValue(family, out var f) ? f + 1 : 1;
+                    pvpModes[pick.mode] = pvpModes.TryGetValue(pick.mode, out var m) ? m + 1 : 1;
+                    if (!pvpMaps.TryGetValue(pick.mode, out var onMode)) pvpMaps[pick.mode] = onMode = new Dictionary<string, int>();
+                    onMode[pick.map] = onMode.TryGetValue(pick.map, out var k) ? k + 1 : 1;
                 }
             }
-            float expected = draws / (float)maps.Count;
-            Check(maps.All(m => mapCount.TryGetValue(m, out var n) && Mathf.Abs(n - expected) < expected * .25f),
-                "Auto Play draws each map about equally: " + string.Join(", ", maps.Select(m => m + "=" + (mapCount.TryGetValue(m, out var n) ? n : 0))));
-            int pvp = familyOnMixed.TryGetValue(PlayMenuRules.Pvp, out var a) ? a : 0, survival = familyOnMixed.TryGetValue(PlayMenuRules.Survival, out var b) ? b : 0;
+            int pvp = family.TryGetValue(PlayMenuRules.Pvp, out var a) ? a : 0, survival = family.TryGetValue(PlayMenuRules.Survival, out var b) ? b : 0;
             float share = pvp / (float)Mathf.Max(1, pvp + survival);
-            Check(share > .44f && share < .56f, $"on maps with both, PvP vs Survival is about 50/50 (PvP {pvp}, Survival {survival})");
+            Check(share > .46f && share < .54f, $"main Auto Play picks PvP vs Disaster Survival about 50/50 (PvP {pvp}, Survival {survival})");
+            var offeredPvpModes = pairs.Where(p => PlayMenuRules.Family(p.mode) == PlayMenuRules.Pvp).Select(p => p.mode).Distinct().ToList();
+            float perMode = pvp / (float)Mathf.Max(1, offeredPvpModes.Count);
+            Check(offeredPvpModes.All(m => pvpModes.TryGetValue(m, out var n) && Mathf.Abs(n - perMode) < perMode * .2f),
+                "PvP Auto Play picks each PvP mode about equally: " + string.Join(", ", pvpModes.Select(kv => kv.Key + "=" + kv.Value)));
+            bool mapsEven = true;
+            foreach (var mode in offeredPvpModes)
+            {
+                var onMode = pairs.Where(p => p.mode == mode).Select(p => p.map).ToList();
+                float perMap = pvpModes.TryGetValue(mode, out var total) ? total / (float)onMode.Count : 0;
+                mapsEven &= onMode.All(m => pvpMaps.TryGetValue(mode, out var d) && d.TryGetValue(m, out var n) && Mathf.Abs(n - perMap) < perMap * .35f);
+            }
+            Check(mapsEven, "after the PvP mode, every map that supports it comes up about equally");
+            var offeredSurvival = pairs.Where(p => p.mode == "survival").Select(p => p.map).ToList();
+            float perSurvival = survival / (float)Mathf.Max(1, offeredSurvival.Count);
+            Check(offeredSurvival.All(m => survivalMaps.TryGetValue(m, out var n) && Mathf.Abs(n - perSurvival) < perSurvival * .3f),
+                "Disaster Survival Auto Play picks every approved Survival map about equally: " + string.Join(", ", survivalMaps.Select(kv => kv.Key + "=" + kv.Value)));
+            Check(!pairs.Any(p => p.mode == "mystery"), "Murder Mystery is not offered in Play");
             bool familyOnly = true;
             for (int i = 0; i < 500; i++)
             {
@@ -179,6 +206,29 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
             Check(flow.CancelPlay(1) && S().phase == GameFlowPhase.Idle && !S().automatic, "CANCEL stops Auto Play and returns to the menu");
             Tick(40);
             Check(S().phase == GameFlowPhase.Idle && S().round == 3, "nothing restarts after Auto Play is cancelled");
+
+            // Q102 STOP AUTO PLAY during a match: back to the lobby now, then the start menu, no next draw.
+            Check(flow.QueuePlay(1, PlayMenuRules.AutoPvp, survival, true, 3), "PvP Auto Play queues");
+            Tick(4); flow.SceneCompleted(1, S().operationId, GameFlowEffect.LoadGame);
+            Check(S().phase == GameFlowPhase.Playing && S().automatic, "PvP Auto Play is in a match");
+            Check(flow.StopPlay(1) && !S().automatic && S().playChoice == "" && S().phase == GameFlowPhase.LoadingLobby,
+                "STOP during a match ends Auto Play and returns the room to the lobby");
+            flow.SceneCompleted(1, S().operationId, GameFlowEffect.ReturnLobby);
+            Check(S().phase == GameFlowPhase.Idle && S().playChoice == "", "after STOP the lobby shows the start menu");
+            Tick(60);
+            Check(S().phase == GameFlowPhase.Idle && S().round == 4, "nothing launches after STOP");
+            Check(!flow.StopPlay(1), "STOP does nothing when nothing is running");
+
+            // STOP while the match is still loading: the room lands in the lobby once that load is done.
+            Check(flow.QueuePlay(1, PlayMenuRules.AutoSurvival, survival, true, 3), "Survival Auto Play queues");
+            Tick(4);
+            Check(S().phase == GameFlowPhase.LoadingGame && flow.StopPlay(1) && !S().automatic && S().phase == GameFlowPhase.LoadingGame,
+                "STOP while loading keeps the load but ends the cycle");
+            flow.SceneCompleted(1, S().operationId, GameFlowEffect.LoadGame);
+            Check(flow.ReturnToLobby(1), "the stopped match returns to the lobby once loaded");
+            flow.SceneCompleted(1, S().operationId, GameFlowEffect.ReturnLobby);
+            Tick(60);
+            Check(S().phase == GameFlowPhase.Idle && S().round == 5, "a STOP during loading still leaves the start menu with no next game");
 
             Check(!flow.QueuePlay(1, "vip-everywhere", survival, true, 3), "unknown Play choices are refused");
             bool rejected = false;
