@@ -114,7 +114,10 @@ namespace DeadlyJenga.Presentation
             current = fx.current ??= new WielderCurrent();
             var head = actor.ViewPose;
             var camera = Services.Session?.ActiveCamera;
-            bool nearEye = camera && (camera.transform.position - head.position).sqrMagnitude < .16f;
+            // The local wielder always counts as near the eye: the reported view pose can sit far from the
+            // headset camera (avatar scale, rig offset), and torso arcs then sweep across the player's face.
+            bool nearEye = item.actor == match.LocalActorId ||
+                camera && (camera.transform.position - head.position).sqrMagnitude < .16f;
             var right = Vector3.ProjectOnPlane(head.rotation * Vector3.right, Vector3.up).normalized;
             var forward = Vector3.Cross(right,Vector3.up);
             var chest = head.position - Vector3.up * .32f + forward * .10f;

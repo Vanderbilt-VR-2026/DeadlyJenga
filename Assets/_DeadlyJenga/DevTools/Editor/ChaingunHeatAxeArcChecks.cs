@@ -185,6 +185,8 @@ namespace DeadlyJenga.DevTools.Editor
             var spec = EquipmentSpecifications.Get(kind);
             Check(runtime.GiveEquipment(kind) && runtime.EquipmentFor(runtime.LocalActorId).drawn, pass + ": Chaingun equips drawn");
             yield return new WaitForSeconds(.5f);
+            // One frame lets the guard close a re-opened pause menu and the HUD canvas come back before sampling.
+            yield return null;
             var held = (IHeldEquipmentRuntime)runtime;
             var up = new Pose(player.ViewPose.position, Quaternion.LookRotation(Vector3.up, Vector3.forward));
 
@@ -208,12 +210,13 @@ namespace DeadlyJenga.DevTools.Editor
 
             held.RequestEquipmentTrigger(false, up);
             yield return new WaitForSeconds(.6f);
+            yield return null;
             var paused = runtime.EquipmentFor(runtime.LocalActorId);
             float heatAfter = Heat(paused);
             Check(paused.reloadRemaining <= 0 && !paused.triggerHeld && heatAfter < heatBefore - .1f,
                 $"{pass}: heat drops during a pause before overheat ({heatBefore:F2} -> {heatAfter:F2}, no lock)");
             float gaugeCool = GaugeWidth();
-            Check(gaugeCool < gaugeHot, $"{pass}: the HUD heat gauge drains during the pause ({gaugeHot:F0} -> {gaugeCool:F0}px)");
+            Check(gaugeCool >= 0 && gaugeCool < gaugeHot, $"{pass}: the HUD heat gauge drains during the pause ({gaugeHot:F0} -> {gaugeCool:F0}px)");
             ReadoutNumbers(pass + " cooling");
 
             // Keep firing until the host locks the gun.
@@ -234,6 +237,7 @@ namespace DeadlyJenga.DevTools.Editor
                 held.RequestEquipmentTrigger(true, up);
                 yield return new WaitForSeconds(.07f);
             }
+            yield return null;
             int lockedShots = Shots(runtime, runtime.LocalActorId, sequence);
             Check(lockedShots == 0 && !runtime.RequestEquipmentAttack(up),
                 $"{pass}: firing is locked after overheat (shots while held {lockedShots})");
@@ -358,12 +362,20 @@ namespace DeadlyJenga.DevTools.Editor
 
             int arcsSeen = 0, wielderSeen = 0;
             bool near = true, bright = true;
+            float closest = float.MaxValue;
             for (int frame = 0; frame < 20; frame++)
             {
                 yield return null;
                 var arcs = Lines(effects, "Storm blade arc");
                 arcsSeen = Mathf.Max(arcsSeen, arcs.Length);
-                wielderSeen = Mathf.Max(wielderSeen, Lines(effects, "Storm wielder current").Length);
+                var wielder = Lines(effects, "Storm wielder current");
+                wielderSeen = Mathf.Max(wielderSeen, wielder.Length);
+                // The player's own current must stay on the hands, never across the face.
+                var eye = session.ActiveCamera;
+                if (eye)
+                    foreach (var line in wielder)
+                        for (int j = 0; j < line.positionCount; j++)
+                            closest = Mathf.Min(closest, Vector3.Distance(line.GetPosition(j), eye.transform.position));
                 foreach (var arc in arcs)
                 {
                     near &= model && Vector3.Distance(arc.GetPosition(0), model.position) < 1.5f;
@@ -374,6 +386,7 @@ namespace DeadlyJenga.DevTools.Editor
             Check(near, pass + ": blade arcs sit on the held axe");
             Check(bright, pass + ": blade arcs are opaque, visible width and need no HDR");
             Check(wielderSeen >= 3, $"{pass}: wielder current shows in axe mode ({wielderSeen} lines)");
+            Check(closest > .18f, $"{pass}: the wielder's own current stays off the face (nearest {closest:F2}m from the eye)");
             Check(player.GetComponentsInChildren<MeshFilter>().Any(f => f.sharedMesh && f.sharedMesh.name == "Storm Axe blade current" &&
                 f.GetComponent<MeshRenderer>().enabled), pass + ": the exported blade current mesh renders on the held axe");
 
