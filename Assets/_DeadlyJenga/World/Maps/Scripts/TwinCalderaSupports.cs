@@ -17,10 +17,10 @@ namespace DeadlyJenga.CastlePrototype
             var structure = root.gameObject.AddComponent<MagneticStructure>();
             structure.UseBatchedBreakaway();
             structure.UseRestingSupport();
-            structure.looseShare = .015f;
+            structure.looseShare = .02f;
             structure.shelteredWear = .2f;
             // Loose stones sit on held ones, so they need a real shove to tumble clear.
-            structure.looseKick = 6f;
+            structure.looseKick = 7f;
             // Heavy rock: a falling stone needs a harder hit to knock a held one loose at once.
             structure.hitRelease = 6f;
 
