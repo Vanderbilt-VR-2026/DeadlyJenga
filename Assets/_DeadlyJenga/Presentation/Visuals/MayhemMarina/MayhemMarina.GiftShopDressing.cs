@@ -142,6 +142,8 @@ namespace DeadlyJenga.CandyArt.Marina
             float wall = -hw - .06f - vx;                      // the shop's outer teak face, from the loop centre
             float side = VaultAlong + .2f, backHalf = VaultAlong - (.9f + .55f), corner = .9f + .55f + .2f, back = 3.0f + .55f + .2f;
             float cornerX = -back + corner;
+            // Q108: the housing walls now stop at StudioVaultTop, so the boards, fascia and thatch come down with them.
+            const float top = StudioVaultTop;
             Vector3 A(Vector2 p, float y) => floor + q * new Vector3(vx + p.x, y, vz + p.y);
             Vector3 N(Vector2 n) => q * new Vector3(n.x, 0, n.y);
 
@@ -181,19 +183,28 @@ namespace DeadlyJenga.CandyArt.Marina
             // ---------- Teak lap boards, 22 cm like the shop's, each bottom edge kicked out ----------
             var boards = new Sheet();
             int row = 0;
-            for (float y = .2f; y < 2.6f; y += .22f, row++)
+            for (float y = .2f; y < top; y += .22f, row++)
             {
-                float top = Mathf.Min(2.6f, y + .215f), shift = row * .37f;
-                Band(boards, .07f, y, .035f, top, shift, 2.8f, .06f, .06f + (top - y) * .4f);
+                float rowTop = Mathf.Min(top, y + .215f), shift = row * .37f;
+                Band(boards, .07f, y, .035f, rowTop, shift, 2.8f, .06f, .06f + (rowTop - y) * .4f);
                 Band(boards, .005f, y, .07f, y, shift, 2.8f, .05f, .06f, -3);
+            }
+
+            // The shop's outside teak face still has the old, taller opening; board it up above the lowered one.
+            for (float y = top - .02f; y < 2.64f; y += .22f)
+            {
+                float y1 = Mathf.Min(2.64f, y + .215f);
+                Vector2 l = new(wall - .008f, -VaultOpening - .04f), r = new(wall - .008f, VaultOpening + .04f);
+                boards.Quad(A(l, y), A(r, y), A(r, y1), A(l, y1), new Vector2(0, .06f), new Vector2(1.7f, .06f),
+                    new Vector2(1.7f, .06f + (y1 - y) * .4f), new Vector2(0, .06f + (y1 - y) * .4f), N(Vector2.left));
             }
 
             // ---------- Dark timber: sill, fascia under the roof, corner posts at the shop wall ----------
             var timber = new Sheet();
             Band(timber, .09f, .03f, .09f, .2f, 0, 2f, 0, .1f);
             Band(timber, .005f, .2f, .09f, .2f, 0, 2f, 0, .05f, 3);
-            Band(timber, .11f, 2.56f, .11f, 2.82f, 0, 2f, .2f, .35f);
-            Band(timber, .005f, 2.56f, .11f, 2.56f, 0, 2f, .2f, .25f, -3);
+            Band(timber, .11f, top - .04f, .11f, top + .22f, 0, 2f, .2f, .35f);
+            Band(timber, .005f, top - .04f, .11f, top - .04f, 0, 2f, .2f, .25f, -3);
             foreach (float e in new[] { -1f, 1f })
             {
                 var c = new Vector2(wall - .09f, e * (side + .06f));
@@ -202,13 +213,13 @@ namespace DeadlyJenga.CandyArt.Marina
                     var n = Quaternion.Euler(0, 0, f * 90) * Vector3.right;
                     var dir = new Vector2(n.x, n.y); var along = new Vector2(-dir.y, dir.x);
                     var p0 = c + dir * .09f - along * .09f; var p1 = c + dir * .09f + along * .09f;
-                    timber.Quad(A(p0, .03f), A(p1, .03f), A(p1, 2.82f), A(p0, 2.82f), new Vector2(0, 0), new Vector2(.1f, 0), new Vector2(.1f, 1.4f), new Vector2(0, 1.4f), N(dir));
+                    timber.Quad(A(p0, .03f), A(p1, .03f), A(p1, top + .22f), A(p0, top + .22f), new Vector2(0, 0), new Vector2(.1f, 0), new Vector2(.1f, 1.4f), new Vector2(0, 1.4f), N(dir));
                 }
             }
 
             // ---------- Tiki roof: three overlapping thatch tiers with ragged drip edges, a flat cap and a ridge roll ----------
             var thatch = new Sheet();
-            const float eaveOff = .45f, eaveY = 2.55f, topOff = -1.15f, topY = 3.62f;
+            const float eaveOff = .45f, eaveY = top - .05f, topOff = -1.15f, topY = top + 1.02f;
             float slope = Vector2.Distance(new Vector2(eaveOff, eaveY), new Vector2(topOff, topY));
             float Off(float t) => Mathf.Lerp(eaveOff, topOff, t);
             float Y(float t) => Mathf.Lerp(eaveY, topY, t);

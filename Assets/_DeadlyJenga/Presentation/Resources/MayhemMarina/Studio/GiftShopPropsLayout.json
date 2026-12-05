@@ -1,0 +1,367 @@
+{
+  "props": [
+    {
+      "prop": "braided_rug",
+      "x": 13.4,
+      "z": 7.05,
+      "yaw": 90.0,
+      "scale": 0.5,
+      "triangles": 5328
+    },
+    {
+      "prop": "souvenir_table",
+      "x": 13.4,
+      "z": 7.05,
+      "yaw": 90.0,
+      "scale": 0.5,
+      "triangles": 7432
+    },
+    {
+      "prop": "postcard_spinner",
+      "x": 9.55,
+      "z": 2.2,
+      "yaw": 90.0,
+      "scale": 0.5,
+      "triangles": 5616
+    },
+    {
+      "prop": "sunglasses_spinner",
+      "x": 9.55,
+      "z": 6.05,
+      "yaw": 90.0,
+      "scale": 0.5,
+      "triangles": 8320
+    },
+    {
+      "prop": "surfboard_rack",
+      "x": 9.6,
+      "z": 9.78,
+      "yaw": 0.0,
+      "scale": 0.5,
+      "triangles": 3276
+    },
+    {
+      "prop": "lifebuoy",
+      "x": 12.65,
+      "z": -1.66,
+      "yaw": 180.0,
+      "scale": 0.5,
+      "triangles": 2700
+    },
+    {
+      "prop": "beach_bin",
+      "x": 12.65,
+      "z": -1.3,
+      "yaw": 180.0,
+      "scale": 0.5,
+      "triangles": 4244
+    },
+    {
+      "prop": "bird_of_paradise",
+      "x": 11.8,
+      "z": -1.35,
+      "yaw": 180.0,
+      "scale": 0.5,
+      "triangles": 2928
+    },
+    {
+      "prop": "plush_stand",
+      "x": 12.0,
+      "z": 0.95,
+      "yaw": 90.0,
+      "scale": 0.5,
+      "triangles": 7180
+    },
+    {
+      "prop": "candy_cart",
+      "x": 16.0,
+      "z": 9.45,
+      "yaw": 90.0,
+      "scale": 0.5,
+      "triangles": 8828
+    },
+    {
+      "prop": "monstera",
+      "x": 10.55,
+      "z": 9.5,
+      "yaw": 0.0,
+      "scale": 0.5,
+      "triangles": 2496
+    },
+    {
+      "prop": "floor_lamp",
+      "x": 16.3,
+      "z": 1.45,
+      "yaw": 90.0,
+      "scale": 0.5,
+      "triangles": 1844
+    },
+    {
+      "prop": "floor_lamp",
+      "x": 16.3,
+      "z": 6.75,
+      "yaw": 90.0,
+      "scale": 0.5,
+      "triangles": 1844
+    }
+  ],
+  "solids": [
+    {
+      "prop": "souvenir_table",
+      "p": [
+        13.4,
+        2.102,
+        7.05
+      ],
+      "size": [
+        0.63,
+        0.41,
+        0.63
+      ],
+      "yaw": 90.0
+    },
+    {
+      "prop": "postcard_spinner",
+      "p": [
+        9.55,
+        2.315,
+        2.2
+      ],
+      "size": [
+        0.21,
+        0.85,
+        0.21
+      ],
+      "yaw": 90.0
+    },
+    {
+      "prop": "sunglasses_spinner",
+      "p": [
+        9.55,
+        2.33,
+        6.05
+      ],
+      "size": [
+        0.21,
+        0.88,
+        0.21
+      ],
+      "yaw": 90.0
+    },
+    {
+      "prop": "surfboard_rack",
+      "p": [
+        9.6,
+        2.415,
+        9.705
+      ],
+      "size": [
+        0.875,
+        1.05,
+        0.15
+      ],
+      "yaw": 0.0
+    },
+    {
+      "prop": "beach_bin",
+      "p": [
+        12.65,
+        1.9949999999999999,
+        -1.3
+      ],
+      "size": [
+        0.43,
+        0.21,
+        0.28
+      ],
+      "yaw": 180.0
+    },
+    {
+      "prop": "bird_of_paradise",
+      "p": [
+        11.8,
+        1.99,
+        -1.35
+      ],
+      "size": [
+        0.2,
+        0.2,
+        0.2
+      ],
+      "yaw": 180.0
+    },
+    {
+      "prop": "plush_stand",
+      "p": [
+        12.0,
+        2.04,
+        0.95
+      ],
+      "size": [
+        0.5,
+        0.3,
+        0.5
+      ],
+      "yaw": 90.0
+    },
+    {
+      "prop": "candy_cart",
+      "p": [
+        16.0,
+        2.125,
+        9.45
+      ],
+      "size": [
+        0.74,
+        0.47,
+        0.35
+      ],
+      "yaw": 90.0
+    },
+    {
+      "prop": "monstera",
+      "p": [
+        10.55,
+        1.99,
+        9.5
+      ],
+      "size": [
+        0.21,
+        0.2,
+        0.21
+      ],
+      "yaw": 0.0
+    },
+    {
+      "prop": "floor_lamp",
+      "p": [
+        16.3,
+        2.2649999999999997,
+        1.45
+      ],
+      "size": [
+        0.15,
+        0.75,
+        0.15
+      ],
+      "yaw": 90.0
+    },
+    {
+      "prop": "floor_lamp",
+      "p": [
+        16.3,
+        2.2649999999999997,
+        6.75
+      ],
+      "size": [
+        0.15,
+        0.75,
+        0.15
+      ],
+      "yaw": 90.0
+    }
+  ],
+  "glass": [
+    {
+      "shape": "disk",
+      "p": [
+        16.0,
+        2.3649999999999998,
+        9.7
+      ],
+      "r": 0.04,
+      "h": 0.115
+    },
+    {
+      "shape": "disk",
+      "p": [
+        16.025,
+        2.3649999999999998,
+        9.575
+      ],
+      "r": 0.04,
+      "h": 0.115
+    },
+    {
+      "shape": "disk",
+      "p": [
+        16.0,
+        2.3649999999999998,
+        9.45
+      ],
+      "r": 0.04,
+      "h": 0.115
+    },
+    {
+      "shape": "disk",
+      "p": [
+        16.025,
+        2.3649999999999998,
+        9.325
+      ],
+      "r": 0.04,
+      "h": 0.115
+    },
+    {
+      "shape": "disk",
+      "p": [
+        16.0,
+        2.3649999999999998,
+        9.2
+      ],
+      "r": 0.04,
+      "h": 0.115
+    }
+  ],
+  "propTriangles": [
+    {
+      "prop": "souvenir_table",
+      "triangles": 7432
+    },
+    {
+      "prop": "postcard_spinner",
+      "triangles": 5616
+    },
+    {
+      "prop": "sunglasses_spinner",
+      "triangles": 8320
+    },
+    {
+      "prop": "surfboard_rack",
+      "triangles": 3276
+    },
+    {
+      "prop": "lifebuoy",
+      "triangles": 2700
+    },
+    {
+      "prop": "beach_bin",
+      "triangles": 4244
+    },
+    {
+      "prop": "candy_cart",
+      "triangles": 8828
+    },
+    {
+      "prop": "plush_stand",
+      "triangles": 7180
+    },
+    {
+      "prop": "monstera",
+      "triangles": 2496
+    },
+    {
+      "prop": "bird_of_paradise",
+      "triangles": 2928
+    },
+    {
+      "prop": "floor_lamp",
+      "triangles": 1844
+    },
+    {
+      "prop": "braided_rug",
+      "triangles": 5328
+    }
+  ],
+  "totalTriangles": 62036
+}
