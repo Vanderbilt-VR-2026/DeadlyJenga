@@ -11,10 +11,11 @@ namespace DeadlyJenga.CastlePrototype
         public const float SandSurface = -.74f;        // map height of the drawn sand disc
         const float SinkPace = .35f, SinkSeconds = 25f;
 
-        sealed class Sinking { public Rigidbody body; public float began, entry, bottom, top; }
+        struct Sinking { public Rigidbody body; public float began, entry, bottom, top; }
 
         readonly Dictionary<Rigidbody, float> reach = new();
         readonly Dictionary<Rigidbody, Vector3> authored = new();
+        readonly Dictionary<Rigidbody, Collider[]> shapesOf = new();
         readonly List<Rigidbody> nearSand = new();
         readonly List<Sinking> sinking = new();
         readonly HashSet<Rigidbody> caught = new();
@@ -26,11 +27,24 @@ namespace DeadlyJenga.CastlePrototype
 
         void ResetSand()
         {
-            reach.Clear(); authored.Clear(); nearSand.Clear(); sinking.Clear(); caught.Clear();
+            reach.Clear(); authored.Clear(); shapesOf.Clear(); nearSand.Clear(); sinking.Clear(); caught.Clear();
+            links.Clear(); stiff.Clear(); stiff.AddRange(bodies); stiffCursor = 0; RelaxedDebris = 0;
+            foreach (var joint in built.GetComponentsInChildren<Joint>())
+            {
+                Link(joint.GetComponent<Rigidbody>(), joint);
+                if (joint.connectedBody) Link(joint.connectedBody, joint);
+            }
+            foreach (var rb in bodies)
+            {
+                rb.solverIterations = StructureIterations;
+                rb.solverVelocityIterations = StructureVelocityIterations;
+            }
             foreach (var rb in bodies)
             {
                 float r = 0;
-                foreach (var shape in rb.GetComponentsInChildren<Collider>())
+                var shapes = rb.GetComponentsInChildren<Collider>();
+                shapesOf[rb] = shapes;
+                foreach (var shape in shapes)
                 {
                     if (shape.isTrigger) continue;
                     var b = shape.bounds;
@@ -42,13 +56,15 @@ namespace DeadlyJenga.CastlePrototype
         }
 
         // Every cleanup tick: list the loose pieces close enough to reach the sand soon.
+        // Pieces still in their built pose (driven piers reach below the sand) are skipped here, so the
+        // per-step catch below only looks at real debris (Q89: it tested the whole town every step).
         void ScanSand()
         {
             nearSand.Clear();
             float sand = SandHeight;
             foreach (var rb in bodies)
             {
-                if (!rb.gameObject.activeSelf || rb.isKinematic || caught.Contains(rb)) continue;
+                if (!rb.gameObject.activeSelf || rb.isKinematic || caught.Contains(rb) || !Loose(rb)) continue;
                 if (rb.position.y - reach[rb] < sand + 3 + Mathf.Max(0, -rb.linearVelocity.y) * .25f) nearSand.Add(rb);
             }
         }
@@ -62,7 +78,7 @@ namespace DeadlyJenga.CastlePrototype
                 var rb = nearSand[i];
                 if (!rb || !rb.gameObject.activeSelf || rb.isKinematic) { nearSand.RemoveAt(i); continue; }
                 if (rb.position.y - reach[rb] > sand) continue;
-                var bounds = MemberBounds(rb);
+                var bounds = MemberBounds(rb, shapesOf[rb]);
                 if (bounds.min.y > sand || !Loose(rb)) continue;
                 nearSand.RemoveAt(i);
                 caught.Add(rb);
@@ -91,6 +107,49 @@ namespace DeadlyJenga.CastlePrototype
             }
         }
 
+        // Q89: a disaster wakes the whole glued town at once, and every member solved 18 + 5 passes per step.
+        // Members standing in the town use 10 + 2. A piece whose joints have all broken and that has left its
+        // built pose is plain debris and uses the project default. A few pieces are looked at per cleanup tick,
+        // so this never scans the whole town in one step.
+        const int StructureIterations = 10, StructureVelocityIterations = 2;
+        readonly Dictionary<Rigidbody, List<Joint>> links = new();
+        readonly List<Rigidbody> stiff = new();
+        int stiffCursor;
+        public int RelaxedDebris { get; private set; }
+
+        void Link(Rigidbody body, Joint joint)
+        {
+            if (!body) return;
+            if (!links.TryGetValue(body, out var list)) links[body] = list = new List<Joint>(2);
+            list.Add(joint);
+        }
+
+        bool Bound(Rigidbody rb)
+        {
+            if (!links.TryGetValue(rb, out var list)) return false;
+            foreach (var joint in list) if (joint) return true;
+            return false;
+        }
+
+        void RelaxFreeDebris()
+        {
+            for (int k = 0; k < 64 && stiff.Count > 0; k++)
+            {
+                if (stiffCursor >= stiff.Count) stiffCursor = 0;
+                var rb = stiff[stiffCursor];
+                if (rb && rb.gameObject.activeSelf && (rb.isKinematic || Bound(rb) || !Loose(rb))) { stiffCursor++; continue; }
+                if (rb && rb.gameObject.activeSelf)
+                {
+                    rb.solverIterations = Physics.defaultSolverIterations;
+                    rb.solverVelocityIterations = Physics.defaultSolverVelocityIterations;
+                    RelaxedDebris++;
+                }
+                int last = stiff.Count - 1;
+                stiff[stiffCursor] = stiff[last];
+                stiff.RemoveAt(last);
+            }
+        }
+
         // Pieces still standing where they were built (such as driven piles) are not debris.
         bool Loose(Rigidbody rb)
         {
@@ -100,13 +159,14 @@ namespace DeadlyJenga.CastlePrototype
             return start.y - now.y > .3f || moved.x * moved.x + moved.z * moved.z > 1 || rb.linearVelocity.y < -.5f;
         }
 
-        static Bounds MemberBounds(Rigidbody rb)
+        // Uses the colliders listed at build time: no allocation in the physics step.
+        static Bounds MemberBounds(Rigidbody rb, Collider[] shapes)
         {
             bool any = false;
             var total = new Bounds(rb.position, Vector3.zero);
-            foreach (var shape in rb.GetComponentsInChildren<Collider>())
+            foreach (var shape in shapes)
             {
-                if (shape.isTrigger || !shape.enabled) continue;
+                if (!shape || shape.isTrigger || !shape.enabled) continue;
                 if (!any) { total = shape.bounds; any = true; } else total.Encapsulate(shape.bounds);
             }
             return total;

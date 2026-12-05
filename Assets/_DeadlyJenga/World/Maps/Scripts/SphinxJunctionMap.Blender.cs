@@ -206,18 +206,31 @@ namespace DeadlyJenga.CastlePrototype
                 second, second.transform.position, second.transform.rotation, out _, out depth);
         }
 
+        // A few seams per cleanup tick, round robin, so a big town never tests them all in one step (Q89).
+        // A pair whose pieces are both still held or in their built pose has not pulled apart, so it skips the test.
+        const int SeamChecksPerTick = 48;
+        int seamCursor;
         void RestoreSeparatedContacts()
         {
-            for (int i = authoredSeams.Count - 1; i >= 0; i--)
+            for (int k = 0; k < SeamChecksPerTick && authoredSeams.Count > 0; k++)
             {
-                var (first, second) = authoredSeams[i];
+                if (seamCursor >= authoredSeams.Count) seamCursor = 0;
+                var (first, second) = authoredSeams[seamCursor];
                 if (first && second && first.gameObject.activeInHierarchy && second.gameObject.activeInHierarchy)
                 {
-                    if (Penetration(first, second, out _)) continue;
+                    if (Resting(first) && Resting(second) || Penetration(first, second, out _)) { seamCursor++; continue; }
                     Physics.IgnoreCollision(first, second, false);
                 }
-                authoredSeams.RemoveAt(i);
+                int last = authoredSeams.Count - 1;
+                authoredSeams[seamCursor] = authoredSeams[last];
+                authoredSeams.RemoveAt(last);
             }
+        }
+
+        bool Resting(Collider shape)
+        {
+            var body = shape.attachedRigidbody;
+            return !body || body.isKinematic || !Loose(body);
         }
 
         float RailRise(float x, float z)

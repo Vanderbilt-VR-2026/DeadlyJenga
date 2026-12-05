@@ -226,7 +226,7 @@ namespace DeadlyJenga.DevTools.Editor
 
             bool extinctionSchedule = scope == "extinction-schedule" || scope == "extinction-restart";
             var setup = room.Setup;
-            setup.population = selected.id == "demo" || scope == "lantern-score" || extinctionSchedule ? 1 : 3;
+            setup.population = selected.id == "demo" || scope == "lantern-score" || scope == "perf" || extinctionSchedule ? 1 : 3;
             setup.hands = 0;
             setup.rules.healthEnabled = true;
             setup.rules.countdownSeconds = 0;
@@ -440,6 +440,8 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return CheckMarinaLiveAudio(session);
                 yield break;
             }
+            else if (scope == "perf")
+                yield return MeasureDisasterPerf(session, mapId);
             else if (scope == "collapse" || scope == "collapse-check")
                 yield return MeasureCollapse(session, mapId, scope == "collapse" ? new[] { 1f, 2f } : new[] { 1f }, scope == "collapse-check");
             else if (scope == "hazards" || scope == "material-hazards")
