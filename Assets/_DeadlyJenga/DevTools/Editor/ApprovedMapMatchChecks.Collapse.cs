@@ -183,14 +183,17 @@ namespace DeadlyJenga.DevTools.Editor
             return found;
         }
 
-        // Ragnarok's stones use convex mesh colliders: lower the stone 5 cm and look for contact underneath.
+        // Ragnarok's stones use convex mesh colliders: lower the stone 6 cm and look for contact underneath.
+        static readonly Collider[] beneathShape = new Collider[64];
         static MagneticBlock BelowShape(MagneticBlock block)
         {
             var shape = block.GetComponent<MeshCollider>();
             if (!shape || !shape.enabled) return null;
-            var drop = Vector3.down * .05f;
+            // Same probe as TwinCalderaSupports uses to find what a stone rests on.
+            var drop = Vector3.down * .06f;
             var bounds = shape.bounds;
-            int n = Physics.OverlapBoxNonAlloc(bounds.center + drop, bounds.extents, beneath, Quaternion.identity, BlockMask, QueryTriggerInteraction.Ignore);
+            var beneath = beneathShape;
+            int n = Physics.OverlapBoxNonAlloc(bounds.center + drop, bounds.extents + Vector3.one * .01f, beneath, Quaternion.identity, BlockMask, QueryTriggerInteraction.Ignore);
             MagneticBlock found = null;
             for (int i = 0; i < n; i++)
             {
