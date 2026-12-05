@@ -254,19 +254,21 @@ namespace DeadlyJenga.DevTools.Editor
             var requested = typeof(CastleSurvivor).GetProperty("SprintRequested", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             bool forced = false;
             float tunnel = 0;
-            // Sprint in a wide, slow circle so the player stays on the castle top instead of running
-            // off into lethal sand. Teleporting would end the sprint, and sharp turns may too.
-            var home = player.transform.position;
-            float lastDrive = Time.realtimeSinceStartup;
+            // The castle top is small and walled, and sand below is lethal, so sprint on a flat
+            // test-only floor high above the map. It is removed afterwards.
+            var home = player.transform.position; var homeTurn = player.transform.rotation;
+            int floorLayer = Physics.Raycast(home + Vector3.up, Vector3.down, out var under, 5f) ? under.collider.gameObject.layer : 0;
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.name = "VR sprint check floor";
+            floor.layer = floorLayer;
+            floor.transform.position = home + new Vector3(0, 60f, 0) - Vector3.up * .5f;
+            floor.transform.localScale = new Vector3(400f, 1f, 400f);
+            var start = home + new Vector3(0, 60f, 0);
+            ((ITeleportable)player).Teleport(start, homeTurn);
+            yield return Hold(session, player, 20);
             int frames = 0, sprintFrames = 0, vrFrames = 0;
             void Drive()
             {
-                float now = Time.realtimeSinceStartup;
-                float turn = Mathf.Clamp(now - lastDrive, 0, .1f) * 60f; lastDrive = now;
-                var drift = player.transform.position - home; drift.y = 0;
-                // Past 3 m from the start, turn harder back toward it.
-                if (drift.magnitude > 3f && Vector3.Dot(player.transform.forward, drift) > 0) turn *= 4f;
-                player.transform.Rotate(0, turn, 0, Space.World);
                 frames++; if (player.StatusText == "SPRINTING") sprintFrames++;
                 if ((player as IPlayerView)?.IsVR == true) vrFrames++;
                 if (sim) { sim.TestMove = new Vector2(0, 1); }
@@ -296,7 +298,10 @@ namespace DeadlyJenga.DevTools.Editor
                 if (sim) { sim.TestMove = Vector2.zero; sim.TestSprint = false; }
                 if (player.SprintRequested) requested.SetValue(player, false);
             });
-            Note($"sprint drive: {sprintFrames}/{frames} frames sprinting, {vrFrames}/{frames} frames IsVR, drift {Vector3.Distance(player.transform.position, home):F1} m");
+            Note($"sprint drive: {sprintFrames}/{frames} frames sprinting, {vrFrames}/{frames} frames IsVR, ran {Vector3.Distance(player.transform.position, start):F1} m");
+            ((ITeleportable)player).Teleport(home, homeTurn);
+            Object.Destroy(floor);
+            yield return Hold(session, player, 10);
             Check(tunnel > .5f, $"Sprinting drives the VR sprint tunnel channel ({tunnel:F2})");
         }
 
