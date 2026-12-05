@@ -12,6 +12,8 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
+using Unity.XR.CoreUtils;
+using SimRig = DeadlyJenga.DevTools.Editor.TrailerStudio.StudioAcceptance.XrDevices;
 using Object = UnityEngine.Object;
 
 namespace DeadlyJenga.DevTools.Editor
@@ -27,7 +29,8 @@ namespace DeadlyJenga.DevTools.Editor
         const string Pref = "DeadlyJenga.PreferredControlMode";
         const int MapWidth = 320, MapHeight = 180;
         static int checks, errors; static bool failed;
-        static string Report => ProjectPath.Report("VrScreenEffectChecks.txt");
+        static bool Optics => SessionState.GetBool(Key + "Optics", false);
+        static string Report => ProjectPath.Report(Optics ? "VrDuplexOpticsChecks.txt" : "VrScreenEffectChecks.txt");
         static bool focusChanged;
         static UnityEngine.InputSystem.InputSettings.BackgroundBehavior oldBackground;
         static UnityEngine.InputSystem.InputSettings.EditorInputBehaviorInPlayMode oldEditorInput;
@@ -51,16 +54,28 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         [MenuItem("Tools/Deadly Jenga/Validation/Check VR Screen Effects (Q97)")]
-        public static void Run()
+        public static void Run() => Begin(false);
+
+        [MenuItem("Tools/Deadly Jenga/Validation/Check VR Duplex Optics and Grip (Q10/Q11)")]
+        public static void RunDuplexOptics() => Begin(true);
+
+        static void Begin(bool optics)
         {
+            SessionState.SetBool(Key + "Optics", optics);
+            SessionState.SetString(Key + "Map", MatchSetup.MapId ?? "");
+            SessionState.SetString(Key + "Mode", MatchSetup.ModeId ?? "");
+            SessionState.SetInt(Key + "Bots", MatchSetup.BotTarget);
+            SessionState.SetInt(Key + "Hands", MatchSetup.HandCount);
             SessionState.SetBool(Key + "Lobby", MatchSetup.FromLobby);
             SessionState.SetBool(Key + "Local", MatchSetup.StartLocalSession);
             SessionState.SetInt(Key + "Pref", PlayerPrefs.GetInt(Pref, -1));
             SessionState.SetBool(Key, true);
             MatchSetup.FromLobby = false; MatchSetup.StartLocalSession = false;
             MatchSetup.ModeId = "demo"; MatchSetup.MapId = "castle"; MatchSetup.BotTarget = 0; MatchSetup.HandCount = 0;
-            File.WriteAllText(Report, "Q97 VR screen effects: sprint, low stamina, low health, speed and jump powerups. " +
-                "Real Game.unity Play Mode in the PC-simulated VR path (no stereo device).\n");
+            File.WriteAllText(Report, optics
+                ? "Q10/Q11 Duplex on actual Game.unity with Input System simulated XR devices. No physical Quest or stereo output.\n"
+                : "Q97 VR screen effects: sprint, low stamina, low health, speed and jump powerups. " +
+                    "Real Game.unity Play Mode in the PC-simulated VR path (no stereo device).\n");
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
             EditorApplication.EnterPlaymode();
         }
@@ -70,6 +85,11 @@ namespace DeadlyJenga.DevTools.Editor
             Application.logMessageReceived -= Log; SessionState.SetBool(Key, false);
             MatchSetup.FromLobby = SessionState.GetBool(Key + "Lobby", false);
             MatchSetup.StartLocalSession = SessionState.GetBool(Key + "Local", false);
+            MatchSetup.MapId = SessionState.GetString(Key + "Map", "");
+            MatchSetup.ModeId = SessionState.GetString(Key + "Mode", "");
+            MatchSetup.BotTarget = SessionState.GetInt(Key + "Bots", 0);
+            MatchSetup.HandCount = SessionState.GetInt(Key + "Hands", 0);
+            SessionState.EraseBool(Key + "Optics");
             int pref = SessionState.GetInt(Key + "Pref", -1);
             if (pref < 0) PlayerPrefs.DeleteKey(Pref); else PlayerPrefs.SetInt(Pref, pref);
             PlayerPrefs.Save();
@@ -107,7 +127,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator Guard()
         {
-            var stack = new Stack<IEnumerator>(); stack.Push(Checks());
+            var stack = new Stack<IEnumerator>(); stack.Push(Optics ? DuplexOptics() : Checks());
             while (stack.Count > 0)
             {
                 bool more = false; object current = null; Exception error = null;
@@ -118,6 +138,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if (current is IEnumerator child) { stack.Push(child); continue; }
                 yield return current;
             }
+            if (Optics) SimRig.Stop();
             if (PcSimulatedVR.Instance) Object.Destroy(PcSimulatedVR.Instance.gameObject);
             bool bad = failed || errors > 0;
             File.AppendAllText(Report, "COMPLETE checks=" + checks + " runtimeErrors=" + errors + " " + (bad ? "FAIL" : "PASS") + "\n");
@@ -129,6 +150,126 @@ namespace DeadlyJenga.DevTools.Editor
             }
             else if (Application.isBatchMode) { Restore(); EditorApplication.Exit(code); }
             else EditorApplication.ExitPlaymode();
+        }
+
+        static IEnumerator DuplexOptics()
+        {
+            WeaponPhysicalAimChecks.CheckEyeBox(Check);
+            Application.runInBackground = true;
+            float deadline = Time.realtimeSinceStartup + 35f;
+            while (!(Services.Session is CastlePlaySession) && Time.realtimeSinceStartup < deadline)
+                yield return null;
+            var session = Services.Session as CastlePlaySession;
+            Check(session, "Actual Game session starts");
+            if (!session) yield break;
+            session.SetRole(false);
+            session.SetMenu(false);
+            session.SurvivorBots.AutoFill = false;
+            session.SurvivorBots.Clear();
+            var rules = session.Modes.Rules.Copy();
+            rules.countdownSeconds = 0;
+            rules.automaticDisasters = false;
+            rules.island = IslandRule.Walkable;
+            rules.deathEnabled = false;
+            session.Modes.Configure(rules);
+            session.Modes.StartRound();
+
+            PlayerPrefs.SetInt(Pref, XRSimulationManager.VRHeadset);
+            if (PcSimulatedVR.Instance)
+            {
+                Object.Destroy(PcSimulatedVR.Instance.gameObject);
+                yield return null;
+            }
+            SimRig.head = new Pose(Vector3.up * 1.6f, Quaternion.identity);
+            SimRig.right = new Pose(new Vector3(.22f, 1.35f, .35f), Quaternion.identity);
+            SimRig.left = new Pose(new Vector3(-.22f, 1.35f, .35f), Quaternion.identity);
+            SimRig.Start();
+            var player = session.Survivor();
+            Check(player, "A local survivor exists for tracked input");
+            if (!player) yield break;
+            player.controlMode = FlyingHand.ControlMode.VR;
+            player.RefreshMode();
+            player.SendMessage("OnApplicationFocus", true);
+            yield return new WaitForSecondsRealtime(.6f);
+            var rig = player.ViewCamera ? player.ViewCamera.GetComponentInParent<XROrigin>() : null;
+            var equipment = player.GetComponent<CandyEquipment>();
+            Check(player.IsVR && session.IsVR && rig && equipment && !session.MenuOpen &&
+                !player.InputSuspended, "Active XR survivor, tracking origin, equipment and unsuspended input");
+            if (!rig || !rig.CameraFloorOffsetObject || !equipment) yield break;
+            Check(session.Modes.GiveEquipment(EquipmentKind.DualRifle), "Authoritative match equips the Duplex");
+            yield return new WaitForSecondsRealtime(.6f);
+            var optic = WeaponPhysicalAimChecks.RifleOptic(equipment);
+            Check(optic && equipment.Equipment.drawn, "Drawn production Duplex exposes its rifle optic");
+            if (!optic) yield break;
+
+            var space = rig.CameraFloorOffsetObject.transform;
+            var eye = player.ViewCamera.transform;
+            bool left = equipment.Equipment.leftHanded;
+            Pose Hand() => left ? SimRig.left : SimRig.right;
+            void SetHand(Vector3 worldPosition, Quaternion worldRotation, bool dominant)
+            {
+                var pose = new Pose(space.InverseTransformPoint(worldPosition),
+                    Quaternion.Inverse(space.rotation) * worldRotation);
+                if (left == dominant) SimRig.left = pose;
+                else SimRig.right = pose;
+            }
+
+            // Aim by moving only the device. Calibrate authored weapon-to-controller rotation and
+            // translation independently, then observe the normal LateUpdate output.
+            var hand = Hand();
+            Quaternion turn = eye.rotation * Quaternion.Inverse(optic.rotation);
+            SetHand(space.TransformPoint(hand.position), turn * space.rotation * hand.rotation, true);
+            yield return new WaitForSecondsRealtime(.25f);
+            hand = Hand();
+            Vector3 translation = eye.position + eye.forward * .24f - optic.position;
+            SetHand(space.TransformPoint(hand.position) + translation, space.rotation * hand.rotation, true);
+            yield return new WaitForSecondsRealtime(.45f);
+            Note("CENTERED");
+            WeaponPhysicalAimChecks.Observe(equipment, true, false, Check, Note);
+
+            hand = Hand();
+            SetHand(space.TransformPoint(hand.position) + eye.right * .23f, space.rotation * hand.rotation, true);
+            yield return new WaitForSecondsRealtime(.35f);
+            Note("OFF-CENTER (same head, controller shifted right by .23 m)");
+            WeaponPhysicalAimChecks.Observe(equipment, false, false, Check, Note);
+
+            var avatar = player.GetComponent<CandyPlayerAvatar>();
+            var support = avatar.tracking.WorldHand(!left);
+            var primary = avatar.tracking.WorldHand(left);
+            var contactMethod = typeof(CandyWeaponVisual).GetMethod("TrySupportContact", BindingFlags.Static | BindingFlags.NonPublic);
+            object[] contactArguments = { support, equipment.GripPose, EquipmentKind.DualRifle, !left, player.playerScale };
+            bool contactFound = contactMethod != null && (bool)contactMethod.Invoke(null, contactArguments);
+            Check(contactFound, "Production Duplex supplies an authored support-hand contact");
+            if (!contactFound || !primary.tracked || !support.tracked) yield break;
+            var contact = (CandyHandPose)contactArguments[0];
+            var supportPosition = contact.position + eye.up * .07f;
+            SetHand(supportPosition, contact.rotation, false);
+            yield return new WaitForSecondsRealtime(.25f);
+            var freeGrip = equipment.GripPose;
+            var palm = left ? avatar.Rig.RightPalm : avatar.Rig.LeftPalm;
+            var freePalmPosition = palm.position;
+            if (left) SimRig.rightGrip = true;
+            else SimRig.leftGrip = true;
+            yield return new WaitForSecondsRealtime(.35f);
+            var heldGrip = equipment.GripPose;
+            contactArguments[0] = avatar.tracking.WorldHand(!left);
+            contactArguments[1] = new Pose(equipment.transform.Find("Visual - DualRifle").position,
+                equipment.transform.Find("Visual - DualRifle").rotation);
+            bool finalContactFound = (bool)contactMethod.Invoke(null, contactArguments);
+            float palmTravel = Vector3.Distance(freePalmPosition, palm.position);
+            float contactError = Vector3.Distance(((CandyHandPose)contactArguments[0]).position, palm.position);
+            var trackedOffHand = avatar.tracking.WorldHand(!left);
+            float supportTurn = Quaternion.Angle(freeGrip.rotation, heldGrip.rotation);
+            Check(HybridXRInput.GripHeld(!left) && trackedOffHand.tracked &&
+                supportTurn > 1f, $"Tracked off-hand grip changes the Duplex aim ({supportTurn:F2}°)");
+            Check(finalContactFound && palmTravel > .01f && contactError <= .04f,
+                $"Final off-hand rig palm reaches the real support contact (travel {palmTravel:F3} m, error {contactError:F3} m)");
+            if (left) SimRig.rightGrip = false;
+            else SimRig.leftGrip = false;
+            yield return new WaitForSecondsRealtime(.25f);
+            float releaseTurn = Quaternion.Angle(freeGrip.rotation, equipment.GripPose.rotation);
+            Check(!HybridXRInput.GripHeld(!left) && releaseTurn <= 2f,
+                $"Releasing the tracked off-hand restores the one-hand aim ({releaseTurn:F2}°)");
         }
 
         static IEnumerator Checks()

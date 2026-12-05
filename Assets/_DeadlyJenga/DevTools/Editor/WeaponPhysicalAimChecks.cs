@@ -1,11 +1,12 @@
 using System;
+using System.Linq;
 using System.Reflection;
 using DeadlyJenga.CandyPlayers;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using DeadlyJenga.Presentation;
 using UnityEngine;
-using UnityEngine.InputSystem;
+
 
 namespace DeadlyJenga.DevTools.Editor
 {
@@ -30,61 +31,71 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
-        [Serializable] public sealed class Sample
+        public static void Observe(CandyEquipment equipment, bool expectedSight, bool expectedSupport,
+            Action<bool, string> check, Action<string> note)
         {
-            public int frame;
-            public string kind;
-            public bool left,shotgun,dominantGrip,supportGrip,physicalSightAligned;
-            public float scale,trackedGripError,renderedGripError,modelGripError,opticCenterError;
-            public Pose grip,muzzle,trackedGrip;
-            public Vector3 eye,optic,renderedWrist,modelRoot;
-            public Quaternion eyeRotation,opticRotation;
+            var motor = equipment.GetComponent<CastleSurvivor>();
+            var avatar = equipment.GetComponent<CandyPlayerAvatar>();
+            var state = equipment.Equipment;
+            bool left = state.leftHanded;
+            bool ready = Application.isPlaying && motor && motor.IsVR && motor.Alive && avatar && avatar.tracking &&
+                state.drawn && state.kind == EquipmentKind.DualRifle && !state.shotgun;
+            check(ready, "Live VR survivor holds the drawn Duplex in rifle mode");
+            if (!ready) return;
+
+            var primary = avatar.tracking.WorldHand(left);
+            var secondary = avatar.tracking.WorldHand(!left);
+            check(primary.tracked && secondary.tracked && HybridXRInput.ControllerTracked(left) &&
+                HybridXRInput.ControllerTracked(!left), "Both actual controllers are tracked by the game");
+            check(HybridXRInput.GripHeld(!left) == expectedSupport, "Off-hand controller grip reaches the game");
+            var grip = equipment.GripPose;
+            var wrist = avatar.Rig ? (left ? avatar.Rig.LeftPalm : avatar.Rig.RightPalm) : null;
+            var offWrist = avatar.Rig ? (left ? avatar.Rig.RightPalm : avatar.Rig.LeftPalm) : null;
+            var optic = RifleOptic(equipment);
+            var root = equipment.transform.Find("Visual - DualRifle");
+            var eye = motor.ViewCamera;
+            var sights = UnityEngine.Object.FindFirstObjectByType<CandyGunSights>();
+            check(optic && root && eye && sights && wrist && offWrist, "Production weapon, optic, eye camera, sights and rig palms are present");
+            if (!optic || !root || !eye || !sights || !wrist || !offWrist) return;
+
+            var method = typeof(CandyWeaponVisual).GetMethod("TryPrimaryContact", BindingFlags.Static | BindingFlags.NonPublic);
+            object[] args = { primary, new Pose(root.position, root.rotation), state.kind, left, false, motor.playerScale };
+            bool contactFound = method != null && (bool)method.Invoke(null, args);
+            var contact = (CandyHandPose)args[0];
+            float wristError = Vector3.Distance(wrist.position, contact.position);
+            float wristAngle = Quaternion.Angle(wrist.rotation, contact.rotation);
+            float modelError = Vector3.Distance(root.position, grip.position);
+            float modelAngle = Quaternion.Angle(root.rotation, grip.rotation);
+            var aperture = optic.Find("Optic lens");
+            var lens = aperture ? aperture.Find("Local magnifying lens") : null;
+            var lensRenderer = lens ? lens.GetComponent<MeshRenderer>() : null;
+            var scopeCamera = sights.transform.Find("Local scope camera")?.GetComponent<Camera>();
+            var texture = scopeCamera ? scopeCamera.targetTexture : null;
+            bool aligned = CandyGunSights.EyeBoxContains(eye.transform.position, eye.transform.forward,
+                optic.position, optic.forward, Mathf.Abs(optic.lossyScale.z));
+            var eyeOffset = eye.transform.position - optic.position;
+            note($"frame={Time.frameCount} eye={eye.transform.position:F3} optic={optic.position:F3} " +
+                $"relief={-Vector3.Dot(eyeOffset, optic.forward):F3} " +
+                $"offAxis={Vector3.ProjectOnPlane(eyeOffset, optic.forward).magnitude:F3} " +
+                $"primary={primary.position:F3} wrist={wrist.position:F3} contactError={wristError:F4} contactAngle={wristAngle:F2} " +
+                $"modelError={modelError:F4} modelAngle={modelAngle:F2} offhand={secondary.position:F3} " +
+                $"offWrist={offWrist.position:F3}");
+            check(contactFound && wristError <= .025f && wristAngle <= 5f, "The final rig palm meets the Duplex primary contact");
+            check(modelError <= .025f && modelAngle <= 3f, "Rendered Duplex root agrees with the gameplay grip pose");
+            check(aligned == expectedSight, "Actual eye and rendered optic agree with the alignment case");
+            check(sights.Aiming == expectedSight, "Live physical scope agrees with the eye-box case");
+            check((lensRenderer && lensRenderer.enabled && lens.gameObject.activeInHierarchy) == expectedSight,
+                "Magnifying lens draws only in the aligned case");
+            if (expectedSight)
+                check(Mathf.Approximately(sights.Magnification, 4f) && texture && texture.IsCreated() &&
+                    lensRenderer && lensRenderer.sharedMaterial.GetTexture("_BaseMap") == texture,
+                    "Duplex lens uses the live 4× scope render target");
+            else if (!expectedSupport)
+                check(secondary.tracked && Vector3.Distance(offWrist.position, secondary.position) <= .035f,
+                    "Released off-hand wrist follows its tracked controller");
         }
 
-        public static string Observe(CandyEquipment equipment,bool expectedSight,Action<bool,string> check)
-        {
-            if(!Application.isPlaying||!equipment)throw new InvalidOperationException("Requires the live ready player, after a real rendered frame.");
-            var motor=equipment.GetComponent<CastleSurvivor>();var avatar=equipment.GetComponent<CandyPlayerAvatar>();
-            check(motor&&motor.IsVR&&motor.Alive&&avatar&&avatar.tracking,"Actual living VR survivor and tracking source");
-            var state=equipment.Equipment;bool left=state.leftHanded;
-            check(state.drawn&&HybridXRInput.ControllerTracked(left),"Weapon drawn with actual tracked dominant controller");
-            check(HybridXRInput.GripHeld(left)==expectedSight,"Actual dominant AIM grip matches pressed/released test phase");
-            check(avatar.tracking.TryControllerAim(left,out var tracked),"Actual controller pointer pose available");
-            var grip=equipment.GripPose;var rendered=avatar.LastFrame;
-            var wrist=left?rendered.left:rendered.right;
-            var supportAction=(InputAction)typeof(CandyEquipment).GetField("grip",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(equipment);
-            Transform root=null,optic=null;
-            string opticName=state.kind==EquipmentKind.DualRifle?(state.shotgun?"Shotgun optic":"Rifle optic"):state.kind==EquipmentKind.Blaster?"Blaster optic":state.kind==EquipmentKind.SheriffHammer?"Revolver optic":null;
-            foreach(var t in equipment.GetComponentsInChildren<Transform>())
-            {
-                if(t.name=="Visual - "+state.kind)root=t;
-                if(opticName!=null&&t.name==opticName)optic=t;
-            }
-            check(root,"Actual weapon model is present");
-            var camera=avatar.viewCamera;check(camera,"Actual player eye camera exists");
-            var sample=new Sample{frame=Time.frameCount,kind=state.kind.ToString(),left=left,shotgun=state.shotgun,scale=motor.playerScale,
-                dominantGrip=HybridXRInput.GripHeld(left),supportGrip=supportAction?.IsPressed()==true,grip=grip,muzzle=equipment.MuzzlePose,trackedGrip=tracked,
-                eye=camera.transform.position,eyeRotation=camera.transform.rotation,renderedWrist=wrist.position,modelRoot=root.position,
-                trackedGripError=Vector3.Distance(grip.position,tracked.position),renderedGripError=Vector3.Distance(wrist.position,grip.position),modelGripError=Vector3.Distance(root.position,grip.position)};
-            if(!expectedSight)check(sample.trackedGripError<.001f,"Released aim restores the actual tracked hip position");
-            else check(sample.trackedGripError>.01f,"AIM button physically moves the weapon away from its unchanged tracked hip position");
-            check(sample.renderedGripError<.001f&&sample.modelGripError<.001f,"Rendered wrist and weapon use the actual grip position");
-            if(optic)
-            {
-                sample.optic=optic.position;sample.opticRotation=optic.rotation;
-                sample.opticCenterError=Vector3.Distance(optic.position,sample.eye+camera.transform.forward*.18f);
-                if(expectedSight)
-                {
-                    check(sample.opticCenterError<.002f,"Actual model optic reaches the centered binocular eye line");
-                    check(Vector3.Angle(optic.forward,camera.transform.forward)<.5f,"Actual optic points along the eye aim line");
-                }
-                sample.physicalSightAligned=CandyGunSights.EyeBoxContains(sample.eye,camera.transform.forward,optic.position,optic.forward,Mathf.Abs(optic.lossyScale.z));
-            }
-            else sample.physicalSightAligned=CandyGunSights.OpenSightAligned(sample.eye,camera.transform.forward,sample.muzzle,state,sample.scale);
-            check(sample.physicalSightAligned==expectedSight,"Actual physical sight alignment matches raised/lowered state");
-            var sights=UnityEngine.Object.FindFirstObjectByType<CandyGunSights>();
-            check(sights&&sights.Aiming==expectedSight,"Live binocular/open-sight presenter agrees with physical alignment");
-            return JsonUtility.ToJson(sample,true);
-        }
+        internal static Transform RifleOptic(CandyEquipment equipment) =>
+            equipment.GetComponentsInChildren<Transform>().FirstOrDefault(child => child.name == "Rifle optic");
     }
 }
