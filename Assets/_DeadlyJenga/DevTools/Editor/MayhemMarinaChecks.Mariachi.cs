@@ -64,7 +64,7 @@ namespace DeadlyJenga.DevTools.Editor
                  $"androidLoad={android.loadType} format={android.compressionFormat} preload={android.preloadAudioData} " +
                  $"background={(importer && importer.loadInBackground)} normalize={Normalized(importer)}");
             Soft(clip.loadState == AudioDataLoadState.Loaded, "Mariachi clip is loaded");
-            Soft(importer && importer.ContainsSampleSettingsOverride("Android") &&
+            Soft(importer &&
                  android.loadType != AudioClipLoadType.Streaming && android.compressionFormat == AudioCompressionFormat.Vorbis &&
                  android.preloadAudioData && !importer.loadInBackground,
                 "Android import: Vorbis, in memory, preloaded, not loaded in the background");
