@@ -7,9 +7,12 @@ using System.Reflection;
 using DeadlyJenga.CandyArt.Marina;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
+using DeadlyJenga.Presentation;
+using Unity.XR.CoreUtils;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.Rendering.Universal;
 using Object = UnityEngine.Object;
 using SimRig = DeadlyJenga.DevTools.Editor.TrailerStudio.StudioAcceptance.XrDevices;
@@ -23,7 +26,7 @@ namespace DeadlyJenga.DevTools.Editor
     //   RunAutoEverything main AUTO PLAY: 2 cycles, then STOP during the lobby interval.
     //   RunAutoPvp        PvP AUTO PLAY / RANDOM: 2 cycles, then STOP from the tablet during the match.
     //   RunAutoSurvival   Survival AUTO PLAY / RANDOM MAP: 2 cycles, then STOP on the terminal.
-    //   RunXr             the start screen in the PC-simulated headset, pressed with a controller ray.
+    //   RunXr             Start/Stop and the Survival pager, driven by simulated controller trigger input.
     // Short timings (3 s interval, 3 s results) keep the cycles fast. Reports and PNGs: Logs/Validation/PlayMenuUi.
     [InitializeOnLoad]
     public static class PlayMenuUiChecks
@@ -31,6 +34,9 @@ namespace DeadlyJenga.DevTools.Editor
         const string Key = "PlayMenuUiChecks";
         const string Seen = "DeadlyJenga.MovementTutorialSeen.VR", SeenDesktop = "DeadlyJenga.MovementTutorialSeen", Mode = "DeadlyJenga.PreferredControlMode";
         const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        static readonly Type MenuAimType = typeof(MarinaScreen).Assembly.GetType("DeadlyJenga.Presentation.MenuAim");
+        static readonly MethodInfo PhysicalPose = MenuAimType?.GetMethod("PhysicalPose", BindingFlags.Public | BindingFlags.Static);
+        static readonly MethodInfo PickTarget = typeof(MarinaScreen).GetMethod("PickTarget", Any);
         static string Folder => Path.GetFullPath("Logs/Validation/PlayMenuUi");
         static string Stage => SessionState.GetString(Key + "Stage", "screens");
         static string Report => Path.Combine(Folder, "report-" + Stage + ".txt");
@@ -65,23 +71,24 @@ namespace DeadlyJenga.DevTools.Editor
                 string text = File.Exists(ProjectPath.Report("PlayMenuChecks.report.txt")) ? File.ReadAllText(ProjectPath.Report("PlayMenuChecks.report.txt")) : "";
                 File.AppendAllText(Report, "---- edit-mode PlayMenuChecks (failures " + failures + ") ----\n" + text + "---- live terminal ----\n");
             }
+            SessionState.SetBool(Key + "Failed", false);
             SessionState.SetBool(Key + "EditFailed", editFailed);
             SessionState.EraseBool(Key + "Failed");
             SessionState.SetBool(Key + "Legacy", SessionState.GetBool(IslandLobby.LegacyLobbyPreference, false));
             SessionState.EraseBool(IslandLobby.LegacyLobbyPreference);
-            Preferences(true, xr);
+            Preferences(true);
             SessionState.SetBool(Key, true);
             EditorSceneManager.OpenScene(ProjectPath.Find("Home.unity"));
             EditorApplication.EnterPlaymode();
         }
 
         // Tutorials already seen, desktop or simulated-XR input; the user's own values come back afterwards.
-        static void Preferences(bool prepare, bool xr)
+        static void Preferences(bool prepare)
         {
             foreach (var key in new[] { Seen, SeenDesktop, Mode })
             {
                 if (prepare) SessionState.SetInt(Key + key, PlayerPrefs.HasKey(key) ? PlayerPrefs.GetInt(key) : -1);
-                int value = prepare ? (key == Mode ? (xr ? 2 : 1) : 1) : SessionState.GetInt(Key + key, -1);
+                int value = prepare ? (key == Mode ? XRSimulationManager.AutoDetect : 1) : SessionState.GetInt(Key + key, -1);
                 if (value < 0) PlayerPrefs.DeleteKey(key); else PlayerPrefs.SetInt(key, value);
             }
             PlayerPrefs.Save();
@@ -102,7 +109,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 Application.logMessageReceived -= OnLog;
                 SessionState.SetBool(Key, false);
-                Preferences(false, false);
+                Preferences(false);
                 if (SessionState.GetBool(Key + "Legacy", false)) SessionState.SetBool(IslandLobby.LegacyLobbyPreference, true);
                 failed |= SessionState.GetBool(Key + "Failed", false);
                 int exitCode = failed ? 2 : 0;
@@ -187,6 +194,11 @@ namespace DeadlyJenga.DevTools.Editor
             while (!(home = Object.FindFirstObjectByType<HomeSession>()) && Time.realtimeSinceStartup < deadline) yield return null;
             Require(home, "Home scene loaded");
             yield return Wait(1);
+            // Home resets the preference when it attaches. Apply the fixture choice afterwards.
+            // SimRig supplies the tracked devices, so do not create the keyboard-driven simulator.
+            int controlMode = xr ? XRSimulationManager.VRHeadset : XRSimulationManager.Desktop;
+            PlayerPrefs.SetInt(Mode, controlMode);
+            XRSimulationManager.ApplyMode(controlMode);
             home.RandomLobby();
             deadline = Time.realtimeSinceStartup + 90;
             while (Time.realtimeSinceStartup < deadline)
@@ -198,7 +210,9 @@ namespace DeadlyJenga.DevTools.Editor
             }
             Require(lobby && screen && screen.Visible, "PLAY MODE opens the Marina lobby with its cinema terminal");
             Require(Play != null && Play.PlayMenuActive && Play.CanChoosePlay, "The Play menu is active and the solo host may choose");
-            Check(lobby.IsVR == xr, xr ? "The lobby runs in the simulated headset" : "The lobby runs on desktop");
+            Require(lobby.Player != null && lobby.IsVR == xr && lobby.Player.IsVR == xr,
+                (xr ? "Lobby and local player run in the simulated headset" : "Lobby and local player run on desktop") +
+                $" (mode={PlayerPrefs.GetInt(Mode)}, lobby={lobby.IsVR}, player={lobby.Player?.IsVR})");
             origin = lobby.transform.position;
 
             // Short timings for the cycle checks: 3 s between matches and 3 s of results.
@@ -562,13 +576,10 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator XrStart()
         {
-            var keyboardRig = DeadlyJenga.Presentation.PcSimulatedVR.Instance;
-            if (keyboardRig) keyboardRig.enabled = false;
             var player = lobby.Player;
             var root = lobby.transform;
             player.Place(root.TransformPoint(new Vector3(0, MayhemMarina.CinemaFloor + .05f, 7.2f)), root.rotation);
             yield return Wait(2);
-            Focus();
             yield return ExpectPage("Start", "XR: the Play lobby opens on the start screen");
             Check(Shown("play-auto") && Shown("play-custom"), "XR: AUTO PLAY and CUSTOM PLAY are shown");
             CheckLargest("play-auto");
@@ -577,33 +588,106 @@ namespace DeadlyJenga.DevTools.Editor
             Shot("xr-01-start-world");
             EyeShot(eye, "xr-02-start-eye");
 
-            // Aim the simulated right controller at AUTO PLAY and pull the trigger.
-            var face = Face("play-auto");
-            var space = eye.transform.parent ? eye.transform.parent : eye.transform;
-            var hand = eye.transform.position + eye.transform.right * .18f - eye.transform.up * .3f + eye.transform.forward * .3f;
-            var target = face.TransformPoint(face.rect.center);
-            SimRig.right = new Pose(space.InverseTransformPoint(hand), Quaternion.Inverse(space.rotation) * Quaternion.LookRotation(target - hand));
-            for (int i = 0; i < 20; i++) yield return null;
-            var pick = typeof(MarinaScreen).GetMethod("PickTarget", Any);
-            var aimed = pick.Invoke(screen, new object[] { new Ray(hand, (target - hand).normalized), 11f });
-            Check((string)aimed?.GetType().GetField("id").GetValue(aimed) == "play-auto", "XR: a controller ray from the hand picks AUTO PLAY");
-            SimRig.rightTrigger = true;
-            for (int i = 0; i < 10; i++) yield return null;
-            SimRig.rightTrigger = false;
-            for (int i = 0; i < 10; i++) yield return null;
-            bool pressed = Play.AutoPlayScope == PlayScope.Everything;
-            if (!pressed)
-            {
-                Note("INFO XR: the simulated trigger did not reach the terminal; pressing through the terminal's own button path instead");
-                yield return Press("play-auto", "XR: AUTO PLAY");
-            }
-            else Check(true, "XR: the simulated controller trigger pressed AUTO PLAY");
-            yield return ExpectPage("Running", "XR: Auto Play shows the running screen");
-            yield return Wait(.5f);
-            EyeShot(eye, "xr-03-running-eye");
-            yield return Press("play-stop", "XR: STOP AUTO PLAY");
+            yield return XrActivate(eye, "play-auto", () => Play.AutoPlayScope == PlayScope.Everything);
+            yield return ExpectPage("Running", "XR: Auto Play shows its running screen");
+            yield return XrActivate(eye, "play-stop", () => Play.AutoPlayScope == PlayScope.None);
             yield return ExpectPage("Start", "XR: STOP returns to the start screen");
-            Check(Play.AutoPlayScope == PlayScope.None && Phase == RoomGamePhase.Idle, "XR: nothing is queued after STOP");
+            Check(Phase == RoomGamePhase.Idle, "XR: STOP leaves no queued game");
+
+            yield return XrActivate(eye, "play-custom", () => screen.PlayPageName == "Custom");
+            yield return XrActivate(eye, "play-survival", () => screen.PlayPageName == "Survival");
+            var maps = Play.PlayMaps(Play.PlaySurvivalMode);
+            Require(maps.Count > 6, "XR: the Survival catalog has a second page");
+            string FirstTitle() => Face("play-survival-map-0")?.GetComponentInChildren<UnityEngine.UI.Text>(true)?.text;
+            Check(FirstTitle() == maps[0].title, "XR: Survival opens on page one");
+            EyeShot(eye, "xr-03-survival-page1");
+            yield return XrActivate(eye, "play-survival-next", () => FirstTitle() == maps[6].title);
+            EyeShot(eye, "xr-04-survival-page2");
+            yield return XrActivate(eye, "play-survival-prev", () => FirstTitle() == maps[0].title);
+            yield return XrActivate(eye, "play-survival-next", () => FirstTitle() == maps[6].title);
+            string pair = $"play:{Play.PlaySurvivalMode}/{maps[6].id}";
+            yield return XrActivate(eye, "play-survival-map-0", () => ProfileId == pair && screen.PlayPageName == "Running");
+            yield return XrActivate(eye, "play-stop", () => screen.PlayPageName == "Start");
+        }
+
+        static IEnumerator XrActivate(Camera eye, string id, Func<bool> acted)
+        {
+            Focus();
+            var face = Face(id);
+            var rig = eye.GetComponentInParent<XROrigin>();
+            Require(face && Shown(id) && rig && rig.CameraFloorOffsetObject && PhysicalPose != null && PickTarget != null,
+                $"XR: {id} has a visible world-space target and a tracked camera");
+            var space = rig.CameraFloorOffsetObject.transform;
+            var hand = eye.transform.TransformPoint(new Vector3(.18f, -.3f, .3f));
+            var target = face.TransformPoint(face.rect.center);
+            var rotation = Quaternion.LookRotation(target - hand);
+            SimRig.rightTrigger = false;
+
+            // Read the terminal's production pointer, including any offset from the controller pose.
+            string aimed = null;
+            Ray ray = default;
+            for (int attempt = 0; attempt < 4 && aimed != id; attempt++)
+            {
+                SimRig.right = new Pose(space.InverseTransformPoint(hand), Quaternion.Inverse(space.rotation) * rotation);
+                yield return Wait(.1f);
+                var arguments = new object[] { eye, false, null, null, space };
+                if (!(bool)PhysicalPose.Invoke(null, arguments) || arguments[3] != SimRig.ControllerDevice(false)) continue;
+                var pointer = (Pose)arguments[2];
+                ray = new Ray(pointer.position, pointer.rotation * Vector3.forward);
+                const float reach = 11;
+                float range = Physics.Raycast(ray, out var obstruction, reach, 1 << Layers.Surface, QueryTriggerInteraction.Ignore)
+                    ? Mathf.Min(reach, obstruction.distance + .05f) : reach;
+                var picked = PickTarget.Invoke(screen, new object[] { ray, range });
+                aimed = (string)picked?.GetType().GetField("id").GetValue(picked);
+                rotation = Quaternion.FromToRotation(ray.direction, (target - ray.origin).normalized) * rotation;
+            }
+            Require(aimed == id, $"XR: the production pointer reaches {id} (hit={aimed}, ray={ray.origin:F2}/{ray.direction:F2})");
+            var select = (InputAction)typeof(MarinaScreen).GetField("select", Any).GetValue(screen);
+            var release = typeof(MarinaScreen).GetField("requireRelease", Any);
+            var blocked = typeof(MarinaScreen).GetProperty("ModalBlocked", Any);
+            var consumed = MenuAimType.GetProperty("InputConsumed", BindingFlags.Public | BindingFlags.Static);
+            var tracked = MenuAimType.GetMethod("TryActionPointer", BindingFlags.NonPublic | BindingFlags.Static);
+            var controller = SimRig.ControllerDevice(false);
+            var rawTrigger = controller.TryGetChildControl<UnityEngine.InputSystem.Controls.AxisControl>("trigger");
+            string State()
+            {
+                var args = new object[] { eye, select, null, null, space };
+                return $"raw={rawTrigger?.ReadValue():F2} action={select.phase}, " +
+                    $"pressed={select.WasPressedThisFrame()}, device={select.activeControl?.device?.name}, " +
+                    $"actionPointer={tracked?.Invoke(null, args)}, menu={lobby.MenuOpen}, " +
+                    $"blocked={blocked?.GetValue(screen)}, consumed={consumed?.GetValue(null)}, release={release?.GetValue(screen)}";
+            }
+            int pressCount = 0;
+            void OnSelect(InputAction.CallbackContext context)
+            {
+                pressCount++;
+                if (pressCount <= 2)
+                    Note($"INFO XR {id}: select performed by {context.control.device.name} ({context.control.path}); {State()}");
+            }
+            select.performed += OnSelect;
+            try
+            {
+                Note($"INFO XR {id} before trigger: {State()}, bindings={select.controls.Count}");
+                SimRig.rightTrigger = true;
+                float holdEnd = Time.realtimeSinceStartup + .18f;
+                string last = null;
+                int traces = 0;
+                do
+                {
+                    yield return null;
+                    string state = State();
+                    if (state != last && traces < 6) { Note($"INFO XR {id} while held: {state}"); traces++; }
+                    last = state;
+                } while (Time.realtimeSinceStartup < holdEnd);
+            }
+            finally
+            {
+                SimRig.rightTrigger = false;
+                select.performed -= OnSelect;
+            }
+            float deadline = Time.realtimeSinceStartup + .6f;
+            while (!acted() && Time.realtimeSinceStartup < deadline) yield return null;
+            Require(acted(), $"XR: simulated controller trigger activates {id} (action edges={pressCount}, {State()})");
         }
 
         // A capture from the simulated headset's own eye pose and field of view.
