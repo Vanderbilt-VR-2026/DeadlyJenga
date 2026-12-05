@@ -61,11 +61,11 @@ namespace DeadlyJenga.Presentation
             current.releaseUntil = Time.time + .28f;
         }
 
-        LineRenderer[] StormLines(string name, int count)
+        LineRenderer[] StormLines(string name, int count, int points = 9)
         {
             var lines = new LineRenderer[count];
             for (int i = 0; i < count; i++)
-                lines[i] = MakeLine(name + " " + (i + 1), 9);
+                lines[i] = MakeLine(name + " " + (i + 1), points);
             return lines;
         }
 
@@ -74,8 +74,8 @@ namespace DeadlyJenga.Presentation
             line.enabled = true;
             line.startWidth = width;
             line.endWidth = width * .40f;
-            line.startColor = new Color(.68f,.94f,1f);
-            line.endColor = new Color(.19f,.51f,1f,.78f);
+            line.startColor = new Color(.76f,.96f,1f);
+            line.endColor = new Color(.32f,.66f,1f,.92f);
             var axis = end - start;
             var side = Vector3.Cross(axis, Vector3.up).normalized;
             float tick = Mathf.Floor(Time.time * 18) + seed * 3.79f;
@@ -97,7 +97,8 @@ namespace DeadlyJenga.Presentation
         {
             var current = fx.current;
             bool pulse = current != null && Time.time < Mathf.Max(current.releaseUntil,current.swingUntil);
-            bool visible = item.drawn && (item.shotgun || pulse) && fx.model &&
+            // Q92: the current stays on the wielder whenever the axe is out, calmer in axe mode.
+            bool visible = item.drawn && fx.model &&
                 fx.model.gameObject.activeInHierarchy && match.Frame.phase == RoundPhase.Playing &&
                 CandyWeaponImpacts.VisibleToAnyCamera(fx.model.position, 42);
             var actor = visible ? match.FindActor(item.actor) : null;
@@ -118,14 +119,15 @@ namespace DeadlyJenga.Presentation
             var forward = Vector3.Cross(right,Vector3.up);
             var chest = head.position - Vector3.up * .32f + forward * .10f;
             var lines = current.arms ??= StormLines("Storm wielder current", 10);
-            float width = pulse ? .012f : .006f;
+            float width = pulse ? .016f : item.shotgun ? .011f : .008f;
             for (int i = 0; i < 2; i++)
             {
                 var hand = actor.HandPose(i == 0);
                 var shoulder = chest + right * (i == 0 ? -.18f : .18f);
                 var wrist = Vector3.MoveTowards(hand.position, shoulder, .14f);
                 StormArc(lines[i],hand.position,wrist,i,width,.017f);
-                if (nearEye) lines[2+i].enabled = false;
+                // At the wielder's own eye the arc stops at the forearm instead of crossing the face.
+                if (nearEye) StormArc(lines[2+i],wrist,Vector3.MoveTowards(wrist,shoulder,.16f),i+2,width,.022f);
                 else StormArc(lines[2+i],wrist,shoulder,i+2,width,.029f);
             }
             if (nearEye) lines[4].enabled = false;
@@ -214,6 +216,12 @@ namespace DeadlyJenga.Presentation
             if (current?.ring) Destroy(current.ring.gameObject);
             if (current?.arms != null) foreach (var line in current.arms) Destroy(line.gameObject);
             if (current?.deck != null) foreach (var line in current.deck) Destroy(line.gameObject);
+        }
+
+        static void DestroyStormLines(LineRenderer[] lines)
+        {
+            if (lines == null) return;
+            foreach (var line in lines) if (line) Destroy(line.gameObject);
         }
     }
 }
