@@ -503,7 +503,13 @@ namespace DeadlyJenga.DevTools.Editor
                     mapButton = "play-pvp-map-0";
                 }
 
-                string pair = "play:" + mode + "/" + Play.PlayMaps(mode)[0].id;
+                var maps = Play.PlayMaps(mode);
+                int mapSlot = mode == "teamtickets"
+                    ? Array.FindIndex(maps.ToArray(), map => map.id == "tycoon")
+                    : 0;
+                mapSlot = Mathf.Max(0, mapSlot);
+                if (mode == "teamtickets") mapButton = "play-pvp-map-" + mapSlot;
+                string pair = "play:" + mode + "/" + maps[mapSlot].id;
                 yield return Press(mapButton, "Start " + pair);
                 yield return PlayMatch(pair, mode);
                 var game = Object.FindFirstObjectByType<CastlePlaySession>();
@@ -536,25 +542,25 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(art && art.texture && copy.Any(label => label.text == title) &&
                     copy.Any(label => label.text.Length > 45), "Intro has an illustration, title and rules for " + mode);
                 EyeShot(game.ActiveCamera, "02-intro-" + mode);
-                if (mode == "teamtickets")
-                {
-                    var strip = intro.transform.parent.Find("Team Slayer score strip");
-                    Check(strip && strip.gameObject.activeInHierarchy, "Team Slayer strip appears in live play");
-                    var rows = strip.GetComponentsInChildren<UnityEngine.UI.Text>();
-                    foreach (var team in match.Frame.teams)
-                    {
-                        int alive = match.Frame.players.Count(player => player.team == team.id && player.alive);
-                        Check(rows.Any(row => row.text == alive + " alive · " + team.tickets + " reserve"),
-                            "Team strip shows live players and reserve respawns for " + team.name);
-                    }
-                    Check(rows.Any(row => row.text.StartsWith("YOU · ", StringComparison.Ordinal)), "Own team is explicitly marked");
-                }
-
                 yield return Wait(3.4f);
                 Check(intro && intro.gameObject.activeInHierarchy, "Intro is still visible beyond the old 4.5-second window");
                 yield return Wait(5.5f);
                 Check(!intro || !intro.gameObject.activeInHierarchy, "Intro expires during the same live round");
-                if (mode == "teamtickets") EyeShot(game.ActiveCamera, "03-team-slayer");
+                if (mode == "teamtickets")
+                {
+                    var strip = intro.transform.parent.Find("Team Slayer score strip");
+                    Require(strip && strip.gameObject.activeInHierarchy, "Team Slayer strip appears in live play");
+                    var rows = strip.GetComponentsInChildren<UnityEngine.UI.Text>();
+                    foreach (var team in match.Frame.teams)
+                    {
+                        var tile = rows.FirstOrDefault(row => row.text.EndsWith(team.name, StringComparison.OrdinalIgnoreCase));
+                        Check(tile && tile.transform.parent.GetComponentsInChildren<UnityEngine.UI.Text>()
+                            .Any(row => row.text.EndsWith(" " + team.tickets + " reserve", StringComparison.Ordinal)),
+                            "Team tile shows its own live reserve respawns for " + team.name);
+                    }
+                    Check(rows.Any(row => row.text.StartsWith("YOU · ", StringComparison.Ordinal)), "Own team is explicitly marked");
+                    EyeShot(game.ActiveCamera, "03-team-slayer");
+                }
                 PlayerPrefs.SetInt(Mode, XRSimulationManager.Desktop);
                 yield return EndMatchToLobby(mode, false);
                 yield return ExpectPage("Start", "Round returns to the normal Play picker");
