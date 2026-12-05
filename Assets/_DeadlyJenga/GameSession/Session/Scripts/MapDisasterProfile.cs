@@ -44,20 +44,32 @@ namespace DeadlyJenga.CastlePrototype
             Array.Find(Profiles, profile => profile && profile.mapId == mapId && profile.survivalSchedule?.Length > 0)
                 ?.survivalSchedule ?? Array.Empty<ScheduledHazard>();
 
-        static MapDisasterProfile Find(string current)
+        static MapDisasterProfile Find(string current, bool preferForceTuning = false)
         {
             var profiles = Profiles;
             string preset = current.StartsWith("{", StringComparison.Ordinal) ? JsonUtility.FromJson<Layout>(current)?.layoutPreset : null;
             var profile=Array.Find(profiles,p=>p&&((!string.IsNullOrEmpty(p.layoutSignature)&&p.layoutSignature==current)||
                 (!string.IsNullOrEmpty(p.layoutPreset)&&p.layoutPreset==preset)));
-            if(!profile)profile=Array.Find(profiles,p=>p&&!string.IsNullOrEmpty(p.mapId)&&p.mapId==MatchChoices.MapId);
-            return profile;
+            if (profile) return profile;
+
+            string mapId = MatchChoices.MapId;
+            if (string.IsNullOrEmpty(mapId)) return null;
+            MapDisasterProfile fallback = null;
+            foreach (var candidate in profiles)
+            {
+                if (!candidate || candidate.mapId != mapId) continue;
+                // A schedule-only asset can share the map ID with a dedicated tuning asset.
+                if (!preferForceTuning || !Mathf.Approximately(candidate.structuralForce, 1))
+                    return candidate;
+                if (!fallback) fallback = candidate;
+            }
+            return fallback;
         }
         // The active map's force multiplier (1 when the map has no profile).
         public static float ForceScale()
         {
-            var profile=Find((Services.World as ISyncedWorld)?.SaveLayout()??"");
-            return profile?Mathf.Max(.1f,profile.structuralForce):1;
+            var profile = Find((Services.World as ISyncedWorld)?.SaveLayout() ?? "", preferForceTuning: true);
+            return profile ? Mathf.Max(.1f, profile.structuralForce) : 1;
         }
         // Scales every force parameter of a match disaster for the active map, within the parameter's range.
         public static void ApplyForceScale(System.Collections.Generic.IReadOnlyList<DisasterParameter> parameters,float[] values)
