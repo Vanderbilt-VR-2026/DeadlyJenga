@@ -17,6 +17,7 @@ Shader "Candy Tropical/Body Feedback"
         _Wipe ("Return to play", Float) = 0
         _StaminaStyle ("Stamina look: 0 original, 1 revised", Float) = 0
         _StaminaRecover ("Stamina recovering", Float) = 0
+        _HeadView ("Head view: tangents, lens mode, line width", Vector) = (0,0,0,1)
     }
     SubShader
     {
@@ -36,17 +37,31 @@ Shader "Candy Tropical/Body Feedback"
             half4 _State, _Ink, _Bearing, _Powerups;
             half _Recovery, _Impact, _DeathKind, _Wipe, _StaminaStyle, _StaminaRecover;
             float _Age, _FeedbackTime;
+            float4 _HeadView;
             CBUFFER_END
             struct Attributes { float4 positionOS:POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
-            struct Varyings { float4 positionCS:SV_POSITION; float4 screen:TEXCOORD0; UNITY_VERTEX_OUTPUT_STEREO };
+            struct Varyings { float4 positionCS:SV_POSITION; float4 screen:TEXCOORD0; float3 head:TEXCOORD1; UNITY_VERTEX_OUTPUT_STEREO };
             Varyings Vert(Attributes v)
             {
                 Varyings o;
                 UNITY_SETUP_INSTANCE_ID(v); UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-                o.positionCS=TransformObjectToHClip(v.positionOS.xyz);
+                float3 world=TransformObjectToWorld(v.positionOS.xyz);
+                o.positionCS=TransformWorldToHClip(world);
                 o.screen=ComputeScreenPos(o.positionCS);
+                // The ray from this eye in the head mesh's own axes: both eyes see the same edge, far away.
+                float3 ray=world-GetCameraPositionWS();
+                float3x3 axes=(float3x3)GetObjectToWorldMatrix();
+                o.head=float3(dot(ray,normalize(axes._m00_m10_m20)),dot(ray,normalize(axes._m01_m11_m21)),dot(ray,normalize(axes._m02_m12_m22)));
                 return o;
             }
+            // VR: a head-fixed view whose edges sit well inside the lens. PC (and canvas use): the screen itself.
+            float2 ViewUV(Varyings i)
+            {
+                if (_HeadView.z>.5) return i.head.xy/max(i.head.z,1e-4)/_HeadView.xy*.5+.5;
+                return i.screen.xy/i.screen.w;
+            }
+            // In VR the view runs past the masks' edges; mirror them there instead of smearing the last pixel.
+            float2 Mirror(float2 uv) { return 1-abs(1-abs(uv)); }
             // Premultiplied accumulation, converted once for the UI blend at the end.
             void Layer(inout half4 result, half3 color, half alpha)
             {
@@ -92,8 +107,8 @@ Shader "Candy Tropical/Body Feedback"
                 float column=floor(uv.x*14);
                 float speed=.02+Grain(float2(column,4))*.035;
                 float2 suv=float2(uv.x,frac(uv.y+_FeedbackTime*speed));
-                half4 sweat=SAMPLE_TEXTURE2D(_Masks,sampler_Masks,suv);
-                half4 lower=SAMPLE_TEXTURE2D(_Masks,sampler_Masks,suv+float2(0,.006));
+                half4 sweat=SAMPLE_TEXTURE2D(_Masks,sampler_Masks,Mirror(suv));
+                half4 lower=SAMPLE_TEXTURE2D(_Masks,sampler_Masks,Mirror(suv+float2(0,.006)));
                 half body=sweat.a;
                 half rim=saturate(lower.a-sweat.a)*2;
                 Layer(result,half3(.08,.16,.2),(sweat.b*.24+rim*.35)*near*fatigue);
@@ -138,8 +153,7 @@ Shader "Candy Tropical/Body Feedback"
             half4 Frag(Varyings i):SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
-                // Per-eye projected UVs, independent of the oversized stereo safety plane.
-                float2 uv=i.screen.xy/i.screen.w;
+                float2 uv=ViewUV(i);
                 float2 p=uv*2-1;
                 half4 result=0;
                 half edge=length(p*float2(1,.92));
@@ -148,8 +162,12 @@ Shader "Candy Tropical/Body Feedback"
                     // Jump (grape) and speed (lime) tint the edges; wide enough to notice while moving.
                     half peripheral = smoothstep(.42, 1.18, edge);
                     half rim = smoothstep(.85, 1.3, edge);
-                    Layer(result, half3(.61,.27,1), (peripheral * .30 + rim * .22) * _Powerups.x);
-                    Layer(result, half3(.66,1,.12), (peripheral * .28 + rim * .20) * _Powerups.y);
+                    // A slow glow that breathes and drifts around the rim, so a running boost reads as alive.
+                    float around = atan2(p.y, p.x);
+                    half breathe = .82 + .18 * sin(_FeedbackTime * 2.4);
+                    half drift = .75 + .25 * sin(around * 3 + _FeedbackTime * 1.6);
+                    Layer(result, half3(.61,.27,1), (peripheral * .30 + rim * .22 * drift) * breathe * _Powerups.x);
+                    Layer(result, half3(.66,1,.12), (peripheral * .28 + rim * .20 * (1.5 - drift)) * breathe * _Powerups.y);
                     half fatigue=_State.x;
                     if (_StaminaStyle>.5 && (fatigue>.001 || _StaminaRecover>.001))
                         StaminaRevised(result,uv,p,edge,fatigue);
@@ -165,7 +183,7 @@ Shader "Candy Tropical/Body Feedback"
                         Layer(result,half3(.95,.86,.74),haze*hazeEdge);
                         // Sweat runs down the screen and gathers near the edges.
                         half near=smoothstep(.45,1.05,edge);
-                        half4 sweat=SAMPLE_TEXTURE2D(_Masks,sampler_Masks,float2(uv.x,frac(uv.y+_FeedbackTime*.03)));
+                        half4 sweat=SAMPLE_TEXTURE2D(_Masks,sampler_Masks,Mirror(float2(uv.x,frac(uv.y+_FeedbackTime*.03))));
                         Layer(result,half3(.11,.27,.31),sweat.b*near*fatigue*.32);
                         Layer(result,half3(.82,.97,1),sweat.a*near*fatigue*.9);
                     }
@@ -176,14 +194,20 @@ Shader "Candy Tropical/Body Feedback"
                         float s=_State.z*(1-.8*saturate(_State.x));
                         float shake=0; // no jitter: it is uncomfortable in VR
                         half narrow=smoothstep(.62-.2*s+shake,1.1,edge);
-                        Layer(result,half3(.88,.97,1),narrow*s*.34);
+                        // A gentle stride rhythm in the veil, and faint wind streaks sliding out at the very rim.
+                        half stride=.88+.12*sin(_FeedbackTime*6.5);
+                        Layer(result,half3(.88,.97,1),narrow*s*.34*stride);
                         // Wider, softer halo stands in for blur (no scene grab pass).
                         Layer(result,half3(.95,1,1),smoothstep(.3,.9,edge+shake)*s*.12);
+                        float spoke=atan2(p.y,p.x)*9.549;
+                        half streak=pow(saturate(1-abs(frac(spoke)-.5)*4),2)*step(.45,Grain(float2(floor(spoke),5)));
+                        half travel=frac(edge*1.6-_FeedbackTime*1.3+Grain(float2(floor(spoke),7)));
+                        Layer(result,half3(1,1,1),streak*smoothstep(.85,1.15,edge)*smoothstep(.2,.6,travel)*(1-travel)*s*.22);
                     }
                     if (_State.y>.001)
                     {
                         // Glossy candy-paint splatter: bright shifting colors, wet highlights, drips and sugar sparkle.
-                        half4 masks=SAMPLE_TEXTURE2D(_Masks,sampler_Masks,uv);
+                        half4 masks=SAMPLE_TEXTURE2D(_Masks,sampler_Masks,Mirror(uv));
                         half damage=saturate(_State.y*1.3);
                         half growth=saturate((damage-masks.g)*6);
                         half blob=smoothstep(.02,.06,masks.r);
@@ -193,7 +217,7 @@ Shader "Candy Tropical/Body Feedback"
                         float column=floor(uv.x*cols);
                         float dripLen=(.04+Grain(float2(column,3))*.16)*saturate(damage*1.4);
                         half dripShape=1-smoothstep(.1,.42,abs(frac(uv.x*cols)-.5)*2);
-                        half2 dripMask=SAMPLE_TEXTURE2D(_Masks,sampler_Masks,float2(uv.x,saturate(uv.y+dripLen*.55))).rg;
+                        half2 dripMask=SAMPLE_TEXTURE2D(_Masks,sampler_Masks,Mirror(float2(uv.x,saturate(uv.y+dripLen*.55)))).rg;
                         half above=smoothstep(.02,.06,dripMask.r)*saturate((damage-dripMask.g)*6);
                         half drip=above*dripShape*step(.35,Grain(float2(column,9)))*(1-ink);
                         half coat=saturate(ink+drip);
@@ -220,6 +244,10 @@ Shader "Candy Tropical/Body Feedback"
                         color+=sparkle*ink*half3(1,1,1)*.9;
                         color=lerp(color,half3(.7,1,.85),_Recovery*.2);
                         Layer(result,color,coat*.95);
+                        // Low health: a soft heartbeat in a candy-red rim, stronger as health drops.
+                        half danger=saturate((_State.y-.35)/.45);
+                        half pulse=pow(.5+.5*sin(_FeedbackTime*7.2),2);
+                        Layer(result,half3(1,.16,.32),smoothstep(.72,1.25,edge)*danger*(.10+.22*pulse));
                     }
                     if (_Impact>.001) ImpactPaint(result,p);
                     Layer(result,half3(.35,1,.76),smoothstep(.88,1.25,edge)*_Recovery*.22);
