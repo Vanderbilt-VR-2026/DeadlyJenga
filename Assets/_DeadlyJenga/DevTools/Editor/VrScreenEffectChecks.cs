@@ -257,15 +257,15 @@ namespace DeadlyJenga.DevTools.Editor
             // The castle top is small and walled, and sand below is lethal, so sprint on a flat
             // test-only floor high above the map. It is removed afterwards.
             var home = player.transform.position; var homeTurn = player.transform.rotation;
-            int floorLayer = Physics.Raycast(home + Vector3.up, Vector3.down, out var under, 5f) ? under.collider.gameObject.layer : 0;
             var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
             floor.name = "VR sprint check floor";
-            floor.layer = floorLayer;
+            floor.layer = Layers.Surface;
             floor.transform.position = home + new Vector3(0, 60f, 0) - Vector3.up * .5f;
             floor.transform.localScale = new Vector3(400f, 1f, 400f);
             var start = home + new Vector3(0, 60f, 0);
             ((ITeleportable)player).Teleport(start, homeTurn);
-            yield return Hold(session, player, 20);
+            yield return Hold(session, player, 30);
+            Note($"sprint floor: grounded={player.Grounded} pos={player.transform.position}");
             int frames = 0, sprintFrames = 0, vrFrames = 0;
             void Drive()
             {
