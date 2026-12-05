@@ -317,6 +317,7 @@ namespace DeadlyJenga.CandyArt.Marina
             }
             HeroVault(floor, 90, false);
             GiftShopDressing(floor);
+            GiftShopProps();
         }
     }
 }
