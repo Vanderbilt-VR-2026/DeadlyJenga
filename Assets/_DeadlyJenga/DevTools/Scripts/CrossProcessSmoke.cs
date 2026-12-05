@@ -606,7 +606,35 @@ namespace DeadlyJenga.CastlePrototype
 
         IEnumerator CheckVipMatch(IslandRoomConnection room,int humans,int bots,float seconds)
         {
-            if(room.IsHost)IslandLobby.Current.StartOrCancel();
+            string profile = "play:vip/" + VipPlaylistMap;
+            if (VipPlaylist)
+            {
+                bool host = room.IsHost;
+                bool CanPressGo()
+                {
+                    var lobby = IslandLobby.Current;
+                    var flow = RoomGameExperience.Current;
+                    return room.Connected && room.HumanCount == humans && lobby && flow && lobby.CanStart &&
+                        !flow.LocalReady && (host ? flow.GamePhase == RoomGamePhase.Idle :
+                            flow.GamePhase == RoomGamePhase.WaitingReady && flow.ProfileId == profile &&
+                            flow.RequiredReadyCount == humans && flow.ReadyCount > 0);
+                }
+                string ReadyState()
+                {
+                    var flow = RoomGameExperience.Current;
+                    return $"role={role} humans={room.HumanCount}/{humans} profile={flow?.ProfileId} " +
+                           $"phase={flow?.GamePhase} localReady={flow?.LocalReady} " +
+                           $"ready={flow?.ReadyCount}/{flow?.RequiredReadyCount} status={flow?.GameStatus}";
+                }
+                yield return Until(CanPressGo, "Curated VIP GO is available for this peer", 40, ReadyState);
+                File.AppendAllText(Report, "VIP GO before press " + ReadyState() + "\n");
+                IslandLobby.Current.StartOrCancel();
+                yield return Until(() => RoomGameExperience.Current &&
+                    RoomGameExperience.Current.ProfileId == profile && RoomGameExperience.Current.LocalReady,
+                    "VIP playlist accepted this peer's GO for the selected profile", 40, ReadyState);
+                File.AppendAllText(Report, "VIP GO accepted " + ReadyState() + "\n");
+            }
+            else if(room.IsHost)IslandLobby.Current.StartOrCancel();
             CastlePlaySession session=null;
             float nextSample=0;
             string lastAdmission=null;
@@ -621,14 +649,21 @@ namespace DeadlyJenga.CastlePrototype
                 int botCount=0;
                 if(frame?.players!=null)
                     foreach(var player in frame.players)if(player.bot)botCount++;
+                int matchHumans = frame?.players?.Count(player => !player.bot) ?? 0;
+                int livePeerViews = worldReady && room.Runner
+                    ? room.Runner.ActivePlayers.Count(peer => peer != room.Runner.LocalPlayer &&
+                        session.Network.ParticipantTransform(peer.ToString())?.GetComponent<SurvivorNetworkView>()?.Alive == true)
+                    : 0;
                 string observation=$"connected={room.Connected} roomHumans={room.HumanCount} session={(bool)session} worldReady={worldReady} "+
-                    $"mode={frame?.rules?.mode} phase={frame?.phase} actors={frame?.players?.Length} bots={botCount}/{bots} lobbyPopulation={MatchSetup.BotTarget}";
+                    $"mode={frame?.rules?.mode} phase={frame?.phase} actors={frame?.players?.Length} bots={botCount}/{bots} "+
+                    $"matchHumans={matchHumans}/{humans} livePeerViews={livePeerViews}/{humans - 1} lobbyPopulation={MatchSetup.BotTarget}";
                 if(observation!=lastAdmission)
                 {
                     File.AppendAllText(Report,"VIP admission "+observation+"\n");
                     lastAdmission=observation;
                 }
-                return worldReady && frame?.rules?.mode==GameModeKind.Vip && frame.phase==RoundPhase.Playing && botCount==bots;
+                return worldReady && frame?.rules?.mode==GameModeKind.Vip && frame.phase==RoundPhase.Playing && botCount==bots &&
+                    (!VipPlaylist || room.HumanCount == humans && matchHumans == humans && livePeerViews == humans - 1);
             }
             string AdmissionDetails()
             {
@@ -639,8 +674,15 @@ namespace DeadlyJenga.CastlePrototype
                     $"targetPopulation={population?.TargetPopulation} localBots={population?.Count} remoteBotViews={replicas}";
             }
             yield return Until(VipRoundReady,"VIP round starts with requested bot population",150,AdmissionDetails);
-            if(VipPlaylist)Require(RoomGameExperience.Current && RoomGameExperience.Current.ProfileId=="play:vip/"+VipPlaylistMap,
-                "Both players enter the curated VIP profile");
+            if (VipPlaylist)
+            {
+                Require(RoomGameExperience.Current && RoomGameExperience.Current.ProfileId == profile,
+                    "Both players enter the curated VIP profile");
+                var launched = session.Modes.Frame;
+                File.AppendAllText(Report, $"VIP FIRST PLAYING profile={profile} epoch={launched.eliminationEpoch} " +
+                    "humans=" + string.Join(",", launched.players.Where(player => !player.bot).Select(player => player.id)
+                        .OrderBy(id => id, StringComparer.Ordinal)) + "\n");
+            }
             vipSamples.Clear();
             vipResultRecord=null;
             string roundEpoch=session.Modes.Frame.eliminationEpoch;
