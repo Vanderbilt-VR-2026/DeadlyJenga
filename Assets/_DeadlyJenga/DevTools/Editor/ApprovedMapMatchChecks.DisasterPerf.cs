@@ -7,6 +7,7 @@ using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using Unity.Profiling;
 using Unity.Profiling.LowLevel;
+using Unity.Profiling.LowLevel.Unsafe;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
