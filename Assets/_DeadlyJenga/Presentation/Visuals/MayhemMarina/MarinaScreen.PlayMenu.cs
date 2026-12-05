@@ -12,7 +12,7 @@ namespace DeadlyJenga.CandyArt.Marina
     public sealed partial class MarinaScreen
     {
         enum PlayPage { Start, Custom, Pvp, PvpMaps, Survival, Running }
-        const int MapSlots = 9, ModeSlots = 4;
+        const int MapSlots = 12, ModeSlots = 4;
         IPlayMenuControls play;
         PlayPage playPage;
         string playMode = "";
@@ -74,10 +74,10 @@ namespace DeadlyJenga.CandyArt.Marina
             PlayBack("play-back-pvp-maps", pvpMaps, PlayPage.Pvp);
 
             var survivalPage = PlayPageRoot(PlayPage.Survival);
-            var autoSurvival = Button("play-auto-survival", new Vector2(0, 62), new Vector2(440, 44), Coral,
+            var autoSurvival = Button("play-auto-survival", new Vector2(0, 64), new Vector2(440, 36), Coral,
                 () => play.StartAutoPlay(PlayScope.Survival), () => play.CanChoosePlay, survivalPage);
-            ActionText("AUTO PLAY / RANDOM MAP", new Vector2(424, 40), 26, autoSurvival);
-            MapGrid(survivalPage, "play-survival-map-", survivalMapButtons, survivalMapLabels, survivalMapChoices, 12, () => play.PlaySurvivalMode);
+            ActionText("AUTO PLAY / RANDOM MAP", new Vector2(424, 32), 24, autoSurvival);
+            MapGrid(survivalPage, "play-survival-map-", survivalMapButtons, survivalMapLabels, survivalMapChoices, 22, () => play.PlaySurvivalMode);
             PlayBack("play-back-survival", survivalPage, PlayPage.Custom);
 
             var running = PlayPageRoot(PlayPage.Running);
@@ -111,14 +111,17 @@ namespace DeadlyJenga.CandyArt.Marina
         // Three columns of map buttons. Each slot starts the map with the mode the page is for.
         void MapGrid(RectTransform parent, string prefix, RectTransform[] buttons, Text[] labels, LobbyOption[] choices, float top, Func<string> mode)
         {
+            // Up to 4 rows of 3; rows stay clear of AUTO above and BACK below.
+            bool survival = prefix.Contains("survival");
+            float step = survival ? 37 : 44, height = survival ? 32 : 38;
             for (int i = 0; i < MapSlots; i++)
             {
                 int slot = i;
-                var at = new Vector2((i % 3 - 1) * 222, top - i / 3 * (prefix.Contains("survival") ? 46 : 52));
-                buttons[i] = Button(prefix + i, at, new Vector2(210, prefix.Contains("survival") ? 40 : 44), Mint,
+                var at = new Vector2((i % 3 - 1) * 222, top - i / 3 * step);
+                buttons[i] = Button(prefix + i, at, new Vector2(210, height), Mint,
                     () => { if (choices[slot] != null) play.StartPlay(mode(), choices[slot].id); },
                     () => play.CanChoosePlay && choices[slot] != null, parent);
-                labels[i] = ActionText("", new Vector2(198, 38), 20, buttons[i]);
+                labels[i] = ActionText("", new Vector2(198, height - 4), 19, buttons[i]);
             }
         }
 
