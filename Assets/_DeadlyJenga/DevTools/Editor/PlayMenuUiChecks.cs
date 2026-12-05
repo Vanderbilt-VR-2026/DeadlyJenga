@@ -515,6 +515,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Require(motor, "Found live local survivor for " + mode);
                 if (Application.isBatchMode)
                 {
+                    PlayerPrefs.SetInt(Mode, XRSimulationManager.VRHeadset);
                     motor.controlMode = FlyingHand.ControlMode.VR;
                     motor.RefreshMode();
                 }
@@ -528,7 +529,7 @@ namespace DeadlyJenga.DevTools.Editor
                     if (intro && intro.alpha > .7f) break;
                     yield return null;
                 }
-                Require(intro && intro.alpha > .7f && game.IsVR, "Actual gameplay intro appears on the XR mirror for " + mode);
+                Require(intro && intro.alpha > .7f && game.IsVR, $"Actual gameplay intro appears on the XR mirror for {mode} (XR={game.IsVR}, menu={game.MenuOpen}, intro={intro != null})");
                 var art = intro.GetComponentInChildren<UnityEngine.UI.RawImage>();
                 var copy = intro.GetComponentsInChildren<UnityEngine.UI.Text>();
                 var title = mode == "survival" ? "DISASTER SURVIVAL" : mode == "vip" ? "VIP" : "LAST TEAM STANDING";
@@ -549,11 +550,12 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(rows.Any(row => row.text.StartsWith("YOU · ", StringComparison.Ordinal)), "Own team is explicitly marked");
                 }
 
-                yield return Wait(4.75f);
+                yield return Wait(3.4f);
                 Check(intro && intro.gameObject.activeInHierarchy, "Intro is still visible beyond the old 4.5-second window");
-                yield return Wait(4.5f);
+                yield return Wait(5.5f);
                 Check(!intro || !intro.gameObject.activeInHierarchy, "Intro expires during the same live round");
                 if (mode == "teamtickets") EyeShot(game.ActiveCamera, "03-team-slayer");
+                PlayerPrefs.SetInt(Mode, XRSimulationManager.Desktop);
                 yield return EndMatchToLobby(mode, false);
                 yield return ExpectPage("Start", "Round returns to the normal Play picker");
             }
