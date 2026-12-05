@@ -17,7 +17,8 @@ namespace DeadlyJenga.CandyAudio
             // Q11: regeneration repeats while healing; at 2x it was far too loud in the headset.
             CandySound.HealthRegenerating => .8f,
             CandySound.HitConfirm or CandySound.KillConfirm => 1.3f,
-            _ => Contains(sound) ? 1.65f : 1f
+            // Q112: map scores are lifted to the Waterpark score's loudness (CandyScoreLevels).
+            _ => Contains(sound) ? 1.65f : CandyScoreLevels.Gain(sound)
         };
 
         public static void AddDefaults(Dictionary<CandySound,CandyAudioCue> cues)
