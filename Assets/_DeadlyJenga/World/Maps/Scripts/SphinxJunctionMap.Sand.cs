@@ -36,6 +36,11 @@ namespace DeadlyJenga.CastlePrototype
             }
             foreach (var rb in bodies)
             {
+                rb.solverIterations = StructureIterations;
+                rb.solverVelocityIterations = StructureVelocityIterations;
+            }
+            foreach (var rb in bodies)
+            {
                 float r = 0;
                 var shapes = rb.GetComponentsInChildren<Collider>();
                 shapesOf[rb] = shapes;
@@ -51,13 +56,15 @@ namespace DeadlyJenga.CastlePrototype
         }
 
         // Every cleanup tick: list the loose pieces close enough to reach the sand soon.
+        // Pieces still in their built pose (driven piers reach below the sand) are skipped here, so the
+        // per-step catch below only looks at real debris (Q89: it tested the whole town every step).
         void ScanSand()
         {
             nearSand.Clear();
             float sand = SandHeight;
             foreach (var rb in bodies)
             {
-                if (!rb.gameObject.activeSelf || rb.isKinematic || caught.Contains(rb)) continue;
+                if (!rb.gameObject.activeSelf || rb.isKinematic || caught.Contains(rb) || !Loose(rb)) continue;
                 if (rb.position.y - reach[rb] < sand + 3 + Mathf.Max(0, -rb.linearVelocity.y) * .25f) nearSand.Add(rb);
             }
         }
@@ -100,9 +107,11 @@ namespace DeadlyJenga.CastlePrototype
             }
         }
 
-        // Q89: the town is built with 18 solver passes so its glued stones stand. A piece whose joints have all
-        // broken and that has left its built pose is plain debris, and the project default is enough for it.
-        // A few pieces are looked at per cleanup tick, so this never scans the whole town in one step.
+        // Q89: a disaster wakes the whole glued town at once, and every member solved 18 + 5 passes per step.
+        // Members standing in the town use 10 + 2. A piece whose joints have all broken and that has left its
+        // built pose is plain debris and uses the project default. A few pieces are looked at per cleanup tick,
+        // so this never scans the whole town in one step.
+        const int StructureIterations = 10, StructureVelocityIterations = 2;
         readonly Dictionary<Rigidbody, List<Joint>> links = new();
         readonly List<Rigidbody> stiff = new();
         int stiffCursor;

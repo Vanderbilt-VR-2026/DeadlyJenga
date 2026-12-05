@@ -20,6 +20,9 @@ namespace DeadlyJenga.DevTools.Editor
     public static partial class ApprovedMapMatchChecks
     {
         public static void RunDisasterPerf() => Start("castle::perf", "block-spires::perf", "mode-sphinx-junction::perf");
+        // The perf trials, then exactly the RunEgyptianCowboy scenarios, in one editor session.
+        public static void RunDisasterPerfAndEgyptianCowboy() => Start("castle::perf", "block-spires::perf", "mode-sphinx-junction::perf",
+            "mode-sphinx-junction", "mode-sphinx-junction:survival");
 
         static readonly string[] PerfDisasters = { "Earthquake", "Tornado", "MeteorShower", "Tsunami" };
         const float PerfSeconds = 10;
@@ -32,6 +35,15 @@ namespace DeadlyJenga.DevTools.Editor
             Services.Session?.HandBots?.Clear();
             yield return null;
             Note($"PERF {mapId} bots={bots?.Count ?? 0}");
+            // The solver settings must still let the untouched map stand: same rule as the collapse trials.
+            session.ResetMap();
+            yield return Wait(1.5f);
+            var idle = Snapshot(Services.World);
+            int idleJoints = CountJoints(Services.World);
+            yield return Wait(4);
+            float drift = MovedShare(idle, .25f);
+            Note($"PERF {mapId} idle drift={drift:P1} joints={idleJoints}->{CountJoints(Services.World)} bodies={idle.Count}");
+            Check(drift < .03f, $"map stands still without a disaster ({drift:P1} moved more than 25 cm)");
             foreach (var id in PerfDisasters)
             {
                 var prefab = DemoDisasters.Prefabs.FirstOrDefault(p => p && p.name == id);
@@ -80,7 +92,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if (!Check(steps.Count > 0, $"{id} perf trial recorded physics steps")) continue;
                 Note($"PERF {mapId} {id} steps={steps.Count} frames={frames} fixedDt={Time.fixedDeltaTime * 1000:F1}ms " +
                      $"bodies={world.Blocks.Count} peakActive={peakActive} peakAwake={peakAwake} " +
-                     $"joints={jointsBefore}->{CountJoints(world)}{SandNote(world)}");
+                     $"joints={jointsBefore}->{CountJoints(world)}{SandNote(world)}{RelaxNote(world)}");
                 Note($"PERF {mapId} {id} step scripts={Spread(steps, s => s.scriptMs)} physx={Spread(steps, s => s.physicsMs)} " +
                      $"total={Spread(steps, s => s.scriptMs + s.physicsMs)}");
                 Note($"PERF {mapId} {id} alloc scriptsBytesPerStep={steps.Average(s => (double)s.scriptBytes):F0} " +
@@ -100,6 +112,9 @@ namespace DeadlyJenga.DevTools.Editor
 
         static int CountJoints(IWorldQuery world) =>
             world is Component map && map ? map.GetComponentsInChildren<Joint>().Length : -1;
+
+        static string RelaxNote(IWorldQuery world) =>
+            world is SphinxJunctionMap sphinx ? $" relaxedDebris={sphinx.RelaxedDebris}" : "";
 
         static string SandNote(IWorldQuery world) =>
             world is SphinxJunctionMap sphinx ? $" sinking={sphinx.SinkingInSand} sunk={sphinx.SunkInSand}" : "";
@@ -144,7 +159,14 @@ namespace DeadlyJenga.DevTools.Editor
         }
     }
 
-internal struct PerfStep { public double scriptMs, physicsMs; public long scriptBytes, physicsBytes; }
+    internal struct PerfStep { public double scriptMs, physicsMs; public long scriptBytes, physicsBytes; }
+
+    static class PerfHeap
+    {
+        // Mono in the editor reports 0 for per-thread allocation counts, so read the managed heap instead.
+        // A collection makes the difference negative; those steps count as 0.
+        internal static long Bytes() => GC.GetTotalMemory(false);
+    }
 
     [DefaultExecutionOrder(-32000)]
     public sealed class DisasterPerfStepStart : MonoBehaviour
@@ -154,7 +176,7 @@ internal struct PerfStep { public double scriptMs, physicsMs; public long script
         internal bool begun;
         void FixedUpdate()
         {
-            bytes = GC.GetAllocatedBytesForCurrentThread();
+            bytes = PerfHeap.Bytes();
             watch.Restart();
             begun = true;
         }
@@ -173,7 +195,7 @@ internal struct PerfStep { public double scriptMs, physicsMs; public long script
         {
             if (!start || !start.begun) return;
             scriptMs = start.watch.Elapsed.TotalMilliseconds;
-            scriptEnd = GC.GetAllocatedBytesForCurrentThread();
+            scriptEnd = PerfHeap.Bytes();
         }
         IEnumerator AfterEachStep()
         {
@@ -183,10 +205,10 @@ internal struct PerfStep { public double scriptMs, physicsMs; public long script
                 if (!start || !start.begun) continue;
                 start.begun = false;
                 double total = start.watch.Elapsed.TotalMilliseconds;
-                long now = GC.GetAllocatedBytesForCurrentThread();
+                long now = PerfHeap.Bytes();
                 if (steps.Count < steps.Capacity)
                     steps.Add(new PerfStep { scriptMs = scriptMs, physicsMs = total - scriptMs,
-                        scriptBytes = scriptEnd - start.bytes, physicsBytes = now - scriptEnd });
+                        scriptBytes = Math.Max(0, scriptEnd - start.bytes), physicsBytes = Math.Max(0, now - scriptEnd) });
             }
         }
     }

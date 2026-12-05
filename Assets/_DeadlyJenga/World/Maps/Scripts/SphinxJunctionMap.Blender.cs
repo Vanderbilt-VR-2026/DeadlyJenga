@@ -207,7 +207,7 @@ namespace DeadlyJenga.CastlePrototype
         }
 
         // A few seams per cleanup tick, round robin, so a big town never tests them all in one step (Q89).
-        // Pieces still held, or asleep where they were built, cannot have pulled apart, so they skip the penetration test.
+        // A pair whose pieces are both still held or in their built pose has not pulled apart, so it skips the test.
         const int SeamChecksPerTick = 48;
         int seamCursor;
         void RestoreSeparatedContacts()
@@ -230,7 +230,7 @@ namespace DeadlyJenga.CastlePrototype
         bool Resting(Collider shape)
         {
             var body = shape.attachedRigidbody;
-            return !body || body.isKinematic || body.IsSleeping() && !Loose(body);
+            return !body || body.isKinematic || !Loose(body);
         }
 
         float RailRise(float x, float z)
