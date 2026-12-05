@@ -294,7 +294,12 @@ namespace DeadlyJenga.DevTools.Editor
                 $"surface={player.StandingSurface}, frames={Time.frameCount - arrivalFrame}, " +
                 $"game={Time.time - arrivalGameStart:F2}s wall={Time.realtimeSinceStartup - arrivalWallStart:F2}s");
 
-            if (mode != null)
+            if (scope == "tornado-perf")
+            {
+                if (Check(session.Modes.Rules.mode == GameModeKind.Demo, "Demo mode reached the live tornado trial"))
+                    yield return MeasureDisasterPerf(session, mapId, selectedTornado: true);
+            }
+            else if (mode != null)
             {
                 Check(session.Modes.Rules.mode == MatchModeRuntime.ParseMode(mode), "mode rules reached the live match");
                 if (scope == "profile")
@@ -442,8 +447,6 @@ namespace DeadlyJenga.DevTools.Editor
             }
             else if (scope == "perf")
                 yield return MeasureDisasterPerf(session, mapId);
-            else if (scope == "tornado-perf")
-                yield return MeasureDisasterPerf(session, mapId, selectedTornado: true);
             else if (scope == "collapse" || scope == "collapse-check")
                 yield return MeasureCollapse(session, mapId, scope == "collapse" ? new[] { 1f, 2f } : new[] { 1f }, scope == "collapse-check");
             else if (scope == "hazards" || scope == "material-hazards")
