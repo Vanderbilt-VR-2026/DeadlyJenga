@@ -15,13 +15,13 @@ namespace DeadlyJenga.Presentation
     // One canvas for desktop or headset; receives only host-authored snapshot values.
     public sealed class CandyMatchHud : MonoBehaviour
     {
-        Canvas canvas;RectTransform root;Text board,teams,claim,status,objective;Image claimFill;Camera camera;bool vr;float sampleAt, objectiveUntil; IMatchRuntime introMatch; RawImage introCard; CanvasGroup introOpacity;RoundPhase lastPhase=(RoundPhase)(-1);GameModeKind lastMode=(GameModeKind)(-1);
+        Canvas canvas;RectTransform root;Text board,teams,claim,status,objective;Image claimFill;Camera camera;bool vr;float sampleAt, objectiveUntil; IMatchRuntime introMatch; CandyModeIntro introCard;RoundPhase lastPhase=(RoundPhase)(-1);GameModeKind lastMode=(GameModeKind)(-1);
         CandyWaypointLayer waypoints;int boardPage;
         CandyEliminationFeed eliminationFeed;
         CandyDisasterWarningCard warning;
-        Text activeDisasters;
-        readonly System.Collections.Generic.List<string> disasterLabels=new(4);
-        readonly System.Text.StringBuilder disasterCopy=new();
+        CandyActiveDisasterCards activeDisasters;
+        CandyTeamScoreStrip teamScoreStrip;
+        readonly List<string> disasterLabels=new(4);
         Text sinkWarning;
         Image sinkMeter;
         bool sinkUrgent;
@@ -67,9 +67,8 @@ namespace DeadlyJenga.Presentation
             teams=CandyHudCards.Create(root,"Team scores",new Vector2(0,289),new Vector2(384,36),17,TextAnchor.MiddleCenter);
             status=CandyHudCards.Create(root,"Round and spectators",new Vector2(0,334),new Vector2(295,40),17,TextAnchor.MiddleCenter);
             warning=new CandyDisasterWarningCard(root);
-            activeDisasters=Label("Active disasters",new Vector2(310,170),new Vector2(382,42),TextAnchor.UpperRight,20);
-            activeDisasters.color=new Color(1,.91f,.78f);
-            activeDisasters.enabled=false;
+            activeDisasters = new CandyActiveDisasterCards(root);
+            teamScoreStrip = new CandyTeamScoreStrip(root);
             sinkWarning = CandyHudCards.Create(root, "Sinking escape warning", new Vector2(0, 130),
                 new Vector2(480, 74), 20, TextAnchor.MiddleCenter);
             CandyHudCards.Badge(sinkWarning);
@@ -91,13 +90,7 @@ namespace DeadlyJenga.Presentation
             status.color = new Color(1f,.95f,.83f);
             CandyHudCards.Badge(teams);CandyHudCards.Tint(teams,CandyHudVisuals.Mint,.31f);
             CandyHudCards.Emblem(objective,"flag",new Color(.79f,.69f,1));
-            introCard = new GameObject("Illustrated mode intro", typeof(RectTransform), typeof(RawImage), typeof(CanvasGroup)).GetComponent<RawImage>();
-            introCard.transform.SetParent(root,false);
-            introCard.rectTransform.anchoredPosition = new Vector2(-386,164);
-            introCard.rectTransform.sizeDelta = new Vector2(408,228);
-            introCard.raycastTarget = false;
-            introCard.enabled = false;
-            introOpacity = introCard.GetComponent<CanvasGroup>();
+            introCard = new CandyModeIntro(root);
             waypoints=new CandyWaypointLayer(root);
             menuHint=CandyHudCards.Create(root,"Open player tablet",new Vector2(425,-258),new Vector2(258,37),18,TextAnchor.MiddleCenter);
             CandyHudCards.Badge(menuHint);
@@ -291,7 +284,7 @@ namespace DeadlyJenga.Presentation
                 status.text=vr?"WATCHING "+spectator.WatchedName(0)+"\nRight stick switches players":"";
                 CandyHudCards.Visible(status, vr);
                 foreach(var plate in plates.Values)if(plate)plate.gameObject.SetActive(false);
-                waypoints.Begin(false);waypoints.End();CandyHudCards.Visible(board,false);CandyHudCards.Visible(teams,false);warning.Hide();activeDisasters.enabled=false;CandyHudCards.Visible(objective,false);
+                waypoints.Begin(false);waypoints.End();CandyHudCards.Visible(board,false);CandyHudCards.Visible(teams,false);warning.Hide();activeDisasters.Hide();teamScoreStrip.Hide();CandyHudCards.Visible(objective,false);
                 return;
             }
             if (!Expanded || !canvas.enabled) podium?.Hide();
@@ -300,6 +293,12 @@ namespace DeadlyJenga.Presentation
             if(Time.unscaledTime<sampleAt)return;sampleAt=Time.unscaledTime+.2f;
             var f=match.Frame;MatchPlayerFrame own=null;foreach(var p in f.players)if(p.id==match.LocalActorId){own=p;break;}
             if(Expanded)UpdateBoard(f,own);else if(board.text.Length>0)board.text="";
+            bool teamSlayer = f.rules.mode == GameModeKind.TeamTickets;
+            if (teamSlayer && !Expanded && canvas.enabled && f.phase is (RoundPhase.Countdown or RoundPhase.Playing))
+                teamScoreStrip.Show(f, own);
+            else
+                teamScoreStrip.Hide();
+
             text.Clear();
             foreach(var t in f.teams.OrderBy(t=>t.id==own?.team?0:1).Take(2)){if(text.Length>0)text.Append("   |   ");text.Append(CandyHudContent.Safe(t.name,f.teams.Length>2?6:14)).Append(t.id==own?.team?" (YOU) ":" ").Append(f.rules.mode==GameModeKind.CaptureFlag?t.captures+(f.teams.Length>2?"":" captures"):f.rules.mode==GameModeKind.TeamTickets?t.tickets+(f.teams.Length>2?"":" respawns"):t.points.ToString("0")+(f.rules.mode==GameModeKind.Vip?"% VIP":" pts"));}
             if(f.teams.Length>2)text.Append(" · +").Append(f.teams.Length-2).Append(" teams");
@@ -310,27 +309,22 @@ namespace DeadlyJenga.Presentation
             if(!Expanded&&canvas.enabled&&f.phase==RoundPhase.Playing)
             {
                 disasterLabels.Clear();
-                // Q15: running disasters move to the side list in every mode (not only Survival), so a
-                // hazard that is still going stays visible after its countdown card closes.
-                var next=IncomingDisaster(f,out float seconds,disasterLabels);
-                warning.Show(next == null ? null : CandyDisasterWarningCard.DisplayName(next), seconds);
-                activeDisasters.enabled=disasterLabels.Count>0;
-                if(activeDisasters.enabled)
-                {
-                    disasterCopy.Clear().Append("ACTIVE DISASTERS");
-                    foreach(var label in disasterLabels)
-                        disasterCopy.Append('\n').Append(CandyDisasterWarningCard.DisplayName(label));
-                    var display=disasterCopy.ToString();
-                    if(activeDisasters.text!=display)activeDisasters.text=display;
-                }
+                var next = IncomingDisaster(f, out float seconds, disasterLabels);
+                warning.Show(next, seconds, teamSlayer ? -64 : 0);
+                activeDisasters.Show(disasterLabels);
             }
-            else{warning.Hide();activeDisasters.enabled=false;}
-            CandyHudCards.Visible(board,Expanded);CandyHudCards.Visible(teams,!Expanded&&f.teams.Length>0);
+            else
+            {
+                warning.Hide();
+                activeDisasters.Hide();
+            }
+            CandyHudCards.Visible(board, Expanded);
+            CandyHudCards.Visible(teams, !Expanded && !teamSlayer && f.teams.Length > 0);
             bool idleSandbox = f.rules.mode == GameModeKind.Demo && f.phase == RoundPhase.Playing &&
                 f.remaining < 0 && string.IsNullOrEmpty(own?.spectating);
             CandyHudCards.Visible(status, !Expanded && !idleSandbox);
             bool showObjective=!Expanded&&own!=null&&f.rules.mode!=GameModeKind.MurderMystery&&
-                (f.rules.mode==GameModeKind.CaptureFlag||f.rules.mode==GameModeKind.Vip||f.rules.mode==GameModeKind.Ninja&&f.lantern?.active==true)&&!introCard.enabled;
+                (f.rules.mode==GameModeKind.CaptureFlag||f.rules.mode==GameModeKind.Vip||f.rules.mode==GameModeKind.Ninja&&f.lantern?.active==true)&&!introCard.Visible;
             if(showObjective)UpdateObjective(f,own);
             CandyHudCards.Visible(objective,showObjective);
             if(own!=null)
@@ -360,22 +354,19 @@ namespace DeadlyJenga.Presentation
         void UpdateRoundIntro(IMatchRuntime match,bool visible)
         {
             var frame = match.Frame;
-            if (!ReferenceEquals(introMatch,match) || lastPhase != frame.phase || lastMode != frame.rules.mode)
+            if (!ReferenceEquals(introMatch, match) || lastPhase != frame.phase || lastMode != frame.rules.mode)
             {
                 introMatch = match;
                 lastPhase = frame.phase;
                 lastMode = frame.rules.mode;
-                objectiveUntil = 0;
-                if (lastPhase is RoundPhase.Countdown or RoundPhase.Playing)
-                    introCard.texture = Resources.Load<Texture2D>("RoundIntroCards/" + lastMode);
+                objectiveUntil = lastPhase == RoundPhase.Playing
+                    ? Time.unscaledTime + CandyModeIntro.Duration
+                    : 0;
                 if (lastPhase == RoundPhase.Playing)
-                    objectiveUntil = Time.unscaledTime + 4.5f;
+                    introCard.SetMode(lastMode);
             }
 
-            float remaining = objectiveUntil - Time.unscaledTime;
-            introCard.enabled = visible && remaining > 0 && introCard.texture;
-            if (introCard.enabled)
-                introOpacity.alpha = Mathf.Clamp01(Mathf.Min((4.5f-remaining)*5,remaining*3));
+            introCard.Update(visible ? objectiveUntil - Time.unscaledTime : 0);
         }
 
 

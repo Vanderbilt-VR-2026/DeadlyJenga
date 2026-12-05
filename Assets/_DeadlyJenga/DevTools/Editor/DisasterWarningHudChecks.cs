@@ -10,6 +10,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 
 namespace DeadlyJenga.DevTools.Editor
@@ -27,6 +28,7 @@ namespace DeadlyJenga.DevTools.Editor
         static int phase, cueCount, lastFrame, menuSettledFrame;
         static double deadline, nextObservation, hudDeadline;
         static AudioClip playedClip;
+        static Texture warningArt;
         static Canvas canvas;
         static string activeLabel;
         static CastlePlaySession session;
@@ -71,7 +73,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (state == PlayModeStateChange.EnteredPlayMode)
             {
                 automatic = SessionState.GetBool(Key + ".automatic", false);
-                cueCount = 0; lastFrame = -1; playedClip = null; canvas = null; session = null; activeLabel = null;
+                cueCount = 0; lastFrame = -1; playedClip = null; warningArt = null; canvas = null; session = null; activeLabel = null;
                 Application.runInBackground = true;
                 observedRunning = false;
                 menuSettledFrame = -1;
@@ -228,7 +230,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (!canvas && hud) canvas = hudCanvas.GetValue(hud) as Canvas;
             if (!canvas) return;
             var warningCard = canvas.transform.Find("Disaster warning");
-            var active = canvas.transform.Find("Active disasters").GetComponent<Text>();
+            var active = (RectTransform)canvas.transform.Find("Active disasters");
             var waveState = Tracked.Waves.FirstOrDefault(view => view.Wave.active)?.Wave;
             if (phase == 5)
             {
@@ -240,14 +242,17 @@ namespace DeadlyJenga.DevTools.Editor
                     .FirstOrDefault(voice => voice.clip == playedClip && voice.spatialBlend == 0 && voice.volume > 0 && !voice.mute);
                 Check(source && AudioListener.volume > 0, "Cue uses a local 2D voice at nonzero gain (" + playedClip.name + ")");
                 activeLabel = warningCard.GetComponentsInChildren<Text>().Single(text => text.resizeTextForBestFit).text;
-                Check(!active.enabled, "The scheduled hazard has not appeared as active during its initial warning");
+                Check(!active.gameObject.activeInHierarchy, "The hazard has not appeared as active during its initial warning");
+                warningArt = warningCard.GetComponentInChildren<RawImage>().texture;
+                Check(warningArt, "The central warning shows its illustration");
+                Capture("disaster-warning");
                 Advance(6, 55);
                 return;
             }
             if (phase == 6)
             {
                 bool center = canvas.isActiveAndEnabled && warningCard.gameObject.activeInHierarchy;
-                bool side = canvas.isActiveAndEnabled && active.isActiveAndEnabled;
+                bool side = canvas.isActiveAndEnabled && active.gameObject.activeInHierarchy;
                 bool waveRunning = waveState is { active: true, warningRemaining: <= 0 };
                 var runningLabels = automatic
                     ? DisasterStates.Active.Select(view => view?.Capture())
@@ -267,7 +272,7 @@ namespace DeadlyJenga.DevTools.Editor
                         $"wave={waveState?.active}/{waveState?.warningRemaining:F2}/{waveState?.remaining:F2} " +
                         $"scheduled='{match?.Frame?.disasterWarning}'/{match?.Frame?.disasterWarningRemaining:F2} " +
                         $"activeHazards='{string.Join(", ",runningLabels)}' canvas={canvas.isActiveAndEnabled} center={center} " +
-                        $"side={side} text='{active.text.Replace('\n', ' ')}' cues={cueCount}");
+                        $"side={side} cards={active.GetComponentsInChildren<RawImage>().Length} cues={cueCount}");
                 }
                 if (running && !observedRunning)
                 {
@@ -282,17 +287,20 @@ namespace DeadlyJenga.DevTools.Editor
                     return;
                 }
                 Check(cueCount == 1, "Countdown refresh did not replay the cue");
-                Check(active.text.Contains("ACTIVE DISASTERS") &&
-                    active.text.Contains(activeLabel, StringComparison.OrdinalIgnoreCase) &&
-                    active.rectTransform.anchoredPosition.x > 0 && active.preferredHeight <= active.rectTransform.rect.height,
-                    "Warning gives way to a readable right-side active indicator (" + active.text.Replace('\n', ' ') + ")");
+                var card = active.GetComponentsInChildren<Text>()
+                    .SingleOrDefault(text => string.Equals(text.text, activeLabel, StringComparison.OrdinalIgnoreCase));
+                var art = active.GetComponentsInChildren<RawImage>().SingleOrDefault(image => image.texture == warningArt);
+                Check(card && art && active.anchoredPosition.x > 0 &&
+                    art.rectTransform.rect.width < warningCard.GetComponentInChildren<RawImage>(true).rectTransform.rect.width,
+                    "The running hazard keeps the warning illustration and title in a smaller right-side card");
+                Capture("disaster-active");
                 if (session.IsVR)
                 {
                     var camera = session.ActiveCamera;
                     Check(camera && canvas.renderMode == RenderMode.WorldSpace && canvas.worldCamera == camera,
                         "The live XR sidebar is on the active match camera's world-space canvas");
                     var corners = new Vector3[4];
-                    active.rectTransform.GetWorldCorners(corners);
+                    active.GetWorldCorners(corners);
                     Check(corners.Select(camera.WorldToViewportPoint).All(point =>
                             point.z > 0 && point.x > .5f && point.x < 1 && point.y > 0 && point.y < 1),
                         "The active sidebar remains in the right half of the XR mirror view");
@@ -302,9 +310,41 @@ namespace DeadlyJenga.DevTools.Editor
                 Advance(7, 15);
                 return;
             }
-            if (active.enabled || warningCard.gameObject.activeInHierarchy) return;
+            if (active.gameObject.activeInHierarchy || warningCard.gameObject.activeInHierarchy) return;
             Check(cueCount == 1, "Stopping the real Demo hazard clears its side indicator without another cue");
             Finish();
+        }
+
+        static void Capture(string name)
+        {
+            var eye = session.ActiveCamera;
+            var target = new RenderTexture(1920, 1080, 24);
+            var prior = RenderTexture.active;
+            var previousTarget = eye.targetTexture;
+            var data = eye.GetUniversalAdditionalCameraData();
+            bool allowXr = data.allowXRRendering;
+            try
+            {
+                data.allowXRRendering = false;
+                eye.targetTexture = target;
+                eye.Render();
+                RenderTexture.active = target;
+                var image = new Texture2D(target.width, target.height, TextureFormat.RGB24, false);
+                image.ReadPixels(new Rect(0, 0, image.width, image.height), 0, 0);
+                string file = Path.GetFullPath(ProjectPath.Report(name + ".png"));
+                File.WriteAllBytes(file, image.EncodeToPNG());
+                UnityEngine.Object.Destroy(image);
+                Log("CAPTURE FILE " + file);
+                Debug.Log("CAPTURE FILE " + file);
+            }
+            finally
+            {
+                eye.targetTexture = previousTarget;
+                data.allowXRRendering = allowXr;
+                RenderTexture.active = prior;
+                target.Release();
+                UnityEngine.Object.Destroy(target);
+            }
         }
 
         static void Advance(int next, double seconds)

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
+using DeadlyJenga.Presentation;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -23,6 +24,7 @@ namespace DeadlyJenga.CandyArt.Marina
         readonly RectTransform[] pvpModeButtons = new RectTransform[ModeSlots];
         readonly RectTransform[] pvpMapButtons = new RectTransform[MapSlots], survivalMapButtons = new RectTransform[SurvivalSlots];
         readonly Text[] pvpModeLabels = new Text[ModeSlots], pvpMapLabels = new Text[MapSlots], survivalMapLabels = new Text[SurvivalSlots];
+        readonly RawImage[] pvpModePictures = new RawImage[ModeSlots];
         readonly RawImage[] survivalMapPictures = new RawImage[SurvivalSlots];
         RectTransform survivalPrev, survivalNext;
         Text survivalPageLabel;
@@ -70,7 +72,9 @@ namespace DeadlyJenga.CandyArt.Marina
                 pvpModeButtons[i] = Button("play-pvp-mode-" + i, new Vector2(0, -48), new Vector2(240, 64), Lilac,
                     () => { if (pvpModeChoices[slot] != null) { playMode = pvpModeChoices[slot].id; OpenPlayPage(PlayPage.PvpMaps); } },
                     () => play.CanChoosePlay && pvpModeChoices[slot] != null, pvpPage);
-                pvpModeLabels[i] = ActionText("", new Vector2(226, 56), 30, pvpModeButtons[i]);
+                pvpModePictures[i] = LiveImage(pvpModeButtons[i], Vector2.zero, new Vector2(52, 52));
+                pvpModePictures[i].name = "Mode picture";
+                pvpModeLabels[i] = ActionText("", new Vector2(226, 56), 28, pvpModeButtons[i]);
             }
             PlayBack("play-back-pvp", pvpPage, PlayPage.Custom);
 
@@ -246,7 +250,16 @@ namespace DeadlyJenga.CandyArt.Marina
                         pvpModeButtons[i].anchoredPosition = new Vector2((i - (count - 1) * .5f) * (width + 16), -48);
                         pvpModeButtons[i].sizeDelta = new Vector2(width, 64);
                         targets.Find(t => t.face.rectTransform == pvpModeButtons[i]).collider.size = new Vector3(width, 64, 6);
-                        pvpModeLabels[i].rectTransform.sizeDelta = new Vector2(width - 14, 56);
+                        var picture = pvpModePictures[i];
+                        var label = pvpModeLabels[i].rectTransform;
+                        picture.texture = CandyModeArtwork.Lobby(pvpModes[i].id);
+                        picture.enabled = picture.texture;
+                        picture.rectTransform.anchoredPosition = new Vector2(width * .5f - 32, 0);
+                        label.sizeDelta = new Vector2(width - (picture.enabled ? 70 : 14), 56);
+                        label.anchoredPosition = new Vector2(picture.enabled ? -28 : 0, 0);
+                        pvpModeLabels[i].resizeTextForBestFit = true;
+                        pvpModeLabels[i].resizeTextMinSize = 14;
+                        pvpModeLabels[i].resizeTextMaxSize = 28;
                         pvpModeLabels[i].text = pvpModes[i].title.ToUpperInvariant();
                     }
                     break;

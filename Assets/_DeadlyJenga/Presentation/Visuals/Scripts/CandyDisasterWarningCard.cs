@@ -103,6 +103,7 @@ namespace DeadlyJenga.Presentation
         readonly Text eyebrow, title, countdown, description;
         readonly Image background;
         string currentLabel;
+        float verticalOffset;
         int displayedSeconds;
 
         public CandyDisasterWarningCard(RectTransform parent)
@@ -132,12 +133,19 @@ namespace DeadlyJenga.Presentation
             Hide();
         }
 
-        public void Show(string label, float seconds)
+        public void Show(string label, float seconds, float offset = 0)
         {
             if (string.IsNullOrEmpty(label))
             {
                 Hide();
                 return;
+            }
+
+            if (verticalOffset != offset)
+            {
+                var rect = border.rectTransform;
+                rect.anchoredPosition += Vector2.up * (offset - verticalOffset);
+                verticalOffset = offset;
             }
 
             bool newWarning = false;
@@ -173,7 +181,7 @@ namespace DeadlyJenga.Presentation
             description.gameObject.SetActive(hasCopy);
             float extra = hasCopy ? 40 : 0;
             border.rectTransform.sizeDelta = new Vector2(480, 108 + extra);
-            border.rectTransform.anchoredPosition = new Vector2(0, 233 - extra * .5f);
+            border.rectTransform.anchoredPosition = new Vector2(0, 233 - extra * .5f + verticalOffset);
             background.rectTransform.sizeDelta = new Vector2(477, 105 + extra);
             art.transform.parent.GetComponent<RectTransform>().anchoredPosition = new Vector2(-163, extra * .5f);
             PlaceCopy(eyebrow, illustrated, 17 + extra * .5f);
@@ -194,7 +202,7 @@ namespace DeadlyJenga.Presentation
             rect.sizeDelta = new Vector2(illustrated ? 217 : 369, rect.sizeDelta.y);
         }
 
-        static Image Panel(RectTransform parent, string name, Color color, Vector2 size, Vector2 position, float cornerScale)
+        internal static Image Panel(RectTransform parent, string name, Color color, Vector2 size, Vector2 position, float cornerScale)
         {
             var image = Child<Image>(parent, name, size, position);
             image.color = color;
@@ -204,7 +212,7 @@ namespace DeadlyJenga.Presentation
             return image;
         }
 
-        static Text Label(RectTransform parent, string value, Color color, int fontSize, Vector2 size, Vector2 position)
+        internal static Text Label(RectTransform parent, string value, Color color, int fontSize, Vector2 size, Vector2 position)
         {
             var text = Child<Text>(parent, string.IsNullOrEmpty(value) ? "Value" : value, size, position);
             text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
@@ -217,7 +225,7 @@ namespace DeadlyJenga.Presentation
             return text;
         }
 
-        static T Child<T>(RectTransform parent, string name, Vector2 size, Vector2 position) where T : Graphic
+        internal static T Child<T>(RectTransform parent, string name, Vector2 size, Vector2 position) where T : Graphic
         {
             var child = new GameObject(name, typeof(RectTransform), typeof(T));
             child.transform.SetParent(parent, false);

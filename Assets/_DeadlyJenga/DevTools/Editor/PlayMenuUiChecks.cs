@@ -46,6 +46,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static PlayMenuUiChecks() => EditorApplication.playModeStateChanged += State;
 
+        public static void RunMatchCards() => Begin("match-cards", false);
         public static void RunScreens() => Begin("screens", false);
         public static void RunAutoEverything() => Begin("auto-all", false);
         public static void RunAutoPvp() => Begin("auto-pvp", false);
@@ -180,6 +181,7 @@ namespace DeadlyJenga.DevTools.Editor
             switch (Stage)
             {
                 case "screens": yield return Screens(); break;
+                case "match-cards": yield return MatchCards(); break;
                 case "auto-all": yield return AutoCycle(PlayScope.Everything, "play-auto", null, StopKind.Interval); break;
                 case "auto-pvp": yield return AutoCycle(PlayScope.Pvp, "play-auto-pvp", new[] { "play-custom", "play-pvp" }, StopKind.Tablet); break;
                 case "auto-survival": yield return AutoCycle(PlayScope.Survival, "play-auto-survival", new[] { "play-custom", "play-survival" }, StopKind.Interval); break;
@@ -468,6 +470,93 @@ namespace DeadlyJenga.DevTools.Editor
             yield return EndMatchToLobby("Custom PvP (VIP)", true);
             yield return ExpectPage("Start", "After the VIP game the lobby shows the start screen");
             Shot("07-start-after-match");
+        }
+
+        static IEnumerator MatchCards()
+        {
+            var hudAssembly = typeof(CandyMatchHud).Assembly;
+            var modeArtwork = hudAssembly.GetType("DeadlyJenga.Presentation.CandyModeArtwork");
+            var introArt = modeArtwork.GetMethod("Intro", Any);
+            foreach (GameModeKind mode in Enum.GetValues(typeof(GameModeKind)))
+                Check(introArt.Invoke(null, new object[] { mode }) is Texture2D picture && picture,
+                    "Mode has a loadable intro image: " + mode);
+
+            foreach (var mode in new[] { "vip", "teamtickets", "survival" })
+            {
+                yield return Press("play-custom", "CUSTOM PLAY for " + mode);
+                string mapButton;
+                if (mode == "survival")
+                {
+                    yield return Press("play-survival", "Open Disaster Survival picker");
+                    mapButton = "play-survival-map-0";
+                }
+                else
+                {
+                    yield return Press("play-pvp", "Open PvP mode picker");
+                    int slot = Enumerable.Range(0, Play.PlayPvpModes.Count).First(i => Play.PlayPvpModes[i].id == mode);
+                    var card = Face("play-pvp-mode-" + slot);
+                    var picture = card.GetComponentInChildren<UnityEngine.UI.RawImage>();
+                    Check(picture && picture.enabled && picture.texture && picture.texture.name == mode,
+                        "Curated mode button shows its own picture: " + mode);
+                    if (mode == "vip") Shot("01-vip-mode-picker");
+                    yield return Press("play-pvp-mode-" + slot, "Open " + mode + " maps");
+                    mapButton = "play-pvp-map-0";
+                }
+
+                string pair = "play:" + mode + "/" + Play.PlayMaps(mode)[0].id;
+                yield return Press(mapButton, "Start " + pair);
+                yield return PlayMatch(pair, mode);
+                var game = Object.FindFirstObjectByType<CastlePlaySession>();
+                var match = MatchRuntime.Current;
+                Require(game && match?.Frame != null, "Has live match frame for " + mode);
+
+                // In batch the desktop cursor cannot lock. Exercise the real world-space HUD before rendering it.
+                var motor = game.Player.gameObject.GetComponent<CastleSurvivor>();
+                Require(motor, "Found live local survivor for " + mode);
+                if (Application.isBatchMode)
+                {
+                    motor.controlMode = FlyingHand.ControlMode.VR;
+                    motor.RefreshMode();
+                }
+                game.SetMenu(false);
+                float deadline = Time.realtimeSinceStartup + 3;
+                UnityEngine.UI.CanvasGroup intro = null;
+                while (Time.realtimeSinceStartup < deadline)
+                {
+                    intro = game.ActiveCamera?.GetComponentsInChildren<UnityEngine.UI.CanvasGroup>()
+                        .FirstOrDefault(group => group.name == "Mode introduction");
+                    if (intro && intro.alpha > .7f) break;
+                    yield return null;
+                }
+                Require(intro && intro.alpha > .7f && game.IsVR, "Actual gameplay intro appears on the XR mirror for " + mode);
+                var art = intro.GetComponentInChildren<UnityEngine.UI.RawImage>();
+                var copy = intro.GetComponentsInChildren<UnityEngine.UI.Text>();
+                var title = mode == "survival" ? "DISASTER SURVIVAL" : mode == "vip" ? "VIP" : "LAST TEAM STANDING";
+                Check(art && art.texture && copy.Any(label => label.text == title) &&
+                    copy.Any(label => label.text.Length > 45), "Intro has an illustration, title and rules for " + mode);
+                EyeShot(game.ActiveCamera, "02-intro-" + mode);
+                if (mode == "teamtickets")
+                {
+                    var strip = intro.transform.parent.Find("Team Slayer score strip");
+                    Check(strip && strip.gameObject.activeInHierarchy, "Team Slayer strip appears in live play");
+                    var rows = strip.GetComponentsInChildren<UnityEngine.UI.Text>();
+                    foreach (var team in match.Frame.teams)
+                    {
+                        int alive = match.Frame.players.Count(player => player.team == team.id && player.alive);
+                        Check(rows.Any(row => row.text == alive + " alive · " + team.tickets + " reserve"),
+                            "Team strip shows live players and reserve respawns for " + team.name);
+                    }
+                    Check(rows.Any(row => row.text.StartsWith("YOU · ", StringComparison.Ordinal)), "Own team is explicitly marked");
+                }
+
+                yield return Wait(4.75f);
+                Check(intro && intro.gameObject.activeInHierarchy, "Intro is still visible beyond the old 4.5-second window");
+                yield return Wait(4.5f);
+                Check(!intro || !intro.gameObject.activeInHierarchy, "Intro expires during the same live round");
+                if (mode == "teamtickets") EyeShot(game.ActiveCamera, "03-team-slayer");
+                yield return EndMatchToLobby(mode, false);
+                yield return ExpectPage("Start", "Round returns to the normal Play picker");
+            }
         }
 
         // ---------------------------------------------------------------- Auto Play cycles
