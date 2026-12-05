@@ -116,12 +116,15 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunChaingunHeat()=>Start(false, chaingunHeatOnly:true);
 
-        static void Start(bool barbedBatOnly, bool cosmeticWeaponsOnly=false, bool candyOnly=false, bool sawStaffOnly=false, bool marshmallowOnly=false, bool ironSuitOnly=false, bool stockPistolOnly=false, bool pistolMotionOnly=false, bool boxingGloveOnly=false, bool needleOnly=false, bool motionOnly=false, bool ordnanceOnly=false, bool arsenalGameOnly=false, bool weaponRefinementOnly=false, bool finalPolishOnly=false, bool fallbackDaggerOnly=false, bool chaingunHeatOnly=false)
+        public static void RunWeaponAudioRouting() => Start(false, audioRoutingOnly:true);
+
+        static void Start(bool barbedBatOnly, bool cosmeticWeaponsOnly=false, bool candyOnly=false, bool sawStaffOnly=false, bool marshmallowOnly=false, bool ironSuitOnly=false, bool stockPistolOnly=false, bool pistolMotionOnly=false, bool boxingGloveOnly=false, bool needleOnly=false, bool motionOnly=false, bool ordnanceOnly=false, bool arsenalGameOnly=false, bool weaponRefinementOnly=false, bool finalPolishOnly=false, bool fallbackDaggerOnly=false, bool chaingunHeatOnly=false, bool audioRoutingOnly=false)
         {
             SessionState.SetBool(Key+"FallbackDaggerOnly", fallbackDaggerOnly);
             SessionState.SetBool(Key+"WeaponRefinementOnly", weaponRefinementOnly);
             SessionState.SetBool(Key+"FinalPolishOnly", finalPolishOnly);
             SessionState.SetBool(Key+"ChaingunHeatOnly",chaingunHeatOnly);
+            SessionState.SetBool(Key+"AudioRoutingOnly",audioRoutingOnly);
             SessionState.SetBool(Key+"MotionOnly",motionOnly);
             SessionState.SetBool(Key+"OrdnanceOnly",ordnanceOnly);
             SessionState.SetBool(Key+"ArsenalGameOnly",arsenalGameOnly);
@@ -314,6 +317,91 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(seenGlints,"Suit impact spawns the cyan glints");
             }
             finally { Object.Destroy(cube); }
+        }
+
+        static IEnumerator CheckWeaponAudioRouting(MatchModeRuntime runtime, CastleSurvivor player, CastleSurvivor target)
+        {
+            const EquipmentKind pistol = EquipmentKind.StockPistol, rifle = EquipmentKind.DualRifle;
+            var engine = CandyAudioEngine.Instance;
+            Check(engine && engine.Listener, "Live weapon audio engine has a listener");
+            int listenerOwner = runtime.LocalActorId.GetHashCode();
+            var played = new List<CandySound>();
+            void Record(int owner, CandySound sound, AudioClip clip)
+            {
+                if (owner == listenerOwner && clip) played.Add(sound);
+            }
+            var block = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            block.name = "Weapon audio contact fixture";
+            block.layer = Layers.Block;
+            block.transform.localScale = Vector3.one * .8f;
+            block.SetActive(false);
+            CandyAudioEngine.OneShotPlayed += Record;
+            try
+            {
+                Check(runtime.GiveEquipment(pistol), "Stock Pistol equips in the authoritative game");
+                yield return new WaitForSeconds(.35f);
+                var origin = player.ViewPose.position + Vector3.forward * .4f;
+                target.Place(player.transform.position + Vector3.forward * 5, Quaternion.identity);
+                var aim = target.transform.position + Vector3.up * .5f - origin;
+                float health = target.Health;
+                yield return Shot("Stock Pistol player", pistol, "stock-pistol", aim, true, true);
+                Check(target.Health < health, "Stock Pistol shot hit the real player-shaped actor");
+
+                target.Place(player.transform.position + Vector3.right * 8, Quaternion.identity);
+                block.transform.position = origin + Vector3.forward * 5;
+                block.SetActive(true);
+                yield return Shot("Stock Pistol block", pistol, "stock-pistol", Vector3.forward, true, true);
+
+                block.SetActive(false);
+                yield return Shot("Stock Pistol miss", pistol, "stock-pistol", Vector3.up, false, false);
+
+                Check(runtime.GiveEquipment(rifle), "Legacy Duplex rifle equips in the authoritative game");
+                block.SetActive(true);
+                yield return Shot("Duplex endpoint-only block hit", rifle, "duplex-rifle", Vector3.forward, false, true);
+
+                int culled = engine.Culled;
+                played.Clear();
+                var far = new EquipmentActionFrame
+                {
+                    actor = runtime.LocalActorId, kind = pistol, action = EquipmentAction.Impact,
+                    position = engine.Listener.position + Vector3.right * 180
+                };
+                Check(!engine.Hears(far.position, 90), "Separate mixer probe is beyond the approved impact's range");
+                Check(CandyWeaponSuite.Play(far) && engine.Culled > culled &&
+                    !played.Contains(CandySignatureSounds.Id("suite/stock-pistol_impact")),
+                    "An inaudible approved impact is handled without starting a voice or asking for fallback");
+                Check(!CandyWeaponSuite.Play(new EquipmentActionFrame { kind = EquipmentKind.Dagger, action = EquipmentAction.Reload }),
+                    "An action with no approved route still permits legacy fallback");
+            }
+            finally
+            {
+                CandyAudioEngine.OneShotPlayed -= Record;
+                Object.Destroy(block);
+            }
+
+            IEnumerator Shot(string label, EquipmentKind kind, string weapon, Vector3 direction, bool impactEvent, bool impactCue)
+            {
+                yield return new WaitForSeconds(EquipmentSpecifications.Get(kind).cooldown + .22f);
+                Physics.SyncTransforms();
+                var origin = player.ViewPose.position + Vector3.forward * .4f;
+                int before = runtime.Frame.equipmentSequence;
+                played.Clear();
+                var forward = direction.normalized;
+                var up = Mathf.Abs(Vector3.Dot(forward, Vector3.up)) > .9f ? Vector3.forward : Vector3.up;
+                Check(runtime.RequestEquipmentAttack(new Pose(origin, Quaternion.LookRotation(forward, up))), label + " shot accepted");
+                yield return null;
+                yield return null;
+                var actions = runtime.Frame.equipmentActions.Where(item => item.id > before && item.kind == kind).ToArray();
+                Check(actions.Count(item => item.action == EquipmentAction.Shot) == 1 &&
+                    actions.Count(item => item.action == EquipmentAction.Impact) == (impactEvent ? 1 : 0),
+                    label + " published the expected authoritative actions");
+                var fire = CandySignatureSounds.Id($"suite/{weapon}_fire");
+                var impact = CandySignatureSounds.Id($"suite/{weapon}_impact");
+                var legacy = CandySignatureSounds.DescribeWeapon(new EquipmentActionFrame { kind = kind, action = EquipmentAction.Impact }).sound;
+                Check(played.Count(sound => sound == fire) == 1 && played.Count(sound => sound == impact) == (impactCue ? 1 : 0) &&
+                    !played.Contains(legacy) && !played.Contains(CandySound.WeaponPlasmaImpact),
+                    label + $" played the expected approved cues once (observed IDs: {string.Join(", ", played)})");
+            }
         }
 
         static IEnumerator BarbedBatContacts(MatchModeRuntime runtime,CastleSurvivor player,CastleSurvivor target)
@@ -1246,6 +1334,11 @@ namespace DeadlyJenga.DevTools.Editor
             player.Place(new Vector3(150,10.02f,150),Quaternion.identity);player.InputSuspended=true;
             var created=session.SurvivorBots.SpawnOne();Check(created,"Target bot spawns");var target=created.GetComponent<CastleSurvivor>();target.GetComponent<CastleBotBrain>().enabled=false;target.InputSuspended=true;
             yield return new WaitForSeconds(.4f);
+            if (SessionState.GetBool(Key+"AudioRoutingOnly", false))
+            {
+                yield return CheckWeaponAudioRouting(runtime, player, target);
+                yield break;
+            }
             if (SessionState.GetBool(Key+"FallbackDaggerOnly", false))
             {
                 yield return CheckFallbackDagger(runtime, player, target, rules);
