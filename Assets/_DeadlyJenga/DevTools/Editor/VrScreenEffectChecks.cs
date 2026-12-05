@@ -316,6 +316,8 @@ namespace DeadlyJenga.DevTools.Editor
             yield return Hold(session, player, 40, each);
             var camera = player.ViewCamera;
             var shell = find();
+            var state = shell && shell.sharedMaterial ? shell.sharedMaterial.GetVector("_State") : Vector4.zero;
+            Note($"{name}: at measure status '{player.StatusText}' grounded={player.Grounded} pos={player.transform.position} state={state}");
             Check(shell && shell.gameObject.activeInHierarchy && shell.enabled, name + ": effect object is active and its renderer enabled");
             Check(shell && camera && shell.transform.parent == camera.transform, name + ": effect is parented to the VR head camera");
             Check(shell && camera && (camera.cullingMask & (1 << shell.gameObject.layer)) != 0 &&
