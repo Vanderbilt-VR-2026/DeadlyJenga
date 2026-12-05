@@ -19,6 +19,10 @@ namespace DeadlyJenga.CastlePrototype
         bool batchedBreakaway, pending;
         internal bool BatchesBreakaway => batchedBreakaway;
         public void UseBatchedBreakaway() => batchedBreakaway = true;
+        // Resting supports (optional, before Add): a block stays held only while something it rests on is held.
+        readonly List<List<int>> restsOn = new List<List<int>>(), carries = new List<List<int>>();
+        bool resting;
+        public void UseRestingSupport() => resting = true;
 
         void FixedUpdate()
         {
@@ -138,6 +142,7 @@ namespace DeadlyJenga.CastlePrototype
         {
             block.Structure = this; block.Index = Blocks.Count;
             Blocks.Add(block); neighbors.Add(new List<int>());
+            if (resting) { restsOn.Add(new List<int>()); carries.Add(new List<int>()); }
             if (batchedBreakaway)
             {
                 releaseVelocity.Add(Vector3.zero);
@@ -149,6 +154,13 @@ namespace DeadlyJenga.CastlePrototype
         {
             if (a == b || neighbors[a].Contains(b)) return;
             neighbors[a].Add(b); neighbors[b].Add(a);
+        }
+        // Resting mode: `upper` rests on `lower`.
+        public void ConnectResting(int lower, int upper)
+        {
+            if (!resting || lower == upper || restsOn[upper].Contains(lower)) return;
+            restsOn[upper].Add(lower); carries[lower].Add(upper);
+            Connect(lower, upper);
         }
         public void Break(MagneticBlock block)
         {
@@ -230,6 +242,7 @@ namespace DeadlyJenga.CastlePrototype
         void DetachAroundBreaks()
         {
             using var sample = RecomputeMarker.Auto();
+            if (resting) { DropUnsupported(); return; }
             if (seen == null || seen.Length < Blocks.Count) seen = new int[Blocks.Count];
             for (int i = 0; i < broke.Count; i++)
                 foreach (int n in neighbors[broke[i]])
@@ -244,6 +257,35 @@ namespace DeadlyJenga.CastlePrototype
                     }
                 }
             broke.Clear();
+        }
+
+        // Resting mode: walk up from each break. A block whose every support is gone comes loose this step,
+        // and the blocks it carried are checked in turn.
+        void DropUnsupported()
+        {
+            queue.Clear();
+            foreach (int i in broke) queue.Enqueue(i);
+            broke.Clear();
+            while (queue.Count > 0)
+            {
+                int a = queue.Dequeue();
+                foreach (int c in carries[a])
+                {
+                    var block = Blocks[c];
+                    if (block.Broken || block.foundationAnchor || StillRests(c)) continue;
+                    block.Supported = false;
+                    block.Broken = true;
+                    releases.Enqueue(block);
+                    queue.Enqueue(c);
+                }
+            }
+        }
+
+        bool StillRests(int index)
+        {
+            foreach (int s in restsOn[index])
+                if (Blocks[s].Supported && !Blocks[s].Broken) return true;
+            return false;
         }
 
         bool ReachesFoundation(int start)
@@ -284,7 +326,7 @@ namespace DeadlyJenga.CastlePrototype
             while (queue.Count > 0)
             {
                 int a = queue.Dequeue();
-                foreach (int b in neighbors[a])
+                foreach (int b in resting ? carries[a] : neighbors[a])
                 {
                     var next = Blocks[b];
                     // A weak bridge cannot become a replacement foundation for a strong tower.

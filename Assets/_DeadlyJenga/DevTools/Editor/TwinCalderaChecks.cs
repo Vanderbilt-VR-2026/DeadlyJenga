@@ -90,7 +90,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Physics.simulationMode=SimulationMode.Script;
                 var authored=CastleLayout.Build(map.settings);
                 var bodies=map.Bodies;
-                Check(bodies.Count==authored.Count && bodies.All(b=>!b.isKinematic && b.useGravity),"dynamic bodies "+bodies.Count);
+                Check(bodies.Count==authored.Count && bodies.All(b=>(!b.isKinematic || b.GetComponent<MagneticBlock>()) && b.useGravity),"dynamic or held (Q96) bodies "+bodies.Count);
                 foreach(var body in bodies)body.interpolation=RigidbodyInterpolation.None;
                 // Pieces that start inside each other push apart violently; list any pair
                 // overlapping by more than 3 cm before anything moves.

@@ -45,7 +45,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (held)
             {
                 Note($"COLLAPSE {mapId} idle floating={idleFloating}");
-                if (mapId == "block-spires") Check(idleFloating == 0, $"no held block hangs in the air at rest ({idleFloating})");
+                if (HeldStacks(mapId)) Check(idleFloating == 0, $"no held block hangs in the air at rest ({idleFloating})");
                 yield return MeasureReleaseLatency(mapId);
                 yield return MeasurePushResponse(mapId);
             }
@@ -91,13 +91,15 @@ namespace DeadlyJenga.DevTools.Editor
                     {
                         int floating = FloatingBlocks();
                         Note($"COLLAPSE {mapId} {id} x{multiplier} floating={floating} (idle {idleFloating})");
-                        if (mapId == "block-spires") Check(floating == 0, $"no held block is left hanging after the {id} ({floating})");
+                        if (HeldStacks(mapId)) Check(floating == 0, $"no held block is left hanging after the {id} ({floating})");
                     }
                     if (multiplier == 1) worst = Mathf.Max(worst, moved);
                     if (assert && multiplier == 1)
                         Check(moved <= FlattenedShare, $"one {id} does not flatten the map ({moved:P1} moved)");
                 }
             }
+            if (mapId == "mode-twin-caldera")
+                Check(worst >= .15f && worst <= .30f, $"Q96: one structural disaster moves 15-30% of Ragnarok ({worst:P1})");
             if (mapId == "castle") cargoWorst = worst;
             else if (assert)
                 Check(worst >= cargoWorst * ComparableShare,
@@ -152,6 +154,9 @@ namespace DeadlyJenga.DevTools.Editor
             finally { physics.Dispose(); scripts.Dispose(); recompute.Dispose(); release.Dispose(); }
         }
 
+        // Maps whose held blocks rest only on what is under them, so none may hang in the air.
+        static bool HeldStacks(string mapId) => mapId == "block-spires" || mapId == "mode-twin-caldera";
+
         static IEnumerable<MagneticStructure> Structures() =>
             Object.FindObjectsByType<MagneticStructure>(FindObjectsSortMode.None).Where(s => s && s.Blocks.Count > 0);
 
@@ -161,7 +166,9 @@ namespace DeadlyJenga.DevTools.Editor
         // The held block resting on top of `block`, if any (within 5 cm).
         static MagneticBlock Below(MagneticBlock block)
         {
-            var bounds = block.GetComponent<BoxCollider>().bounds;
+            var box = block.GetComponent<BoxCollider>();
+            if (!box || !box.enabled) return BelowShape(block);
+            var bounds = box.bounds;
             var centre = new Vector3(bounds.center.x, bounds.min.y - .025f, bounds.center.z);
             var half = new Vector3(bounds.extents.x * .45f, .03f, bounds.extents.z * .45f);
             int n = Physics.OverlapBoxNonAlloc(centre, half, beneath, Quaternion.identity, BlockMask, QueryTriggerInteraction.Ignore);
@@ -172,6 +179,27 @@ namespace DeadlyJenga.DevTools.Editor
                 if (!other || other.attachedRigidbody == block.Body) continue;
                 if (other.attachedRigidbody && other.attachedRigidbody.TryGetComponent<MagneticBlock>(out var magnet)) found = magnet;
                 else return block; // something that is not a held block (ground, rock) holds it
+            }
+            return found;
+        }
+
+        // Ragnarok's stones use convex mesh colliders: lower the stone 5 cm and look for contact underneath.
+        static MagneticBlock BelowShape(MagneticBlock block)
+        {
+            var shape = block.GetComponent<MeshCollider>();
+            if (!shape || !shape.enabled) return null;
+            var drop = Vector3.down * .05f;
+            var bounds = shape.bounds;
+            int n = Physics.OverlapBoxNonAlloc(bounds.center + drop, bounds.extents, beneath, Quaternion.identity, BlockMask, QueryTriggerInteraction.Ignore);
+            MagneticBlock found = null;
+            for (int i = 0; i < n; i++)
+            {
+                var other = beneath[i];
+                if (!other || other.isTrigger || other.attachedRigidbody == block.Body) continue;
+                if (!Physics.ComputePenetration(shape, shape.transform.position + drop, shape.transform.rotation,
+                        other, other.transform.position, other.transform.rotation, out var direction, out _) || direction.y < .3f) continue;
+                if (other.attachedRigidbody && other.attachedRigidbody.TryGetComponent<MagneticBlock>(out var magnet)) { if (magnet.Supported) found = magnet; }
+                else return block;
             }
             return found;
         }

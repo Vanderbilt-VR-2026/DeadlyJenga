@@ -643,6 +643,9 @@ namespace DeadlyJenga.CastlePrototype
             }
             if (Application.isPlaying && BlockSpiresLayout.IsBlockSpires(settings.layoutPreset))
                 breakawaySupports = BlockSpiresLayout.BuildSupports(generatedRoot, layout, Bodies);
+            // Ragnarok's stones are held and wear down under disasters (Q96).
+            if (Application.isPlaying && caldera != null)
+                breakawaySupports = TwinCalderaSupports.Build(generatedRoot, Bodies);
             if (Application.isPlaying && !breakawaySupports && groupRestingBlocks && Bodies.Count>=physicsGroupThreshold)
             {
                 PhysicsGroups=generatedRoot.gameObject.AddComponent<CastlePhysicsGroups>();
