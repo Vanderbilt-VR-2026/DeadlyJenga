@@ -48,7 +48,13 @@ namespace DeadlyJenga.DevTools.Editor
             "tidal-circuit:demo:spread:sand",
             "tidal-circuit:survival:spread:sand",
         };
-        enum Scope { General, TidalPriority, TidalDemoSurvival, TidalFourModes }
+        // Q101: Gingerbread survivors must start on the houses (roofs and decks), not the street.
+        static readonly string[] GingerbreadScenarios =
+        {
+            "mode-gingerbread-kingdom:survival:structure",
+            "mode-gingerbread-kingdom:teamtickets:structure",
+        };
+        enum Scope { General, TidalPriority, TidalDemoSurvival, TidalFourModes, Gingerbread }
         const string SandName = "Sand lobes and submerged channels";
 
         static SpawnSpreadChecks() => EditorApplication.playModeStateChanged += OnState;
@@ -57,6 +63,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunTidalSand() => Begin(Scope.TidalPriority);
         public static void RunTidalSandDemoSurvival() => Begin(Scope.TidalDemoSurvival);
         public static void RunTidalSandFourModes() => Begin(Scope.TidalFourModes);
+        public static void RunGingerbread() => Begin(Scope.Gingerbread);
 
         static void Begin(Scope scope)
         {
@@ -118,6 +125,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Scope.TidalPriority => TidalSandScenarios,
                 Scope.TidalDemoSurvival => TidalDemoSurvivalScenarios,
                 Scope.TidalFourModes => TidalSandScenarios.Concat(TidalDemoSurvivalScenarios),
+                Scope.Gingerbread => GingerbreadScenarios,
                 _ => Scenarios,
             };
             foreach (var scenario in scenarios)

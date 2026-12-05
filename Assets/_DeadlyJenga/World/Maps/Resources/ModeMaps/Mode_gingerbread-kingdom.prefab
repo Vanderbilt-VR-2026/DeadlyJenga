@@ -98,6 +98,7 @@ MonoBehaviour:
   groundSpillContact: 0.19
   vrGroundSpillCap: 10
   desktopLightCap: 48
+  batchRestingPieces: 1
 --- !u!114 &3084828545915345651
 MonoBehaviour:
   m_ObjectHideFlags: 0

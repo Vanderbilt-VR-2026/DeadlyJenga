@@ -212,7 +212,20 @@ namespace DeadlyJenga.CastlePrototype
             if (RubbleSleepThreshold > 0)
                 foreach (var body in pieces)
                     if (body) body.sleepThreshold = RubbleSleepThreshold;
+            // The settle runs at 16/6 so the glue learns steady loads; afterwards fewer solver passes
+            // keep a quake or tornado (every body awake) affordable on Quest. 0 keeps 16/6.
+            if (SettledSolverIterations > 0)
+                foreach (var body in pieces)
+                    if (body)
+                    {
+                        body.solverIterations = SettledSolverIterations;
+                        body.solverVelocityIterations = SettledVelocityIterations;
+                    }
         }
+
+        // Solver passes after the settle (0 keeps the build values, 16/6; the perf check compares both).
+        public static int SettledSolverIterations = 8;
+        public static int SettledVelocityIterations = 2;
 
         // Measurement switch: 0 keeps the project default (.005).
         public static float RubbleSleepThreshold = .02f;
@@ -255,7 +268,29 @@ namespace DeadlyJenga.CastlePrototype
             for (int i = 0; i < all.Length; i++)
                 if (host[i] == index) AddParts(piece, all[i], all[i].p - spec.p, shapes, part.name);
             pieces.Add(rb);
+            QuietDetail(piece, all, index, host);
             return piece;
+        }
+
+        // Furnished interiors sit inside closed walls and small trinkets throw specks: neither needs to
+        // draw into the shadow map, which on Quest costs a second draw per submesh.
+        static readonly string[] InteriorWords = { "furnished rooms", "fitted interior", "hearth, bar", "tea tables" };
+        static void QuietDetail(GingerbreadPiece piece, BodySpec[] all, int index, int[] host)
+        {
+            bool interior = true;
+            for (int i = 0; i < all.Length && interior; i++)
+                if (host[i] == index)
+                {
+                    bool inside = false;
+                    foreach (var word in InteriorWords) inside |= all[i].name.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0;
+                    interior = inside;
+                }
+            var renderers = piece.art.GetComponentsInChildren<MeshRenderer>();
+            if (renderers.Length == 0) return;
+            var bounds = renderers[0].bounds;
+            foreach (var r in renderers) bounds.Encapsulate(r.bounds);
+            if (!interior && Mathf.Max(bounds.size.x, bounds.size.y, bounds.size.z) >= .8f) return;
+            foreach (var r in renderers) r.shadowCastingMode = ShadowCastingMode.Off;
         }
 
         void AddParts(GingerbreadPiece piece, BodySpec spec, Vector3 shift, List<(Mesh mesh, int[] finishes)> shapes, string partName)
