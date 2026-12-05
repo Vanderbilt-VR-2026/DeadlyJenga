@@ -121,7 +121,8 @@ namespace DeadlyJenga.Presentation
                     if (!ReferenceEquals(body, null)) seen.Remove(body);
                     continue;
                 }
-                var shape = body.GetComponent<Collider>();
+                // TryGetComponent: a miss does not allocate (compound bodies keep colliders on children).
+                if (!body.TryGetComponent<Collider>(out var shape)) continue;
                 if (!shape) continue;
                 var bounds = shape.bounds;
                 float water = world.WaterHeight(bounds.center);
