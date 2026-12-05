@@ -9,21 +9,58 @@ namespace DeadlyJenga.CandyAudio
     {
         static readonly string[] Roles={"Cashier","Guitar","Trumpet","Violin","Drifter","Worker","Janitor"};
         static readonly string[] Sounds={"DisapprovingHuff","CounterKnock","CharroLeather","MariachiSet","SleepyBreath","BottleSlosh","StoreHeel","CoatRustle","WetMop","CartRoll"};
+
+        // Q103: the band was still near-silent on Quest (quiet recording, music bus at 0.18 and a
+        // linear fade that reached zero at 36 m, under the 2D lobby music). Now the band is full
+        // volume at the stand, still leads the plaza, and stays faintly audible at the map's edge.
+        public const float BandMaxDistance=160;
+        public const int BandPriority=8;
+        // Distance in metres -> loudness. Past the last point the loudness stays at the last value.
+        public static readonly Vector2[] BandFalloff={
+            new(0,1), new(8,1), new(15,.86f), new(28,.64f), new(45,.44f),
+            new(70,.28f), new(100,.18f), new(125,.13f), new(160,.09f)};
+
         readonly AudioClip[] clips=new AudioClip[Sounds.Length];
         readonly Animation[] players=new Animation[Roles.Length];
         readonly AudioSource[] sources=new AudioSource[Roles.Length];
         readonly int[] pulse=new int[Roles.Length];
         readonly string[] previous=new string[Roles.Length];
         float nextBind;
+        AudioListener listener;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Register() => GameEvents.LobbyStarted+=Attach;
         static void Attach(GameObject root)
         {
             if(root && !root.GetComponent<MarinaResidentAudio>())root.AddComponent<MarinaResidentAudio>();
         }
+
+        // Straight lines between the points above (each key's tangents match its two neighbours).
+        public static AnimationCurve BandCurve()
+        {
+            var keys=new Keyframe[BandFalloff.Length];
+            for(int i=0;i<keys.Length;i++)
+            {
+                var p=BandFalloff[i];
+                float before=i>0?Slope(BandFalloff[i-1],p):0;
+                float after=i<keys.Length-1?Slope(p,BandFalloff[i+1]):0;
+                keys[i]=new Keyframe(p.x/BandMaxDistance,p.y,before,after);
+            }
+            return new AnimationCurve(keys);
+        }
+        static float Slope(Vector2 a,Vector2 b)=>(b.y-a.y)/((b.x-a.x)/BandMaxDistance);
+
+        // Full volume at the default mix; the player's master and music sliders still scale it.
+        public static float BandVolume(CandyAudioBank bank)
+        {
+            float mix=bank?Mathf.Clamp01(bank.master*bank.music/(.8f*.22f)):1;
+            return mix*CandyDirectAudio.Gain(CandyDirectAudio.Mariachi);
+        }
+
         void Start()
         {
             for(int i=0;i<clips.Length;i++)clips[i]=Resources.Load<AudioClip>("MarinaFoley/"+Sounds[i]);
+            clips[3]=CandyDirectAudio.Clip(CandyDirectAudio.Mariachi,clips[3]);
+            if(clips[3])clips[3].LoadAudioData();
         }
         void Bind(int i)
         {
@@ -33,14 +70,24 @@ namespace DeadlyJenga.CandyAudio
             if(!players[i])return;
             var s=sources[i]=resident.gameObject.AddComponent<AudioSource>();
             s.playOnAwake=false; s.spatialBlend=1; s.dopplerLevel=0;
-            // Q26: the band was only audible right next to it. The set now carries across the plaza.
-            s.minDistance=i==2?7:1.5f; s.maxDistance=i==2?36:10;
-            s.rolloffMode=AudioRolloffMode.Linear;
+            if(i==2)
+            {
+                // The band: 3D so it comes from the stand, with a custom fade and a high voice priority.
+                s.minDistance=7; s.maxDistance=BandMaxDistance;
+                s.rolloffMode=AudioRolloffMode.Custom;
+                s.SetCustomCurve(AudioSourceCurveType.CustomRolloff,BandCurve());
+                s.priority=BandPriority;
+            }
+            else
+            {
+                s.minDistance=1.5f; s.maxDistance=10;
+                s.rolloffMode=AudioRolloffMode.Linear;
+            }
         }
         void Update()
         {
             bool bind=Time.time>=nextBind;
-            if(bind)nextBind=Time.time+1;
+            if(bind){nextBind=Time.time+1; if(!listener || !listener.isActiveAndEnabled)listener=FindFirstObjectByType<AudioListener>();}
             var bank=CandyAudioEngine.Instance?CandyAudioEngine.Instance.bank:null;
             for(int i=0;i<players.Length;i++)
             {
@@ -49,7 +96,7 @@ namespace DeadlyJenga.CandyAudio
                 if(!p.gameObject.activeInHierarchy){previous[i]=null;continue;}
                 string state=p.IsPlaying("Perform")?"Perform":p.IsPlaying("Accent")?"Accent":p.IsPlaying("Carry")?"Carry":p.IsPlaying("Idle")?"Idle":"Ready";
                 bool music=i==2 && state=="Perform";
-                s.volume=(bank?bank.master*(music?bank.music:bank.ambience):.36f)*(music?1:.64f);
+                s.volume=music?BandVolume(bank):(bank?bank.master*bank.ambience:.36f)*.64f;
                 int sound=-1;
                 float normalized=p[state]?.normalizedTime??0;
                 // Contact points are keyed in the source take. One sound per beat,
@@ -73,6 +120,18 @@ namespace DeadlyJenga.CandyAudio
                 }
                 pulse[i]=beat;previous[i]=state;
             }
+            DuckLobbyMusic();
         }
+
+        // While the band plays, the 2D lobby music steps back near the plaza so the band leads there.
+        void DuckLobbyMusic()
+        {
+            var band=sources[2];
+            float target=1;
+            if(band && band.isPlaying && band.clip==clips[3] && listener)
+                target=Mathf.Lerp(.35f,1,Mathf.InverseLerp(30,70,Vector3.Distance(listener.transform.position,band.transform.position)));
+            CandyLobbyMusic.Duck=Mathf.MoveTowards(CandyLobbyMusic.Duck,target,Time.deltaTime*.8f);
+        }
+        void OnDisable()=>CandyLobbyMusic.Duck=1;
     }
 }

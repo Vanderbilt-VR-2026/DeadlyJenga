@@ -853,6 +853,12 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return CheckDockActivities(lobby);
                 yield break;
             }
+            if (SessionState.GetBool(Key + "MariachiAudio", false))
+            {
+                SessionState.SetBool(Key + "MariachiAudio", false);
+                yield return CheckMariachiAudio(lobby);
+                yield break;
+            }
             if (SessionState.GetBool(Key + "CastWildlife", false))
             {
                 SessionState.SetBool(Key + "CastWildlife", false);

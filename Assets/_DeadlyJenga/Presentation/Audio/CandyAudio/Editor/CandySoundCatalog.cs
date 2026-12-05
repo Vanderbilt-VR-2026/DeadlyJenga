@@ -53,6 +53,8 @@ namespace DeadlyJenga.CandyAudio.Editor
                 "Loops while the local player is present in the lobby. Pauses when the player leaves for the match.", "CandyMenuMusic/ReadySetSplash-Lobby");
             AddDirect(entries, CandyDirectAudio.Gulls, "Marina gull calls", "Map ambience / Marina", "MarinaGullAmbience",
                 "Marina-only calls from four positions. First call after 5 seconds, then roughly every 13–21 seconds while the local player is in the lobby.", "CandyAudio/MarinaGullCalls", CandyBus.Ambience, false);
+            AddDirect(entries, CandyDirectAudio.Mariachi, "Marina mariachi set", "Map ambience / Marina", "MarinaResidentAudio",
+                "3D from the trumpet player each time the three musicians perform their set (about every 40 seconds in the Marina lobby). Full volume at the stand, leads the plaza, faint at the map's far edge; the lobby music steps back nearby while it plays.", "MarinaFoley/MariachiSet", CandyBus.Music, false);
             entries.Add(new CandySoundEntry {
                 id = CandyDirectAudio.BlackwaterCall, direct = true, title = "Spinosaurus territorial call",
                 category = "Map ambience / Extinction Event", symbol = "FossilBasinSwimmer.SamplePose",
