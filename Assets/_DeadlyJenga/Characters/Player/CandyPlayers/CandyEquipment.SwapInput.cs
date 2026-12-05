@@ -4,7 +4,46 @@ using UnityEngine.InputSystem;
 
 namespace DeadlyJenga.CandyPlayers
 {
-    public sealed partial class CandyEquipment
+    // Decides when the pickup button takes an item. With an empty slot a tap is enough.
+    // With the slot full the press must be held for HoldSeconds, so a quick tap never swaps.
+    // Pure logic (no input reads) so editor checks can drive it frame by frame.
+    public sealed class PickupHoldGate
+    {
+        public const float HoldSeconds = .45f;
+        int pickup;
+        float started = -1;
+
+        public float Progress { get; private set; }
+
+        // A built-in dagger is not a carried item, so it never needs a hold.
+        public static bool NeedsHold(EquipmentState current) =>
+            current != null && current.kind != EquipmentKind.None && !current.builtIn;
+
+        public void Reset()
+        {
+            pickup = 0;
+            started = -1;
+            Progress = 0;
+        }
+
+        // pressed: the button went down this frame. held: the button is down now.
+        // Returns true on the frame the focused pickup should be taken.
+        public bool Step(int focused, bool needsHold, bool pressed, bool held, float now)
+        {
+            if (focused == 0) { Reset(); return false; }
+            if (!needsHold) { Reset(); return pressed; }
+            bool fresh = started < 0;
+            // A hold has to begin with a press near the item, not a button held from before.
+            if (fresh && !pressed || !fresh && !held) { Reset(); return false; }
+            if (fresh || focused != pickup) { pickup = focused; started = now; }
+            Progress = Mathf.Clamp01((now - started) / HoldSeconds);
+            if (Progress < 1) return false;
+            Reset();
+            return true;
+        }
+    }
+
+    public sealed partial class CandyEquipment : IEquipmentSwapHold
     {
         const float PickupRange = 1.65f;
         const float GripReach = .55f;
@@ -14,13 +53,20 @@ namespace DeadlyJenga.CandyPlayers
         int pendingPickup;
         float nextPickupRequest;
         float leftGrabUntil, rightGrabUntil;
+        bool leftGripHeld, rightGripHeld;
+        bool pickupNeedsHold;
+        readonly PickupHoldGate holdGate = new PickupHoldGate();
 
         public int PendingPickup => pendingPickup;
+        public bool PickupNeedsHold => pendingPickup != 0 && pickupNeedsHold;
+        public float PickupHoldProgress => pendingPickup != 0 ? holdGate.Progress : 0;
 
         void ClearPickupFocus()
         {
             pendingPickup = 0;
             leftGrabUntil = rightGrabUntil = 0;
+            leftGripHeld = rightGripHeld = false;
+            holdGate.Reset();
         }
 
         public void ConfirmSwap(bool accept)
@@ -56,12 +102,18 @@ namespace DeadlyJenga.CandyPlayers
             bool vr = motor.IsVR;
             bool fireHeld = PickupFireHeld();
             bool weaponInHand = !(practice != null && HybridXRInput.SingleController) && current.drawn && !current.builtIn && current.kind != EquipmentKind.Dagger;
-            // The weapon hand keeps its grip. The other hand (even a support grip) can squeeze loot to swap.
-            var leftPoint = PickupHand(true, vr, !fireHeld && (!weaponInHand || !left), ref leftGrabUntil);
-            var rightPoint = PickupHand(false, vr, !fireHeld && (!weaponInHand || left), ref rightGrabUntil);
+            bool needsHold = PickupHoldGate.NeedsHold(current);
+            // Either hand can squeeze loot. A tracked weapon hand only swaps with a held controller
+            // grip (no holster first); a bare weapon hand keeps its pinch for the weapon.
+            var leftPoint = PickupHand(true, vr, !fireHeld && (!weaponInHand || !left || HybridXRInput.ControllerTracked(true)),
+                ref leftGrabUntil, out leftGripHeld);
+            var rightPoint = PickupHand(false, vr, !fireHeld && (!weaponInHand || left || HybridXRInput.ControllerTracked(false)),
+                ref rightGrabUntil, out rightGripHeld);
             float now = Time.unscaledTime;
-            bool leftGrab = leftGrabUntil > now;
-            bool rightGrab = rightGrabUntil > now;
+            // A hold keeps its hand in charge after the short press buffer ends.
+            bool leftGrab = leftGrabUntil > now || needsHold && leftGripHeld;
+            bool rightGrab = rightGrabUntil > now || needsHold && rightGripHeld;
+            bool focusLeftReach = false, focusRightReach = false;
             bool slotFree = current.kind == EquipmentKind.None || current.builtIn && current.activePower == EquipmentKind.None;
             EquipmentPickup focused = null, touchingPower = null;
             float best = float.NegativeInfinity;
@@ -106,18 +158,38 @@ namespace DeadlyJenga.CandyPlayers
                 focused = pickup;
                 best = score;
                 bestPriority = priority;
+                focusLeftReach = leftDistance <= GripReach * GripReach;
+                focusRightReach = rightDistance <= GripReach * GripReach;
             }
 
+            pickupNeedsHold = needsHold;
             if (focused != null)
             {
                 pendingPickup = focused.id;
-                bool activate = !fireHeld && (vr ? bestPriority == 2 : (Keyboard.current?.eKey.wasPressedThisFrame == true||DesktopGamepad.InteractPressed));
-                if (activate) return TakeFocusedPickup();
+                bool pressed, held;
+                if (vr)
+                {
+                    // The press is buffered briefly so a squeeze just before arriving still counts.
+                    pressed = leftGrabUntil > now && focusLeftReach || rightGrabUntil > now && focusRightReach;
+                    held = leftGripHeld && focusLeftReach || rightGripHeld && focusRightReach;
+                    if (!needsHold) pressed = bestPriority == 2;
+                }
+                else
+                {
+                    pressed = Keyboard.current?.eKey.wasPressedThisFrame == true || DesktopGamepad.InteractPressed;
+                    held = Keyboard.current?.eKey.isPressed == true || DesktopGamepad.InteractHeld;
+                }
+                if (fireHeld) pressed = held = false;
+                if (holdGate.Step(focused.id, needsHold, pressed, held, now)) return TakeFocusedPickup();
             }
-            else if (touchingPower != null && Time.unscaledTime >= nextPickupRequest)
+            else
             {
-                nextPickupRequest = Time.unscaledTime + .45f;
-                Runtime?.RequestPickup(touchingPower.id, false);
+                holdGate.Reset();
+                if (touchingPower != null && Time.unscaledTime >= nextPickupRequest)
+                {
+                    nextPickupRequest = Time.unscaledTime + .45f;
+                    Runtime?.RequestPickup(touchingPower.id, false);
+                }
             }
             return false;
         }
@@ -134,8 +206,9 @@ namespace DeadlyJenga.CandyPlayers
             ? trigger?.IsPressed() == true || Equipment.kind == EquipmentKind.DualUzi && offTrigger?.IsPressed() == true
             : Mouse.current?.leftButton.isPressed == true||DesktopGamepad.FireHeld;
 
-        Vector3? PickupHand(bool left, bool vr, bool canGrab, ref float grabUntil)
+        Vector3? PickupHand(bool left, bool vr, bool canGrab, ref float grabUntil, out bool holding)
         {
+            holding = false;
             var tracking = avatar.tracking;
             var hand = vr && tracking ? tracking.WorldHand(left) : default;
             bool controller = vr && HybridXRInput.ControllerTracked(left);
@@ -151,6 +224,7 @@ namespace DeadlyJenga.CandyPlayers
                 left ? tracking.LeftPinching : tracking.RightPinching;
             bool pressed = controller ? HybridXRInput.GripPressed(left) :
                 left ? tracking.LeftPinchPressed : tracking.RightPinchPressed;
+            holding = held && canGrab;
             if (!held || !canGrab) grabUntil = 0;
             else if (pressed) grabUntil = Time.unscaledTime + GrabBuffer;
 
