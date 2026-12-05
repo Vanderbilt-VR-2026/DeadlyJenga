@@ -88,6 +88,11 @@ namespace DeadlyJenga.CastlePrototype
         Vector3 panelLocalPosition, panelLocalScale;
         Quaternion panelLocalRotation;
         bool originalEyeEnabled, fittingVr;
+        int originalEyeMask;
+        CameraClearFlags originalEyeClear;
+        Color originalEyeBackground;
+        Camera originalPanelViewer;
+        public bool InThirdPersonFitting => fittingCamera;
         GameObject fittingSign;
         float nextFittingScan;
         readonly System.Collections.Generic.List<Renderer> fittingPeers = new();
@@ -116,7 +121,19 @@ namespace DeadlyJenga.CastlePrototype
             fittingCamera.clearFlags = CameraClearFlags.Skybox;
             fittingCamera.GetUniversalAdditionalCameraData().allowXRRendering = fittingVr;
             originalEyeEnabled = fittingEye.enabled;
-            fittingEye.enabled = false;
+            originalEyeMask = fittingEye.cullingMask;
+            originalEyeClear = fittingEye.clearFlags;
+            originalEyeBackground = fittingEye.backgroundColor;
+            if (fittingVr)
+            {
+                // Q105: the headset camera stays enabled and tracked (controller rays and the HUD are
+                // measured from it) but draws nothing; the third-person camera draws over it.
+                fittingEye.cullingMask = 0;
+                fittingEye.clearFlags = CameraClearFlags.SolidColor;
+                fittingEye.backgroundColor = Color.black;
+                fittingCamera.depth = fittingEye.depth + 1;
+            }
+            else fittingEye.enabled = false;
             UpdateFittingCamera();
             if (fittingVr)
             {
@@ -126,6 +143,10 @@ namespace DeadlyJenga.CastlePrototype
                 var at = fittingOrigin + towardShop * new Vector3(.70f,-.06f,1.35f);
                 wardrobePanel.SetPositionAndRotation(at,Quaternion.LookRotation(at-fittingOrigin));
                 wardrobePanel.localScale = Vector3.one * .00085f;
+                // Q105: the panel shows its face to the camera that draws it. Judged from the eye (which
+                // stands behind the panel here) the face turned itself invisible.
+                var faces = wardrobePanel.GetComponent<LobbyTerminalFaces>();
+                if (faces) { originalPanelViewer = faces.Viewer; faces.Viewer = fittingCamera; }
             }
             nextFittingScan = 0;
             if (fittingSign) fittingSign.SetActive(false);
@@ -177,12 +198,20 @@ namespace DeadlyJenga.CastlePrototype
             RenderPipelineManager.beginCameraRendering -= HideOtherFittings;
             RenderPipelineManager.endCameraRendering -= RestoreFittingRenderers;
             RestoreFittingRenderers(default, fittingCamera);
-            if (fittingEye) fittingEye.enabled = originalEyeEnabled;
+            if (fittingEye)
+            {
+                fittingEye.enabled = originalEyeEnabled;
+                fittingEye.cullingMask = originalEyeMask;
+                fittingEye.clearFlags = originalEyeClear;
+                fittingEye.backgroundColor = originalEyeBackground;
+            }
             if (NetworkActors.Alive(wardrobePlayer)) wardrobePlayer.transform.rotation = originalFacing;
             if (fittingVr && wardrobePanel)
             {
                 wardrobePanel.SetLocalPositionAndRotation(panelLocalPosition, panelLocalRotation);
                 wardrobePanel.localScale = panelLocalScale;
+                var faces = wardrobePanel.GetComponent<LobbyTerminalFaces>();
+                if (faces) faces.Viewer = originalPanelViewer ? originalPanelViewer : fittingEye;
             }
             if (fittingSign) fittingSign.SetActive(true);
             fittingCamera.enabled=false;
@@ -462,10 +491,10 @@ namespace DeadlyJenga.CastlePrototype
                 wardrobePose=Player.gameObject.GetComponent<IAvatarInspectionPose>();
                 if(wardrobePose!=null){wardrobeWasNeutral=wardrobePose.NeutralInspection;wardrobePose.NeutralInspection=true;}
 
-                // Q14: in a headset the third-person fitting camera switched the eye camera off, so the
-                // controller rays could not reach the panel. VR keeps its own eyes, the tablet panel and
-                // the live world-space mirror instead.
-                if(UsesMayhemMarina&&!Player.IsVR)StartFittingView();
+                // Q14 had kept VR in first person because the fitting camera switched the eye camera off
+                // and the controller rays stopped reaching the panel. Q105: VR uses the third-person view
+                // too; the eye camera stays on (drawing nothing) and Update maps the rays into the view.
+                if(UsesMayhemMarina)StartFittingView();
                 if(!Player.IsVR){Cursor.lockState=CursorLockMode.None;Cursor.visible=true;BuildDesktopWardrobe();}
 
                 wardrobePanel.gameObject.SetActive(Player.IsVR);
