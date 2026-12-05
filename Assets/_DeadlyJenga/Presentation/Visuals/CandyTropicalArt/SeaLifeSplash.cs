@@ -48,6 +48,21 @@ namespace DeadlyJenga.CandyArt
             Fade(sheets, .95f, .45f); Fade(rings, .9f, .35f); Fade(patches, .9f, .5f);
         }
 
+        // One cheap foam pool for the persistent Spinosaurus trail. Breach pools stay independent.
+        internal static ParticleSystem MakeSailWake(Transform parent)
+        {
+            if (!patchPaint) patchPaint = Paint(Resources.Load<Shader>("SeaLife/SeaLifeSplash"), 1, "Sea life foam patch");
+            if (!patchPaint || !patchPaint.shader.isSupported) return null;
+            var wake = Make(parent, "Spino sail wake foam", patchPaint, 24, 0, ParticleSystemRenderMode.HorizontalBillboard);
+            var main = wake.main;
+            main.scalingMode = ParticleSystemScalingMode.Shape;
+            var growth = wake.sizeOverLifetime;
+            growth.enabled = true;
+            growth.size = new ParticleSystem.MinMaxCurve(1, AnimationCurve.Linear(0, .65f, 1, 1.25f));
+            Fade(wake, .8f, .5f);
+            return wake;
+        }
+
         static Material Paint(Shader shader, int mode, string name)
         {
             if (!shader) return null;

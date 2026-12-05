@@ -251,7 +251,7 @@ namespace DeadlyJenga.Presentation
         // Ground layers only: no blocks, survivors or their climb surfaces.
         static int GroundMask => ~((1 << Layers.Block) | (1 << Layers.Survivor) | (1 << Layers.Surface));
 
-        static bool OpenWater(Vector3 at, float water) =>
+        internal static bool OpenWater(Vector3 at, float water) =>
             !Physics.Raycast(new Vector3(at.x, water + .05f, at.z), Vector3.down, out var hit, .55f, GroundMask, QueryTriggerInteraction.Ignore) || hit.rigidbody;
 
         void CheckSand(Rigidbody block, Collider shape, Bounds bounds, float water)
