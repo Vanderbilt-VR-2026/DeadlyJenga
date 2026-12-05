@@ -190,7 +190,8 @@ namespace DeadlyJenga.CandyArt.Marina
                 case PlayPage.PvpMaps:
                     string title = playMode;
                     foreach (var mode in pvpModes) if (mode.id == playMode) title = mode.title;
-                    mainHeading.text = title.ToUpperInvariant() + " · PICK A MAP";
+                    string heading = title.ToUpperInvariant();
+                    mainHeading.text = heading.Length <= 12 ? heading + " MAPS" : heading; // long mode names alone fit the header
                     FillMaps(play.PlayMaps(playMode), pvpMapButtons, pvpMapLabels, pvpMapChoices);
                     break;
                 case PlayPage.Survival:
@@ -199,7 +200,7 @@ namespace DeadlyJenga.CandyArt.Marina
                     break;
                 case PlayPage.Running:
                     var scope = play.AutoPlayScope;
-                    mainHeading.text = scope == PlayScope.Pvp ? "AUTO PLAY · PvP" : scope == PlayScope.Survival ? "AUTO PLAY · SURVIVAL" :
+                    mainHeading.text = scope == PlayScope.Pvp ? "AUTO PLAY PvP" : scope == PlayScope.Survival ? "AUTO SURVIVAL" :
                         scope == PlayScope.Everything ? "AUTO PLAY" : "STARTING";
                     string next = play.PlayNextTitle;
                     runningNext.text = next.Length > 0 ? "NEXT: " + next.ToUpperInvariant() : "Choosing the next game…";
