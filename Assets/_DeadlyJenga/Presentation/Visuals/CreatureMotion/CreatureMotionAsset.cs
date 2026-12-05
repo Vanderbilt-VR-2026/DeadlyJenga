@@ -13,6 +13,9 @@ namespace DeadlyJenga.Presentation
             public float duration;
             public Cue[] events;
             public Texture2D poses;
+            // The body's middle (average of all vertices) in model space for each frame. Poses live on the
+            // GPU, so this is how scripts know where the body really is (sea splashes, Q99).
+            public Vector3[] centres;
         }
         public Mesh mesh;
         public Vector3 low, span;

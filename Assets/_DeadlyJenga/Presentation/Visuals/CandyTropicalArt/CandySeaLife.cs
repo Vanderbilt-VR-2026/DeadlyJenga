@@ -48,6 +48,34 @@ namespace DeadlyJenga.CandyArt
         Transform hideWith;
         bool shown = true;
 
+        // Q99: every leaping animal splashes where its body really crosses the waterline (this object's y),
+        // once going out and once coming back in. Each animal remembers its last body position; when the body
+        // ends up on the other side of the surface the splash goes at the crossing point between the two.
+        struct Crossing { public bool has; public Vector3 last; public float lastSplash; }
+        readonly Crossing[] podCrossing = new Crossing[4];
+        Crossing whaleCrossing;
+        Vector3 whaleHit, crossingPoint;
+        float whaleEnteredAt = -100, whaleLift, whaleRise, whaleFall;
+
+        // What the DevTools checks see of each splash.
+        public struct SplashRecord
+        {
+            public string animal, action;
+            public bool entry;
+            public Vector3 at, before, after;   // splash point, body centre the frame before and the frame of the crossing
+            public float water, speed, size, time;
+            public int frame;
+        }
+        public static event System.Action<CandySeaLife, SplashRecord> Splashed;
+        public static readonly string[] WhaleActions = { "Full breach", "Surface, blow and fluke dive", "Fluke-first tail flip" };
+        // Off: dolphins and whales only leap when LeapDolphins / BreachWhale asks (checks and captures).
+        public bool AutoPlay = true;
+        bool forcedDolphins, forcedWhale;
+        int forcedWhaleIndex;
+        string forcedAction;
+        Vector3 forcedFrom, forcedDir;
+        float forcedYaw;
+
         // near: gulls circle out beyond this ring; far: dolphins and the whale play beyond it.
         // southOnly keeps swimmers in the southern half (for maps with land to the north).
         // hideWith: optional object (such as the ocean surface); sea life hides while it is inactive.
@@ -60,9 +88,46 @@ namespace DeadlyJenga.CandyArt
         public int VisibleGullCount => shown && isActiveAndEnabled ? gulls.Count : 0;
         public int VoicedGullCount { get { int n = 0; foreach (var g in gulls) if (g.pose && g.pose.Voiced) n++; return n; } }
 
-        public void Build(float nearRadius, float farRadius, bool keepSouth = false, Transform hideWhenInactive = null, bool marinaBeach=false, int gullCount=OffshoreGulls)
+        // For checks and captures.
+        public bool Authored => authored;
+        public bool HasHumpback => whale != null;
+        public float WaterHeight => transform.position.y;
+        public float WhaleSize => WhaleLength;
+        public float DolphinSize => DolphinLength;
+        public bool DolphinsBusy => forcedDolphins || dolphinStart >= 0;
+        public bool WhaleBusy => forcedWhale || whaleStart >= 0;
+        public int LiveRings => splash.Rings;
+        public int LiveSheets => splash.Sheets;
+        public int LivePatches => splash.Patches;
+        public void SplashRenderers(List<ParticleSystemRenderer> into) => splash.Renderers(into);
+        public string DolphinName(int i) => pod[i] ? DolphinSpecies[i] : HandDolphins[i];
+        static readonly string[] HandDolphins = { "Dolphin 1", "Dolphin 2", "Dolphin 3", "Dolphin 4" };
+        public string DolphinAction(int i) => pod[i] ? (i % 2 == 0 ? "Full breach" : "Banked aerial roll") : "Hand-built leap";
+
+        // Starts a pod leap from a world point along a world direction on the next frame.
+        public void LeapDolphins(Vector3 from, Vector3 direction)
         {
-            marina=marinaBeach; authored=!marina && CandyEnvironment.ApprovedTropicalCoast; near = nearRadius; far = farRadius; southOnly = keepSouth; hideWith = hideWhenInactive;
+            forcedFrom = transform.InverseTransformPoint(from); forcedFrom.y = 0;
+            forcedDir = transform.InverseTransformDirection(direction); forcedDir.y = 0; forcedDir.Normalize();
+            forcedDolphins = true;
+        }
+
+        // Starts a whale encounter at a world point. index picks Sunveil or Polaris where they exist
+        // (otherwise the humpback breaches); action is one of WhaleActions.
+        public void BreachWhale(int index, string action, Vector3 at, float yaw)
+        {
+            forcedWhaleIndex = index; forcedAction = action; forcedYaw = yaw;
+            forcedFrom = transform.InverseTransformPoint(at); forcedFrom.y = 0;
+            forcedWhale = true;
+        }
+
+        // The full splash path, for the allocation check.
+        public void TestSplash(Vector3 at, Vector3 along, float size, float speed, bool entry, bool big) =>
+            Splash("Test", "Test", at, at + Vector3.up, at - Vector3.up, along, size, speed, entry, big);
+
+        public void Build(float nearRadius, float farRadius, bool keepSouth = false, Transform hideWhenInactive = null, bool marinaBeach=false, int gullCount=OffshoreGulls, bool? authoredPoses = null)
+        {
+            marina=marinaBeach; authored=authoredPoses ?? (!marina && CandyEnvironment.ApprovedTropicalCoast); near = nearRadius; far = farRadius; southOnly = keepSouth; hideWith = hideWhenInactive;
             var lit = Shader.Find("Universal Render Pipeline/Lit");
             splash = new SeaLifeSplash(transform);
 
@@ -180,6 +245,8 @@ namespace DeadlyJenga.CandyArt
                 if (whale != null) whale.Root.gameObject.SetActive(false);
                 if(activeWhale)activeWhale.gameObject.SetActive(false);
                 dolphinStart = whaleStart = -1;
+                for (int i = 0; i < podCrossing.Length; i++) podCrossing[i].has = false;
+                whaleCrossing.has = false;
             }
             if (!visible) return;
             float time = Time.time, dt = Time.deltaTime;
@@ -218,8 +285,10 @@ namespace DeadlyJenga.CandyArt
 
         void UpdateDolphins(float time)
         {
-            const float Duration = 2.1f, Length = 20f, Height = 7f, Spacing = 3.6f;
-            if (dolphinStart < 0 && time >= nextDolphins)
+            // Lead: each dolphin shows a little before its launch (t = 0) and hides a little after its landing
+            // (t = 1), deep enough that it rises out of the water and dives back in instead of popping in mid-air.
+            const float Duration = 2.1f, Length = 20f, Height = 7f, Spacing = 3.6f, Lead = .16f;
+            if (dolphinStart < 0 && (forcedDolphins || AutoPlay && time >= nextDolphins))
             {
                 dolphinStart = time + .8f;
                 previousPodTime = time - .001f;
@@ -230,6 +299,7 @@ namespace DeadlyJenga.CandyArt
                     dolphinFrom = SwimPoint(Random.Range(far * .8f, far * 1.25f));
                     dolphinDir = Quaternion.Euler(0, Random.Range(0, 360f), 0) * Vector3.forward;
                 }
+                if (forcedDolphins) { dolphinFrom = forcedFrom; dolphinDir = forcedDir; forcedDolphins = false; }
             }
             if (dolphinStart < 0) return;
             bool anyAirborne = false;
@@ -244,19 +314,25 @@ namespace DeadlyJenga.CandyArt
                     pod[i].WaterSound(WaterSound.Breach,World(dolphinFrom+offset));
                 if(pod[i] && i==podCaller && previousPodTime<launchTime+Duration*.48f && time>=launchTime+Duration*.48f)
                     pod[i].WaterSound(WaterSound.Call,World(dolphinFrom+offset+dolphinDir*(Length*.48f)+Vector3.up*Height));
-                bool airborne = t >= 0 && t <= 1;
-                if (airborne != d.gameObject.activeSelf)
+                // The beach calls keep their timing: the path's launch (t = 0) and landing (t = 1).
+                float landTime=launchTime+Duration;
+                if(previousPodTime<launchTime && time>=launchTime)
                 {
-                    var at = World(dolphinFrom + offset + dolphinDir * (t < .5f ? 0 : Length));
-                    splash.Crown(at, transform.TransformDirection(dolphinDir), 1.8f, .9f, 26, 7f, .9f);
-                    splash.Foam(at, 1.5f, 3, 4f, 4f);
-                    if(i==1) Call(airborne?BeachCall.DolphinBreach:BeachCall.DolphinLanding,at);
-                    if(i==0 && airborne) Call(BeachCall.DolphinCall,at);
-                    if(!airborne && pod[i])pod[i].WaterSound(WaterSound.Splash,at);
-                    d.gameObject.SetActive(airborne);
+                    var at=World(dolphinFrom+offset);
+                    if(i==1) Call(BeachCall.DolphinBreach,at);
+                    if(i==0) Call(BeachCall.DolphinCall,at);
                 }
+                if(previousPodTime<landTime && time>=landTime)
+                {
+                    var at=World(dolphinFrom+offset+dolphinDir*Length);
+                    if(i==1) Call(BeachCall.DolphinLanding,at);
+                    if(pod[i]) pod[i].WaterSound(WaterSound.Splash,at);
+                }
+                bool airborne = t >= -Lead && t <= 1 + Lead;
+                if (airborne != d.gameObject.activeSelf) { d.gameObject.SetActive(airborne); podCrossing[i].has = false; }
                 if (!airborne) { if (t < 0) anyAirborne = true; continue; }
                 anyAirborne = true;
+                // The body's middle follows this arc: 1 m under at launch and landing, deeper before and after.
                 var point = dolphinFrom + offset + dolphinDir * (Length * t) + Vector3.up * (Height * 4 * t * (1 - t) - 1f);
                 var velocity = dolphinDir * Length + Vector3.up * (Height * 4 * (1 - 2 * t));
                 d.localPosition = point;
@@ -266,8 +342,11 @@ namespace DeadlyJenga.CandyArt
                     string action=i%2==0?"Full breach":"Banked aerial roll";
                     if(pod[i].Current.name!=action)pod[i].Sample(action,0);
                     pod[i].Sample(action,Mathf.Lerp(pod[i].CueTime("Surface break",0),pod[i].CueTime("Water impact",1),t));
+                    // Authored poses sit above their pivot, so move the pivot until the body's middle is on the arc.
+                    d.position += World(point) - pod[i].BodyCentre;
                 }
                 else d.localRotation = Quaternion.LookRotation(velocity.normalized);
+                Track(ref podCrossing[i], World(point), DolphinName(i), DolphinAction(i), transform.TransformDirection(dolphinDir), DolphinLength, false);
             }
             previousPodTime=time;
             if (!anyAirborne)
@@ -301,17 +380,25 @@ namespace DeadlyJenga.CandyArt
         {
             const float Swell = 1.4f, Air = 3.8f;
             float L = WhaleLength;
-            if (whaleStart < 0 && time >= nextWhale)
+            if (whaleStart < 0 && (forcedWhale || AutoPlay && time >= nextWhale))
             {
-                activeWhale=greatWhales[encounter%2];
+                activeWhale=greatWhales[(forcedWhale ? forcedWhaleIndex : encounter)%2];
                 encounter++;
                 whaleAction=encounter%3==0?"Full breach":encounter%3==1?"Surface, blow and fluke dive":"Fluke-first tail flip";
+                if(forcedWhale && forcedAction!=null) whaleAction=forcedAction;
                 whaleBreak=activeWhale?activeWhale.CueTime(whaleAction,"Surface break",0):0;
                 whaleImpact=activeWhale?activeWhale.CueTime(whaleAction,"Water impact",.97f):.97f;
+                // How high the body's middle rises (in body lengths) and the phases where it crosses the surface:
+                // the clip's own surface break and water impact, so the splash lands on the recorded moments.
+                whaleLift = whaleAction == "Full breach" ? .32f : whaleAction == "Fluke-first tail flip" ? .22f : .07f;
+                bool cues = whaleImpact - whaleBreak > .2f && whaleBreak > .02f;
+                whaleRise = cues ? whaleBreak : .12f; whaleFall = cues ? whaleImpact : .85f;
                 whaleStart = time;
                 lastWhaleT = -1;
                 whalePoint = SwimPoint(Random.Range(far * 1.05f, far * 1.45f));
                 whaleYaw = Quaternion.Euler(0, Random.Range(0, 360f), 0);
+                if (forcedWhale) { whalePoint = forcedFrom; whaleYaw = Quaternion.Euler(0, forcedYaw, 0); forcedWhale = false; }
+                whaleCrossing.has = false; whaleEnteredAt = -100;
             }
             if (whaleStart < 0) return;
             float t = time - whaleStart, before = lastWhaleT;
@@ -321,6 +408,7 @@ namespace DeadlyJenga.CandyArt
             var dir = transform.TransformDirection(whaleYaw * Vector3.forward);
             var launch = World(whalePoint);
             var hit = World(whalePoint + whaleYaw * Vector3.forward * (.25f * L));
+            if (whaleEnteredAt > 0) hit = whaleHit;
 
             // The swell: the sea boils white just before the launch.
             if (Crossed(0)) splash.Foam(launch, .14f * L, 6, .22f * L, 9f);
@@ -338,51 +426,80 @@ namespace DeadlyJenga.CandyArt
                 if(Crossed(surfaceAt-.05f))activeWhale.WaterSound(WaterSound.Blow,launch);
                 if(Crossed(impactAt-.06f))activeWhale.WaterSound(WaterSound.Slap,hit);
                 if(Crossed(impactAt+.48f))activeWhale.WaterSound(WaterSound.Dive,hit);
-                activeWhale.gameObject.SetActive(inView);
+                if (inView != activeWhale.gameObject.activeSelf) { activeWhale.gameObject.SetActive(inView); whaleCrossing.has = false; }
                 if(inView)
                 {
+                    // The body's middle rises through the surface at the clip's surface break and falls back
+                    // through it at the clip's water impact; before and after it sinks out of sight.
                     float phase=Mathf.Clamp01(f);
-                    float height=L*(-.21f+.46f*Mathf.Sin(phase*Mathf.PI)-.24f*Mathf.Max(0,f-1)*3);
-                    activeWhale.transform.localPosition=whalePoint+whaleYaw*Vector3.forward*(.25f*L*phase)+Vector3.up*height;
+                    float middle=L*whaleLift*Mathf.Sin(Mathf.PI*(phase-whaleRise)/(whaleFall-whaleRise));
+                    if (f < 0) middle += f * .6f * L;
+                    if (f > 1) middle -= (f - 1) * .72f * L;
+                    var path=whalePoint+whaleYaw*Vector3.forward*(.25f*L*phase)+Vector3.up*middle;
+                    activeWhale.transform.localPosition=path;
                     activeWhale.transform.localRotation=whaleYaw;
                     activeWhale.Sample(whaleAction,phase);
+                    activeWhale.transform.position += World(path) - activeWhale.BodyCentre;
+                    WhaleCrossing(World(path), activeWhale == greatWhales[0] ? "Sunveil" : "Polaris", whaleAction, dir, L, time);
                 }
             }
             else if(whale!=null)
             {
-            if (inView != whale.Root.gameObject.activeSelf) whale.Root.gameObject.SetActive(inView);
-            if (inView)
-            {
-                PlaceWhale(Mathf.Min(f, 1));
-                if (f > 1) whale.Root.localPosition += Vector3.down * ((f - 1) * .9f * L);
+                if (inView != whale.Root.gameObject.activeSelf) { whale.Root.gameObject.SetActive(inView); whaleCrossing.has = false; }
+                if (inView)
+                {
+                    PlaceWhale(Mathf.Min(f, 1));
+                    if (f > 1) whale.Root.localPosition += Vector3.down * ((f - 1) * .9f * L);
+                    // The humpback's root is the middle of its body.
+                    WhaleCrossing(whale.Root.position, "Humpback", "Breach and belly-flop", dir, L, time);
+                }
             }
 
-            }
+            // Water running off the body while it is above the surface.
+            if (f > 0 && f < .45f && whaleCrossing.has && whaleCrossing.last.y > WaterHeight && Random.value < .8f)
+                splash.Drip(whaleCrossing.last + Vector3.up * Random.Range(-.1f, .25f) * L, .07f * L, 4);
 
-            // Launch: a wall of white water bursts up around the rising body and sheets off it.
-            if (Crossed(Swell+Air*whaleBreak))
-            {
-                splash.Crown(launch, dir, .12f * L, .1f * L, 160, 18f, 1.4f);
-                splash.Column(launch, .07f * L, 70, 22f, 1.6f);
-                splash.Mist(launch, .12f * L, 10, .3f * L, 2f);
-                splash.Foam(launch, .2f * L, 8, .3f * L, 10f);
-            }
-            if (f > 0 && f < .45f && Random.value < .8f)
-                splash.Drip(World(whalePoint + Vector3.up * Random.Range(0, .35f * L)), .07f * L, 4);
-
-            // The belly-flop: two great curtains of spray along the body, a white wall in the middle,
-            // a cloud of mist that hangs in the air, and a wide foam slick that spreads and fades.
-            if (Crossed(Swell + Air * whaleImpact))
-            {
-                splash.Crown(hit, dir, .5f * L, .16f * L, 420, 26f, 1.8f);
-                splash.Column(hit, .2f * L, 90, 20f, 2.2f);
-                splash.Mist(hit, .4f * L, 26, .45f * L, 2.5f);
-                splash.Foam(hit, .5f * L, 22, .45f * L, 14f);
-            }
-            if (t > Swell + Air && t < Swell + Air + 1.4f && Random.value < .5f)
+            // After the belly-flop, spray keeps falling back around the impact for a moment.
+            if (whaleEnteredAt > 0 && time - whaleEnteredAt < 1.4f && Random.value < .5f)
                 splash.Crown(hit, dir, .45f * L, .2f * L, 8, 9f, 1.2f);
 
             if (t > Swell + Air * 1.45f) { whaleStart = -1; if(activeWhale)activeWhale.gameObject.SetActive(false); if(whale!=null)whale.Root.gameObject.SetActive(false); nextWhale = time + Random.Range(30f, 55f); }
+        }
+
+        void WhaleCrossing(Vector3 body, string animal, string action, Vector3 dir, float L, float time)
+        {
+            if (Track(ref whaleCrossing, body, animal, action, dir, L, true) == 2) { whaleHit = crossingPoint; whaleEnteredAt = time; }
+        }
+
+        // Compares the body's middle with the waterline. Returns 1 when it just came out, 2 when it just went in.
+        int Track(ref Crossing c, Vector3 body, string animal, string action, Vector3 along, float size, bool big)
+        {
+            float water = WaterHeight, dt = Time.deltaTime;
+            if (!c.has || dt <= 0) { c.has = true; c.last = body; return 0; }
+            float a = c.last.y - water, b = body.y - water;
+            int result = 0;
+            if ((a < 0) != (b < 0) && a != b && Time.time - c.lastSplash > .25f)
+            {
+                var at = Vector3.Lerp(c.last, body, a / (a - b));
+                at.y = water;
+                bool entry = b < 0;
+                Splash(animal, action, at, c.last, body, along, size, Mathf.Abs(b - a) / dt, entry, big);
+                crossingPoint = at;
+                c.lastSplash = Time.time;
+                result = entry ? 2 : 1;
+            }
+            c.last = body;
+            return result;
+        }
+
+        void Splash(string animal, string action, Vector3 at, Vector3 before, Vector3 after, Vector3 along, float size, float speed, bool entry, bool big)
+        {
+            splash.Breach(at, along, size, speed, entry, big);
+            Splashed?.Invoke(this, new SplashRecord
+            {
+                animal = animal, action = action, entry = entry, at = at, before = before, after = after,
+                water = WaterHeight, speed = speed, size = size, time = Time.time, frame = Time.frameCount
+            });
         }
 
         void OnDestroy()

@@ -8,7 +8,8 @@ using UnityEngine.Rendering;
 
 namespace DeadlyJenga.Presentation.Editor
 {
-    [ScriptedImporter(1,"motion")]
+    // Version 2 adds each frame's body centre (Q99 sea splashes).
+    [ScriptedImporter(2,"motion")]
     public sealed class CreatureMotionImporter : ScriptedImporter
     {
         [Serializable] sealed class Header
@@ -47,17 +48,21 @@ namespace DeadlyJenga.Presentation.Editor
                 var tex=new Texture2D(width,height,TextureFormat.RGBAHalf,false,true)
                     {name=clip.name,filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};
                 var bits=new ushort[width*height*4];
+                clip.centres=new Vector3[clip.count];
                 for(int f=0;f<clip.count;f++)
                 {
                     var data=read.ReadBytes(vertices*6);
                     if(data.Length!=vertices*6)throw new EndOfStreamException();
+                    double sx=0,sy=0,sz=0;
                     for(int i=0;i<vertices;i++)
                     {
                         int p=i*6, k=(f*rows*width+i)*4;
                         float x=BitConverter.ToUInt16(data,p)/65535f,y=BitConverter.ToUInt16(data,p+2)/65535f,z=BitConverter.ToUInt16(data,p+4)/65535f;
                         bits[k]=Mathf.FloatToHalf(x);bits[k+1]=Mathf.FloatToHalf(y);bits[k+2]=Mathf.FloatToHalf(z);
+                        sx+=x;sy+=y;sz+=z;
                         if(clip.first==0 && f==0)positions[i]=asset.low+Vector3.Scale(asset.span,new Vector3(x,y,z));
                     }
+                    clip.centres[f]=asset.low+Vector3.Scale(asset.span,new Vector3((float)(sx/vertices),(float)(sy/vertices),(float)(sz/vertices)));
                 }
                 tex.SetPixelData(bits,0);tex.Apply(false,true);clip.poses=tex;
                 ctx.AddObjectToAsset("clip-"+clip.first,tex);
