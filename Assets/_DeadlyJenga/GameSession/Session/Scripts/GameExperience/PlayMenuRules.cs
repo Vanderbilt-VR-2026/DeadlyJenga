@@ -32,6 +32,7 @@ namespace DeadlyJenga.CastlePrototype
             ["mode-gingerbread-kingdom"] = new[] { "survival", "teamtickets" },
             ["mode-twin-caldera"] = new[] { "survival", "teamtickets" },         // Ragnarok
             ["mode-sphinx-junction"] = new[] { "survival", "teamtickets", "vip" }, // Egyptian Cowboy, once approved
+            ["mode-needlefrost-keep"] = new[] { "survival", "teamtickets" },     // Ice Castle (Q90)
             ["mode-shrine-city"] = new[] { "survival" },                         // Bushido, paused
         };
 
