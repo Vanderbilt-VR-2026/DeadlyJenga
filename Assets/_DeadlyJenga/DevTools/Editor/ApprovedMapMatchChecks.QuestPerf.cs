@@ -48,6 +48,18 @@ namespace DeadlyJenga.DevTools.Editor
             if (toward.sqrMagnitude < .01f) toward = Vector3.forward;
             yield return RenderLoad(mapId, "spawn-view", view, eye, Quaternion.LookRotation(toward.normalized));
             yield return RenderLoad(mapId, "look-away", view, eye, Quaternion.LookRotation(-toward.normalized));
+            if (resting)
+            {
+                // The same spawn view drawn piece by piece (the pre-fix draw path), then batching is restored.
+                DeadlyJenga.CandyArt.KingdomRestingBatches.Enabled = false;
+                yield return null; yield return null;
+                yield return RenderLoad(mapId, "spawn-view-unbatched", view, eye, Quaternion.LookRotation(toward.normalized));
+                DeadlyJenga.CandyArt.KingdomRestingBatches.Enabled = true;
+                yield return null; yield return null;
+                wallLimit = Time.realtimeSinceStartup + 60;
+                while (!resting.BuildComplete && Time.realtimeSinceStartup < wallLimit) yield return null;
+                Note($"PERF {mapId} resting batches rebuilt={resting.BuildComplete} batches={resting.BatchCount}");
+            }
             var overview = world.Center + Vector3.up * Mathf.Max(8, world.TopHeight * .5f) - toward.normalized * world.Radius * 1.2f;
             yield return RenderLoad(mapId, "overview", view, overview, Quaternion.LookRotation(world.Center - overview));
 
@@ -114,7 +126,9 @@ namespace DeadlyJenga.DevTools.Editor
                     continue;
                 }
                 int tris = 0, subs = 0;
-                var mesh = (r as MeshRenderer)?.GetComponent<MeshFilter>()?.sharedMesh ?? (r as SkinnedMeshRenderer)?.sharedMesh;
+                Mesh mesh = null;
+                if (r is SkinnedMeshRenderer skinned) mesh = skinned.sharedMesh;
+                else if (r is MeshRenderer && r.TryGetComponent<MeshFilter>(out var filter)) mesh = filter.sharedMesh;
                 var shared = r.sharedMaterials;
                 if (mesh)
                 {
