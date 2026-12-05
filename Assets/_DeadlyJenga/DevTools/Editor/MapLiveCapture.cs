@@ -45,6 +45,7 @@ namespace DeadlyJenga.DevTools.Editor
             public bool open, batch, written, lobby, diagnose, rainbowMotion;
             public int spots = 40;
             public List<string> failed = new();
+            public List<string> sizes = new(); // "map id=WxH": picture size for that map only
         }
 
         static Job job;
@@ -131,6 +132,14 @@ namespace DeadlyJenga.DevTools.Editor
         {
             BatchMaps(new[]{"epic-candy-sky-ring-city"}, Path.GetFullPath(Path.Combine("Logs","Captures","RainwaterWorks")),
                 new[]{"reference","rainworks-bridge","rainworks-pumps"});
+        }
+
+        // Same, with a picture size per map (MapPreviewCapture keeps each lobby picture's aspect ratio).
+        public static void BatchMapsSized(ICollection<string> ids, string output, string[] views, IDictionary<string, Vector2Int> sizes, float settle)
+        {
+            var j = new Job { batch = true, output = output, views = views, settle = settle };
+            foreach (var pair in sizes) j.sizes.Add(pair.Key + "=" + pair.Value.x + "x" + pair.Value.y);
+            Begin(j, null, false, ids);
         }
 
         static void CheckRainwaterWorks(IWorldQuery world)
@@ -503,6 +512,8 @@ namespace DeadlyJenga.DevTools.Editor
         static void Shoot(string id, IWorldQuery world, ISessionInfo session)
         {
             var gallery = new CaptureOutput("Live map pictures", job.gallery);
+            var sized = job.sizes.FirstOrDefault(s => s.StartsWith(id + "=", StringComparison.Ordinal));
+            if (sized != null) Size(sized.Substring(id.Length + 1), ref job.width, ref job.height);
             var root = (world as Component)?.transform;
             // Frame the playable area: skip big backdrops (ground planes, lakes, skies) and anything far outside the map.
             float reach = Mathf.Max(15, world.Radius * 1.6f);
@@ -628,6 +639,7 @@ namespace DeadlyJenga.DevTools.Editor
                     }
                     else if(id=="mode-twin-caldera" && (view=="skyline" || view=="skyline-reverse"))
                         TwinCalderaChecks.Skyline(camera,world.Center,view=="skyline-reverse");
+                    else if (view == "preview") MapPreviewCapture.Frame(camera, id, bounds, job.width / (float)job.height);
                     else MapPictureRig.Place(camera, view, bounds, job.width / (float)job.height);
                     // "balloon": a close look at the first hot-air balloon, when the map has one (else the hero view).
                     var balloon = view == "balloon" ? GameObject.Find("Visual · hot-air balloon 1") : null;
