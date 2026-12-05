@@ -7,13 +7,16 @@ using DeadlyJenga.Core;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 using Object = UnityEngine.Object;
 using SimRig = DeadlyJenga.DevTools.Editor.TrailerStudio.StudioAcceptance.XrDevices;
 
 namespace DeadlyJenga.DevTools.Editor
 {
-    // Q14: the Marina wardrobe in a (simulated) headset keeps the player's own eye camera, shows the
-    // tablet panel within reach and feeds the live world-space mirror. Desktop keeps the fitting view.
+    // Q105 (replaces the Q14 first-person check): in a (simulated) headset the Marina wardrobe switches to
+    // the same third-person fitting view as PC while the player's eye camera stays enabled and tracked; a
+    // controller ray, mapped into that view, picks a gallery item; leaving restores first person.
+    // Report and stills: Logs/Validation/WardrobeVr.
     [InitializeOnLoad]
     public static class WardrobeVrChecks
     {
@@ -25,7 +28,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static WardrobeVrChecks() => EditorApplication.playModeStateChanged += State;
 
-        [MenuItem("Tools/Deadly Jenga/Lobby/Check wardrobe in XR simulator (Q14)")]
+        [MenuItem("Tools/Deadly Jenga/Lobby/Check wardrobe in XR simulator (Q105)")]
         public static void Run()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling) return;
@@ -119,6 +122,34 @@ namespace DeadlyJenga.DevTools.Editor
             EditorApplication.ExitPlaymode();
         }
 
+        // A still of what the fitting camera shows (rendered flat, not to the headset).
+        static void Capture(Camera source, string file)
+        {
+            if (!source) return;
+            var go = new GameObject("Wardrobe VR still");
+            var camera = go.AddComponent<Camera>();
+            camera.CopyFrom(source);
+            camera.enabled = false;
+            camera.stereoTargetEye = StereoTargetEyeMask.None;
+            camera.GetUniversalAdditionalCameraData().allowXRRendering = false;
+            var rt = new RenderTexture(1600, 900, 24);
+            camera.targetTexture = rt;
+            var old = RenderTexture.active;
+            try
+            {
+                camera.Render();
+                RenderTexture.active = rt;
+                var image = new Texture2D(1600, 900, TextureFormat.RGB24, false);
+                image.ReadPixels(new Rect(0, 0, 1600, 900), 0, 0);
+                image.Apply();
+                var path = Path.Combine(Output, file);
+                File.WriteAllBytes(path, image.EncodeToPNG());
+                Object.Destroy(image);
+                Log("CAPTURE FILE " + path);
+            }
+            finally { RenderTexture.active = old; rt.Release(); Object.Destroy(rt); Object.Destroy(go); }
+        }
+
         static IEnumerator Wait(float seconds)
         {
             float end = Time.realtimeSinceStartup + seconds;
@@ -148,22 +179,65 @@ namespace DeadlyJenga.DevTools.Editor
                 var eye = player.ViewCamera;
                 player.Place(view.WardrobePosition + Vector3.right * 1.7f, Quaternion.identity);
                 yield return Wait(.5f);
+                T Field<T>(string name) => (T)typeof(IslandLobbyView).GetField(name, Any).GetValue(view);
+                int eyeMask = eye ? eye.cullingMask : 0;
                 typeof(IslandLobbyView).GetMethod("OpenMarinaDetail", Any).Invoke(view, new object[] { "style" });
                 yield return Wait(1);
-                bool open = (bool)typeof(IslandLobbyView).GetField("wardrobeOpen", Any).GetValue(view);
+                bool open = Field<bool>("wardrobeOpen");
                 Check(open, "Wardrobe opens in the headset from the style tablet");
-                var fitting = (Camera)typeof(IslandLobbyView).GetField("fittingCamera", Any).GetValue(view);
-                Check(!fitting, "No third-person fitting camera in the headset");
-                Check(eye && eye.enabled && player.ViewCamera == eye, "The player's own XR eye camera keeps rendering");
-                var panel = (RectTransform)typeof(IslandLobbyView).GetField("wardrobePanel", Any).GetValue(view);
-                float reach = panel && eye ? Vector3.Distance(panel.position, eye.transform.position) : -1;
-                Check(panel && panel.gameObject.activeInHierarchy && reach > 0 && reach < 2.5f, $"Wardrobe panel is shown within controller reach: {reach:F2} m");
-                var mirror = (RectTransform)typeof(IslandLobbyView).GetField("marinaMirror", Any).GetValue(view);
-                var texture = (RenderTexture)typeof(IslandLobbyView).GetField("wardrobeTexture", Any).GetValue(view);
-                Check(mirror && mirror.gameObject.activeInHierarchy && texture && texture.IsCreated(), "Live world-space mirror shows the wardrobe preview");
+                // Q105: VR now uses the same third-person fitting view as PC, with the headset camera still valid.
+                var fitting = Field<Camera>("fittingCamera");
+                Check(fitting && fitting.isActiveAndEnabled && view.InThirdPersonFitting, "Headset switches to the third-person fitting camera");
+                Check(fitting && fitting.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>().allowXRRendering && fitting.depth > eye.depth,
+                    "Fitting camera renders to the headset, drawn over the eye camera");
+                Check(eye && eye.enabled && player.ViewCamera == eye && Services.Session.ActiveCamera == eye && eye.cullingMask == 0,
+                    "The player's XR eye camera stays enabled, tracked and active (drawing nothing underneath)");
+                var feet = player.transform.position;
+                float behind = fitting ? Vector3.Distance(fitting.transform.position, feet) : 0;
+                var toPlayer = fitting ? fitting.transform.InverseTransformPoint(feet + Vector3.up * .5f) : Vector3.zero;
+                Check(behind > 1.5f && toPlayer.z > 0, $"Fitting view looks at the player from {behind:F2} m away (player at {toPlayer:F2} in view space)");
+                var panel = Field<RectTransform>("wardrobePanel");
+                float reach = panel && fitting ? Vector3.Distance(panel.position, fitting.transform.position) : -1;
+                var panelView = panel && fitting ? fitting.WorldToViewportPoint(panel.position) : Vector3.zero;
+                Check(panel && panel.gameObject.activeInHierarchy && reach > 0 && reach < 2.5f && panelView.z > 0 && panelView.x > 0 && panelView.x < 1,
+                    $"Gallery panel floats in the third-person view within reach: {reach:F2} m, viewport {panelView:F2}");
+                Capture(fitting, "q105-vr-wardrobe-third-person.png");
+
+                // Aim the simulated right controller so its ray, mapped into the fitting view, crosses a gallery item, then pull the trigger.
+                var items = Field<Transform[]>("wardrobeItemButtons");
+                var avatar = Field<IAvatarAppearance>("wardrobeAvatar");
+                var before = avatar.Appearance;
+                int pick = -1;
+                for (int i = 1; i < items.Length && pick < 0; i++)
+                    if (items[i] && items[i].gameObject.activeInHierarchy && (bool)typeof(IslandLobbyView).GetMethod("HasWardrobeItem", Any).Invoke(view, new object[] { i })) pick = i;
+                Check(pick > 0, $"A gallery item is available to pick ({pick})");
+                if (pick > 0 && fitting)
+                {
+                    var origin = Field<Vector3>("fittingOrigin"); var turn = Field<Quaternion>("fittingRotation"); var tracked = Field<Vector3>("trackingOrigin");
+                    var target = items[pick].position;
+                    var start = fitting.transform.TransformPoint(new Vector3(.12f, -.25f, .25f));
+                    var dir = (target - start).normalized;
+                    var back = Quaternion.Inverse(turn);
+                    var physicalStart = tracked + back * (start - origin);
+                    var physicalDir = back * dir;
+                    var space = eye.GetComponentInParent<Unity.XR.CoreUtils.XROrigin>().CameraFloorOffsetObject.transform;
+                    var rotation = Quaternion.Inverse(space.rotation) * Quaternion.LookRotation(physicalDir, Vector3.up);
+                    SimRig.rightTrigger = false;
+                    SimRig.right = new Pose(space.InverseTransformPoint(physicalStart) - rotation * new Vector3(0, 0, .025f), rotation);
+                    yield return Wait(.4f);
+                    var beam = Field<LineRenderer>("lobbyAimBeam");
+                    Log($"Aim: item {pick} at {target}, beam {(beam ? beam.enabled + " " + beam.GetPosition(beam.positionCount - 1) : "none")}");
+                    Capture(fitting, "q105-vr-wardrobe-ray-on-item.png");
+                    SimRig.rightTrigger = true; yield return Wait(.15f); SimRig.rightTrigger = false; yield return Wait(.3f);
+                    var after = avatar.Appearance;
+                    Check(!after.Equals(before), $"Controller ray selected gallery item {pick} ({items[pick].GetComponentInChildren<UnityEngine.UI.Text>()?.text}) in the third-person view");
+                    Capture(fitting, "q105-vr-wardrobe-after-select.png");
+                    avatar.ApplyAppearance(before);
+                }
                 if (open) view.SetWardrobeOpen(false);
                 yield return null;
-                Check(eye && eye.enabled, "Eye camera still on after closing the wardrobe");
+                Check(!view.InThirdPersonFitting && !Field<Camera>("fittingCamera"), "Leaving the wardrobe removes the fitting camera");
+                Check(eye && eye.enabled && eye.cullingMask == eyeMask && Services.Session.ActiveCamera == eye, "Leaving returns to the first-person eye camera with its normal view");
             }
             finally { SimRig.Stop(); }
         }

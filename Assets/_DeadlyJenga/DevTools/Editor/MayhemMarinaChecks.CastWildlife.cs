@@ -54,6 +54,8 @@ namespace DeadlyJenga.DevTools.Editor
                      $"audio={(source ? $"min{source.minDistance} max{source.maxDistance} {source.rolloffMode}" : "none")}");
             }
 
+            yield return CheckResidentBodies(lobby, residents);
+
             // Sea life: where the creatures swim relative to the lobby, and whether their recordings load.
             var sea = lobby.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "Marina sea life");
             foreach (var name in new[] { "Skipper_call", "Skipper_breach", "Pebble_reentry-splash", "Polaris_blow", "Polaris_fluke-slap", "Polaris_submerge" })
@@ -99,7 +101,13 @@ namespace DeadlyJenga.DevTools.Editor
                 Note($"RESIDENT {r.name} bone motion over 40s={moved:F3} m playing={playing}");
                 // The Drifter lounges with a slow sway, so a smaller reach still means it is moving.
                 Soft(anim && anim.cullingType == AnimationCullingType.AlwaysAnimate && moved > (r.name.EndsWith("Drifter") ? .015f : .05f), $"{r.name} actually animates ({moved:F3} m)");
-                if (r.name.EndsWith("Cashier") || r.name.EndsWith("Worker")) { var c = r.GetComponent<CapsuleCollider>(); Soft(c && c.height < .8f, $"{r.name} is gift-shop size ({(c ? c.height : 0):F2} m capsule)"); }
+                if (r.name.EndsWith("Cashier") || r.name.EndsWith("Worker"))
+                {
+                    // Q87: the host is scaled now, so the capsule is measured in world metres.
+                    var c = r.GetComponent<CapsuleCollider>();
+                    float world = c ? c.height * c.transform.lossyScale.y : 0;
+                    Soft(c && world > .5f && world < .95f, $"{r.name} is gift-shop size ({world:F2} m capsule in the world)");
+                }
             }
             var band = residents.First(r => r.name.EndsWith("Trumpet")).GetComponent<AudioSource>();
             Soft(band && band.minDistance >= 6 && band.maxDistance >= 30, "Mariachi set carries across the plaza");
@@ -114,6 +122,126 @@ namespace DeadlyJenga.DevTools.Editor
             var spots = animals.Select(a => lobby.transform.InverseTransformPoint(a.transform.position)).ToArray();
             int west = spots.Count(p => p.x < -18);
             Soft(west <= 4 && spots.Max(p => p.x) - spots.Min(p => p.x) > 20, $"Wildlife spreads along the beach ({west} on the west shore)");
+        }
+
+        // Q87: every resident's head top is within 10% of the player's standing height (the seated
+        // Drifter a bit lower), the orange clerk's head is solid from the front, and each face is captured.
+        static IEnumerator CheckResidentBodies(IslandLobby lobby, Transform[] residents)
+        {
+            float player = lobby.Player is IMovementState motor && motor.Height > .2f ? motor.Height : .85f;
+            Note($"PLAYER standing height (IMovementState)={player:F2}");
+            var output = new CaptureOutput("marina-residents-q87");
+            var camera = new GameObject("Resident capture camera").AddComponent<Camera>();
+            camera.fieldOfView = 40;
+            camera.nearClipPlane = .02f;
+            var texture = new RenderTexture(900, 900, 24) { antiAliasing = 4 };
+            camera.targetTexture = texture;
+            var picture = new Texture2D(900, 900, TextureFormat.RGB24, false);
+            var baked = new Mesh();
+            try
+            {
+                foreach (var r in residents)
+                {
+                    bool worker = r.name.EndsWith("Worker"), drifter = r.name.EndsWith("Drifter");
+                    var skin = new List<Vector3>();
+                    var all = new List<Vector3>();
+                    var skinTriangles = new List<(Vector3 a, Vector3 b, Vector3 c)>();
+                    foreach (var s in r.GetComponentsInChildren<SkinnedMeshRenderer>(false))
+                    {
+                        if (!s.enabled || !s.sharedMesh) continue;
+                        s.BakeMesh(baked, true);
+                        var toWorld = Matrix4x4.TRS(s.transform.position, s.transform.rotation, Vector3.one);
+                        var v = baked.vertices.Select(p => toWorld.MultiplyPoint3x4(p)).ToArray();
+                        all.AddRange(v);
+                        var slots = s.sharedMaterials;
+                        for (int m = 0; m < Mathf.Min(slots.Length, baked.subMeshCount); m++)
+                        {
+                            if (!DeadlyJenga.Characters.MarinaCast.IsSkin(slots[m])) continue;
+                            var t = baked.GetTriangles(m);
+                            for (int k = 0; k < t.Length; k += 3)
+                            {
+                                skinTriangles.Add((v[t[k]], v[t[k + 1]], v[t[k + 2]]));
+                                skin.Add(v[t[k]]); skin.Add(v[t[k + 1]]); skin.Add(v[t[k + 2]]);
+                            }
+                        }
+                    }
+                    float floor = r.position.y;
+                    float skinTop = skin.Count > 0 ? skin.Max(p => p.y) - floor : 0;
+                    float wholeTop = all.Count > 0 ? all.Max(p => p.y) - floor : 0;
+                    // The Worker is measured to the top of its hair, the others to the top of the head.
+                    float head = worker ? wholeTop : skinTop;
+                    float ratio = head / player;
+                    Note($"RESIDENT {r.name} head top={head:F2} m (skin {skinTop:F2}, whole {wholeTop:F2}) = {ratio:P0} of the player; scale={r.lossyScale.y:F3}");
+                    if (drifter)
+                        Soft(ratio is > .6f and < 1f, $"{r.name} sits at player scale (seated head {ratio:P0} of the player's standing height)");
+                    else
+                        Soft(Mathf.Abs(ratio - 1) <= .1f, $"{r.name} stands as tall as the player ({head:F2} m vs {player:F2} m, {ratio:P0})");
+
+                    // The head: skin above the neck, centred under the top of the head.
+                    var forward = r.forward; forward.y = 0; forward.Normalize();
+                    float neck = floor + skinTop - .32f * player;
+                    var headTriangles = skinTriangles.Where(t => (t.a.y + t.b.y + t.c.y) / 3 > neck).ToList();
+                    var center = headTriangles.Count > 0
+                        ? headTriangles.Aggregate(Vector3.zero, (sum, t) => sum + (t.a + t.b + t.c) / 3) / headTriangles.Count
+                        : r.position + Vector3.up * head * .9f;
+                    var eye = center + forward * .8f + Vector3.up * .03f;
+                    if (worker)
+                    {
+                        var near = headTriangles.Where(t => Vector3.Dot((t.a + t.b + t.c) / 3 - center, forward) > .01f).ToList();
+                        int facing = near.Count(t => Vector3.Dot(Vector3.Cross(t.b - t.a, t.c - t.a), eye - (t.a + t.b + t.c) / 3) > 0);
+                        float share = near.Count > 0 ? facing / (float)near.Count : 0;
+                        Note($"RESIDENT {r.name} head: {headTriangles.Count} skin triangles, {near.Count} on the front half, {facing} face the camera");
+                        Soft(r.GetComponentsInChildren<SkinnedMeshRenderer>(false).Any(s => s.enabled && s.sharedMaterials.Any(DeadlyJenga.Characters.MarinaCast.IsSkin)),
+                            $"{r.name} head renderer is present and enabled");
+                        Soft(headTriangles.Count > 100 && share >= .8f, $"{r.name} head is solid from the front ({share:P0} of the front-half skin faces the viewer)");
+                    }
+
+                    camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(center - eye));
+                    yield return null;
+                    camera.Render();
+                    RenderTexture.active = texture;
+                    picture.ReadPixels(new Rect(0, 0, 900, 900), 0, 0);
+                    picture.Apply();
+                    RenderTexture.active = null;
+                    string name = "q87-face-" + r.name.Replace("Marina resident ", "").ToLowerInvariant();
+                    string path = output.PathFor(name + ".png");
+                    File.WriteAllBytes(path, picture.EncodeToPNG());
+                    output.Add(path, name, "image", 900, 900);
+                    Note("CAPTURE FILE " + Path.GetFullPath(path));
+                }
+
+                // Full-body shots of the standing residents, framed at player height.
+                var lineup = residents.Where(r => !r.name.EndsWith("Drifter")).ToArray();
+                if (lineup.Length > 0)
+                {
+                    foreach (var r in lineup)
+                    {
+                        var eye = r.position + r.forward * 2.6f + Vector3.up * player * .6f;
+                        camera.fieldOfView = 45;
+                        camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(r.position + Vector3.up * player * .5f - eye));
+                        yield return null;
+                        camera.Render();
+                        RenderTexture.active = texture;
+                        picture.ReadPixels(new Rect(0, 0, 900, 900), 0, 0);
+                        picture.Apply();
+                        RenderTexture.active = null;
+                        string name = "q87-body-" + r.name.Replace("Marina resident ", "").ToLowerInvariant();
+                        string path = output.PathFor(name + ".png");
+                        File.WriteAllBytes(path, picture.EncodeToPNG());
+                        output.Add(path, name, "image", 900, 900);
+                        Note("CAPTURE FILE " + Path.GetFullPath(path));
+                    }
+                }
+                output.Finish(false);
+            }
+            finally
+            {
+                camera.targetTexture = null;
+                Object.Destroy(camera.gameObject);
+                Object.Destroy(texture);
+                Object.Destroy(picture);
+                Object.Destroy(baked);
+            }
         }
 
         static float Height(GameObject root)

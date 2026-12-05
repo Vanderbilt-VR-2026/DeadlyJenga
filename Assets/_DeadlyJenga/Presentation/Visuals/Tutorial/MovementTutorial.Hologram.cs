@@ -15,20 +15,57 @@ namespace DeadlyJenga.CastlePrototype
         bool following;
         RectTransform edgeArrow;
 
+        // Distance of the hologram from the eyes, how far below eye level it floats, and its size
+        // (0.0007 per canvas unit at the HUD's 1.1 m, scaled up so it looks the same size further out).
+        const float FollowDistance = 1.6f, BelowEyes = .12f, WorldUnit = .0007f * FollowDistance / 1.1f;
+        Material overlay;
+        Vector3 holoPosition;
+        Quaternion holoRotation;
+        float overlayCheck;
+
         // Called after CandyHudLayout parents the VR canvas to the camera: keep the canvas in the
         // world instead, and move it ourselves.
         void FloatInWorld()
         {
             canvas.transform.SetParent(transform, true);
+            // Q91: the HUD shake filter kept running after the canvas left the camera, and every
+            // LateUpdate it put the panel back at 1.1 m from the lobby's origin, so in the headset
+            // the prompts were never in front of the player. The hologram moves itself instead.
+            var filter = canvas.GetComponent<CandyHudShakeFilter>();
+            if (filter) filter.Unbind();
+            canvas.transform.localScale = Vector3.one * (WorldUnit / Mathf.Max(.0001f, transform.lossyScale.x));
             following = false;
-            panel.anchoredPosition = new Vector2(-235, -150);
+            panel.anchoredPosition = new Vector2(-170, -60);
             panel.localScale = Vector3.one * 1.42f;
+            Overlay(true);
         }
 
         void PinToScreen()
         {
             panel.anchoredPosition = new Vector2(-286, -143);
             panel.localScale = Vector3.one * 1.18f;
+            Overlay(false);
+        }
+
+        // In the headset the prompts draw on top of the world, so a crate or wall between the
+        // player and the hologram cannot hide them. UI/Default is the stock (Android-safe) UI shader.
+        void Overlay(bool on)
+        {
+            if (on && !overlay)
+            {
+                overlay = new Material(Shader.Find("UI/Default")) { name = "Tutorial hologram (always on top)" };
+                overlay.SetInt("unity_GUIZTestMode", (int)UnityEngine.Rendering.CompareFunction.Always);
+            }
+            foreach (var graphic in canvas.GetComponentsInChildren<Graphic>(true))
+                graphic.material = on ? overlay : null;
+        }
+
+        void LateUpdate()
+        {
+            if (!vr || !canvas || !canvas.enabled || !following) return;
+            // Nothing else may move the hologram after FollowHead this frame.
+            canvas.transform.SetPositionAndRotation(holoPosition, holoRotation);
+            if (Time.unscaledTime > overlayCheck) { overlayCheck = Time.unscaledTime + .5f; Overlay(true); }
         }
 
         // Inside 20 degrees the panel drifts slowly after your gaze; beyond it, it catches up quickly.
@@ -44,7 +81,9 @@ namespace DeadlyJenga.CastlePrototype
             followYaw = Quaternion.Slerp(followYaw, yaw, 1 - Mathf.Exp(-rate * dt));
             followEye = Vector3.Lerp(followEye, head.position, 1 - Mathf.Exp(-8 * dt));
             float bob = .006f * Mathf.Sin(Time.unscaledTime * 1.3f);
-            canvas.transform.SetPositionAndRotation(followEye + followYaw * new Vector3(0, bob, 1.1f), followYaw * Quaternion.Euler(6, 0, 0));
+            holoPosition = followEye + followYaw * new Vector3(0, bob - BelowEyes, FollowDistance);
+            holoRotation = followYaw * Quaternion.Euler(6, 0, 0);
+            canvas.transform.SetPositionAndRotation(holoPosition, holoRotation);
         }
 
         // A pulsing chevron on the edge of the view that points toward the course pin.
