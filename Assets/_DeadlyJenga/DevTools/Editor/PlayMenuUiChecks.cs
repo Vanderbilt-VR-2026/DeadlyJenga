@@ -520,10 +520,10 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 game.SetMenu(false);
                 float deadline = Time.realtimeSinceStartup + 3;
-                UnityEngine.UI.CanvasGroup intro = null;
+                CanvasGroup intro = null;
                 while (Time.realtimeSinceStartup < deadline)
                 {
-                    intro = game.ActiveCamera?.GetComponentsInChildren<UnityEngine.UI.CanvasGroup>()
+                    intro = game.ActiveCamera?.GetComponentsInChildren<CanvasGroup>()
                         .FirstOrDefault(group => group.name == "Mode introduction");
                     if (intro && intro.alpha > .7f) break;
                     yield return null;
