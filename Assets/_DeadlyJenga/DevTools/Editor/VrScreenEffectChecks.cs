@@ -254,18 +254,21 @@ namespace DeadlyJenga.DevTools.Editor
             var requested = typeof(CastleSurvivor).GetProperty("SprintRequested", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             bool forced = false;
             float tunnel = 0;
-            // Sprint in a tight circle (turning about 300 degrees a second) so the player stays on the
-            // castle top instead of running off into lethal sand. Teleporting would end the sprint.
+            // Sprint in a wide, slow circle so the player stays on the castle top instead of running
+            // off into lethal sand. Teleporting would end the sprint, and sharp turns may too.
             var home = player.transform.position;
             float lastDrive = Time.realtimeSinceStartup;
+            int frames = 0, sprintFrames = 0, vrFrames = 0;
             void Drive()
             {
                 float now = Time.realtimeSinceStartup;
-                float turn = Mathf.Clamp(now - lastDrive, 0, .1f) * 300f; lastDrive = now;
+                float turn = Mathf.Clamp(now - lastDrive, 0, .1f) * 60f; lastDrive = now;
                 var drift = player.transform.position - home; drift.y = 0;
-                // Past 1 m from the start, turn harder back toward it.
-                if (drift.magnitude > 1f && Vector3.Dot(player.transform.forward, drift) > 0) turn *= 2f;
+                // Past 3 m from the start, turn harder back toward it.
+                if (drift.magnitude > 3f && Vector3.Dot(player.transform.forward, drift) > 0) turn *= 4f;
                 player.transform.Rotate(0, turn, 0, Space.World);
+                frames++; if (player.StatusText == "SPRINTING") sprintFrames++;
+                if ((player as IPlayerView)?.IsVR == true) vrFrames++;
                 if (sim) { sim.TestMove = new Vector2(0, 1); }
                 if (forced && !player.SprintRequested) requested.SetValue(player, true);
                 var feedback = body ? body.ScreenMaterial : null;
@@ -293,6 +296,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if (sim) { sim.TestMove = Vector2.zero; sim.TestSprint = false; }
                 if (player.SprintRequested) requested.SetValue(player, false);
             });
+            Note($"sprint drive: {sprintFrames}/{frames} frames sprinting, {vrFrames}/{frames} frames IsVR, drift {Vector3.Distance(player.transform.position, home):F1} m");
             Check(tunnel > .5f, $"Sprinting drives the VR sprint tunnel channel ({tunnel:F2})");
         }
 
