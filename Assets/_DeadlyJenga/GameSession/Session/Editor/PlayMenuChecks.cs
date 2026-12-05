@@ -110,6 +110,36 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
                 "Extinction Event starts fire once at 60 seconds");
             Check(MapDisasterProfile.SurvivalScheduleFor("castle").Length == 0,
                 "Cargo keeps the normal Survival rotation");
+            CheckStructuralForceTuning();
+        }
+
+        static void CheckStructuralForceTuning()
+        {
+            string previousMap = MatchChoices.MapId;
+            var previousWorld = Services.World;
+            try
+            {
+                Services.World = null;
+                MatchChoices.MapId = "fossil-basin";
+                var force = new DisasterParameter("force", "Force", 0, 100, 20);
+                var duration = new DisasterParameter("duration", "Duration", 0, 100, 60);
+                var values = new[] { force.initial, duration.initial };
+                MapDisasterProfile.ApplyForceScale(new[] { force, duration }, values);
+                Check(Mathf.Approximately(values[0], 7) && values[1] == duration.initial,
+                    "Extinction Event resolves its 0.35 structural force alongside its separate Survival schedule");
+
+                MatchChoices.MapId = "tidal-circuit";
+                Check(Mathf.Approximately(MapDisasterProfile.ForceScale(), 2),
+                    "Obstacle Circuit keeps its authored structural force");
+                MatchChoices.MapId = "castle";
+                Check(Mathf.Approximately(MapDisasterProfile.ForceScale(), 1),
+                    "Cargo keeps default structural force");
+            }
+            finally
+            {
+                MatchChoices.MapId = previousMap;
+                Services.World = previousWorld;
+            }
         }
 
         static void CheckAutoPlay(List<Pair> pairs)
