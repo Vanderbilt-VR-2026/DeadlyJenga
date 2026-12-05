@@ -396,6 +396,17 @@ namespace DeadlyJenga.DevTools.Editor
             ClearPickups();
             EmptySlot();
             int jump = Spawn(EquipmentKind.Jump, player.transform.position + player.transform.forward * .4f + Vector3.up * .3f);
+            yield return null;
+            yield return null;
+            // The jump egg bubble is .56 x .98 m (it drew twice that before the sphere-mesh fix).
+            var jumpShell = Find(Find(PickupRoot(jump), "Jump pickup"), "Pickup bubble shell");
+            if (jumpShell)
+            {
+                var size = jumpShell.GetComponent<Renderer>().bounds.size;
+                Note($"Jump bubble world size {size.x:F2} x {size.y:F2} x {size.z:F2}");
+                Check(size.y >= .9f && size.y <= 1.06f && size.x <= .75f, $"Jump: bubble is the .56 x .98 m egg ({size.x:F2} x {size.y:F2} m)");
+            }
+            else Check(false, "Jump: pickup draws its bubble");
             Check(runtime.RequestPickup(jump, false), "Q94 host: an empty-handed player also collects a power");
             int blaster = Spawn(EquipmentKind.Blaster, player.transform.position + player.transform.forward * .4f + Vector3.up * .3f);
             Check(!PickupHoldGate.NeedsHold(runtime.EquipmentFor(runtime.LocalActorId)) && runtime.RequestPickup(blaster, false) &&

@@ -149,7 +149,9 @@ namespace DeadlyJenga.Presentation
             view.coreRenderer = PickupPart(view.orb, "Jump arrow core", CandyPickupArt.Arrow, CandyPickupArt.Core);
             view.core = view.coreRenderer.transform;
             view.shell = PickupPart(view.orb, "Pickup bubble shell", BubbleSphere, CandyPickupArt.Bubble);
-            view.shell.transform.localScale = new Vector3(.56f, .98f, .56f);
+            // .56 x .98 m egg; divide by the sphere mesh's diameter (the built-in sphere is not always 1 m).
+            float sphereDiameter = Mathf.Max(.02f, BubbleSphere.bounds.size.x);
+            view.shell.transform.localScale = new Vector3(.56f, .98f, .56f) / sphereDiameter;
             PickupPart(view.orb, "Jump halo rings", CandyPickupArt.Halo, CandyPickupArt.Rings);
 
             var sparks = IdleSparkles(view.orb, "Jump rising sparkles", 32, 20, new Vector2(1f, 1.8f),
