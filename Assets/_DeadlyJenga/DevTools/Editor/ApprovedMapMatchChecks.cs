@@ -57,6 +57,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunBushidoTraversalProfile() =>
             Start("mode-shrine-city:survival:profile", "mode-shrine-city:hill", "mode-shrine-city::move");
         public static void RunFinalGaps() => Start("mode-gingerbread-kingdom::move", "mode-walled-castle::hazards");
+        public static void RunGingerbreadDemoTraversal() => Start("mode-gingerbread-kingdom::gingerbread-traversal");
         public static void RunPileupMaterialHazards() => Start("block-spires::material-hazards");
         public static void RunWaterparkWaveContacts() => Start("mode-tycoon::wave-1", "mode-tycoon::wave-2");
         // Ice Castle Play Approved review (Q90): the demo match plus the two Play modes.
@@ -293,6 +294,15 @@ namespace DeadlyJenga.DevTools.Editor
                 $"initial survivor spawn found footing: {initialSpawn} to {player.FootPosition}, " +
                 $"surface={player.StandingSurface}, frames={Time.frameCount - arrivalFrame}, " +
                 $"game={Time.time - arrivalGameStart:F2}s wall={Time.realtimeSinceStartup - arrivalWallStart:F2}s");
+
+            if (scope == "gingerbread-traversal")
+            {
+                if (Check(selected.id == "demo" && world is GingerbreadKingdom { BuiltFromBlender: true },
+                    "the default Gingerbread physics town is active in a real Demo round"))
+                    yield return CheckGingerbreadDemoTraversal(session, world, player);
+                yield return ReturnFromMatch(session);
+                yield break;
+            }
 
             if (mode != null)
             {
@@ -1017,6 +1027,53 @@ namespace DeadlyJenga.DevTools.Editor
             }
             finally { session.ReturnToMatch(); }
         }
+
+        static IEnumerator CheckGingerbreadDemoTraversal(CastlePlaySession session, IWorldQuery world, CastleSurvivor player)
+        {
+            Check(IsGingerbreadStructureFooting(player, world), $"local arrival landed on the town structure: {player.StandingSurface}");
+            var fall = world.Center + Vector3.right * (world.Radius + 60);
+            fall.y = world.WaterHeight(fall) - 2;
+            int eliminations = 0;
+            void OnEliminated(GameObject who, GameObject source)
+            {
+                if (who == player.gameObject) eliminations++;
+            }
+
+            bool Recovered() => eliminations > 0 && player.Alive && player.Grounded && player.StandingSurface &&
+                player.FootPosition.y > world.WaterHeight(player.FootPosition) &&
+                Vector3.ProjectOnPlane(player.FootPosition - fall, Vector3.up).sqrMagnitude > 25;
+
+            GameEvents.Eliminated += OnEliminated;
+            try
+            {
+                player.Teleport(fall, Quaternion.identity);
+                float gameDeadline = Time.time + 14;
+                float wallDeadline = Time.realtimeSinceStartup + 90;
+                while (Time.time < gameDeadline && Time.realtimeSinceStartup < wallDeadline)
+                {
+                    yield return null;
+                    if (Recovered()) break;
+                }
+
+                Check(eliminations == 1, $"the below-water fall produced one local elimination ({eliminations})");
+                if (!Check(Recovered(), $"the game respawned the survivor alive and dry: {player.FootPosition} on {player.StandingSurface}"))
+                    yield break;
+                Check(IsGingerbreadStructureFooting(player, world),
+                    $"the local respawn found supported town structure: {player.StandingSurface}");
+            }
+            finally { GameEvents.Eliminated -= OnEliminated; }
+
+            int traversal = TryTraversal(player, world);
+            Check((traversal & 1) != 0, "real survivor motor held a grip and climbed an existing map block");
+            Check((traversal & 2) != 0, "real survivor motor vaulted an existing ledge onto the map");
+            Check(session.Modes.Frame.phase == RoundPhase.Playing, "the Demo round is still playing after respawn and traversal");
+        }
+
+        static bool IsGingerbreadStructureFooting(CastleSurvivor player, IWorldQuery world) =>
+            player.Alive && player.Grounded && player.StandingSurface &&
+            player.FootPosition.y > world.WaterHeight(player.FootPosition) &&
+            (player.StandingSurface.gameObject.layer == Layers.Block ||
+             (player.StandingBody && world.Blocks.Contains(player.StandingBody)));
 
         static IEnumerator GameplayChecks(CastlePlaySession session, string mode, IWorldQuery world, CastleSurvivor player, bool movementOnly)
         {
