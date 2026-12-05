@@ -13,6 +13,7 @@ namespace DeadlyJenga.Core
             "block-spires", "tidal-circuit", "fossil-basin",
             "mode-tycoon", "mode-walled-castle", "mode-twin-caldera",
             "mode-gingerbread-kingdom", "mode-sphinx-junction",
+            "mode-needlefrost-keep",
         };
 
         public static IReadOnlyList<string> Ids => ids;

@@ -102,6 +102,9 @@ namespace DeadlyJenga.DevTools.Editor
             Begin(new Job { batch = true, output = output, views = views, width = width, height = height }, null, false, ids);
         }
 
+        // Ice Castle lobby preview (Q90): the hero view written to LobbyPreviews/mode-needlefrost-keep.png.
+        public static void CaptureIceCastlePreview() => BatchMaps(new[] { "mode-needlefrost-keep" }, "", new[] { "hero" }, 1024, 576);
+
         public static void CaptureCloudCityBank()
         {
             BatchMaps(new[]{"epic-candy-sky-ring-city"},Path.GetFullPath(Path.Combine("Logs","Captures","CloudCityBank")),

@@ -59,14 +59,21 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunFinalGaps() => Start("mode-gingerbread-kingdom::move", "mode-walled-castle::hazards");
         public static void RunPileupMaterialHazards() => Start("block-spires::material-hazards");
         public static void RunWaterparkWaveContacts() => Start("mode-tycoon::wave-1", "mode-tycoon::wave-2");
-        public static void RunNeedlefrost() => Start("mode-needlefrost-keep");
+        // Ice Castle Play Approved review (Q90): the demo match plus the two Play modes.
+        public static void RunNeedlefrost() => Start("mode-needlefrost-keep", "mode-needlefrost-keep:survival", "mode-needlefrost-keep:teamtickets");
         // Q04: how much of each approved map the structural disasters break up (Cargo is the reference).
         public static void RunDisasterCollapse() => Start(CollapseMaps.Select(id => id + "::collapse").ToArray());
         public static void RunDisasterCollapseA() => Start(CollapseMaps.Skip(1).Take(4).Select(id => id + "::collapse").ToArray());
         public static void RunDisasterCollapseB() => Start(new[] { "fossil-basin" }.Concat(CollapseMaps.Skip(5)).Select(id => id + "::collapse").ToArray());
         public static void RunDisasterCollapseCheck() => Start(TunedCollapseMaps.Select(id => id + "::collapse-check").ToArray());
         // Q04 crumble: held-block maps (Block Spires, Waterpark) against Cargo, one disaster each at force x1.
-        public static void RunCrumbleCheck() => Start("castle::collapse-check", "block-spires::collapse-check", "mode-tycoon::collapse-check");
+        public static void RunCrumbleCheck() => Start("castle::collapse-check", "block-spires::collapse-check", "mode-tycoon::collapse-check",
+            "mode-twin-caldera::collapse-check");
+        // Ragnarok held stones (Q96), with Cargo as the reference.
+        public static void RunRagnarokCrumbleCheck() => Start("castle::collapse-check", "mode-twin-caldera::collapse-check");
+        // One editor run for both Q96 and Q90.
+        public static void RunRagnarokAndIceCastle() => Start("castle::collapse-check", "mode-twin-caldera::collapse-check",
+            "mode-needlefrost-keep", "mode-needlefrost-keep:survival", "mode-needlefrost-keep:teamtickets");
         public static void RunEgyptianCowboy() => Start("mode-sphinx-junction", "mode-sphinx-junction:survival");
 
         public static void RunCompetitiveCargo1() => StartCompetitive("castle", 0);

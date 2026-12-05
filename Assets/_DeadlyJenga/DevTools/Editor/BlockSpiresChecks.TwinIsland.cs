@@ -219,10 +219,10 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 "castle", StandardMapId, "tidal-circuit", "fossil-basin", "mode-tycoon",
                 "mode-walled-castle", "mode-twin-caldera", "mode-gingerbread-kingdom",
-                "mode-sphinx-junction"
+                "mode-sphinx-junction", "mode-needlefrost-keep"
             };
             Check(approved.Select(map => map.id).OrderBy(id => id).SequenceEqual(expectedApproved.OrderBy(id => id)),
-                "The normal Play Approved browser contains only the current nine maps (Bushido paused, Egyptian Cowboy approved)");
+                "The normal Play Approved browser contains only the current ten maps (Bushido paused, Egyptian Cowboy and Ice Castle approved)");
             var renamedMaps = new[]
             {
                 (Id: "castle", Title: "Cargo"),

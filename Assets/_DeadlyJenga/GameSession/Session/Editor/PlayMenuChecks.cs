@@ -80,7 +80,7 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
                 "VIP is offered on the approved Castle map");
             Check(pairs.Where(p => p.map == "fossil-basin").All(p => p.mode == "survival"), "Extinction Event is Survival only");
             foreach (var map in new[] { "castle", "block-spires", "tidal-circuit", "fossil-basin", "mode-tycoon",
-                         "mode-walled-castle", "mode-twin-caldera", "mode-gingerbread-kingdom" })
+                         "mode-walled-castle", "mode-twin-caldera", "mode-gingerbread-kingdom", "mode-needlefrost-keep" })
                 Check(pairs.Any(p => p.map == map && p.mode == "survival"), "Survival is offered on " + map);
             Check(pairs.Any(p => p.mode == "teamtickets"), "Team Elimination is offered");
         }
