@@ -26,6 +26,7 @@ namespace DeadlyJenga.Presentation
         readonly Stack<StormStroke> spentStormStrokes = new();
         MaterialPropertyBlock stormTint;
         Mesh[] stormMeshes;
+        Vector3[] bladeAnchors;
 
         bool LoadStormMeshes()
         {
@@ -55,6 +56,14 @@ namespace DeadlyJenga.Presentation
                 }
                 var indices = new int[indexCount];
                 for (int i = 0; i < indices.Length; i++) indices[i] = reader.ReadUInt16();
+                if (stage == 0)
+                {
+                    // Keep a small set of blade-current points so the line arcs can start on the metal.
+                    int step = Mathf.Max(1, count / 160);
+                    var anchors = new List<Vector3>();
+                    for (int i = 0; i < count; i += step) anchors.Add(positions[i]);
+                    bladeAnchors = anchors.ToArray();
+                }
                 var model = new Mesh { name = StormStages[stage], vertices = positions, colors = colors, uv = uv };
                 model.SetTriangles(indices, 0);
                 model.UploadMeshData(true);
@@ -111,12 +120,14 @@ namespace DeadlyJenga.Presentation
         {
             var arcs = effect.bladeArcs ??= StormLines("Storm blade arc", BladeArcCount, BladeArcPoints);
             var model = effect.model;
-            // The exported blade current outlines the head and haft; arcs jump between points inside it.
+            // The exported blade current outlines the head and haft. Arcs start and end on its points
+            // and bow outward, away from the haft line, so the metal never hides them.
             var area = stormMeshes != null && stormMeshes[0]
                 ? stormMeshes[0].bounds
                 : new Bounds(new Vector3(0, .12f, .62f), new Vector3(.05f, .36f, .76f));
             var size = area.size;
             int axis = size.z >= size.x && size.z >= size.y ? 2 : size.y >= size.x ? 1 : 0;
+            float reach = size[axis];
             float scale = Mathf.Abs(model.lossyScale.z);
             int tick = Mathf.FloorToInt(Time.time * 20);
             int id = model.GetInstanceID();
@@ -129,31 +140,42 @@ namespace DeadlyJenga.Presentation
                     line.enabled = false;
                     continue;
                 }
-                float start = ArcNoise(id, tick, i, 1);
-                float length = Mathf.Lerp(.18f, .45f, ArcNoise(id, tick, i, 2));
-                float end = Mathf.Clamp01(start + (ArcNoise(id, tick, i, 3) < .5f ? -length : length));
+                Vector3 a, b;
+                if (bladeAnchors != null && bladeAnchors.Length > 1)
+                {
+                    a = bladeAnchors[(int)(ArcNoise(id, tick, i, 1) * (bladeAnchors.Length - 1))];
+                    b = bladeAnchors[(int)(ArcNoise(id, tick, i, 2) * (bladeAnchors.Length - 1))];
+                    float span = Vector3.Distance(a, b);
+                    if (span < reach * .12f || span > reach * .5f)
+                        b = a + (b - a).normalized * reach * Mathf.Lerp(.15f, .4f, ArcNoise(id, tick, i, 3));
+                }
+                else
+                {
+                    a = area.center; a[axis] = area.min[axis] + reach * ArcNoise(id, tick, i, 1);
+                    b = a; b[axis] += reach * (ArcNoise(id, tick, i, 2) - .5f) * .6f;
+                }
+                // Outward is away from the long axis through the middle of the blade current.
+                var middle = (a + b) * .5f;
+                var core = area.center; core[axis] = middle[axis];
+                var outward = middle - core;
+                if (outward.sqrMagnitude < 1e-6f) outward = Vector3.up;
+                outward.Normalize();
+                float bow = reach * Mathf.Lerp(.05f, .12f, ArcNoise(id, tick, i, 4));
                 for (int j = 0; j < BladeArcPoints; j++)
                 {
                     float t = j / (float)(BladeArcPoints - 1);
-                    var local = area.center;
-                    for (int k = 0; k < 3; k++)
-                    {
-                        if (k == axis)
-                            local[k] = area.min[k] + size[k] * Mathf.Lerp(start, end, t);
-                        else
-                            // Endpoints touch the metal; the middle jumps away from it.
-                            local[k] += (ArcNoise(id, tick, i, 4 + j * 3 + k) - .5f) * size[k] *
-                                (1.1f + 1.4f * Mathf.Sin(t * Mathf.PI));
-                    }
-                    bladeArcPoints[j] = model.TransformPoint(local);
+                    float lift = Mathf.Sin(t * Mathf.PI);
+                    var jitter = new Vector3(ArcNoise(id, tick, i, 5 + j * 3) - .5f, ArcNoise(id, tick, i, 6 + j * 3) - .5f,
+                        ArcNoise(id, tick, i, 7 + j * 3) - .5f) * (reach * .07f * lift);
+                    bladeArcPoints[j] = model.TransformPoint(Vector3.Lerp(a, b, t) + outward * (bow * lift) + jitter);
                 }
                 line.enabled = true;
                 line.SetPositions(bladeArcPoints);
-                float width = (state.shotgun ? .022f : .016f) * scale;
+                float width = (state.shotgun ? .028f : .022f) * scale;
                 line.startWidth = width;
-                line.endWidth = width * .45f;
-                line.startColor = new Color(.88f, .98f, 1f, 1f);
-                line.endColor = new Color(.32f, .70f, 1f, .95f);
+                line.endWidth = width * .55f;
+                line.startColor = new Color(.92f, .99f, 1f, 1f);
+                line.endColor = new Color(.40f, .78f, 1f, 1f);
             }
         }
 

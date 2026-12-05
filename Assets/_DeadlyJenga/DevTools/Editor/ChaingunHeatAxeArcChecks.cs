@@ -117,6 +117,9 @@ namespace DeadlyJenga.DevTools.Editor
             stack.Push(Test());
             while (stack.Count > 0)
             {
+                // An unfocused batch editor opens the pause menu, which would cover the HUD and pictures.
+                var open = Services.Session as CastlePlaySession;
+                if (open && open.MenuOpen) open.SetMenu(false);
                 bool more = false; object value = null; Exception error = null;
                 try { more = stack.Peek().MoveNext(); if (more) value = stack.Peek().Current; }
                 catch (Exception e) { error = e; }
@@ -188,14 +191,14 @@ namespace DeadlyJenga.DevTools.Editor
             ReadoutNumbers(pass + " drawn and cold");
             // Spin up, then a short burst that stays well below overheat.
             float start = Time.time;
-            while (Time.time - start < spec.charge + 1.4f)
+            while (Time.time - start < spec.charge + 3f)
             {
                 held.RequestEquipmentTrigger(true, up);
                 yield return new WaitForSeconds(.07f);
             }
             var hot = runtime.EquipmentFor(runtime.LocalActorId);
             float heatBefore = Heat(hot);
-            Check(hot.reloadRemaining <= 0 && heatBefore > .15f && heatBefore < .9f,
+            Check(hot.reloadRemaining <= 0 && heatBefore > .2f && heatBefore < .9f,
                 $"{pass}: a short burst builds heat without overheating (heat {heatBefore:F2})");
             yield return null;
             ReadoutNumbers(pass + " firing");
@@ -317,7 +320,7 @@ namespace DeadlyJenga.DevTools.Editor
             Pose Up() => new Pose(bot.ViewPose.position, Quaternion.LookRotation(Vector3.up, Vector3.forward));
 
             float start = Time.time;
-            while (Time.time - start < EquipmentSpecifications.Get(EquipmentKind.ChainGun).charge + 1.4f)
+            while (Time.time - start < EquipmentSpecifications.Get(EquipmentKind.ChainGun).charge + 3f)
             {
                 bots.FireBotWeapon(created, Up());
                 yield return new WaitForSeconds(.06f);
@@ -326,7 +329,7 @@ namespace DeadlyJenga.DevTools.Editor
             bots.SetBotWeapon(created, true, false);
             yield return new WaitForSeconds(.6f);
             var paused = runtime.EquipmentFor(id);
-            Check(before > .15f && paused.reloadRemaining <= 0 && Heat(paused) < before - .1f,
+            Check(before > .2f && paused.reloadRemaining <= 0 && Heat(paused) < before - .1f,
                 $"Bot Chaingun heat drops during a pause before overheat ({before:F2} -> {Heat(paused):F2})");
             float deadline = Time.realtimeSinceStartup + 20;
             while (runtime.EquipmentFor(id).reloadRemaining <= 0 && Time.realtimeSinceStartup < deadline)
@@ -371,8 +374,8 @@ namespace DeadlyJenga.DevTools.Editor
             Check(near, pass + ": blade arcs sit on the held axe");
             Check(bright, pass + ": blade arcs are opaque, visible width and need no HDR");
             Check(wielderSeen >= 3, $"{pass}: wielder current shows in axe mode ({wielderSeen} lines)");
-            Check(effects.GetComponentsInChildren<MeshFilter>().Any(f => f.sharedMesh && f.sharedMesh.name == "Storm Axe blade current" &&
-                f.GetComponent<MeshRenderer>().enabled), pass + ": the exported blade current mesh renders");
+            Check(player.GetComponentsInChildren<MeshFilter>().Any(f => f.sharedMesh && f.sharedMesh.name == "Storm Axe blade current" &&
+                f.GetComponent<MeshRenderer>().enabled), pass + ": the exported blade current mesh renders on the held axe");
 
             var shader = Resources.Load<Shader>("CandyOrdnance");
             var used = Lines(effects, "Storm blade arc").Concat(Lines(effects, "Storm wielder current"))
@@ -382,6 +385,8 @@ namespace DeadlyJenga.DevTools.Editor
                 !ShaderUtil.ShaderHasError(shader) && path.Contains("/Resources/"),
                 $"{pass}: arcs use the Android-safe Resources energy shader ({(shader ? shader.name : "missing")}, {path})");
 
+            ClearPickups(runtime);
+            yield return new WaitForSeconds(.2f);
             yield return Picture(session, $"{pass}-axe-1-first-person", false);
             yield return Picture(session, $"{pass}-axe-2-observer", true);
             if (questLook)
@@ -411,6 +416,14 @@ namespace DeadlyJenga.DevTools.Editor
             Check(Lines(effects, "Storm blade arc").Length == 0 && Lines(effects, "Storm wielder current").Length == 0,
                 pass + ": holstering clears blade arcs and wielder current");
             yield return new WaitForSeconds(.3f);
+        }
+
+        // Weapons swapped out earlier lie on the deck as pickups; clear them so the pictures show the axe.
+        static void ClearPickups(MatchModeRuntime runtime)
+        {
+            var field = typeof(MatchModeRuntime).GetField("pickups",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            (field?.GetValue(runtime) as List<EquipmentPickup>)?.Clear();
         }
 
         static LineRenderer[] Lines(Component owner, string prefix) => owner.GetComponentsInChildren<LineRenderer>()

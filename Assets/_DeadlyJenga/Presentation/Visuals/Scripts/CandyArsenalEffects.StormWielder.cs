@@ -119,7 +119,7 @@ namespace DeadlyJenga.Presentation
             var forward = Vector3.Cross(right,Vector3.up);
             var chest = head.position - Vector3.up * .32f + forward * .10f;
             var lines = current.arms ??= StormLines("Storm wielder current", 10);
-            float width = pulse ? .016f : item.shotgun ? .011f : .008f;
+            float width = pulse ? .02f : item.shotgun ? .014f : .011f;
             for (int i = 0; i < 2; i++)
             {
                 var hand = actor.HandPose(i == 0);
