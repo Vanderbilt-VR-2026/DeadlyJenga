@@ -1,7 +1,6 @@
 using DeadlyJenga.Core;
 using DeadlyJenga.Presentation;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace DeadlyJenga.CastlePrototype
 {
@@ -15,17 +14,16 @@ namespace DeadlyJenga.CastlePrototype
         ITimedEffects effects;
         IDamageable health;
         EffectType speedType, jumpType;
-        Canvas canvas;
         Material material;
         Camera attached;
-        MeshRenderer vrQuad;
+        MeshRenderer shell;
         Vector2 strength;
-        bool triedBuild;
+        bool triedBuild, loggedShow;
         string lastBlock;
 
-        // The head-camera quad that draws the effect in VR (for checks).
-        public MeshRenderer VrRenderer => vrQuad;
-        public bool Showing => vrQuad && vrQuad.enabled || canvas && canvas.enabled;
+        // The head-camera mesh that draws the effect, on PC and in VR (for checks).
+        public MeshRenderer VrRenderer => shell;
+        public bool Showing => shell && shell.enabled;
         public Material ScreenMaterial => material;
 
         public float ShownSpeedSeconds { get; private set; }
@@ -73,8 +71,7 @@ namespace DeadlyJenga.CastlePrototype
             strength.y = Ease(strength.y, ShownJumpSeconds > 0, dt);
             if (strength == Vector2.zero)
             {
-                if (canvas) canvas.enabled = false;
-                CandyScreenPlane.HideQuad(vrQuad);
+                CandyScreenPlane.HideShell(shell);
                 return;
             }
 
@@ -83,17 +80,13 @@ namespace DeadlyJenga.CastlePrototype
             bool vr = view.IsVR || camera.stereoEnabled;
             material.SetVector(Boosts, new Vector4(strength.x, strength.y, 0, 0));
             material.SetFloat(Phase, time);
-            if (vr)
+            // One path for PC and VR: a mesh on the player's camera (drawn after the body feedback below it).
+            CandyScreenPlane.ShowShell(ref shell, material, camera, "Powerup screen effects", vr, 4001);
+            if (!loggedShow)
             {
-                if (canvas) canvas.enabled = false;
-                CandyScreenPlane.ShowQuad(ref vrQuad, material, camera, "Powerup screen effects (VR)");
-                return;
+                loggedShow = true;
+                Debug.Log($"[PowerupHud] showing on '{camera.name}' vr={vr} stereo={camera.stereoEnabled} layer={shell.gameObject.layer}");
             }
-            CandyScreenPlane.HideQuad(vrQuad);
-            if (!canvas) return;
-            CandyScreenPlane.Attach(canvas, camera, transform, false);
-            CandyScreenPlane.Configure(canvas, camera, false);
-            canvas.enabled = true;
         }
 
         // Null when this player owns the view, otherwise why not (logged once on device).
@@ -126,26 +119,17 @@ namespace DeadlyJenga.CastlePrototype
         {
             triedBuild = true;
             var shader = Resources.Load<Shader>("CandyScenery/CandyPowerupScreenFx");
-            if (!shader || !shader.isSupported) return;
+            if (!shader || !shader.isSupported)
+            {
+                Debug.LogWarning("[PowerupHud] powerup screen shader " + (shader ? "is not supported here" : "is missing"));
+                return;
+            }
             material = new Material(shader) { name = "Local powerup screen effects", enableInstancing = true };
-
-            var root = new GameObject("Powerup screen effects", typeof(RectTransform), typeof(Canvas));
-            root.transform.SetParent(transform, false);
-            canvas = root.GetComponent<Canvas>();
-            canvas.sortingOrder = 32;
-            var image = new GameObject("Powerup light", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
-            image.transform.SetParent(root.transform, false);
-            image.raycastTarget = false;
-            image.rectTransform.anchorMin = Vector2.zero;
-            image.rectTransform.anchorMax = Vector2.one;
-            image.rectTransform.offsetMin = image.rectTransform.offsetMax = Vector2.zero;
-            image.material = material;
         }
 
         void Hide()
         {
-            if (canvas) canvas.enabled = false;
-            CandyScreenPlane.HideQuad(vrQuad);
+            CandyScreenPlane.HideShell(shell);
             strength = Vector2.zero;
             attached = null;
             ShownSpeedSeconds = ShownJumpSeconds = 0;
@@ -155,8 +139,7 @@ namespace DeadlyJenga.CastlePrototype
 
         void OnDestroy()
         {
-            if (canvas) Destroy(canvas.gameObject);
-            if (vrQuad) Destroy(vrQuad.gameObject);
+            if (shell) Destroy(shell.gameObject);
             if (material) Destroy(material);
         }
     }
