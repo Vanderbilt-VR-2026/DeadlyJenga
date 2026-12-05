@@ -202,7 +202,15 @@ namespace DeadlyJenga.DevTools.Editor
                 var panelView = panel && fitting ? fitting.WorldToViewportPoint(panel.position) : Vector3.zero;
                 Check(panel && panel.gameObject.activeInHierarchy && reach > 0 && reach < 2.5f && panelView.z > 0 && panelView.x > 0 && panelView.x < 1,
                     $"Gallery panel floats in the third-person view within reach: {reach:F2} m, viewport {panelView:F2}");
+                // The panel hides its face from a camera behind it; the eye is behind it here, the fitting camera in front.
+                var faces = panel ? panel.GetComponent<LobbyTerminalFaces>() : null;
+                var faceGroup = panel ? panel.GetComponent<CanvasGroup>() : null;
+                Check(faces && faces.ShowingFront && faceGroup && faceGroup.alpha > .5f,
+                    $"Gallery panel shows its face to the third-person camera (alpha {(faceGroup ? faceGroup.alpha : -1):F2})");
                 Capture(fitting, "q105-vr-wardrobe-third-person.png");
+                // A batch editor has no window focus; the lobby ignores input until told it has focus, as on a headset.
+                Log($"Lobby input focus before the test sets it: {Field<bool>("inputFocused")}");
+                view.SendMessage("OnApplicationFocus", true, SendMessageOptions.RequireReceiver);
 
                 // Aim the simulated right controller so its ray, mapped into the fitting view, crosses a gallery item, then pull the trigger.
                 var items = Field<Transform[]>("wardrobeItemButtons");
@@ -253,10 +261,15 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(onItem, $"Mapped controller ray lands on gallery item {pick}");
                     var beam = Field<LineRenderer>("lobbyAimBeam");
                     Log($"Aim: item {pick} at {target}, beam {(beam ? beam.enabled + " " + beam.GetPosition(beam.positionCount - 1) : "none")}");
+                    bool blocked = (bool)typeof(IslandLobbyView).GetProperty("LocalModalBlocked", Any).GetValue(view);
+                    string wall = Physics.Raycast(mapped, out var obstruction, 11, 1 << Layers.Surface, QueryTriggerInteraction.Ignore)
+                        ? $"{obstruction.collider.name} at {obstruction.distance:F2} m" : "none";
+                    Log($"Aim: input focus {Field<bool>("inputFocused")}, modal blocked {blocked}, waiting for release {Field<bool>("terminalRequireRelease")}, surface on the ray {wall}");
                     Capture(fitting, "q105-vr-wardrobe-ray-on-item.png");
                     SimRig.rightTrigger = true; yield return Wait(.15f); SimRig.rightTrigger = false; yield return Wait(.3f);
                     var after = avatar.Appearance;
-                    Check(!after.Equals(before), $"Controller ray selected gallery item {pick} ({items[pick].GetComponentInChildren<UnityEngine.UI.Text>()?.text}) in the third-person view");
+                    var itemName = (string)typeof(IslandLobbyView).GetMethod("ItemName", Any).Invoke(view, new object[] { pick });
+                    Check(!after.Equals(before), $"Controller ray selected gallery item {pick} ({itemName}) in the third-person view");
                     Capture(fitting, "q105-vr-wardrobe-after-select.png");
                     avatar.ApplyAppearance(before);
                 }

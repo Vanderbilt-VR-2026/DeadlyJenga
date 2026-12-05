@@ -13,6 +13,8 @@ namespace DeadlyJenga.CastlePrototype
         public bool ShowingFront {get;private set;}
         public float Opacity {get;set;}=1;
         public float RearOffset {get;set;}=.012f;
+        // The camera that decides which face is shown (the player's eye unless a menu draws from another camera).
+        public Camera Viewer {get=>eye;set{eye=value;Refresh();}}
         public void Build(Camera camera,string title,Color accent,Vector2 size)
         {
             eye=camera;front=gameObject.AddComponent<CanvasGroup>();

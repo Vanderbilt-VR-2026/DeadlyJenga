@@ -91,6 +91,7 @@ namespace DeadlyJenga.CastlePrototype
         int originalEyeMask;
         CameraClearFlags originalEyeClear;
         Color originalEyeBackground;
+        Camera originalPanelViewer;
         public bool InThirdPersonFitting => fittingCamera;
         GameObject fittingSign;
         float nextFittingScan;
@@ -142,6 +143,10 @@ namespace DeadlyJenga.CastlePrototype
                 var at = fittingOrigin + towardShop * new Vector3(.70f,-.06f,1.35f);
                 wardrobePanel.SetPositionAndRotation(at,Quaternion.LookRotation(at-fittingOrigin));
                 wardrobePanel.localScale = Vector3.one * .00085f;
+                // Q105: the panel shows its face to the camera that draws it. Judged from the eye (which
+                // stands behind the panel here) the face turned itself invisible.
+                var faces = wardrobePanel.GetComponent<LobbyTerminalFaces>();
+                if (faces) { originalPanelViewer = faces.Viewer; faces.Viewer = fittingCamera; }
             }
             nextFittingScan = 0;
             if (fittingSign) fittingSign.SetActive(false);
@@ -205,6 +210,8 @@ namespace DeadlyJenga.CastlePrototype
             {
                 wardrobePanel.SetLocalPositionAndRotation(panelLocalPosition, panelLocalRotation);
                 wardrobePanel.localScale = panelLocalScale;
+                var faces = wardrobePanel.GetComponent<LobbyTerminalFaces>();
+                if (faces) faces.Viewer = originalPanelViewer ? originalPanelViewer : fittingEye;
             }
             if (fittingSign) fittingSign.SetActive(true);
             fittingCamera.enabled=false;

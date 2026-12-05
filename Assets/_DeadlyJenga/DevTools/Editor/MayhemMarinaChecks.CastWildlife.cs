@@ -117,11 +117,44 @@ namespace DeadlyJenga.DevTools.Editor
                 var a = animals[i];
                 Note($"WILD {a.Species} travelled={a.DistanceTravelled - start[i]:F1} m net={Vector3.Distance(startPos[i], animals[i].transform.position):F1} " +
                      $"at={lobby.transform.InverseTransformPoint(animals[i].transform.position)}");
-                if (a.Species != "tortoise") Soft(a.DistanceTravelled - start[i] > 2, $"{a.Species} keeps moving");
+                bool moving = a.DistanceTravelled - start[i] > 2;
+                if (!moving) DescribeStuckAnimal(lobby, a, startPos[i]);
+                if (a.Species != "tortoise") Soft(moving, $"{a.Species} keeps moving");
             }
             var spots = animals.Select(a => lobby.transform.InverseTransformPoint(a.transform.position)).ToArray();
             int west = spots.Count(p => p.x < -18);
             Soft(west <= 4 && spots.Max(p => p.x) - spots.Min(p => p.x) > 20, $"Wildlife spreads along the beach ({west} on the west shore)");
+        }
+
+        // Why an animal stayed put: where it started, its goal, the ground under it and what the beach
+        // rules say about the ground around it (the same tests its motor uses).
+        static void DescribeStuckAnimal(IslandLobby lobby, DeadlyJenga.Wildlife.IslandAnimal a, Vector3 startWorld)
+        {
+            const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+            var population = a.GetComponentInParent<DeadlyJenga.Wildlife.IslandWildlife>();
+            var beachFloor = typeof(DeadlyJenga.Wildlife.IslandWildlife).GetMethod("BeachFloor", any);
+            var goal = (Vector3)typeof(DeadlyJenga.Wildlife.IslandAnimal).GetField("goal", any).GetValue(a);
+            var root = lobby.transform;
+            var feet = a.transform.position;
+            int mask = 1 | (1 << Layers.Block) | (1 << Layers.Surface);
+            string Ground(Vector3 p) => Physics.Raycast(p + Vector3.up * 2.7f, Vector3.down, out var hit, 3.4f, mask, QueryTriggerInteraction.Ignore)
+                ? $"{hit.collider.name} y={root.InverseTransformPoint(hit.point).y:F2} n={hit.normal.y:F2}" : "none";
+            Note($"STUCK {a.Species} start={root.InverseTransformPoint(startWorld)} now={root.InverseTransformPoint(feet)} goal={root.InverseTransformPoint(goal)} " +
+                 $"ground={Ground(feet)} decisions={a.Decisions}");
+            for (int d = 0; d < 8; d++)
+            {
+                var direction = Quaternion.Euler(0, d * 45, 0) * Vector3.forward;
+                var line = $"STUCK {a.Species} {d * 45:000} deg:";
+                foreach (float reach in new[] { .55f, 1.3f, 3f })
+                {
+                    var probe = feet + direction * reach;
+                    var args = new object[] { probe, null };
+                    bool ok = population && beachFloor != null && (bool)beachFloor.Invoke(population, args);
+                    line += $" {reach:F2}m beach={ok} ground=({Ground(probe)})";
+                }
+                bool blocked = Physics.SphereCast(feet + Vector3.up * .6f, .25f, direction, out var wall, 1.3f, mask, QueryTriggerInteraction.Ignore);
+                Note(line + (blocked ? $" blocked by {wall.collider.name} at {wall.distance:F2}" : " clear"));
+            }
         }
 
         // Q87: every resident's head top is within 10% of the player's standing height (the seated
