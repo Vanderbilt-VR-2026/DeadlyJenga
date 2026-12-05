@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections.Generic;
 using DeadlyJenga.Core;
 using UnityEngine;
@@ -39,12 +40,87 @@ namespace DeadlyJenga.Characters
             foreach(var renderer in visual.GetComponentsInChildren<SkinnedMeshRenderer>())
             {
                 var slots=renderer.sharedMaterials;
+                TurnSkinOutward(renderer,slots);
                 for(int i=0;i<slots.Length;i++)
                     if(slots[i] && finishes.TryGetValue(slots[i].name,out var finish))slots[i]=finish;
                 renderer.sharedMaterials=slots;
             }
         }
-        void OnDestroy() { foreach(var m in finishes.Values) Destroy(m); }
+
+        // Q87: the exported heads and hands are closed shells wound inside out, so from the front
+        // you looked through the face into the back of the head ("hollow head"). Each closed skin
+        // shell that encloses a negative volume gets its triangles and normals turned around.
+        public static bool IsSkin(Material m) => m && (m.name.Contains("candy glaze") || m.name.Contains("shop attendant") || m.name.Contains("lemon rind"));
+        readonly List<Mesh> fixedMeshes=new();
+        void TurnSkinOutward(SkinnedMeshRenderer renderer,Material[] slots)
+        {
+            var source=renderer.sharedMesh;
+            if(!source || !source.isReadable) { Debug.LogWarning("Marina resident mesh is not readable: "+renderer.name); return; }
+            var vertices=source.vertices;
+            // Vertices split at seams share a position; join them so a whole head counts as one shell.
+            var parent=new int[vertices.Length];
+            for(int i=0;i<parent.Length;i++) parent[i]=i;
+            int Root(int i){ while(parent[i]!=i) i=parent[i]=parent[parent[i]]; return i; }
+            var byPosition=new Dictionary<Vector3Int,int>();
+            for(int i=0;i<vertices.Length;i++)
+            {
+                var key=Vector3Int.RoundToInt(vertices[i]*10000);
+                if(byPosition.TryGetValue(key,out var other)) parent[Root(i)]=Root(other); else byPosition.Add(key,i);
+            }
+            var outside=new bool[vertices.Length];
+            var skin=new List<int>();
+            for(int s=0;s<source.subMeshCount && s<slots.Length;s++)
+            {
+                var triangles=source.GetTriangles(s);
+                if(IsSkin(slots[s])) { skin.Add(s); for(int t=0;t<triangles.Length;t+=3){ parent[Root(triangles[t])]=Root(triangles[t+1]); parent[Root(triangles[t+1])]=Root(triangles[t+2]); } }
+                else foreach(var v in triangles) outside[v]=true;
+            }
+            if(skin.Count==0) return;
+            // Signed volume of each shell around its own centre: negative means it faces inward.
+            var centre=new Dictionary<int,Vector4>();
+            foreach(var s in skin) foreach(var v in source.GetTriangles(s)) { int r=Root(v); centre.TryGetValue(r,out var c); centre[r]=c+new Vector4(vertices[v].x,vertices[v].y,vertices[v].z,1); }
+            var volume=new Dictionary<int,float>(); var size=new Dictionary<int,float>(); var count=new Dictionary<int,int>();
+            foreach(var s in skin)
+            {
+                var triangles=source.GetTriangles(s);
+                for(int t=0;t<triangles.Length;t+=3)
+                {
+                    int r=Root(triangles[t]); var c4=centre[r]; var c=(Vector3)c4/c4.w;
+                    volume.TryGetValue(r,out var sum); size.TryGetValue(r,out var abs); count.TryGetValue(r,out var n);
+                    float part=Vector3.Dot(vertices[triangles[t]]-c,Vector3.Cross(vertices[triangles[t+1]]-c,vertices[triangles[t+2]]-c))/6;
+                    volume[r]=sum+part; size[r]=abs+Mathf.Abs(part);
+                    count[r]=n+1;
+                }
+            }
+            var flip=new HashSet<int>();
+            // Scale-free: most of the shell's volume must point inward (works in any import unit).
+            foreach(var shell in volume) if(shell.Value < -.3f*size[shell.Key] && count[shell.Key]>=40) flip.Add(shell.Key);
+            Debug.Log($"[MarinaCast] {renderer.name}: {volume.Count} skin shells, turned {flip.Count} outward ({string.Join(", ",volume.Select(v=>$"{v.Value/Mathf.Max(1e-9f,size[v.Key]):F2}x{count[v.Key]}"))})");
+            if(flip.Count==0) return;
+            var mesh=Instantiate(source); mesh.name=source.name+" (outward skin)";
+            var normals=mesh.normals; var tangents=mesh.tangents;
+            var turned=new bool[vertices.Length];
+            foreach(var s in skin)
+            {
+                var triangles=mesh.GetTriangles(s);
+                for(int t=0;t<triangles.Length;t+=3)
+                {
+                    if(!flip.Contains(Root(triangles[t]))) continue;
+                    (triangles[t+1],triangles[t+2])=(triangles[t+2],triangles[t+1]);
+                    for(int k=0;k<3;k++) turned[triangles[t+k]]=true;
+                }
+                mesh.SetTriangles(triangles,s,false);
+            }
+            for(int i=0;i<vertices.Length;i++)
+            {
+                if(!turned[i] || outside[i]) continue;
+                if(i<normals.Length) normals[i]=-normals[i];
+                if(i<tangents.Length) tangents[i].w=-tangents[i].w;
+            }
+            mesh.normals=normals; if(tangents.Length==vertices.Length) mesh.tangents=tangents;
+            renderer.sharedMesh=mesh; fixedMeshes.Add(mesh);
+        }
+        void OnDestroy() { foreach(var m in finishes.Values) Destroy(m); foreach(var m in fixedMeshes) Destroy(m); }
         sealed class Resident
         {
             public Rigidbody Body;
@@ -60,6 +136,10 @@ namespace DeadlyJenga.Characters
         int lastBar = -1;
         bool performing;
         ISessionInfo session;
+        // Head-top height of each source model in metres. The Worker is the small player-style
+        // figure, measured to the top of its hair.
+        static readonly float[] SourceHeights = { 1.79f, 1.71f, 1.71f, 1.71f, 1.71f, 1.30f, 1.71f };
+        float playerHeight = .85f, pace = .5f;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Register() => GameEvents.LobbyStarted += Attach;
@@ -73,6 +153,8 @@ namespace DeadlyJenga.Characters
             session = GetComponent<ISessionInfo>();
             if (Services.World == null || Services.World.Radius < 30 || !(session is ILobbyControls)) { enabled = false; return; }
             PrepareFinishes();
+            playerHeight = session.Player is IMovementState motor && motor.Height > .2f ? motor.Height : .85f;
+            pace = playerHeight / 1.7f;
             for (int i = 0; i < actors.Length; i++)
             {
                 var prefab = Resources.Load<GameObject>("MarinaCast/"+Roles[i]);
@@ -86,9 +168,10 @@ namespace DeadlyJenga.Characters
                 var body=host.AddComponent<Rigidbody>(); body.isKinematic=true; body.useGravity=false;
                 body.interpolation=RigidbodyInterpolation.Interpolate;
                 var capsule=host.AddComponent<CapsuleCollider>();
-                // The gift shop props are half size, so its Cashier (0) and Worker (5) are too.
-                float size=i==0||i==5?.5f:1;
-                capsule.radius=(i==4?.28f:.23f)*size; capsule.height=(i==4?.86f:i==5?1.02f:1.52f)*size;
+                // Q87: every resident stands as tall as the lobby player (the models are 1.7 m people,
+                // the player about 0.85 m). Scaling the host scales body, collider and animation together.
+                host.transform.localScale=Vector3.one*(playerHeight/(SourceHeights[i]*Mathf.Max(.01f,transform.lossyScale.y)));
+                capsule.radius=i==4?.28f:.23f; capsule.height=i==4?.86f:i==5?1.02f:1.52f;
                 capsule.center=Vector3.up*(capsule.height*.5f);
                 if(i==6)
                 {
@@ -96,7 +179,6 @@ namespace DeadlyJenga.Characters
                     cart.size=new Vector3(.48f,.50f,.79f); cart.center=new Vector3(.22f,.28f,.81f);
                 }
                 var visual=Instantiate(prefab,host.transform,false);
-                visual.transform.localScale*=size;
                 Dress(visual);
                 foreach(var marker in visual.GetComponentsInChildren<Transform>(true))
                     if(marker.name=="CastForward_"+Roles[i])
@@ -164,11 +246,11 @@ namespace DeadlyJenga.Characters
                 {
                     if(bar>=36 || performing)
                     {
-                        if(Walk(a,a.Home,.88f))continue;
+                        if(Walk(a,a.Home,.88f*pace))continue;
                         a.Body.MoveRotation(Quaternion.RotateTowards(a.Body.rotation,a.Facing,230*Time.fixedDeltaTime));
                         Play(a,performing?"Perform":"Ready"); a.Until=clock+1; a.Destination=a.Home;continue;
                     }
-                    if(Walk(a,a.Destination,.53f))continue;
+                    if(Walk(a,a.Destination,.53f*pace))continue;
                     Play(a,"Idle");
                     if(clock>=a.Until){a.Destination=a.Home+Offset(Range(-.42f,.42f),Range(-.4f,1.1f)); a.Until=clock+Range(4,7);}
                 }
@@ -176,11 +258,11 @@ namespace DeadlyJenga.Characters
                 else if(i==4)Play(a,Mathf.Repeat(clock,13)>11?"Accent":"Idle");
                 else
                 {
-                    if(Walk(a,a.Destination,i==6?.62f:.47f))continue;
+                    if(Walk(a,a.Destination,(i==6?.62f:.47f)*pace))continue;
                     Play(a,i==6?"Perform":"Idle");
                     if(clock<a.Until)continue;
                     a.Destination=a.Home+(i==6?Offset(Range(-2,1.5f),Range(.1f,2.8f)):Offset(Range(-.09f,.09f),Range(-.15f,2.8f)));
-                    a.Until=clock+(a.Destination-a.Body.position).magnitude/(i==6?.62f:.47f)+Range(4,10);
+                    a.Until=clock+(a.Destination-a.Body.position).magnitude/((i==6?.62f:.47f)*pace)+Range(4,10);
                 }
             }
         }

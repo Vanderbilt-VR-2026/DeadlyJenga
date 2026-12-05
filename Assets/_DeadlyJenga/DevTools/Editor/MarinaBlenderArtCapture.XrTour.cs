@@ -154,6 +154,65 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
+        // Q91: checks the prompt as the headset would draw it, after every LateUpdate has run
+        // (coroutines run before LateUpdate, which is how the old tour missed the panel being moved away).
+        static IEnumerator LiveCard(XrTourLateProbe probe, Camera view, Func<Canvas> card, string name)
+        {
+            bool done=false;
+            probe.Pending=()=>
+            {
+                done=true;
+                var c=card();
+                Check(c && c.enabled && c.gameObject.activeInHierarchy && c.renderMode==RenderMode.WorldSpace,$"Live {name}: prompt canvas is on and floats in the world");
+                if(!c) return;
+                var panel=(RectTransform)c.transform.GetChild(0);
+                var corners=new Vector3[4];
+                panel.GetWorldCorners(corners);
+                var center=(corners[0]+corners[2])*.5f;
+                var vp=view.WorldToViewportPoint(center);
+                float distance=Vector3.Distance(view.transform.position,center);
+                float below=view.transform.position.y-center.y;
+                var corner=corners.Select(view.WorldToViewportPoint).ToArray();
+                var texts=c.GetComponentsInChildren<Text>().Where(t=>t.isActiveAndEnabled && !string.IsNullOrWhiteSpace(t.text)).ToArray();
+                var group=c.GetComponent<CanvasGroup>();
+                var graphics=c.GetComponentsInChildren<Graphic>();
+                bool onTop=graphics.Length>0 && graphics.All(g=>g.material && g.material.shader.name=="UI/Default" &&
+                    g.material.GetInt("unity_GUIZTestMode")==(int)UnityEngine.Rendering.CompareFunction.Always);
+                Log($"Live {name}: viewport {vp:F3} distance {distance:F2} m, {below:F2} m below the eyes, corners x {corner.Min(p=>p.x):F2}-{corner.Max(p=>p.x):F2} y {corner.Min(p=>p.y):F2}-{corner.Max(p=>p.y):F2}, alpha {(group?group.alpha:1):F2}, {texts.Length} texts, first '{texts.FirstOrDefault()?.text}'");
+                Check(vp.z>0 && distance<=3 && vp.x is > .05f and < .95f && vp.y is > .05f and < .95f,
+                    $"Live {name}: prompt is in front of the XR camera ({distance:F2} m, viewport {vp.x:F2},{vp.y:F2})");
+                Check(below>0 && below<.6f,$"Live {name}: prompt floats slightly below eye level ({below:F2} m)");
+                Check((!group || group.alpha>.5f) && texts.Length>0 && (view.cullingMask & (1<<c.gameObject.layer))!=0,$"Live {name}: prompt is visible with text ({texts.Length} lines)");
+                Check(onTop,$"Live {name}: prompt draws on top with the Android-safe UI/Default shader");
+                var rt=RenderTexture.GetTemporary(1920,1080,24);
+                var oldTarget=view.targetTexture;
+                var oldActive=RenderTexture.active;
+                var tex=new Texture2D(rt.width,rt.height,TextureFormat.RGB24,false);
+                try
+                {
+                    view.targetTexture=rt;
+                    view.Render();
+                    RenderTexture.active=rt;
+                    tex.ReadPixels(new Rect(0,0,rt.width,rt.height),0,0);
+                    tex.Apply();
+                    string file="xr-live-"+name+".png";
+                    System.IO.File.WriteAllBytes(System.IO.Path.Combine(Output,file),tex.EncodeToPNG());
+                    // Not a tour "CAPTURE" line: these extra views do not count toward the expected shots.
+                    Log("LIVE VIEW "+file);
+                }
+                finally
+                {
+                    view.targetTexture=oldTarget;
+                    RenderTexture.active=oldActive;
+                    RenderTexture.ReleaseTemporary(rt);
+                    UnityEngine.Object.Destroy(tex);
+                }
+            };
+            for(int frame=0;frame<10 && !done;frame++) yield return null;
+            probe.Pending=null;
+            Check(done,$"Live {name}: late probe ran");
+        }
+
         static IEnumerator XrTour()
         {
             var savedHead=SimRig.head;
@@ -161,6 +220,7 @@ namespace DeadlyJenga.DevTools.Editor
             var savedRight=SimRig.right;
             SimRig.head=new Pose(new Vector3(0,1.45f,0),Quaternion.identity);
             SimRig.Start();
+            var probe=new GameObject("XR tour late probe").AddComponent<XrTourLateProbe>();
             try
             {
                 float deadline=Time.realtimeSinceStartup+90;
@@ -173,6 +233,7 @@ namespace DeadlyJenga.DevTools.Editor
                 lobby.SetMenu(false);
                 var view=lobby.ActiveCamera;
                 void Frame(string name) => CaptureEye(view, Card(), name);
+                IEnumerator Live(string name) => LiveCard(probe, view, Card, name);
                 // Q12: the tutorial panel floats in the world (child of the lobby), not on the camera.
                 Canvas Card() => lobby.GetComponentsInChildren<Canvas>(true).FirstOrDefault(c=>c.name=="Movement tutorial" && c.enabled);
                 Frame("00-arrival");
@@ -180,6 +241,7 @@ namespace DeadlyJenga.DevTools.Editor
                 while(!Showing("Try the crate course?") && Time.realtimeSinceStartup<deadline) yield return null;
                 if(!Showing("Try the crate course?")) throw new InvalidOperationException("Missing opt-in");
                 Frame("00-invitation");
+                yield return Live("00-invitation");
                 yield return null;
                 SimRig.rightTrigger=true; yield return Wait(1); SimRig.rightTrigger=false; yield return Wait(.12f);
                 Check(PlayerPrefs.GetInt(Seen)==1,"Holding skip declines before any course step");
@@ -217,6 +279,7 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return Wait(.2f);
                 Check(layout.UsesController(originalLeft) && layout.UsesController(!originalLeft),"Both controller owners reacquired");
                 Frame("01-waypoint");
+                yield return Live("01-waypoint");
                 // Q12: a lazily head-following hologram, and an edge arrow when the pin is out of view.
                 {
                     var card=Card().transform;
@@ -239,6 +302,8 @@ namespace DeadlyJenga.DevTools.Editor
                     Frame("01b-edge-arrow");
                     yield return Wait(1.6f);
                     Check(Lag()<25,"Panel catches up and floats back in front after the turn");
+                    // Checked once the panel has caught up: the edge arrow is still showing the way.
+                    yield return Live("01b-edge-arrow");
                     SimRig.head.rotation=Quaternion.identity; yield return Wait(1.6f);
                     Check(Lag()<25,"Panel returns in front after turning back");
                 }
@@ -306,6 +371,7 @@ namespace DeadlyJenga.DevTools.Editor
                         var clip=Card().GetComponentsInChildren<RawImage>().Single(r=>r.name=="Player and training crate");
                         Check(clip.uvRect.width==.125f && clip.uvRect.height==.125f,titles[step]+" first visible frame uses one atlas cell");
                         Frame("0"+(step+2)+"-"+titles[step]);
+                        yield return Live("0"+(step+2)+"-"+titles[step]);
                         var goal=targets[step];
                         var pin=GameObject.Find("Course waypoint");
                         var top=goal.TransformPoint(Vector3.up*.5f);
@@ -378,6 +444,7 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(Showing("Grip burnout") && PlayerPrefs.GetInt(Seen)!=1,"Climb leads to grip burnout");
                     Check(TutorialSounds(1)>=4,$"Each finished step plays the step-complete cue ({TutorialSounds(1)} so far)");
                     Frame("05-burnout");
+                    yield return Live("05-burnout");
                     var purple=targets[2];
                     // Stage the optional dismount. The lap itself uses alternating tracked grip input.
                     deadline=Time.realtimeSinceStartup+20;
@@ -426,7 +493,20 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 finally { Drive(Vector2.zero,false); }
             }
-            finally { SimRig.Stop(); SimRig.head=savedHead; SimRig.left=savedLeft; SimRig.right=savedRight; }
+            finally { UnityEngine.Object.Destroy(probe.gameObject); SimRig.Stop(); SimRig.head=savedHead; SimRig.left=savedLeft; SimRig.right=savedRight; }
+        }
+    }
+
+    // Runs one queued check after every other LateUpdate this frame (just before the cameras render).
+    [DefaultExecutionOrder(32000)]
+    public sealed class XrTourLateProbe : MonoBehaviour
+    {
+        public Action Pending;
+        void LateUpdate()
+        {
+            var action=Pending;
+            Pending=null;
+            action?.Invoke();
         }
     }
 }
