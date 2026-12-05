@@ -74,6 +74,9 @@ namespace DeadlyJenga.DevTools.Editor
             bool aligned = CandyGunSights.EyeBoxContains(eye.transform.position, eye.transform.forward,
                 optic.position, optic.forward, Mathf.Abs(optic.lossyScale.z));
             var eyeOffset = eye.transform.position - optic.position;
+            note($"scope inputSuspended={motor.InputSuspended} menu={Services.Session.MenuOpen} " +
+                $"activeHead={Services.Session.ActiveCamera == eye} aperture={(bool)aperture} " +
+                $"apertureScale={(aperture ? aperture.lossyScale : Vector3.zero):F3}");
             note($"frame={Time.frameCount} eye={eye.transform.position:F3} optic={optic.position:F3} " +
                 $"relief={-Vector3.Dot(eyeOffset, optic.forward):F3} " +
                 $"offAxis={Vector3.ProjectOnPlane(eyeOffset, optic.forward).magnitude:F3} " +

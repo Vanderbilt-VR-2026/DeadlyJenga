@@ -189,13 +189,22 @@ namespace DeadlyJenga.DevTools.Editor
             if (!player) yield break;
             player.controlMode = FlyingHand.ControlMode.VR;
             player.RefreshMode();
+            // The session owns the focus/menu suspension separately from the survivor's XR pose.
+            session.SendMessage("OnApplicationFocus", true);
             player.SendMessage("OnApplicationFocus", true);
-            yield return new WaitForSecondsRealtime(.6f);
+            session.SetMenu(false);
+            deadline = Time.realtimeSinceStartup + 4f;
+            while (Time.realtimeSinceStartup < deadline &&
+                (!player.IsVR || !session.IsVR || session.MenuOpen || player.InputSuspended))
+                yield return null;
             var rig = player.ViewCamera ? player.ViewCamera.GetComponentInParent<XROrigin>() : null;
             var equipment = player.GetComponent<CandyEquipment>();
-            Check(player.IsVR && session.IsVR && rig && equipment && !session.MenuOpen &&
-                !player.InputSuspended, "Active XR survivor, tracking origin, equipment and unsuspended input");
-            if (!rig || !rig.CameraFloorOffsetObject || !equipment) yield break;
+            bool ready = player.IsVR && session.IsVR && rig && rig.CameraFloorOffsetObject &&
+                equipment && session.ActiveCamera == player.ViewCamera && !session.MenuOpen && !player.InputSuspended;
+            Check(ready, $"Active tracker gates: survivorVR={player.IsVR} sessionVR={session.IsVR} " +
+                $"rig={(bool)rig} equipment={(bool)equipment} menu={session.MenuOpen} " +
+                $"suspended={player.InputSuspended} activeHead={session.ActiveCamera == player.ViewCamera}");
+            if (!ready) yield break;
             Check(session.Modes.GiveEquipment(EquipmentKind.DualRifle), "Authoritative match equips the Duplex");
             yield return new WaitForSecondsRealtime(.6f);
             var optic = WeaponPhysicalAimChecks.RifleOptic(equipment);
@@ -221,10 +230,14 @@ namespace DeadlyJenga.DevTools.Editor
             SetHand(space.TransformPoint(hand.position), turn * space.rotation * hand.rotation, true);
             yield return new WaitForSecondsRealtime(.25f);
             hand = Hand();
-            Vector3 translation = eye.position + eye.forward * .24f - optic.position;
+            // The optic admits only the nearer of two eyes, so aim through the right eye
+            // rather than the head midpoint, which can miss both apertures on small avatars.
+            const float rightEyeOffset = .032f;
+            Vector3 translation = eye.position + eye.right * rightEyeOffset +
+                eye.forward * .24f - optic.position;
             SetHand(space.TransformPoint(hand.position) + translation, space.rotation * hand.rotation, true);
             yield return new WaitForSecondsRealtime(.45f);
-            Note("CENTERED");
+            Note("RIGHT EYE ALIGNED");
             WeaponPhysicalAimChecks.Observe(equipment, true, false, Check, Note);
 
             hand = Hand();
