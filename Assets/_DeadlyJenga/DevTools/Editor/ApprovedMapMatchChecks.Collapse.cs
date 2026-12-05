@@ -30,17 +30,22 @@ namespace DeadlyJenga.DevTools.Editor
         static readonly string[] TunedCollapseMaps = { "castle", "fossil-basin", "tidal-circuit", "mode-twin-caldera" };
         static float cargoWorst;
 
+        public static void RunWaterparkCrumbleCheck() => Start("mode-tycoon::collapse-check");
+
         static IEnumerator MeasureCollapse(CastlePlaySession session, string mapId, float[] multipliers, bool assert)
         {
+            bool checkWaterpark = assert && mapId == "mode-tycoon";
             Note($"map force scale={MapDisasterProfile.ForceScale():F2}");
             // Stability: the untouched map should stand still.
             var idle = Snapshot(Services.World);
             yield return Wait(2);
             float drift = MovedShare(idle, .25f);
             Note($"COLLAPSE {mapId} idle drift={drift:P1} bodies={idle.Count}");
-            Check(drift < .03f, $"map stands still without a disaster ({drift:P1} moved)");
+            Check(checkWaterpark ? idle.Count > 0 && drift == 0 : drift < .03f,
+                $"map stands still without a disaster ({drift:P1} moved)");
             // Held structures: nothing may hang in the air, and blocks must react at once.
             bool held = Structures().Any();
+            if (checkWaterpark) Check(held, "Waterpark has its held module structure before either hazard");
             int idleFloating = held ? FloatingBlocks() : 0;
             if (held)
             {
@@ -55,7 +60,12 @@ namespace DeadlyJenga.DevTools.Editor
             foreach (var id in CollapseDisasters)
             {
                 var prefab = DemoDisasters.Prefabs.FirstOrDefault(p => p && p.name == id);
-                if (!prefab) { Note($"{id} is not offered on this map"); continue; }
+                if (!prefab)
+                {
+                    if (checkWaterpark) Check(false, $"{id} is offered in Waterpark");
+                    else Note($"{id} is not offered on this map");
+                    continue;
+                }
                 // Measuring: Earthquake at half and full force, Tornado at full force.
                 foreach (float multiplier in assert ? multipliers : id == "Earthquake" ? new[] { .5f, 1f } : new[] { 1f })
                 {
@@ -79,7 +89,9 @@ namespace DeadlyJenga.DevTools.Editor
                     float wall = Time.realtimeSinceStartup;
                     if (!Check(DemoDisasters.ExecuteForMode(session, id, values), $"{id} x{multiplier} starts")) continue;
                     var cost = new CollapseCost();
+                    float trialEnd = Time.time + CollapseSeconds;
                     yield return SampleCost(world, CollapseSeconds, cost);
+                    if (checkWaterpark) Check(Time.time >= trialEnd, $"{id} samples the full Waterpark trial");
                     DemoDisasters.StopAll(session);
                     yield return Wait(SettleSeconds);
                     float moved = MovedShare(start, MovedMetres);
@@ -94,14 +106,16 @@ namespace DeadlyJenga.DevTools.Editor
                         if (HeldStacks(mapId)) Check(floating == 0, $"no held block is left hanging after the {id} ({floating})");
                     }
                     if (multiplier == 1) worst = Mathf.Max(worst, moved);
-                    if (assert && multiplier == 1)
+                    if (checkWaterpark && id == "Tornado" && multiplier == 1)
+                        Check(moved >= .15f && moved <= .30f, $"standard Tornado moves 15 to 30% of Waterpark ({moved:P1})");
+                    else if (assert && multiplier == 1)
                         Check(moved <= FlattenedShare, $"one {id} does not flatten the map ({moved:P1} moved)");
                 }
             }
             if (mapId == "mode-twin-caldera")
                 Check(worst >= .15f && worst <= .30f, $"Q96: one structural disaster moves 15-30% of Ragnarok ({worst:P1})");
             if (mapId == "castle") cargoWorst = worst;
-            else if (assert)
+            else if (assert && !checkWaterpark)
                 Check(worst >= cargoWorst * ComparableShare,
                     $"the strongest structural disaster breaks up this map comparably to Cargo ({worst:P1} vs Cargo {cargoWorst:P1})");
         }
@@ -251,7 +265,11 @@ namespace DeadlyJenga.DevTools.Editor
         {
             var top = Structures().SelectMany(s => s.Blocks).Where(b => b && b.Supported && !b.foundationAnchor)
                 .OrderByDescending(b => b.Body.position.y).FirstOrDefault();
-            if (!top) yield break;
+            if (!top)
+            {
+                if (mapId == "mode-tycoon") Check(false, "a held Waterpark module is available for the direct push check");
+                yield break;
+            }
             var pusher = new GameObject("Collapse check pusher");
             float start = Time.time, latency = -1;
             top.GetComponent<IPushable>().Push(Vector3.right * 2, pusher);
