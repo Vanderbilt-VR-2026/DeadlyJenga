@@ -154,21 +154,40 @@ namespace DeadlyJenga.DevTools.Editor
 
         // A point `off` degrees from the gaze (tilted down, then turned by `turn`), at a distance the player can
         // reach: 1.0-1.5 m from the feet, above the floor, with a clear line of sight from the eye.
+        // Tries every way around the gaze (down first), so a wall or a block on one side does not end the check.
         static bool Spot(float off, float turn, out Vector3 point, out float angle)
         {
             var eye = Eye;
-            var direction = Quaternion.AngleAxis(turn, Vector3.up) * (Quaternion.AngleAxis(off, eye.right) * eye.forward);
-            angle = Vector3.Angle(eye.forward, direction);
-            for (float length = 1.8f; length > .5f; length -= .05f)
+            var tilted = Quaternion.AngleAxis(off, eye.right) * eye.forward;
+            int blocked = 0, outOfReach = 0;
+            for (int step = 0; step < 12; step++)
             {
-                point = eye.position + direction * length;
-                float feet = (point - player.transform.position).magnitude;
-                if (feet > 1.5f || feet < 1.0f || point.y < player.transform.position.y + .25f) continue;
-                if (Physics.Linecast(eye.position, point, (1 << Layers.Block) | (1 << Layers.Surface) | 1,
-                    QueryTriggerInteraction.Ignore)) continue;
-                return true;
+                float roll = (step + 1) / 2 * 30 * (step % 2 == 0 ? 1 : -1);
+                var direction = Quaternion.AngleAxis(turn, Vector3.up) * (Quaternion.AngleAxis(roll, eye.forward) * tilted);
+                angle = Vector3.Angle(eye.forward, direction);
+                for (float length = 1.8f; length > .5f; length -= .05f)
+                {
+                    point = eye.position + direction * length;
+                    float feet = (point - player.transform.position).magnitude;
+                    if (feet > 1.5f || feet < 1.0f || point.y < player.transform.position.y + .25f) { outOfReach++; continue; }
+                    if (LineBlocked(eye.position, point)) { blocked++; continue; }
+                    return true;
+                }
             }
+            Note($"Spot {off}/{turn}: none found (eye {eye.position}, forward {eye.forward}, feet {player.transform.position}, " +
+                $"{blocked} blocked, {outOfReach} out of reach)");
             point = Vector3.zero;
+            angle = 0;
+            return false;
+        }
+
+        // Line of sight that ignores the player's own colliders.
+        static bool LineBlocked(Vector3 from, Vector3 to)
+        {
+            var delta = to - from;
+            foreach (var hit in Physics.RaycastAll(from, delta.normalized, delta.magnitude,
+                (1 << Layers.Block) | (1 << Layers.Surface) | 1, QueryTriggerInteraction.Ignore))
+                if (!hit.collider.transform.IsChildOf(player.transform)) return true;
             return false;
         }
 
@@ -232,7 +251,8 @@ namespace DeadlyJenga.DevTools.Editor
                 .Select(t => t.lossyScale.x).DefaultIfEmpty(0).Max();
             var pad = Find(root, "Pickup pad");
             Note($"{pass} {kind}: bubble r={shellRadius:F3} m, lattice (hex) r={hexRadius:F3} m, weapon r={weaponRadius:F3} m, " +
-                $"comets r={comets:F3} m, pad d={(pad ? pad.lossyScale.x : 0):F3} m");
+                $"comets r={comets:F3} m, pad d={(pad ? pad.lossyScale.x : 0):F3} m, " +
+                $"shell mesh extents {(shell.TryGetComponent<MeshFilter>(out var shellMesh) && shellMesh.sharedMesh ? shellMesh.sharedMesh.bounds.extents.x : 0):F3}");
             // Everything this pickup draws, so any oversized part shows up in the report.
             foreach (var part in root.GetComponentsInChildren<Renderer>(true))
                 Note($"    part '{part.name}' ({part.GetType().Name}) world size {part.bounds.size.x:F2} x {part.bounds.size.y:F2} x {part.bounds.size.z:F2}" +
@@ -354,6 +374,8 @@ namespace DeadlyJenga.DevTools.Editor
             int speed = Spawn(EquipmentKind.Speed, player.transform.position + player.transform.forward * .4f + Vector3.up * .3f);
             Check(!PickupHoldGate.NeedsHold(new EquipmentState { kind = EquipmentKind.Speed, remaining = 10 }),
                 "Q94 host: a carried power never needs a held swap");
+            // Only announcements made by this pickup count (earlier fixtures may still have a Drop in the frame).
+            int announcedBefore = runtime.Frame.equipmentSequence;
             Check(runtime.RequestPickup(speed, false), "Q94 host: an unconfirmed (walk-in) power pickup is accepted while armed");
             yield return new WaitForSeconds(.2f);
             var state = runtime.EquipmentFor(runtime.LocalActorId);
@@ -361,7 +383,7 @@ namespace DeadlyJenga.DevTools.Editor
                 state.PowerSecondsLeft > 15, $"Q94 host: the blaster stays in the slot with speed beside it ({state.kind}, {state.activePower}, {state.PowerSecondsLeft:F1}s)");
             Check(player.PowerupSpeedMultiplier == 2, "Q94 host: the speed effect is applied to the armed player");
             Check(!runtime.Frame.pickups.Any(p => p != null && p.kind == EquipmentKind.Blaster), "Q94 host: no weapon was dropped");
-            Check(!runtime.Frame.equipmentActions.Any(a => a.action == EquipmentAction.Drop && a.kind == EquipmentKind.Blaster),
+            Check(!runtime.Frame.equipmentActions.Any(a => a.id > announcedBefore && a.action == EquipmentAction.Drop && a.kind == EquipmentKind.Blaster),
                 "Q94 host: no Drop is announced for the blaster");
             var snapshot = JsonUtility.FromJson<MatchFrame>(runtime.CaptureFrameJson());
             Check(ModeFrameValidation.Frame(snapshot, Services.World.Blocks.Count), "Q94 host: the weapon + power snapshot validates for guests");
@@ -413,6 +435,9 @@ namespace DeadlyJenga.DevTools.Editor
                 $"{pass}: the blaster is kept and speed runs beside it ({state.kind} + {state.activePower})");
             Check(!prompted, pass + ": no pickup prompt was shown for the power");
             Check(!runtime.Frame.pickups.Any(p => p != null && p.kind == EquipmentKind.Blaster), pass + ": no weapon was dropped");
+            // CandyEquipment applies the effect on its next Update after the frame is published.
+            until = Time.realtimeSinceStartup + 1;
+            while (player.PowerupSpeedMultiplier != 2 && Time.realtimeSinceStartup < until) yield return null;
             Check(player.PowerupSpeedMultiplier == 2, pass + ": the speed effect is applied");
             ClearPickups();
         }

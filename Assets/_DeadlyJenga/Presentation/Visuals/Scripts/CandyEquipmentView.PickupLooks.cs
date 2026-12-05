@@ -81,7 +81,9 @@ namespace DeadlyJenga.Presentation
             view.orb.SetParent(view.root, false);
 
             view.shell = PickupPart(view.orb, "Pickup bubble shell", BubbleSphere, CandyPickupArt.Bubble);
-            view.shell.transform.localScale = Vector3.one * (radius * 2);
+            // Scale by the sphere mesh's own size (the built-in sphere is not always unit diameter).
+            float sphereRadius = Mathf.Max(.01f, BubbleSphere.bounds.extents.x);
+            view.shell.transform.localScale = Vector3.one * (radius / sphereRadius);
             view.core = PickupPart(view.orb, "Pickup sugar lattice", CandyPickupArt.Lattice, CandyPickupArt.Sparkle).transform;
             view.core.localScale = Vector3.one * (radius * HologramRadius);
 
