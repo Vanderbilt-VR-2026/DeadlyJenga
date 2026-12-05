@@ -18,7 +18,9 @@ namespace DeadlyJenga.Presentation
             static readonly Color Lavender = new Color(.75f, .64f, 1f);
             static readonly Color Dark = new Color(.10f, .08f, .17f, .86f);
 
-            readonly Image pill, modeBadge, reloadTrack, reloadFill;
+            static readonly Color Hot = new Color(1f, .22f, .12f);
+
+            readonly Image pill, modeBadge, reloadTrack, reloadFill, heatTrack, heatFill;
             readonly Image hintPlate;
             readonly Text value, mode, caption, hint;
             EquipmentKind lastKind;
@@ -47,6 +49,13 @@ namespace DeadlyJenga.Presentation
                 Place(reloadTrack.rectTransform, 0, -12, 142, 6);
                 reloadFill.rectTransform.anchorMin = reloadFill.rectTransform.anchorMax = new Vector2(0, .5f);
                 reloadFill.rectTransform.pivot = new Vector2(0, .5f);
+                // Q98: the Chaingun shows heat as a bar, never as a count.
+                heatTrack = Plate(pill.rectTransform, "Heat gauge", new Color(.35f, .30f, .50f));
+                heatFill = Plate(heatTrack.rectTransform, "Heat gauge fill", Amber);
+                Place(heatTrack.rectTransform, 0, -12, 142, 8);
+                heatFill.rectTransform.anchorMin = heatFill.rectTransform.anchorMax = new Vector2(0, .5f);
+                heatFill.rectTransform.pivot = new Vector2(0, .5f);
+                heatTrack.enabled = heatFill.enabled = false;
                 hintPlate = Plate(pill.rectTransform, "Weapon controls background", Dark);
                 hint = Label(hintPlate.rectTransform, "Weapon controls", 16, TextAnchor.MiddleCenter);
                 hint.resizeTextForBestFit = true;
@@ -123,11 +132,17 @@ namespace DeadlyJenga.Presentation
                 }
                 else if (heatWeapon)
                 {
+                    // rounds is the host's spare heat capacity. While locked, the bar drains as the gun cools.
                     bool overheated = equipment.reloadRemaining > 0;
+                    float heat = overheated && spec.reloadSeconds > 0
+                        ? Mathf.Clamp01(equipment.reloadRemaining / spec.reloadSeconds)
+                        : Mathf.Clamp01((float)(spec.magazine - rounds) / Mathf.Max(1, spec.magazine));
                     value.fontSize = 17;
-                    value.color = overheated ? Amber : Cream;
-                    value.text = overheated ? "OVERHEATED" :
-                        "HEAT " + Mathf.RoundToInt(100f * (spec.magazine - rounds) / spec.magazine) + "%";
+                    value.color = overheated ? Hot : heat > .75f ? Amber : Cream;
+                    value.text = overheated ? "OVERHEATED" : heat > .75f ? "HEAT  HIGH" : "HEAT";
+                    width = 174;
+                    heatFill.rectTransform.sizeDelta = new Vector2(142 * heat, 8);
+                    heatFill.color = overheated ? Hot : Color.Lerp(Amber, Hot, Mathf.InverseLerp(.5f, 1, heat));
                 }
                 else if (reloading)
                 {
@@ -162,14 +177,17 @@ namespace DeadlyJenga.Presentation
                     if (flashMode) value.color = Lavender;
                 }
 
-                float height = low || reloading ? 58 : 48;
+                bool heatGauge = drawn && heatWeapon;
+                float height = low || reloading || heatGauge ? 58 : 48;
                 pill.rectTransform.sizeDelta = new Vector2(width, height);
                 float rightEdge = vr ? 492 : 588;
                 // Leave room for the first-use tablet hint below the XR weapon controls.
                 pill.rectTransform.anchoredPosition = new Vector2(rightEdge - width * .5f, vr ? -150 : -225);
-                Place(value.rectTransform, showMode ? -44 : 0, low || reloading ? 9 : 0, showMode ? 116 : width - 16, 32);
+                Place(value.rectTransform, showMode ? -44 : 0, low || reloading || heatGauge ? 9 : 0, showMode ? 116 : width - 16, 32);
                 reloadTrack.enabled = reloading;
                 reloadFill.enabled = reloading;
+                heatTrack.enabled = heatGauge;
+                heatFill.enabled = heatGauge;
                 caption.enabled = low;
                 if (low)
                 {
@@ -207,6 +225,8 @@ namespace DeadlyJenga.Presentation
                 string action;
                 if (equipment.kind == EquipmentKind.Chainsaw)
                     action = "Hold " + holdButton + (equipment.shotgun ? " to launch" : " to saw");
+                else if (equipment.kind == EquipmentKind.ChainGun)
+                    action = "Hold " + holdButton + " to fire, release to cool";
                 else if (spec.charge > 0)
                     action = "Hold " + holdButton + " to fire";
                 else if (vr && equipment.kind == EquipmentKind.DualUzi)

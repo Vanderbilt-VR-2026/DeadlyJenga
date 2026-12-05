@@ -25,6 +25,7 @@ namespace DeadlyJenga.Presentation
             public Transform model;
             public StormStroke stormCharge;
             public WielderCurrent current;
+            public LineRenderer[] bladeArcs;
             public LineRenderer heatLine;
             public Transform[] heatBars;
             public Renderer heatedBarrels;
@@ -597,6 +598,7 @@ namespace DeadlyJenga.Presentation
             PaintBarrelHeat(effect, 0);
             if(effect.heatLine)Destroy(effect.heatLine.gameObject);
             ReleaseWielderCurrent(effect.current);
+            DestroyStormLines(effect.bladeArcs);
             if (effect.stormCharge?.filter) Destroy(effect.stormCharge.filter.gameObject);
         }
 

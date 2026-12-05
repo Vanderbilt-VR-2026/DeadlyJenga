@@ -26,6 +26,7 @@ namespace DeadlyJenga.Presentation
         readonly Stack<StormStroke> spentStormStrokes = new();
         MaterialPropertyBlock stormTint;
         Mesh[] stormMeshes;
+        Vector3[] bladeAnchors;
 
         bool LoadStormMeshes()
         {
@@ -55,6 +56,14 @@ namespace DeadlyJenga.Presentation
                 }
                 var indices = new int[indexCount];
                 for (int i = 0; i < indices.Length; i++) indices[i] = reader.ReadUInt16();
+                if (stage == 0)
+                {
+                    // Keep a small set of blade-current points so the line arcs can start on the metal.
+                    int step = Mathf.Max(1, count / 160);
+                    var anchors = new List<Vector3>();
+                    for (int i = 0; i < count; i += step) anchors.Add(positions[i]);
+                    bladeAnchors = anchors.ToArray();
+                }
                 var model = new Mesh { name = StormStages[stage], vertices = positions, colors = colors, uv = uv };
                 model.SetTriangles(indices, 0);
                 model.UploadMeshData(true);
@@ -82,9 +91,12 @@ namespace DeadlyJenga.Presentation
             if (!visible)
             {
                 if (effect.stormCharge != null) effect.stormCharge.renderer.enabled = false;
+                HideStormLines(effect.bladeArcs);
                 return;
             }
-            if (!LoadStormMeshes()) return;
+            bool meshes = LoadStormMeshes();
+            UpdateBladeArcs(effect, state);
+            if (!meshes) return;
             if (effect.stormCharge == null || !effect.stormCharge.filter)
             {
                 effect.stormCharge = NewStormStroke(effect.model);
@@ -93,8 +105,88 @@ namespace DeadlyJenga.Presentation
             }
             var charge = effect.stormCharge.renderer;
             charge.enabled = true;
-            float amount = Mathf.Lerp(.49f, 1, state.charge) * (.83f + .17f * Mathf.Sin(Time.time * 28));
+            // Quest renders without HDR or bloom, so the soft current needs most of its opacity to read.
+            float amount = Mathf.Lerp(.8f, 1, state.charge) * (.86f + .14f * Mathf.Sin(Time.time * 28));
             SetStormOpacity(charge, amount);
+        }
+
+        // Q92: bright line arcs that crackle over the blade and haft while the axe is held.
+        // They use the same Resources energy shader as the other weapon effects, so they ship on Quest,
+        // and their colours stay inside 0-1 so they read without HDR or bloom.
+        const int BladeArcCount = 4, BladeArcPoints = 7;
+        readonly Vector3[] bladeArcPoints = new Vector3[BladeArcPoints];
+
+        void UpdateBladeArcs(WeaponEffect effect, EquipmentState state)
+        {
+            var arcs = effect.bladeArcs ??= StormLines("Storm blade arc", BladeArcCount, BladeArcPoints);
+            var model = effect.model;
+            // The exported blade current outlines the head and haft. Arcs start and end on its points
+            // and bow outward, away from the haft line, so the metal never hides them.
+            var area = stormMeshes != null && stormMeshes[0]
+                ? stormMeshes[0].bounds
+                : new Bounds(new Vector3(0, .12f, .62f), new Vector3(.05f, .36f, .76f));
+            var size = area.size;
+            int axis = size.z >= size.x && size.z >= size.y ? 2 : size.y >= size.x ? 1 : 0;
+            float reach = size[axis];
+            float scale = Mathf.Abs(model.lossyScale.z);
+            int tick = Mathf.FloorToInt(Time.time * 20);
+            int id = model.GetInstanceID();
+            for (int i = 0; i < arcs.Length; i++)
+            {
+                var line = arcs[i];
+                // A few gaps per second make the current crackle instead of glowing steadily.
+                if (ArcNoise(id, tick, i, 0) < .15f)
+                {
+                    line.enabled = false;
+                    continue;
+                }
+                Vector3 a, b;
+                if (bladeAnchors != null && bladeAnchors.Length > 1)
+                {
+                    a = bladeAnchors[(int)(ArcNoise(id, tick, i, 1) * (bladeAnchors.Length - 1))];
+                    b = bladeAnchors[(int)(ArcNoise(id, tick, i, 2) * (bladeAnchors.Length - 1))];
+                    float span = Vector3.Distance(a, b);
+                    if (span < reach * .12f || span > reach * .5f)
+                        b = a + (b - a).normalized * reach * Mathf.Lerp(.15f, .4f, ArcNoise(id, tick, i, 3));
+                }
+                else
+                {
+                    a = area.center; a[axis] = area.min[axis] + reach * ArcNoise(id, tick, i, 1);
+                    b = a; b[axis] += reach * (ArcNoise(id, tick, i, 2) - .5f) * .6f;
+                }
+                // Outward is away from the long axis through the middle of the blade current.
+                var middle = (a + b) * .5f;
+                var core = area.center; core[axis] = middle[axis];
+                var outward = middle - core;
+                if (outward.sqrMagnitude < 1e-6f) outward = Vector3.up;
+                outward.Normalize();
+                float bow = reach * Mathf.Lerp(.05f, .12f, ArcNoise(id, tick, i, 4));
+                for (int j = 0; j < BladeArcPoints; j++)
+                {
+                    float t = j / (float)(BladeArcPoints - 1);
+                    float lift = Mathf.Sin(t * Mathf.PI);
+                    var jitter = new Vector3(ArcNoise(id, tick, i, 5 + j * 3) - .5f, ArcNoise(id, tick, i, 6 + j * 3) - .5f,
+                        ArcNoise(id, tick, i, 7 + j * 3) - .5f) * (reach * .07f * lift);
+                    bladeArcPoints[j] = model.TransformPoint(Vector3.Lerp(a, b, t) + outward * (bow * lift) + jitter);
+                }
+                line.enabled = true;
+                line.SetPositions(bladeArcPoints);
+                float width = (state.shotgun ? .028f : .022f) * scale;
+                line.startWidth = width;
+                line.endWidth = width * .55f;
+                line.startColor = new Color(.92f, .99f, 1f, 1f);
+                line.endColor = new Color(.40f, .78f, 1f, 1f);
+            }
+        }
+
+        static float ArcNoise(int id, int tick, int arc, int step)
+        {
+            unchecked
+            {
+                uint h = (uint)(id * 374761393 + tick * 668265263 + arc * 2246822519u + step * 3266489917u);
+                h = (h ^ (h >> 13)) * 1274126177u;
+                return ((h ^ (h >> 16)) & 0xFFFF) / 65535f;
+            }
         }
 
         void PresentStormShot(EquipmentActionFrame action)
