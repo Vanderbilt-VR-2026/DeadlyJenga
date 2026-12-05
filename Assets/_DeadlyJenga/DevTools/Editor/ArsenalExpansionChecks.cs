@@ -1053,12 +1053,13 @@ namespace DeadlyJenga.DevTools.Editor
                 var view = (IPlayerView)player;
                 File.AppendAllText(Report, $"VR setup menu={session.MenuOpen} active={session.ActiveCamera == head} controlled={view.ControlledHere} camera={head.isActiveAndEnabled} input={player.InputSuspended} role={own.role} phase={runtime.Frame.phase} health={player.Health} grip={((IMovementState)player).Stamina} jump={receiver.Has(jump)} speed={receiver.Has(speed)}\n");
                 hud.Present(player, 2);
-                var canvas = (Canvas)typeof(CandyStaminaHud).GetField("canvas", instanceFlags).GetValue(hud);
-                var material = (Material)typeof(CandyStaminaHud).GetField("material", instanceFlags).GetValue(hud);
-                if (canvas) File.AppendAllText(Report, $"VR canvas enabled={canvas.enabled} mode={canvas.renderMode} parent={canvas.transform.parent == head.transform} layer={canvas.gameObject.layer} mask={head.cullingMask}\n");
-                Check(canvas && canvas.enabled && canvas.renderMode == RenderMode.WorldSpace &&
-                    canvas.transform.parent == head.transform && (head.cullingMask & (1 << canvas.gameObject.layer)) != 0,
-                    "VR body feedback uses a camera-relative, visible, world-space plane");
+                // Q97: one head-camera mesh draws the body feedback on PC and in VR (no canvas).
+                var shell = hud.VrRenderer;
+                var material = hud.ScreenMaterial;
+                if (shell) File.AppendAllText(Report, $"VR shell enabled={shell.enabled} parent={shell.transform.parent == head.transform} layer={shell.gameObject.layer} mask={head.cullingMask}\n");
+                Check(shell && shell.enabled && shell.transform.parent == head.transform &&
+                    (head.cullingMask & (1 << shell.gameObject.layer)) != 0 && material && material.GetVector("_HeadView").z > .5f,
+                    "VR body feedback uses a visible head-camera mesh in the head-fixed lens view");
                 var state = material.GetVector("_State");
                 Check(state.x > .5f && state.y > .2f && !ShaderUtil.ShaderHasError(material.shader),
                     "VR routed plane displays stamina and health using the compiled shader");
