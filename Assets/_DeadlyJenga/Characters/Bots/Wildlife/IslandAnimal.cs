@@ -20,6 +20,11 @@ namespace DeadlyJenga.Wildlife
         float stridePhase,visualMotion,lastPoseAt;
         bool followBlocked, takingDetour;
         int detourSide;
+        // The heading of the last refused step (a bank too steep to step up, or ground the beach rules
+        // exclude); wandering skips it for a while.
+        Vector3 blockedHeading;
+        float blockedUntil;
+        bool HeadingBlocked(Vector3 delta) => Time.unscaledTime < blockedUntil && Vector3.Dot(delta.normalized, blockedHeading) > .7f;
         public string Species {get;private set;}
         public bool Tame => FollowTarget;
         public Transform FollowTarget {get;private set;}
@@ -122,7 +127,7 @@ namespace DeadlyJenga.Wildlife
                     var sample=transform.position+Vector3.ClampMagnitude(offset,i<5?3.4f:1.3f);
                     if(!population.BeachFloor(sample,out var p)) continue;
                     var delta=Vector3.ProjectOnPlane(p-transform.position,Vector3.up);
-                    if(delta.sqrMagnitude<.09f || Physics.SphereCast(transform.position+Vector3.up*.60f,controller.radius,delta.normalized,out _,delta.magnitude,IslandWildlife.GroundMask,QueryTriggerInteraction.Ignore))continue;
+                    if(delta.sqrMagnitude<.09f || HeadingBlocked(delta) || Physics.SphereCast(transform.position+Vector3.up*.60f,controller.radius,delta.normalized,out _,delta.magnitude,IslandWildlife.GroundMask,QueryTriggerInteraction.Ignore))continue;
                     goal=p; stuckAt=Time.unscaledTime;return;
                 }
                 goal=transform.position;beachDirection=-beachDirection;return;
@@ -136,7 +141,7 @@ namespace DeadlyJenga.Wildlife
                 if(population.TryGround(candidate,transform.position.y+1,3,out var p) && BotHazardRisk.CorridorCost(feet, p) < 1)
                 {
                     var delta=p-transform.position;delta.y=0;
-                    if(delta.sqrMagnitude>.1f*sizeScale*sizeScale&&!Physics.SphereCast(transform.position+Vector3.up*(.4f*sizeScale),.20f*sizeScale,delta.normalized,out _,delta.magnitude,IslandWildlife.GroundMask,QueryTriggerInteraction.Ignore)){goal=p;break;}
+                    if(delta.sqrMagnitude>.1f*sizeScale*sizeScale&&!HeadingBlocked(delta)&&!Physics.SphereCast(transform.position+Vector3.up*(.4f*sizeScale),.20f*sizeScale,delta.normalized,out _,delta.magnitude,IslandWildlife.GroundMask,QueryTriggerInteraction.Ignore)){goal=p;break;}
                 }
             }
             stuckAt=Time.unscaledTime;
@@ -194,7 +199,7 @@ namespace DeadlyJenga.Wildlife
                 bool supported = !Tame && population.MarinaBeach
                     ? population.BeachFloor(probe,out _)
                     : population.TryGround(probe,transform.position.y+.8f,1.6f,out _);
-                if(!supported){go=false;goal=transform.position;nextThink=now+.4f;followBlocked=Tame;takingDetour=false;}
+                if(!supported){blockedHeading=direction;blockedUntil=now+3;go=false;goal=transform.position;nextThink=now+.4f;followBlocked=Tame;takingDetour=false;}
                 else transform.rotation=Quaternion.RotateTowards(transform.rotation,Quaternion.LookRotation(direction),dt*170);
             }
             float speed=Speed*(Tame?1.25f:1);
@@ -202,7 +207,9 @@ namespace DeadlyJenga.Wildlife
             if(Species=="frog"&&go&&controller.isGrounded&&Mathf.Sin(now*3+phase)>.92f)vertical=3.5f;
             var motion=(go?direction*speed:Vector3.zero)+Vector3.up*vertical;
             var flags=controller.Move(motion*dt);
-            if(go&&(flags&CollisionFlags.Sides)!=0){goal=transform.position;nextThink=now+.15f;followBlocked=Tame;takingDetour=false;}
+            // Without remembering refused steps, the next decision picked the same step again and the
+            // beetle stood still on the bank behind the Marina gift shop.
+            if(go&&(flags&CollisionFlags.Sides)!=0){blockedHeading=direction;blockedUntil=now+3;goal=transform.position;nextThink=now+.15f;followBlocked=Tame;takingDetour=false;}
             var delta=transform.position-lastPosition;delta.y=0;DistanceTravelled+=delta.magnitude;lastPosition=transform.position;
             travel=Mathf.Clamp01(delta.magnitude/Mathf.Max(.001f,speed*dt));
         }
