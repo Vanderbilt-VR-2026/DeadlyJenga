@@ -7,11 +7,13 @@ namespace DeadlyJenga.CandyAudio
     public sealed class CandyLobbyMusic : MonoBehaviour
     {
         public static bool Active { get; private set; }
+        // Lowered by the Marina band while it plays nearby (Q103), so the band leads in the plaza.
+        public static float Duck = 1;
         AudioSource source;
         bool focused = true;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetStatics() => Active = false;
+        static void ResetStatics() { Active = false; Duck = 1; }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Listen() => GameEvents.LobbyStarted += Attach;
@@ -51,7 +53,7 @@ namespace DeadlyJenga.CandyAudio
         void SetVolume()
         {
             var audio = CandyAudioEngine.Instance;
-            source.volume = CandyDirectAudio.Gain(CandyDirectAudio.Lobby) * (focused ? (audio && audio.bank ? Mathf.Clamp01(audio.bank.master * audio.bank.music * 1.8f) : .32f) : 0);
+            source.volume = CandyDirectAudio.Gain(CandyDirectAudio.Lobby) * (focused ? (audio && audio.bank ? Mathf.Clamp01(audio.bank.master * audio.bank.music * 1.8f) : .32f) * Duck : 0);
         }
 
         void Update()
