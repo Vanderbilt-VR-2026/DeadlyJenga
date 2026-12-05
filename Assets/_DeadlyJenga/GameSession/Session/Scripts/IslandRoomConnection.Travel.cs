@@ -117,6 +117,7 @@ namespace DeadlyJenga.CastlePrototype
                 if(lobby&&lobby.MatchResident&&!FindFirstObjectByType<CastlePlaySession>())lobby.ResumeAfterMatch();
                 failed?.Invoke();
             }
+            AsyncOperation load=null;
             try
             {
                 if(networked)
@@ -126,14 +127,36 @@ namespace DeadlyJenga.CastlePrototype
                 else
                 {
                     transitioning=true;
-                    if(destination=="map")IslandLobby.Persistent?.ParkForMatch();
-                    if (TraceLaunchEnabled) TraceLaunch($"local LoadScene enter index={scene}");
-                    SceneManager.LoadScene(scene);
-                    TraceLaunch("local LoadScene returned");
+                    if (TraceLaunchEnabled) TraceLaunch($"local LoadSceneAsync enter index={scene}");
+                    // Load in the background so the headset keeps drawing the white travel curtain.
+                    load=SceneManager.LoadSceneAsync(scene);
+                    if(load==null)throw new InvalidOperationException("scene "+scene+" is not in the build");
+                    load.allowSceneActivation=false;
+                    SceneTravel=load;
                 }
             }
             catch(Exception error){Status="Could not load "+destination+": "+error.Message;Fail();}
+            if(load==null)yield break;
+            while(load.progress<.9f)yield return null;
+            try
+            {
+                // The lobby hides its survivor only once the map is ready to take over.
+                if(destination=="map")IslandLobby.Persistent?.ParkForMatch();
+            }
+            catch(Exception error){Status="Could not park the lobby: "+error.Message;}
+            load.allowSceneActivation=true;
+            TraceLaunch("local LoadSceneAsync activated");
         }
+        // The latest local scene load started by a travel (read by checks).
+        public AsyncOperation SceneTravel {get;private set;}
+        internal bool TravelLocal(string sceneName,string destination,Func<bool> stillCurrent=null,Action failed=null)
+        {
+            for(int index=0;index<SceneManager.sceneCountInBuildSettings;index++)
+                if(System.IO.Path.GetFileNameWithoutExtension(SceneUtility.GetScenePathByBuildIndex(index))==sceneName)
+                    return BeginSceneDeparture(index,false,destination,failed,stillCurrent);
+            Debug.LogError(sceneName+" must be enabled in the build.",this);return false;
+        }
+        internal bool TravelLocal(int index,string destination)=>index>=0&&BeginSceneDeparture(index,false,destination);
         public void CompleteDeparture(){departureSequence++;Departing=false;LaunchPending=false;transitioning=false;remoteDepartureActive=false;}
         void CancelDeparture()
         {

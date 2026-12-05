@@ -92,7 +92,8 @@ namespace DeadlyJenga.CastlePrototype
             if (room && room.Connected) { room.SwitchGameMap(id); return; }
             if (Net && Net.IsHost) return;
             MatchSetup.MapId = id; MatchSetup.ModeId = mode; MatchSetup.FromLobby = true;
-            UnityEngine.SceneManagement.SceneManager.LoadScene(scene);
+            if (!IslandRoomConnection.Ensure().TravelLocal(scene, "map"))
+                UnityEngine.SceneManagement.SceneManager.LoadSceneAsync(scene);
         }
         public string Status => string.IsNullOrEmpty(DemoPowerups.Status)?DemoDisasters.Status:DemoPowerups.Status;
         IBuildUpControls BuildUp => Services.World as IBuildUpControls;

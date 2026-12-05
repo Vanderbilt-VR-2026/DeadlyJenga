@@ -3,6 +3,7 @@ using DeadlyJenga.Core;
 using DeadlyJenga.CandyArt;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.XR;
 
 namespace DeadlyJenga.Presentation
 {
@@ -23,7 +24,8 @@ namespace DeadlyJenga.Presentation
         float revealRequestedAt, arrivalReadyAt;
         int readyRenderFrame = -1, readyFrames;
         bool awaitingDepartureReveal, arrivalSettled;
-        const float RevealTimeout = 3.5f;
+        const float RevealTimeout = 3.5f, RevealHardLimit = 8f;
+        int smoothFrames;
         bool curtainStereo;
         float curtainNear,curtainAspect,curtainFov;
         bool finishing,arrival,visualArrival,replayQueuedArrival;float columnHeight=150,arrivalTime,arrivalTick;
@@ -33,14 +35,25 @@ namespace DeadlyJenga.Presentation
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Listen()
-        {current=null;GameEvents.DepartureStarted-=Begin;GameEvents.DepartureStarted+=Begin;GameEvents.Emoted-=ArrivalCue;GameEvents.Emoted+=ArrivalCue;}
+        {current=null;GameEvents.DepartureStarted-=Begin;GameEvents.DepartureStarted+=Begin;GameEvents.Emoted-=ArrivalCue;GameEvents.Emoted+=ArrivalCue;
+         GameEvents.HomeStarted-=Prewarm;GameEvents.HomeStarted+=Prewarm;GameEvents.LobbyStarted-=Prewarm;GameEvents.LobbyStarted+=Prewarm;}
+        // Shaders and the tall departure mesh are loaded once, before any travel, so the first frame after a click stays cheap.
+        static Shader columnShader,overlayShader;
+        static Mesh departureMesh;
+        static void Prewarm(GameObject _)
+        {
+            if(!columnShader)columnShader=Resources.Load<Shader>("CandyScenery/CandySummoningColumn");
+            if(!overlayShader)overlayShader=Resources.Load<Shader>("CandyScenery/CandyHeadsetOverlay");
+            if(!departureMesh){departureMesh=CandySummoningColumn.CreateMesh(150);departureMesh.hideFlags=HideFlags.DontSave;}
+        }
+        void ReleaseColumnMesh(){if(columnMesh&&columnMesh!=departureMesh)Destroy(columnMesh);columnMesh=null;}
         static void ArrivalCue(GameObject who,string cue)
         {
             if((cue!="SpawnArrival"&&cue!="PlayerArrival")||!who||who!=Services.Session?.Player?.gameObject)return;
             bool visualOnly=cue=="PlayerArrival";
             if(visualOnly&&current)
             {
-                if(!current.visualArrival&&current.finishing)current.queuedVisualArrival=who;
+                if(!current.visualArrival&&(current.finishing||current.awaitingDepartureReveal))current.queuedVisualArrival=who;
                 return;
             }
             if(!current)
@@ -64,11 +77,14 @@ namespace DeadlyJenga.Presentation
         }
         void OnEnable()
         {GameEvents.Emoted+=Emoted;GameEvents.LobbyStarted+=Lobby;GameEvents.HomeStarted+=Lobby;RenderPipelineManager.beginCameraRendering+=ForCamera;RenderPipelineManager.endCameraRendering+=AfterCamera;}
+        // Home has no session: there the headset state and the main camera are used.
+        static ISessionInfo LiveSession=>Services.Session is Object owner&&!owner?null:Services.Session;
+        static bool HeadsetView=>LiveSession?.IsVR??XRSettings.isDeviceActive;
+        static Camera ViewCamera=>LiveSession!=null?LiveSession.ActiveCamera:Camera.main;
         void ForCamera(ScriptableRenderContext context,Camera camera)
         {
             if(!curtain)return;
-            var session=Services.Session;
-            bool active=fade>.001f&&session?.IsVR==true&&session.ActiveCamera==camera;
+            bool active=fade>.001f&&HeadsetView&&ViewCamera==camera;
             curtain.forceRenderingOff=!active;
             if(!active)return;
 
@@ -119,11 +135,21 @@ namespace DeadlyJenga.Presentation
             readyFrames++;
         }
 
-        bool RevealReady(float now,float requestedAt) =>
-            (readyFrames>=2 && now-requestedAt>=.35f) || now-requestedAt>=RevealTimeout;
+        // Reveal only once the new place draws and its first heavy frames have passed, so no hitch is seen.
+        bool RevealReady(float now,float requestedAt)
+        {
+            float waited=now-requestedAt;bool settled=smoothFrames>=4;
+            return (readyFrames>=2&&waited>=.35f&&settled)||(waited>=RevealTimeout&&settled)||waited>=RevealHardLimit;
+        }
 
         void Emoted(GameObject who,string emote)
         {
+            if(emote=="LobbyResumed"&&!arrival&&!finishing&&fade>.001f)
+            {
+                // A travel home holds the white until the returned lobby draws, then fades it out.
+                RevealAfterTravel();
+                return;
+            }
             if(emote=="LobbyResumed"||emote=="LobbyVisitOpened")
             {
                 if(!visualArrival)
@@ -134,18 +160,25 @@ namespace DeadlyJenga.Presentation
                 }
                 return;
             }
-            if(emote=="TravelArrived"&&!arrival)
-            {
-                awaitingDepartureReveal=true;
-                revealRequestedAt=Time.unscaledTime;
-                readyFrames=0;
-                foreach(var column in columns)if(column)column.SetVisible(false);
-            }
+            if(emote=="TravelArrived"&&!arrival)RevealAfterTravel();
             else if(emote=="DepartureCancelled"&&!arrival)Finish(false);
             else if(emote=="SpawnArrivalSettled"&&arrival&&!visualArrival&&who==Services.Session?.Player?.gameObject)
                 arrivalSettled=true;
         }
-        void Lobby(GameObject who)=>Finish(false);
+        void RevealAfterTravel()
+        {
+            awaitingDepartureReveal=true;
+            revealRequestedAt=Time.unscaledTime;
+            readyFrames=0;
+            foreach(var column in columns)if(column)column.SetVisible(false);
+        }
+        void Lobby(GameObject who)
+        {
+            // A new lobby reached by a beam travel keeps the white until it has drawn.
+            if(who&&!arrival&&!finishing&&fade>.001f&&who.GetComponent<ISessionInfo>() is { } lobby&&ReferenceEquals(Services.Session,lobby))
+            {RevealAfterTravel();return;}
+            Finish(false);
+        }
         void Finish(bool arrived)
         {
             if(finishing)return;
@@ -155,20 +188,22 @@ namespace DeadlyJenga.Presentation
         void Build()
         {
             if(arrival){arrivalTime=0;arrivalTick=Time.unscaledTime;arrivalReadyAt=-1;}
-            var shader=Resources.Load<Shader>("CandyScenery/CandySummoningColumn");
+            Prewarm(null);
+            var shader=columnShader;
             if(shader)
             {
                 columnMaterial=new Material(shader){enableInstancing=true};
-                columnHeight=arrival?ArrivalHeight():150;columnMesh=CandySummoningColumn.CreateMesh(columnHeight);
+                columnHeight=arrival?ArrivalHeight():150;columnMesh=arrival?CandySummoningColumn.CreateMesh(columnHeight):departureMesh;
                 var player=Services.Session?.Player;
                 if(NetworkActors.Alive(player))AddTarget(player.transform,targets);
+                else if(!arrival&&LiveSession==null)AddViewer();
                 if(!visualArrival)foreach(var behaviour in FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Exclude,FindObjectsSortMode.None))
                 {
                     if(!(behaviour is INetworkActorView actor)||!actor.NetworkActive||actor.NetworkKind!=NetworkKinds.Survivor)continue;
                     AddTarget(behaviour.transform,targets);
                 }
             }
-            var overlay=Resources.Load<Shader>("CandyScenery/CandyHeadsetOverlay");
+            var overlay=overlayShader;
             if(overlay)
             {
                 var go=new GameObject("Stereo white arrival fade",typeof(MeshFilter),typeof(MeshRenderer));
@@ -187,6 +222,15 @@ namespace DeadlyJenga.Presentation
             }
             AddBots();Render();
         }
+        // On Home there is no body, so the beam rises around the menu camera's floor point.
+        void AddViewer()
+        {
+            var eye=Camera.main;
+            if(!eye)return;
+            var floor=eye.transform.parent?eye.transform.parent:eye.transform;
+            AddTarget(floor,targets);
+            if(columns.Count>0&&columns[columns.Count-1].Target==floor)columns[columns.Count-1].SetRiderCamera(eye);
+        }
         float ArrivalHeight()
         {
             var motion=Services.Session?.Player?.gameObject.GetComponent<IMovementState>();
@@ -195,7 +239,7 @@ namespace DeadlyJenga.Presentation
         void StartArrival()
         {
             foreach(var column in columns)if(column){column.SetVisible(false);column.gameObject.SetActive(false);Destroy(column.gameObject);}columns.Clear();
-            if(columnMesh)Destroy(columnMesh);
+            ReleaseColumnMesh();
             queuedVisualArrival=null;replayQueuedArrival=false;
             arrivalFade=visualArrival?0:1;
             awaitingDepartureReveal=false;
@@ -243,6 +287,7 @@ namespace DeadlyJenga.Presentation
         }
         void LateUpdate()
         {
+            smoothFrames=Time.unscaledDeltaTime<.05f?smoothFrames+1:0;
             if(!finishing&&Time.unscaledTime>=nextBotRefresh)
             {nextBotRefresh=Time.unscaledTime+.1f;AddBots();}
             if(arrival&&!finishing){float now=Time.unscaledTime;arrivalTime=visualArrival?now-started:arrivalTime+Mathf.Clamp(now-arrivalTick,0,.05f);arrivalTick=now;}
@@ -254,7 +299,8 @@ namespace DeadlyJenga.Presentation
                 if(arrivalSettled && arrivalReadyAt>=0 && nowUnscaled-arrivalReadyAt>=.5f)Finish(false);
             }
             if(visualArrival&&arrival&&!finishing&&arrivalTime>=duration)Finish(false);
-            if(!finishing&&Time.unscaledTime-started>duration+8)Finish(false);
+            // Safety net if travel never arrives; long Quest loads stay covered.
+            if(!finishing&&!awaitingDepartureReveal&&Time.unscaledTime-started>duration+(arrival?8:20))Finish(false);
             Render();if(finishing&&Time.unscaledTime-finishedAt>.65f){replayQueuedArrival=true;Destroy(gameObject);}
         }
         void Render()
@@ -282,7 +328,7 @@ namespace DeadlyJenga.Presentation
         }
         void OnGUI()
         {
-            if((Services.Session?.IsVR??false)||fade<=0)return;
+            if(HeadsetView||fade<=0)return;
             GUI.depth=-10000;if(Event.current.type!=EventType.Repaint)return;
             var matrix=GUI.matrix;var color=GUI.color;
             try{GUI.matrix=Matrix4x4.identity;GUI.color=new Color(.985f,.99f,1,fade);GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),Texture2D.whiteTexture);}
@@ -293,7 +339,7 @@ namespace DeadlyJenga.Presentation
             GameEvents.Emoted-=Emoted;GameEvents.LobbyStarted-=Lobby;GameEvents.HomeStarted-=Lobby;
             RenderPipelineManager.beginCameraRendering-=ForCamera;
             RenderPipelineManager.endCameraRendering-=AfterCamera;
-            if(columnMaterial)Destroy(columnMaterial);if(columnMesh)Destroy(columnMesh);
+            if(columnMaterial)Destroy(columnMaterial);ReleaseColumnMesh();
             if(curtainMaterial)Destroy(curtainMaterial);if(curtainMesh)Destroy(curtainMesh);
             if(current==this)
             {

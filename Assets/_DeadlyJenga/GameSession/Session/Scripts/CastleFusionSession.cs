@@ -913,7 +913,7 @@ namespace DeadlyJenga.CastlePrototype
             // The prototype also owns persistent templates and needs its reset path.
             var bootstrap = FindFirstObjectByType<FusionBootstrap>();
             if (bootstrap != null) bootstrap.Shutdown();
-            else SceneManager.LoadScene("Lobby");
+            else if (!IslandRoomConnection.Ensure().TravelLocal("Lobby", "lobby")) SceneManager.LoadSceneAsync("Lobby");
         }
 
         void OnDestroy()
