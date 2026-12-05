@@ -61,9 +61,12 @@ namespace DeadlyJenga.DevTools.Editor
                 var m = users[0].sharedMaterial;
                 Check(m.shader.name == "Universal Render Pipeline/Lit" && m.enableInstancing,
                     $"{metal}: stereo-safe URP Lit with instancing");
-                Check(m.GetFloat("_Metallic") >= .95f && m.GetFloat("_Smoothness") >= .75f && m.GetTexture("_BumpMap") && m.IsKeywordEnabled("_NORMALMAP"),
-                    $"{metal}: polished metal with a brushed normal map (metallic {m.GetFloat("_Metallic"):F2}, smoothness {m.GetFloat("_Smoothness"):F2})");
+                // Q88: on Quest (no reflection probe) full metal renders black, so the metals are
+                // non-metallic candy colours with a glossy sun highlight and the brushed normal map.
+                Check(m.GetFloat("_Metallic") <= .05f && m.GetFloat("_Smoothness") is >= .5f and <= .8f && m.GetTexture("_BumpMap") && m.IsKeywordEnabled("_NORMALMAP"),
+                    $"{metal}: Quest-safe candy metal, no reflection needed (metallic {m.GetFloat("_Metallic"):F2}, smoothness {m.GetFloat("_Smoothness"):F2})");
                 Color.RGBToHSV(m.GetColor("_BaseColor"), out float h, out float s, out float v);
+                Check(v >= .6f, $"{metal}: albedo is bright, not near black (value {v:F2})");
                 hues.Add(new Vector3(h * 360, s, v));
                 File.AppendAllText(Report, $"{metal} hue={h * 360:F0} sat={s:F2} val={v:F2}\n");
             }
@@ -229,6 +232,67 @@ namespace DeadlyJenga.DevTools.Editor
                     File.WriteAllBytes(path, picture.EncodeToPNG());
                     output.Add(path, name, "image", 1600, 900);
                     File.AppendAllText(Report, "CAPTURE FILE " + Path.GetFullPath(path) + "\n");
+                }
+
+                // Q88: Quest has no reflection probe, so render the podiums with every reflection off
+                // and read the real pixel colour of each podium drum.
+                float savedReflections = RenderSettings.reflectionIntensity;
+                var probes = Object.FindObjectsByType<ReflectionProbe>(FindObjectsSortMode.None).Where(p => p.enabled).ToArray();
+                RenderSettings.reflectionIntensity = 0;
+                foreach (var probe in probes) probe.enabled = false;
+                try
+                {
+                    var eye = At(0, 1.0f, -3.4f);
+                    camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(At(0, .45f, 0) - eye));
+                    yield return null;
+                    camera.Render();
+                    RenderTexture.active = texture;
+                    picture.ReadPixels(new Rect(0, 0, 1600, 900), 0, 0);
+                    picture.Apply();
+                    RenderTexture.active = null;
+                    string path = output.PathFor("q88-podiums-no-reflections.png");
+                    File.WriteAllBytes(path, picture.EncodeToPNG());
+                    output.Add(path, "q88-podiums-no-reflections", "image", 1600, 900);
+                    File.AppendAllText(Report, "CAPTURE FILE " + Path.GetFullPath(path) + "\n");
+
+                    var steps = Member<Vector3[]>("FameSteps");
+                    for (int i = 0; i < steps.Length; i++)
+                    {
+                        var sum = Color.clear;
+                        int count = 0;
+                        // Sample the bare metal of each drum's front (the step faces carry the dark
+                        // engraved plate across most of their width, which is not the metal colour).
+                        foreach (float side in new[] { -.2f, 0f, .2f })
+                        {
+                            var spot = At(steps[i].x + side, steps[i].y + .085f, -Mathf.Sqrt(.47f * .47f - side * side) - .006f);
+                            var vp = camera.WorldToViewportPoint(spot);
+                            int px = Mathf.RoundToInt(vp.x * 1600), py = Mathf.RoundToInt(vp.y * 900);
+                            for (int x = -3; x <= 3; x++)
+                            for (int y = -3; y <= 3; y++)
+                            {
+                                sum += picture.GetPixel(Mathf.Clamp(px + x, 0, 1599), Mathf.Clamp(py + y, 0, 899));
+                                count++;
+                            }
+                        }
+                        var c = sum / count;
+                        Color.RGBToHSV(c, out float h, out float s, out float v);
+                        float luminance = .2126f * c.r + .7152f * c.g + .0722f * c.b;
+                        var metal = MarinaPodium.Metals[i];
+                        File.AppendAllText(Report, $"{metal} no-reflection pixel rgb=({c.r:F2},{c.g:F2},{c.b:F2}) hue={h * 360:F0} sat={s:F2} lum={luminance:F2}\n");
+                        Check(luminance > .2f, $"{metal}: reads bright without reflections (luminance {luminance:F2}, not black)");
+                        bool hue = i switch
+                        {
+                            0 => h * 360 is > 25 and < 60 && s > .3f,
+                            1 => s < .25f,
+                            _ => h * 360 is > 4 and < 35 && s > .3f,
+                        };
+                        Check(hue, $"{metal}: still reads as {(i == 0 ? "gold" : i == 1 ? "silver" : "bronze")} without reflections (hue {h * 360:F0}, sat {s:F2})");
+                    }
+                }
+                finally
+                {
+                    RenderSettings.reflectionIntensity = savedReflections;
+                    foreach (var probe in probes) if (probe) probe.enabled = true;
                 }
                 output.Finish(false);
             }

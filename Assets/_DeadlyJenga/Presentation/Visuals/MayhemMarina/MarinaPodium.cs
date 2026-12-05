@@ -25,12 +25,15 @@ namespace DeadlyJenga.CandyArt.Marina
         {
             if (shared.TryGetValue(finish, out var cached) && cached) return cached;
             var m = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = "Marina " + finish, enableInstancing = true };
+            // Q88: fully metallic steps only show reflections, and the Quest lobby has no reflection
+            // probe, so they rendered black. These are candy metals instead: bright non-metallic
+            // colour with a glossy highlight from the sun, which looks the same on PC and Quest.
             (Color color, float metal, float gloss) look = finish switch
             {
-                F.PodiumGold => (new Color(1f, .77f, .33f), 1f, .84f),
-                F.PodiumSilver => (new Color(.91f, .92f, .94f), 1f, .88f),
-                F.PodiumBronze => (new Color(.80f, .41f, .25f), 1f, .80f),
-                _ => (new Color(.13f, .10f, .085f), .55f, .34f),
+                F.PodiumGold => (new Color(1f, .74f, .26f), 0f, .66f),
+                F.PodiumSilver => (new Color(.80f, .83f, .88f), 0f, .72f),
+                F.PodiumBronze => (new Color(.82f, .45f, .26f), 0f, .62f),
+                _ => (new Color(.13f, .10f, .085f), 0f, .34f),
             };
             m.SetColor("_BaseColor", look.color);
             m.SetFloat("_Metallic", look.metal);
