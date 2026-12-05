@@ -4,6 +4,7 @@ using System.Linq;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using DeadlyJenga.Core.Testing;
+using DeadlyJenga.Presentation;
 using DeadlyJenga.CastleBots;
 using DeadlyJenga.World.Hazards;
 using UnityEditor;
@@ -30,6 +31,12 @@ namespace DeadlyJenga.DevTools.Editor
         static Camera camera;
         static int breachFrame, initialWaterImpacts;
         static float nextBreachFrame;
+        static FossilBasinSwimmer sailSwimmer;
+        static ParticleSystem wakeFoam;
+        static readonly ParticleSystem.Particle[] wakeSamples = new ParticleSystem.Particle[24];
+        static Vector3 firstWake;
+        static float worstWakeWaterGap;
+        static int wakePeak, wakeSampleFrames, wakeMarksOverGround;
         static AudioSource[] animalSources;
         static readonly System.Collections.Generic.HashSet<string> heard = new();
         static readonly string[] animalClips = { "Spino sail wake", "Spino surfacing snort", "Spino claw rake",
@@ -94,12 +101,13 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunFull()=>Begin(false,false);
         public static void RunFaceoff()=>Begin(false, true);
         public static void RunScenery()=>Begin(true);
+        public static void RunSailWake()=>Begin(false, sailWake: true);
         public static void RunMatchedReference()=>Begin(false, referenceOnly: true);
         public static void RunBrontoRepair()=>Begin(false, brontoRepair: true);
         public static void RunWestLobby()=>Begin(false, brontoRepair: true, westLobby: true);
         public static void RunFullLobby() => Begin(false, brontoRepair: true, westLobby: true, fullLobby: true);
         static void Begin(bool sceneryOnly, bool faceoff = false, bool referenceOnly = false, bool brontoRepair = false,
-            bool westLobby = false, bool fullLobby = false)
+            bool westLobby = false, bool fullLobby = false, bool sailWake = false)
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Start in Edit Mode");
             if (fullLobby && !EditorApplication.ExecuteMenuItem("Tools/Deadly Jenga/Validate Disaster Setup"))
@@ -112,6 +120,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key+".brontoRepair",brontoRepair);
             SessionState.SetBool(Key+".westLobby",westLobby);
             SessionState.SetBool(Key+".fullLobby",fullLobby);
+            SessionState.SetBool(Key+".sailWake",sailWake);
             SessionState.SetBool(Key+".savedFromLobby",MatchSetup.FromLobby);
             SessionState.SetString(Key+".savedMap",MatchSetup.MapId);
             SessionState.SetString(Key+".savedMode",MatchSetup.ModeId);
@@ -197,6 +206,81 @@ namespace DeadlyJenga.DevTools.Editor
             Shot("24-expansion-tower-east",new Vector3(72,20,-34),new Vector3(48,14,-4),56);
             Shot("25-expansion-bronto-west",new Vector3(-28,22,-26),new Vector3(-53,10,7),56);
         }
+        static void StepSailWake()
+        {
+            if (phase == 1)
+            {
+                sailSwimmer = map.GetComponentInChildren<FossilBasinSwimmer>();
+                if (!sailSwimmer && Time.fixedTime - clock < 15) return;
+                Check(sailSwimmer, "Live Extinction Event has its authored Spino swimmer");
+                if (!sailSwimmer) { End(); return; }
+
+                wakeFoam = null;
+                worstWakeWaterGap = 0;
+                wakePeak = wakeSampleFrames = wakeMarksOverGround = 0;
+                sailSwimmer.SamplePose(0);
+                firstWake = sailSwimmer.transform.position;
+                phase++;
+                return;
+            }
+
+            if (!wakeFoam)
+            {
+                var foam = sailSwimmer.transform.Find("Spino sail wake foam");
+                if (foam) wakeFoam = foam.GetComponent<ParticleSystem>();
+            }
+            int count = wakeFoam ? wakeFoam.GetParticles(wakeSamples) : 0;
+            float seconds = sailSwimmer.PatrolSeconds;
+            if (seconds < 6.3f)
+            {
+                wakePeak = Mathf.Max(wakePeak, count);
+                if (count > 0) wakeSampleFrames++;
+                for (int i = 0; i < count; i++)
+                {
+                    var at = wakeSamples[i].position;
+                    float water = map.WaterHeight(at);
+                    worstWakeWaterGap = Mathf.Max(worstWakeWaterGap, Mathf.Abs(at.y - water - .09f));
+                    int groundMask = ~((1 << Layers.Block) | (1 << Layers.Survivor) | (1 << Layers.Surface));
+                    at.y = water + .05f;
+                    if (Physics.Raycast(at, Vector3.down, out var ground, .55f, groundMask, QueryTriggerInteraction.Ignore) && !ground.rigidbody)
+                        wakeMarksOverGround++;
+                }
+            }
+            if (phase == 2 && seconds > 2f)
+            {
+                Check(wakeFoam && count >= 2, "Fin-only moving patrol emits visible pooled foam");
+                var renderer = wakeFoam ? wakeFoam.GetComponent<ParticleSystemRenderer>() : null;
+                Check(renderer && renderer.enabled && renderer.sharedMaterial && renderer.sharedMaterial.shader.isSupported &&
+                    renderer.renderMode == ParticleSystemRenderMode.HorizontalBillboard &&
+                    wakeFoam.main.simulationSpace == ParticleSystemSimulationSpace.World && wakeFoam.main.maxParticles == 24,
+                    "Wake is a capped world-space surface renderer using the supported foam shader");
+                CaptureSailWake("Sail-wake-early");
+                phase++;
+            }
+            if (phase == 3 && seconds > 4.7f)
+            {
+                Check(count >= 2 && Vector3.Distance(firstWake, sailSwimmer.transform.position) > 5,
+                    "Wake continues along the moving patrol route");
+                CaptureSailWake("Sail-wake-late");
+                phase++;
+            }
+            if (seconds < 7.6f) return;
+            Check(wakeSampleFrames >= 6 && worstWakeWaterGap < .04f && wakePeak <= 24,
+                $"Live wake stays just over the water surface (frames={wakeSampleFrames}, gap={worstWakeWaterGap:F3} m, peak={wakePeak})");
+            Check(wakeMarksOverGround == 0, $"No foam centers leave open water ({wakeMarksOverGround} over shallow ground)");
+            Check(wakeFoam && count == 0, "Sail-only wakes have faded after the swimmer leaves that phase");
+            End();
+        }
+
+        static void CaptureSailWake(string name)
+        {
+            var at = sailSwimmer.transform.position;
+            var inward = Vector3.ProjectOnPlane(map.Center - at, Vector3.up).normalized;
+            var eye = at + inward * 14 + Vector3.up * 4;
+            Shot(name, eye, at + Vector3.up, 48);
+            Debug.Log("CAPTURE FILE " + Path.GetFullPath(Folder + "/" + name + ".png"));
+        }
+
         static void StepMatchedReference(float dt)
         {
             if(dt<=3)return;
@@ -373,6 +457,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(SessionState.GetBool(Key+".brontoRepair",false)){StepBrontoRepair(dt);return;}
                 if(SessionState.GetBool(Key+".reference",false)){StepMatchedReference(dt);return;}
                 if(SessionState.GetBool(Key+".faceoff",false)){StepFaceoff(dt);return;}
+                if(SessionState.GetBool(Key+".sailWake",false)){StepSailWake();return;}
                 if (phase == 3 && SessionState.GetBool(Key+".scenery", false))
                 {
                     var swimmer = map.GetComponentInChildren<DeadlyJenga.Presentation.FossilBasinSwimmer>();

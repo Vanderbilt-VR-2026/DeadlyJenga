@@ -1,3 +1,4 @@
+using DeadlyJenga.CandyArt;
 using DeadlyJenga.CandyAudio;
 using DeadlyJenga.Core;
 using UnityEngine;
@@ -6,7 +7,7 @@ namespace DeadlyJenga.Presentation
 {
     public sealed class FossilBasinSwimmer : MonoBehaviour
     {
-        const float Cycle = 32f;
+        const float Cycle = 32f, SailPatrolEnd = 6.4f, WakeInterval = .15f, WakeLifetime = .9f;
         Transform map;
         Matrix4x4 mapMatrix;
         Bounds bounds;
@@ -24,7 +25,9 @@ namespace DeadlyJenga.Presentation
         public int WaterImpacts { get; private set; }
         public float PatrolSeconds => elapsed;
         public Vector3 PelvisPosition => pelvis.position;
-        Transform pelvis;
+        Transform pelvis, thorax;
+        ParticleSystem sailWake;
+        float nextWake;
 
         internal void Initialize(GameObject model, Material material, AudioClip call)
         {
@@ -53,6 +56,7 @@ namespace DeadlyJenga.Presentation
             animationPlayer.Stop();
             foreach (AnimationState state in animationPlayer) { patrol = state; break; }
             pelvis = Node("Pelvis");
+            thorax = Node("Thorax");
             string[] names = { "SnoutContact", "ChestContact", "RightRake", "LeftRake", "TailContact" };
             for (int i = 0; i < names.Length; ++i) contacts[i] = Node(names[i]);
             voice = contacts[0].gameObject.AddComponent<AudioSource>();
@@ -68,7 +72,49 @@ namespace DeadlyJenga.Presentation
         }
 
         void LateUpdate() => SamplePose(elapsed + Time.deltaTime);
-        void OnDisable() { sampledAt = float.NaN; if (voice) voice.Stop(); if (soundscape) soundscape.StopPatrol(); }
+        void OnDisable()
+        {
+            sampledAt = float.NaN;
+            if (voice) voice.Stop();
+            if (soundscape) soundscape.StopPatrol();
+            if (sailWake) sailWake.Clear();
+        }
+
+        void SampleSailWake(float seconds, float phase, bool continuous, Vector3 tangent)
+        {
+            if (!continuous)
+            {
+                nextWake = seconds;
+                if (sailWake) sailWake.Clear();
+                return;
+            }
+            if (!thorax || phase >= SailPatrolEnd || seconds < nextWake) return;
+            nextWake = seconds + WakeInterval;
+
+            // The authored sail is skinned to the pelvis and thorax. Track their midpoint horizontally,
+            // and draw each strand just over the queried surface while the torso remains submerged.
+            var centre = (pelvis.position + thorax.position) * .5f;
+            if (centre.y >= world.WaterHeight(centre)) return;
+            var side = Vector3.Cross(Vector3.up, tangent.normalized) * (.32f * map.lossyScale.x);
+            float size = Mathf.Clamp(map.lossyScale.x, .35f, 2f);
+            for (int strand = -1; strand <= 1; strand += 2)
+            {
+                var mark = centre + side * strand;
+                mark.y = world.WaterHeight(mark);
+                if (!CandyWaterSandEffects.OpenWater(mark, mark.y)) continue;
+                if (!sailWake) sailWake = SeaLifeSplash.MakeSailWake(transform);
+                if (!sailWake) return;
+                if (!sailWake.isPlaying) sailWake.Play();
+                sailWake.Emit(new ParticleSystem.EmitParams
+                {
+                    position = mark + Vector3.up * .09f,
+                    velocity = side * (.62f * strand),
+                    startSize = 1.05f * size,
+                    startLifetime = WakeLifetime,
+                    startColor = new Color(.86f, .96f, .96f, .96f)
+                }, 1);
+            }
+        }
 
         public void SamplePose(float seconds)
         {
@@ -96,6 +142,7 @@ namespace DeadlyJenga.Presentation
             animationPlayer.Sample();
             patrol.enabled = false;
             bool continuous = dt > 0 && dt <= .5f;
+            SampleSailWake(seconds, phase, continuous, tangent);
             if (!continuous && soundscape) soundscape.StopPatrol();
             soundscape?.Patrol(phase, dt, contacts[0].position, at);
             if (continuous && phase >= 17.06f && phase - dt < 17.06f && voice.clip)
