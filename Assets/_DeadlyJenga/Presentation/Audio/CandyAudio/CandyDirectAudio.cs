@@ -11,6 +11,7 @@ namespace DeadlyJenga.CandyAudio
             IslandCalls = (CandySound)716, BlackwaterEntry = (CandySound)717;
         public const CandySound SpinoSnort = (CandySound)722, SpinoRake = (CandySound)719,
             SpinoWake = (CandySound)720, SpinoLaunch = (CandySound)721;
+        public const CandySound Mariachi = (CandySound)723;
         static CandyAudioBank fallback;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void Reset() => fallback = null;
