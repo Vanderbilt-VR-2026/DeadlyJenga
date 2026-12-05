@@ -404,12 +404,7 @@ namespace DeadlyJenga.DevTools.Editor
             for (int i = 0; i < nx; i++)
                 for (int k = 0; k < nz; k++)
                 {
-                    var c = visual.TransformPoint(new Vector3(x0 + i * step, Floor + .5f, z0 + k * step));
-                    int n = Physics.OverlapSphereNonAlloc(c, radius * scale, hits, ~0, QueryTriggerInteraction.Ignore);
-                    bool blocked = false;
-                    for (int h = 0; h < n && !blocked; h++)
-                        blocked = !hits[h].attachedRigidbody && !hits[h].GetComponentInParent<CharacterController>();
-                    free[i, k] = !blocked;
+                    free[i, k] = Blockers(visual, x0 + i * step, z0 + k * step, radius * scale, hits) == 0;
                 }
             var seen = new bool[nx, nz];
             (int, int) Cell(float x, float z) => (Mathf.RoundToInt((x - x0) / step), Mathf.RoundToInt((z - z0) / step));
@@ -440,12 +435,29 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 var (i, k) = Cell(x, z);
                 Check(seen[i, k], $"  Reach {what} ({x:F2}, {z:F2}) with 0.9 m clearance");
-                if (!free[i, k])
+                if (seen[i, k]) continue;
+                // Name what closes the pocket: blockers at the target and on a ring around it.
+                var names = new HashSet<string>();
+                for (int a = 0; a < 16; a++)
                 {
-                    int n = Physics.OverlapSphereNonAlloc(visual.TransformPoint(new Vector3(x, Floor + .5f, z)), radius * scale, hits, ~0, QueryTriggerInteraction.Ignore);
-                    for (int h = 0; h < n; h++) Log($"INFO     blocked there by {hits[h].name} ({hits[h].GetType().Name})");
+                    float ang = a * Mathf.PI / 8, rx = a == 0 ? 0 : .3f;
+                    int n = Blockers(visual, x + Mathf.Cos(ang) * rx, z + Mathf.Sin(ang) * rx, radius * scale, hits);
+                    for (int h = 0; h < n; h++) names.Add($"{hits[h].name} ({hits[h].GetType().Name})");
                 }
+                foreach (var name in names) Log($"INFO     blocked near there by {name}");
             }
+        }
+
+        // The body is a capsule from just above step height to head height, so floor lips and the sand under
+        // the floor do not count; furniture, walls and props do. Moving things (rigidbodies, characters) are ignored.
+        static int Blockers(Transform visual, float x, float z, float radius, Collider[] hits)
+        {
+            var a = visual.TransformPoint(new Vector3(x, Floor + .3f + .45f, z));
+            var b = visual.TransformPoint(new Vector3(x, Floor + 1.4f, z));
+            int n = Physics.OverlapCapsuleNonAlloc(a, b, radius, hits, ~0, QueryTriggerInteraction.Ignore), kept = 0;
+            for (int h = 0; h < n; h++)
+                if (!hits[h].attachedRigidbody && !hits[h].GetComponentInParent<CharacterController>()) hits[kept++] = hits[h];
+            return kept;
         }
 
         static float Top(Transform root, Transform visual)
