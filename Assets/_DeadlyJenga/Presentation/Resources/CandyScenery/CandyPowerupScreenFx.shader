@@ -5,6 +5,7 @@ Shader "Candy Tropical/Powerup Screen Effects"
         [PerRendererData] _MainTex ("UI Texture", 2D) = "white" {}
         _Boosts ("Speed and jump strength", Vector) = (0,0,0,0)
         _Phase ("Unscaled time", Float) = 0
+        _HeadView ("Head view: tangents, lens mode, line width", Vector) = (0,0,0,1)
     }
     SubShader
     {
@@ -23,6 +24,7 @@ Shader "Candy Tropical/Powerup Screen Effects"
             CBUFFER_START(UnityPerMaterial)
             float4 _Boosts;
             float _Phase;
+            float4 _HeadView;
             CBUFFER_END
 
             struct Attributes
@@ -34,6 +36,7 @@ Shader "Candy Tropical/Powerup Screen Effects"
             {
                 float4 positionCS : SV_POSITION;
                 float4 screen : TEXCOORD0;
+                float3 head : TEXCOORD1;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -42,10 +45,27 @@ Shader "Candy Tropical/Powerup Screen Effects"
                 Varyings output;
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
-                output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
+                float3 world = TransformObjectToWorld(input.positionOS.xyz);
+                output.positionCS = TransformWorldToHClip(world);
                 output.screen = ComputeScreenPos(output.positionCS);
+                // The ray from this eye, in the head mesh's own axes (it rides on the camera). Both eyes then see
+                // the effect in the same directions, so it reads as far away instead of doubled.
+                float3 ray = world - GetCameraPositionWS();
+                float3x3 axes = (float3x3)GetObjectToWorldMatrix();
+                output.head = float3(dot(ray, normalize(axes._m00_m10_m20)), dot(ray, normalize(axes._m01_m11_m21)),
+                    dot(ray, normalize(axes._m02_m12_m22)));
                 return output;
             }
+
+            // VR: a head-fixed view whose edges sit well inside the lens. PC: the screen itself.
+            float2 ViewUV(Varyings input)
+            {
+                if (_HeadView.z > .5)
+                    return input.head.xy / max(input.head.z, 1e-4) / _HeadView.xy * .5 + .5;
+                return input.screen.xy / input.screen.w;
+            }
+
+            float LineScale() { return max(_HeadView.w, 1); }
 
             float SoftLine(float distance, float width)
             {
@@ -73,7 +93,7 @@ Shader "Candy Tropical/Powerup Screen Effects"
                         .004 * taper * sin(3.2 * lateral - beat);
                     float energy = taper * taper * smoothstep(0, .13, phase) * pow(1 - phase, .91);
                     float distance = depth - crest;
-                    float width = lerp(.0060, .0024, forward);
+                    float width = lerp(.0060, .0024, forward) * LineScale();
                     float ripple = .78 + .22 * cos(9 * lateral + beat);
                     core += SoftLine(distance, width) * energy * ripple;
                     wake += SoftLine(distance + .006, width * 3.1) * energy;
@@ -127,7 +147,7 @@ Shader "Candy Tropical/Powerup Screen Effects"
                     float local = edge - bend + (.008 + .009 * twist) * age;
                     float wing = abs(local) - .027 * pow(age,.85);
                     float head = smoothstep(-.008,.012,down) * (1 - smoothstep(.045,.215,down));
-                    float width = lerp(.0049,.0024,age);
+                    float width = lerp(.0049,.0024,age) * LineScale();
 
                     // The arrowhead splits into three strands that trail down the same arc.
                     core += SoftLine(wing,width) * head * shimmer;
@@ -150,7 +170,7 @@ Shader "Candy Tropical/Powerup Screen Effects"
             half4 Frag(Varyings input) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
-                float2 uv = input.screen.xy / input.screen.w;
+                float2 uv = ViewUV(input);
                 float4 speed = 0;
                 float4 jump = 0;
                 if (_Boosts.x > 0) speed = SpeedPeriphery(uv);

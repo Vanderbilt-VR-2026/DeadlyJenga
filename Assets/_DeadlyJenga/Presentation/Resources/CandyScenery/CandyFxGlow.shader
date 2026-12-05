@@ -2,6 +2,8 @@
 // Loaded from Resources, so it ships in Quest builds (URP's Particles/Unlit found by name did not).
 // _Flame 0: vertex colour x soft texture (trails, rings, sparks).
 // _Flame 1: a stretched sphere reads as a soft flame: bright core, faded rim, fading towards the tip.
+// _Body 0: pure additive light. Towards 1 the colour also covers what is behind it, so thin ribbons stay
+// readable on bright sand and sky on Quest, where there is no bloom to make additive light glow (Q93).
 Shader "Candy Tropical/Fx Glow"
 {
     Properties
@@ -9,11 +11,13 @@ Shader "Candy Tropical/Fx Glow"
         _BaseMap ("Soft mask", 2D) = "white" {}
         _BaseColor ("Tint", Color) = (1,1,1,1)
         _Flame ("Flame mode", Float) = 0
+        _Body ("Cover behind (0 additive)", Range(0,1)) = 0
     }
     SubShader
     {
         Tags { "RenderPipeline"="UniversalPipeline" "Queue"="Transparent" "RenderType"="Transparent" "IgnoreProjector"="True" }
-        Blend SrcAlpha One
+        // Premultiplied: with _Body 0 this is the same as additive (SrcAlpha One).
+        Blend One OneMinusSrcAlpha
         ZWrite Off
         Cull Off
 
@@ -30,6 +34,7 @@ Shader "Candy Tropical/Fx Glow"
             float4 _BaseMap_ST;
             float4 _BaseColor;
             float _Flame;
+            float _Body;
             CBUFFER_END
 
             struct Attributes
@@ -73,7 +78,8 @@ Shader "Candy Tropical/Fx Glow"
                 if (_Flame < .5)
                 {
                     float mask = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv).a;
-                    return half4(input.color.rgb, input.color.a * mask);
+                    float a = saturate(input.color.a * mask);
+                    return half4(input.color.rgb * a, a * _Body);
                 }
                 float facing = saturate(abs(dot(normalize(input.normalWS), normalize(input.viewWS))));
                 float core = pow(facing, 1.6);
@@ -82,7 +88,8 @@ Shader "Candy Tropical/Fx Glow"
                 float fade = (1 - smoothstep(.35, 1, along)) * smoothstep(0, .08, along);
                 // Meshes like the built-in sphere carry no vertex colours, so flames use the tint alone.
                 float3 color = lerp(_BaseColor.rgb, float3(1, 1, 1), core * core * .55);
-                return half4(color, saturate(core * fade * flicker * _BaseColor.a * 1.4));
+                float glow = saturate(core * fade * flicker * _BaseColor.a * 1.4);
+                return half4(color * glow, glow * _Body);
             }
             ENDHLSL
         }
