@@ -11,69 +11,184 @@
 
 A multiplayer VR project targeting Meta Quest.
 
-## Sprint 4
+## Sprint 5
 
-You can find the Sprint 4 folder [here](https://drive.google.com/drive/folders/1-7OtFqQ_BPubbSu60l3zs0-Rdr1eNa3C?usp=drive_link).
-It contains working APK and demo videos
+APK and videos: [here](https://drive.google.com/drive/folders/1cqi0ph-t_aVC4ehe-CT0XVG0TOxXmNsT?usp=sharing).
 
-Sprint 4 highlights
+# What's New
 
-Sprint 4 adds a waterfront lobby, new maps and modes, a much bigger wardrobe, and a clearer path from opening the game to playing with friends. It also gives the game a stronger visual identity, from candy-glazed towers and tropical reefs to disaster effects, weapon handling, and animated match results.
+## Contents
+- [Maps](#maps)
+- [Modes and Match Flow](#modes-and-match-flow)
+- [Disasters and Physics](#disasters-and-physics)
+- [Weapons and Combat](#weapons-and-combat)
+- [Movement and VR Feel](#movement-and-vr-feel)
+- [Bots](#bots)
+- [Lobby and Menus](#lobby-and-menus)
+- [HUD and UI](#hud-and-ui)
+- [Art and Visuals](#art-and-visuals)
+- [Audio](#audio)
+- [Multiplayer](#multiplayer)
+- [Tools](#tools)
 
-However, biggest polish accomplishment BY FAR is we can run 100 bots on the Quest 3 with an active tsunami knocking over all the towers and still have a high frame rate!
+---
 
-**Jump to** | [Marina](#mayhem-marina-and-multiplayer-lobbies) | [Maps and modes](#maps-and-game-modes) | [Disasters](#worlds-and-disasters) | [Combat and bots](#movement-combat-and-bots) | [HUD and wardrobe](#hud-wardrobe-and-results) | [Performance](#performance-and-engineering)
+## Maps
 
-### Mayhem Marina and multiplayer lobbies
+**Nine approved maps in Play**
 
-- **Two ways to start.** Play Mode gives players a simple GO button and a rotating playlist. Developer Mode opens the full map, mode, bot, equipment, and disaster controls.
-- **Less downtime between rounds.** Play Mode brings the group back to Marina between matches, reveals the upcoming round, and gives everyone a countdown before heading back in. Eliminated players can return to the lobby and follow the live match.
-- **Mayhem Marina became a beach resort.** The rebuilt lobby has an open Showtime Plaza, a covered Beachside Cinema, a connected Beacon Walk, waterfront decks, a practice tower, jet skis, target activities, wildlife, and passing cruise ships.
-- **The main gathering area has more to do.** The Beachside Cinema now brings together the live 3D tower on a table, the wardrobe, the physical results podium, and the Last Match board. The deck was expanded to give each attraction room and keep the walking routes clear.
-- **Watch the match from the lobby.** Spectator TVs let you follow individual players and open a view full-screen. The lobby also has a rotating broadcast, live standings, a kill feed, and active or incoming disaster information.
-- **Hosting and joining got clearer.** The physical Join and Host cabinets have distinct screens, readable room codes, a floating keyboard, and clearer hover and press feedback. Nearby discovery supports desktop Wi‑Fi and adds Android Bluetooth room requests with host approval.
-- **Better continuity for groups.** Sprint 4 improves how guests follow the host into matches, how rooms recover when the host changes, and how the game handles stale invites or a failed connection. Arrival and departure beacons are back around the player, with a white transition while the destination loads.
+| Map | Formerly | Highlights |
+|---|---|---|
+| Extinction Event | Fossil Basin | Dig site, climbable fossils, tar pits, Jurassic sunset, circling Spinosaurus |
+| Ragnarok | Twin Caldera | Basalt climbs, three-span crossing, lava sea, erupting volcanoes, ash sky |
+| Waterpark | Tycoon | Climbable park with flumes, wadeable lazy river, raft slide, summit bucket |
+| Castle | Walled Castle | About 3,300 blocks, stepped stairs, players spawn on the walls |
+| Gingerbread Kingdom | — | Night candy town, Big Ben tower, glowing windows, climbable roofs, snow |
+| Egyptian Cowboy | Sphinx Junction | Pyramid, sphinx, saloon, breakable railway; desert sand swallows debris |
+| Pileup | Block Spires | Tropical cube stacks on two islands; columns break away on their own |
+| Obstacle Circuit | Tidal Circuit | Layered beach routes with seven hinged obstacles |
+| Cargo | Candy Castle | — |
 
-### Maps and game modes
+- **Spawns:** spread apart, on the structure, avoiding recently used decks.
+- **In development:** Ice Castle, Cloud City, Underneath the Tree, Prismatic Citadel, Deck Ship, candy cities.
 
-- **Tycoon turns Castle Catwalks into a destructible candy waterpark.** A tall central tower, winding slides, ramps, bridges, and splash decks give players different ways to climb, cross the map, and escape a collapse.
-- Ninja Temple and Shadow Lantern add a Japanese-inspired arena and a lantern-scoring mode with gong mechanics.
-- Skyline Exchange expands rooftop parkour across six connected districts, with pier-supported structures and towers that can collapse under disasters.
-- **More map variety.** Sprint 4 also brings in Crown Courtyards and Harbor Exchange and adds an In Development tab for workshop maps. Underneath the Tree, Vanderbilt, and Can’t Catch Me are available as work-in-progress layouts.
-- **Disaster Survival and three-team PvP got their own pacing.** Survival keeps health enabled and weapons out. Three-team matches add periodic disasters and retain the sinking floor. Spawns have more separation, and Catwalks routes got fixes for players and bots trying to move between towers.
+[↑ Back to contents](#contents)
 
-### Worlds and disasters
+---
 
-- **The Candy Castles got a new coastline.** Rounded sandbars ramp into clear turquoise shallows with underwater light, coral, fish, and foam. Offshore swells, nearby 3D islands, and a layered distant island chain give the ocean depth from ground level and the tops of towers.
-- **Blocks look more like glossy candy.** The castle blocks use a clearer glaze and stronger colors, with highlights and reflections tuned for gameplay distance. Burning blocks get curled flames, darker smoke, and visible blistered scars.
-- **Water and sand react to the match.** Blocks splash and sink, sand caves in around impacts, and the view changes as players go underwater or sink into quicksand. Survivors can still climb or vault out when they find a grip.
-- **Disasters have more distinct looks and behavior.** Tornadoes form offshore, weave across the island, kick up spray, and dissipate. Tsunamis have moving currents, bubbles, a view from inside the wave, and physical contact with blocks. The Kraken grabs and drags blocks under, with its own spatial sounds.
-- **Darkness, rain, and warnings are easier to read.** Lights Out keeps surface detail as the scene falls into darkness and leaves the lobby lit. Acid rain is thicker, earthquake effects travel across the map, and illustrated warnings announce what’s coming. Planet Killer, Vampire, and Icey returned to the rotation.
-- **Water disasters.** Expanded tsunami and water-kaiju visuals, splashes and wet/shiny surface effects.
-- **Storm presentation.** Added revised tornado, storm, mist and tsunami effects and audio.
+## Modes and Match Flow
 
-### Movement, combat, and bots
+- **VIP:** rotating team VIPs; kill the VIP to win; on timeout, the healthier VIP wins.
+- **Play menu:** Auto Play, family Auto Play, manual map and mode picks, VIP on Castle.
+- **Extinction Survival:** its own disaster schedule, with a meteor shower that lasts the whole round.
+- **Lethal sand:** on Obstacle Circuit in every mode.
+- **Match end:** no red flash; GAME OVER shows right away with no box.
 
-- **Movement feels more deliberate.** Default stamina doubled, sprinting no longer drains it, and sprinting, landings, jumps, and climbing received new poses and feedback. Climb and vault fixes help when towers move or disasters shake them.
-- **VR tracking and comfort got a pass.** Seated and standing transitions keep the avatar more upright. Seated stick pitch is off by default and can be enabled in Comfort. Controller ownership holds through brief tracking dropouts, and desktop hands sit higher in view with a more relaxed pose.
-- **Flying hands and Iron Suits are easier to control.** In hybrid flying-hand mode, clicking the movement stick lets it turn the hand and camera. Grip is stickier and less forceful. Iron Suits can stay airborne while a menu is open.
-- **Weapons feel more physical.** Aiming raises the actual gun and optic. Grip alignment, reloads, recoil, muzzle flashes, casings, and sprint carry got attention across the arsenal. The minigun has an underhand carry, Stormbreaker has a two-handed stance, and melee swings and confirmed hits have more weapon-specific motion.
-- **Loot is easier to spot and pick up.** Dropped weapons sit in readable pickup orbs, prompts follow the gear you’re looking at, and powerups have distinct colors and effects when picked up or activated.
-- **Bots fight, navigate, and dress with more variety.** They make more situational weapon choices, aim with some fallibility, and use improved routes through Catwalks. They pull cosmetics from the player wardrobe and choose applicable Dark, Match, or Light shades. Bot voice and social simulation are off by default.
+[↑ Back to contents](#contents)
 
-### HUD, wardrobe, and results
+---
 
-- **A clearer tablet for PC and VR.** The tablet is held in the off hand and pointed at with the dominant hand. Comfort, Controls, Room, and Developer pages are easier to find. Larger labels, illustrated cards, search, selection wheels, and stronger reticles make it easier to aim at and select the right thing.
-- **Less clutter during gameplay.** First-run hints clear as you look, move, and jump. Health and stamina feedback stays near the edges of the view, damage shows its direction, and portraits and names are larger in the activity feed and standings.
-- **A much bigger wardrobe.** The game now includes 57 approved skins and 48 team-color variants, plus reworked hair, headgear, outfits, and accessories. The mirror frames the actual avatar. Full skins can cover accessories while keeping the player’s saved outfit ready to restore.
-- **Avatars hold up better in motion.** Sprint 4 improves spine and chest movement, planted feet, hands and fingers, and how clothing fits the torso. Team-color skins keep their head and chest geometry, and health effects preserve individual material finishes.
-- **Round endings have more personality.** A GAME OVER animation leads into the scoreboard. Podium avatars retain their outfits, winners celebrate, and losing players get disappointed reactions. The last match is also visible back at the Marina.
+## Disasters and Physics
 
-### Performance and engineering
+- **Disaster overhaul:** new visuals, sounds and phases, plus approved descriptions.
+- **Disaster cards:** 13 thumbnails, text per map, a warning cue and a popup siren.
+- **Per-map disaster looks:** e.g. winter versions on Gingerbread; rain looks like a real downpour.
+- **Wildlife and bosses:** 20 animated creatures and 5 regional boss encounters.
+- **Force tuning:** disaster force tuned per map; earthquakes shake pinned blocks at a steady rate.
+- **Blender-built towns:** breakable joints and supports that give way.
+- **Cheaper physics:** settled blocks sleep, dry blocks skip water checks, Castle starts at rest.
 
-- **Multiplayer and busy rounds do less repeated work.** Guest motion updates can supersede old poses, network traffic is batched, and the game reuses more bot navigation, avatar, and tsunami calculations. This targets the recurring stalls seen in heavily populated matches.
-- **Shared collision optimization.** Reduced overhead from survivor collision copies through shared bodies, fewer transform updates and batched synchronization.
-- **Debris cleanup.** Added qualifying impact shattering, displaced-block sinking/burial and faster submerged cleanup.
-- **Fast debris.** Added a guarded cheaper visual-motion path for suitable fast-moving debris.
-- **Bot performance testing.** Optimized fps cost for bot counts, tsunami stress, navigation state, block activity and continuous memory logging.
+[↑ Back to contents](#contents)
+
+---
+
+## Weapons and Combat
+
+**New or redone weapon art**
+- Stock Pistol, Compact Sidearm, Duplex, Needle Drill, wrist laser, Iron Suit
+- Laser Claws, Boxing Glove, Peppermint Slugger, Storm Axe, Spikers, lollipop RPG, Chaingun, Alien Blaster
+
+**Gameplay and feel**
+- **Team colours:** team-coloured shots, sparks and impacts.
+- **Handling:** animated pickup and stow, physical reloads, a reload button, the RPG loaded by hand.
+- **PvP pistols:** Candy Jawbreaker, and a juice water pistol that refills.
+- **Chaingun heat:** glowing barrels, firing gated by heat, see-through plume.
+- **Weapon effects:** Alien Blaster charge display, Storm Axe lightning, Spiker crystals that regrow.
+- **Sound:** every weapon has fire, impact, melee, flight and break sounds, louder and carrying further.
+- **Pickups:** a new weapon orb, speed and jump pickups, a single bubble for dropped weapons.
+- **Hit feedback:** hit markers, hurt sounds, candy bursts on eliminations.
+
+[↑ Back to contents](#contents)
+
+---
+
+## Movement and VR Feel
+
+- **Feel:** VR haptics, falling feedback, a toggle for PC camera motion.
+- **Stamina:** reworked, with a comfort tunnel while sprinting in VR.
+- **Climbing:** choose jump or grip climbing in VR; new Climb & Vault and Vertical Look settings.
+- **Arms:** proper two-bone VR arms; elbows no longer clip into the chest.
+- **Controls:** play position and handedness no longer switch by themselves.
+- **Survivor sounds:** footsteps, climbing, hurt, breath, low health, grip strain.
+- **Earthquakes:** the VR HUD stays steady while the camera shakes.
+
+[↑ Back to contents](#contents)
+
+---
+
+## Bots
+
+- **Decision system:** one new system for survival, chasing and combat in every mode.
+- **Disasters:** bots see tsunamis coming, climb to safety, escape fire, dodge debris.
+- **Objectives:** CTF escorts, VIP guarding, Hill, lanterns, reloads and upgrades.
+- **No friendly fire:** bots hold shots that would hit allies.
+- **Traversal:** ramps, bridges, terrain, wide rock tops, moving ship decks.
+- **100-bot performance:** simpler meshes far away, far less per-frame memory churn.
+
+[↑ Back to contents](#contents)
+
+---
+
+## Lobby and Menus
+
+- **Mayhem Marina is the lobby:** gift shop, wardrobe, terminals, podium.
+- **Movement tutorial:** a skippable crate course with a VR hologram guide.
+- **Spectator terminal:** live match cameras.
+- **Marina life:** wildlife cove, a rideable Benchy boat, cruise parties, a live band, sea life.
+- **Water:** you drown in deep water and respawn on the shore instead of teleporting.
+- **Dock fixes:** level dock, clean seams, a boarding stair up to the Benchy.
+
+[↑ Back to contents](#contents)
+
+---
+
+## HUD and UI
+
+- **Disaster list:** active disasters shown beside the match HUD in every mode.
+- **Weapon readout:** compact, with contextual controls.
+- **VR tablet:** redesigned, with a Controls tab.
+
+[↑ Back to contents](#contents)
+
+---
+
+## Art and Visuals
+
+- **Lighting and materials:** every approved map matches its Blender renders.
+- **Sea life:** breaching humpback, dolphin pods, gulls.
+- **Horizons:** soft painted island chains and 3D islands, sky seams fixed, plain Gingerbread outskirts removed.
+- **Effects that now show on Quest:** powerups, auras, pickups, suit jets, deaths.
+
+[↑ Back to contents](#contents)
+
+---
+
+## Audio
+
+- **Ambience:** spatial ambience on six maps.
+- **Music:** a full score for each map.
+- **New disaster sounds:** Kraken, Vampire, Anti-Gravity, Power Outage, Freeze, tsunami.
+- **World sounds:** creatures, boats and footsteps.
+
+[↑ Back to contents](#contents)
+
+---
+
+## Multiplayer
+
+- **Remote players:** poses sent 30 times a second, and only changed blocks redrawn, so less stutter.
+- **Joining:** stalled joins recover, joins wait out host migration, players stay connected.
+- **Shared state:** VIP choices and match results agree on every player's machine.
+
+[↑ Back to contents](#contents)
+
+---
+
+## Tools
+
+- **Cinematic capture:** Trailer Studio and Gameplay Theatre.
+- **Editor tools:** Menu Studio pilot, a Developer Maps loader, avatar expression tools.
+- **Pipeline:** Blender to Unity for map physics.
+
+[↑ Back to contents](#contents)t counts, tsunami stress, navigation state, block activity and continuous memory logging.
 - **Project architecture.** Reorganized code into Core, World, Characters, Presentation, GameSession and DevTools assemblies, with shared contracts replacing direct cross-system dependencies.
