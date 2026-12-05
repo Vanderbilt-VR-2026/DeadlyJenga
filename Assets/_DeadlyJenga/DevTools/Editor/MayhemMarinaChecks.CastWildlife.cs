@@ -137,7 +137,6 @@ namespace DeadlyJenga.DevTools.Editor
             var texture = new RenderTexture(900, 900, 24) { antiAliasing = 4 };
             camera.targetTexture = texture;
             var picture = new Texture2D(900, 900, TextureFormat.RGB24, false);
-            var baked = new Mesh();
             try
             {
                 foreach (var r in residents)
@@ -149,15 +148,16 @@ namespace DeadlyJenga.DevTools.Editor
                     foreach (var s in r.GetComponentsInChildren<SkinnedMeshRenderer>(false))
                     {
                         if (!s.enabled || !s.sharedMesh) continue;
-                        s.BakeMesh(baked, true);
-                        var toWorld = Matrix4x4.TRS(s.transform.position, s.transform.rotation, Vector3.one);
-                        var v = baked.vertices.Select(p => toWorld.MultiplyPoint3x4(p)).ToArray();
+                        // Skin the vertices ourselves with the live bones (BakeMesh came out in the wrong
+                        // space for these nested-scale FBX rigs), so the positions are exact world metres.
+                        var source = s.sharedMesh;
+                        var v = SkinnedWorld(s, source);
                         all.AddRange(v);
                         var slots = s.sharedMaterials;
-                        for (int m = 0; m < Mathf.Min(slots.Length, baked.subMeshCount); m++)
+                        for (int m = 0; m < Mathf.Min(slots.Length, source.subMeshCount); m++)
                         {
                             if (!DeadlyJenga.Characters.MarinaCast.IsSkin(slots[m])) continue;
-                            var t = baked.GetTriangles(m);
+                            var t = source.GetTriangles(m);
                             for (int k = 0; k < t.Length; k += 3)
                             {
                                 skinTriangles.Add((v[t[k]], v[t[k + 1]], v[t[k + 2]]));
@@ -240,8 +240,30 @@ namespace DeadlyJenga.DevTools.Editor
                 Object.Destroy(camera.gameObject);
                 Object.Destroy(texture);
                 Object.Destroy(picture);
-                Object.Destroy(baked);
             }
+        }
+
+        // World positions of a skinned mesh's vertices this frame: weighted bone matrices times bind poses.
+        static Vector3[] SkinnedWorld(SkinnedMeshRenderer s, Mesh mesh)
+        {
+            var vertices = mesh.vertices;
+            var weights = mesh.boneWeights;
+            var binds = mesh.bindposes;
+            var bones = s.bones;
+            if (weights.Length != vertices.Length || bones.Length == 0)
+                return vertices.Select(s.transform.TransformPoint).ToArray();
+            var matrices = new Matrix4x4[bones.Length];
+            for (int b = 0; b < bones.Length; b++)
+                matrices[b] = (bones[b] ? bones[b].localToWorldMatrix : s.transform.localToWorldMatrix) * (b < binds.Length ? binds[b] : Matrix4x4.identity);
+            var world = new Vector3[vertices.Length];
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                var w = weights[i];
+                var p = vertices[i];
+                world[i] = matrices[w.boneIndex0].MultiplyPoint3x4(p) * w.weight0 + matrices[w.boneIndex1].MultiplyPoint3x4(p) * w.weight1 +
+                           matrices[w.boneIndex2].MultiplyPoint3x4(p) * w.weight2 + matrices[w.boneIndex3].MultiplyPoint3x4(p) * w.weight3;
+            }
+            return world;
         }
 
         static float Height(GameObject root)
