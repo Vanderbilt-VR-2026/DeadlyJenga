@@ -59,6 +59,8 @@ namespace DeadlyJenga.Presentation
         const float TagWidth = 310f;
         const float TagHeight = 94f;
         const float DetailHeight = 26f;
+        // Q86: the highest the XR prompt's centre may sit above the bubble's centre.
+        const float XrTagRise = .3f;
         static readonly Color PickupInk = new Color32(96, 255, 154, 255);
         static readonly Color SwapInk = new Color32(255, 217, 127, 255);
 
@@ -148,8 +150,9 @@ namespace DeadlyJenga.Presentation
             if (vr ? depth.z < .05f : (depth.z < eye.nearClipPlane + .12f || depth.x < -.08f || depth.x > 1.08f ||
                 depth.y < -.1f || depth.y > 1.06f)) return false;
 
-            var oldKind = current == null ? EquipmentKind.None : current.activePower != EquipmentKind.None ? current.activePower :
-                current.builtIn ? EquipmentKind.None : current.kind;
+            // Q94: a running speed/jump power is not in the slot, so it is never "left here".
+            var oldKind = current == null || current.builtIn || current.kind is EquipmentKind.Speed or EquipmentKind.Jump
+                ? EquipmentKind.None : current.kind;
             bool swap = oldKind != EquipmentKind.None;
             // Characters decides whether this pickup needs a held press and how far along it is.
             var hold = session.Player?.gameObject.GetComponent<IEquipmentSwapHold>();
@@ -159,28 +162,53 @@ namespace DeadlyJenga.Presentation
             // Use the target's depth so the panel stays in the world. Its desktop size tracks the view angle.
             float viewHeight = eye.orthographic ? 2 * eye.orthographicSize :
                 2 * depth.z / Mathf.Abs(eye.projectionMatrix.m11);
-            float scale = vr ? .00105f : Mathf.Clamp(viewHeight * .39f / TagWidth, .00075f, .004f);
-            float rise = vr ? .23f : Mathf.Max(.21f, viewHeight * .15f);
             bool showRounds = pickup.rounds >= 0 && pickup.kind != EquipmentKind.ChainGun;
             bool showDetails = swap || showRounds;
             float extra = showDetails ? DetailHeight : 0;
-            var position = point + eye.transform.up * (rise + extra * scale);
-            if (view.orb)
+            float scale, shift = 0;
+            Vector3 position;
+            Quaternion rotation;
+            if (vr)
             {
-                float clearance = view.orbRadius + .04f + (TagHeight * .5f + 18 + extra) * scale;
-                position = view.orb.position + eye.transform.up * clearance;
+                // Q86: just above the bubble, nudged toward the player so the bubble never hides it, upright and
+                // turned to the head. The size grows a little with distance so it stays readable.
+                var head = eye.transform.position;
+                var center = view.orb ? view.orb.position : point;
+                float radius = view.orb ? view.orbRadius : .15f;
+                scale = Mathf.Clamp(Vector3.Distance(head, center) * .00075f, .001f, .0016f);
+                float halfHeight = (TagHeight + extra) * .5f * scale;
+                var toHead = Vector3.ProjectOnPlane(head - center, Vector3.up);
+                if (toHead.sqrMagnitude < .0001f) toHead = -Vector3.ProjectOnPlane(eye.transform.forward, Vector3.up);
+                toHead = toHead.sqrMagnitude > .0001f ? toHead.normalized : Vector3.forward;
+                float rise = Mathf.Min(radius * .7f + halfHeight + .02f, XrTagRise);
+                // The canvas origin sits above the panel's centre by half the detail row.
+                position = center + Vector3.up * (rise + extra * .5f * scale) + toHead * (radius * .6f);
+                var look = position - head;
+                rotation = look.sqrMagnitude > .0001f ? Quaternion.LookRotation(look, Vector3.up) : eye.transform.rotation;
             }
-            var viewport = eye.WorldToViewportPoint(position);
-            float halfWidth = TagWidth * scale / (2 * viewHeight * eye.aspect);
-            float shift = vr ? 0 : Mathf.Clamp(viewport.x, halfWidth + .015f, .985f - halfWidth) - viewport.x;
-            if (!vr && (viewport.y + TagHeight * scale / (2 * viewHeight) > 1.02f ||
-                Mathf.Abs(shift) > halfWidth * .77f)) return false;
+            else
+            {
+                scale = Mathf.Clamp(viewHeight * .39f / TagWidth, .00075f, .004f);
+                float rise = Mathf.Max(.21f, viewHeight * .15f);
+                position = point + eye.transform.up * (rise + extra * scale);
+                if (view.orb)
+                {
+                    float clearance = view.orbRadius + .04f + (TagHeight * .5f + 18 + extra) * scale;
+                    position = view.orb.position + eye.transform.up * clearance;
+                }
+                var viewport = eye.WorldToViewportPoint(position);
+                float halfWidth = TagWidth * scale / (2 * viewHeight * eye.aspect);
+                shift = Mathf.Clamp(viewport.x, halfWidth + .015f, .985f - halfWidth) - viewport.x;
+                if (viewport.y + TagHeight * scale / (2 * viewHeight) > 1.02f || Mathf.Abs(shift) > halfWidth * .77f)
+                    return false;
+                position += eye.transform.right * (shift * viewHeight * eye.aspect);
+                rotation = eye.transform.rotation;
+            }
 
             if (!pickupTag && !BuildPickupTag()) return false;
-            position += eye.transform.right * (shift * viewHeight * eye.aspect);
             pickupTag.enabled = true;
             pickupTag.worldCamera = eye;
-            pickupTag.transform.SetPositionAndRotation(position, eye.transform.rotation);
+            pickupTag.transform.SetPositionAndRotation(position, rotation);
             pickupTag.transform.localScale = Vector3.one * scale;
 
             SetPickupTagPalette(pickup.kind);
@@ -475,10 +503,11 @@ namespace DeadlyJenga.Presentation
         {
             if (BuildWeaponBubble(view, modelRadius)) return;
             if (!EnsureOrbAssets()) return;
-            view.orbRadius = Mathf.Max(.42f, (modelRadius + .025f) / .82f);
+            // Q95: same hugging radius as the approved bubble (the scalloped mesh is .48 units across its radius).
+            view.orbRadius = WeaponBubbleRadius(modelRadius);
             view.orb = new GameObject("Fallback weapon pickup orb").transform;
             view.orb.SetParent(view.root, false);
-            view.outerOrb = CreateOrbShell(view.orb, "Outer pickup shell", Vector3.one * (view.orbRadius * 2), .78f, 0);
+            view.outerOrb = CreateOrbShell(view.orb, "Outer pickup shell", Vector3.one * (view.orbRadius / .48f), .78f, 0);
         }
 
         void BuildPowerupOrb(PickupVisual view)

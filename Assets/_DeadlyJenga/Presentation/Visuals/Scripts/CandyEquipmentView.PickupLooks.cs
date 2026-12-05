@@ -8,7 +8,12 @@ namespace DeadlyJenga.Presentation
     public sealed partial class CandyEquipmentView
     {
         const float PadHeight = -.195f;
-        internal const float HologramRadius = .8f;
+        // The sugar lattice sits just inside the bubble.
+        internal const float HologramRadius = .96f;
+        const float BubbleMargin = .035f;
+
+        // Q95: the weapon's farthest point plus a small margin, the same on desktop and Quest.
+        static float WeaponBubbleRadius(float modelRadius) => Mathf.Clamp(modelRadius + BubbleMargin, .2f, .5f);
         static Mesh bubbleSphere;
         static MaterialPropertyBlock pickupBlock;
 
@@ -69,21 +74,20 @@ namespace DeadlyJenga.Presentation
         {
             if (!CandyPickupArt.Ready) return false;
             view.look = PickupLook.Weapon;
-            float radius = view.orbRadius = Mathf.Max(.42f, (modelRadius + .025f) / .82f);
+            // Q95: the bubble hugs the weapon and its sugar lattice. The old .42 m minimum (a clearance radius from the
+            // first orb) kept every pickup bigger than its weapon; orbRadius is now the visible bubble itself.
+            float radius = view.orbRadius = WeaponBubbleRadius(modelRadius);
             view.orb = new GameObject("Weapon pickup orb").transform;
             view.orb.SetParent(view.root, false);
 
-            // The bubble wraps the holographic sugar lattice at the same size (Q25: it had grown to the full
-            // clearance radius, so it read as a large second outer bubble).
-            float hologram = radius * HologramRadius;
             view.shell = PickupPart(view.orb, "Pickup bubble shell", BubbleSphere, CandyPickupArt.Bubble);
-            view.shell.transform.localScale = Vector3.one * (hologram * 2);
+            view.shell.transform.localScale = Vector3.one * (radius * 2);
             view.core = PickupPart(view.orb, "Pickup sugar lattice", CandyPickupArt.Lattice, CandyPickupArt.Sparkle).transform;
-            view.core.localScale = Vector3.one * hologram;
+            view.core.localScale = Vector3.one * (radius * HologramRadius);
 
-            view.spinA = PickupComet(view.orb, CandyPickupArt.CometCyan, radius * .72f);
+            view.spinA = PickupComet(view.orb, CandyPickupArt.CometCyan, radius * .90f);
             view.tiltA = Quaternion.Euler(24, 0, 10);
-            view.spinB = PickupComet(view.orb, CandyPickupArt.CometPink, radius * .64f);
+            view.spinB = PickupComet(view.orb, CandyPickupArt.CometPink, radius * .80f);
             view.tiltB = Quaternion.Euler(-38, 50, -20);
 
             var sparkles = IdleSparkles(view.orb, "Pickup sugar sparkles", 36, 18, new Vector2(1.2f, 2.4f),
@@ -91,10 +95,10 @@ namespace DeadlyJenga.Presentation
                 Color.white, CandyPickupArt.Sugar, CandyPickupArt.Cyan, CandyPickupArt.Pink);
             var shape = sparkles.shape;
             shape.shapeType = ParticleSystemShapeType.Sphere;
-            shape.radius = radius * .8f;
+            shape.radius = radius * .85f;
             CandyPickupParticles.Start(sparkles);
 
-            PickupGround(view, CandyPickupArt.WeaponPad, radius * 2.3f);
+            PickupGround(view, CandyPickupArt.WeaponPad, radius * 2.2f);
             return true;
         }
 
