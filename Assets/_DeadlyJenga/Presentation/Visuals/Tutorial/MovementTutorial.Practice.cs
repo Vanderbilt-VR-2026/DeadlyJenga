@@ -23,6 +23,8 @@ namespace DeadlyJenga.CastlePrototype
         bool showDismount;
         int orbitFrame;
         RectTransform burnoutGripBar, burnoutGripFill;
+        const int SelectBatStep = 4, SelectGunStep = 5, PracticeCompleteStep = 6;
+        const string SlotTip = "In PvP, carry one melee weapon and one gun. Pick up different weapons on each map.";
         const string OrbitTitle = "1 / Circle the crate 360°";
         const string BurnoutTitle = "2 / Hold until grip runs out";
 
@@ -161,7 +163,17 @@ namespace DeadlyJenga.CastlePrototype
                     index==2?(vr?"Sight + fire":gamepad?"LT + RT":"Aim + fire"):(vr?(handInput?"Pinch":"Primary"):gamepad?"X":"R");
                 cue=handInput?Cue.Gesture:Cue.Face; cap.gameObject.SetActive(!handInput);highlight.gameObject.SetActive(!handInput);
             }
-            if(!inviting) titleText.text=new[]{"Hit the purple climbing crate","Pick up the pistol","Target practice","Manual reload","Practice complete"}[index];
+            if(!inviting) titleText.text = index switch
+            {
+                0 => "Hit the purple climbing crate",
+                1 => "Pick up the pistol",
+                2 => "Target practice",
+                3 => "Manual reload",
+                SelectBatStep => "Switch to the bat",
+                SelectGunStep => "Switch back to the gun",
+                _ => "Practice complete"
+            };
+            if (!inviting && index == PracticeCompleteStep) bodyText.text = SlotTip;
         }
         void AnimateCombatControl()
         {
@@ -193,13 +205,13 @@ namespace DeadlyJenga.CastlePrototype
             if(!practiceTarget || practice==null) { Stop(true); return; }
             AnimateCombatControl();
             if(CheckRange()) return;
-            if(index==4){ if(Time.unscaledTime-stageSince>1.2f) Stop(true); return; }
+            if(index==PracticeCompleteStep){ if(Time.unscaledTime-stageSince>4f) Stop(true); return; }
             CombatProgress();
         }
         bool CheckRange()
         {
             if (!practiceTarget) return false;
-            if(index==4) return false;
+            if(index==PracticeCompleteStep) return false;
             float distance=Vector3.Distance(practiceTarget.ClosestPoint(Session.Player.transform.position),Session.Player.transform.position);
             if(distance>12)
             {
@@ -223,7 +235,7 @@ namespace DeadlyJenga.CastlePrototype
             pin.gameObject.SetActive(index==1 && pickup!=null);
             if(index==1 && pickup!=null) pin.position=pickup.Position;
             if(index==0) { bodyText.text=vr?"Swing the bat at the purple climbing crate":gamepad?"Right trigger · hit the purple climbing crate":"Left click · hit the purple climbing crate"; if(practice.BatHit)next=1; }
-            if(index==1) {bodyText.text=vr?"The pistol spawned on top of the crate. Climb up and grab it.":gamepad?"The pistol spawned on top of the crate. Climb up and press X to swap.":"The pistol spawned on top of the crate. Climb up and press E to swap."; if(practice.PistolEquipped)next=2;}
+            if(index==1) {bodyText.text=vr?"The pistol spawned on top of the crate. Climb up and grab it.":gamepad?"The pistol spawned on top of the crate. Climb up and press X to pick it up.":"The pistol spawned on top of the crate. Climb up and press E to pick it up."; if(practice.PistolEquipped)next=2;}
             if(index==2)
             {
                 bodyText.text=$"Hits {Mathf.Min(practice.Hits,3)}/3 · sighted {Mathf.Min(practice.ScopedHits,1)}/1";
@@ -232,13 +244,23 @@ namespace DeadlyJenga.CastlePrototype
             if(index==3)
             {
                 bodyText.text=vr?(Single?"Press controller primary to reload":left || right?"Off-hand primary · reload":"Off-hand pinch · reload"):gamepad?"X · reload pistol":"R · reload pistol";
-                if(practice.ManualReloads>reloadBaseline) next=practice.Hits>=3 && practice.ScopedHits>0?4:2;
+                if(practice.ManualReloads>reloadBaseline) next=practice.Hits>=3 && practice.ScopedHits>0?SelectBatStep:2;
+            }
+            if (index is SelectBatStep or SelectGunStep)
+            {
+                string button = vr ? (Single ? "Tap the controller's upper face button without holding grip" :
+                    dominantLeft ? "Tap Y on the left controller" : "Tap B on the right controller") :
+                    gamepad ? "Tap the top face button (Y / Triangle)" : "Press V";
+                bodyText.text = button + (index == SelectBatStep ? " to draw the bat." : " to draw the pistol.");
+                routeReadout.text = "ONE MELEE WEAPON + ONE GUN";
+                if (index == SelectBatStep && !practice.PistolEquipped) next = SelectGunStep;
+                if (index == SelectGunStep && practice.PistolEquipped) next = PracticeCompleteStep;
             }
             if(index!=next)
             {
                 Reward(); actionPulse=Time.unscaledTime; index=next; stageSince=Time.unscaledTime;
                 if(index==3)reloadBaseline=practice.ManualReloads;
-                if(index==4) practice.End();
+                if(index==PracticeCompleteStep) practice.End();
                 RefreshPanel();
             }
         }

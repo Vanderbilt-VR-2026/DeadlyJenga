@@ -53,6 +53,9 @@ namespace DeadlyJenga.CandyPlayers
         }
         bool TryPvpWeaponSelect(EquipmentState state, bool holsterPressed, bool vr)
         {
+            if (practice != null)
+                return holsterPressed && practice.RequestPvpWeapon(state.kind == EquipmentKind.CompactSidearm);
+
             var frame = MatchRuntime.Current?.Frame;
             if (Runtime is not IPvpLoadoutRuntime loadout ||
                 frame?.rules?.mode is not (GameModeKind.TeamTickets or GameModeKind.Vip) ||

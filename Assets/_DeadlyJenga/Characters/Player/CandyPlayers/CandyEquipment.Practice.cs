@@ -36,7 +36,7 @@ namespace DeadlyJenga.CandyPlayers
         public int Hits => practice?.hits ?? 0;
         public int ScopedHits => practice?.aimed ?? 0;
         public int ManualReloads => practice?.reloads ?? 0;
-        public int Rounds => practice?.state.rounds ?? 0;
+        public int Rounds => practice?.pistol.rounds ?? 0;
 
         public bool Begin(Collider target)
         {
@@ -75,11 +75,14 @@ namespace DeadlyJenga.CandyPlayers
             }
         }
 
-        sealed class Practice : IEquipmentRuntime
+        sealed class Practice : IEquipmentRuntime, IPvpLoadoutRuntime
         {
             readonly CandyEquipment owner;
             public readonly Collider target;
-            public readonly EquipmentState state;
+            readonly EquipmentState bat;
+            public readonly EquipmentState pistol;
+            public EquipmentState state { get; private set; }
+            bool hasPistol;
             public readonly MatchFrame frame = new MatchFrame { phase = RoundPhase.Playing };
             public bool hit, pinch;
             public int hits, aimed, reloads;
@@ -87,7 +90,10 @@ namespace DeadlyJenga.CandyPlayers
             {
                 this.owner = owner;
                 this.target = target;
-                state = new EquipmentState { kind = EquipmentKind.BarbedBat, drawn = true, actor = owner.motor.ActorId };
+                bat = new EquipmentState { kind = EquipmentKind.BarbedBat, drawn = true, actor = owner.motor.ActorId };
+                pistol = new EquipmentState { kind = EquipmentKind.CompactSidearm, actor = bat.actor,
+                    rounds = 3, magazineInitialized = true };
+                state = bat;
             }
             public EquipmentState EquipmentFor(string actor) => state;
             public bool RequestEquipment(bool drawn, bool leftHanded, bool shotgun)
@@ -142,13 +148,30 @@ namespace DeadlyJenga.CandyPlayers
             public bool RequestPickup(int id, bool swap)
             {
                 if (!swap || frame.pickups.Length != 1 || id != frame.pickups[0].id) return false;
-                state.kind = EquipmentKind.CompactSidearm; state.drawn = true; state.rounds = 3;
-                state.magazineInitialized = true;
+                hasPistol = true;
+                SelectSlot(false);
                 var position = frame.pickups[0].position;
                 frame.pickups = System.Array.Empty<EquipmentPickup>();
                 owner.AnnouncePractice(EquipmentAction.Swap, position);
                 return true;
             }
+            public bool RequestPvpWeapon(bool secondary)
+            {
+                if (!hasPistol || !owner.motor.WeaponAvailableDuringTraversal(secondary ? bat : pistol, owner.left))
+                    return false;
+                SelectSlot(secondary);
+                owner.AnnouncePractice(EquipmentAction.Draw, owner.GripPose.position);
+                return true;
+            }
+
+            void SelectSlot(bool secondary)
+            {
+                state.drawn = false;
+                state = secondary ? bat : pistol;
+                state.leftHanded = owner.left;
+                state.drawn = true;
+            }
+
             public bool SpawnEquipment(EquipmentKind kind) => false;
             public int RegisterPickup(IEquipmentPickupSource source) => 0;
         }
