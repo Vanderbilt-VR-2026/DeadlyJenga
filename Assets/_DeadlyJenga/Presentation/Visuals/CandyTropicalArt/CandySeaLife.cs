@@ -55,7 +55,7 @@ namespace DeadlyJenga.CandyArt
         readonly Crossing[] podCrossing = new Crossing[4];
         Crossing whaleCrossing;
         Vector3 whaleHit, crossingPoint;
-        float whaleEnteredAt = -100, whaleLift, whaleRise, whaleFall;
+        float whaleEnteredAt = -100, whaleLift, whaleRise, whaleFall, nextWhaleSpray;
 
         // What the DevTools checks see of each splash.
         public struct SplashRecord
@@ -249,6 +249,7 @@ namespace DeadlyJenga.CandyArt
                 whaleCrossing.has = false;
             }
             if (!visible) return;
+            splash.SetWaterline(WaterHeight);
             float time = Time.time, dt = Time.deltaTime;
             foreach (var g in gulls) FlyGull(g, time, dt);
             UpdateDolphins(time);
@@ -398,7 +399,7 @@ namespace DeadlyJenga.CandyArt
                 whalePoint = SwimPoint(Random.Range(far * 1.05f, far * 1.45f));
                 whaleYaw = Quaternion.Euler(0, Random.Range(0, 360f), 0);
                 if (forcedWhale) { whalePoint = forcedFrom; whaleYaw = Quaternion.Euler(0, forcedYaw, 0); forcedWhale = false; }
-                whaleCrossing.has = false; whaleEnteredAt = -100;
+                whaleCrossing.has = false; whaleEnteredAt = -100; nextWhaleSpray = time;
             }
             if (whaleStart < 0) return;
             float t = time - whaleStart, before = lastWhaleT;
@@ -411,8 +412,7 @@ namespace DeadlyJenga.CandyArt
             if (whaleEnteredAt > 0) hit = whaleHit;
 
             // The swell: the sea boils white just before the launch.
-            if (Crossed(0)) splash.Foam(launch, .14f * L, 6, .22f * L, 9f);
-            if (t < Swell && Random.value < .35f) splash.Column(launch, .1f * L, 2, 4f, .8f);
+            if (Crossed(0)) splash.Foam(launch, .13f * L, 5, .21f * L, 4.8f);
 
             if(Crossed(Swell)) Call(BeachCall.WhaleBlow,launch);
             if(Crossed(Swell+Air)) Call(BeachCall.WhaleImpact,hit);
@@ -455,13 +455,17 @@ namespace DeadlyJenga.CandyArt
                 }
             }
 
-            // Water running off the body while it is above the surface.
-            if (f > 0 && f < .45f && whaleCrossing.has && whaleCrossing.last.y > WaterHeight && Random.value < .8f)
-                splash.Drip(whaleCrossing.last + Vector3.up * Random.Range(-.1f, .25f) * L, .07f * L, 4);
-
-            // After the belly-flop, spray keeps falling back around the impact for a moment.
-            if (whaleEnteredAt > 0 && time - whaleEnteredAt < 1.4f && Random.value < .5f)
-                splash.Crown(hit, dir, .45f * L, .2f * L, 8, 9f, 1.2f);
+            // Secondary foam and runoff are paced in seconds, regardless of render refresh rate.
+            if (time >= nextWhaleSpray)
+            {
+                nextWhaleSpray = time + .12f;
+                if (t < Swell)
+                    splash.Column(launch, .095f * L, 2, 3.6f, .44f);
+                else if (whaleEnteredAt > 0 && time - whaleEnteredAt < .78f)
+                    splash.Crown(hit, dir, .24f * L, .12f * L, 5, 6.5f, .66f);
+                else if (f < .65f && whaleCrossing.has && whaleCrossing.last.y > WaterHeight)
+                    splash.Drip(whaleCrossing.last, .08f * L, 3);
+            }
 
             if (t > Swell + Air * 1.45f) { whaleStart = -1; if(activeWhale)activeWhale.gameObject.SetActive(false); if(whale!=null)whale.Root.gameObject.SetActive(false); nextWhale = time + Random.Range(30f, 55f); }
         }
@@ -494,7 +498,9 @@ namespace DeadlyJenga.CandyArt
 
         void Splash(string animal, string action, Vector3 at, Vector3 before, Vector3 after, Vector3 along, float size, float speed, bool entry, bool big)
         {
-            splash.Breach(at, along, size, speed, entry, big);
+            float weight = action == "Surface, blow and fluke dive" ? .52f :
+                action == "Fluke-first tail flip" ? .77f : 1f;
+            splash.Breach(at, along, size, speed, entry, big, weight);
             Splashed?.Invoke(this, new SplashRecord
             {
                 animal = animal, action = action, entry = entry, at = at, before = before, after = after,

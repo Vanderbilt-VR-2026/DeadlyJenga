@@ -4,38 +4,34 @@ using UnityEngine.Rendering;
 
 namespace DeadlyJenga.CandyArt
 {
-    // Ocean splashes for the sea life. Everything is a pooled particle system made once per flock,
-    // so a splash only emits into existing pools (no new objects, no allocation, no lights):
-    //  - spray: fast droplets streaked along their flight (tsunami spray material),
-    //  - mist: big soft clouds that hang and drift,
-    //  - foam: flat white patches that spread on the water and fade,
-    //  - sheets: tall sheets of white water that rise around the body and fall back (the crown),
-    //  - rings: an expanding ripple ring on the surface,
-    //  - patches: a lacy foam patch where the body broke the surface (and the whale's lingering slick).
-    // Sheets, rings and patches use the small unlit "DeadlyJenga/Sea Life Splash" shader.
+    // The six pools follow the animal's surface contact and never create objects per burst.
     internal sealed class SeaLifeSplash
     {
         readonly ParticleSystem spray, mist, foam, sheets, rings, patches;
         readonly System.Random random = new(5);
-        static Material ringPaint, patchPaint, sheetPaint;
+        readonly MaterialPropertyBlock surface = new();
+        static readonly int WaterlineId = Shader.PropertyToID("_Waterline");
+        static readonly int ClipAtSurfaceId = Shader.PropertyToID("_ClipAtSurface");
+        static Material ringPaint, patchPaint, sheetPaint, sprayPaint, mistPaint;
+        float waterline = float.NaN;
 
         public SeaLifeSplash(Transform parent)
         {
-            var material = Resources.Load<Material>("Tsunami/Spray");
-            spray = Make(parent, "Sea spray", material, 900, 1f, ParticleSystemRenderMode.Stretch);
-            var r = spray.GetComponent<ParticleSystemRenderer>();
-            r.velocityScale = .045f; r.lengthScale = 1.2f;
-            mist = Make(parent, "Sea mist", material, 160, .05f, ParticleSystemRenderMode.Billboard);
-            foam = Make(parent, "Sea foam", material, 120, 0, ParticleSystemRenderMode.HorizontalBillboard);
-            var grow = mist.sizeOverLifetime; grow.enabled = true; grow.size = new ParticleSystem.MinMaxCurve(1, AnimationCurve.Linear(0, .55f, 1, 1.5f));
-            var spread = foam.sizeOverLifetime; spread.enabled = true; spread.size = new ParticleSystem.MinMaxCurve(1, new AnimationCurve(new Keyframe(0, .3f), new Keyframe(.3f, .85f), new Keyframe(1, 1)));
-            Fade(spray, .9f, .55f); Fade(mist, .55f, .4f); Fade(foam, .85f, .5f);
-
             var shader = Resources.Load<Shader>("SeaLife/SeaLifeSplash");
             if (!ringPaint) ringPaint = Paint(shader, 0, "Sea life ripple ring");
             if (!patchPaint) patchPaint = Paint(shader, 1, "Sea life foam patch");
             if (!sheetPaint) sheetPaint = Paint(shader, 2, "Sea life water sheet");
-            sheets = Make(parent, "Sea splash sheets", sheetPaint, 96, .9f, ParticleSystemRenderMode.Billboard);
+            if (!sprayPaint) sprayPaint = Paint(shader, 3, "Sea life droplets");
+            if (!mistPaint) mistPaint = Paint(shader, 4, "Sea life mist");
+            spray = Make(parent, "Sea spray", sprayPaint, 640, 1.18f, ParticleSystemRenderMode.Stretch);
+            var r = spray.GetComponent<ParticleSystemRenderer>();
+            r.velocityScale = .035f; r.lengthScale = 1.35f;
+            mist = Make(parent, "Sea mist", mistPaint, 104, .035f, ParticleSystemRenderMode.Billboard);
+            foam = Make(parent, "Sea foam", patchPaint, 96, 0, ParticleSystemRenderMode.HorizontalBillboard);
+            var grow = mist.sizeOverLifetime; grow.enabled = true; grow.size = new ParticleSystem.MinMaxCurve(1, AnimationCurve.Linear(0, .55f, 1, 1.55f));
+            var spread = foam.sizeOverLifetime; spread.enabled = true; spread.size = new ParticleSystem.MinMaxCurve(1, new AnimationCurve(new Keyframe(0, .3f), new Keyframe(.3f, .85f), new Keyframe(1, 1)));
+            Fade(spray, .83f, .44f); Fade(mist, .37f, .48f); Fade(foam, .67f, .46f);
+            sheets = Make(parent, "Sea splash sheets", sheetPaint, 96, 1.28f, ParticleSystemRenderMode.Billboard);
             var sheetMain = sheets.main; sheetMain.startSize3D = true;
             rings = Make(parent, "Sea ripple rings", ringPaint, 32, 0, ParticleSystemRenderMode.HorizontalBillboard);
             patches = Make(parent, "Sea foam patches", patchPaint, 64, 0, ParticleSystemRenderMode.HorizontalBillboard);
@@ -46,6 +42,20 @@ namespace DeadlyJenga.CandyArt
             var swell = sheets.sizeOverLifetime; swell.enabled = true;
             swell.size = new ParticleSystem.MinMaxCurve(1, new AnimationCurve(new Keyframe(0, .45f), new Keyframe(.3f, 1), new Keyframe(1, 1.1f)));
             Fade(sheets, .95f, .45f); Fade(rings, .9f, .35f); Fade(patches, .9f, .5f);
+        }
+
+        internal void SetWaterline(float value)
+        {
+            if (Mathf.Approximately(waterline, value)) return;
+            waterline = value;
+            surface.SetFloat(WaterlineId, value);
+            surface.SetFloat(ClipAtSurfaceId, 1f);
+            spray.GetComponent<ParticleSystemRenderer>().SetPropertyBlock(surface);
+            mist.GetComponent<ParticleSystemRenderer>().SetPropertyBlock(surface);
+            foam.GetComponent<ParticleSystemRenderer>().SetPropertyBlock(surface);
+            sheets.GetComponent<ParticleSystemRenderer>().SetPropertyBlock(surface);
+            rings.GetComponent<ParticleSystemRenderer>().SetPropertyBlock(surface);
+            patches.GetComponent<ParticleSystemRenderer>().SetPropertyBlock(surface);
         }
 
         // One cheap foam pool for the persistent Spinosaurus trail. Breach pools stay independent.
@@ -110,55 +120,57 @@ namespace DeadlyJenga.CandyArt
             }, 1);
         }
 
-        static readonly Color White = new(.97f, .99f, 1f, 1f), Sea = new(.78f, .92f, .96f, 1f);
+        static readonly Color White = new(.96f, .99f, 1f, 1f), Sea = new(.54f, .88f, .95f, 1f);
 
-        // The full surface break for an animal crossing the waterline (Q99). size = body length in metres,
-        // speed = how fast it crossed (m/s). entry = falling back in; big = a whale-sized body.
-        // Exit: a crown of droplets and water sheets, a ripple ring and a foam patch.
-        // Entry: the same, wider along the body, plus (big) a whitewater column, mist and a lingering foam slick.
-        public void Breach(Vector3 at, Vector3 along, float size, float speed, bool entry, bool big)
+        // The narrow takeoff sheds in the direction of travel. A landing spreads from the impact.
+        public void Breach(Vector3 at, Vector3 along, float size, float speed, bool entry, bool big, float actionWeight)
         {
-            along.y = 0; along = along.sqrMagnitude > 1e-4f ? along.normalized : Vector3.forward;
+            along.y = 0;
+            along = along.sqrMagnitude > 1e-4f ? along.normalized : Vector3.forward;
             var side = Vector3.Cross(Vector3.up, along);
-            float k = Mathf.Clamp(speed / 12f, .5f, 1.6f);
-            float halfLength = size * (entry ? .2f : .1f), halfWidth = size * (big ? .09f : .07f);
-            float throwSpeed = Mathf.Clamp(3f + speed * .4f, 4f, 9f) * (big ? (entry ? 2.4f : 2f) : 1f);
-            float drop = Mathf.Clamp(size * .1f, .7f, 2.6f);
-            int drops = Mathf.Clamp(Mathf.RoundToInt(size * 5 * k), 16, big ? 240 : 60);
+            float force = Mathf.Clamp(speed / (big ? 9f : 11f), .46f, 1.34f) * actionWeight;
+            float profile = Mathf.Sqrt(force);
+            float halfLength = size * (entry ? .25f : .13f) * profile;
+            float halfWidth = size * (entry ? .12f : .075f) * profile;
+            float throwSpeed = Mathf.Clamp(size * (big ? .44f : 1.18f) * profile, 4f, big ? 23f : 12f);
+            float drop = Mathf.Clamp(size * .053f, .28f, 1.9f) * profile;
+            int drops = Mathf.Clamp(Mathf.RoundToInt(size * (entry ? 5.0f : 4.1f) * profile), 14, big ? 185 : 54);
             Crown(at, along, halfLength, halfWidth, drops, throwSpeed, drop);
 
-            // The crown's sheets: tall, soft walls of white water around the break that rise and fall.
-            int count = big ? 18 : 10;
-            float tall = Mathf.Min(size * (big ? .3f : .34f) * k, big ? 14f : 4.5f), wide = size * (big ? .14f : .2f);
+            int count = big ? 16 : 9;
+            float tall = Mathf.Min(size * (entry ? .24f : .30f) * profile, big ? 12f : 3.5f);
             for (int i = 0; i < count; i++)
             {
-                float a = (i + Range(-.3f, .3f)) / count * Mathf.PI * 2;
-                var outward = along * Mathf.Cos(a) + side * Mathf.Sin(a);
-                var foot = at + along * (Mathf.Cos(a) * halfLength) + side * (Mathf.Sin(a) * halfWidth);
+                float angle = (i + Range(-.27f, .27f)) / count * Mathf.PI * 2;
+                float forward = Mathf.Cos(angle), across = Mathf.Sin(angle);
+                var outward = along * forward + side * across;
+                var foot = at + along * (forward * halfLength) + side * (across * halfWidth);
+                float lip = tall * Range(.58f, 1.18f) * (entry ? 1f : Mathf.Lerp(.64f, 1.08f, (forward + 1f) * .5f));
                 if (!sheets.isPlaying) sheets.Play();
                 sheets.Emit(new ParticleSystem.EmitParams
                 {
-                    position = foot + Vector3.up * (tall * .35f), velocity = outward * (size * Range(.08f, .16f)) + Vector3.up * (tall * Range(.7f, 1.1f)),
-                    startSize3D = new Vector3(wide * Range(.8f, 1.2f), tall * Range(.8f, 1.15f), 1), startLifetime = (big ? 1.9f : 1.1f) * Range(.85f, 1.15f),
-                    startColor = Color.Lerp(Sea, White, Range(.5f, 1)), randomSeed = (uint)random.Next(1, int.MaxValue)
+                    position = foot + Vector3.up * (lip * .23f),
+                    velocity = outward * (size * Range(.09f, .19f)) + along * (entry ? 0 : size * .07f) + Vector3.up * (lip * Range(.85f, 1.18f)),
+                    startSize3D = new Vector3(lip * Range(.28f, .76f), lip, 1),
+                    startLifetime = (big ? 1.55f : .88f) * Range(.83f, 1.16f),
+                    startColor = Color.Lerp(Sea, White, Range(.35f, .94f)), randomSeed = (uint)random.Next(1, int.MaxValue)
                 }, 1);
             }
 
-            // Ripple rings (about 1.5-1.8 s) and the foam patch where the body broke through (about 2 s).
-            var surface = at + Vector3.up * .18f;
-            float ring = size * (entry ? 1.7f : 1.4f);
-            Emit(rings, surface, Vector3.zero, ring, 1.8f, White);
-            Emit(rings, surface, Vector3.zero, ring * .62f, 1.3f, White);
-            Emit(patches, surface + Vector3.up * .02f, Vector3.zero, size * (entry ? 1.1f : .8f), big ? 2.2f : 1.7f, White);
+            var crest = at + Vector3.up * .22f;
+            float ring = size * (entry ? 1.75f : 1.25f) * profile;
+            Emit(rings, crest, along * .25f, ring, big ? 2.4f : 1.52f, White);
+            Emit(rings, crest, along * .45f, ring * .61f, big ? 1.72f : 1.09f, Sea);
+            Emit(patches, crest + Vector3.up * .025f, along * .35f, size * (entry ? 1.02f : .65f) * profile, big ? 3.3f : 1.65f, White);
 
-            if (!big) return;
-            Column(at, size * .05f, entry ? 80 : 50, entry ? 21f : 17f, drop);
-            Mist(at, size * (entry ? .3f : .15f), entry ? 20 : 8, size * .35f, 2.2f);
-            if (!entry) return;
-            // The belly-flop's slick: wide foam along the body that lingers on the water after the splash.
+            if (big && actionWeight > .78f)
+                Column(at, size * .065f, entry ? 42 : 24, throwSpeed * (entry ? 1.05f : .94f), drop * .84f);
+            Mist(at, size * (entry ? .24f : .10f), big ? (entry ? 10 : 6) : (entry ? 3 : 1),
+                size * (big ? .19f : .24f) * profile, big ? 1.35f : .78f);
+            if (!big || !entry) return;
             for (int i = -2; i <= 2; i++)
-                Emit(patches, surface + along * (i * size * .16f) + side * Range(-.08f, .08f) * size, Vector3.zero,
-                    size * Range(.45f, .6f), Range(9f, 12f), new Color(.95f, .98f, 1f, .8f));
+                Emit(patches, crest + along * (i * halfLength * .66f) + side * Range(-.13f, .13f) * size, along * .23f,
+                    size * Range(.34f, .58f) * profile, Range(6f, 9.5f), new Color(.85f, .96f, 1f, .76f));
         }
 
         // A splash crown: droplets thrown up and out around an ellipse (halfLength along `along`, halfWidth across).
@@ -172,7 +184,7 @@ namespace DeadlyJenga.CandyArt
                 var outward = (along * Mathf.Cos(a) + side * Mathf.Sin(a)).normalized;
                 var at = centre + (along * (Mathf.Cos(a) * halfLength) + side * (Mathf.Sin(a) * halfWidth)) * rim;
                 var v = outward * (Range(.1f, .5f) * speed) + Vector3.up * (Range(.55f, 1.05f) * speed);
-                Emit(spray, at, v, dropSize * Range(.5f, 1.6f), Range(1.4f, 2.8f), Color.Lerp(Sea, White, Range(.3f, 1)));
+                Emit(spray, at, v, dropSize * Range(.5f, 1.6f), Range(.70f, 2.05f), Color.Lerp(Sea, White, Range(.3f, 1)));
             }
         }
 
@@ -182,7 +194,7 @@ namespace DeadlyJenga.CandyArt
             for (int i = 0; i < count; i++)
             {
                 var off = Random.insideUnitCircle * radius;
-                Emit(spray, at + new Vector3(off.x, 0, off.y), new Vector3(off.x * .6f, Range(.6f, 1.1f) * speed, off.y * .6f), dropSize * Range(.8f, 2f), Range(1.6f, 3f), White);
+                Emit(spray, at + new Vector3(off.x, 0, off.y), new Vector3(off.x * .6f, Range(.6f, 1.1f) * speed, off.y * .6f), dropSize * Range(.8f, 2f), Range(1.1f, 2.25f), White);
             }
         }
 
@@ -191,7 +203,7 @@ namespace DeadlyJenga.CandyArt
             for (int i = 0; i < count; i++)
             {
                 var off = Random.insideUnitCircle * radius;
-                Emit(mist, at + new Vector3(off.x, Range(0, size * .4f), off.y), new Vector3(off.x * .15f, Range(.4f, 1f) * rise, off.y * .15f), size * Range(.7f, 1.3f), Range(4f, 7f), new Color(.92f, .97f, 1f, 1f));
+                Emit(mist, at + new Vector3(off.x, Range(0, size * .4f), off.y), new Vector3(off.x * .15f, Range(.4f, 1f) * rise, off.y * .15f), size * Range(.7f, 1.3f), Range(1.55f, 3.4f), new Color(.92f, .97f, 1f, 1f));
             }
         }
 

@@ -9,6 +9,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using Object = UnityEngine.Object;
 
 namespace DeadlyJenga.DevTools.Editor
@@ -27,6 +28,7 @@ namespace DeadlyJenga.DevTools.Editor
         const string Key = "SeaLifeSplashChecks";
         static string Report => ProjectPath.Report("SeaLifeSplashChecks.txt");
         static int checks, failures;
+        static string Pictures => Path.GetFullPath(Path.Combine("Logs", "Validation", "SeaLifeSplashReview"));
 
         static SeaLifeSplashChecks() { EditorApplication.playModeStateChanged += State; }
 
@@ -34,7 +36,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void Run()
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Report));
-            File.WriteAllText(Report, "Q99 sea life splashes, real Lobby.unity Play Mode at a fixed 72 Hz, desktop only. No headset claim.\n");
+            File.WriteAllText(Report, "Ocean wildlife splashes, real Lobby.unity, fixed 72 Hz desktop Play Mode. No physical headset.\n");
+            Directory.CreateDirectory(Pictures);
             SessionState.SetBool(Key + "Legacy", SessionState.GetBool(IslandLobby.LegacyLobbyPreference, false));
             SessionState.EraseBool(IslandLobby.LegacyLobbyPreference);
             SessionState.SetBool(Key + "Failed", false);
@@ -120,7 +123,7 @@ namespace DeadlyJenga.DevTools.Editor
 
             // An authored flock (Sunveil, Polaris and the four named dolphins) on the same water. The Marina's
             // offshore flock is authored only on maps with the approved coast, so the check builds its own.
-            var authoredGo = new GameObject("Splash check · authored flock");
+            var authoredGo = new GameObject("Splash check Â· authored flock");
             authoredGo.transform.SetParent(beach.transform.parent, false);
             authoredGo.transform.position = beach.transform.position;
             var authored = authoredGo.AddComponent<CandySeaLife>();
@@ -142,8 +145,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var from = sea.transform.position + outward * 55;
                 sea.LeapDolphins(from, Vector3.Cross(Vector3.up, outward));
                 yield return null;
-                float until = Time.realtimeSinceStartup + 30;
-                while (sea.DolphinsBusy && Time.realtimeSinceStartup < until) yield return null;
+                yield return Watch(sea, sea.DolphinName(1), sea.Authored ? "authored-pod" : "marina-pod", outward, false);
                 for (int i = 0; i < 4; i++) Judge(sea, sea.DolphinName(i), sea.DolphinAction(i), sea.DolphinSize);
             }
 
@@ -151,8 +153,7 @@ namespace DeadlyJenga.DevTools.Editor
             seen.Clear();
             beach.BreachWhale(0, null, beach.transform.position + outward * 70, 90);
             yield return null;
-            float wait = Time.realtimeSinceStartup + 40;
-            while (beach.WhaleBusy && Time.realtimeSinceStartup < wait) yield return null;
+            yield return Watch(beach, "Humpback", "marina-humpback", outward, true);
             Judge(beach, "Humpback", "Breach and belly-flop", beach.WhaleSize);
             for (int whale = 0; whale < 2; whale++)
                 foreach (var action in CandySeaLife.WhaleActions)
@@ -160,9 +161,9 @@ namespace DeadlyJenga.DevTools.Editor
                     seen.Clear();
                     authored.BreachWhale(whale, action, authored.transform.position + outward * 70, 90);
                     yield return null;
-                    wait = Time.realtimeSinceStartup + 40;
-                    while (authored.WhaleBusy && Time.realtimeSinceStartup < wait) yield return null;
-                    Judge(authored, whale == 0 ? "Sunveil" : "Polaris", action, authored.WhaleSize);
+                    string animal = whale == 0 ? "Sunveil" : "Polaris";
+                    yield return Watch(authored, animal, animal.ToLowerInvariant() + "-" + action.ToLowerInvariant().Replace(",", "").Replace(' ', '-'), outward, true);
+                    Judge(authored, animal, action, authored.WhaleSize);
                 }
             CandySeaLife.Splashed -= Record;
             Time.captureDeltaTime = 0;
@@ -171,6 +172,87 @@ namespace DeadlyJenga.DevTools.Editor
             Allocation(beach);
             UnityEngine.Object.Destroy(authoredGo);
             foreach (var s in flocks) if (s) s.AutoPlay = true;
+        }
+
+        static IEnumerator Watch(CandySeaLife sea, string animal, string file, Vector3 outward, bool whale)
+        {
+            float until = Time.realtimeSinceStartup + 50;
+            bool exitShot = false, entryShot = false;
+            while ((whale ? sea.WhaleBusy : sea.DolphinsBusy) && Time.realtimeSinceStartup < until)
+            {
+                for (int i = 0; i < seen.Count; i++)
+                {
+                    var hit = seen[i].record;
+                    if (seen[i].sea != sea || hit.animal != animal || (hit.entry ? entryShot : exitShot)) continue;
+                    if (Time.time - hit.time < (whale ? .34f : .25f)) continue;
+                    if (hit.entry) entryShot = true; else exitShot = true;
+                    string phase = hit.entry ? "entry" : "exit";
+                    string name = file + "-" + phase;
+                    var along = Vector3.Cross(Vector3.up, outward);
+                    var focus = hit.at + Vector3.up * (whale ? 3.5f : 1.4f);
+                    var eye = focus - outward * (whale ? 53f : 22f) + along * (whale ? 17f : 8f) + Vector3.up * (whale ? 4.5f : 2.4f);
+                    Compare(sea, name, eye, focus, false, file == "marina-humpback" || file == "marina-pod");
+                    if (file == "marina-humpback" && hit.entry)
+                        Compare(sea, name + "-underwater", new Vector3(eye.x, hit.water - 2.8f, eye.z), focus, true, true);
+                    Log($"INFO {name}: contact at {hit.at:F3}, capture {Time.time-hit.time:F3} s after contact. Eye {eye:F3}, focus {focus:F3}.");
+                }
+                yield return null;
+            }
+            Check(exitShot && entryShot, $"{animal}: rendered and measured both contact phases");
+        }
+
+        static void Compare(CandySeaLife sea, string name, Vector3 from, Vector3 focus, bool underwater, bool retainControl)
+        {
+            var go = new GameObject("Wildlife splash evidence camera");
+            var camera = go.AddComponent<Camera>();
+            camera.enabled = false;
+            camera.clearFlags = CameraClearFlags.Skybox;
+            camera.fieldOfView = 49f;
+            camera.nearClipPlane = .1f;
+            camera.farClipPlane = 800f;
+            camera.transform.SetPositionAndRotation(from, Quaternion.LookRotation(focus - from));
+            var urp = camera.GetUniversalAdditionalCameraData();
+            urp.allowXRRendering = false;
+            const int width = 1280, height = 720;
+            var target = RenderTexture.GetTemporary(width, height, 24);
+            var image = new Texture2D(width, height, TextureFormat.RGB24, false);
+            var lastTarget = RenderTexture.active;
+            var renderers = new List<ParticleSystemRenderer>();
+            sea.SplashRenderers(renderers);
+            bool[] wasEnabled = renderers.Select(renderer => renderer.enabled).ToArray();
+            Color32[] ReadFrame(string path)
+            {
+                camera.Render();
+                RenderTexture.active = target;
+                image.ReadPixels(new Rect(0, 0, width, height), 0, 0);
+                image.Apply();
+                if (path != null) File.WriteAllBytes(Path.Combine(Pictures, path + ".png"), image.EncodeToPNG());
+                return image.GetPixels32();
+            }
+            try
+            {
+                camera.targetTexture = target;
+                var live = ReadFrame(name);
+                foreach (var renderer in renderers) renderer.enabled = false;
+                var hidden = ReadFrame(retainControl ? name + "-effects-hidden" : null);
+                int changed = 0;
+                for (int i = 0; i < live.Length; i++)
+                {
+                    var a = live[i]; var b = hidden[i];
+                    if (Math.Abs(a.r-b.r) + Math.Abs(a.g-b.g) + Math.Abs(a.b-b.b) > 25) changed++;
+                }
+                Check(underwater ? changed <= 5 : changed >= 25,
+                    $"{name}: {changed} rendered pixels differ from the same-frame control with this flock's effects hidden");
+            }
+            finally
+            {
+                for (int i = 0; i < renderers.Count; i++) renderers[i].enabled = wasEnabled[i];
+                RenderTexture.active = lastTarget;
+                camera.targetTexture = null;
+                RenderTexture.ReleaseTemporary(target);
+                Object.Destroy(image);
+                Object.Destroy(go);
+            }
         }
 
         // One animal's leap: the first crossing comes out of the water, the second goes back in, both at the surface.
@@ -219,6 +301,10 @@ namespace DeadlyJenga.DevTools.Editor
                 bool safe = shader && shader.isSupported && !ShaderUtil.ShaderHasError(shader) && source.Contains("multi_compile_instancing")
                     && source.Contains("UNITY_VERTEX_OUTPUT_STEREO") && !source.Contains("#pragma target 4") && !source.Contains("#pragma target 5")
                     && !source.Contains("#pragma geometry") && !source.Contains("#pragma hull") && depthOff;
+                var block = new MaterialPropertyBlock();
+                r.GetPropertyBlock(block);
+                Check(block.GetFloat("_ClipAtSurface") == 1f && Mathf.Abs(block.GetFloat("_Waterline") - sea.WaterHeight) < .015f,
+                    $"{r.name}: this flock's surface plane controls visibility");
                 var ps = r.GetComponent<ParticleSystem>();
                 budget += ps.main.maxParticles;
                 Check(safe && r.shadowCastingMode == ShadowCastingMode.Off && !r.receiveShadows && m.renderQueue >= 3000,
@@ -227,7 +313,7 @@ namespace DeadlyJenga.DevTools.Editor
                     $"{r.name}: pooled burst system (no looping emission, collision or particle lights, max {ps.main.maxParticles})");
             }
             Check(!sea.GetComponentInChildren<Light>(true), "No real-time lights in the sea life");
-            Check(budget <= 1400, $"Particle budget per flock stays small ({budget})");
+            Check(budget <= 1100, $"Particle budget per flock stays small ({budget})");
         }
 
         // A splash must only emit into the existing pools.
