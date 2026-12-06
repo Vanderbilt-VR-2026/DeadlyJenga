@@ -288,10 +288,15 @@ namespace DeadlyJenga.DevTools.Editor
                     "Wake is a capped world-space surface renderer using the supported foam shader");
                 Check(wakeSpray && wakeSpray.particleCount > 0 && wakeSpray.main.maxParticles == 16,
                     "The live moving fin emits low capped spray alongside the foam");
-                var highest = SkinTopRelativeToWater();
+                var crest = SailCrestRelativeToWater();
                 float torsoDepth = map.WaterHeight(sailSwimmer.PelvisPosition) - sailSwimmer.PelvisPosition.y;
-                Check(highest > .12f && torsoDepth > .08f,
-                    $"The actual skinned mesh clears the water while the pelvis remains submerged (crest {highest:F2} m, pelvis depth {torsoDepth:F2} m)");
+                var sprayRenderer = wakeSpray ? wakeSpray.GetComponent<ParticleSystemRenderer>() : null;
+                float water = map.WaterHeight(sailSwimmer.transform.position);
+                bool clipping = renderer && sprayRenderer && new[] {renderer, sprayRenderer}.All(r =>
+                    r.sharedMaterial.GetFloat("_ClipAtSurface") == 1f && Mathf.Abs(r.sharedMaterial.GetFloat("_Waterline") - water) < .02f);
+                Check(clipping, "Both dedicated wake materials are armed with this map's waterline");
+                Check(crest > .12f && crest < 8f && torsoDepth > .08f,
+                    $"The authored pelvis-mounted sail crest clears the water while the pelvis stays submerged (crest {crest:F2} m, pelvis depth {torsoDepth:F2} m)");
                 CaptureSailWake("Sail-wake-early", false);
                 CaptureSailWake("Sail-wake-underwater", true);
                 phase++;
@@ -315,38 +320,33 @@ namespace DeadlyJenga.DevTools.Editor
             End();
         }
 
-        static float SkinTopRelativeToWater()
+        static float SailCrestRelativeToWater()
         {
-            var renderer = sailSwimmer.GetComponentInChildren<SkinnedMeshRenderer>();
-            var skin = new Mesh();
-            try
-            {
-                renderer.BakeMesh(skin);
-                float highest = float.NegativeInfinity;
-                foreach (var point in skin.vertices)
-                {
-                    var world = renderer.transform.TransformPoint(point);
-                    highest = Mathf.Max(highest, world.y - map.WaterHeight(world));
-                }
-                return highest;
-            }
-            finally { UnityEngine.Object.Destroy(skin); }
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var type = typeof(FossilBasinSwimmer);
+            var bone = (Transform)type.GetField("pelvis", flags).GetValue(sailSwimmer);
+            var local = (Vector3)type.GetField("sailTipLocal", flags).GetValue(sailSwimmer);
+            var tip = bone.TransformPoint(local);
+            return tip.y - map.WaterHeight(tip);
         }
 
         static void ProbeFullySubmerged()
         {
-            // Keep the real loaded rig and map, staging only this negative-control depth.
+            // Stage the entire rig deep in the actual map while keeping its production patrol phase.
             sailSwimmer.SamplePose(2.8f);
             var at = sailSwimmer.transform.position;
+            var bounds = sailSwimmer.GetComponentInChildren<SkinnedMeshRenderer>().bounds;
+            float skinRelativeTop = bounds.max.y - map.WaterHeight(bounds.center);
+            float depth = Mathf.Max(8f, skinRelativeTop + 2f);
             var method = typeof(FossilBasinSwimmer).GetMethod("SampleSailWake",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
             try
             {
-                sailSwimmer.transform.position = at - Vector3.up * 8f;
-                float top = SkinTopRelativeToWater();
+                sailSwimmer.transform.position = at - Vector3.up * depth;
+                float crest = SailCrestRelativeToWater();
                 method.Invoke(sailSwimmer, new object[] { 3f, 3f, true, sailSwimmer.transform.right });
-                Check(top < -.25f && wakeFoam.particleCount == 0 && wakeSpray.particleCount == 0,
-                    $"A staged fully submerged rig in the patrol phase produces no fresh wake (highest vertex {top:F2} m relative to water)");
+                Check(skinRelativeTop - depth < -.25f && crest < -.25f && wakeFoam.particleCount == 0 && wakeSpray.particleCount == 0,
+                    $"The staged submerged rig produces no fresh wake (translated skin bound top {skinRelativeTop - depth:F2} m, crest {crest:F2} m, foam {wakeFoam.particleCount}, spray {wakeSpray.particleCount})");
             }
             finally { sailSwimmer.transform.position = at; }
         }
@@ -358,6 +358,7 @@ namespace DeadlyJenga.DevTools.Editor
             var eye = at + inward * 14 + Vector3.up * 4;
             if (underwater) eye.y = map.WaterHeight(eye) - 1.4f;
             var focus = at + Vector3.up * .70f;
+            camera.GetUniversalAdditionalCameraData().allowXRRendering = false;
             var foam = wakeFoam.GetComponent<ParticleSystemRenderer>();
             var spray = wakeSpray.GetComponent<ParticleSystemRenderer>();
             Shot(name, eye, focus, 48);

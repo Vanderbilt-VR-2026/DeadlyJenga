@@ -63,6 +63,12 @@ namespace DeadlyJenga.CandyArt
             properties.SetFloat(ClipAtSurfaceId, 1f);
         }
 
+        internal static void ConfigureSailClip(Material material, float waterline)
+        {
+            material.SetFloat(WaterlineId, waterline);
+            material.SetFloat(ClipAtSurfaceId, 1f);
+        }
+
         internal static ParticleSystem MakeSailSpray(Transform parent)
         {
             if (!sprayPaint) sprayPaint = Paint(Resources.Load<Shader>("SeaLife/SeaLifeSplash"), 3, "Sea life droplets");

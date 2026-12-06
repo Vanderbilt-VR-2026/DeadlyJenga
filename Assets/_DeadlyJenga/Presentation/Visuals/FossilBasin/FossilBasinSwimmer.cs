@@ -27,8 +27,7 @@ namespace DeadlyJenga.Presentation
         public Vector3 PelvisPosition => pelvis.position;
         Transform pelvis, thorax;
         ParticleSystem sailWake, sailSpray;
-        ParticleSystemRenderer sailFoamRenderer, sailSprayRenderer;
-        readonly MaterialPropertyBlock wakeSurface = new();
+        Material sailFoamPaint, sailSprayPaint;
         Vector3 sailTipLocal;
         float nextWake, lastWakeWater = float.NaN;
 
@@ -87,6 +86,20 @@ namespace DeadlyJenga.Presentation
             ClearSailWake();
         }
 
+        void OnDestroy()
+        {
+            if (sailFoamPaint) Destroy(sailFoamPaint);
+            if (sailSprayPaint) Destroy(sailSprayPaint);
+        }
+
+        static Material OwnWakeMaterial(ParticleSystem pool)
+        {
+            var renderer = pool.GetComponent<ParticleSystemRenderer>();
+            var paint = new Material(renderer.sharedMaterial) { hideFlags = HideFlags.DontSave };
+            renderer.sharedMaterial = paint;
+            return paint;
+        }
+
         void ClearSailWake()
         {
             if (sailWake) sailWake.Clear();
@@ -118,16 +131,15 @@ namespace DeadlyJenga.Presentation
             {
                 sailWake = SeaLifeSplash.MakeSailWake(transform);
                 if (!sailWake) return;
-                sailFoamRenderer = sailWake.GetComponent<ParticleSystemRenderer>();
+                sailFoamPaint = OwnWakeMaterial(sailWake);
                 sailSpray = SeaLifeSplash.MakeSailSpray(transform);
-                if (sailSpray) sailSprayRenderer = sailSpray.GetComponent<ParticleSystemRenderer>();
+                if (sailSpray) sailSprayPaint = OwnWakeMaterial(sailSpray);
             }
             if (!Mathf.Approximately(lastWakeWater, waterline))
             {
                 lastWakeWater = waterline;
-                SeaLifeSplash.ConfigureSurfaceClip(wakeSurface, waterline);
-                sailFoamRenderer.SetPropertyBlock(wakeSurface);
-                if (sailSprayRenderer) sailSprayRenderer.SetPropertyBlock(wakeSurface);
+                SeaLifeSplash.ConfigureSailClip(sailFoamPaint, waterline);
+                if (sailSprayPaint) SeaLifeSplash.ConfigureSailClip(sailSprayPaint, waterline);
             }
 
             var heading = tangent.normalized;
