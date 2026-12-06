@@ -159,6 +159,8 @@ namespace DeadlyJenga.DevTools.Editor
             Capture(W(14.6f, 2.45f, 8.0f), W(16.0f, 2.2f, 9.45f), 60, tag + "-candy-cart.png");
             Capture(W(12.2f, 2.5f, 1.4f), W(12.4f, 2.2f, -1.5f), 65, tag + "-beach-corner.png");
             Capture(W(10.9f, 2.5f, 4.1f), W(9.4f, 2.2f, 7.5f), 70, tag + "-front-left.png");
+            var approved = dressing.Find("Approved gift shop displays");
+            if (approved) CaptureApprovedShop(approved, visual, tag);
 
             // ---------- XR simulator: the player's own eye in the shop ----------
             var player = lobby.Player;
@@ -168,13 +170,32 @@ namespace DeadlyJenga.DevTools.Editor
             yield return Wait(1.5f);
             var eye = player.ViewCamera;
             Check(eye && eye.enabled, "XR eye camera renders in the shop");
-            if (eye) Capture(eye.transform.position, eye.transform.position + eye.transform.forward, 90, tag + "-xr-eye-entrance.png");
+            if (eye)
+            {
+                var body = player.gameObject.GetComponent<CharacterController>();
+                Log($"INFO shop local player scale {player.transform.lossyScale}; " +
+                    $"eye above entry floor {eye.transform.position.y - W(8.8f, Floor, 4.1f).y:F2} m; " +
+                    $"controller height {(body ? body.height * body.transform.lossyScale.y : 0):F2} m");
+                Capture(eye.transform.position, eye.transform.position + eye.transform.forward, 90, tag + "-xr-eye-entrance.png");
+            }
             player.Place(W(13.2f, Floor, 3.0f), visual.rotation * Quaternion.LookRotation(new Vector3(.45f, 0, 1f)));
             yield return Wait(1.5f);
             if (eye) Capture(eye.transform.position, eye.transform.position + eye.transform.forward, 90, tag + "-xr-eye-hero-wall.png");
             player.Place(W(13.0f, Floor, 2.6f), visual.rotation * Quaternion.LookRotation(new Vector3(1f, 0, -.8f)));
             yield return Wait(1.5f);
             if (eye) Capture(eye.transform.position, eye.transform.position + eye.transform.forward, 90, tag + "-xr-eye-back-right.png");
+            if (approved && player.gameObject.GetComponent<IAvatarShowcase>() is { } showcase)
+            {
+                bool wasVisible = showcase.Showcasing;
+                try
+                {
+                    showcase.Showcasing = true;
+                    player.Place(W(10.65f, Floor, 8.35f), visual.rotation * Quaternion.LookRotation(new Vector3(.9f, 0, -.35f)));
+                    yield return Wait(1.25f);
+                    Capture(W(12.42f, 3.25f, 6.30f), W(9.85f, 3.02f, 7.76f), 66, tag + "-approved-player-scale.png");
+                }
+                finally { showcase.Showcasing = wasVisible; }
+            }
         }
 
         // ---------- Q109: shelf items on the two back bays (baked StudioMesh) ----------
@@ -425,11 +446,24 @@ namespace DeadlyJenga.DevTools.Editor
             int open = 0; foreach (bool f in free) if (f) open++;
             Log($"INFO walkway grid {nx}x{nz} at {step * 100:F0} cm: {open} cells clear for a {radius * 2:F1} m body, {reached} reachable from the door");
             Check(free[start.Item1, start.Item2], "Door is clear for a 0.9 m wide body");
+            if (visual.GetComponentsInChildren<Transform>().Any(t => t.name == "Approved gift shop displays"))
+            {
+                foreach (var (name, x, z) in new[]
+                {
+                    ("round display north", 12.25f, 5.62f), ("oval display front", 11.91f, 1.70f),
+                    ("gummy bears", 10.65f, 8.35f), ("cherries, door-side of the original table", 10.35f, -.25f),
+                    ("new wrapping desk", 14.44f, 5.11f), ("wave cabinet", 15.5f, 2.48f)
+                })
+                {
+                    var (i, k) = Cell(x, z);
+                    Check(seen[i, k], $"  Reach {name} ({x:F2}, {z:F2}) with 0.9 m clearance");
+                }
+            }
             foreach (var (what, x, z) in new[]
             {
                 ("checkout counter front", 14.4f, 4.1f), ("hero suit opening", 13.35f, 8.3f), ("sweets bay front", 15.75f, 0.1f),
                 ("souvenirs bay front", 15.75f, 8.1f), ("souvenir table", 12.6f, 7.05f), ("candy cart", 15.3f, 9.3f),
-                ("plush stand", 11.25f, 0.95f), ("postcard spinner", 10.3f, 2.2f), ("sunglasses spinner", 10.3f, 6.05f),
+                ("plush stand", 11.25f, 0.95f), ("postcard spinner", 10.3f, 2.2f), ("sunglasses spinner", 10.5f, 6.05f),
                 ("beach bin and lifebuoy", 12.65f, -0.65f), ("hat shelf", 14.4f, -0.8f), ("south table", 11.2f, 2.0f), ("north table", 11.2f, 6.4f)
             })
             {
@@ -501,6 +535,67 @@ namespace DeadlyJenga.DevTools.Editor
             var p = hit ? visual.InverseTransformPoint(info.point) : Vector3.zero;
             value = dir.y != 0 ? p.y : dir.z != 0 ? p.z : p.x;
             return hit;
+        }
+
+        static void CaptureApprovedShop(Transform approved, Transform visual, string tag)
+        {
+            string[] expected = { "XL Cherry", "XL Mango and Raspberry Gummy Bears", "XL Sour Worm",
+                "XL Sea Salt Toffee", "XL Ribbon Lollipop", "Round 360 Candy Display", "Oval 360 Showcase",
+                "Wave Wall Merchandise Cabinet", "Salt Bar Merchandise Table", "Seaside Wrapping Desk",
+                "Coastal Clothes Rail" };
+            Check(approved.childCount == expected.Length && expected.All(name => approved.Find(name)),
+                "All 11 approved Blender display assets load at their own mounts");
+            var filters = approved.GetComponentsInChildren<MeshFilter>();
+            long triangles = filters.Where(f => f.sharedMesh).Sum(f => f.sharedMesh.GetIndexCount(0) / 3);
+            Check(filters.Length is >= 11 and <= 14 && triangles is >= 85000 and <= 145000,
+                $"Approved shop contents stay within checked renderer and triangle budgets ({filters.Length} renderers, {triangles:N0} triangles)");
+            var worlds = approved.GetComponentsInChildren<MeshRenderer>();
+            var coat = worlds.Where(r => r.sharedMaterial).Select(r => r.sharedMaterial).Distinct().ToArray();
+            Check(coat.Length is >= 1 and <= 2 && coat.All(m => m.HasProperty("_BaseMap") && m.GetTexture("_BaseMap")),
+                "Approved finishes use at most two shared textured materials");
+            Log($"INFO approved finishes color space {QualitySettings.activeColorSpace}; renderers {worlds.Length}");
+            foreach (var material in coat)
+                Log($"INFO approved finish {material.name}, shader {material.shader.name}, base texture {material.GetTexture("_BaseMap")?.name}, smoothness {material.GetFloat("_Smoothness"):F2}");
+            // Revised review targets in local room meters. Keep this independent of the loaded layout.
+            var expectedSizes = new[]
+            {
+                new Vector3(1.005f, 1.964f, 1.842f),
+                new Vector3(1.004f, 1.835f, 2.223f),
+                new Vector3(0.396f, 0.884f, 2.274f),
+                new Vector3(0.537f, 0.476f, 1.983f),
+                new Vector3(0.536f, 2.065f, 1.087f),
+                new Vector3(1.476f, 1.156f, 1.476f),
+                new Vector3(1.001f, 0.953f, 1.928f),
+                new Vector3(0.328f, 1.449f, 1.253f),
+                new Vector3(0.873f, 0.848f, 0.873f),
+                new Vector3(0.502f, 0.852f, 1.315f),
+                new Vector3(0.406f, 1.399f, 1.293f),
+            };
+            for (int i = 0; i < expected.Length; i++)
+            {
+                var mount = approved.Find(expected[i]);
+                var parts = mount ? mount.GetComponentsInChildren<MeshFilter>() : Array.Empty<MeshFilter>();
+                if (parts.Length == 0) { Check(false, $"Scale measurement has no mesh for {expected[i]}"); continue; }
+                var bounds = parts[0].sharedMesh.bounds;
+                foreach (var part in parts) bounds.Encapsulate(part.sharedMesh.bounds);
+                var measured = Vector3.Scale(bounds.size, mount.lossyScale);
+                var roomMeters = Vector3.Scale(expectedSizes[i], visual.lossyScale);
+                Check((measured - roomMeters).sqrMagnitude < .03f * .03f,
+                    $"{expected[i]} rendered bounds {measured:F3} m match revised player-scale dimensions {roomMeters:F3} m");
+                float anchor = expected[i] switch { "XL Sour Worm" => 4.10f, "XL Sea Salt Toffee" => 4.03f, _ => Floor };
+                float bottom = visual.InverseTransformPoint(mount.TransformPoint(Vector3.up * bounds.min.y)).y;
+                Check(Mathf.Abs(bottom - anchor) < .025f,
+                    $"{expected[i]} keeps its floor or shelf contact at {bottom:F3} local m");
+            }
+            Vector3 W(float x,float y,float z) => visual.TransformPoint(new Vector3(x,y,z));
+            Capture(W(15.90f, 3.65f, 4.15f), W(9.15f, 2.6f, 4.10f), 76, tag + "-approved-reverse.png");
+            Capture(W(11.76f, 2.97f, 6.43f), W(9.12f, 3.13f, 7.85f), 64, tag + "-approved-gummy-bears.png");
+            Capture(W(11.16f, 3.22f, 3.56f), W(9.14f, 3.45f, .42f), 63, tag + "-approved-cherry.png");
+            Capture(W(12.14f, 3.24f, 5.85f), W(12.92f, 2.80f, 2.35f), 68, tag + "-approved-round-and-oval.png");
+            Capture(W(13.44f, 3.18f, 5.18f), W(12.42f, 3.70f, -.94f), 66, tag + "-approved-worm-and-rail.png");
+            Capture(W(13.12f, 3.10f, 6.66f), W(16.02f, 3.82f, 8.14f), 62, tag + "-approved-toffee-and-desk.png");
+            Capture(W(14.0f, 3.41f, 1.94f), W(16.24f, 2.79f, 2.41f), 58, tag + "-approved-wave-cabinet.png");
+            Capture(W(11.0f, 3.20f, 6.18f), W(11.57f, 3.49f, 9.31f), 62, tag + "-approved-lollipop.png");
         }
 
         static void Capture(Vector3 eye, Vector3 target, float fov, string file, int w = 1440, int h = 900)

@@ -1,0 +1,232 @@
+{
+  "assets": [
+    {
+      "name": "XL Cherry",
+      "p": [
+        9.01,
+        1.892,
+        0.3
+      ],
+      "yaw": 0,
+      "scale": 0.588,
+      "dimensions": [
+        1.00547904,
+        1.96416989,
+        1.84180846
+      ]
+    },
+    {
+      "name": "XL Mango and Raspberry Gummy Bears",
+      "p": [
+        8.99,
+        1.892,
+        7.87
+      ],
+      "yaw": 180,
+      "scale": 0.5976,
+      "dimensions": [
+        1.00396797,
+        1.83535934,
+        2.22307202
+      ]
+    },
+    {
+      "name": "XL Sour Worm",
+      "p": [
+        13.51,
+        4.1,
+        -1.34
+      ],
+      "yaw": 90,
+      "scale": 0.5056,
+      "dimensions": [
+        0.39575619,
+        0.88390597,
+        2.27390583
+      ]
+    },
+    {
+      "name": "XL Sea Salt Toffee",
+      "p": [
+        16.08,
+        4.03,
+        8.17
+      ],
+      "yaw": 0,
+      "scale": 0.5832,
+      "dimensions": [
+        0.53683561,
+        0.47643875,
+        1.98276785
+      ]
+    },
+    {
+      "name": "XL Ribbon Lollipop",
+      "p": [
+        11.52,
+        1.892,
+        9.32
+      ],
+      "yaw": -90,
+      "scale": 0.623,
+      "dimensions": [
+        0.53578001,
+        2.06453715,
+        1.08704859
+      ]
+    },
+    {
+      "name": "Round 360 Candy Display",
+      "p": [
+        12.15,
+        1.892,
+        4.1
+      ],
+      "yaw": 0,
+      "scale": 0.688,
+      "dimensions": [
+        1.47614005,
+        1.15648782,
+        1.47614005
+      ]
+    },
+    {
+      "name": "Oval 360 Showcase",
+      "p": [
+        13.03,
+        1.892,
+        1.5
+      ],
+      "yaw": 0,
+      "scale": 0.6972,
+      "dimensions": [
+        1.00068492,
+        0.95291059,
+        1.92820987
+      ]
+    },
+    {
+      "name": "Wave Wall Merchandise Cabinet",
+      "p": [
+        16.29,
+        1.892,
+        2.42
+      ],
+      "yaw": 0,
+      "scale": 0.765,
+      "dimensions": [
+        0.32784617,
+        1.44878341,
+        1.25271129
+      ]
+    },
+    {
+      "name": "Salt Bar Merchandise Table",
+      "p": [
+        10.26,
+        1.892,
+        4.1
+      ],
+      "yaw": 0,
+      "scale": 0.663,
+      "dimensions": [
+        0.87285567,
+        0.84828219,
+        0.87285567
+      ]
+    },
+    {
+      "name": "Seaside Wrapping Desk",
+      "p": [
+        14.45,
+        1.892,
+        6.39
+      ],
+      "yaw": 0,
+      "scale": 0.792,
+      "dimensions": [
+        0.50225117,
+        0.85219344,
+        1.31501124
+      ]
+    },
+    {
+      "name": "Coastal Clothes Rail",
+      "p": [
+        10.85,
+        1.892,
+        -1.3
+      ],
+      "yaw": 90,
+      "scale": 0.7744,
+      "dimensions": [
+        0.40583445,
+        1.39886585,
+        1.29324797
+      ]
+    }
+  ],
+  "batches": [
+    {
+      "asset": "XL Cherry",
+      "glass": false,
+      "triangles": 9000
+    },
+    {
+      "asset": "XL Mango and Raspberry Gummy Bears",
+      "glass": false,
+      "triangles": 15000
+    },
+    {
+      "asset": "XL Sour Worm",
+      "glass": false,
+      "triangles": 6500
+    },
+    {
+      "asset": "XL Sea Salt Toffee",
+      "glass": false,
+      "triangles": 9500
+    },
+    {
+      "asset": "XL Ribbon Lollipop",
+      "glass": false,
+      "triangles": 11500
+    },
+    {
+      "asset": "Round 360 Candy Display",
+      "glass": false,
+      "triangles": 13998
+    },
+    {
+      "asset": "Oval 360 Showcase",
+      "glass": false,
+      "triangles": 13000
+    },
+    {
+      "asset": "Wave Wall Merchandise Cabinet",
+      "glass": false,
+      "triangles": 10500
+    },
+    {
+      "asset": "Salt Bar Merchandise Table",
+      "glass": false,
+      "triangles": 8198
+    },
+    {
+      "asset": "Salt Bar Merchandise Table",
+      "glass": true,
+      "triangles": 302
+    },
+    {
+      "asset": "Seaside Wrapping Desk",
+      "glass": false,
+      "triangles": 8000
+    },
+    {
+      "asset": "Coastal Clothes Rail",
+      "glass": false,
+      "triangles": 11500
+    }
+  ],
+  "triangleCount": 116998
+}
