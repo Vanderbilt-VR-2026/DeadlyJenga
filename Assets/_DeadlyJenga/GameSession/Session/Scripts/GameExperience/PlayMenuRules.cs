@@ -24,7 +24,7 @@ namespace DeadlyJenga.CastlePrototype
         {
             "castle", "block-spires", "mode-tycoon", "mode-walled-castle", "tidal-circuit",
             "fossil-basin", "mode-gingerbread-kingdom", "mode-twin-caldera", "mode-sphinx-junction",
-            "mode-needlefrost-keep", "mode-shrine-city",
+            "mode-shrine-city",
         };
 
         public static IEnumerable<string> SheetMaps => survivalMaps;
@@ -45,7 +45,7 @@ namespace DeadlyJenga.CastlePrototype
             if (modeId == Survival) return Array.IndexOf(survivalMaps, mapId) >= 0;
             return Family(modeId) == Pvp &&
                 !string.Equals(mapId, "block-spires", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(mapId, "mode-needlefrost-keep", StringComparison.OrdinalIgnoreCase);
+                !string.Equals(mapId, "mode-tycoon", StringComparison.OrdinalIgnoreCase);
         }
 
         // Whether Play offers this catalog pair: allowed above, the mode is on, and the map can load in this build.
