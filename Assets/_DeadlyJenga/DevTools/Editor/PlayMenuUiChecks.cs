@@ -218,7 +218,9 @@ namespace DeadlyJenga.DevTools.Editor
                 "The actual lobby terminal has the new Play title and subtitle");
             Shot("main-terminal-play");
 
-            var player = lobby.Player;
+            Play.StartPlay("survival","castle");
+            yield return PlayMatch("play:survival/castle","Freefall audio in normal Cargo");
+            var player = Services.Session.Player;
             var motor = player as IMovementState;
             var body = player.gameObject.transform;
             var position = body.position;
