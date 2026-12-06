@@ -12,7 +12,7 @@ namespace DeadlyJenga.CandyPlayers
         InputAction trigger,offTrigger,grip;
         bool left,armed,sheriffShotgun,primaryJumpReserved;float nextHandSync;float nextFire,lastAttackTime=float.NegativeInfinity;EquipmentKind lastPower;
         EquipmentKind lastAttackKind;
-        Vector3 lastHand;bool handReady;float nextSwing;
+        Vector3 lastHand, lastHandDirection;bool handReady;float nextSwing;
         Vector3 desktopAimTarget;
         readonly RaycastHit[] aimHits=new RaycastHit[32];
         EffectType speedEffect,jumpEffect;
@@ -745,9 +745,28 @@ namespace DeadlyJenga.CandyPlayers
             if(melee&&vr&&state.drawn&&avatar.tracking)
             {
                 if(state.kind==EquipmentKind.LaserClaws)CheckOffhandClaws();
-                var hand=avatar.tracking.WorldHand(left);var relative=hand.position-avatar.viewCamera.transform.position;
-                if(hand.tracked&&handReady&&Time.time>=nextSwing&&(relative-lastHand).magnitude/Mathf.Max(.001f,Time.deltaTime)/Scale>1.4f){if(FireOnce())nextSwing=Time.time+EquipmentSpecifications.Get(state.kind).cooldown;}
-                lastHand=relative;handReady=hand.tracked;
+                var hand = avatar.tracking.WorldHand(left);
+                var relative = hand.position - avatar.viewCamera.transform.position;
+                var origin = avatar.tracking.trackingOrigin;
+                var localDirection = (origin ? Quaternion.Inverse(origin.rotation) : Quaternion.identity) *
+                    (hand.rotation * Vector3.forward);
+                if (hand.tracked && handReady && Time.time >= nextSwing)
+                {
+                    float elapsed = Mathf.Max(.001f, Time.deltaTime);
+                    float swingSpeed = (relative - lastHand).magnitude / (elapsed * Scale);
+                    if (state.kind is not (EquipmentKind.BoxingGlove or EquipmentKind.LaserClaws) && elapsed < .12f)
+                    {
+                        // A deliberate wrist arc moves the striking end even if the palm barely translates.
+                        float angle = Vector3.Angle(lastHandDirection, localDirection);
+                        if (angle > 1.25f)
+                            swingSpeed += Mathf.Min(1.65f, angle * Mathf.Deg2Rad * .28f / elapsed);
+                    }
+                    if (swingSpeed > 1.4f && FireOnce())
+                        nextSwing = Time.time + EquipmentSpecifications.Get(state.kind).cooldown;
+                }
+                lastHand = relative;
+                lastHandDirection = localDirection;
+                handReady = hand.tracked;
             }
             else if(held&&armed&&state.drawn&&(!melee||pressed))FireOnce();
         }

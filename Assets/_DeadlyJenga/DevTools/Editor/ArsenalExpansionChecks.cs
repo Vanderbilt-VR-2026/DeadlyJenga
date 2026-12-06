@@ -9,6 +9,8 @@ using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.CastleBots;
 using DeadlyJenga.CandyPlayers;
 using DeadlyJenga.CandyAudio;
+using DeadlyJenga.Presentation;
+using SimRig = DeadlyJenga.DevTools.Editor.TrailerStudio.StudioAcceptance.XrDevices;
 using DeadlyJenga.Modes;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -28,7 +30,7 @@ namespace DeadlyJenga.DevTools.Editor
         static bool StockPistolOnly=>SessionState.GetBool(Key+"StockPistolOnly",false);
         static bool PistolMotionOnly=>SessionState.GetBool(Key+"PistolMotionOnly",false);
         static bool ChaingunHeatOnly=>SessionState.GetBool(Key+"ChaingunHeatOnly",false);
-        static string Report=>ProjectPath.Report(ChaingunHeatOnly?"ChaingunHeat.txt":SessionState.GetBool(Key+"FinalPolishOnly",false)?"FinalPolish.txt":SessionState.GetBool(Key+"WeaponRefinementOnly",false)?"WeaponRefinement.txt":NeedleOnly?"NeedleDrillArt.txt":BoxingGloveOnly?"BoxingGloveArt.txt":PistolMotionOnly?"PistolMotion.txt":
+        static string Report=>ProjectPath.Report(SessionState.GetBool(Key+"TrackedMeleeOnly",false)?"TrackedMeleeSwing.txt":ChaingunHeatOnly?"ChaingunHeat.txt":SessionState.GetBool(Key+"FinalPolishOnly",false)?"FinalPolish.txt":SessionState.GetBool(Key+"WeaponRefinementOnly",false)?"WeaponRefinement.txt":NeedleOnly?"NeedleDrillArt.txt":BoxingGloveOnly?"BoxingGloveArt.txt":PistolMotionOnly?"PistolMotion.txt":
             StockPistolOnly?"StockPistolArt.txt":SawStaffOnly?"SawWheelStaffContacts.txt":"ArsenalExpansion.txt");
         sealed class PickupSource:IEquipmentPickupSource {public EquipmentKind Kind{get;set;}public Vector3 Position{get;set;}public float Duration{get;set;}=1;}
         [Serializable] sealed class SavedScene { public string path; public bool loaded, active; }
@@ -96,6 +98,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunWeaponRefinement() => Start(false, weaponRefinementOnly:true);
 
         public static void RunBarbedBat()=>Start(true);
+        public static void RunTrackedMeleeSwing() => Start(false, trackedMeleeOnly:true);
 
         public static void RunCosmeticWeapons()=>Start(false, true);
 
@@ -118,13 +121,14 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunWeaponAudioRouting() => Start(false, audioRoutingOnly:true);
 
-        static void Start(bool barbedBatOnly, bool cosmeticWeaponsOnly=false, bool candyOnly=false, bool sawStaffOnly=false, bool marshmallowOnly=false, bool ironSuitOnly=false, bool stockPistolOnly=false, bool pistolMotionOnly=false, bool boxingGloveOnly=false, bool needleOnly=false, bool motionOnly=false, bool ordnanceOnly=false, bool arsenalGameOnly=false, bool weaponRefinementOnly=false, bool finalPolishOnly=false, bool fallbackDaggerOnly=false, bool chaingunHeatOnly=false, bool audioRoutingOnly=false)
+        static void Start(bool barbedBatOnly, bool cosmeticWeaponsOnly=false, bool candyOnly=false, bool sawStaffOnly=false, bool marshmallowOnly=false, bool ironSuitOnly=false, bool stockPistolOnly=false, bool pistolMotionOnly=false, bool boxingGloveOnly=false, bool needleOnly=false, bool motionOnly=false, bool ordnanceOnly=false, bool arsenalGameOnly=false, bool weaponRefinementOnly=false, bool finalPolishOnly=false, bool fallbackDaggerOnly=false, bool chaingunHeatOnly=false, bool audioRoutingOnly=false, bool trackedMeleeOnly=false)
         {
             SessionState.SetBool(Key+"FallbackDaggerOnly", fallbackDaggerOnly);
             SessionState.SetBool(Key+"WeaponRefinementOnly", weaponRefinementOnly);
             SessionState.SetBool(Key+"FinalPolishOnly", finalPolishOnly);
             SessionState.SetBool(Key+"ChaingunHeatOnly",chaingunHeatOnly);
             SessionState.SetBool(Key+"AudioRoutingOnly",audioRoutingOnly);
+            SessionState.SetBool(Key+"TrackedMeleeOnly",trackedMeleeOnly);
             SessionState.SetBool(Key+"MotionOnly",motionOnly);
             SessionState.SetBool(Key+"OrdnanceOnly",ordnanceOnly);
             SessionState.SetBool(Key+"ArsenalGameOnly",arsenalGameOnly);
@@ -1353,6 +1357,79 @@ namespace DeadlyJenga.DevTools.Editor
             Check(new[]{GameModeKind.CaptureFlag,GameModeKind.KingOfHill,GameModeKind.BlockControl,GameModeKind.TeamTickets}.All(m=>ModeSimulation.Defaults(m).defaultDagger)&&!ModeSimulation.Defaults(GameModeKind.MurderMystery).defaultDagger,"PvP defaults use daggers while Mystery keeps role weapons");
         }
 
+        static IEnumerator CheckTrackedMeleeSwing(CastlePlaySession session, MatchModeRuntime runtime, CastleSurvivor player,
+            CastleSurvivor target)
+        {
+            const string mode = "DeadlyJenga.PreferredControlMode";
+            const string handed = "CandyBlaster.LeftHanded";
+            int priorMode = PlayerPrefs.GetInt(mode, -1), priorHand = PlayerPrefs.GetInt(handed, -1);
+            PlayerPrefs.SetInt(mode, XRSimulationManager.VRHeadset);
+            PlayerPrefs.SetInt(handed, 0);
+            if (PcSimulatedVR.Instance)
+            {
+                Object.Destroy(PcSimulatedVR.Instance.gameObject);
+                yield return null;
+            }
+            SimRig.head = new Pose(Vector3.up * 1.45f, Quaternion.identity);
+            SimRig.left = new Pose(new Vector3(-.24f, 1.08f, .35f), Quaternion.identity);
+            SimRig.right = new Pose(new Vector3(.24f, 1.08f, .35f), Quaternion.identity);
+            SimRig.Start();
+            var clips = new List<string>();
+            void Record(CandySound sound, AudioClip clip) => clips.Add(clip.name);
+            CandyAudioEngine.SoundPlayed += Record;
+            try
+            {
+                player.controlMode = FlyingHand.ControlMode.VR;
+                player.RefreshMode();
+                session.SendMessage("OnApplicationFocus", true);
+                player.SendMessage("OnApplicationFocus", true);
+                session.SetMenu(false);
+                float deadline = Time.realtimeSinceStartup + 4f;
+                while ((player.InputSuspended || !HybridXRInput.ControllerTracked(false)) &&
+                    Time.realtimeSinceStartup < deadline) yield return null;
+                Check(session.IsVR && player.IsVR && !player.InputSuspended && HybridXRInput.ControllerTracked(false),
+                    "Actual Game accepts simulated tracked gameplay input");
+                if (player.InputSuspended || !player.IsVR) yield break;
+                target.Place(player.transform.position + Vector3.right * 8, Quaternion.identity);
+                Check(runtime.GiveEquipment(EquipmentKind.BarbedBat), "Actual mode authority equips the bat");
+                yield return new WaitForSecondsRealtime(.45f);
+                var equipment = player.GetComponent<CandyEquipment>();
+                var tracking = player.GetComponent<CandyTrackingSource>();
+                int before = runtime.Frame.equipmentSequence;
+                for (int n = 0; n < 10; n++)
+                {
+                    SimRig.right.rotation = Quaternion.Euler(0, .35f * (n % 2), 0);
+                    yield return null;
+                }
+                Check(!runtime.Frame.equipmentActions.Any(a => a.id > before && a.kind == EquipmentKind.BarbedBat &&
+                    a.action == EquipmentAction.Shot), "Small wrist jitter does not launch an attack");
+                var previousPalm = tracking.WorldHand(false);
+                before = runtime.Frame.equipmentSequence;
+                SimRig.right.rotation = Quaternion.Euler(-20, -50, 0);
+                deadline = Time.realtimeSinceStartup + .38f;
+                do { yield return null; }
+                while (Time.realtimeSinceStartup < deadline &&
+                    !runtime.Frame.equipmentActions.Any(a => a.id > before && a.kind == EquipmentKind.BarbedBat));
+                var currentPalm = tracking.WorldHand(false);
+                var actions = runtime.Frame.equipmentActions.Where(a => a.id > before && a.kind == EquipmentKind.BarbedBat).ToArray();
+                var shift = Vector3.Distance(previousPalm.position, currentPalm.position);
+                File.AppendAllText(Report, $"Wrist-only sweep moved {shift:F3}m and rotated {Quaternion.Angle(previousPalm.rotation,currentPalm.rotation):F1}° (actions={actions.Length}).\n");
+                Check(equipment && equipment.Equipment.drawn && shift < .11f &&
+                    actions.Count(a => a.action == EquipmentAction.Shot) == 1 &&
+                    actions.All(a => a.action != EquipmentAction.Impact) &&
+                    clips.Count(c => c.StartsWith("barbed-bat_swing_")) == 1,
+                    "Wrist-led swing accepts once in air with the approved sound and no impact");
+            }
+            finally
+            {
+                CandyAudioEngine.SoundPlayed -= Record;
+                SimRig.Stop();
+                if (priorMode < 0) PlayerPrefs.DeleteKey(mode); else PlayerPrefs.SetInt(mode, priorMode);
+                if (priorHand < 0) PlayerPrefs.DeleteKey(handed); else PlayerPrefs.SetInt(handed, priorHand);
+                PlayerPrefs.Save();
+            }
+        }
+
         static IEnumerator Test()
         {
             var session=Object.FindFirstObjectByType<CastlePlaySession>();float until=Time.realtimeSinceStartup+30;
@@ -1363,6 +1440,11 @@ namespace DeadlyJenga.DevTools.Editor
             player.Place(new Vector3(150,10.02f,150),Quaternion.identity);player.InputSuspended=true;
             var created=session.SurvivorBots.SpawnOne();Check(created,"Target bot spawns");var target=created.GetComponent<CastleSurvivor>();target.GetComponent<CastleBotBrain>().enabled=false;target.InputSuspended=true;
             yield return new WaitForSeconds(.4f);
+            if (SessionState.GetBool(Key+"TrackedMeleeOnly", false))
+            {
+                yield return CheckTrackedMeleeSwing(session, runtime, player, target);
+                yield break;
+            }
             if (SessionState.GetBool(Key+"AudioRoutingOnly", false))
             {
                 yield return CheckWeaponAudioRouting(runtime, player, target);
