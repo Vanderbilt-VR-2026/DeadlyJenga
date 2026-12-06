@@ -100,7 +100,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(SessionState.GetBool(Key+"PhysicalReview",false)) expected=14;
                 if(SessionState.GetBool(Key+"XrTour",false))
                 {
-                    var stages=new[]{"00-invitation","01-waypoint","01b-edge-arrow","02-Jump","03-Vault","04-Climb","05-burnout","05-finished","06-tablet-guidance"};
+                    var stages=new[]{"00-invitation","01-waypoint","01b-edge-arrow","02-Jump","03-Vault","04-Climb","05-burnout","05b-hold-to-burnout","05-finished","06-tablet-guidance"};
                     var names=stages.SelectMany(stage=>new[]{"xr-tour-"+stage+".png","xr-detail-"+stage+".png"})
                         .Prepend("xr-tour-00-arrival.png").ToArray();
                     expected=names.Length;
