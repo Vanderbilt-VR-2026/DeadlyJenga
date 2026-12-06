@@ -256,14 +256,14 @@ namespace DeadlyJenga.DevTools.Editor
                 if (!view) yield break;
                 var player = lobby.Player;
                 var eye = player.ViewCamera;
+                // A hidden runner can walk through the test driver while the lobby view is
+                // unfocused. Deliver the normal headset focus callback before testing auto-open.
+                view.SendMessage("OnApplicationFocus", true, SendMessageOptions.RequireReceiver);
                 yield return CheckWalkIn(view, player.gameObject.GetComponent<CastleSurvivor>());
                 player.Place(view.WardrobePosition + Vector3.right * 1.7f, Quaternion.identity);
                 yield return Wait(.5f);
                 T Field<T>(string name) => (T)typeof(IslandLobbyView).GetField(name, Any).GetValue(view);
                 int eyeMask = eye ? eye.cullingMask : 0;
-                // The hidden editor needs the normal focus callback before the view can service
-                // the deferred grounding request, just as the headset gets focus before input.
-                view.SendMessage("OnApplicationFocus", true, SendMessageOptions.RequireReceiver);
                 typeof(IslandLobbyView).GetMethod("OpenMarinaDetail", Any).Invoke(view, new object[] { "style" });
                 deadline = Time.realtimeSinceStartup + 6;
                 while (!view.WardrobeOpen && Time.realtimeSinceStartup < deadline) yield return null;
