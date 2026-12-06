@@ -99,7 +99,10 @@ namespace DeadlyJenga.CandyAudio
         {
             ConsumedActions++;
             CandyFeedback.Weapon(item);
-            var waterPistol = CandyWaterPistolShots.Mounted(runtime, item);
+            var waterPistol = tutorial && item.kind == EquipmentKind.CompactSidearm &&
+                item.action is EquipmentAction.Shot or EquipmentAction.Impact
+                ? CandyWaterPistolShots.FindHeld(lobby == null ? null : Services.Session?.Player?.transform)
+                : CandyWaterPistolShots.Mounted(runtime, item);
             if (waterPistol)
             {
                 if (item.action == EquipmentAction.Shot)

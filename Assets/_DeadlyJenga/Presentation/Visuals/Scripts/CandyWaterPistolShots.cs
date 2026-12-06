@@ -83,7 +83,11 @@ namespace DeadlyJenga.Presentation
         {
             if (action.kind != EquipmentKind.CompactSidearm || (action.action != EquipmentAction.Shot && action.action != EquipmentAction.Reload) ||
                 string.IsNullOrEmpty(action.actor)) return null;
-            var actor = runtime?.FindParticipantRoot(action.actor);
+            return FindHeld(runtime?.FindParticipantRoot(action.actor));
+        }
+
+        internal static CandyWaterPistolShots FindHeld(Transform actor)
+        {
             var held = actor ? actor.Find("Visual - CompactSidearm") : null;
             var skin = held ? held.GetComponentInChildren<CandyWaterPistolShots>() : null;
             return skin && skin.isActiveAndEnabled ? skin : null;

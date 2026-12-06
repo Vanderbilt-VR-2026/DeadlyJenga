@@ -151,8 +151,8 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return new WaitForSecondsRealtime(.15f);
                 SimRig.rightTrigger = false;
                 Check(actions.Skip(start).Count(a => a.action == EquipmentAction.Shot) == 1 &&
-                    sounds.Any(name => name.StartsWith("compact-sidearm_fire_")),
-                    "Real tracked trigger yields one pistol shot and the approved fire sound");
+                    sounds.Any(name => name.StartsWith("water-pistol_fire_")),
+                    "Real tracked trigger yields one pistol shot and the approved water-pistol fire sound");
             }
             finally
             {
@@ -223,11 +223,12 @@ namespace DeadlyJenga.DevTools.Editor
                     $"Practice pistol orb anchors above the top face, within its footprint ({anchor:F3})");
                 Check(!runtime.RequestPickup(2,true) && runtime.RequestPickup(1,true) && combat.PistolEquipped,"Only marked swap replaces the bat");
                 Check(sounds.Any(clip => clip.StartsWith("weapon_swap_")), "Taking the real lesson pickup plays the approved swap cue");
+                yield return new WaitForSecondsRealtime(.12f);
                 eventStart = actions.Count;
                 Check(runtime.RequestEquipmentAttack(away) && combat.Rounds==3 && combat.Hits==0 &&
                     actions.Skip(eventStart).Select(x => x.action).SequenceEqual(new[]{EquipmentAction.Shot}),
                     "Off-target pistol fires and preserves lesson ammunition without a hit");
-                Check(sounds.Any(clip => clip.StartsWith("compact-sidearm_fire_")), "Approved pistol fire cue reaches the audio engine");
+                Check(sounds.Any(clip => clip.StartsWith("water-pistol_fire_")), "The actual mounted water-pistol fire cue reaches the audio engine");
                 runtime.RequestEquipment(false, controls.Equipment.leftHanded, false);
                 Check(sounds.Any(clip => clip.StartsWith("weapon_holster_")), "Holstering uses the approved cue");
                 runtime.RequestEquipment(true, controls.Equipment.leftHanded, false);
@@ -253,8 +254,10 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(combat.Rounds==3 && combat.ManualReloads==1,"Manual R reload restores a practice magazine");
                 }
                 finally { InputSystem.RemoveDevice(keyboard); previousKeyboard?.MakeCurrent(); }
-                Check(sounds.Any(clip => clip.StartsWith("compact-sidearm_impact_")) &&
-                    sounds.Any(clip => clip.StartsWith("compact-sidearm_reload_")), "Pistol impacts and reload reach the approved audio engine");
+                yield return new WaitForSecondsRealtime(.35f);
+                Check(sounds.Any(clip => clip.StartsWith("sheriff_impact_")) &&
+                    !sounds.Any(clip => clip.StartsWith("compact-sidearm_impact_")) &&
+                    sounds.Any(clip => clip.StartsWith("compact-sidearm_reload_")), "Water impact arrives once by the mounted route and Compact reload reaches the audio engine");
                 combat.End(); combat.End();
                 Check(!combat.PistolEquipped && controls.Equipment.kind!=EquipmentKind.BarbedBat && controls.Equipment.kind!=EquipmentKind.CompactSidearm,"Ending and repeated cleanup remove loaned equipment");
                 var originalPosition=player.FootPosition;
