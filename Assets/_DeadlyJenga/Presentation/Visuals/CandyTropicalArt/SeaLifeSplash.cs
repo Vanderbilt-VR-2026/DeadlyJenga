@@ -12,7 +12,7 @@ namespace DeadlyJenga.CandyArt
         readonly MaterialPropertyBlock surface = new();
         static readonly int WaterlineId = Shader.PropertyToID("_Waterline");
         static readonly int ClipAtSurfaceId = Shader.PropertyToID("_ClipAtSurface");
-        static Material ringPaint, patchPaint, sheetPaint, sprayPaint, mistPaint;
+        static Material ringPaint, patchPaint, sheetPaint, sprayPaint, mistPaint, bubblesPaint;
         float waterline = float.NaN;
 
         public SeaLifeSplash(Transform parent)
@@ -67,6 +67,21 @@ namespace DeadlyJenga.CandyArt
         {
             material.SetFloat(WaterlineId, waterline);
             material.SetFloat(ClipAtSurfaceId, 1f);
+        }
+
+        internal static ParticleSystem MakeSailBubbles(Transform parent)
+        {
+            if (!bubblesPaint) bubblesPaint = Paint(Resources.Load<Shader>("SeaLife/SeaLifeSplash"), 5, "Sea life underwater bubbles");
+            if (!bubblesPaint || !bubblesPaint.shader.isSupported) return null;
+            var bubbles = Make(parent, "Spino submerged spine bubbles", bubblesPaint, 24, 0, ParticleSystemRenderMode.Billboard);
+            Fade(bubbles, .73f, .36f);
+            return bubbles;
+        }
+
+        internal static void ConfigureSailBubbles(Material material, float waterline)
+        {
+            material.SetFloat(WaterlineId, waterline);
+            material.SetFloat(ClipAtSurfaceId, -1f);
         }
 
         internal static ParticleSystem MakeSailSpray(Transform parent)

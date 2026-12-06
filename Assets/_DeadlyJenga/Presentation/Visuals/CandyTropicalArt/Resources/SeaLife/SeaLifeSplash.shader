@@ -88,10 +88,22 @@ Shader "DeadlyJenga/Sea Life Splash"
                     opacity = drop * (.38 + .59 * glint);
                     tint *= lerp(half3(.68, .86, .92), half3(1, 1, 1), glint);
                 }
-                else
+                else if (_Mode < 4.5)
                 {
                     float wisp = noise(p * 4 + 8);
                     opacity = (1 - smoothstep(.24, .99, radius + (wisp - .5) * .2)) * (.34 + .64 * wisp);
+                }
+                else
+                {
+                    float rim = 1 - smoothstep(.04, .17, abs(radius - .76));
+                    float glint = 1 - smoothstep(.05, .29, length((p + float2(.17, -.17)) * 2));
+                    opacity = (rim * .60 + glint * .76) * (1 - smoothstep(.88, 1, radius));
+                }
+                if (_ClipAtSurface < -.5)
+                {
+                    float depth = _Waterline - i.worldY;
+                    clip(min(depth, _Waterline - GetCameraPositionWS().y + .02));
+                    opacity *= smoothstep(0, .18, depth);
                 }
                 if (_ClipAtSurface > .5)
                 {

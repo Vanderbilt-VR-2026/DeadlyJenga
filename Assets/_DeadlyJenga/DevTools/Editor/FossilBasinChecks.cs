@@ -396,7 +396,13 @@ namespace DeadlyJenga.DevTools.Editor
                 float crest = SailCrestRelativeToWater();
                 method.Invoke(sailSwimmer, new object[] { 3f, 3f, true, sailSwimmer.transform.right });
                 Check(skinRelativeTop - depth < -.25f && crest < -.25f && wakeFoam.particleCount == 0 && wakeSpray.particleCount == 0,
-                    $"The staged submerged rig produces no fresh wake (translated skin bound top {skinRelativeTop - depth:F2} m, crest {crest:F2} m, foam {wakeFoam.particleCount}, spray {wakeSpray.particleCount})");
+                    $"The fully submerged rig emits no surface foam or spray (crest {crest:F2} m)");
+                var bubbleObject = sailSwimmer.transform.Find("Spino submerged spine bubbles");
+                var bubbles = bubbleObject ? bubbleObject.GetComponent<ParticleSystem>() : null;
+                var particles = new ParticleSystem.Particle[24];
+                int count = bubbles ? bubbles.GetParticles(particles) : 0;
+                Check(count >= 2 && particles.Take(count).All(p => p.position.y < map.WaterHeight(p.position)),
+                    $"The staged submerged spine emits a two-sided trail below the waterline ({count} active bubbles)");
             }
             finally { sailSwimmer.transform.position = at; }
         }

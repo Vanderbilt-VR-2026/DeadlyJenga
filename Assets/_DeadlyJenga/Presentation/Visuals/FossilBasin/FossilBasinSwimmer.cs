@@ -26,8 +26,8 @@ namespace DeadlyJenga.Presentation
         public float PatrolSeconds => elapsed;
         public Vector3 PelvisPosition => pelvis.position;
         Transform pelvis, thorax;
-        ParticleSystem sailWake, sailSpray;
-        Material sailFoamPaint, sailSprayPaint;
+        ParticleSystem sailWake, sailSpray, sailBubbles;
+        Material sailFoamPaint, sailSprayPaint, sailBubblesPaint;
         Vector3 sailTipLocal;
         float nextWake, lastWakeWater = float.NaN;
 
@@ -90,6 +90,7 @@ namespace DeadlyJenga.Presentation
         {
             if (sailFoamPaint) Destroy(sailFoamPaint);
             if (sailSprayPaint) Destroy(sailSprayPaint);
+            if (sailBubblesPaint) Destroy(sailBubblesPaint);
         }
 
         static Material OwnWakeMaterial(ParticleSystem pool)
@@ -104,6 +105,7 @@ namespace DeadlyJenga.Presentation
         {
             if (sailWake) sailWake.Clear();
             if (sailSpray) sailSpray.Clear();
+            if (sailBubbles) sailBubbles.Clear();
         }
 
         void SampleSailWake(float seconds, float phase, bool continuous, Vector3 tangent)
@@ -121,7 +123,12 @@ namespace DeadlyJenga.Presentation
             var tip = pelvis.TransformPoint(sailTipLocal);
             float depth = world.WaterHeight(torso) - torso.y;
             float exposed = tip.y - world.WaterHeight(tip);
-            if (depth <= .08f || exposed <= .12f) return;
+            if (depth <= .08f) return;
+            var heading = tangent.normalized;
+            var lateral = Vector3.Cross(Vector3.up, heading);
+            float size = Mathf.Clamp(map.lossyScale.x, .35f, 2f);
+            EmitSailBubbles(torso, tip, heading, lateral, size);
+            if (exposed <= .12f) return;
 
             // The wake starts where the moving sail intersects the surface and opens aft.
             var cut = Vector3.Lerp(torso, tip, depth / (depth + exposed));
@@ -142,9 +149,6 @@ namespace DeadlyJenga.Presentation
                 if (sailSprayPaint) SeaLifeSplash.ConfigureSailClip(sailSprayPaint, waterline);
             }
 
-            var heading = tangent.normalized;
-            var lateral = Vector3.Cross(Vector3.up, heading);
-            float size = Mathf.Clamp(map.lossyScale.x, .35f, 2f);
             for (int strand = -1; strand <= 1; strand += 2)
             {
                 var side = lateral * strand;
@@ -180,6 +184,34 @@ namespace DeadlyJenga.Presentation
                     startSize = .27f * size,
                     startLifetime = .30f,
                     startColor = new Color(.95f, .91f, .97f, .75f)
+                }, 1);
+            }
+        }
+
+        void EmitSailBubbles(Vector3 torso, Vector3 crest, Vector3 heading, Vector3 lateral, float size)
+        {
+            var spine = Vector3.Lerp(torso, crest, .54f);
+            float waterline = world.WaterHeight(spine);
+            var surface = new Vector3(spine.x, waterline, spine.z);
+            if (waterline - spine.y < .22f || !CandyWaterSandEffects.OpenWater(surface, waterline)) return;
+            if (!sailBubbles)
+            {
+                sailBubbles = SeaLifeSplash.MakeSailBubbles(transform);
+                if (!sailBubbles) return;
+                sailBubblesPaint = OwnWakeMaterial(sailBubbles);
+            }
+            SeaLifeSplash.ConfigureSailBubbles(sailBubblesPaint, waterline);
+            if (!sailBubbles.isPlaying) sailBubbles.Play();
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var outward = lateral * side;
+                sailBubbles.Emit(new ParticleSystem.EmitParams
+                {
+                    position = spine + (outward * .34f - heading * .25f) * size,
+                    velocity = (outward * .44f - heading * 1.25f + Vector3.up * .64f) * size,
+                    startSize = .37f * size,
+                    startLifetime = .68f,
+                    startColor = new Color(.59f, .88f, 1f, .81f)
                 }, 1);
             }
         }
