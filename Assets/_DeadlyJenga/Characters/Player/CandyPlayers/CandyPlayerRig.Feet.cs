@@ -28,6 +28,8 @@ namespace DeadlyJenga.CandyPlayers
                 if (!planted) continue;
                 Vector3 foot = rigToWorld.MultiplyPoint3x4(feetLocal[side]);
                 if (!ProbeGround(foot, scale, out Vector3 point, out Vector3 normal)) continue;
+                // Keep an overhanging foot near the body's current support height.
+                if (point.y < rigToWorld.m13 - MaxPelvisDrop * scale) continue;
                 // A swing foot is in the air, so it keeps the animated lift instead of snapping down.
                 feetWeight[side] = 1f - Mathf.Clamp01((feetLocal[side].y - AnkleHeight) / SwingLift);
                 feetTarget[side] = point + normal * AnkleHeight * scale;
@@ -63,7 +65,8 @@ namespace DeadlyJenga.CandyPlayers
         static bool ProbeGround(Vector3 foot, float scale, out Vector3 point, out Vector3 normal)
         {
             var origin = foot + Vector3.up * ProbeRise * scale;
-            int mask = (1 << Layers.Block) | (1 << Layers.Surface);
+            // Default-layer world colliders also support the motor, including the lobby plinth.
+            int mask = (1 << Layers.Block) | (1 << Layers.Surface) | 1;
             if (Physics.Raycast(origin, Vector3.down, out var hit, (ProbeRise + ProbeDepth) * scale, mask, QueryTriggerInteraction.Ignore))
             {
                 point = hit.point;

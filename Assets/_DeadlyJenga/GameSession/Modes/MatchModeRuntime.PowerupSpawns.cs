@@ -21,6 +21,9 @@ namespace DeadlyJenga.Modes
         public PowerupSpawnSettings SpawnSettings=>CopySpawnSettings(Authority?EnsureSpawnSettings():frame.powerupSpawns);
         public int RandomPickupCount=>Authority?randomPickups.Count:frame.randomPickupCount;
         public float NextSpawnIn=>Authority?Mathf.Max(0,nextRandomPickup-Time.time):frame.nextPowerupIn;
+        static bool AllowsRandomPickup(EquipmentKind kind) =>
+            kind is not (EquipmentKind.LaserAxe or EquipmentKind.StockPistol or EquipmentKind.Chainsaw);
+
         public static PowerupSpawnSettings DefaultPowerupSpawns(GameModeKind mode)
         {
             bool mystery=mode is GameModeKind.MurderMystery or GameModeKind.Survival;
@@ -31,12 +34,24 @@ namespace DeadlyJenga.Modes
                 types=Enumerable.Range(1,EquipmentSpecifications.All.Length-1).Select(i=>new PowerupSpawnWeight
                 {
                     kind=(EquipmentKind)i,
-                    weight=i==(int)EquipmentKind.CompactSidearm?0:mystery?(i<=2?50:0):i<=2?8:i==(int)EquipmentKind.FlyingHand?4:
+                    weight=!AllowsRandomPickup((EquipmentKind)i)||i==(int)EquipmentKind.CompactSidearm?0:mystery?(i<=2?50:0):i<=2?8:i==(int)EquipmentKind.FlyingHand?4:
                         i==(int)EquipmentKind.PoweredArmor?5:10
                 }).ToArray()
             };
         }
-        static PowerupSpawnSettings CopySpawnSettings(PowerupSpawnSettings value)=>value==null?new PowerupSpawnSettings():new PowerupSpawnSettings{enabled=value.enabled,interval=value.interval,maximum=value.maximum,lifetime=value.lifetime,jitter=value.jitter,types=Enumerable.Range(1,EquipmentSpecifications.All.Length-1).Select(i=>new PowerupSpawnWeight{kind=(EquipmentKind)i,weight=value.types.FirstOrDefault(w=>(int)w.kind==i)?.weight??0}).ToArray()};
+        static PowerupSpawnSettings CopySpawnSettings(PowerupSpawnSettings value) => value == null
+            ? new PowerupSpawnSettings()
+            : new PowerupSpawnSettings
+            {
+                enabled = value.enabled, interval = value.interval, maximum = value.maximum,
+                lifetime = value.lifetime, jitter = value.jitter,
+                types = Enumerable.Range(1, EquipmentSpecifications.All.Length - 1).Select(i => new PowerupSpawnWeight
+                {
+                    kind = (EquipmentKind)i,
+                    weight = AllowsRandomPickup((EquipmentKind)i)
+                        ? value.types.FirstOrDefault(w => (int)w.kind == i)?.weight ?? 0 : 0
+                }).ToArray()
+            };
         public static bool ValidPowerupSpawns(PowerupSpawnSettings value)
         {
             if(value==null||!float.IsFinite(value.interval)||value.interval<1||value.interval>300||!float.IsFinite(value.jitter)||value.jitter<0||value.jitter>.9f||!float.IsFinite(value.lifetime)||value.lifetime<5||value.lifetime>600||value.maximum<0||value.maximum>32||value.types==null||value.types.Length>EquipmentSpecifications.All.Length-1)return false;
@@ -104,7 +119,7 @@ namespace DeadlyJenga.Modes
 
         EquipmentKind RollLoot(PowerupSpawnSettings settings,bool weaponsOnly)
         {
-            bool Eligible(EquipmentKind kind)=>AllowsSurvivalPickup(kind) &&
+            bool Eligible(EquipmentKind kind)=>AllowsRandomPickup(kind) && AllowsSurvivalPickup(kind) &&
                 (!weaponsOnly||kind>=EquipmentKind.Blaster&&kind<=EquipmentKind.Dagger);
             float total=0;
             foreach(var entry in settings.types)if(Eligible(entry.kind))total+=entry.weight;

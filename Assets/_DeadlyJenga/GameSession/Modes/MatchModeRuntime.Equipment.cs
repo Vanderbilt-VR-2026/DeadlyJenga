@@ -436,7 +436,11 @@ namespace DeadlyJenga.Modes
                 if(IsMovementPower(copy.kind))continue;
                 PrepareRocketCandy(copy);
                 if(!copy.builtIn)equipment[state.actor]=copy;}
-            foreach(var pickup in saved.pickups??Array.Empty<EquipmentPickup>()){pickups.Add(pickup);nextPickup=Mathf.Max(nextPickup,pickup.id);}
+            foreach (var pickup in saved.pickups ?? Array.Empty<EquipmentPickup>())
+            {
+                nextPickup = Mathf.Max(nextPickup, pickup.id);
+                if (!pickup.randomSpawn || AllowsRandomPickup(pickup.kind)) pickups.Add(pickup);
+            }
             RestoreArsenal(saved);RestoreRandomPickups();stationsSeeded=pickups.Exists(x=>x.station);
         }
         static bool CanUseEquipmentDuringTraversal(IModeActor actor, EquipmentKind kind, bool weaponLeft)
