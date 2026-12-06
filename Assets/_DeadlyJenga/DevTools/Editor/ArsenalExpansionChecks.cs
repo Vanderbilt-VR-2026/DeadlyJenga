@@ -2320,14 +2320,20 @@ namespace DeadlyJenga.DevTools.Editor
             if (!reloading) yield break;
 
             deadline = Time.realtimeSinceStartup + 20;
-            while (state.reloadRemaining > 0 && Time.realtimeSinceStartup < deadline)
+            float reloadStarted = Time.time;
+            while (state.kind == EquipmentKind.DualUzi && state.reloadRemaining > 0 && Time.realtimeSinceStartup < deadline)
             {
                 yield return null;
                 state = runtime.EquipmentFor(runtime.LocalActorId);
             }
-            Check(state.reloadRemaining == 0 && state.rounds == specification.magazine &&
+            var local = runtime.Frame.players.FirstOrDefault(value => value.id == runtime.LocalActorId);
+            Check(state.kind == EquipmentKind.DualUzi && state.reloadRemaining == 0 && state.rounds == specification.magazine &&
                 state.spikerLeftSpent == 0 && state.spikerRightSpent == 0,
-                "The live reload replenishes both Spikers and clears both spent counts");
+                $"The live reload replenishes both Spikers and clears both spent counts " +
+                $"(weapon={state.kind}, remaining={state.reloadRemaining:F2}, rounds={state.rounds}/{specification.magazine}, " +
+                $"left={state.spikerLeftSpent}, right={state.spikerRightSpent}, phase={runtime.Frame.phase}, " +
+                $"alive={player.Alive}/{local?.alive}, dying={local?.dying}, grounded={player.Grounded}, position={player.transform.position}, " +
+                $"status={player.StatusText}, reload runtime={Time.time - reloadStarted:F2}s)");
         }
 
         static bool WeaponEffectMesh(Component owner, string name)
