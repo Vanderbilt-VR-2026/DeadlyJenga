@@ -150,10 +150,10 @@ namespace DeadlyJenga.CastlePrototype
 
         // Q13 tutorial cues from the audio lane. The counts let the editor check confirm each moment fired.
         static readonly int[] TutorialSoundCalls = new int[4];
-        static void TutorialSound(CandyTutorialSounds.Cue cue, float pitch = 1f)
+        static void TutorialSound(CandyTutorialSounds.Cue cue)
         {
             TutorialSoundCalls[(int)cue]++;
-            CandyTutorialSounds.Play(cue, pitch);
+            CandyTutorialSounds.Play(cue);
         }
     }
 }

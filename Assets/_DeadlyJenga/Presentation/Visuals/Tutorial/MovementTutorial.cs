@@ -163,7 +163,7 @@ namespace DeadlyJenga.CastlePrototype
             {
                 Reward(false);
                 if (!settingsStep)
-                    TutorialSound(CandyTutorialSounds.Cue.StepComplete, 1f + .045f * index);
+                    TutorialSound(CandyTutorialSounds.Cue.StepComplete);
                 if (pin.gameObject.activeSelf) BeginGemBurst();
                 confirmed = Time.unscaledTime;
                 UpdateLessonHeader();
