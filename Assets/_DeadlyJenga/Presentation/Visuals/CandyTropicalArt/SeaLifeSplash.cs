@@ -48,14 +48,37 @@ namespace DeadlyJenga.CandyArt
         {
             if (Mathf.Approximately(waterline, value)) return;
             waterline = value;
-            surface.SetFloat(WaterlineId, value);
-            surface.SetFloat(ClipAtSurfaceId, 1f);
+            ConfigureSurfaceClip(surface, value);
             spray.GetComponent<ParticleSystemRenderer>().SetPropertyBlock(surface);
             mist.GetComponent<ParticleSystemRenderer>().SetPropertyBlock(surface);
             foam.GetComponent<ParticleSystemRenderer>().SetPropertyBlock(surface);
             sheets.GetComponent<ParticleSystemRenderer>().SetPropertyBlock(surface);
             rings.GetComponent<ParticleSystemRenderer>().SetPropertyBlock(surface);
             patches.GetComponent<ParticleSystemRenderer>().SetPropertyBlock(surface);
+        }
+
+        internal static void ConfigureSurfaceClip(MaterialPropertyBlock properties, float waterline)
+        {
+            properties.SetFloat(WaterlineId, waterline);
+            properties.SetFloat(ClipAtSurfaceId, 1f);
+        }
+
+        internal static void ConfigureSailClip(Material material, float waterline)
+        {
+            material.SetFloat(WaterlineId, waterline);
+            material.SetFloat(ClipAtSurfaceId, 1f);
+        }
+
+        internal static ParticleSystem MakeSailSpray(Transform parent)
+        {
+            if (!sprayPaint) sprayPaint = Paint(Resources.Load<Shader>("SeaLife/SeaLifeSplash"), 3, "Sea life droplets");
+            if (!sprayPaint || !sprayPaint.shader.isSupported) return null;
+            var wake = Make(parent, "Spino sail spray", sprayPaint, 16, .82f, ParticleSystemRenderMode.Stretch);
+            var renderer = wake.GetComponent<ParticleSystemRenderer>();
+            renderer.velocityScale = .09f;
+            renderer.lengthScale = 1.25f;
+            Fade(wake, .61f, .38f);
+            return wake;
         }
 
         // One cheap foam pool for the persistent Spinosaurus trail. Breach pools stay independent.
