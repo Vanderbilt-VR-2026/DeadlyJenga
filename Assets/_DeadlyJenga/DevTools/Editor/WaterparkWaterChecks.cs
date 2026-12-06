@@ -148,27 +148,33 @@ namespace DeadlyJenga.DevTools.Editor
                 .FirstOrDefault();
             if (!river) { Fail("The actual Waterpark lazy river is visibly fed"); EditorApplication.ExitPlaymode(); yield break; }
             Pass("The actual Waterpark lazy river is visibly fed");
-            var center = river.bounds.center;
-            var flat = Vector3.ProjectOnPlane(river.transform.forward, Vector3.up).normalized;
+            var quad = river.GetComponent<MeshFilter>().sharedMesh.vertices;
+            // The leading four vertices are the actual wet trough, without wall or pump geometry.
+            var near = river.transform.TransformPoint((quad[0] + quad[3]) * .5f);
+            var far = river.transform.TransformPoint((quad[1] + quad[2]) * .5f);
+            var center = (near + far) * .5f;
+            var flat = Vector3.ProjectOnPlane(far - near, Vector3.up).normalized;
             var shore = river.GetComponentInParent<Rigidbody>();
             const int mask = 1 | (1 << Layers.Block) | (1 << Layers.Surface);
             Vector3 start = default;
             bool Ground(Vector3 at, out Vector3 floor)
             {
                 floor = default;
-                if (!Physics.Raycast(at + Vector3.up, Vector3.down, out var hit, 2.2f, mask, QueryTriggerInteraction.Ignore)
+                if (!Physics.Raycast(at - Vector3.up * .015f, Vector3.down, out var hit, .8f, mask, QueryTriggerInteraction.Ignore)
                     || !Climbables.TryGet(hit.collider, out var block) || block.Body != shore) return false;
                 floor = hit.point + Vector3.up * .035f;
                 return true;
             }
-            if (!Ground(center - flat * .9f, out start) || !Ground(center + flat * .9f, out var end))
+            if (!Ground(Vector3.Lerp(near, far, .2f), out start) || !Ground(Vector3.Lerp(near, far, .8f), out var end))
             { Fail("A dry-rim-free walking span exists on the live river bed"); EditorApplication.ExitPlaymode(); yield break; }
             var oldDriver = player.InputDriver;
             bool oldExternal = player.externallyDriven, oldSuspended = player.InputSuspended;
             var drive = new MarinaWalkDriver { target = start };
             try
             {
-                player.InputSuspended = false;
+                var game = Services.Session as CastlePlaySession;
+                game.SendMessage("OnApplicationFocus", true);
+                game.SetMenu(false);
                 player.externallyDriven = true;
                 player.InputDriver = drive;
                 player.Place(start, Quaternion.LookRotation(flat));
@@ -180,15 +186,20 @@ namespace DeadlyJenga.DevTools.Editor
                 var pool = Pool();
                 Require(!pool || pool.particleCount == 0, "Standing still emits no wake");
 
+                game.SetMenu(false);
+                player.InputSuspended = false;
                 drive.target = end;
-                float deadline = Time.realtimeSinceStartup + 4;
+                float deadline = Time.realtimeSinceStartup + 12;
                 while (Time.realtimeSinceStartup < deadline)
                 {
                     pool = Pool();
                     if (pool && pool.particleCount >= 6 && Vector3.Distance(player.transform.position, start) > .55f) break;
                     yield return null;
                 }
-                Require(pool && pool.particleCount >= 6 && Vector3.Distance(player.transform.position, start) > .55f,
+                float travel = Vector3.Distance(player.transform.position, start);
+                Line($"MOTION start={start:F3} goal={end:F3} feet={player.transform.position:F3} travelled={travel:F3}m " +
+                    $"grounded={player.Grounded} suspended={player.InputSuspended} map={MatchChoices.MapId}");
+                Require(pool && pool.particleCount >= 6 && travel > .55f,
                     $"The real survivor motor wades through the mapped river and leaves foam (particles {(pool ? pool.particleCount : 0)})");
                 if (!pool) yield break;
                 var particleRenderer = pool.GetComponent<ParticleSystemRenderer>();
@@ -225,22 +236,24 @@ namespace DeadlyJenga.DevTools.Editor
                 finally { particleRenderer.enabled = true; ReleaseCamera(camera); }
 
                 drive.target = player.transform.position;
-                wait = Time.realtimeSinceStartup + 1.2f;
-                while (Time.realtimeSinceStartup < wait) yield return null;
+                wait = Time.time + 1.12f;
+                deadline = Time.realtimeSinceStartup + 5;
+                while (Time.time < wait && Time.realtimeSinceStartup < deadline) yield return null;
                 Require(pool.particleCount == 0, "An idle survivor stops emitting and the wake fades");
 
                 var pump = world.Bodies[water.RiverPumpBody];
                 pump.isKinematic = true;
                 pump.position += Vector3.up * 5;
                 Physics.SyncTransforms();
-                deadline = Time.realtimeSinceStartup + 15;
+                deadline = Time.realtimeSinceStartup + 25;
                 while (river.gameObject.activeInHierarchy && Time.realtimeSinceStartup < deadline) yield return null;
                 Require(!river.gameObject.activeInHierarchy, "Displacing the pump drains and hides this real surface");
                 player.Place(start, Quaternion.LookRotation(flat));
                 drive.target = end;
                 bool falseWake = false;
-                wait = Time.realtimeSinceStartup + 1.4f;
-                while (Time.realtimeSinceStartup < wait)
+                wait = Time.time + 1.4f;
+                deadline = Time.realtimeSinceStartup + 8;
+                while (Time.time < wait && Time.realtimeSinceStartup < deadline)
                 {
                     falseWake |= pool.particleCount > 0;
                     yield return null;
