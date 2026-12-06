@@ -300,15 +300,20 @@ namespace DeadlyJenga.DevTools.Editor
                 if (count > 0) wakeSampleFrames++;
                 if (count >= 4 && seconds - lastWakeSample >= .18f)
                 {
-                    var newest = wakeSamples[0]; var oldest = newest;
-                    for (int i = 1; i < count; i++)
+                    Vector3 fresh = Vector3.zero, settled = Vector3.zero;
+                    int freshCount = 0, settledCount = 0;
+                    for (int i = 0; i < count; i++)
                     {
-                        if (wakeSamples[i].remainingLifetime > newest.remainingLifetime) newest = wakeSamples[i];
-                        if (wakeSamples[i].remainingLifetime < oldest.remainingLifetime) oldest = wakeSamples[i];
+                        var particle = wakeSamples[i];
+                        float age = particle.startLifetime - particle.remainingLifetime;
+                        if (age < .17f) { fresh += particle.position; freshCount++; }
+                        if (age > .38f) { settled += particle.position; settledCount++; }
                     }
                     var body = sailSwimmer.transform.position;
                     var along = Vector3.ProjectOnPlane(body - priorWakeCentre, Vector3.up).normalized;
-                    var trail = Vector3.ProjectOnPlane(newest.position - oldest.position, Vector3.up).normalized;
+                    var trail = freshCount > 0 && settledCount > 0
+                        ? Vector3.ProjectOnPlane(fresh / freshCount - settled / settledCount, Vector3.up).normalized
+                        : Vector3.zero;
                     if (along.sqrMagnitude > .1f && trail.sqrMagnitude > .1f)
                     {
                         leastWakeHeading = Mathf.Min(leastWakeHeading, Vector3.Dot(along, trail));
