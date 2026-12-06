@@ -14,6 +14,9 @@ namespace DeadlyJenga.CastlePrototype
 {
     public sealed partial class RoomGameExperience
     {
+        const int TeamEliminationTeams = 4;
+        const int TeamEliminationPlayersPerTeam = 6;
+
         [Serializable] sealed class ProfileList { public CuratedGameProfile[] profiles; }
         CuratedGameProfile[] profiles=Array.Empty<CuratedGameProfile>();
         readonly Dictionary<string,string> signatures=new Dictionary<string,string>(StringComparer.Ordinal);
@@ -30,12 +33,13 @@ namespace DeadlyJenga.CastlePrototype
             var playable = from mode in catalog.modes
                            from map in catalog.maps
                            where PlayMenuRules.Offers(map,mode)
+                           let population = mode.id == "survival" ? 25 : mode.id == "vip" ? 12 :
+                               TeamEliminationTeams * TeamEliminationPlayersPerTeam
                            select new CuratedGameProfile
                            {
                                id="play:"+mode.id+"/"+map.id, modeId=mode.id, mapId=map.id,
                                enabled=true, evidence="Catalog-compatible Play pair",
-                               minimumPopulation=1, maximumPopulation=mode.id=="survival"?25:mode.id=="vip"?12:32,
-                               targetPopulation=mode.id=="survival"?25:mode.id=="vip"?12:32
+                               minimumPopulation=1, maximumPopulation=population, targetPopulation=population
                            };
             profiles=(list?.profiles??Array.Empty<CuratedGameProfile>()).Concat(playable).ToArray();
             // These trial profiles pin the first observed authored prefab structure in this room.
@@ -103,7 +107,7 @@ namespace DeadlyJenga.CastlePrototype
                 if(!room.Connected)rules.countdownSeconds=0;
                 if (p.modeId=="teamtickets")
                 {
-                    rules.teamCount=4;
+                    rules.teamCount=TeamEliminationTeams;
                     rules.sameHumanTeam=false;
                 }
                 if (PlayMenuRules.Family(p.modeId)==PlayMenuRules.Pvp)
