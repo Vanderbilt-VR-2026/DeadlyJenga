@@ -48,11 +48,7 @@ namespace DeadlyJenga.CandyPlayers
                 else Add(option,option==AvatarAccessory.Cape||option==AvatarAccessory.PantherTail||option==AvatarAccessory.AngelWings||option==AvatarAccessory.ButterflyWings||option==AvatarAccessory.DragonWings?rig.BodyAnchor:rig.HeadAnchor);
             }
             renderers=list.ToArray();Tint(rig);
-            void Add(AvatarAccessory option,Transform bone)
-            {
-                var go=new GameObject("Attachment - "+option);go.transform.SetParent(bone,false);
-                go.AddComponent<MeshFilter>().sharedMesh=CandyAccessoryMeshes.Get(option);list.Add(go.AddComponent<MeshRenderer>());
-            }
+            void Add(AvatarAccessory option, Transform bone) => list.Add(CandyAccessoryMeshes.Mount(option, bone));
         }
         public void RefreshPalette(CandyPlayerRig rig){if(wardrobe)wardrobe.RefreshPalette(rig);}
         internal void RefreshPalette(CandyPlayerRig rig, IModeActor actor, ModeActorRuleView? rules)

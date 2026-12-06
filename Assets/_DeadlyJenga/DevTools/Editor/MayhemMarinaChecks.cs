@@ -877,6 +877,12 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return CheckResidentReview(lobby);
                 yield break;
             }
+            if (SessionState.GetBool(Key + "VacuumUniformReview", false))
+            {
+                SessionState.SetBool(Key + "VacuumUniformReview", false);
+                yield return CheckVacuumUniform(lobby);
+                yield break;
+            }
             if (SessionState.GetBool(Key + "CastWildlife", false))
             {
                 SessionState.SetBool(Key + "CastWildlife", false);

@@ -25,6 +25,14 @@ namespace DeadlyJenga.CandyPlayers
             trim.Ring(new Vector3(0,.035f,.425f),.028f,.006f,Quaternion.identity);
             return new[]{body.Mesh("Blaster body"),rings.Mesh("Three blaster rings"),details.Mesh("Blaster vents"),trim.Mesh("Blaster chrome seams and grip ribs")};
         }
+        internal static MeshRenderer Mount(AvatarAccessory option, Transform anchor)
+        {
+            var attachment = new GameObject("Attachment - " + option);
+            attachment.transform.SetParent(anchor, false);
+            attachment.AddComponent<MeshFilter>().sharedMesh = Get(option);
+            return attachment.AddComponent<MeshRenderer>();
+        }
+
         public static Mesh Get(AvatarAccessory option)
         {
             if (option == AvatarAccessory.Mohawk) return CandyHairMeshes.Mohawk();

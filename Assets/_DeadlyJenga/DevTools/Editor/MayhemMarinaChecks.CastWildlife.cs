@@ -27,6 +27,59 @@ namespace DeadlyJenga.DevTools.Editor
             RunLayout(false);
         }
 
+        public static void RunVacuumUniformReview()
+        {
+            SessionState.SetBool(Key + "VacuumUniformReview", true);
+            RunLayout(false);
+        }
+
+        static IEnumerator CheckVacuumUniform(IslandLobby lobby)
+        {
+            var cleaner = lobby.transform.Find("Marina resident CustodianVacuum");
+            var janitor = lobby.transform.Find("Marina resident Janitor");
+            Soft(cleaner && janitor, "The vacuum custodian and original janitor are present");
+            if (!cleaner || !janitor) yield break;
+
+            Material ActiveFinish(Transform resident, string name) => resident.GetComponentsInChildren<SkinnedMeshRenderer>()
+                .SelectMany(model => model.sharedMaterials.Where((material, index) => material && model.sharedMesh &&
+                    index < model.sharedMesh.subMeshCount && model.sharedMesh.GetIndexCount(index) > 0 && material.name.Contains(name)))
+                .FirstOrDefault();
+            foreach (string finish in new[] { "Sage workwear duck canvas", "Spruce coverall binding", "Blackcurrant lacquer" })
+            {
+                var original = ActiveFinish(janitor, finish);
+                Soft(original && original == ActiveFinish(cleaner, finish), $"Both custodians share original Janitor finish {finish}");
+            }
+            Soft(!ActiveFinish(cleaner, "Custodian candy face"), "The vacuum custodian has no eye, brow or mouth geometry in its imported renderer");
+            var mount = cleaner.GetComponentsInChildren<MeshFilter>()
+                .SingleOrDefault(filter => filter.name == "Attachment - LongNose");
+            var standard = DeadlyJenga.CandyPlayers.CandyAccessoryMeshes.Get(AvatarAccessory.LongNose);
+            Soft(mount && mount.sharedMesh == standard && mount.transform.parent.name == "Head",
+                "The sole nose uses the same player accessory mesh and animated Head mount");
+            if (mount)
+            {
+                float position = Vector3.Dot(mount.transform.forward, cleaner.forward);
+                Soft(position > .75f && DeadlyJenga.Characters.MarinaCast.IsSkin(mount.GetComponent<MeshRenderer>().sharedMaterial),
+                    $"The long nose faces forward and uses the original glossy skin finish ({position:F3})");
+            }
+            var motion = cleaner.GetComponentInChildren<Animation>();
+            Soft(ActiveFinish(cleaner, "Custodian vacuum enamel") && motion && motion.GetClip("Carry") && motion.GetClip("Perform"),
+                "The vacuum and imported movement and work clips are present");
+            var first = cleaner.position;
+            var vacuumBone = cleaner.GetComponentsInChildren<Transform>().FirstOrDefault(node => node.name == "Mop");
+            var toolPosition = vacuumBone ? vacuumBone.position : Vector3.zero;
+            float deadline = Time.realtimeSinceStartup + 25f;
+            bool roamed = false, enteredWork = false;
+            while ((!roamed || !enteredWork) && Time.realtimeSinceStartup < deadline)
+            {
+                yield return null;
+                roamed |= (cleaner.position - first).sqrMagnitude > .01f;
+                enteredWork = motion && motion.IsPlaying("Perform") && motion["Perform"].weight > .9f &&
+                    vacuumBone && (vacuumBone.position - toolPosition).sqrMagnitude > .000025f;
+            }
+            Soft(roamed && enteredWork, "The real custodian roams then visibly operates the vacuum in live Marina");
+            yield return CheckResidentBodies(lobby, new[] { janitor, cleaner });
+        }
+
         static IEnumerator CheckResidentReview(IslandLobby lobby)
         {
             var roles = new[] { "Cashier", "Drifter", "Worker", "Guitar", "Trumpet", "Violin" };
@@ -312,18 +365,26 @@ namespace DeadlyJenga.DevTools.Editor
                     string role = r.name.Replace("Marina resident ", "").ToLowerInvariant();
                     bool twoSides = role is "drifter" or "guitar" or "trumpet" or "violin";
                     var forward = Vector3.ProjectOnPlane(r.forward, Vector3.up).normalized;
-                    var center = r.position + Vector3.up * player * (role == "drifter" ? .42f : .52f);
-                    int[] viewpoints = role == "drifter" ? new[] { 1, -1, 2 } : twoSides ? new[] { 1, -1 } : new[] { 1 };
+                    bool vacuum = role == "custodianvacuum";
+                    var center = r.position + Vector3.up * player * (role == "drifter" ? .42f : vacuum ? .46f : .52f);
+                    int[] viewpoints = role == "drifter" ? new[] { 1, -1, 2 } :
+                        vacuum ? new[] { 1, 3, 4 } : twoSides ? new[] { 1, -1 } : new[] { 1 };
                     foreach (int side in viewpoints)
                     {
-                        var direction = side == 2 ? Quaternion.Euler(0, 138, 0) * forward : forward * side;
+                        var direction = side == 2 ? Quaternion.Euler(0, 138, 0) * forward :
+                            side == 3 ? Quaternion.Euler(0, 52, 0) * forward : forward * side;
                         const int environment = 1 << Layers.Surface;
                         float distance = 1.75f;
                         if (Physics.Raycast(center, direction, out var wall, distance, environment,
                             QueryTriggerInteraction.Ignore))
                             distance = Mathf.Max(.36f, wall.distance - .14f);
-                        var eye = center + direction * distance + Vector3.up * .04f;
-                        camera.fieldOfView = distance < 1.0f ? 63f : 44f;
+                        var eye = side switch
+                        {
+                            3 => center + forward * 1.28f + r.right * .94f + Vector3.up * .26f,
+                            4 => center + forward * 1.04f - r.right * .9f + Vector3.up * .21f,
+                            _ => center + direction * distance + Vector3.up * .04f
+                        };
+                        camera.fieldOfView = side is 3 or 4 ? 43f : distance < 1.0f ? 63f : 44f;
                         camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(center - eye));
                         yield return null;
                         camera.Render();
@@ -331,7 +392,14 @@ namespace DeadlyJenga.DevTools.Editor
                         picture.ReadPixels(new Rect(0, 0, 900, 900), 0, 0);
                         picture.Apply();
                         RenderTexture.active = null;
-                        string facing = side == 2 ? "rear-quarter" : side > 0 ? "front" : "back";
+                        string facing = side switch
+                        {
+                            -1 => "back",
+                            2 => "rear-quarter",
+                            3 => "work-quarter",
+                            4 => "operator-side",
+                            _ => "front"
+                        };
                         string name = $"q87-body-{role}-{facing}";
                         string path = output.PathFor(name + ".png");
                         File.WriteAllBytes(path, picture.EncodeToPNG());

@@ -1,5 +1,6 @@
 using System.Linq;
 using System.Collections.Generic;
+using DeadlyJenga.CandyPlayers;
 using DeadlyJenga.Core;
 using UnityEngine;
 
@@ -67,14 +68,12 @@ namespace DeadlyJenga.Characters
             if (material == "Sage workwear duck canvas")
                 return role switch {
                     Role.DockJanitor => new Color(.20f,.51f,.18f),
-                    Role.CustodianVacuum => new Color(.54f,.26f,.39f),
                     Role.CustodianScrub => new Color(.22f,.40f,.59f),
                     _ => null
                 };
             if (material == "Spruce coverall binding")
                 return role switch {
                     Role.DockJanitor => new Color(.09f,.29f,.12f),
-                    Role.CustodianVacuum => new Color(.28f,.095f,.17f),
                     Role.CustodianScrub => new Color(.08f,.22f,.34f),
                     _ => null
                 };
@@ -104,6 +103,24 @@ namespace DeadlyJenga.Characters
                     slots[i]=CostumeFinish(slots[i],role);
                 renderer.sharedMaterials=slots;
             }
+        }
+
+        static void MountVacuumCustodianNose(GameObject visual, Transform resident)
+        {
+            var costume = visual.GetComponentInChildren<SkinnedMeshRenderer>();
+            var head = costume ? costume.bones.FirstOrDefault(bone => bone && bone.name == "Head") : null;
+            var finish = costume ? costume.sharedMaterials.LastOrDefault(IsSkin) : null;
+            if (!head || !finish)
+            {
+                Debug.LogError("The Marina vacuum custodian has no head mount or skin material.");
+                return;
+            }
+
+            var nose = CandyAccessoryMeshes.Mount(AvatarAccessory.LongNose, head);
+            // The FBX head bone may be rotated or use different import units.
+            nose.transform.SetPositionAndRotation(head.position, resident.rotation);
+            nose.transform.localScale = Vector3.one * (resident.lossyScale.x / head.lossyScale.x);
+            nose.sharedMaterial = finish;
         }
 
         // Q87: the exported heads and hands are closed shells wound inside out, so from the front
@@ -258,6 +275,7 @@ namespace DeadlyJenga.Characters
                         if(forward.sqrMagnitude>.01f) visual.transform.localRotation=Quaternion.Inverse(Quaternion.LookRotation(forward))*visual.transform.localRotation;
                         break;
                     }
+                if (role == Role.CustodianVacuum) MountVacuumCustodianNose(visual, host.transform);
                 if(role==Role.Drifter) visual.transform.localPosition+=Vector3.down*.222f;
                 var player=visual.GetComponentInChildren<Animation>();
                 if(!player) player=visual.AddComponent<Animation>();
