@@ -986,7 +986,16 @@ namespace DeadlyJenga.DevTools.Editor
                 Require(runtime.RequestEquipmentAttack(aim), mode + " fires one live primary shot");
                 Check(runtime.EquipmentFor(actor).rounds == capacity - 1, mode + " spends one round");
                 bool checkNetwork = Stage == "pvp-loadout-network" && mode == "vip";
-                var primarySnapshot = checkNetwork ? JsonUtility.FromJson<MatchFrame>(runtime.CaptureFrameJson()) : null;
+                MatchFrame primarySnapshot = null;
+                if (checkNetwork)
+                {
+                    bool PublishedShot() => runtime.Frame.equipment.Any(item => item.actor == actor &&
+                        item.kind == pistol && item.rounds == capacity - 1);
+                    float snapshotDeadline = Time.realtimeSinceStartup + 3;
+                    while (!PublishedShot() && Time.realtimeSinceStartup < snapshotDeadline) yield return null;
+                    Require(PublishedShot(), "The host publishes the actual primary ammo after firing");
+                    primarySnapshot = JsonUtility.FromJson<MatchFrame>(runtime.CaptureFrameJson());
+                }
                 var loadout = (IPvpLoadoutRuntime)runtime;
                 Require(loadout.RequestPvpWeapon(true) && runtime.EquipmentFor(actor) is
                     { kind: EquipmentKind.Dagger, builtIn: true, drawn: true }, mode + " selects the issued dagger");
