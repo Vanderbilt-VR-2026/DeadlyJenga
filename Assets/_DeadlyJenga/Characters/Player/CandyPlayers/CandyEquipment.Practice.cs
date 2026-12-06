@@ -5,9 +5,29 @@ using UnityEngine.InputSystem;
 
 namespace DeadlyJenga.CandyPlayers
 {
-    public sealed partial class CandyEquipment : ILobbyCombatPractice, IEquipmentPickupSource
+    public sealed partial class CandyEquipment : ILobbyCombatPractice, ILobbyCombatPracticeActions, IEquipmentPickupSource
     {
         Practice practice;
+        event System.Action<EquipmentActionFrame> practiceAction;
+        event System.Action<EquipmentActionFrame> ILobbyCombatPracticeActions.EquipmentAction
+        {
+            add => practiceAction += value;
+            remove => practiceAction -= value;
+        }
+
+        void AnnouncePractice(EquipmentAction action, Vector3 position, Vector3[] endpoints = null)
+        {
+            if (practice == null) return;
+            practiceAction?.Invoke(new EquipmentActionFrame
+            {
+                actor = practice.state.actor,
+                kind = practice.state.kind,
+                action = action,
+                position = position,
+                endpoints = endpoints ?? System.Array.Empty<Vector3>(),
+                remaining = .6f
+            });
+        }
         EquipmentKind IEquipmentPickupSource.Kind => practice?.frame.pickups.Length == 1 ? EquipmentKind.CompactSidearm : EquipmentKind.None;
         float IEquipmentPickupSource.Duration => 0;
         Vector3 IEquipmentPickupSource.Position => practice?.frame.pickups.Length == 1 ? practice.frame.pickups[0].position : transform.position;
@@ -24,6 +44,7 @@ namespace DeadlyJenga.CandyPlayers
             End();
             practice = new Practice(this, target);
             armed = false;
+            AnnouncePractice(EquipmentAction.Draw, GripPose.position);
             return true;
         }
         public void End()
@@ -46,7 +67,12 @@ namespace DeadlyJenga.CandyPlayers
             if(!motor.IsVR) reloadHeld=Keyboard.current?.rKey.isPressed==true || DesktopGamepad.Current?.buttonWest.isPressed==true;
             bool reload=reloadHeld && !practice.pinch;
             practice.pinch = reloadHeld;
-            if (reload && Rounds < 3 && !motor.InputSuspended && !Services.Session.MenuOpen) { practice.state.rounds = 3; practice.reloads++; }
+            if (reload && Rounds < 3 && !motor.InputSuspended && !Services.Session.MenuOpen)
+            {
+                practice.state.rounds = 3;
+                practice.reloads++;
+                AnnouncePractice(EquipmentAction.Reload, GripPose.position);
+            }
         }
 
         sealed class Practice : IEquipmentRuntime
@@ -65,15 +91,29 @@ namespace DeadlyJenga.CandyPlayers
             }
             public EquipmentState EquipmentFor(string actor) => state;
             public bool RequestEquipment(bool drawn, bool leftHanded, bool shotgun)
-            { state.drawn = drawn; state.leftHanded = leftHanded; return true; }
+            {
+                bool changed = state.drawn != drawn;
+                state.drawn = drawn;
+                state.leftHanded = leftHanded;
+                if (changed) owner.AnnouncePractice(drawn ? EquipmentAction.Draw :
+                    EquipmentAction.Holster, owner.GripPose.position);
+                return true;
+            }
             public bool RequestEquipmentAttack(Pose muzzle)
             {
                 if (!target || !state.drawn) return false;
                 bool bat = state.kind == EquipmentKind.BarbedBat;
                 float range = bat ? 2f * owner.Scale : 24f;
+                if (!bat && state.rounds <= 0) return false;
                 var ray = new Ray(muzzle.position, muzzle.rotation * Vector3.forward);
-                if (!target.Raycast(ray, out var contact, range)) return false;
-                if (Physics.Linecast(ray.origin, contact.point - ray.direction * .015f, out var blocker, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) && blocker.collider != target) return false;
+                bool contactFound = target.Raycast(ray, out var contact, range) &&
+                    (!Physics.Linecast(ray.origin, contact.point - ray.direction * .015f, out var blocker,
+                        Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) || blocker.collider == target);
+                float missRange = Mathf.Max(range, EquipmentSpecifications.Get(state.kind).range) + .1f;
+                owner.AnnouncePractice(EquipmentAction.Shot, muzzle.position,
+                    new[] { contactFound ? contact.point : ray.GetPoint(missRange) });
+                if (!contactFound) return true;
+                owner.AnnouncePractice(EquipmentAction.Impact, contact.point);
                 if (bat)
                 {
                     if (!hit)
@@ -90,7 +130,7 @@ namespace DeadlyJenga.CandyPlayers
                     }
                     return true;
                 }
-                if (state.rounds <= 0) return false;
+
                 state.rounds--; hits++;
                 var eye = owner.avatar.viewCamera.transform;
                 bool sighted = owner.motor.IsVR ? Vector3.Angle(ray.direction, eye.forward)<9 &&
@@ -103,7 +143,10 @@ namespace DeadlyJenga.CandyPlayers
             {
                 if (!swap || frame.pickups.Length != 1 || id != frame.pickups[0].id) return false;
                 state.kind = EquipmentKind.CompactSidearm; state.drawn = true; state.rounds = 3;
-                state.magazineInitialized = true; frame.pickups = System.Array.Empty<EquipmentPickup>();
+                state.magazineInitialized = true;
+                var position = frame.pickups[0].position;
+                frame.pickups = System.Array.Empty<EquipmentPickup>();
+                owner.AnnouncePractice(EquipmentAction.Swap, position);
                 return true;
             }
             public bool SpawnEquipment(EquipmentKind kind) => false;

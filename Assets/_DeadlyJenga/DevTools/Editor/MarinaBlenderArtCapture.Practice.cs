@@ -1,5 +1,12 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using DeadlyJenga.CandyAudio;
+using DeadlyJenga.CandyPlayers;
+using DeadlyJenga.Presentation;
+using UnityEditor;
+using SimRig = DeadlyJenga.DevTools.Editor.TrailerStudio.StudioAcceptance.XrDevices;
 using System.Reflection;
 using DeadlyJenga.Core;
 using DeadlyJenga.CastlePrototype;
@@ -11,6 +18,152 @@ namespace DeadlyJenga.DevTools.Editor
 {
     public static partial class MarinaBlenderArtCapture
     {
+        static void SetCombatInputPreferences(bool prepare)
+        {
+            foreach (var setting in new[] { (Mode, XRSimulationManager.VRHeadset), (Seen, 1), ("CandyBlaster.LeftHanded", 0) })
+            {
+                string saved = Key + "CombatInput" + setting.Item1;
+                if (prepare) SessionState.SetInt(saved, PlayerPrefs.GetInt(setting.Item1, -1));
+                int value = prepare ? setting.Item2 : SessionState.GetInt(saved, -1);
+                if (value < 0) PlayerPrefs.DeleteKey(setting.Item1);
+                else PlayerPrefs.SetInt(setting.Item1, value);
+            }
+            if (!prepare) PlayerPrefs.Save();
+        }
+
+        static IEnumerator CombatInputChecks()
+        {
+            Application.runInBackground = true;
+            SimRig.head = new Pose(Vector3.up * 1.45f, Quaternion.identity);
+            SimRig.left = new Pose(new Vector3(-.3f,1.15f,.28f), Quaternion.identity);
+            SimRig.right = new Pose(new Vector3(.3f,1.15f,.28f),Quaternion.identity);
+            SimRig.Start();
+            var actions = new List<EquipmentActionFrame>();
+            var sounds = new List<string>();
+            void ActionPlayed(EquipmentActionFrame action) => actions.Add(action);
+            void SoundPlayed(CandySound sound, AudioClip clip) => sounds.Add(clip.name);
+            ILobbyCombatPracticeActions source = null;
+            ILobbyCombatPractice practice = null;
+            GameObject targetObject = null;
+            try
+            {
+                float deadline = Time.realtimeSinceStartup + 45f;
+                while ((!GameObject.Find("Tutorial Purple - Climb") || Services.Session?.ActiveCamera == null) &&
+                    Time.realtimeSinceStartup < deadline) yield return null;
+                var lobby = UnityEngine.Object.FindFirstObjectByType<IslandLobby>();
+                var player = lobby?.Player as CastleSurvivor;
+                var crate = GameObject.Find("Tutorial Purple - Climb");
+                Check(lobby && player && crate, "Actual Marina and purple crate initialize");
+                if (!lobby || !player || !crate) yield break;
+                var equipment = player.GetComponent<CandyEquipment>();
+                var tracking = player.GetComponent<CandyTrackingSource>();
+                practice = equipment;
+                source = equipment;
+                if (PcSimulatedVR.Instance) UnityEngine.Object.Destroy(PcSimulatedVR.Instance.gameObject);
+                player.controlMode = FlyingHand.ControlMode.VR;
+                player.RefreshMode();
+                lobby.SendMessage("OnApplicationFocus", true);
+                player.SendMessage("OnApplicationFocus", true);
+                lobby.SetMenu(false);
+                yield return new WaitForSecondsRealtime(.55f);
+                Check(lobby.IsVR && player.IsVR && !lobby.MenuOpen && !player.InputSuspended && tracking &&
+                    HybridXRInput.ControllerTracked(false) && HybridXRInput.ControllerTracked(true),
+                    $"Tracked gameplay ready (paused={player.InputSuspended}, menu={lobby.MenuOpen})");
+                if (!player.IsVR || player.InputSuspended || !tracking) yield break;
+
+                targetObject = new GameObject("Practice input target") { layer = 2 };
+                targetObject.transform.SetParent(crate.transform, false);
+                var target = targetObject.AddComponent<BoxCollider>();
+                target.isTrigger = true;
+                target.excludeLayers = ~0;
+                Physics.SyncTransforms();
+                var forward = -crate.transform.forward;
+                var feet = crate.transform.TransformPoint(Vector3.back * .5f) + forward * .55f;
+                feet.y = target.bounds.min.y + .06f;
+                player.Teleport(feet, Quaternion.LookRotation(-forward));
+                yield return new WaitForSecondsRealtime(.4f);
+                source.EquipmentAction += ActionPlayed;
+                CandyAudioEngine.SoundPlayed += SoundPlayed;
+                Check(practice.Begin(target), "Normal practice loan equips a Barbed Bat");
+                if (equipment.Equipment.kind != EquipmentKind.BarbedBat) yield break;
+                var eye = player.ViewCamera.transform;
+                var space = tracking.trackingOrigin;
+                var hand = SimRig.right;
+                void RotateWeapon(Vector3 worldForward)
+                {
+                    var muzzle = equipment.MuzzlePose;
+                    var aim = Quaternion.LookRotation(worldForward, eye.up);
+                    var turn = aim * Quaternion.Inverse(muzzle.rotation);
+                    SimRig.right = new Pose(SimRig.right.position, Quaternion.Inverse(space.rotation) *
+                        turn * space.rotation * SimRig.right.rotation);
+                }
+
+                RotateWeapon(forward);
+                yield return new WaitForSecondsRealtime(.12f);
+                int start = actions.Count;
+                SimRig.right.position += Vector3.right * .25f;
+                yield return new WaitForSecondsRealtime(.18f);
+                Check(actions.Skip(start).Count(a => a.action == EquipmentAction.Shot) == 1 &&
+                    actions.Skip(start).All(a => a.action != EquipmentAction.Impact) && !practice.BatHit &&
+                    sounds.Any(name => name.StartsWith("barbed-bat_swing_")),
+                    "Real tracked air swing yields one bat action, approved sound and no contact");
+
+                equipment.SetEquipped(false);
+                SimRig.right = hand;
+                yield return new WaitForSecondsRealtime(EquipmentSpecifications.Get(EquipmentKind.BarbedBat).cooldown + .12f);
+                equipment.SetEquipped(true);
+                RotateWeapon(target.bounds.center - equipment.MuzzlePose.position);
+                yield return new WaitForSecondsRealtime(.15f);
+                start = actions.Count;
+                Vector3 toward = (target.bounds.center - equipment.MuzzlePose.position).normalized;
+                SimRig.right.position += space.InverseTransformVector(toward * .16f);
+                yield return new WaitForSecondsRealtime(.1f);
+                Check(practice.BatHit && actions.Skip(start).Count(a => a.action == EquipmentAction.Impact) == 1 &&
+                    sounds.Any(name => name.StartsWith("barbed-bat_hit-block_")),
+                    $"Tracked bat contact with the purple face (tip={equipment.MuzzlePose.position:F3} target={target.bounds.center:F3})");
+                if (!practice.BatHit) yield break;
+
+                var pickup = (IEquipmentPickupSource)practice;
+                var above = pickup.Position;
+                above.y = target.bounds.max.y + .04f;
+                player.Teleport(above, Quaternion.LookRotation(-forward));
+                yield return new WaitForSecondsRealtime(.3f);
+                PosePalm(tracking, true, pickup.Position + Vector3.up * .05f);
+                yield return new WaitForSecondsRealtime(.2f);
+                SetSimGrip(true, true);
+                yield return new WaitForSecondsRealtime(.55f);
+                SetSimGrip(true, false);
+                Check(practice.PistolEquipped && sounds.Any(name => name.StartsWith("weapon_swap_")),
+                    "The real tracked off-hand grip swaps the raised normal pistol pickup");
+                if (!practice.PistolEquipped) yield break;
+
+                yield return new WaitForSecondsRealtime(.3f);
+                var sights = lobby.GetComponent<CandyGunSights>();
+                RotateWeapon(eye.forward);
+                yield return new WaitForSecondsRealtime(.2f);
+                var correction = eye.position + eye.forward * (.38f * player.playerScale) - equipment.MuzzlePose.position;
+                SimRig.right.position += space.InverseTransformVector(correction);
+                yield return new WaitForSecondsRealtime(.25f);
+                Check(sights && sights.Aiming && !sights.DrawsScopeOverlay,
+                    "The practice sidearm recognizes physical iron-sight alignment in the active VR camera");
+                start = actions.Count;
+                SimRig.rightTrigger = true;
+                yield return new WaitForSecondsRealtime(.15f);
+                SimRig.rightTrigger = false;
+                Check(actions.Skip(start).Count(a => a.action == EquipmentAction.Shot) == 1 &&
+                    sounds.Any(name => name.StartsWith("compact-sidearm_fire_")),
+                    "Real tracked trigger yields one pistol shot and the approved fire sound");
+            }
+            finally
+            {
+                if (source != null) source.EquipmentAction -= ActionPlayed;
+                CandyAudioEngine.SoundPlayed -= SoundPlayed;
+                practice?.End();
+                if (targetObject) UnityEngine.Object.Destroy(targetObject);
+                SimRig.Stop();
+            }
+        }
+
         static IEnumerator PracticeChecks()
         {
             float deadline=Time.realtimeSinceStartup+60;
@@ -27,6 +180,14 @@ namespace DeadlyJenga.DevTools.Editor
             const BindingFlags priv=BindingFlags.Instance|BindingFlags.NonPublic;
             bool Allow(string name)=>(bool)typeof(CastleSurvivor).GetProperty(name,priv).GetValue(player);
             var jump=movement.LimitTraversal(false,false);
+            var actions = new List<EquipmentActionFrame>();
+            var sounds = new List<string>();
+            var source = (ILobbyCombatPracticeActions)combat;
+            void ActionPlayed(EquipmentActionFrame action) => actions.Add(action);
+            void SoundPlayed(CandySound sound, AudioClip clip) => sounds.Add(clip.name);
+            source.EquipmentAction += ActionPlayed;
+            CandyAudioEngine.SoundPlayed += SoundPlayed;
+            yield return null;
             try
             {
                 Check(!Allow("LessonVault") && !Allow("LessonClimb"),"Red lesson restricts both abilities on local motor");
@@ -41,8 +202,18 @@ namespace DeadlyJenga.DevTools.Editor
                 var front=purple.TransformPoint(new Vector3(0,0,-.5f));
                 var toward=new Pose(front-purple.forward*.5f,Quaternion.LookRotation(purple.forward));
                 var away=new Pose(toward.position,Quaternion.LookRotation(-purple.forward));
-                Check(!runtime.RequestEquipmentAttack(away) && !combat.BatHit,"Bat miss awards nothing");
+                int eventStart = actions.Count;
+                Check(runtime.RequestEquipmentAttack(away) && !combat.BatHit,"Bat miss swings without awarding a hit");
+                Check(actions.Skip(eventStart).Select(x => x.action).SequenceEqual(new[]{EquipmentAction.Shot}),
+                    "Bat air swing has one action and no contact");
+                Check(sounds.Any(clip => clip.StartsWith("barbed-bat_swing_")) &&
+                    !sounds.Any(clip => clip.StartsWith("barbed-bat_hit-block_")), "Approved air-swing cue is distinct from contact");
+                yield return new WaitForSecondsRealtime(.12f);
+                eventStart = actions.Count;
                 Check(runtime.RequestEquipmentAttack(toward) && combat.BatHit,"Bat contact with real purple bounds unlocks pickup");
+                Check(actions.Skip(eventStart).Select(x => x.action).SequenceEqual(new[]{EquipmentAction.Shot, EquipmentAction.Impact}) &&
+                    sounds.Any(clip => clip.StartsWith("barbed-bat_hit-block_")),
+                    "Purple contact produces one real impact and its approved block cue");
                 var pickup = (IEquipmentPickupSource)combat;
                 var anchor = pickup.Position;
                 var bounds = target.bounds;
@@ -51,7 +222,15 @@ namespace DeadlyJenga.DevTools.Editor
                     Mathf.Abs(anchor.z - bounds.center.z) < bounds.extents.z,
                     $"Practice pistol orb anchors above the top face, within its footprint ({anchor:F3})");
                 Check(!runtime.RequestPickup(2,true) && runtime.RequestPickup(1,true) && combat.PistolEquipped,"Only marked swap replaces the bat");
-                Check(!runtime.RequestEquipmentAttack(away) && combat.Rounds==3,"Off-target trigger preserves ammunition");
+                Check(sounds.Any(clip => clip.StartsWith("weapon_swap_")), "Taking the real lesson pickup plays the approved swap cue");
+                eventStart = actions.Count;
+                Check(runtime.RequestEquipmentAttack(away) && combat.Rounds==3 && combat.Hits==0 &&
+                    actions.Skip(eventStart).Select(x => x.action).SequenceEqual(new[]{EquipmentAction.Shot}),
+                    "Off-target pistol fires and preserves lesson ammunition without a hit");
+                Check(sounds.Any(clip => clip.StartsWith("compact-sidearm_fire_")), "Approved pistol fire cue reaches the audio engine");
+                runtime.RequestEquipment(false, controls.Equipment.leftHanded, false);
+                Check(sounds.Any(clip => clip.StartsWith("weapon_holster_")), "Holstering uses the approved cue");
+                runtime.RequestEquipment(true, controls.Equipment.leftHanded, false);
                 var previousMouse=Mouse.current;
                 var mouse=InputSystem.AddDevice<Mouse>();
                 try
@@ -74,6 +253,8 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(combat.Rounds==3 && combat.ManualReloads==1,"Manual R reload restores a practice magazine");
                 }
                 finally { InputSystem.RemoveDevice(keyboard); previousKeyboard?.MakeCurrent(); }
+                Check(sounds.Any(clip => clip.StartsWith("compact-sidearm_impact_")) &&
+                    sounds.Any(clip => clip.StartsWith("compact-sidearm_reload_")), "Pistol impacts and reload reach the approved audio engine");
                 combat.End(); combat.End();
                 Check(!combat.PistolEquipped && controls.Equipment.kind!=EquipmentKind.BarbedBat && controls.Equipment.kind!=EquipmentKind.CompactSidearm,"Ending and repeated cleanup remove loaned equipment");
                 var originalPosition=player.FootPosition;
@@ -143,7 +324,14 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 finally { player.Teleport(originalPosition,originalRotation); }
             }
-            finally { jump.Dispose(); combat.End(); UnityEngine.Object.Destroy(proxy); }
+            finally
+            {
+                source.EquipmentAction -= ActionPlayed;
+                CandyAudioEngine.SoundPlayed -= SoundPlayed;
+                jump.Dispose();
+                combat.End();
+                UnityEngine.Object.Destroy(proxy);
+            }
         }
     }
 }

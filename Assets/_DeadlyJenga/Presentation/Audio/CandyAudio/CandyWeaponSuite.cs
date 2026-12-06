@@ -16,7 +16,7 @@ namespace DeadlyJenga.CandyAudio
 
         // A routed cue may be culled by the mixer. Return false only when there is no
         // approved cue for this action, so a cull never revives an old fallback sound.
-        public static bool Play(EquipmentActionFrame action)
+        public static bool Play(EquipmentActionFrame action, bool tutorial = false)
         {
             var engine = CandyAudioEngine.Instance;
             if (!engine) return false;
@@ -63,7 +63,7 @@ namespace DeadlyJenga.CandyAudio
             {
                 string melee = MeleeId(action);
                 if (melee != null)
-                    return RouteCue(engine, melee, HitsPlayer(action.position) ? "hit-player" : "hit-block", action.position, owner);
+                    return RouteCue(engine, melee, !tutorial && HitsPlayer(action.position) ? "hit-player" : "hit-block", action.position, owner);
                 string gun = RangedId(action);
                 return gun != null && RouteCue(engine, gun, "impact", action.position, owner);
             }

@@ -231,9 +231,14 @@ namespace DeadlyJenga.CandyAudio.Editor
                 entry.title = made.displayName; entry.category = made.category; entry.trigger = made.triggerNotes;
                 entry.symbol = "CandyTutorialSounds.Play"; entry.fallback = () => made;
             }
-            Add("weapon", "draw", "A weapon is drawn.");
-            Add("weapon", "holster", "A weapon is holstered.");
-            Add("weapon", "swap", "A weapon is swapped.");
+            Add("weapon", "draw", "A weapon is drawn in a match or in Marina combat practice.", "CandyWeaponFeedback");
+            Add("weapon", "holster", "A weapon is holstered in a match or in Marina combat practice.", "CandyWeaponFeedback");
+            Add("weapon", "swap", "A weapon is swapped in a match or in Marina combat practice.", "CandyWeaponFeedback");
+            Add("weapon-pickup", "grab", "A player takes a weapon without swapping the held one.", "CandyWeaponFeedback");
+            Add("barbed-bat", "swing", "An accepted bat swing passes through air or hits a target, including Marina practice.", "CandyWeaponFeedback");
+            Add("barbed-bat", "hit-block", "The bat hits a block or the purple Marina practice target.", "CandyWeaponFeedback");
+            Add("compact-sidearm", "fire", "The Compact Sidearm fires in a match or in Marina combat practice.", "CandyWeaponFeedback");
+            Add("compact-sidearm", "impact", "A Compact Sidearm shot reaches a confirmed contact in a match or in Marina combat practice.", "CandyWeaponFeedback");
             Add("weapon", "drop", "A living player drops a weapon.");
             Add("weapon", "dry-fire", "Audition only. Empty trigger attempts have no presentation event.");
             Add("weapon", "bash-hit", "An accepted bash contacts a target.");

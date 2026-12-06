@@ -27,17 +27,75 @@ namespace DeadlyJenga.CandyAudio
     {
         readonly CandyEquipmentActionCursor cursor=new CandyEquipmentActionCursor();
         IMatchRuntime runtime;CandyBulletTrails trails;
+        ILobbyControls lobby;
+        ILobbyCombatPracticeActions practice;
+        CandyMeleeFeedback practiceMelee;
+        CandyBarbedBatFeedback practiceBat;
         public int ConsumedActions {get;private set;}
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
-        static void Listen()=>GameEvents.SessionStarted+=host=>{if(!host.GetComponent<CandyWeaponFeedback>())host.AddComponent<CandyWeaponFeedback>();};
-        void Awake(){trails=GetComponent<CandyBulletTrails>();if(!trails)trails=gameObject.AddComponent<CandyBulletTrails>();Bind();}
+        static void Listen()
+        {
+            GameEvents.SessionStarted += Attach;
+            GameEvents.LobbyStarted += Attach;
+        }
+        static void Attach(GameObject host)
+        {
+            if (!host.GetComponent<CandyWeaponFeedback>()) host.AddComponent<CandyWeaponFeedback>();
+        }
+        void Awake()
+        {
+            lobby = GetComponent<ILobbyControls>();
+            if (lobby != null) return;
+            EnsureTrails();
+            Bind();
+        }
+        void EnsureTrails()
+        {
+            if (!trails) trails = GetComponent<CandyBulletTrails>();
+            if (!trails) trails = gameObject.AddComponent<CandyBulletTrails>();
+        }
         void Bind(){runtime=MatchRuntime.Current;cursor.Baseline(runtime?.Frame);}
         void Update()
         {
+            if (lobby != null)
+            {
+                var session = Services.Session;
+                var source = ReferenceEquals(lobby, session)
+                    ? session.Player?.gameObject.GetComponent<ILobbyCombatPracticeActions>() : null;
+                if (!ReferenceEquals(practice, source))
+                {
+                    if (practice != null) practice.EquipmentAction -= PresentPractice;
+                    practice = source;
+                    if (practice != null) practice.EquipmentAction += PresentPractice;
+                }
+                return;
+            }
             if(!ReferenceEquals(runtime,MatchRuntime.Current)){Bind();return;}
             cursor.Read(runtime?.Frame,Present);
         }
-        void Present(EquipmentActionFrame item)
+        void OnDestroy()
+        {
+            if (practice != null) practice.EquipmentAction -= PresentPractice;
+        }
+
+        void PresentPractice(EquipmentActionFrame item)
+        {
+            if (!practiceMelee)
+            {
+                EnsureTrails();
+                practiceMelee = GetComponent<CandyMeleeFeedback>() ?? gameObject.AddComponent<CandyMeleeFeedback>();
+                practiceBat = GetComponent<CandyBarbedBatFeedback>() ?? gameObject.AddComponent<CandyBarbedBatFeedback>();
+                if (!GetComponent<CandyWeaponImpacts>()) gameObject.AddComponent<CandyWeaponImpacts>();
+                if (!GetComponent<CandyGunSights>()) gameObject.AddComponent<CandyGunSights>();
+            }
+            Present(item, true);
+            practiceMelee.Present(item);
+            practiceBat.Contact(item);
+        }
+
+        void Present(EquipmentActionFrame item) => Present(item, false);
+
+        void Present(EquipmentActionFrame item, bool tutorial)
         {
             ConsumedActions++;
             CandyFeedback.Weapon(item);
@@ -66,7 +124,7 @@ namespace DeadlyJenga.CandyAudio
                 }
             }
             bool global=item.action==EquipmentAction.Shot&&(item.kind==EquipmentKind.MurderSword||item.kind==EquipmentKind.SheriffHammer)&&MatchRuntime.Current?.Frame.rules.mode==GameModeKind.MurderMystery;
-            if(!global&&CandyWeaponSuite.Play(item))return;
+            if(!global&&CandyWeaponSuite.Play(item, tutorial))return;
             if(item.kind>EquipmentKind.PoweredArmor||global||item.action==EquipmentAction.Reload){CandySignatureSounds.PlayWeapon(item,global);return;}
             var engine=CandyAudioEngine.Instance;if(!engine)return;
             CandySound sound;
