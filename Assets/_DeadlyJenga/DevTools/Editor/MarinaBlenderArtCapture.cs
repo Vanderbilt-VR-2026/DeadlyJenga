@@ -19,7 +19,9 @@ namespace DeadlyJenga.DevTools.Editor
     public static partial class MarinaBlenderArtCapture
     {
         const string Key="MarinaBlenderArtCapture";
-        static string Output=>Path.GetFullPath("Logs/MarinaBlenderArt");
+        static string Output => Path.GetFullPath(
+            SessionState.GetBool(Key + "Practice", false) || SessionState.GetBool(Key + "CombatInput", false)
+                ? "Logs/Validation/MarinaCombatPractice" : "Logs/MarinaBlenderArt");
         static bool failed;
 
         static MarinaBlenderArtCapture(){EditorApplication.playModeStateChanged+=State;}
