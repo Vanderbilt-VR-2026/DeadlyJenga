@@ -96,7 +96,7 @@ namespace DeadlyJenga.Modes
             readonly Dictionary<string,List<BotDirectorTarget>> escortThreats=new();
             readonly Dictionary<string,BotDirectorTarget> observedVips=new();
             readonly Dictionary<string,(BotDirectorTarget target,float until)> escapes=new Dictionary<string,(BotDirectorTarget,float)>();
-            static readonly string[] tacticQueries={"hill-threats","block-threats","home-threats","escort-threats","close-threats","owned-blocks","escape-routes","unarmed-escape-routes","regroup","patrol","mystery-refuge","friendly-vip","opposing-vip","remembered-vip","vip-search"};
+            static readonly string[] tacticQueries={"hill-threats","block-threats","home-threats","escort-threats","close-threats","owned-blocks","escape-routes","unarmed-escape-routes","regroup","patrol","survival-roam","mystery-refuge","friendly-vip","opposing-vip","remembered-vip","vip-search"};
             static readonly string[] tacticConditions={"threat-near","needs-retreat","visited","target-infected","target-revived","body-reported","sheriff-promoted","block-refreshed","is-vip"};
 
             void PruneTacticalMemory()
@@ -188,6 +188,7 @@ namespace DeadlyJenga.Modes
                         return;
                     case "mystery-refuge": Escape(actor,results,true);return;
                     case "patrol": SafeSupports(actor,results,true);return;
+                    case "survival-roam": SurvivalRoam(actor,results);return;
                     case "owned-blocks":
                         foreach(var pair in owner.blockIds)
                         {
@@ -376,6 +377,37 @@ namespace DeadlyJenga.Modes
                 if (!ModeSearchGeometry.VipScoutUtility(actor.position,anchor,point,out float utility)) return;
                 var candidate=new BotDirectorTarget { id=PointId(point),position=point,utility=utility,radius=1.2f };
                 if (!TestTactic("visited",actor,candidate)) Rank(candidate,6);
+            }
+
+            void SurvivalRoam(BotDirectorActor actor, List<BotDirectorTarget> results)
+            {
+                if (Sim.Find(actor.id)?.grounded != true) return;
+                if (owner.botDirector.TryGet(actor.id, out var current, out _) &&
+                    current.id.StartsWith("walk-the-platform/", StringComparison.Ordinal) &&
+                    Footing(actor, current.position, out var previousFloor, .65f) &&
+                    Mathf.Abs(previousFloor.y - current.position.y) < .2f)
+                {
+                    Add(results, PointId(current.position), current.position, null, 0, current.radius);
+                    return;
+                }
+
+                // Snap the probes to stable cells so a moving actor can complete and remember a stop.
+                Vector3 anchor = actor.position;
+                anchor.x = Mathf.Round(anchor.x);
+                anchor.z = Mathf.Round(anchor.z);
+                for (int probe = 0; probe < 8 && results.Count < 3; probe++)
+                {
+                    float bearing = probe * 45;
+                    var offset = Quaternion.Euler(0, bearing, 0) * Vector3.forward * 2;
+                    var sample = anchor + offset;
+                    if ((sample - actor.position).sqrMagnitude < 1.5f ||
+                        !Footing(actor, sample, out var floor, .65f) ||
+                        Mathf.Abs(floor.y - anchor.y) > .35f ||
+                        !Footing(actor, Vector3.Lerp(actor.position, floor, .5f), out var midway, .65f) ||
+                        Mathf.Abs(midway.y - anchor.y) > .35f) continue;
+                    var candidate = new BotDirectorTarget { id = PointId(floor), position = floor, radius = .65f };
+                    if (!TestTactic("visited", actor, candidate)) results.Add(candidate);
+                }
             }
 
             void SafeSupports(BotDirectorActor actor,List<BotDirectorTarget> results,bool patrol)

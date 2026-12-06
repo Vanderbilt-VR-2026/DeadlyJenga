@@ -168,7 +168,12 @@ namespace DeadlyJenga.CastlePrototype
                 if (!Player.IsVR && !MenuOpen && Cursor.lockState != CursorLockMode.Locked && !Application.isBatchMode)
                     SetMenu(true);
             }
-            if(VisitOwner){if(!roundBotsReturned)RefreshVisitingBots(VisitOwner);return;}
+            if(VisitOwner)
+            {
+                if(!roundBotsReturned)RefreshVisitingBots(VisitOwner);
+                TickMarinaSocial();
+                return;
+            }
             HomeSession.ConsumeLobbyEntry(this);
             TickMarinaLocalArrival();
             foreach(var peer in peers.Values)peer.Render(Time.unscaledDeltaTime);

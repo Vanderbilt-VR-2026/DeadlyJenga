@@ -52,6 +52,63 @@ namespace DeadlyJenga.CastleBots
             nextDeparture=0;progressHeight=transform.position.y;objectiveProgressAt=Time.time;
         }
         public bool AcceptsSocialMovement => !evadingDisaster && !suitAvoidingDisaster && !hasObjective && !HasRequestedTravel && (!directedJourney || Time.time >= tripUntil) && (MatchRuntime.Current==null||MatchRuntime.Current.Rules.mode==GameModeKind.Demo);
+        internal bool IsLobbyBot => Population && Population.Session?.lobbyWorld != null;
+        Vector3 lobbyDestination, lobbyWalkDirection;
+        float lobbyWalkUntil, nextLobbyWalkProbe;
+
+        internal void SetLobbyWalkDestination(Vector3 point, float seconds)
+        {
+            lobbyDestination = point;
+            lobbyWalkUntil = Time.time + seconds;
+            nextLobbyWalkProbe = 0;
+        }
+
+        CastleBotCommand ReadLobbyWalk(CastleSurvivor motor, float dt)
+        {
+            motor.ClimbLandingGoal = null;
+            var feet = transform.position;
+            var offset = Vector3.ProjectOnPlane(lobbyDestination - feet, Vector3.up);
+            if (!motor.Grounded || Time.time >= lobbyWalkUntil || offset.sqrMagnitude < .16f)
+            {
+                lobbyWalkDirection = Vector3.zero;
+                DesiredSpeed = 0;
+                MovementState = motor.Grounded ? BotMovementState.Holding : BotMovementState.Traversing;
+                Intent = motor.Grounded ? "Socializing in the lobby" : "Finding lobby footing";
+                StationaryReason = Intent;
+                return default;
+            }
+            if (Time.time >= nextLobbyWalkProbe)
+            {
+                nextLobbyWalkProbe = Time.time + .23f + Mathf.Repeat(Seed, .07f);
+                var direct = offset.normalized;
+                float reach = Mathf.Min(offset.magnitude, 1.45f);
+                // A short floor and capsule check allows walks around terminals without planning a climb over them.
+                if (CastleBotNavigation.WalkingStep(motor, feet, feet + direct * reach))
+                    lobbyWalkDirection = direct;
+                else
+                {
+                    var preferred = lobbyWalkDirection;
+                    lobbyWalkDirection = Vector3.zero;
+                    float best = float.NegativeInfinity;
+                    for (int angle = 45; angle <= 135; angle += 45)
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        var test = Quaternion.Euler(0, angle * side, 0) * direct;
+                        float score = Vector3.Dot(direct, test) + .45f * Vector3.Dot(preferred, test);
+                        if (score <= best || !CastleBotNavigation.WalkingStep(motor, feet, feet + test * reach)) continue;
+                        best = score;
+                        lobbyWalkDirection = test;
+                    }
+                }
+            }
+            var move = Steer(lobbyWalkDirection * Mathf.Min(.7f, offset.magnitude), dt);
+            DesiredSpeed = move.magnitude * motor.EffectiveWalkSpeed;
+            MovementState = move.sqrMagnitude > .01f ? BotMovementState.Moving : BotMovementState.Blocked;
+            Intent = move.sqrMagnitude > .01f ? "Walking to a lobby gathering" : "Waiting for a clear lobby path";
+            StationaryReason = move.sqrMagnitude > .01f ? "" : Intent;
+            return new CastleBotCommand { move = move, look = lobbyWalkDirection };
+        }
+
         public BotActionKind CurrentAction { get; private set; }
         public BotMovementState MovementState { get; private set; }
         public string StationaryReason { get; private set; } = "Starting";
@@ -118,6 +175,7 @@ namespace DeadlyJenga.CastleBots
                 Transition(BotActionKind.Disabled,"Round or life state prevents movement");
                 MovementState=BotMovementState.Disabled;StationaryReason="Round or life state";idleFor=0;DesiredSpeed=0;return default;
             }
+            if (IsLobbyBot) return ReadLobbyWalk(motor, dt);
             traversalProgress.Observe(transform.position,motor.Grounded,Time.time,Mathf.Clamp(motor.EffectiveWalkSpeed*.04f,.03f,.12f));
             PrepareBotWeapon();
             var command=ReadMovementCommand(motor,dt);

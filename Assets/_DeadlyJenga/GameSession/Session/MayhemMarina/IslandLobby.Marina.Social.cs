@@ -10,23 +10,25 @@ namespace DeadlyJenga.CastlePrototype
         {
             public ISocialBot Bot;
             public Vector3 LookAt;
-            public float NextWave, NextWalk;
+            public float NextWave, NextWalk, FaceGuestUntil;
             public int Stop;
         }
 
         readonly Dictionary<GameObject, MarinaCompanion> marinaCompanions = new();
         readonly List<GameObject> retiredCompanions = new();
+        float nextMarinaSocial;
 
         void TickMarinaSocial()
         {
-            if (!UsesMarinaSpawns || !NetworkActors.Alive(Player)) return;
+            float now = Time.time;
+            if (!UsesMarinaSpawns || lobbyBots == null || !NetworkActors.Alive(Player) || now < nextMarinaSocial) return;
+            nextMarinaSocial = now + .5f;
 
             retiredCompanions.Clear();
             foreach (var companion in marinaCompanions)
                 if (!companion.Key || !companion.Key.activeInHierarchy) retiredCompanions.Add(companion.Key);
             foreach (var retired in retiredCompanions) marinaCompanions.Remove(retired);
 
-            float now = Time.time;
             int index = 0;
             foreach (var member in lobbyBots.Members)
             {
@@ -64,12 +66,13 @@ namespace DeadlyJenga.CastlePrototype
                 bool nearby = (player - feet).sqrMagnitude < 16f;
                 bool canSeePlayer = nearby && !Physics.Linecast(feet + Vector3.up * 1.1f,
                     player + Vector3.up * 1.1f, SocialBots.SightMask, QueryTriggerInteraction.Ignore);
-                bool walk = !canSeePlayer && now >= companion.NextWalk;
+                bool walk = now >= companion.NextWalk;
                 if (walk) companion.Stop = 1 - companion.Stop;
                 var gathering = companion.Stop == 0 ? MarinaRoundReturnPoints : MarinaRecoveryPoints;
                 var destination = transform.TransformPoint(gathering[slot]);
-                companion.LookAt = canSeePlayer ? player : transform.TransformPoint(
-                    gathering[Mathf.Min(slot / 3 * 3 + 1, gathering.Length - 1)]);
+                if (now >= companion.FaceGuestUntil)
+                    companion.LookAt = canSeePlayer ? player : transform.TransformPoint(
+                        gathering[Mathf.Min(slot / 3 * 3 + 1, gathering.Length - 1)]);
 
                 if (now >= companion.NextWave)
                 {
@@ -94,6 +97,7 @@ namespace DeadlyJenga.CastlePrototype
                     if (greet)
                     {
                         companion.LookAt = guest;
+                        companion.FaceGuestUntil = now + 2;
                         body.PlayEmote(SocialEmote.Friendly);
                     }
                     companion.NextWave = now + (greet ? 6 + slot % 4 : 1.5f);
@@ -102,8 +106,8 @@ namespace DeadlyJenga.CastlePrototype
                 if (walk)
                 {
                     // Neighbors share a destination group but get individual spaces to stand.
-                    body.SeekPoint(destination, 13);
-                    companion.NextWalk = now + 19 + slot % 3;
+                    body.SeekPoint(destination, 10);
+                    companion.NextWalk = now + 12 + slot % 3;
                 }
             }
         }

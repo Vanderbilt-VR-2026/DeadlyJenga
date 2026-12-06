@@ -67,6 +67,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunAutoSurvival() => Begin("auto-survival", false);
         public static void RunTerminalAudio() => Begin("terminal-audio", false);
         public static void RunLobbySocial() => Begin("lobby-social", false);
+        public static void RunPublicBotMotion() => Begin("public-bot-motion", false);
         public static void RunMarinaVisitIsolation() => Begin("marina-visit-isolation", false);
         public static void RunMarinaVisitRecovery() => Begin("marina-visit-recovery", false);
         public static void RunLobbyTablet() => Begin("lobby-tablet", false);
@@ -209,6 +210,7 @@ namespace DeadlyJenga.DevTools.Editor
                 case "terminal-audio": yield return TerminalAudio(); break;
                 case "lobby-tablet": yield return LobbyTablet(); break;
                 case "lobby-social": yield return LobbySocial(); break;
+                case "public-bot-motion": yield return LobbySocial(); yield return SurvivalBotMotion(); break;
                 case "marina-visit-isolation": yield return MarinaVisitIsolation(); break;
                 case "marina-visit-recovery": yield return MarinaVisitRecovery(); break;
                 case "screens": yield return Screens(); break;
@@ -249,6 +251,7 @@ namespace DeadlyJenga.DevTools.Editor
 
             var plaza = lobby.transform.TransformPoint(new Vector3(4.5f, .72f, -2.5f));
             var arrival = lobby.transform.TransformPoint(new Vector3(-10, .72f, -8));
+            var climbed = new HashSet<GameObject>();
             bool gathered = false;
             GameEvents.Emoted += OnEmote;
             try
@@ -259,6 +262,11 @@ namespace DeadlyJenga.DevTools.Editor
                     int atPlaza = members.Count(member => member && (member.transform.position - plaza).sqrMagnitude < 16);
                     int atArrival = members.Count(member => member && (member.transform.position - arrival).sqrMagnitude < 16);
                     gathered |= atPlaza >= 2 || atArrival >= 2;
+                    foreach (var member in members)
+                    {
+                        var motor = member ? member.GetComponent<CastleSurvivor>() : null;
+                        if (motor && (motor.Climbing || motor.Vaulting)) climbed.Add(member);
+                    }
                     if (gathered && waves.Count >= 2) break;
                     yield return Wait(.25f);
                 }
@@ -266,8 +274,64 @@ namespace DeadlyJenga.DevTools.Editor
                     member && (member.transform.position - starts[index]).sqrMagnitude > 4).Count();
                 Check(gathered && traveled >= 2, $"Companions walk to a shared Marina stop ({traveled} moved over 2 m)");
                 Check(waves.Count >= 2, $"Distinct lobby bots perform grounded friendly gestures ({waves.Count} seen)");
+                Check(climbed.Count == 0, $"Lobby gatherings use ground movement without climbing terminals ({climbed.Count} climbed or vaulted)");
             }
             finally { GameEvents.Emoted -= OnEmote; }
+        }
+
+        static IEnumerator SurvivalBotMotion()
+        {
+            const string map = "castle";
+            Play.StartPlay("survival", map);
+            yield return PlayMatch("play:survival/" + map, "Public Cargo Disaster Survival for bot motion");
+            var game = Object.FindFirstObjectByType<CastlePlaySession>();
+            float until = Time.realtimeSinceStartup + 30;
+            while (game.SurvivorBots.Count < 3 && Time.realtimeSinceStartup < until) yield return null;
+            var bots = game.SurvivorBots.Members.Where(member => member)
+                .Select(member => member.GetComponent<DeadlyJenga.CastleBots.CastleBotBrain>())
+                .Where(brain => brain).ToArray();
+            Require(bots.Length >= 3, "Public Disaster Survival fills with real survivor bots");
+            var starts = bots.Select(bot => bot.transform.position).ToArray();
+            var distances = bots.Select(bot => bot.TravelDistance).ToArray();
+            var changedFacing = bots.Select(bot => bot.transform.forward).ToArray();
+            var peakDistance = new float[bots.Length];
+            var turned = new bool[bots.Length];
+            int hazards = 0;
+            void OnHazard(HazardType type, Vector3 point) { hazards++; }
+            GameEvents.HazardStarted += OnHazard;
+            try
+            {
+                float started = Time.time;
+                until = Time.realtimeSinceStartup + 70;
+                while (Time.time - started < 26 && Time.realtimeSinceStartup < until &&
+                    game.Modes.Frame.phase == RoundPhase.Playing)
+                {
+                    for (int i = 0; i < bots.Length; i++)
+                    {
+                        var bot = bots[i];
+                        if (!bot || bot.Respawning || !bot.Motor.Alive) continue;
+                        peakDistance[i] = Mathf.Max(peakDistance[i],
+                            Vector3.ProjectOnPlane(bot.transform.position - starts[i], Vector3.up).magnitude);
+                        turned[i] |= Vector3.Dot(bot.transform.forward, changedFacing[i]) < .85f;
+                    }
+                    yield return Wait(.25f);
+                }
+            }
+            finally { GameEvents.HazardStarted -= OnHazard; }
+            int moved = 0, faced = 0;
+            for (int i = 0; i < bots.Length; i++)
+            {
+                var bot = bots[i];
+                if (!bot) continue;
+                float traveled = bot.TravelDistance - distances[i];
+                if (peakDistance[i] >= 1.2f && traveled >= 1.5f) moved++;
+                if (turned[i]) faced++;
+                Note($"BOT {bot.name} start={starts[i]} travel={traveled:F2}m displacement={peakDistance[i]:F2}m " +
+                    $"turned={turned[i]} action={bot.CurrentAction} state={bot.MovementState} goal={bot.ObjectiveId}");
+            }
+            Check(hazards > 0, $"The normal public schedule started a disaster during observation ({hazards})");
+            Check(moved >= (bots.Length + 1) / 2, $"Most public Disaster Survival bots walked away from their start ({moved}/{bots.Length})");
+            Check(faced >= (bots.Length + 1) / 2, $"Most public Disaster Survival bots turned during play ({faced}/{bots.Length})");
         }
 
         static IEnumerator MarinaVisitIsolation()
