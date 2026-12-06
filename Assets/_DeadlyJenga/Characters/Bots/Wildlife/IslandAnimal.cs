@@ -15,7 +15,7 @@ namespace DeadlyJenga.Wildlife
         float nextThink,nextStep,nextPose,vertical,phase,travel,stuckAt;
         Vector3 lastPosition;
         uint random;
-        int beachDirection;
+        IslandWildlife.Habitat? marinaHabitat;
         float sizeScale=1,visualBaseY;
         float stridePhase,visualMotion,lastPoseAt;
         bool followBlocked, takingDetour;
@@ -37,7 +37,7 @@ namespace DeadlyJenga.Wildlife
         {
             sizeScale=owner.BodyScale;
             population=owner;Species=species;random=(uint)(seed*7919+1);phase=Next()*20;
-            home=goal=lastPosition=transform.position; beachDirection=seed%2==0?1:-1;
+            home=goal=lastPosition=transform.position;
             var child=new GameObject("Visual");visual=child.transform;visual.SetParent(transform,false);
             model=child.AddComponent<IslandAnimalModel>();model.Build(species);visual.localScale=Vector3.one*sizeScale;
             if(sizeScale<1)
@@ -60,6 +60,8 @@ namespace DeadlyJenga.Wildlife
             lastPoseAt=Time.unscaledTime;
             stridePhase=phase;
         }
+        internal void SetMarinaHabitat(IslandWildlife.Habitat habitat) => marinaHabitat = habitat;
+
         public void SetCompanion(Transform target){FollowTarget=target;home=transform.position;nextThink=0;followBlocked=takingDetour=false;detourSide=0;}
         float Next(){random^=random<<13;random^=random>>17;random^=random<<5;return (random&0xffffff)/16777216f;}
         float Speed => Species=="tortoise"?.32f:Species=="seal"?.65f:Species=="boar"?1.05f:Species=="jaguar"?1.75f:1.25f;
@@ -116,21 +118,10 @@ namespace DeadlyJenga.Wildlife
                 return;
             }
             if((goal-transform.position).sqrMagnitude>.7f*sizeScale*sizeScale&&Time.unscaledTime-stuckAt<3)return;
-            if(population.MarinaBeach)
+            if (marinaHabitat is { } habitat)
             {
-                if(travel<.12f && (goal-transform.position).sqrMagnitude>1) beachDirection=-beachDirection;
-                var candidate=population.BeachGoal(transform.position,ref beachDirection,Next());
-                for(int i=0;i<12;i++)
-                {
-                    float angle=(i%2==0?1:-1)*((i+1)/2)*30;
-                    var offset=Quaternion.Euler(0,angle,0)*(candidate-transform.position);
-                    var sample=transform.position+Vector3.ClampMagnitude(offset,i<5?3.4f:1.3f);
-                    if(!population.BeachFloor(sample,out var p)) continue;
-                    var delta=Vector3.ProjectOnPlane(p-transform.position,Vector3.up);
-                    if(delta.sqrMagnitude<.09f || HeadingBlocked(delta) || Physics.SphereCast(transform.position+Vector3.up*.60f,controller.radius,delta.normalized,out _,delta.magnitude,IslandWildlife.GroundMask,QueryTriggerInteraction.Ignore))continue;
-                    goal=p; stuckAt=Time.unscaledTime;return;
-                }
-                goal=transform.position;beachDirection=-beachDirection;return;
+                ChooseHabitatGoal(feet, habitat);
+                return;
             }
             if(Next()<.25f){goal=transform.position;return;}
             for(int i=0;i<6;i++)
@@ -146,6 +137,27 @@ namespace DeadlyJenga.Wildlife
             }
             stuckAt=Time.unscaledTime;
         }
+        void ChooseHabitatGoal(Vector3 feet, IslandWildlife.Habitat habitat)
+        {
+            goal = feet;
+            for (int i = 0; i < 12; i++)
+            {
+                float angle = Next() * Mathf.PI * 2;
+                float radius = Mathf.Lerp(1, 2.7f, Next());
+                var sample = (i < 8 ? home : feet) + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * radius;
+                if (!population.HabitatFloor(habitat, sample, out var floor)) continue;
+                var delta = Vector3.ProjectOnPlane(floor - feet, Vector3.up);
+                if (delta.sqrMagnitude < .25f || HeadingBlocked(delta) ||
+                    !population.HabitatFloor(habitat, feet + delta * .5f, out _) ||
+                    Physics.SphereCast(feet + Vector3.up * (controller.radius + .18f), controller.radius,
+                        delta.normalized, out _, delta.magnitude, IslandWildlife.GroundMask, QueryTriggerInteraction.Ignore))
+                    continue;
+                goal = floor;
+                stuckAt = Time.unscaledTime;
+                return;
+            }
+        }
+
         void ChooseFollowDetour(Vector3 feet, Vector3 forward)
         {
             if(detourSide==0)detourSide=(random&1)==0?1:-1;
@@ -196,8 +208,8 @@ namespace DeadlyJenga.Wildlife
                 direction.Normalize();
                 var probe=transform.position+direction*(controller.radius+.30f);
                 // Stop at unsupported edges instead of walking off platforms or teleporting.
-                bool supported = !Tame && population.MarinaBeach
-                    ? population.BeachFloor(probe,out _)
+                bool supported = !Tame && marinaHabitat is { } habitat
+                    ? population.HabitatFloor(habitat, probe, out _)
                     : population.TryGround(probe,transform.position.y+.8f,1.6f,out _);
                 if(!supported){blockedHeading=direction;blockedUntil=now+3;go=false;goal=transform.position;nextThink=now+.4f;followBlocked=Tame;takingDetour=false;}
                 else transform.rotation=Quaternion.RotateTowards(transform.rotation,Quaternion.LookRotation(direction),dt*170);
