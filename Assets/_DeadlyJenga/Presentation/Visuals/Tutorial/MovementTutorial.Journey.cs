@@ -45,7 +45,7 @@ namespace DeadlyJenga.CastlePrototype
                 slot.localRotation = Quaternion.Euler(0, 0, 45);
                 gemIndicators[i] = slot.GetComponent<Image>();
             }
-            routeReadout = Label(panel, "", new Vector2(254, 16), new Vector2(0, -54), 11, TextAnchor.MiddleCenter);
+            routeReadout = Label(panel, "", new Vector2(254, 14), new Vector2(0, -54), 11, TextAnchor.MiddleCenter);
             routeReadout.fontStyle = FontStyle.Bold;
             routeReadout.color = Seafoam;
             BuildDirectionArrow();

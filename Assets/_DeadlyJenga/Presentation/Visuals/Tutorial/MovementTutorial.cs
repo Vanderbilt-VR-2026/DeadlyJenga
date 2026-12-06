@@ -255,7 +255,7 @@ namespace DeadlyJenga.CastlePrototype
             titleText.gameObject.SetActive(!inviting && confirmed==0);
             invitationTitle.gameObject.SetActive(inviting);
             bodyText.text = inviting ? "Try the crate course?" : confirmed!=0 && index==(int)Motion.Settings ? "Adjust your movement settings here" : Hints[index];
-            bodyText.rectTransform.anchoredPosition = new Vector2(0,-35);
+            bodyText.rectTransform.anchoredPosition = new Vector2(0,-37);
             UpdateLessonHeader();
             edgeArrow.SetActive(false);
             invitationLoop.gameObject.SetActive(inviting);
@@ -309,11 +309,11 @@ namespace DeadlyJenga.CastlePrototype
             BuildInput(controls);
             look=Picture(stage,"Look control",new Vector2(146,146));
             titleText=Label(panel,"",new Vector2(103,24),new Vector2(-63,-15),17,TextAnchor.MiddleCenter);
-            bodyText=Label(panel,"",new Vector2(274,25),new Vector2(0,-58),15,TextAnchor.MiddleCenter);
+            bodyText=Label(panel,"",new Vector2(274,18),new Vector2(0,-37),15,TextAnchor.MiddleCenter);
             lookCap=Picture(look.transform,"Moving look stick",Vector2.one);
             lookDot=Box(look.transform,new Vector2(18,18),Vector2.zero,CandyHudVisuals.Mint,true);
-            invitationLoop=Picture(panel,"Scrolling course preview",new Vector2(213,88));
-            invitationLoop.rectTransform.anchoredPosition=new Vector2(0,7);
+            invitationLoop=Picture(panel,"Scrolling course preview",new Vector2(184,76));
+            invitationLoop.rectTransform.anchoredPosition=new Vector2(0,9);
             invitationLoop.texture=Resources.Load<Texture2D>("MarinaControlArt/CourseLoop");
             invitationLoop.uvRect=new Rect(0,15/16f,1/16f,1/16f);
             weaponPreview=Picture(panel,"Weapon lesson preview",new Vector2(155,103));
@@ -321,9 +321,9 @@ namespace DeadlyJenga.CastlePrototype
             invitationTitle=Label(panel,"Movement tutorial",new Vector2(260,28),new Vector2(0,62),22,TextAnchor.MiddleCenter);
             invitationTitle.fontStyle=FontStyle.Bold;
             BuildJourneyReadout();
-            Box(panel,new Vector2(258,1),new Vector2(0,-61),new Color(.34f,.8f,.84f,.45f),false);
-            var actionChip=Box(panel,new Vector2(133,25),new Vector2(-69,-75),new Color(.09f,.30f,.34f,.97f),true);
-            var skipChip=Box(panel,new Vector2(133,25),new Vector2(69,-75),new Color(.07f,.18f,.23f,.97f),true);
+            Box(panel,new Vector2(258,1),new Vector2(0,-63),new Color(.34f,.8f,.84f,.45f),false);
+            var actionChip=Box(panel,new Vector2(133,25),new Vector2(-69,-78),new Color(.09f,.30f,.34f,.97f),true);
+            var skipChip=Box(panel,new Vector2(133,25),new Vector2(69,-78),new Color(.07f,.18f,.23f,.97f),true);
             actionChipImage=actionChip.GetComponent<Image>(); skipChipImage=skipChip.GetComponent<Image>();
             footerText=Label(actionChip,"",new Vector2(131,24),Vector2.zero,14,TextAnchor.MiddleCenter);
             skipLabel=Label(skipChip,"",new Vector2(131,24),Vector2.zero,13,TextAnchor.MiddleCenter);
