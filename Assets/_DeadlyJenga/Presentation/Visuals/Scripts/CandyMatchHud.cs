@@ -353,8 +353,11 @@ namespace DeadlyJenga.Presentation
                 }
                 if(f.rules.mode!=GameModeKind.BlockControl)previousOwners.Clear();else foreach(var entry in f.claims)previousOwners[entry.block]=entry.owner;
             }
-            if(!Expanded)Markers(f,own);else waypoints.Begin(false);
-            waypoints.End();
+            if (f.rules.mode != GameModeKind.Vip)
+            {
+                if(!Expanded)Markers(f,own);else waypoints.Begin(false);
+                waypoints.End();
+            }
             if(Expanded){claim.enabled=false;claimFill.enabled=false;}
             Nameplates(f,match.LocalActorId);
         }
@@ -602,20 +605,39 @@ namespace DeadlyJenga.Presentation
                     if(flag.carrier==own.id){var home=f.flags.FirstOrDefault(x=>x.team==own.team);if(home!=null)Marker(home.home,TeamColor(f,own.team),home.atHome?"DELIVER HERE":"FLAG NOT HOME");}
                     if(near&&flag.team!=own.team&&Time.unscaledTime>flagPulseAt){DeadlyJenga.CandyAudio.CandyFeedback.Pulse(.13f);flagPulseAt=Time.unscaledTime+.6f;}
                 }
-                if (f.rules.mode == GameModeKind.Vip)
-                {
-                    foreach (var vip in f.players)
-                    {
-                        if (!vip.isVip || !vip.alive || vip.dying || vip.id == own.id) continue;
-                        bool friendly = vip.team == own.team;
-                        waypoints.Show(camera, vip.viewPosition + Vector3.up * .5f,
-                            friendly ? "PROTECT" : "KILL",
-                            TeamColor(f, vip.team), friendly ? "Friendly VIP blip" : "Rival VIP blip");
-                    }
-                }
                 if(f.rules.mode==GameModeKind.Infection)foreach(var p in f.players)
                     if(p.id!=own.id&&p.alive&&(own.role!="infected"&&p.role=="infected"||own.role=="infected"&&f.survivorsLeft<=2&&p.role!="infected"))Marker(p.viewPosition,p.color,"◉ "+p.name);
             }
+        }
+        void LateUpdate()
+        {
+            var match = MatchRuntime.Current;
+            var frame = match?.Frame;
+            if (waypoints == null || frame?.rules?.mode != GameModeKind.Vip) return;
+            waypoints.Begin(false);
+            if (canvas && canvas.enabled && !Expanded && frame.phase == RoundPhase.Playing)
+            {
+                int localTeam = -1;
+                string localId = match.LocalActorId;
+                foreach (var player in frame.players)
+                    if (player.id == localId) { localTeam = player.team; break; }
+                if (localTeam >= 0)
+                {
+                    foreach (var vip in frame.players)
+                    {
+                        if (!vip.isVip || !vip.alive || vip.dying || vip.id == localId) continue;
+                        bool friendly = vip.team == localTeam;
+                        var actor = match.FindActor(vip.id);
+                        var position = actor?.Alive == true && actor.gameObject.activeInHierarchy
+                            ? actor.ViewPose.position : vip.viewPosition;
+                        if (!float.IsFinite(position.sqrMagnitude)) continue;
+                        // Designation stays authoritative. The rendered actor supplies the latest visible pose.
+                        waypoints.Show(camera, position + Vector3.up * .55f, friendly ? "PROTECT" : "KILL",
+                            TeamColor(frame, vip.team), friendly ? "Friendly VIP blip" : "Rival VIP blip");
+                    }
+                }
+            }
+            waypoints.End();
         }
         static Color TeamColor(MatchFrame f,int id){foreach(var team in f.teams)if(team.id==id)return team.color;return Color.white;}
         void Marker(Vector3 world,Color color,string name)

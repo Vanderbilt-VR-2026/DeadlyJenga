@@ -930,6 +930,10 @@ namespace DeadlyJenga.DevTools.Editor
                     labels.Any(label => label.name == "Friendly VIP blip" && label.text == "PROTECT" &&
                         label.transform.parent.Find("Friendly VIP underline").gameObject.activeSelf)),
                 "Only the friendly PROTECT diamond is underlined");
+            Check(labels.Any(label => label.name == "Rival VIP blip" && label.fontSize >= 24 &&
+                label.transform.parent.GetComponentsInChildren<UnityEngine.UI.Text>().Any(detail =>
+                    detail.name == "VIP distance and direction" && detail.text.Contains(" m · ", StringComparison.Ordinal))),
+                "The rival VIP marker shows a larger label, current distance and direction");
             Check(vipHudSounds.Contains(CandySound.VipDesignationChanged), "Live round plays the VIP assignment chime");
             EyeShot(game.ActiveCamera, "04-vip-score-and-markers");
 
