@@ -18,9 +18,9 @@ namespace DeadlyJenga.CastlePrototype
         Text edgeDistance;
         int lastEdgeDistance = -1;
 
-        // Distance of the hologram from the eyes, how far below eye level it floats, and its size
+        // Distance of the hologram from the eyes, how far above eye level it floats, and its size
         // (0.0007 per canvas unit at the HUD's 1.1 m, scaled up so it looks the same size further out).
-        const float FollowDistance = 1.6f, BelowEyes = .12f, WorldUnit = .0007f * FollowDistance / 1.1f;
+        const float FollowDistance = 1.6f, AboveEyes = .22f, WorldUnit = .0007f * FollowDistance / 1.1f;
         Material overlay;
         Vector3 holoPosition;
         Quaternion holoRotation;
@@ -70,9 +70,9 @@ namespace DeadlyJenga.CastlePrototype
             var position = holoPosition;
             if (layoutCamera)
             {
-                // Keep the card below the eyes when the player drops from a crate.
+                // Limit the vertical lag when the player jumps or drops from a crate.
                 float eyeHeight = layoutCamera.transform.position.y;
-                position.y = Mathf.Clamp(position.y, eyeHeight - .45f, eyeHeight - .04f);
+                position.y = Mathf.Clamp(position.y, eyeHeight + AboveEyes - .22f, eyeHeight + AboveEyes + .12f);
             }
             canvas.transform.SetPositionAndRotation(position, holoRotation);
             if (edgeArrow.activeSelf) PositionDirectionArrow(layoutCamera);
@@ -94,8 +94,8 @@ namespace DeadlyJenga.CastlePrototype
             float rate = Quaternion.Angle(followYaw, yaw) > CatchUpAngle ? 5f : .62f;
             followYaw = Quaternion.Slerp(followYaw, yaw, 1 - Mathf.Exp(-rate * dt));
             followEye = Vector3.Lerp(followEye, head.position, 1 - Mathf.Exp(-12 * dt));
-            holoPosition = followEye + followYaw * new Vector3(0, -BelowEyes, FollowDistance);
-            holoRotation = followYaw * Quaternion.Euler(6, 0, 0);
+            holoPosition = followEye + followYaw * new Vector3(0, AboveEyes, FollowDistance);
+            holoRotation = followYaw * Quaternion.Euler(-8, 0, 0);
             canvas.transform.SetPositionAndRotation(holoPosition, holoRotation);
         }
 

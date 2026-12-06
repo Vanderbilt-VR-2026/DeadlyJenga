@@ -306,6 +306,9 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(!card.IsChildOf(view.transform),"Tutorial panel floats in the world instead of being bolted to the head");
                     float Lag()=>Vector3.Angle(Vector3.ProjectOnPlane(view.transform.forward,Vector3.up),Vector3.ProjectOnPlane(card.forward,Vector3.up));
                     Check(Lag()<15,"Tutorial panel starts in front of the player");
+                    float aboveEye = card.position.y - view.transform.position.y;
+                    Check(aboveEye >= .16f && aboveEye <= .30f,
+                        $"VR tutorial follows above eye level at {aboveEye:F2} m");
                     var arrow=card.Find("Pin direction arrow");
                     // A small glance stays inside the follow dead zone, so the panel drifts only slowly.
                     SimRig.head.rotation=Quaternion.Euler(0,14,0); yield return Wait(.3f);
