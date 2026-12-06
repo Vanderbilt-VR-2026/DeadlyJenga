@@ -58,6 +58,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunMainEntryReview() => Begin("main-entry-review", false);
         public static void RunPvpLoadout() => Begin("pvp-loadout", false);
         public static void RunPvpDisasters() => Begin("pvp-disasters", false);
+        public static void RunTeamEliminationRoster() => Begin("team-elimination-roster", false);
         public static void RunPvpLoadoutNetwork() => Begin("pvp-loadout-network", false);
         static bool testingLoadoutTransport;
         public static void RunAutoEverything() => Begin("auto-all", false);
@@ -211,6 +212,7 @@ namespace DeadlyJenga.DevTools.Editor
                 case "main-entry-review": yield return MainEntryReview(); break;
                 case "pvp-loadout": yield return PvpLoadout(); break;
                 case "pvp-disasters": yield return PvpDisasters(); break;
+                case "team-elimination-roster": yield return TeamEliminationRoster(); break;
                 case "pvp-loadout-network": yield return PvpLoadout(); break;
                 case "match-cards": yield return MatchCards(); break;
                 case "map-travel-preview": yield return MapTravelPreview(); break;
@@ -953,6 +955,30 @@ namespace DeadlyJenga.DevTools.Editor
             yield return EndMatchToLobby("Custom PvP (VIP)", true);
             yield return ExpectPage("Start", "After the VIP game the lobby shows the start screen");
             Shot("07-start-after-match");
+        }
+
+        static IEnumerator TeamEliminationRoster()
+        {
+            const string mode = "teamtickets", map = "castle";
+            yield return Press("play-custom", "Open Custom Play");
+            yield return Press("play-pvp", "Open PvP");
+            int modeIndex = Enumerable.Range(0, Play.PlayPvpModes.Count).Single(i => Play.PlayPvpModes[i].id == mode);
+            yield return Press("play-pvp-mode-" + modeIndex, "Open Team Elimination");
+            int mapIndex = Enumerable.Range(0, Play.PlayMaps(mode).Count).Single(i => Play.PlayMaps(mode)[i].id == map);
+            yield return Press("play-pvp-map-" + mapIndex, "Start Cargo");
+            yield return PlayMatch("play:" + mode + "/" + map, "Team Elimination roster");
+
+            var runtime = MatchRuntime.Current as MatchModeRuntime;
+            Require(runtime != null, "Team Elimination uses a real match runtime");
+            var frame = runtime.Frame;
+            var counts = frame.players.Where(player => player.role == "survivor").GroupBy(player => player.team)
+                .Select(team => team.Count()).ToArray();
+            Check(counts.Length == 4 && counts.All(count => count == 6),
+                "Cargo starts with four teams of six players including bots: " + string.Join(", ", counts));
+            Check(frame.rules.teamCount == 4 && frame.rules.tickets == 30 &&
+                  frame.teams.Length == 4 && frame.teams.All(team => team.tickets == 30),
+                "All four teams start with 30 lives");
+            yield return EndMatchToLobby("Team Elimination roster", true);
         }
 
         static IEnumerator PvpDisasters()
