@@ -317,7 +317,8 @@ namespace DeadlyJenga.CastlePrototype
         public void Point(Ray ray,bool pressed,bool held=false,int pointerDevice=0)
         {
             Choice nearest=null;float distance=4;MarinaInteractionRange(ref distance);Vector3 selectionPoint=default;
-            if (marina && Physics.Raycast(ray, out var obstruction, distance, 1 << Layers.Surface, QueryTriggerInteraction.Ignore))
+            bool fittingGallery = wardrobeOpen && fittingCamera && fittingVr;
+            if (marina && !fittingGallery && Physics.Raycast(ray, out var obstruction, distance, 1 << Layers.Surface, QueryTriggerInteraction.Ignore))
                 distance = Mathf.Min(distance,obstruction.distance+.05f);
             foreach(var choice in choices)
             {
@@ -369,7 +370,7 @@ namespace DeadlyJenga.CastlePrototype
                 RectTransform[] stations = { hostStation, setupStation, joinStation, wardrobePanel, piano };
                 foreach (var station in stations)
                 {
-                    if (station && station.gameObject.activeInHierarchy &&
+                    if (station && (!fittingGallery || station == wardrobePanel) && station.gameObject.activeInHierarchy &&
                         MenuAim.TryPoint(ray, station, distance, out _, out var stationPoint))
                     {
                         float depth = Vector3.Distance(ray.origin, stationPoint);

@@ -226,10 +226,10 @@ namespace DeadlyJenga.DevTools.Editor
                 var faceGroup = panel ? panel.GetComponent<CanvasGroup>() : null;
                 Check(faces && faces.ShowingFront && faceGroup && faceGroup.alpha > .5f,
                     $"Gallery panel shows its face to the third-person camera (alpha {(faceGroup ? faceGroup.alpha : -1):F2})");
-                Capture(fitting, "q105-vr-wardrobe-third-person.png");
-                // A batch editor has no window focus; the lobby ignores input until told it has focus, as on a headset.
-                Log($"Lobby input focus before the test sets it: {Field<bool>("inputFocused")}");
+                // The hidden editor has no OS focus. Enable the same focus callback used by the headset.
                 view.SendMessage("OnApplicationFocus", true, SendMessageOptions.RequireReceiver);
+                yield return Wait(.2f);
+                Capture(fitting, "q105-vr-wardrobe-third-person.png");
 
                 // Aim the simulated right controller so its ray, mapped into the fitting view, crosses a gallery item, then pull the trigger.
                 var startPosition = fitting.transform.position;
