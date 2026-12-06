@@ -25,7 +25,9 @@ namespace DeadlyJenga.CastlePrototype.Editor
             {
                 // Q09: climb & vault mode.
                 PlayerPrefs.DeleteKey(key);
-                Check(CastleSurvivor.ArClimbSaved, "With no saved choice, VR keeps today's grip (AR) climb");
+                Check(!CastleSurvivor.ArClimbSaved, "With no saved choice, VR uses Simple Jump");
+                PlayerPrefs.SetInt(key, 1);
+                Check(CastleSurvivor.ArClimbSaved, "A saved AR Climb choice is preserved");
                 PlayerPrefs.SetInt(key, 0);
                 Check(!CastleSurvivor.ArClimbSaved, "A saved Simple Jump choice is read back");
                 Check(CastleSurvivor.UsesGripClimb(true, true, false) && !CastleSurvivor.UsesGripClimb(false, true, false),

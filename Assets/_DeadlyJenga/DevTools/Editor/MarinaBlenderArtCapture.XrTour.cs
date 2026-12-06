@@ -24,7 +24,7 @@ namespace DeadlyJenga.DevTools.Editor
             foreach(var key in new[]{Seen,Mode})
             {
                 if(prepare) SessionState.SetInt(Key+key,PlayerPrefs.GetInt(key,-1));
-                int value=prepare ? (key==Seen ? -1 : 2) : SessionState.GetInt(Key+key,-1);
+                int value=prepare ? (key==Seen ? 1 : DeadlyJenga.Presentation.XRSimulationManager.VRHeadset) : SessionState.GetInt(Key+key,-1);
                 if(value<0) PlayerPrefs.DeleteKey(key); else PlayerPrefs.SetInt(key,value);
             }
             if(!prepare) PlayerPrefs.Save();
@@ -101,7 +101,7 @@ namespace DeadlyJenga.DevTools.Editor
         // How many times MovementTutorial asked for each CandyTutorialSounds cue (Start, StepComplete, SkipHold, Complete).
         static int TutorialSounds(int cue)=>((int[])typeof(MovementTutorial).GetField("TutorialSoundCalls",
             System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic).GetValue(null))[cue];
-        static void CaptureEye(Camera view, Canvas card, string name)
+        static void CaptureEye(Camera view, Canvas card, string name, bool extra = false)
         {
             Canvas.ForceUpdateCanvases();
             if(card)
@@ -142,8 +142,12 @@ namespace DeadlyJenga.DevTools.Editor
                 tex.Apply();
                 string file="xr-tour-"+name+".png";
                 System.IO.File.WriteAllBytes(System.IO.Path.Combine(Output,file),tex.EncodeToPNG());
-                SessionState.SetInt(Key+"Shots",SessionState.GetInt(Key+"Shots",0)+1);
-                Log("CAPTURE "+file);
+                if (extra) Log("CAPTURE FILE "+System.IO.Path.GetFullPath(System.IO.Path.Combine(Output,file)));
+                else
+                {
+                    SessionState.SetInt(Key+"Shots",SessionState.GetInt(Key+"Shots",0)+1);
+                    Log("CAPTURE "+file);
+                }
             }
             finally
             {
@@ -176,7 +180,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var texts=c.GetComponentsInChildren<Text>().Where(t=>t.isActiveAndEnabled && !string.IsNullOrWhiteSpace(t.text)).ToArray();
                 var group=c.GetComponent<CanvasGroup>();
                 var graphics=c.GetComponentsInChildren<Graphic>();
-                bool onTop=graphics.Length>0 && graphics.All(g=>g.material && g.material.shader.name=="UI/Default" &&
+                bool onTop=graphics.Length>0 && graphics.All(g=>g.material && g.material!=g.defaultMaterial && g.material.shader.name=="UI/Default" &&
                     g.material.GetInt("unity_GUIZTestMode")==(int)UnityEngine.Rendering.CompareFunction.Always);
                 Log($"Live {name}: viewport {vp:F3} distance {distance:F2} m, {below:F2} m below the eyes, corners x {corner.Min(p=>p.x):F2}-{corner.Max(p=>p.x):F2} y {corner.Min(p=>p.y):F2}-{corner.Max(p=>p.y):F2}, alpha {(group?group.alpha:1):F2}, {texts.Length} texts, first '{texts.FirstOrDefault()?.text}'");
                 Check(vp.z>0 && distance<=3 && vp.x is > .05f and < .95f && vp.y is > .05f and < .95f,
@@ -215,6 +219,9 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator XrTour()
         {
+            string climbKey = CastleSurvivor.ArClimbPreference;
+            bool hadClimbPreference = PlayerPrefs.HasKey(climbKey);
+            int savedClimbMode = PlayerPrefs.GetInt(climbKey);
             var savedHead=SimRig.head;
             var savedLeft=SimRig.left;
             var savedRight=SimRig.right;
@@ -231,6 +238,8 @@ namespace DeadlyJenga.DevTools.Editor
                 var keyboardRig=DeadlyJenga.Presentation.PcSimulatedVR.Instance;
                 if(keyboardRig) keyboardRig.enabled=false;
                 lobby.SetMenu(false);
+                lobby.SetExperience(GameExperience.Game);
+                ((CastleSurvivor)lobby.Player).SetUseArClimb(true);
                 var view=lobby.ActiveCamera;
                 void Frame(string name) => CaptureEye(view, Card(), name);
                 IEnumerator Live(string name) => LiveCard(probe, view, Card, name);
@@ -239,16 +248,24 @@ namespace DeadlyJenga.DevTools.Editor
                 Frame("00-arrival");
                 bool Showing(string title) => Card() && Card().GetComponentsInChildren<Text>().Any(t=>t.text==title);
                 while(!Showing("Try the crate course?") && Time.realtimeSinceStartup<deadline) yield return null;
-                if(!Showing("Try the crate course?")) throw new InvalidOperationException("Missing opt-in");
+                if(!Showing("Try the crate course?")) throw new InvalidOperationException("Missing Play opt-in for a returning player");
+                Check(lobby.Experience == GameExperience.Game && PlayerPrefs.GetInt(Seen) == 1,
+                    "Play offers the tutorial even after a previous completion");
+                yield return Wait(.26f);
+                Log($"Invitation mode: lobby XR {lobby.IsVR}, session XR {Services.Session.IsVR}, control preference {PlayerPrefs.GetInt(Mode)}; canvas {Card()?.renderMode}.");
+                if(!lobby.IsVR || !Services.Session.IsVR || !Card() || Card().renderMode != RenderMode.WorldSpace)
+                    throw new InvalidOperationException("The invitation did not settle in the expected XR player and render mode");
                 Frame("00-invitation");
                 yield return Live("00-invitation");
                 yield return null;
                 SimRig.rightTrigger=true; yield return Wait(1); SimRig.rightTrigger=false; yield return Wait(.12f);
                 Check(PlayerPrefs.GetInt(Seen)==1,"Holding skip declines before any course step");
                 Check(TutorialSounds(2)>=1,"Holding skip plays the tutorial skip-hold sweep");
-                PlayerPrefs.DeleteKey(Seen);
-                deadline=Time.realtimeSinceStartup+8;
+                Check(!Showing("Try the crate course?"), "Declining does not immediately prompt again");
+                MovementTutorial.Replay();
+                deadline=Time.realtimeSinceStartup+1;
                 while(!Showing("Try the crate course?") && Time.realtimeSinceStartup<deadline) yield return null;
+                Check(Showing("Try the crate course?"), "Explicit replay opens the invitation within one second");
                 yield return null;
                 SimRig.rightTrigger=true; yield return Wait(.12f); SimRig.rightTrigger=false; yield return Wait(.12f);
                 Check(Showing("Begin Tutorial?") && !Showing("Move"),"First trigger requests start confirmation");
@@ -280,6 +297,9 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(layout.UsesController(originalLeft) && layout.UsesController(!originalLeft),"Both controller owners reacquired");
                 Frame("01-waypoint");
                 yield return Live("01-waypoint");
+                var firstTrail = GameObject.Find("Local course ribbons")?.GetComponent<MeshFilter>();
+                Check(firstTrail && firstTrail.sharedMesh && firstTrail.sharedMesh.vertexCount > 0,
+                    "Authored Marina arrival shows grounded first-gem breadcrumbs");
                 // Q12: a lazily head-following hologram, and an edge arrow when the pin is out of view.
                 {
                     var card=Card().transform;
@@ -330,6 +350,8 @@ namespace DeadlyJenga.DevTools.Editor
                     motor.InputSuspended=false;
                     float started=Time.realtimeSinceStartup;
                     bool clicked=false;
+                    bool sawGemReward=false;
+                    int beforeFirstGem = TutorialSounds(1);
                     for(int i=0;Time.realtimeSinceStartup-started<25 && !Showing("Jump");i++)
                     {
                         bool near=Vector3.ProjectOnPlane(motor.FootPosition-entrance.position,Vector3.up).magnitude<.65f;
@@ -353,9 +375,18 @@ namespace DeadlyJenga.DevTools.Editor
                         }
                         var right=Vector3.Cross(Vector3.up,forward);
                         Drive(near?Vector2.zero:new Vector2(Vector3.Dot(heading,right),Vector3.Dot(heading,forward))*(clicked?1f:.5f),false);
+                        var burst = GameObject.Find("Local gem collection")?.GetComponent<MeshFilter>();
+                        if (!sawGemReward && burst && burst.sharedMesh && burst.sharedMesh.vertexCount > 0
+                            && Showing("GEM 1 COLLECTED"))
+                        {
+                            sawGemReward = true;
+                            yield return Live("01b-gem-collected");
+                        }
                         yield return null;
                     }
                     if(!Showing("Jump")) throw new InvalidOperationException($"Course entrance incomplete. Feet {motor.FootPosition}, pin {entrance.position}, focused {motor.HasInputFocus}, suspended {motor.InputSuspended}, panel {string.Join(" / ",Card().GetComponentsInChildren<Text>().Select(t=>t.text))}");
+                    Check(sawGemReward && TutorialSounds(1) == beforeFirstGem + 1,
+                        "Motor reached first gem with a rendered reward and one completion cue");
                     for(int step=0;step<3;step++)
                     {
                         if(step==0)
@@ -364,10 +395,31 @@ namespace DeadlyJenga.DevTools.Editor
                             Check(Showing("Go Back?") && Showing("Jump"),"First back tap preserves the current step");
                             SimRig.rightTrigger=true; yield return Wait(.12f); SimRig.rightTrigger=false; yield return Wait(.12f);
                             Check(!Showing("Jump"),"Second back tap returns to the course entrance step");
-                            yield return Wait(.85f);
+                            float rejoinDeadline = Time.realtimeSinceStartup + 8;
+                            while (!Showing("Jump") && Time.realtimeSinceStartup < rejoinDeadline)
+                            {
+                                var offset = Vector3.ProjectOnPlane(entrance.position - motor.FootPosition, Vector3.up);
+                                var heading = offset.normalized;
+                                var forward = Vector3.ProjectOnPlane(view.transform.forward, Vector3.up).normalized;
+                                var right = Vector3.Cross(Vector3.up, forward);
+                                Drive(offset.magnitude <= .8f ? Vector2.zero :
+                                    new Vector2(Vector3.Dot(heading, right), Vector3.Dot(heading, forward)) * .45f, false);
+                                yield return null;
+                            }
+                            Drive(Vector2.zero, false);
                         }
                         if(!Showing(titles[step])) throw new InvalidOperationException("Did not reach "+titles[step]+" prompt. Feet "+motor.FootPosition);
-                        if(step==2) Check(Showing("Grip + pull"),"Climb shows the live XR grip instruction");
+                        if (step == 2)
+                        {
+                            motor.SetUseArClimb(false);
+                            yield return null;
+                            yield return null;
+                            Check((Showing("Hold A") || Showing("Hold X") || Showing("A") || Showing("X")) && !Showing("Grip + pull"), "Climb switches live to Simple Jump");
+                            motor.SetUseArClimb(true);
+                            yield return null;
+                            yield return null;
+                            Check(Showing("Grip + pull"), "Climb switches live back to the tracked grip instruction");
+                        }
                         var clip=Card().GetComponentsInChildren<RawImage>().Single(r=>r.name=="Player and training crate");
                         Check(clip.uvRect.width==.125f && clip.uvRect.height==.125f,titles[step]+" first visible frame uses one atlas cell");
                         Frame("0"+(step+2)+"-"+titles[step]);
@@ -391,7 +443,11 @@ namespace DeadlyJenga.DevTools.Editor
                             Vector3 shoulder=firstPalm+outward*(motor.Capsule.radius+.085f);
                             bool reachedFace=false;
                             int pulls=0;
-                            for(int i=0;i<150&&Showing(titles[step]);i++)
+                            float approachUntil=Time.realtimeSinceStartup+12;
+                            float climbUntil=0;
+                            while(Showing(titles[step])&&(reachedFace
+                                ? pulls<90&&Time.realtimeSinceStartup<climbUntil
+                                : Time.realtimeSinceStartup<approachUntil))
                             {
                                 Vector3 feet=motor.FootPosition;
                                 Vector3 approach=Vector3.ProjectOnPlane(shoulder-feet,Vector3.up);
@@ -403,7 +459,11 @@ namespace DeadlyJenga.DevTools.Editor
                                     yield return null;
                                     continue;
                                 }
-                                reachedFace=true;
+                                if(!reachedFace)
+                                {
+                                    reachedFace=true;
+                                    climbUntil=Time.realtimeSinceStartup+24;
+                                }
                                 Drive(Vector2.zero,false);
                                 float y=Mathf.Clamp(goal.InverseTransformPoint(feet+Vector3.up*.9f).y,-.49f,.49f);
                                 Vector3 palm=goal.TransformPoint(new Vector3(face.x,y,face.z))+outward*.015f;
@@ -441,7 +501,9 @@ namespace DeadlyJenga.DevTools.Editor
                         Check(!Showing(titles[step]),titles[step]+" completed through the production motor at "+motor.FootPosition);
                         yield return Wait(.82f);
                     }
-                    Check(Showing("Grip burnout") && PlayerPrefs.GetInt(Seen)!=1,"Climb leads to grip burnout");
+                    if(!Showing("Grip burnout") || PlayerPrefs.GetInt(Seen)==1)
+                        throw new InvalidOperationException($"The real climb did not unlock Grip burnout. Feet {motor.FootPosition}, grip {motor.Stamina:F3}, motor {motor.ActionStatus}.");
+                    Check(true,"Climb leads to grip burnout");
                     Check(TutorialSounds(1)>=4,$"Each finished step plays the step-complete cue ({TutorialSounds(1)} so far)");
                     Frame("05-burnout");
                     yield return Live("05-burnout");
@@ -456,12 +518,16 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return null;
                     var tracking=motor.GetComponent<CandyTrackingSource>();
                     Check(tracking&&tracking.trackingOrigin,"Burnout uses the active tracked hands");
+                    var stamina=motor.GetComponent<CandyStaminaHud>();
+                    Check(stamina && !lobby.MenuOpen && view==lobby.ActiveCamera,
+                        "Live Marina survivor has the stamina HUD on its own active view before the grip");
                     // Let the lesson register the initial grip before moving along the first edge.
                     yield return GripPull(motor,tracking,NextGripIsLeft(motor,0),CratePalm(purple,motor.FootPosition),Vector3.zero);
                     bool caught=motor.Climbing,completedLap=false;
                     Check(caught,$"Burnout registers the initial grip on purple at {motor.FootPosition}");
                     var route=BurnoutRoute(purple,motor.FootPosition,motor.Capsule.radius+.09f);
                     float lowestGrip=1,until=Time.realtimeSinceStartup+35;
+                    bool sawFatigue=false;
                     int grip=0,waypoint=0;
                     while(Showing("Grip burnout") && Time.realtimeSinceStartup<until)
                     {
@@ -471,6 +537,19 @@ namespace DeadlyJenga.DevTools.Editor
                             caught=true;
                             completedLap|=Showing("Hold until grip runs out");
                             lowestGrip=Mathf.Min(lowestGrip,motor.Stamina);
+                            if (!sawFatigue && motor.Stamina <= .25f && stamina && stamina.Opacity >= .5f &&
+                                stamina.VrRenderer && stamina.VrRenderer.transform.parent == view.transform)
+                            {
+                                sawFatigue=true;
+                                var alpha=VrScreenEffectChecks.AlphaMap(view,stamina.VrRenderer);
+                                Check(alpha.Average()>.004f && alpha.Max()>.15f,
+                                    $"Natural VR climb draws fatigue in the live eye image (grip {motor.Stamina:F3}, HUD opacity {stamina.Opacity:F2}, peak pixel alpha {alpha.Max():F2})");
+                                CaptureEye(view,null,"05-stamina-fatigue",extra:true);
+                                var shell=stamina.VrRenderer;
+                                shell.enabled=false;
+                                try { CaptureEye(view,null,"05-stamina-matched-clear",extra:true); }
+                                finally { shell.enabled=true; }
+                            }
                         }
                         else if(caught) break;
                         if(completedLap) { yield return null; continue; }
@@ -480,11 +559,23 @@ namespace DeadlyJenga.DevTools.Editor
                         yield return GripPull(motor,tracking,NextGripIsLeft(motor,grip++),CratePalm(purple,feet),pull);
                     }
                     Log($"XR burnout caught={caught} lap={completedLap} handoffs={grip} waypoint={waypoint} minimum grip={lowestGrip:F3} final grip={motor.Stamina:F3} feet={motor.FootPosition} status={motor.ActionStatus}");
+                    Check(sawFatigue,$"Real grip consumption reaches visible fatigue before release (lowest grip {lowestGrip:F3}, HUD opacity {(stamina?stamina.Opacity:0):F2})");
                     SetSimGrip(true,false);
                     SetSimGrip(false,false);
                     Drive(Vector2.zero,false); yield return Wait(.85f);
                     Check(Showing("Open your tablet") && PlayerPrefs.GetInt(Seen)!=1,"Continuous lap and exhaustion lead to tablet lesson");
                     lobby.SetMenu(true);
+                    yield return null;
+                    yield return null;
+                    var tablet = UnityEngine.Object.FindObjectsByType<CastleWorldMenu>(FindObjectsSortMode.None).Single();
+                    var guidance = tablet.GetComponentsInChildren<Text>().Single(t=>t.name=="Tutorial tablet guidance");
+                    Check(guidance.isActiveAndEnabled && !guidance.raycastTarget &&
+                        guidance.text.StartsWith("TUTORIAL",StringComparison.Ordinal),
+                        "The actual open tablet shows noninteractive tutorial guidance above its controls");
+                    var hintPoint = view.WorldToViewportPoint(guidance.rectTransform.position);
+                    Check(hintPoint.z > 0 && hintPoint.x is > 0 and < 1 && hintPoint.y is > 0 and < 1,
+                        "Tablet tutorial guidance is inside the XR view");
+                    Frame("06-tablet-guidance");
                     deadline=Time.realtimeSinceStartup+5;
                     while(PlayerPrefs.GetInt(Seen)!=1 && Time.realtimeSinceStartup<deadline) yield return null;
                     Check(PlayerPrefs.GetInt(Seen)==1,"Visiting Movement Settings finishes the tour and records completion");
@@ -493,7 +584,14 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 finally { Drive(Vector2.zero,false); }
             }
-            finally { UnityEngine.Object.Destroy(probe.gameObject); SimRig.Stop(); SimRig.head=savedHead; SimRig.left=savedLeft; SimRig.right=savedRight; }
+            finally
+            {
+                if (hadClimbPreference) PlayerPrefs.SetInt(climbKey, savedClimbMode);
+                else PlayerPrefs.DeleteKey(climbKey);
+                PlayerPrefs.Save();
+                UnityEngine.Object.Destroy(probe.gameObject);
+                SimRig.Stop(); SimRig.head=savedHead; SimRig.left=savedLeft; SimRig.right=savedRight;
+            }
         }
     }
 

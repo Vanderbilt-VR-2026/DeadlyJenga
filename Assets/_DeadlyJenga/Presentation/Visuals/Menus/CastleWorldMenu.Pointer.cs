@@ -54,6 +54,18 @@ namespace DeadlyJenga.CastlePrototype
             pointerForegroundReady=false;
         }
 
+        internal void RefreshTutorialTabletHint()
+        {
+            bool guiding = MovementTutorial.GuidingTablet(session);
+            if (tutorialTabletHint.gameObject.activeSelf != guiding)
+                tutorialTabletHint.gameObject.SetActive(guiding);
+            if (!guiding) return;
+            string text = ShowingMovementSettings
+                ? "TUTORIAL  /  Close the tablet to continue"
+                : "TUTORIAL  /  Select Movement Settings";
+            if (tutorialTabletHint.text != text) tutorialTabletHint.text = text;
+        }
+
         internal void SetInputFocused(bool focused)
         {
             inputFocused=focused;

@@ -150,6 +150,12 @@ namespace DeadlyJenga.DevTools.Editor
             var saved=InputSystem.settings;var flags=saved.hideFlags;saved.hideFlags=HideFlags.DontUnloadUnusedAsset;
             var inputSettings=Object.Instantiate(saved);inputSettings.backgroundBehavior=InputSettings.BackgroundBehavior.IgnoreFocus;inputSettings.editorInputBehaviorInPlayMode=InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;InputSystem.settings=inputSettings;
             int oldPlayStyle=PlayerPrefs.GetInt("SurvivorVRPlayStyle",0);
+            const string pitchKey = "SurvivorVR.SeatedDualPitch";
+            bool hadPitch = PlayerPrefs.HasKey(pitchKey);
+            int oldPitch = PlayerPrefs.GetInt(pitchKey);
+            const string autoKey = "SurvivorVR.PlayPositionAuto";
+            bool hadAuto = PlayerPrefs.HasKey(autoKey);
+            int oldAuto = PlayerPrefs.GetInt(autoKey);
             try
             {
                 Check(session&&session.Player!=null&&Services.World!=null,"Game initializes with production session, survivor and map");session.SetMenu(false);
@@ -176,6 +182,8 @@ namespace DeadlyJenga.DevTools.Editor
                 var player=session.Survivor();var tracking=player.GetComponent<CandyTrackingSource>();tracking.LeftPoseSource=controller;tracking.RightPoseSource=bare;Refresh(tracking);
                 player.controlMode=ControlMode.VR;player.RefreshMode();player.InputSuspended=false;
                 typeof(CastleSurvivor).GetField("vrInputFocused",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(player,true);
+                PlayerPrefs.DeleteKey(autoKey);
+                Check(player.AutoPlayPosition, "Fresh controller layouts default to Auto play position");
                 typeof(CastleSurvivor).GetMethod("DetectHybridControls",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(player,null);
                 Check(player.StandingPlay,"Hybrid detection automatically selects standing gesture controls");
                 var h=bare.pose;h.skeleton.SetJoint(3,Vector3.zero);h.skeleton.SetJoint(7,Vector3.right*.1f);
@@ -187,6 +195,12 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(Mathf.Abs(Quaternion.Angle(start,player.transform.rotation)-90)<.1f,"360-degree-per-second setting produces a 90-degree quarter-second turn");
                 Check(Vector3.Distance(eye,player.viewCamera.transform.position)<.001f,"Fast turning preserves the headset pivot");
                 var tiltBefore=player.viewCamera.transform.rotation;
+                PlayerPrefs.DeleteKey(pitchKey);
+                player.ApplyVRLook(Vector2.up,.2f);
+                player.ApplyVRLook(Vector2.up,.2f,true);
+                Check(Quaternion.Angle(tiltBefore,player.viewCamera.transform.rotation)<.01f,
+                    "Stick pitch defaults off for either controller layout");
+                PlayerPrefs.SetInt(pitchKey,1);
                 player.ApplyVRLook(Vector2.up,.2f);
                 Check(Quaternion.Angle(tiltBefore,player.viewCamera.transform.rotation)>10&&Vector3.Distance(eye,player.viewCamera.transform.position)<.001f,"Artificial pitch changes view without moving tracked eye pivot");
                 var open=CandyHandSkeleton.ControllerGrip(false,0,0);
@@ -280,6 +294,11 @@ namespace DeadlyJenga.DevTools.Editor
                 if(left!=null)InputSystem.RemoveDevice(left);if(right!=null)InputSystem.RemoveDevice(right);if(fixture)Object.Destroy(fixture);
                 var p=session.Survivor();var t=p.GetComponent<CandyTrackingSource>();t.LeftPoseSource=t.RightPoseSource=null;p.controlMode=ControlMode.Desktop;
                 InputSystem.settings=saved;saved.hideFlags=flags;Object.Destroy(inputSettings);PlayerPrefs.SetInt("SurvivorVRPlayStyle",oldPlayStyle);
+                if (hadPitch) PlayerPrefs.SetInt(pitchKey,oldPitch);
+                else PlayerPrefs.DeleteKey(pitchKey);
+                if (hadAuto) PlayerPrefs.SetInt(autoKey,oldAuto);
+                else PlayerPrefs.DeleteKey(autoKey);
+                PlayerPrefs.Save();
                 File.AppendAllText(Report,$"COMPLETE checks={checks} errors={errors} passed={passed}\n");SessionState.SetBool(Key+"Passed",passed&&errors==0);EditorApplication.ExitPlaymode();
             }
         }
