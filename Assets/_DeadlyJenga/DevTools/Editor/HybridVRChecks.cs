@@ -409,7 +409,7 @@ namespace DeadlyJenga.DevTools.Editor
 
             void ToggleFromController(bool preferredLeft, XRController movement, float click)
             {
-                InputSystem.QueueDeltaStateEvent(device.GetChildControl<ButtonControl>("primary2DAxisClick"), click);
+                Input(device, "primary2DAxisClick", click);
                 InputSystem.Update();
                 object[] sample = { preferredLeft, movement, false, false, false };
                 read.Invoke(survivor, sample);
