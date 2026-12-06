@@ -54,8 +54,13 @@ namespace DeadlyJenga.DevTools.Editor
             "mode-gingerbread-kingdom:survival:structure",
             "mode-gingerbread-kingdom:teamtickets:structure",
         };
-        enum Scope { General, TidalPriority, TidalDemoSurvival, TidalFourModes, Gingerbread }
-        const string SandName = "Sand lobes and submerged channels";
+        static readonly string[] PileupSandScenarios =
+        {
+            "block-spires:demo:spread:sand",
+            "block-spires:survival:spread:sand",
+        };
+        enum Scope { General, TidalPriority, TidalDemoSurvival, TidalFourModes, Gingerbread, PileupSand }
+        const string TidalSand = "Sand lobes and submerged channels";
 
         static SpawnSpreadChecks() => EditorApplication.playModeStateChanged += OnState;
 
@@ -64,6 +69,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunTidalSandDemoSurvival() => Begin(Scope.TidalDemoSurvival);
         public static void RunTidalSandFourModes() => Begin(Scope.TidalFourModes);
         public static void RunGingerbread() => Begin(Scope.Gingerbread);
+        public static void RunPileupSand() => Begin(Scope.PileupSand);
 
         static void Begin(Scope scope)
         {
@@ -126,6 +132,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Scope.TidalDemoSurvival => TidalDemoSurvivalScenarios,
                 Scope.TidalFourModes => TidalSandScenarios.Concat(TidalDemoSurvivalScenarios),
                 Scope.Gingerbread => GingerbreadScenarios,
+                Scope.PileupSand => PileupSandScenarios,
                 _ => Scenarios,
             };
             foreach (var scenario in scenarios)
@@ -271,7 +278,17 @@ namespace DeadlyJenga.DevTools.Editor
             else Note("information only: " + summary);
             if (lethalSand)
             {
-                int onSand = spawns.Count(s => s.Value.surface.StartsWith(SandName, StringComparison.Ordinal));
+                bool pileup = mapId == "block-spires";
+                string sandName = TidalSand;
+                if (pileup)
+                {
+                    var castle = Services.World as CastleGenerator;
+                    if (!Check(castle && castle.settings.layoutPreset == BlockSpiresTwinLayout.Preset &&
+                               castle.foundation && castle.foundation.TryGetComponent<MeshCollider>(out _),
+                               "the live Pileup variant uses its authored Twin Island sandbanks")) yield break;
+                    sandName = castle.foundation.name;
+                }
+                int onSand = spawns.Count(s => s.Value.surface.StartsWith(sandName + " (", StringComparison.Ordinal));
                 Check(onSand == 0, $"no spawn-time point is on the sand ({onSand} are)");
                 if (modeId == "demo" || modeId == "survival")
                 {
@@ -281,12 +298,13 @@ namespace DeadlyJenga.DevTools.Editor
                 if (modeId == "survival")
                 {
                     // Survival sends the eliminated player to spectator. Use the live local player on sand first.
-                    yield return CheckSinkingSand(modes, session, Services.World, expectSpectator: true);
+                    yield return CheckSinkingSand(modes, session, Services.World, sandName, expectSpectator: true);
+                    if (pileup) yield return CheckOcean(modes, session, Services.World, requireLocalRespawn: false);
                 }
                 else
                 {
                     yield return CheckOcean(modes, session, Services.World, requireLocalRespawn: modeId == "demo");
-                    yield return CheckSinkingSand(modes, session, Services.World);
+                    yield return CheckSinkingSand(modes, session, Services.World, sandName, expectRespawn: pileup && modeId == "demo");
                 }
             }
             MatchModeRuntime.SpawnChosen -= Record;
@@ -334,8 +352,9 @@ namespace DeadlyJenga.DevTools.Editor
 
         // Teleports the subject and reports how it was eliminated: seconds taken and whether it sank first.
         static IEnumerator PlaceAndWatch(MatchModeRuntime modes, GameObject subject, string id, Vector3 point, float limit,
-            Action<bool, float, bool> done, bool verifySand = false)
+            Action<bool, float, bool> done, string sandName = null)
         {
+            bool verifySand = sandName != null;
             bool eliminated = false, sank = false, stoodOnSand = false;
             void OnEliminated(GameObject target, GameObject source) => eliminated |= target == subject;
             GameEvents.Eliminated += OnEliminated;
@@ -353,7 +372,7 @@ namespace DeadlyJenga.DevTools.Editor
                     if (verifySand && !stoodOnSand && modes.FindActor(id) is { Grounded: true } actor &&
                         !actor.StandingBody && Vector3.ProjectOnPlane(actor.transform.position - point, Vector3.up).sqrMagnitude <= .25f)
                     {
-                        stoodOnSand = Footing(actor.transform.position, out _).StartsWith(SandName, StringComparison.Ordinal);
+                        stoodOnSand = Footing(actor.transform.position, out _).StartsWith(sandName + " (", StringComparison.Ordinal);
                         if (stoodOnSand) Note($"{id} grounded on dry sand at {actor.transform.position:F2}; actor rule {modes.RulesFor(subject).island}");
                     }
                     yield return null;
@@ -396,6 +415,12 @@ namespace DeadlyJenga.DevTools.Editor
             yield return PlaceAndWatch(modes, subject, id, water, 6, (e, s, _) => { eliminated = e; seconds = s; });
             if (!Check(eliminated, $"{subject.name} in the ocean at {water:F1} is eliminated ({seconds:F2}s wall)")) yield break;
 
+            yield return CheckGroundDeathOutcome(modes, id, priorSpawns, "ocean", requireLocalRespawn);
+        }
+
+        static IEnumerator CheckGroundDeathOutcome(MatchModeRuntime modes, string id, int priorSpawns, string hazard,
+            bool requireRespawn)
+        {
             // Respawn outcomes keep frame.alive set while the authoritative death transition is still running.
             float deadline = Time.realtimeSinceStartup + 25;
             while (Time.realtimeSinceStartup < deadline)
@@ -403,7 +428,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var frame = modes.Frame.players.FirstOrDefault(p => p != null && p.id == id);
                 if (frame is { alive: false, role: "spectator" })
                 {
-                    if (requireLocalRespawn) Check(false, "Demo local participant must respawn after ocean death");
+                    if (requireRespawn) Check(false, $"Demo local participant must respawn after {hazard} death");
                     else Note($"{id} became a spectator under the selected mode's elimination rules");
                     yield break;
                 }
@@ -411,17 +436,16 @@ namespace DeadlyJenga.DevTools.Editor
                     spawns.TryGetValue(id, out var spawn) && spawn.count > priorSpawns)
                 {
                     string footing = Footing(actor.transform.position, out bool block);
-                    Check(spawn.block && block, $"{id} respawned and grounded on the structure after ocean death: {footing}");
+                    Check(spawn.block && block, $"{id} respawned and grounded on the structure after {hazard} death: {footing}");
                     yield break;
                 }
                 yield return null;
             }
-            Check(false, $"{id} completed the mode respawn after ocean death");
+            Check(false, $"{id} completed the mode respawn after {hazard} death");
         }
 
-        // Tidal Circuit's sand sinks a survivor and then eliminates them (not walkable, not instant).
         static IEnumerator CheckSinkingSand(MatchModeRuntime modes, CastlePlaySession session, IWorldQuery world,
-            bool expectSpectator = false)
+            string sandName, bool expectSpectator = false, bool expectRespawn = false)
         {
             Check(modes.Rules.island == IslandRule.Sink, $"{modes.Rules.mode} island rule is {modes.Rules.island} (want Sink)");
             int mask = (1 << Layers.Block) | (1 << Layers.Surface) | 1;
@@ -433,9 +457,9 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 if (!Physics.Raycast(new Vector3(x, bounds.max.y + 20, z), Vector3.down, out var hit, bounds.size.y + 60, mask, QueryTriggerInteraction.Ignore))
                     continue;
-                // Tidal's highest sand is 0.32 m above its water. Require dry sand beneath and around the capsule.
+                // Require dry sand beneath and around the capsule.
                 const float dryClearance = .15f;
-                if (hit.collider.name != SandName || hit.normal.y < .85f || hit.point.y < world.WaterHeight(hit.point) + dryClearance)
+                if (hit.collider.name != sandName || hit.normal.y < .85f || hit.point.y < world.WaterHeight(hit.point) + dryClearance)
                     continue;
                 if (Physics.CheckCapsule(hit.point + Vector3.up * .45f, hit.point + Vector3.up * 1.7f, .35f, mask, QueryTriggerInteraction.Ignore))
                     continue;
@@ -449,13 +473,13 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if (!Check(found, "found dry sand away from the water")) yield break;
             GameObject subject = null; string id = null;
-            yield return WaitForSubject(modes, session, (s, i) => { subject = s; id = i; }, localOnly: expectSpectator);
+            yield return WaitForSubject(modes, session, (s, i) => { subject = s; id = i; }, localOnly: expectSpectator || expectRespawn);
             if (!Check(subject, expectSpectator ? "live local survivor ready for sand" : "someone alive to stand on the sand")) yield break;
             int priorSpawns = spawns.TryGetValue(id, out var prior) ? prior.count : 0;
             float grace = modes.Rules.sinkGraceSeconds;
             bool eliminated = false, sank = false; float seconds = 0;
             yield return PlaceAndWatch(modes, subject, id, sand + Vector3.up * .1f, grace + 8,
-                (e, s, k) => { eliminated = e; seconds = s; sank = k; }, verifySand: true);
+                (e, s, k) => { eliminated = e; seconds = s; sank = k; }, sandName);
             Check(sank, $"{subject.name} on the sand at {sand:F2} starts sinking");
             Check(eliminated, $"{subject.name} sinks to elimination ({seconds:F2}s wall, grace {grace:F1}s)");
             if (expectSpectator && eliminated)
@@ -466,6 +490,8 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(BecameSpectator() && (!spawns.TryGetValue(id, out var after) || after.count == priorSpawns),
                     "Survival sand elimination puts the local player in spectator without a respawn");
             }
+            else if (expectRespawn && eliminated)
+                yield return CheckGroundDeathOutcome(modes, id, priorSpawns, "sand", requireRespawn: true);
         }
         static List<(string id, string name, bool bot, Vector3 point)> Present(MatchModeRuntime modes)
         {

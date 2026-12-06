@@ -574,7 +574,7 @@ MonoBehaviour:
     mapPrefab: {fileID: 4478676743504610698, guid: 9ec17cbde5254517908965c765e8a1d4, type: 3}
     recommendedPlayers: 6
     recommendedMode: demo
-    walkableIsland: 1
+    walkableIsland: 0
     supportedModes: []
   - id: block-spires-classic
     title: Block Spires - Classic (710 blocks)

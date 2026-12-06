@@ -104,8 +104,8 @@ namespace DeadlyJenga.DevTools.Editor
             var columns = BlockSpiresTwinLayout.Columns;
             var beach = map.foundation.GetComponent<MeshCollider>();
             Check(beach && beach.sharedMesh.GetIndexCount(0) == 11040 &&
-                !beach.TryGetComponent<ILethalGround>(out _) && session.Modes.Rules.island == IslandRule.Walkable,
-                "Both authored sandbanks are the walkable foundation in Demo");
+                !beach.TryGetComponent<ILethalGround>(out _) && session.Modes.Rules.island == IslandRule.Sink,
+                "Both authored sandbanks are the sinking foundation in Demo, with a grace period");
             if (map.Bodies.Count != layout.Count || !beach)
                 throw new InvalidOperationException($"Expected the {layout.Count}-cube candidate with both sandbanks, got {map.Bodies.Count}");
             Check(columns.Count == 86 && columns.Count(c => c.Name.StartsWith("East Needle", StringComparison.Ordinal)) == 8 &&
@@ -165,7 +165,7 @@ namespace DeadlyJenga.DevTools.Editor
                         if (i % 12 == 0) yield return null;
                     }
                     Check(!eliminated && player.FootPosition.x >= map.Center.x + 5 && grounded > 20,
-                        $"Actual survivor motor crosses the intact sand neck west to east, feet {player.FootPosition}");
+                        $"Actual survivor motor crosses the intact sand neck within the sinking grace, feet {player.FootPosition}");
 
                     yield return Climb(player, map, "west", new Vector3(.5125f,1.06f,4.6125f), Vector3.back,
                         new[] { 5, 12, 19, 26 }, () => eliminated);
