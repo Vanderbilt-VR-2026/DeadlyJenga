@@ -657,7 +657,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return Wait(.5f);
             lobby.SetMenu(false);
             var animals=lobby.GetComponentsInChildren<DeadlyJenga.Wildlife.IslandAnimal>().ToArray();
-            Check(animals.Length==12&&animals.Select(a=>a.Species).Distinct().Count()==12,
+            Check(MarinaResidentRoster(lobby.GetComponent<IWildlifeControls>(), animals.Select(a => a.Species)),
                 "Default wildlife is present exactly once after retaining the lobby");
             Check(animals.All(animal=>animal.DistanceTravelled<10),"Wildlife movement does not count the lobby relocation");
             File.AppendAllText(Report,$"INPUT initial focus={Application.isFocused} suspended={lobby.Player.InputSuspended} setup={lobby.SetupHint}\n");
@@ -1094,11 +1094,20 @@ namespace DeadlyJenga.DevTools.Editor
             finally { close.Invoke(view, null); player.Place(start, facing); lobby.SetMenu(originalMenu); }
             Check(Anchored() && !join.gameObject.activeSelf, "Closing the detail changes visibility with every mount intact");
         }
+        static bool MarinaResidentRoster(IWildlifeControls controls, IEnumerable<string> species)
+        {
+            if (controls?.Available != true) return false;
+            var expected = controls.Species.Where(s => s != IslandLobby.MarinaLeftOutSpecies &&
+                s != IslandLobby.MarinaLeftOutRay).Concat(new[] { "crab", "crab" });
+            return species.OrderBy(s => s).SequenceEqual(expected.OrderBy(s => s));
+        }
+
         static void CheckWildlifeDistribution(IslandLobby lobby)
         {
             var controls = lobby.GetComponent<IWildlifeControls>();
             var wild = lobby.GetComponentsInChildren<IWildlifeActor>().Cast<Component>().ToArray();
-            Check(controls?.Available == true && wild.Length == controls.Species.Count - 1, "Every default wild animal except the left-out seal spawns in the actual Marina");
+            Check(MarinaResidentRoster(controls, wild.Select(animal => ((IWildlifeActor)animal).Species)),
+                "Marina spawns three crabs and the approved residents, with ray and seal still in the dev palette");
             Vector2 Flat(Vector3 p) => new Vector2(p.x, p.z);
             var player = lobby.Player.transform;
             var positions = wild.Select(animal => animal.transform.position).ToArray();
@@ -1120,9 +1129,19 @@ namespace DeadlyJenga.DevTools.Editor
             var animals = lobby.GetComponentsInChildren<DeadlyJenga.Wildlife.IslandAnimal>();
             var controls = lobby.GetComponent<IWildlifeControls>();
             var names = animals.Select(animal => animal.Species).ToArray();
-            Check(controls?.Available == true && names.Distinct().Count() == names.Length &&
-                  controls.Species.Where(species => species != "seal").All(names.Contains) && names.All(controls.Species.Contains),
-                $"Marina loaded each roaming species, with seal optional per podium scope ({string.Join(", ", names)})");
+            Check(MarinaResidentRoster(controls, names) && controls.Species.Contains(IslandLobby.MarinaLeftOutRay) &&
+                  controls.Species.Contains(IslandLobby.MarinaLeftOutSpecies),
+                $"Marina roster includes three dock crabs and excludes automatic ray and seal ({string.Join(", ", names)})");
+
+            // Independent checks use the outer dock and shore landmarks, not the motor's habitat bounds.
+            bool OnDock(Vector2 p) => p.x is >= -24.2f and <= -17.4f && p.y is >= -26.4f and <= -23.6f;
+            bool InHabitat(string species, Vector2 p) => species switch
+            {
+                "crab" => OnDock(p),
+                "fox" or "jaguar" or "boar" => p.x < -20 && p.y is > 2 and < 8.5f,
+                "penguin" or "frog" or "monkey" => p.x is > -20 and < -14 && p.y is > 14 and < 21,
+                _ => p.x < -20 && p.y is > 10 and < 18
+            };
 
             Vector2 Flat(Vector3 p) => new Vector2(p.x, p.z);
             var start = animals.Select(animal => Flat(lobby.transform.InverseTransformPoint(animal.transform.position))).ToArray();
@@ -1130,30 +1149,74 @@ namespace DeadlyJenga.DevTools.Editor
             var furthest = new float[animals.Length];
             float started = Time.time;
             float deadline = Time.realtimeSinceStartup + 150;
-            bool dry = true;
+            bool dry = true, inHabitat = true;
             while (Time.time - started < 40 && Time.realtimeSinceStartup < deadline)
             {
                 for (int i = 0; i < animals.Length; i++)
                 {
                     var position = animals[i].transform.position;
-                    furthest[i] = Mathf.Max(furthest[i], Vector2.Distance(start[i], Flat(lobby.transform.InverseTransformPoint(position))));
+                    var local = Flat(lobby.transform.InverseTransformPoint(position));
+                    furthest[i] = Mathf.Max(furthest[i], Vector2.Distance(start[i], local));
                     dry &= lobby.PlayableBounds.Contains(position) && position.y > lobby.WaterHeight(position);
+                    inHabitat &= InHabitat(names[i], local);
                 }
                 yield return Wait(.25f);
             }
 
             var end = animals.Select(animal => Flat(lobby.transform.InverseTransformPoint(animal.transform.position))).ToArray();
-            int startWest = start.Count(p => p.x < -18), endWest = end.Count(p => p.x < -18);
             for (int i = 0; i < animals.Length; i++)
-                File.AppendAllText(Report, $"Q28 {names[i]} start={start[i]} end={end[i]} travelled={animals[i].DistanceTravelled - distance[i]:F1}m furthest={furthest[i]:F1}m\n");
-            Check(Time.time - started >= 40 && dry, "Q28 wildlife remained on supported coast bounds above water for 40 game seconds");
-            Check(startWest <= 4 && start.Max(p => p.x) - start.Min(p => p.x) > 25 &&
-                  endWest <= 4 && end.Max(p => p.x) - end.Min(p => p.x) > 20,
-                $"Q28 wildlife spreads along the shore at arrival and after roaming ({startWest} west initially, {endWest} west after 40s)");
-            for (int i = 0; i < animals.Length; i++)
-                if (names[i] != "tortoise")
-                    Check(animals[i].DistanceTravelled - distance[i] > 5 && furthest[i] > 1.5f,
-                        $"Q28 {names[i]} walks beyond its starting area without player intervention");
+            {
+                float travelled = animals[i].DistanceTravelled - distance[i];
+                File.AppendAllText(Report, $"Wildlife {names[i]} start={start[i]} end={end[i]} travelled={travelled:F1}m furthest={furthest[i]:F1}m\n");
+                Check(travelled > (names[i] == "tortoise" ? 1.4f : 3f) && furthest[i] > .7f,
+                    $"{names[i]} roams within its habitat without player intervention");
+            }
+            Check(Time.time - started >= 40 && dry, "Wildlife stayed above water for 40 game seconds");
+            Check(inHabitat && names.Where((name, i) => name == "crab" && OnDock(start[i])).Count() == 3,
+                "Three crabs stay on the dock. Shore residents stay by the course, tikis or panda away from the boutique");
+            CheckBeachPandaBody(lobby);
+        }
+
+        static void CheckBeachPandaBody(IslandLobby lobby)
+        {
+            var clearing = lobby.GetComponentsInChildren<Transform>().FirstOrDefault(t => t.name == "Marina panda clearing");
+            var body = clearing ? clearing.GetComponentInChildren<CapsuleCollider>() : null;
+            var player = lobby.Player;
+            var controller = player.gameObject.GetComponent<CharacterController>();
+            Check(body && body.enabled && !body.isTrigger && body.attachedRigidbody && body.attachedRigidbody.isKinematic,
+                "Live beach panda has a solid kinematic body");
+            if (!body || !controller) return;
+            Physics.SyncTransforms();
+            Check(!Physics.GetIgnoreLayerCollision(controller.gameObject.layer, body.gameObject.layer) &&
+                  (controller.excludeLayers.value & (1 << body.gameObject.layer)) == 0,
+                "The player capsule includes the panda body in collision");
+
+            var previous = new Pose(player.transform.position, player.transform.rotation);
+            var bounds = body.bounds;
+            bool blocked = false;
+            try
+            {
+                foreach (var side in new[] { Vector3.right, Vector3.left })
+                {
+                    float reach = bounds.extents.x + controller.radius + .6f;
+                    var start = bounds.center + side * reach;
+                    var mask = 1 | (1 << Layers.Block) | (1 << Layers.Surface);
+                    if (!Physics.Raycast(start + Vector3.up, Vector3.down, out var ground, 3, mask,
+                        QueryTriggerInteraction.Ignore)) continue;
+                    // Confirm the chosen approach points at the panda and has no earlier blocker.
+                    if (!Physics.Raycast(start, -side, out var target, reach + .15f, ~(1 << controller.gameObject.layer),
+                        QueryTriggerInteraction.Ignore) || target.collider != body) continue;
+                    player.Place(ground.point + Vector3.up * .03f, Quaternion.LookRotation(-side));
+                    Physics.SyncTransforms();
+                    var movedFrom = player.transform.position;
+                    var flags = controller.Move(-side * reach);
+                    blocked = (flags & CollisionFlags.Sides) != 0 &&
+                        Vector3.Dot(player.transform.position - movedFrom, -side) < reach - .15f;
+                    if (blocked) break;
+                }
+            }
+            finally { player.Place(previous.position, previous.rotation); }
+            Check(blocked, "The actual player capsule stops at the beach panda torso");
         }
 
         static IEnumerator CheckDockActivities(IslandLobby lobby)

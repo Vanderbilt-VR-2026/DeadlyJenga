@@ -165,10 +165,11 @@ namespace DeadlyJenga.DevTools.Editor
             var controls = lobby.GetComponent<IWildlifeControls>();
             float until = Time.realtimeSinceStartup + 8;
             IWildlifeActor[] wild;
-            while ((wild = lobby.GetComponentsInChildren<IWildlifeActor>()).Length < controls.Species.Count - 1 && Time.realtimeSinceStartup < until) yield return null;
+            while (!MarinaResidentRoster(controls, (wild = lobby.GetComponentsInChildren<IWildlifeActor>()).Select(a => a.Species)) &&
+                Time.realtimeSinceStartup < until) yield return null;
             Check(controls.Species.Contains(IslandLobby.MarinaLeftOutSpecies), "Seal is still a known species (menus and audio keep their order)");
-            Check(wild.Length == controls.Species.Count - 1 && wild.All(a => a.Species != IslandLobby.MarinaLeftOutSpecies),
-                $"No seal/manatee among the {wild.Length} lobby animals");
+            Check(MarinaResidentRoster(controls, wild.Select(a => a.Species)),
+                $"Marina roster among {wild.Length} animals excludes automatic seal/manatee and ray");
             Check(!lobby.GetComponentsInChildren<Transform>(true).Any(t => t.name.StartsWith("Island wildlife") && t.name.ToLowerInvariant().Contains(IslandLobby.MarinaLeftOutSpecies)),
                 "No seal object or collider left anywhere in the lobby");
         }
