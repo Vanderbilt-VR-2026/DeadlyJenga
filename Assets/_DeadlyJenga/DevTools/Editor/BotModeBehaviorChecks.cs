@@ -56,7 +56,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunSurvivalWaveBatch() => RunModeBatch(GameModeKind.Survival,true);
         public static void RunTwentyBotSurvivalBatch() => Begin(new Request
         {
-            bots = 20, maxSeconds = 75, liveWave = true, waveSeed = 20261206,
+            bots = 20, maxSeconds = 75, liveWave = true, waveAtSpawnHeight = true, waveSeed = 20261206,
             modes = new[] { GameModeKind.Survival }
         }, true);
         public static void RunCalderaSurvivalHighGroundBatch() => Begin(new Request {
