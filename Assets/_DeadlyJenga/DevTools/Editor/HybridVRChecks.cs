@@ -147,6 +147,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return null;yield return null;
             var session=Object.FindFirstObjectByType<CastlePlaySession>();
             InputDevice left=null,right=null;GameObject fixture=null;bool passed=false;
+            XRHMD headset = null;
             var saved=InputSystem.settings;var flags=saved.hideFlags;saved.hideFlags=HideFlags.DontUnloadUnusedAsset;
             var inputSettings=Object.Instantiate(saved);inputSettings.backgroundBehavior=InputSettings.BackgroundBehavior.IgnoreFocus;inputSettings.editorInputBehaviorInPlayMode=InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;InputSystem.settings=inputSettings;
             int oldPlayStyle=PlayerPrefs.GetInt("SurvivorVRPlayStyle",0);
@@ -214,7 +215,22 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(pressed && held,
                     $"Tracked hand pinch jumps and holds climbing input (gap={Vector3.Distance(h.skeleton.Joint(3), h.skeleton.Joint(7)):F3}, pressed={pressed}, held={held})");
                 player.ReadVRJump(default,false,out _,out _);player.ReadVRJump(default,true,out pressed,out held);Check(pressed&&held,"Standing controller-button fallback works when optical tracking is lost");
-                player.UseStationaryVR();player.vrTurn=SurvivorVRTurn.Smooth;player.vrSmoothDegreesPerSecond=360;
+                headset = InputSystem.AddDevice<XRHMD>("Hybrid test headset");
+                var trackedHead = new Vector3(.13f, 1.40f, -.07f);
+                player.UseStationaryVR();
+                player.vrTurn = SurvivorVRTurn.Smooth;
+                player.vrSmoothDegreesPerSecond = 360;
+                InputSystem.QueueDeltaStateEvent(headset.trackingState, 3);
+                InputSystem.QueueDeltaStateEvent(headset.devicePosition, trackedHead);
+                InputSystem.QueueDeltaStateEvent(headset.deviceRotation, Quaternion.Euler(6, 17, 0));
+                InputSystem.Update();
+                var rebase = typeof(CastleSurvivor).GetField("trackingRebase", BindingFlags.Instance | BindingFlags.NonPublic);
+                float rebaseDeadline = Time.unscaledTime + 4f;
+                while (Time.unscaledTime < rebaseDeadline && (bool)rebase.GetValue(player))
+                    yield return null;
+                Check(!(bool)rebase.GetValue(player) &&
+                      Vector3.Distance(player.viewCamera.transform.localPosition, trackedHead) < .001f,
+                    "The synthetic headset supplies a seated pose and the production tracking rebase completes");
                 var start=player.transform.rotation;var eye=player.viewCamera.transform.position;player.ApplyVRTurn(1,.25f);
                 Check(Mathf.Abs(Quaternion.Angle(start,player.transform.rotation)-90)<.1f,"360-degree-per-second setting produces a 90-degree quarter-second turn");
                 Check(Vector3.Distance(eye,player.viewCamera.transform.position)<.001f,"Fast turning preserves the headset pivot");
@@ -315,6 +331,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             finally
             {
+                if (headset != null && headset.added) InputSystem.RemoveDevice(headset);
                 if(left!=null)InputSystem.RemoveDevice(left);if(right!=null)InputSystem.RemoveDevice(right);if(fixture)Object.Destroy(fixture);
                 if (session && session.Survivor() is CastleSurvivor survivor)
                 {
