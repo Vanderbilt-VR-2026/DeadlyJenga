@@ -612,7 +612,10 @@ namespace DeadlyJenga.DevTools.Editor
                 Require(mapSlot >= 0, "Find the selected map in the actual Custom Play terminal");
                 yield return Press("play-custom", "Open Custom Play on the terminal");
                 yield return Press("play-survival", "Open the Disaster Survival map cards");
-                yield return Press("play-survival-map-" + mapSlot, "Select Ragnarok from Custom Play");
+                const int mapsPerPage = 6;
+                for (int page = 0; page < mapSlot / mapsPerPage; page++)
+                    yield return Press("play-survival-next", "Page forward to the selected Survival map");
+                yield return Press("play-survival-map-" + mapSlot % mapsPerPage, "Select Ragnarok from Custom Play");
                 float until = Time.realtimeSinceStartup + 35;
                 while (departed < 0 && Time.realtimeSinceStartup < until) yield return null;
                 Require(departed >= 0, "Normal lobby Play starts the Ragnarok departure");
