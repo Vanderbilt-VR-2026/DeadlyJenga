@@ -17,7 +17,7 @@ using UnityEngine.UI;
 namespace DeadlyJenga.DevTools.Editor
 {
     [InitializeOnLoad]
-    public static class DisasterWarningHudChecks
+    public static partial class DisasterWarningHudChecks
     {
         const string Key = "DisasterWarningHudChecks";
         const string ControlModeKey = "DeadlyJenga.PreferredControlMode";
@@ -25,7 +25,7 @@ namespace DeadlyJenga.DevTools.Editor
         [Serializable] sealed class SavedScenes { public SceneSetup[] values; }
 
         const string QueuedHazard = "Fire";
-        static bool automatic, capScenario;
+        static bool automatic, capScenario, manualThirdHazard;
         static HazardType queuedType;
         static int queuedStarts;
         static float queuedAt, launchedAt;
@@ -44,8 +44,9 @@ namespace DeadlyJenga.DevTools.Editor
         public static void Run() => Start(false);
         public static void RunAutomatic() => Start(true);
         public static void RunCappedCountdown() => Start(true, capped: true);
+        public static void RunManualThirdHazard() => Start(false, manualThird: true);
 
-        static void Start(bool scheduled, bool capped = false)
+        static void Start(bool scheduled, bool capped = false, bool manualThird = false)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode ||
                 Enumerable.Range(0, SceneManager.sceneCount).Any(i => SceneManager.GetSceneAt(i).isDirty) ||
@@ -53,12 +54,14 @@ namespace DeadlyJenga.DevTools.Editor
                 throw new InvalidOperationException("The validation editor must be idle with saved scenes.");
             try
             {
-                string title = capped ? "Capped Cargo Survival" : scheduled ? "Scheduled Cargo Survival" : "Manual Cargo Demo";
+                string title = manualThird ? "Third and repeated manual Cargo Demo hazards" :
+                    capped ? "Capped Cargo Survival" : scheduled ? "Scheduled Cargo Survival" : "Manual Cargo Demo";
                 File.WriteAllText(Report, title +
                     " · real Lobby and Game HUD · " +
                     (Application.isBatchMode ? "editor XR mirror" : "interactive editor") + " playback evidence only\n");
                 SessionState.SetBool(Key + ".automatic", scheduled);
                 SessionState.SetBool(Key + ".capScenario", capped);
+                SessionState.SetBool(Key + ".manualThird", manualThird);
                 SessionState.SetBool(Key + ".background", Application.runInBackground);
                 SessionState.SetBool(Key + ".hadControl", PlayerPrefs.HasKey(ControlModeKey));
                 SessionState.SetInt(Key + ".control", PlayerPrefs.GetInt(ControlModeKey));
@@ -83,6 +86,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 automatic = SessionState.GetBool(Key + ".automatic", false);
                 capScenario = SessionState.GetBool(Key + ".capScenario", false);
+                manualThirdHazard = SessionState.GetBool(Key + ".manualThird", false);
                 queuedType = null;
                 liveClock = null;
                 queuedStarts = 0;
@@ -94,7 +98,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Advance(0, 90);
                 CandyAudioEngine.SoundPlayed += OnSound;
                 GameEvents.HazardEnded += OnHazardEnd;
-                if (capScenario) GameEvents.HazardStarted += OnHazardStart;
+                if (capScenario || manualThirdHazard) GameEvents.HazardStarted += OnHazardStart;
                 EditorApplication.update += Tick;
             }
             else if (state == PlayModeStateChange.EnteredEditMode)
@@ -233,10 +237,16 @@ namespace DeadlyJenga.DevTools.Editor
                     return;
                 }
                 if (Time.frameCount < menuSettledFrame) return;
-                if (capScenario && UnityEngine.Object.FindFirstObjectByType<CandySessionTravel>() is { FadeAmount: > .001f })
+                if ((capScenario || manualThirdHazard) &&
+                    UnityEngine.Object.FindFirstObjectByType<CandySessionTravel>() is { FadeAmount: > .001f })
                     return;
                 Check(!session.MenuOpen && (!Application.isBatchMode || session.IsVR),
                     $"The gameplay menu stays closed on the normal view path (XR={session.IsVR}, cursor={Cursor.lockState})");
+                if (manualThirdHazard)
+                {
+                    BeginManualSequence(match.Frame);
+                    return;
+                }
                 if (!automatic)
                 {
                     var demo = session.Demo;
@@ -261,6 +271,11 @@ namespace DeadlyJenga.DevTools.Editor
             if (!canvas) return;
             var warningCard = canvas.transform.Find("Disaster warning");
             var active = (RectTransform)canvas.transform.Find("Active disasters");
+            if (manualThirdHazard)
+            {
+                TickManualSequence(match.Frame, warningCard, active);
+                return;
+            }
             if (capScenario)
             {
                 TickCappedCountdown(match.Frame, warningCard, active);
