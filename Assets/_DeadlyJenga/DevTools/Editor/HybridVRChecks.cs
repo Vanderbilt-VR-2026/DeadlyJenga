@@ -217,6 +217,8 @@ namespace DeadlyJenga.DevTools.Editor
                 player.ReadVRJump(default,false,out _,out _);player.ReadVRJump(default,true,out pressed,out held);Check(pressed&&held,"Standing controller-button fallback works when optical tracking is lost");
                 headset = InputSystem.AddDevice<XRHMD>("Hybrid test headset");
                 var trackedHead = new Vector3(.13f, 1.40f, -.07f);
+                tracking.LeftPoseSource = tracking.RightPoseSource = null;
+                Refresh(tracking);
                 player.SetAutoDetectHybrid(false);
                 player.UseStationaryVR();
                 session.SendMessage("OnApplicationFocus", true, SendMessageOptions.RequireReceiver);
@@ -236,7 +238,7 @@ namespace DeadlyJenga.DevTools.Editor
                 while (player.InputSuspended && Time.unscaledTime < readyDeadline)
                     yield return null;
                 Check(player.IsVR && player.HasInputFocus && !player.InputSuspended && !player.Climbing && !player.Vaulting,
-                    $"Look test has active VR gameplay input (VR={player.IsVR}, focus={player.HasInputFocus}, suspended={player.InputSuspended}, climb={player.Climbing}, vault={player.Vaulting})");
+                    $"Look test has active VR gameplay input (VR={player.IsVR}, focus={player.HasInputFocus}, suspended={player.InputSuspended}, menu={session.MenuOpen}, select={player.SelectHeld}, move={player.MovementHeld}, menuHeld={player.MenuHeld}, climb={player.Climbing}, vault={player.Vaulting})");
                 player.vrTurn = SurvivorVRTurn.Smooth;
                 player.vrSmoothDegreesPerSecond = 360;
                 var start = player.transform.rotation;
