@@ -387,7 +387,18 @@ namespace DeadlyJenga.DevTools.Editor
                             Check(Showing("Go Back?") && Showing("Jump"),"First back tap preserves the current step");
                             SimRig.rightTrigger=true; yield return Wait(.12f); SimRig.rightTrigger=false; yield return Wait(.12f);
                             Check(!Showing("Jump"),"Second back tap returns to the course entrance step");
-                            yield return Wait(.85f);
+                            float rejoinDeadline = Time.realtimeSinceStartup + 8;
+                            while (!Showing("Jump") && Time.realtimeSinceStartup < rejoinDeadline)
+                            {
+                                var offset = Vector3.ProjectOnPlane(entrance.position - motor.FootPosition, Vector3.up);
+                                var heading = offset.normalized;
+                                var forward = Vector3.ProjectOnPlane(view.transform.forward, Vector3.up).normalized;
+                                var right = Vector3.Cross(Vector3.up, forward);
+                                Drive(offset.magnitude <= .8f ? Vector2.zero :
+                                    new Vector2(Vector3.Dot(heading, right), Vector3.Dot(heading, forward)) * .45f, false);
+                                yield return null;
+                            }
+                            Drive(Vector2.zero, false);
                         }
                         if(!Showing(titles[step])) throw new InvalidOperationException("Did not reach "+titles[step]+" prompt. Feet "+motor.FootPosition);
                         if(step==2) Check(Showing("Grip + pull"),"Climb shows the live XR grip instruction");
