@@ -313,9 +313,10 @@ namespace DeadlyJenga.DevTools.Editor
                     bool twoSides = role is "drifter" or "guitar" or "trumpet" or "violin";
                     var forward = Vector3.ProjectOnPlane(r.forward, Vector3.up).normalized;
                     var center = r.position + Vector3.up * player * (role == "drifter" ? .42f : .52f);
-                    foreach (int side in twoSides ? new[] { 1, -1 } : new[] { 1 })
+                    int[] viewpoints = role == "drifter" ? new[] { 1, -1, 2 } : twoSides ? new[] { 1, -1 } : new[] { 1 };
+                    foreach (int side in viewpoints)
                     {
-                        var direction = forward * side;
+                        var direction = side == 2 ? Quaternion.Euler(0, 138, 0) * forward : forward * side;
                         const int environment = 1 << Layers.Surface;
                         float distance = 1.75f;
                         if (Physics.Raycast(center, direction, out var wall, distance, environment,
@@ -330,7 +331,7 @@ namespace DeadlyJenga.DevTools.Editor
                         picture.ReadPixels(new Rect(0, 0, 900, 900), 0, 0);
                         picture.Apply();
                         RenderTexture.active = null;
-                        string facing = side > 0 ? "front" : "back";
+                        string facing = side == 2 ? "rear-quarter" : side > 0 ? "front" : "back";
                         string name = $"q87-body-{role}-{facing}";
                         string path = output.PathFor(name + ".png");
                         File.WriteAllBytes(path, picture.EncodeToPNG());
