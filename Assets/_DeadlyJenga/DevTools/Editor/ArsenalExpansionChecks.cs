@@ -120,14 +120,16 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunChaingunHeat()=>Start(false, chaingunHeatOnly:true);
 
         public static void RunWeaponAudioRouting() => Start(false, audioRoutingOnly:true);
+        public static void RunWaterPistolImpactAudio() => Start(false, audioRoutingOnly:true, waterImpactOnly:true);
 
-        static void Start(bool barbedBatOnly, bool cosmeticWeaponsOnly=false, bool candyOnly=false, bool sawStaffOnly=false, bool marshmallowOnly=false, bool ironSuitOnly=false, bool stockPistolOnly=false, bool pistolMotionOnly=false, bool boxingGloveOnly=false, bool needleOnly=false, bool motionOnly=false, bool ordnanceOnly=false, bool arsenalGameOnly=false, bool weaponRefinementOnly=false, bool finalPolishOnly=false, bool fallbackDaggerOnly=false, bool chaingunHeatOnly=false, bool audioRoutingOnly=false, bool trackedMeleeOnly=false)
+        static void Start(bool barbedBatOnly, bool cosmeticWeaponsOnly=false, bool candyOnly=false, bool sawStaffOnly=false, bool marshmallowOnly=false, bool ironSuitOnly=false, bool stockPistolOnly=false, bool pistolMotionOnly=false, bool boxingGloveOnly=false, bool needleOnly=false, bool motionOnly=false, bool ordnanceOnly=false, bool arsenalGameOnly=false, bool weaponRefinementOnly=false, bool finalPolishOnly=false, bool fallbackDaggerOnly=false, bool chaingunHeatOnly=false, bool audioRoutingOnly=false, bool trackedMeleeOnly=false, bool waterImpactOnly=false)
         {
             SessionState.SetBool(Key+"FallbackDaggerOnly", fallbackDaggerOnly);
             SessionState.SetBool(Key+"WeaponRefinementOnly", weaponRefinementOnly);
             SessionState.SetBool(Key+"FinalPolishOnly", finalPolishOnly);
             SessionState.SetBool(Key+"ChaingunHeatOnly",chaingunHeatOnly);
             SessionState.SetBool(Key+"AudioRoutingOnly",audioRoutingOnly);
+            SessionState.SetBool(Key+"WaterImpactOnly",waterImpactOnly);
             SessionState.SetBool(Key+"TrackedMeleeOnly",trackedMeleeOnly);
             SessionState.SetBool(Key+"MotionOnly",motionOnly);
             SessionState.SetBool(Key+"OrdnanceOnly",ordnanceOnly);
@@ -342,6 +344,26 @@ namespace DeadlyJenga.DevTools.Editor
             CandyAudioEngine.OneShotPlayed += Record;
             try
             {
+                if (SessionState.GetBool(Key + "WaterImpactOnly", false))
+                {
+                    const EquipmentKind water = EquipmentKind.CompactSidearm;
+                    Check(runtime.GiveEquipment(water), "Water Pistol equips in the authoritative game");
+                    yield return new WaitForSeconds(.35f);
+                    var waterOrigin = player.ViewPose.position + Vector3.forward * .4f;
+                    target.Place(player.transform.position + Vector3.right * 8, Quaternion.identity);
+                    block.transform.position = waterOrigin + Vector3.forward * 5;
+                    block.SetActive(true);
+                    yield return Shot("Water Pistol block", water, "water-pistol", Vector3.forward, true, true, waterImpact: true);
+                    block.SetActive(false);
+                    target.Place(player.transform.position + Vector3.forward * 5, Quaternion.identity);
+                    float waterTargetHealth = target.Health;
+                    yield return Shot("Water Pistol player", water, "water-pistol", target.transform.position + Vector3.up * .5f - waterOrigin,
+                        true, true, waterImpact: true);
+                    Check(target.Health < waterTargetHealth, "Water Pistol shot hit the player-shaped actor");
+                    yield return Shot("Water Pistol miss", water, "water-pistol", Vector3.up, false, false, waterImpact: true);
+                    yield break;
+                }
+
                 Check(runtime.GiveEquipment(pistol), "Stock Pistol equips in the authoritative game");
                 yield return new WaitForSeconds(.35f);
                 var origin = player.ViewPose.position + Vector3.forward * .4f;
@@ -358,19 +380,6 @@ namespace DeadlyJenga.DevTools.Editor
 
                 block.SetActive(false);
                 yield return Shot("Stock Pistol miss", pistol, "stock-pistol", Vector3.up, false, false);
-
-                const EquipmentKind water = EquipmentKind.CompactSidearm;
-                Check(runtime.GiveEquipment(water), "Water Pistol equips in the authoritative game");
-                block.SetActive(true);
-                yield return Shot("Water Pistol block", water, "water-pistol", Vector3.forward, true, true, waterImpact: true);
-                block.SetActive(false);
-                target.Place(player.transform.position + Vector3.forward * 5, Quaternion.identity);
-                float waterTargetHealth = target.Health;
-                yield return Shot("Water Pistol player", water, "water-pistol", target.transform.position + Vector3.up * .5f - origin,
-                    true, true, waterImpact: true);
-                Check(target.Health < waterTargetHealth, "Water Pistol shot hit the player-shaped actor");
-                yield return Shot("Water Pistol miss", water, "water-pistol", Vector3.up, false, false, waterImpact: true);
-                target.Place(player.transform.position + Vector3.right * 8, Quaternion.identity);
 
                 Check(runtime.GiveEquipment(rifle), "Legacy Duplex rifle equips in the authoritative game");
                 block.SetActive(true);
@@ -426,8 +435,9 @@ namespace DeadlyJenga.DevTools.Editor
                 if (waterImpact) yield return new WaitForSeconds(.25f);
                 var fire = CandySignatureSounds.Id($"suite/{weapon}_fire");
                 var impact = CandySignatureSounds.Id($"suite/{(waterImpact ? "sheriff" : weapon)}_impact");
-                Check(!waterImpact || !played.Contains(CandySignatureSounds.Id("suite/compact-sidearm_impact")),
-                    label + " did not layer a second sidearm impact");
+                if (waterImpact)
+                    Check(!played.Contains(CandySignatureSounds.Id("suite/compact-sidearm_impact")),
+                        label + " did not layer a second sidearm impact");
                 var legacy = CandySignatureSounds.DescribeWeapon(new EquipmentActionFrame { kind = kind, action = EquipmentAction.Impact }).sound;
                 Check(played.Count(sound => sound == fire) == 1 && played.Count(sound => sound == impact) == (impactCue ? 1 : 0) &&
                     !played.Contains(legacy) && !played.Contains(CandySound.WeaponPlasmaImpact),
