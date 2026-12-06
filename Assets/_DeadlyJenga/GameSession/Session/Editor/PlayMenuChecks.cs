@@ -81,6 +81,8 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
             Check(pairs.Count > 0, "Play has pairs");
             Check(pairs.All(p => PlayApprovedMaps.Contains(p.map)), "every Play pair uses a Play Approved map");
             Check(!pairs.Any(p => p.map == "mode-shrine-city"), "Bushido is not in Play");
+            Check(!PlayApprovedMaps.Contains("mode-gingerbread-kingdom") &&
+                !pairs.Any(p => p.map == "mode-gingerbread-kingdom"), "Gingerbread Kingdom is out of Play Approved and public Play");
             Check(!pairs.Any(p => p.map == "workshop-under-the-tree" || p.map == "mode-tickets"),
                 "the old non-approved Play maps (Underneath the Tree, Last Stand Citadel) are gone");
             Check(pairs.All(p => p.mode == "survival" || p.mode == "teamtickets" || p.mode == "vip"),
@@ -95,7 +97,7 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
                 Check(actual.SetEquals(expectedPvp), mode + " offers every eligible map: " + string.Join(", ", actual));
             }
             foreach (var map in new[] { "castle", "block-spires", "tidal-circuit", "fossil-basin", "mode-tycoon",
-                         "mode-walled-castle", "mode-twin-caldera", "mode-gingerbread-kingdom", "mode-needlefrost-keep" })
+                         "mode-walled-castle", "mode-twin-caldera", "mode-needlefrost-keep" })
                 Check(pairs.Any(p => p.map == map && p.mode == "survival"), "Survival is offered on " + map);
             Check(pairs.Any(p => p.mode == "teamtickets"), "Team Elimination is offered");
         }
