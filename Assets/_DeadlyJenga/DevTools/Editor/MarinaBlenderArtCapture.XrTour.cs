@@ -24,7 +24,7 @@ namespace DeadlyJenga.DevTools.Editor
             foreach(var key in new[]{Seen,Mode})
             {
                 if(prepare) SessionState.SetInt(Key+key,PlayerPrefs.GetInt(key,-1));
-                int value=prepare ? (key==Seen ? -1 : DeadlyJenga.Presentation.XRSimulationManager.VRHeadset) : SessionState.GetInt(Key+key,-1);
+                int value=prepare ? (key==Seen ? 1 : DeadlyJenga.Presentation.XRSimulationManager.VRHeadset) : SessionState.GetInt(Key+key,-1);
                 if(value<0) PlayerPrefs.DeleteKey(key); else PlayerPrefs.SetInt(key,value);
             }
             if(!prepare) PlayerPrefs.Save();
@@ -231,6 +231,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var keyboardRig=DeadlyJenga.Presentation.PcSimulatedVR.Instance;
                 if(keyboardRig) keyboardRig.enabled=false;
                 lobby.SetMenu(false);
+                lobby.SetExperience(GameExperience.Game);
                 var view=lobby.ActiveCamera;
                 void Frame(string name) => CaptureEye(view, Card(), name);
                 IEnumerator Live(string name) => LiveCard(probe, view, Card, name);
@@ -239,7 +240,9 @@ namespace DeadlyJenga.DevTools.Editor
                 Frame("00-arrival");
                 bool Showing(string title) => Card() && Card().GetComponentsInChildren<Text>().Any(t=>t.text==title);
                 while(!Showing("Try the crate course?") && Time.realtimeSinceStartup<deadline) yield return null;
-                if(!Showing("Try the crate course?")) throw new InvalidOperationException("Missing opt-in");
+                if(!Showing("Try the crate course?")) throw new InvalidOperationException("Missing Play opt-in for a returning player");
+                Check(lobby.Experience == GameExperience.Game && PlayerPrefs.GetInt(Seen) == 1,
+                    "Play offers the tutorial even after a previous completion");
                 yield return Wait(.26f);
                 Log($"Invitation mode: lobby XR {lobby.IsVR}, session XR {Services.Session.IsVR}, control preference {PlayerPrefs.GetInt(Mode)}; canvas {Card()?.renderMode}.");
                 if(!lobby.IsVR || !Services.Session.IsVR || !Card() || Card().renderMode != RenderMode.WorldSpace)
@@ -250,9 +253,11 @@ namespace DeadlyJenga.DevTools.Editor
                 SimRig.rightTrigger=true; yield return Wait(1); SimRig.rightTrigger=false; yield return Wait(.12f);
                 Check(PlayerPrefs.GetInt(Seen)==1,"Holding skip declines before any course step");
                 Check(TutorialSounds(2)>=1,"Holding skip plays the tutorial skip-hold sweep");
-                PlayerPrefs.DeleteKey(Seen);
-                deadline=Time.realtimeSinceStartup+8;
+                Check(!Showing("Try the crate course?"), "Declining does not immediately prompt again");
+                MovementTutorial.Replay();
+                deadline=Time.realtimeSinceStartup+1;
                 while(!Showing("Try the crate course?") && Time.realtimeSinceStartup<deadline) yield return null;
+                Check(Showing("Try the crate course?"), "Explicit replay opens the invitation within one second");
                 yield return null;
                 SimRig.rightTrigger=true; yield return Wait(.12f); SimRig.rightTrigger=false; yield return Wait(.12f);
                 Check(Showing("Begin Tutorial?") && !Showing("Move"),"First trigger requests start confirmation");

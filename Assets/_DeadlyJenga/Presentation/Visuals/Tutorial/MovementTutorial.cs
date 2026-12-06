@@ -18,6 +18,7 @@ namespace DeadlyJenga.CastlePrototype
         readonly InputAction vrNext = new InputAction("Tour navigation", InputActionType.Button, "<XRController>/triggerPressed");
         int index = -1, vaultBaseline;
         bool vr, performed, inviting;
+        bool offeredThisLobby, replayRequested;
         RectTransform controls, skipTrack, skipFill, lookDot;
         Text invitationTitle, skipLabel;
         float readyAt, shownAt, confirmed, skipHeld;
@@ -63,7 +64,11 @@ namespace DeadlyJenga.CastlePrototype
             PlayerPrefs.DeleteKey(SeenKey + "VR");
             PlayerPrefs.DeleteKey(SeenKey + "Desktop");
             PlayerPrefs.Save();
-            if (instance) instance.Stop(false);
+            if (instance)
+            {
+                instance.Stop(false);
+                instance.replayRequested = true;
+            }
         }
         void Awake() => instance = this;
         void OnEnable() => vrNext.Enable();
@@ -109,8 +114,11 @@ namespace DeadlyJenga.CastlePrototype
             }
             if (index < 0)
             {
-                if (PlayerPrefs.GetInt(SeenKey + (vr ? "VR" : "Desktop")) == 1) return;
-                if (readyAt == 0) readyAt = Time.unscaledTime + .48f;
+                bool seen = PlayerPrefs.GetInt(SeenKey + (vr ? "VR" : "Desktop")) == 1;
+                bool offerAgain = !offeredThisLobby &&
+                    session is IGameExperienceControls { Experience: GameExperience.Game };
+                if (!replayRequested && seen && !offerAgain) return;
+                if (readyAt == 0) readyAt = Time.unscaledTime + (replayRequested ? 0 : .48f);
                 if (Time.unscaledTime < readyAt) return;
                 course = GameObject.Find("Marina course entrance")?.transform;
                 if (!course) { readyAt = Time.unscaledTime + 1; return; }
@@ -121,6 +129,8 @@ namespace DeadlyJenga.CastlePrototype
                 if (!canvas) Build();
                 ReadInputs();
                 inviting = true;
+                offeredThisLobby = true;
+                replayRequested = false;
                 Show(0);
             }
             if (!canvas.enabled)
