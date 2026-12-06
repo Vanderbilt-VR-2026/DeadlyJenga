@@ -80,13 +80,22 @@ namespace DeadlyJenga.DevTools.Editor
             yield return CheckResidentBodies(lobby, new[] { janitor, cleaner });
         }
 
+        public static void RunDrifterTailoredReview()
+        {
+            SessionState.SetBool(Key + "DrifterTailoredReview", true);
+            RunResidentReview();
+        }
+
         static IEnumerator CheckResidentReview(IslandLobby lobby)
         {
-            var roles = new[] { "Cashier", "Drifter", "Worker", "Guitar", "Trumpet", "Violin" };
+            bool tailored = SessionState.GetBool(Key + "DrifterTailoredReview", false);
+            SessionState.SetBool(Key + "DrifterTailoredReview", false);
+            var roles = tailored ? new[] { "Cashier", "Drifter" } :
+                new[] { "Cashier", "Drifter", "Worker", "Guitar", "Trumpet", "Violin" };
             var residents = roles.Select(role => lobby.transform.Find("Marina resident " + role)).ToArray();
-            Soft(residents.All(r => r), "All six residents requested for the focused visual review are present");
+            Soft(residents.All(r => r), "All residents requested for the focused visual review are present");
             if (residents.Any(r => !r)) yield break;
-            yield return CheckResidentBodies(lobby, residents);
+            yield return CheckResidentBodies(lobby, residents, tailored);
             CheckCashierContact(lobby, residents[0]);
         }
 
@@ -270,7 +279,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         // Q87: every resident's head top is within 10% of the player's standing height (the seated
         // Drifter a bit lower), the orange clerk's head is solid from the front, and each face is captured.
-        static IEnumerator CheckResidentBodies(IslandLobby lobby, Transform[] residents)
+        static IEnumerator CheckResidentBodies(IslandLobby lobby, Transform[] residents, bool tailoredDrifter = false)
         {
             float player = lobby.Player is IMovementState motor && motor.Height > .2f ? motor.Height : .85f;
             Note($"PLAYER standing height (IMovementState)={player:F2}");
@@ -367,12 +376,36 @@ namespace DeadlyJenga.DevTools.Editor
                     var forward = Vector3.ProjectOnPlane(r.forward, Vector3.up).normalized;
                     bool vacuum = role == "custodianvacuum";
                     var center = r.position + Vector3.up * player * (role == "drifter" ? .42f : vacuum ? .46f : .52f);
-                    int[] viewpoints = role == "drifter" ? new[] { 1, -1, 2 } :
+                    bool timedDrifter = tailoredDrifter && role == "drifter";
+                    int[] viewpoints = timedDrifter ? new[] { 1, -1, 2, 5, 6, 7 } :
+                        role == "drifter" ? new[] { 1, -1, 2 } :
                         vacuum ? new[] { 1, 3, 4 } : twoSides ? new[] { 1, -1 } : new[] { 1 };
+                    var pose = timedDrifter ? r.GetComponentInChildren<Animation>() : null;
                     foreach (int side in viewpoints)
                     {
-                        var direction = side == 2 ? Quaternion.Euler(0, 138, 0) * forward :
-                            side == 3 ? Quaternion.Euler(0, 52, 0) * forward : forward * side;
+                        if (timedDrifter && (side == 1 || side is 6 or 7))
+                        {
+                            string clip = side == 1 ? "Idle" : "Accent";
+                            bool Posed()
+                            {
+                                if (!pose || !pose.IsPlaying(clip) || pose[clip].weight < .84f) return false;
+                                if (side == 1) return true;
+                                float phase = Mathf.Repeat(pose[clip].normalizedTime, 1);
+                                return phase is > .18f and < .79f;
+                            }
+                            float deadline = Time.realtimeSinceStartup + 16f;
+                            while (!Posed() && Time.realtimeSinceStartup < deadline) yield return null;
+                            Soft(Posed(), $"The actual Drifter reaches {clip} animation for view {side}");
+                        }
+
+                        var direction = side switch
+                        {
+                            2 => Quaternion.Euler(0, 138, 0) * forward,
+                            3 => Quaternion.Euler(0, 52, 0) * forward,
+                            5 or 6 => Quaternion.Euler(0, -89, 0) * forward,
+                            7 => Quaternion.Euler(0, 122, 0) * forward,
+                            _ => forward * side
+                        };
                         const int environment = 1 << Layers.Surface;
                         float distance = 1.75f;
                         if (Physics.Raycast(center, direction, out var wall, distance, environment,
@@ -382,7 +415,7 @@ namespace DeadlyJenga.DevTools.Editor
                         {
                             3 => center + forward * 1.28f + r.right * .94f + Vector3.up * .26f,
                             4 => center + forward * 1.04f - r.right * .9f + Vector3.up * .21f,
-                            _ => center + direction * distance + Vector3.up * .04f
+                            _ => center + direction * distance + Vector3.up * (side >= 5 ? .15f : .04f)
                         };
                         camera.fieldOfView = side is 3 or 4 ? 43f : distance < 1.0f ? 63f : 44f;
                         camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(center - eye));
@@ -398,6 +431,9 @@ namespace DeadlyJenga.DevTools.Editor
                             2 => "rear-quarter",
                             3 => "work-quarter",
                             4 => "operator-side",
+                            5 => "idle-profile",
+                            6 => "accent-profile",
+                            7 => "accent-rear-quarter",
                             _ => "front"
                         };
                         string name = $"q87-body-{role}-{facing}";
