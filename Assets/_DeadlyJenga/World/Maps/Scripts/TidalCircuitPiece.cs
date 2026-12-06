@@ -17,7 +17,7 @@ namespace DeadlyJenga.CastlePrototype
         internal GameObject Holder;
         Vector3 offset, target;
         public float Weight => Body.mass;
-        public bool CanGrab(GameObject hand) => hand && !Holder && Map.Authoritative && isActiveAndEnabled;
+        public bool CanGrab(GameObject hand) => hand && !Holder && Map.Authoritative && isActiveAndEnabled && !Map.IsSinking(Body);
         public bool TryStartGrab(GameObject hand, Vector3 point)
         {
             if (!CanGrab(hand)) return false;

@@ -12,6 +12,7 @@ namespace DeadlyJenga.CastlePrototype
         {
             public Rigidbody body;
             public Collider shape;
+            public Collider[] compound;
             public Vector3 origin;
             public Quaternion rotation;
             public CollisionDetectionMode detection;
@@ -25,6 +26,8 @@ namespace DeadlyJenga.CastlePrototype
         readonly List<Block> blocks=new List<Block>(), sinking=new List<Block>();
         readonly Dictionary<Rigidbody,Block> lookup=new Dictionary<Rigidbody,Block>();
         CastlePhysicsGroups groups;
+        Collider sandFloor;
+        System.Predicate<Rigidbody> canSink;
         bool replica;
         int cursor;
         float nextScan, born;
@@ -35,9 +38,15 @@ namespace DeadlyJenga.CastlePrototype
         public int SunkCount { get; private set; }
         public int ShatteredCount { get; private set; }
         public int SinkingCount => sinking.Count;
-        public void Initialize(IReadOnlyList<Rigidbody> bodies, CastlePhysicsGroups physicsGroups)
+        public bool IsSinking(Rigidbody body) => body && body.gameObject.activeInHierarchy &&
+            lookup.TryGetValue(body, out var entry) && entry.sinking;
+
+        public void Initialize(IReadOnlyList<Rigidbody> bodies, CastlePhysicsGroups physicsGroups,
+            Collider sandFloor = null, System.Predicate<Rigidbody> canSink = null)
         {
             groups=physicsGroups;born=Time.time;
+            this.sandFloor = sandFloor;
+            this.canSink = canSink;
             foreach(var body in bodies)
             {
                 if(!body)continue;
@@ -45,11 +54,51 @@ namespace DeadlyJenga.CastlePrototype
                 var box=shape as BoxCollider;
                 var scale=body.transform.lossyScale;scale=new Vector3(Mathf.Abs(scale.x),Mathf.Abs(scale.y),Mathf.Abs(scale.z));
                 var block=new Block{body=body,shape=shape,origin=body.position,rotation=body.rotation,detection=body.collisionDetectionMode,height=shape.bounds.size.y,interpolation=body.interpolation,trigger=shape.isTrigger,halfSize=box?Vector3.Scale(box.size,scale)*.5f:shape.bounds.extents,shapeCenter=box?Vector3.Scale(box.center,scale):Vector3.zero};
+                if (sandFloor)
+                {
+                    block.compound = body.GetComponentsInChildren<Collider>();
+                    block.height = BlockBounds(block).size.y;
+                }
                 blocks.Add(block);lookup.Add(body,block);body.GetComponent<CastleBlock>()?.RegisterDebris(this);
             }
         }
-        bool Authoritative => !replica && !(Services.Session is IWorldAuthority authority && !authority.HasWorldAuthority);
-        static bool HazardActive => DisasterStates.Active.Count>0 || Tracked.Waves.Count>0;
+        bool Authoritative => !replica && Services.Rewind?.Rewinding != true &&
+            !(Services.Session is IWorldAuthority authority && !authority.HasWorldAuthority);
+
+        static bool HazardActive
+        {
+            get
+            {
+                foreach (var wave in Tracked.Waves)
+                    if (wave.Wave.active) return true;
+                foreach (var state in DisasterStates.Active)
+                    if (state is IHazard { Active: true }) return true;
+                return false;
+            }
+        }
+
+        static Bounds BlockBounds(Block block)
+        {
+            var bounds = block.shape.bounds;
+            if (block.compound != null)
+                foreach (var part in block.compound)
+                    if (part && part.enabled && !part.isTrigger) bounds.Encapsulate(part.bounds);
+            return bounds;
+        }
+
+        bool FindSand(Bounds bounds, out RaycastHit hit)
+        {
+            var ray = new Ray(bounds.center + Vector3.up * .5f, Vector3.down);
+            float distance = bounds.extents.y + 1;
+            if (sandFloor)
+            {
+                // Circuit's beach mesh includes the submerged channels. They are not dry sand.
+                if (!sandFloor.Raycast(ray, out hit, distance)) return false;
+                var world = Services.World;
+                return world == null || hit.point.y > world.WaterHeight(hit.point);
+            }
+            return Physics.Raycast(ray, out hit, distance, 1 << 0, QueryTriggerInteraction.Ignore) && !hit.rigidbody;
+        }
         public void SetReplica(bool value)
         {
             for(int i=visual.Count-1;i>=0;i--)Restore(visual[i],value);
@@ -96,7 +145,7 @@ namespace DeadlyJenga.CastlePrototype
                 var rock=Quaternion.Euler(Mathf.Sin(age*1.7f)*.35f,0,Mathf.Cos(age*1.3f)*.35f);
                 block.body.MoveRotation(rock*block.body.rotation);
                 block.body.MovePosition(block.body.position+Vector3.down*pace*Time.fixedDeltaTime);
-                if(block.shape.bounds.max.y<block.ground-.2f || age>QuicksandSeconds)
+                if(BlockBounds(block).max.y<block.ground-.2f || age>QuicksandSeconds)
                 {block.body.gameObject.SetActive(false);sinking.RemoveAt(i);SunkCount++;}
             }
             if((!SinkDebris && !VisualFastDebris) || Time.time-born<2 || Time.time<nextScan || blocks.Count==0)return;
@@ -110,10 +159,9 @@ namespace DeadlyJenga.CastlePrototype
                 float displaced=Mathf.Max(.75f,block.height*.5f);
                 if(delta.x*delta.x+delta.z*delta.z<displaced*displaced && delta.y>-block.height*.75f && Quaternion.Angle(body.rotation,block.rotation)<30)continue;
                 if(TryConvert(block,body.linearVelocity))continue;
-                if(!SinkDebris)continue;
-                if(body.linearVelocity.y>1)continue;
-                var bounds=block.shape.bounds;
-                if(!Physics.Raycast(bounds.center+Vector3.up*.5f,Vector3.down,out var hit,bounds.extents.y+1,1<<0,QueryTriggerInteraction.Ignore) || hit.rigidbody || bounds.min.y>hit.point.y+.35f)continue;
+                if(!SinkDebris || canSink?.Invoke(body) == false || body.linearVelocity.y > 1)continue;
+                var bounds = BlockBounds(block);
+                if (!FindSand(bounds, out var hit) || bounds.min.y > hit.point.y + .35f) continue;
                 groups?.Disturb(body);
                 block.ground=hit.point.y;block.began=Time.time;block.sinking=true;
                 body.collisionDetectionMode=CollisionDetectionMode.Discrete;body.isKinematic=true;

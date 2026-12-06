@@ -40,12 +40,16 @@ namespace DeadlyJenga.DevTools.Editor
             };
         }
         public static void RunTropicalCoasts() => StartChecks(true);
+        public static void RunDebrisSand() => StartChecks(false, debrisSand: true);
         public static void Run() => StartChecks(false);
-        static void StartChecks(bool tropical)
+        static void StartChecks(bool tropical, bool debrisSand = false)
         {
             SessionState.SetBool(Key+"Coasts",tropical);
+            SessionState.SetBool(Key+"DebrisSand",debrisSand);
             Directory.CreateDirectory(Folder);
-            File.WriteAllText(Folder+"/checks.txt",tropical?"Game.unity / approved tropical coast and rig checks\n":"Game.unity / Tidal Circuit / scripted desktop motor input\n");
+            string witness = tropical ? "approved tropical coast and rig checks" :
+                debrisSand ? "Tidal Circuit dry sand and structural debris" : "Tidal Circuit scripted desktop motor input";
+            File.WriteAllText(Folder+"/checks.txt", "Game.unity / " + witness + "\n");
             if (!tropical && !EditorApplication.ExecuteMenuItem("Tools/Deadly Jenga/Validate Disaster Setup"))
             {
                 Check(false, "disaster configuration validator is unavailable");
@@ -59,7 +63,8 @@ namespace DeadlyJenga.DevTools.Editor
         static IEnumerator RunSteps(CastlePlaySession session)
         {
             failed=0;
-            var steps=SessionState.GetBool(Key+"Coasts",false)?TropicalCoasts():Sequence(session);
+            var steps = SessionState.GetBool(Key+"Coasts",false) ? TropicalCoasts() :
+                SessionState.GetBool(Key+"DebrisSand",false) ? DebrisSand(session) : Sequence(session);
             while(true)
             {
                 bool next;
@@ -76,6 +81,68 @@ namespace DeadlyJenga.DevTools.Editor
             if(!valid)failed++;
             File.AppendAllText(Folder+"/checks.txt",(valid?"PASS ":"FAIL ")+label+"\n");
         }
+        static IEnumerator DebrisSand(CastlePlaySession session)
+        {
+            float deadline = Time.realtimeSinceStartup + 30;
+            while (!session.HasWorldAuthority && Time.realtimeSinceStartup < deadline) yield return null;
+            MatchSetup.MapId = "tidal-circuit";
+            MatchSetup.ModeId = "demo";
+            MatchSetup.ApplyMap();
+            yield return new WaitForSeconds(2.2f);
+            var map = Services.World as TidalCircuitMap;
+            var debris = map ? map.GetComponentInChildren<CastleDebris>() : null;
+            var floor = map ? map.transform.Find("Tidal Circuit geometry/Sand lobes and submerged channels")
+                ?.GetComponent<MeshCollider>() : null;
+            Check(map && debris && floor && session.HasWorldAuthority, "Real Circuit sand and authoritative debris are loaded");
+            if (!map || !debris || !floor || !session.HasWorldAuthority) yield break;
+
+            var post = map.Blocks.Single(b => b.name == "Near west turn post -1 -1");
+            var bounds = post.GetComponent<Collider>().bounds;
+            var rotor = map.Blocks.Single(b => b.name == "Four-arm sweeper");
+            var motor = rotor.GetComponent<HingeJoint>();
+            Check(post.isKinematic && motor && motor.useMotor && !debris.IsSinking(rotor),
+                "Intact posts and powered machines remain seated");
+            var physics = map.gameObject.scene.GetPhysicsScene();
+            Vector3 landing = default;
+            bool found = false;
+            for (int x = -42; x <= 42 && !found; x++)
+            for (int z = -30; z <= 30 && !found; z++)
+            {
+                var origin = map.transform.TransformPoint(new Vector3(x, 8, z));
+                if (!floor.Raycast(new Ray(origin, Vector3.down), out var hit, 12) ||
+                    hit.point.y <= map.WaterHeight(hit.point) + .08f || hit.normal.y < .92f)
+                    continue;
+                landing = hit.point + Vector3.up * (bounds.extents.y + .8f);
+                if (Vector3.Distance(post.position, landing) < 3 ||
+                    physics.BoxCast(landing + Vector3.up, bounds.extents + Vector3.one * .12f, Vector3.down,
+                        out _, Quaternion.identity, 2, 1 << Layers.Block, QueryTriggerInteraction.Ignore))
+                    continue;
+                found = true;
+            }
+            Check(found, "An unobstructed dry sand patch is available away from the post's original bearing");
+            if (!found) yield break;
+
+            post.GetComponent<IPushable>().Push(Vector3.right * 5, session.gameObject);
+            Check(!post.isKinematic, "Normal structural load releases the authored post");
+            post.position = landing;
+            post.rotation = Quaternion.identity;
+            post.linearVelocity = Vector3.down;
+            post.angularVelocity = Vector3.zero;
+            deadline = Time.time + 3;
+            while (!debris.IsSinking(post) && Time.time < deadline) yield return null;
+            Check(post.gameObject.activeSelf && debris.IsSinking(post) && post.isKinematic,
+                "The loose structural post enters the sand instead of remaining on the surface");
+            if (!debris.IsSinking(post)) yield break;
+            Check(!post.GetComponent<IGrabbable>().CanGrab(session.gameObject), "A caught post rejects a new grab");
+            float caughtHeight = post.position.y;
+            yield return new WaitForSeconds(.75f);
+            Check(post.position.y < caughtHeight - .1f, "The caught post visibly moves into dry sand");
+            deadline = Time.time + 7;
+            while (post.gameObject.activeSelf && Time.time < deadline) yield return null;
+            Check(!post.gameObject.activeSelf && debris.SunkCount > 0, "Buried Circuit debris retires");
+            Check(motor && motor.useMotor && !debris.IsSinking(rotor), "The independent powered sweeper keeps running");
+        }
+
         static IEnumerator TropicalCoasts()
         {
             foreach(var id in new[] {"castle","mode-walled-castle","block-spires","tidal-circuit","mode-tycoon"})

@@ -399,11 +399,17 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 else
                 {
-                    deadline = Time.fixedTime + 6;
-                    while (Time.fixedTime < deadline && (left.gameObject.activeSelf || right.gameObject.activeSelf))
-                        yield return fixedStep;
-                    Check(!left.gameObject.activeSelf && !right.gameObject.activeSelf && debris.SunkCount == 2,
-                        "both repeat-round blocks fully sink and retire");
+                    var residue = new ResidualFixture();
+                    DisasterStates.Active.Add(residue);
+                    try
+                    {
+                        deadline = Time.fixedTime + 6;
+                        while (Time.fixedTime < deadline && (left.gameObject.activeSelf || right.gameObject.activeSelf))
+                            yield return fixedStep;
+                        Check(!left.gameObject.activeSelf && !right.gameObject.activeSelf && debris.SunkCount == 2,
+                            "residual fire and meteor visuals do not prevent debris from fully sinking and retiring");
+                    }
+                    finally { DisasterStates.Active.Remove(residue); }
                 }
 
                 yield return new WaitForSeconds(3.8f);
@@ -769,9 +775,22 @@ namespace DeadlyJenga.DevTools.Editor
             return null;
         }
 
-        sealed class HazardFixture : IDisasterState
+        sealed class HazardFixture : IDisasterState, IHazard
         {
+            public HazardType Type => null;
+            public bool Active { get; private set; } = true;
+            public void Begin() => Active = true;
+            public void End() => Active = false;
             public DisasterFrame Capture() => null;
+        }
+
+        sealed class ResidualFixture : IDisasterState
+        {
+            public DisasterFrame Capture() => new()
+            {
+                kind = "Fire", residualOnly = true, values = Array.Empty<float>(),
+                points = Array.Empty<DisasterPoint>(), blocks = Array.Empty<int>(), burns = Array.Empty<BlockBurnFrame>()
+            };
         }
 
         static void Check(bool condition, string message)
