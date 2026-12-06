@@ -619,6 +619,10 @@ namespace DeadlyJenga.DevTools.Editor
                 float until = Time.realtimeSinceStartup + 35;
                 while (departed < 0 && Time.realtimeSinceStartup < until) yield return null;
                 Require(departed >= 0, "Normal lobby Play starts the Ragnarok departure");
+                while (Time.realtimeSinceStartup < departed + 1.1f) yield return null;
+                // This batch target does not draw Game View on every frame without an explicit render request.
+                // Draw the first white cover before expecting the deferred artwork to become ready.
+                Render(lobby.ActiveCamera, Path.Combine(Folder, Stage + "-initial-white.png"));
                 while (Time.realtimeSinceStartup < departed + 2.8f) yield return null;
                 var card = GameObject.Find("Play map loading preview");
                 Require(card && card.GetComponent<CanvasGroup>().alpha > .9f, "Map and mode artwork fades in before load");
