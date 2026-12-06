@@ -31,7 +31,7 @@ namespace DeadlyJenga.CastlePrototype
             try
             {
                 if (TraceLaunchEnabled) TraceLaunch($"departure begin destination={destination} index={scene} networked={networked} immediate={immediate}");
-                ReceiveDeparture(DepartureSeconds,animate:!immediate);
+                ReceiveDeparture(DepartureSeconds,animate:!immediate,returningToMarina:destination=="lobby");
                 if(networked)foreach(var player in Runner.ActivePlayers)
                     if(player!=Runner.LocalPlayer)Runner.SendReliableDataToPlayer(player,ReliableKey.FromInts(DepartureChannel,1,departureSequence,generation),BitConverter.GetBytes(DepartureSeconds));
                 TraceLaunch("departure animation and reliable notices requested");
@@ -44,10 +44,12 @@ namespace DeadlyJenga.CastlePrototype
                 CancelDeparture();failed?.Invoke();return false;
             }
         }
-        void ReceiveDeparture(float seconds,bool animate=true)
+        void ReceiveDeparture(float seconds,bool animate=true,bool returningToMarina=false)
         {
             if(Departing)return;
             departureSequence++;Departing=true;LaunchPending=true;
+            returningToMarina |= RoomGameExperience.Current?.GamePhase == RoomGamePhase.LoadingLobby;
+            if(returningToMarina && IslandLobby.Persistent && IslandLobby.Persistent.PlayerAlreadyInMarina)return;
             if(!animate)return;
             IslandLobby.Current?.PrepareMarinaArrivalCue();
             IslandLobby.Current?.BeginDeparture(seconds);

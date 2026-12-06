@@ -10,7 +10,7 @@ namespace DeadlyJenga.CastlePrototype
         MeshCollider marinaSpawnFloor;
         bool marinaFloorSetupCompleted;
         int marinaFloorRevision;
-        bool marinaArrivalPending,marinaArrivalPlaced,marinaWasConnected;
+        bool marinaArrivalPending,marinaArrivalPlaced,marinaWasConnected,marinaReturnPose;
         bool marinaArrivalAnnounced,marinaArrivalCuePrepared,marinaArrivalBeforeDeparture;
         int marinaPlacedGeneration=int.MinValue,marinaPlacedFloorRevision=-1;
         float nextMarinaArrival,nextMarinaRecovery;
@@ -20,6 +20,13 @@ namespace DeadlyJenga.CastlePrototype
             new(-10,.72f,-8),new(-11.5f,.72f,-8),new(-8.5f,.72f,-8),
             new(-10,.72f,-6.5f),new(-10,.72f,-9.5f),new(-7,.72f,-7),
             new(-13,.72f,-7),new(-13,.72f,-9),new(-7,.72f,-9),new(-10,.72f,-5.2f)
+        };
+        // Showtime Plaza floor in front of the band, clear of the performance marks.
+        static readonly Vector3[] MarinaRoundReturnPoints =
+        {
+            new(2.2f,.72f,-3.3f), new(3.7f,.72f,-3.3f), new(5.2f,.72f,-3.3f), new(6.7f,.72f,-3.3f),
+            new(1.5f,.72f,-1.8f), new(3f,.72f,-1.8f), new(4.5f,.72f,-1.8f), new(6f,.72f,-1.8f),
+            new(7.5f,.72f,-1.8f), new(4.5f,.72f,-.3f)
         };
         readonly Collider[] marinaSpawnOverlaps=new Collider[64];
         internal int PreferredMarinaHostSlot
@@ -140,11 +147,26 @@ namespace DeadlyJenga.CastlePrototype
         internal bool ApplyReservedMarinaSpawn(P.Pose pose)
         {
             if(!NetworkActors.Alive(Player)||MatchResident&&!VisitOwner||!MarinaFinite(pose.position)||!MarinaFinite(pose.rotation))return false;
+            if (marinaReturnPose && CurrentMarinaAdmission) return true;
+            marinaReturnPose=false;
             if(Vector3.Distance(Player.transform.position, pose.position) > .05f || Quaternion.Angle(Player.transform.rotation, pose.rotation) > 5f)
                 Player.Place(pose.position,pose.rotation);
+            StampMarinaArrival();
+            SetMenu(MenuOpen);AnnounceMarinaArrival();return true;
+        }
+        void StampMarinaArrival()
+        {
             marinaArrivalPending=false;marinaArrivalPlaced=true;
             marinaWasConnected=Room&&Room.Connected;marinaPlacedGeneration=Room?Room.MarinaSpawnGeneration:int.MinValue;marinaPlacedFloorRevision=marinaFloorRevision;
-            SetMenu(MenuOpen);AnnounceMarinaArrival();return true;
+        }
+        bool CurrentMarinaAdmission => marinaArrivalPlaced && marinaWasConnected == (Room && Room.Connected) &&
+            marinaPlacedFloorRevision == marinaFloorRevision && (!marinaWasConnected || marinaPlacedGeneration == Room.MarinaSpawnGeneration);
+        void KeepCurrentMarinaArrival()
+        {
+            StampMarinaArrival();
+            marinaReturnPose=true;
+            marinaArrivalAnnounced=true;
+            marinaArrivalCuePrepared=false;
         }
         void RecoverMarinaPlayer()
         {
@@ -154,7 +176,7 @@ namespace DeadlyJenga.CastlePrototype
                 Player.Place(pose.position,pose.rotation);
         }
 
-        bool TryMarinaRecoveryPose(out P.Pose pose)
+        bool TryMarinaRecoveryPose(out P.Pose pose, Vector3[] points = null)
         {
             pose=default;
             Collider floor=marinaSpawnFloor;
@@ -164,11 +186,12 @@ namespace DeadlyJenga.CastlePrototype
             if (!MarinaFinite(center)||!float.IsFinite(radius)||!float.IsFinite(height)) return false;
             var rotation=Quaternion.Euler(0,transform.eulerAngles.y,0);
             Physics.SyncTransforms();
-            int count=MarinaRecoveryPoints.Length;
+            points ??= MarinaRecoveryPoints;
+            int count=points.Length;
             int first=Room&&Room.Connected?(int)((uint)Room.Runner.LocalPlayer.RawEncoded % (uint)count):0;
             for (int i=0;i<count;i++)
             {
-                var target=transform.TransformPoint(MarinaRecoveryPoints[(first+i)%count]);
+                var target=transform.TransformPoint(points[(first+i)%count]);
                 if (!floor.Raycast(new Ray(target+Vector3.up*.5f,Vector3.down),out var hit,1f) ||
                     hit.normal.y<.85f || hit.point.y<=WaterHeight(hit.point)) continue;
                 var feet=hit.point+Vector3.up*(.06f-bottom);
@@ -195,8 +218,13 @@ namespace DeadlyJenga.CastlePrototype
             }
             bool connected=Room&&Room.Connected&&!VisitOwner;
             // Keep the same admission when the persistent lobby resumes on the same floor and room generation.
-            bool alreadyAdmitted=marinaArrivalPlaced&&marinaWasConnected==connected&&
-                marinaPlacedFloorRevision==marinaFloorRevision&&(!connected||marinaPlacedGeneration==Room.MarinaSpawnGeneration);
+            bool alreadyAdmitted=CurrentMarinaAdmission;
+            if (returning && alreadyAdmitted && TryMarinaRecoveryPose(out var roundPose, MarinaRoundReturnPoints))
+            {
+                marinaReturnPose=false;
+                if (ApplyReservedMarinaSpawn(roundPose)) { marinaReturnPose=true; return true; }
+            }
+            if (marinaReturnPose && alreadyAdmitted) return true;
             P.Pose pose;string reason;MarinaSpawnResult result;
             if(connected)result=Room.TryGetLocalMarinaSpawn(out pose,out reason);
             else result=TryMarinaSpawnPose(2,out pose,out reason,Player.gameObject);

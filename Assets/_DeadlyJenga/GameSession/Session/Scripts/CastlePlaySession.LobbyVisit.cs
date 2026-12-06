@@ -73,7 +73,8 @@ namespace DeadlyJenga.CastlePrototype
         void CloseLobbyVisit(bool restore)
         {
             if(!visitLobby)return;
-            var old=visitLobby;visitLobby=null;old.EndMatchVisit(this);
+            var old=visitLobby;visitLobby=null;
+            old.EndMatchVisit(this, !restore && RoomGameExperience.Current?.GamePhase == RoomGamePhase.LoadingLobby);
             foreach(var pair in visitListeners)if(pair.Key)pair.Key.enabled=pair.Value;
             visitListeners.Clear();
             if(!restore||!Ready)return;
