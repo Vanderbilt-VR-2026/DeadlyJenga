@@ -17,6 +17,8 @@ namespace DeadlyJenga.CandyAudio
         bool underIce;
         Transform brigHull;
         float nextGust, ropeAt;
+        ISessionInfo countdownSession;
+        int countdownKind, countdownSecond = int.MaxValue;
         public bool PolarActive => polarMap && polarMap.isActiveAndEnabled;
         public float PolarSeaHeight => polarMap.transform.TransformPoint(Vector3.up*.08f).y;
         ISessionInfo session;CandyOceanSurface ocean;float scanAt,windAt,exposure=1,tension;
@@ -33,9 +35,56 @@ namespace DeadlyJenga.CandyAudio
         void Awake(){Instance=this;}
         public static bool Near(Vector3 p,float range=80)
         {var e=CandyAudioEngine.Instance;return e&&e.Hears(p,range);}
+        void UpdateCountdown(ISessionInfo active)
+        {
+            int kind = 0;
+            float time = 0;
+            var frame = MatchRuntime.Current?.Frame;
+            var experience = active as IGameExperienceControls;
+            bool visiting = (active as ILobbyMatchVisitControls)?.VisitingLobby == true;
+            if (active != null && !visiting)
+            {
+                if (active is not ILobbyControls && frame?.phase == RoundPhase.Countdown)
+                {
+                    kind = 1;
+                    time = frame.remaining;
+                }
+                else if (active is ILobbyControls && experience?.GamePhase == RoomGamePhase.Selected)
+                {
+                    kind = 2;
+                    time = experience.CountdownSeconds;
+                }
+                else if (active is not ILobbyControls && frame?.phase == RoundPhase.Results &&
+                    experience?.GamePhase == RoomGamePhase.Results)
+                {
+                    kind = 3;
+                    time = experience.CountdownSeconds;
+                }
+                else if (active is ILobbyControls lobby && lobby.StartPending &&
+                    lobby.SetupHint != null && lobby.SetupHint.StartsWith("MATCH STARTING IN ", System.StringComparison.Ordinal) &&
+                    int.TryParse(lobby.SetupHint.Substring(18).TrimEnd('.'), out int legacySeconds))
+                {
+                    kind = 4;
+                    time = legacySeconds;
+                }
+            }
+
+            if (!ReferenceEquals(active, countdownSession) || kind != countdownKind)
+            {
+                countdownSession = active;
+                countdownKind = kind;
+                countdownSecond = int.MaxValue;
+            }
+            int second = Mathf.CeilToInt(time);
+            if (kind == 0 || second > 5 || second < 1 || second >= countdownSecond) return;
+            countdownSecond = second;
+            CandySoundSuite.Local(second == 1 ? CandySound.MatchCountdownStart : CandySound.MatchCountdownTick);
+        }
+
         void Update()
         {
             var engine=CandyAudioEngine.Instance;if(!engine||!engine.bank)return;
+            UpdateCountdown(Services.Session);
             if(Time.time>=scanAt)
             {
                 scanAt=Time.time+.75f;

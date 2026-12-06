@@ -40,6 +40,7 @@ namespace DeadlyJenga.CandyArt.Marina
             if (play == null) return;
 
             var start = PlayPageRoot(PlayPage.Start);
+            Panel("Featured play frame", start, new Vector2(0, 8), new Vector2(614, 158), new Color(.24f, .16f, .39f));
             var auto = Button("play-auto", new Vector2(0, 8), new Vector2(580, 138), Coral, () => play.StartAutoPlay(PlayScope.Everything),
                 () => play.CanChoosePlay, start);
             ActionText("AUTO PLAY", new Vector2(560, 86), 80, auto).rectTransform.anchoredPosition = new Vector2(0, 16);
@@ -50,15 +51,16 @@ namespace DeadlyJenga.CandyArt.Marina
             ActionText("CUSTOM PLAY", new Vector2(280, 42), 26, custom);
 
             var choose = PlayPageRoot(PlayPage.Custom);
-            var pvp = Button("play-pvp", new Vector2(-170, 6), new Vector2(320, 150), Lilac, () => OpenPlayPage(PlayPage.Pvp),
+            var pvp = Button("play-pvp", new Vector2(-170, -3), new Vector2(320, 184), ProjectionInk, () => OpenPlayPage(PlayPage.Pvp),
                 () => play.CanChoosePlay && play.PlayPvpModes.Count > 0, choose);
-            ActionText("PvP", new Vector2(300, 70), 60, pvp).rectTransform.anchoredPosition = new Vector2(0, 16);
-            pvpSubtitle = Text("", new Vector2(0, -46), new Vector2(296, 26), 17, pvp);
-            pvpSubtitle.color = Plum;
-            var survival = Button("play-survival", new Vector2(170, 6), new Vector2(320, 150), Mint, () => OpenPlayPage(PlayPage.Survival),
+            BuildFamilyArt(pvp, "PvP family art", CandyModeArtwork.Lobby("vip"), Lilac);
+            ActionText("PvP", new Vector2(286, 33), 27, pvp).rectTransform.anchoredPosition = new Vector2(0, -40);
+            pvpSubtitle = Text("", new Vector2(0, -63), new Vector2(300, 23), 14, pvp);
+            var survival = Button("play-survival", new Vector2(170, -3), new Vector2(320, 184), ProjectionInk, () => OpenPlayPage(PlayPage.Survival),
                 () => play.CanChoosePlay && play.PlayMaps(play.PlaySurvivalMode).Count > 0, choose);
-            ActionText("DISASTER SURVIVAL", new Vector2(300, 70), 34, survival).rectTransform.anchoredPosition = new Vector2(0, 16);
-            Text("Outlast the disasters", new Vector2(0, -46), new Vector2(296, 26), 17, survival).color = Plum;
+            BuildFamilyArt(survival, "Disaster Survival family art", CandyModeArtwork.Intro(GameModeKind.Survival), Mint);
+            ActionText("DISASTER SURVIVAL", new Vector2(296, 33), 27, survival).rectTransform.anchoredPosition = new Vector2(0, -40);
+            Text("Outlast the disasters", new Vector2(0, -63), new Vector2(296, 23), 15, survival);
             PlayBack("play-back-custom", choose, PlayPage.Start);
 
             var pvpPage = PlayPageRoot(PlayPage.Pvp);
@@ -101,6 +103,7 @@ namespace DeadlyJenga.CandyArt.Marina
             var running = PlayPageRoot(PlayPage.Running);
             runningNext = Text("", new Vector2(0, 44), new Vector2(650, 56), 44, running);
             runningNext.resizeTextForBestFit = true; runningNext.resizeTextMinSize = 20; runningNext.resizeTextMaxSize = 44;
+            Panel("Countdown readout backing", running, new Vector2(0, -8), new Vector2(568, 45), ProjectionInk);
             runningTime = Text("", new Vector2(0, -8), new Vector2(650, 40), 30, running);
             runningTime.color = Cream;
             var stop = Button("play-stop", new Vector2(0, -88), new Vector2(460, 64), Coral, StopPlay, () => play.CanStopPlay, running);
@@ -108,6 +111,22 @@ namespace DeadlyJenga.CandyArt.Marina
             runningHint = Text("", new Vector2(0, -133), new Vector2(640, 20), 14, running);
             runningHint.color = Cream;
             playPage = PlayPage.Start;
+        }
+
+        void BuildFamilyArt(RectTransform card, string name, Texture texture, Color accent)
+        {
+            var matte = Panel("Family artwork frame", card, new Vector2(0, 29), new Vector2(306, 112), accent);
+            var art = LiveImage(matte.rectTransform, Vector2.zero, new Vector2(300, 106));
+            art.name = name;
+            art.texture = texture;
+            if (texture)
+            {
+                float imageAspect = (float)texture.width / texture.height;
+                float width = Mathf.Min(1, (300f / 106f) / imageAspect);
+                float height = Mathf.Min(1, imageAspect / (300f / 106f));
+                art.uvRect = new Rect((1 - width) * .5f, (1 - height) * .5f, width, height);
+            }
+            Panel("Family accent", card, new Vector2(0, -25), new Vector2(90, 3), accent);
         }
 
         RectTransform PlayPageRoot(PlayPage page)
@@ -296,6 +315,7 @@ namespace DeadlyJenga.CandyArt.Marina
                     runningNext.text = next.Length > 0 ? "NEXT: " + next.ToUpperInvariant() : "Choosing the next game…";
                     float seconds = play.PlayCountdown;
                     var phase = (lobby as IGameExperienceControls)?.GamePhase ?? RoomGamePhase.Idle;
+                    runningTime.color = seconds > 0 && seconds <= 5 ? Coral : Cream;
                     runningTime.text = phase == RoomGamePhase.LoadingGame ? "Loading the game…" :
                         seconds > 0 ? $"Starts in {Mathf.CeilToInt(seconds)} s" : phase == RoomGamePhase.Choosing ? "" : "Get ready…";
                     stopLabel.text = scope == PlayScope.None ? "CANCEL" : "STOP AUTO PLAY";

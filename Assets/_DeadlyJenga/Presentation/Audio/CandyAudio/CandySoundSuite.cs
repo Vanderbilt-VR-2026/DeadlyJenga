@@ -7,9 +7,12 @@ namespace DeadlyJenga.CandyAudio
     static class CandySoundSuite
     {
         internal static bool Contains(CandySound sound)
-            => sound >= CandySound.ScoreboardOpen && sound <= CandySound.HealthRegenerating || IsVipCue(sound);
+            => sound >= CandySound.ScoreboardOpen && sound <= CandySound.HealthRegenerating || IsVipCue(sound) || IsMarinaCue(sound);
 
         static bool IsVipCue(CandySound sound) => sound >= CandySound.VipDesignationChanged && sound <= CandySound.VipOwnEliminated;
+
+        internal static bool IsMarinaCue(CandySound sound) =>
+            sound >= CandySound.MarinaNavigate && sound <= CandySound.MatchCountdownStart;
 
         // The quieter UI and recovery recordings need more lift than impact transients.
         internal static float MixGain(CandySound sound) => sound switch
@@ -19,7 +22,7 @@ namespace DeadlyJenga.CandyAudio
             // Q11: regeneration repeats while healing; at 2x it was far too loud in the headset.
             CandySound.HealthRegenerating => .8f,
             CandySound.HitConfirm or CandySound.KillConfirm => 1.3f,
-            _ when IsVipCue(sound) => 1f,
+            _ when IsVipCue(sound) || IsMarinaCue(sound) => 1f,
             // Q112: map scores are lifted to the Waterpark score's loudness (CandyScoreLevels).
             _ => Contains(sound) ? 1.65f : CandyScoreLevels.Gain(sound)
         };
@@ -52,10 +55,58 @@ namespace DeadlyJenga.CandyAudio
                     cooldown = 0, maxVoices = 2, priority = 17
                 });
             }
+            for (var sound = CandySound.MarinaNavigate; sound <= CandySound.MatchCountdownStart; sound++)
+            {
+                if (cues.ContainsKey(sound)) continue;
+                if (sound == CandySound.MarinaDisasterSelect)
+                {
+                    if (!cues.TryGetValue(CandySound.DisasterWarningTone, out var warning))
+                        warning = CandyDisasterSounds.DefaultCue(CandySound.DisasterWarningTone);
+                    if (warning?.variants?.Length > 0)
+                        cues.Add(sound, new CandyAudioCue
+                        {
+                            sound = sound, bus = CandyBus.UI, variants = warning.variants, pitch = Vector2.one,
+                            volume = warning.volume * .23f, priority = 27, cooldown = .15f, maxVoices = 1
+                        });
+                    continue;
+                }
+                var clip = Resources.Load<AudioClip>("CandyAudio/SoundSuite/" + sound);
+                if (clip)
+                    cues.Add(sound, new CandyAudioCue
+                    {
+                        sound = sound, bus = CandyBus.UI, variants = new[] { clip }, pitch = Vector2.one,
+                        volume = sound == CandySound.MatchCountdownStart ? .8f : .65f,
+                        priority = sound >= CandySound.MatchCountdownTick ? 16 : 24,
+                        cooldown = .04f, maxVoices = 2
+                    });
+            }
         }
 
         public static void Local(CandySound sound)
             => CandyAudioEngine.Instance?.Play(sound,Vector3.zero,local:true);
+
+        internal static void PlayMarinaChoice(string id, bool key = false, bool cancelStart = false)
+        {
+            CandySound cue = id switch
+            {
+                "play-stop" or "map-cancel" or "leave" or "abandon-host" or "leave-guest" => CandySound.MarinaCancel,
+                "marina-play" when cancelStart => CandySound.MarinaCancel,
+                "marina-play" or "marina-host" or "join" or "host" or "accept-invite" or "map-select" or
+                "marina-match-action" or "request-accept" => CandySound.MarinaConfirm,
+                "play-pvp" or "play-survival" or "play-custom" or "marina-join" or "marina-nearby" or
+                "marina-settings" or "marina-modes" or "marina-maps" or "marina-style" => CandySound.MarinaNavigate,
+                _ when key => CandySound.MarinaKey,
+                _ when id.StartsWith("play-auto") || id.Contains("-map-") => CandySound.MarinaConfirm,
+                _ when id.Contains("back") || id.EndsWith("-prev") || id.EndsWith("-previous") ||
+                    id.EndsWith("-next") || id.Contains("scroll") => CandySound.MarinaBack,
+                _ when id.Contains("cancel") || id.EndsWith("-deny") => CandySound.MarinaCancel,
+                _ when id.Contains("confirm") => CandySound.MarinaConfirm,
+                _ => CandySound.MarinaChoose
+            };
+            Local(cue);
+            if (id == "play-pvp") Local(CandySound.MarinaSwordClash);
+            else if (id == "play-survival") Local(CandySound.MarinaDisasterSelect);
+        }
 
         public static CandySound FromMatch(MatchSoundCue cue) => cue switch
         {

@@ -21,6 +21,9 @@ namespace DeadlyJenga.Presentation
         Camera curtainCamera;
         Camera revealCamera;
         IWorldQuery revealWorld;
+        Component visitLobby;
+        CandyEnvironment visitEnvironment;
+        bool coverLobbyVisit;
         float revealRequestedAt, arrivalReadyAt;
         int readyRenderFrame = -1, readyFrames;
         bool awaitingDepartureReveal, arrivalSettled;
@@ -36,6 +39,7 @@ namespace DeadlyJenga.Presentation
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Listen()
         {current=null;GameEvents.DepartureStarted-=Begin;GameEvents.DepartureStarted+=Begin;GameEvents.Emoted-=ArrivalCue;GameEvents.Emoted+=ArrivalCue;
+         GameEvents.Emoted-=LobbyVisitCue;GameEvents.Emoted+=LobbyVisitCue;
          GameEvents.HomeStarted-=Prewarm;GameEvents.HomeStarted+=Prewarm;GameEvents.LobbyStarted-=Prewarm;GameEvents.LobbyStarted+=Prewarm;}
         // Shaders and the tall departure mesh are loaded once, before any travel, so the first frame after a click stays cheap.
         static Shader columnShader,overlayShader;
@@ -63,6 +67,29 @@ namespace DeadlyJenga.Presentation
             }
             else{current.visualArrival=visualOnly;current.StartArrival();}
         }
+        static void LobbyVisitCue(GameObject who, string cue)
+        {
+            if (cue != "LobbyVisitOpened" || !who || who.GetComponent<IWorldQuery>() is not Component world ||
+                who.GetComponent<ISessionInfo>()?.ActiveCamera == null) return;
+            if (current)
+            {
+                var obsolete = current;
+                current = null;
+                obsolete.gameObject.SetActive(false);
+                Destroy(obsolete.gameObject);
+            }
+            var go = new GameObject("Visual - lobby visit cover");
+            DontDestroyOnLoad(go);
+            current = go.AddComponent<CandySessionTravel>();
+            current.coverLobbyVisit = true;
+            current.visitLobby = world;
+            current.visitEnvironment = who.GetComponent<DeadlyJenga.CastlePrototype.IslandLobbyView>()?.Environment;
+            current.started = Time.unscaledTime;
+            current.duration = .3f;
+            current.RevealAfterTravel();
+            current.Build();
+        }
+
         static void Begin(float seconds)
         {
             if(current&&!current.finishing&&!current.arrival)return;
@@ -115,8 +142,9 @@ namespace DeadlyJenga.Presentation
         void AfterCamera(ScriptableRenderContext context,Camera camera)
         {
             if(!awaitingDepartureReveal && (!arrival || visualArrival || arrivalReadyAt>=0))return;
-            var world=Services.World;
-            if(camera!=Services.Session?.ActiveCamera || world is not Component map)return;
+            var world = coverLobbyVisit ? visitLobby as IWorldQuery : Services.World;
+            if(camera != ViewCamera || world is not Component map) return;
+            if (coverLobbyVisit && camera != visitLobby.GetComponent<ISessionInfo>()?.ActiveCamera) return;
             if(world!=revealWorld || camera!=revealCamera)
             {
                 revealWorld=world;
@@ -125,7 +153,9 @@ namespace DeadlyJenga.Presentation
                 readyRenderFrame=-1;
             }
             if(readyRenderFrame==Time.frameCount)return;
-            var environment=CandyEnvironment.ForMap(map);
+            var environment = coverLobbyVisit ? visitEnvironment :
+                map.GetComponent<DeadlyJenga.CastlePrototype.IslandLobbyView>()?.Environment;
+            if (!environment && !coverLobbyVisit) environment = CandyEnvironment.ForMap(map);
             if(environment && !environment.ReadyForArrival(world))
             {
                 readyFrames=0;
@@ -139,7 +169,11 @@ namespace DeadlyJenga.Presentation
         bool RevealReady(float now,float requestedAt)
         {
             float waited=now-requestedAt;bool settled=smoothFrames>=4;
-            return (readyFrames>=2&&waited>=.35f&&settled)||(waited>=RevealTimeout&&settled)||waited>=RevealHardLimit;
+            if (coverLobbyVisit)
+                return readyFrames >= 2 && waited >= .35f && (settled || waited >= RevealTimeout)
+                    || waited >= RevealHardLimit && !visitEnvironment;
+            return (readyFrames >= 2 && waited >= .35f && settled) ||
+                (readyFrames >= 2 && waited >= RevealTimeout) || waited >= RevealHardLimit;
         }
 
         void Emoted(GameObject who,string emote)
@@ -152,6 +186,7 @@ namespace DeadlyJenga.Presentation
             }
             if(emote=="LobbyResumed"||emote=="LobbyVisitOpened")
             {
+                if(coverLobbyVisit && emote=="LobbyVisitOpened")return;
                 if(!visualArrival)
                 {
                     Finish(true);
@@ -190,7 +225,7 @@ namespace DeadlyJenga.Presentation
             if(arrival){arrivalTime=0;arrivalTick=Time.unscaledTime;arrivalReadyAt=-1;}
             Prewarm(null);
             var shader=columnShader;
-            if(shader)
+            if(shader && !coverLobbyVisit)
             {
                 columnMaterial=new Material(shader){enableInstancing=true};
                 columnHeight=arrival?ArrivalHeight():150;columnMesh=arrival?CandySummoningColumn.CreateMesh(columnHeight):departureMesh;
@@ -288,6 +323,13 @@ namespace DeadlyJenga.Presentation
         void LateUpdate()
         {
             smoothFrames=Time.unscaledDeltaTime<.05f?smoothFrames+1:0;
+            if (coverLobbyVisit && (!visitLobby ||
+                (LiveSession as ILobbyMatchVisitControls)?.VisitingLobby != true))
+            {
+                fade = 0;
+                Destroy(gameObject);
+                return;
+            }
             if(!finishing&&Time.unscaledTime>=nextBotRefresh)
             {nextBotRefresh=Time.unscaledTime+.1f;AddBots();}
             if(arrival&&!finishing){float now=Time.unscaledTime;arrivalTime=visualArrival?now-started:arrivalTime+Mathf.Clamp(now-arrivalTick,0,.05f);arrivalTick=now;}

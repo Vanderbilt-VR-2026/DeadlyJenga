@@ -306,6 +306,7 @@ namespace DeadlyJenga.CandyAudio.Editor
             if (s.StartsWith("Waterpark")) return "Map ambience / Waterpark";
             if (s == "BeachWind" || s == "Surf") return "Map ambience / Ocean";
             if (s == "Music" || sound == CandySound.GingerbreadMusic) return "Music / Match";
+            if (s.StartsWith("Marina") || s.StartsWith("MatchCountdown")) return "UI / Marina terminal and countdowns";
             if (s.StartsWith("Vip")) return "UI / VIP";
             if (s == "UiClick" || s.StartsWith("Score") || s.StartsWith("Point") || s == "RoundResults" || s == "ClaimWin") return "UI / Menus and results";
             return "Player / Emotes";
@@ -419,6 +420,16 @@ namespace DeadlyJenga.CandyAudio.Editor
                 CandySound.VampireShade => "One-shot when the exposed local survivor moves into the shade cast by blocks during Vampire.",
                 CandySound.RewindStart => "Rewind state changes from inactive to active.", CandySound.RewindBed => "Loop while rewind is active.",
                 CandySound.RewindRelease => "Rewind finishes in the same session.",
+                CandySound.MarinaNavigate => "Accepted Marina terminal button opens a new menu. Hover and denied input are silent.",
+                CandySound.MarinaBack => "Accepted Back, tab paging, or scrolling at a main Marina terminal.",
+                CandySound.MarinaChoose => "Accepted option, filter, or toggle at a main Marina terminal.",
+                CandySound.MarinaConfirm => "Accepted launch, map start, or room action at a main Marina terminal.",
+                CandySound.MarinaCancel => "Accepted cancel, leave, or stop action at a main Marina terminal.",
+                CandySound.MarinaKey => "Accepted physical code entry key at the Marina Join terminal.",
+                CandySound.MarinaSwordClash => "The Play cinema opens the PvP family, alongside the navigation click.",
+                CandySound.MarinaDisasterSelect => "The Play cinema opens the Disaster Survival family. Reuses the incoming-disaster alert at 23% of the authored warning gain.",
+                CandySound.MatchCountdownTick => "The live lobby launch, results, or round countdown reaches a new visible second from 5 through 2.",
+                CandySound.MatchCountdownStart => "The live countdown reaches its final displayed second. Replaces the ordinary tick on 1.",
                 CandySound.VipDesignationChanged => "CandyVipHudFeedback observes a new live VIP designation. Repeat snapshots do not play it again.",
                 CandySound.VipRivalEliminated => "A rival VIP is eliminated without credit for the local player's team.",
                 CandySound.VipTeamEliminatedRival => "The local player's team is credited with eliminating an opposing VIP.",

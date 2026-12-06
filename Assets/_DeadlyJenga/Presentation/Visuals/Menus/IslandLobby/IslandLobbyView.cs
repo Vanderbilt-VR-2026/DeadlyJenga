@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using DeadlyJenga.CandyAudio;
 using UnityEngine.InputSystem;
 using DeadlyJenga.Presentation;
 using UnityEngine.UI;
@@ -298,6 +299,9 @@ namespace DeadlyJenga.CastlePrototype
             if (choice.physical) UpdatePhysicalKey(choice, true);
             MenuAim.Consume();
             MenuAim.PulsePress(pointerDevice);
+            if (marina && (choice.physical || choice.button.transform.IsChildOf(joinStation) ||
+                choice.button.transform.IsChildOf(hostStation) || choice.button.transform.IsChildOf(setupStation)))
+                CandySoundSuite.PlayMarinaChoice(choice.id, choice.physical, lobby.StartPending);
             choice.action();
             return true;
         }

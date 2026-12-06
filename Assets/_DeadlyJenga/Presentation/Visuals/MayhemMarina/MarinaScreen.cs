@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using DeadlyJenga.Core;
 using DeadlyJenga.Presentation;
+using DeadlyJenga.CandyAudio;
 using DeadlyJenga.CastlePrototype;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -20,10 +21,10 @@ namespace DeadlyJenga.CandyArt.Marina
         bool ModalBlocked=>GetComponent<IslandLobbyView>()?.WardrobeOpen==true||GetComponent<IslandLobbyView>()?.TabletOwnsLobbyInput==true||MenuAim.InputConsumed||!inputFocused||GameExperiencePanel.Showing(session)||CandyWildlifePanel.Showing(session)||CandyComfortPanel.Showing(session)||CharacterPicker.Showing(session);
         static readonly Color Plum=new(.12f,.055f,.19f);
         static readonly Color Cream=new(1,.96f,.83f);
-        static readonly Color ProjectionInk=new(.29f,.12f,.30f);
-        static readonly Color Coral=new(1f,.37f,.40f);
-        static readonly Color Lilac=new(.67f,.36f,.87f);
-        static readonly Color Mint=new(.26f,.84f,.64f);
+        static readonly Color ProjectionInk=new(.19f,.12f,.33f);
+        static readonly Color Coral=new(1f,.54f,.53f);
+        static readonly Color Lilac=new(.76f,.59f,.98f);
+        static readonly Color Mint=new(.42f,.93f,.73f);
         InputAction select,leftSelect;
         Image aimDot;
         Canvas aimCanvas;
@@ -176,15 +177,15 @@ namespace DeadlyJenga.CandyArt.Marina
             };
             var pixels=new Color[width*height];
             var grain=new System.Random(1917);
-            var edge=new Color(.16f,.045f,.18f,1);
-            var center=new Color(.28f,.09f,.28f,1);
+            var edge=new Color(.067f,.041f,.14f,1);
+            var center=new Color(.19f,.135f,.33f,1);
             for(int y=0;y<height;y++)
             for(int x=0;x<width;x++)
             {
                 float u=x/(width-1f)*2-1;
                 float v=y/(height-1f)*2-1;
                 float light=Mathf.Clamp01(1-.49f*u*u-.44f*v*v);
-                float noise=((float)grain.NextDouble()-.5f)*.032f;
+                float noise=((float)grain.NextDouble()-.5f)*.013f;
                 pixels[y*width+x]=Color.Lerp(edge,center,light*light)+new Color(noise,noise,noise,0);
             }
             projectionBackdrop.SetPixels(pixels);
@@ -195,6 +196,7 @@ namespace DeadlyJenga.CandyArt.Marina
             backdrop.rectTransform.sizeDelta=new Vector2(720,320);
             backdrop.texture=projectionBackdrop;
             backdrop.raycastTarget=false;
+            Panel("Cinema footer rail",mainFace,new Vector2(0,-151),new Vector2(651,2),new Color(.48f,.31f,.69f));
             var rim=Panel("Saltwater Taffy coral trim",mainFace,Vector2.zero,new Vector2(722,322),Coral);
             rim.fillCenter=false;
             var inner=Panel("Saltwater Taffy cream pinstripe",mainFace,Vector2.zero,new Vector2(704,307),Cream);
@@ -224,7 +226,12 @@ namespace DeadlyJenga.CandyArt.Marina
         }
         static void CabinetHeading(RectTransform parent,string title)
         {
-            Panel("Candy cabinet marquee",parent,new Vector2(0,59),new Vector2(167,32),Plum);
+            bool isHost = title == "HOST";
+            Color accent = isHost ? Mint : Lilac;
+            Panel("Cabinet frame",parent,Vector2.zero,new Vector2(174,156),accent);
+            Panel("Cabinet screen",parent,Vector2.zero,new Vector2(170,152),new Color(.10f,.06f,.22f));
+            Panel("Candy cabinet marquee",parent,new Vector2(0,58),new Vector2(166,33),ProjectionInk);
+            Panel("Cabinet marquee highlight",parent,new Vector2(0,71),new Vector2(40,2),accent);
             var label=Text(title,new Vector2(0,59),new Vector2(165,34),21,parent);
             label.color=Cream;
         }
@@ -550,6 +557,7 @@ namespace DeadlyJenga.CandyArt.Marina
             requireRelease = true;
             MenuAim.Consume();
             MenuAim.PulsePress(pointerDevice);
+            CandySoundSuite.PlayMarinaChoice(target.id, cancelStart: lobby.StartPending);
             target.action();
             return true;
         }

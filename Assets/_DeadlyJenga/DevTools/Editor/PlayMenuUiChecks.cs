@@ -55,6 +55,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunAutoEverything() => Begin("auto-all", false);
         public static void RunAutoPvp() => Begin("auto-pvp", false);
         public static void RunAutoSurvival() => Begin("auto-survival", false);
+        public static void RunTerminalAudio() => Begin("terminal-audio", false);
         public static void RunLobbyTablet() => Begin("lobby-tablet", false);
         public static void RunXr() => Begin("xr", true);
 
@@ -185,6 +186,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return EnterPlayLobby(xr);
             switch (Stage)
             {
+                case "terminal-audio": yield return TerminalAudio(); break;
                 case "lobby-tablet": yield return LobbyTablet(); break;
                 case "screens": yield return Screens(); break;
                 case "match-cards": yield return MatchCards(); break;
@@ -249,6 +251,81 @@ namespace DeadlyJenga.DevTools.Editor
         {
             lobby.SendMessage("OnApplicationFocus", true);
             screen.SendMessage("OnApplicationFocus", true);
+        }
+
+        static IEnumerator TerminalAudio()
+        {
+            var sounds = new List<(CandySound cue, ISessionInfo session)>();
+            void Heard(CandySound cue, AudioClip clip) => sounds.Add((cue, Services.Session));
+            CandyAudioEngine.SoundPlayed += Heard;
+            try
+            {
+                var engine = CandyAudioEngine.Instance;
+                Require(engine && engine.TryGetCue(CandySound.MarinaDisasterSelect, out var preview) &&
+                    engine.TryGetCue(CandySound.DisasterWarningTone, out var warning) &&
+                    preview.variants[0] == warning.variants[0] && preview.volume < warning.volume * .25f,
+                    "Disaster family reuses the real alert at less than one-quarter gain");
+
+                Shot("01-main-terminal");
+                yield return Press("play-custom", "Custom Play opens the family picker");
+                var art = Face("play-survival").GetComponentsInChildren<UnityEngine.UI.RawImage>()
+                    .FirstOrDefault(image => image.name == "Disaster Survival family art");
+                Check(art && art.enabled && art.texture == Resources.Load<Texture2D>("LobbyModePictures/survival"),
+                    "Disaster Survival family shows the approved disaster mode picture");
+                Shot("02-illustrated-families");
+                int before = sounds.Count;
+                yield return Press("play-pvp", "PvP family opens");
+                Check(sounds.Skip(before).Select(item => item.cue).Where(cue =>
+                    cue is CandySound.MarinaNavigate or CandySound.MarinaSwordClash)
+                    .SequenceEqual(new[] { CandySound.MarinaNavigate, CandySound.MarinaSwordClash }),
+                    "Accepted PvP action plays one navigation click and one sword clash");
+                Shot("03-pvp-page");
+                before = sounds.Count;
+                yield return Press("play-back-pvp", "Back returns to the family picker");
+                Check(sounds.Skip(before).Count(item => item.cue == CandySound.MarinaBack) == 1, "Back has its own sound");
+                before = sounds.Count;
+                yield return Press("play-survival", "Disaster Survival family opens");
+                Check(sounds.Skip(before).Count(item => item.cue == CandySound.MarinaDisasterSelect) == 1,
+                    "Accepted Disaster Survival action plays the quiet alert once");
+                Shot("04-survival-page");
+
+                var map = Play.PlayMaps(Play.PlaySurvivalMode)[0];
+                before = sounds.Count;
+                yield return Press("play-survival-map-0", "Queue the short Disaster Survival start");
+                yield return PlayMatch("play:survival/" + map.id, "Disaster Survival");
+                var lobbyTones = sounds.Skip(before).Where(item => ReferenceEquals(item.session, lobby) &&
+                    (item.cue is CandySound.MatchCountdownTick or CandySound.MatchCountdownStart)).Select(item => item.cue).ToArray();
+                Check(lobbyTones.SequenceEqual(new[] { CandySound.MatchCountdownTick, CandySound.MatchCountdownTick, CandySound.MatchCountdownStart }),
+                    "Actual 3-second lobby launch plays two ticks and a distinct final buzzer");
+                Check(sounds.Skip(before).Any(item => item.cue == CandySound.MarinaConfirm), "Map launch uses confirmation sound");
+
+                var game = Object.FindFirstObjectByType<CastlePlaySession>();
+                Require(game && game.Player.gameObject.GetComponent<IDamageable>() is IDamageable,
+                    "Live local Survivor can be eliminated");
+                var retained = IslandLobby.Persistent;
+                var environment = retained.GetComponent<IslandLobbyView>().Environment;
+                Require(environment, "Retained Marina environment is identified independently from the match world");
+                environment.enabled = false;
+                try
+                {
+                    game.Player.gameObject.GetComponent<IDamageable>().Eliminate(null);
+                    float until = Time.realtimeSinceStartup + 18;
+                    while (game && !game.VisitingLobby && Time.realtimeSinceStartup < until) yield return null;
+                    Require(game && game.VisitingLobby, "Final elimination automatically sends the local survivor to the retained lobby");
+                    var cover = Object.FindObjectsByType<CandySessionTravel>(FindObjectsSortMode.None)
+                        .FirstOrDefault(item => item.name == "Visual - lobby visit cover");
+                    Require(cover && cover.FadeAmount >= .99f, "First lobby frame is covered");
+                    yield return Wait(.6f);
+                    Check(cover && cover.FadeAmount >= .99f, "Curtain stays closed while Marina materials are deliberately held unready");
+                    environment.enabled = true;
+                    until = Time.realtimeSinceStartup + 14;
+                    while (cover && Time.realtimeSinceStartup < until) yield return null;
+                    Check(!cover && game && game.VisitingLobby, "Ready rendered Marina reveals and the spectator visit remains active");
+                }
+                finally { if (environment) environment.enabled = true; }
+                yield return EndMatchToLobby("Disaster Survival", false);
+            }
+            finally { CandyAudioEngine.SoundPlayed -= Heard; }
         }
 
         static IEnumerator LobbyTablet()
