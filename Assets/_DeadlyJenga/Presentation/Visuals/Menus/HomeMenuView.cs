@@ -102,12 +102,14 @@ namespace DeadlyJenga.Presentation
             var shade=content.gameObject.AddComponent<Image>();shade.color=new Color(.035f,.02f,.085f,.89f);
             Label(content,"DEADLY",new Vector2(0,390),new Vector2(590,100),78,Color.white);
             Label(content,"JENGA",new Vector2(0,305),new Vector2(590,110),102,new Color(.52f,1,.78f));
-            Label(content,"BUILD HIGH.  FALL HARD.",new Vector2(0,215),new Vector2(590,50),23,new Color(.77f,.72f,.94f));
             mainPage=Node("Home actions",content,new Vector2(0,-70),new Vector2(620,470)).gameObject;
             quick=source as IHomeQuickPlayControls;
             entryPage=Node("Choose startup experience",content,new Vector2(0,-70),new Vector2(620,470)).gameObject;
-            ActionButton(entryPage.transform,"PLAY MODE","Simulate actual player experience for finished game (limited controls)",120,controls.RandomLobby);
-            ActionButton(entryPage.transform,"DEVELOPER MODE","Run the game with full controls for testing and debugging.",-33,controls.Demo);
+            var play = ButtonAt(entryPage.transform,"PLAY",new Vector2(0,121),new Vector2(580,156),controls.RandomLobby,featured:true);
+            play.name = "PLAY MODE";
+            play.GetComponentInChildren<Text>().fontSize = 76;
+            var developer = ButtonAt(entryPage.transform,"DEVELOPER MODE",new Vector2(0,4),new Vector2(348,58),controls.Demo);
+            developer.GetComponentInChildren<Text>().fontSize = 22;
             quickPage=Node("Quick Play",content,new Vector2(0,-70),new Vector2(620,520)).gameObject;
             BuildQuickPlay();
             joinPage=Node("Join a session",content,new Vector2(0,-65),new Vector2(620,520)).gameObject;
@@ -115,8 +117,6 @@ namespace DeadlyJenga.Presentation
             BuildInputModeToggle(content, new Vector2(0, -360), new Vector2(580, 52));
             padHint=Label(content,"",new Vector2(0,-403),new Vector2(580,30),16,new Color(.85f,.9f,1));
             status=Label(content,"",new Vector2(0,-450),new Vector2(580,65),22,new Color(.85f,.83f,.95f));
-            Label(frame,"PHYSICS. FRIENDS. PURE MAYHEM.",new Vector2(425,-470),new Vector2(900,50),23,Color.white);
-            ButtonAt(frame,"CONTROLS / LEFT OR RIGHT HAND",new Vector2(285,448),new Vector2(570,70),()=>CandyComfortPanel.OpenHome(gameObject,eye,vr));
             recenterButton=ButtonAt(frame,"RECENTER VIEW",new Vector2(740,448),new Vector2(260,62),QueueRecenter);
             recenterButton.gameObject.SetActive(vr);
             if (!FindFirstObjectByType<EventSystem>())
@@ -441,19 +441,16 @@ namespace DeadlyJenga.Presentation
         {
             var text=Node(value,parent,position,size).gameObject.AddComponent<Text>();text.font=font;text.text=value;text.fontSize=fontSize;text.color=color;text.alignment=TextAnchor.MiddleLeft;text.verticalOverflow=VerticalWrapMode.Overflow;text.raycastTarget=false;return text;
         }
-        Button ButtonAt(Transform parent,string title,Vector2 position,Vector2 size,Action action)
+        Button ButtonAt(Transform parent,string title,Vector2 position,Vector2 size,Action action,bool featured=false)
         {
-            var rect=Node(title,parent,position,size);var image=rect.gameObject.AddComponent<Image>();image.color=new Color(.24f,.16f,.39f,.97f);
+            var rect=Node(title,parent,position,size);var image=rect.gameObject.AddComponent<Image>();
+            image.color=featured?new Color(.10f,.48f,.39f,1):new Color(.24f,.16f,.39f,.97f);
+            image.sprite=DeadlyJenga.CastlePrototype.CandyHudVisuals.Pill;
+            image.type=Image.Type.Sliced;
             var button=rect.gameObject.AddComponent<Button>();button.targetGraphic=image;var colors=button.colors;colors.highlightedColor=new Color(.64f,1,.85f);colors.pressedColor=new Color(.35f,.8f,.65f);button.colors=colors;
             var text=Label(rect,title,Vector2.zero,size-new Vector2(28,0),22,Color.white);text.alignment=TextAnchor.MiddleCenter;
             button.gameObject.AddComponent<HomeButtonFeedback>().Initialize(button);
             button.onClick.AddListener(()=>action());buttons.Add(button);return button;
-        }
-        void ActionButton(Transform parent,string title,string subtitle,float y,Action action)
-        {
-            var button=ButtonAt(parent,title,new Vector2(0,y),new Vector2(620,120),action);
-            var text=button.GetComponentInChildren<Text>();text.alignment=TextAnchor.UpperLeft;text.fontSize=35;text.rectTransform.anchoredPosition=new Vector2(9,-12);
-            Label(button.transform,subtitle,new Vector2(10,-30),new Vector2(580,48),21,new Color(.82f,.8f,.92f));
         }
         Button inputModeButton;
         Text inputModeText;

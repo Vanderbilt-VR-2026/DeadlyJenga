@@ -3,6 +3,7 @@ using System.Collections;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using DeadlyJenga.CandyAudio;
 using DeadlyJenga.CandyPlayers;
 using DeadlyJenga.Core;
 using DeadlyJenga.CastlePrototype;
@@ -114,6 +115,20 @@ namespace DeadlyJenga.DevTools.Editor
         {
             yield return null;yield return null;
             var home=Object.FindFirstObjectByType<HomeMenuView>();Check(home,"Actual Home scene creates its production menu");
+            var menuButtons = home.GetComponentsInChildren<Button>();
+            var featured = menuButtons.Single(b => b.name == "PLAY MODE");
+            var developer = menuButtons.Single(b => b.name == "DEVELOPER MODE");
+            Check(featured.GetComponentInChildren<Text>().text == "PLAY" &&
+                ((RectTransform)featured.transform).rect.height > ((RectTransform)developer.transform).rect.height * 2,
+                "The actual Home page puts Play ahead of the smaller Developer button");
+            Check(menuButtons.Any(b => b.name == "Input mode toggle") &&
+                menuButtons.All(b => !b.name.StartsWith("CONTROLS /",StringComparison.Ordinal)),
+                "Home keeps the input selector and removes the extra controls menu");
+            var audio = CandyAudioEngine.Instance;
+            var cues = new[] { CandySound.HomeHover, CandySound.HomeUnhover, CandySound.HomeClick };
+            Check(audio && cues.All(id => audio.TryGetCue(id,out var cue) && cue.bus == CandyBus.UI &&
+                cue.variants.Length == 1 && cue.variants[0] && cue.variants[0].name == id.ToString()),
+                "All three distinct authored cues are loaded on the actual Home UI bus");
             home.SendMessage("OnApplicationFocus",true);
             savedInput=InputSystem.settings;savedBackground=savedInput.backgroundBehavior;savedRouting=savedInput.editorInputBehaviorInPlayMode;
             savedInput.backgroundBehavior=InputSettings.BackgroundBehavior.IgnoreFocus;
@@ -137,7 +152,7 @@ namespace DeadlyJenga.DevTools.Editor
             Call(home,"SetInputMode",4);
             Check(PlayerPrefs.GetInt("DeadlyJenga.PreferredControlMode")==4,"Direct home input choice applies Gamepad mode");
             var frame=Field<RectTransform>(home,"frame");int clicked=0;
-            var button=(Button)Call(home,"ButtonAt",frame,"PAD INPUT CHECK",Vector2.zero,new Vector2(420,100),(Action)(()=>clicked++));
+            var button=(Button)Call(home,"ButtonAt",frame,"PAD INPUT CHECK",Vector2.zero,new Vector2(420,100),(Action)(()=>clicked++),false);
             typeof(MenuGamepad).GetField("position",Flags).SetValue(null,new Vector2(Screen.width*.5f,Screen.height*.5f));
             InputSystem.QueueStateEvent(pad,new GamepadState().WithButton(GamepadButton.South));
             yield return null;yield return null;yield return null;

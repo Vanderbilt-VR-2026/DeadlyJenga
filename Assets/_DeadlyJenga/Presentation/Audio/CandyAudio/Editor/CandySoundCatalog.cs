@@ -275,6 +275,7 @@ namespace DeadlyJenga.CandyAudio.Editor
 
         static string Category(CandySound sound)
         {
+            if (sound >= CandySound.HomeHover && sound <= CandySound.HomeClick) return "UI / Menus and results";
             if (sound == CandySound.LastLightOverTheBasin) return "Music / Extinction Event";
             string s = sound.ToString();
             if (s.StartsWith("Kraken")) return "Disasters / Kraken";
@@ -420,6 +421,9 @@ namespace DeadlyJenga.CandyAudio.Editor
                 CandySound.VampireShade => "One-shot when the exposed local survivor moves into the shade cast by blocks during Vampire.",
                 CandySound.RewindStart => "Rewind state changes from inactive to active.", CandySound.RewindBed => "Loop while rewind is active.",
                 CandySound.RewindRelease => "Rewind finishes in the same session.",
+                CandySound.HomeHover => "A clickable Home button gains pointer focus.",
+                CandySound.HomeUnhover => "Pointer focus leaves a clickable Home button.",
+                CandySound.HomeClick => "A mouse, gamepad or XR selection activates a Home button.",
                 CandySound.MarinaNavigate => "Accepted Marina terminal button opens a new menu. Hover and denied input are silent.",
                 CandySound.MarinaBack => "Accepted Back, tab paging, or scrolling at a main Marina terminal.",
                 CandySound.MarinaChoose => "Accepted option, filter, or toggle at a main Marina terminal.",

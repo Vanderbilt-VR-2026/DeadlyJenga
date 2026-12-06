@@ -135,8 +135,13 @@ namespace DeadlyJenga.CandyAudio
                 else if(!CandyFeedback.IsLowGravityLanding(airborneGravityCycle))airborneGravityCycle=0;
             }
             else{airborneGravityCycle=0;fallSpeed=0;airtime=0;}
-            if(motor.VerticalSpeed<-3&&!motor.Vaulting&&!motor.Climbing&&nearby)
-                CandyWeaponSuite.Loop("move","fall-wind-loop",transform,Mathf.Clamp01((-motor.VerticalSpeed-3)/16),motor.IsLocal,Mathf.Lerp(.8f,1.2f,Mathf.Clamp01(-motor.VerticalSpeed/25)));
+            if (motor.VerticalSpeed < -3 && !motor.Grounded && !motor.Vaulting && !motor.Climbing && nearby)
+            {
+                float speed = -motor.VerticalSpeed;
+                float gain = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(3, motor.IsLocal ? 12 : 19, speed));
+                CandyWeaponSuite.Loop("move", "fall-wind-loop", transform, gain, motor.IsLocal,
+                    Mathf.Lerp(.88f, 1.16f, Mathf.InverseLerp(3, 24, speed)));
+            }
             if(motor.Grounded&&!motor.Vaulting&&!motor.Climbing&&nearby)
             {
                 stepTravel+=Vector3.ProjectOnPlane(d,Vector3.up).magnitude;

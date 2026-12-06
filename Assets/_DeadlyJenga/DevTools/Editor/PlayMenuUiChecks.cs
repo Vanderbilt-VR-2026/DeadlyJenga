@@ -565,7 +565,11 @@ namespace DeadlyJenga.DevTools.Editor
         static IEnumerator Screens()
         {
             yield return ExpectPage("Start", "The Play lobby opens on the start screen");
-            Check(Shown("play-auto") && Shown("play-custom"), "Start screen shows AUTO PLAY and CUSTOM PLAY");
+            Check(Shown("play-auto") && Shown("play-custom"), "Start screen shows random Play and Custom Play");
+            var entry = Face("play-auto");
+            var labels = entry.GetComponentsInChildren<UnityEngine.UI.Text>().Select(text => text.text).ToArray();
+            Check(labels.Contains("PLAY") && labels.Contains("RANDOM MAP & GAME MODE"),
+                "The large random Play button shows its title and subtitle");
             Check(!Shown("marina-play") && !Shown("marina-modes") && !Shown("marina-maps"), "The old GO button, mode and map cards are hidden");
             CheckLargest("play-auto");
             CheckReachable(new[] { "play-auto", "play-custom" });

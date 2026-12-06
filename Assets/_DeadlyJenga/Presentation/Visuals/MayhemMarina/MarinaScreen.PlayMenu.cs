@@ -8,7 +8,7 @@ using UnityEngine.UI;
 
 namespace DeadlyJenga.CandyArt.Marina
 {
-    // The Play lobby's menu on the cinema terminal (Q102). One huge AUTO PLAY, a smaller CUSTOM PLAY
+    // The Play lobby's menu on the cinema terminal (Q102). One huge random PLAY button, a smaller CUSTOM PLAY
     // (PvP modes and maps, Disaster Survival maps), BACK buttons, and a STOP AUTO PLAY screen while a
     // cycle runs. The rules live in GameSession (IPlayMenuControls); these buttons only call it.
     public sealed partial class MarinaScreen
@@ -49,8 +49,8 @@ namespace DeadlyJenga.CandyArt.Marina
             Panel("Featured play frame", start, new Vector2(0, 8), new Vector2(614, 158), new Color(.24f, .16f, .39f));
             var auto = Button("play-auto", new Vector2(0, 8), new Vector2(580, 138), Coral, () => play.StartAutoPlay(PlayScope.Everything),
                 () => play.CanChoosePlay, start);
-            ActionText("AUTO PLAY", new Vector2(560, 86), 80, auto).rectTransform.anchoredPosition = new Vector2(0, 16);
-            autoSubtitle = Text("PvP or Disaster Survival · random map · keeps playing", new Vector2(0, -44), new Vector2(540, 26), 19, auto);
+            ActionText("PLAY", new Vector2(560, 86), 80, auto).rectTransform.anchoredPosition = new Vector2(0, 16);
+            autoSubtitle = Text("RANDOM MAP & GAME MODE", new Vector2(0, -44), new Vector2(540, 26), 19, auto);
             autoSubtitle.color = Plum;
             var custom = Button("play-custom", new Vector2(0, -112), new Vector2(300, 46), Lilac, () => OpenPlayPage(PlayPage.Custom),
                 () => play.CanChoosePlay, start);
@@ -267,7 +267,7 @@ namespace DeadlyJenga.CandyArt.Marina
             {
                 case PlayPage.Start:
                     mainHeading.text = "PLAY";
-                    autoSubtitle.text = play.CanChoosePlay ? "PvP or Disaster Survival · random map · keeps playing" :
+                    autoSubtitle.text = play.CanChoosePlay ? "RANDOM MAP & GAME MODE" :
                         lobby.Busy ? "Connecting…" : "The host picks the game";
                     break;
                 case PlayPage.Custom:

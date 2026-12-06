@@ -41,7 +41,8 @@ namespace DeadlyJenga.CandyAudio
         VipDesignationChanged = 750, VipRivalEliminated = 751, VipTeamEliminatedRival = 752, VipOwnEliminated = 753,
         MarinaNavigate = 760, MarinaBack = 761, MarinaChoose = 762, MarinaConfirm = 763,
         MarinaCancel = 764, MarinaKey = 765, MarinaSwordClash = 766, MarinaDisasterSelect = 767,
-        MatchCountdownTick = 768, MatchCountdownStart = 769
+        MatchCountdownTick = 768, MatchCountdownStart = 769,
+        HomeHover = 770, HomeUnhover = 771, HomeClick = 772
     }
     public enum CandyBus { World,Character,Ambience,Music,UI }
     [Serializable]

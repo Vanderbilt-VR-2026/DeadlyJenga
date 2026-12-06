@@ -7,7 +7,9 @@ namespace DeadlyJenga.CandyAudio
     static class CandySoundSuite
     {
         internal static bool Contains(CandySound sound)
-            => sound >= CandySound.ScoreboardOpen && sound <= CandySound.HealthRegenerating || IsVipCue(sound) || IsMarinaCue(sound);
+            => sound >= CandySound.ScoreboardOpen && sound <= CandySound.HealthRegenerating || IsVipCue(sound) || IsMarinaCue(sound) || IsHomeCue(sound);
+
+        internal static bool IsHomeCue(CandySound sound) => sound >= CandySound.HomeHover && sound <= CandySound.HomeClick;
 
         static bool IsVipCue(CandySound sound) => sound >= CandySound.VipDesignationChanged && sound <= CandySound.VipOwnEliminated;
 
@@ -22,13 +24,14 @@ namespace DeadlyJenga.CandyAudio
             // Q11: regeneration repeats while healing; at 2x it was far too loud in the headset.
             CandySound.HealthRegenerating => .8f,
             CandySound.HitConfirm or CandySound.KillConfirm => 1.3f,
-            _ when IsVipCue(sound) || IsMarinaCue(sound) => 1f,
+            _ when IsVipCue(sound) || IsMarinaCue(sound) || IsHomeCue(sound) => 1f,
             // Q112: map scores are lifted to the Waterpark score's loudness (CandyScoreLevels).
             _ => Contains(sound) ? 1.65f : CandyScoreLevels.Gain(sound)
         };
 
         public static void AddDefaults(Dictionary<CandySound,CandyAudioCue> cues)
         {
+            AddHomeDefaults(cues);
             for(int index=(int)CandySound.ScoreboardOpen;index<=(int)CandySound.HealthRegenerating;index++)
             {
                 var sound=(CandySound)index;
@@ -79,6 +82,22 @@ namespace DeadlyJenga.CandyAudio
                         priority = sound >= CandySound.MatchCountdownTick ? 16 : 24,
                         cooldown = .04f, maxVoices = 2
                     });
+            }
+        }
+
+        static void AddHomeDefaults(Dictionary<CandySound,CandyAudioCue> cues)
+        {
+            for (var sound = CandySound.HomeHover; sound <= CandySound.HomeClick; sound++)
+            {
+                if (cues.ContainsKey(sound)) continue;
+                var clip = Resources.Load<AudioClip>("CandyAudio/SoundSuite/" + sound);
+                if (!clip) continue;
+                cues.Add(sound, new CandyAudioCue
+                {
+                    sound = sound, variants = new[] { clip }, bus = CandyBus.UI,
+                    volume = sound == CandySound.HomeClick ? .83f : .63f,
+                    pitch = Vector2.one, cooldown = .075f, maxVoices = 1, priority = 30
+                });
             }
         }
 
