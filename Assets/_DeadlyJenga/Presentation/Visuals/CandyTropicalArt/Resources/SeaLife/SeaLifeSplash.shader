@@ -56,11 +56,11 @@ Shader "DeadlyJenga/Sea Life Splash"
                 half3 tint = i.color.rgb;
                 if (_Mode < .5)
                 {
-                    float irregular = noise(p * 15 + 7);
+                    float irregular = noise(p * 12 + 7);
                     float edge = radius + (irregular - .5) * .085;
                     float crest = 1 - smoothstep(.015, .075, abs(edge - .82));
                     float inner = 1 - smoothstep(.015, .065, abs(edge - .61));
-                    opacity = (crest * (.34 + .52 * irregular) + inner * (.12 + .22 * irregular)) * (1 - smoothstep(.90, .99, radius));
+                    opacity = (crest * (.18 + .72 * smoothstep(.23, .77, irregular)) + inner * (.08 + .19 * irregular)) * (1 - smoothstep(.90, .99, radius));
                 }
                 else if (_Mode < 1.5)
                 {
@@ -74,10 +74,10 @@ Shader "DeadlyJenga/Sea Life Splash"
                     float t = i.uv.y;
                     float wave = noise(float2(i.uv.x * 8.6, t * 3.2 + 11));
                     float fine = noise(float2(i.uv.x * 21 + t * .8, t * 9 + 19));
-                    float side = 1 - smoothstep(.12, .50, abs(p.x + (wave - .5) * .22) + t * .088);
-                    float tear = 1 - smoothstep(.35, .94, t + (wave - .52) * .44);
-                    float filaments = smoothstep(.18 + t * .32, .76, fine + wave * .23);
-                    opacity = side * tear * smoothstep(0, .095, t) * (.26 + .72 * filaments);
+                    float side = 1 - smoothstep(.10, .50, abs(p.x + (wave - .5) * .30 + t * t * .16) + t * .067);
+                    float tear = 1 - smoothstep(.29, .93, t + (wave - .50) * .61);
+                    float filaments = smoothstep(.24 + t * .40, .83, fine + wave * .24);
+                    opacity = side * tear * smoothstep(0, .095, t) * (.18 + .75 * filaments);
                     tint *= lerp(half3(.66, .86, .94), half3(1, 1, 1), filaments);
                 }
                 else if (_Mode < 3.5)

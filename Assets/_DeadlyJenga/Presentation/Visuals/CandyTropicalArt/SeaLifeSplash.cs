@@ -41,7 +41,7 @@ namespace DeadlyJenga.CandyArt
             settle.size = new ParticleSystem.MinMaxCurve(1, new AnimationCurve(new Keyframe(0, .35f), new Keyframe(.2f, .9f), new Keyframe(1, 1.15f)));
             var swell = sheets.sizeOverLifetime; swell.enabled = true;
             swell.size = new ParticleSystem.MinMaxCurve(1, new AnimationCurve(new Keyframe(0, .45f), new Keyframe(.3f, 1), new Keyframe(1, 1.1f)));
-            Fade(sheets, .95f, .45f); Fade(rings, .9f, .35f); Fade(patches, .9f, .5f);
+            Fade(sheets, .78f, .37f); Fade(rings, .78f, .35f); Fade(patches, .9f, .5f);
         }
 
         internal void SetWaterline(float value)
@@ -137,7 +137,7 @@ namespace DeadlyJenga.CandyArt
             int drops = Mathf.Clamp(Mathf.RoundToInt(size * (entry ? 5.0f : 4.1f) * profile), 14, big ? 185 : 54);
             Crown(at, along, halfLength, halfWidth, drops, throwSpeed, drop);
 
-            int count = big ? 16 : 9;
+            int count = big ? 14 : 8;
             float tall = Mathf.Min(size * (entry ? .24f : .30f) * profile, big ? 12f : 3.5f);
             for (int i = 0; i < count; i++)
             {
@@ -145,13 +145,14 @@ namespace DeadlyJenga.CandyArt
                 float forward = Mathf.Cos(angle), across = Mathf.Sin(angle);
                 var outward = along * forward + side * across;
                 var foot = at + along * (forward * halfLength) + side * (across * halfWidth);
-                float lip = tall * Range(.58f, 1.18f) * (entry ? 1f : Mathf.Lerp(.64f, 1.08f, (forward + 1f) * .5f));
+                float lip = tall * Range(.36f, 1.23f) * (entry ? 1f : Mathf.Lerp(.64f, 1.08f, (forward + 1f) * .5f));
                 if (!sheets.isPlaying) sheets.Play();
                 sheets.Emit(new ParticleSystem.EmitParams
                 {
                     position = foot + Vector3.up * (lip * .23f),
-                    velocity = outward * (size * Range(.09f, .19f)) + along * (entry ? 0 : size * .07f) + Vector3.up * (lip * Range(.85f, 1.18f)),
-                    startSize3D = new Vector3(lip * Range(.28f, .76f), lip, 1),
+                    velocity = outward * (size * Range(.14f, .23f)) + along * (entry ? 0 : size * .09f) + Vector3.up * (lip * Range(.74f, 1.09f)),
+                    rotation = Range(-32f, 32f),
+                    startSize3D = new Vector3(lip * Range(.30f, .85f), lip, 1),
                     startLifetime = (big ? 1.55f : .88f) * Range(.83f, 1.16f),
                     startColor = Color.Lerp(Sea, White, Range(.35f, .94f)), randomSeed = (uint)random.Next(1, int.MaxValue)
                 }, 1);
@@ -164,7 +165,7 @@ namespace DeadlyJenga.CandyArt
             Emit(patches, crest + Vector3.up * .025f, along * .35f, size * (entry ? 1.02f : .65f) * profile, big ? 3.3f : 1.65f, White);
 
             if (big && actionWeight > .78f)
-                Column(at, size * .065f, entry ? 42 : 24, throwSpeed * (entry ? 1.05f : .94f), drop * .84f);
+                Column(at, size * .065f, entry ? 34 : 20, throwSpeed * (entry ? 1.02f : .94f), drop * .84f);
             Mist(at, size * (entry ? .24f : .10f), big ? (entry ? 10 : 6) : (entry ? 3 : 1),
                 size * (big ? .19f : .24f) * profile, big ? 1.35f : .78f);
             if (!big || !entry) return;
@@ -183,7 +184,7 @@ namespace DeadlyJenga.CandyArt
                 float a = Range(0, Mathf.PI * 2), rim = Mathf.Sqrt(Range(.2f, 1));
                 var outward = (along * Mathf.Cos(a) + side * Mathf.Sin(a)).normalized;
                 var at = centre + (along * (Mathf.Cos(a) * halfLength) + side * (Mathf.Sin(a) * halfWidth)) * rim;
-                var v = outward * (Range(.1f, .5f) * speed) + Vector3.up * (Range(.55f, 1.05f) * speed);
+                var v = outward * (Range(.21f, .77f) * speed) + Vector3.up * (Range(.40f, 1.02f) * speed);
                 Emit(spray, at, v, dropSize * Range(.5f, 1.6f), Range(.70f, 2.05f), Color.Lerp(Sea, White, Range(.3f, 1)));
             }
         }
@@ -194,7 +195,9 @@ namespace DeadlyJenga.CandyArt
             for (int i = 0; i < count; i++)
             {
                 var off = Random.insideUnitCircle * radius;
-                Emit(spray, at + new Vector3(off.x, 0, off.y), new Vector3(off.x * .6f, Range(.6f, 1.1f) * speed, off.y * .6f), dropSize * Range(.8f, 2f), Range(1.1f, 2.25f), White);
+                var spread = new Vector3(off.x * .95f, 0, off.y * .95f) + new Vector3(Range(-.22f, .22f), 0, Range(-.22f, .22f)) * speed;
+                Emit(spray, at + new Vector3(off.x, 0, off.y), spread + Vector3.up * (Range(.41f, 1.03f) * speed),
+                    dropSize * Range(.55f, 1.5f), Range(1.02f, 2.15f), Color.Lerp(Sea, White, Range(.56f, 1f)));
             }
         }
 

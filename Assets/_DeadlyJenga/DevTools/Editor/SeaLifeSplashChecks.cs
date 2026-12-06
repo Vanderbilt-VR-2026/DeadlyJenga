@@ -190,7 +190,7 @@ namespace DeadlyJenga.DevTools.Editor
                     string name = file + "-" + phase;
                     var along = Vector3.Cross(Vector3.up, outward);
                     var focus = hit.at + Vector3.up * (whale ? 3.5f : 1.4f);
-                    var eye = focus - outward * (whale ? 53f : 22f) + along * (whale ? 17f : 8f) + Vector3.up * (whale ? 4.5f : 2.4f);
+                    var eye = focus + outward * (whale ? 52f : 23f) - along * (whale ? 20f : 8f) + Vector3.up * (whale ? 4.5f : 2.7f);
                     Compare(sea, name, eye, focus, false, file == "marina-humpback" || file == "marina-pod");
                     if (file == "marina-humpback" && hit.entry)
                         Compare(sea, name + "-underwater", new Vector3(eye.x, hit.water - 2.8f, eye.z), focus, true, true);
