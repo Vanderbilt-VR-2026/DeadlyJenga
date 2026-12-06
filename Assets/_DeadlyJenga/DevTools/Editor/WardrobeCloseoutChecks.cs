@@ -120,11 +120,13 @@ namespace DeadlyJenga.DevTools.Editor
                 "Opening does not normalize or rewrite the desired outfit");
             var status = (Text)typeof(IslandLobbyView).GetField("desktopWardrobeStatus", Instance).GetValue(view);
             Check(status.text.Contains("stay saved"), "Desktop viewer explains hidden items");
-            var fitField = typeof(IslandLobbyView).GetField("wardrobeFitDistance", Instance);
-            // Batch Unity has no focused Game view. Draw the real mirror after the pose settles.
-            typeof(IslandLobbyView).GetMethod("PresentWardrobe", Instance).Invoke(view, new object[] { false });
-            var fit = (float)fitField.GetValue(view);
-            Check(fit > 0 && fit < 6, $"Mirror fits measured avatar geometry (distance {fit:F2} m)");
+            var fitting = (Camera)typeof(IslandLobbyView).GetField("fittingCamera", Instance).GetValue(view);
+            Check(view.InThirdPersonFitting && fitting && fitting.isActiveAndEnabled && !lobby.Player.ViewCamera.enabled,
+                "Desktop Marina opens the live third-person fitting view");
+            var body = fitting.WorldToViewportPoint(avatar.Rig.bodyRenderer.bounds.center);
+            Check(body.z > 1 && body.x > 0 && body.x < .5f && body.y > 0 && body.y < 1,
+                "The visible avatar is framed in the preview area to the left of the options");
+            Click(view, "Reset view");
             Click(view, "Category 2");
             Click(view, "Accessory 0");
             Check((avatar.Appearance.accessories & AvatarAccessory.Beanie) != 0 &&

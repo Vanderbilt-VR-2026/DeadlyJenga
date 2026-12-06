@@ -1046,7 +1046,13 @@ namespace DeadlyJenga.CastlePrototype
         {
             wardrobePivotReady=false;wardrobeFitDistance=0;
             InvalidateWardrobeGeometry();
-            wardrobeOrbit.Reset((Player?.ViewCamera?Player.ViewCamera.transform.eulerAngles.y:0)+180,2.15f);
+            if (fittingCamera)
+            {
+                fittingLift = 0;
+                wardrobeOrbit.Reset(Quaternion.LookRotation(-transform.right).eulerAngles.y, 2.65f);
+                wardrobeOrbit.Pitch = 5;
+            }
+            else wardrobeOrbit.Reset((Player?.ViewCamera?Player.ViewCamera.transform.eulerAngles.y:0)+180,2.15f);
         }
 
         void OnDisable(){SetWardrobeOpen(false);if(lobbyAimBeam)lobbyAimBeam.enabled=false;if(lobbyAimDot)lobbyAimDot.gameObject.SetActive(false);}

@@ -27,6 +27,7 @@ namespace DeadlyJenga.CastlePrototype
                 var rotate = wardrobePreview.Find("Mirror rotation") as RectTransform;
                 if (rotate) rotate.gameObject.SetActive(false);
                 WardrobeCaption(root, "Preview hint", "Drag beside the gallery to orbit", -370, -218, 450, 38, 20);
+                DesktopButton(root, "Reset view", -370, -274, 210, 44, ResetWardrobeView, "Reset view");
                 DesktopButton(root, "Player name", -328, -370, 420, 54, () =>
                 {
                     SetWardrobeOpen(false);
