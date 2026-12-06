@@ -542,9 +542,11 @@ namespace DeadlyJenga.CandyArt.Marina
             {
                 // Join the inner lintel to the brass canopy across the opening.
                 float lintelBottom = top + .03f;
-                B(-hw + .04f, (canopy + lintelBottom) * .5f, vz,
-                    new Vector3(.18f, lintelBottom - canopy, VaultOpening * 2), F.CandyGrape, 0, true);
-                Sign("SKIN SUITS", P(-hw + .42f, 2.14f, vz), .032f, cream, new Vector3(0, yaw - 90, 0));
+                float headerBase = canopy - SuitCanopyTrim;
+                B(-hw + .16f, (headerBase + lintelBottom) * .5f, vz,
+                    new Vector3(.32f, lintelBottom - headerBase + .04f, VaultOpening * 2 + .08f), F.CandyGrape, 0, true);
+                Sign("SKIN SUITS", P(-hw + .341f, Mathf.Lerp(headerBase, lintelBottom, .64f), vz), .03f,
+                    cream, new Vector3(0, yaw - 90, 0));
             }
             // Q14: warm key light so the skins read rich and glossy instead of cold and washed out.
             Accent("Hero suit vault", P(-hw + 1.6f, top + .1f, vz), new Color(1f, .9f, .78f), 1.6f, 5f);

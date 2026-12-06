@@ -144,6 +144,12 @@ namespace DeadlyJenga.Wildlife
                 capsule.center = new Vector3(bounds.center.x, Mathf.Max(bounds.center.y, radius / scale), bounds.center.z);
                 capsule.radius = radius / scale;
                 capsule.height = Mathf.Max(length, radius * 2) / scale;
+                // The rounded end of the long capsule leaves the upper rump open.
+                var back = model.AddComponent<BoxCollider>();
+                float backHeight = Mathf.Clamp(bounds.size.y * scale + .20f, .55f, 1.12f);
+                back.center = new Vector3(bounds.center.x, Mathf.Max(capsule.center.y, backHeight * .52f / scale),
+                    bounds.center.z - length * .19f / scale);
+                back.size = new Vector3(radius * 1.65f, backHeight, length * .60f) / scale;
                 var physicsBody = model.AddComponent<Rigidbody>();
                 physicsBody.isKinematic = true;
                 physicsBody.useGravity = false;

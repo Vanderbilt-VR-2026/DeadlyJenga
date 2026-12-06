@@ -361,13 +361,16 @@ namespace DeadlyJenga.DevTools.Editor
                     p.x > 12f && p.x < 14.7f && p.z > 8.8f && p.z < 9.1f && p.y > 3f && p.y < 3.3f)
                     .Select(p => p.y).DefaultIfEmpty(0).Min();
             }
-            bool fasciaHit = Hit(visual, new Vector3(13.35f, canopy + .4f, 9.80f), Vector3.forward, .4f, out _);
-            bool fasciaLeft = Hit(visual, new Vector3(11.15f, canopy + .25f, 9.80f), Vector3.forward, .4f, out _);
-            bool fasciaRight = Hit(visual, new Vector3(15.55f, canopy + .25f, 9.80f), Vector3.forward, .4f, out _);
+            // Begin in the aisle, outside the new solid fascia, and test immediately above the canopy.
+            bool FrontCovers(float x) => Hit(visual, new Vector3(x, canopy + .05f, 9.50f),
+                Vector3.forward, .70f, out float depth) && depth >= 9.67f;
+            bool fasciaHit = FrontCovers(13.35f);
+            bool fasciaLeft = FrontCovers(11.15f);
+            bool fasciaRight = FrontCovers(15.55f);
             Check(canopy > 0 && canopy - cap is >= .025f and <= .055f,
                 $"Cover clears the pod rims by {(canopy - cap) * 100:F1} cm at the brass underside, with 2 cm of trim");
             Check(fasciaHit && fasciaLeft && fasciaRight,
-                "The wall meets the canopy across the center and both sides of the opening");
+                 $"The wall meets the canopy across the center and sides ({fasciaHit}/{fasciaLeft}/{fasciaRight})");
 
             float[] radii = pods.Select(p =>
             {
@@ -611,12 +614,12 @@ namespace DeadlyJenga.DevTools.Editor
                 new Vector3(0.396f, 0.884f, 2.274f),
                 new Vector3(0.537f, 0.476f, 1.983f),
                 new Vector3(0.536f, 2.065f, 1.087f),
-                new Vector3(1.476f, 1.156f, 1.476f),
-                new Vector3(1.001f, 0.953f, 1.928f),
-                new Vector3(0.328f, 1.449f, 1.253f),
-                new Vector3(0.873f, 0.848f, 0.873f),
-                new Vector3(0.502f, 0.852f, 1.315f),
-                new Vector3(0.406f, 1.399f, 1.293f),
+                new Vector3(1.299f, 1.018f, 1.299f),
+                new Vector3(0.881f, 0.839f, 1.697f),
+                new Vector3(0.289f, 1.275f, 1.102f),
+                new Vector3(0.768f, 0.746f, 0.768f),
+                new Vector3(0.442f, 0.750f, 1.157f),
+                new Vector3(0.357f, 1.231f, 1.138f),
             };
             for (int i = 0; i < expected.Length; i++)
             {

@@ -171,7 +171,8 @@ namespace DeadlyJenga.CandyArt.Marina
                 {
                     var sample=strip.samples[i];
                     var outward=rotation*new Vector3(Mathf.Sin(sample.x),0,Mathf.Cos(sample.x));
-                    points[i]=surface(sample.x,(sample.y+.27f)/2.95f)+outward*(sample.z*size);
+                    float paintLift = .012f + .12f * sample.z;
+                    points[i]=surface(sample.x,(sample.y+.27f)/2.95f)+outward*(paintLift*size);
                 }
                 mesh.CarvingStrip(points, strip.columns, rotation*Vector3.forward, finish);
             }
