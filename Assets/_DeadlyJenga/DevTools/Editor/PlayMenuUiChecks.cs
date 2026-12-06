@@ -346,9 +346,9 @@ namespace DeadlyJenga.DevTools.Editor
         static IEnumerator MainEntryReview()
         {
             Require(Shown("play-auto") && Shown("play-custom"), "The main terminal offers random Play and Custom Play");
-            var labels = Face("play-auto").GetComponentsInChildren<UnityEngine.UI.Text>()
+            var labels = Face("play-auto").parent.GetComponentsInChildren<UnityEngine.UI.Text>()
                 .Select(text => text.text).ToArray();
-            Check(labels.Contains("PLAY") && labels.Contains("RANDOM MAP & GAME MODE"),
+            Check(labels.Contains("PLAY") && labels.Contains("Random Mode and Map"),
                 "The actual lobby terminal has the new Play title and subtitle");
             Shot("main-terminal-play");
 
@@ -766,6 +766,9 @@ namespace DeadlyJenga.DevTools.Editor
                     "Both authored Ragnarok and Disaster Survival images are bound");
                 Check(card.GetComponentsInChildren<UnityEngine.UI.Text>().Any(label => label.text == "TOUCHING THE LAVA BELOW WILL KILL YOU"),
                     "This map warns about its actual lava surface");
+                Check(card.GetComponentsInChildren<UnityEngine.UI.Text>().Any(label =>
+                        label.name == "Mode description" && label.text.StartsWith("Outlast the disasters", StringComparison.Ordinal)),
+                    "The real travel card includes the mode description");
                 var eye = lobby.ActiveCamera;
                 Vector3 before = eye.transform.forward;
                 Quaternion trackedBefore = SimRig.seenHead.rotation;
@@ -832,8 +835,8 @@ namespace DeadlyJenga.DevTools.Editor
             yield return ExpectPage("Start", "The Play lobby opens on the start screen");
             Check(Shown("play-auto") && Shown("play-custom"), "Start screen shows random Play and Custom Play");
             var entry = Face("play-auto");
-            var labels = entry.GetComponentsInChildren<UnityEngine.UI.Text>().Select(text => text.text).ToArray();
-            Check(labels.Contains("PLAY") && labels.Contains("RANDOM MAP & GAME MODE"),
+            var labels = entry.parent.GetComponentsInChildren<UnityEngine.UI.Text>().Select(text => text.text).ToArray();
+            Check(labels.Contains("PLAY") && labels.Contains("Random Mode and Map"),
                 "The large random Play button shows its title and subtitle");
             Check(!Shown("marina-play") && !Shown("marina-modes") && !Shown("marina-maps"), "The old GO button, mode and map cards are hidden");
             CheckLargest("play-auto");

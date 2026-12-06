@@ -58,7 +58,7 @@ namespace DeadlyJenga.CandyArt.Marina
         RectTransform modeCard,mapCard;
         RawImage modePicture,mapPicture;
         Texture2D projectionBackdrop;
-        string modeId,mapId,focusTarget,focusMode,focusMap;
+        string modeId,mapId,focusTarget,focusMode,focusMap,terminalAudioTarget;
         float refreshAt;
         RectTransform focusPanel;
         public bool Visible
@@ -616,7 +616,7 @@ namespace DeadlyJenga.CandyArt.Marina
         void LateUpdate()
         {
             if (aimBeam) aimBeam.enabled = false;
-            if(!AnyFaceVisible||ModalBlocked||!NetworkActors.Alive(session?.Player)||!session.Player.gameObject.activeInHierarchy){requireRelease=true;if(aimDot)aimDot.gameObject.SetActive(false);if(focusPanel)focusPanel.gameObject.SetActive(false);return;}if(Time.unscaledTime>=refreshAt){refreshAt=Time.unscaledTime+.2f;Refresh();}
+            if(!AnyFaceVisible||ModalBlocked||!NetworkActors.Alive(session?.Player)||!session.Player.gameObject.activeInHierarchy){CandySoundSuite.TerminalFocus(ref terminalAudioTarget,null);requireRelease=true;if(aimDot)aimDot.gameObject.SetActive(false);if(focusPanel)focusPanel.gameObject.SetActive(false);return;}if(Time.unscaledTime>=refreshAt){refreshAt=Time.unscaledTime+.2f;Refresh();}
             var player=session?.Player;if(!NetworkActors.Alive(player)||!player.ViewCamera){aimDot.gameObject.SetActive(false);return;}
             var mouse=Mouse.current;var keyboard=Keyboard.current;
             bool gamepadInteract = !player.IsVR && MenuGamepad.InteractPressed;
@@ -664,6 +664,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 VisibleFacePoint(ray, joinFace, screenRange, out point) ||
                 VisibleFacePoint(ray, hostFace, screenRange, out point);
             bool actionable = nearest != null && nearest.collider.enabled;
+            CandySoundSuite.TerminalFocus(ref terminalAudioTarget, actionable ? nearest.id : null);
             EnsureAimCanvas();
             aimCanvas.worldCamera = camera;
             bool showReticle = hitFace && (trackedPointer || !player.IsVR);
@@ -739,7 +740,7 @@ namespace DeadlyJenga.CandyArt.Marina
         }
         void OnEnable(){requireRelease=true;select?.Enable();leftSelect?.Enable();}
         void OnApplicationFocus(bool focused){inputFocused=focused;requireRelease=true;if(!focused){if(aimBeam)aimBeam.enabled=false;if(aimDot)aimDot.gameObject.SetActive(false);}}
-        void OnDisable(){if(aimBeam)aimBeam.enabled=false;select?.Disable();leftSelect?.Disable();if(aimDot)aimDot.gameObject.SetActive(false);}
+        void OnDisable(){CandySoundSuite.TerminalFocus(ref terminalAudioTarget,null);if(aimBeam)aimBeam.enabled=false;select?.Disable();leftSelect?.Disable();if(aimDot)aimDot.gameObject.SetActive(false);}
         void OnDestroy(){select?.Dispose();leftSelect?.Dispose();if(canvas)Destroy(canvas.gameObject);if(projectionBackdrop)Destroy(projectionBackdrop);}
     }
 }
