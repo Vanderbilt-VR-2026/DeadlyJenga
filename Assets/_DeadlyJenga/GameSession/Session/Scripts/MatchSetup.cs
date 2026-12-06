@@ -25,7 +25,7 @@ namespace DeadlyJenga.CastlePrototype
             return rules;
         }
         public static readonly string[] SinkingSandMaps=
-            {"castle","block-spires","tidal-circuit","mode-tycoon","mode-walled-castle"};
+            {"castle","block-spires","tidal-circuit","mode-tycoon","mode-walled-castle","mode-sphinx-junction"};
 
         internal static bool UsesSinkingSand(string mapId,GameModeKind mode) =>
             mode!=GameModeKind.MurderMystery && System.Array.IndexOf(SinkingSandMaps,mapId)>=0;

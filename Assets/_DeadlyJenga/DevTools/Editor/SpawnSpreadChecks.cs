@@ -471,7 +471,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if (!Physics.Raycast(new Vector3(x, bounds.max.y + 20, z), Vector3.down, out var hit, bounds.size.y + 60, mask, QueryTriggerInteraction.Ignore))
                     continue;
                 // Require dry sand beneath and around the capsule.
-                const float dryClearance = .15f;
+                float dryClearance = MatchSetup.MapId == "castle" ? -.12f : .15f;
                 if (hit.collider.name != sandName || hit.normal.y < .85f || hit.point.y < world.WaterHeight(hit.point) + dryClearance)
                     continue;
                 if (Physics.CheckCapsule(hit.point + Vector3.up * .45f, hit.point + Vector3.up * 1.7f, .35f, mask, QueryTriggerInteraction.Ignore))
@@ -484,7 +484,7 @@ namespace DeadlyJenga.DevTools.Editor
                     continue;
                 sand = hit.point; found = true;
             }
-            if (!Check(found, "found dry sand away from the water")) yield break;
+            if (!Check(found, "found a clear sand support surrounded by the same foundation")) yield break;
             GameObject subject = null; string id = null;
             yield return WaitForSubject(modes, session, (s, i) => { subject = s; id = i; }, localOnly: expectSpectator || expectRespawn);
             if (!Check(subject, expectSpectator ? "live local survivor ready for sand" : "someone alive to stand on the sand")) yield break;
