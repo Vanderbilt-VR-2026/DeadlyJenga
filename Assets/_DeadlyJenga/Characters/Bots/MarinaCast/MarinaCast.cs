@@ -50,11 +50,6 @@ namespace DeadlyJenga.Characters
             {
                 var m=new Material(shader){name=f.name};
                 m.SetColor("_BaseColor",new Color(f.r,f.g,f.b).gamma);
-                if (f.name.Contains("candy glaze") || f.name.Contains("charro wool"))
-                {
-                    m.EnableKeyword("_EMISSION");
-                    m.SetColor("_EmissionColor",new Color(f.r,f.g,f.b).gamma * .07f);
-                }
                 m.SetFloat("_Metallic",f.metal);
                 m.SetFloat("_Smoothness",f.smooth);
                 finishes.Add(f.name,m);
@@ -95,7 +90,6 @@ namespace DeadlyJenga.Characters
             if (finishes.TryGetValue(key,out var costume)) return costume;
             costume=new Material(shared){name=key};
             costume.SetColor("_BaseColor",color.Value);
-            if (costume.IsKeywordEnabled("_EMISSION")) costume.SetColor("_EmissionColor",color.Value*.07f);
             finishes.Add(key,costume);
             return costume;
         }

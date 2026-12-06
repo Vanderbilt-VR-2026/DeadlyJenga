@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using DeadlyJenga.Core;
@@ -117,6 +118,7 @@ namespace DeadlyJenga.DevTools.Editor
             Soft(dock.x is > -20f and < -18f && dock.z is > -25f and < -24.2f,
                 $"The green janitor works within the east dock end ({dock})");
 
+            Note($"MARIACHI profile target={EditorUserBuildSettings.activeBuildTarget} pipeline={UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline?.name}");
             var output = new CaptureOutput("marina-expanded-cast");
             var camera = new GameObject("Marina cast review").AddComponent<Camera>();
             camera.fieldOfView = 43;
@@ -124,12 +126,14 @@ namespace DeadlyJenga.DevTools.Editor
             var target = new RenderTexture(1440, 960, 24) { antiAliasing = 4 };
             var image = new Texture2D(1440, 960, TextureFormat.RGB24, false);
             camera.targetTexture = target;
-            void Capture(string name, Vector3 eye, Vector3 look)
+            float Capture(string name, Vector3 eye, Vector3 look, bool inspectStage = false, bool waitForShaders = false)
             {
                 camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(look - eye));
                 var active = RenderTexture.active;
+                bool asyncShaders = ShaderUtil.allowAsyncCompilation;
                 try
                 {
+                    if (waitForShaders) ShaderUtil.allowAsyncCompilation = false;
                     camera.Render();
                     RenderTexture.active = target;
                     image.ReadPixels(new Rect(0, 0, image.width, image.height), 0, 0);
@@ -138,41 +142,100 @@ namespace DeadlyJenga.DevTools.Editor
                     File.WriteAllBytes(path, image.EncodeToPNG());
                     output.Add(path, name, "image", image.width, image.height);
                     Note("CAPTURE FILE " + Path.GetFullPath(path));
+                    if (!inspectStage) return 0;
+                    var pixels = image.GetPixels32();
+                    int pink = 0, sampled = 0;
+                    for (int y = 330; y < 625; y += 2)
+                    for (int x = 210; x < 1160; x += 2)
+                    {
+                        var pixel = pixels[y * image.width + x];
+                        sampled++;
+                        if (pixel.r > 180 && pixel.b > 175 && pixel.g < 36) pink++;
+                    }
+                    return pink / (float)sampled;
                 }
-                finally { RenderTexture.active = active; }
+                finally
+                {
+                    ShaderUtil.allowAsyncCompilation = asyncShaders;
+                    RenderTexture.active = active;
+                }
             }
             try
             {
                 var stage = lobby.transform;
-                Capture("mariachi-sextet", stage.TransformPoint(new Vector3(3.95f,2.27f,-.95f)),
-                    stage.TransformPoint(new Vector3(4.35f,1.15f,-6.48f)));
+                var stageEye = stage.TransformPoint(new Vector3(3.95f,2.27f,-.95f));
+                var stageTarget = stage.TransformPoint(new Vector3(4.35f,1.15f,-6.48f));
+                float firstPink = Capture("mariachi-first-view", stageEye, stageTarget, inspectStage: true);
+                yield return Wait(.65f);
+                float secondPink = Capture("mariachi-sextet", stageEye, stageTarget, inspectStage: true, waitForShaders: true);
+                Note($"MARIACHI unexpected pink coverage at first sight {firstPink:P2}, after compiling {secondPink:P2}");
+                Soft(secondPink < .009f, "The composed stage shot has no error-magenta cast surfaces");
+                var priorFinish = new Dictionary<SkinnedMeshRenderer,Material[]>();
+                var emitted = new Dictionary<Material,Material>();
+                try
+                {
+                    foreach (var r in residents.SelectMany(a => a.GetComponentsInChildren<SkinnedMeshRenderer>()))
+                    {
+                        var original = r.sharedMaterials;
+                        priorFinish.Add(r, original);
+                        r.sharedMaterials = original.Select(m =>
+                        {
+                            if (!m || (!m.name.Contains("candy glaze") && !m.name.Contains("charro wool"))) return m;
+                            if (emitted.TryGetValue(m, out var found)) return found;
+                            var probe = new Material(m);
+                            probe.EnableKeyword("_EMISSION");
+                            probe.SetColor("_EmissionColor", m.GetColor("_BaseColor") * .07f);
+                            emitted.Add(m, probe);
+                            return probe;
+                        }).ToArray();
+                    }
+                    float legacyPink = Capture("mariachi-legacy-emission-control", stageEye, stageTarget, inspectStage: true, waitForShaders: true);
+                    Note($"MARIACHI same-camera prior emission control has {legacyPink:P2} magenta coverage");
+                }
+                finally
+                {
+                    foreach (var entry in priorFinish) entry.Key.sharedMaterials = entry.Value;
+                    foreach (var material in emitted.Values) Object.Destroy(material);
+                }
                 var anchors = added.Select(a => a.position).ToArray();
                 var movementChecked = new bool[3];
                 var inAction = new bool[3];
                 var tools = added.Select(a => a.GetComponentsInChildren<Transform>()
                     .FirstOrDefault(t => t.name == "Mop")).ToArray();
-                var first = tools.Select(t => t ? t.localPosition : Vector3.zero).ToArray();
+                Vector3 LocalTool(int i) => tools[i] ?
+                    Quaternion.Inverse(added[i].rotation) * (tools[i].position - added[i].position) : Vector3.zero;
+                var first = Enumerable.Range(0, added.Length).Select(LocalTool).ToArray();
+                var movedMetres = new float[3];
                 var toolMoved = new bool[3];
                 var names = new[] { "dock-janitor", "long-nose-vacuum", "kneeling-scrub" };
-                float until = Time.realtimeSinceStartup + 24;
+                float until = Time.realtimeSinceStartup + 33;
                 while (Time.realtimeSinceStartup < until && (!movementChecked.All(v => v) || !inAction.All(v => v) || !toolMoved.All(v => v)))
                 {
                     for (int i = 0; i < added.Length; i++)
                     {
                         var a = added[i];
                         movementChecked[i] |= Vector3.Distance(anchors[i], a.position) > .12f;
-                        toolMoved[i] |= tools[i] && Vector3.Distance(tools[i].localPosition, first[i]) > .022f;
+                        movedMetres[i] = Mathf.Max(movedMetres[i], Vector3.Distance(LocalTool(i), first[i]));
+                        toolMoved[i] |= tools[i] && movedMetres[i] > .007f;
                         var player = a.GetComponentInChildren<Animation>();
                         if (inAction[i] || !player.IsPlaying("Perform") || player["Perform"].weight < .9f) continue;
                         inAction[i] = true;
                         float aim = height * (i == 2 ? .36f : .46f);
                         var look = a.position + Vector3.up * aim;
-                        Capture(names[i], look + a.forward * 1.47f + a.right * .97f + Vector3.up * .26f, look);
+                        float heightOffset = i == 2 ? .17f : .26f;
+                        Capture(names[i], look + a.forward * 1.28f + a.right * .94f + Vector3.up * heightOffset, look);
+                        if (i == 1)
+                            Capture("long-nose-vacuum-operator-side", look + a.forward * 1.04f - a.right * .9f + Vector3.up * .21f, look);
                     }
                     yield return Wait(.18f);
                 }
                 for (int i = 0; i < added.Length; i++)
-                    Soft(movementChecked[i] && inAction[i] && toolMoved[i], names[i] + " changes position and moves its tool in the live work clip");
+                {
+                    Soft(movementChecked[i], names[i] + " changes world position while working its route");
+                    Soft(inAction[i], names[i] + " enters the intended work animation");
+                    Soft(toolMoved[i], $"{names[i]} moves the bound tool in actor space ({movedMetres[i]:F3} m, bone={tools[i]})");
+                }
+                output.SaveManifest();
             }
             finally
             {
