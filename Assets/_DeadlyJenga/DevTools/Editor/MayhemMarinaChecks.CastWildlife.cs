@@ -381,6 +381,9 @@ namespace DeadlyJenga.DevTools.Editor
                         role == "drifter" ? new[] { 1, -1, 2 } :
                         vacuum ? new[] { 1, 3, 4 } : twoSides ? new[] { 1, -1 } : new[] { 1 };
                     var pose = timedDrifter ? r.GetComponentInChildren<Animation>() : null;
+                    var bottle = timedDrifter ? r.GetComponentsInChildren<Transform>().FirstOrDefault(t => t.name == "Bottle") : null;
+                    Quaternion BottleAngle() => bottle ? Quaternion.Inverse(r.rotation) * bottle.rotation : Quaternion.identity;
+                    Quaternion idleBottle = BottleAngle();
                     foreach (int side in viewpoints)
                     {
                         if (timedDrifter && (side == 1 || side is 6 or 7))
@@ -391,11 +394,14 @@ namespace DeadlyJenga.DevTools.Editor
                                 if (!pose || !pose.IsPlaying(clip) || pose[clip].weight < .84f) return false;
                                 if (side == 1) return true;
                                 float phase = Mathf.Repeat(pose[clip].normalizedTime, 1);
-                                return phase is > .18f and < .79f;
+                                bool selectedPoint = side == 6 ? phase is > .13f and < .38f : phase is > .60f and < .90f;
+                                return selectedPoint && bottle && Quaternion.Angle(idleBottle, BottleAngle()) > 12f;
                             }
                             float deadline = Time.realtimeSinceStartup + 16f;
                             while (!Posed() && Time.realtimeSinceStartup < deadline) yield return null;
-                            Soft(Posed(), $"The actual Drifter reaches {clip} animation for view {side}");
+                            Soft(Posed(), $"The actual Drifter reaches {clip} animation for view {side}" +
+                                (side == 1 ? "" : $" with bottle rotated {Quaternion.Angle(idleBottle, BottleAngle()):F1} degrees from idle"));
+                            if (side == 1) idleBottle = BottleAngle();
                         }
 
                         var direction = side switch
