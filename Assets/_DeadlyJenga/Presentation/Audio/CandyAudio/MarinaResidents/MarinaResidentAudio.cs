@@ -7,7 +7,7 @@ namespace DeadlyJenga.CandyAudio
     // component. Sound stays in Presentation and follows the visible performer.
     public sealed class MarinaResidentAudio : MonoBehaviour
     {
-        static readonly string[] Roles={"Cashier","Guitar","Trumpet","Violin","Drifter","Worker","Janitor"};
+        static readonly string[] Roles={"Cashier","Guitar","Trumpet","Violin","Drifter","Worker","Janitor","DockJanitor"};
         static readonly string[] Sounds={"DisapprovingHuff","CounterKnock","CharroLeather","MariachiSet","SleepyBreath","BottleSlosh","StoreHeel","CoatRustle","WetMop","CartRoll"};
 
         // Q103: the band was still near-silent on Quest (quiet recording, music bus at 0.18 and a
@@ -27,6 +27,8 @@ namespace DeadlyJenga.CandyAudio
         readonly string[] previous=new string[Roles.Length];
         float nextBind;
         AudioListener listener;
+        readonly System.Random bandRandom=new();
+        AudioClip alternate, nextTrack;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Register() => GameEvents.LobbyStarted+=Attach;
         static void Attach(GameObject root)
@@ -61,6 +63,23 @@ namespace DeadlyJenga.CandyAudio
             for(int i=0;i<clips.Length;i++)clips[i]=Resources.Load<AudioClip>("MarinaFoley/"+Sounds[i]);
             clips[3]=CandyDirectAudio.Clip(CandyDirectAudio.Mariachi,clips[3]);
             if(clips[3])clips[3].LoadAudioData();
+            alternate=Resources.Load<AudioClip>("MarinaFoley/MariachiAlternate");
+            if(alternate)alternate.LoadAudioData();
+        }
+        AudioClip PickBandTrack()
+        {
+            if(!clips[3])return alternate;
+            if(!alternate)return clips[3];
+            if(nextTrack)
+            {
+                var next=nextTrack;
+                nextTrack=null;
+                return next;
+            }
+            // Each pair begins in random order so both recordings get a turn.
+            bool firstIsOriginal=bandRandom.Next(2)==0;
+            nextTrack=firstIsOriginal?alternate:clips[3];
+            return firstIsOriginal?clips[3]:alternate;
         }
         void Bind(int i)
         {
@@ -110,11 +129,12 @@ namespace DeadlyJenga.CandyAudio
                     else if(i<=3 && state=="Carry" && beat%3==0)sound=2;
                     else if(i==4)sound=state=="Accent"&&changed?5:state=="Idle"&&beat%4==0?4:-1;
                     else if(i==5)sound=state=="Carry"?6:beat%4==0?7:-1;
-                    else if(i==6)sound=state=="Carry"?9:state=="Perform"?8:-1;
-                    if(sound>=0 && clips[sound])
+                    else if(i==6 || i==7)sound=state=="Carry"?9:state=="Perform"?8:-1;
+                    if(sound>=0)
                     {
-                        if(music){s.Stop();s.pitch=1;s.clip=clips[sound];s.Play();}
-                        else s.PlayOneShot(clips[sound]);
+                        var clip=music?PickBandTrack():clips[sound];
+                        if(clip && music){s.Stop();s.pitch=1;s.clip=clip;s.Play();}
+                        else if(clip)s.PlayOneShot(clip);
                     }
                     if(i==2 && previous[i]=="Perform" && !music)s.Stop();
                 }
@@ -128,7 +148,7 @@ namespace DeadlyJenga.CandyAudio
         {
             var band=sources[2];
             float target=1;
-            if(band && band.isPlaying && band.clip==clips[3] && listener)
+            if(band && band.isPlaying && (band.clip==clips[3] || band.clip==alternate) && listener)
                 target=Mathf.Lerp(.35f,1,Mathf.InverseLerp(30,70,Vector3.Distance(listener.transform.position,band.transform.position)));
             CandyLobbyMusic.Duck=Mathf.MoveTowards(CandyLobbyMusic.Duck,target,Time.deltaTime*.8f);
         }

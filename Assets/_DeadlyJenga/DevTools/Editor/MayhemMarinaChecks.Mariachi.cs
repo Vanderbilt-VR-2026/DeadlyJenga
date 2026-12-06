@@ -1,5 +1,8 @@
 using System.Collections;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using DeadlyJenga.Core;
 using DeadlyJenga.CandyAudio;
 using DeadlyJenga.CastlePrototype;
 using UnityEditor;
@@ -27,14 +30,15 @@ namespace DeadlyJenga.DevTools.Editor
 
             // The first set starts about ten seconds into the lobby, then about every 40 seconds.
             AudioSource band = null;
+            bool IsTrack(AudioClip c) => c && (c.name is "MariachiSet" or "MariachiAlternate");
             float until = Time.realtimeSinceStartup + 110;
             while (Time.realtimeSinceStartup < until)
             {
                 band = trumpet.GetComponent<AudioSource>();
-                if (band && band.isPlaying && band.clip && band.clip.name == "MariachiSet") break;
+                if (band && band.isPlaying && IsTrack(band.clip)) break;
                 yield return Wait(.25f);
             }
-            Soft(band && band.isPlaying && band.clip && band.clip.name == "MariachiSet", "Mariachi set is playing");
+            Soft(band && band.isPlaying && IsTrack(band.clip), "One of the supplied Mariachi recordings is playing");
             if (!band || !band.clip) yield break;
             yield return Wait(.5f);
 
@@ -74,10 +78,199 @@ namespace DeadlyJenga.DevTools.Editor
                 var samples = new float[clip.samples * clip.channels];
                 if (clip.GetData(samples, 0)) foreach (var s in samples) peak = Mathf.Max(peak, Mathf.Abs(s));
             }
-            Soft(Normalized(importer) && peak > .85f, $"Mariachi recording is normalized (peak {peak:F2})");
+            bool suppliedAlternate = clip.name == "MariachiAlternate";
+            Soft(suppliedAlternate ? !Normalized(importer) && peak > .63f : Normalized(importer) && peak > .85f,
+                $"The active Mariachi recording preserves its intended sample level ({clip.name}, peak {peak:F2})");
 
             // Near the band the 2D lobby music steps back so the band leads the plaza.
             Note($"MARIACHI lobby music duck={CandyLobbyMusic.Duck:F2} (1 = no duck; depends on where the listener is)");
+            yield return CheckAddedResidents(lobby, band);
+            var firstTrack = clip;
+            until = Time.realtimeSinceStartup + 100;
+            while (Time.realtimeSinceStartup < until && (!band.isPlaying || !IsTrack(band.clip) || band.clip == firstTrack))
+                yield return Wait(.25f);
+            Soft(band.isPlaying && IsTrack(band.clip) && band.clip != firstTrack,
+                $"The same spatial source plays both tracks on successive sets ({firstTrack.name} then {band.clip?.name})");
+            if (!band.isPlaying || band.clip == firstTrack || !IsTrack(band.clip)) yield break;
+            Soft(Mathf.Abs(band.volume - MarinaResidentAudio.BandVolume(CandyAudioEngine.Instance?.bank)) < .005f,
+                "Both recordings use the same existing band gain and user volume mix");
+            Soft(CandyLobbyMusic.Duck < 1 || Vector3.Distance(lobby.Player.transform.position, band.transform.position) >= 70,
+                $"The alternate also ducks lobby music in range ({CandyLobbyMusic.Duck:F2})");
+            var alternate = Resources.Load<AudioClip>("MarinaFoley/MariachiAlternate");
+            var original = Resources.Load<AudioClip>("MarinaFoley/MariachiSet");
+            float Rms(AudioClip music)
+            {
+                if (!music || music.loadState != AudioDataLoadState.Loaded) return 0;
+                var data = new float[music.samples * music.channels];
+                return music.GetData(data, 0) ? Mathf.Sqrt((float)data.Average(value => (double)value * value)) : 0;
+            }
+            float originalRms = Rms(original), alternateRms = Rms(alternate);
+            float importDifference = 20 * Mathf.Log10(Mathf.Max(1e-5f, alternateRms) / Mathf.Max(1e-5f, originalRms));
+            Soft(originalRms > .01f && alternateRms > .01f && Mathf.Abs(importDifference) < 4.0f,
+                $"Unity import preserves comparable RMS on both loaded tracks ({importDifference:F2} dB difference, offline reference is loudness matched)");
+        }
+
+        static IEnumerator CheckAddedResidents(IslandLobby lobby, AudioSource recording)
+        {
+            Transform Find(string role) => lobby.transform.Find("Marina resident " + role);
+            var sextet = new[] { "Guitar", "Trumpet", "Violin", "GreenTrumpet", "BlueGuitar", "PurpleViolin" };
+            var residents = sextet.Select(Find).ToArray();
+            bool ready = residents.All(a => a && a.GetComponentInChildren<Animation>());
+            Soft(ready, "The two rows contain performers with imported animation");
+            var added = new[] { "DockJanitor", "CustodianVacuum", "CustodianScrub" }.Select(Find).ToArray();
+            Soft(added.All(a => a && a.GetComponent<Rigidbody>() && a.GetComponent<CapsuleCollider>()),
+                "The dock janitor and both custodians have their own bodies at runtime");
+            if (!ready || added.Any(a => !a)) yield break;
+            Soft(residents.All(a => a.GetComponentInChildren<Animation>().IsPlaying("Perform")) && recording.isPlaying,
+                "All six musicians play their instrument animations with the recording");
+            Soft(residents.SelectMany(a => a.GetComponents<AudioSource>()).Count(s => s.isPlaying && s.clip == recording.clip) == 1,
+                "The expanded band plays one shared audio recording");
+            bool HasFinish(Transform a, string finish) => a.GetComponentsInChildren<SkinnedMeshRenderer>()
+                .Any(r => r.sharedMaterials.Where((m, i) => m && r.sharedMesh &&
+                    i < r.sharedMesh.subMeshCount && r.sharedMesh.GetIndexCount(i) > 0)
+                    .Any(m => m.name.Contains(finish)));
+            for (int i = 3; i < residents.Length; i++)
+                Soft(HasFinish(residents[i], sextet[i] + ":Midnight charro wool"), sextet[i] + " wears the authored color");
+            Soft(HasFinish(added[0], "DockJanitor:Sage workwear duck canvas"), "Dock janitor wears green workwear");
+            Soft(HasFinish(added[1], "Custodian vacuum enamel") && HasFinish(added[2], "Custodian square frames") &&
+                HasFinish(added[2], "Custodian folded teal cloth"), "The vacuum, Square eyewear and washcloth all render");
+            Soft(added.Skip(1).All(a => !HasFinish(a, "beard") && !HasFinish(a, "whisker")),
+                "Both custodians use clean-shaven material sections");
+
+            float height = lobby.Player is IMovementState movement ? movement.Height : .85f;
+            Soft(Mathf.Abs(added[2].GetComponent<CapsuleCollider>().height * added[2].lossyScale.y / height - .50f) < .12f,
+                "The scrubbing custodian has a player-scaled kneeling collider");
+            var dock = lobby.transform.InverseTransformPoint(added[0].position);
+            Soft(dock.x is > -20f and < -18f && dock.z is > -25f and < -24.2f,
+                $"The green janitor works within the east dock end ({dock})");
+
+            Note($"MARIACHI profile target={EditorUserBuildSettings.activeBuildTarget} pipeline={UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline?.name}");
+            var output = new CaptureOutput("marina-expanded-cast");
+            var camera = new GameObject("Marina cast review").AddComponent<Camera>();
+            camera.fieldOfView = 43;
+            camera.nearClipPlane = .03f;
+            var target = new RenderTexture(1440, 960, 24) { antiAliasing = 4 };
+            var image = new Texture2D(1440, 960, TextureFormat.RGB24, false);
+            camera.targetTexture = target;
+            float Capture(string name, Vector3 eye, Vector3 look, bool inspectStage = false, bool waitForShaders = false)
+            {
+                camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(look - eye));
+                var active = RenderTexture.active;
+                bool asyncShaders = ShaderUtil.allowAsyncCompilation;
+                try
+                {
+                    if (waitForShaders) ShaderUtil.allowAsyncCompilation = false;
+                    camera.Render();
+                    RenderTexture.active = target;
+                    image.ReadPixels(new Rect(0, 0, image.width, image.height), 0, 0);
+                    image.Apply();
+                    string path = output.PathFor(name + ".png");
+                    File.WriteAllBytes(path, image.EncodeToPNG());
+                    output.Add(path, name, "image", image.width, image.height);
+                    Note("CAPTURE FILE " + Path.GetFullPath(path));
+                    if (!inspectStage) return 0;
+                    var pixels = image.GetPixels32();
+                    int pink = 0, sampled = 0;
+                    for (int y = 330; y < 625; y += 2)
+                    for (int x = 210; x < 1160; x += 2)
+                    {
+                        var pixel = pixels[y * image.width + x];
+                        sampled++;
+                        if (pixel.r > 180 && pixel.b > 175 && pixel.g < 36) pink++;
+                    }
+                    return pink / (float)sampled;
+                }
+                finally
+                {
+                    ShaderUtil.allowAsyncCompilation = asyncShaders;
+                    RenderTexture.active = active;
+                }
+            }
+            try
+            {
+                var stage = lobby.transform;
+                var stageEye = stage.TransformPoint(new Vector3(3.95f,2.27f,-.95f));
+                var stageTarget = stage.TransformPoint(new Vector3(4.35f,1.15f,-6.48f));
+                float firstPink = Capture("mariachi-first-view", stageEye, stageTarget, inspectStage: true);
+                yield return Wait(.65f);
+                float secondPink = Capture("mariachi-sextet", stageEye, stageTarget, inspectStage: true, waitForShaders: true);
+                Note($"MARIACHI unexpected pink coverage at first sight {firstPink:P2}, after compiling {secondPink:P2}");
+                Soft(secondPink < .009f, "The composed stage shot has no error-magenta cast surfaces");
+                var priorFinish = new Dictionary<SkinnedMeshRenderer,Material[]>();
+                var emitted = new Dictionary<Material,Material>();
+                try
+                {
+                    foreach (var r in residents.SelectMany(a => a.GetComponentsInChildren<SkinnedMeshRenderer>()))
+                    {
+                        var original = r.sharedMaterials;
+                        priorFinish.Add(r, original);
+                        r.sharedMaterials = original.Select(m =>
+                        {
+                            if (!m || (!m.name.Contains("candy glaze") && !m.name.Contains("charro wool"))) return m;
+                            if (emitted.TryGetValue(m, out var found)) return found;
+                            var probe = new Material(m);
+                            probe.EnableKeyword("_EMISSION");
+                            probe.SetColor("_EmissionColor", m.GetColor("_BaseColor") * .07f);
+                            emitted.Add(m, probe);
+                            return probe;
+                        }).ToArray();
+                    }
+                    float legacyPink = Capture("mariachi-legacy-emission-control", stageEye, stageTarget, inspectStage: true, waitForShaders: true);
+                    Note($"MARIACHI same-camera prior emission control has {legacyPink:P2} magenta coverage");
+                }
+                finally
+                {
+                    foreach (var entry in priorFinish) entry.Key.sharedMaterials = entry.Value;
+                    foreach (var material in emitted.Values) Object.Destroy(material);
+                }
+                var anchors = added.Select(a => a.position).ToArray();
+                var movementChecked = new bool[3];
+                var inAction = new bool[3];
+                var tools = added.Select(a => a.GetComponentsInChildren<Transform>()
+                    .FirstOrDefault(t => t.name == "Mop")).ToArray();
+                Vector3 LocalTool(int i) => tools[i] ?
+                    Quaternion.Inverse(added[i].rotation) * (tools[i].position - added[i].position) : Vector3.zero;
+                var first = Enumerable.Range(0, added.Length).Select(LocalTool).ToArray();
+                var movedMetres = new float[3];
+                var toolMoved = new bool[3];
+                var names = new[] { "dock-janitor", "long-nose-vacuum", "kneeling-scrub" };
+                float until = Time.realtimeSinceStartup + 33;
+                while (Time.realtimeSinceStartup < until && (!movementChecked.All(v => v) || !inAction.All(v => v) || !toolMoved.All(v => v)))
+                {
+                    for (int i = 0; i < added.Length; i++)
+                    {
+                        var a = added[i];
+                        movementChecked[i] |= Vector3.Distance(anchors[i], a.position) > .12f;
+                        movedMetres[i] = Mathf.Max(movedMetres[i], Vector3.Distance(LocalTool(i), first[i]));
+                        toolMoved[i] |= tools[i] && movedMetres[i] > .007f;
+                        var player = a.GetComponentInChildren<Animation>();
+                        if (inAction[i] || !player.IsPlaying("Perform") || player["Perform"].weight < .9f) continue;
+                        inAction[i] = true;
+                        float aim = height * (i == 2 ? .36f : .46f);
+                        var look = a.position + Vector3.up * aim;
+                        float heightOffset = i == 2 ? .17f : .26f;
+                        Capture(names[i], look + a.forward * 1.28f + a.right * .94f + Vector3.up * heightOffset, look);
+                        if (i == 1)
+                            Capture("long-nose-vacuum-operator-side", look + a.forward * 1.04f - a.right * .9f + Vector3.up * .21f, look);
+                    }
+                    yield return Wait(.18f);
+                }
+                for (int i = 0; i < added.Length; i++)
+                {
+                    Soft(movementChecked[i], names[i] + " changes world position while working its route");
+                    Soft(inAction[i], names[i] + " enters the intended work animation");
+                    Soft(toolMoved[i], $"{names[i]} moves the bound tool in actor space ({movedMetres[i]:F3} m, bone={tools[i]})");
+                }
+                output.SaveManifest();
+            }
+            finally
+            {
+                camera.targetTexture = null;
+                target.Release();
+                Object.Destroy(target);
+                Object.Destroy(image);
+                Object.Destroy(camera.gameObject);
+            }
         }
 
         // Unity 6 has no public AudioImporter.normalize; read the serialized flag instead.

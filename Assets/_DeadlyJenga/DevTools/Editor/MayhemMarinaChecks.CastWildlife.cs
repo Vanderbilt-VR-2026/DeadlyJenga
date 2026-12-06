@@ -40,7 +40,7 @@ namespace DeadlyJenga.DevTools.Editor
 
             // Cast: every resident must actually animate, be heard and stand at player scale.
             var residents = lobby.GetComponentsInChildren<Transform>(true).Where(t => t.name.StartsWith("Marina resident ")).ToArray();
-            Soft(residents.Length == 7, $"Seven Marina residents ({residents.Length})");
+            Soft(residents.Length == 13, $"Thirteen Marina residents ({residents.Length})");
             var poses = new Dictionary<Transform, Vector3[]>();
             foreach (var r in residents)
             {
@@ -205,7 +205,9 @@ namespace DeadlyJenga.DevTools.Editor
                     float head = worker ? wholeTop : skinTop;
                     float ratio = head / player;
                     Note($"RESIDENT {r.name} head top={head:F2} m (skin {skinTop:F2}, whole {wholeTop:F2}) = {ratio:P0} of the player; scale={r.lossyScale.y:F3}");
-                    if (drifter)
+                    if (r.name.EndsWith("CustodianScrub"))
+                        Soft(ratio is > .40f and < .80f, $"{r.name} stays at kneeling scale ({ratio:P0} of standing height)");
+                    else if (drifter)
                         Soft(ratio is > .6f and < 1f, $"{r.name} sits at player scale (seated head {ratio:P0} of the player's standing height)");
                     else
                         Soft(Mathf.Abs(ratio - 1) <= .1f, $"{r.name} stands as tall as the player ({head:F2} m vs {player:F2} m, {ratio:P0})");

@@ -224,11 +224,11 @@ namespace DeadlyJenga.DevTools.Editor
                 while(Time.realtimeSinceStartup<until)
                 {
                     var band=actors[2].GetComponent<AudioSource>();
-                    if(!song && band && band.isPlaying && band.clip && band.clip.name=="MariachiSet")
+                    if(!song && band && band.isPlaying && band.clip && (band.clip.name is "MariachiSet" or "MariachiAlternate"))
                     {
                         song=true;
                         Check(players.Skip(1).Take(3).All(p=>p.IsPlaying("Perform")),"Three musicians perform together during recording");
-                        Check(Mathf.Abs(band.clip.length-14.62f)<.06f,"Supplied song duration");
+                        Check(Mathf.Abs(band.clip.length-(band.clip.name=="MariachiAlternate"?15.18f:14.62f))<.07f,"Supplied song duration");
                         CastView(new Vector3(3.3f,2.3f,-2.1f),new Vector3(5,1.65f,-6.45f),"mariachi-performance.png");
                     }
                     if (SessionState.GetBool(Key+"Resort",false) && song && nextPhase==0 &&
