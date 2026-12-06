@@ -50,7 +50,7 @@ namespace DeadlyJenga.Presentation
         static string Surface(string map, ModeRules rules) => map switch
         {
             "mode-twin-caldera" => "LAVA",
-            "mode-needlefrost-keep" => "OCEAN",
+            "fossil-basin" or "mode-needlefrost-keep" => "OCEAN",
             _ => rules?.island == IslandRule.Walkable ? "OCEAN" : "SAND"
         };
 
@@ -130,12 +130,17 @@ namespace DeadlyJenga.Presentation
             if (Showing != visible) canvas.gameObject.SetActive(visible);
             if (!visible) return;
 
-            if (canvas.worldCamera != eye) canvas.worldCamera = eye;
-            canvas.transform.SetPositionAndRotation(eye.transform.position + eye.transform.forward * 1.5f, eye.transform.rotation);
-
+            Follow(eye);
             opacity.alpha = amount;
             float pulse = .5f - .5f * Mathf.Cos(elapsed * 2.9f);
             warning.color = Color.Lerp(new Color(.68f, .025f, .06f), new Color(1, .07f, .125f), pulse);
+        }
+
+        internal void Follow(Camera eye)
+        {
+            if (!Showing || !eye) return;
+            if (canvas.worldCamera != eye) canvas.worldCamera = eye;
+            canvas.transform.SetPositionAndRotation(eye.transform.position + eye.transform.forward * 1.5f, eye.transform.rotation);
         }
 
         public void Dispose()

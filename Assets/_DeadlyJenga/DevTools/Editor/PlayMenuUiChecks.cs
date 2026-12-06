@@ -554,8 +554,16 @@ namespace DeadlyJenga.DevTools.Editor
             float departed = -1;
             void Depart(float _) => departed = Time.realtimeSinceStartup;
             GameEvents.DepartureStarted += Depart;
+            if (PcSimulatedVR.Instance) PcSimulatedVR.Instance.enabled = false;
+            var originalHead = SimRig.head;
             try
             {
+                // The batch tracked-pose driver only sees the tracking state after it changes.
+                // Reacquire the emulated headset before turning; let its real driver pose the camera.
+                SimRig.headTracked = false;
+                yield return Wait(.15f);
+                SimRig.headTracked = true;
+                yield return Wait(.15f);
                 var previous = IslandRoomConnection.Instance.SceneTravel;
                 Play.StartPlay(mode, map);
                 float until = Time.realtimeSinceStartup + 35;
@@ -572,12 +580,15 @@ namespace DeadlyJenga.DevTools.Editor
                     "This map warns about its actual lava surface");
                 var eye = lobby.ActiveCamera;
                 Vector3 before = eye.transform.forward;
-                SimRig.head = new Pose(new Vector3(0, 1.6f, 0), Quaternion.Euler(0, 90, 0));
-                yield return Wait(.35f);
-                Check(Vector3.Angle(before, eye.transform.forward) >= 60 &&
-                      Vector3.Dot(eye.transform.forward, (card.transform.position - eye.transform.position).normalized) > .98f,
-                    "The preview stays centered through a real simulated head turn");
+                Quaternion trackedBefore = SimRig.seenHead.rotation;
+                SimRig.head.rotation = Quaternion.Euler(0, 90, 0);
+                yield return Wait(.45f);
                 Render(eye, Path.Combine(Folder, Stage + "-ragnarok-turned.png"));
+                float inputAngle = Quaternion.Angle(trackedBefore, SimRig.seenHead.rotation);
+                float cameraAngle = Vector3.Angle(before, eye.transform.forward);
+                float cardAngle = Vector3.Angle(eye.transform.forward, card.transform.position - eye.transform.position);
+                Check(inputAngle >= 60 && cameraAngle >= 60 && cardAngle <= 5,
+                    $"The preview stays centered through a simulated head turn (input {inputAngle:F1}°, camera {cameraAngle:F1}°, card offset {cardAngle:F1}°)");
                 while (Time.realtimeSinceStartup < departed + 7.8f) yield return null;
                 Check(IslandRoomConnection.Instance.SceneTravel == previous,
                     "Travel does not start loading before the eight-second preview");
@@ -587,7 +598,12 @@ namespace DeadlyJenga.DevTools.Editor
                     "The 360 white cover returns before scene loading");
                 yield return PlayMatch("play:" + mode + "/" + map, "Ragnarok travel preview");
             }
-            finally { GameEvents.DepartureStarted -= Depart; }
+            finally
+            {
+                SimRig.head = originalHead;
+                SimRig.headTracked = true;
+                GameEvents.DepartureStarted -= Depart;
+            }
         }
 
         static IEnumerator EndMatchToLobby(string why, bool expectRoundEnd)

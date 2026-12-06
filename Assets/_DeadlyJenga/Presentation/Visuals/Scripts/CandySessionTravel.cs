@@ -128,6 +128,8 @@ namespace DeadlyJenga.Presentation
 
             // The shader covers both eye viewports in clip space. This position is only for renderer culling.
             curtain.transform.position=camera.transform.position;
+            // The tracked camera can update again before rendering, after LateUpdate.
+            mapPreview?.Follow(camera);
         }
         void AfterCamera(ScriptableRenderContext context,Camera camera)
         {
