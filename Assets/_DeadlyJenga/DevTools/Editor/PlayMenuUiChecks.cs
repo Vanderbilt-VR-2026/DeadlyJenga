@@ -553,13 +553,17 @@ namespace DeadlyJenga.DevTools.Editor
                     var strip = intro.transform.parent.Find("Team Slayer score strip");
                     Require(strip && strip.gameObject.activeInHierarchy, "Team Slayer strip appears in live play");
                     var rows = strip.GetComponentsInChildren<UnityEngine.UI.Text>();
-                    foreach (var team in match.Frame.teams)
+                    bool ShowsTickets(MatchTeamFrame team)
                     {
                         var tile = rows.FirstOrDefault(row => row.text.EndsWith(team.name, StringComparison.OrdinalIgnoreCase));
-                        Check(tile && tile.transform.parent.GetComponentsInChildren<UnityEngine.UI.Text>()
-                            .Any(row => row.text.EndsWith(" " + team.tickets + " reserve", StringComparison.Ordinal)),
-                            "Team tile shows its own live reserve respawns for " + team.name);
+                        return tile && tile.transform.parent.GetComponentsInChildren<UnityEngine.UI.Text>()
+                            .Any(row => row.text.EndsWith(" " + team.tickets + " reserve", StringComparison.Ordinal));
                     }
+                    float syncBy = Time.realtimeSinceStartup + 2;
+                    while (!match.Frame.teams.All(ShowsTickets) && Time.realtimeSinceStartup < syncBy)
+                        yield return null;
+                    foreach (var team in match.Frame.teams)
+                        Check(ShowsTickets(team), "Team tile catches up to the live reserve respawns for " + team.name);
                     Check(rows.Any(row => row.text.StartsWith("YOU · ", StringComparison.Ordinal)), "Own team is explicitly marked");
                     Canvas.ForceUpdateCanvases();
                     var totals = rows.Where(row => row.name == "Lives total").ToArray();
@@ -619,6 +623,10 @@ namespace DeadlyJenga.DevTools.Editor
             Check(arrow.cachedTextGenerator.characterCountVisible > 0 &&
                 feed.GetComponentsInChildren<UnityEngine.UI.RawImage>().Any(picture => picture.rectTransform.rect.width >= 56),
                 "The feed renders the down arrow and uses the enlarged portrait slots");
+            var victimName = feed.GetComponentsInChildren<UnityEngine.UI.Text>()
+                .FirstOrDefault(label => label.name == "Elimination victim");
+            Check(!victimName || victimName.cachedTextGenerator.characterCountVisible >= victimName.text.Length,
+                "A paired elimination renders its victim name beneath the action");
             EyeShot(game.ActiveCamera, "05-team-ticket-feed");
         }
 

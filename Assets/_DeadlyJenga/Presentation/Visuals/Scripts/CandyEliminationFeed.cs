@@ -48,14 +48,21 @@ namespace DeadlyJenga.Presentation
                 var group = panel.AddComponent<CanvasGroup>();
                 group.blocksRaycasts = group.interactable = false;
                 text.horizontalOverflow = HorizontalWrapMode.Overflow;
-                text.resizeTextForBestFit = false;
+                text.resizeTextForBestFit = true;
+                text.resizeTextMinSize = 16;
+                text.resizeTextMaxSize = 24;
+                text.verticalOverflow = VerticalWrapMode.Overflow;
                 text.supportRichText = false;
                 text.font=Resources.Load<Font>("Fonts/Fredoka-Bold") ?? text.font;text.fontStyle=FontStyle.Normal;
                 text.lineSpacing=.9f;
                 var action=CandyResultsHud.Label("Elimination action",panel.transform,new Vector2(210,20),new Vector2(42,0),13);
                 action.alignment=TextAnchor.MiddleLeft;action.color=CandyHudCards.Accent;
-                var victimName=CandyResultsHud.Label("Elimination victim",panel.transform,new Vector2(210,28),new Vector2(42,-26),24);
+                var victimName=CandyResultsHud.Label("Elimination victim",panel.transform,new Vector2(210,32),new Vector2(42,-26),24);
                 victimName.alignment=TextAnchor.MiddleLeft;victimName.color=text.color;
+                victimName.resizeTextForBestFit = true;
+                victimName.resizeTextMinSize = 16;
+                victimName.resizeTextMaxSize = 24;
+                victimName.verticalOverflow = VerticalWrapMode.Overflow;
                 var badge = CandyDisasterWarningCard.Panel((RectTransform)panel.transform, "Team life lost",
                     new Color32(31, 24, 47, 255), new Vector2(44, 57), new Vector2(183, 0), 1.6f);
                 var arrow = CandyDisasterWarningCard.Label(badge.rectTransform, "↓", Color.white, 36,
@@ -180,7 +187,7 @@ namespace DeadlyJenga.Presentation
         }
 
         static string Name(MatchPlayerFrame player, string local) =>
-            player.id == local ? "YOU" : CandyHudContent.Safe(player.name, 64);
+            player.id == local ? "YOU" : CandyHudContent.Safe(player.name, 22);
 
         void Observe(IMatchRuntime match, MatchFrame frame, bool announce)
         {
