@@ -218,11 +218,10 @@ namespace DeadlyJenga.DevTools.Editor
             var expectedApproved = new[]
             {
                 "castle", StandardMapId, "tidal-circuit", "fossil-basin", "mode-tycoon",
-                "mode-walled-castle", "mode-twin-caldera", "mode-gingerbread-kingdom",
-                "mode-sphinx-junction", "mode-needlefrost-keep"
+                "mode-walled-castle", "mode-twin-caldera", "mode-sphinx-junction", "mode-needlefrost-keep"
             };
             Check(approved.Select(map => map.id).OrderBy(id => id).SequenceEqual(expectedApproved.OrderBy(id => id)),
-                "The normal Play Approved browser contains only the current ten maps (Bushido paused, Egyptian Cowboy and Ice Castle approved)");
+                "The developer Play Approved browser contains the nine approved maps, including Castle and Cargo");
             var renamedMaps = new[]
             {
                 (Id: "castle", Title: "Cargo"),
@@ -250,6 +249,9 @@ namespace DeadlyJenga.DevTools.Editor
             var picker = type.GetField("lobbyMapPicker", flags).GetValue(view);
             var sectionMaps = picker.GetType().GetMethod("GetMapsForMainTab", flags);
             var tabType = sectionMaps.GetParameters()[0].ParameterType;
+            var development = (List<LobbyOption>)sectionMaps.Invoke(picker, new[] { Enum.Parse(tabType, "InDevelopment") });
+            Check(development.Any(map => map.id == "mode-gingerbread-kingdom" && map.available),
+                "Gingerbread Kingdom remains available in the In Development browser");
             var archived = (List<LobbyOption>)sectionMaps.Invoke(picker, new[] { Enum.Parse(tabType, "Archive") });
             Check(archived.Any(map => map.id == ClassicMapId) &&
                 archived.Any(map => map.id == "mode-castle-catwalks" || map.id == "castle-catwalks"),

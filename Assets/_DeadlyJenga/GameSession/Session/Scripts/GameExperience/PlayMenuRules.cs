@@ -17,8 +17,8 @@ namespace DeadlyJenga.CastlePrototype
         public const string Pvp = "pvp", Survival = "survival";
         public const double ManualStartSeconds = 3, AutoRepeatSeconds = 30;
 
-        // Held back from Play even while Core still lists it as approved (Bushido is paused).
-        static readonly string[] paused = { "mode-shrine-city" };
+        // These maps stay available from the developer browser while public Play is paused.
+        static readonly string[] paused = { "mode-shrine-city", "mode-walled-castle" };
 
         static readonly string[] survivalMaps =
         {

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using DeadlyJenga.Core;
+using DeadlyJenga.Modes;
 using UnityEditor;
 using UnityEngine;
 
@@ -43,6 +44,7 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
             {
                 var pairs = CatalogPairs();
                 CheckPairs(pairs);
+                CheckRandomPickupDefaults();
                 CheckExtinctionSchedule();
                 CheckAutoPlay(pairs);
                 CheckFlow(pairs);
@@ -66,6 +68,9 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
             report.AppendLine("INFO Play pairs (" + pairs.Count + "): " + string.Join(", ", pairs));
 
             // Egyptian Cowboy: present in the catalog and In Development; Play adds it once Core approves it.
+            var castle = Array.Find(catalog.maps, m => m.id == "mode-walled-castle");
+            Check(castle != null && castle.title == "Castle" && castle.mapPrefab,
+                "Paused Castle keeps its catalog entry and developer map prefab");
             var cowboy = Array.Find(catalog.maps, m => m.id == "mode-sphinx-junction");
             Check(cowboy != null && cowboy.title == "Egyptian Cowboy" && cowboy.mapPrefab,
                 "Egyptian Cowboy is in the catalog with its map prefab (developer map browser, In Development)");
@@ -87,19 +92,39 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
                 "the old non-approved Play maps (Underneath the Tree, Last Stand Citadel) are gone");
             Check(pairs.All(p => p.mode == "survival" || p.mode == "teamtickets" || p.mode == "vip"),
                 "Play modes are Survival, Team Elimination and VIP");
-            Check(pairs.Any(p => p.map == "mode-walled-castle" && p.mode == "vip"),
-                "VIP is offered on the approved Castle map");
+            Check(PlayApprovedMaps.Contains("mode-walled-castle") && PlayMenuRules.IsPaused("mode-walled-castle") &&
+                  !pairs.Any(p => p.map == "mode-walled-castle"),
+                "Castle keeps its developer approval while paused in every public Play mode");
+            Check(PlayApprovedMaps.Contains("castle") && pairs.Any(p => p.map == "castle" && p.mode == "vip"),
+                "Cargo stays Play Approved and available for VIP");
             var expectedPvp = PlayApprovedMaps.Ids.Where(id => id != "block-spires" &&
-                id != "mode-needlefrost-keep" && id != "mode-shrine-city").ToHashSet();
+                id != "mode-needlefrost-keep" && !PlayMenuRules.IsPaused(id)).ToHashSet();
             foreach (var mode in new[] { "vip", "teamtickets" })
             {
                 var actual = pairs.Where(pair => pair.mode == mode).Select(pair => pair.map).ToHashSet();
                 Check(actual.SetEquals(expectedPvp), mode + " offers every eligible map: " + string.Join(", ", actual));
             }
             foreach (var map in new[] { "castle", "block-spires", "tidal-circuit", "fossil-basin", "mode-tycoon",
-                         "mode-walled-castle", "mode-twin-caldera", "mode-needlefrost-keep" })
+                         "mode-twin-caldera", "mode-sphinx-junction", "mode-needlefrost-keep" })
                 Check(pairs.Any(p => p.map == map && p.mode == "survival"), "Survival is offered on " + map);
             Check(pairs.Any(p => p.mode == "teamtickets"), "Team Elimination is offered");
+        }
+
+        static void CheckRandomPickupDefaults()
+        {
+            var excluded = new[] { EquipmentKind.LaserAxe, EquipmentKind.StockPistol, EquipmentKind.Chainsaw };
+            foreach (GameModeKind mode in Enum.GetValues(typeof(GameModeKind)))
+            {
+                var settings = MatchModeRuntime.DefaultPowerupSpawns(mode);
+                Check(excluded.All(kind => settings.types.Single(item => item.kind == kind).weight == 0),
+                    mode + " omits Titan Axe, Stock Pistol and Saw Wheel Shooter from default random weights");
+                Check(settings.types.Any(item => item.kind == EquipmentKind.Speed && item.weight > 0) &&
+                      settings.types.Any(item => item.kind == EquipmentKind.Jump && item.weight > 0),
+                    mode + " keeps random speed and jump pickups");
+            }
+            var demo = MatchModeRuntime.DefaultPowerupSpawns(GameModeKind.Demo);
+            Check(demo.types.Any(item => item.kind == EquipmentKind.SawStaff && item.weight > 0),
+                "The separate Saw Wheel Staff remains available for random Demo loot");
         }
 
         static void CheckExtinctionSchedule()

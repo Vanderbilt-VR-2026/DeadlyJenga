@@ -596,7 +596,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return ExpectPage("PvpMaps", "VIP map selector");
             var vipMaps = Play.PlayMaps("vip");
             var expectedPvp = PlayApprovedMaps.Ids.Where(id => id != "block-spires" &&
-                id != "mode-needlefrost-keep" && id != "mode-shrine-city").ToHashSet();
+                id != "mode-needlefrost-keep" && !PlayMenuRules.IsPaused(id)).ToHashSet();
             Note("INFO VIP maps: " + string.Join(", ", vipMaps.Select(m => m.id)));
             Check(expectedPvp.SetEquals(vipMaps.Select(m => m.id)), "VIP lists every eligible Play Approved map");
             for (int i = 0; i < vipMaps.Count; i++) Check(Shown("play-pvp-map-" + i), "VIP map button " + vipMaps[i].title);
@@ -624,7 +624,9 @@ namespace DeadlyJenga.DevTools.Editor
             Note("INFO Survival maps: " + string.Join(", ", survivalMaps.Select(m => m.id)));
             Check(survivalMaps.Count > 0 && survivalMaps.All(m => PlayApprovedMaps.Contains(m.id) && PlayMenuRules.Allows(m.id, "survival")),
                 "Survival lists only approved maps that support Survival");
-            Check(!survivalMaps.Any(m => m.id == "mode-shrine-city"), "Paused Bushido is not listed");
+            Check(!survivalMaps.Any(m => m.id == "mode-shrine-city" || m.id == "mode-walled-castle"),
+                "Paused Bushido and Castle are absent from public Survival");
+            Check(survivalMaps.Any(m => m.id == "castle" && m.title == "Cargo"), "Cargo stays in public Survival");
             Check(Shown("play-auto-survival"), "Survival screen has AUTO PLAY / RANDOM MAP");
             // Six tall map buttons per page, each with its map's square picture; PREV / NEXT reach the rest.
             const int perPage = 6;
