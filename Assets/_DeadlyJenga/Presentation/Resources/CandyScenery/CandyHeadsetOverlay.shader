@@ -4,6 +4,8 @@ Shader "Candy Tropical/Headset Overlay"
     {
         _BaseColor("Color", Color) = (1,1,1,1)
         [HideInInspector] _Fullscreen("Fullscreen", Float) = 0
+        [HideInInspector] _PreviewTex("Travel preview", 2D) = "black" {}
+        [HideInInspector] _PreviewMix("Travel preview blend", Float) = 0
     }
     SubShader
     {
@@ -25,9 +27,12 @@ Shader "Candy Tropical/Headset Overlay"
             CBUFFER_START(UnityPerMaterial)
             half4 _BaseColor;
             float _Fullscreen;
+            float _PreviewMix;
             CBUFFER_END
+            TEXTURE2D(_PreviewTex);
+            SAMPLER(sampler_PreviewTex);
             struct Attributes { float3 positionOS : POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
-            struct Varyings { float4 positionCS : SV_POSITION; UNITY_VERTEX_OUTPUT_STEREO };
+            struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; UNITY_VERTEX_OUTPUT_STEREO };
             Varyings Vert(Attributes input)
             {
                 Varyings output;
@@ -36,12 +41,16 @@ Shader "Candy Tropical/Headset Overlay"
                 output.positionCS = _Fullscreen > 0.5
                     ? float4(input.positionOS.xy * 2.0, UNITY_NEAR_CLIP_VALUE, 1.0)
                     : TransformObjectToHClip(input.positionOS);
+                output.uv = input.positionOS.xy + 0.5;
                 return output;
             }
             half4 Frag(Varyings input) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
-                return _BaseColor;
+                if (_PreviewMix <= 0) return _BaseColor;
+                half3 art = SAMPLE_TEXTURE2D(_PreviewTex, sampler_PreviewTex, input.uv).rgb;
+                half3 backdrop = lerp(half3(0.08, 0.10, 0.18), art, 0.42);
+                return half4(lerp(_BaseColor.rgb, backdrop, _PreviewMix), _BaseColor.a);
             }
             ENDHLSL
         }
