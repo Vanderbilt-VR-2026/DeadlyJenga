@@ -13,7 +13,7 @@ namespace DeadlyJenga.Wildlife
         ISessionInfo session;
         IWorldQuery world;
         int serial;
-        ShrinePandaGrove.Resident beachPanda;
+        readonly ShrinePandaGrove.Resident[] beachPandas = new ShrinePandaGrove.Resident[2];
         GameObject pandaModel;
         public IReadOnlyList<string> Species => species;
         public int Count { get { animals.RemoveAll(a=>!a);return animals.Count; } }
@@ -145,7 +145,7 @@ namespace DeadlyJenga.Wildlife
                 "fox" => (Habitat.TrainingCoast, new(-22.7f, 4.6f)),
                 "jaguar" => (Habitat.TrainingCoast, new(-23.6f, 6.1f)),
                 "boar" => (Habitat.TrainingCoast, new(-21.3f, 6.3f)),
-                "penguin" => (Habitat.PandaClearing, new(-16.1f, 19.7f)),
+                "penguin" => (Habitat.Dock, new(-20.7f, -24.45f)),
                 "frog" => (Habitat.PandaClearing, new(-17f, 17.7f)),
                 "monkey" => (Habitat.PandaClearing, new(-15.9f, 16.6f)),
                 "otter" => (Habitat.TikiBeach, new(-23.1f, 12.5f)),
@@ -294,18 +294,23 @@ namespace DeadlyJenga.Wildlife
                     var clearing=new GameObject("Marina panda clearing").transform;
                     clearing.SetParent(transform,false);
                     clearing.position=floor;
-                    beachPanda=ShrinePandaGrove.CreateBeachPanda(clearing);
+                    beachPandas[0] = ShrinePandaGrove.CreateBeachPanda(clearing);
+                    beachPandas[1] = ShrinePandaGrove.CreateBeachCub(clearing);
                     pandaModel=clearing.gameObject;
                 }
             }
             if (pandaModel)
             {
                 if (pandaModel.activeSelf!=present) pandaModel.SetActive(present);
-                if (present && beachPanda != null)
+                if (present)
                 {
                     var player = session?.Player;
-                    if (player != null && player.gameObject) beachPanda.Bump(player.transform.position, Time.deltaTime);
-                    beachPanda.Step(Time.deltaTime);
+                    foreach (var panda in beachPandas)
+                    {
+                        if (panda == null) continue;
+                        if (player != null && player.gameObject) panda.Bump(player.transform.position, Time.deltaTime);
+                        panda.Step(Time.deltaTime);
+                    }
                 }
             }
             for(int i=animals.Count-1;i>=0;i--)

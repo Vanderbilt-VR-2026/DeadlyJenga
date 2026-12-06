@@ -11,12 +11,20 @@ namespace DeadlyJenga.CandyArt
     // Resources/CandyScenery/BenchyWhite.bytes and BenchyRed.bytes (vertex count, triangle count, positions, indices).
     internal sealed class CandyBenchyFleet
     {
-        sealed class Boat { public Transform root; public float radius, angle, speed, bob; public bool clockwise; }
+        sealed class Boat
+        {
+            public Transform root;
+            public float radius, angle, speed, bob, length, wakeDistance;
+            public bool clockwise;
+        }
 
         readonly GameObject root;
         readonly List<Boat> boats = new();
         readonly Material white, red, dark, mooredWhite, mooredRed;
         readonly Mesh whiteMesh, redMesh;
+        readonly ParticleSystem wake;
+        readonly Material wakePaint;
+        const float WakeSpacing = .76f;
 
         public CandyBenchyFleet(Transform parent, bool moored=false)
         {
@@ -38,6 +46,7 @@ namespace DeadlyJenga.CandyArt
                 CandyAudio.CandyBoatAudio.Attach(display, CandyAudio.CandyBoatAudio.Kind.Moored);
                 return;
             }
+            (wake, wakePaint) = BuildWake(root.transform);
             // Far rings only, so boats never come near the island or its reefs.
             (float radius, float scale, float speed, float start, bool clockwise)[] fleet =
             {
@@ -46,11 +55,59 @@ namespace DeadlyJenga.CandyArt
             int i = 0;
             foreach (var f in fleet)
             {
-                var boat = whiteMesh && redMesh ? BuildBenchy("Toy boat " + (++i), f.scale * 2.8f) : Build("Toy boat " + (++i), f.scale);
+                string name = "Toy boat " + (++i);
+                float length = f.scale * 2.8f;
+                var boat = whiteMesh && redMesh ? BuildBenchy(name, length) : Build(name, f.scale);
                 boat.SetParent(root.transform, false);
                 CandyAudio.CandyBoatAudio.Attach(boat, CandyAudio.CandyBoatAudio.Kind.Boat);
-                boats.Add(new Boat { root = boat, radius = f.radius, angle = f.start * Mathf.Deg2Rad, speed = f.speed, bob = i * 1.7f, clockwise = f.clockwise });
+                boats.Add(new Boat { root = boat, radius = f.radius, angle = f.start * Mathf.Deg2Rad,
+                    speed = f.speed, bob = i * 1.7f, length = length, clockwise = f.clockwise });
             }
+        }
+
+        static (ParticleSystem, Material) BuildWake(Transform parent)
+        {
+            var shader = Resources.Load<Shader>("SeaLife/SeaLifeSplash");
+            if (!shader || !shader.isSupported) return (null, null);
+
+            var paint = new Material(shader) { name = "Benchy waterline foam" };
+            paint.SetFloat("_Mode", 1);
+            paint.SetFloat("_Waterline", parent.position.y);
+            paint.SetFloat("_ClipAtSurface", 1);
+            var go = new GameObject("Shared Benchy wakes");
+            go.transform.SetParent(parent, false);
+            var foam = go.AddComponent<ParticleSystem>();
+            foam.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = foam.main;
+            main.playOnAwake = false;
+            main.loop = true;
+            main.maxParticles = 144;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.cullingMode = ParticleSystemCullingMode.AlwaysSimulate;
+            var emission = foam.emission;
+            emission.enabled = false;
+            var shape = foam.shape;
+            shape.enabled = false;
+            var color = foam.colorOverLifetime;
+            color.enabled = true;
+            color.color = new Gradient
+            {
+                colorKeys = new[] { new GradientColorKey(Color.white, 0), new GradientColorKey(Color.white, 1) },
+                alphaKeys = new[] { new GradientAlphaKey(0, 0), new GradientAlphaKey(.92f, .12f),
+                    new GradientAlphaKey(.48f, .57f), new GradientAlphaKey(0, 1) }
+            };
+            var size = foam.sizeOverLifetime;
+            size.enabled = true;
+            size.size = new ParticleSystem.MinMaxCurve(1, AnimationCurve.Linear(0, .6f, 1, 1.2f));
+            var renderer = foam.GetComponent<ParticleSystemRenderer>();
+            renderer.sharedMaterial = paint;
+            renderer.renderMode = ParticleSystemRenderMode.HorizontalBillboard;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            renderer.lightProbeUsage = LightProbeUsage.Off;
+            renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+            foam.Play();
+            return (foam, paint);
         }
 
         static Material Candy(Shader shader, Color color)
@@ -179,7 +236,37 @@ namespace DeadlyJenga.CandyArt
                 b.root.localPosition = position;
                 b.root.localRotation = Quaternion.LookRotation(forward) *
                     Quaternion.Euler(Mathf.Sin(time * .7f + b.bob) * 1.5f, 0, Mathf.Sin(time * .9f + b.bob) * 2.5f);
+                EmitWake(b, position, forward, dt, time);
             }
+        }
+
+        void EmitWake(Boat boat, Vector3 at, Vector3 forward, float dt, float time)
+        {
+            if (!wake || boat.speed <= 0 || dt <= 0) return;
+            boat.wakeDistance += boat.speed * dt;
+            if (boat.wakeDistance < WakeSpacing) return;
+            boat.wakeDistance %= WakeSpacing;
+
+            var heading = root.transform.TransformDirection(forward);
+            var right = Vector3.Cross(Vector3.up, heading);
+            var water = root.transform.TransformPoint(new Vector3(at.x, .09f, at.z));
+            float ripple = Mathf.Sin(time * 3.8f + boat.bob);
+            var shoulder = water + heading * (boat.length * .27f);
+            // Bow shoulders widen and fade in world space, so the foam stays behind the hull.
+            for (int side = -1; side <= 1; side += 2)
+                WakePatch(shoulder + right * (side * boat.length * (.16f + .01f * ripple)),
+                    right * (side * .83f) - heading * .16f, boat.length * .24f, 3.3f, .78f, time);
+            WakePatch(water - heading * (boat.length * .52f) + right * (ripple * .26f),
+                -heading * .35f, boat.length * .31f, 4.25f, .88f, time);
+        }
+
+        void WakePatch(Vector3 at, Vector3 drift, float size, float life, float alpha, float time)
+        {
+            wake.Emit(new ParticleSystem.EmitParams
+            {
+                position = at, velocity = drift, startSize = size, startLifetime = life,
+                startColor = new Color(.87f, .99f, .98f, alpha), rotation = time * 89
+            }, 1);
         }
 
         public void Dispose()
@@ -190,6 +277,7 @@ namespace DeadlyJenga.CandyArt
             if (mooredRed && mooredRed != red) Object.Destroy(mooredRed);
             if (whiteMesh) Object.Destroy(whiteMesh);
             if (redMesh) Object.Destroy(redMesh);
+            if (wakePaint) Object.Destroy(wakePaint);
         }
     }
 }

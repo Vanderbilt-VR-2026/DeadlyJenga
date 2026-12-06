@@ -27,10 +27,13 @@ namespace DeadlyJenga.Wildlife
             }
         }
 
-        internal static Resident CreateBeachPanda(Transform clearing)
-        {
-            return LoadResident(clearing,Resources.Load<Material>("ShrinePandas/Beach panda coat"),3,Vector2.zero,true);
-        }
+        internal static Resident CreateBeachPanda(Transform clearing) => CreateBeachResident(clearing, 3, Vector2.zero);
+
+        internal static Resident CreateBeachCub(Transform clearing)
+            => CreateBeachResident(clearing, 4, new Vector2(.2f, 3f));
+
+        static Resident CreateBeachResident(Transform clearing, int index, Vector2 center)
+            => LoadResident(clearing, Resources.Load<Material>("ShrinePandas/Beach panda coat"), index, center, true);
 
         static Resident LoadResident(Transform parent,Material coat,int i,Vector2 center,bool followGround=false)
         {
