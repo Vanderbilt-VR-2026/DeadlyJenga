@@ -1109,10 +1109,21 @@ namespace DeadlyJenga.DevTools.Editor
                 var ends = new List<(HazardType type, float at)>();
                 void Started(HazardType type, Vector3 _) => starts.Add((type, runtime.Frame.elapsed));
                 void Ended(HazardType type, Vector3 _) => ends.Add((type, runtime.Frame.elapsed));
+                var rules = runtime.Rules;
+                bool originalDeathEnabled = rules.deathEnabled;
+                float originalSandGrace = rules.sinkGraceSeconds;
+                int vipWaterRescues = 0;
                 GameEvents.HazardStarted += Started;
                 GameEvents.HazardEnded += Ended;
                 try
                 {
+                    if (mode == "vip")
+                    {
+                        // A single VIP knockout normally ends the match before a second hazard can play.
+                        rules.deathEnabled = false;
+                        rules.sinkGraceSeconds = cadence * 2 + 10;
+                        Note("INFO VIP timing fixture prevents incidental knockout while observing both cycles.");
+                    }
                     // Match time can run slower than wall time under editor or build load.
                     float wallStarted = Time.realtimeSinceStartup;
                     float wallDeadline = wallStarted + cadence * 4 + 60;
@@ -1123,6 +1134,19 @@ namespace DeadlyJenga.DevTools.Editor
                            elapsed < matchDeadline && runtime.Frame.phase == RoundPhase.Playing &&
                            (starts.Count < 2 || !ends.Any(item => item.type == starts[0].type)))
                     {
+                        // Water bypasses the fatal damage flag. Use the map's normal dry spawn when needed.
+                        if (mode == "vip" && Services.World is { } world)
+                            foreach (var vip in runtime.Frame.players)
+                            {
+                                if (!vip.isVip || !vip.alive) continue;
+                                var actor = runtime.FindActor(vip.id);
+                                if (actor == null || !actor.gameObject.TryGetComponent<IPlayableCharacter>(out var survivor))
+                                    continue;
+                                var eye = actor.ViewPose.position;
+                                if (eye.y > world.WaterHeight(eye) + 3) continue;
+                                survivor.Place(world.SafeSpawnPoint(), actor.transform.rotation);
+                                vipWaterRescues++;
+                            }
                         yield return null;
                         float currentElapsed = runtime.Frame.elapsed;
                         if (currentElapsed > elapsed) progressDeadline = Time.realtimeSinceStartup + 30;
@@ -1134,7 +1158,8 @@ namespace DeadlyJenga.DevTools.Editor
                     var frame = runtime.Frame;
                     Note($"INFO {mode} hazard observation: phase={frame.phase}, match={frame.elapsed:F2}s, " +
                          $"wall={Time.realtimeSinceStartup - wallStarted:F2}s, starts=[{Events(starts)}], ends=[{Events(ends)}], " +
-                         $"warning={frame.disasterWarning} ({frame.disasterWarningRemaining:F2}s), next={frame.disasterNextIn:F2}s");
+                         $"warning={frame.disasterWarning} ({frame.disasterWarningRemaining:F2}s), next={frame.disasterNextIn:F2}s, " +
+                         $"VIP dry-spawn rescues={vipWaterRescues}");
 
                     Require(starts.Count >= 2, mode + " launches two real map disasters");
                     Check(Mathf.Abs(starts[0].at - cadence) <= 1f && Mathf.Abs(starts[1].at - cadence * 2) <= 1f,
@@ -1145,6 +1170,8 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 finally
                 {
+                    rules.deathEnabled = originalDeathEnabled;
+                    rules.sinkGraceSeconds = originalSandGrace;
                     GameEvents.HazardStarted -= Started;
                     GameEvents.HazardEnded -= Ended;
                 }
