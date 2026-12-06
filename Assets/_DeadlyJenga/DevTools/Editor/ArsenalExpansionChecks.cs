@@ -2296,7 +2296,17 @@ namespace DeadlyJenga.DevTools.Editor
                     if (left && right) break;
                     yield return null;
                 } while (Time.realtimeSinceStartup < pairDeadline);
-                if (!left || !right) break;
+                if (!left || !right)
+                {
+                    var equipment = runtime.EquipmentFor(runtime.LocalActorId);
+                    var actor = runtime.Frame.players.FirstOrDefault(value => value.id == runtime.LocalActorId);
+                    File.AppendAllText(Report, $"INCOMPLETE Spiker pair {spentPairs + 1}, left={left}, right={right}, " +
+                        $"phase={runtime.Frame.phase}, weapon={equipment.kind}, drawn={equipment.drawn}, " +
+                        $"alive={player.Alive}/{actor?.alive}, dying={actor?.dying}, health={player.Health:F1}, " +
+                        $"position={player.transform.position}, grounded={player.Grounded}, status={player.StatusText}, " +
+                        $"runtime seconds={Time.time:F2}, real remaining={deadline - Time.realtimeSinceStartup:F2}\n");
+                    break;
+                }
                 spentPairs++;
                 if (spentPairs == 23) break;
                 float ready = Time.time + specification.cooldown + .02f;
