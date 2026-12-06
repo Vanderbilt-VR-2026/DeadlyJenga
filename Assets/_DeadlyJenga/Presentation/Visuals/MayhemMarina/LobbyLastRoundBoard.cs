@@ -270,9 +270,10 @@ namespace DeadlyJenga.Presentation
             if (!title) return;
             var session = Services.Session;
             var phase = MatchRuntime.Current?.Frame?.phase;
-            bool inLobby = ReferenceEquals(GetComponent<ISessionInfo>(), session) ||
-                (session as ILobbyMatchVisitControls)?.VisitingLobby == true;
-            if (latest != null && !latest.arrivalAnnounced && inLobby && session?.Player?.InputSuspended == false &&
+            bool returnedToLobby = ReferenceEquals(GetComponent<ISessionInfo>(), session);
+            bool inLobby = returnedToLobby || (session as ILobbyMatchVisitControls)?.VisitingLobby == true;
+            if (latest != null && !latest.arrivalAnnounced && returnedToLobby &&
+                session?.Player?.InputSuspended == false && !CandySessionTravel.TutorialViewCovered &&
                 (phase == null || phase == RoundPhase.Results || phase == RoundPhase.Victory))
                 latest.arrivalAnnounced = CandyDeathOverlay.ShowLobbyArrival(session);
             if (displayed != latest) { page = 0; Draw(); }
