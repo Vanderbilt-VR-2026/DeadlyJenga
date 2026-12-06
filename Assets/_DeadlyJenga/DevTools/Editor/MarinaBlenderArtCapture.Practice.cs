@@ -148,8 +148,19 @@ namespace DeadlyJenga.DevTools.Editor
                     "The practice sidearm recognizes physical iron-sight alignment in the active VR camera");
                 start = actions.Count;
                 SimRig.rightTrigger = true;
-                yield return new WaitForSecondsRealtime(.15f);
+                bool tracer = false;
+                var trails = lobby.GetComponent<CandyBulletTrails>();
+                var flash = trails ? trails.transform.Find("Pooled muzzle and impact sparks")?.GetComponent<ParticleSystem>() : null;
+                bool sparks = false;
+                float shotDeadline = Time.realtimeSinceStartup + .30f;
+                do
+                {
+                    yield return null;
+                    tracer |= trails && trails.ActiveCount > 0;
+                    sparks |= flash && flash.particleCount > 0;
+                } while (Time.realtimeSinceStartup < shotDeadline);
                 SimRig.rightTrigger = false;
+                Check(tracer && sparks, $"The live shot presents a visual trail and particles ({tracer}, {sparks})");
                 Check(actions.Skip(start).Count(a => a.action == EquipmentAction.Shot) == 1 &&
                     sounds.Any(name => name.StartsWith("water-pistol_fire_")),
                     "Real tracked trigger yields one pistol shot and the approved water-pistol fire sound");
