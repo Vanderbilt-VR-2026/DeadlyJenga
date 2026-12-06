@@ -8,8 +8,14 @@ namespace DeadlyJenga.Presentation
     // Opt-in skin on the existing stock pistol shot route.
     public sealed class CandyWaterPistolShots : MonoBehaviour
     {
-        [SerializeField] UnityEvent<string> bindActor = new UnityEvent<string>();
-        internal void BindActor(string actor) => bindActor.Invoke(actor);
+        Transform muzzle;
+        internal Vector3 ShotOrigin(Vector3 fallback)
+        {
+            if (!muzzle)
+                foreach (var node in GetComponentsInChildren<Transform>(true))
+                    if (node.name == "WaterMuzzle") { muzzle = node; break; }
+            return muzzle ? muzzle.position : fallback;
+        }
 
         float previousPhase, fill, nextSlosh;
         Vector3 previousPosition, previousVelocity;
@@ -75,10 +81,10 @@ namespace DeadlyJenga.Presentation
 
         internal static CandyWaterPistolShots Mounted(IMatchRuntime runtime, EquipmentActionFrame action)
         {
-            if (action.kind != EquipmentKind.StockPistol || (action.action != EquipmentAction.Shot && action.action != EquipmentAction.Reload) ||
+            if (action.kind != EquipmentKind.CompactSidearm || (action.action != EquipmentAction.Shot && action.action != EquipmentAction.Reload) ||
                 string.IsNullOrEmpty(action.actor)) return null;
             var actor = runtime?.FindParticipantRoot(action.actor);
-            var held = actor ? actor.Find("Visual - StockPistol") : null;
+            var held = actor ? actor.Find("Visual - CompactSidearm") : null;
             var skin = held ? held.GetComponentInChildren<CandyWaterPistolShots>() : null;
             return skin && skin.isActiveAndEnabled ? skin : null;
         }

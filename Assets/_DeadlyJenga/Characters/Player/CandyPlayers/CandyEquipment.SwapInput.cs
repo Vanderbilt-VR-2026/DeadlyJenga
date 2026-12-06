@@ -50,10 +50,10 @@ namespace DeadlyJenga.CandyPlayers
         const float PickupRange = 1.65f;
         const float GripReach = .55f;
         const float AimFocus = .92f;
-        // Q86: in a headset the pickup sits low, beside the gaze; a ~40 degree cone keeps the prompt helpful.
-        const float XrAimFocus = .77f;
+        const float XrAimFocus = .65f;
+        const float XrBodyReach = .95f;
         // Q94: powers are collected by walking into them (feet within this distance).
-        const float PowerTouch = .70f;
+        const float PowerTouch = .85f;
         const float GrabBuffer = .18f;
         const int PickupOccluders = (1 << Layers.Block) | (1 << Layers.Surface) | 1;
         int pendingPickup;
@@ -154,9 +154,12 @@ namespace DeadlyJenga.CandyPlayers
                     rightGrab ? rightDistance : float.PositiveInfinity);
                 bool reachable = handDistance <= GripReach * GripReach;
                 bool grabbing = grabDistance <= GripReach * GripReach;
+                bool closeXr = vr && feetDistance <= XrBodyReach * XrBodyReach;
                 bool closeDesktop = !vr && feetDistance < .9f * .9f;
-                if (!reachable && !closeDesktop && alignment < aimFocus) continue;
-                if (!reachable && !ClearPickupPath(eye.position, pickup.position)) continue;
+                if (!reachable && !closeXr && !closeDesktop && alignment < aimFocus) continue;
+                bool visible = (!reachable || closeXr) && ClearPickupPath(eye.position, pickup.position);
+                if (!reachable && !visible) continue;
+                bool nearbyGrip = closeXr && visible;
 
                 // A squeeze chooses the closest item to that hand, even when looking elsewhere.
                 int priority = grabbing ? 2 : reachable ? 1 : 0;
@@ -166,8 +169,8 @@ namespace DeadlyJenga.CandyPlayers
                 focused = pickup;
                 best = score;
                 bestPriority = priority;
-                focusLeftReach = leftDistance <= GripReach * GripReach;
-                focusRightReach = rightDistance <= GripReach * GripReach;
+                focusLeftReach = nearbyGrip || leftDistance <= GripReach * GripReach;
+                focusRightReach = nearbyGrip || rightDistance <= GripReach * GripReach;
             }
 
             pickupNeedsHold = needsHold;
@@ -185,7 +188,6 @@ namespace DeadlyJenga.CandyPlayers
                     // The press is buffered briefly so a squeeze just before arriving still counts.
                     pressed = leftGrabUntil > now && focusLeftReach || rightGrabUntil > now && focusRightReach;
                     held = leftGripHeld && focusLeftReach || rightGripHeld && focusRightReach;
-                    if (!needsHold) pressed = bestPriority == 2;
                 }
                 else
                 {
