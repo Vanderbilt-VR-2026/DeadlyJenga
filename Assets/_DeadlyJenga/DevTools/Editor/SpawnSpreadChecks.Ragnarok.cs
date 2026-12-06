@@ -25,9 +25,14 @@ namespace DeadlyJenga.DevTools.Editor
             const string map = "mode-twin-caldera";
             float deadline = Time.realtimeSinceStartup + 50;
             HomeSession home = null;
-            while (!(home = Object.FindFirstObjectByType<HomeSession>()) && Time.realtimeSinceStartup < deadline)
-                yield return null;
-            if (!Check(home, "Real Home is ready for the public Play lobby")) yield break;
+            bool ready = false;
+            while (!ready && Time.realtimeSinceStartup < deadline)
+            {
+                home = Object.FindFirstObjectByType<HomeSession>();
+                ready = home && !home.Busy && IslandRoomConnection.Instance && IslandRoomConnection.Instance.Catalog;
+                if (!ready) yield return null;
+            }
+            if (!Check(ready, "Real Home has initialized the room catalog for the public Play lobby")) yield break;
             home.RandomLobby();
             IPlayMenuControls play = null;
             deadline = Time.realtimeSinceStartup + 100;
