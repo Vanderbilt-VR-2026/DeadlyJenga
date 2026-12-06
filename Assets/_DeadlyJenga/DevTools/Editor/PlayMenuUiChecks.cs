@@ -6,6 +6,7 @@ using System.Linq;
 using System.Reflection;
 using DeadlyJenga.CandyArt.Marina;
 using DeadlyJenga.CandyAudio;
+using DeadlyJenga.CandyPlayers;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using DeadlyJenga.Modes;
@@ -69,6 +70,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunLobbySocial() => Begin("lobby-social", false);
         public static void RunMarinaVisitIsolation() => Begin("marina-visit-isolation", false);
         public static void RunMarinaVisitRecovery() => Begin("marina-visit-recovery", false);
+        public static void RunMarinaVisitViews() => Begin("marina-visit-views", false);
         public static void RunLobbyTablet() => Begin("lobby-tablet", false);
         public static void RunXr() => Begin("xr", true);
 
@@ -211,6 +213,7 @@ namespace DeadlyJenga.DevTools.Editor
                 case "lobby-social": yield return LobbySocial(); break;
                 case "marina-visit-isolation": yield return MarinaVisitIsolation(); break;
                 case "marina-visit-recovery": yield return MarinaVisitRecovery(); break;
+                case "marina-visit-views": yield return MarinaVisitViews(); break;
                 case "screens": yield return Screens(); break;
                 case "main-entry-review": yield return MainEntryReview(); break;
                 case "pvp-loadout": yield return PvpLoadout(); break;
@@ -575,6 +578,102 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return EndMatchToLobby("Disaster Survival", false);
             }
             finally { CandyAudioEngine.SoundPlayed -= Heard; }
+        }
+
+        static IEnumerator MarinaVisitViews()
+        {
+            yield return Press("play-custom", "Open Custom Play");
+            yield return Press("play-survival", "Open Disaster Survival");
+            var maps = Play.PlayMaps(Play.PlaySurvivalMode);
+            int cargo = Array.FindIndex(maps.ToArray(), map => map.id == "castle");
+            Require(cargo >= 0, "Cargo is available in Play Survival");
+            yield return Press("play-survival-map-" + cargo, "Choose Cargo");
+            yield return PlayMatch("play:survival/castle", "Disaster Survival");
+            var game = Object.FindFirstObjectByType<CastlePlaySession>();
+            var retained = IslandLobby.Persistent;
+            var matchEye = game ? game.ActiveCamera : null;
+            Require(game && retained && matchEye && matchEye.isActiveAndEnabled, "The running match has its own camera and a retained Marina");
+
+            game.VisitLobby();
+            var cover = Object.FindObjectsByType<CandySessionTravel>(FindObjectsSortMode.None)
+                .FirstOrDefault(item => item.name == "Visual - lobby visit cover");
+            var visitor = retained.Player;
+            var eye = retained.ActiveCamera;
+            bool Visiting() => game && retained && game.VisitingLobby && retained.VisitingLobby &&
+                ReferenceEquals(Services.Session, game) && game.Modes.Frame.phase == RoundPhase.Playing;
+            Require(Visiting() && cover && cover.FadeAmount >= .99f && eye && eye == game.ActiveCamera && eye.isActiveAndEnabled,
+                "Manual live visit begins covered on the enabled retained Marina eye");
+            Render(eye, Path.Combine(Folder, Stage + "-01-visit-first-render.png"));
+            yield return null;
+            Render(eye, Path.Combine(Folder, Stage + "-02-visit-second-render.png"));
+            var readyFrames = typeof(CandySessionTravel).GetField("readyFrames", Any);
+            Require(readyFrames != null, "The travel cover exposes its render-frame witness");
+            float deadline = Time.realtimeSinceStartup + 7;
+            while (Visiting() && cover && (int)readyFrames.GetValue(cover) < 2 && Time.realtimeSinceStartup < deadline)
+            {
+                // Checked workers may have no visible Game View. Draw the real eye on separate frames.
+                yield return null;
+                if (Visiting() && cover && eye.isActiveAndEnabled)
+                    Render(eye, Path.Combine(Folder, Stage + "-02-visit-second-render.png"));
+            }
+            Require(Visiting() && cover && (int)readyFrames.GetValue(cover) >= 2, "The ready retained Marina drew at least two distinct camera frames");
+            while (Visiting() && cover && Time.realtimeSinceStartup < deadline) yield return null;
+            Require(!cover && Visiting() && eye.isActiveAndEnabled, "The cover clears and the visit stays active without ending the match");
+
+            var view = retained.View();
+            var table = retained.GetComponentsInChildren<Transform>(true)
+                .FirstOrDefault(item => item.name == "Showtime Plaza live match miniature");
+            var mini = table ? table.Find("Visual-only miniature") : null;
+            Require(view && mini && visitor is IMovementState, "The retained lobby has its real player motor, wardrobe and tabletop");
+            var movement = (IMovementState)visitor;
+            var approach = retained.transform.TransformPoint(new Vector3(0, MayhemMarina.CinemaFloor + .06f, 5.2f));
+            var towardsTable = Vector3.ProjectOnPlane(table.position - approach, Vector3.up);
+            visitor.Place(approach, Quaternion.LookRotation(towardsTable));
+            view.SendMessage("OnApplicationFocus", true, SendMessageOptions.RequireReceiver);
+            MeshRenderer VisibleReplica()
+            {
+                if (!Visiting() || !movement.Grounded || !eye.isActiveAndEnabled ||
+                    !mini.gameObject.activeInHierarchy || Vector3.Distance(eye.transform.position, table.position) > 9) return null;
+                var planes = GeometryUtility.CalculateFrustumPlanes(eye);
+                return mini.Cast<Transform>().Where(root => !root.name.StartsWith("Miniature player ", StringComparison.Ordinal))
+                    .SelectMany(root => root.GetComponentsInChildren<MeshRenderer>())
+                    .FirstOrDefault(mesh => mesh.isActiveAndEnabled && mesh.GetComponent<MeshFilter>()?.sharedMesh &&
+                        GeometryUtility.TestPlanesAABB(planes, mesh.bounds));
+            }
+            deadline = Time.realtimeSinceStartup + 4;
+            while (Visiting() && !VisibleReplica() && Time.realtimeSinceStartup < deadline) yield return null;
+            var replica = VisibleReplica();
+            if (Check(replica, $"A grounded viewer close to the tabletop sees live map geometry in the eye frustum ({replica?.name ?? "none"})"))
+                Render(eye, Path.Combine(Folder, Stage + "-03-tabletop.png"));
+
+            Require(Visiting(), "The same match is still running during the wardrobe visit");
+            visitor.Place(view.WardrobePosition + Vector3.up * .04f, view.transform.rotation * MayhemMarina.StyleScreenFacing);
+            view.SetWardrobeOpen(true);
+            deadline = Time.realtimeSinceStartup + 4;
+            while (Visiting() && (!view.WardrobeOpen || !movement.Grounded) && Time.realtimeSinceStartup < deadline) yield return null;
+            var fit = view.transform.Find("Wardrobe third-person scene camera")?.GetComponent<Camera>();
+            var avatar = visitor.gameObject.GetComponent<CandyPlayerAvatar>();
+            Require(Visiting() && movement.Grounded && view.WardrobeOpen && view.InThirdPersonFitting &&
+                fit && fit.isActiveAndEnabled && !fit.targetTexture && !eye.enabled && avatar && avatar.Rig && avatar.Rig.bodyRenderer,
+                "The grounded visitor opens the live desktop fitting view and its first-person camera is parked");
+            var center = avatar.Rig.bodyRenderer.bounds.center;
+            var framed = fit.WorldToViewportPoint(center);
+            Check(framed.z > .5f && framed.x > 0 && framed.x < .5f && framed.y > 0 && framed.y < 1 &&
+                Vector3.Dot(fit.transform.forward, (center - fit.transform.position).normalized) > .9f,
+                "The actual fitting eye faces and frames the avatar alongside the wardrobe");
+            Render(fit, Path.Combine(Folder, Stage + "-04-wardrobe.png"));
+
+            view.SetWardrobeOpen(false);
+            yield return null;
+            Require(Visiting() && !view.WardrobeOpen && !view.InThirdPersonFitting && !fit.enabled &&
+                eye.isActiveAndEnabled && game.ActiveCamera == eye,
+                "Wardrobe close restores the actual Marina first-person eye");
+            Render(eye, Path.Combine(Folder, Stage + "-05-wardrobe-exit.png"));
+            game.ReturnToMatch();
+            yield return null;
+            Require(!game.VisitingLobby && !retained.VisitingLobby && game.ActiveCamera == matchEye &&
+                matchEye.isActiveAndEnabled && !eye.isActiveAndEnabled, "Closing the visit restores the original playing match eye");
+            yield return EndMatchToLobby("Disaster Survival", false);
         }
 
         static IEnumerator MarinaVisitRecovery()
