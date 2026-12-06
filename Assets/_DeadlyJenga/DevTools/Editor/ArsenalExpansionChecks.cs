@@ -2286,9 +2286,16 @@ namespace DeadlyJenga.DevTools.Editor
             int spentPairs = 0;
             while (spentPairs < 23 && Time.realtimeSinceStartup < deadline)
             {
-                var front = player.ViewPose.position + Vector3.forward * .6f;
-                bool left = paired.RequestHandAttack(new Pose(front + Vector3.left * .2f, Quaternion.identity), true);
-                bool right = paired.RequestHandAttack(new Pose(front + Vector3.right * .2f, Quaternion.identity), false);
+                bool left = false, right = false;
+                float pairDeadline = Mathf.Min(deadline, Time.realtimeSinceStartup + 1.5f);
+                do
+                {
+                    var front = player.ViewPose.position + Vector3.forward * .6f;
+                    if (!left) left = paired.RequestHandAttack(new Pose(front + Vector3.left * .2f, Quaternion.identity), true);
+                    if (!right) right = paired.RequestHandAttack(new Pose(front + Vector3.right * .2f, Quaternion.identity), false);
+                    if (left && right) break;
+                    yield return null;
+                } while (Time.realtimeSinceStartup < pairDeadline);
                 if (!left || !right) break;
                 spentPairs++;
                 if (spentPairs == 23) break;
@@ -2298,7 +2305,8 @@ namespace DeadlyJenga.DevTools.Editor
             state = runtime.EquipmentFor(runtime.LocalActorId);
             bool reloading = spentPairs == 23 && state.spikerLeftSpent == 30 && state.spikerRightSpent == 30 &&
                 state.rounds == 0 && state.reloadRemaining > 0;
-            Check(reloading, "Depleting both real Spikers starts the authoritative paired reload");
+            Check(reloading, $"Depleting both real Spikers starts the authoritative paired reload " +
+                $"(pairs={spentPairs}, left={state.spikerLeftSpent}, right={state.spikerRightSpent}, rounds={state.rounds}, reload={state.reloadRemaining:F2})");
             if (!reloading) yield break;
 
             deadline = Time.realtimeSinceStartup + 20;

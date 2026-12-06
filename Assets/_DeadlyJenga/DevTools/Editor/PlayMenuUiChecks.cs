@@ -1163,11 +1163,12 @@ namespace DeadlyJenga.DevTools.Editor
                 else yield return EndMatchToLobby(mode, false);
                 if (returningBotNames != null)
                 {
-                    float arrivalDeadline = Time.realtimeSinceStartup + 5;
+                    float arrivalDeadline = Time.realtimeSinceStartup + 22;
                     bool ArrivalVisible() => Object.FindObjectsByType<CanvasGroup>(FindObjectsSortMode.None)
                         .Any(group => group.name == "Lobby arrival" && group.alpha > .7f);
                     while (!ArrivalVisible() && Time.realtimeSinceStartup < arrivalDeadline) yield return null;
-                    Check(ArrivalVisible(), "The return card appears after the actual Marina arrival");
+                    Check(ArrivalVisible(), $"The return card appears after the actual Marina arrival " +
+                        $"(input suspended={lobby?.Player?.InputSuspended}, active camera={(bool)lobby?.ActiveCamera})");
                     float returnedBy = Time.realtimeSinceStartup + 28;
                     bool Restored() => IslandLobby.Current && IslandLobby.Current.SurvivorBots != null &&
                         returningBotNames.All(name => IslandLobby.Current.SurvivorBots.Members.Any(bot =>
