@@ -637,7 +637,8 @@ namespace DeadlyJenga.DevTools.Editor
                 var planes = GeometryUtility.CalculateFrustumPlanes(eye);
                 return mini.Cast<Transform>().Where(root => !root.name.StartsWith("Miniature player ", StringComparison.Ordinal))
                     .SelectMany(root => root.GetComponentsInChildren<MeshRenderer>())
-                    .FirstOrDefault(mesh => mesh.isActiveAndEnabled && mesh.GetComponent<MeshFilter>()?.sharedMesh &&
+                    .FirstOrDefault(mesh => mesh.enabled && mesh.gameObject.activeInHierarchy &&
+                        mesh.GetComponent<MeshFilter>()?.sharedMesh &&
                         GeometryUtility.TestPlanesAABB(planes, mesh.bounds));
             }
             deadline = Time.realtimeSinceStartup + 4;
