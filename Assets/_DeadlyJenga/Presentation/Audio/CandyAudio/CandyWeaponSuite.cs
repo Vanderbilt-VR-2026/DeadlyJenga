@@ -21,7 +21,6 @@ namespace DeadlyJenga.CandyAudio
             var engine = CandyAudioEngine.Instance;
             if (!engine) return false;
             int owner = action.actor?.GetHashCode() ?? 0;
-            var spec = EquipmentSpecifications.Get(action.kind);
 
             if (action.action == EquipmentAction.Shot)
             {
@@ -47,11 +46,12 @@ namespace DeadlyJenga.CandyAudio
                 // Impact as a separate action, so playing their endpoints would duplicate it.
                 if (ImpactOnShot(action.kind) && action.endpoints != null)
                 {
+                    float range = EndpointRange(action.kind, action.shotgun);
                     int heard = 0;
                     foreach (var end in action.endpoints)
                     {
                         if (heard >= 2) break;
-                        if ((end - action.position).magnitude >= spec.range - .12f) continue;
+                        if ((end - action.position).magnitude >= range - .12f) continue;
                         RouteCue(engine, gun, "impact", end, owner);
                         heard++;
                     }
@@ -123,6 +123,16 @@ namespace DeadlyJenga.CandyAudio
             EquipmentKind.Chainsaw when !action.shotgun => "chainsaw",   // Q21: had no melee sounds
             _ => null
         };
+
+        // These legacy cast modes publish their impact as a short endpoint on Shot.
+        // Keep the same range for travel visuals and audio classification.
+        internal static float EndpointRange(EquipmentKind kind, bool alternate)
+        {
+            if (kind == EquipmentKind.None) return 0;
+            if (alternate && kind == EquipmentKind.DualRifle) return 14f;
+            if (alternate && kind == EquipmentKind.SheriffHammer) return 18f;
+            return EquipmentSpecifications.Get(kind).range;
+        }
 
         static bool ImpactOnShot(EquipmentKind kind) => kind is EquipmentKind.DualRifle or EquipmentKind.SheriffHammer;
 

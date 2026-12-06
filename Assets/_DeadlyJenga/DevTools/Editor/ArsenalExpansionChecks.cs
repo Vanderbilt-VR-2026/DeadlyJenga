@@ -359,6 +359,15 @@ namespace DeadlyJenga.DevTools.Editor
                 block.SetActive(true);
                 yield return Shot("Duplex endpoint-only block hit", rifle, "duplex-rifle", Vector3.forward, false, true);
 
+                block.SetActive(false);
+                Check(runtime.RequestEquipment(true, false, true), "Duplex switches to its alternate shot mode");
+                yield return Shot("Duplex shotgun air miss", rifle, "duplex-shotgun", Vector3.up, false, false, true);
+
+                const EquipmentKind sheriff = EquipmentKind.SheriffHammer;
+                Check(runtime.GiveEquipment(sheriff), "Sheriff equips in the authoritative game");
+                Check(runtime.RequestEquipment(true, false, true), "Sheriff switches to its alternate shot mode");
+                yield return Shot("Sheriff spread air miss", sheriff, "sheriff", Vector3.up, false, false, true);
+
                 int culled = engine.Culled;
                 played.Clear();
                 var far = new EquipmentActionFrame
@@ -379,7 +388,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Object.Destroy(block);
             }
 
-            IEnumerator Shot(string label, EquipmentKind kind, string weapon, Vector3 direction, bool impactEvent, bool impactCue)
+            IEnumerator Shot(string label, EquipmentKind kind, string weapon, Vector3 direction, bool impactEvent, bool impactCue, bool alternate = false)
             {
                 yield return new WaitForSeconds(EquipmentSpecifications.Get(kind).cooldown + .22f);
                 Physics.SyncTransforms();
@@ -392,7 +401,7 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return null;
                 yield return null;
                 var actions = runtime.Frame.equipmentActions.Where(item => item.id > before && item.kind == kind).ToArray();
-                Check(actions.Count(item => item.action == EquipmentAction.Shot) == 1 &&
+                Check(actions.Count(item => item.action == EquipmentAction.Shot && item.shotgun == alternate) == 1 &&
                     actions.Count(item => item.action == EquipmentAction.Impact) == (impactEvent ? 1 : 0),
                     label + " published the expected authoritative actions");
                 var fire = CandySignatureSounds.Id($"suite/{weapon}_fire");
