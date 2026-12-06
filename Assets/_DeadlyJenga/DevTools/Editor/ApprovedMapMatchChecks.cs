@@ -32,6 +32,7 @@ namespace DeadlyJenga.DevTools.Editor
             "mode-gingerbread-kingdom::marina", "mode-shrine-city::marina");
 
         public static void RunStructures() => Start("castle", "block-spires", "tidal-circuit");
+        public static void RunPileupTraversal() => Start("block-spires::move");
         public static void RunTraversalFollowups() => Start("tidal-circuit::move", "mode-twin-caldera::move", "mode-gingerbread-kingdom::move");
         public static void RunIslands() => Start("fossil-basin", "mode-tycoon", "mode-walled-castle");
         public static void RunExtinctionSurvivalSchedule() => Start(
@@ -1263,7 +1264,9 @@ namespace DeadlyJenga.DevTools.Editor
                         }
                     }
                 }
-                var bushidoProxies = world is CastleGenerator castle && castle.settings.layoutPreset == ShrineCityLayout.Preset
+                bool twinSpire = world is CastleGenerator generator && generator.settings.layoutPreset == BlockSpiresTwinLayout.Preset;
+                var bushidoProxies = world is CastleGenerator castle &&
+                    (twinSpire || castle.settings.layoutPreset == ShrineCityLayout.Preset)
                     ? Object.FindObjectsByType<CastleSurfaceGroup>(FindObjectsSortMode.None)
                         .SelectMany(group => group.GetComponentsInChildren<Collider>())
                         .Select(shape => (shape, body: Climbables.TryGet(shape, out var owner) ? owner.Body : null))
@@ -1281,7 +1284,7 @@ namespace DeadlyJenga.DevTools.Editor
                             !Climbables.TryGet(collider, out var grip) || !grip.CanClimb) continue;
                         var bounds = collider.bounds;
                         if (bounds.size.y < .55f) continue;
-                        if ((result & 2) != 0 && bounds.size.y < 1.25f) continue;
+                        if (!twinSpire && (result & 2) != 0 && bounds.size.y < 1.25f) continue;
                         foreach (var heading in new[] { Vector3.forward, Vector3.right, Vector3.back, Vector3.left })
                         {
                             var face = bounds.center - heading * (Vector3.Dot(bounds.extents,
@@ -1293,7 +1296,7 @@ namespace DeadlyJenga.DevTools.Editor
                                 result |= 2;
                             if (result == 3) return result;
                             var feet = hit.point - heading * .32f - Vector3.up * (player.StandingHeight * .7f);
-                            if ((result & 2) != 0)
+                            if (!twinSpire && (result & 2) != 0)
                                 feet.y = Mathf.Max(bounds.min.y + .06f, feet.y - .45f);
                             player.Teleport(feet, Quaternion.LookRotation(heading));
                             int vaults = player.VaultCount;

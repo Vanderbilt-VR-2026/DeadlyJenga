@@ -143,15 +143,21 @@ namespace DeadlyJenga.DevTools.Editor
                 SimRig.right = hand;
                 yield return new WaitForSecondsRealtime(EquipmentSpecifications.Get(EquipmentKind.BarbedBat).cooldown + .12f);
                 equipment.SetEquipped(true);
+                start = actions.Count;
+                int soundStart = sounds.Count;
                 RotateWeapon(target.bounds.center - equipment.MuzzlePose.position);
                 yield return new WaitForSecondsRealtime(.15f);
-                start = actions.Count;
-                Vector3 toward = (target.bounds.center - equipment.MuzzlePose.position).normalized;
-                SimRig.right.position += space.InverseTransformVector(toward * .16f);
-                yield return new WaitForSecondsRealtime(.1f);
-                Check(practice.BatHit && actions.Skip(start).Count(a => a.action == EquipmentAction.Impact) == 1 &&
-                    sounds.Any(name => name.StartsWith("barbed-bat_hit-block_")),
-                    $"Tracked bat contact with the purple face (tip={equipment.MuzzlePose.position:F3} target={target.bounds.center:F3})");
+                if (!practice.BatHit)
+                {
+                    Vector3 toward = (target.bounds.center - equipment.MuzzlePose.position).normalized;
+                    SimRig.right.position += space.InverseTransformVector(toward * .16f);
+                    yield return new WaitForSecondsRealtime(.1f);
+                }
+                var contactActions = actions.Skip(start).Select(a => a.action).ToArray();
+                var contactSounds = sounds.Skip(soundStart).ToArray();
+                Check(practice.BatHit && contactActions.Count(a => a == EquipmentAction.Impact) == 1 &&
+                    contactSounds.Any(name => name.StartsWith("barbed-bat_hit-block_")),
+                    $"Tracked bat contact with the purple face (actions={string.Join(",", contactActions)}, sounds={string.Join(",", contactSounds)})");
                 if (!practice.BatHit) yield break;
 
                 var pickup = (IEquipmentPickupSource)practice;
