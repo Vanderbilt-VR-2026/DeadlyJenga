@@ -12,7 +12,6 @@ namespace DeadlyJenga.CandyPlayers
         InputAction trigger,offTrigger,grip;
         bool left,armed,sheriffShotgun,primaryJumpReserved;float nextHandSync;float nextFire,lastAttackTime=float.NegativeInfinity;EquipmentKind lastPower;
         EquipmentKind lastAttackKind;
-        float lastPvpHolster = float.NegativeInfinity;
         Vector3 lastHand, lastHandDirection;bool handReady;float nextSwing;
         Vector3 desktopAimTarget;
         readonly RaycastHit[] aimHits=new RaycastHit[32];
@@ -59,7 +58,6 @@ namespace DeadlyJenga.CandyPlayers
                 frame?.rules?.mode is not (GameModeKind.TeamTickets or GameModeKind.Vip) ||
                 Services.Session is not IGameExperienceControls { Experience: GameExperience.Game })
             {
-                lastPvpHolster = float.NegativeInfinity;
                 return false;
             }
 
@@ -72,15 +70,8 @@ namespace DeadlyJenga.CandyPlayers
                     return loadout.RequestPvpWeapon(!state.builtIn);
             }
 
-            if (!holsterPressed || !vr) return false;
-            float now = Time.unscaledTime;
-            if (now - lastPvpHolster > .38f)
-            {
-                lastPvpHolster = now;
-                return false;
-            }
-            lastPvpHolster = float.NegativeInfinity;
-            return loadout.RequestPvpWeapon(!state.builtIn);
+            return holsterPressed && (state.kind == EquipmentKind.CompactSidearm ||
+                state.kind == EquipmentKind.Dagger && state.builtIn) && loadout.RequestPvpWeapon(!state.builtIn);
         }
 
         public bool BlocksTraversal=>false;

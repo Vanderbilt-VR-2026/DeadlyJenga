@@ -661,7 +661,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(SameRgb(block.GetColor("_BaseColor"), color), "Water pistol liquid uses the avatar color");
                 barrel.GetPropertyBlock(block);
                 var shell = block.GetColor("_BaseColor");
-                Check(shell.a < .1f && SameRgb(shell, Color.Lerp(color, Color.white, .12f)),
+                Check(shell.a >= .28f && shell.a <= .38f && SameRgb(shell, Color.Lerp(color, Color.white, .12f)),
                     "Water pistol shell is translucent and avatar tinted");
                 return;
             }

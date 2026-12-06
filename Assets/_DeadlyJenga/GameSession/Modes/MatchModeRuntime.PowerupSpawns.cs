@@ -119,7 +119,7 @@ namespace DeadlyJenga.Modes
 
         EquipmentKind RollLoot(PowerupSpawnSettings settings,bool weaponsOnly)
         {
-            bool Eligible(EquipmentKind kind)=>AllowsRandomPickup(kind) && AllowsSurvivalPickup(kind) &&
+            bool Eligible(EquipmentKind kind)=>AllowsRandomPickup(kind) && AllowsSurvivalPickup(kind) && !PvpKitOnly(kind) &&
                 (!weaponsOnly||kind>=EquipmentKind.Blaster&&kind<=EquipmentKind.Dagger);
             float total=0;
             foreach(var entry in settings.types)if(Eligible(entry.kind))total+=entry.weight;

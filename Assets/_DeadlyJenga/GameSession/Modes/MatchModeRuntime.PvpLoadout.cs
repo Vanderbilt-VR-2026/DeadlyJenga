@@ -13,6 +13,9 @@ namespace DeadlyJenga.Modes
         bool PublicPvpLoadout => (Rules.mode is GameModeKind.TeamTickets or GameModeKind.Vip) &&
             session && session.Experience == GameExperience.Game;
 
+        bool PvpKitOnly(EquipmentKind kind) => PublicPvpLoadout &&
+            kind is EquipmentKind.CompactSidearm or EquipmentKind.Dagger;
+
         public bool RequestPvpWeapon(bool secondary) => PublicPvpLoadout &&
             SendEquipment(new EquipmentCommand { action = "pvp-slot", secondary = secondary });
 

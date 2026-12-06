@@ -997,10 +997,11 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return PlayMatch("play:" + mode + "/" + mapId, mode);
 
                 var runtime = MatchRuntime.Current as MatchModeRuntime;
+                float cadence = mode == "vip" ? 60 : 30;
                 Require(runtime != null && runtime.Rules.automaticDisasters &&
-                        runtime.Rules.disasterMinInterval == 30 && runtime.Rules.disasterMaxInterval == 30 &&
-                        runtime.Rules.disasterLateInterval == 30 && runtime.Rules.maxConcurrentDisasters == 1,
-                    mode + " has one automatic disaster slot and a 30-second cadence");
+                        runtime.Rules.disasterMinInterval == cadence && runtime.Rules.disasterMaxInterval == cadence &&
+                        runtime.Rules.disasterLateInterval == cadence && runtime.Rules.maxConcurrentDisasters == 1,
+                    $"{mode} has one automatic disaster slot and a {cadence}-second cadence");
 
                 var starts = new List<(HazardType type, float at)>();
                 var ends = new List<(HazardType type, float at)>();
@@ -1010,13 +1011,13 @@ namespace DeadlyJenga.DevTools.Editor
                 GameEvents.HazardEnded += Ended;
                 try
                 {
-                    float deadline = Time.realtimeSinceStartup + 150;
+                    float deadline = Time.realtimeSinceStartup + cadence * 2 + 60;
                     while (Time.realtimeSinceStartup < deadline && runtime.Frame.phase == RoundPhase.Playing &&
                            (starts.Count < 2 || !ends.Any(item => item.type == starts[0].type)))
                         yield return null;
 
                     Require(starts.Count >= 2, mode + " launches two real map disasters");
-                    Check(Mathf.Abs(starts[0].at - 30) <= 1f && Mathf.Abs(starts[1].at - 60) <= 1f,
+                    Check(Mathf.Abs(starts[0].at - cadence) <= 1f && Mathf.Abs(starts[1].at - cadence * 2) <= 1f,
                         $"{mode} launches at {starts[0].at:F2}s and {starts[1].at:F2}s");
                     var firstEnd = ends.Find(item => item.type == starts[0].type);
                     Check(firstEnd.type && Mathf.Abs(firstEnd.at - starts[0].at - 30) <= 1f,
@@ -1092,6 +1093,10 @@ namespace DeadlyJenga.DevTools.Editor
                 Require(loadout.RequestPvpWeapon(false) && runtime.EquipmentFor(actor).kind == pistol,
                     mode + " switches back to the same pistol");
                 Check(runtime.EquipmentFor(actor).rounds == capacity - 1, mode + " switching does not refill the pistol");
+                Check(!runtime.RequestDropEquipment() && runtime.EquipmentFor(actor).kind == pistol,
+                    mode + " cannot drop its issued pistol");
+                Check(runtime.Frame.pickups.All(item => item.kind != pistol && item.kind != EquipmentKind.Dagger),
+                    mode + " has no starter pistol or dagger pickup");
 
                 if (mode == "teamtickets")
                 {

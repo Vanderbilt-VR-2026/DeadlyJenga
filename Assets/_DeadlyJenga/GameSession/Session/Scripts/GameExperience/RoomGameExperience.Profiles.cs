@@ -113,7 +113,8 @@ namespace DeadlyJenga.CastlePrototype
                 if (PlayMenuRules.Family(p.modeId)==PlayMenuRules.Pvp)
                 {
                     rules.automaticDisasters=true;
-                    rules.disasterMinInterval=rules.disasterMaxInterval=rules.disasterLateInterval=30;
+                    float cadence = p.modeId == "vip" ? 60 : 30;
+                    rules.disasterMinInterval = rules.disasterMaxInterval = rules.disasterLateInterval = cadence;
                     rules.maxConcurrentDisasters=1;
                 }
                 return rules;

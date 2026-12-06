@@ -224,7 +224,7 @@ namespace DeadlyJenga.CandyPlayers
                     4 => juice, 5 => new Color(1, .32f, .025f), 6 => new Color(.04f, .34f, .85f),
                     _ => Color.Lerp(player, Color.white, .12f)
                 };
-                tint.a = role switch { 0 => .055f, 1 => .14f, 2 => .19f, 3 => .42f, _ => 1 };
+                tint.a = role switch { 0 => .30f, 1 => .71f, 2 => .87f, 3 => .93f, _ => 1 };
                 surface.GetPropertyBlock(paint);
                 paint.SetColor("_BaseColor", tint);
                 surface.SetPropertyBlock(paint);

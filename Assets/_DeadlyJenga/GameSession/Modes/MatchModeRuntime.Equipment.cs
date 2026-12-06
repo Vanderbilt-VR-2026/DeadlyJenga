@@ -155,7 +155,7 @@ namespace DeadlyJenga.Modes
         }
         EquipmentPickup AddPickup(EquipmentKind kind,Vector3 point,float remaining=20,bool station=false)
         {
-            if(pickups.Count>=128||!Finite(point)||!AllowsSurvivalPickup(kind))return null;
+            if(pickups.Count>=128||!Finite(point)||!AllowsSurvivalPickup(kind)||PvpKitOnly(kind))return null;
             var pickup=new EquipmentPickup{id=++nextPickup,kind=kind,position=point,remaining=remaining,station=station};pickups.Add(pickup);return pickup;
         }
         static bool PickupPathClear(Vector3 origin, Vector3 point)
@@ -173,7 +173,7 @@ namespace DeadlyJenga.Modes
         bool TakeEquipment(string id,int pickupId,bool swap)
         {
             var actor=FindActor(id);var pickup=pickups.Find(x=>x.id==pickupId);
-            if(actor==null||pickup==null||!AllowsSurvivalPickup(pickup.kind)||pickup.kind==EquipmentKind.FlyingHand&&actor.IsBot||pickup.availableIn>0||Vector3.Distance(actor.transform.position,pickup.position)>1.65f)return false;
+            if(actor==null||pickup==null||PvpKitOnly(pickup.kind)||!AllowsSurvivalPickup(pickup.kind)||pickup.kind==EquipmentKind.FlyingHand&&actor.IsBot||pickup.availableIn>0||Vector3.Distance(actor.transform.position,pickup.position)>1.65f)return false;
             var eye = actor.ViewPose.position;
             if (!PickupPathClear(eye, pickup.position) && (actor.IsBot ||
                 !PickupWithinReach(actor.HandPose(true).position, eye, pickup.position) &&
@@ -185,7 +185,7 @@ namespace DeadlyJenga.Modes
             if(IsMovementPower(previous.kind)&&!previous.builtIn)previous=new EquipmentState{actor=id,leftHanded=previous.leftHanded};
             if(previous.kind!=EquipmentKind.None&&!previous.builtIn&&!swap)return false;
             if(MysteryActive&&pickup.kind==EquipmentKind.SheriffHammer&&mystery.Role(id)!=MysteryRole.Sheriff&&!mystery.CanRecoverDroppedSheriff(id))return false;
-            if(previous.kind!=EquipmentKind.None&&!previous.builtIn)
+            if(previous.kind!=EquipmentKind.None&&!previous.builtIn&&!PvpKitOnly(previous.kind))
             {
                 // Keep the old pickup id for a station and create exactly one dropped item.
                 if(pickups.Count>=128)return false;
@@ -264,9 +264,9 @@ namespace DeadlyJenga.Modes
                 state=new EquipmentState{actor=id,kind=EquipmentKind.SheriffHammer,remaining=20,roleIssued=true};
             }
             if(state.kind==EquipmentKind.SheriffHammer)sheriffDrops.Add(id);
-            if(pickups.Count>=128){var oldest=pickups.Find(x=>!x.station);if(oldest!=null)pickups.Remove(oldest);}
-            if(state.kind!=EquipmentKind.None)
+            if(state.kind!=EquipmentKind.None&&!PvpKitOnly(state.kind))
             {
+                if(pickups.Count>=128){var oldest=pickups.Find(x=>!x.station);if(oldest!=null)pickups.Remove(oldest);}
                 var dropPoint=FallenEquipmentPosition(id,point);
                 var drop=AddPickup(state.kind,dropPoint,state.remaining);
                 if(drop!=null)
