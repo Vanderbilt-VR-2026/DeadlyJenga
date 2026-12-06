@@ -30,7 +30,7 @@ namespace DeadlyJenga.DevTools.Editor
 
             // The first set starts about ten seconds into the lobby, then about every 40 seconds.
             AudioSource band = null;
-            bool IsTrack(AudioClip c) => c && (c.name is "MariachiSet" or "MariachiAlternate");
+            bool IsTrack(AudioClip c) => c && (c.name == "MariachiSet" || MarinaResidentAudio.ExtraBandTracks.Contains(c.name));
             float until = Time.realtimeSinceStartup + 110;
             while (Time.realtimeSinceStartup < until)
             {
@@ -78,7 +78,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var samples = new float[clip.samples * clip.channels];
                 if (clip.GetData(samples, 0)) foreach (var s in samples) peak = Mathf.Max(peak, Mathf.Abs(s));
             }
-            bool suppliedAlternate = clip.name == "MariachiAlternate";
+            bool suppliedAlternate = clip.name != "MariachiSet";  // the added songs ship pre-levelled, like the alternate
             Soft(suppliedAlternate ? !Normalized(importer) && peak > .63f : Normalized(importer) && peak > .85f,
                 $"The active Mariachi recording preserves its intended sample level ({clip.name}, peak {peak:F2})");
 

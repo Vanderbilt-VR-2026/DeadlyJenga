@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using DeadlyJenga.Core;
 using UnityEngine;
 
@@ -28,7 +29,10 @@ namespace DeadlyJenga.CandyAudio
         float nextBind;
         AudioListener listener;
         readonly System.Random bandRandom=new();
-        AudioClip alternate, nextTrack;
+        // Songs the band picks from at random, besides MariachiSet (all mono, about -16 LUFS, in MarinaFoley).
+        public static readonly string[] ExtraBandTracks={"MariachiAlternate","MariachiSonFiesta","MariachiPasodoble"};
+        readonly List<AudioClip> bandTracks=new(), bandQueue=new();
+        AudioClip lastTrack;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Register() => GameEvents.LobbyStarted+=Attach;
         static void Attach(GameObject root)
@@ -63,23 +67,29 @@ namespace DeadlyJenga.CandyAudio
             for(int i=0;i<clips.Length;i++)clips[i]=Resources.Load<AudioClip>("MarinaFoley/"+Sounds[i]);
             clips[3]=CandyDirectAudio.Clip(CandyDirectAudio.Mariachi,clips[3]);
             if(clips[3])clips[3].LoadAudioData();
-            alternate=Resources.Load<AudioClip>("MarinaFoley/MariachiAlternate");
-            if(alternate)alternate.LoadAudioData();
+            if(clips[3])bandTracks.Add(clips[3]);
+            foreach(var name in ExtraBandTracks)
+            {
+                var clip=Resources.Load<AudioClip>("MarinaFoley/"+name);
+                if(!clip)continue;
+                clip.LoadAudioData();
+                bandTracks.Add(clip);
+            }
         }
+        // Shuffle all band songs, play each once, then reshuffle. A song never plays twice in a row.
         AudioClip PickBandTrack()
         {
-            if(!clips[3])return alternate;
-            if(!alternate)return clips[3];
-            if(nextTrack)
+            if(bandTracks.Count==0)return null;
+            if(bandQueue.Count==0)
             {
-                var next=nextTrack;
-                nextTrack=null;
-                return next;
+                var order=new List<AudioClip>(bandTracks);
+                for(int i=order.Count-1;i>0;i--){int j=bandRandom.Next(i+1);(order[i],order[j])=(order[j],order[i]);}
+                if(order.Count>1 && order[0]==lastTrack)(order[0],order[1])=(order[1],order[0]);
+                bandQueue.AddRange(order);
             }
-            // Each pair begins in random order so both recordings get a turn.
-            bool firstIsOriginal=bandRandom.Next(2)==0;
-            nextTrack=firstIsOriginal?alternate:clips[3];
-            return firstIsOriginal?clips[3]:alternate;
+            lastTrack=bandQueue[0];
+            bandQueue.RemoveAt(0);
+            return lastTrack;
         }
         void Bind(int i)
         {
@@ -148,7 +158,7 @@ namespace DeadlyJenga.CandyAudio
         {
             var band=sources[2];
             float target=1;
-            if(band && band.isPlaying && (band.clip==clips[3] || band.clip==alternate) && listener)
+            if(band && band.isPlaying && bandTracks.Contains(band.clip) && listener)
                 target=Mathf.Lerp(.35f,1,Mathf.InverseLerp(30,70,Vector3.Distance(listener.transform.position,band.transform.position)));
             CandyLobbyMusic.Duck=Mathf.MoveTowards(CandyLobbyMusic.Duck,target,Time.deltaTime*.8f);
         }
