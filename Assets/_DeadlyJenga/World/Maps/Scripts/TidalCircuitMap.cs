@@ -16,6 +16,7 @@ namespace DeadlyJenga.CastlePrototype
         Material[] palette;
         Transform generated;
         Mesh shoreMesh;
+        CastleDebris debris;
         bool replica, collisionIgnored;
         int spawn;
         public int Revision { get; private set; }
@@ -72,11 +73,21 @@ namespace DeadlyJenga.CastlePrototype
             }
             pieces.Clear();bodies.Clear();tilters.Clear();shores.Clear();spawn=0;
             BuildCircuit();
-            BuildBeach();
+            var sandFloor = BuildBeach();
             Physics.SyncTransforms();
+            if (Application.isPlaying)
+            {
+                debris = generated.gameObject.AddComponent<CastleDebris>();
+                debris.ShatterOnImpact = debris.VisualFastDebris = false;
+                debris.Initialize(bodies, null, sandFloor,
+                    body => body.TryGetComponent<TidalCircuitPiece>(out var piece) && piece.Loose && !piece.Holder);
+                debris.SetReplica(replica);
+            }
             Revision++;
         }
-        void BuildBeach()
+        internal bool IsSinking(Rigidbody body) => debris && debris.IsSinking(body);
+
+        MeshCollider BuildBeach()
         {
             const int nx=185,nz=149;
             var vertices=new Vector3[nx*nz];
@@ -106,10 +117,12 @@ namespace DeadlyJenga.CastlePrototype
             shoreMesh.vertices=vertices;shoreMesh.uv=uv;shoreMesh.SetTriangles(triangles,0);shoreMesh.RecalculateNormals();
             var beach=new GameObject("Sand lobes and submerged channels");
             beach.transform.SetParent(generated,false);
-            beach.AddComponent<MeshCollider>().sharedMesh=shoreMesh;
+            var floor = beach.AddComponent<MeshCollider>();
+            floor.sharedMesh = shoreMesh;
             // The sand is ordinary island ground: the match rules sink a survivor standing on it (GameSession).
             beach.AddComponent<MeshFilter>().sharedMesh=shoreMesh;
             if(sand)beach.AddComponent<MeshRenderer>().sharedMaterial=sand;
+            return floor;
         }
         public Vector3 SafeSpawnPoint()
         {
@@ -166,6 +179,7 @@ namespace DeadlyJenga.CastlePrototype
                 if(p.Hinge && !p.Hinge.useLimits)p.Hinge.useMotor=!value;
                 if(value)p.Release();
             }
+            if (debris) debris.SetReplica(value);
         }
     }
 }
