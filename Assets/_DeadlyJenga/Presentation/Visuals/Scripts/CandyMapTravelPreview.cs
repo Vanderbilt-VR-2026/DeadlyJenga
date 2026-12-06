@@ -25,16 +25,15 @@ namespace DeadlyJenga.Presentation
         {
             string profile = lobby.GetComponent<IGameExperienceControls>()?.ProfileId;
             var details = lobby.GetComponent<ILobbyDetails>();
-            var play = lobby.GetComponent<IPlayMenuControls>();
-            if (details == null || play == null || string.IsNullOrEmpty(profile) ||
+            if (details == null || string.IsNullOrEmpty(profile) ||
                 !profile.StartsWith("play:", StringComparison.Ordinal)) return null;
 
             int slash = profile.IndexOf('/');
             if (slash <= 5 || slash >= profile.Length - 1) return null;
             string mode = profile.Substring(5, slash - 5);
             string map = profile.Substring(slash + 1);
-            string mapTitle = Title(play.PlayMaps(mode), map);
-            string modeTitle = mode == play.PlaySurvivalMode ? "Disaster Survival" : Title(play.PlayPvpModes, mode);
+            string mapTitle = Title(details.Maps, map);
+            string modeTitle = mode == "survival" ? "Disaster Survival" : Title(details.Modes, mode);
             if (mapTitle == null || modeTitle == null) return null;
             return new CandyMapTravelPreview(parent, mapTitle, modeTitle, MapPreviewImages.Get(map),
                 CandyModeArtwork.Lobby(mode), Surface(map, details.Setup?.rules));
