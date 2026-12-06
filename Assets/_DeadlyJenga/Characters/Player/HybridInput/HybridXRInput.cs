@@ -118,6 +118,10 @@ namespace DeadlyJenga.CandyPlayers
         public static bool SingleLookHeld=>SingleButton("gripPressed")?.isPressed==true;
         public static bool SinglePrimaryHeld=>SingleButton("primaryButton")?.isPressed==true;
         public static bool SingleModePressed=>SingleLookHeld&&SingleButton("primaryButton")?.wasPressedThisFrame==true;
+        public static bool SingleReloadPressed=>SingleLookHeld&&SingleButton("secondaryButton")?.wasPressedThisFrame==true;
+        public static bool WeaponHolsterPressed(bool weaponLeft) => SingleController
+            ? !SingleLookHeld && SingleButton("secondaryButton")?.wasPressedThisFrame == true
+            : SecondaryPressed(weaponLeft);
         public static bool GripPressed(bool left)=>Controller(left)?.TryGetChildControl<ButtonControl>("gripPressed")?.wasPressedThisFrame==true;
     }
 }
