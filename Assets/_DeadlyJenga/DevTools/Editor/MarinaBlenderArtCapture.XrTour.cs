@@ -215,6 +215,9 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator XrTour()
         {
+            string climbKey = CastleSurvivor.ArClimbPreference;
+            bool hadClimbPreference = PlayerPrefs.HasKey(climbKey);
+            int savedClimbMode = PlayerPrefs.GetInt(climbKey);
             var savedHead=SimRig.head;
             var savedLeft=SimRig.left;
             var savedRight=SimRig.right;
@@ -232,6 +235,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(keyboardRig) keyboardRig.enabled=false;
                 lobby.SetMenu(false);
                 lobby.SetExperience(GameExperience.Game);
+                ((CastleSurvivor)lobby.Player).SetUseArClimb(true);
                 var view=lobby.ActiveCamera;
                 void Frame(string name) => CaptureEye(view, Card(), name);
                 IEnumerator Live(string name) => LiveCard(probe, view, Card, name);
@@ -401,7 +405,17 @@ namespace DeadlyJenga.DevTools.Editor
                             Drive(Vector2.zero, false);
                         }
                         if(!Showing(titles[step])) throw new InvalidOperationException("Did not reach "+titles[step]+" prompt. Feet "+motor.FootPosition);
-                        if(step==2) Check(Showing("Grip + pull"),"Climb shows the live XR grip instruction");
+                        if (step == 2)
+                        {
+                            motor.SetUseArClimb(false);
+                            yield return null;
+                            yield return null;
+                            Check((Showing("Hold A") || Showing("Hold X") || Showing("A") || Showing("X")) && !Showing("Grip + pull"), "Climb switches live to Simple Jump");
+                            motor.SetUseArClimb(true);
+                            yield return null;
+                            yield return null;
+                            Check(Showing("Grip + pull"), "Climb switches live back to the tracked grip instruction");
+                        }
                         var clip=Card().GetComponentsInChildren<RawImage>().Single(r=>r.name=="Player and training crate");
                         Check(clip.uvRect.width==.125f && clip.uvRect.height==.125f,titles[step]+" first visible frame uses one atlas cell");
                         Frame("0"+(step+2)+"-"+titles[step]);
@@ -519,6 +533,13 @@ namespace DeadlyJenga.DevTools.Editor
                     Drive(Vector2.zero,false); yield return Wait(.85f);
                     Check(Showing("Open your tablet") && PlayerPrefs.GetInt(Seen)!=1,"Continuous lap and exhaustion lead to tablet lesson");
                     lobby.SetMenu(true);
+                    yield return null;
+                    yield return null;
+                    var tablet = UnityEngine.Object.FindObjectsByType<CastleWorldMenu>(FindObjectsSortMode.None).Single();
+                    var guidance = tablet.GetComponentsInChildren<Text>().Single(t=>t.name=="Tutorial tablet guidance");
+                    Check(guidance.isActiveAndEnabled && !guidance.raycastTarget &&
+                        guidance.text.StartsWith("TUTORIAL",StringComparison.Ordinal),
+                        "The actual open tablet shows noninteractive tutorial guidance above its controls");
                     deadline=Time.realtimeSinceStartup+5;
                     while(PlayerPrefs.GetInt(Seen)!=1 && Time.realtimeSinceStartup<deadline) yield return null;
                     Check(PlayerPrefs.GetInt(Seen)==1,"Visiting Movement Settings finishes the tour and records completion");
@@ -527,7 +548,14 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 finally { Drive(Vector2.zero,false); }
             }
-            finally { UnityEngine.Object.Destroy(probe.gameObject); SimRig.Stop(); SimRig.head=savedHead; SimRig.left=savedLeft; SimRig.right=savedRight; }
+            finally
+            {
+                if (hadClimbPreference) PlayerPrefs.SetInt(climbKey, savedClimbMode);
+                else PlayerPrefs.DeleteKey(climbKey);
+                PlayerPrefs.Save();
+                UnityEngine.Object.Destroy(probe.gameObject);
+                SimRig.Stop(); SimRig.head=savedHead; SimRig.left=savedLeft; SimRig.right=savedRight;
+            }
         }
     }
 

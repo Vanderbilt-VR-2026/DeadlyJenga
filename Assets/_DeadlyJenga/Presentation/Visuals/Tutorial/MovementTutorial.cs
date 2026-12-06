@@ -151,7 +151,16 @@ namespace DeadlyJenga.CastlePrototype
             cardReveal.alpha = Mathf.SmoothStep(0, 1, (Time.unscaledTime - revealedAt) / .24f);
             if (vr) FollowHead(session.ActiveCamera.transform);
             if (ReadInputs()) { ResetNavigation(); haveSample=false; RefreshPanel(); }
-            if (!Navigate(Keyboard.current)) return;
+            if (!combat && index == (int)Motion.Burnout && vr && !ar)
+            {
+                Show((int)Motion.Settings);
+                settingsStep = true;
+            }
+            if (settingsStep && !tablet) tablet = GetComponent<SessionPresentation>();
+            bool tabletGuiding = settingsStep && tablet && tablet.TabletVisible;
+            if (tabletGuiding) cardReveal.alpha = 0;
+            // Tablet selection belongs to the tablet while it is visible.
+            if (!tabletGuiding && !Navigate(Keyboard.current)) return;
             if (combat) { TickCombat(); return; }
             if(inviting)
             {
@@ -166,7 +175,6 @@ namespace DeadlyJenga.CastlePrototype
             UpdateRouteReadout(session.ActiveCamera);
             if(settingsStep)
             {
-                if (!tablet) tablet=GetComponent<SessionPresentation>();
                 if(confirmed==0) bodyText.text=session.MenuOpen?"Select Movement Settings":"Open your tablet";
                 if(confirmed==0) titleText.text=session.MenuOpen?"Movement Settings":vr?(left?"Press Y":right?"Grip + B":"Thumb + middle"):gamepad?"Press Menu":"Press Esc";
             }
@@ -185,7 +193,13 @@ namespace DeadlyJenga.CastlePrototype
                 stage.gameObject.SetActive(false);
                 controls.gameObject.SetActive(false);
                 titleText.gameObject.SetActive(false);
-                if (settingsStep) { bodyText.text = "Adjust your movement settings here"; TutorialSound(CandyTutorialSounds.Cue.Complete); }
+                if (settingsStep)
+                {
+                    bodyText.text = "Adjust your movement settings here";
+                    PlayerPrefs.SetInt(SeenKey+(vr?"VR":"Desktop"),1);
+                    PlayerPrefs.Save();
+                    TutorialSound(CandyTutorialSounds.Cue.Complete);
+                }
             }
             if (confirmed == 0) return;
             float age = Time.unscaledTime - confirmed;
@@ -202,9 +216,10 @@ namespace DeadlyJenga.CastlePrototype
                     bit.anchoredPosition=new Vector2(Mathf.Cos(angle)*86*age, 22+Mathf.Sin(angle)*54*age+95*age-125*age*age);
                     bit.localRotation=Quaternion.Euler(0,0,i*29+age*150);
                 }
-                if (age >= 2) OfferCombat();
+                if (age >= 2 && !session.MenuOpen) OfferCombat();
             }
-            else if (age >= .58f) Show(index+1);
+            else if (age >= .58f)
+                Show(index == (int)Motion.Climb && vr && !ar ? (int)Motion.Settings : index + 1);
         }
         bool Reached(IMovementState motor)
         {

@@ -78,7 +78,11 @@ namespace DeadlyJenga.CastlePrototype
                 worldMenu.Show(show, view);
                 shown = show; lastCamera = view; lastHand = session.PlayingHand; lastVr = vr;
             }
-            if (shown && inputFocused) worldMenu.Point(view, session.MenuSelectPressed, session.MenuSelectHeld);
+            if (shown)
+            {
+                if (inputFocused) worldMenu.Point(view, session.MenuSelectPressed, session.MenuSelectHeld);
+                worldMenu.RefreshTutorialTabletHint();
+            }
         }
 
         void OnApplicationFocus(bool focused)

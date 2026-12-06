@@ -22,7 +22,7 @@ namespace DeadlyJenga.CastlePrototype
         string disasterStatus=string.Empty;
         int disasterOffset;
         int socialSelection;bool socialMuted;
-        Text heading,help;
+        Text heading,help,tutorialTabletHint;
         RawImage[] sectionGlyphs;
         bool sectionGlyphsActive;
         readonly CandyHudIcon[] icons={CandyHudIcon.Play,CandyHudIcon.Hand,CandyHudIcon.Home,CandyHudIcon.Home,CandyHudIcon.Survivor,CandyHudIcon.Friends,CandyHudIcon.Settings,CandyHudIcon.Survivor,CandyHudIcon.Hand,CandyHudIcon.Settings,CandyHudIcon.Hand,CandyHudIcon.Friends};
@@ -55,6 +55,11 @@ namespace DeadlyJenga.CastlePrototype
             BuildMapControls();
             BuildNavigation();
             BuildPlayerTablet();
+            tutorialTabletHint = Text("", new Vector2(0, 394), new Vector2(760, 36), 29);
+            tutorialTabletHint.name = "Tutorial tablet guidance";
+            tutorialTabletHint.color = CandyHudVisuals.Mint;
+            tutorialTabletHint.raycastTarget = false;
+            tutorialTabletHint.gameObject.SetActive(false);
             gameObject.SetActive(false);
         }
         Slider CreateDisasterSlider(string name,out Text caption,out BoxCollider hit)

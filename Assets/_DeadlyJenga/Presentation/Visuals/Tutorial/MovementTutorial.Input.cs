@@ -51,7 +51,7 @@ namespace DeadlyJenga.CastlePrototype
             hands = vr && Session.Player.HasHandTracking;
             standing = Standing;
             dominantLeft = DominantLeft;
-            ar = vr;
+            ar = vr && PlayerPrefs.GetInt("SurvivorVR.Climb.UseArClimb", 0) != 0;
             assist = (Session.Player as IVrClimbTuning)?.GripVaultAssist == true;
             fist = Settings?.JumpGestureLabel == "Fist";
             physical = Settings?.TurnLabel == "PhysicalOnly";
