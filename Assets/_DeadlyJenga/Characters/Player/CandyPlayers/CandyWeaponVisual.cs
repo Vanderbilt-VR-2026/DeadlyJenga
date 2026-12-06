@@ -378,6 +378,7 @@ namespace DeadlyJenga.CandyPlayers
             return new Pose(hand.position+hand.rotation*palm*scale,hand.rotation*mount);
         }
 
+        CandyJuiceReloadView waterPistol;
         MaterialPropertyBlock cosmeticPaint;
         MeshRenderer[] cosmeticParts;
         Color ownerColor = Color.white, lastCosmeticColor;
@@ -451,6 +452,7 @@ namespace DeadlyJenga.CandyPlayers
                 kind = state.kind;
                 if (!prepared) PreparePickupModels(); // the dagger comparison switch changed
                 root = Create(kind);
+                waterPistol = kind == EquipmentKind.CompactSidearm ? root.GetComponentInChildren<CandyJuiceReloadView>(true) : null;
                 if (kind == EquipmentKind.Chainsaw && rotor) wheelSeat = rotor.localPosition;
                 indexedBit = kind == EquipmentKind.NeedleDrill && rotor ? rotor.Find("Indexed helical drill bit") : null;
                 lastDrillRounds = -1;
@@ -505,6 +507,7 @@ namespace DeadlyJenga.CandyPlayers
             root.SetPositionAndRotation(pose.position, pose.rotation);
             if (kind == EquipmentKind.WristLaser)
                 root.localScale = new Vector3(1, 1, Mathf.Lerp(.78f, 1, drawAmount)) * ModelScale(kind, frame.scale);
+            if (waterPistol) waterPistol.Present(state, ownerColor);
             PresentEnergyReload(feedState, root);
             if (kind == EquipmentKind.ChainGun) PresentChainBelt(feedState);
             if (kind == EquipmentKind.BoxingGlove) PresentBoxingGlove(root, drawAmount);
@@ -627,7 +630,14 @@ namespace DeadlyJenga.CandyPlayers
             }
             else if(value==EquipmentKind.DualUzi)BuildDetailedSpikeUzi(root);
             else if(value==EquipmentKind.StockPistol)BuildStockPistol(root);
-            else if(value==EquipmentKind.CompactSidearm)BuildFoundry(root,value);
+            else if(value==EquipmentKind.CompactSidearm)
+            {
+                var prefab = Resources.Load<GameObject>("CandyJuiceReload/PvpWaterPistol");
+                var view = Object.Instantiate(prefab, root, false).GetComponent<CandyJuiceReloadView>();
+                view.transform.localScale = Vector3.one / HandheldScale;
+                view.AlignHeld();
+                view.ShowIdle(1);
+            }
             else if(value==EquipmentKind.NeedleDrill)BuildNeedleDrill(root);
             else if(value==EquipmentKind.FlamingMarshmallow)
             {
