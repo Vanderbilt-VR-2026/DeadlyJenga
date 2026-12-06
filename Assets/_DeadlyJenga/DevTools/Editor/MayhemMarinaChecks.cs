@@ -846,6 +846,12 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return CheckTerminalSize(lobby);
                 yield break;
             }
+            if (SessionState.GetBool(Key + "MarinaDockWildlife", false))
+            {
+                SessionState.SetBool(Key + "MarinaDockWildlife", false);
+                yield return CheckMarinaDockWildlife(lobby);
+                yield break;
+            }
             if (SessionState.GetBool(Key + "DockActivities", false))
             {
                 SessionState.SetBool(Key + "DockActivities", false);
@@ -1137,9 +1143,9 @@ namespace DeadlyJenga.DevTools.Editor
             bool OnDock(Vector2 p) => p.x is >= -24.2f and <= -17.4f && p.y is >= -26.4f and <= -23.6f;
             bool InHabitat(string species, Vector2 p) => species switch
             {
-                "crab" => OnDock(p),
+                "crab" or "penguin" => OnDock(p),
                 "fox" or "jaguar" or "boar" => p.x < -20 && p.y is > 2 and < 8.5f,
-                "penguin" or "frog" or "monkey" => p.x is > -20 and < -14 && p.y is > 14 and < 21,
+                "frog" or "monkey" => p.x is > -20 and < -14 && p.y is > 14 and < 21,
                 _ => p.x < -20 && p.y is > 10 and < 18
             };
 
@@ -1173,7 +1179,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             Check(Time.time - started >= 40 && dry, "Wildlife stayed above water for 40 game seconds");
             Check(inHabitat && names.Where((name, i) => name == "crab" && OnDock(start[i])).Count() == 3,
-                "Three crabs stay on the dock. Shore residents stay by the course, tikis or panda away from the boutique");
+                "The penguin and three crabs stay on the dock. Other residents stay in their shore habitats");
             CheckBeachPandaBody(lobby);
         }
 

@@ -25,6 +25,116 @@ namespace DeadlyJenga.DevTools.Editor
             RunLayout(false);
         }
 
+        public static void RunMarinaDockWildlife()
+        {
+            SessionState.SetBool(Key + "MarinaDockWildlife", true);
+            RunLayout(false);
+        }
+
+        static IEnumerator CheckMarinaDockWildlife(IslandLobby lobby)
+        {
+            var clearing = lobby.transform.Find("Marina panda clearing");
+            Check(clearing, "The live Marina has the panda clearing");
+            var parent = clearing.Find("Dumpling");
+            var cub = clearing.Find("Cub");
+            Check(parent && cub, "The authored panda cub joins Dumpling in the clearing");
+            var parentSkin = parent.GetComponentInChildren<SkinnedMeshRenderer>();
+            var cubSkin = cub.GetComponentInChildren<SkinnedMeshRenderer>();
+            Check(cubSkin && cubSkin.sharedMesh && parentSkin && cubSkin.bounds.size.y < parentSkin.bounds.size.y,
+                "The animated cub is smaller than the adult at its actual Unity scale");
+            var cubBody = cub.GetComponent<CapsuleCollider>();
+            Check(cubBody && !cubBody.isTrigger && cubBody.attachedRigidbody && cubBody.attachedRigidbody.isKinematic,
+                "The cub has a fitted solid kinematic torso");
+            CheckBeachPandaBody(lobby);
+
+            var animals = lobby.GetComponentsInChildren<IslandAnimal>();
+            var penguin = animals.SingleOrDefault(animal => animal.Species == "penguin");
+            var crabs = animals.Where(animal => animal.Species == "crab").ToArray();
+            bool OnDock(IslandAnimal animal)
+            {
+                var local = lobby.transform.InverseTransformPoint(animal.transform.position);
+                return local.x is > -24.2f and < -17.4f && local.z is > -26.4f and < -23.6f && local.y > .62f;
+            }
+            Check(penguin && crabs.Length == 3, "One penguin and all three crabs are present");
+            Vector3 firstCub = cub.position;
+            float firstPenguin = penguin.DistanceTravelled;
+            bool allDry = true, cubDry = true;
+            float end = Time.realtimeSinceStartup + 5;
+            while (Time.realtimeSinceStartup < end)
+            {
+                allDry &= OnDock(penguin) && crabs.All(OnDock);
+                cubDry &= cub.position.y > lobby.WaterHeight(cub.position) &&
+                    Vector3.Distance(parent.position, cub.position) < 5;
+                yield return null;
+            }
+            Check(allDry && penguin.DistanceTravelled - firstPenguin > .35f,
+                $"The penguin waddles on the dry dock with the crabs ({penguin.DistanceTravelled - firstPenguin:F2} m)");
+            Check(cubDry && Vector3.Distance(cub.position, firstCub) > .4f,
+                "The cub takes a live lap on dry ground near the adult");
+
+            if (!System.Environment.GetCommandLineArgs().Contains("-skipMarinaCapture"))
+            {
+                captureOrigin = Vector3.zero;
+                var pair = (parent.position + cub.position) * .5f;
+                Capture(pair + new Vector3(4.2f, 2.25f, 4.5f), pair + Vector3.up * .43f, 48, "Marina-Panda-Pair.png");
+                var dockEye = penguin.transform.position;
+                Capture(dockEye + new Vector3(2.2f, 1.6f, 2.8f), dockEye + Vector3.up * .4f, 50, "Marina-Dock-Penguin.png");
+            }
+
+            yield return CheckBenchy(lobby);
+            var play = lobby as IPlayMenuControls;
+            Check(play.CanChoosePlay, "The live Marina can start a Cargo Survival match");
+            play.StartPlay("survival", "castle");
+            float deadline = Time.realtimeSinceStartup + 135;
+            CastlePlaySession game = null;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                game = Object.FindFirstObjectByType<CastlePlaySession>();
+                if (game && game.Modes && game.Modes.Frame?.phase == RoundPhase.Playing) break;
+                yield return null;
+            }
+            Check(game && game.Modes && game.Modes.Frame?.phase == RoundPhase.Playing && MatchChoices.MapId == "castle",
+                "The actual Cargo match is playing");
+            yield return Wait(4.5f);
+
+            var foam = Object.FindObjectsByType<ParticleSystem>(FindObjectsSortMode.None)
+                .SingleOrDefault(ps => ps.name == "Shared Benchy wakes" && ps.gameObject.scene == game.gameObject.scene);
+            Check(foam, "Cargo's sailing Benchies share one wake pool");
+            var ocean = Services.World;
+            var boats = foam.transform.parent.Cast<Transform>().Where(t => t.name.StartsWith("Toy boat ")).ToArray();
+            Check(boats.Length == 4 && foam.main.maxParticles == 144 && foam.particleCount > 40 && !foam.GetComponent<Collider>(),
+                $"Four boats share a bounded visual wake ({foam.particleCount} particles)");
+            var particles = new ParticleSystem.Particle[foam.main.maxParticles];
+            int count = foam.GetParticles(particles);
+            bool waterline = particles.Take(count)
+                .All(p => Mathf.Abs(p.position.y - ocean.WaterHeight(p.position) - .09f) < .12f);
+            bool trailing = boats.All(boat =>
+            {
+                float length = boat.GetComponentsInChildren<MeshRenderer>().Max(renderer => renderer.bounds.size.magnitude);
+                return particles.Take(count).Any(p =>
+                {
+                    var behind = p.position - boat.position;
+                    return behind.sqrMagnitude < length * length * 5 && Vector3.Dot(boat.forward, behind) < -length * .28f;
+                });
+            });
+            Check(waterline && trailing, "Foam stays on the waterline and trails all four moving hulls");
+
+            if (System.Environment.GetCommandLineArgs().Contains("-skipMarinaCapture")) yield break;
+            // Same-frame pair isolates the foam from moving water, exposure and the hull.
+            captureOrigin = Vector3.zero;
+            var show = boats[0];
+            var eye = show.position + show.right * 18 - show.forward * 9 + Vector3.up * 11;
+            var look = show.position - show.forward * 3;
+            Capture(eye, look, 48, "Cargo-Benchy-Wake.png");
+            var paint = foam.GetComponent<ParticleSystemRenderer>();
+            try
+            {
+                paint.enabled = false;
+                Capture(eye, look, 48, "Cargo-Benchy-Wake-Control.png");
+            }
+            finally { paint.enabled = true; }
+        }
+
         static IEnumerator CheckMarinaPhysics(IslandLobby lobby)
         {
             Physics.SyncTransforms();

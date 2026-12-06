@@ -172,11 +172,15 @@ namespace DeadlyJenga.CastlePrototype
             FloatLifeRing();
             CarriesPlayer = false;
             if (!boat || !motion || !lobby || lobby.MatchResident) return;
-            float t=Time.fixedTime;
-            var offset = new Vector3(.045f*Mathf.Sin(.53f*t),.09f*Mathf.Sin(1.14f*t)+.035f*Mathf.Sin(.76f*t),0);
-            var center = transform.TransformPoint(Berth+offset);
-            // A big boat pitches and rolls less, which is also easier on riders in VR.
-            var target = transform.rotation * Quaternion.Euler(1.3f*Mathf.Sin(.87f*t),90+.8f*Mathf.Sin(.42f*t),2f*Mathf.Sin(1.08f*t));
+            float time = Time.fixedTime;
+            float swell = time * .89f;
+            float chop = time * 1.64f;
+            float heave = .04f + .104f * Mathf.Sin(swell) + .052f * Mathf.Sin(chop + .7f);
+            var center = transform.TransformPoint(Berth + new Vector3(.04f * Mathf.Sin(swell - .8f), heave, 0));
+            // The bow lifts ahead of the swell peak. Bias heave up so the deeper deck stays dry.
+            float pitch = 1.05f * Mathf.Cos(swell) + .24f * Mathf.Cos(chop + .7f);
+            float roll = 1.43f * Mathf.Sin(swell - 1.1f) + .54f * Mathf.Sin(chop - .4f);
+            var target = transform.rotation * Quaternion.Euler(pitch, 90 + .6f * Mathf.Sin(swell * .5f), roll);
             // A player standing on the deck weighs the boat down a little.
             var player = lobby.Player;
             if (NetworkActors.Alive(player) && player.gameObject.activeInHierarchy)
