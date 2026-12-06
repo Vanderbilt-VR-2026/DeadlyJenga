@@ -68,6 +68,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunTerminalAudio() => Begin("terminal-audio", false);
         public static void RunLobbySocial() => Begin("lobby-social", false);
         public static void RunMarinaVisitIsolation() => Begin("marina-visit-isolation", false);
+        public static void RunMarinaVisitRecovery() => Begin("marina-visit-recovery", false);
         public static void RunLobbyTablet() => Begin("lobby-tablet", false);
         public static void RunXr() => Begin("xr", true);
 
@@ -209,6 +210,7 @@ namespace DeadlyJenga.DevTools.Editor
                 case "lobby-tablet": yield return LobbyTablet(); break;
                 case "lobby-social": yield return LobbySocial(); break;
                 case "marina-visit-isolation": yield return MarinaVisitIsolation(); break;
+                case "marina-visit-recovery": yield return MarinaVisitRecovery(); break;
                 case "screens": yield return Screens(); break;
                 case "main-entry-review": yield return MainEntryReview(); break;
                 case "pvp-loadout": yield return PvpLoadout(); break;
@@ -555,6 +557,85 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return EndMatchToLobby("Disaster Survival", false);
             }
             finally { CandyAudioEngine.SoundPlayed -= Heard; }
+        }
+
+        static IEnumerator MarinaVisitRecovery()
+        {
+            yield return Press("play-custom", "Open Custom Play");
+            yield return Press("play-survival", "Open Disaster Survival");
+            var map = Play.PlayMaps(Play.PlaySurvivalMode)[0];
+            yield return Press("play-survival-map-0", "Choose the first approved map");
+            yield return PlayMatch("play:survival/" + map.id, "Disaster Survival");
+            var game = Object.FindFirstObjectByType<CastlePlaySession>();
+            var roomExperience = RoomGameExperience.Current;
+            var retained = IslandLobby.Persistent;
+            var visual = retained.GetComponent<MayhemMarina>()?.Anchor("Arrival")?.parent.gameObject;
+            Require(visual && game && game.Player.gameObject.GetComponent<IDamageable>() != null,
+                "Real match survivor and retained Marina art are available");
+            int visitCount = 0;
+            bool holdArt = true;
+            void VisitOpened(GameObject who, string cue)
+            {
+                if (who != retained.gameObject || cue != "LobbyVisitOpened") return;
+                visitCount++;
+                if (holdArt) visual.SetActive(false);
+            }
+            CandySessionTravel Cover() => Object.FindObjectsByType<CandySessionTravel>(FindObjectsSortMode.None)
+                .FirstOrDefault(item => item.name == "Visual - lobby visit cover");
+            GameEvents.Emoted += VisitOpened;
+            try
+            {
+                game.Player.gameObject.GetComponent<IDamageable>().Eliminate(null);
+                float deadline = Time.realtimeSinceStartup + 18;
+                while (!game.VisitingLobby && Time.realtimeSinceStartup < deadline) yield return null;
+                var cover = Cover();
+                Require(game.VisitingLobby && cover && cover.FadeAmount >= .99f && visitCount == 1,
+                    "Real final elimination opens one fully covered lobby visit");
+                Render(retained.ActiveCamera, Path.Combine(Folder, Stage + "-01-unready-marina-covered.png"));
+                yield return Wait(.6f);
+                Check(cover && cover.FadeAmount >= .99f && !visual.activeInHierarchy,
+                    "Marina stays hidden during ordinary delayed readiness");
+                deadline = Time.realtimeSinceStartup + 12;
+                while (game.VisitingLobby && Time.realtimeSinceStartup < deadline) yield return null;
+                Require(!game.VisitingLobby && cover && cover.FadeAmount >= .99f &&
+                    ReferenceEquals(Services.Session, game) && RoomGameExperience.Current == roomExperience,
+                    "With Marina still unready, the deadline restores the original match while covered");
+                yield return null;
+                var matchCamera = game.ActiveCamera;
+                Require(matchCamera && matchCamera != retained.ActiveCamera && matchCamera.isActiveAndEnabled,
+                    "The original match has an enabled spectator camera");
+                var self = game.Modes.Frame.players.First(player => player.id == game.Modes.LocalActorId);
+                Check(self.role == "spectator" && !self.alive, "Recovery does not respawn the eliminated survivor");
+                Render(matchCamera, Path.Combine(Folder, Stage + "-02-match-recovery-covered.png"));
+                yield return null;
+                Render(matchCamera, Path.Combine(Folder, Stage + "-03-match-recovery-rendered.png"));
+                Check((int)typeof(CandySessionTravel).GetField("readyFrames", Any).GetValue(cover) >= 2,
+                    "The recovery counts two distinct renders of the restored match");
+                deadline = Time.realtimeSinceStartup + 9;
+                while (cover && Time.realtimeSinceStartup < deadline) yield return null;
+                Check(!cover && visitCount == 1 && !retained.Player.gameObject.activeInHierarchy,
+                    "The match reveals once drawn, with no repeat visit or active lobby pawn");
+                holdArt = false;
+                visual.SetActive(true);
+                game.VisitLobby();
+                Require(game.VisitingLobby && visitCount == 2, "The player can intentionally retry visiting Marina");
+                cover = Cover();
+                var lobbyCamera = game.ActiveCamera;
+                Require(cover && lobbyCamera && lobbyCamera == retained.ActiveCamera,
+                    "Retry uses the covered retained Marina view");
+                Render(lobbyCamera, Path.Combine(Folder, Stage + "-04-retry-first-render.png"));
+                yield return null;
+                Render(lobbyCamera, Path.Combine(Folder, Stage + "-05-retry-second-render.png"));
+                deadline = Time.realtimeSinceStartup + 7;
+                while (cover && Time.realtimeSinceStartup < deadline) yield return null;
+                Check(!cover && game.VisitingLobby, "The ready retained Marina reveals after a manual retry");
+            }
+            finally
+            {
+                GameEvents.Emoted -= VisitOpened;
+                if (visual) visual.SetActive(true);
+            }
+            yield return EndMatchToLobby("Disaster Survival", false);
         }
 
         static IEnumerator LobbyTablet()

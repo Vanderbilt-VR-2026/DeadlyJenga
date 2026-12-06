@@ -58,6 +58,7 @@ namespace DeadlyJenga.CastlePrototype
             SetMenu(false);
             visitLobby=IslandLobby.Persistent;
             if(!visitLobby.BeginMatchVisit(this)){visitLobby=null;return;}
+            GameEvents.Emoted += HandleLobbyVisitTimeout;
             foreach(var playable in new[]{Player,Hand})if(NetworkActors.Alive(playable))
             {
                 playable.InputSuspended=true;if(playable.ViewCamera)playable.ViewCamera.enabled=false;
@@ -70,8 +71,17 @@ namespace DeadlyJenga.CastlePrototype
             dismissedEliminationVisit=EliminatedLobbySpectator;
             CloseLobbyVisit(true);
         }
+        void HandleLobbyVisitTimeout(GameObject lobby, string cue)
+        {
+            if (cue != "LobbyVisitRevealTimedOut" || !visitLobby ||
+                lobby != visitLobby.gameObject || visitLobby.VisitOwner != this) return;
+            // Resume the same match as a spectator. An automatic visit must not reopen on the next frame.
+            dismissedEliminationVisit = true;
+            CloseLobbyVisit(true);
+        }
         void CloseLobbyVisit(bool restore)
         {
+            GameEvents.Emoted -= HandleLobbyVisitTimeout;
             if(!visitLobby)return;
             var old=visitLobby;visitLobby=null;
             old.EndMatchVisit(this, !restore && RoomGameExperience.Current?.GamePhase == RoomGamePhase.LoadingLobby);

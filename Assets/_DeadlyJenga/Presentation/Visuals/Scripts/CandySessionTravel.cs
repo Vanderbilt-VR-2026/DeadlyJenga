@@ -37,7 +37,7 @@ namespace DeadlyJenga.Presentation
         Component visitLobby;
         CandyEnvironment visitEnvironment;
         DeadlyJenga.CandyArt.Marina.MayhemMarina visitMarina;
-        bool coverLobbyVisit;
+        bool coverLobbyVisit, visitTimeoutReported;
         readonly List<Canvas> coveredVisitCanvases=new();
 
         void HideVisitCanvases()
@@ -402,7 +402,12 @@ namespace DeadlyJenga.Presentation
                 if(mapPreview!=null&&curtainMaterial)
                     curtainMaterial.SetTexture(CurtainPreview,mapPreview.Backdrop);
             }
-            if(awaitingDepartureReveal && RevealReady(nowUnscaled,revealRequestedAt))Finish(true);
+            if (awaitingDepartureReveal)
+            {
+                if (RevealReady(nowUnscaled, revealRequestedAt)) Finish(true);
+                else if (coverLobbyVisit && !visitTimeoutReported && nowUnscaled - revealRequestedAt >= RevealHardLimit)
+                    RecoverLobbyVisit();
+            }
             if(arrival&&!visualArrival&&!finishing)
             {
                 if(arrivalReadyAt<0 && RevealReady(nowUnscaled,started))arrivalReadyAt=nowUnscaled;
@@ -414,6 +419,18 @@ namespace DeadlyJenga.Presentation
             if(!finishing&&!awaitingDepartureReveal&&Time.unscaledTime-started>duration+rescueWait)Finish(false);
             Render();if(finishing&&Time.unscaledTime-finishedAt>.65f){replayQueuedArrival=true;Destroy(gameObject);}
         }
+        void RecoverLobbyVisit()
+        {
+            visitTimeoutReported = true;
+            GameEvents.RaiseEmoted(visitLobby.gameObject, "LobbyVisitRevealTimedOut");
+            if ((LiveSession as ILobbyMatchVisitControls)?.VisitingLobby == true) return;
+
+            // The match took back the view. Keep it white until its camera has drawn again.
+            coverLobbyVisit = false;
+            RestoreVisitCanvases();
+            RevealAfterTravel();
+        }
+
         void Render()
         {
             float elapsed=arrival?arrivalTime:Time.unscaledTime-started,p=Mathf.Clamp01(elapsed/Mathf.Max(.3f,duration));
