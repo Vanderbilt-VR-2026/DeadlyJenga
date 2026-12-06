@@ -299,11 +299,15 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(System.Runtime.InteropServices.Marshal.SizeOf<HybridHandsFeature.ResumeInfo>()==(IntPtr.Size==8?16:8),"OpenXR resume structure has native pointer alignment");
                 passed=true;
             }
-            catch(Exception e){File.AppendAllText(Report,"FAIL "+e+"\n");}
             finally
             {
                 if(left!=null)InputSystem.RemoveDevice(left);if(right!=null)InputSystem.RemoveDevice(right);if(fixture)Object.Destroy(fixture);
-                var p=session.Survivor();var t=p.GetComponent<CandyTrackingSource>();t.LeftPoseSource=t.RightPoseSource=null;p.controlMode=ControlMode.Desktop;
+                if (session && session.Survivor() is CastleSurvivor survivor)
+                {
+                    var tracking = survivor.GetComponent<CandyTrackingSource>();
+                    if (tracking) tracking.LeftPoseSource = tracking.RightPoseSource = null;
+                    survivor.controlMode = ControlMode.Desktop;
+                }
                 InputSystem.settings=saved;saved.hideFlags=flags;Object.Destroy(inputSettings);PlayerPrefs.SetInt("SurvivorVRPlayStyle",oldPlayStyle);
                 if (hadPitch) PlayerPrefs.SetInt(pitchKey,oldPitch);
                 else PlayerPrefs.DeleteKey(pitchKey);
