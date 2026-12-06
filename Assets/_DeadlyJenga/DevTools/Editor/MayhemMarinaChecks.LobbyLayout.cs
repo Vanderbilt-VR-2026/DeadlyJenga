@@ -21,6 +21,238 @@ namespace DeadlyJenga.DevTools.Editor
             RunLayout(false);
         }
 
+        public static void RunLobbySurfaceCleanup()
+        {
+            SessionState.SetBool(Key + "LobbySurfaceCleanup", true);
+            RunLayout(false);
+        }
+
+        static IEnumerator CheckLobbySurfaceCleanup(IslandLobby lobby)
+        {
+            var marina = lobby.GetComponent<MayhemMarina>();
+            Check(marina && marina.Built, "Marina is built through the normal lobby entry");
+            if (!marina || !marina.Built) yield break;
+            var root = marina.transform;
+            var filters = marina.GetComponentsInChildren<MeshFilter>().Where(f => f.sharedMesh).ToArray();
+            var obsoleteCenters = Enumerable.Range(0, 9).Select(i =>
+            {
+                float angle = Mathf.Lerp(-128, 123, i / 29f) * Mathf.Deg2Rad;
+                return new Vector3(Mathf.Sin(angle) * 8.85f, 1.23f, 4 + Mathf.Cos(angle) * 10.85f);
+            }).ToArray();
+            var ivory = Vertices(marina, root, "Ivory").ToArray();
+            int obsolete = ivory.Count(v => v.y > 1.26f && v.y < 1.36f && obsoleteCenters.Any(c =>
+                new Vector2(v.x - c.x, v.z - c.z).sqrMagnitude < .30f));
+            Check(obsolete == 0, $"detached old dock-side copings have zero remaining Ivory vertices ({obsolete})");
+            Check(ivory.Any(v => Mathf.Abs(v.y - .86f) < .07f &&
+                Mathf.Abs(new Vector2(v.x, v.z + 3.6f).magnitude - 7.02f) < .4f),
+                "Showtime plaza's intact water edge is still visible");
+            bool dockSlab = ivory.Any(v =>
+            {
+                var radial = new Vector2(v.x, v.z + 3.6f);
+                float bearing = Mathf.Atan2(radial.x, radial.y) * Mathf.Rad2Deg;
+                return v.y is > .735f and < .91f && bearing is > -91f and < -77f &&
+                    Mathf.Abs(radial.magnitude - 7.02f) < .22f;
+            });
+            Check(!dockSlab, "three white rim pieces are removed from the dock-facing mouth");
+
+            var probes = new List<GameObject>();
+            MeshCollider Probe(MeshFilter filter)
+            {
+                if (!filter) return null;
+                // Traversal navmesh collection excludes the Survivor layer, but direct mesh rays still work.
+                var go = new GameObject("Marina audit visual probe") { layer = Layers.Survivor };
+                probes.Add(go);
+                go.transform.SetPositionAndRotation(filter.transform.position, filter.transform.rotation);
+                go.transform.localScale = filter.transform.lossyScale;
+                var probe = go.AddComponent<MeshCollider>();
+                probe.sharedMesh = filter.sharedMesh;
+                return probe;
+            }
+            var sand = Probe(filters.FirstOrDefault(f => f.name.StartsWith("Marina ") && f.name.EndsWith(" Sand")));
+            var visibleRoof = filters.FirstOrDefault(f => f.name == "Hero annex tiki roof");
+            var roof = Probe(visibleRoof);
+            var paving = filters.Where(f => f.name.StartsWith("Marina ") &&
+                (f.name.EndsWith(" Stone") || f.name.EndsWith(" Ivory") || f.name.EndsWith(" Wood")))
+                .Select(Probe).ToArray();
+            try
+            {
+                Physics.SyncTransforms();
+                yield return null;
+                const int worldFloor = 1 << Layers.Surface;
+
+                var sizes = new[] { 1.04f, .79f, 1.22f };
+                int grounded = 0;
+                float shallowest = float.PositiveInfinity;
+                for (int i = 0; i < marina.TikiPoses.Count && i < sizes.Length; i++)
+                {
+                    var pose = marina.TikiPoses[i];
+                    float size = sizes[i];
+                    for (int k = 0; k < 8; k++)
+                    {
+                        var radial = Quaternion.Euler(0, k * 45, 0) * Vector3.forward * .60f;
+                        var foot = root.TransformPoint(pose.position + pose.rotation * (radial + Vector3.down * .27f) * size);
+                        if (!sand || !sand.Raycast(new Ray(foot + root.up * 2, -root.up), out var ground, 4)) continue;
+                        float burial = Vector3.Dot(ground.point - foot, root.up);
+                        shallowest = Mathf.Min(shallowest, burial);
+                        if (burial >= -.012f) grounded++;
+                    }
+                }
+                Check(grounded == 24, $"all three carved tiki bases are seated in the live beach ({grounded}/24 foot probes, minimum burial {shallowest:F3} m)");
+
+                int matchedRoof = 0, roofSamples = 0;
+                Vector3? standingSpot = null;
+                if (roof)
+                {
+                    var bounds = roof.bounds;
+                    foreach (float across in new[] { .18f, .40f, .62f, .82f })
+                    foreach (float along in new[] { .18f, .40f, .62f, .82f })
+                    {
+                        var start = new Vector3(Mathf.Lerp(bounds.min.x, bounds.max.x, across), bounds.max.y + 2,
+                            Mathf.Lerp(bounds.min.z, bounds.max.z, along));
+                        var ray = new Ray(start, Vector3.down);
+                        if (!roof.Raycast(ray, out var art, 5)) continue;
+                        roofSamples++;
+                        if (Physics.Raycast(ray, out var hit, 5, worldFloor, QueryTriggerInteraction.Ignore) &&
+                            hit.normal.y > .60f && Mathf.Abs(hit.point.y - art.point.y) < .16f)
+                        {
+                            matchedRoof++;
+                            if (hit.normal.y > .96f && (!standingSpot.HasValue || hit.point.y > standingSpot.Value.y))
+                                standingSpot = hit.point;
+                        }
+                    }
+                }
+                Check(roofSamples >= 8 && matchedRoof == roofSamples,
+                    $"visible hero annex roof has climbable standing support ({matchedRoof}/{roofSamples} surface probes)");
+
+                var player = lobby.Player;
+                if (player?.gameObject && standingSpot.HasValue)
+                {
+                    var original = player.transform.position;
+                    var facing = player.transform.rotation;
+                    var spot = standingSpot.Value;
+                    try
+                    {
+                        player.Place(spot + .19f * root.up, facing);
+                        yield return Wait(.9f);
+                        var displacement = player.transform.position - spot;
+                        Check(Mathf.Abs(Vector3.Dot(displacement, root.up)) < .29f &&
+                              Vector3.ProjectOnPlane(displacement, root.up).magnitude < .36f,
+                            $"real lobby player stays on the hero annex ({displacement:F3} from expected roof)");
+                    }
+                    finally { if (player?.gameObject) player.Place(original, facing); }
+                }
+                else Check(false, "player and a level point on the hero annex roof are both available");
+
+                int supported = 0, ghost = 0;
+                foreach (float x in new[] { -19.9f, -19.55f, -19.15f, -10.2f, -9.65f, -8.65f })
+                foreach (float z in new[] { 3.1f, 5.7f, 8.2f, 10.8f, 13.6f })
+                {
+                    var ray = new Ray(root.TransformPoint(new Vector3(x, 1.65f, z)), -root.up);
+                    if (!Physics.Raycast(ray, out var foot, 3, worldFloor, QueryTriggerInteraction.Ignore)) continue;
+                    float visibleY = float.NegativeInfinity;
+                    foreach (var art in paving.Concat(new[] { sand }))
+                        if (art && art.Raycast(ray, out var at, 3)) visibleY = Mathf.Max(visibleY, at.point.y);
+                    bool matches = foot.point.y - visibleY < .11f;
+                    if (matches) supported++;
+                    else
+                    {
+                        ghost++;
+                        File.AppendAllText(Report, $"Floor-only perimeter hit x={x:F2} z={z:F2}, collider y={foot.point.y:F3}, visible floor y={visibleY:F3}\n");
+                    }
+                }
+                Check(supported > 15 && ghost == 0,
+                    $"practice deck perimeter has visible surface under its support ({supported} supported, {ghost} floor-only)");
+
+                var course = marina.GetComponentsInChildren<Transform>().FirstOrDefault(t => t.name == "Jump Vault Climb");
+                int activeTargets = course ? course.Cast<Transform>().Count(t => t.name.StartsWith("Tutorial ")) : 0;
+                Check(activeTargets == 3, "the normal jump, vault and climb targets remain present");
+                bool legacyRange = lobby.GetComponentsInChildren<Transform>(true).Any(t =>
+                    t.name == "Marina practice knife rack" || t.name == "Knife range directions" ||
+                    t.name.StartsWith("Marina knife target "));
+                Check(!legacyRange, "obsolete practice-knife table, labels and targets are absent");
+
+                var dock = new Vector3(-20, .716f, -23.645f);
+                var circle = new Vector3(-10, .713f, -12.3f);
+                var acrossBridge = Vector3.Cross(Vector3.up, (circle - dock).normalized);
+                int blockedRopes = 0;
+                foreach (float fraction in new[] { .23f, .44f, .66f })
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    var middle = Vector3.Lerp(dock, circle, fraction);
+                    var forward = root.TransformDirection(side * acrossBridge);
+                    if (Physics.SphereCast(root.TransformPoint(middle + Vector3.up * .48f), .10f, forward,
+                        out var rail, 2.05f, worldFloor, QueryTriggerInteraction.Ignore) &&
+                        rail.distance > 1.40f && rail.distance < 1.83f) blockedRopes++;
+                }
+                Check(blockedRopes == 6, $"both low dock ropes block a crossed path ({blockedRopes}/6)");
+                bool openCircle = true;
+                foreach (float across in new[] { -.5f, .0f, .5f })
+                {
+                    var start = circle + (circle - dock).normalized * .35f + acrossBridge * across * 2.7f + Vector3.up * .54f;
+                    openCircle &= !Physics.Raycast(root.TransformPoint(start), root.TransformDirection(Vector3.forward),
+                        .98f, worldFloor, QueryTriggerInteraction.Ignore);
+                }
+                Check(openCircle, "dock rail leaves the arrival-circle entrance clear");
+                int solidPistons = 0;
+                foreach (var piston in marina.GetComponentsInChildren<MarinaFamePiston>())
+                {
+                    var top = root.InverseTransformPoint(piston.transform.position).y + .16f;
+                    var ray = new Ray(piston.transform.position + root.up * .75f, -root.up);
+                    if (Physics.Raycast(ray, out var hit, 1.1f, worldFloor, QueryTriggerInteraction.Ignore) &&
+                        Mathf.Abs(root.InverseTransformPoint(hit.point).y - top) < .035f) solidPistons++;
+                }
+                Check(solidPistons == 3, $"metal podium pistons have solid top support ({solidPistons}/3)");
+                Check(MarinaPodium.Metals.All(metal =>
+                {
+                    var finish = MarinaPodium.Material(metal);
+                    return finish.GetFloat("_Metallic") is >= .15f and <= .3f && finish.GetTexture("_BumpMap");
+                }), "three podiums use tinted low-metallic finishes and the detailed brushed normal");
+                var board = lobby.GetComponent<DeadlyJenga.Presentation.LobbyLastRoundBoard>();
+                var setSupport = board ? board.GetType().GetMethod("SetStatueSupport", AnyMember) : null;
+                if (setSupport == null) Check(false, "Marina last-match board has an owned statue support route");
+                else
+                {
+                    board.enabled = false;
+                    try
+                    {
+                        setSupport.Invoke(board, new object[] { 0, true });
+                        setSupport.Invoke(board, new object[] { 0, true });
+                        var anchor = lobby.transform.Find("Marina statue supports/Marina statue support 1");
+                        var bodies = anchor ? anchor.GetComponentsInChildren<Rigidbody>() : new Rigidbody[0];
+                        var box = bodies.Length == 1 ? bodies[0].GetComponent<BoxCollider>() : null;
+                        var front = anchor ? anchor.position + root.up * .9f + root.forward * .85f : Vector3.zero;
+                        var ray = new Ray(front, -root.forward);
+                        Physics.SyncTransforms();
+                        Check(bodies.Length == 1 && bodies[0].isKinematic && !bodies[0].useGravity && box &&
+                              !box.isTrigger && box.size.y >= 1.7f && Vector3.Dot(anchor.up, root.up) > .99f &&
+                              Physics.Raycast(ray, out var occupied, 1.6f, worldFloor, QueryTriggerInteraction.Ignore) && occupied.collider == box,
+                            "one upright kinematic body physically blocks a staged occupied statue");
+                        setSupport.Invoke(board, new object[] { 0, false });
+                        Physics.SyncTransforms();
+                        Check(anchor && !anchor.gameObject.activeInHierarchy && box && !box.gameObject.activeInHierarchy &&
+                              (!Physics.Raycast(ray, out var empty, 1.6f, worldFloor, QueryTriggerInteraction.Ignore) || empty.collider != box),
+                            "the occupied statue's collision disappears when the slot is empty");
+                    }
+                    finally
+                    {
+                        if (board) board.enabled = true;
+                    }
+                }
+            }
+            finally
+            {
+                foreach (var probe in probes) Object.Destroy(probe);
+            }
+            captureOrigin = root.position;
+            Capture(new Vector3(-9.8f, 2.7f, -11.7f), new Vector3(-6.9f, 1f, -2.5f), 55, "Marina-surface-cleanup-dock-side.png");
+            Capture(new Vector3(-27f, 2.3f, 16.4f), new Vector3(-23.2f, 1.1f, 14.6f), 54, "Marina-surface-cleanup-tiki.png");
+            Capture(new Vector3(8.6f, 6.8f, 23.4f), new Vector3(12f, 3.9f, 19.5f), 56, "Marina-surface-cleanup-hero-roof.png");
+            Capture(new Vector3(-16.4f, 2.45f, -20.2f), new Vector3(-10.0f, 1.1f, -12.3f), 60, "Marina-surface-cleanup-dock-rope.png");
+            Capture(new Vector3(-.4f, 2.65f, -6.1f), new Vector3(0f, 1.15f, -.25f), 48, "Marina-surface-cleanup-podium.png");
+            foreach (string shot in new[] { "dock-side", "tiki", "hero-roof", "dock-rope", "podium" })
+                File.AppendAllText(Report, "CAPTURE FILE " + Path.GetFullPath(ProjectPath.Report("Marina-surface-cleanup-" + shot + ".png")) + "\n");
+        }
+
         static IEnumerator CheckLobbyLayout(IslandLobby lobby)
         {
             var marina = lobby.GetComponent<MayhemMarina>();

@@ -11,7 +11,7 @@ namespace DeadlyJenga.CandyArt.Marina
         const float PlazaTop = .71f;
 
         // Open arcs (degrees, 0 = toward the cinema) where the plaza meets other decks.
-        static readonly Vector2[] PlazaOpenings = { new(-35, 35), new(88, 112), new(-135, -92) };
+        static readonly Vector2[] PlazaOpenings = { new(-35, 35), new(88, 112), new(-135, -77) };
 
         static Vector3 OnPlaza(float degrees, float radius, float height = 0)
         {
@@ -176,6 +176,8 @@ namespace DeadlyJenga.CandyArt.Marina
                 var front = turn * Vector3.back;
                 MarinaPodium.Plate(mesh, top - Vector3.up * (step.y * .5f) + front * .5f, front, metal, MarinaPodium.Labels[i]);
                 mesh.ArcSlab(top, Vector2.one * .49f, Vector2.one * .53f, .015f, 0, 360, F.Glow, false, 40);
+                // The circular footprint is unchanged as the decorative piston turns.
+                mesh.SolidDisk(top, MarinaFamePiston.Radius, FameStepCap);
                 MarinaFamePiston.Build(visual, i, top, turn, metal);
             }
             Accent("Recent match", FamePodium + turn * new Vector3(0, 3.1f, -1.8f), new Color(1, .86f, .62f), 2.6f, 6.5f);

@@ -828,6 +828,12 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return CheckLobbyHorizon(lobby);
                 yield break;
             }
+            if (SessionState.GetBool(Key + "LobbySurfaceCleanup", false))
+            {
+                SessionState.SetBool(Key + "LobbySurfaceCleanup", false);
+                yield return CheckLobbySurfaceCleanup(lobby);
+                yield break;
+            }
             if (SessionState.GetBool(Key + "LobbyLayoutQ49", false))
             {
                 SessionState.SetBool(Key + "LobbyLayoutQ49", false);
@@ -1242,19 +1248,12 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(Physics.Raycast(lobby.transform.TransformPoint(point), Vector3.down, 2, 1 << Layers.Surface, QueryTriggerInteraction.Ignore),
                     $"Sandy habitat has actual surface at {point.x:F1}, {point.z:F1}");
 
-            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-            var type = typeof(MarinaDockActivities);
-            void Call(string method, params object[] args) => type.GetMethod(method, flags).Invoke(activities, args);
             var moored=boat.position;
             yield return Wait(.8f);
             Check(Vector3.Distance(moored,boat.position)>.003f && Vector3.Distance(moored,boat.position)<.65f,
                 "The moored boat bobs within its berth");
-            var start = lobby.transform.TransformPoint(new Vector3(10.5f, 5.16f, 15.9f));
-            Call("LaunchKnife", new Pose(start, lobby.transform.rotation));
-            yield return Wait(.52f);
-            var knife = lobby.transform.Find("Thrown practice knife");
-            Check(knife && knife.Find("Knife blade") && knife.localPosition.z > 17.55f && knife.localPosition.z < 18.25f,
-                "A ballistic practice knife travels into an actual target and sticks");
+            Check(!lobby.transform.Find("Marina practice knife rack") && !lobby.transform.Find("Marina knife target 1"),
+                "Legacy dock knife table and practice triggers are removed");
         }
         static IEnumerator RunNetworkScene()
         {

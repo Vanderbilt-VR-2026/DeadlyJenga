@@ -9,7 +9,8 @@ namespace DeadlyJenga.CandyArt.Marina
     // the lobby opens and stay aimed at the statue standing on it.
     public sealed class MarinaFamePiston : MonoBehaviour
     {
-        const float Radius = .47f, LampRing = .4f, PopHeight = .13f, PopTime = 1.1f;
+        internal const float Radius = .47f;
+        const float LampRing = .4f, PopHeight = .13f, PopTime = 1.1f;
         static readonly Vector3 StatueChest = new(0, 1.45f, 0);
 
         int step;

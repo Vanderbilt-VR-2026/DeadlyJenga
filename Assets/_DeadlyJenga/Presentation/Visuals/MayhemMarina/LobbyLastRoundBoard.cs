@@ -54,6 +54,8 @@ namespace DeadlyJenga.Presentation
         readonly Row[] left = new Row[PageSize], right = new Row[PageSize];
         int page, drawnPortraits;
         float nextPage;
+        Transform statueSupportRoot;
+        readonly Transform[] statueSupports = new Transform[StepTops.Length];
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void Reset()
@@ -226,9 +228,41 @@ namespace DeadlyJenga.Presentation
             }
         }
 
+        void OnDisable()
+        {
+            if (statueSupportRoot) statueSupportRoot.gameObject.SetActive(false);
+        }
+
         void OnDestroy()
         {
             if (displayed?.statues) displayed.statues.SetActive(false);
+            if (statueSupportRoot) Destroy(statueSupportRoot.gameObject);
+        }
+
+        void SetStatueSupport(int index, bool occupied)
+        {
+            var support = statueSupports[index];
+            if (occupied && !support)
+            {
+                var controls = GetComponent<ILobbyControls>();
+                if (controls == null) return;
+                if (!statueSupportRoot)
+                {
+                    statueSupportRoot = new GameObject("Marina statue supports").transform;
+                    statueSupportRoot.SetParent(transform, false);
+                }
+                if (!statueSupportRoot.gameObject.activeSelf) statueSupportRoot.gameObject.SetActive(true);
+                var anchor = new GameObject("Marina statue support " + (index + 1)) { layer = Layers.Surface };
+                support = anchor.transform;
+                support.SetParent(statueSupportRoot, false);
+                support.localPosition = MayhemMarina.FamePodium + MayhemMarina.FameFacing * StepTops[index];
+                const float height = 1.8f;
+                controls.AddBlocker(support, Vector3.up * (height * .5f), new Vector3(.84f, height, .84f));
+                statueSupports[index] = support;
+            }
+            if (occupied && statueSupportRoot && !statueSupportRoot.gameObject.activeSelf)
+                statueSupportRoot.gameObject.SetActive(true);
+            if (support && support.gameObject.activeSelf != occupied) support.gameObject.SetActive(occupied);
         }
 
         void Update()
@@ -257,6 +291,8 @@ namespace DeadlyJenga.Presentation
                 // The statues swing with the piston heads they stand on.
                 for (int i = 0; i < StepTops.Length; i++) displayed.podium.SetWorldTurn(i, MayhemMarina.FamePivot(i, Time.time));
             }
+            for (int i = 0; i < StepTops.Length; i++)
+                SetStatueSupport(i, inLobby && displayed?.statues && displayed.podium.HasWorldStatue(i));
         }
 
         int Pages => latest == null ? 1 : Mathf.Max(1, (latest.standings.Length + PageSize - 1) / PageSize);
