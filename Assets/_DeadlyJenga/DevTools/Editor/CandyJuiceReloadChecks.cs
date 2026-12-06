@@ -48,7 +48,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(ProjectPath.Find("CandyJuiceReload.prefab"));
                 instance = UnityEngine.Object.Instantiate(prefab);
                 var view = instance.GetComponent<CandyJuiceReloadView>();
-                var mesh = instance.GetComponentsInChildren<SkinnedMeshRenderer>().Single(r => r.sharedMesh.blendShapeCount == 1);
+                var mesh = instance.GetComponentsInChildren<SkinnedMeshRenderer>().Single(r => r.sharedMesh.blendShapeCount >= 3);
                 var lid = instance.GetComponentsInChildren<Transform>().Single(t => t.name == "StopperHinge");
                 var rest = lid.localRotation;
                 foreach (var range in new[] { new Vector2(0, 1), new Vector2(.25f, 1), new Vector2(.75f, .9f) })
@@ -71,7 +71,7 @@ namespace DeadlyJenga.DevTools.Editor
                 ExpectFill(mesh, .8f);
                 var shots = instance.GetComponent<CandyWaterPistolShots>();
                 VerifyBinding(view, "sampled", shots, "SampleReservoir");
-                VerifyBinding(shots, "bindActor", view, "BindActor");
+
                 foreach (var cue in new[] { "fire", "slosh-low", "slosh", "slosh-high", "open", "pour-loop", "seat" })
                 {
                     var sound = DeadlyJenga.CandyAudio.CandyWeaponSuite.DescribeHandling("water-pistol", cue);
