@@ -18,6 +18,7 @@ namespace DeadlyJenga.DevTools.Editor
         const string Mode = "DeadlyJenga.PreferredControlMode";
         static readonly FieldInfo GripDriver = typeof(CastleSurvivor).GetField("drivingGrip", BindingFlags.Instance | BindingFlags.NonPublic);
         public static void RunXrTour() => StartCapture(false,xrTour:true);
+        public static void RunXrPanel() => StartCapture(false,xrTour:true,xrPanel:true);
 
         static void TourPreferences(bool prepare)
         {
@@ -330,6 +331,7 @@ namespace DeadlyJenga.DevTools.Editor
                     SimRig.head.rotation=Quaternion.identity; yield return Wait(1.6f);
                     Check(Lag()<25,"Panel returns in front after turning back");
                 }
+                if (SessionState.GetBool(Key+"XrPanel",false)) yield break;
                 SimRig.rightTrigger=true; yield return null; SimRig.rightTrigger=false; yield return null;
                 Check(Showing("Move"),"Trigger taps cannot advance the course");
                 var entrance=GameObject.Find("Marina course entrance").transform;

@@ -21,7 +21,8 @@ namespace DeadlyJenga.DevTools.Editor
         const string Key="MarinaBlenderArtCapture";
         static string Output => Path.GetFullPath(
             SessionState.GetBool(Key + "Practice", false) || SessionState.GetBool(Key + "CombatInput", false)
-                ? "Logs/Validation/MarinaCombatPractice" : "Logs/MarinaBlenderArt");
+                ? "Logs/Validation/MarinaCombatPractice" : SessionState.GetBool(Key + "XrPanel", false)
+                    ? "Logs/Validation/MarinaXrTutorialPanel" : "Logs/MarinaBlenderArt");
         static bool failed;
 
         static MarinaBlenderArtCapture(){EditorApplication.playModeStateChanged+=State;}
@@ -46,7 +47,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunPaintedIslands() => StartCapture(false,paintedIslands:true);
         public static void RunShore() => StartCapture(false,shore:true);
 
-        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false,bool exhibit=false,bool beachLife=false,bool residents=false,bool performers=false,bool exportPhysical=false,bool resort=false,bool xrTour=false,bool paintedIslands=false,bool physicalReview=false,bool practice=false,bool lessonReview=false,bool combatInput=false)
+        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false,bool exhibit=false,bool beachLife=false,bool residents=false,bool performers=false,bool exportPhysical=false,bool resort=false,bool xrTour=false,bool paintedIslands=false,bool physicalReview=false,bool practice=false,bool lessonReview=false,bool combatInput=false,bool xrPanel=false)
         {
             SessionState.SetBool(Key+"LessonReview",lessonReview);
             SessionState.SetBool(Key+"Practice",practice);
@@ -54,6 +55,7 @@ namespace DeadlyJenga.DevTools.Editor
             if(combatInput) SetCombatInputPreferences(true);
             SessionState.SetBool(Key+"PhysicalReview",physicalReview);
             SessionState.SetBool(Key+"Islands",paintedIslands);
+            SessionState.SetBool(Key+"XrPanel",xrPanel);
             SessionState.SetBool(Key+"XrTour",xrTour); if(xrTour) TourPreferences(true);
             SessionState.SetBool(Key+"Resort",resort);
             SessionState.SetBool(Key+"ExportPhysical",exportPhysical);
@@ -108,6 +110,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(SessionState.GetBool(Key+"XrTour",false))
                 {
                     var stages=new[]{"00-invitation","01-waypoint","01b-edge-arrow","02-Jump","03-Vault","04-Climb","05-burnout","05b-hold-to-burnout","05-finished","06-tablet-guidance"};
+                    if (SessionState.GetBool(Key+"XrPanel",false)) stages = stages.Take(3).ToArray();
                     var names=stages.SelectMany(stage=>new[]{"xr-tour-"+stage+".png","xr-detail-"+stage+".png"})
                         .Prepend("xr-tour-00-arrival.png").ToArray();
                     expected=names.Length;
