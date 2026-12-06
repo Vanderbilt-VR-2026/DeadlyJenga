@@ -93,9 +93,12 @@ namespace DeadlyJenga.CandyArt.Marina
             var turn = StyleStageTurn;
             Vector3 At(float x, float y, float z) => new Vector3(Wardrobe.x, CinemaFloor, Wardrobe.z) + turn * new Vector3(x, y, z);
 
-            // Raised runway disk with a glowing rim; the wardrobe places the player on it.
-            mesh.Disk(At(0, 0, 0), .79f, .10f, F.Stone, true, 48);
-            mesh.ArcSlab(At(0, 0, 0), Vector2.one * .79f, Vector2.one * .84f, .04f, 0, 360, F.Glow, false, 48);
+            // The stone transition is shared by the visible rim and its walking surface.
+            const float diskRadius = .79f, bevelRadius = .98f, deckHeight = .10f;
+            mesh.Disk(At(0, 0, 0), diskRadius, deckHeight, F.Stone, true, 48);
+            mesh.BeveledStepEdge(At(0, 0, 0), diskRadius, bevelRadius, deckHeight, F.Stone);
+            mesh.ArcSlab(At(0, .002f, 0), Vector2.one * bevelRadius, Vector2.one * 1.01f, .004f,
+                0, 360, F.Glow, false, 48);
             mesh.ArcSlab(At(0, .10f, 0), Vector2.one * .68f, Vector2.one * .71f, .008f, 0, 360, F.Brass, false, 48);
 
             Vector3 Mirror(float x,float y,float z) => StyleMirror + StyleMirrorFacing * new Vector3(x,y,z);

@@ -1,7 +1,9 @@
 using System;
 using System.Collections;
 using System.IO;
+using System.Linq;
 using System.Reflection;
+using DeadlyJenga.CastleBots;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using UnityEditor;
@@ -108,6 +110,63 @@ namespace DeadlyJenga.DevTools.Editor
             if (!pass) { failed = true; SessionState.SetBool(Key + "Failed", true); }
         }
 
+        sealed class WalkToFittingDisk : ICastleSurvivorDriver
+        {
+            readonly Vector3 target;
+            public WalkToFittingDisk(Vector3 target) => this.target = target;
+            public CastleBotCommand ReadCommand(CastleSurvivor motor, float deltaTime)
+            {
+                var toward = Vector3.ProjectOnPlane(target - motor.transform.position, Vector3.up);
+                var direction = toward.normalized;
+                return new CastleBotCommand { move = toward.magnitude > .27f ? direction : Vector3.zero, look = direction };
+            }
+        }
+
+        static IEnumerator CheckWalkIn(IslandLobbyView view, CastleSurvivor motor)
+        {
+            if (!motor)
+            {
+                Check(false, "The active survivor has a real motor for the wardrobe approach");
+                yield break;
+            }
+            Vector3 center = view.WardrobePosition;
+            Vector3 outside = view.transform.TransformDirection(Vector3.left);
+            Vector3 start = center + outside * 1.36f;
+            bool floorFound = Physics.Raycast(start + Vector3.up * .6f, Vector3.down, out var floor,
+                1, 1 | (1 << Layers.Surface), QueryTriggerInteraction.Ignore);
+            Check(floorFound && floor.point.y < center.y - .055f, "The wardrobe motor starts on adjacent plaza paving");
+            if (!floorFound) yield break;
+            motor.Place(floor.point + Vector3.up * .02f, Quaternion.LookRotation(-outside));
+            float deadline = Time.realtimeSinceStartup + 3;
+            while (!motor.Grounded && Time.realtimeSinceStartup < deadline) yield return null;
+            var oldInput = motor.InputDriver;
+            bool oldExternal = motor.externallyDriven;
+            bool oldPause = motor.InputSuspended;
+            try
+            {
+                motor.InputDriver = new WalkToFittingDisk(center);
+                motor.externallyDriven = true;
+                motor.InputSuspended = false;
+                deadline = Time.realtimeSinceStartup + 4;
+                float distance;
+                do
+                {
+                    yield return null;
+                    distance = Vector3.ProjectOnPlane(motor.transform.position - center, Vector3.up).magnitude;
+                } while (!view.WardrobeOpen && Time.realtimeSinceStartup < deadline);
+                var rise = motor.transform.position.y - floor.point.y;
+                Check(view.WardrobeOpen && distance <= .82f && rise > .065f && motor.Grounded,
+                    $"Production survivor motor walks up to the raised fitting deck without jumping and opens the wardrobe (distance {distance:F2} m, rise {rise:F3} m, grounded {motor.Grounded})");
+            }
+            finally
+            {
+                view.SetWardrobeOpen(false);
+                motor.InputSuspended = oldPause;
+                motor.externallyDriven = oldExternal;
+                motor.InputDriver = oldInput;
+            }
+        }
+
         static IEnumerator Guard()
         {
             var run = Checks();
@@ -197,14 +256,23 @@ namespace DeadlyJenga.DevTools.Editor
                 if (!view) yield break;
                 var player = lobby.Player;
                 var eye = player.ViewCamera;
+                // A hidden runner can walk through the test driver while the lobby view is
+                // unfocused. Deliver the normal headset focus callback before testing auto-open.
+                view.SendMessage("OnApplicationFocus", true, SendMessageOptions.RequireReceiver);
+                yield return CheckWalkIn(view, player.gameObject.GetComponent<CastleSurvivor>());
                 player.Place(view.WardrobePosition + Vector3.right * 1.7f, Quaternion.identity);
                 yield return Wait(.5f);
                 T Field<T>(string name) => (T)typeof(IslandLobbyView).GetField(name, Any).GetValue(view);
                 int eyeMask = eye ? eye.cullingMask : 0;
                 typeof(IslandLobbyView).GetMethod("OpenMarinaDetail", Any).Invoke(view, new object[] { "style" });
-                yield return Wait(1);
+                deadline = Time.realtimeSinceStartup + 6;
+                while (!view.WardrobeOpen && Time.realtimeSinceStartup < deadline) yield return null;
                 bool open = Field<bool>("wardrobeOpen");
-                Check(open, "Wardrobe opens in the headset from the style tablet");
+                var movement = player as IMovementState;
+                Check(open, $"Wardrobe opens in the headset from the style tablet (grounded={movement?.Grounded}, " +
+                    $"vertical speed={movement?.VerticalSpeed:F2}, waiting={Field<bool>("wardrobeWaitingForFloor")})");
+                if (!open) yield break;
+                yield return Wait(.3f);
                 // Q105: VR now uses the same third-person fitting view as PC, with the headset camera still valid.
                 var fitting = Field<Camera>("fittingCamera");
                 Check(fitting && fitting.isActiveAndEnabled && view.InThirdPersonFitting, "Headset switches to the third-person fitting camera");
@@ -212,6 +280,8 @@ namespace DeadlyJenga.DevTools.Editor
                     "Fitting camera renders to the headset, drawn over the eye camera");
                 Check(eye && eye.enabled && player.ViewCamera == eye && Services.Session.ActiveCamera == eye && eye.cullingMask == 0,
                     "The player's XR eye camera stays enabled, tracked and active (drawing nothing underneath)");
+                Check(fitting && (fitting.cullingMask & eyeMask) == eyeMask,
+                    "The fitting view draws the actual Marina scene through the regular lobby camera mask");
                 var feet = player.transform.position;
                 float behind = fitting ? Vector3.Distance(fitting.transform.position, feet) : 0;
                 var toPlayer = fitting ? fitting.transform.InverseTransformPoint(feet + Vector3.up * .5f) : Vector3.zero;
@@ -226,34 +296,68 @@ namespace DeadlyJenga.DevTools.Editor
                 var faceGroup = panel ? panel.GetComponent<CanvasGroup>() : null;
                 Check(faces && faces.ShowingFront && faceGroup && faceGroup.alpha > .5f,
                     $"Gallery panel shows its face to the third-person camera (alpha {(faceGroup ? faceGroup.alpha : -1):F2})");
-                // The hidden editor has no OS focus. Enable the same focus callback used by the headset.
-                view.SendMessage("OnApplicationFocus", true, SendMessageOptions.RequireReceiver);
-                yield return Wait(.2f);
-                Capture(fitting, "q105-vr-wardrobe-third-person.png");
 
-                // Aim the simulated right controller so its ray, mapped into the fitting view, crosses a gallery item, then pull the trigger.
-                var startPosition = fitting.transform.position;
-                var corners = new Vector3[4];
-                for (int step = 1; step <= 12; step++)
+                // Wait for any arrival effect from stepping onto the fitting station.
+                yield return Wait(1.2f);
+                var visual = player.gameObject.GetComponent<IModeActor>()?.Visual;
+                var originalVisualRotation = visual ? visual.rotation : Quaternion.identity;
+                float frontAlignment = -1;
+                void InspectFront(UnityEngine.Rendering.ScriptableRenderContext _, Camera drawing)
                 {
-                    SimRig.rightStick = Vector2.right;
+                    if (drawing == fitting && visual)
+                    {
+                        var toCamera = Vector3.ProjectOnPlane(fitting.transform.position - visual.position, Vector3.up);
+                        frontAlignment = Vector3.Dot(toCamera.normalized, visual.forward);
+                    }
+                }
+                UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering += InspectFront;
+                try { Capture(fitting, "q105-vr-wardrobe-third-person.png"); }
+                finally { UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering -= InspectFront; }
+                Check(frontAlignment > .9f, $"The real avatar faces the fitting camera at neutral ({frontAlignment:F3})");
+                Check(visual && Quaternion.Angle(visual.rotation, originalVisualRotation) < .1f,
+                    "Fitting render restores the normal avatar orientation");
+
+                IEnumerator Tap(Vector2 stick)
+                {
+                    SimRig.rightStick = stick;
                     yield return Wait(.16f);
                     SimRig.rightStick = Vector2.zero;
                     yield return Wait(.14f);
-                    if (step % 3 != 0) continue;
+                }
+                void VerifyOrbit(string name, float yaw)
+                {
+                    var corners = new Vector3[4];
                     panel.GetWorldCorners(corners);
                     float left = fitting.WorldToViewportPoint(corners[0]).x;
                     float right = fitting.WorldToViewportPoint(corners[2]).x;
-                    float avatarX = fitting.WorldToViewportPoint(feet + Vector3.up).x;
+                    var subject = feet + Vector3.up * .46f;
+                    float avatarX = fitting.WorldToViewportPoint(subject).x;
+                    float angle = Mathf.DeltaAngle(Field<float>("fittingHomeYaw"),
+                        Field<Quaternion>("fittingGalleryFacing").eulerAngles.y);
+                    Check(Mathf.Abs(angle - yaw) < .1f, $"{name}: requested yaw stops at {yaw:F0} ({angle:F0})");
                     Check(Vector3.Dot(panel.forward, fitting.transform.forward) > .995f &&
-                        avatarX > 0 && avatarX + .075f < left && right < 1,
-                        $"At orbit step {step}, panel is square to the view and clear of the avatar (avatar {avatarX:F2}, gallery {left:F2}–{right:F2})");
-                    if (step < 12) Capture(fitting, $"wardrobe-orbit-{step * 30}.png");
-                    if (step == 6)
-                        Check(Vector3.Distance(startPosition, fitting.transform.position) > 4,
-                            "Right controller stick takes the camera to the opposite side of the player");
+                        avatarX > 0 && avatarX + .055f < left && right < 1,
+                        $"{name}: panel faces the camera and stays beside the avatar (avatar {avatarX:F2}, panel {left:F2}–{right:F2})");
+                    bool blocked = Physics.Linecast(fitting.transform.position, subject, out var wall,
+                        1 | (1 << Layers.Surface), QueryTriggerInteraction.Ignore);
+                    Check(!blocked, $"{name}: lobby geometry leaves a clear view of the avatar" +
+                        (blocked ? $" (blocked by {wall.collider.name})" : ""));
                 }
-                Check(Vector3.Distance(startPosition, fitting.transform.position) < .3f, "Twelve stick taps complete the orbit");
+
+                VerifyOrbit("Front", 0);
+                for (int step = 0; step < 3; step++) yield return Tap(Vector2.right);
+                VerifyOrbit("Right orbit stop", 60);
+                Capture(fitting, "wardrobe-orbit-right-60.png");
+                for (int step = 0; step < 5; step++) yield return Tap(Vector2.left);
+                VerifyOrbit("Left orbit stop", -60);
+                Capture(fitting, "wardrobe-orbit-left-60.png");
+                for (int step = 0; step < 2; step++) yield return Tap(Vector2.right);
+                VerifyOrbit("Return to front", 0);
+                for (int step = 0; step < 8; step++) yield return Tap(Vector2.down);
+                Check(fitting.transform.position.y > feet.y + .12f,
+                    "Downward orbit stops above the Marina floor");
+                Capture(fitting, "wardrobe-orbit-low-clearance.png");
+                for (int step = 0; step < 2; step++) yield return Tap(Vector2.up);
 
                 var items = Field<Transform[]>("wardrobeItemButtons");
                 var avatar = Field<IAvatarAppearance>("wardrobeAvatar");
@@ -313,6 +417,14 @@ namespace DeadlyJenga.DevTools.Editor
                     var itemName = (string)typeof(IslandLobbyView).GetMethod("ItemName", Any).Invoke(view, new object[] { pick });
                     Check(!after.Equals(before), $"Controller ray selected gallery item {pick} ({itemName}) in the third-person view");
                     Capture(fitting, "q105-vr-wardrobe-after-select.png");
+                    var fullSkin = avatar.Appearance;
+                    fullSkin.skin = AvatarSkin.DeepSeaDiver;
+                    avatar.ApplyAppearance(fullSkin);
+                    yield return Wait(.2f);
+                    var blockedTabs = new[] { 1, 3, 4 }.Select(i =>
+                        panel.Find("wardrobe-category-" + i)?.GetComponent<UnityEngine.UI.Button>()).ToArray();
+                    Check(blockedTabs.All(button => button && button.gameObject.activeInHierarchy && !button.interactable),
+                        "Full-body skin greys and disables the visible Hair, Eyewear and Outfit tabs in XR");
                     avatar.ApplyAppearance(before);
                 }
                 if (open) view.SetWardrobeOpen(false);
