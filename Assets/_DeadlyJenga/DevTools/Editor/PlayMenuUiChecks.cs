@@ -1068,17 +1068,6 @@ namespace DeadlyJenga.DevTools.Editor
                 var aim = new Pose(view.position, Quaternion.LookRotation(Vector3.up, Vector3.forward));
                 Require(runtime.RequestEquipmentAttack(aim), mode + " fires one live primary shot");
                 Check(runtime.EquipmentFor(actor).rounds == capacity - 1, mode + " spends one round");
-                bool checkNetwork = Stage == "pvp-loadout-network" && mode == "vip";
-                MatchFrame primarySnapshot = null;
-                if (checkNetwork)
-                {
-                    bool PublishedShot() => runtime.Frame.equipment.Any(item => item.actor == actor &&
-                        item.kind == pistol && item.rounds == capacity - 1);
-                    float snapshotDeadline = Time.realtimeSinceStartup + 3;
-                    while (!PublishedShot() && Time.realtimeSinceStartup < snapshotDeadline) yield return null;
-                    Require(PublishedShot(), "The host publishes the actual primary ammo after firing");
-                    primarySnapshot = JsonUtility.FromJson<MatchFrame>(runtime.CaptureFrameJson());
-                }
                 var loadout = (IPvpLoadoutRuntime)runtime;
                 Require(loadout.RequestPvpWeapon(true) && runtime.EquipmentFor(actor) is
                     { kind: EquipmentKind.Dagger, builtIn: true, drawn: true }, mode + " selects the issued dagger");
@@ -1087,12 +1076,6 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(stored != null && stored.kind == pistol && stored.rounds == capacity - 1 && !stored.drawn &&
                     ModeFrameValidation.Frame(replicated, Services.World.Blocks.Count),
                     mode + " preserves the inactive pistol and its ammo through the validated match snapshot");
-                if (checkNetwork)
-                {
-                    testingLoadoutTransport = true;
-                    try { yield return FirearmNetworkChecks.RunPvpSnapshot(primarySnapshot, replicated, actor, capacity - 1, Require); }
-                    finally { testingLoadoutTransport = false; }
-                }
                 Require(loadout.RequestPvpWeapon(false) && runtime.EquipmentFor(actor).kind == pistol,
                     mode + " switches back to the same pistol");
                 Check(runtime.EquipmentFor(actor).rounds == capacity - 1, mode + " switching does not refill the pistol");
@@ -1100,6 +1083,45 @@ namespace DeadlyJenga.DevTools.Editor
                     mode + " cannot drop its issued pistol");
                 Check(runtime.Frame.pickups.All(item => item.kind != pistol && item.kind != EquipmentKind.Dagger),
                     mode + " has no starter pistol or dagger pickup");
+
+                Check(loadout.RequestPvpWeapon(true) && !runtime.RequestDropEquipment(),
+                    mode + " will not drop the issued dagger");
+                Require(loadout.RequestPvpWeapon(false), mode + " switches to the gun slot before taking melee");
+                Take(EquipmentKind.BarbedBat);
+                Check(Active(EquipmentKind.BarbedBat, pistol), mode + " replaces only the dagger");
+                Take(EquipmentKind.DualRifle);
+                Check(Active(EquipmentKind.DualRifle, EquipmentKind.BarbedBat), mode + " replaces only the gun");
+                Require(loadout.RequestPvpWeapon(true), mode + " draws the looted melee weapon");
+                Check(Active(EquipmentKind.BarbedBat, EquipmentKind.DualRifle),
+                    mode + " keeps the looted gun while melee is active");
+                Take(EquipmentKind.Blaster);
+                Check(Active(EquipmentKind.Blaster, EquipmentKind.BarbedBat) && Dropped(EquipmentKind.DualRifle) == 1,
+                    mode + " drops the replaced rifle and keeps the bat");
+                Take(EquipmentKind.FlamingMarshmallow);
+                Check(Active(EquipmentKind.FlamingMarshmallow, EquipmentKind.Blaster) && Dropped(EquipmentKind.BarbedBat) == 1,
+                    mode + " drops the replaced bat and keeps the blaster");
+                Check(runtime.Frame.pickups.All(item => item.kind != pistol && item.kind != EquipmentKind.Dagger),
+                    mode + " starter kit never leaves a ground pickup on replacement");
+
+                if (Stage == "pvp-loadout-network" && mode == "vip")
+                {
+                    var meleeSnapshot = JsonUtility.FromJson<MatchFrame>(runtime.CaptureFrameJson());
+                    Require(loadout.RequestPvpWeapon(false), "VIP draws the retained looted gun");
+                    var gunSnapshot = JsonUtility.FromJson<MatchFrame>(runtime.CaptureFrameJson());
+                    testingLoadoutTransport = true;
+                    try { yield return FirearmNetworkChecks.RunPvpSnapshot(gunSnapshot, meleeSnapshot, actor, Require); }
+                    finally { testingLoadoutTransport = false; }
+                }
+
+                bool Active(EquipmentKind selected, EquipmentKind other) =>
+                    runtime.EquipmentFor(actor).kind == selected &&
+                    runtime.Frame.pvpStoredPrimaries.Any(item => item.actor == actor && item.kind == other && !item.drawn);
+                int Dropped(EquipmentKind kind) => runtime.Frame.pickups.Count(item => item.kind == kind);
+                void Take(EquipmentKind kind)
+                {
+                    int pickup = runtime.RegisterPickup(new PvpCheckPickup(kind, game.Player.transform.position + Vector3.up * .35f));
+                    Require(pickup > 0 && runtime.RequestPickup(pickup, true), mode + " takes the real " + kind + " pickup");
+                }
 
                 if (mode == "teamtickets")
                 {
@@ -1113,14 +1135,24 @@ namespace DeadlyJenga.DevTools.Editor
                          runtime.EquipmentFor(actor).kind != pistol)) yield return null;
                     var life = runtime.Frame.players.Single(p => p.id == actor);
                     Check(life.deaths > deaths && life.alive && !life.dying && runtime.EquipmentFor(actor).kind == pistol &&
-                        runtime.Frame.pvpStoredPrimaries.All(item => item.actor != actor),
-                        "Team Elimination respawns with the pistol selected and no stale prior-life primary");
+                        Active(pistol, EquipmentKind.Dagger),
+                        "Team Elimination respawns with the pistol and original dagger");
+                    Check(Dropped(EquipmentKind.Blaster) == 1 && Dropped(EquipmentKind.FlamingMarshmallow) == 1,
+                        "Team Elimination drops both acquired weapons on death");
                     Check(loadout.RequestPvpWeapon(true) && runtime.EquipmentFor(actor).kind == EquipmentKind.Dagger,
                         "Team Elimination respawn also receives the built-in dagger");
                 }
 
                 yield return EndMatchToLobby(mode, true);
             }
+        }
+
+        sealed class PvpCheckPickup : IEquipmentPickupSource
+        {
+            public PvpCheckPickup(EquipmentKind kind, Vector3 position) { Kind = kind; Position = position; }
+            public EquipmentKind Kind { get; }
+            public Vector3 Position { get; }
+            public float Duration => 20;
         }
 
         static IEnumerator MatchCards(bool resultsReview = false, bool autoReturnTest = false)

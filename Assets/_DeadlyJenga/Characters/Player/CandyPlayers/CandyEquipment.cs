@@ -67,11 +67,11 @@ namespace DeadlyJenga.CandyPlayers
                 if (keyboard?.digit1Key.wasPressedThisFrame == true) return loadout.RequestPvpWeapon(false);
                 if (keyboard?.digit2Key.wasPressedThisFrame == true) return loadout.RequestPvpWeapon(true);
                 if (DesktopGamepad.Current?.dpad.up.wasPressedThisFrame == true)
-                    return loadout.RequestPvpWeapon(!state.builtIn);
+                    return loadout.RequestPvpWeapon(!EquipmentSpecifications.Get(state.kind).melee);
             }
 
-            return holsterPressed && (state.kind == EquipmentKind.CompactSidearm ||
-                state.kind == EquipmentKind.Dagger && state.builtIn) && loadout.RequestPvpWeapon(!state.builtIn);
+            return holsterPressed && state.kind >= EquipmentKind.Blaster &&
+                loadout.RequestPvpWeapon(!EquipmentSpecifications.Get(state.kind).melee);
         }
 
         public bool BlocksTraversal=>false;

@@ -130,13 +130,19 @@ namespace DeadlyJenga.Modes
             {
                 if (frame.rules.mode is not (GameModeKind.TeamTickets or GameModeKind.Vip) || stored.Length > 256)
                     return false;
-                var daggerIds = new HashSet<string>();
+                var activeSlots = new Dictionary<string, EquipmentState>();
                 foreach (var item in frame.equipment)
-                    if (item.builtIn && item.kind == EquipmentKind.Dagger) daggerIds.Add(item.actor);
+                    if (MatchModeRuntime.PvpSlotWeapon(item.kind)) activeSlots.Add(item.actor, item);
                 foreach (var item in stored)
-                    if (!ValidEquipmentState(item) || !daggerIds.Remove(item.actor) || item.kind < EquipmentKind.Blaster ||
-                        item.drawn || item.builtIn || item.roleIssued || item.thrust || item.triggerHeld)
+                {
+                    if (!ValidEquipmentState(item) || !activeSlots.Remove(item.actor, out var active) ||
+                        !MatchModeRuntime.PvpSlotWeapon(item.kind) || active.roleIssued ||
+                        item.drawn || item.roleIssued || item.thrust || item.triggerHeld)
                         return false;
+                    bool sameSlot = EquipmentSpecifications.Get(item.kind).melee == EquipmentSpecifications.Get(active.kind).melee;
+                    // Earlier frames exposed a virtual dagger even when a melee pickup occupied the old slot.
+                    if (sameSlot && !(active.builtIn && !item.builtIn)) return false;
+                }
             }
             var pickupIds=new HashSet<int>();
             foreach(var pickup in frame.pickups)if(pickup==null||pickup.id<1||!pickupIds.Add(pickup.id)||pickup.kind<EquipmentKind.Speed||pickup.kind>EquipmentKind.CompactSidearm||!Position(pickup.position)||!ValidRocketCandy(pickup.kind,pickup.rocketCandyVariant)||pickup.rounds<-1||pickup.rounds>(pickup.kind==EquipmentKind.RocketLauncher?5:EquipmentSpecifications.Get(pickup.kind).magazine)||!Number(pickup.remaining)||pickup.remaining<=0||pickup.remaining>20||!Number(pickup.availableIn)||pickup.availableIn<0||pickup.availableIn>15||pickup.randomSpawn&&(pickup.station||pickup.supportBlock< -1||pickup.supportBlock>=blockCount||!Position(pickup.supportLocal)||!Number(pickup.expiresIn)||pickup.expiresIn<=0||pickup.expiresIn>600))return false;

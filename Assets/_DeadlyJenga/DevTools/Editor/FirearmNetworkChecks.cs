@@ -25,14 +25,16 @@ namespace DeadlyJenga.DevTools.Editor
                 "revolver fire mode", check);
         }
 
-        public static IEnumerator RunPvpSnapshot(MatchFrame pistol, MatchFrame dagger, string actor, int rounds, Action<bool,string> check)
+        public static IEnumerator RunPvpSnapshot(MatchFrame gun, MatchFrame melee, string actor, Action<bool,string> check)
         {
-            bool Matches(MatchFrame frame, bool alternate) => alternate
-                ? frame.pvpStoredPrimaries.Any(e => e.actor == actor && e.kind == EquipmentKind.CompactSidearm &&
-                    e.rounds == rounds && !e.drawn)
-                : frame.pvpStoredPrimaries.All(e => e.actor != actor) &&
-                    frame.equipment.Any(e => e.actor == actor && e.kind == EquipmentKind.CompactSidearm && e.rounds == rounds);
-            yield return Transport(pistol, dagger, Matches, "PvP pistol ammo and stored-primary slot", check);
+            bool Matches(MatchFrame frame, bool alternate)
+            {
+                var active = alternate ? EquipmentKind.FlamingMarshmallow : EquipmentKind.Blaster;
+                var stored = alternate ? EquipmentKind.Blaster : EquipmentKind.FlamingMarshmallow;
+                return frame.equipment.Any(e => e.actor == actor && e.kind == active && e.drawn) &&
+                    frame.pvpStoredPrimaries.Any(e => e.actor == actor && e.kind == stored && !e.drawn);
+            }
+            yield return Transport(gun, melee, Matches, "PvP gun and melee slots after pickups", check);
         }
 
         static IEnumerator Transport(MatchFrame baseline, MatchFrame accepted, Func<MatchFrame,bool,bool> matches,

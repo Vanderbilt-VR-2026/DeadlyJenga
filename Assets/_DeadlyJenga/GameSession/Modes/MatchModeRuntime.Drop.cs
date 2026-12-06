@@ -28,13 +28,13 @@ namespace DeadlyJenga.Modes
         {
             manualDropRequests.Remove(id);
             pvpIssuedLife.Remove(id);
-            pvpSecondary.Remove(id);
+            pvpOtherSlot.Remove(id);
             UnregisterRemote(id);
         }
 
         bool DropEquipmentManually(string id)
         {
-            if(!Authority||pvpSecondary.Contains(id)||!equipment.TryGetValue(id,out var state)||state.kind<EquipmentKind.Speed||
+            if(!Authority||!equipment.TryGetValue(id,out var state)||state.kind<EquipmentKind.Speed||
                 state.kind>EquipmentKind.Dagger||PvpKitOnly(state.kind)||state.builtIn||state.roleIssued||
                 state.kind==EquipmentKind.PoweredArmor&&state.drawn||pickups.Count>=128||
                 float.IsNaN(state.remaining)||float.IsInfinity(state.remaining))return false;
@@ -46,16 +46,20 @@ namespace DeadlyJenga.Modes
             if(drop==null)return false;
             RetainDroppedCapacity(drop,state);
             StopArsenalTrigger(id);
-            equipment.Remove(id);weaponCooldown.Remove(id);thrustSeen.Remove(id);
+            if (PublicPvpLoadout && PvpSlotWeapon(state.kind))
+                equipment[id] = PvpStarter(id, PvpMelee(state.kind), state.leftHanded, state.drawn);
+            else
+                equipment.Remove(id);
+            weaponCooldown.Remove(id);thrustSeen.Remove(id);
             AnnounceEquipment(id,state,EquipmentAction.Drop,point);
             PublishEquipment();
             return true;
         }
 
-        Vector3 FallenEquipmentPosition(string id,Vector3 feet)
+        Vector3 FallenEquipmentPosition(string id,Vector3 feet,float distance=.68f)
         {
             var actor=FindActor(id);
-            if(actor!=null&&TryDropPosition(actor,out var nearby,.68f))return nearby;
+            if(actor!=null&&TryDropPosition(actor,out var nearby,distance))return nearby;
             const int floorMask=(1<<Layers.Block)|(1<<Layers.Surface)|1;
             if(Physics.Raycast(feet+Vector3.up*.25f,Vector3.down,out var floor,6,floorMask,
                 QueryTriggerInteraction.Ignore)&&floor.normal.y>=.55f)

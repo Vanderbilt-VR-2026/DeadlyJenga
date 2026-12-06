@@ -46,10 +46,9 @@ namespace DeadlyJenga.Modes
             else foreach(var value in frame.equipment)if(value.actor==id){state=value;break;}
             // Q94: a power-only entry (an old snapshot) still counts as the running power.
             if(power==null&&state!=null&&IsMovementPower(state.kind))power=state;
-            bool selectedDagger = Authority && PublicPvpLoadout && pvpSecondary.Contains(id);
             bool noHeldWeapon = state == null || state.kind is EquipmentKind.None or EquipmentKind.Speed or EquipmentKind.Jump;
-            if ((selectedDagger || noHeldWeapon) && AllowsSurvivalPickup(EquipmentKind.Dagger) &&
-                (Rules.defaultDagger || PublicPvpLoadout) && Rules.punchEnabled && simulation?.Phase == RoundPhase.Playing)
+            if (noHeldWeapon && AllowsSurvivalPickup(EquipmentKind.Dagger) &&
+                Rules.defaultDagger && !PublicPvpLoadout && Rules.punchEnabled && simulation?.Phase == RoundPhase.Playing)
             {
                 var p = simulation.Find(id);
                 var actor = FindActor(id);
@@ -135,7 +134,8 @@ namespace DeadlyJenga.Modes
                 {
                     if (state.drawn) holsteredDaggers.Remove(id);
                     else holsteredDaggers.Add(id);
-                    if (equipment.TryGetValue(id, out var underlying)) underlying.leftHanded = command.left;
+                    if (PublicPvpLoadout) equipment[id] = state;
+                    else if (equipment.TryGetValue(id, out var underlying)) underlying.leftHanded = command.left;
                 }
                 else equipment[id]=state;
                 if(modeChanged)weaponCooldown[id]=Mathf.Max(Time.time+.4f,weaponCooldown.TryGetValue(id,out float ready)?ready:0);
@@ -180,7 +180,11 @@ namespace DeadlyJenga.Modes
                 !PickupWithinReach(actor.HandPose(false).position, eye, pickup.position))) return false;
             // Q94: a power is collected by walking into it and never touches the item slot.
             if(IsMovementPower(pickup.kind))return TakePower(id,actor,pickup);
-            var previous=equipment.TryGetValue(id,out var heldItem)?heldItem.Copy():EquipmentFor(id);
+            equipment.TryGetValue(id, out var heldItem);
+            bool replaceOther = PvpPickupReplacesOther(heldItem, pickup.kind);
+            var previous = replaceOther
+                ? pvpOtherSlot.TryGetValue(id, out var stored) ? stored.Copy() : new EquipmentState { actor = id, leftHanded = heldItem.leftHanded }
+                : heldItem?.Copy() ?? EquipmentFor(id);
             // Only a power running (no item): the slot is empty, and the power keeps going.
             if(IsMovementPower(previous.kind)&&!previous.builtIn)previous=new EquipmentState{actor=id,leftHanded=previous.leftHanded};
             if(previous.kind!=EquipmentKind.None&&!previous.builtIn&&!swap)return false;
@@ -205,12 +209,13 @@ namespace DeadlyJenga.Modes
                 pickup.kind<=EquipmentKind.Dagger&&pickup.kind!=EquipmentKind.PoweredArmor&&
                 !(MysteryActive&&pickup.kind==EquipmentKind.SheriffHammer)&&!simulation.CarriesFlag(id)&&
                 (mover==null||!mover.Climbing&&!mover.Vaulting);
+            // A pickup draws the new weapon when permitted and puts the other category away.
+            if (replaceOther) StorePvpWeapon(id, heldItem);
             equipment[id]=new EquipmentState{
                 actor=id,kind=pickup.kind,remaining=pickup.remaining,rounds=Mathf.Max(0,pickup.rounds),
                 rocketCandyVariant=pickup.rocketCandyVariant,magazineInitialized=pickup.rounds>=0,leftHanded=previous.leftHanded,drawn=drawOnPickup
             };
             PrepareRocketCandy(equipment[id]);
-            pvpSecondary.Remove(id);
             if (pickup.kind >= EquipmentKind.Blaster) holsteredDaggers.Remove(id);
             if(drawOnPickup)
                 weaponCooldown[id]=Mathf.Max(Time.time+.48f,weaponCooldown.TryGetValue(id,out float ready)?ready:0);
@@ -218,7 +223,12 @@ namespace DeadlyJenga.Modes
             AnnounceEquipment(id,equipment[id],previous.kind==EquipmentKind.None?EquipmentAction.Pickup:EquipmentAction.Swap,pickup.position);
             if(pickup.station)pickup.availableIn=15;else pickups.Remove(pickup);
             randomPickups.Remove(pickup.id);
-            if(pickup.kind==EquipmentKind.FlyingHand){equipment.Remove(id);simulation.HandPower(id,30);}
+            if (pickup.kind == EquipmentKind.FlyingHand)
+            {
+                equipment.Remove(id);
+                if (pvpOtherSlot.Remove(id, out var other)) DropFallenWeapon(id, actor.transform.position, other);
+                simulation.HandPower(id, 30);
+            }
             if(MysteryActive)mystery.SetSpecial(id,false);
             if (actor.IsBot)
             {
@@ -255,7 +265,7 @@ namespace DeadlyJenga.Modes
 
         void DropEquipment(string id,Vector3 point)
         {
-            pvpSecondary.Remove(id);
+            pvpOtherSlot.Remove(id, out var other);
             if(sheriffDrops.Contains(id))return;
             StopArsenalTrigger(id);
             if(!equipment.TryGetValue(id,out var state))
@@ -264,20 +274,26 @@ namespace DeadlyJenga.Modes
                 state=new EquipmentState{actor=id,kind=EquipmentKind.SheriffHammer,remaining=20,roleIssued=true};
             }
             if(state.kind==EquipmentKind.SheriffHammer)sheriffDrops.Add(id);
-            if(state.kind!=EquipmentKind.None&&!PvpKitOnly(state.kind))
-            {
-                if(pickups.Count>=128){var oldest=pickups.Find(x=>!x.station);if(oldest!=null)pickups.Remove(oldest);}
-                var dropPoint=FallenEquipmentPosition(id,point);
-                var drop=AddPickup(state.kind,dropPoint,state.remaining);
-                if(drop!=null)
-                {
-                    RetainDroppedCapacity(drop,state);
-                    drop.rocketCandyVariant=state.rocketCandyVariant;
-                    AnnounceEquipment(id,state,EquipmentAction.Drop,dropPoint);
-                }
-            }
+            DropFallenWeapon(id, point, state);
+            if (other != null) DropFallenWeapon(id, point, other, .95f);
             equipment.Remove(id);weaponCooldown.Remove(id);thrustSeen.Remove(id);PublishEquipment();
         }
+        void DropFallenWeapon(string id, Vector3 point, EquipmentState state, float distance = .68f)
+        {
+            if (state.kind == EquipmentKind.None || PvpKitOnly(state.kind)) return;
+            if (pickups.Count >= 128)
+            {
+                var oldest = pickups.Find(item => !item.station);
+                if (oldest != null) pickups.Remove(oldest);
+            }
+            var dropPoint = FallenEquipmentPosition(id, point, distance);
+            var drop = AddPickup(state.kind, dropPoint, state.remaining);
+            if (drop == null) return;
+            RetainDroppedCapacity(drop, state);
+            drop.rocketCandyVariant = state.rocketCandyVariant;
+            AnnounceEquipment(id, state, EquipmentAction.Drop, dropPoint);
+        }
+
         public bool SpawnEquipment(EquipmentKind kind)
         {
             if(!Authority||!DeadlyJenga.CastlePrototype.SessionDevelopmentPolicy.CanExecuteLocal(session)||kind<EquipmentKind.Speed||kind>EquipmentKind.CompactSidearm||session.PlayingHand||DemoSpectating)return false;
@@ -306,19 +322,26 @@ namespace DeadlyJenga.Modes
                 AnnounceEquipment(id,power,EquipmentAction.Pickup,actor.ViewPose.position);
                 if(publish)PublishEquipment();return true;
             }
-            var previous=equipment.TryGetValue(id,out var heldItem)?heldItem.Copy():EquipmentFor(id);
+            equipment.TryGetValue(id, out var heldItem);
+            bool replaceOther = PvpPickupReplacesOther(heldItem, kind);
+            var previous = replaceOther
+                ? pvpOtherSlot.TryGetValue(id, out var stored) ? stored.Copy() : new EquipmentState { actor = id, leftHanded = heldItem.leftHanded }
+                : heldItem?.Copy() ?? EquipmentFor(id);
             if(IsMovementPower(previous.kind)&&!previous.builtIn)previous=new EquipmentState{actor=id,leftHanded=previous.leftHanded};
             if(dropPrevious&&previous.kind!=EquipmentKind.None&&!previous.builtIn&&previous.kind!=kind)
             {
-                if(pickups.Count>=128)return false;
-                DropEquipment(id,actor.transform.position);
+                if (!PvpKitOnly(previous.kind) && pickups.Count >= 128) return false;
+                if (PublicPvpLoadout) DropFallenWeapon(id, actor.transform.position, previous);
+                else DropEquipment(id,actor.transform.position);
             }
             var movement=actor.gameObject.GetComponent<IMovementState>();
             var state=new EquipmentState{actor=id,kind=kind,remaining=20,leftHanded=actor.gameObject.GetComponent<IBlasterControls>()?.LeftHanded??previous.leftHanded,shotgun=previous.kind==kind&&previous.shotgun,
                 drawn=kind>=EquipmentKind.Blaster&&!simulation.CarriesFlag(id)&&(movement==null||!movement.Climbing&&!movement.Vaulting)};
             if (kind >= EquipmentKind.Blaster) holsteredDaggers.Remove(id);
             PrepareRocketCandy(state);
-            StopArsenalTrigger(id);pvpSecondary.Remove(id);equipment[id]=state;weaponCooldown.Remove(id);thrustSeen.Remove(id);sheriffDrops.Remove(id);
+            StopArsenalTrigger(id);
+            if (replaceOther) StorePvpWeapon(id, heldItem);
+            equipment[id]=state;weaponCooldown.Remove(id);thrustSeen.Remove(id);sheriffDrops.Remove(id);
             AnnounceEquipment(id,state,previous.kind==EquipmentKind.None?EquipmentAction.Pickup:EquipmentAction.Swap,actor.ViewPose.position);
             if(publish)PublishEquipment();return true;
         }
@@ -340,7 +363,7 @@ namespace DeadlyJenga.Modes
             foreach(var pair in equipmentTick)
             {
                 var actor=FindActor(pair.Key);var p=simulation.Find(pair.Key);
-                if(actor==null){equipment.Remove(pair.Key);thrustSeen.Remove(pair.Key);continue;}
+                if(actor==null){equipment.Remove(pair.Key);pvpOtherSlot.Remove(pair.Key);thrustSeen.Remove(pair.Key);continue;}
                 if(p==null||!p.frame.alive||p.frame.dying||!actor.Alive){DropEquipment(pair.Key,actor.transform.position);continue;}
                 var state=pair.Value;
                 if(actor.IsBot&&state.kind==EquipmentKind.PoweredArmor)
@@ -385,7 +408,7 @@ namespace DeadlyJenga.Modes
             foreach (var item in equipment.Values)
             {
                 if (item.roleIssued && !item.drawn) continue;
-                if (PublicPvpLoadout && pvpSecondary.Contains(item.actor)) pvpStored.Add(item.Copy());
+                if (PublicPvpLoadout && pvpOtherSlot.TryGetValue(item.actor, out var other)) pvpStored.Add(other.Copy());
                 ReadEquipment(item.actor, equipmentToPublish);
                 if (equipmentToPublish.kind != EquipmentKind.None) publishedEquipment.Add(equipmentToPublish.Copy());
             }
@@ -427,11 +450,11 @@ namespace DeadlyJenga.Modes
             foreach (var item in publishedEquipment) if (item.actor == actor) return true;
             return false;
         }
-        void ResetEquipment(){activePowers.Clear();holsteredDaggers.Clear();pvpSecondary.Clear();pvpIssuedLife.Clear();ResetArsenal();loadoutAlive.Clear();ResetRandomPickups();ResetEquipmentAnnouncements();equipment.Clear();pickups.Clear();authoredPickups.Clear();weaponCooldown.Clear();handCooldowns.Clear();thrustSeen.Clear();sheriffDrops.Clear();stationsSeeded=false;PublishEquipment();}
+        void ResetEquipment(){activePowers.Clear();holsteredDaggers.Clear();pvpOtherSlot.Clear();pvpIssuedLife.Clear();ResetArsenal();loadoutAlive.Clear();ResetRandomPickups();ResetEquipmentAnnouncements();equipment.Clear();pickups.Clear();authoredPickups.Clear();weaponCooldown.Clear();handCooldowns.Clear();thrustSeen.Clear();sheriffDrops.Clear();stationsSeeded=false;PublishEquipment();}
         void RestoreEquipment(MatchFrame saved)
         {
             holsteredDaggers.Clear();
-            pvpSecondary.Clear();
+            pvpOtherSlot.Clear();
             pvpIssuedLife.Clear();
             ResetArsenal();respawnEquipment=saved.demoRespawnEquipment;loadoutAlive.Clear();foreach(var p in saved.players)loadoutAlive[p.id]=p.alive&&!p.dying&&p.role!="hand"&&p.role!="spectator";
             ResetRandomPickups();sheriffDrops.Clear();
@@ -447,15 +470,18 @@ namespace DeadlyJenga.Modes
                 copy.activePower=EquipmentKind.None;copy.powerRemaining=0;
                 if(IsMovementPower(copy.kind))continue;
                 PrepareRocketCandy(copy);
-                if(!copy.builtIn)equipment[state.actor]=copy;}
-            foreach (var primary in saved.pvpStoredPrimaries ?? Array.Empty<EquipmentState>())
-            {
-                equipment[primary.actor] = primary.Copy();
-                pvpSecondary.Add(primary.actor);
-            }
+                if(!copy.builtIn || PublicPvpLoadout)equipment[state.actor]=copy;}
+            foreach (var stored in saved.pvpStoredPrimaries ?? Array.Empty<EquipmentState>())
+                pvpOtherSlot[stored.actor] = stored.Copy();
             foreach (var player in saved.players)
-                if (player.alive && !player.dying && player.role == "survivor")
+                if (PublicPvpLoadout && player.alive && !player.dying && player.role == "survivor" &&
+                    equipment.TryGetValue(player.id, out var active) && PvpSlotWeapon(active.kind))
+                {
+                    bool activeMelee = PvpMelee(active.kind);
+                    if (!pvpOtherSlot.TryGetValue(player.id, out var other) || PvpMelee(other.kind) == activeMelee)
+                        pvpOtherSlot[player.id] = PvpStarter(player.id, !activeMelee, active.leftHanded, false);
                     pvpIssuedLife[player.id] = player.deaths;
+                }
             foreach (var pickup in saved.pickups ?? Array.Empty<EquipmentPickup>())
             {
                 nextPickup = Mathf.Max(nextPickup, pickup.id);
