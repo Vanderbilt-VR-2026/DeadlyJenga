@@ -32,7 +32,25 @@ namespace DeadlyJenga.CastlePrototype
             if(flatFloor){flatFloor.SetActive(false);Destroy(flatFloor);}
         }
         public void AddBlocker(Transform pose,Vector3 center,Vector3 size)
-        {if(!pose)return;var box=Collider("Island blocker · "+pose.name,pose).AddComponent<BoxCollider>();box.center=center;box.size=size;}
+        {
+            if (!pose) return;
+            bool statueSurface = pose.gameObject.layer == Layers.Surface && pose.parent &&
+                pose.parent.parent == transform && pose.parent.name == "Marina statue supports";
+            GameObject owner;
+            if (statueSurface)
+            {
+                owner = new GameObject("Marina statue collision");
+                owner.layer = Layers.Surface;
+                owner.transform.SetParent(pose, false);
+                var body = owner.AddComponent<Rigidbody>();
+                body.isKinematic = true;
+                body.useGravity = false;
+            }
+            else owner = Collider("Island blocker · " + pose.name, pose);
+            var box = owner.AddComponent<BoxCollider>();
+            box.center = center;
+            box.size = size;
+        }
         GameObject Collider(string name,Transform pose)
         {
             var go=new GameObject(name);go.layer=pose.gameObject.layer;   // world-space copy of the pose; unloads with the scene

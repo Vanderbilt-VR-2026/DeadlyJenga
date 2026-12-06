@@ -1,7 +1,5 @@
-using System.Collections.Generic;
 using DeadlyJenga.Core;
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 namespace DeadlyJenga.CastlePrototype
 {
@@ -14,7 +12,7 @@ namespace DeadlyJenga.CastlePrototype
         // Berth beside the dock with a short step across onto the gunwale, and riding high enough
         // that the ocean (waves included) never rises above its lowest floor while it bobs (Q30).
         public static readonly Vector3 Berth = new(-20.8f,.84f,-29.55f);
-        static readonly Vector3 KnifeRack = new(11.5f, 4.96f, 15.25f);
+
         // The life ring lies loose on the dock (dock top .716) and floats if it is knocked into the sea.
         public static readonly Vector3 LifeRingSpot = new(-23.0f, .716f + LifeRingHalfHeight + .01f, -24.3f);
         public const float LifeRingHalfHeight = .09f, LifeRingRadius = .45f;
@@ -23,19 +21,7 @@ namespace DeadlyJenga.CastlePrototype
         MarinaBoat motion;
         // True while the local player stands on the moored boat (its deck can dip below the waterline).
         public bool CarriesPlayer { get; private set; }
-        readonly List<Knife> knives = new(3);
-
-        sealed class Knife
-        {
-            public Transform body;
-            public Vector3 velocity;
-            public float expires;
-        }
-
         IslandLobby lobby;
-        InputAction throwKnife;
-        float nextThrow;
-        bool knifeArmed;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Register() => GameEvents.LobbyStarted += Attach;
@@ -49,8 +35,7 @@ namespace DeadlyJenga.CastlePrototype
         void Start()
         {
             lobby = GetComponent<IslandLobby>();
-            throwKnife = new InputAction("Marina practice throw", InputActionType.Button, "<XRController>{RightHand}/triggerPressed");
-            throwKnife.Enable();
+
             var hull = Body("Moored Benchy", Berth, Quaternion.Euler(0,90,0), "MarinaBenchy");
             hull.localScale = Vector3.one * HullScale;
             MarinaBoat.AddCollision(hull);
@@ -62,20 +47,13 @@ namespace DeadlyJenga.CastlePrototype
             boat.isKinematic = true;
             boat.interpolation = RigidbodyInterpolation.Interpolate;
             motion = hull.gameObject.AddComponent<MarinaBoat>();
-            Body("Marina practice knife rack", KnifeRack, Quaternion.identity, "MarinaKnifeRack");
+
             // The lobby floor (Surface layer) only collides with survivors, so loose props need their own deck.
             var deck = Body("Marina dock deck for props", new Vector3(-20.8f, .716f - .12f, -25.0f), Quaternion.identity, null);
             deck.gameObject.AddComponent<BoxCollider>().size = new Vector3(6.8f, .24f, 2.8f);
             lifeRing = SpawnLifeRing();
             AddBoardingStep();
-            for (int i = 0; i < 6; i++)
-            {
-                var target = Body("Marina knife target " + (i + 1), new Vector3(10.5f + i * 1.4f, 5.2f, 18.04f),
-                    Quaternion.identity, null);
-                var hit = target.gameObject.AddComponent<BoxCollider>();
-                hit.size = new Vector3(.82f, .82f, .15f);
-                hit.isTrigger = true;
-            }
+
         }
 
         // Two steps on the dock's water edge up to the Benchy's rim (about .89 m above the dock),
@@ -99,7 +77,7 @@ namespace DeadlyJenga.CastlePrototype
             part.gameObject.AddComponent<BoxCollider>().size = size;
         }
 
-        // One cheap box collider and a light body: players, hands and knives can shove it around.
+        // One cheap box collider and a light body: players and hands can shove it around.
         Rigidbody SpawnLifeRing()
         {
             var ring = Body("Marina life ring", LifeRingSpot, Quaternion.Euler(0, 20, 0), "MarinaLifeRing");
@@ -149,24 +127,6 @@ namespace DeadlyJenga.CastlePrototype
             return body;
         }
 
-        void LateUpdate()
-        {
-            if (!lobby || !NetworkActors.Alive(lobby.Player)) return;
-            bool active = ReferenceEquals(Services.Session, lobby) && !lobby.MatchResident &&
-                lobby.Player.gameObject.activeInHierarchy && !lobby.StartPending && lobby.Room && !lobby.Room.Connected && !lobby.Room.Busy;
-            if (!active || lobby.MenuOpen)
-            {
-
-                knifeArmed = false;
-                if (!active) ClearKnives();
-                else StepKnives();
-                return;
-            }
-
-            CheckKnifeInput(Keyboard.current?.eKey.wasPressedThisFrame == true);
-            StepKnives();
-        }
-
         void FixedUpdate()
         {
             FloatLifeRing();
@@ -193,89 +153,9 @@ namespace DeadlyJenga.CastlePrototype
             motion.Follow(center, target, Time.fixedDeltaTime);
         }
 
-        void CheckKnifeInput(bool interact)
-        {
-            var player = lobby.Player;
-            if (player.InputSuspended) return;
-            var local = transform.InverseTransformPoint(player.transform.position);
-            if (local.x < 9.1f || local.x > 19 || local.z < 12.8f || local.z > 18.1f || local.y < 3.7f)
-            {
-                knifeArmed = false;
-                return;
-            }
-
-            bool shot = player.IsVR ? throwKnife.WasPressedThisFrame() : Mouse.current?.leftButton.wasPressedThisFrame == true;
-            if ((player.IsVR ? shot && !knifeArmed : interact) && Vector3.Distance(local, KnifeRack) < 1.8f)
-            {
-                knifeArmed = !knifeArmed;
-                return;
-            }
-            if (!knifeArmed || !shot || Time.time < nextThrow || knives.Count >= 3 || !player.ViewCamera) return;
-            var aim = new Pose(player.ViewCamera.transform.position, player.ViewCamera.transform.rotation);
-            if (player.IsVR && player is IModeActor actor)
-            {
-                var hand = actor.HandPose(false);
-                if ((hand.position - aim.position).sqrMagnitude < 2.25f && hand.rotation != default && Vector3.Dot(hand.rotation * Vector3.forward, aim.rotation * Vector3.forward) > .3f) aim = hand;
-            }
-            LaunchKnife(aim);
-        }
-
-        void LaunchKnife(Pose aim)
-        {
-            nextThrow = Time.time + .32f;
-            var forward = aim.rotation * Vector3.forward;
-            var velocity = forward * 13 + Vector3.up * 1.1f;
-            var origin = aim.position + forward * .22f;
-            var body = Body("Thrown practice knife", transform.InverseTransformPoint(origin),
-                Quaternion.Inverse(transform.rotation) * Quaternion.LookRotation(velocity), "MarinaThrownKnife");
-            knives.Add(new Knife { body = body, velocity = velocity, expires = Time.time + 2.2f });
-        }
-
-        void StepKnives()
-        {
-            float dt = Mathf.Min(Time.deltaTime, .05f);
-            for (int i = knives.Count - 1; i >= 0; i--)
-            {
-                var knife = knives[i];
-                if (!knife.body || Time.time >= knife.expires)
-                {
-                    if (knife.body) Destroy(knife.body.gameObject);
-                    knives.RemoveAt(i);
-                    continue;
-                }
-                if (knife.velocity == Vector3.zero) continue;
-                var position = knife.body.position;
-                var delta = knife.velocity * dt;
-                if (Physics.Raycast(position, delta.normalized, out var hit, delta.magnitude + .20f, SolidMask, QueryTriggerInteraction.Collide))
-                {
-                    knife.body.position = hit.point - delta.normalized * .17f;
-                    knife.velocity = Vector3.zero;
-                    knife.expires = Time.time + (hit.collider.transform.parent == transform && hit.collider.isTrigger ? 1.6f : .35f);
-                    continue;
-                }
-                knife.velocity += Physics.gravity * dt;
-                knife.body.SetPositionAndRotation(position + delta, Quaternion.LookRotation(knife.velocity));
-            }
-        }
-
-        void ClearKnives()
-        {
-            foreach (var knife in knives) if (knife.body) Destroy(knife.body.gameObject);
-            knives.Clear();
-        }
-
-        void OnDisable()
-        {
-            ClearKnives();
-        }
-
-        void OnDestroy()
-        {
-            throwKnife?.Dispose();
-        }
     }
 
-    // The dock's life ring: anything that pushes (hands, knives, disasters) can send it skidding.
+    // The dock's life ring: hands and disasters can send it skidding.
     public sealed class MarinaLifeRing : MonoBehaviour, IPushable
     {
         public void Push(Vector3 force, GameObject source)

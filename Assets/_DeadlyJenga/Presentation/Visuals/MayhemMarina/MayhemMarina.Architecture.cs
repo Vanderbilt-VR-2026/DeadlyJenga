@@ -26,15 +26,7 @@ namespace DeadlyJenga.CandyArt.Marina
             // The wooden rim stays open where the circle meets the plaza, so the floors join flat.
             mesh.ArcSlab(new Vector3(-10,1.34f-ArrivalDrop,-8),Vector2.one*4.9f,Vector2.one*5.3f,.10f,15,31,F.Wood,false,6);
             mesh.ArcSlab(new Vector3(-10,1.34f-ArrivalDrop,-8),Vector2.one*4.9f,Vector2.one*5.3f,.10f,101,250,F.Wood,false,32);
-            // Individual copings give the water's edge a rounded masonry rhythm.
-            for(int i=0;i<30;i++)
-            {
-                float degrees=Mathf.Lerp(-128,123,i/29f);
-                if(degrees>EastCut)continue;
-                float a=degrees*Mathf.Deg2Rad;
-                var p=new Vector3(Mathf.Sin(a)*8.85f,1.23f,4+Mathf.Cos(a)*10.85f);
-                mesh.Box(p,new Vector3(1.05f,.24f,.48f),F.Ivory,.07f,false,Quaternion.Euler(0,a*Mathf.Rad2Deg+90,0));
-            }
+
             DockBridge();
             mesh.Box(new Vector3(-8.27f,1.225f,3.15f),new Vector3(1.12f,.12f,2.65f),F.Stone,0,true);
             mesh.Box(new Vector3(0,1.294f,3.1f),new Vector3(15.4f,.007f,1.1f),F.Ivory,.002f);
@@ -102,6 +94,9 @@ namespace DeadlyJenga.CandyArt.Marina
                 for (int band = 0; band <= bands; band++)
                     points[step,band] = BeachPoint(step/(float)steps,band/(float)bands);
             mesh.BeachSurface(points);
+            GroundBeachCarving(points, 4.25f, .59f, 1.04f, 0);
+            GroundBeachCarving(points, 6.55f, .60f, .79f, 1);
+            GroundBeachCarving(points, 9.8f, .56f, 1.22f, 2);
             Ramp(new Vector3(7.0f, PlazaTop, -4.4f), new Vector3(10.6f, .40f, -4.4f), 3f, false);
             Ramp(new Vector3(-23.0f,1.25f,8.78f),new Vector3(-24.1f,1.25f,8.93f),2.7f,false);
             Ramp(new Vector3(-24.1f,1.25f,8.93f),new Vector3(-25.8f,.36f,9.25f),2.7f,false);
@@ -223,15 +218,32 @@ namespace DeadlyJenga.CandyArt.Marina
                     continue;
                 }
                 // With a clip line, the railing's first post stands 10 cm back from it, on the floor it meets.
-                var railOffset=side*(sign*(width*.5f+.08f));
-                float first=ClipAt(railOffset,-.1f);
-                int posts=Mathf.Max(1,Mathf.CeilToInt(length*(1-first)/2.1f));
-                float T(float f)=>Mathf.Lerp(first,1,f);
+                var railOffset = side * (sign * (width * .5f - .10f));
+                float first = ClipAt(railOffset, -.10f);
+                float last = 1;
+                if (clipPoint.HasValue)
+                {
+                    var railStart = new Vector2(from.x + railOffset.x, from.z + railOffset.z) - ArrivalCircle;
+                    var railDirection = new Vector2(direction.x, direction.z);
+                    float dot = Vector2.Dot(railStart, railDirection);
+                    const float circleRadius = 5.35f;
+                    float discriminant = dot * dot - railStart.sqrMagnitude + circleRadius * circleRadius;
+                    if (discriminant > 0)
+                        last = Mathf.Clamp01((-dot - Mathf.Sqrt(discriminant) - .13f) / length);
+                }
+                if (last <= first) continue;
+                int posts = Mathf.Max(1, Mathf.CeilToInt(length * (last - first) / 2.1f));
+                Vector3 RailPoint(float f)
+                {
+                    float t = Mathf.Lerp(first, last, f);
+                    return P(t) + Vector3.up * Lift(t) + railOffset;
+                }
                 var ropeLow=new List<Vector3>();var ropeHigh=new List<Vector3>();
                 for(int i=0;i<=posts;i++)
                 {
-                    var p=P(T(i/(float)posts))+railOffset;Post(p);
-                    if(i%2==0)
+                    var p = RailPoint(i / (float)posts);
+                    Post(p);
+                    if(i%2==0 && i<posts)
                     {
                         mesh.Beam(p-Vector3.up*.15f,p-Vector3.up*2.1f,.14f,F.DarkWood);
                         mesh.Box(p+Vector3.up*1.19f,new Vector3(.16f,.07f,.16f),F.Glow,.015f);
@@ -240,11 +252,11 @@ namespace DeadlyJenga.CandyArt.Marina
                     for(int s=0;s<10;s++)
                     {
                         float u=s/10f;if(i==posts&&s>0)break;
-                        var r=P(T(Mathf.Min(1,(i+u)/posts)))+railOffset;float sag=Mathf.Sin(u*Mathf.PI)*.13f;
+                        var r=RailPoint(Mathf.Min(1,(i+u)/posts));float sag=Mathf.Sin(u*Mathf.PI)*.13f;
                         ropeLow.Add(r+Vector3.up*(.55f-sag));ropeHigh.Add(r+Vector3.up*(1.0f-sag));
                     }
                 }
-                mesh.Tube(ropeLow,.035f,F.Wood,7);mesh.Tube(ropeHigh,.045f,F.Wood,7,true);
+                mesh.Tube(ropeLow,.035f,F.Wood,7,true);mesh.Tube(ropeHigh,.045f,F.Wood,7,true);
             }
         }
         // One plank cut by the clip line: its top outline is clipped, then drawn as a solid slab .14 m deep.

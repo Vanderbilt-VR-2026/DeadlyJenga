@@ -33,15 +33,58 @@ namespace DeadlyJenga.CandyArt.Marina
                 if(Mathf.Abs(p.x-PlayScreen.x)<6 && Mathf.Abs(p.z-PlayScreen.z)<7) p=BeachPoint(station,.69f);
                 Palm(p,3.9f+(i*7%9)*.41f,i%2==0?1.25f+(i%3)*.34f:-.78f,i+10);
             }
-            BeachCarving(BeachPoint(4.25f,.59f),1.04f,0);
-            BeachCarving(BeachPoint(6.55f,.60f),.79f,1);
-            BeachCarving(BeachPoint(9.8f,.56f),1.22f,2);
+
             // The life ring lies loose on the dock now (MarinaDockActivities + MarinaLifeRingArt).
         }
         // The lobby's layout centre, which the tiki faces look toward (Q71: they used to stare out to sea).
         internal static readonly Vector3 LobbyHeart=new(0,0,1);
         readonly List<Pose> tikiPoses=new();
         public IReadOnlyList<Pose> TikiPoses=>tikiPoses;
+        void GroundBeachCarving(Vector3[,] beach, float station, float across, float size, int design)
+        {
+            var sand = BeachPoint(station, across);
+            sand.y = GroundHeight(sand);
+            float lowest = sand.y;
+            for (int i = 0; i < 8; i++)
+            {
+                var edge = sand + Quaternion.Euler(0, i * 45f, 0) * Vector3.forward * (.67f * size);
+                lowest = Mathf.Min(lowest, GroundHeight(edge));
+            }
+            // Sink the downhill edge of the existing tapered foot without moving its XZ position.
+            sand.y = Mathf.Min(sand.y, lowest + .17f * size);
+            BeachCarving(sand, size, design);
+
+            float GroundHeight(Vector3 sample)
+            {
+                for (int row = 0; row < beach.GetLength(0) - 1; row++)
+                    for (int band = 0; band < beach.GetLength(1) - 1; band++)
+                    {
+                        var a = beach[row, band];
+                        var b = beach[row + 1, band];
+                        var c = beach[row, band + 1];
+                        var d = beach[row + 1, band + 1];
+                        if (TryTriangle(a, b, c, out float height) || TryTriangle(b, d, c, out height))
+                            return height;
+                    }
+                return sample.y;
+
+                bool TryTriangle(Vector3 a, Vector3 b, Vector3 c, out float height)
+                {
+                    var ab = b - a;
+                    var ac = c - a;
+                    var offset = sample - a;
+                    float determinant = ab.x * ac.z - ab.z * ac.x;
+                    height = 0;
+                    if (Mathf.Abs(determinant) < .00001f) return false;
+                    float u = (offset.x * ac.z - offset.z * ac.x) / determinant;
+                    float v = (ab.x * offset.z - ab.z * offset.x) / determinant;
+                    if (u < -.0001f || v < -.0001f || u + v > 1.0001f) return false;
+                    height = a.y + ab.y * u + ac.y * v;
+                    return true;
+                }
+            }
+        }
+
         void BeachCarving(Vector3 sand,float size,int design)
         {
             var look=LobbyHeart-sand;
