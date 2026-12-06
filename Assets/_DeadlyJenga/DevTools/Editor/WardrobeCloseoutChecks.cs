@@ -238,8 +238,11 @@ namespace DeadlyJenga.DevTools.Editor
             var returned = Services.Session as IslandLobby;
             Check(returned && NetworkActors.Alive(returned.Player), "Solo match returns to Marina");
             var returnedView = returned.View();
+            returnedView.SendMessage("OnApplicationFocus", true, SendMessageOptions.RequireReceiver);
             returned.Player.Place(returnedView.WardrobePosition, Quaternion.identity);
             returnedView.SetWardrobeOpen(true);
+            deadline = Time.realtimeSinceStartup + 4;
+            while (!returnedView.WardrobeOpen && Time.realtimeSinceStartup < deadline) yield return null;
             Check(returnedView.WardrobeOpen &&
                 returned.Player.gameObject.GetComponent<CandyPlayerAvatar>().Appearance.Equals(requested),
                 "Reopening after Game preserves the selected wardrobe");

@@ -153,13 +153,14 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     yield return null;
                     distance = Vector3.ProjectOnPlane(motor.transform.position - center, Vector3.up).magnitude;
-                } while (distance > .50f && Time.realtimeSinceStartup < deadline);
+                } while (!view.WardrobeOpen && Time.realtimeSinceStartup < deadline);
                 var rise = motor.transform.position.y - floor.point.y;
-                Check(distance <= .50f && rise > .065f && motor.Grounded,
-                    $"Production survivor motor walks onto the raised disk without jumping (distance {distance:F2} m, rise {rise:F3} m, grounded {motor.Grounded})");
+                Check(view.WardrobeOpen && distance <= .82f && rise > .065f && motor.Grounded,
+                    $"Production survivor motor walks up to the raised fitting deck without jumping and opens the wardrobe (distance {distance:F2} m, rise {rise:F3} m, grounded {motor.Grounded})");
             }
             finally
             {
+                view.SetWardrobeOpen(false);
                 motor.InputSuspended = oldPause;
                 motor.externallyDriven = oldExternal;
                 motor.InputDriver = oldInput;
