@@ -439,7 +439,7 @@ namespace DeadlyJenga.World.Hazards
             GameEvents.Eliminated-=ResetSunlight;
             DisasterStates.Active.Remove(this);sunlight.Clear();expiredSunlight.Clear();if(Kind=="Tornado")tornadoPushAt.Clear();
             foreach(var pair in originals)if(pair.Key&&pair.Key.sharedMaterial==ice)pair.Key.sharedMaterial=pair.Value;
-            originals.Clear();if(ice)Destroy(ice);ice=null;meteors.Clear();burning.Clear();heat.Clear();lastContact.Clear();lastFireDamage.Clear();blockIds.Clear();ignited.Clear();fireStarted.Clear();fireScars=null;meteorClock=0;launched=false;
+            originals.Clear();if(ice)Destroy(ice);ice=null;meteors.Clear();burning.Clear();heat.Clear();lastContact.Clear();lastFireDamage.Clear();blockIds.Clear();ignited.Clear();fireStarted.Clear();fireScars=null;meteorClock=0;launched=false;basinMeteorSites=null;
         }
     }
 }
