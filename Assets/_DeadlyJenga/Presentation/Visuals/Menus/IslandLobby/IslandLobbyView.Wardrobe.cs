@@ -75,7 +75,7 @@ namespace DeadlyJenga.CastlePrototype
 
         Vector3 wardrobeCenter=new Vector3(0,.65f,-5.3f);
         const float WardrobeEnterRadius=1.25f, WardrobeExitRadius=1.65f;
-        bool wardrobeVisited;
+        bool wardrobeVisited, wardrobeWaitingForFloor;
 
         readonly System.Collections.Generic.List<Tuple<RectTransform,Action>> wardrobeButtons=new System.Collections.Generic.List<Tuple<RectTransform,Action>>();
 
@@ -86,7 +86,9 @@ namespace DeadlyJenga.CastlePrototype
         Quaternion originalFacing, fittingRotation, fittingTrackingBasis;
         readonly InputAction fittingStick = new InputAction("Wardrobe orbit", binding: "<XRController>{RightHand}/primary2DAxis");
         bool fittingStickHeld;
-        float fittingLift;
+        float fittingHomeYaw, fittingGalleryDistance;
+        const float FittingYawLimit = 60, FittingPitchDown = -7, FittingPitchUp = 60;
+        const int FittingSolidMask = 1 | (1 << Layers.Surface) | (1 << Layers.Block);
         Vector3 fittingOrigin, trackingOrigin;
         Vector3 panelLocalPosition, panelLocalScale;
         Quaternion panelLocalRotation;
@@ -101,9 +103,6 @@ namespace DeadlyJenga.CastlePrototype
         readonly System.Collections.Generic.List<Renderer> fittingRenderers = new();
         readonly System.Collections.Generic.List<(GameObject node, int layer)> fittingGalleryLayers = new();
         readonly System.Collections.Generic.List<(GameObject node, int layer)> fittingLayers = new();
-        GameObject fittingStage;
-        Mesh fittingPlatformMesh;
-        Material fittingPlatformMaterial;
 
         void StartFittingView()
         {
@@ -117,9 +116,10 @@ namespace DeadlyJenga.CastlePrototype
             trackingOrigin = fittingEye.transform.position;
             var gaze = Vector3.ProjectOnPlane(fittingEye.transform.forward, Vector3.up);
             fittingTrackingBasis = Quaternion.Inverse(Quaternion.LookRotation(gaze.sqrMagnitude > .001f ? gaze : outward));
-            fittingLift = 0;
             fittingStickHeld = false;
-            wardrobeOrbit.Reset(Quaternion.LookRotation(outward).eulerAngles.y, 2.65f);
+            // Look in from the open plaza, with the avatar facing the camera.
+            fittingHomeYaw = Quaternion.LookRotation(-outward).eulerAngles.y;
+            wardrobeOrbit.Reset(fittingHomeYaw, 2.65f);
             wardrobeOrbit.Pitch = 5;
             if (fittingVr) fittingStick.Enable();
             var go = new GameObject("Wardrobe third-person scene camera");
@@ -127,11 +127,9 @@ namespace DeadlyJenga.CastlePrototype
             fittingCamera = go.AddComponent<Camera>();
             fittingCamera.CopyFrom(fittingEye);
             fittingCamera.targetTexture = null;
-            fittingCamera.clearFlags = CameraClearFlags.SolidColor;
-            fittingCamera.backgroundColor = new Color(.13f, .09f, .24f);
-            fittingCamera.cullingMask = 1 << FittingLayer;
+            fittingCamera.cullingMask = fittingEye.cullingMask | (1 << FittingLayer);
+            fittingCamera.nearClipPlane = Mathf.Max(.035f, fittingEye.nearClipPlane);
             fittingCamera.fieldOfView = 57;
-            BuildFittingStage();
             fittingCamera.GetUniversalAdditionalCameraData().allowXRRendering = fittingVr;
             originalEyeEnabled = fittingEye.enabled;
             originalEyeMask = fittingEye.cullingMask;
@@ -179,8 +177,12 @@ namespace DeadlyJenga.CastlePrototype
         {
             if (!fittingCamera || !fittingEye) return;
             if (fittingVr)
-                fittingCamera.transform.SetPositionAndRotation(fittingOrigin + fittingRotation * (fittingEye.transform.position - trackingOrigin),
-                    fittingRotation * fittingEye.transform.rotation);
+            {
+                var trackedPosition = fittingOrigin + fittingRotation * (fittingEye.transform.position - trackingOrigin);
+                trackedPosition.y = Mathf.Max(trackedPosition.y, wardrobePlayer.transform.position.y + .16f);
+                trackedPosition = FitAgainstRoom(fittingOrigin, trackedPosition, .09f);
+                fittingCamera.transform.SetPositionAndRotation(trackedPosition, fittingRotation * fittingEye.transform.rotation);
+            }
             else fittingCamera.transform.SetPositionAndRotation(fittingOrigin, fittingRotation);
         }
 
@@ -195,7 +197,7 @@ namespace DeadlyJenga.CastlePrototype
                 {
                     fittingStickHeld = true;
                     if (Mathf.Abs(stick.x) >= Mathf.Abs(stick.y)) wardrobeOrbit.Yaw += Mathf.Sign(stick.x) * 30;
-                    else fittingLift = Mathf.Clamp(fittingLift + Mathf.Sign(stick.y) * .14f, -.28f, .42f);
+                    else wardrobeOrbit.Pitch += Mathf.Sign(stick.y) * 10;
                 }
             }
             else
@@ -216,84 +218,47 @@ namespace DeadlyJenga.CastlePrototype
 
         void UpdateFittingOrbit()
         {
-            var target = wardrobePlayer.transform.position + Vector3.up * (.66f + fittingLift);
-            // Headset orbit is stepped, while physical head tracking remains continuous.
-            Quaternion aim;
-            if (fittingVr)
-            {
-                aim = Quaternion.Euler(5, wardrobeOrbit.Yaw, 0);
-                fittingOrigin = target - aim * Vector3.forward * 2.65f;
-            }
-            else
-            {
-                wardrobeOrbit.Distance = Mathf.Clamp(wardrobeOrbit.Distance, 2.8f, 4.2f);
-                wardrobeOrbit.Pitch = Mathf.Clamp(wardrobeOrbit.Pitch, -10, 30);
-                fittingOrigin = wardrobeOrbit.Position(target, 1, out aim);
-            }
-            fittingOrigin += aim * Vector3.right * .67f;
+            wardrobeOrbit.Yaw = fittingHomeYaw + Mathf.Clamp(Mathf.DeltaAngle(fittingHomeYaw, wardrobeOrbit.Yaw),
+                -FittingYawLimit, FittingYawLimit);
+            wardrobeOrbit.Pitch = Mathf.Clamp(wardrobeOrbit.Pitch, FittingPitchDown, FittingPitchUp);
+
+            var feet = wardrobePlayer.transform.position;
+            var target = feet + Vector3.up * .66f;
+            var aim = Quaternion.Euler(wardrobeOrbit.Pitch, wardrobeOrbit.Yaw, 0);
+            float distance = fittingVr ? 2.65f : Mathf.Clamp(wardrobeOrbit.Distance, 2.8f, 4.2f);
+            var desired = target - aim * Vector3.forward * distance + aim * Vector3.right * .67f;
+            desired.y = Mathf.Max(desired.y, feet.y + .19f);
+            fittingOrigin = FitAgainstRoom(target, desired, .16f);
+            fittingGalleryDistance = Mathf.Clamp(Vector3.Dot(target - fittingOrigin, aim * Vector3.forward) * .56f, .51f, 1.43f);
             fittingGalleryFacing = aim;
             fittingRotation = fittingVr ? aim * fittingTrackingBasis : aim;
+        }
+
+        static Vector3 FitAgainstRoom(Vector3 start, Vector3 desired, float radius)
+        {
+            var delta = desired - start;
+            float length = delta.magnitude;
+            if (length < .01f) return desired;
+            var direction = delta / length;
+            if (Physics.SphereCast(start, radius, direction, out var hit, length, FittingSolidMask, QueryTriggerInteraction.Ignore))
+                return start + direction * Mathf.Max(0, hit.distance - .045f);
+            return desired;
         }
 
         Quaternion fittingGalleryFacing;
 
         void PlaceFittingGallery()
         {
-            // The gallery follows the orbit frame. It is parallel to the view and lies to the
-            // right of the avatar's centerline at a separate viewing depth.
-            var offset = new Vector3(.51f, .02f, 1.43f);
+            // Keep the same angular size and separation even when a wall shortens the orbit.
+            float scale = fittingGalleryDistance / 1.43f;
+            var offset = new Vector3(.51f * scale, .02f, fittingGalleryDistance);
+            wardrobePanel.localScale = Vector3.one * (.00077f * scale);
             wardrobePanel.SetPositionAndRotation(fittingOrigin + fittingGalleryFacing * offset, fittingGalleryFacing);
-        }
-
-        void BuildFittingStage()
-        {
-            var shader = Shader.Find("Universal Render Pipeline/Lit");
-            if (!shader) return;
-            fittingStage = new GameObject("Wardrobe fitting stage", typeof(MeshFilter), typeof(MeshRenderer));
-            fittingStage.transform.SetParent(transform, false);
-            fittingStage.transform.position = wardrobePlayer.transform.position - Vector3.up * .035f;
-            fittingStage.layer = FittingLayer;
-            fittingPlatformMaterial = new Material(shader) { name = "Wardrobe platform glaze" };
-            fittingPlatformMaterial.SetColor("_BaseColor", new Color(.32f, .21f, .51f));
-            fittingPlatformMaterial.SetFloat("_Smoothness", .66f);
-            fittingPlatformMesh = BuildPlatformMesh();
-            fittingStage.GetComponent<MeshFilter>().sharedMesh = fittingPlatformMesh;
-            fittingStage.GetComponent<MeshRenderer>().sharedMaterial = fittingPlatformMaterial;
-            fittingStage.SetActive(false);
-        }
-
-        static Mesh BuildPlatformMesh()
-        {
-            const int segments = 64, rings = 5;
-            float[] radius = { .001f, .65f, .73f, .76f, .76f };
-            float[] heights = { 0, 0, -.018f, -.068f, -.16f };
-            var points = new Vector3[segments * rings];
-            var indices = new int[segments * (rings - 1) * 6];
-            for (int ring = 0; ring < rings; ring++)
-                for (int i = 0; i < segments; i++)
-                {
-                    float angle = i * Mathf.PI * 2 / segments;
-                    int point = ring * segments + i;
-                    points[point] = new Vector3(Mathf.Cos(angle) * radius[ring], heights[ring], Mathf.Sin(angle) * radius[ring]);
-                    if (ring == rings - 1) continue;
-                    int next = ring * segments + (i + 1) % segments;
-                    int face = point * 6;
-                    indices[face] = point;
-                    indices[face + 1] = next;
-                    indices[face + 2] = next + segments;
-                    indices[face + 3] = point;
-                    indices[face + 4] = next + segments;
-                    indices[face + 5] = point + segments;
-                }
-            var mesh = new Mesh { name = "Wardrobe beveled plinth", vertices = points, triangles = indices };
-            mesh.RecalculateNormals();
-            return mesh;
         }
 
         void BeginFittingRender(ScriptableRenderContext context, Camera cam)
         {
             if (cam != fittingCamera) return;
-            if (fittingStage) fittingStage.SetActive(true);
             var visual = wardrobePlayer?.gameObject.GetComponent<IModeActor>()?.Visual;
             if (visual)
             {
@@ -319,7 +284,6 @@ namespace DeadlyJenga.CastlePrototype
             foreach (var saved in fittingLayers)
                 if (saved.node) saved.node.layer = saved.layer;
             fittingLayers.Clear();
-            if (fittingStage) fittingStage.SetActive(false);
         }
 
         void EndFittingView()
@@ -330,9 +294,6 @@ namespace DeadlyJenga.CastlePrototype
             RenderPipelineManager.beginCameraRendering -= BeginFittingRender;
             RenderPipelineManager.endCameraRendering -= EndFittingRender;
             EndFittingRender(default, fittingCamera);
-            if (fittingStage) Destroy(fittingStage);
-            if (fittingPlatformMesh) Destroy(fittingPlatformMesh);
-            if (fittingPlatformMaterial) Destroy(fittingPlatformMaterial);
             if (fittingEye)
             {
                 fittingEye.enabled = originalEyeEnabled;
@@ -433,7 +394,7 @@ namespace DeadlyJenga.CastlePrototype
             {
                 int selected=category;
                 var tab=Add(wardrobePanel,"wardrobe-category-"+category,()=>wardrobeCategories[selected],260,
-                    ()=>SetWardrobeCategory(selected),()=>wardrobeOpen,(category-3)*150,142,54);
+                    ()=>SetWardrobeCategory(selected),()=>wardrobeOpen && CanChooseWardrobeCategory(selected),(category-3)*150,142,54);
                 tab.selected=()=>wardrobeCategory==selected;
                 CandyStyle(tab);
             }
@@ -491,8 +452,9 @@ namespace DeadlyJenga.CastlePrototype
         IAvatarAppearance AppearanceTarget()=>Player?.gameObject.GetComponent<IAvatarAppearance>()??Player?.gameObject.GetComponentInChildren<IAvatarAppearance>();
 
         Text wardrobePageLabel;
-        bool CanChooseWardrobeItems() => wardrobeAvatar != null &&
-            ((WardrobeSlot)wardrobeCategory == WardrobeSlot.Skin || wardrobeAvatar.Appearance.skin == AvatarSkin.Default);
+        bool CanChooseWardrobeCategory(int category) => wardrobeAvatar != null &&
+            ((WardrobeSlot)category == WardrobeSlot.Skin || wardrobeAvatar.Appearance.skin == AvatarSkin.Default);
+        bool CanChooseWardrobeItems() => CanChooseWardrobeCategory(wardrobeCategory);
         bool HasWardrobeItem(int slot)=>CanChooseWardrobeItems()&&wardrobePage*WardrobePageSize+slot<wardrobeItems[wardrobeCategory].Length;
         WardrobeItem ItemAt(int slot)=>wardrobeItems[wardrobeCategory][wardrobePage*WardrobePageSize+slot];
         string ItemName(int index)
@@ -557,7 +519,11 @@ namespace DeadlyJenga.CastlePrototype
             if(slot==WardrobeSlot.Eyewear&&item.accessory==0)value.eyewear=(AvatarEyewear)item.style;
             return value;
         }
-        void SetWardrobeCategory(int category){wardrobeCategory=category;wardrobePage=0;RefreshWardrobeLabels();}
+        void SetWardrobeCategory(int category)
+        {
+            if (!CanChooseWardrobeCategory(category)) return;
+            wardrobeCategory=category;wardrobePage=0;RefreshWardrobeLabels();
+        }
         void ChangeWardrobePage(int delta){if(!CanChooseWardrobeItems())return;wardrobePage=Mathf.Clamp(wardrobePage+delta,0,WardrobePages-1);RefreshWardrobeLabels();}
         bool ChooseWardrobeEntry(int index)
         {
@@ -611,6 +577,7 @@ namespace DeadlyJenga.CastlePrototype
 
         {
 
+            if (!open) wardrobeWaitingForFloor = false;
             if(open==wardrobeOpen)return;
 
             if(open)
@@ -618,6 +585,12 @@ namespace DeadlyJenga.CastlePrototype
             {
 
                 if(!NetworkActors.Alive(Player)||DistanceToWardrobe()>WardrobeEnterRadius)return;
+                if (UsesMayhemMarina && Player is IMovementState { Grounded: false })
+                {
+                    wardrobeWaitingForFloor = true;
+                    return;
+                }
+                wardrobeWaitingForFloor = false;
                 wardrobeAvatar=AppearanceTarget();if(wardrobeAvatar==null)return;
 
                 wardrobePlayer=Player;wardrobePaused=Player.InputSuspended;wardrobeCursor=Cursor.lockState;wardrobeCursorVisible=Cursor.visible;ResetWardrobeView();
@@ -762,6 +735,7 @@ namespace DeadlyJenga.CastlePrototype
         void RefreshWardrobeLabels()
         {
             if(wardrobeAvatar==null)return;
+            if (!CanChooseWardrobeCategory(wardrobeCategory)) { wardrobeCategory = 0; wardrobePage = 0; }
             RefreshWardrobeLayout();
             bool showItems=CanChooseWardrobeItems();
             string page=showItems&&WardrobePages>1?$"{wardrobePage+1} / {WardrobePages}":"";
@@ -791,7 +765,19 @@ namespace DeadlyJenga.CastlePrototype
             desktopPageLabel.text=page;
             options.Find("Previous category").gameObject.SetActive(showItems&&wardrobePage>0);
             options.Find("Next category").gameObject.SetActive(showItems&&wardrobePage+1<WardrobePages);
-            for(int i=0;i<wardrobeCategories.Length;i++)Paint(options.Find("Category "+i),wardrobeCategory==i);
+            for (int i = 0; i < wardrobeCategories.Length; i++)
+            {
+                var tab = options.Find("Category " + i);
+                bool enabled = CanChooseWardrobeCategory(i);
+                Paint(tab, wardrobeCategory == i);
+                var image = tab.GetComponent<Image>();
+                image.raycastTarget = enabled;
+                if (!enabled)
+                {
+                    image.color = new Color(.14f, .15f, .21f, 1);
+                    tab.GetComponentInChildren<Text>().color = new Color(.61f, .63f, .69f, 1);
+                }
+            }
             for(int i=0;i<WardrobePageSize;i++)
             {
                 var button=options.Find("Accessory "+i);
@@ -853,6 +839,13 @@ namespace DeadlyJenga.CastlePrototype
 
             float distance=DistanceToWardrobe();
             if(distance>WardrobeExitRadius)wardrobeVisited=false;
+            if (wardrobeWaitingForFloor)
+            {
+                if (lobby.CodeFocused || distance > WardrobeEnterRadius || !NetworkActors.Alive(Player))
+                    wardrobeWaitingForFloor = false;
+                else if (Player is not IMovementState { Grounded: false })
+                    SetWardrobeOpen(true);
+            }
             if(!wardrobeOpen&&!wardrobeVisited&&distance<=(UsesMayhemMarina ? .79f : WardrobeEnterRadius)&&!lobby.CodeFocused)
                 SetWardrobeOpen(true);
             if(!wardrobeOpen)return false;
@@ -882,7 +875,8 @@ namespace DeadlyJenga.CastlePrototype
                     desktopWardrobeDrag=!fittingCamera&&wardrobePreview&&RectTransformUtility.RectangleContainsScreenPoint(wardrobePreview,point,null);
                     if(!desktopWardrobeDrag)
                         foreach(var button in wardrobeButtons)
-                            if(button.Item1.gameObject.activeInHierarchy&&RectTransformUtility.RectangleContainsScreenPoint(button.Item1,point,null))
+                            if(button.Item1.gameObject.activeInHierarchy&&button.Item1.GetComponent<Image>().raycastTarget&&
+                                RectTransformUtility.RectangleContainsScreenPoint(button.Item1,point,null))
                             {button.Item2();break;}
                 }
                 if(!(pad?MenuGamepad.Held:mouse.leftButton.isPressed))desktopWardrobeDrag=false;
@@ -905,7 +899,8 @@ namespace DeadlyJenga.CastlePrototype
                 if(!rect)continue;
                 var rim=rect.GetComponent<Outline>();
                 if(!rim)continue;
-                bool hover=rect.gameObject.activeInHierarchy&&RectTransformUtility.RectangleContainsScreenPoint(rect,point,null);
+                bool hover=rect.gameObject.activeInHierarchy&&rect.GetComponent<Image>().raycastTarget&&
+                    RectTransformUtility.RectangleContainsScreenPoint(rect,point,null);
                 rim.enabled=hover;
                 rim.effectColor=pressed?CandyHudVisuals.Peach:CandyHudVisuals.Mint;
             }
@@ -1048,8 +1043,7 @@ namespace DeadlyJenga.CastlePrototype
             InvalidateWardrobeGeometry();
             if (fittingCamera)
             {
-                fittingLift = 0;
-                wardrobeOrbit.Reset(Quaternion.LookRotation(-transform.right).eulerAngles.y, 2.65f);
+                wardrobeOrbit.Reset(Quaternion.LookRotation(transform.right).eulerAngles.y, 2.65f);
                 wardrobeOrbit.Pitch = 5;
             }
             else wardrobeOrbit.Reset((Player?.ViewCamera?Player.ViewCamera.transform.eulerAngles.y:0)+180,2.15f);

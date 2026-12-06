@@ -114,7 +114,8 @@ namespace DeadlyJenga.DevTools.Editor
             lobby.Player.Place(view.WardrobePosition, Quaternion.identity);
             bool inputWasSuspended = lobby.Player.InputSuspended;
             view.SetWardrobeOpen(true);
-            for (int frame = 0; frame < 4; frame++) yield return null;
+            deadline = Time.realtimeSinceStartup + 3;
+            while (!view.WardrobeOpen && Time.realtimeSinceStartup < deadline) yield return null;
             Check(view.WardrobeOpen, "Wardrobe opens at the Marina boutique");
             Check(avatar.Appearance.Equals(requested) && PlayerPrefs.GetString(Style) == saved,
                 "Opening does not normalize or rewrite the desired outfit");
@@ -151,6 +152,18 @@ namespace DeadlyJenga.DevTools.Editor
             avatar.ApplyAppearance(requested);
             Check(avatar.EvaluateAppearance(requested).effective.Equals(requested),
                 "Different wardrobe categories coexist in the resolver");
+            Click(view, "Category 3");
+            Click(view, "Accessory 1");
+            Check(avatar.Appearance.eyewear == AvatarEyewear.Square && avatar.Appearance.hair == AvatarHair.Ponytail,
+                "Square glasses apply while the previously selected hair remains");
+            Click(view, "Accessory 0");
+            Check(avatar.Appearance.eyewear == AvatarEyewear.Round && avatar.Appearance.hair == AvatarHair.Ponytail,
+                "Choosing another pair replaces the current glasses and preserves hair");
+            Click(view, "Category 4");
+            Click(view, "Accessory 0");
+            Check(avatar.Appearance.clothing != requested.clothing && avatar.Appearance.hair == AvatarHair.Ponytail &&
+                avatar.Appearance.eyewear == AvatarEyewear.Round, "A different outfit applies with hair and eyewear equipped");
+            avatar.ApplyAppearance(requested);
             var covered = requested;
             covered.skin = AvatarSkin.DeepSeaDiver;
             avatar.ApplyAppearance(covered);
@@ -164,6 +177,10 @@ namespace DeadlyJenga.DevTools.Editor
             Check(resolution.hiddenHair && resolution.hiddenClothing == AvatarClothing.PufferVest &&
                 resolution.effective.eyewear == AvatarEyewear.None && avatar.Appearance.Equals(covered),
                 "Diver covers outfit, hair and eyewear without rewriting choices");
+            var categoryBeforeLockedClick = (int)typeof(IslandLobbyView).GetField("wardrobeCategory", Instance).GetValue(view);
+            Click(view, "Category 3");
+            Check((int)typeof(IslandLobbyView).GetField("wardrobeCategory", Instance).GetValue(view) == categoryBeforeLockedClick,
+                "Locked Eyewear does not change the current tab even if its desktop action is called");
             Click(view, "Category 0");
             Click(view, "Accessory 0");
             Check(avatar.Appearance.Equals(requested), "Selecting Default restores the saved outfit");
@@ -184,6 +201,16 @@ namespace DeadlyJenga.DevTools.Editor
             requested.poweredArmor = false;
             Click(view, "Done");
             Check(!view.WardrobeOpen, "Done closes the wardrobe");
+            lobby.Player.Place(view.WardrobePosition + Vector3.up * .62f, Quaternion.identity);
+            yield return null;
+            Check(lobby.Player is IMovementState { Grounded: false }, "The live survivor is airborne above the boutique");
+            view.SetWardrobeOpen(true);
+            Check(!view.WardrobeOpen, "An airborne opening waits without switching cameras or freezing the survivor");
+            deadline = Time.realtimeSinceStartup + 4;
+            while (!view.WardrobeOpen && Time.realtimeSinceStartup < deadline) yield return null;
+            Check(view.WardrobeOpen && lobby.Player is IMovementState { Grounded: true },
+                "The wardrobe opens once the actual survivor lands");
+            view.SetWardrobeOpen(false);
 
             var details = (ILobbyDetails)lobby;
             var setup = details.Setup;
