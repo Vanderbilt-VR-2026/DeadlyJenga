@@ -217,6 +217,7 @@ namespace DeadlyJenga.DevTools.Editor
                 player.ReadVRJump(default,false,out _,out _);player.ReadVRJump(default,true,out pressed,out held);Check(pressed&&held,"Standing controller-button fallback works when optical tracking is lost");
                 headset = InputSystem.AddDevice<XRHMD>("Hybrid test headset");
                 var trackedHead = new Vector3(.13f, 1.40f, -.07f);
+                player.SetAutoDetectHybrid(false);
                 player.UseStationaryVR();
                 player.vrTurn = SurvivorVRTurn.Smooth;
                 player.vrSmoothDegreesPerSecond = 360;
