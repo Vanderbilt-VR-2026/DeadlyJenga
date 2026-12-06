@@ -256,11 +256,24 @@ namespace DeadlyJenga.DevTools.Editor
                 Shader.SetGlobalFloat(waveContact, originalWave);
             }
 
-            float until = Time.realtimeSinceStartup + 5;
-            while (Time.realtimeSinceStartup < until && !canvases.Any(canvas=>canvas && canvas.enabled))
+            var visitTarget = new RenderTexture(640, 360, 24);
+            var previousTarget = lobbyCamera.targetTexture;
+            try
             {
-                lobbyCamera.Render();
-                yield return Wait(.15f);
+                // Batch mode needs a rendered camera frame; the normal Game view drives this in play.
+                lobbyCamera.targetTexture = visitTarget;
+                float until = Time.realtimeSinceStartup + 7;
+                while (Time.realtimeSinceStartup < until && !canvases.Any(canvas => canvas && canvas.enabled))
+                {
+                    lobbyCamera.Render();
+                    yield return Wait(.15f);
+                }
+            }
+            finally
+            {
+                if (lobbyCamera) lobbyCamera.targetTexture = previousTarget;
+                visitTarget.Release();
+                Object.Destroy(visitTarget);
             }
             Check(canvases.Any(canvas=>canvas && canvas.enabled),
                 "The lobby canvases return as the white cover clears");
