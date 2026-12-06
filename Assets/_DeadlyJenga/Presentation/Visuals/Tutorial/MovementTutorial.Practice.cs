@@ -216,8 +216,7 @@ namespace DeadlyJenga.CastlePrototype
             if(practice.Hits>lastHits)
             {
                 lastHits=practice.Hits;
-                var sound=CandyAudioEngine.Instance;
-                if(sound && sound.Listener) sound.Play(CandySound.BlockTap,practiceTarget.ClosestPoint(Session.ActiveCamera.transform.position),.7f,GetInstanceID(),1.2f,true);
+
                 if(vr) CandyFeedback.Hand(Single?left:dominantLeft,.22f,.045f);
             }
             var pickup=practice as IEquipmentPickupSource;

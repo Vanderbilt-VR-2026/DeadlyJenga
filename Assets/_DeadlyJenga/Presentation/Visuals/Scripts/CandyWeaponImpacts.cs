@@ -24,6 +24,7 @@ namespace DeadlyJenga.Presentation
         ParticleSystem flashes, needleChips;
         int flashFrame=-1,flashCount;
         public int ActiveMarks=>marks.Count;
+        bool lobby;
 
         internal struct SurfaceContact
         {
@@ -87,6 +88,7 @@ namespace DeadlyJenga.Presentation
 
         void Awake()
         {
+            lobby = GetComponent<ILobbyControls>() != null;
             var shader=Resources.Load<Shader>("CandyImpactMark");
             if(shader)surfaceMaterial=new Material(shader){name="Shared temporary weapon surface marks",enableInstancing=true};
             quad=new Mesh
@@ -141,7 +143,7 @@ namespace DeadlyJenga.Presentation
         }
         void Update()
         {
-            cursor.Read(MatchRuntime.Current?.Frame,Action);
+            if (!lobby) cursor.Read(MatchRuntime.Current?.Frame,Action);
         }
         void Action(EquipmentActionFrame action)
         {

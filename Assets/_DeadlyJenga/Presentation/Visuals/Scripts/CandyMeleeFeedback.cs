@@ -41,6 +41,7 @@ namespace DeadlyJenga.Presentation
         readonly Strike[] strikes = new Strike[16];
         readonly CandyEquipmentActionCursor cursor = new CandyEquipmentActionCursor();
         IMatchRuntime runtime;
+        bool lobby;
         Material ribbon, sparkMaterial, chipMaterial, gloveSparkMaterial;
         ParticleSystem swordSparks, candyChips;
         Mesh chipMesh;
@@ -58,6 +59,7 @@ namespace DeadlyJenga.Presentation
 
         void Awake()
         {
+            lobby = GetComponent<ILobbyControls>() != null;
             var shader = Resources.Load<Shader>("CandyOrdnance");
             if (!shader) shader = Resources.Load<Material>("CandyUtilityGlow")?.shader;
             if (!shader) { enabled = false; return; }
@@ -121,9 +123,10 @@ namespace DeadlyJenga.Presentation
 
         void Update()
         {
-            if (!ReferenceEquals(runtime, MatchRuntime.Current))
+            var match = lobby ? null : MatchRuntime.Current;
+            if (!ReferenceEquals(runtime, match))
             {
-                runtime = MatchRuntime.Current;
+                runtime = match;
                 cursor.Baseline(runtime?.Frame);
                 foreach (var strike in strikes)
                     if (strike.line) strike.line.enabled = false;
@@ -140,7 +143,7 @@ namespace DeadlyJenga.Presentation
             }
         }
 
-        void Present(EquipmentActionFrame shot)
+        internal void Present(EquipmentActionFrame shot)
         {
             if(shot.kind==EquipmentKind.Dagger&&shot.action is (EquipmentAction.Shot or EquipmentAction.Impact))
             {
@@ -158,8 +161,8 @@ namespace DeadlyJenga.Presentation
             bool hasEndpoint = shot.endpoints != null && shot.endpoints.Length > 0;
             var travel = hasEndpoint ? shot.endpoints[0] - shot.position : Vector3.zero;
             bool hit = hasEndpoint && (bash || travel.magnitude < spec.range - .015f);
-            var owner=runtime.FindActor(shot.actor);
-            var forward=(owner?.ViewPose.rotation??Quaternion.identity)*Vector3.forward;
+            var owner=runtime?.FindActor(shot.actor);
+            var forward=(owner?.ViewPose.rotation??camera.transform.rotation)*Vector3.forward;
             if(sword)hit=hasEndpoint && travel.sqrMagnitude>.0001f && travel.magnitude<1.385f;
             var axis = travel.sqrMagnitude > .0001f ? travel.normalized : forward;
             bool avatarContact=false;

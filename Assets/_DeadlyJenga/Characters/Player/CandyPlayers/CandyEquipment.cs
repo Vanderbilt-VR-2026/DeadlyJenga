@@ -753,12 +753,7 @@ namespace DeadlyJenga.CandyPlayers
             if(practice!=null && vr && !HybridXRInput.ControllerTracked(left) && avatar.tracking)
                 held=left?avatar.tracking.LeftPinching:avatar.tracking.RightPinching;
             if(!held)armed=true;
-            if(practice!=null && state.kind==EquipmentKind.CompactSidearm)
-            {
-                if(held && armed && state.drawn) { armed=false; FireOnce(); }
-                return;
-            }
-            if (TryPvpWeaponSelect(state, holsterPressed, vr))
+           if (TryPvpWeaponSelect(state, holsterPressed, vr))
             {
                 armed = handReady = offhandReady = false;
                 return;
@@ -767,6 +762,11 @@ namespace DeadlyJenga.CandyPlayers
             {
                 SetEquipped(!state.drawn);
                 armed=false;
+                return;
+            }
+            if(practice!=null && state.kind==EquipmentKind.CompactSidearm)
+            {
+                if(held && armed && state.drawn) { armed=false; FireOnce(); }
                 return;
             }
             if(state.drawn&&EquipmentSpecifications.Get(state.kind).modeSwitch&&(vr?(HybridXRInput.SingleController?HybridXRInput.SingleModePressed:offTrigger.WasPressedThisFrame()):(Keyboard.current?.rKey.wasPressedThisFrame==true||DesktopGamepad.ModePressed)))ToggleRifleMode();

@@ -10,6 +10,7 @@ namespace DeadlyJenga.Presentation
     {
         readonly CandyEquipmentActionCursor cursor = new CandyEquipmentActionCursor();
         IMatchRuntime runtime;
+        bool lobby;
         ParticleSystem sparks, chips;
         Material sparkMaterial, chipMaterial;
         Mesh chipMesh;
@@ -23,6 +24,7 @@ namespace DeadlyJenga.Presentation
 
         void Awake()
         {
+            lobby = GetComponent<ILobbyControls>() != null;
             var shader = Resources.Load<Shader>("CandyOrdnance");
             if (!shader) { enabled = false; return; }
             sparkMaterial = new Material(shader);
@@ -84,6 +86,7 @@ namespace DeadlyJenga.Presentation
 
         void Update()
         {
+            if (lobby) return;
             if (!ReferenceEquals(runtime, MatchRuntime.Current))
             {
                 runtime = MatchRuntime.Current;
@@ -93,7 +96,7 @@ namespace DeadlyJenga.Presentation
             cursor.Read(runtime?.Frame, Contact);
         }
 
-        void Contact(EquipmentActionFrame action)
+        internal void Contact(EquipmentActionFrame action)
         {
             if (action.kind != EquipmentKind.BarbedBat || action.action != EquipmentAction.Impact ||
                 !CandyWeaponImpacts.VisibleToAnyCamera(action.position, 45)) return;
@@ -105,7 +108,7 @@ namespace DeadlyJenga.Presentation
             if (!actorHit)
                 CandyWeaponImpacts.TryContact(action.position, Vector3.zero, out surface, .17f);
 
-            var facing = runtime.FindActor(action.actor)?.ViewPose.rotation ?? Quaternion.identity;
+            var facing = runtime?.FindActor(action.actor)?.ViewPose.rotation ?? Services.Session?.ActiveCamera?.transform.rotation ?? Quaternion.identity;
             var normal = surface.anchor
                 ? (Vector3)(surface.anchor.localToWorldMatrix * surface.localFrame).GetColumn(2)
                 : -(facing * Vector3.forward);

@@ -8,6 +8,11 @@ namespace DeadlyJenga.Core
         IDisposable LimitTraversal(bool vault, bool climb);
     }
 
+    public interface ILobbyCombatPracticeActions
+    {
+        event Action<EquipmentActionFrame> EquipmentAction;
+    }
+
     public interface ILobbyCombatPractice
     {
         bool Begin(Collider target);

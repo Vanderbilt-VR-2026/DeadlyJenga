@@ -35,6 +35,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunCandyResidents() => StartCapture(true,residents:true);
         public static void RunExhibit() => StartCapture(true,exhibit:true);
         public static void RunPracticeChecks() => StartCapture(false,practice:true);
+        public static void RunCombatInputChecks() => StartCapture(false,combatInput:true);
         public static void RunTrainingCourse() => StartCapture(false,true);
 
         public static void RunResortCourt() => StartCapture(true,resort:true);
@@ -43,10 +44,12 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunPaintedIslands() => StartCapture(false,paintedIslands:true);
         public static void RunShore() => StartCapture(false,shore:true);
 
-        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false,bool exhibit=false,bool beachLife=false,bool residents=false,bool performers=false,bool exportPhysical=false,bool resort=false,bool xrTour=false,bool paintedIslands=false,bool physicalReview=false,bool practice=false,bool lessonReview=false)
+        static void StartCapture(bool shopOnly,bool courseOnly=false,bool shore=false,bool exhibit=false,bool beachLife=false,bool residents=false,bool performers=false,bool exportPhysical=false,bool resort=false,bool xrTour=false,bool paintedIslands=false,bool physicalReview=false,bool practice=false,bool lessonReview=false,bool combatInput=false)
         {
             SessionState.SetBool(Key+"LessonReview",lessonReview);
             SessionState.SetBool(Key+"Practice",practice);
+            SessionState.SetBool(Key+"CombatInput",combatInput);
+            if(combatInput) SetCombatInputPreferences(true);
             SessionState.SetBool(Key+"PhysicalReview",physicalReview);
             SessionState.SetBool(Key+"Islands",paintedIslands);
             SessionState.SetBool(Key+"XrTour",xrTour); if(xrTour) TourPreferences(true);
@@ -63,6 +66,8 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetInt(Key+"Shots",0);
             SessionState.SetBool(Key+"Failed",false);
             File.WriteAllText(Path.Combine(Output,"report.txt"),"Marina studio shop, local plants, canopy and wardrobe, real Lobby.unity Play Mode, desktop only. No headset or network claim.\n");
+            if(combatInput) File.WriteAllText(Path.Combine(Output,"report.txt"),
+                "Real Marina lobby combat practice and tracked simulated XR input. No stereo headset, Quest performance or network claim.\n");
             if(xrTour) File.WriteAllText(Path.Combine(Output,"report.txt"),"Real Lobby, simulated headset and two controllers.\n");
             SessionState.SetBool(Key+"Legacy",SessionState.GetBool(IslandLobby.LegacyLobbyPreference,false));
             SessionState.EraseBool(IslandLobby.LegacyLobbyPreference);
@@ -110,6 +115,11 @@ namespace DeadlyJenga.DevTools.Editor
                     TourPreferences(false);
                 }
                 if(SessionState.GetBool(Key+"Practice",false)) expected=0;
+                if(SessionState.GetBool(Key+"CombatInput",false))
+                {
+                    expected=0;
+                    SetCombatInputPreferences(false);
+                }
                 Check(SessionState.GetInt(Key+"Shots",0)==expected, $"Completed all {expected} requested views");
                 int exitCode=failed?2:0;
                 Log("COMPLETE "+(failed?"FAIL":"PASS"));
@@ -127,7 +137,8 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator Guard()
         {
-            var run=SessionState.GetBool(Key+"Practice",false)?PracticeChecks():SessionState.GetBool(Key+"XrTour",false) ? XrTour() : Shots();
+            var run=SessionState.GetBool(Key+"CombatInput",false)?CombatInputChecks():
+                SessionState.GetBool(Key+"Practice",false)?PracticeChecks():SessionState.GetBool(Key+"XrTour",false) ? XrTour() : Shots();
             while(true)
             {
                 bool next;
