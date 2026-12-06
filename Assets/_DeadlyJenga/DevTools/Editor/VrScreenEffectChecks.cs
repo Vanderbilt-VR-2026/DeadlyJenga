@@ -269,59 +269,86 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator Sprint(CastlePlaySession session, CastleSurvivor player, CandyStaminaHud body)
         {
+            const string SprintHold = "SurvivorVR.SprintHold";
             var sim = PcSimulatedVR.Instance;
             var requested = typeof(CastleSurvivor).GetProperty("SprintRequested", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             bool forced = false;
-            float tunnel = 0;
-            // The castle top is small and walled, and sand below is lethal, so sprint on a flat
-            // test-only floor high above the map. It is removed afterwards.
-            var home = player.transform.position; var homeTurn = player.transform.rotation;
+            var home = player.transform.position;
+            var homeTurn = player.transform.rotation;
+            int previousSprintHold = PlayerPrefs.GetInt(SprintHold, -1);
+            // Match the existing arena collision fixture's flat course away from the tower.
+            var start = new Vector3(150, 10.06f, 150);
             var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
             floor.name = "VR sprint check floor";
             floor.layer = Layers.Surface;
-            floor.transform.position = home + new Vector3(0, 60f, 0) - Vector3.up * .5f;
-            floor.transform.localScale = new Vector3(400f, 1f, 400f);
-            var start = home + new Vector3(0, 60f, 0);
-            ((ITeleportable)player).Teleport(start, homeTurn);
-            yield return Hold(session, player, 30);
-            Note($"sprint floor: grounded={player.Grounded} pos={player.transform.position}");
-            int frames = 0, sprintFrames = 0, vrFrames = 0;
+            floor.transform.position = new Vector3(150, 9, 150);
+            floor.transform.localScale = new Vector3(70, 2, 70);
+            var support = floor.GetComponent<BoxCollider>();
+            bool OnCourse() => player.Grounded && player.StandingSurface == support;
+            bool SprintingOnCourse() => OnCourse() && player.IsVR && player.StatusText == "SPRINTING";
+
             void Drive()
             {
-                frames++; if (player.StatusText == "SPRINTING") sprintFrames++;
-                if ((player as IPlayerView)?.IsVR == true) vrFrames++;
-                if (sim) { sim.TestMove = new Vector2(0, 1); }
+                if (sim) { sim.TestMove = Vector2.up; sim.TestSprint = true; }
                 if (forced && !player.SprintRequested) requested.SetValue(player, true);
-                var feedback = body ? body.ScreenMaterial : null;
-                if (feedback) tunnel = Mathf.Max(tunnel, feedback.GetVector("_State").z);
             }
-            if (sim) sim.TestSprint = true;
-            float until = Time.realtimeSinceStartup + 2.5f;
-            while (player.StatusText != "SPRINTING" && Time.realtimeSinceStartup < until)
+
+            try
             {
-                Unpause(session, player); Drive();
-                if (sim && Time.realtimeSinceStartup > until - 2.2f) sim.TestSprint = false;
-                yield return null;
+                PlayerPrefs.SetInt(SprintHold, 1);
+                Physics.SyncTransforms();
+                ((ITeleportable)player).Teleport(start, Quaternion.identity);
+                float until = Time.realtimeSinceStartup + 2f;
+                while (!OnCourse() && Time.realtimeSinceStartup < until)
+                    yield return Hold(session, player, 1);
+                Check(OnCourse(), $"VR sprint fixture starts grounded on its own support at {player.transform.position}");
+                if (!OnCourse()) yield break;
+
+                until = Time.realtimeSinceStartup + 2f;
+                while (OnCourse() && !SprintingOnCourse() && Time.realtimeSinceStartup < until)
+                    yield return Hold(session, player, 1, Drive);
+                if (OnCourse() && !SprintingOnCourse())
+                {
+                    Note("Simulated hold did not request sprint; using the survivor request for the visual check only");
+                    forced = true;
+                    until = Time.realtimeSinceStartup + 2f;
+                    while (OnCourse() && !SprintingOnCourse() && Time.realtimeSinceStartup < until)
+                        yield return Hold(session, player, 1, Drive);
+                }
+                Check(SprintingOnCourse(), $"Survivor sprints in VR on the test course (status '{player.StatusText}')");
+                if (!SprintingOnCourse()) yield break;
+
+                float SprintChannel() => body && body.ScreenMaterial ? body.ScreenMaterial.GetVector("_State").z : 0;
+                until = Time.realtimeSinceStartup + 1f;
+                while (SprintingOnCourse() && SprintChannel() < .8f && Time.realtimeSinceStartup < until)
+                    yield return Hold(session, player, 1, Drive);
+
+                int frames = 0, sprintFrames = 0;
+                float tunnel = SprintChannel();
+                void ObserveSprint()
+                {
+                    Drive();
+                    frames++;
+                    if (SprintingOnCourse()) sprintFrames++;
+                    tunnel = Mathf.Max(tunnel, SprintChannel());
+                }
+
+                yield return Measure("sprint", session, player, () => body ? body.VrRenderer : null, null, ObserveSprint,
+                    () => { if (sim) { sim.TestMove = Vector2.zero; sim.TestSprint = false; } });
+                float distance = Vector3.ProjectOnPlane(player.transform.position - start, Vector3.up).magnitude;
+                Check(frames >= 40 && sprintFrames == frames && distance >= 1,
+                    $"VR sprint stayed on its support through the captures ({sprintFrames}/{frames} sprint frames, {distance:F1} m)");
+                Check(tunnel > .5f, $"Sprinting drives the VR sprint tunnel channel ({tunnel:F2})");
             }
-            if (player.StatusText != "SPRINTING")
-            {
-                Note("Simulated stick click did not start a sprint in this editor; requesting it on the survivor directly");
-                forced = true;
-                until = Time.realtimeSinceStartup + 2.5f;
-                while (player.StatusText != "SPRINTING" && Time.realtimeSinceStartup < until)
-                { Unpause(session, player); Drive(); yield return null; }
-            }
-            Check(player.StatusText == "SPRINTING", "Survivor sprints in VR (status '" + player.StatusText + "')");
-            yield return Measure("sprint", session, player, () => body ? body.VrRenderer : null, null, Drive, () =>
+            finally
             {
                 if (sim) { sim.TestMove = Vector2.zero; sim.TestSprint = false; }
-                if (player.SprintRequested) requested.SetValue(player, false);
-            });
-            Note($"sprint drive: {sprintFrames}/{frames} frames sprinting, {vrFrames}/{frames} frames IsVR, ran {Vector3.Distance(player.transform.position, start):F1} m");
-            ((ITeleportable)player).Teleport(home, homeTurn);
-            Object.Destroy(floor);
+                if (previousSprintHold < 0) PlayerPrefs.DeleteKey(SprintHold);
+                else PlayerPrefs.SetInt(SprintHold, previousSprintHold);
+                ((ITeleportable)player).Teleport(home, homeTurn);
+                Object.Destroy(floor);
+            }
             yield return Hold(session, player, 10);
-            Check(tunnel > .5f, $"Sprinting drives the VR sprint tunnel channel ({tunnel:F2})");
         }
 
         static IEnumerator LowHealth(CastlePlaySession session, CastleSurvivor player, CandyStaminaHud body, bool checkRecovery = false)
@@ -476,7 +503,8 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void Capture(Camera camera, string name)
         {
-            Services.Session?.SetMenu(false);
+            var session = Services.Session;
+            if (session?.MenuOpen == true) session.SetMenu(false);
             var tablets = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None)
                 .Where(c => c.isRootCanvas && c.renderMode == RenderMode.WorldSpace && c.gameObject.activeSelf &&
                     (c.transform.position - camera.transform.position).sqrMagnitude < 36)
