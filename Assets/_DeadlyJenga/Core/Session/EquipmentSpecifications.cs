@@ -13,6 +13,10 @@ namespace DeadlyJenga.Core
     public static class RocketCandy
     {
         public const int VariantCount = 6;
+        public const float StickLength = 1.40f;
+        public const float HeadDiameter = .375f;
+        public const float HeadClearance = .20f;
+        public const float StickFront = HeadClearance + .019f;
         public static Color ColorFor(int variant) => variant switch
         {
             2 => new Color(1f,.46f,.055f),
