@@ -57,6 +57,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunScreens() => Begin("screens", false);
         public static void RunMainEntryReview() => Begin("main-entry-review", false);
         public static void RunPvpLoadout() => Begin("pvp-loadout", false);
+        public static void RunPvpLoadoutNetwork() => Begin("pvp-loadout-network", false);
+        static bool testingLoadoutTransport;
         public static void RunAutoEverything() => Begin("auto-all", false);
         public static void RunAutoPvp() => Begin("auto-pvp", false);
         public static void RunAutoSurvival() => Begin("auto-survival", false);
@@ -139,6 +141,13 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void OnLog(string message, string stack, LogType kind)
         {
+            // The two bare Photon probes send gameplay packets without loading duplicate Game scenes.
+            if (testingLoadoutTransport && kind == LogType.Error &&
+                message.EndsWith("PeerModes.Multiple requires a scene to be set in StartGameArgs.Scene. Set a scene or disable Multiple Peer mode in the NetworkProjectConfig.", StringComparison.Ordinal))
+            {
+                File.AppendAllText(Report, "TRANSPORT FIXTURE NOTE " + message + "\n");
+                return;
+            }
             if (kind is LogType.Error or LogType.Exception or LogType.Assert)
             {
                 errors++; failed = true; SessionState.SetBool(Key + "Failed", true);
@@ -200,6 +209,7 @@ namespace DeadlyJenga.DevTools.Editor
                 case "screens": yield return Screens(); break;
                 case "main-entry-review": yield return MainEntryReview(); break;
                 case "pvp-loadout": yield return PvpLoadout(); break;
+                case "pvp-loadout-network": yield return PvpLoadout(); break;
                 case "match-cards": yield return MatchCards(); break;
                 case "map-travel-preview": yield return MapTravelPreview(); break;
                 case "vip-hud-results":
@@ -975,6 +985,8 @@ namespace DeadlyJenga.DevTools.Editor
                 var aim = new Pose(view.position, Quaternion.LookRotation(Vector3.up, Vector3.forward));
                 Require(runtime.RequestEquipmentAttack(aim), mode + " fires one live primary shot");
                 Check(runtime.EquipmentFor(actor).rounds == capacity - 1, mode + " spends one round");
+                bool checkNetwork = Stage == "pvp-loadout-network" && mode == "vip";
+                var primarySnapshot = checkNetwork ? JsonUtility.FromJson<MatchFrame>(runtime.CaptureFrameJson()) : null;
                 var loadout = (IPvpLoadoutRuntime)runtime;
                 Require(loadout.RequestPvpWeapon(true) && runtime.EquipmentFor(actor) is
                     { kind: EquipmentKind.Dagger, builtIn: true, drawn: true }, mode + " selects the issued dagger");
@@ -983,6 +995,12 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(stored != null && stored.kind == pistol && stored.rounds == capacity - 1 && !stored.drawn &&
                     ModeFrameValidation.Frame(replicated, Services.World.Blocks.Count),
                     mode + " preserves the inactive pistol and its ammo through the validated match snapshot");
+                if (checkNetwork)
+                {
+                    testingLoadoutTransport = true;
+                    try { yield return FirearmNetworkChecks.RunPvpSnapshot(primarySnapshot, replicated, actor, capacity - 1, Require); }
+                    finally { testingLoadoutTransport = false; }
+                }
                 Require(loadout.RequestPvpWeapon(false) && runtime.EquipmentFor(actor).kind == pistol,
                     mode + " switches back to the same pistol");
                 Check(runtime.EquipmentFor(actor).rounds == capacity - 1, mode + " switching does not refill the pistol");
