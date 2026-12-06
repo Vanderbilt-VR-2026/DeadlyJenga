@@ -21,6 +21,7 @@ namespace DeadlyJenga.Presentation
         CandyDisasterWarningCard warning;
         CandyActiveDisasterCards activeDisasters;
         CandyTeamScoreStrip teamScoreStrip;
+        readonly CandyVipHudFeedback vipFeedback = new();
         readonly List<string> disasterLabels=new(4);
         Text sinkWarning;
         Image sinkMeter;
@@ -229,7 +230,7 @@ namespace DeadlyJenga.Presentation
             if(session==null||match?.Frame==null||(session as ILobbyMatchVisitControls)?.VisitingLobby==true)
             {
                 Expanded = false;
-                soundMatch=null;introMatch=null;ResetSinkFeedback();
+                soundMatch=null;introMatch=null;ResetSinkFeedback();vipFeedback.Clear();
                 if(canvas)canvas.enabled=false;
                 podium?.Hide();
                 eliminationFeed?.Update(null, false);
@@ -250,6 +251,7 @@ namespace DeadlyJenga.Presentation
             var audioFrame=match.Frame;
             var audioPlayer=System.Array.Find(audioFrame.players,row=>row.id==match.LocalActorId);
             ObserveMatchSound(match,audioFrame,audioPlayer);
+            vipFeedback.Observe(match, audioFrame, audioPlayer);
             if(wasExpanded&&!Expanded)sampleAt=0;
             CandyHudCards.Visible(board,Expanded);
             if(Expanded&&!vr&&Keyboard.current!=null)
@@ -296,8 +298,10 @@ namespace DeadlyJenga.Presentation
             if(Expanded)UpdateBoard(f,own);else if(board.text.Length>0)board.text="";
             bool teamSlayer = f.rules.mode == GameModeKind.TeamTickets;
             bool compactTeams = teamSlayer || f.rules.mode == GameModeKind.Vip;
-            if (compactTeams && !Expanded && canvas.enabled && f.phase is (RoundPhase.Countdown or RoundPhase.Playing))
-                teamScoreStrip.Show(f, own);
+            if (compactTeams && !Expanded && canvas.enabled &&
+                (f.phase is (RoundPhase.Countdown or RoundPhase.Playing) ||
+                 f.rules.mode == GameModeKind.Vip && f.phase == RoundPhase.Victory && vipFeedback.HasFlash))
+                teamScoreStrip.Show(f, own, vipFeedback);
             else
                 teamScoreStrip.Hide();
 
@@ -604,7 +608,7 @@ namespace DeadlyJenga.Presentation
                         if (!vip.isVip || !vip.alive || vip.dying || vip.id == own.id) continue;
                         bool friendly = vip.team == own.team;
                         waypoints.Show(camera, vip.viewPosition + Vector3.up * .5f,
-                            friendly ? "PROTECT OUR VIP" : "TARGET RIVAL VIP",
+                            friendly ? "PROTECT" : "KILL",
                             TeamColor(f, vip.team), friendly ? "Friendly VIP blip" : "Rival VIP blip");
                     }
                 }

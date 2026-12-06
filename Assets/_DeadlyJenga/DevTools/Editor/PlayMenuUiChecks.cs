@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using DeadlyJenga.CandyArt.Marina;
+using DeadlyJenga.CandyAudio;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using DeadlyJenga.Presentation;
@@ -41,6 +42,7 @@ namespace DeadlyJenga.DevTools.Editor
         static string Stage => SessionState.GetString(Key + "Stage", "screens");
         static string Report => Path.Combine(Folder, "report-" + Stage + ".txt");
         static bool failed;
+        static readonly List<CandySound> vipHudSounds = new List<CandySound>();
         static int errors;
         static Vector3 origin;
 
@@ -183,7 +185,12 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 case "screens": yield return Screens(); break;
                 case "match-cards": yield return MatchCards(); break;
-                case "vip-hud-results": yield return MatchCards(true); break;
+                case "vip-hud-results":
+                    vipHudSounds.Clear();
+                    CandyAudioEngine.SoundPlayed += ObserveVipSound;
+                    try { yield return MatchCards(true); }
+                    finally { CandyAudioEngine.SoundPlayed -= ObserveVipSound; }
+                    break;
                 case "auto-all": yield return AutoCycle(PlayScope.Everything, "play-auto", null, StopKind.Interval); break;
                 case "auto-pvp": yield return AutoCycle(PlayScope.Pvp, "play-auto-pvp", new[] { "play-custom", "play-pvp" }, StopKind.Tablet); break;
                 case "auto-survival": yield return AutoCycle(PlayScope.Survival, "play-auto-survival", new[] { "play-custom", "play-survival" }, StopKind.Interval); break;
@@ -630,6 +637,67 @@ namespace DeadlyJenga.DevTools.Editor
             EyeShot(game.ActiveCamera, "05-team-ticket-feed");
         }
 
+        static void ObserveVipSound(CandySound sound, AudioClip clip)
+        {
+            if (sound >= CandySound.VipDesignationChanged && sound <= CandySound.VipOwnEliminated && clip)
+                vipHudSounds.Add(sound);
+        }
+
+        static void CheckVipCueVariants(IMatchRuntime match)
+        {
+            var engine = CandyAudioEngine.Instance;
+            Require(engine, "VIP sound system exists in the live game");
+            var allCues = new[]
+            {
+                CandySound.VipDesignationChanged, CandySound.VipRivalEliminated,
+                CandySound.VipTeamEliminatedRival, CandySound.VipOwnEliminated
+            };
+            foreach (var sound in allCues)
+                Check(engine.TryGetCue(sound, out var cue) && cue.bus == CandyBus.UI &&
+                    cue.variants.Any(clip => clip && clip.name == sound.ToString()),
+                    sound + " loads its own original UI recording");
+
+            var type = typeof(CandyMatchHud).Assembly.GetType("DeadlyJenga.Presentation.CandyVipHudFeedback");
+            var observer = Activator.CreateInstance(type, true);
+            var observe = type.GetMethod("Observe", Any);
+            var own = new MatchPlayerFrame { id = "local", team = 0, alive = true };
+            var friend = new MatchPlayerFrame { id = "friend", team = 0, isVip = true, alive = true };
+            var swap = new MatchPlayerFrame { id = "swap", team = 0, alive = true };
+            var rival = new MatchPlayerFrame { id = "rival", team = 1, isVip = true, alive = true };
+            var changed = new MatchFrame
+            {
+                phase = RoundPhase.Playing, rules = new ModeRules {mode = GameModeKind.Vip},
+                players = new[] { own, friend, swap, rival }
+            };
+            int before = vipHudSounds.Count;
+            observe.Invoke(observer, new object[] { match, changed, own });
+            friend.isVip = false;
+            swap.isVip = true;
+            var next = new MatchFrame { phase = RoundPhase.Playing, rules = changed.rules, players = changed.players };
+            observe.Invoke(observer, new object[] { match, next, own });
+            observe.Invoke(observer, new object[] { match, next, own });
+            Check(vipHudSounds.Skip(before).Count(sound => sound == CandySound.VipDesignationChanged) == 2,
+                "A new designation and a replacement each play once; duplicate snapshot is silent");
+
+            int outcomesAt = vipHudSounds.Count;
+            var outcome = new MatchFrame
+            {
+                phase = RoundPhase.Victory, rules = changed.rules, players = changed.players,
+                eliminations = new[]
+                {
+                    new EliminationFrame { sequence = 1, victim = "rival", killer = "" },
+                    new EliminationFrame { sequence = 2, victim = "rival", killer = "local" },
+                    new EliminationFrame { sequence = 3, victim = "swap", killer = "rival" }
+                }
+            };
+            observe.Invoke(observer, new object[] { match, outcome, own });
+            observe.Invoke(observer, new object[] { match, outcome, own });
+            Check(vipHudSounds.Skip(outcomesAt).SequenceEqual(new[]
+            {
+                CandySound.VipRivalEliminated, CandySound.VipTeamEliminatedRival, CandySound.VipOwnEliminated
+            }), "Scripted snapshots route uncredited rival, team kill and own VIP loss once to distinct sounds");
+        }
+
         static IEnumerator CheckVipHudAndResults(CastlePlaySession game, IMatchRuntime match, Transform hud)
         {
             var own = match.Frame.players.First(row => row.id == match.LocalActorId);
@@ -642,20 +710,35 @@ namespace DeadlyJenga.DevTools.Editor
                 if (labels.Any(label => label.name == "Rival VIP blip")) break;
                 yield return null;
             }
+            var strip = hud.Find("VIP score strip");
+            Require(strip, "Live VIP strip exists");
+            var firstTeam = strip.GetChild(0);
             Check(labels.Count(label => label.name == "VIP health") == match.Frame.teams.Length &&
-                labels.Any(label => label.text.StartsWith("YOUR VIP · ")) &&
-                labels.Any(label => label.text.StartsWith("RIVAL VIP · ")),
-                "VIP strip identifies both teams and shows separate live VIP health totals");
-            Check(labels.Any(label => label.name == "Rival VIP blip" && label.text.Contains("TARGET RIVAL VIP")) &&
+                firstTeam.GetComponentsInChildren<UnityEngine.UI.Text>().Any(label => label.text == "YOUR TEAM") &&
+                firstTeam.GetComponentsInChildren<UnityEngine.UI.Text>().Any(label =>
+                    label.text == "VIP · " + match.Frame.teams.First(team => team.id == own.team).name.ToUpperInvariant()),
+                "Your team is the leftmost VIP block and has a hanging YOUR TEAM tab");
+            Check(labels.Any(label => label.name == "Rival VIP blip" && label.text == "KILL" &&
+                !label.transform.parent.Find("Friendly VIP underline").gameObject.activeSelf) &&
                 (own.isVip ? labels.Any(label => label.text == "YOU ARE THE VIP") :
-                    labels.Any(label => label.name == "Friendly VIP blip" && label.text.Contains("PROTECT OUR VIP"))),
-                "The rival target and friendly VIP designation use distinct instructions");
+                    labels.Any(label => label.name == "Friendly VIP blip" && label.text == "PROTECT" &&
+                        label.transform.parent.Find("Friendly VIP underline").gameObject.activeSelf)),
+                "Only the friendly PROTECT diamond is underlined");
+            Check(vipHudSounds.Contains(CandySound.VipDesignationChanged), "Live round plays the VIP assignment chime");
             EyeShot(game.ActiveCamera, "04-vip-score-and-markers");
 
             var bots = match.Frame.players.Where(row => row.bot).Select(row => row.id).ToArray();
             var target = match.FindActor(rival.id)?.gameObject.GetComponent<IDamageable>();
             Require(target != null && bots.Length > 8, "Real rival VIP and a bot cohort larger than the former eight-bot limit");
+            int before = vipHudSounds.Count;
             target.Eliminate(game.Player.gameObject);
+            deadline = Time.realtimeSinceStartup + 12;
+            bool FlashShown() => strip.GetComponentsInChildren<UnityEngine.UI.Text>().Any(label => label.text == "+1") &&
+                strip.GetComponentsInChildren<UnityEngine.UI.Text>().Any(label => label.text == "-1");
+            while (!FlashShown() && Time.realtimeSinceStartup < deadline) yield return null;
+            Require(FlashShown() && vipHudSounds.Skip(before).Contains(CandySound.VipTeamEliminatedRival),
+                "Actual rival VIP elimination flashes +1 and -1 and plays the team kill cue");
+            EyeShot(game.ActiveCamera, "04b-vip-team-flash");
 
             deadline = Time.realtimeSinceStartup + 35;
             Canvas results = null;
@@ -680,6 +763,7 @@ namespace DeadlyJenga.DevTools.Editor
                 bots.Contains(bot.GetComponent<IModeActor>()?.ActorId?.Replace("lobby-bot-", ""))) ?? 0;
             Check(Returned() && ReferenceEquals(Services.Session, game) && match.Frame.phase == RoundPhase.Results,
                 $"{returned}/{bots.Length} match bots are in retained Marina while the human is still at Results");
+            CheckVipCueVariants(match);
         }
 
         // Keep the spawned player's position. Frame the HUD facing the clearest view from that spot.

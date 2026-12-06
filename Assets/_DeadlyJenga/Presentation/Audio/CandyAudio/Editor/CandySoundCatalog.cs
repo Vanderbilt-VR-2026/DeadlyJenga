@@ -306,6 +306,7 @@ namespace DeadlyJenga.CandyAudio.Editor
             if (s.StartsWith("Waterpark")) return "Map ambience / Waterpark";
             if (s == "BeachWind" || s == "Surf") return "Map ambience / Ocean";
             if (s == "Music" || sound == CandySound.GingerbreadMusic) return "Music / Match";
+            if (s.StartsWith("Vip")) return "UI / VIP";
             if (s == "UiClick" || s.StartsWith("Score") || s.StartsWith("Point") || s == "RoundResults" || s == "ClaimWin") return "UI / Menus and results";
             return "Player / Emotes";
         }
@@ -418,6 +419,10 @@ namespace DeadlyJenga.CandyAudio.Editor
                 CandySound.VampireShade => "One-shot when the exposed local survivor moves into the shade cast by blocks during Vampire.",
                 CandySound.RewindStart => "Rewind state changes from inactive to active.", CandySound.RewindBed => "Loop while rewind is active.",
                 CandySound.RewindRelease => "Rewind finishes in the same session.",
+                CandySound.VipDesignationChanged => "CandyVipHudFeedback observes a new live VIP designation. Repeat snapshots do not play it again.",
+                CandySound.VipRivalEliminated => "A rival VIP is eliminated without credit for the local player's team.",
+                CandySound.VipTeamEliminatedRival => "The local player's team is credited with eliminating an opposing VIP.",
+                CandySound.VipOwnEliminated => "The local player's designated VIP is eliminated.",
                 CandySound.DisasterWarningTone => "Plays once when the local incoming disaster card opens or switches to a new warning. Countdown refreshes are silent.",
                 CandySound.WaveRoar => "Nearby tsunami body roar, scaled by wave proximity.",
                 CandySound.WaveDrawback => "Once per tsunami when its warning starts: the sea draining off the island.",

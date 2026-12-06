@@ -190,8 +190,8 @@ namespace DeadlyJenga.Presentation
 
         sealed class ScoreCard
         {
-            public Image border;
-            public Text name, lives, breakdown;
+            public Image border, body, localTab;
+            public Text name, lives, breakdown, localTabLabel;
         }
 
         readonly RectTransform root;
@@ -217,24 +217,36 @@ namespace DeadlyJenga.Presentation
                 lives.verticalOverflow = VerticalWrapMode.Overflow;
                 var breakdown = Label(body.rectTransform, "", Ivory, 15, new Vector2(146, 20), new Vector2(0, -24));
                 breakdown.alignment = TextAnchor.MiddleCenter;
-                cards[i] = new ScoreCard { border = frame, name = name, lives = lives, breakdown = breakdown };
+                var tab = Panel(frame.rectTransform, "Your team tab", Color.white, new Vector2(99, 21),
+                    new Vector2(0, -45), 1.7f);
+                var tabLabel = Label(tab.rectTransform, "YOUR TEAM", Ink, 13, new Vector2(95, 21), Vector2.zero);
+                tabLabel.alignment = TextAnchor.MiddleCenter;
+                cards[i] = new ScoreCard
+                {
+                    border = frame, body = body, localTab = tab, localTabLabel = tabLabel,
+                    name = name, lives = lives, breakdown = breakdown
+                };
             }
             Hide();
         }
 
-        internal void Show(MatchFrame frame, MatchPlayerFrame own)
+        internal void Show(MatchFrame frame, MatchPlayerFrame own, CandyVipHudFeedback feedback)
         {
             bool vipMode = frame.rules.mode == GameModeKind.Vip;
             root.name = vipMode ? "VIP score strip" : "Team Slayer score strip";
             int count = Mathf.Min(frame.teams.Length, cards.Length);
             root.gameObject.SetActive(count > 0);
             float tileScale = Mathf.Min(1, 6f / Mathf.Max(1, count));
+            int ownIndex = vipMode && own != null ? System.Array.FindIndex(frame.teams, team => team.id == own.team) : -1;
             for (int i = 0; i < cards.Length; i++)
             {
                 var card = cards[i];
                 card.border.gameObject.SetActive(i < count);
                 if (i >= count) continue;
-                var team = frame.teams[i];
+                int index = ownIndex > 0 && ownIndex < count && i <= ownIndex
+                    ? i == 0 ? ownIndex : i - 1
+                    : i;
+                var team = frame.teams[index];
                 bool local = own != null && own.team == team.id;
                 int alive = 0;
                 MatchPlayerFrame vip = null;
@@ -246,17 +258,24 @@ namespace DeadlyJenga.Presentation
                 }
                 int lives = alive + team.tickets;
                 int hp = Mathf.RoundToInt(Mathf.Clamp(team.points, 0, 100));
-                var color = Color.Lerp(team.color, Color.white, local ? .43f : .2f);
-                color.a = (vipMode ? hp : lives) > 0 ? 1 : .65f;
+                var color = Color.Lerp(team.color, Color.white, vipMode ? .18f : local ? .43f : .2f);
+                int flash = vipMode ? feedback.FlashFor(team.id) : 0;
+                color.a = (vipMode ? hp : lives) > 0 || flash != 0 ? 1 : .65f;
                 card.border.color = color;
+                var onColor = (.2126f * color.r + .7152f * color.g + .0722f * color.b) > .54f ? Ink : Ivory;
+                card.body.color = flash == 0 ? Ink : color;
+                card.localTab.gameObject.SetActive(vipMode && local);
+                card.localTab.color = color;
+                card.localTabLabel.color = onColor;
                 card.border.rectTransform.localScale = Vector3.one * tileScale;
                 card.border.rectTransform.anchoredPosition = new Vector2((i - (count - 1) * .5f) * 166 * tileScale, 0);
                 string teamName = CandyHudContent.Safe(team.name, 14).ToUpperInvariant();
-                card.name.text = vipMode ? (local ? "YOUR VIP · " : "RIVAL VIP · ") + teamName
-                    : (local ? "YOU · " : "") + teamName;
-                card.name.color = color;
+                card.name.text = vipMode ? "VIP · " + teamName : (local ? "YOU · " : "") + teamName;
+                card.name.color = flash == 0 ? color : onColor;
+                card.lives.color = card.breakdown.color = flash == 0 ? Ivory : onColor;
                 card.lives.name = vipMode ? "VIP health" : "Lives total";
-                card.lives.text = vipMode ? vip == null ? "—" : hp + "% HP"
+                card.lives.text = flash != 0 ? flash > 0 ? "+1" : "-1"
+                    : vipMode ? vip == null ? "—" : hp + "% HP"
                     : lives > 0 ? lives + (lives == 1 ? " LIFE" : " LIVES") : "OUT";
                 card.breakdown.text = vipMode
                     ? vip == null ? "Awaiting assignment" : vip.id == own?.id ? "YOU ARE THE VIP" : CandyHudContent.Safe(vip.name, 18)

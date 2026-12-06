@@ -9,6 +9,7 @@ namespace DeadlyJenga.Presentation
     {
         readonly RectTransform root;
         readonly List<Text> labels=new List<Text>();
+        readonly List<Image> vipUnderlines = new List<Image>();
         readonly List<Rect> occupied=new List<Rect>();
         readonly Vector2 size=new Vector2(238,68);
         int used;
@@ -43,13 +44,32 @@ namespace DeadlyJenga.Presentation
                 if(!overlaps){placed=candidate;found=true;break;}
             }
             if(!found)return false;
-            Text label;if(used==labels.Count){label=CandyHudCards.Create(root,"Objective waypoint",Vector2.zero,size,16,TextAnchor.MiddleCenter);CandyHudCards.Emblem(label,"gem",Color.white,true);labels.Add(label);}else label=labels[used];used++;
+            Text label;
+            if (used == labels.Count)
+            {
+                label = CandyHudCards.Create(root, "Objective waypoint", Vector2.zero, size, 16, TextAnchor.MiddleCenter);
+                CandyHudCards.Emblem(label, "gem", Color.white, true);
+                labels.Add(label);
+                var parent = (RectTransform)label.transform.parent;
+                var line = CandyDisasterWarningCard.Child<Image>(parent, "Friendly VIP underline",
+                    new Vector2(68, 2.5f), new Vector2(0, -18));
+                vipUnderlines.Add(line);
+            }
+            else label = labels[used];
+            var underline = vipUnderlines[used++];
+            bool vip = vipRole != null;
             label.name = vipRole ?? "Objective waypoint";
-            label.verticalOverflow = vipRole == null ? VerticalWrapMode.Truncate : VerticalWrapMode.Overflow;
-            var panel = label.transform.parent.GetComponent<Image>();
-            panel.color = vipRole == null ? Color.clear : Color.Lerp(new Color(.08f,.06f,.14f,.96f),accent,.28f);
-            CandyHudCards.Place(label,placed.center,size);label.text=title+"\n<color=#F4DCFF><size=14>"+CandyHudContent.Direction(eye,world)+"</size></color>";
-            label.transform.parent.GetChild(1).GetComponent<Image>().color=Color.Lerp(Color.white,accent,.42f);
+            label.fontSize = vip ? 19 : 16;
+            label.verticalOverflow = vip ? VerticalWrapMode.Overflow : VerticalWrapMode.Truncate;
+            CandyHudCards.Place(label, placed.center, size);
+            label.text = vip ? title : title + "\n<color=#F4DCFF><size=14>" + CandyHudContent.Direction(eye, world) + "</size></color>";
+            var emblem = label.transform.parent.GetChild(1).GetComponent<Image>();
+            var markerColor = Color.Lerp(accent, Color.white, .21f);
+            markerColor.a = 1;
+            emblem.color = vip ? markerColor : Color.Lerp(Color.white, accent, .42f);
+            emblem.rectTransform.sizeDelta = Vector2.one * (vip ? 28 : 20);
+            underline.color = markerColor;
+            underline.gameObject.SetActive(vipRole == "Friendly VIP blip");
             CandyHudCards.Visible(label,true);occupied.Add(placed);return true;
         }
     }
