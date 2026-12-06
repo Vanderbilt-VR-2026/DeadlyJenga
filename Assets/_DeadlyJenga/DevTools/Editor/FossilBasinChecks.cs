@@ -32,7 +32,11 @@ namespace DeadlyJenga.DevTools.Editor
         static int breachFrame, initialWaterImpacts;
         static float nextBreachFrame;
         static FossilBasinSwimmer sailSwimmer;
-        static ParticleSystem wakeFoam;
+        static ParticleSystem wakeFoam, wakeSpray;
+        static float lastWakeSample;
+        static Vector3 priorWakeCentre;
+        static int directionSamples;
+        static float leastWakeHeading;
         static readonly ParticleSystem.Particle[] wakeSamples = new ParticleSystem.Particle[24];
         static Vector3 firstWake;
         static float worstWakeWaterGap;
@@ -215,11 +219,15 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(sailSwimmer, "Live Extinction Event has its authored Spino swimmer");
                 if (!sailSwimmer) { End(); return; }
 
-                wakeFoam = null;
-                worstWakeWaterGap = 0;
+                wakeFoam = wakeSpray = null;
+                worstWakeWaterGap = lastWakeSample = 0;
+                directionSamples = 0;
+                leastWakeHeading = 1;
+
+                report += $"Wake startup: match {MatchSetup.MapId}/{MatchSetup.ModeId}, fixture MVID {typeof(FossilBasinChecks).Assembly.ManifestModule.ModuleVersionId}, runtime MVID {typeof(FossilBasinSwimmer).Assembly.ManifestModule.ModuleVersionId}\n";
                 wakePeak = wakeSampleFrames = wakeMarksOverGround = 0;
                 sailSwimmer.SamplePose(0);
-                firstWake = sailSwimmer.transform.position;
+                firstWake = priorWakeCentre = sailSwimmer.transform.position;
                 phase++;
                 return;
             }
@@ -229,12 +237,36 @@ namespace DeadlyJenga.DevTools.Editor
                 var foam = sailSwimmer.transform.Find("Spino sail wake foam");
                 if (foam) wakeFoam = foam.GetComponent<ParticleSystem>();
             }
+            if (!wakeSpray)
+            {
+                var spray = sailSwimmer.transform.Find("Spino sail spray");
+                if (spray) wakeSpray = spray.GetComponent<ParticleSystem>();
+            }
             int count = wakeFoam ? wakeFoam.GetParticles(wakeSamples) : 0;
             float seconds = sailSwimmer.PatrolSeconds;
             if (seconds < 6.3f)
             {
                 wakePeak = Mathf.Max(wakePeak, count);
                 if (count > 0) wakeSampleFrames++;
+                if (count >= 4 && seconds - lastWakeSample >= .18f)
+                {
+                    var newest = wakeSamples[0]; var oldest = newest;
+                    for (int i = 1; i < count; i++)
+                    {
+                        if (wakeSamples[i].remainingLifetime > newest.remainingLifetime) newest = wakeSamples[i];
+                        if (wakeSamples[i].remainingLifetime < oldest.remainingLifetime) oldest = wakeSamples[i];
+                    }
+                    var body = sailSwimmer.transform.position;
+                    var along = Vector3.ProjectOnPlane(body - priorWakeCentre, Vector3.up).normalized;
+                    var trail = Vector3.ProjectOnPlane(newest.position - oldest.position, Vector3.up).normalized;
+                    if (along.sqrMagnitude > .1f && trail.sqrMagnitude > .1f)
+                    {
+                        leastWakeHeading = Mathf.Min(leastWakeHeading, Vector3.Dot(along, trail));
+                        directionSamples++;
+                    }
+                    priorWakeCentre = body;
+                    lastWakeSample = seconds;
+                }
                 for (int i = 0; i < count; i++)
                 {
                     var at = wakeSamples[i].position;
@@ -254,31 +286,104 @@ namespace DeadlyJenga.DevTools.Editor
                     renderer.renderMode == ParticleSystemRenderMode.HorizontalBillboard &&
                     wakeFoam.main.simulationSpace == ParticleSystemSimulationSpace.World && wakeFoam.main.maxParticles == 24,
                     "Wake is a capped world-space surface renderer using the supported foam shader");
-                CaptureSailWake("Sail-wake-early");
+                Check(wakeSpray && wakeSpray.particleCount > 0 && wakeSpray.main.maxParticles == 16,
+                    "The live moving fin emits low capped spray alongside the foam");
+                var highest = SkinTopRelativeToWater();
+                float torsoDepth = map.WaterHeight(sailSwimmer.PelvisPosition) - sailSwimmer.PelvisPosition.y;
+                Check(highest > .12f && torsoDepth > .08f,
+                    $"The actual skinned mesh clears the water while the pelvis remains submerged (crest {highest:F2} m, pelvis depth {torsoDepth:F2} m)");
+                CaptureSailWake("Sail-wake-early", false);
+                CaptureSailWake("Sail-wake-underwater", true);
                 phase++;
             }
             if (phase == 3 && seconds > 4.7f)
             {
                 Check(count >= 2 && Vector3.Distance(firstWake, sailSwimmer.transform.position) > 5,
                     "Wake continues along the moving patrol route");
-                CaptureSailWake("Sail-wake-late");
+                CaptureSailWake("Sail-wake-late", false);
                 phase++;
             }
             if (seconds < 7.6f) return;
+            Check(directionSamples >= 5 && leastWakeHeading > .15f,
+                $"World-space wake trails the moving fin along its swimming direction ({directionSamples} samples, least dot product {leastWakeHeading:F2})");
             Check(wakeSampleFrames >= 6 && worstWakeWaterGap < .04f && wakePeak <= 24,
                 $"Live wake stays just over the water surface (frames={wakeSampleFrames}, gap={worstWakeWaterGap:F3} m, peak={wakePeak})");
             Check(wakeMarksOverGround == 0, $"No foam centers leave open water ({wakeMarksOverGround} over shallow ground)");
-            Check(wakeFoam && count == 0, "Sail-only wakes have faded after the swimmer leaves that phase");
+            Check(wakeFoam && count == 0 && wakeSpray && wakeSpray.particleCount == 0,
+                "Sail-only foam and spray have cleared after the swimmer leaves that phase");
+            ProbeFullySubmerged();
             End();
         }
 
-        static void CaptureSailWake(string name)
+        static float SkinTopRelativeToWater()
+        {
+            var renderer = sailSwimmer.GetComponentInChildren<SkinnedMeshRenderer>();
+            var skin = new Mesh();
+            try
+            {
+                renderer.BakeMesh(skin);
+                float highest = float.NegativeInfinity;
+                foreach (var point in skin.vertices)
+                {
+                    var world = renderer.transform.TransformPoint(point);
+                    highest = Mathf.Max(highest, world.y - map.WaterHeight(world));
+                }
+                return highest;
+            }
+            finally { UnityEngine.Object.Destroy(skin); }
+        }
+
+        static void ProbeFullySubmerged()
+        {
+            // Keep the real loaded rig and map, staging only this negative-control depth.
+            sailSwimmer.SamplePose(2.8f);
+            var at = sailSwimmer.transform.position;
+            var method = typeof(FossilBasinSwimmer).GetMethod("SampleSailWake",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            try
+            {
+                sailSwimmer.transform.position = at - Vector3.up * 8f;
+                float top = SkinTopRelativeToWater();
+                method.Invoke(sailSwimmer, new object[] { 3f, 3f, true, sailSwimmer.transform.right });
+                Check(top < -.25f && wakeFoam.particleCount == 0 && wakeSpray.particleCount == 0,
+                    $"A staged fully submerged rig in the patrol phase produces no fresh wake (highest vertex {top:F2} m relative to water)");
+            }
+            finally { sailSwimmer.transform.position = at; }
+        }
+
+        static void CaptureSailWake(string name, bool underwater)
         {
             var at = sailSwimmer.transform.position;
             var inward = Vector3.ProjectOnPlane(map.Center - at, Vector3.up).normalized;
             var eye = at + inward * 14 + Vector3.up * 4;
-            Shot(name, eye, at + Vector3.up, 48);
-            Debug.Log("CAPTURE FILE " + Path.GetFullPath(Folder + "/" + name + ".png"));
+            if (underwater) eye.y = map.WaterHeight(eye) - 1.4f;
+            var focus = at + Vector3.up * .70f;
+            var foam = wakeFoam.GetComponent<ParticleSystemRenderer>();
+            var spray = wakeSpray.GetComponent<ParticleSystemRenderer>();
+            Shot(name, eye, focus, 48);
+            try
+            {
+                foam.enabled = spray.enabled = false;
+                Shot(name + "-effects-hidden", eye, focus, 48);
+            }
+            finally { foam.enabled = spray.enabled = true; }
+            var enabled = new Texture2D(2, 2, TextureFormat.RGB24, false);
+            var hidden = new Texture2D(2, 2, TextureFormat.RGB24, false);
+            try
+            {
+                enabled.LoadImage(File.ReadAllBytes(Folder + "/" + name + ".png"));
+                hidden.LoadImage(File.ReadAllBytes(Folder + "/" + name + "-effects-hidden.png"));
+                var pixels = enabled.GetPixels32(); var control = hidden.GetPixels32();
+                int changed = 0;
+                for (int i = 0; i < pixels.Length; i++)
+                {
+                    var a = pixels[i]; var b = control[i];
+                    if (Math.Abs(a.r-b.r) + Math.Abs(a.g-b.g) + Math.Abs(a.b-b.b) > 24) changed++;
+                }
+                Check(underwater ? changed <= 5 : changed >= 25,
+                    $"{name}: {changed} pixels differ from its same-frame image with foam and spray hidden");
+            }
+            finally { UnityEngine.Object.Destroy(enabled); UnityEngine.Object.Destroy(hidden); }
         }
 
         static void StepMatchedReference(float dt)
