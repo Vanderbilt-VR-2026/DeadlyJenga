@@ -327,9 +327,14 @@ namespace DeadlyJenga.DevTools.Editor
                 Require(game && game.Player.gameObject.GetComponent<IDamageable>() is IDamageable,
                     "Live local Survivor can be eliminated");
                 var retained = IslandLobby.Persistent;
-                var environment = retained.GetComponent<IslandLobbyView>().Environment;
-                Require(environment, "Retained Marina environment is identified independently from the match world");
-                environment.enabled = false;
+                var marina = retained.GetComponent<MayhemMarina>();
+                var visual = marina ? marina.Anchor("Arrival")?.parent.gameObject : null;
+                Require(visual, "Retained Marina art is identified independently from the match world");
+                void HoldArt(GameObject who, string cue)
+                {
+                    if (who == retained.gameObject && cue == "LobbyVisitOpened") visual.SetActive(false);
+                }
+                GameEvents.Emoted += HoldArt;
                 try
                 {
                     game.Player.gameObject.GetComponent<IDamageable>().Eliminate(null);
@@ -341,12 +346,16 @@ namespace DeadlyJenga.DevTools.Editor
                     Require(cover && cover.FadeAmount >= .99f, "First lobby frame is covered");
                     yield return Wait(.6f);
                     Check(cover && cover.FadeAmount >= .99f, "Curtain stays closed while Marina materials are deliberately held unready");
-                    environment.enabled = true;
+                    visual.SetActive(true);
                     until = Time.realtimeSinceStartup + 14;
                     while (cover && Time.realtimeSinceStartup < until) yield return null;
                     Check(!cover && game && game.VisitingLobby, "Ready rendered Marina reveals and the spectator visit remains active");
                 }
-                finally { if (environment) environment.enabled = true; }
+                finally
+                {
+                    GameEvents.Emoted -= HoldArt;
+                    if (visual) visual.SetActive(true);
+                }
                 yield return EndMatchToLobby("Disaster Survival", false);
             }
             finally { CandyAudioEngine.SoundPlayed -= Heard; }

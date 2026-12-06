@@ -211,6 +211,8 @@ namespace DeadlyJenga.CandyArt.Marina
             if (environment.sandRenderer) environment.sandRenderer.gameObject.SetActive(false);
             if (environment.waterRenderer) environment.waterRenderer.gameObject.SetActive(false);
         }
+        internal bool ReadyForArrival => Built && isActiveAndEnabled && visual && visual.gameObject.activeInHierarchy;
+
         VolumeProfile volumeProfile;
         public Transform Anchor(string id)=>anchors.TryGetValue(id,out var point)?point:null;
 

@@ -23,6 +23,7 @@ namespace DeadlyJenga.Presentation
         IWorldQuery revealWorld;
         Component visitLobby;
         CandyEnvironment visitEnvironment;
+        DeadlyJenga.CandyArt.Marina.MayhemMarina visitMarina;
         bool coverLobbyVisit;
         float revealRequestedAt, arrivalReadyAt;
         int readyRenderFrame = -1, readyFrames;
@@ -84,6 +85,7 @@ namespace DeadlyJenga.Presentation
             current.coverLobbyVisit = true;
             current.visitLobby = world;
             current.visitEnvironment = who.GetComponent<DeadlyJenga.CastlePrototype.IslandLobbyView>()?.Environment;
+            current.visitMarina = who.GetComponent<DeadlyJenga.CandyArt.Marina.MayhemMarina>();
             current.started = Time.unscaledTime;
             current.duration = .3f;
             current.RevealAfterTravel();
@@ -153,10 +155,10 @@ namespace DeadlyJenga.Presentation
                 readyRenderFrame=-1;
             }
             if(readyRenderFrame==Time.frameCount)return;
+            var marina = coverLobbyVisit ? visitMarina : map.GetComponent<DeadlyJenga.CandyArt.Marina.MayhemMarina>();
             var environment = coverLobbyVisit ? visitEnvironment :
-                map.GetComponent<DeadlyJenga.CastlePrototype.IslandLobbyView>()?.Environment;
-            if (!environment && !coverLobbyVisit) environment = CandyEnvironment.ForMap(map);
-            if(environment && !environment.ReadyForArrival(world))
+                map.GetComponent<DeadlyJenga.CastlePrototype.IslandLobbyView>()?.Environment ?? CandyEnvironment.ForMap(map);
+            if (marina ? !marina.ReadyForArrival : environment && !environment.ReadyForArrival(world))
             {
                 readyFrames=0;
                 return;
@@ -171,7 +173,7 @@ namespace DeadlyJenga.Presentation
             float waited=now-requestedAt;bool settled=smoothFrames>=4;
             if (coverLobbyVisit)
                 return readyFrames >= 2 && waited >= .35f && (settled || waited >= RevealTimeout)
-                    || waited >= RevealHardLimit && !visitEnvironment;
+                    || waited >= RevealHardLimit && !visitMarina && !visitEnvironment;
             return (readyFrames >= 2 && waited >= .35f && settled) ||
                 (readyFrames >= 2 && waited >= RevealTimeout) || waited >= RevealHardLimit;
         }
