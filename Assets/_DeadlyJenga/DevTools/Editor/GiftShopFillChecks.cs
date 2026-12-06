@@ -350,11 +350,21 @@ namespace DeadlyJenga.DevTools.Editor
             Check(sign && sign.GetComponent<MeshRenderer>().enabled, "Skin Suits lettering is rendered on the shop sign");
 
             float cap = pods.Max(p => Top(p, visual));
-            bool canopyHit = Hit(visual, new Vector3(13.35f, 2.5f, 9.15f), Vector3.up, 2, out float canopy);
+            var brass = visual.GetComponentsInChildren<MeshFilter>().FirstOrDefault(
+                f => f.transform.parent == visual && f.name.EndsWith(" Brass", StringComparison.Ordinal));
+            float canopy = 0;
+            if (brass && brass.sharedMesh)
+            {
+                var vertices = brass.sharedMesh.vertices;
+                var normals = brass.sharedMesh.normals;
+                canopy = vertices.Where((p, i) => normals[i].y < -.9f &&
+                    p.x > 12f && p.x < 14.7f && p.z > 8.8f && p.z < 9.1f && p.y > 3f && p.y < 3.3f)
+                    .Select(p => p.y).DefaultIfEmpty(0).Min();
+            }
             bool fasciaHit = Hit(visual, new Vector3(13.35f, canopy + .4f, 9.80f), Vector3.forward, .4f, out _);
             bool fasciaLeft = Hit(visual, new Vector3(11.15f, canopy + .25f, 9.80f), Vector3.forward, .4f, out _);
             bool fasciaRight = Hit(visual, new Vector3(15.55f, canopy + .25f, 9.80f), Vector3.forward, .4f, out _);
-            Check(canopyHit && canopy - cap is >= .025f and <= .055f,
+            Check(canopy > 0 && canopy - cap is >= .025f and <= .055f,
                 $"Cover clears the pod rims by {(canopy - cap) * 100:F1} cm at the brass underside, with 2 cm of trim");
             Check(fasciaHit && fasciaLeft && fasciaRight,
                 "The wall meets the canopy across the center and both sides of the opening");
@@ -609,6 +619,29 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(Mathf.Abs(bottom - anchor) < .025f,
                     $"{expected[i]} keeps its floor or shelf contact at {bottom:F3} local m");
             }
+            var props = approved.Cast<Transform>().Select(mount =>
+            {
+                var bounds = new Bounds();
+                bool first = true;
+                foreach (var renderer in mount.GetComponentsInChildren<MeshRenderer>())
+                {
+                    if (first) bounds = renderer.bounds;
+                    else bounds.Encapsulate(renderer.bounds);
+                    first = false;
+                }
+                return (mount.name, bounds);
+            }).ToArray();
+            for (int i = 0; i < props.Length; i++)
+                for (int j = i + 1; j < props.Length; j++)
+                    if (props[i].bounds.Intersects(props[j].bounds))
+                        Check(false, $"Shop displays overlap: {props[i].name} and {props[j].name}");
+            Check(props.Length == expected.Length && !props.SelectMany((prop, i) =>
+                props.Skip(i + 1).Select(other => prop.bounds.Intersects(other.bounds))).Any(overlap => overlap),
+                "All 11 approved displays have separate rendered bounds");
+            var lollipop = props.Single(prop => prop.name == "XL Ribbon Lollipop").bounds;
+            float candyEdge = visual.InverseTransformPoint(lollipop.max).z;
+            Check(candyEdge < 8.80f, $"Lollipop clears the Skin Suits canopy (candy ends at {candyEdge:F2} m, cover begins at 8.86 m)");
+
             Vector3 W(float x,float y,float z) => visual.TransformPoint(new Vector3(x,y,z));
             Capture(W(15.90f, 3.65f, 4.15f), W(9.15f, 2.6f, 4.10f), 76, tag + "-approved-reverse.png");
             Capture(W(11.76f, 2.97f, 6.43f), W(9.12f, 3.13f, 7.85f), 64, tag + "-approved-gummy-bears.png");
@@ -617,7 +650,7 @@ namespace DeadlyJenga.DevTools.Editor
             Capture(W(13.44f, 3.18f, 5.18f), W(12.42f, 3.70f, -.94f), 66, tag + "-approved-worm-and-rail.png");
             Capture(W(13.12f, 3.10f, 6.66f), W(16.02f, 3.82f, 8.14f), 62, tag + "-approved-toffee-and-desk.png");
             Capture(W(14.0f, 3.41f, 1.94f), W(16.24f, 2.79f, 2.41f), 58, tag + "-approved-wave-cabinet.png");
-            Capture(W(11.0f, 3.20f, 6.18f), W(11.57f, 3.49f, 9.31f), 62, tag + "-approved-lollipop.png");
+            Capture(W(11.0f, 3.20f, 6.18f), W(10.80f, 3.49f, 8.22f), 62, tag + "-approved-lollipop.png");
         }
 
         static void Capture(Vector3 eye, Vector3 target, float fov, string file, int w = 1440, int h = 900)

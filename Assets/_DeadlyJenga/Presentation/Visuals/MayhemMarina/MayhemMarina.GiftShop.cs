@@ -500,7 +500,7 @@ namespace DeadlyJenga.CandyArt.Marina
             RoundRect(.15f, .02f, VaultAlong - .04f, trackDeep + .46f, housingBack - .04f, housingCorner - .04f, F.Glow, false, .06f);
             // The dark core the pods circle around, and a brass canopy over the loop.
             RoundRect(.15f, core, trackAlong - .5f, trackDeep - .5f, trackDeep - .5f, Mathf.Max(.2f, trackCorner - .5f), F.CandyGrape, false);
-            RoundRect(canopy, .08f, trackAlong + .5f, trackDeep + .5f, trackDeep + .5f, trackCorner + .5f, F.Brass, studioDisplay);
+            RoundRect(canopy, .08f, trackAlong + .5f, trackDeep + .5f, trackDeep + .5f, trackCorner + .5f, F.Brass, false);
             RoundRect(canopy - SuitCanopyTrim, SuitCanopyTrim, trackAlong + .5f, trackDeep + .5f, trackDeep + .5f, trackCorner + .5f, F.Glow, false, .05f);
             // The housing outside: mint walls with a teal, glow-striped inside, from the wall line round the back.
             float sideLength = wallLine + housingBack - housingCorner;
@@ -582,7 +582,8 @@ namespace DeadlyJenga.CandyArt.Marina
                 if (secondColorway) skin = (skin + suitLooks.Length / 2) % suitLooks.Length;
                 int color = secondColorway ? (suitColors[skin] + 4) % 8 : suitColors[skin];
                 Mannequins.Create(pod, pod.TransformPoint(Vector3.up * .08f), pod.rotation, suitLooks[skin], color, MannequinPose.Display);
-                pod.localScale = Vector3.one * PropScale;
+                // Narrow the studio pods at the turns while keeping their caps aligned with the canopy.
+                pod.localScale = (studioDisplay ? new Vector3(.95f, 1f, .95f) : Vector3.one) * PropScale;
             }
 
         }
