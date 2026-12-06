@@ -55,9 +55,9 @@ namespace DeadlyJenga.Presentation
                 float change = value - previous;
                 if (change < -.001f && Time.unscaledTime - lastHit > .45f)
                 { Impact = Mathf.Clamp01(Impact - change * 3); Bearing = Vector2.zero; }
-                if (change > .001f)
+                if (change > .000001f)
                 {
-                    Healing = Mathf.Min(1, Healing + .2f + change);
+                    Healing = Mathf.Clamp01(Mathf.Max(Healing, .55f) + change);
                     if (Time.unscaledTime - lastHealingSound > 3f)
                     { CandySoundSuite.Local(CandySound.HealthRegenerating); lastHealingSound = Time.unscaledTime; }
                 }

@@ -51,15 +51,22 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         [MenuItem("Tools/Deadly Jenga/Validation/Check VR Screen Effects (Q97)")]
-        public static void Run()
+        public static void Run() => Start(false);
+
+        public static void RunHealth() => Start(true);
+
+        static void Start(bool healthOnly)
         {
+            SessionState.SetBool(Key + "HealthOnly", healthOnly);
             SessionState.SetBool(Key + "Lobby", MatchSetup.FromLobby);
             SessionState.SetBool(Key + "Local", MatchSetup.StartLocalSession);
             SessionState.SetInt(Key + "Pref", PlayerPrefs.GetInt(Pref, -1));
             SessionState.SetBool(Key, true);
             MatchSetup.FromLobby = false; MatchSetup.StartLocalSession = false;
             MatchSetup.ModeId = "demo"; MatchSetup.MapId = "castle"; MatchSetup.BotTarget = 0; MatchSetup.HandCount = 0;
-            File.WriteAllText(Report, "Q97 VR screen effects: sprint, low stamina, low health, speed and jump powerups. " +
+            string scope = healthOnly ? "Q97 VR health damage and recovery. " :
+                "Q97 VR screen effects: sprint, low stamina, low health, speed and jump powerups. ";
+            File.WriteAllText(Report, scope +
                 "Real Game.unity Play Mode in the PC-simulated VR path (no stereo device).\n");
             EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
             EditorApplication.EnterPlaymode();
@@ -147,23 +154,27 @@ namespace DeadlyJenga.DevTools.Editor
             session.Modes.Configure(rules); session.Modes.StartRound();
             yield return new WaitForSeconds(.5f);
             var player = session.Survivor();
-
-            // Desktop first: the same head-camera renderer draws the effect (no separate desktop canvas).
+            var body = player.GetComponent<CandyStaminaHud>();
+            bool healthOnly = SessionState.GetBool(Key + "HealthOnly", false);
             var receiver = (IAffectable)player;
             var speed = Resources.Load<EffectType>("Powerups/Speed2x");
             var jump = Resources.Load<EffectType>("Powerups/Jump3x");
-            receiver.Apply(new Effect { type = speed, strength = 1, duration = 6, source = player.gameObject });
-            yield return Hold(session, player, 20);
-            var boost = player.GetComponent<PowerupHud>();
-            var body = player.GetComponent<CandyStaminaHud>();
-            Check(!player.IsVR, "Desktop pass starts in desktop mode");
-            Check(boost && boost.Showing && boost.VrRenderer && boost.VrRenderer.transform.parent == player.ViewCamera.transform,
-                "Desktop powerup effect uses the same head-camera renderer as VR");
-            Check(player.GetComponentsInChildren<Canvas>(true).All(c => c.name != "Powerup screen effects" && c.name != "Body feedback - no bars"),
-                "No desktop-only overlay canvas is built for the screen effects");
-            receiver.Remove(speed);
-            yield return Hold(session, player, 30);
-            yield return Auras(session, speed, jump);
+
+            if (!healthOnly)
+            {
+                // Desktop first: the same head-camera renderer draws the effect (no separate desktop canvas).
+                receiver.Apply(new Effect { type = speed, strength = 1, duration = 6, source = player.gameObject });
+                yield return Hold(session, player, 20);
+                var boost = player.GetComponent<PowerupHud>();
+                Check(!player.IsVR, "Desktop pass starts in desktop mode");
+                Check(boost && boost.Showing && boost.VrRenderer && boost.VrRenderer.transform.parent == player.ViewCamera.transform,
+                    "Desktop powerup effect uses the same head-camera renderer as VR");
+                Check(player.GetComponentsInChildren<Canvas>(true).All(c => c.name != "Powerup screen effects" && c.name != "Body feedback - no bars"),
+                    "No desktop-only overlay canvas is built for the screen effects");
+                receiver.Remove(speed);
+                yield return Hold(session, player, 30);
+                yield return Auras(session, speed, jump);
+            }
 
             // The real VR path: PC-simulated headset and controllers, player in VR mode.
             AllowUnfocusedInput();
@@ -178,6 +189,14 @@ namespace DeadlyJenga.DevTools.Editor
             Check(player.IsVR && session.IsVR, "Player runs the VR path");
             Check(camera && camera.isActiveAndEnabled && session.ActiveCamera == camera, "The VR head camera is the session's active camera");
             Note($"VR head camera '{(camera ? camera.name : "none")}' fov {(camera ? camera.fieldOfView : 0):F1} aspect {(camera ? camera.aspect : 0):F2} near {(camera ? camera.nearClipPlane : 0):F3}");
+
+            if (healthOnly)
+            {
+                yield return LowHealth(session, player, body, true);
+                field.SetValue(player, oldMode);
+                player.RefreshMode();
+                yield break;
+            }
 
             yield return Measure("speed-powerup", session, player, () => boost ? boost.VrRenderer : null,
                 () => receiver.Apply(new Effect { type = speed, strength = 1, duration = 20, source = player.gameObject }),
@@ -305,20 +324,30 @@ namespace DeadlyJenga.DevTools.Editor
             Check(tunnel > .5f, $"Sprinting drives the VR sprint tunnel channel ({tunnel:F2})");
         }
 
-        static IEnumerator LowHealth(CastlePlaySession session, CastleSurvivor player, CandyStaminaHud body)
+        static IEnumerator LowHealth(CastlePlaySession session, CastleSurvivor player, CandyStaminaHud body, bool checkRecovery = false)
         {
             var runtime = session.Modes;
             MatchPlayerFrame Own() => runtime.Frame?.players.FirstOrDefault(row => row.id == runtime.LocalActorId);
             ((IDamageable)player).Damage(player.MaxHealth * .7f, null);
             yield return Hold(session, player, 15);
             var own = Own();
+            float damagedHealth = player.Health;
             bool real = own != null && own.health < .6f && player.Health > 0;
             Check(real, $"Real damage reached the local match frame ({own?.health:F2}) and survivor ({player.Health:F1}/{player.MaxHealth:F1})");
             var material = body ? body.ScreenMaterial : null;
             Check(material && real && Vector4.Distance((Vector4)material.GetColor("_Ink"), (Vector4)own.color) < .01f,
                 "Low-health shader uses the local player's color");
-            if (real)
-                yield return Measure("low-health", session, player, () => body ? body.VrRenderer : null, null, null, null, requireAnimation: false);
+            if (!real) yield break;
+            yield return Measure("low-health", session, player, () => body ? body.VrRenderer : null, null, null, null, requireAnimation: false);
+            if (!checkRecovery) yield break;
+
+            float until = Time.realtimeSinceStartup + player.healthRecoveryDelay + 8;
+            while (Time.realtimeSinceStartup < until &&
+                (!material || material.GetFloat("_Recovery") < .1f || player.Health <= damagedHealth + .1f))
+                yield return null;
+            bool healing = material && material.GetFloat("_Recovery") >= .1f && player.Health > damagedHealth + .1f;
+            Check(healing, $"Natural gameplay regeneration paints the VR recovery wash (health {player.Health:F1}, wash {(material ? material.GetFloat("_Recovery") : 0):F2})");
+            if (healing) Capture(player.ViewCamera, "vrfx-health-recovery.png");
         }
 
         // SetMenu(false) re-suspends input while the batch editor is unfocused, and suspending
