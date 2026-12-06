@@ -258,7 +258,7 @@ namespace DeadlyJenga.DevTools.Editor
             try
             {
                 lobby.GetComponent<SessionPresentation>().SendMessage("OnApplicationFocus", true);
-                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Escape));
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(UnityEngine.InputSystem.Key.Escape));
                 yield return Wait(.2f);
                 InputSystem.QueueStateEvent(keyboard, new KeyboardState());
                 yield return Wait(.2f);
