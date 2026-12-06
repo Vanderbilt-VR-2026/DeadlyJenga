@@ -42,15 +42,15 @@ namespace DeadlyJenga.CandyArt.Marina
             length = distance[distance.Count - 1];
         }
 
-        public void Add(Transform pod, MarinaMesh mesh)
+        public void Add(Transform pod, MarinaMesh mesh, int lampCount)
         {
             pods.Add(pod);
             meshes.Add(mesh);
-            var podLamps = new Transform[3];
-            var podLights = new Light[3];
-            for (int i = 0; i < 3; i++)
+            var podLamps = new Transform[lampCount];
+            var podLights = new Light[lampCount];
+            for (int i = 0; i < lampCount; i++)
             {
-                float a = (i - 1) * 55f * Mathf.Deg2Rad;
+                float a = (lampCount == 1 ? 0 : Mathf.Lerp(-55f, 55f, i / (lampCount - 1f))) * Mathf.Deg2Rad;
                 var at = new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a)) * .3f + Vector3.up * .09f;
                 podLights[i] = MarinaFamePiston.PopLamp(pod, at, new Vector3(0, 1.25f, 0), .8f, 2.6f, meshes, out podLamps[i]);
             }
@@ -73,7 +73,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 pods[i].localRotation = Quaternion.LookRotation(outward);
                 // Lamps rise and light up only while the pod is in the shop; out of sight they sink and switch off.
                 float pop = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(showFrom, showTo, at.x));
-                for (int j = 0; j < 3; j++)
+                for (int j = 0; j < lamps[i].Length; j++)
                 {
                     var p = lamps[i][j].localPosition;
                     lamps[i][j].localPosition = new Vector3(p.x, .09f - .1f * (1 - pop), p.z);

@@ -142,7 +142,7 @@ namespace DeadlyJenga.DevTools.Editor
             Log($"INFO studio bake state: {tag} (giftShopFix {(tag == "after" ? "present" : "absent")})");
 
             ShelfItems(layoutText);
-            Heights(marina, visual, layoutText);
+            SkinSuits(visual);
             Props(visual);
             Walkway(visual);
 
@@ -337,51 +337,73 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
-        // ---------- Q108: hero suit wall, roof, canopy and sign against the half-size suits ----------
-        static void Heights(MayhemMarina marina, Transform visual, string layoutText)
+        static void SkinSuits(Transform visual)
         {
-            var pods = visual.GetComponentsInChildren<Transform>(true).Where(t => t.name.StartsWith("Suit pod ")).ToArray();
-            var figures = pods.SelectMany(p => p.GetComponentsInChildren<Transform>(true)).Where(t => t.name == "Display mannequin").ToArray();
-            float suitsTop = figures.Length > 0 ? figures.Max(f => Top(f, visual)) - Floor : 0;
-            float podsTop = pods.Length > 0 ? pods.Max(p => Top(p, visual)) - Floor : 0;
-            Log($"INFO {pods.Count()} suit pods, {figures.Length} suit figures; figures top {suitsTop:F2} m, pods top {podsTop:F2} m above the floor");
+            var track = visual.GetComponentInChildren<MarinaPodTrack>();
+            Check(track && track.transform.childCount == 28, "Skin Suits has 28 interleaved pods");
+            if (!track) return;
+            var pods = track.transform.Cast<Transform>().ToArray();
+            var figures = pods.SelectMany(p => p.GetComponentsInChildren<Transform>())
+                .Where(t => t.name == "Display mannequin").ToArray();
+            Check(figures.Length == 28, $"All 28 pods are occupied ({figures.Length} figures)");
+            var sign = visual.GetComponentsInChildren<TextMesh>().SingleOrDefault(t => t.text == "SKIN SUITS");
+            Check(sign && sign.GetComponent<MeshRenderer>().enabled, "Skin Suits lettering is rendered on the shop sign");
 
-            bool openingHit = Hit(visual, new Vector3(13.35f, 2.4f, 9.98f), Vector3.up, 4, out float opening);
-            bool roofHit = Hit(visual, new Vector3(13.35f, 2.4f, 10.9f), Vector3.up, 4, out float roof);
-            opening -= Floor; roof -= Floor;
-            var canopyField = typeof(MayhemMarina).GetField("StudioCanopy");
-            float canopy = canopyField != null ? (float)canopyField.GetValue(null) : 2.3f;
-            Log($"INFO canopy height {canopy:F2} m ({(canopyField != null ? "MayhemMarina.StudioCanopy" : "no StudioCanopy: pre-Q108 code, 2.30 m")})");
+            float cap = pods.Max(p => Top(p, visual));
+            bool canopyHit = Hit(visual, new Vector3(13.35f, 2.5f, 9.15f), Vector3.up, 2, out float canopy);
+            bool fasciaHit = Hit(visual, new Vector3(13.35f, canopy + .4f, 9.80f), Vector3.forward, .4f, out _);
+            bool fasciaLeft = Hit(visual, new Vector3(11.15f, canopy + .25f, 9.80f), Vector3.forward, .4f, out _);
+            bool fasciaRight = Hit(visual, new Vector3(15.55f, canopy + .25f, 9.80f), Vector3.forward, .4f, out _);
+            Check(canopyHit && canopy - cap is >= .025f and <= .055f,
+                $"Cover clears the pod rims by {(canopy - cap) * 100:F1} cm at the brass underside, with 2 cm of trim");
+            Check(fasciaHit && fasciaLeft && fasciaRight,
+                "The wall meets the canopy across the center and both sides of the opening");
 
-            // The HERO SUITS sign is baked: gold letters on a grape board above the opening.
-            var names = JsonUtility.FromJson<StudioNames>(layoutText);
-            var data = Resources.Load<TextAsset>("MayhemMarina/Studio/StudioMesh");
-            float signLow = float.MaxValue, signHigh = float.MinValue, lettersLow = float.MaxValue, lettersHigh = float.MinValue;
-            using (var input = new GZipStream(new MemoryStream(data.bytes), CompressionMode.Decompress))
-            using (var reader = new BinaryReader(input))
-                for (int m = 0; m < names.meshCount; m++)
+            float[] radii = pods.Select(p =>
+            {
+                float radius = 0;
+                foreach (var part in p.GetComponentsInChildren<MeshFilter>())
                 {
-                    string name = names.materials[m].name;
-                    int v = reader.ReadInt32(), n = reader.ReadInt32();
-                    for (int i = 0; i < v; i++)
+                    if (!part.sharedMesh) continue;
+                    if (part.sharedMesh.isReadable)
                     {
-                        float x = reader.ReadSingle(), y = reader.ReadSingle(), z = reader.ReadSingle();
-                        reader.ReadBytes(20);
-                        if (x < 10.7f || x > 15.95f || z < 9.55f || z > 10.09f || y < Floor + 1.3f || y > Floor + 3.5f) continue;
-                        if (name == "SS Grape") { signLow = Mathf.Min(signLow, y); signHigh = Mathf.Max(signHigh, y); }
-                        if (name == "SS Gold leaf") { lettersLow = Mathf.Min(lettersLow, y); lettersHigh = Mathf.Max(lettersHigh, y); }
+                        foreach (var vertex in part.sharedMesh.vertices)
+                        {
+                            var local = p.InverseTransformPoint(part.transform.TransformPoint(vertex));
+                            radius = Mathf.Max(radius, new Vector2(local.x, local.z).magnitude);
+                        }
                     }
-                    reader.ReadBytes(n * 4);
+                    else
+                    {
+                        var b = part.sharedMesh.bounds;
+                        for (int corner = 0; corner < 8; corner++)
+                        {
+                            var at = new Vector3((corner & 1) == 0 ? b.min.x : b.max.x,
+                                (corner & 2) == 0 ? b.min.y : b.max.y, (corner & 4) == 0 ? b.min.z : b.max.z);
+                            var local = p.InverseTransformPoint(part.transform.TransformPoint(at));
+                            radius = Mathf.Max(radius, new Vector2(local.x, local.z).magnitude);
+                        }
+                    }
                 }
-            signLow -= Floor; signHigh -= Floor; lettersLow -= Floor; lettersHigh -= Floor;
-            Log($"INFO opening top {opening:F2} m, housing roof underside {roof:F2} m, sign board {signLow:F2}..{signHigh:F2} m, letters {lettersLow:F2}..{lettersHigh:F2} m");
-
-            Check(figures.Length > 0 && openingHit, $"Hero suit opening measured ({opening:F2} m) over {figures.Length} suit figures ({suitsTop:F2} m)");
-            Check(canopy >= suitsTop + .15f && canopy <= opening, $"Canopy {canopy:F2} m clears the suits by {(canopy - suitsTop) * 100:F0} cm (>= 15) and stays under the opening top {opening:F2} m");
-            Check(opening - suitsTop >= .3f && opening - suitsTop <= .7f, $"Opening top sits {(opening - suitsTop) * 100:F0} cm above the suits (30..70 cm: matches the lowered suits)");
-            Check(roofHit && roof - opening >= -.05f && roof - opening <= .2f, $"Housing roof underside {roof:F2} m meets the opening top {opening:F2} m (no gap into the housing above the opening)");
-            Check(signLow >= opening - .01f && signLow - opening <= .25f, $"HERO SUITS sign starts {(signLow - opening) * 100:F0} cm above the opening (0..25 cm)");
-            Check(lettersHigh - lettersLow >= .15f && signHigh - signLow >= .4f, $"Sign stays readable: board {(signHigh - signLow) * 100:F0} cm, letters {(lettersHigh - lettersLow) * 100:F0} cm tall");
+                return radius * p.localScale.x;
+            }).ToArray();
+            float clearance = float.MaxValue;
+            try
+            {
+                for (int sample = 0; sample <= 336; sample++)
+                {
+                    track.Place(sample * .25f);
+                    for (int i = 0; i < pods.Length; i++)
+                    {
+                        int next = (i + 1) % pods.Length;
+                        float separation = Vector3.Distance(pods[i].localPosition, pods[next].localPosition);
+                        clearance = Mathf.Min(clearance, separation - radii[i] - radii[next]);
+                    }
+                }
+            }
+            finally { track.Place(Time.time); }
+            Check(clearance > .015f, $"Pods clear their neighbors around the whole loop ({clearance * 100:F1} cm minimum)");
+            Check(track.GetComponentsInChildren<Light>(true).Length == 42, "The display retains its 42-light allocation");
         }
 
         // ---------- Q110: new props ----------

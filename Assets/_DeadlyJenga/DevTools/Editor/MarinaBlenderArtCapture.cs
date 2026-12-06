@@ -396,7 +396,7 @@ namespace DeadlyJenga.DevTools.Editor
                 r => r.sharedMaterial && r.sharedMaterial.name == "LB Leaf");
             Check(leaves && leaves.sharedMaterial.GetTexture("_BaseMap"), "Local plants use baked Blender foliage");
             var track = visual.GetComponentInChildren<MarinaPodTrack>();
-            Check(track && track.transform.childCount == 14, "All fourteen live suit pods present");
+            Check(track && track.transform.childCount == 28, "All 28 live suit pods present");
             if (track && track.transform.childCount > 0)
             {
                 var pod = track.transform.GetChild(0);

@@ -152,7 +152,7 @@ namespace DeadlyJenga.DevTools.Editor
             var armored = looks.Where(l => l.skin is AvatarSkin.CyberSamurai or AvatarSkin.SpacePirate or AvatarSkin.CandyKnight).ToArray();
             Check(armored.Length == 0 && looks.Length == 14, "Hero suit vault has no Iron Suit look-alikes: " + string.Join(",", looks.Select(l => l.skin)));
             var track = Object.FindFirstObjectByType<MarinaPodTrack>();
-            Check(track && track.transform.childCount == 14, "Fourteen suit pods present");
+            Check(track && track.transform.childCount == (Resources.Load<TextAsset>("MayhemMarina/Studio/StudioLayout") ? 28 : 14), "Expected suit pods present");
             if (track)
             {
                 Check(!track.GetComponentsInChildren<Renderer>(true).Any(r => r.name.EndsWith("Glass")), "Suit pods have no glass tube");

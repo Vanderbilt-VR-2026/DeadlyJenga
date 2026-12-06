@@ -25,8 +25,9 @@ namespace DeadlyJenga.CandyArt.Marina
         // VaultCentre = how far outside the wall the loop's centre is; VaultOpening = half the wall
         // opening; VaultTop = the opening's height.
         const float VaultZ = 1.0f, VaultAlong = 2.45f, VaultCentre = 2.38f, VaultOpening = 2.3f, VaultTop = 2.6f;
-        // Q108: the studio shop's lowered hero suit opening (matches StudioLayout giftShopFix.heroOpenTop - floor) and canopy.
-        public const float StudioVaultTop = 1.75f, StudioCanopy = 1.45f;
+        // Q108: the studio shop's outer opening and housing roof.
+        public const float StudioVaultTop = 1.75f;
+        const float SuitTrackFloor = .15f, SuitPodCap = 2.14f, SuitCanopyTrim = .02f;
 
         static AvatarAppearance Look(AvatarHair hair, AvatarEyewear eyes, AvatarClothing clothes, AvatarAccessory extras) =>
             new AvatarAppearance { hair = hair, eyewear = eyes, clothing = clothes, accessories = extras, hairShade = AvatarHairShade.Match };
@@ -451,13 +452,17 @@ namespace DeadlyJenga.CandyArt.Marina
                 => mesh.Box(P(x, y, z), size, finish, bevel, solid, q);
 
             // ---------- Left wall: the hero suit vault ----------
-            // Fourteen lit glass pods, each holding a player in a different skin, glide around a rounded-
+            // Lit pods, each holding a player skin, glide around a rounded-
             // rectangle loop. Its flat front runs along just inside the shop, so suits slide past in a row;
             // the long sides and back run deep into a housing outside, so new suits keep coming into view.
             float vx = -hw + .12f - VaultCentre, vz = VaultZ;
             // Q108: in the studio shop the pods are half size, so the housing, canopy and core come down with them.
-            float top = studio != null ? StudioVaultTop : VaultTop, canopy = studio != null ? StudioCanopy : 2.3f, core = studio != null ? 1.25f : 2.15f;
-            float trackAlong = 1.9f, trackDeep = 3.0f, trackCorner = .9f, podRadius = .38f, podHeight = 2.05f;
+            bool studioDisplay = studio != null;
+            float top = studioDisplay ? StudioVaultTop : VaultTop;
+            float canopy = studioDisplay ? SuitTrackFloor + SuitPodCap * PropScale + .02f + SuitCanopyTrim : 2.3f;
+            float core = studioDisplay ? canopy - SuitTrackFloor : 2.15f;
+            float trackAlong = 1.9f, trackDeep = 3.0f, trackCorner = .9f, podRadius = .38f;
+            float capHeight = studioDisplay ? SuitPodCap : 2.06f;
             // A rounded rectangle centred on the loop, in shop axes: x from -back to +front, z within +-half,
             // corners of radius r. Filled (ring = 0) or just a wall of that thickness (ring > 0).
             void RoundRect(float y, float height, float half, float front, float back, float r, F finish, bool solid, float ring = 0)
@@ -495,8 +500,8 @@ namespace DeadlyJenga.CandyArt.Marina
             RoundRect(.15f, .02f, VaultAlong - .04f, trackDeep + .46f, housingBack - .04f, housingCorner - .04f, F.Glow, false, .06f);
             // The dark core the pods circle around, and a brass canopy over the loop.
             RoundRect(.15f, core, trackAlong - .5f, trackDeep - .5f, trackDeep - .5f, Mathf.Max(.2f, trackCorner - .5f), F.CandyGrape, false);
-            RoundRect(canopy, .08f, trackAlong + .5f, trackDeep + .5f, trackDeep + .5f, trackCorner + .5f, F.Brass, false);
-            RoundRect(canopy - .02f, .02f, trackAlong + .5f, trackDeep + .5f, trackDeep + .5f, trackCorner + .5f, F.Glow, false, .05f);
+            RoundRect(canopy, .08f, trackAlong + .5f, trackDeep + .5f, trackDeep + .5f, trackCorner + .5f, F.Brass, studioDisplay);
+            RoundRect(canopy - SuitCanopyTrim, SuitCanopyTrim, trackAlong + .5f, trackDeep + .5f, trackDeep + .5f, trackCorner + .5f, F.Glow, false, .05f);
             // The housing outside: mint walls with a teal, glow-striped inside, from the wall line round the back.
             float sideLength = wallLine + housingBack - housingCorner;
             foreach (float e in new[] { -1f, 1f })
@@ -523,7 +528,7 @@ namespace DeadlyJenga.CandyArt.Marina
             B(vx + (wallLine - housingBack + housingCorner) * .5f, top + .025f, vz, new Vector3(sideLength, .01f, VaultAlong * 2), F.CandyGrape, .002f);
             if (buildHeader)
             {
-                // Inside the shop: a purple frame around the opening with the HERO SUITS header on top.
+                // Inside the shop: a purple frame around the opening with the sign on top.
                 B(-hw + .26f, (top + H) * .5f, vz, new Vector3(.06f, H - top, VaultOpening * 2 + .3f), F.CandyGrape, .03f);
                 B(-hw + .3f, top + .03f, vz, new Vector3(.04f, .04f, VaultOpening * 2), F.Glow, .01f);
                 foreach (float e in new[] { -1f, 1f })
@@ -531,7 +536,15 @@ namespace DeadlyJenga.CandyArt.Marina
                     B(-hw + .3f, top * .5f, vz + e * (VaultOpening + .08f), new Vector3(.14f, top, .16f), F.CandyGrape, .03f, true);
                     B(-hw + .38f, top * .5f, vz + e * VaultOpening, new Vector3(.03f, top - .2f, .03f), F.Glow, .01f);
                 }
-                Sign("HERO SUITS", P(-hw + .3f, (top + H) * .5f, vz), .03f, cream, new Vector3(0, yaw - 90, 0));
+                Sign("SKIN SUITS", P(-hw + .3f, (top + H) * .5f, vz), .03f, cream, new Vector3(0, yaw - 90, 0));
+            }
+            else
+            {
+                // Join the inner lintel to the brass canopy across the opening.
+                float lintelBottom = top + .03f;
+                B(-hw + .04f, (canopy + lintelBottom) * .5f, vz,
+                    new Vector3(.18f, lintelBottom - canopy, VaultOpening * 2), F.CandyGrape, 0, true);
+                Sign("SKIN SUITS", P(-hw + .42f, 2.14f, vz), .032f, cream, new Vector3(0, yaw - 90, 0));
             }
             // Q14: warm key light so the skins read rich and glossy instead of cold and washed out.
             Accent("Hero suit vault", P(-hw + 1.6f, top + .1f, vz), new Color(1f, .9f, .78f), 1.6f, 5f);
@@ -540,11 +553,12 @@ namespace DeadlyJenga.CandyArt.Marina
             // The moving pods. Each pod is its own object; MarinaPodTrack slides them around the loop.
             var loop = new GameObject("Hero suit vault loop").transform;
             loop.SetParent(visual, false);
-            loop.localPosition = P(vx, .15f, vz);
+            loop.localPosition = P(vx, SuitTrackFloor, vz);
             loop.localRotation = q;
             var track = loop.gameObject.AddComponent<MarinaPodTrack>();
             track.Setup(trackDeep, trackAlong, trackCorner, .22f, VaultCentre - .5f, VaultCentre + .5f);
-            for (int i = 0; i < suitLooks.Length; i++)
+            int podCount = suitLooks.Length * (studioDisplay ? 2 : 1);
+            for (int i = 0; i < podCount; i++)
             {
                 var pod = new GameObject("Suit pod " + (i + 1)).transform;
                 pod.SetParent(loop, false);
@@ -553,19 +567,22 @@ namespace DeadlyJenga.CandyArt.Marina
                 podMesh.ArcSlab(Vector3.up * .08f, Vector2.one * podRadius, Vector2.one * (podRadius + .03f), .015f, 0, 360, F.Glow, false, 28);
                 podMesh.Box(new Vector3(0, 1.05f, -(podRadius - .02f)), new Vector3(.62f, 1.95f, .04f), i % 2 == 0 ? F.Teal : F.CandyGrape, .02f);
                 // Q14: no glass tube around the figure; it hazed the skins.
-                podMesh.ArcSlab(Vector3.up * (podHeight - .04f), Vector2.one * (podRadius - .05f), Vector2.one * (podRadius + .05f), .05f, 0, 360, F.Brass, false, 28);
-                podMesh.Disk(Vector3.up * (podHeight - .05f), podRadius - .05f, .02f, F.Glow, false, 24);
+                podMesh.ArcSlab(Vector3.up * (capHeight - .05f), Vector2.one * (podRadius - .05f), Vector2.one * (podRadius + .05f), .05f, 0, 360, F.Brass, false, 28);
+                podMesh.Disk(Vector3.up * (capHeight - .06f), podRadius - .05f, .02f, F.Glow, false, 24);
                 podMesh.Flush(pod, 0);
-                track.Add(pod, podMesh);
+                track.Add(pod, podMesh, studioDisplay ? (i % 2 == 0 ? 2 : 1) : 3);
             }
             track.Place(0);
             // Q14: no fog mist in front of the vault; it made the skins look foggy.
             foreach (Transform pod in loop)
             {
                 int i = pod.GetSiblingIndex();
-                Mannequins.Create(pod, pod.TransformPoint(Vector3.up * .08f), pod.rotation, suitLooks[i], suitColors[i], MannequinPose.Display);
-                // In the studio shop the pods shrink with the other props to player size.
-                if (studio != null) pod.localScale = Vector3.one * PropScale;
+                int skin = studioDisplay ? i / 2 : i;
+                bool secondColorway = studioDisplay && i % 2 != 0;
+                if (secondColorway) skin = (skin + suitLooks.Length / 2) % suitLooks.Length;
+                int color = secondColorway ? (suitColors[skin] + 4) % 8 : suitColors[skin];
+                Mannequins.Create(pod, pod.TransformPoint(Vector3.up * .08f), pod.rotation, suitLooks[skin], color, MannequinPose.Display);
+                pod.localScale = Vector3.one * PropScale;
             }
 
         }
